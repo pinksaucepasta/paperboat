@@ -192,6 +192,21 @@ class Claims(World):
 
 
 class Breakage(World):
+    def test_a_row_whose_assertion_failed_stays_fail_when_a_runner_is_lost_and_another_error_is_setup_fail(self):
+        def lost(t):
+            t.base.watch_runner(mock.Mock(**{'gone.return_value': 'linuxpool-2 does not answer over ssh'}))
+            if t.test.id == 'G-90':
+                with t.step('exec'):
+                    t.check(False, 'the peer said no')
+            raise RuntimeError('ssh: connection timed out')
+        self.row('G-90', lost)
+        self.row('G-91', lost)
+        code, rows, cell = self.go(['G-90', 'G-91'])
+        self.assertEqual((rows['G-90']['verdict'], rows['G-91']['verdict']), (V.FAIL, V.SETUP_FAIL))
+        self.assertIn('linuxpool-2', rows['G-90']['runner_gone'])
+        self.assertIn('the peer said no', rows['G-90']['reason'])
+        self.assertIn('linuxpool-2', rows['G-91']['runner_gone'])
+
     def test_a_row_that_breaks_the_fixture_makes_the_later_rows_setup_fail_naming_it(self):
         ran = []
 

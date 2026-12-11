@@ -212,14 +212,28 @@ class Verdict(unittest.TestCase):
             t.check(False, 'peer stopped answering')
 
     @staticmethod
+    def dead_peer(t):  # not an assertion: the harness could not talk to the peer
+        with t.step('exec'):
+            raise RuntimeError('ssh: connection timed out')
+
+    @staticmethod
     def watch(*answers):
         return mock.Mock(**{'gone.side_effect': list(answers)})
 
+    def test_a_failed_assertion_stays_fail_when_a_runner_is_lost_later(self):
+        # a non-independent step: its CheckFailed is not in failed_steps, yet it is a real assertion (G-47 on 12-08)
+        for body in (self.broken_peer, lambda t: t.wait_until(lambda: False, 0, 'the peer answers')):
+            record, evidence = self.execute(body, self.watch('linuxpool-2 does not answer over ssh'))
+            self.assertEqual((record['verdict'], record['failed_steps']), (V.FAIL, []))
+            self.assertIn('linuxpool-2', record['runner_gone'])
+            self.assertNotIn('runner gone:', record['reason'])
+            self.assertEqual(evidence, [1])
+
     def test_a_failure_with_a_lost_runner_is_setup_fail_and_keeps_the_error(self):
-        record, evidence = self.execute(self.broken_peer, self.watch(None, None),
+        record, evidence = self.execute(self.dead_peer, self.watch(None, None),
                                         self.watch('linuxpool-2 does not answer over ssh and the board shows it down'))
         self.assertEqual(record['verdict'], V.SETUP_FAIL)
-        self.assertRegex(record['reason'], r'^runner gone: linuxpool-2 .*CheckFailed: peer stopped answering')
+        self.assertRegex(record['reason'], r'^runner gone: linuxpool-2 .*RuntimeError: ssh: connection timed out')
         self.assertIn('linuxpool-2', record['runner_gone'])
         self.assertEqual((record['step'], evidence), ('exec', [1]))
 
@@ -240,7 +254,7 @@ class Verdict(unittest.TestCase):
         self.assertEqual(watch.gone.call_count, 2)  # at the verdict, and after evidence for a lagging board
 
     def test_a_board_that_lagged_is_asked_again_after_the_evidence(self):
-        record, _ = self.execute(self.broken_peer, self.watch(None, 'it is gone'))
+        record, _ = self.execute(self.dead_peer, self.watch(None, 'it is gone'))
         self.assertEqual(record['verdict'], V.SETUP_FAIL)
 
     def test_a_check_that_breaks_changes_nothing_and_a_pass_is_not_checked(self):

@@ -58,12 +58,15 @@ def plan_grouped(tests, ids=None, platforms=None, copies=3, data=None):
     return groups + (longest_first(own, data) if own else [])
 
 
-def cell_directory(run_dir, test, platform, copy):
-    return Path(run_dir) / test.id / platform / str(copy)
+def cell_directory(run_dir, test, platform, copy, attempt=1):
+    """Where a cell's attempt keeps its files. The first attempt is the cell's directory itself; a rerun (`e2e rerun`) is
+    `attempt-N` inside it, so no attempt ever shares a file with another."""
+    directory = Path(run_dir) / test.id / platform / str(copy)
+    return directory if attempt == 1 else directory / f'attempt-{attempt}'
 
 
-def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announce, extra_env=None):
-    directory = cell_directory(run_dir, test, platform, copy)
+def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announce, extra_env=None, attempt=1):
+    directory = cell_directory(run_dir, test, platform, copy, attempt)
     directory.mkdir(parents=True, exist_ok=True)
     argv = [sys.executable, '-m', 'e2e', 'cell', test.id, platform, str(copy),
             '--run-id', run_id, '--directory', str(directory), '--break', broken]
@@ -72,7 +75,7 @@ def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announc
         lock.acquire()  # operator-login drivers run one at a time
     try:
         announce(f'start {test.id} {platform} #{copy}')
-        with open(directory / 'process.log', 'wb') as output:
+        with open(directory / 'process.log', 'ab') as output:  # append: a log is never truncated
             process = subprocess.Popen(argv, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT,
                                        stdin=subprocess.DEVNULL, start_new_session=True,
                                        env=dict(os.environ, E2E_RUN_DIR=str(run_dir), **(extra_env or {}), **plans.cell_env([test.id])))
@@ -96,6 +99,7 @@ def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announc
     from e2e.fixtures import macsudo
     left = macsudo.sweep(directory, announce)  # nor take back the sudo rule it gave its throwaway user
     record = read_result(directory, test, platform, copy, process.returncode, hung)
+    record['attempt'] = attempt
     if left:
         record.setdefault('leftovers', []).append(left)
         (directory / 'result.json').write_text(json.dumps(record, indent=1, default=str) + '\n')
@@ -119,7 +123,7 @@ def launch_group(run_dir, run_id, group, broken, announce, extra_env=None):
             '--break', ','.join(f'{key}:{name}' for key, name in (broken or {}).items() if key in group.ids)]
     announce(f'start group {group.name} {group.platform} #{group.copy}: {" ".join(group.ids)}')
     budget = QUEUE_WAIT + RUNNER_WAIT + SETUP_BUDGET + sum(test.timeout for test in group.tests) + CLEANUP_GRACE
-    with open(directory / 'process.log', 'wb') as output:
+    with open(directory / 'process.log', 'ab') as output:
         process = subprocess.Popen(argv, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                    start_new_session=True,
                                    env=dict(os.environ, E2E_RUN_DIR=str(run_dir), **(extra_env or {}), **plans.cell_env(group.ids)))
@@ -227,14 +231,23 @@ def needs_broken(cell):
     return any('broken-candidate' in test.needs for test in (cell.tests if isinstance(cell, plans.Group) else (cell[0],)))
 
 
-def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=None):
-    """broken: {test_id: sabotage name}. Returns the records; results.json and report.md are rewritten as they come.
-    A cell is (Test, platform, copy), or a plan.Group: one process for its rows (`e2e run --grouped`).
+def cell_key(record):
+    return (record['id'], record['platform'], record['copy'])
+
+
+def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=None, previous=()):
+    """broken: {test_id: sabotage name}. Returns the records of every attempt; results.json and report.md are rewritten as
+    they come. A cell is (Test, platform, copy), or a plan.Group: one process for its rows (`e2e run --grouped`).
     broken_env: () -> env, called (it waits for the background build) only before a cell that needs the broken candidates
-    starts; those cells go last, so no slot idles while they build."""
+    starts; those cells go last, so no slot idles while they build.
+    previous: the attempts an earlier `run` of this run dir made. A plain cell in `cells` that has one is a rerun: its next
+    attempt, in its own `attempt-N` directory, same copy number."""
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
-    operator_lock, write_lock, records = threading.Lock(), threading.Lock(), []
+    operator_lock, write_lock, records = threading.Lock(), threading.Lock(), list(previous)
+    attempts = {}
+    for record in previous:
+        attempts[cell_key(record)] = max(attempts.get(cell_key(record), 0), record.get('attempt', 1))
 
     def say(text):
         with write_lock:
@@ -255,12 +268,15 @@ def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=No
         if isinstance(cell, plans.Group):
             return launch_group(run_dir, run_id, cell, broken, say, extra)
         test, platform, copy = cell
-        return [launch(run_dir, run_id, test, platform, copy, (broken or {}).get(test.id, ''), operator_lock, say, extra)]
+        attempt = attempts.get((test.id, platform, copy), 0) + 1
+        return [launch(run_dir, run_id, test, platform, copy, (broken or {}).get(test.id, ''), operator_lock, say, extra,
+                       attempt)]
     if broken_env:
         cells = sorted(cells, key=needs_broken)  # stable: False first
     try:
         waiting = [pool.submit(start, cell) for cell in cells]
-        planned = sum(len(cell.tests) + 1 if isinstance(cell, plans.Group) else 1 for cell in cells)
+        planned = len(attempts) + sum(len(cell.tests) + 1 if isinstance(cell, plans.Group) else 1 for cell in cells
+                                      if isinstance(cell, plans.Group) or (cell[0].id, cell[1], cell[2]) not in attempts)
         for done in futures.as_completed(waiting):
             records.extend(done.result())
             with write_lock:
@@ -275,10 +291,55 @@ def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=No
     return records
 
 
-def summarise(records):
-    """{(id, platform): (verdict, passed, total, [non-pass records])}. Every copy must pass: no rerun clears a failure."""
-    groups = {}
+def fold(records):
+    """One record per cell from the records of every attempt (`attempt`, 1 when missing), in the order the cells first
+    appear. A cell with one attempt is its record. With more, its verdict is V.settled: a FAIL in any attempt stays FAIL
+    (that attempt's record, its evidence and reason, is the cell's), a SETUP-FAIL is cleared only by a later PASS (the
+    last PASS). `attempts` lists every attempt, so a later one never hides an earlier."""
+    cells = {}
     for record in records:
+        cells.setdefault(cell_key(record), []).append(record)
+    folded = []
+    for attempts in cells.values():
+        attempts = sorted(attempts, key=lambda record: record.get('attempt', 1))
+        if len(attempts) == 1:
+            folded.append(attempts[0])
+            continue
+        verdict = V.settled(record['verdict'] for record in attempts)
+        deciding = [record for record in attempts if record['verdict'] == verdict]
+        record = dict(deciding[0] if verdict == V.FAIL else deciding[-1])
+        record['attempts'] = [{'attempt': a.get('attempt', 1), 'verdict': a['verdict'], 'step': a.get('step', ''),
+                               'reason': a.get('reason', '')[:600], 'seconds': a.get('seconds'),
+                               'directory': a.get('directory', '')} for a in attempts]
+        folded.append(record)
+    return folded
+
+
+def load_attempts(run_dir):
+    """The attempts a run has made so far (attempts.json; results.json of a run from before reruns)."""
+    for name in ('attempts.json', 'results.json'):
+        try:
+            return json.loads((Path(run_dir) / name).read_text())
+        except FileNotFoundError:
+            continue
+    raise SystemExit(f'{run_dir}: no results.json yet; a run is rerun only after it finished a cell')
+
+
+def rerun_cells(attempts, tests):
+    """[(Test, platform, copy)] of every plain cell of a run whose verdict is not PASS, as `run` orders them. A group's own
+    record (its fixture, cleanup and leftovers) has no test to rerun and stays what it was."""
+    bad = [record for record in fold(attempts) if record['verdict'] != V.PASS and not record['id'].startswith('CELL-')]
+    unknown = sorted({record['id'] for record in bad} - set(tests))
+    if unknown:
+        raise ValueError(f'no such test: {", ".join(unknown)}')
+    return longest_first([(tests[record['id']], record['platform'], record['copy']) for record in bad])
+
+
+def summarise(records):
+    """{(id, platform): (verdict, passed, total, [non-pass records])}. Every copy must pass: no rerun clears a failure
+    (see fold: a cell that ran again counts once, as V.settled says)."""
+    groups = {}
+    for record in fold(records):
         groups.setdefault((record['id'], record['platform']), []).append(record)
     return {key: (V.worst(r['verdict'] for r in group), sum(r['verdict'] == V.PASS for r in group), len(group),
                   [r for r in group if r['verdict'] != V.PASS])
@@ -294,8 +355,23 @@ def failed_lines(record):
         f'  - {item["step"]}: {" ".join(str(item["reason"]).split())[:300]}' for item in failed]
 
 
+def attempt_lines(cells):
+    """Every cell that ran more than once, each attempt on its own line."""
+    again = [cell for cell in cells if len(cell.get('attempts', ())) > 1]
+    lines = ['', '## Cells with more than one attempt'] if again else []
+    for cell in sorted(again, key=lambda r: (r['id'], r['platform'], r['copy'])):
+        lines.append(f'- {cell["id"]} {cell["platform"]} #{cell["copy"]}: {cell["verdict"]}')
+        lines += [f'  - attempt {a["attempt"]}: {a["verdict"]} {a["step"]} {" ".join(a["reason"].split())[:200]} '
+                  f'({a["directory"]})' for a in cell['attempts']]
+    return lines
+
+
 def write_report(run_dir, records, planned):
+    """records: the attempts of every cell. results.json has one record per cell (fold); attempts.json every attempt, which
+    is what `e2e rerun` starts from."""
     run_dir = Path(run_dir)
+    (run_dir / 'attempts.json').write_text(json.dumps(records, indent=1, default=str) + '\n')
+    attempts, records = records, fold(records)
     (run_dir / 'results.json').write_text(json.dumps(records, indent=1, default=str) + '\n')
     lines = [f'# Golden run {run_dir.name}', '', f'{len(records)}/{planned} cells finished.']
     shas = sorted({r.get('notes', {}).get('build_sha', '') for r in records} - {''})
@@ -322,17 +398,18 @@ def write_report(run_dir, records, planned):
                   *failed_lines(r),
                   f'- support refs: {", ".join(r.get("support_refs", [])) or "none seen"}',
                   f'- evidence: {r.get("directory", "")}']
+    lines += attempt_lines(records)
     allowed = [(r, r['notes']['allowed_leftover']) for r in records if r.get('notes', {}).get('allowed_leftover')]
     if allowed:
         lines += ['', '## Allowed to stay after pb uninstall']
         lines += [f'- {r["id"]} {r["platform"]} #{r["copy"]}: {said}'
                   for r, said in sorted(allowed, key=lambda pair: (pair[0]['id'], pair[0]['platform'],
                                                                    pair[0]['copy']))]
-    leftovers = [(r, item) for r in records for item in r.get('leftovers', [])]
+    leftovers = [(r, item) for r in attempts for item in r.get('leftovers', [])]  # of every attempt
     if leftovers:
         lines += ['', '## Left behind (cleanup failed; remove by hand)']
         lines += [f'- {r["id"]} {r["platform"]} #{r["copy"]}: {item}' for r, item in leftovers]
-    lines += spend_lines(records)
+    lines += spend_lines(attempts)
     (run_dir / 'report.md').write_text('\n'.join(lines) + '\n')
 
 
