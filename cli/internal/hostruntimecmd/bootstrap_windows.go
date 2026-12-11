@@ -35,7 +35,6 @@ import (
 
 func windowsOpenSSHBootstrapConfig(config windowsopenssh.Config, _ string) windowsopenssh.Config {
 	config.ServiceName = windowsopenssh.ServiceName
-	config.ServiceSID = windowsopenssh.ServiceSID(config.ServiceName)
 	config.StateRoot = filepath.Join(statedir.Base(), "ssh")
 	config.ServiceExecutable = hostinstall.WindowsBinaryPath()
 	return config
