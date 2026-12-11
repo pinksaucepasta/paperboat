@@ -94,11 +94,3 @@ func dispatchElevatedOperation(ctx context.Context, request elevation.Request) e
 	}
 	return errors.New("unsupported elevated Windows operation")
 }
-
-// runPurgeCommand removes Paperboat from this computer: the one-service uninstall, elevated when needed.
-func runPurgeCommand(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	if len(args) != 0 {
-		return runtimeFailure("purge does not accept arguments")
-	}
-	return runServiceCommand(ctx, []string{"purge"}, stdin, stdout, stderr)
-}

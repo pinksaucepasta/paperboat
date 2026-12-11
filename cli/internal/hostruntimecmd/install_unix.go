@@ -30,7 +30,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
@@ -247,21 +246,4 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, _, _
 		return err
 	}
 	return serviceUsageError{message: "unknown service operation " + strconv.Quote(args[0])}
-}
-
-// runPurgeCommand is `pb __runtime purge` (root): the one uninstall. --preserve-cli (the old reset) is gone: reset
-// is paperboatd's OpReset.
-func runPurgeCommand(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	_, err := runPurge(ctx, args, stdin, stdout, stderr)
-	return err
-}
-
-func runPurge(ctx context.Context, args []string, _ io.Reader, _, _ io.Writer) ([]string, error) {
-	if len(args) != 0 {
-		return nil, runtimeFailure("purge does not accept arguments")
-	}
-	if err := hostinstall.Uninstall(ctx); err != nil {
-		return nil, installFailure("removing Paperboat from this computer did not finish; run `sudo pb uninstall` again", err)
-	}
-	return []string{service.PaperboatdServiceBinary(runtime.GOOS), statedir.Base(), statedir.RunDir()}, nil
 }

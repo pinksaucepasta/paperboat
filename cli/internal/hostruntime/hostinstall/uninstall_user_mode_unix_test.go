@@ -13,8 +13,8 @@ import (
 
 // golden G-07 debian, non-root installs: `pb uninstall` as the user asked sudo (absent on stock debian) to purge a
 // system runtime, failed with "Could not remove /usr/bin/sudo", and kept the binary and the user's state. In the one
-// service a non-root install is a user-mode one (a container run with --user): Uninstall, which `pb __runtime purge`
-// (runPurge) runs, removes it as its own account with neither root nor sudo, and still refuses an ordinary account
+// service a non-root install is a user-mode one (a container run with --user): Uninstall, which `pb uninstall`
+// runs, removes it as its own account with neither root nor sudo, and still refuses an ordinary account
 // outside user mode before touching anything.
 func TestPurgeOfAUserModeInstallNeedsNoSudo(t *testing.T) {
 	if os.Geteuid() == 0 {
