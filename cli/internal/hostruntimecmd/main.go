@@ -29,7 +29,6 @@ import (
 // MaintenanceBusyExitCode preserves a pre-stop refusal across Unix elevation.
 const MaintenanceBusyExitCode = 75
 const UpdateVerificationExitCode = 76
-const LegacyCarrierRunningExitCode = 77
 
 // NoPendingInstallationExitCode preserves "rollback found no journal: the install already committed"
 // across Unix elevation.
@@ -101,15 +100,6 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		}
 		return 0
 	}
-	if args[0] == "run" {
-		if len(args) != 1 {
-			return finishRuntimeCommand(ctx, "daemon", stderr, runtimeFailure("run does not accept arguments"), 2)
-		}
-		if err := runProduction(ctx, stdout); err != nil {
-			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
-		}
-		return 0
-	}
 	if args[0] == "worker" {
 		if err := runWorker(ctx, args[1:], stdin, stdout, stderr); err != nil {
 			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
@@ -121,9 +111,6 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 }
 
 func runtimeFailureMessage(err error) string {
-	if runtimeCausesOnly(err, hostinstall.ErrLegacyCarrierRunning) {
-		return hostinstall.ErrLegacyCarrierRunning.Error()
-	}
 	if failure, ok := err.(*CommandFailure); ok && failure != nil {
 		return failure.message
 	}
@@ -207,7 +194,7 @@ func finishRuntimeCommand(ctx context.Context, operation string, output io.Write
 	switch operation {
 	case "bootstrap":
 		operation = "pair"
-	case "worker", "run":
+	case "worker":
 		operation = "daemon"
 	default:
 		operation = errorreport.Operation(operation)
@@ -226,9 +213,6 @@ func finishRuntimeCommand(ctx context.Context, operation string, output io.Write
 	}
 	if _, writeErr := fmt.Fprintln(output, message); writeErr != nil {
 		outputFailed = true
-		if code == LegacyCarrierRunningExitCode {
-			code = 1
-		}
 		err = runtimeFailure("host runtime command failed and its result could not be written", err, writeErr)
 	}
 	unowned := unreportedRuntimeFailure(err)
@@ -236,7 +220,7 @@ func finishRuntimeCommand(ctx context.Context, operation string, output io.Write
 	if unowned == nil {
 		return code
 	}
-	if (code == LegacyCarrierRunningExitCode && !outputFailed && runtimeCausesOnly(err, hostinstall.ErrLegacyCarrierRunning)) || (code == 2 && !outputFailed) || (code == ServiceUsageExitCode && !outputFailed) || fault.Outcome == "canceled" || fault.Outcome == "rejected" || !outputFailed && expectedRuntimeFailure(err) {
+	if (code == 2 && !outputFailed) || (code == ServiceUsageExitCode && !outputFailed) || fault.Outcome == "canceled" || fault.Outcome == "rejected" || !outputFailed && expectedRuntimeFailure(err) {
 		observeRuntimeFailure(ctx, operation, err)
 	} else {
 		errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", operation, "command", "unexpected_cli_failure", unowned)
@@ -249,9 +233,6 @@ func finishRuntimeCommand(ctx context.Context, operation string, output io.Write
 func serviceFailureExitCode(err error) int {
 	if errors.Is(err, service.ErrLifecycleRollbackIncomplete) {
 		return RollbackIncompleteExitCode
-	}
-	if runtimeCausesOnly(err, hostinstall.ErrLegacyCarrierRunning) {
-		return LegacyCarrierRunningExitCode
 	}
 	if err == hostdproto.ErrMaintenanceBusy || err == installlock.ErrBusy {
 		return MaintenanceBusyExitCode

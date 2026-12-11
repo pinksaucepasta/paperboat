@@ -671,12 +671,6 @@ func (c *Controller) maintenanceHeldLocked() bool {
 	return !c.maintenanceUntil.IsZero()
 }
 
-// PrepareMaintenance closes admissions before awaiting already admitted IO.
-// An abandoned preparation expires; unsuccessful preparation reopens admission.
-func (c *Controller) PrepareMaintenance(ctx context.Context, force bool, workloads func() WorkloadStatus) (Status, error) {
-	return c.PrepareMaintenanceWithDrain(ctx, force, workloads, nil)
-}
-
 // PrepareMaintenanceWithDrain closes hostd admission, waits for admitted
 // requests and the supplied naturally completing workloads, then applies the
 // existing protected-workload policy.

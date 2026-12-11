@@ -100,9 +100,6 @@ func (h *Host) reconcileMachineCapabilities(ctx context.Context, _, next machine
 		return nil
 	}
 	var result error
-	if h.reconcileCarrierSSH != nil {
-		result = errors.Join(result, h.reconcileCarrierSSH(ctx, next.ManagedSSH))
-	}
 	if !next.Terminal {
 		for _, snapshot := range h.sessions.List() {
 			_, err := h.sessions.Close(ctx, snapshot.ID)

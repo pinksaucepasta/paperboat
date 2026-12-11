@@ -59,7 +59,7 @@ func newWorkerFeature(ctx context.Context, endpoint string, token []byte, worker
 	}
 	// The worker holds the machine's one connection itself (one-service design): no separate carrier process, no
 	// dispatch to one, no carrier generations.
-	host, err := hostruntime.NewProductionFeatureHost(ctx, version, os.Getenv, sessions, executions, nil, nil, epoch, nil)
+	host, err := hostruntime.NewProductionFeatureHost(ctx, version, os.Getenv, sessions, executions, nil, epoch)
 	if err != nil {
 		return nil, err
 	}

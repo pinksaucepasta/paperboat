@@ -110,15 +110,13 @@ type HostDependencies struct {
 	// Inspector is the daemon-local inspector HTTP service (bounded
 	// sanitized retrieval and deliberate audited replay). It is mounted at
 	// /v1/inspector/ only with a control token, on the loopback service.
-	Inspector           *inspectorapi.Service
-	ManagedSSH          *managedssh.Host
-	ManagedSSHService   Service
-	NativePeerFactory   func(func(net.Conn) error, http.Handler) (Service, error)
-	NativeDispatch      *server.NativeDispatchConfig
-	NativeWorkerEpoch   uint64
-	ReconcileCarrierSSH func(context.Context, bool) error
-	CarrierEvents       func(context.Context, bool, bool) error
-	Capabilities        server.CapabilityGate
+	Inspector         *inspectorapi.Service
+	ManagedSSH        *managedssh.Host
+	ManagedSSHService Service
+	NativePeerFactory func(func(net.Conn) error, http.Handler) (Service, error)
+	NativeDispatch    *server.NativeDispatchConfig
+	NativeWorkerEpoch uint64
+	Capabilities      server.CapabilityGate
 	// RecordingControl builds the team recordings controller over the host's sessions.
 	StoredFiles      func(*filetransfer.Service) (Service, error)
 	RecordingControl func(session.Service, execprocess.Service) (*recordingcontrol.Controller, error)
@@ -148,7 +146,6 @@ type Host struct {
 	health              *runtimeHealthSource
 	cleanupUnstarted    func() error
 	updateGate          hostdproto.UpdateGateHandler
-	reconcileCarrierSSH func(context.Context, bool) error
 	terminals           interface{ DrainBrowserTerminals(context.Context) error }
 }
 
@@ -702,7 +699,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 			dispatchErr = nativeDispatch.Close(context.Background())
 		}
 		return errors.Join(dispatchErr, durable.Close(), usageService.Shutdown(context.Background()))
-	}, reconcileCarrierSSH: dependencies.ReconcileCarrierSSH}
+	}}
 	host.managedSSHSelection, _ = dependencies.ManagedSSHService.(interface{ Disable(context.Context) error })
 	host.terminals, _ = dependencies.RuntimeAttachmentService.(interface{ DrainBrowserTerminals(context.Context) error })
 	host.updateGate, err = newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: config.MachineID, StatePath: filepath.Join(config.Runtime.StateRoot, "updates", "standalone-deployment-gate.json"), Health: mux, BeginUpdate: host.beginTransferUpdate, EndUpdate: host.endTransferUpdate})

@@ -10,7 +10,7 @@ import (
 
 func TestReplaceRestartsUnchangedDeclarationAndRestoresPrevious(t *testing.T) {
 	control := &controller{}
-	installer, err := New(Config{Platform: "linux", ConfigRoot: t.TempDir(), Executable: executable(t), User: "test", Group: "test", Arguments: []string{"daemon"}, Controller: control})
+	installer, err := New(Config{Kind: DaemonKind, Platform: "linux", ConfigRoot: t.TempDir(), Executable: executable(t), User: "test", Group: "test", Arguments: []string{"daemon"}, Controller: control})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestReplaceRestartsUnchangedDeclarationAndRestoresPrevious(t *testing.T) {
 
 func TestReplaceFailedFirstInstallCanRemoveNewService(t *testing.T) {
 	control := &controller{applyErr: errors.New("cannot start")}
-	installer, err := New(Config{Platform: "linux", ConfigRoot: t.TempDir(), Executable: executable(t), User: "test", Group: "test", Arguments: []string{"daemon"}, Controller: control})
+	installer, err := New(Config{Kind: DaemonKind, Platform: "linux", ConfigRoot: t.TempDir(), Executable: executable(t), User: "test", Group: "test", Arguments: []string{"daemon"}, Controller: control})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestReplaceFailedFirstInstallCanRemoveNewService(t *testing.T) {
 
 func TestReconcileKeepsValidatedDaemonRunningAndRestoresChangedDeclaration(t *testing.T) {
 	control := &controller{}
-	installer, err := New(Config{Platform: "linux", ConfigRoot: t.TempDir(), Executable: executable(t), User: "test", Group: "test", Arguments: []string{"daemon"}, Controller: control})
+	installer, err := New(Config{Kind: DaemonKind, Platform: "linux", ConfigRoot: t.TempDir(), Executable: executable(t), User: "test", Group: "test", Arguments: []string{"daemon"}, Controller: control})
 	if err != nil {
 		t.Fatal(err)
 	}

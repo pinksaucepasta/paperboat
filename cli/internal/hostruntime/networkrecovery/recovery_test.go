@@ -143,8 +143,8 @@ func identity() Identity {
 	return Identity{EnvironmentID: "env_01", MachineID: "machine_01", TunnelID: "tunnel_01", ConnectorID: "connector_01"}
 }
 
-func readyResult(i Identity, network, carrier uint64) ReplacementResult {
-	return ReplacementResult{Identity: i, NetworkGeneration: network, CarrierGeneration: carrier, Ready: true}
+func readyResult(i Identity, network uint64) ReplacementResult {
+	return ReplacementResult{Identity: i, NetworkGeneration: network, Ready: true}
 }
 
 // The loop re-arms its timers on every pass; one pass can run after Advance fired the timer. The due Reset must fire
@@ -195,7 +195,7 @@ func observe(t *testing.T, controller *Controller, generation uint64, reasons Re
 
 func TestControllerDebouncesMergesAndPreservesIdentity(t *testing.T) {
 	clock := newFakeClock()
-	replacer := &scriptedReplacer{ready: map[uint64]ReplacementResult{1: readyResult(identity(), 1, 11), 2: readyResult(identity(), 2, 12)}}
+	replacer := &scriptedReplacer{ready: map[uint64]ReplacementResult{1: readyResult(identity(), 1), 2: readyResult(identity(), 2)}}
 	controller := newControllerForTest(t, clock, replacer)
 	observe(t, controller, 1, ReasonDefaultRoute, true)
 	observe(t, controller, 1, ReasonProxy, true)
@@ -249,7 +249,7 @@ func TestControllerDebouncesMergesAndPreservesIdentity(t *testing.T) {
 
 func TestControllerClassifiesRetriesAndPublishesExactNextRetry(t *testing.T) {
 	clock := newFakeClock()
-	replacer := &scriptedReplacer{results: []error{ErrDNS}, ready: map[uint64]ReplacementResult{1: readyResult(identity(), 1, 21)}}
+	replacer := &scriptedReplacer{results: []error{ErrDNS}, ready: map[uint64]ReplacementResult{1: readyResult(identity(), 1)}}
 	controller := newControllerForTest(t, clock, replacer)
 	observe(t, controller, 1, ReasonDefaultRoute, true)
 	if err := controller.Flush(context.Background()); !errors.Is(err, ErrDNS) {
@@ -283,7 +283,7 @@ func TestControllerClassifiesRetriesAndPublishesExactNextRetry(t *testing.T) {
 	}
 	// A new generation explicitly reopens a permanent failure decision.
 	replacer.mu.Lock()
-	replacer.ready[4] = readyResult(identity(), 4, 24)
+	replacer.ready[4] = readyResult(identity(), 4)
 	replacer.mu.Unlock()
 	observe(t, controller, 4, ReasonInterfaceAddress, true)
 	if err := controller.Flush(context.Background()); err != nil {
@@ -296,7 +296,7 @@ func TestControllerClassifiesRetriesAndPublishesExactNextRetry(t *testing.T) {
 
 func TestControllerRejectsUnreadyOrChangedCarrierAndNeverLeaksCause(t *testing.T) {
 	clock := newFakeClock()
-	replacer := &scriptedReplacer{results: []error{nil}, ready: map[uint64]ReplacementResult{1: {Identity: identity(), NetworkGeneration: 1, CarrierGeneration: 1, Ready: false}}}
+	replacer := &scriptedReplacer{results: []error{nil}, ready: map[uint64]ReplacementResult{1: {Identity: identity(), NetworkGeneration: 1, Ready: false}}}
 	controller := newControllerForTest(t, clock, replacer)
 	observe(t, controller, 1, ReasonPathViability, true)
 	if err := controller.Flush(context.Background()); !errors.Is(err, ErrReplacementNotReady) {
@@ -308,7 +308,7 @@ func TestControllerRejectsUnreadyOrChangedCarrierAndNeverLeaksCause(t *testing.T
 
 	replacer.mu.Lock()
 	replacer.results = []error{nil}
-	replacer.ready[2] = readyResult(Identity{EnvironmentID: "env_01", MachineID: "machine_01", TunnelID: "other", ConnectorID: "connector_01"}, 2, 2)
+	replacer.ready[2] = readyResult(Identity{EnvironmentID: "env_01", MachineID: "machine_01", TunnelID: "other", ConnectorID: "connector_01"}, 2)
 	replacer.mu.Unlock()
 	clock.Advance(100 * time.Millisecond)
 	observe(t, controller, 2, ReasonDNS, true)
@@ -397,7 +397,7 @@ func TestControllerSourceDebounceAndCancellation(t *testing.T) {
 	source := &fakeSource{events: make(chan Observation, 8), closed: make(chan struct{})}
 	block := make(chan struct{})
 	canceled := make(chan struct{})
-	replacer := &scriptedReplacer{ready: map[uint64]ReplacementResult{1: readyResult(identity(), 1, 1)}, calls: make(chan ReplacementRequest, 2), block: block, canceled: canceled}
+	replacer := &scriptedReplacer{ready: map[uint64]ReplacementResult{1: readyResult(identity(), 1)}, calls: make(chan ReplacementRequest, 2), block: block, canceled: canceled}
 	controller, err := New(Config{Identity: identity(), Replacer: replacer, Source: source, Clock: clock, Debounce: 100 * time.Millisecond, InitialBackoff: time.Second, MaxBackoff: 2 * time.Second, StableReadyWindow: time.Second, Jitter: func(d time.Duration) time.Duration { return d }})
 	if err != nil {
 		t.Fatal(err)
@@ -467,7 +467,7 @@ func (r *generationFenceReplacer) Replace(ctx context.Context, request Replaceme
 	r.mu.Lock()
 	r.active = append(r.active, request.NetworkGeneration)
 	r.mu.Unlock()
-	return readyResult(identity(), request.NetworkGeneration, request.NetworkGeneration), nil
+	return readyResult(identity(), request.NetworkGeneration), nil
 }
 
 func TestControllerCancelsStaleReplacementBeforeActivation(t *testing.T) {

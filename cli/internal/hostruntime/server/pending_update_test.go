@@ -60,7 +60,7 @@ func TestPendingInboxDoesNotDelayUpdate(t *testing.T) {
 	}
 	drain, stop := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer stop()
-	if _, err = controller.PrepareMaintenance(drain, false, nil); err != nil {
+	if _, err = controller.PrepareMaintenanceWithDrain(drain, false, nil, nil); err != nil {
 		t.Fatalf("update waits for idle inbox: %v", err)
 	}
 	response, err := http.ReadResponse(bufio.NewReader(client), request)

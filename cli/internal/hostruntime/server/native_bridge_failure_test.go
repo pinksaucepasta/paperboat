@@ -109,7 +109,7 @@ func TestNativeDispatchBridgeFailureReleasesMaintenanceAdmission(t *testing.T) {
 		// leave the opposite read (and its native operation) waiting indefinitely.
 		blocked, stop := context.WithTimeout(ctx, 100*time.Millisecond)
 		defer stop()
-		_, maintenanceErr := controller.PrepareMaintenance(blocked, false, nil)
+		_, maintenanceErr := controller.PrepareMaintenanceWithDrain(blocked, false, nil, nil)
 		if !errors.Is(maintenanceErr, hostdproto.ErrMaintenanceBusy) {
 			t.Fatalf("open bridge maintenance state=%v", maintenanceErr)
 		}
@@ -117,7 +117,7 @@ func TestNativeDispatchBridgeFailureReleasesMaintenanceAdmission(t *testing.T) {
 	}
 	maintenanceCtx, stop := context.WithTimeout(ctx, time.Second)
 	defer stop()
-	if _, err = controller.PrepareMaintenance(maintenanceCtx, false, nil); err != nil {
+	if _, err = controller.PrepareMaintenanceWithDrain(maintenanceCtx, false, nil, nil); err != nil {
 		t.Fatalf("failed stream retained native maintenance admission: %v", err)
 	}
 	controller.AbortMaintenance()

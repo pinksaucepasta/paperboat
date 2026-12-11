@@ -16,14 +16,13 @@ import (
 	"time"
 )
 
-func accountReadableCarrierFixture(root, account, group string, readable bool) (*Installer, error) {
-	generation := "0123456789abcdef0123456789abcdef"
-	return New(Config{Platform: runtime.GOOS, Kind: CarrierKind, Generation: generation, ConfigRoot: root, Executable: filepath.Join(root, "pb"), User: account, Group: group, Arguments: []string{"daemon", "__runtime-carrier", "--generation", generation}, AccountReadableDefinition: readable, Controller: SystemdController{Runner: ExecRunner{}}})
+func accountReadableDaemonFixture(root, account, group string, readable bool) (*Installer, error) {
+	return New(Config{Platform: runtime.GOOS, Kind: DaemonKind, ConfigRoot: root, Executable: filepath.Join(root, "pb"), User: account, Group: group, Arguments: []string{"daemon"}, AccountReadableDefinition: readable, Controller: SystemdController{Runner: ExecRunner{}}})
 }
 
-func TestCarrierDeclarationReadableWithoutPublicationAuthority(t *testing.T) {
-	if root := os.Getenv("PB_TEST_CARRIER_DEFINITION_ROOT"); root != "" {
-		i, err := accountReadableCarrierFixture(root, os.Getenv("PB_TEST_CARRIER_USER"), os.Getenv("PB_TEST_CARRIER_GROUP"), true)
+func TestDeclarationReadableWithoutPublicationAuthority(t *testing.T) {
+	if root := os.Getenv("PB_TEST_DECLARATION_ROOT"); root != "" {
+		i, err := accountReadableDaemonFixture(root, os.Getenv("PB_TEST_DECLARATION_USER"), os.Getenv("PB_TEST_DECLARATION_GROUP"), true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +75,7 @@ func TestCarrierDeclarationReadableWithoutPublicationAuthority(t *testing.T) {
 	if err = os.WriteFile(pin, image, 0755); err != nil {
 		t.Fatal(err)
 	}
-	i, err := accountReadableCarrierFixture(root, account.Username, group.Name, true)
+	i, err := accountReadableDaemonFixture(root, account.Username, group.Name, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +84,8 @@ func TestCarrierDeclarationReadableWithoutPublicationAuthority(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	child := exec.CommandContext(ctx, pin, "-test.run=^TestCarrierDeclarationReadableWithoutPublicationAuthority$")
-	child.Env = append(os.Environ(), "PB_TEST_CARRIER_DEFINITION_ROOT="+root, "PB_TEST_CARRIER_USER="+account.Username, "PB_TEST_CARRIER_GROUP="+group.Name)
+	child := exec.CommandContext(ctx, pin, "-test.run=^TestDeclarationReadableWithoutPublicationAuthority$")
+	child.Env = append(os.Environ(), "PB_TEST_DECLARATION_ROOT="+root, "PB_TEST_DECLARATION_USER="+account.Username, "PB_TEST_DECLARATION_GROUP="+group.Name)
 	child.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: uint32(gid)}}
 	if err = child.Run(); err != nil {
 		t.Fatal("different-account native verification or write denial failed", err)
@@ -94,7 +93,7 @@ func TestCarrierDeclarationReadableWithoutPublicationAuthority(t *testing.T) {
 	if err = i.VerifyPublishedDefinition(); err != nil {
 		t.Fatal("native declaration changed after denied write", err)
 	}
-	private, err := New(Config{Platform: runtime.GOOS, Kind: UpdaterKind, ConfigRoot: root, Executable: pin, User: account.Username, Group: group.Name, Arguments: []string{"daemon", "__runtime-updated"}, Controller: SystemdController{Runner: ExecRunner{}}})
+	private, err := New(Config{Platform: runtime.GOOS, Kind: ConfigKind, ConfigRoot: root, Executable: pin, User: account.Username, Group: group.Name, Arguments: []string{"daemon", "__runtime-config"}, Controller: SystemdController{Runner: ExecRunner{}}})
 	if err != nil {
 		t.Fatal(err)
 	}

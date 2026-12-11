@@ -145,7 +145,7 @@ func doctorOneCauseEach(checks []doctorpkg.Check) {
 		}
 	}
 	if daemon.Summary == doctorOwnerStoppedSummary {
-		skip("Paperboat is stopped", false, "local_state", "machine_credentials", "hostd", "native_carrier", "local_daemon_service_start",
+		skip("Paperboat is stopped", false, "local_state", "machine_credentials", "hostd", "local_daemon_service_start",
 			"machine_guard_version", "managed_ssh", "managed_ssh_sources", "managed_ssh_port", "managed_ssh_include", "logout_survival")
 		return
 	}
@@ -156,9 +156,9 @@ func doctorOneCauseEach(checks []doctorpkg.Check) {
 	}
 	down := daemon.Summary == doctorNotRunningSummary || daemon.Summary == doctorNotInstalledSummary
 	if state := find("local_state"); state.Fix == "pb setup" && down {
-		skip("needs pb setup", false, "daemon", "hostd", "native_carrier")
+		skip("needs pb setup", false, "daemon", "hostd")
 	} else if down || daemon.Summary == doctorNotAnsweringSummary {
-		skip("needs the background service", false, "local_state", "native_carrier", "local_daemon_service_start", "peer_paths")
+		skip("needs the background service", false, "local_state", "local_daemon_service_start", "peer_paths")
 	}
 	if credentials := find("machine_credentials"); credentials.Fix == "pb pair" && find("local_state").Fix == "pb pair" {
 		skip("the machine needs to sign in again", false, "local_state")

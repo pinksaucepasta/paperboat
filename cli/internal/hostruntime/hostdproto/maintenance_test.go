@@ -16,12 +16,12 @@ func TestOwnerMaintenanceAdmissionCancellationBusyAndExpiry(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	if _, err := c.PrepareMaintenance(ctx, false, nil); !errors.Is(err, ErrMaintenanceBusy) {
+	if _, err := c.PrepareMaintenanceWithDrain(ctx, false, nil, nil); !errors.Is(err, ErrMaintenanceBusy) {
 		t.Fatal(err)
 	}
 	release()
 	busy := func() WorkloadStatus { return WorkloadStatus{Protected: 1} }
-	if _, err := c.PrepareMaintenance(context.Background(), false, busy); !errors.Is(err, ErrMaintenanceBusy) {
+	if _, err := c.PrepareMaintenanceWithDrain(context.Background(), false, busy, nil); !errors.Is(err, ErrMaintenanceBusy) {
 		t.Fatal(err)
 	}
 	release, err = c.AcquireActive("worker", 1)
@@ -29,7 +29,7 @@ func TestOwnerMaintenanceAdmissionCancellationBusyAndExpiry(t *testing.T) {
 		t.Fatal("busy preparation left fence", err)
 	}
 	release()
-	if _, err := c.PrepareMaintenance(context.Background(), true, busy); err != nil {
+	if _, err := c.PrepareMaintenanceWithDrain(context.Background(), true, busy, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.AcquireActive("worker", 1); !errors.Is(err, ErrMaintenanceBusy) {
@@ -41,7 +41,7 @@ func TestOwnerMaintenanceAdmissionCancellationBusyAndExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
-	if _, err := c.PrepareMaintenance(context.Background(), false, nil); err != nil {
+	if _, err := c.PrepareMaintenanceWithDrain(context.Background(), false, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(OwnerMaintenanceLease)
@@ -120,7 +120,7 @@ func TestRestartedCandidateAdmitsWorkButKeepsCommitFence(t *testing.T) {
 	if _, err := previous.Activate(activateFor(old)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := previous.PrepareMaintenance(context.Background(), false, nil); err != nil {
+	if _, err := previous.PrepareMaintenanceWithDrain(context.Background(), false, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	committed := false

@@ -103,7 +103,7 @@ func TestNetworkRecoveryAutomaticFallbackReference(t *testing.T) {
 func testAutomaticRecoveryReference(t *testing.T, reference string) {
 	t.Helper()
 	clock := newFakeClock()
-	replacer := &scriptedReplacer{results: []error{syscall.EIO, syscall.EIO}, ready: map[uint64]ReplacementResult{1: readyResult(identity(), 1, 11)}}
+	replacer := &scriptedReplacer{results: []error{syscall.EIO, syscall.EIO}, ready: map[uint64]ReplacementResult{1: readyResult(identity(), 1)}}
 	controller := newControllerForTest(t, clock, replacer)
 	recorder := diagnostics.NewMemoryRecorder()
 	ctx := diagnostics.WithRecorder(supportref.WithContext(context.Background(), reference), recorder)

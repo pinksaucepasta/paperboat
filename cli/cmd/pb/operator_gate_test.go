@@ -33,7 +33,7 @@ func gate(args ...string) error { return enforceOperatorGate(args) }
 func TestOperatorGateNeverAppliesToServiceCommandLines(t *testing.T) {
 	root := newRootCommand()
 	for _, args := range [][]string{
-		{"daemon", "__runtime-host"}, {"daemon", "__host"}, {"daemon", "__sessions"}, {"daemon", "__userdir"},
+		{"daemon", "__host"}, {"daemon", "__sessions"}, {"daemon", "__userdir"},
 		{"daemon", "__runtime-bootstrap"}, {"daemon", "__query-console-mode"}, {"daemon", "__windows-sshd-service"},
 		{"__runtime-service"}, {"__ssh-proxy"}, {"__ssh-certificate"},
 	} {

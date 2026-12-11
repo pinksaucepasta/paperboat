@@ -20,19 +20,19 @@ func TestOwnerStopAndStartFlipThePersistedFlagOnceAndSignalAfterTheAnswer(t *tes
 	client := testSocketClient(t, config)
 	ctx := context.Background()
 
-	if stopped, err := ControlOwner(ctx, client, OwnerState); err != nil || stopped {
+	if stopped, err := controlOwner(ctx, client, OwnerState); err != nil || stopped {
 		t.Fatalf("fresh state = %v, %v; want serving", stopped, err)
 	}
 	// The serving hostd answers "serving" until it exits; the flag is what the restarted hostd reads.
-	if stopped, err := ControlOwner(ctx, client, OwnerStop); err != nil || stopped || !OwnerStoppedAt(path) {
+	if stopped, err := controlOwner(ctx, client, OwnerStop); err != nil || stopped || !OwnerStoppedAt(path) {
 		t.Fatalf("stop = %v, %v (flag %v)", stopped, err, OwnerStoppedAt(path))
 	}
 	expectChanged(t, changed)
-	if _, err := ControlOwner(ctx, client, OwnerStop); err != nil {
+	if _, err := controlOwner(ctx, client, OwnerStop); err != nil {
 		t.Fatal(err)
 	}
 	expectNoChange(t, changed) // repeated stop: hostd must not restart again
-	if stopped, err := ControlOwner(ctx, client, OwnerStart); err != nil || stopped || OwnerStoppedAt(path) {
+	if stopped, err := controlOwner(ctx, client, OwnerStart); err != nil || stopped || OwnerStoppedAt(path) {
 		t.Fatalf("start = %v, %v (flag %v)", stopped, err, OwnerStoppedAt(path))
 	}
 	expectChanged(t, changed)
@@ -65,7 +65,7 @@ func TestAnotherLocalUserCannotStopOrStartTheMachine(t *testing.T) {
 	_, cancel, done := startSocketServer(t, config)
 	defer stopSocketServer(t, cancel, done)
 	client := testSocketClient(t, config)
-	if _, err := ControlOwner(context.Background(), client, OwnerStop); err == nil {
+	if _, err := controlOwner(context.Background(), client, OwnerStop); err == nil {
 		t.Fatal("another user's owner_stop succeeded")
 	}
 	if OwnerStoppedAt(path) {
@@ -74,7 +74,7 @@ func TestAnotherLocalUserCannotStopOrStartTheMachine(t *testing.T) {
 	if _, err := owner(config).set(true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ControlOwner(context.Background(), client, OwnerStart); err == nil || !OwnerStoppedAt(path) {
+	if _, err := controlOwner(context.Background(), client, OwnerStart); err == nil || !OwnerStoppedAt(path) {
 		t.Fatalf("another user's owner_start: err=%v, still stopped=%v", err, OwnerStoppedAt(path))
 	}
 }
@@ -91,7 +91,7 @@ func TestOwnerOperationsWithoutTheInstallationTokenAreRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ControlOwner(context.Background(), client, OwnerStop); err == nil || OwnerStoppedAt(path) {
+	if _, err := controlOwner(context.Background(), client, OwnerStop); err == nil || OwnerStoppedAt(path) {
 		t.Fatalf("owner_stop with a wrong token: err=%v flag=%v", err, OwnerStoppedAt(path))
 	}
 }
@@ -114,4 +114,19 @@ func expectNoChange(t *testing.T, changed <-chan struct{}) {
 		t.Fatal("unchanged owner state signalled a restart")
 	case <-time.After(50 * time.Millisecond):
 	}
+}
+
+// controlOwner is the test-side client for owner operations over the live ControlWorker path.
+func controlOwner(ctx context.Context, client WorkerControlClient, operation string) (bool, error) {
+	if !isOwnerOperation(operation) {
+		return false, ErrInvalidFrame
+	}
+	response, err := ControlWorker(ctx, client, WorkerControlRequest{Operation: operation})
+	if err != nil {
+		return false, err
+	}
+	if response.OwnerStopped == nil {
+		return false, ErrInvalidFrame
+	}
+	return *response.OwnerStopped, nil
 }

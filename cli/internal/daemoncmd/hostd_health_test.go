@@ -38,9 +38,6 @@ func TestProbeHostdTellsNotRunningFromNotAnswering(t *testing.T) {
 		if got := probeHostd(t.Context(), test.target, 10*time.Millisecond, time.Millisecond); got != test.want {
 			t.Errorf("%s: %+v, want %+v", test.name, got, test.want)
 		}
-		if test.want.Down() != (test.want.Installed && !test.want.Answering) {
-			t.Errorf("%s: Down() = %v", test.name, test.want.Down())
-		}
 	}
 }
 

@@ -12,10 +12,6 @@ import (
 	"syscall"
 )
 
-// ErrLegacyCarrierRunning is a refusal to perform the first independent
-// carrier transition while the installation still runs an embedded peer.
-var ErrLegacyCarrierRunning = errors.New("This first update requires the existing Paperboat runtime to be stopped. Finish active sessions and SSH connections before stopping the native service, then retry.")
-
 // ErrNoPendingInstallation is a rollback that found no installation journal: the install already committed (a bound
 // install commits inside install-supplied), so there is nothing to undo.
 var ErrNoPendingInstallation = errors.New("the installation already committed, so there is nothing to roll back")

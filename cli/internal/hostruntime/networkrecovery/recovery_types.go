@@ -91,17 +91,15 @@ func (r ReplacementRequest) Validate() error {
 }
 
 // ReplacementResult is returned only after the new carrier has passed
-// authenticated readiness. CarrierGeneration is the carrier/config generation
-// and is kept separate from NetworkGeneration.
+// authenticated readiness. NetworkGeneration is kept separate from Identity.
 type ReplacementResult struct {
 	Identity          Identity
 	NetworkGeneration uint64
-	CarrierGeneration uint64
 	Ready             bool
 }
 
 func (r ReplacementResult) Validate() error {
-	if err := r.Identity.Validate(); err != nil || r.NetworkGeneration == 0 || r.CarrierGeneration == 0 {
+	if err := r.Identity.Validate(); err != nil || r.NetworkGeneration == 0 {
 		return ErrInvalidConfiguration
 	}
 	if !r.Ready {

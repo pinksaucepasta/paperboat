@@ -10,14 +10,10 @@ import (
 	"testing"
 )
 
-// Nothing on Windows says the machine runtime is ready before hostd has its credential: `pb daemon run` refuses
-// (paperboatd's service runs the runtime), and the host child's hostd refuses without its 32-byte capability token
-// before it writes "pb daemon hostd ready".
+// Nothing on Windows says the machine runtime is ready before hostd has its credential: the host child's
+// hostd refuses without its 32-byte capability token before it writes "pb daemon hostd ready".
 func TestProductionRunDoesNotClaimReadinessWithoutHostdCredentials(t *testing.T) {
 	var output bytes.Buffer
-	if err := runProduction(context.Background(), &output); err == nil || output.Len() != 0 {
-		t.Fatalf("pb daemon run: err=%v output=%q, want a refusal that claims nothing", err, output.String())
-	}
 	config := HostChildHostd{
 		Socket:     `\\.\pipe\PaperboatHostd-test-no-credentials`,
 		StateDir:   filepath.Join(t.TempDir(), "hostd"),
