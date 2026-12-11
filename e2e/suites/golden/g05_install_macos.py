@@ -1,5 +1,6 @@
 """G-05: install on a GUI-session Mac, set it up, and launchd runs a healthy daemon."""
 import re
+import shlex
 
 from e2e.core import platforms as P
 from e2e.core.meta import golden
@@ -18,6 +19,81 @@ SIGN_IN_MODES = ('for b in "$HOME/Library/Application Support/paperboat" "$HOME/
                  'd="$b/credentials/secrets"; ls "$d"/*.secret >/dev/null 2>&1 || continue; '
                  'stat -f %Lp "$d" "$d"/*.secret | sort -u; exit 0; done; exit 4')
 
+# --- crafted /etc/pf.conf cases: darwinValidatePolicy refusals, darwinInstallHook, darwinEnsureRdrHook ---
+# The guard reads the live kernel ruleset through /sbin/pfctl (protection_darwin.go), so each case writes a
+# real crafted pf.conf on this throwaway Mac and loads it. Every crafted text is the stock snapshot with
+# exactly one line changed; it is parse-checked with `pfctl -n` before anything loads it, and the snapshot
+# is restored byte-for-byte (and reloaded) by a cleanup registered before the first craft.
+PF_CONF = '/etc/pf.conf'
+GUARD_FAILURE_FILE = '/Library/Application Support/Paperboat/machineguard-control/start-failure.txt'
+
+
+def crafted_pf(original, kind):
+    """The stock pf.conf with exactly the one change `kind` names; a missing line to change is a row bug.
+
+    In the file the anchor lines carry no `all` (pfctl prints them with one), so either form is dropped."""
+    if kind == 'skip-lo0':
+        return 'set skip on lo0\n' + original
+    drop = {'anchorless': 'anchor "com.apple/*"', 'no-rdr': 'rdr-anchor "com.apple/*"'}[kind]
+    lines = original.splitlines()
+    kept = [line for line in lines if ' '.join(line.split()) not in (drop, drop + ' all')]
+    if len(kept) == len(lines):
+        raise ValueError(f'{PF_CONF} has no {drop!r} line for the {kind!r} craft')
+    return '\n'.join(kept) + '\n'
+
+
+def first_filter_anchor(rules):
+    """The first root filter rule `pfctl -sr` prints beyond scrub rules (darwinInsertHook puts its anchor there)."""
+    for line in rules.splitlines():
+        text = ' '.join(line.split())
+        if text and not text.startswith('scrub'):
+            return text
+    return ''
+
+
+def guard_anchor_name(anchors):
+    """The guard's full anchor name from `pfctl -a com.apple -s Anchors` child names ('' when absent)."""
+    for line in anchors.splitlines():
+        name = line.strip()
+        if 'paperboat' in name.lower():
+            return name if name.startswith('com.apple/') else 'com.apple/' + name
+    return ''
+
+
+def has_rule(text, rule):
+    return any(' '.join(line.split()) == rule for line in text.splitlines())
+
+
+def _pfctl(device, *args, timeout=60):
+    return device.sh('sudo -n /sbin/pfctl ' + ' '.join(args), timeout=timeout)
+
+
+def _pfctl_text(device, *args):
+    result = _pfctl(device, *args)
+    return result.stdout if result.code == 0 else ''
+
+
+def _restart_service(device):
+    # While the guard refuses to start, `pb service restart` may not answer cleanly; the waits judge.
+    device.pb('service', 'restart', timeout=180)
+
+
+def _guard_failure(device):
+    result = device.sh(f'cat {shlex.quote(GUARD_FAILURE_FILE)}', timeout=30)
+    return result.stdout.strip() if result.code == 0 else ''
+
+
+def _load_crafted(t, device, original, kind):
+    """Parse-check, install and load the crafted pf.conf; return the sha256 of the loaded file."""
+    path = f'{device.workdir}/pf.conf.{kind}'
+    device.write(path, crafted_pf(original, kind).encode())
+    checked = _pfctl(device, '-nf', shlex.quote(path))
+    t.equal(checked.code, 0, f'pfctl -n accepts the crafted {kind} pf.conf ({(checked.stdout + checked.stderr)[-500:]})')
+    device.sh(f'sudo -n cp {shlex.quote(path)} {PF_CONF}', timeout=60).ok()
+    loaded = _pfctl(device, '-f', PF_CONF, timeout=120)
+    t.equal(loaded.code, 0, f'pfctl loads the crafted {kind} pf.conf ({(loaded.stdout + loaded.stderr)[-500:]})')
+    return device.sha256(PF_CONF)
+
 
 @golden('G-05', title='macOS: install, pb setup, launchd agent, stored sign-in, doctor clean', platforms=(P.MACOS,),
         asserts=['pb install places pb and reports the build under test',
@@ -27,9 +103,15 @@ SIGN_IN_MODES = ('for b in "$HOME/Library/Application Support/paperboat" "$HOME/
                  'pb doctor is healthy with every check passing', 'the account sees the machine Online',
                  'one pb per computer (F23-01): the operator and root use it; a second OS user without administrator rights '
                  'is refused with who to ask, with no second install, enrollment or machine record, no hang or crash',
-                 'pb daemon start brings a stopped daemon back Online with its host child running, and run again says it already runs and leaves the same host child process'],
-        timeout=1500, needs=['account', 'devices:1'],
-        breaks={'service-stopped': 'the daemon service is stopped after setup'})
+                 'pb daemon start brings a stopped daemon back Online with its host child running, and run again says it already runs and leaves the same host child process',
+                 'a crafted /etc/pf.conf that skips lo0 is refused: the guard start failure (and pb doctor) names the skip, '
+                 'the live root rules gain no Paperboat anchor, and the stock pf.conf is restored byte-for-byte afterwards',
+                 'an anchorless pf.conf (the Apple anchor line removed) gets the Paperboat anchor hooked first in the live '
+                 'root rules, the file itself untouched, and a further service restart leaves those rules unchanged',
+                 'a pf.conf with no rdr-anchor gets the Paperboat rdr-anchor appended to the live translation rules'],
+        timeout=2100, needs=['account', 'devices:1'],
+        breaks={'service-stopped': 'the daemon service is stopped after setup',
+                'pf-not-crafted': 'the crafted pf.conf files are never written or loaded, so the stock ruleset needs no hook and no refusal happens'})
 def run(t):
     account = t.account()
     device = t.device('machine')
@@ -88,3 +170,86 @@ def run(t):
 
     with t.step('pb daemon start starts the stopped daemon, and a second one changes nothing'):
         daemon_start.check(t, account, device, device.name)
+
+    # --- crafted pf.conf: the guard re-applies its policy on every service restart (Serve's applyRules) ---
+    with t.step('snapshot the stock pf.conf'):
+        snapshot = f'{device.workdir}/pf.conf.stock'
+        device.sh(f'sudo -n cp {PF_CONF} {shlex.quote(snapshot)}', timeout=60).ok()
+        stock_sha = device.sha256(PF_CONF)
+        t.equal(device.sha256(snapshot), stock_sha, 'the pf.conf snapshot matches the stock file')
+        original = device.sh(f'cat {PF_CONF}', timeout=60).ok().stdout
+        t.note('pf_conf_sha256', stock_sha)
+
+        def restore_pf():
+            device.sh(f'sudo -n cp {shlex.quote(snapshot)} {PF_CONF}', timeout=60).ok()
+            restored = device.sha256(PF_CONF)
+            if restored != stock_sha:
+                raise RuntimeError(f'restored {PF_CONF} sha256 {restored} != snapshot {stock_sha}')
+            _pfctl(device, '-f', PF_CONF, timeout=120).ok()
+            _restart_service(device)
+            lifecycle.clean_doctor(t, device, 'pb doctor after restoring pf.conf', timeout=300)
+
+        # registered before the first craft: every exit path restores the stock file byte-for-byte
+        t.cleanup(restore_pf, 'restore /etc/pf.conf byte-for-byte, reload PF, restart into a clean doctor')
+        anchor = guard_anchor_name(_pfctl_text(device, '-a', 'com.apple', '-s', 'Anchors'))
+        t.check(anchor, 'no Paperboat anchor among the com.apple children')
+        t.note('pf_guard_anchor', anchor)
+
+    with t.step('a pf.conf that skips lo0 is refused by name', independent=True):
+        if not t.broken('pf-not-crafted'):
+            _load_crafted(t, device, original, 'skip-lo0')
+        _restart_service(device)
+
+        def refused():
+            text = _guard_failure(device)
+            assert 'skip on lo0' in text, f'guard start failure says {text!r}'
+            return True
+
+        t.wait_until(refused, 120, 'the guard start failure names the lo0 skip', interval=5)
+        interfaces = _pfctl(device, '-v', '-s', 'Interfaces', '-i', 'lo0').ok().stdout
+        t.check('(skip)' in interfaces, f'pf does not skip lo0 as loaded: {interfaces!r}')
+
+        def doctor_names():
+            try:
+                report, _ = lifecycle.doctor(device, timeout=60)
+                check = next((c for c in report.get('checks', []) if c.get('code') == 'machine_guard_version'), {})
+                summary = check.get('summary', '')
+            except Exception as problem:  # doctor itself unreachable while the guard retries: keep waiting
+                raise AssertionError(str(problem))
+            assert 'skip on lo0' in summary, f'machine_guard_version says {summary!r}'
+            return True
+
+        t.wait_until(doctor_names, 120, 'pb doctor names the lo0 skip refusal', interval=5)
+        rules = _pfctl(device, '-sr').ok().stdout
+        t.check(f'anchor "{anchor}" all' not in rules, 'the refused apply put the guard anchor in the live root rules anyway')
+
+    with t.step('an anchorless pf.conf gets the guard anchor hooked first', independent=True):
+        crafted_sha = _load_crafted(t, device, original, 'anchorless') if not t.broken('pf-not-crafted') else None
+        _restart_service(device)
+
+        def hooked():
+            first = first_filter_anchor(_pfctl_text(device, '-sr'))
+            assert first == f'anchor "{anchor}" all', f'first root rule is {first!r}'
+            return True
+
+        t.wait_until(hooked, 180, 'the guard anchor first in the live root rules', interval=5)
+        if crafted_sha is not None:
+            t.equal(device.sha256(PF_CONF), crafted_sha, 'the anchorless pf.conf file the product left untouched')
+        t.wait_until(lambda: not _guard_failure(device), 60, 'the guard start failure cleared', interval=5)
+        before = _pfctl_text(device, '-sr')
+        _restart_service(device)
+        lifecycle.clean_doctor(t, device, 'pb doctor after the hooked restart', timeout=300)
+        t.equal(_pfctl_text(device, '-sr'), before, 'the live root rules across a restart with the hook already in')
+
+    with t.step('a pf.conf with no rdr-anchor gets the guard rdr anchor', independent=True):
+        if not t.broken('pf-not-crafted'):
+            _load_crafted(t, device, original, 'no-rdr')
+        _restart_service(device)
+
+        def routed():
+            nat = _pfctl_text(device, '-s', 'nat')
+            assert has_rule(nat, f'rdr-anchor "{anchor}" all'), f'translation rules: {nat[:300]!r}'
+            return True
+
+        t.wait_until(routed, 180, 'the guard rdr-anchor in the live translation rules', interval=5)
+        t.wait_until(lambda: not _guard_failure(device), 60, 'the guard start failure cleared', interval=5)
