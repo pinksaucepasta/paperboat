@@ -777,6 +777,9 @@ func (p *unixPlatform) containerMode() bool { return p.container }
 
 // started runs the container's sshd and hands over the container's enrollment credential.
 func (p *unixPlatform) started(ctx context.Context, record statedir.Install) []byte {
+	if isDarwin {
+		go keepDaemonLogBounded(ctx, filepath.Join(statedir.RootDir(), "paperboatd.log")) // the plist's StandardOutPath
+	}
 	p.hostEnv = startContainerSSHD(ctx, p.container, p.stderr)
 	if !p.container {
 		return nil

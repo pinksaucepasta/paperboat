@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package localdaemon
+package hostruntimecmd
 
 import (
 	"os"
@@ -57,5 +57,31 @@ func TestDaemonLogMovesAsideAtItsLimitAndWritingContinuesInAFreshFile(t *testing
 	}
 	if body, _ := os.ReadFile(path + ".1"); !strings.HasPrefix(string(body), "old\n") {
 		t.Fatal("rotated a log the fd does not write to")
+	}
+}
+
+// At the real limit: writing past 4 MiB moves the log to .1 and the active file starts again under the limit.
+func TestDaemonLogStaysUnderItsLimit(t *testing.T) {
+	path := filepath.Join(shorttemp.Dir(t), "paperboatd.log")
+	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if _, err := out.Write(make([]byte, daemonLogLimit+1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := rotateDaemonLog(path, daemonLogLimit, int(out.Fd())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := out.WriteString("after\n"); err != nil {
+		t.Fatal(err)
+	}
+	active, err := os.Stat(path)
+	if err != nil || active.Size() >= daemonLogLimit {
+		t.Fatalf("active log after rotation: %v, %v", active, err)
+	}
+	if rotated, err := os.Stat(path + ".1"); err != nil || rotated.Size() != daemonLogLimit+1 {
+		t.Fatalf("rotated log: %v, %v", rotated, err)
 	}
 }

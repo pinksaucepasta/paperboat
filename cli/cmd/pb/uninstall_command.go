@@ -24,7 +24,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
-	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
@@ -393,12 +392,6 @@ func pruneEmptyParent(dir string) {
 func userPaperboatRemovalPaths(command *cobra.Command) ([]string, error) {
 	var result error
 	var paths []string
-	if home, err := os.UserHomeDir(); err == nil {
-		// macOS: the daemon's log folder (launchd creates the file in it) is outside every XDG directory.
-		paths = append(paths, filepath.Dir(service.DaemonLogPath(home)))
-	} else {
-		result = errors.Join(result, err)
-	}
 	configPath, _ := command.Flags().GetString("config")
 	if configPath != "" {
 		// Root (an elevated administrator) never deletes a directory named in a config file the login user writes.
