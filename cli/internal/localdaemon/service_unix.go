@@ -24,8 +24,6 @@ type serviceConfig struct {
 	Root        string
 	Home        string
 	Executable  string
-	ConfigPath  string
-	ServerURL   string
 	Username    string
 	Group       string
 	UID         int
@@ -134,16 +132,10 @@ func currentUserServiceConfig(executable string) (serviceConfig, error) {
 }
 
 func serviceDefinition(config serviceConfig) (hostservice.Config, error) {
-	if !filepath.IsAbs(config.Home) || !filepath.IsAbs(config.Executable) || config.Username == "" || config.Group == "" || config.UID < 0 || config.Runner == nil || config.ConfigPath != "" && !filepath.IsAbs(config.ConfigPath) {
+	if !filepath.IsAbs(config.Home) || !filepath.IsAbs(config.Executable) || config.Username == "" || config.Group == "" || config.UID < 0 || config.Runner == nil {
 		return hostservice.Config{}, ErrInvalidInventoryConfig
 	}
 	arguments := []string{"daemon"}
-	if config.ConfigPath != "" {
-		arguments = append(arguments, "--config", filepath.Clean(config.ConfigPath))
-	}
-	if strings.TrimSpace(config.ServerURL) != "" {
-		arguments = append(arguments, "--server", strings.TrimSpace(config.ServerURL))
-	}
 	var controller hostservice.Controller
 	switch config.Platform {
 	case "darwin":
