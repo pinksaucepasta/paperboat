@@ -48,6 +48,7 @@ From the controller (the host that owns the runner board and the pool SSH aliase
     python3 -m e2e run --tests G-12 --platforms linux --copies 3 --jobs 8
     python3 -m e2e run --tests G-12 --platforms linux --copies 1 --break G-12:daemon-stopped   # must FAIL
     python3 -m e2e report ~/e2e-runs/<run id>
+    python3 -m e2e rerun <run id>             # the cells that did not pass, again, as attempt 2, 3, ... of the same run
     python3 -m unittest discover -s e2e/selftests -t .      # harness self-tests, no devices
 
 Standard library only; no pip install. The controller only orchestrates over SSH: builds, browsers and pb all
@@ -86,10 +87,24 @@ Every cell ends as exactly one of:
 - **PASS** every assertion held.
 - **FAIL** the product did not do what the row says. An unexplained exception in the test phase is FAIL.
 - **SETUP-FAIL** the cell never got a fair chance: anything raised inside `t.setup(...)` (claiming runners,
-  install-as-fixture, sign-up) or an explicit `SetupError`. A FAIL with no recorded step failure is SETUP-FAIL when one of
-  its claimed runners is provably gone: it does not answer over ssh, and the runner board shows it down or DEAD or its
-  lease is past (`runner_gone` in result.json; the original failure stays in the reason). A recorded step failure
-  stays FAIL; the runner loss is only noted in `runner_gone`.
+  install-as-fixture, sign-up) or an explicit `SetupError`. A FAIL caused by something other than a failed
+  assertion (no recorded step failure, and the body did not end in a `CheckFailed`: an ssh error, a crash) is SETUP-FAIL
+  when one of its claimed runners is provably gone: it does not answer over ssh, and the runner board shows it down or DEAD
+  or its lease is past (`runner_gone` in result.json; the original failure stays in the reason). A failed assertion,
+  recorded or not, stays FAIL; the runner loss is only noted in `runner_gone` (`context.blame_lost_runner`, the one owner,
+  used by cells and rows). A `t.wait_until` that times out is a failed assertion too.
+
+**Reruns never replace a result.** `e2e rerun <run id|dir>` runs every cell of that run that did not pass (a group cell's rows
+as plain cells; sabotage runs are refused) against the build the run tested, under the same run id and the same copy numbers.
+Attempt 1 is the cell's directory; attempt N is `<test>/<platform>/<copy>/attempt-N/`, with its own `transcript.log`,
+`process.log`, `result.json` and `evidence/`. `process.log` and `transcript.log` are only appended to, and a second `run` into
+a directory that holds a run is refused. `attempts.json` lists every attempt; `results.json` has one record per cell, with
+`attempts` when it ran more than once, and `report.md` lists every attempt of those cells. The cell's verdict
+(`verdict.settled`): a FAIL in any attempt stays FAIL (the failing attempt's reason and evidence stand for the cell); only a
+SETUP-FAIL is cleared by a later PASS. A group cell's own record (`CELL-...`, fixture and cleanup) is not run: once any of its rows
+ran again it gets one more attempt, the worst of its rows' settled verdicts, so it is PASS when every row passes, FAIL when
+any row fails, SETUP-FAIL while a row still is; a FAIL of the record itself stays. A cell that never started does not exist
+in the record, so a rerun cannot clear it: start it with `e2e run`.
 
 A runner is claimed only with enough lease left: `900 + min(timeout, 1.5 x p95) + 600` seconds, p95 being the measured
 time PASS cells of the test held runners (`fixtures/durations.json`; without data the timeout takes its place).

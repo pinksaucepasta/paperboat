@@ -27,7 +27,7 @@ import traceback
 
 from e2e.core import meta, plan, platforms as P, verdict as V
 from e2e.core.cell import CellTimeout, _watchdog
-from e2e.core.context import T
+from e2e.core.context import T, blame_lost_runner
 from e2e.fixtures import durations
 
 HEAL_SECONDS = 150  # a machine a row left stopped has this long to be online again
@@ -325,14 +325,7 @@ def run_row(shared, alarm, test, directory, run_id, copy, broken):
                            'sabotage': row._broken, 'step': row.steps[0] if row.steps else '', 'reason': reason,
                            'failed_steps': row.failed_steps, 'group': f'{base.test.id}/{base.platform}/{copy}'}
     row.write(record, False)
-    why = base.lost_runner(failed_at) if outcome == V.FAIL else None
-    if why:
-        why = base.redact(why)
-        if record['failed_steps']:  # a recorded step failure stays FAIL; the runner loss is only noted
-            record['runner_gone'] = why
-        else:
-            record.update(verdict=V.SETUP_FAIL, runner_gone=why,
-                          reason=f'runner gone: {why}. The failure the row had: {record["reason"]}')
+    blame_lost_runner(base, record, failed_at, error, 'row')
     if record['verdict'] != V.PASS:
         row.evidence()
     row.run_cleanups()
