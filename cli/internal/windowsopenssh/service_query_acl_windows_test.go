@@ -65,26 +65,27 @@ func TestServiceOwnerQueryACLPreservesExistingRights(t *testing.T) {
 	}
 }
 
-// The managed SSH services belong to the installed owner: no other account is granted anything on them.
-func TestServiceQueryOwnerIsBoundToTheInstalledOwner(t *testing.T) {
-	previous := InstalledOwnerSID
-	t.Cleanup(func() { InstalledOwnerSID = previous })
-	const installed, other = "S-1-5-21-111-222-333-1001", "S-1-5-21-111-222-333-1002"
-	InstalledOwnerSID = func() (string, error) { return installed, nil }
-	if _, err := validatedServiceQueryOwner(ServiceName, installed); err != nil {
-		t.Fatalf("%s refused the installed owner: %v", ServiceName, err)
+// 2026.12.11.0: every fresh Windows install failed openssh_service_ownership_conflict, because the owner check
+// asked a reader that only a deleted init() registered. The check now stands on what the caller passes: the login
+// user on PaperboatSshd is accepted, any other service or a malformed SID is refused.
+func TestServiceQueryOwnerNeedsNoRegisteredReader(t *testing.T) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := validatedServiceQueryOwner(ServiceName, other); !errors.Is(err, ErrServiceOwnership) {
-		t.Fatalf("%s accepted another account: %v", ServiceName, err)
+	owner := user.User.Sid.String()
+	if _, err := validatedServiceQueryOwner(ServiceName, owner); err != nil {
+		t.Fatalf("%s refused its own owner %s: %v", ServiceName, owner, err)
 	}
-	unreadable := errors.New("record unreadable")
-	InstalledOwnerSID = func() (string, error) { return "", unreadable }
-	if _, err := validatedServiceQueryOwner(ServiceName, installed); !errors.Is(err, unreadable) {
-		t.Fatalf("unprovable installation record error = %v", err)
+	for _, name := range []string{"sshd", "OpenSSHd", ServiceName + "-other", ""} {
+		if _, err := validatedServiceQueryOwner(name, owner); !errors.Is(err, ErrServiceOwnership) {
+			t.Fatalf("foreign service %q accepted: %v", name, err)
+		}
 	}
-	InstalledOwnerSID = nil
-	if _, err := validatedServiceQueryOwner(ServiceName, installed); !errors.Is(err, ErrServiceOwnership) {
-		t.Fatalf("no record reader error = %v", err)
+	for _, sid := range []string{"", "alice", "S-1-5-21-x"} {
+		if _, err := validatedServiceQueryOwner(ServiceName, sid); !errors.Is(err, ErrInvalidConfig) {
+			t.Fatalf("owner %q accepted: %v", sid, err)
+		}
 	}
 }
 
