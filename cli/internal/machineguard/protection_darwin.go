@@ -150,7 +150,11 @@ func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) er
 			return darwinStep("enable PF", errors.New("PF enable reference was not returned"))
 		}
 		if err = darwinWrite(filepath.Join(cfg.StateDir, "pf-enable-token"), []byte(token), 0600); err != nil {
-			return darwinStep("record the PF enable reference", err)
+			// The token comes from -E, so it cannot be written first: release it now, or retire never can (-X).
+			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			_, releaseErr := darwinRun(releaseCtx, "", "/sbin/pfctl", "-X", token)
+			cancel()
+			return darwinStep("record the PF enable reference", errors.Join(err, releaseErr))
 		}
 	}
 	active := map[string]bool{}
