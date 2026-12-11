@@ -218,9 +218,11 @@ func darwinWrite(path string, data []byte, mode os.FileMode) error {
 // closes (L9 D1): no rule ever names a port whose guard socket is gone.
 var closeAfterRules = true
 
-// FailClosed loads the anchor with only the block lines for the loopback prefixes (no rdr, no pass). paperboatd
-// calls it before any guard socket is bound, after every orderly stop, and right before it execs itself in place
-// for an update or rollback (L9 D1). The anchor is never left empty: the lo0 aliases stay, and an empty anchor would
+// FailClosed loads the anchor with only the block lines for the loopback prefixes (no rdr, no pass) and retires the
+// machine aliases left with their PF states (darwinRetireLocked). RunInProcess calls it (as failClosed) before any
+// guard socket is bound and after every stop, and paperboatd right before it execs itself in place for an update or
+// rollback (L9 D1). An ordinary stop has already retired every alias and its states by then (closeOwned keeps no
+// lease on macOS). The anchor is never left empty: the lo0 aliases stay, and an empty anchor would
 // let 127.100.x.y:P reach any user's wildcard listener on P.
 func FailClosed(ctx context.Context) error {
 	return applyPolicy(ctx, Config{StateDir: DefaultStateDir, LoopbackCIDR: machineloopback.DefaultCIDR}, nil)
