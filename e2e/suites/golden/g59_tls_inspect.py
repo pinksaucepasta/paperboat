@@ -85,7 +85,7 @@ def stage_rig(device):
     for name in RIG_FILES:
         path = RIG_DIR / name
         if not path.is_file():
-            raise V.SetupError(f'missing {path}: merge batch/l10-tls-inspect-rig first')
+            raise V.SetupError(f'missing {path}: the TLS rig lives in-tree at tools/tls-inspect/ in this checkout')
         sources[name] = path.read_bytes()
     directory = device.path(device.workdir, 'tls-inspect')
     if device.is_windows:
