@@ -27,7 +27,7 @@ const (
 	defaultQueueDepth        = connectorprotocol.DataCarrierDefaultQueueDepth
 	defaultStreamWindow      = connectorprotocol.DataCarrierDefaultStreamWindow
 	defaultKeepAliveInterval = connectorprotocol.DataCarrierDefaultKeepAlive
-	defaultQUICIdleTimeout   = 10 * time.Second
+	defaultQUICIdleTimeout   = 30 * time.Second
 	defaultWriteLimit        = connectorprotocol.DataCarrierDefaultWriteLimit
 	defaultOpenLimit         = connectorprotocol.DataCarrierDefaultOpenLimit
 	defaultCloseLimit        = connectorprotocol.DataCarrierDefaultCloseLimit

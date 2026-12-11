@@ -88,7 +88,7 @@ func endpointUDPBlackhole(t *testing.T, target *net.UDPAddr) (*atomic.Bool, stri
 	return dropped, front.LocalAddr().String()
 }
 
-// The production carrier is HTTP/3 CONNECT; its edge side must also find a silent path within 15 s
+// The production carrier is HTTP/3 CONNECT; its edge side must also find a silent path within its idle timeout
 // when the machine advertises a long idle timeout and sends no keepalives of its own.
 func TestHTTPServiceHTTP3CarrierDetectsABlackholedPath(t *testing.T) {
 	clientTLS, serverTLS, _ := testEndpointCertificates(t)
@@ -129,17 +129,18 @@ func TestHTTPServiceHTTP3CarrierDetectsABlackholedPath(t *testing.T) {
 	requireDetectsBlackhole(t, carrier.Done())
 }
 
-// The default configuration is the production one: 10 s idle with a keepalive at half of it (idle plus keepalive stays
-// within 15 s); an injected idle timeout moves both, and a shorter keepalive interval still wins.
+// The default configuration is the production one: 30 s idle with a keepalive at a sixth of it, the same as the
+// machine's side (connector quicMaxIdleTimeout), so a host or path stall under 30 s keeps every stream; an injected idle
+// timeout moves both, and a shorter keepalive interval still wins.
 func TestEndpointQUICConfigDefaultsAreTheProductionLimits(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		keepAlive, idle  time.Duration
 		wantIdle, wantKA time.Duration
 	}{
-		{"zero idle is production", DefaultConfig().KeepAliveInterval, 0, 10 * time.Second, 5 * time.Second},
-		{"a short interval stays", time.Second, 0, 10 * time.Second, time.Second},
-		{"injected idle halves the keepalive", DefaultConfig().KeepAliveInterval, 4 * time.Second, 4 * time.Second, 2 * time.Second},
+		{"zero idle is production", DefaultConfig().KeepAliveInterval, 0, 30 * time.Second, 5 * time.Second},
+		{"a short interval stays", time.Second, 0, 30 * time.Second, time.Second},
+		{"injected idle moves the keepalive", DefaultConfig().KeepAliveInterval, 6 * time.Second, 6 * time.Second, time.Second},
 	} {
 		got := endpointQUICConfig(Config{KeepAliveInterval: tc.keepAlive, QUICIdleTimeout: tc.idle})
 		if got.MaxIdleTimeout != tc.wantIdle || got.KeepAlivePeriod != tc.wantKA {
@@ -156,8 +157,8 @@ func TestEndpointQUICConfigDefaultsAreTheProductionLimits(t *testing.T) {
 	}
 }
 
-// livenessIdleTimeout stands for the production 10 s idle timeout, so the tests of the 15 s liveness limit run in seconds.
-// The edge's own idle (and its keepalive at half of it) is far below the 2 minutes its peer advertises.
+// livenessIdleTimeout stands for the production 30 s idle timeout, so the liveness tests run in seconds.
+// The edge's own idle (and its keepalive at a sixth of it) is far below the 2 minutes its peer advertises.
 const livenessIdleTimeout = 4 * time.Second
 
 // requireAliveBeyondIdle: a live idle path carries only keepalives, and they must hold it past twice the idle timeout.

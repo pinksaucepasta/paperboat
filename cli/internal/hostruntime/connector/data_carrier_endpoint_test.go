@@ -561,8 +561,10 @@ func newUDPBlackhole(t *testing.T, target *net.UDPAddr) *udpBlackhole {
 // Audit T6: a QUIC carrier whose path goes silent closes after the QUIC idle timeout, kept short
 // by keepalives, instead of hanging its streams for minutes.
 func TestBlackholedQUICCarrierClosesAfterTheIdleTimeout(t *testing.T) {
-	if quicMaxIdleTimeout > 15*time.Second || quicKeepAlivePeriod*3 > quicMaxIdleTimeout {
-		t.Fatalf("QUIC liveness keepalive %s idle %s: a dead carrier must be found in 15 s with 3 keepalives", quicKeepAlivePeriod, quicMaxIdleTimeout)
+	// 30 s survives a short host or path stall (10 s dropped streams) and still ends a dead carrier in seconds; the edge
+	// (endpointQUICConfig) uses the same values, since the lower idle of the two peers applies.
+	if quicMaxIdleTimeout != 30*time.Second || quicKeepAlivePeriod != 5*time.Second {
+		t.Fatalf("QUIC liveness keepalive %s idle %s, want 5 s and 30 s", quicKeepAlivePeriod, quicMaxIdleTimeout)
 	}
 	defer func(keepAlive, idle time.Duration) { quicKeepAlivePeriod, quicMaxIdleTimeout = keepAlive, idle }(quicKeepAlivePeriod, quicMaxIdleTimeout)
 	quicKeepAlivePeriod, quicMaxIdleTimeout = 100*time.Millisecond, 600*time.Millisecond
