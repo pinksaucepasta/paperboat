@@ -9,7 +9,7 @@ drop is an nft output/input drop of tcp/udp port 53 on the machine itself, armed
 import shlex
 from urllib.parse import urlsplit
 
-from e2e.core import config, platforms as P
+from e2e.core import config, platforms as P, verdict as V
 from e2e.core.meta import golden
 from e2e.fixtures import netblock
 from e2e.suites.golden import common, lifecycle
@@ -50,7 +50,11 @@ def drop_dns(device):
 
 
 def lift_dns(device):
-    device.sh(netblock.as_root(_removal() + f'systemctl stop pbe2e-g60dns.timer 2>/dev/null; true'), timeout=60)
+    # _removal() ends in `exit 0`, so the timer stop is its own script, checked like the removal itself
+    device.sh(netblock.as_root(_removal()), timeout=60).ok()
+    device.sh(netblock.as_root(f'systemctl stop pbe2e-g60dns.timer 2>/dev/null; rm -f {SCRIPT}'), timeout=60).ok()
+    if device.sh(netblock.as_root(f'nft list table inet {TABLE}'), timeout=60).code == 0:
+        raise AssertionError(f'the DNS drop table inet {TABLE} is still on {device.label} after lifting it')
 
 
 def dns_dead(device, host):
@@ -75,13 +79,16 @@ def run(t):
     peer = t.machine(account, 'peer')
     api_host = urlsplit(config.api_url()).hostname
     api_addresses = netblock.resolve(subject, [api_host])  # before any block: DNS still works
+    # what a sabotage block may never take: ssh, gateway and the controller's way in (the API host itself is the target)
+    keep = {address: why for address, why in netblock.needed([subject], netblock.protected_names()).items()
+            if 'ssh' in why or 'gateway' in why or 'controller' in why}
 
     with t.step('baseline under working DNS: team list and ping warm the kept addresses'):
         common.pb_json(t, subject, 'team', 'list', '--json', timeout=120)
         subject.pb('ping', peer.name, '--timeout', '90s', timeout=180).ok()
 
-    drop_dns(subject)
     t.cleanup(lambda: lift_dns(subject), 'lift the DNS drop on the subject')
+    drop_dns(subject)
 
     with t.step('DNS port 53 dropped: a fresh lookup of the API host fails'):
         t.wait_until(lambda: dns_dead(subject, api_host), 60, 'API host lookup to fail under the drop', interval=2)
@@ -94,6 +101,9 @@ def run(t):
     with t.step('daemon restarted under the DNS drop: kept address carries API calls and ping', independent=True):
         if t.broken('kept-address-blocked'):
             # The kept address itself is unreachable: the step below must FAIL, not pass on a live lookup.
+            refused = [address for address in api_addresses if address in keep]
+            if refused:
+                raise V.SetupError(f'the kept API address {refused} is also {keep[refused[0]]}: the sabotage may not cut it')
             with netblock.blocked(t, subject, api_addresses, 'sabotage: the kept API address is blocked too', ttl=TTL):
                 subject.daemon_restart()
                 lifecycle.host_up(t, subject)
