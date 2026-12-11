@@ -161,8 +161,9 @@ func (r *freezableReader) Read(p []byte) (int, error) {
 
 // Close must not wait for a write stalled on flow control: it holds writeMu until the peer reads again.
 func TestHTTPServerLinkCloseFailsAStalledWrite(t *testing.T) {
+	var noQUIC context.Context // no QUIC connection under this link
 	writer := &stalledResponseWriter{header: http.Header{}, entered: make(chan struct{}), deadline: make(chan struct{})}
-	link := &httpServerLink{body: io.NopCloser(strings.NewReader("")), writer: writer, flush: writer, ctx: t.Context(), done: make(chan struct{}), end: quicend.NewLink(nil, nil)}
+	link := &httpServerLink{body: io.NopCloser(strings.NewReader("")), writer: writer, flush: writer, ctx: t.Context(), done: make(chan struct{}), end: quicend.NewLink(noQUIC, nil)}
 	wrote := make(chan error, 1)
 	go func() { _, err := link.Write([]byte("frame")); wrote <- err }()
 	<-writer.entered
