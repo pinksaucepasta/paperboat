@@ -313,7 +313,10 @@ func (WindowsController) Inspect(ctx context.Context, definitionPath string) (Na
 		return NativeControllerStatus{}, err
 	}
 	defer cancel()
-	_ = operationCtx
+	// SCM calls cannot be interrupted: the bound is checked before the first and after the last.
+	if err := operationCtx.Err(); err != nil {
+		return NativeControllerStatus{}, err
+	}
 	name, err := windowsServiceNameFromDefinitionPath(definitionPath)
 	if err != nil {
 		return NativeControllerStatus{}, err
@@ -352,6 +355,9 @@ func (WindowsController) Inspect(ctx context.Context, definitionPath string) (Na
 	if err != nil {
 		return NativeControllerStatus{}, err
 	}
+	if err := operationCtx.Err(); err != nil {
+		return NativeControllerStatus{}, err
+	}
 	running := status.State == svc.Running
 	return NativeControllerStatus{
 		Registered: true,
@@ -369,6 +375,11 @@ func (WindowsController) Enable(ctx context.Context, definitionPath string) (res
 		return err
 	}
 	defer cancel()
+	// SCM calls cannot be interrupted: the bound is checked before the first, before changing the registration and
+	// after the last.
+	if err := operationCtx.Err(); err != nil {
+		return err
+	}
 	definition, err := readWindowsServiceDefinition(definitionPath)
 	if err != nil {
 		return err
@@ -380,6 +391,12 @@ func (WindowsController) Enable(ctx context.Context, definitionPath string) (res
 	defer func() { resultErr = errors.Join(resultErr, manager.Disconnect()) }()
 	service, err := manager.OpenService(definition.Name)
 	existing := err == nil
+	if ctxErr := operationCtx.Err(); ctxErr != nil {
+		if existing {
+			_ = service.Close()
+		}
+		return ctxErr
+	}
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		service, err = manager.CreateService(definition.Name, definition.Executable, windowsServiceManagerConfig(definition), definition.Arguments...)
 		if err != nil {
@@ -414,8 +431,7 @@ func (WindowsController) Enable(ctx context.Context, definitionPath string) (res
 	if config.StartType != mgr.StartAutomatic || !windowsServiceConfigurationOwnsDefinition(config, definition) {
 		return ErrInvalidDefinition
 	}
-	_ = operationCtx // keeps all future SCM calls on the bounded operation context contract.
-	return nil
+	return operationCtx.Err()
 }
 
 // windowsServiceConfigForDefinition is the owned transition boundary used by

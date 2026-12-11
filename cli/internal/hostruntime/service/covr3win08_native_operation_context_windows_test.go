@@ -64,3 +64,17 @@ func TestCovR3Win08WindowsNativeOperationContextRefusesNilAndBounds(t *testing.T
 		t.Errorf("operation context after parent cancel: err=%v, want context.Canceled", childCtx.Err())
 	}
 }
+
+// Inspect and Enable honour their bounded context like Disable: a cancelled context reaches neither the declaration
+// nor the SCM and is reported as the cancellation.
+func TestCovR3Win08InspectAndEnableHonourCancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	path := `C:\ProgramData\Paperboat\services\PaperboatHostd.json`
+	if _, err := (WindowsController{}).Inspect(ctx, path); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Inspect with a cancelled context: err=%v, want context.Canceled", err)
+	}
+	if err := (WindowsController{}).Enable(ctx, path); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Enable with a cancelled context: err=%v, want context.Canceled", err)
+	}
+}
