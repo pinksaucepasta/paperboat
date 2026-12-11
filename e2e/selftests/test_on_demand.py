@@ -238,6 +238,13 @@ class SingleClaim(Scripts):
             claim, _ = pool.claim_prepared('macpool', 100, 'golden G-12 mac', lambda name: name, wait=600)
         claim.keep('test')
 
+    def test_a_failed_start_is_named_in_the_error_beside_the_other_reasons(self):
+        def fails(*a, **k):
+            raise V.SetupError('step "winpool.sh start 1 1": exit 1: boom')
+        with mock.patch.object(pool, 'start_runners', fails), self.assertRaisesRegex(
+                V.SetupError, r'free runners: step "winpool\.sh start 1 1"'):
+            pool.claim_prepared('winpool', 100, 'golden G-12 win', lambda name: name, wait=0)
+
     def test_unclaimed_started_runners_are_ended_when_the_claim_gives_up(self):
         ended = []
         with mock.patch.object(pool, 'start_runners', lambda *a, **k: ['winpool-5']), \

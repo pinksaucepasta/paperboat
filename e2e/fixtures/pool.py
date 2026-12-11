@@ -475,6 +475,8 @@ def end_runner(name, log=lambda text: None):
 
 def end_unclaimed(names, log=lambda text: None):
     """End those of `names` nobody holds: the claim that asked for them is over. A held one is its holder's to end."""
+    if not names:
+        return
     try:
         text = board()
     except V.SetupError as problem:
@@ -615,7 +617,7 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
             free_quietly(claim, log)
             raise
 
-    started, start_again = [], 0.0
+    started, start_again, free_why = [], 0.0, ''
     try:
         while True:
             for name in candidates(pool, need, rejected, log):
@@ -633,9 +635,9 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
                     started += start_runners(pool, 1, need, log)
                     asked = True
                 except V.SetupError as problem:
-                    last = str(problem)[:600]
+                    free_why = str(problem)[:600]
                     start_again = time.monotonic() + START_RETRY
-                    log(f'no free runner could be started: {last}')
+                    log(f'no free runner could be started: {free_why}')
             claim = on_demand.take() if on_demand and not asked and not reboot_only(pool) else None  # a paid VM does not survive a reboot
             if claim:
                 accepted, value = prepared(claim)
@@ -645,6 +647,7 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
                 spent = 'the cell\'s shared wait for runners is used up' if patience else f'none within {wait}s'
                 unlisted = ''.join(f'; {why}' for why in rejected.values() if why.endswith(UNLISTED) or 'refusing ' in why)
                 paid = f'; Blacksmith: {on_demand.why}' if on_demand and on_demand.why else ''
+                paid += f'; free runners: {free_why}' if free_why else ''
                 only = f' among {", ".join(sorted(among))}' if among is not None else ''
                 raise V.SetupError(f'no usable {pool} runner{only}: {spent} (need {need}s of lease); last: {last}; '
                                    f'rejected {len(rejected)}{unlisted}{paid}')
