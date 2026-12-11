@@ -59,11 +59,19 @@ class DeclaredNeed(unittest.TestCase):
     def whole_row(self, test, platform, budget):
         world = world_of(self)
         t = world.cell(test, platform)
+        # G-58 reads the operator-local release config before it claims anything; give it a fake file
+        release = world.directory / 'release.json'
+        release.write_text(json.dumps({
+            'regions': [{'name': 'europe', 'host': 'root@eu.example.test', 'vantage': 'europe'},
+                        {'name': 'us', 'host': 'root@us.example.test', 'vantage': 'us'}],
+            'vantages': [{'name': 'europe', 'host': 'root@eu-canary.example.test', 'check': 'x'},
+                         {'name': 'us', 'host': 'root@us-canary.example.test', 'check': 'x'}]}))
         # a row that places its hosts is told where they are; every claim stays inside the fake board
         placed = mock.patch.dict('os.environ', {
             'E2E_G32_EU_HOSTS': 'linuxpool-1,linuxpool-2', 'E2E_G32_US_HOSTS': 'linuxpool-3',
             'E2E_G32_EU_NODE': 'eu.node.example.test', 'E2E_G32_US_NODE': 'us.node.example.test',
             'E2E_G32_EU_REGION': 'eu', 'E2E_EGRESS_ECHO_URL': 'https://echo.example.test',
+            'E2E_RELEASE_CONFIG': str(release),
             # fixtures a pool host or CI runner has no smoke config for (oracle has it, which hid this)
             'E2E_GITHUB_CONFIG_REPO': 'owner/config.example.test',
             'E2E_GITHUB_OTHER_REPO': 'owner/other.example.test', 'E2E_GITHUB_FIXTURE_STATE': str(world.directory / 'state.json'), 'E2E_NETBLOCK_STATE': str(world.directory / 'netblocks')})
