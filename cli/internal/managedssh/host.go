@@ -359,6 +359,10 @@ func (h *Host) Serve(ctx context.Context, generation uint64, stream io.ReadWrite
 	result, bridgeErr := BridgeSSH(bridgeCtx, answer, loopback, h.config.DialTimeout)
 	if errors.Is(bridgeErr, ErrSSHTargetUnavailable) {
 		answer.refuse(RefusedServerUnreachable)
+	} else if bridgeCtx.Err() != nil {
+		// Cut short before sshd answered (Disable, a revocation, the caller gone): a client that does not read must not
+		// hold that up, as when the bridge closes the stream itself.
+		answer.refuseWithin(answer.reason(), closeRefusalWait)
 	} else if bridgeErr != nil {
 		answer.refuse(answer.reason()) // nothing to do when the bridge already answered or closed the stream
 	}
