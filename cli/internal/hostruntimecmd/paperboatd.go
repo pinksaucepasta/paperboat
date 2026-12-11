@@ -359,7 +359,7 @@ func (d *paperboatd) RestartHost(ctx context.Context) error {
 // Reset stops both children, has the login user empty user/ and re-create its tree (paperboatd never deletes by
 // path inside user/, AMENDMENT 1 B8; nothing of the old machine stays, P-10), then starts them again. root/ and the
 // install record stay. A failure before the wipe starts is adminapi.ErrStateKept: the caller may say nothing was lost.
-func (d *paperboatd) Reset(ctx context.Context, args adminapi.ResetArgs) error {
+func (d *paperboatd) Reset(ctx context.Context) error {
 	wiping := false
 	err := d.hold(ctx, func() error {
 		record := d.current()
@@ -374,12 +374,8 @@ func (d *paperboatd) Reset(ctx context.Context, args adminapi.ResetArgs) error {
 		if err := d.platform.PrepareDirs(record); err != nil {
 			return err
 		}
-		op := "wipe"
-		if args.KeepSignIn {
-			op = "wipe --keep-sign-in"
-		}
 		wiping = true
-		if _, err := d.platform.RunUserDir(ctx, record, op, nil); err != nil {
+		if _, err := d.platform.RunUserDir(ctx, record, "wipe", nil); err != nil {
 			return fmt.Errorf("clearing this computer's Paperboat state failed: %w", err)
 		}
 		if _, err := d.platform.RunUserDir(ctx, record, "ensure", nil); err != nil {

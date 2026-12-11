@@ -298,11 +298,7 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 	case OpRestartHost:
 		return nil, sup.RestartHost(ctx)
 	case OpReset:
-		var args ResetArgs
-		if err := decodeArgs(request.Args, &args); err != nil {
-			return nil, err
-		}
-		return nil, sup.Reset(ctx, args)
+		return nil, sup.Reset(ctx)
 	case OpRepair:
 		return nil, sup.Repair(ctx)
 	case OpUpdateNow:

@@ -161,7 +161,7 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 	}
 	// pb reset is the login user's op: the trusted account stays, and another account's set is still refused, as "run
 	// pb login" (the login user signed in as another account and its re-pin failed).
-	if err := d.Reset(t.Context(), adminapi.ResetArgs{}); err != nil {
+	if err := d.Reset(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if after := caSetPin(t); after.OwnerAccountID != "owner" {

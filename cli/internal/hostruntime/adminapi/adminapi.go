@@ -82,7 +82,7 @@ func Allowed(op Op, role Role) bool {
 	}
 }
 
-// Request is one admin call. Args is per-op JSON (SetUserArgs, RecipeBindArgs, SetChannelArgs, ResetArgs).
+// Request is one admin call. Args is per-op JSON (SetUserArgs, RecipeBindArgs, SetChannelArgs).
 type Request struct {
 	Op   Op              `json:"op"`
 	Args json.RawMessage `json:"args,omitempty"`
@@ -145,10 +145,6 @@ type RecipeBound struct {
 	OwnerAccountID string `json:"owner_account_id,omitempty"`
 }
 
-type ResetArgs struct {
-	KeepSignIn bool `json:"keep_sign_in,omitempty"`
-}
-
 // Response is the answer. Error is a user-facing sentence; Code is stable for the CLI.
 type Response struct {
 	OK           bool            `json:"ok"`
@@ -178,7 +174,7 @@ type Supervisor interface {
 	Status(ctx context.Context) Status
 	SetOnline(ctx context.Context, online bool) error
 	RestartHost(ctx context.Context) error
-	Reset(ctx context.Context, args ResetArgs) error
+	Reset(ctx context.Context) error
 	Repair(ctx context.Context) error
 	UpdateNow(ctx context.Context) (json.RawMessage, error)
 	UpdateState(ctx context.Context) (json.RawMessage, error)

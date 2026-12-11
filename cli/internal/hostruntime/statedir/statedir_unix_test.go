@@ -200,7 +200,7 @@ func TestEnsureOwnershipAsRoot(t *testing.T) {
 	}
 }
 
-func TestUserDirWipeKeepsOnlyWhatIsAsked(t *testing.T) {
+func TestUserDirWipeRemovesEverythingWithoutFollowingLinks(t *testing.T) {
 	userModeLayout(t)
 	if err := Ensure(selfRecord()); err != nil {
 		t.Fatal(err)
@@ -229,15 +229,10 @@ func TestUserDirWipeKeepsOnlyWhatIsAsked(t *testing.T) {
 	if err := os.Symlink(filepath.Dir(outside), filepath.Join(UserDir(), "runtime", "link")); err != nil {
 		t.Fatal(err)
 	}
-	if err := UserDirWipe(SignInPaths()...); err != nil {
+	if err := UserDirWipe(); err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{"config/config.json", "config/credentials/profile.json"} {
-		if _, err := os.Stat(filepath.Join(UserDir(), rel)); err != nil {
-			t.Errorf("%s was not kept: %v", rel, err)
-		}
-	}
-	for _, rel := range []string{"config/recipe-key.json", "runtime/machine-identity.json", "logs/daemon.log", "runtime/link"} {
+	for _, rel := range []string{"config/config.json", "config/credentials/profile.json", "config/recipe-key.json", "runtime/machine-identity.json", "logs/daemon.log", "runtime/link"} {
 		if _, err := os.Lstat(filepath.Join(UserDir(), rel)); !os.IsNotExist(err) {
 			t.Errorf("%s survived the wipe: %v", rel, err)
 		}
@@ -249,36 +244,6 @@ func TestUserDirWipeKeepsOnlyWhatIsAsked(t *testing.T) {
 		if mode(t, dir) != 0o700 {
 			t.Errorf("%s not re-created", dir)
 		}
-	}
-	if err := UserDirWipe(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(UserDir(), "config", "config.json")); !os.IsNotExist(err) {
-		t.Fatal("a full wipe kept the config")
-	}
-	if err := UserDirWipe("../root"); err == nil {
-		t.Fatal("UserDirWipe accepted a kept path outside user/")
-	}
-}
-
-// A kept path behind a link is reported, and nothing behind the link is touched.
-func TestUserDirWipeRefusesAKeptPathBehindALink(t *testing.T) {
-	userModeLayout(t)
-	if err := Ensure(selfRecord()); err != nil {
-		t.Fatal(err)
-	}
-	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outside, "config.json"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, ConfigDir()); err != nil {
-		t.Fatal(err)
-	}
-	if err := UserDirWipe(SignInPaths()...); err == nil {
-		t.Fatal("UserDirWipe kept a path behind a link without an error")
-	}
-	if _, err := os.Stat(filepath.Join(outside, "config.json")); err != nil {
-		t.Fatalf("the wipe went through the link: %v", err)
 	}
 }
 

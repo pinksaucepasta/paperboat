@@ -45,9 +45,9 @@ func (f *fakeSupervisor) SetOnline(_ context.Context, online bool) error {
 	}
 	return f.record(OpOffline)
 }
-func (f *fakeSupervisor) RestartHost(context.Context) error      { return f.record(OpRestartHost) }
-func (f *fakeSupervisor) Reset(context.Context, ResetArgs) error { return f.record(OpReset) }
-func (f *fakeSupervisor) Repair(context.Context) error           { return f.record(OpRepair) }
+func (f *fakeSupervisor) RestartHost(context.Context) error { return f.record(OpRestartHost) }
+func (f *fakeSupervisor) Reset(context.Context) error       { return f.record(OpReset) }
+func (f *fakeSupervisor) Repair(context.Context) error      { return f.record(OpRepair) }
 func (f *fakeSupervisor) UpdateNow(context.Context) (json.RawMessage, error) {
 	return json.RawMessage(`{"started":true}`), f.record(OpUpdateNow)
 }
@@ -195,7 +195,7 @@ func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 		"empty token":       {Op: OpRecipeBind, Args: json.RawMessage(`{"token":""}`)},
 		"long token":        {Op: OpRecipeBind, Args: json.RawMessage(`{"token":"` + strings.Repeat("a", 4<<10+1) + `"}`)},
 		"channel url":       {Op: OpSetChannel, Args: json.RawMessage(`{"channel":"https://evil"}`)},
-		"args not object":   {Op: OpReset, Args: json.RawMessage(`[1]`)},
+		"args not object":   {Op: OpSetUser, Args: json.RawMessage(`[1]`)},
 		"long reason":       {Op: OpKeepAwake, Args: json.RawMessage(`{"on":true,"reason":"` + strings.Repeat("r", 201) + `"}`)},
 		"oversized CA set":  {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"signed":"` + strings.Repeat("a", wire.MaxCASetTokenBytes+1) + `"}`)},
 		"unsigned keys":     {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 AAAA"],"principal":"pb:machine_1"}`)},

@@ -222,7 +222,7 @@ func TestPaperboatdResetOrder(t *testing.T) {
 	defer stop()
 	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
 	platform.clearCalls()
-	if err := d.Reset(context.Background(), adminapi.ResetArgs{}); err != nil {
+	if err := d.Reset(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the host child again", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 2 })
@@ -230,13 +230,6 @@ func TestPaperboatdResetOrder(t *testing.T) {
 	want := []string{"stop-sessions", "recipe-remove", "prepare", "userdir wipe", "userdir ensure", "start-sessions", "start-host"}
 	if strings.Join(calls, ",") != strings.Join(want, ",") || hosts[0].stops != 1 {
 		t.Fatalf("reset ran %q (host stops %d); want %q after stopping the host", calls, hosts[0].stops, want)
-	}
-	platform.clearCalls()
-	if err := d.Reset(context.Background(), adminapi.ResetArgs{KeepSignIn: true}); err != nil {
-		t.Fatal(err)
-	}
-	if calls, _, _ := platform.snapshot(); len(calls) < 4 || calls[3] != "userdir wipe --keep-sign-in" {
-		t.Fatalf("reset keeping the sign-in ran %q", calls)
 	}
 }
 
@@ -260,7 +253,7 @@ func TestPaperboatdResetKeepsStateWhenItFailsBeforeTheWipe(t *testing.T) {
 		}
 		stop := supervise(t, d)
 		waitFor(t, "the host child", func() bool { _, hosts, _ := test.platform.snapshot(); return len(hosts) == 1 })
-		err := d.Reset(context.Background(), adminapi.ResetArgs{})
+		err := d.Reset(context.Background())
 		stop()
 		calls, _, _ := test.platform.snapshot()
 		if err == nil || errors.Is(err, adminapi.ErrStateKept) != test.kept {
