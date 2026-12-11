@@ -10,7 +10,7 @@ The soft-launch gate tests, G-01..G-35 and G-40, and nothing else. The spec is t
 
 The soft-launch gate tests, G-01..G-35, G-40 and G-44, and nothing else. The spec is the golden table (id, steps, pass
 
-The soft-launch gate tests, G-01..G-54, and nothing else. The spec is the golden table (id, steps, pass
+The soft-launch gate tests, G-01..G-54, G-57..G-60, and nothing else. The spec is the golden table (id, steps, pass
 
 The soft-launch gate tests, G-01..G-46, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
@@ -854,3 +854,17 @@ controller (`smokerun.run`, `SMOKE_WINDOWS_SSH`, `PB_SMOKE_WINDOWS_PB`: `winhost
   `udp_blocked.py` has no Windows path: both stay Linux steps.
 
 The mid-ssh cut of PL-01 is not in any of the three checks.
+
+## G-60: DNS down, the kept verified address carries the machine (linux)
+
+`shared/dnscap` keeps the address a fixed host last answered TLS at (dialed at once for a day, refreshed in the
+background after 10 minutes) and `cli/internal/dnsfile` persists it in `dns.json` between processes. The row pairs
+two machines, warms the kept addresses (`pb team list`, `pb ping`), then drops DNS on the subject itself: an nft
+table (`pbe2e_g60dns`, output and input chains, tcp/udp port 53) armed with the machine's own 900 s removal timer,
+the `netblock.py` pattern narrowed to port 53 so it also catches the loopback stub resolver. A fresh lookup of the
+API host must fail; the daemon is restarted under the drop and must come back (host child up), answer a fresh
+daemon-to-API call (`pb team list`) at the kept address and `pb ping` its peer. Classification: OWN, real hosts
+(the nft drop is on a whole host, never a packed container). Linux only: no port-53 drop mechanism for macOS or
+Windows exists in the harness. Sabotage `kept-address-blocked` also blocks the API host addresses (`netblock`)
+while DNS is down, so no kept dial can land and the step must fail. Selftests: `test_g60.py`.
+

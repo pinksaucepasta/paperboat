@@ -114,6 +114,8 @@ ROWS = {
     'G-59': own('runs mitmproxy, OS proxy and firewall drop rig on a fresh host with a Linux outside peer',
                 real='its firewall rig uses iptables/pf/Windows Firewall and mitmproxy on a whole host, never a packed container'),
     'G-57': own('buys its own paid team (Stripe sandbox) for the team bucket, then cancels the plan at once: the plan loss ends the account fixture, split from G-31 so G-31 stays under 30 minutes', box="the owner machine does plain pb operations; the bucket is on its own fixture host"),
+    'G-60': own('drops DNS port 53 on its own Linux host (nft) and restarts the daemon there: the kept verified address must carry it',
+               real='its nft DNS drop is on a whole host, never a packed container'),
 }
 
 
