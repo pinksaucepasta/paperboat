@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
@@ -45,6 +46,25 @@ func TestDoctorRepairFailureNamesTheStepAndNoReportFollows(t *testing.T) {
 			strings.Contains(stderr, "could not finish the command") || strings.Contains(stderr, "private detail") {
 			t.Fatalf("%s: code=%d stdout=%q stderr=%q", step, code, stdout, stderr)
 		}
+	}
+}
+
+// paperboatd's own answer to the repair is named, not replaced: on a machine its owner stopped, going online again
+// can fail on the login-user child paperboatd runs, and the user saw only "the repair did not finish" while the
+// child's exit code was in hand. adminclient.Do hands that answer over as a Refusal wrapping *adminapi.Error.
+func TestDoctorRepairFailureKeepsTheServiceAnswerAndExitCode(t *testing.T) {
+	answer := &adminapi.Error{Code: adminapi.CodeFailed, Message: "pb daemon __userdir ensure exited with code 5"}
+	ctx := withDoctorDependencies(t.Context(), func(d *doctorDependencies) {
+		d.ownerStopped = func(context.Context) bool { return true }
+		d.undoOwnerStop = func(context.Context) error {
+			return &adminclient.Refusal{Message: "Pb daemon __userdir ensure exited with code 5.", Cause: answer}
+		}
+		d.privilegedRepair = func(context.Context) error { t.Fatal("repair ran after going online failed"); return nil }
+	})
+	code, stdout, stderr := doctorWithoutADaemon(t, ctx, "windows", "doctor", "--repair")
+	want := "Paperboat could not repair the installation: the Paperboat service answered: pb daemon __userdir ensure exited with code 5. Run `pb doctor`"
+	if code == 0 || stdout != "" || !strings.Contains(stderr, want) || strings.Contains(stderr, "did not finish") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
 
