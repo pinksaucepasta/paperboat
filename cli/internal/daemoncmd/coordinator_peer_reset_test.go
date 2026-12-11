@@ -3,11 +3,24 @@ package daemoncmd
 import (
 	"context"
 	"net"
+	"sync"
 	"syscall"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 )
+
+// readSignalConn closes started on its first Read: the dial has returned and the delivery copy is reading.
+type readSignalConn struct {
+	net.Conn
+	started chan struct{}
+	once    sync.Once
+}
+
+func (c *readSignalConn) Read(b []byte) (int, error) {
+	c.once.Do(func() { close(c.started) })
+	return c.Conn.Read(b)
+}
 
 // forwardFaults runs one forward whose machine side fails as a peer's reset would, and returns every fault the
 // real forward path recorded locally (the same Fault the Reporter then decides on).
@@ -36,16 +49,31 @@ func TestCoordinatorForwardPeerResetIsObservedOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer listener.Close()
+		copyStarted := make(chan struct{})
+		done := make(chan struct{})
+		defer close(done)
 		go func() {
 			conn, err := listener.Accept()
 			if err != nil {
+				return
+			}
+			// Resetting before the dial returns can fail the dial itself (peer_connect)
+			// instead of the copy (delivery), so wait until the copy is reading.
+			select {
+			case <-copyStarted:
+			case <-done:
+				_ = conn.Close()
 				return
 			}
 			_ = conn.(*net.TCPConn).SetLinger(0) // close sends RST
 			_ = conn.Close()
 		}()
 		faults := forwardFaults(t, func(ctx context.Context, _ string, _ int) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "tcp", listener.Addr().String())
+			conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", listener.Addr().String())
+			if err != nil {
+				return nil, err
+			}
+			return &readSignalConn{Conn: conn, started: copyStarted}, nil
 		})
 		assertObservedReset(t, faults, "delivery")
 	})
