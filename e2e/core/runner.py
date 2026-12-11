@@ -270,7 +270,7 @@ def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=No
         test, platform, copy = cell
         attempt = attempts.get((test.id, platform, copy), 0) + 1
         return [launch(run_dir, run_id, test, platform, copy, (broken or {}).get(test.id, ''), operator_lock, say, extra,
-                       attempt)]
+                       **({'attempt': attempt} if attempt > 1 else {}))]
     if broken_env:
         cells = sorted(cells, key=needs_broken)  # stable: False first
     try:
