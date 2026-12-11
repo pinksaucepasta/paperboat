@@ -57,6 +57,7 @@ func TestBrowserAccessClassificationPreservesMixedOperationalFailure(t *testing.
 		{"capacity", lazyaccess.ErrCapacity, 429, "activation_limit"},
 		{"browser access capacity", browseraccess.ErrCapacity, 429, "browser_access_busy"},
 		{"activation timeout", &lazyaccess.ActivationError{Code: "activation_timeout"}, 504, "activation_timeout"},
+		{"host offline", &lazyaccess.ActivationError{Code: "host_offline"}, 409, "host_offline"}, // #151: a state, not a 5xx
 	} {
 		tests = append(tests, struct {
 			name   string

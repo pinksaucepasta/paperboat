@@ -353,7 +353,9 @@ func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Retry-After", "2")
 		writeErrorPage(w, http.StatusServiceUnavailable, "This preview did not start. Wait two seconds and reload the page.")
 	case errors.Is(err, control.ErrLazyHostOffline):
-		writeErrorPage(w, http.StatusServiceUnavailable, "The machine behind this preview is offline. Turn it on, then reload the page.")
+		w.Header().Set("X-Paperboat-Error", "host_offline")
+		w.Header().Set("Retry-After", "1")
+		writeErrorPage(w, http.StatusServiceUnavailable, routeUnavailableMessage)
 	case errors.Is(err, control.ErrBrowserRouteUnavailable):
 		browserError(w, r, err)
 	case errors.Is(err, control.ErrLazyOriginUnavailable):

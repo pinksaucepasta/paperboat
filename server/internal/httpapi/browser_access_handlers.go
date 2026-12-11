@@ -88,6 +88,8 @@ func browserActivationResponse(err error) (httpStatus int, code string, expected
 				httpStatus = http.StatusConflict
 				allowed = []error{pgx.ErrNoRows, previewtunnelstore.ErrGenerationConflict, lazyaccess.ErrConflict}
 			case "host_offline":
+				// An offline host is a state, not a server fault: never a 5xx (#151, as route_unavailable).
+				httpStatus = http.StatusConflict
 				allowed = []error{previewtunnelstore.ErrOwnerNotFound}
 			case "owner_replaced":
 				allowed = []error{previewv1.ErrOwnerDenied}

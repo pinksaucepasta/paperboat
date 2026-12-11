@@ -157,7 +157,7 @@ func TestLazyActivationErrorResponses(t *testing.T) {
 		status int
 		retry  string
 	}{
-		{"offline", control.ErrLazyHostOffline, 503, ""},
+		{"offline", control.ErrLazyHostOffline, 503, "1"},
 		{"origin", control.ErrLazyOriginUnavailable, 503, ""},
 		{"timeout", control.ErrLazyActivationTimeout, 504, ""},
 		{"generation", control.ErrLazyGenerationConflict, 409, ""},
@@ -171,6 +171,10 @@ func TestLazyActivationErrorResponses(t *testing.T) {
 			lazyActivationError(w, r, tc.err)
 			if w.Code != tc.status || w.Header().Get("Retry-After") != tc.retry {
 				t.Fatalf("status=%d retry=%q", w.Code, w.Header().Get("Retry-After"))
+			}
+			// #151: an offline host gets the same page as a route with no live machine, with its own code.
+			if tc.err == control.ErrLazyHostOffline && (w.Header().Get("X-Paperboat-Error") != "host_offline" || !strings.Contains(w.Body.String(), "offline or reconnecting")) {
+				t.Fatalf("offline page: %v %s", w.Header(), w.Body.String())
 			}
 		})
 	}
