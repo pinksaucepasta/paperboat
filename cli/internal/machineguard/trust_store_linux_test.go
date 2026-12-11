@@ -53,7 +53,7 @@ func TestRemoveLocalTrustRemovesOnlyThatRoot(t *testing.T) {
 	}
 	directory, updates := useTrustStore(t)
 	state := t.TempDir()
-	retired, kept := createOwnedRootFixture(t, state, "oldroot"), createOwnedRootFixture(t, state, "pprbt")
+	retired, kept := createOwnedRootFixture(t, state, "retired.example.test"), createOwnedRootFixture(t, state, "active.example.test")
 	retiredFile, keptFile := writeTrustFile(t, directory, retired), writeTrustFile(t, directory, kept)
 	if err := removeLocalTrust(t.Context(), Config{}, retired.pem); err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestRemoveLocalTrustRemovesOnlyThatRoot(t *testing.T) {
 // Trust material at the guard's path that is not root's, and a cancelled call, are left exactly as they are.
 func TestRemoveLocalTrustRefusesBeforeChangingTrust(t *testing.T) {
 	directory, updates := useTrustStore(t)
-	owned := createOwnedRootFixture(t, t.TempDir(), "pprbt")
+	owned := createOwnedRootFixture(t, t.TempDir(), "active.example.test")
 	path := writeTrustFile(t, directory, owned)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -93,7 +93,7 @@ func TestCleanupHistoricalTrustExceptRemovesRetiredRoots(t *testing.T) {
 	}
 	directory, updates := useTrustStore(t)
 	state := testStateDir(t)
-	active, retired := createOwnedRootFixture(t, state, "pprbt"), createOwnedRootFixture(t, state, "oldroot")
+	active, retired := createOwnedRootFixture(t, state, "active.example.test"), createOwnedRootFixture(t, state, "retired.example.test")
 	activeFile, retiredFile := writeTrustFile(t, directory, active), writeTrustFile(t, directory, retired)
 	if err := cleanupHistoricalTrustExcept(t.Context(), Config{StateDir: state}, active.pem); err != nil {
 		t.Fatal(err)
