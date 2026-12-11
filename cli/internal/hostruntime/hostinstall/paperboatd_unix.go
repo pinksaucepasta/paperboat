@@ -209,9 +209,12 @@ func defaultUnixHost() unixHost {
 	return h
 }
 
+// systemdRunDir exists only while systemd runs as init (sd_booted(3)); a variable for tests.
+var systemdRunDir = "/run/systemd/system"
+
 // systemdRunning reports a booted systemd (sd_booted: /run/systemd/system exists).
 func systemdRunning() bool {
-	info, err := os.Stat("/run/systemd/system")
+	info, err := os.Stat(systemdRunDir)
 	return err == nil && info.IsDir()
 }
 
@@ -237,9 +240,12 @@ func runCommand(ctx context.Context, name string, args ...string) error {
 	return nil
 }
 
+// adminStatusCall is adminapi.Call; tests replace it.
+var adminStatusCall = adminapi.Call
+
 // hostReady asks paperboatd once whether the host child answers.
 func hostReady(ctx context.Context) error {
-	response, err := adminapi.Call(ctx, adminapi.Request{Op: adminapi.OpStatus})
+	response, err := adminStatusCall(ctx, adminapi.Request{Op: adminapi.OpStatus})
 	if err != nil {
 		return err
 	}
