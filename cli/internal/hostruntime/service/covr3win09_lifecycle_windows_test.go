@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 )
 
@@ -76,28 +78,28 @@ func covR3win09StartProcess(t *testing.T, args []string) *covR3win09TestProcess 
 	return proc
 }
 
-func covR3win09PipeOf(child *UserChild) windows.Handle {
+func covR3win09PipeOf(child *UserChild) io.ReadCloser {
 	child.mu.Lock()
 	defer child.mu.Unlock()
 	return child.pipe
 }
 
-// covR3win09NamedPipePair is newSupervisorPipe without its SYSTEM-only DACL: the lifecycle
-// tests exercise readSupervisor, closePipe, Stop and Release on the handles, which need a
-// connected named pipe but not the product pipe's LocalSystem-only creation (that creation
+// covR3win09NamedPipePair is newSupervisorPipe without its SYSTEM-only DACL, its server end wrapped as
+// StartUserChild wraps it: the lifecycle tests exercise readSupervisor, closePipe, Stop and Release on the
+// handles, which need a connected named pipe but not the product pipe's LocalSystem-only creation (that creation
 // is TestCovR3Win09NewSupervisorPipeConnectsAndRoundTrips, skipped unless SYSTEM).
-func covR3win09NamedPipePair(t *testing.T) (server, client windows.Handle) {
+func covR3win09NamedPipePair(t *testing.T) (io.ReadCloser, windows.Handle) {
 	t.Helper()
 	name, err := supervisorPipeName()
 	if err != nil {
 		t.Fatal(err)
 	}
 	name16 := windows.StringToUTF16Ptr(name)
-	server, err = windows.CreateNamedPipe(name16, windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_FIRST_PIPE_INSTANCE, windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, 4096, 0, nil)
+	server, err := windows.CreateNamedPipe(name16, windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_FIRST_PIPE_INSTANCE|windows.FILE_FLAG_OVERLAPPED, windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, 4096, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err = windows.CreateFile(name16, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, inheritableAttributes(), windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
+	client, err := windows.CreateFile(name16, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, inheritableAttributes(), windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
 	if err != nil {
 		_ = windows.CloseHandle(server)
 		t.Fatal(err)
@@ -107,7 +109,13 @@ func covR3win09NamedPipePair(t *testing.T) (server, client windows.Handle) {
 		_ = windows.CloseHandle(client)
 		t.Fatal(err)
 	}
-	return server, client
+	pipe, err := winio.NewOpenFile(server)
+	if err != nil {
+		_ = windows.CloseHandle(server)
+		_ = windows.CloseHandle(client)
+		t.Fatal(err)
+	}
+	return pipe, client
 }
 
 type covR3win09OutputResult struct {
@@ -274,8 +282,8 @@ func TestCovR3Win09StopTerminatesUncooperativeChild(t *testing.T) {
 	}
 	// Stop closed the process handle through closeHandles.
 	proc.consumed = true
-	if got := covR3win09PipeOf(child); got != 0 {
-		t.Fatalf("pipe after Stop = %#x, want 0", uintptr(got))
+	if got := covR3win09PipeOf(child); got != nil {
+		t.Fatalf("pipe after Stop = %v, want nil", got)
 	}
 	if child.process != 0 {
 		t.Fatalf("process after Stop = %#x, want 0", uintptr(child.process))
@@ -311,8 +319,8 @@ func TestCovR3Win09StopTerminatesUncooperativeChild(t *testing.T) {
 	if elapsed := time.Since(started); elapsed > 2*time.Second {
 		t.Fatalf("Stop on an exited child took %v, want an immediate return", elapsed)
 	}
-	if got := covR3win09PipeOf(child2); got != 0 || child2.process != 0 {
-		t.Fatalf("after Stop: pipe=%#x process=%#x, want both zero", uintptr(got), uintptr(child2.process))
+	if got := covR3win09PipeOf(child2); got != nil || child2.process != 0 {
+		t.Fatalf("after Stop: pipe=%v process=%#x, want both zero", got, uintptr(child2.process))
 	}
 }
 
@@ -328,7 +336,7 @@ func covR3win09ClosePipeBounded(t *testing.T, child *UserChild) {
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		t.Fatal("closePipe blocked for 5s: DisconnectNamedPipe deadlocked against a pending synchronous ReadFile")
+		t.Fatal("closePipe blocked for 5s behind readSupervisor's pending read")
 	}
 }
 
@@ -339,12 +347,12 @@ func TestCovR3Win09ClosePipeZeroesAndUnblocksReader(t *testing.T) {
 	defer func() { _ = windows.CloseHandle(childEnd) }()
 	child := &UserChild{pipe: server, ready: make(chan struct{})}
 	covR3win09ClosePipeBounded(t, child)
-	if got := covR3win09PipeOf(child); got != 0 {
-		t.Fatalf("pipe after closePipe = %#x, want 0", uintptr(got))
+	if got := covR3win09PipeOf(child); got != nil {
+		t.Fatalf("pipe after closePipe = %v, want nil", got)
 	}
 	child.closePipe()
-	if got := covR3win09PipeOf(child); got != 0 {
-		t.Fatalf("pipe after second closePipe = %#x, want 0", uintptr(got))
+	if got := covR3win09PipeOf(child); got != nil {
+		t.Fatalf("pipe after second closePipe = %v, want nil", got)
 	}
 	// Disconnecting the server means a write on the child end now fails.
 	var written uint32
@@ -352,20 +360,17 @@ func TestCovR3Win09ClosePipeZeroesAndUnblocksReader(t *testing.T) {
 		t.Fatal("write to a disconnected supervisor pipe succeeded")
 	}
 
-	// Reader phase: readSupervisor blocks in a synchronous ReadFile (handleReader passes a nil
-	// OVERLAPPED, so the fixture must stay synchronous). DisconnectNamedPipe on the same file
-	// object serialises behind that pending read and deadlocks while the client end stays open
-	// and idle. Closing the client end first breaks the pipe (ERROR_BROKEN_PIPE -> EOF in
-	// handleReader), releasing the pending read before closePipe disconnects.
+	// Reader phase: readSupervisor has a read pending while the child end stays open and idle (a running child after
+	// "ready"). closePipe must cancel that read rather than wait for it (on a synchronous handle it waited forever),
+	// and the child end must then read EOF, which is how the child learns paperboatd went away.
 	server2, childEnd2 := covR3win09NamedPipePair(t)
-	childEnd2Closed := false
-	defer func() {
-		if !childEnd2Closed {
-			_ = windows.CloseHandle(childEnd2)
-		}
-	}()
+	defer func() { _ = windows.CloseHandle(childEnd2) }()
 	readerChild := &UserChild{pipe: server2, ready: make(chan struct{})}
-	go readerChild.readSupervisor()
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		readerChild.readSupervisor()
+	}()
 	var written2 uint32
 	if err := windows.WriteFile(childEnd2, []byte("ready\n"), &written2, nil); err != nil {
 		t.Fatalf("write ready line: %v", err)
@@ -375,13 +380,20 @@ func TestCovR3Win09ClosePipeZeroesAndUnblocksReader(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("Ready was not closed on the ready line")
 	}
-	if err := windows.CloseHandle(childEnd2); err != nil {
-		t.Fatal(err)
-	}
-	childEnd2Closed = true
+	time.Sleep(50 * time.Millisecond) // let readSupervisor block in its next read
 	covR3win09ClosePipeBounded(t, readerChild)
-	if got := covR3win09PipeOf(readerChild); got != 0 {
-		t.Fatalf("pipe after closePipe with reader = %#x, want 0", uintptr(got))
+	if got := covR3win09PipeOf(readerChild); got != nil {
+		t.Fatalf("pipe after closePipe with reader = %v, want nil", got)
+	}
+	select {
+	case <-readerDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("readSupervisor did not return after closePipe")
+	}
+	buffer := make([]byte, 8)
+	var readCount uint32
+	if err := windows.ReadFile(childEnd2, buffer, &readCount, nil); !errors.Is(err, windows.ERROR_BROKEN_PIPE) {
+		t.Fatalf("child end read after closePipe: n=%d err=%v, want ERROR_BROKEN_PIPE (EOF)", readCount, err)
 	}
 }
 
@@ -434,15 +446,15 @@ func TestCovR3Win09ReleaseRefusesJobChildAndReleasesBreakaway(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "kill-on-close job") {
 		t.Fatalf("Release job child err=%v, want an error naming the kill-on-close job", err)
 	}
-	if refused.process == 0 || refused.job == 0 || covR3win09PipeOf(refused) == 0 {
-		t.Fatalf("refused Release zeroed handles: process=%#x job=%#x pipe=%#x", uintptr(refused.process), uintptr(refused.job), uintptr(covR3win09PipeOf(refused)))
+	if refused.process == 0 || refused.job == 0 || covR3win09PipeOf(refused) == nil {
+		t.Fatalf("refused Release zeroed handles: process=%#x job=%#x pipe=%v", uintptr(refused.process), uintptr(refused.job), covR3win09PipeOf(refused))
 	}
 	covR3win09AssertHandleOpen(t, refused.process)
 	// GetFileType rejects a job object handle; GetHandleInformation accepts any open handle.
 	if _, err := covR3win09HandleFlags(refused.job); err != nil {
 		t.Fatalf("job handle %#x should be open: %v", uintptr(refused.job), err)
 	}
-	covR3win09AssertHandleOpen(t, covR3win09PipeOf(refused))
+	covR3win09AssertHandleOpen(t, windows.Handle(covR3win09PipeOf(refused).(interface{ Fd() uintptr }).Fd()))
 	refused.closePipe()
 	if err := refused.closeHandles(); err != nil {
 		t.Fatalf("cleanup closeHandles for refused child: %v", err)
@@ -462,8 +474,8 @@ func TestCovR3Win09ReleaseRefusesJobChildAndReleasesBreakaway(t *testing.T) {
 		t.Fatalf("Release breakaway child: %v", err)
 	}
 	proc.consumed = true
-	if child.process != 0 || covR3win09PipeOf(child) != 0 {
-		t.Fatalf("Release left process=%#x pipe=%#x, want both zero", uintptr(child.process), uintptr(covR3win09PipeOf(child)))
+	if child.process != 0 || covR3win09PipeOf(child) != nil {
+		t.Fatalf("Release left process=%#x pipe=%v, want both zero", uintptr(child.process), covR3win09PipeOf(child))
 	}
 	result, err := windows.WaitForSingleObject(probe, 0)
 	if err != nil || result != uint32(windows.WAIT_TIMEOUT) {

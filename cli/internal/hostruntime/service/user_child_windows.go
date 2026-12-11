@@ -18,6 +18,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 )
 
@@ -61,7 +62,7 @@ type UserChild struct {
 	readyOnce sync.Once
 	code      uint32
 	waitErr   error
-	pipe      windows.Handle // paperboatd's end of the supervisor pipe
+	pipe      io.ReadCloser // paperboatd's end of the supervisor pipe (overlapped: Close cancels a pending read)
 	output    []byte
 	outputErr error
 	outputEnd chan struct{}
@@ -161,7 +162,9 @@ func newSupervisorPipe() (server, child windows.Handle, err error) {
 	}
 	serverAttributes := &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: descriptor}
 	name16 := windows.StringToUTF16Ptr(name)
-	server, err = windows.CreateNamedPipe(name16, windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_FIRST_PIPE_INSTANCE, windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, 4096, 0, serverAttributes)
+	// Overlapped, so closing it cancels readSupervisor's pending read: a synchronous handle serializes the close behind
+	// that read, which never ends while the child idles.
+	server, err = windows.CreateNamedPipe(name16, windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_FIRST_PIPE_INSTANCE|windows.FILE_FLAG_OVERLAPPED, windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, 4096, 0, serverAttributes)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -169,6 +172,7 @@ func newSupervisorPipe() (server, child windows.Handle, err error) {
 	if err != nil {
 		return 0, 0, errors.Join(err, windows.CloseHandle(server))
 	}
+	// The client end is open, so this completes at once (ERROR_PIPE_CONNECTED) and needs no OVERLAPPED.
 	if err := windows.ConnectNamedPipe(server, nil); err != nil && !errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
 		return 0, 0, errors.Join(err, windows.CloseHandle(server), windows.CloseHandle(child))
 	}
@@ -304,6 +308,18 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 			cio.closeAll()
 		}
 	}()
+	var pipe io.ReadCloser
+	if cio.pipeServer != 0 {
+		if pipe, err = winio.NewOpenFile(cio.pipeServer); err != nil {
+			return nil, err
+		}
+		cio.pipeServer = 0 // pipe owns it now
+		defer func() {
+			if resultErr != nil {
+				_ = pipe.Close()
+			}
+		}()
+	}
 	overrides := make(map[string]string, len(spec.Environment)+1)
 	for key, value := range spec.Environment {
 		overrides[key] = value
@@ -346,8 +362,7 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 		return nil, errors.Join(err, cleanFailedEnrolledLaunch(info, job))
 	}
 	_ = windows.Close(info.Thread)
-	child := &UserChild{process: info.Process, job: job, pid: info.ProcessId, done: make(chan struct{}), ready: make(chan struct{}), pipe: cio.pipeServer}
-	cio.pipeServer = 0 // the child owns it now; the failure cleanup must not close it under readSupervisor
+	child := &UserChild{process: info.Process, job: job, pid: info.ProcessId, done: make(chan struct{}), ready: make(chan struct{}), pipe: pipe}
 	if spec.Breakaway {
 		// shortcut: a broken-away child (sessions) outlives paperboatd, so its loaded profile (S4U case) is never
 		// unloaded by paperboatd: one profile reference per sessions start, released when paperboatd exits. Upgrade
@@ -398,19 +413,13 @@ func readAllLimited(reader io.Reader, limit int) ([]byte, error) {
 // readSupervisor closes Ready on the child's "ready" line. The pipe stays open until Stop or Release.
 func (c *UserChild) readSupervisor() {
 	c.mu.Lock()
-	var handle windows.Handle
-	var err error = windows.ERROR_INVALID_HANDLE
-	if c.pipe != 0 {
-		// Its own handle to the pipe: closePipe disconnects the pipe (failing this ReadFile) and closes the original,
-		// so this goroutine never reads a closed or recycled handle value.
-		err = windows.DuplicateHandle(windows.CurrentProcess(), c.pipe, windows.CurrentProcess(), &handle, 0, false, windows.DUPLICATE_SAME_ACCESS)
-	}
+	pipe := c.pipe
 	c.mu.Unlock()
-	if err != nil {
+	if pipe == nil {
 		return
 	}
-	defer windows.CloseHandle(handle)
-	reader := bufio.NewReader(io.LimitReader(&handleReader{handle: handle}, 4096))
+	// closePipe's Close cancels a pending Read (os.ErrClosed), so this goroutine never blocks it.
+	reader := bufio.NewReader(io.LimitReader(pipe, 4096))
 	for {
 		line, err := reader.ReadString('\n')
 		if strings.TrimSpace(line) == "ready" {
@@ -420,23 +429,6 @@ func (c *UserChild) readSupervisor() {
 			return
 		}
 	}
-}
-
-type handleReader struct{ handle windows.Handle }
-
-func (r *handleReader) Read(p []byte) (int, error) {
-	var n uint32
-	err := windows.ReadFile(r.handle, p, &n, nil)
-	if err != nil {
-		if errors.Is(err, windows.ERROR_BROKEN_PIPE) || errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED) {
-			return int(n), io.EOF
-		}
-		return int(n), err
-	}
-	if n == 0 {
-		return 0, io.EOF
-	}
-	return int(n), nil
 }
 
 func (c *UserChild) watch() error {
@@ -541,12 +533,11 @@ func (c *UserChild) Stop(ctx context.Context) error {
 func (c *UserChild) closePipe() {
 	c.mu.Lock()
 	pipe := c.pipe
-	c.pipe = 0
+	c.pipe = nil
 	c.mu.Unlock()
-	if pipe != 0 {
-		// Disconnect first: it fails a ReadFile pending in readSupervisor, so CloseHandle cannot block on it.
-		_ = windows.DisconnectNamedPipe(pipe)
-		_ = windows.CloseHandle(pipe)
+	if pipe != nil {
+		// Cancels readSupervisor's pending read (CancelIoEx), then closes paperboatd's only handle: the child reads EOF.
+		_ = pipe.Close()
 	}
 }
 
