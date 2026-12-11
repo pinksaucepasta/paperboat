@@ -50,6 +50,16 @@ def ps_quote(text):
     return "'" + str(text).replace("'", "''") + "'"
 
 
+def parse_certificates(text):
+    """(thumbprint, subject) per line of `certificates_in`: a tab between them; anything else is not a certificate line."""
+    certs = []
+    for line in text.splitlines():
+        parts = line.strip().split('\t')
+        if len(parts) == 2 and re.fullmatch(r'[0-9A-Fa-f]{40}', parts[0].strip()):
+            certs.append((parts[0].strip().upper(), parts[1].strip()))
+    return certs
+
+
 class WindowsDevice(Device):
     os = 'windows'
 
@@ -169,6 +179,59 @@ class WindowsDevice(Device):
     def sha256(self, path):
         return self.sh(f'(Get-FileHash -Algorithm SHA256 -LiteralPath {ps_quote(path)}).Hash.ToLower()',
                        timeout=300).ok().stdout.strip()
+
+    # ---- LocalMachine certificates (the guard's browser roots live in Root; its CRL in CA)
+    def certificates_in(self, store='Root'):
+        """[(thumbprint, subject)] in Cert:\\LocalMachine\\<store> (Root or CA only)."""
+        if store not in ('Root', 'CA'):
+            raise ValueError(f'certificate store {store!r} is not one this driver reads')
+        out = self.sh("Get-ChildItem -LiteralPath 'Cert:\\LocalMachine\\" + store +
+                      "' -ErrorAction Stop | ForEach-Object { \"$($_.Thumbprint)`t$($_.Subject)\" }",
+                      timeout=180).ok().stdout
+        return parse_certificates(out)
+
+    def remove_local_certificate(self, store, thumbprint):
+        """Remove one certificate from Cert:\\LocalMachine\\<store> by thumbprint; already gone is fine."""
+        if store not in ('Root', 'CA') or not re.fullmatch(r'[0-9A-F]{40}', thumbprint or ''):
+            raise ValueError(f'cannot remove {store!r} certificate {thumbprint!r} by thumbprint')
+        self.sh(f"Remove-Item -LiteralPath 'Cert:\\LocalMachine\\{store}\\{thumbprint}' -Force "
+                '-ErrorAction SilentlyContinue; exit 0', timeout=120)
+
+    def make_root_certificate(self, subject):
+        """A new self-signed certificate for `subject` (a DN such as 'CN=Example Root CA'), exported to a DER file
+        in the workdir but in no store yet: (thumbprint, path). The caller imports it where it wants it."""
+        path = self.path(self.workdir, f'root-{secrets.token_hex(3)}.cer')
+        script = (f'$c = New-SelfSignedCertificate -Subject {ps_quote(subject)} -Type Custom '
+                  '-KeyUsage CertSign, CRLSign -KeyExportPolicy Exportable -HashAlgorithm SHA256 -KeyLength 2048 '
+                  f"-NotAfter ([DateTime]::UtcNow.AddYears(1)) -CertStoreLocation 'Cert:\\CurrentUser\\My'; "
+                  f'[IO.File]::WriteAllBytes({ps_quote(path)}, $c.Export([Security.Cryptography.X509Certificates.X509ContentType]::Cert)); '
+                  "$thumb = $c.Thumbprint; Remove-Item -LiteralPath ('Cert:\\CurrentUser\\My\\' + $thumb) -Force; $thumb")
+        lines = [line.strip().upper() for line in self.sh(script, timeout=180).ok().stdout.splitlines() if line.strip()]
+        thumb = lines[-1] if lines else ''
+        if not re.fullmatch(r'[0-9A-F]{40}', thumb):
+            raise V.SetupError(f'making a certificate for {subject!r} on {self.label} gave no thumbprint')
+        return thumb, path
+
+    def import_local_root(self, path):
+        """Import the DER certificate at `path` into Cert:\\LocalMachine\\Root; returns its thumbprint."""
+        lines = [line.strip().upper()
+                 for line in self.sh(f"(Import-Certificate -FilePath {ps_quote(path)} -CertStoreLocation "
+                                     "'Cert:\\LocalMachine\\Root').Thumbprint", timeout=180).ok().stdout.splitlines()
+                 if line.strip()]
+        thumb = lines[-1] if lines else ''
+        if not re.fullmatch(r'[0-9A-F]{40}', thumb):
+            raise V.SetupError(f'importing {path} into LocalMachine\\Root on {self.label} gave no thumbprint')
+        return thumb
+
+    def export_local_certificate(self, store, thumbprint):
+        """The DER of Cert:\\LocalMachine\\<store>\\<thumbprint> written to a file in the workdir; returns its path."""
+        if store not in ('Root', 'CA') or not re.fullmatch(r'[0-9A-F]{40}', thumbprint or ''):
+            raise ValueError(f'cannot export {store!r} certificate {thumbprint!r} by thumbprint')
+        path = self.path(self.workdir, f'cert-{secrets.token_hex(3)}.cer')
+        self.sh(f'$c = Get-Item -LiteralPath {ps_quote(f"Cert:\\LocalMachine\\{store}\\{thumbprint}")} -ErrorAction Stop; '
+                f'[IO.File]::WriteAllBytes({ps_quote(path)}, $c.Export([Security.Cryptography.X509Certificates.X509ContentType]::Cert))',
+                timeout=180).ok()
+        return path
 
     # ---- fixture web server
     def serve_http(self, body):
@@ -357,6 +420,7 @@ class WindowsDevice(Device):
 foreach ($d in "C:\Program Files\Paperboat", "$env:LOCALAPPDATA\Paperboat", "$env:ProgramData\Paperboat") { if (Test-Path -LiteralPath $d) { "state $d" } }
 Get-Service -Name 'Paperboat*' -ErrorAction SilentlyContinue | ForEach-Object { "unit $($_.Name) $($_.Status)" }
 Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(pb|paperboat.*)$' } | ForEach-Object { "process $($_.Id) $($_.Name)" }
+Get-ChildItem -LiteralPath 'Cert:\LocalMachine\Root' -ErrorAction SilentlyContinue | Where-Object { $_.Subject -like '*Paperboat Local Root CA*' } | ForEach-Object { "trust $($_.Thumbprint) $($_.Subject)" }
 '''
 
     def leftovers(self):
@@ -445,6 +509,7 @@ Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(pb|
 Start-Sleep 3
 foreach ($d in "C:\Program Files\Paperboat", "$env:LOCALAPPDATA\Paperboat", "$env:ProgramData\Paperboat") { if (Test-Path -LiteralPath $d) { cmd /c "takeown /F `"$d`" /R /D Y >nul 2>&1 & icacls `"$d`" /grant Administrators:F /T /C >nul 2>&1"; Remove-Item -Recurse -Force -LiteralPath $d -ErrorAction SilentlyContinue } }
 Remove-Item -Force -ErrorAction SilentlyContinue "$env:USERPROFILE\.pb-e2e-token-*", "$env:USERPROFILE\pb-new-*.exe", "$env:USERPROFILE\pb-rollback-*.exe"
+Get-ChildItem -LiteralPath 'Cert:\LocalMachine\Root' -ErrorAction SilentlyContinue | Where-Object { $_.Subject -like '*Paperboat Local Root CA*' } | ForEach-Object { Remove-Item -LiteralPath ("Cert:\LocalMachine\Root\" + $_.Thumbprint) -Force -ErrorAction SilentlyContinue }
 exit 0
 '''
 
