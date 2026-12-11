@@ -59,10 +59,6 @@ func (f *fakeSupervisor) SetUser(context.Context, SetUserArgs) error { return f.
 func (f *fakeSupervisor) RecipeBind(context.Context, RecipeBindArgs) (RecipeBound, error) {
 	return RecipeBound{}, f.record(OpRecipeBind)
 }
-func (f *fakeSupervisor) RecipeRemove(context.Context) error { return f.record(OpRecipeRemove) }
-func (f *fakeSupervisor) SetChannel(context.Context, SetChannelArgs) error {
-	return f.record(OpSetChannel)
-}
 func (f *fakeSupervisor) KeepAwake(context.Context, KeepAwakeArgs) error {
 	return f.record(OpKeepAwake)
 }
@@ -91,8 +87,6 @@ func validArgs(op Op) json.RawMessage {
 		return json.RawMessage(`{"user":"bob"}`)
 	case OpRecipeBind:
 		return json.RawMessage(`{"token":"pbr_abc"}`)
-	case OpSetChannel:
-		return json.RawMessage(`{"channel":"beta"}`)
 	case OpKeepAwake:
 		return json.RawMessage(`{"on":true,"reason":"ssh session"}`)
 	case OpSSHAuthorizedKeys:
@@ -194,7 +188,6 @@ func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 		"option user":       {Op: OpSetUser, Args: json.RawMessage(`{"user":"-x"}`)},
 		"empty token":       {Op: OpRecipeBind, Args: json.RawMessage(`{"token":""}`)},
 		"long token":        {Op: OpRecipeBind, Args: json.RawMessage(`{"token":"` + strings.Repeat("a", 4<<10+1) + `"}`)},
-		"channel url":       {Op: OpSetChannel, Args: json.RawMessage(`{"channel":"https://evil"}`)},
 		"args not object":   {Op: OpSetUser, Args: json.RawMessage(`[1]`)},
 		"long reason":       {Op: OpKeepAwake, Args: json.RawMessage(`{"on":true,"reason":"` + strings.Repeat("r", 201) + `"}`)},
 		"oversized CA set":  {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"signed":"` + strings.Repeat("a", wire.MaxCASetTokenBytes+1) + `"}`)},

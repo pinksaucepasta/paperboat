@@ -40,12 +40,10 @@ const (
 	OpUpdateFrom        Op = "update-from"         // install a release file an administrator names (rootupdate verifies it)
 	OpTrust             Op = "trust"               // re-run the machine guard's browser certificate trust (its own domain; no args)
 	// Administrator (root; SYSTEM or an elevated Administrators member on Windows) only.
-	OpUninstall    Op = "uninstall"     // stop both children and the machine guard, then answer; the root CLI then purges the guard and runs hostinstall.Uninstall
-	OpSetUser      Op = "set-user"      // change the login user: stop children, chown user/, record, start
-	OpRecipeBind   Op = "recipe-bind"   // write root/recipe-binding.json from a pbr_ token and enroll
-	OpRecipeRemove Op = "recipe-remove" // remove the binding and the machine-wide ENV it applied
-	OpSetChannel   Op = "set-channel"   // update channel (stable/beta); never a URL or path
-	OpBindOwner    Op = "bind-owner"    // the login user's pb login pins its account for managed SSH (Windows)
+	OpUninstall  Op = "uninstall"   // stop both children and the machine guard, then answer; the root CLI then purges the guard and runs hostinstall.Uninstall
+	OpSetUser    Op = "set-user"    // change the login user: stop children, chown user/, record, start
+	OpRecipeBind Op = "recipe-bind" // write root/recipe-binding.json from a pbr_ token and enroll
+	OpBindOwner  Op = "bind-owner"  // the login user's pb login pins its account for managed SSH (Windows)
 )
 
 // Role is the caller's class as the server sees it.
@@ -62,7 +60,7 @@ var Required = map[Op]Role{
 	OpStatus: RoleOther, OpUpdateState: RoleOther,
 	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser,
 	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser, OpUpdateFrom: RoleAdmin, OpTrust: RoleAdmin,
-	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin, OpRecipeRemove: RoleAdmin, OpSetChannel: RoleAdmin,
+	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin,
 	OpBindOwner: RoleUser,
 }
 
@@ -82,7 +80,7 @@ func Allowed(op Op, role Role) bool {
 	}
 }
 
-// Request is one admin call. Args is per-op JSON (SetUserArgs, RecipeBindArgs, SetChannelArgs).
+// Request is one admin call. Args is per-op JSON (SetUserArgs, RecipeBindArgs).
 type Request struct {
 	Op   Op              `json:"op"`
 	Args json.RawMessage `json:"args,omitempty"`
@@ -95,10 +93,6 @@ type SetUserArgs struct {
 // RecipeBindArgs carries the pbr_ token. Limits: token <= 4 KiB; the server validates format before use.
 type RecipeBindArgs struct {
 	Token string `json:"token"`
-}
-
-type SetChannelArgs struct {
-	Channel string `json:"channel"`
 }
 
 // KeepAwakeArgs are the arguments of the keep-awake operation; Reason is at most 200 bytes.
@@ -181,8 +175,6 @@ type Supervisor interface {
 	Uninstall(ctx context.Context) error
 	SetUser(ctx context.Context, args SetUserArgs) error
 	RecipeBind(ctx context.Context, args RecipeBindArgs) (RecipeBound, error)
-	RecipeRemove(ctx context.Context) error
-	SetChannel(ctx context.Context, args SetChannelArgs) error
 	KeepAwake(ctx context.Context, args KeepAwakeArgs) error
 	SSHAuthorizedKeys(ctx context.Context, args SSHAuthorizedKeysArgs) error
 	BindOwner(ctx context.Context, args BindOwnerArgs) error

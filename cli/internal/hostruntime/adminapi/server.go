@@ -329,23 +329,12 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 			return nil, err
 		}
 		return json.Marshal(bound)
-	case OpRecipeRemove:
-		return nil, sup.RecipeRemove(ctx)
 	case OpBindOwner:
 		var args BindOwnerArgs
 		if err := decodeValidated(request.Args, &args); err != nil {
 			return nil, err
 		}
 		return nil, sup.BindOwner(ctx, args)
-	case OpSetChannel:
-		var args SetChannelArgs
-		if err := decodeArgs(request.Args, &args); err != nil {
-			return nil, err
-		}
-		if args.Channel != "stable" && args.Channel != "beta" {
-			return nil, badRequest("the update channel must be stable or beta")
-		}
-		return nil, sup.SetChannel(ctx, args)
 	case OpKeepAwake:
 		var args KeepAwakeArgs
 		if err := decodeValidated(request.Args, &args); err != nil {

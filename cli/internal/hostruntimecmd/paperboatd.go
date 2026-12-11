@@ -515,21 +515,6 @@ func (d *paperboatd) RecipeBind(ctx context.Context, args adminapi.RecipeBindArg
 	return adminapi.RecipeBound{OwnerAccountID: pin.OwnerAccountID}, err
 }
 
-func (d *paperboatd) RecipeRemove(ctx context.Context) error {
-	if !d.platform.Root() {
-		return errUnavailableUserMode
-	}
-	return recipeenv.Remove(ctx)
-}
-
-// SetChannel is OpSetChannel: the updater decides which names exist (never a URL or path).
-func (d *paperboatd) SetChannel(ctx context.Context, args adminapi.SetChannelArgs) error {
-	if !d.platform.Root() {
-		return errUnavailableUserMode
-	}
-	return rootupdate.SetChannel(args.Channel)
-}
-
 // writeRootFile replaces path in root/ (root-only, so no other account can plant a link there).
 func writeRootFile(path string, data []byte) error {
 	return atomicfile.Write(path, data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})

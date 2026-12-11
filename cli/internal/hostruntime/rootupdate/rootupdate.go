@@ -1140,14 +1140,6 @@ func (u *Updater) anchorWindow(unchanged bool, settings autoupdate.Preferences) 
 	u.deps.Log.Info("automatic update window recorded at settings change", "local_time", settings.LocalTime)
 }
 
-// SetChannel is OpSetChannel. The signed index has one fixed target (stable); any other name is refused.
-func SetChannel(channel string) error {
-	if channel != "stable" {
-		return fmt.Errorf("unknown update channel %q: only stable is published", channel)
-	}
-	return nil
-}
-
 // cohortID is a random root-owned identifier for rollout cohort selection when no machine ID is known (signed
 // out); `pb update` must still work then.
 func cohortID() (string, error) {

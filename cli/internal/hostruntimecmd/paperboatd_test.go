@@ -314,11 +314,9 @@ func TestPaperboatdRootOnlyOperations(t *testing.T) {
 	d := testPaperboatd(t, &fakePlatform{root: false})
 	ctx := context.Background()
 	for name, err := range map[string]error{
-		"set-user":      d.SetUser(ctx, adminapi.SetUserArgs{User: "bob"}),
-		"recipe-bind":   second(d.RecipeBind(ctx, adminapi.RecipeBindArgs{Token: "pbr_x"})),
-		"recipe-remove": d.RecipeRemove(ctx),
-		"set-channel":   d.SetChannel(ctx, adminapi.SetChannelArgs{Channel: "beta"}),
-		"trust":         d.Trust(ctx),
+		"set-user":    d.SetUser(ctx, adminapi.SetUserArgs{User: "bob"}),
+		"recipe-bind": second(d.RecipeBind(ctx, adminapi.RecipeBindArgs{Token: "pbr_x"})),
+		"trust":       d.Trust(ctx),
 	} {
 		if !errors.Is(err, errUnavailableUserMode) {
 			t.Fatalf("%s in user mode: %v", name, err)
