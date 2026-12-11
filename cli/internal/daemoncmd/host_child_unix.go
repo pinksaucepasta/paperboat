@@ -57,6 +57,3 @@ func startSessionsDetached(_ context.Context, executable string) error {
 func hostChildHostdSocket(hostdDir string) (string, error) {
 	return filepath.Join(hostdDir, "hostd.sock"), nil
 }
-
-// hostdOwnerSID is the account a hostd client checks the server against: Windows only.
-func hostdOwnerSID() (string, error) { return "", nil }
