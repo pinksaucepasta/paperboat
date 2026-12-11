@@ -27,7 +27,7 @@ const (
 	defaultQueueDepth        = connectorprotocol.DataCarrierDefaultQueueDepth
 	defaultStreamWindow      = connectorprotocol.DataCarrierDefaultStreamWindow
 	defaultKeepAliveInterval = connectorprotocol.DataCarrierDefaultKeepAlive
-	defaultQUICIdleTimeout   = 10 * time.Second
+	defaultQUICIdleTimeout   = 30 * time.Second
 	defaultWriteLimit        = connectorprotocol.DataCarrierDefaultWriteLimit
 	defaultOpenLimit         = connectorprotocol.DataCarrierDefaultOpenLimit
 	defaultCloseLimit        = connectorprotocol.DataCarrierDefaultCloseLimit
@@ -346,7 +346,11 @@ func (s *Server) openStream(openCtx, lifetimeCtx context.Context, open StreamOpe
 		s.releasePermit()
 		return nil, err
 	}
-	stream := wrapStream(raw, lifetimeCtx, s.releasePermit, open)
+	// The stream ends with its carrier, not only with its caller: a session whose teardown stalls must not
+	// leave a visitor reading a dead carrier (preview gets the same from its admission lease).
+	lifetime, cancel := context.WithCancel(lifetimeCtx)
+	stopCarrier := context.AfterFunc(s.ctx, cancel)
+	stream := wrapStream(raw, lifetime, func() { stopCarrier(); cancel(); s.releasePermit() }, open)
 	return stream, nil
 }
 

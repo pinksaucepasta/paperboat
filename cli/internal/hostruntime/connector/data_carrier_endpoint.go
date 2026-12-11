@@ -299,14 +299,15 @@ func dataCarrierDialFallbackEligible(err error) bool {
 	return errors.As(err, &networkErr) && (networkErr.Timeout() || networkErr.Temporary())
 }
 
-// QUIC carriers get no application ping (HTTP/2 and HTTP/3 carriers are pinged every 5 s, 3
-// misses close them); their liveness is QUIC's own: a keepalive every quicKeepAlivePeriod and
-// close after quicMaxIdleTimeout without a packet from the edge, so a blackholed carrier is
-// replaced in seconds, not minutes (audit T6). The idle timeout in effect is the lower of the two
-// peers'. Prior art: cloudflared QUIC idle 5 s, keepalive 1 s (quic/constants.go).
+// QUIC carriers' liveness is QUIC's own: a keepalive every quicKeepAlivePeriod and close after
+// quicMaxIdleTimeout without a packet from the edge (audit T6; 2 minutes before). The idle timeout in
+// effect is the lower of the two peers', so the edge's endpointQUICConfig uses the same values.
+// quic-go keeps one keepalive PING in flight and resends it by loss recovery, so only the idle timeout
+// sets how long a stall may last: 10-15 s dropped every stream on short host or path stalls.
+// Prior art: Teleport proxy peering QUIC 30 s idle, 5 s keepalive (lib/proxy/peer/quic/quic.go).
 var (
 	quicKeepAlivePeriod = 5 * time.Second
-	quicMaxIdleTimeout  = 15 * time.Second
+	quicMaxIdleTimeout  = 30 * time.Second
 )
 
 // The edge opens every stream of a carrier, so the incoming-stream credit here is the carrier's stream
