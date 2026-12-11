@@ -3,6 +3,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 
 	"golang.org/x/sys/windows"
@@ -21,3 +22,6 @@ func WindowsStopRefusalIsTransient(err error) bool {
 	return errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) || errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) ||
 		errors.Is(err, windows.ERROR_SERVICE_REQUEST_TIMEOUT) || errors.Is(err, windows.ERROR_INVALID_SERVICE_CONTROL)
 }
+
+// stopped: systemd units do not exist on Windows.
+func (SystemdController) stopped(context.Context) bool { return false }

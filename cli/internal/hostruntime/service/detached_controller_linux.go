@@ -28,6 +28,10 @@ func (DetachedController) detachedDeclaration() {}
 // detachedLogLimit bounds the detached daemon's log: a start that finds it larger begins a new one.
 const detachedLogLimit = 4 << 20
 
+// processStopLimit bounds a stop: SIGTERM first, SIGKILL when the child ignores it, then a short wait for the
+// kernel to reap it.
+const processStopLimit = 30 * time.Second
+
 // DetachedController runs the operator's daemon on a Linux host with no systemd (a container), the way systemd
 // would run its unit: the Installer still writes the unit file, and this controller reads
 // ExecStart and Environment from it and starts that command in its own session (setsid), so it outlives the pb
