@@ -7,6 +7,8 @@ from e2e.suites.golden import common
 SERVE_BOUND = 120  # publication plus the public name reaching an edge
 ACCESS_BOUND = 120  # the daemon learns the machine's open ports and the names route
 STOP_BOUND = 60    # the owner lease is released within 2 s; the edge stops serving soon after
+DOMAIN_BOUND = 180  # one domain change: provision local trust, restart the host child, wait ready
+TEST_DOMAIN = 'local.example.test'  # the product's configured test domain (the splitdns test domain); nothing real resolves it
 
 
 def leases(t, machine):
@@ -22,9 +24,14 @@ def leases(t, machine):
                  'never the body: a typed answer, not an untyped server fault',
                  'the local access pages of the machine load: the bare local domain and <machine>.<local domain> are the '
                  'styled Paperboat pages (brand lockup, Local access tag), the bare page lists the machine in its '
-                 'dropdown, the machine page lists the served port'],
-        timeout=900, needs=['account', 'devices:1'],
-        breaks={'origin-down': 'the local server is stopped before the public URL is fetched'})
+                 'dropdown, the machine page lists the served port',
+                 '`pb config local-access domain set <test domain>` applies it and trusted HTTPS (the OS store, no -k) to '
+                 '<port>.<machine>.<test domain> serves the origin body, and the machine page under the test domain is styled',
+                 '`pb config local-access domain reset` restores the default domain and trusted HTTPS under it serves again; '
+                 'cleanup restores the domain found'],
+        timeout=1200, needs=['account', 'devices:1'],
+        breaks={'origin-down': 'the local server is stopped before the public URL is fetched',
+                'domain-not-set': 'the new local access domain is never applied, so no trust or route exists for its names'})
 def run(t):
     account = t.account()
     machine = common.single(t, account)
@@ -86,3 +93,79 @@ def run(t):
             t.wait_until(probe, ACCESS_BOUND, f'the {kind} local access page https://{host}/', interval=5)
         judged('root', domain)
         judged('machine', f'{machine.name}.{domain}', port)
+
+    local_access_domain_change(t, machine, port, body)
+
+
+# --- changing the local access domain (added for G-16; kept apart from the preview steps above) ---
+
+def _show_domain(t, machine):
+    return common.pb_json(t, machine, 'config', 'local-access', 'show', '--json', timeout=60).get('domain', '')
+
+
+def _trusted_get(machine, host):
+    """curl on the machine against https://host/, verifying TLS with the OS trust store (no -k: on Linux the
+    system bundle, on macOS the system keychain curl reads, on Windows curl.exe/Schannel). The name itself does
+    not resolve for a configured test domain, so it is resolved to the local gateway address the product
+    listens on for every local domain (127.100.0.1:443, cli/internal/splitdns BrowserGatewayIP); the SNI and
+    certificate name stay the host under test, so a leaf for the old domain cannot pass."""
+    curl = 'curl.exe' if machine.is_windows else 'curl'
+    got = machine.sh(f"{curl} -sS --noproxy '*' --max-time 30 --resolve {host}:443:127.100.0.1 "
+                     f'-w "\\n%{{http_code}}" https://{host}/', timeout=60)
+    html, _, status = got.stdout.rpartition('\n')
+    return got, int(status) if status.strip().isdigit() else 0, html
+
+
+def local_access_domain_change(t, machine, port, body):
+    """`pb config local-access domain set` to a test domain, trusted HTTPS under it, then `domain reset`.
+
+    The domain found on entry is restored by cleanup on every exit (and by the reset in the main flow when it
+    is the default); each step is independent so a failure still reaches the reset and the cleanup."""
+    as_found = _show_domain(t, machine)
+    t.check(as_found, 'pb config local-access show names no domain before the change')
+    t.note('local_access_domain_as_found', as_found)
+
+    def restore():
+        if _show_domain(t, machine) != as_found:
+            common.pb_json(t, machine, 'config', 'local-access', 'domain', 'set', as_found,
+                           '--json', timeout=DOMAIN_BOUND)
+    t.cleanup(restore, f'restore the local access domain found ({as_found})')
+
+    def trusted(host, judge):
+        def probe():
+            got, status, html = _trusted_get(machine, host)
+            problems = [f'curl exit {got.code}: {(got.stderr or got.stdout)[-400:]!r}'] if got.code else []
+            problems += judge(status, html)
+            assert not problems, '; '.join(problems)
+            return True
+        return probe
+
+    def serves_body(host):
+        return lambda status, html: [] if status == 200 and html.strip() == body else \
+            [f'https://{host}/ answered {status} with {html.strip()[:200]!r}, want the origin body']
+
+    with t.step('pb config local-access domain set applies a new test domain', independent=True):
+        if not t.broken('domain-not-set'):
+            applied = common.pb_json(t, machine, 'config', 'local-access', 'domain', 'set', TEST_DOMAIN,
+                                     '--json', timeout=DOMAIN_BOUND)
+            t.equal(applied.get('domain'), TEST_DOMAIN, 'the domain the set applied')
+        t.equal(_show_domain(t, machine), TEST_DOMAIN, 'pb config local-access show after the set')
+
+    with t.step('trusted HTTPS under the new domain serves the origin and the styled machine page', independent=True):
+        host = f'{port}.{machine.name}.{TEST_DOMAIN}'
+        t.wait_until(trusted(host, serves_body(host)), ACCESS_BOUND, f'trusted HTTPS https://{host}/', interval=5)
+        page = f'{machine.name}.{TEST_DOMAIN}'
+        t.wait_until(trusted(page, lambda status, html: product_checks.access_page_problems(
+            status, html, 'machine', TEST_DOMAIN, machine.name, port)),
+            ACCESS_BOUND, f'the machine page https://{page}/ under the new domain', interval=5)
+
+    with t.step('pb config local-access domain reset restores the default and trusted HTTPS works again', independent=True):
+        reset = common.pb_json(t, machine, 'config', 'local-access', 'domain', 'reset',
+                               '--json', timeout=DOMAIN_BOUND)
+        default = reset.get('domain') or _show_domain(t, machine)
+        t.check(default, 'pb config local-access domain reset named no domain')
+        t.equal(_show_domain(t, machine), default, 'pb config local-access show after the reset')
+        t.note('local_access_domain_default', default)
+        host = f'{port}.{machine.name}.{default}'
+        t.wait_until(trusted(host, serves_body(host)), ACCESS_BOUND,
+                     f'trusted HTTPS https://{host}/ after the reset', interval=5)
