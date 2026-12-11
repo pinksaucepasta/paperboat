@@ -59,10 +59,13 @@ CONSOLE_INPUTS = (
     'console', 'server/docs/openapi.json', 'cli/go.mod', 'cli/go.sum', 'shared/go.mod', 'shared/go.sum',
     'cli/cmd/browserterminal-wasm', 'cli/cmd/environmentvault-wasm', 'cli/internal/environmente2ee',
     'cli/internal/hostruntime/browserbroadcast', 'cli/internal/hostruntime/protocol', 'cli/internal/recording',
-    'shared/addrlimit', 'shared/capver', 'shared/carriertunnel', 'shared/clientcaps', 'shared/clockleeway',
+    'cli/internal/storedmanifest',
+    'shared/addrlimit', 'shared/base64url', 'shared/capver', 'shared/carriertunnel', 'shared/clientcaps',
+    'shared/clockleeway',
     'shared/connectorprotocol', 'shared/diagnosticlog', 'shared/dnscap', 'shared/envname', 'shared/httptransport',
     'shared/peernetwork', 'shared/peertransport/endpointidentity', 'shared/policy', 'shared/recipe', 'shared/recording',
-    'shared/relaylimits', 'shared/schemagen', 'shared/serverclock', 'shared/supportref', 'shared/teambucket',
+    'shared/relaylimits', 'shared/schemagen', 'shared/serverclock', 'shared/storedfiles', 'shared/supportref',
+    'shared/teambucket',
     'shared/terminalend', 'shared/terminalprotocol', 'shared/vaultprotocol')
 
 
