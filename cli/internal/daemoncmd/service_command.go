@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
@@ -31,9 +32,9 @@ func serviceCommand() *cobra.Command {
 			"state. These are administrator commands: the computer's Paperboat user runs them directly, and an administrator " +
 			"runs them with sudo (or from an administrator terminal on Windows), as itself. Other accounts can only read the status."}
 	cmd.AddCommand(
-		serviceOpCommand("start", "Bring this machine online (undoes pb service stop)", adminapi.OpOnline, "Paperboat started: this machine is online"),
-		serviceOpCommand("stop", "Take this machine offline until pb service start; the service keeps running", adminapi.OpOffline, "Paperboat stopped: this machine is offline until `pb service start`"),
-		serviceOpCommand("restart", "Restart Paperboat's connection and terminals host on this machine", adminapi.OpRestartHost, "Paperboat restarted"),
+		serviceOpCommand("start", "Bring this machine online (undoes pb service stop)", adminapi.OpOnline, "Paperboat started: this machine is online", true),
+		serviceOpCommand("stop", "Take this machine offline until pb service start; the service keeps running", adminapi.OpOffline, "Paperboat stopped: this machine is offline until `pb service start`", false),
+		serviceOpCommand("restart", "Restart Paperboat's connection and terminals host on this machine", adminapi.OpRestartHost, "Paperboat restarted", true),
 		serviceStatusCommand(),
 	)
 	return cmd
@@ -44,7 +45,59 @@ const serviceTimeout = 2*time.Minute + 30*time.Second
 // ServiceElevationTimeout bounds a service action that may re-run itself elevated (sudo or UAC prompt).
 func ServiceElevationTimeout() time.Duration { return serviceTimeout }
 
-func serviceOpCommand(action, short string, op adminapi.Op, message string) *cobra.Command {
+// Seams for tests: start and restart poll paperboatd's status every readyPoll for up to readyWait.
+var (
+	readyPoll = 500 * time.Millisecond
+	readyWait = 30 * time.Second
+)
+
+// ServiceDegraded is a start or restart that paperboatd acknowledged but whose host did not become ready in time.
+// Field is the status item that stayed false.
+type ServiceDegraded struct{ Field string }
+
+func (e *ServiceDegraded) Error() string {
+	return fmt.Sprintf("Paperboat did not become ready within %s: %s is false; run `pb doctor --repair` and retry", readyWait, e.Field)
+}
+
+// failingField names the first status item that keeps the host from being ready.
+func failingField(status adminapi.Status) string {
+	switch {
+	case !status.Online:
+		return "Online"
+	case !status.HostRunning:
+		return "HostRunning"
+	case !status.Sessions:
+		return "Sessions"
+	default:
+		return "HostReady"
+	}
+}
+
+// waitHostReady polls paperboatd's status until the host answers or readyWait passes. Like the old waitDaemonReady,
+// a status that cannot be read is retried; the last one read names what failed.
+func waitHostReady(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, readyWait)
+	defer cancel()
+	ticker := time.NewTicker(readyPoll)
+	defer ticker.Stop()
+	field := "HostRunning"
+	for {
+		status, err := AdminStatus(ctx)
+		if err == nil {
+			if status.HostReady {
+				return nil
+			}
+			field = failingField(status)
+		}
+		select {
+		case <-ctx.Done():
+			return &ServiceDegraded{Field: field}
+		case <-ticker.C:
+		}
+	}
+}
+
+func serviceOpCommand(action, short string, op adminapi.Op, message string, waitReady bool) *cobra.Command {
 	cmd := &cobra.Command{Use: action, Short: short, Args: commandArgs(cobra.NoArgs)}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		ctx, cancel := context.WithTimeout(cmd.Context(), serviceTimeout)
@@ -55,6 +108,15 @@ func serviceOpCommand(action, short string, op adminapi.Op, message string) *cob
 		}
 		if _, err := do(ctx, adminapi.Request{Op: op}); err != nil {
 			return err
+		}
+		if waitReady {
+			if err := waitHostReady(ctx); err != nil {
+				var degraded *ServiceDegraded
+				if jsonOutput, _ := cmd.Flags().GetBool("json"); jsonOutput && errors.As(err, &degraded) {
+					_ = writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "action": action, "completed": false, "degraded": degraded.Field}, "")
+				}
+				return err
+			}
 		}
 		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "action": action, "completed": true}, message)
 	}
