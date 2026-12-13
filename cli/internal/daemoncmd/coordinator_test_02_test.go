@@ -67,7 +67,7 @@ func TestCoordinatorReconnectsNameClientOnNextSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	coordinator.ctx = t.Context()
-	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	if err := coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestCoordinatorGenerationCleanupHonorsReconcileDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	coordinator.ctx = t.Context()
-	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	if err := coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestCoordinatorProtectedHTTPFrontDoorUsesAuthenticatedMachineDial(t *testin
 		t.Fatal(err)
 	}
 	coordinator.ctx = t.Context()
-	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{3000}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{3000}}
 	if err := coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func testRawRouteCoordinator(t *testing.T, dial func(context.Context, string, in
 
 func installTestRawRoute(t *testing.T, coordinator *Coordinator, names *coordinatorNameClient) string {
 	t.Helper()
-	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	if err := coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +381,7 @@ func TestCoordinatorHTTPAndTLSUseRealNativePrivateAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	coordinator.ctx = t.Context()
-	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{3000}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{3000}}
 	if err := coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +521,7 @@ func TestCoordinatorWebOnlyPeerPublishesName(t *testing.T) {
 	}
 	coordinator.ctx = t.Context()
 	defer coordinator.Stop()
-	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{80, 443}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{80, 443}}
 	if err = coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
 	}
@@ -543,7 +543,7 @@ func TestCoordinatorFailedProjectionWithdrawsIPCAddress(t *testing.T) {
 	}
 	coordinator.ctx = t.Context()
 	defer coordinator.Stop()
-	peers := []*daemonrpc.PeerUpdate{{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}}
+	peers := []*daemonrpc.PeerUpdate{{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}}
 	coordinator.applySnapshot(peers, 1)
 	if _, err = coordinator.rpcBackend.ResolveMachine(t.Context(), "peer"); err != nil {
 		t.Fatal("ready route absent from IPC", err)
@@ -613,7 +613,7 @@ func TestCoordinatorReportsFailedReconciliationAndWithdraws(t *testing.T) {
 	}
 	c.ctx, c.cancel = context.WithCancel(t.Context())
 	defer c.Stop()
-	c.applySnapshot([]*daemonrpc.PeerUpdate{{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{35173}}}, 1)
+	c.applySnapshot([]*daemonrpc.PeerUpdate{{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{35173}}}, 1)
 	if !errors.Is(reported, guardErr) || strings.Contains(reported.Error(), guardErr.Error()) {
 		t.Fatalf("readiness failure not reported: %v", reported)
 	}
@@ -643,7 +643,7 @@ func TestCoordinatorStreamingReadinessReportsFailedAndRecoveredReconciliation(t 
 	}
 	c.ctx = ctx
 	defer c.Stop()
-	peers := []*daemonrpc.PeerUpdate{{PeerId: "peer", Alias: "laptop", AssignedIp: "127.100.0.22", Approved: true, Online: true}}
+	peers := []*daemonrpc.PeerUpdate{{PeerId: "peer", Alias: "laptop", AssignedIp: "127.100.1.22", Approved: true, Online: true}}
 	c.applySnapshot(peers, 1)
 	if err := c.ReconcileStatus(t.Context()); err != nil {
 		t.Fatal(err)
@@ -727,7 +727,7 @@ func TestCoordinatorKeepsOtherMachinesWhenOneSnapshotEntryIsBad(t *testing.T) {
 	coordinator.ctx = t.Context()
 	defer coordinator.Stop()
 	peers := []*daemonrpc.PeerUpdate{
-		{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}},
+		{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}},
 		{PeerId: "broken", Alias: "broken", AssignedIp: "not-an-address", Approved: true, Online: true, ExportedPorts: []int32{8080}},
 	}
 	err = coordinator.reconcileSnapshot(t.Context(), peers, 1)

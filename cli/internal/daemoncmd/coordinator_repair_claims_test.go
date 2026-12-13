@@ -59,7 +59,7 @@ func TestCoordinatorRepairedMachineReleasesTheOldRecordBeforeAcquiring(t *testin
 	c := startClaimsCoordinator(t, names)
 	apply := func(id string) {
 		t.Helper()
-		machines := []api.UserMachine{{ID: id, Alias: "target", AssignedIP: "127.100.0.29", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 1}}
+		machines := []api.UserMachine{{ID: id, Alias: "target", AssignedIP: "127.100.1.29", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 1}}
 		services := []api.MachineServicesMachine{{MachineID: id, InstallationGeneration: 1, ExpiresAt: time.Now().Add(time.Hour), Services: []api.MachineServicePort{{Port: 45679, AddressFamily: "ipv4"}}}}
 		if err := c.ApplyMachines(t.Context(), machines, services); err != nil {
 			t.Fatal(err)

@@ -2267,16 +2267,19 @@ so every `<machine>.<domain>` and `<port>.<machine>.<domain>` resolves to 127.10
 by Host/SNI (checked with dig; resolver files are only cleaned up, `server_darwin.go:166`).
 So names never collide in DNS; the one host-wide bottleneck is the gateway's 127.100.0.1:80/443 (+ its 1024-65535 ports).
 **Goal.** Any number of OS users, each with any account, simultaneously, with no platform-wide cap; one user's
-conflict degrades only that item (done: 5080a29b, `listener_refused`). Per-host ceiling: 127.100/16 = 65,533 machine
-addresses shared by all users of one host (stated, not a platform cap).
+conflict degrades only that item (done: 5080a29b, `listener_refused`). Per-host ceiling: the machine block
+127.100.1.1 .. 127.100.127.254 = 32,258 machine addresses shared by all users of one host (stated, not a platform cap).
+127.100/16 is split in three (user decision 2026-12-11; migrations 565-567, `machineloopback.MachineHost`): 127.100.0.0/24
+for Paperboat's local services (127.100.0.1 browser gateway; .0.2 later the local proxy + PAC), the machine block, and
+127.100.128.0/17 kept for agentless devices.
 **1. Addresses (server, maintainer, agreed).** Lease per (viewer account, machine): unique (account_id, machine_id) and
-(account_id, slot), lowest free slot in 127.100/16; existing rows keep their slot under the owner account; other viewers
-of a team machine get their own slot on first sight; no quarantine (the guard keys by machine, see 2); 54000 per account
-past 65,023. Team machines: one slot per viewer (stable for the viewer; a raw IP is not shareable between teammates).
+(account_id, slot), lowest free slot of the machine block (slots 257..32766); existing rows keep their slot under the owner
+account; other viewers of a team machine get their own slot on first sight; no quarantine (the guard keys by machine, see
+2); 54000 per account past 32,258. Team machines: one slot per viewer (stable for the viewer; a raw IP is not shareable between teammates).
 **2. Guard state per (uid, account, machine), with lifetimes.** The guard derives the uid from the kernel (SO_PEERCRED on
 its unix socket; never from the request) and reserves atomically under its registry lock. `claims[(uid, account_id,
 machine_id)] = {ip, port set}`; account_id is the immutable server id, never a handle. The first claimant of an address keeps
-it; another (uid, account) whose preferred address is taken gets the lowest free 127.100.x.y, persisted (stable for it on
+it; another (uid, account) whose preferred address is taken gets the lowest free machine address (127.100.1.1 .. 127.100.127.254), persisted (stable for it on
 this host). Claims persist independently of live listeners.
 - *Release (maintainer 1):* each reconcile sends the daemon's complete (account, machine) set; claims absent from it are
   released; a released address stays held for its previous (uid, account) for 7 days, then is free. Logout and account

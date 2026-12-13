@@ -212,7 +212,7 @@ func TestGuardQuotasBoundOneUserAndLeaveRoomForOthers(t *testing.T) {
 		t.Fatal("the listener quota must bound one user and leave room for others")
 	}
 	for _, id := range []string{"", strings.Repeat("a", maxClaimField+1), "a\x00b", "a\"b", "a<b", "é"} {
-		in := request{Operation: "acquire", Account: "acct", Machine: id, Hostname: limitHost(0), IP: "127.100.0.7", Port: 22}
+		in := request{Operation: "acquire", Account: "acct", Machine: id, Hostname: limitHost(0), IP: "127.100.1.7", Port: 22}
 		if _, err := g.assignClaim("1003", in); !errors.Is(err, ErrListenerRefused) {
 			t.Fatalf("machine id %q: %v", id, err)
 		}

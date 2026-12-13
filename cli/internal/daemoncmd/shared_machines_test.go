@@ -35,7 +35,7 @@ func sharedMachinesServer(t *testing.T, byWorkspace map[string][]api.UserMachine
 
 func TestTeamSharedMachinesJoinTopologyOnlyWithPrivateAccess(t *testing.T) {
 	own := api.UserMachine{ID: "machine_own", Alias: "own", Permissions: []string{"terminal"}}
-	shared := api.UserMachine{ID: "machine_shared", Alias: "shared", AssignedIP: "127.100.0.9", Permissions: []string{"terminal", "private_access"}}
+	shared := api.UserMachine{ID: "machine_shared", Alias: "shared", AssignedIP: "127.100.1.9", Permissions: []string{"terminal", "private_access"}}
 	terminalOnly := api.UserMachine{ID: "machine_terminal", Alias: "terminal-only", Permissions: []string{"terminal"}}
 	server := sharedMachinesServer(t, map[string][]api.UserMachine{
 		"team-a": {shared, terminalOnly, own},

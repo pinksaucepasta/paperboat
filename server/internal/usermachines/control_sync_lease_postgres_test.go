@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -166,23 +167,23 @@ func TestMachineAddressLeasesArePerAccountOnPostgres(t *testing.T) {
 		t.Fatalf("listing allocated %d leases (%v); only pairing and a viewer's first sight of an approved machine does", leases, err)
 	}
 
-	// Two accounts, the same slot number: the lowest free slot of each, 127.100.0.2.
+	// Two accounts, the same slot number: the first of the machine block of each, 127.100.1.1.
 	first := f.slots(t, a, a+"_m1")[a+"_m1"]
 	other := f.slots(t, b, b+"_m1")[b+"_m1"]
-	if first != 2 || other != 2 || machineaddress.FromSlot(first).String() != "127.100.0.2" {
-		t.Fatalf("first leases: account A slot %d, account B slot %d; want both 2 (127.100.0.2)", first, other)
+	if first != 257 || other != 257 || machineaddress.FromSlot(first).String() != "127.100.1.1" {
+		t.Fatalf("first leases: account A slot %d, account B slot %d; want both 257 (127.100.1.1)", first, other)
 	}
 	// A clash inside an account is resolved by that account: its next machine gets the next free slot, the same
 	// machine keeps its slot, and the other account is not touched.
-	if got := f.slots(t, a, a+"_m1", a+"_m2"); got[a+"_m1"] != 2 || got[a+"_m2"] != 3 {
-		t.Fatalf("account A after a second machine: %v, want m1=2 m2=3", got)
+	if got := f.slots(t, a, a+"_m1", a+"_m2"); got[a+"_m1"] != 257 || got[a+"_m2"] != 258 {
+		t.Fatalf("account A after a second machine: %v, want m1=257 m2=258", got)
 	}
-	if got := f.slots(t, b, b+"_m1", b+"_m2"); got[b+"_m1"] != 2 || got[b+"_m2"] != 3 {
-		t.Fatalf("account B: %v, want m1=2 m2=3 (its own numbering)", got)
+	if got := f.slots(t, b, b+"_m1", b+"_m2"); got[b+"_m1"] != 257 || got[b+"_m2"] != 258 {
+		t.Fatalf("account B: %v, want m1=257 m2=258 (its own numbering)", got)
 	}
 	// The slot of a machine another account owns is not the viewer's until the viewer allocates its own.
-	if got := f.slots(t, b, a+"_m1"); got[a+"_m1"] != 4 {
-		t.Fatalf("account B's lease for A's machine: %v, want its next free slot 4", got)
+	if got := f.slots(t, b, a+"_m1"); got[a+"_m1"] != 259 {
+		t.Fatalf("account B's lease for A's machine: %v, want its next free slot 259", got)
 	}
 
 	// 200 allocations at once in one account, through the machine list's own lease call: distinct addresses, no error.
@@ -258,18 +259,19 @@ func TestMachineAddressLeasesArePerAccountOnPostgres(t *testing.T) {
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.control_sync_leases WHERE machine_id=$1`, a+"_m1").Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("leases left for a deleted machine: %d, %v (account B's lease for it should go too)", remaining, err)
 	}
-	if got := f.slots(t, a, a+"_m900"); got[a+"_m900"] != 2 {
-		t.Fatalf("after machine m1 was deleted the next allocation got %v, want its freed slot 2", got)
+	if got := f.slots(t, a, a+"_m900"); got[a+"_m900"] != 257 {
+		t.Fatalf("after machine m1 was deleted the next allocation got %v, want its freed slot 257", got)
 	}
 }
 
-// An account has 65,023 addresses (127.100.0.2 .. 127.100.255.254 without the .0 and .255 hosts); the next machine
-// gets 54000 (program_limit_exceeded), while another account is unaffected.
+// An account has 32,258 machine addresses (127.100.1.1 .. 127.100.127.254 without the .0 and .255 hosts; 127.100.0.0/24
+// and 127.100.128.0/17 are reserved); the next machine gets 54000 (program_limit_exceeded), while another account is
+// unaffected.
 func TestMachineAddressLeasesRunOutPerAccountOnPostgres(t *testing.T) {
 	f := newLeaseFixture(t)
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	full, free := "lease_full_"+suffix, "lease_free_"+suffix
-	f.account(full, 65024)
+	f.account(full, 32259)
 	f.account(free, 1)
 	// The bulk insert is one account's whole pool; the per-row publish triggers are not what this test measures.
 	f.exec(`ALTER TABLE paperboat.control_sync_leases DISABLE TRIGGER USER`)
@@ -277,13 +279,13 @@ func TestMachineAddressLeasesRunOutPerAccountOnPostgres(t *testing.T) {
 		_, _ = f.store.SQL().ExecContext(context.Background(), `ALTER TABLE paperboat.control_sync_leases ENABLE TRIGGER USER`)
 	})
 	f.exec(`INSERT INTO paperboat.control_sync_leases(account_id,machine_id,address_slot)
-SELECT $1,$1||'_m'||n,s FROM (SELECT s,row_number() OVER (ORDER BY s) n FROM generate_series(2,65534) s WHERE s%256 BETWEEN 1 AND 254) x WHERE n<=65023`, full)
+SELECT $1,$1||'_m'||n,s FROM (SELECT s,row_number() OVER (ORDER BY s) n FROM generate_series(257,32766) s WHERE s%256 BETWEEN 1 AND 254) x WHERE n<=32258`, full)
 	f.exec(`ALTER TABLE paperboat.control_sync_leases ENABLE TRIGGER USER`)
-	_, err := f.store.SQL().ExecContext(f.ctx, `SELECT * FROM paperboat.ensure_machine_address_leases($1,ARRAY[$2]::text[])`, full, full+"_m65024")
+	_, err := f.store.SQL().ExecContext(f.ctx, `SELECT * FROM paperboat.ensure_machine_address_leases($1,ARRAY[$2]::text[])`, full, full+"_m32259")
 	if err == nil || !strings.Contains(err.Error(), "54000") {
-		t.Fatalf("the 65,024th address of an account: %v, want 54000", err)
+		t.Fatalf("the 32,259th address of an account: %v, want 54000", err)
 	}
-	if got := f.slots(t, free, free+"_m1"); got[free+"_m1"] != 2 {
+	if got := f.slots(t, free, free+"_m1"); got[free+"_m1"] != 257 {
 		t.Fatalf("another account while one is full: %v", got)
 	}
 }
@@ -301,5 +303,37 @@ func TestLeaseFixtureCleanupLeavesNoTopicBumps(t *testing.T) {
 	var left int
 	if err := store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FROM paperboat.account_topic_bumps WHERE account_id=$1`, user).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("%d topic bumps of the removed account remain (%v)", left, err)
+	}
+}
+
+// The allocator hands out only the machine block: 127.100.1.1 first, then up the last octet, skipping .255 and .0
+// (slots 511 and 512), and a slot outside the block (127.100.0.0/24 or 127.100.128.0/17) is refused by the check.
+func TestMachineAddressLeasesUseTheMachineBlockOnPostgres(t *testing.T) {
+	f := newLeaseFixture(t)
+	user := "lease_block_" + fmt.Sprint(time.Now().UnixNano())
+	f.account(user, 255)
+	machines := make([]string, 0, 255)
+	for i := 1; i <= 255; i++ {
+		machines = append(machines, fmt.Sprintf("%s_m%d", user, i))
+	}
+	slices.Sort(machines) // one call leases the missing machines in id order
+	got := f.slots(t, user, machines...)
+	for i, machine := range machines {
+		want := 257 + i
+		if i == 254 {
+			want = 513
+		}
+		if got[machine] != want {
+			t.Fatalf("%s: slot %d (%s), want %d (%s)", machine, got[machine], machineaddress.FromSlot(got[machine]), want, machineaddress.FromSlot(want))
+		}
+	}
+	if s := machineaddress.FromSlot(got[machines[0]]).String(); s != "127.100.1.1" {
+		t.Fatalf("first machine address %s, want 127.100.1.1", s)
+	}
+	for _, slot := range []int{2, 256, 511, 512, 32767, 32769} {
+		_, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.control_sync_leases SET address_slot=$1 WHERE account_id=$2 AND machine_id=$3`, slot, user, machines[0])
+		if err == nil || !strings.Contains(err.Error(), "control_sync_leases_address_slot_check") {
+			t.Fatalf("slot %d (%s) outside the machine block: %v, want the check to refuse it", slot, machineaddress.FromSlot(slot), err)
+		}
 	}
 }

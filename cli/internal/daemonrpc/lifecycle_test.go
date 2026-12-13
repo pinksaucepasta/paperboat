@@ -37,7 +37,7 @@ func TestBrowserURLsFollowOwnedSnapshot(t *testing.T) {
 
 func TestSnapshotWithdrawalAndConcurrentSubscriberCancellation(t *testing.T) {
 	b := NewLiveDaemonBackend("test")
-	peer := &PeerUpdate{PeerId: "machine_a", Alias: "alpha", AssignedIp: "127.100.0.2", Approved: true, Online: true}
+	peer := &PeerUpdate{PeerId: "machine_a", Alias: "alpha", AssignedIp: "127.100.1.2", Approved: true, Online: true}
 	b.ApplyPeerUpdates([]*PeerUpdate{peer}, 1, nil)
 	if _, err := b.ResolveMachine(context.Background(), "alpha"); err != nil {
 		t.Fatal(err)

@@ -27,3 +27,25 @@ func TestMapCanonicalPreservesHostBits(t *testing.T) {
 		t.Fatal("noncanonical assignment accepted")
 	}
 }
+
+// 127.100.0.0/24 is for Paperboat's local services and 127.100.128.0/17 for agentless devices; machines are
+// 127.100.1.1 .. 127.100.127.254 only, and an assignment outside that block is refused.
+func TestMachineHostIsTheMachineBlock(t *testing.T) {
+	for _, value := range []string{"127.100.1.1", "127.100.1.254", "127.100.64.7", "127.100.127.254"} {
+		if !MachineHost(netip.MustParseAddr(value)) {
+			t.Errorf("%s refused", value)
+		}
+		if _, err := MapCanonical(netip.MustParseAddr(value), DefaultCIDR); err != nil {
+			t.Errorf("MapCanonical(%s): %v", value, err)
+		}
+	}
+	for _, value := range []string{"127.100.0.1", "127.100.0.2", "127.100.0.254", "127.100.1.0", "127.100.1.255", "127.100.127.255",
+		"127.100.128.0", "127.100.128.1", "127.100.200.9", "127.100.255.254", "::ffff:127.100.1.1", "::1"} {
+		if MachineHost(netip.MustParseAddr(value)) {
+			t.Errorf("%s accepted", value)
+		}
+		if _, err := MapCanonical(netip.MustParseAddr(value), DefaultCIDR); err == nil && value != "::ffff:127.100.1.1" && value != "::1" {
+			t.Errorf("MapCanonical(%s) accepted", value)
+		}
+	}
+}

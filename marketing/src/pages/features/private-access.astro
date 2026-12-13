@@ -23,7 +23,7 @@ const faq = [
   },
   {
     q: "What about databases and other TCP services?",
-    a: "Each machine also has its own address on your computer, like <code>127.100.0.7</code>. Point any client at it, on any port you may reach. <code>pb resolve staging</code> shows it.",
+    a: "Each machine also has its own address on your computer, like <code>127.100.1.7</code>. Point any client at it, on any port you may reach. <code>pb resolve staging</code> shows it.",
   },
 ]
 
@@ -116,12 +116,12 @@ const commands: [string, string][] = [
   </Row>
 
   <Row id="tcp-title" title="Databases as if they were local" points={["Anything that speaks TCP: Postgres, Redis, SSH", "Every machine has its own 127.100.x.y address", "Your client never knows the server is elsewhere"]}>
-    <p>Each of your machines gets its own address on your laptop. Postgres on staging is 127.100.0.7, port 5432. Use the client you already have.</p>
+    <p>Each of your machines gets its own address on your laptop. Postgres on staging is 127.100.1.7, port 5432. Use the client you already have.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="dark">
           <div class="bar d-mono">laptop</div>
-<pre class="d-mono">$ psql -h 127.100.0.7 app
+<pre class="d-mono">$ psql -h 127.100.1.7 app
 app=&gt; select count(*) from users;
  count
 -------
@@ -159,7 +159,7 @@ app=&gt;</pre>
             <li><i class="good">✓</i>Your VPN keeps working</li>
             <li><i class="good">✓</i>No new network adapter</li>
             <li><i class="good">✓</i>Routes and DNS settings unchanged</li>
-            <li><i class="good">✓</i>staging answers on 127.100.0.7</li>
+            <li><i class="good">✓</i>staging answers on 127.100.1.7</li>
           </ul>
         </div>
       </div>

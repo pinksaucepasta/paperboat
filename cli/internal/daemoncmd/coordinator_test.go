@@ -53,7 +53,7 @@ func TestCoordinatorBrowserGatewayPortInUseKeepsNativeRoutes(t *testing.T) {
 	}
 	c.ctx = t.Context()
 	defer c.Stop()
-	peers := []*daemonrpc.PeerUpdate{{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.0.4", Approved: true, Online: true, ExportedPorts: []int32{6767}}}
+	peers := []*daemonrpc.PeerUpdate{{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.1.4", Approved: true, Online: true, ExportedPorts: []int32{6767}}}
 	if err := c.replaceGuardedRoutes(t.Context(), peers); err != nil {
 		t.Fatalf("a busy browser gateway port must not fail reconciliation: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestCoordinatorBusyHTTPPortKeepsHTTPSBrowserURLs(t *testing.T) {
 	}
 	c.ctx = t.Context()
 	defer c.Stop()
-	peers := []*daemonrpc.PeerUpdate{{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.0.4", Approved: true, Online: true, ExportedPorts: []int32{6767}}}
+	peers := []*daemonrpc.PeerUpdate{{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.1.4", Approved: true, Online: true, ExportedPorts: []int32{6767}}}
 	if err := c.replaceGuardedRoutes(t.Context(), peers); err != nil {
 		t.Fatalf("a busy :80 must not fail reconciliation: %v", err)
 	}
@@ -151,7 +151,7 @@ func testCoordinatorSharedBrowserGateway(t *testing.T, nativeConflict bool, doma
 	}
 	c.ctx = t.Context()
 	defer c.Stop()
-	peers := []*daemonrpc.PeerUpdate{{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.0.4", Approved: true, Online: true, ExportedPorts: []int32{6767}}, {PeerId: "second", Alias: "win-target", AssignedIp: "127.100.0.5", Approved: true, Online: true, ExportedPorts: []int32{6767}}}
+	peers := []*daemonrpc.PeerUpdate{{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.1.4", Approved: true, Online: true, ExportedPorts: []int32{6767}}, {PeerId: "second", Alias: "win-target", AssignedIp: "127.100.1.5", Approved: true, Online: true, ExportedPorts: []int32{6767}}}
 	if err := c.replaceGuardedRoutes(t.Context(), peers); err != nil {
 		t.Fatal(err)
 	}
@@ -255,20 +255,20 @@ func TestCoordinatorLifecycle(t *testing.T) {
 	}
 	defer client.Close()
 
-	coord.applySnapshot([]*daemonrpc.PeerUpdate{{PeerId: "peer-workstation", Alias: "workstation", AssignedIp: "127.100.0.11", Online: true, Approved: true, ExportedPorts: []int32{3000, 8080}}}, 1)
+	coord.applySnapshot([]*daemonrpc.PeerUpdate{{PeerId: "peer-workstation", Alias: "workstation", AssignedIp: "127.100.1.11", Online: true, Approved: true, ExportedPorts: []int32{3000, 8080}}}, 1)
 	// Wait for the peer update
 	var resolvedIP string
 	for i := 0; i < 30; i++ {
 		addr, err := client.ResolveMachine(ctx, "workstation", "user_test")
-		if err == nil && addr != nil && addr.AssignedIp == "127.100.0.11" {
+		if err == nil && addr != nil && addr.AssignedIp == "127.100.1.11" {
 			resolvedIP = addr.AssignedIp
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	if resolvedIP != "127.100.0.11" {
-		t.Fatalf("expected resolved IP 127.100.0.11, got %q", resolvedIP)
+	if resolvedIP != "127.100.1.11" {
+		t.Fatalf("expected resolved IP 127.100.1.11, got %q", resolvedIP)
 	}
 	var published bool
 	for i := 0; i < 20 && !published; i++ {
@@ -302,7 +302,7 @@ func TestCoordinatorGuardedNamesFollowFullSnapshots(t *testing.T) {
 	if err = coordinator.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	coordinator.applySnapshot([]*daemonrpc.PeerUpdate{peer}, 1)
 	names.mu.Lock()
 	_, present := names.names["studio.local.example.test"]
@@ -313,7 +313,7 @@ func TestCoordinatorGuardedNamesFollowFullSnapshots(t *testing.T) {
 	names.mu.Lock()
 	names.failAcquire = errors.New("guard unavailable")
 	names.mu.Unlock()
-	replacement := &daemonrpc.PeerUpdate{PeerId: "other", Alias: "other", AssignedIp: "127.100.0.23", Approved: true, Online: true, ExportedPorts: []int32{9090}}
+	replacement := &daemonrpc.PeerUpdate{PeerId: "other", Alias: "other", AssignedIp: "127.100.1.23", Approved: true, Online: true, ExportedPorts: []int32{9090}}
 	coordinator.applySnapshot([]*daemonrpc.PeerUpdate{replacement}, 2)
 	remainingAfterFailure := -1
 	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
@@ -357,8 +357,8 @@ func TestCoordinatorPortConflictPreservesOtherRoutesRecoversAndRevokes(t *testin
 	c.ctx = t.Context()
 	t.Cleanup(func() { _ = c.Stop() })
 	peers := []*daemonrpc.PeerUpdate{
-		{PeerId: "local", Alias: "macmini", AssignedIp: "127.100.0.5", Approved: true, Online: true, ExportedPorts: []int32{5000, 7000}},
-		{PeerId: "remote", Alias: "laptop", AssignedIp: "127.100.0.4", Approved: true, Online: true, ExportedPorts: []int32{6768}},
+		{PeerId: "local", Alias: "macmini", AssignedIp: "127.100.1.5", Approved: true, Online: true, ExportedPorts: []int32{5000, 7000}},
+		{PeerId: "remote", Alias: "laptop", AssignedIp: "127.100.1.4", Approved: true, Online: true, ExportedPorts: []int32{6768}},
 	}
 	assertRoutes := func(want int, localPorts []int32) {
 		t.Helper()
@@ -426,7 +426,7 @@ func TestCoordinatorInventoryUsesAuthorizedDiscoveredPorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Stop() })
-	machines := []api.UserMachine{{ID: "machine", Alias: "studio", AssignedIP: "127.100.0.22", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 2}}
+	machines := []api.UserMachine{{ID: "machine", Alias: "studio", AssignedIP: "127.100.1.22", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 2}}
 	services := []api.MachineServicesMachine{{MachineID: "machine", InstallationGeneration: 2, ExpiresAt: time.Now().Add(100 * time.Millisecond), Services: []api.MachineServicePort{{Port: 45678, AddressFamily: "ipv4"}}}}
 	if err := c.ApplyMachines(t.Context(), machines, services); err != nil {
 		t.Fatal(err)
@@ -533,7 +533,7 @@ func TestCoordinatorNativePortPreservesApplicationTLSAndALPN(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Stop() })
-	c.applySnapshot([]*daemonrpc.PeerUpdate{{PeerId: "machine", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{24443}}}, 1)
+	c.applySnapshot([]*daemonrpc.PeerUpdate{{PeerId: "machine", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{24443}}}, 1)
 	names.mu.Lock()
 	address := names.addresses[24443]
 	names.mu.Unlock()
@@ -694,7 +694,7 @@ func (c *coordinatorNameClient) Close() error {
 }
 
 func TestCoordinatorBoundsGuardReconciliationAndWithdrawsNames(t *testing.T) {
-	names := &coordinatorNameClient{names: map[string]netip.Addr{"stale.local.example.test": netip.MustParseAddr("127.100.0.44")}, blockAcquire: true}
+	names := &coordinatorNameClient{names: map[string]netip.Addr{"stale.local.example.test": netip.MustParseAddr("127.100.1.44")}, blockAcquire: true}
 	coordinator, err := NewCoordinator(CoordinatorConfig{
 		NameClient: names, ReconcileTimeout: 20 * time.Millisecond,
 		DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, errors.New("not dialed") },
@@ -706,7 +706,7 @@ func TestCoordinatorBoundsGuardReconciliationAndWithdrawsNames(t *testing.T) {
 	started := time.Now()
 	reconcileCtx, cancel := context.WithTimeout(context.Background(), coordinator.cfg.ReconcileTimeout)
 	defer cancel()
-	err = coordinator.replaceGuardedRoutes(reconcileCtx, []*daemonrpc.PeerUpdate{{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}})
+	err = coordinator.replaceGuardedRoutes(reconcileCtx, []*daemonrpc.PeerUpdate{{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}})
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(started) > time.Second {
 		t.Fatalf("bounded reconcile error=%v duration=%v", err, time.Since(started))
 	}
@@ -843,7 +843,7 @@ func testCoordinatorServesMachineHostOnPublishedPorts(t *testing.T, names *coord
 	}
 	c.ctx = t.Context()
 	defer c.Stop()
-	peers := []*daemonrpc.PeerUpdate{{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.0.4", Approved: true, Online: true, ExportedPorts: []int32{22, 6767}}}
+	peers := []*daemonrpc.PeerUpdate{{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.1.4", Approved: true, Online: true, ExportedPorts: []int32{22, 6767}}}
 	if err := c.replaceGuardedRoutes(t.Context(), peers); err != nil {
 		t.Fatal(err)
 	}
@@ -890,7 +890,7 @@ func TestCoordinatorKeepsForwardedPortsPastTheServerLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Stop() })
-	machines := []api.UserMachine{{ID: "machine", Alias: "studio", AssignedIP: "127.100.0.22", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 2}}
+	machines := []api.UserMachine{{ID: "machine", Alias: "studio", AssignedIP: "127.100.1.22", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 2}}
 	services := []api.MachineServicesMachine{{MachineID: "machine", InstallationGeneration: 2, ExpiresAt: time.Now().Add(100 * time.Millisecond), Services: []api.MachineServicePort{{Port: 45678, AddressFamily: "ipv4"}}}}
 	if err := c.ApplyMachines(t.Context(), machines, services); err != nil {
 		t.Fatal(err)
@@ -941,7 +941,7 @@ func TestCoordinatorBrowserGatewayAddsARouteWithoutRestarting(t *testing.T) {
 	}
 	c.ctx = t.Context()
 	defer c.Stop()
-	first := []*daemonrpc.PeerUpdate{{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.0.4", Approved: true, Online: true, ExportedPorts: []int32{6767}}}
+	first := []*daemonrpc.PeerUpdate{{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.1.4", Approved: true, Online: true, ExportedPorts: []int32{6767}}}
 	if err := c.replaceGuardedRoutes(t.Context(), first); err != nil {
 		t.Fatal(err)
 	}
@@ -949,7 +949,7 @@ func TestCoordinatorBrowserGatewayAddsARouteWithoutRestarting(t *testing.T) {
 	if gateway == nil || names.addresses[443] == "" {
 		t.Fatal("the browser gateway did not start its :443 listener (round 22 regression)")
 	}
-	second := append(first, &daemonrpc.PeerUpdate{PeerId: "second", Alias: "win-target", AssignedIp: "127.100.0.5", Approved: true, Online: true, ExportedPorts: []int32{6767}})
+	second := append(first, &daemonrpc.PeerUpdate{PeerId: "second", Alias: "win-target", AssignedIp: "127.100.1.5", Approved: true, Online: true, ExportedPorts: []int32{6767}})
 	if err := c.replaceGuardedRoutes(t.Context(), second); err != nil {
 		t.Fatal(err)
 	}
@@ -999,7 +999,7 @@ func TestCoordinatorBrowserGatewayWaitsForAJustStartedServiceRoute(t *testing.T)
 	c.ctx = t.Context()
 	defer c.Stop()
 	peer := func(ports ...int32) []*daemonrpc.PeerUpdate {
-		return []*daemonrpc.PeerUpdate{{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.0.4", Approved: true, Online: true, ExportedPorts: ports}}
+		return []*daemonrpc.PeerUpdate{{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.1.4", Approved: true, Online: true, ExportedPorts: ports}}
 	}
 	if err := c.replaceGuardedRoutes(t.Context(), peer(6767)); err != nil {
 		t.Fatal(err)
@@ -1052,8 +1052,8 @@ func TestCoordinatorRefusedListenerSkipsOnlyThatItem(t *testing.T) {
 	c.ctx = t.Context()
 	defer c.Stop()
 	peers := []*daemonrpc.PeerUpdate{
-		{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.0.4", Approved: true, Online: true, ExportedPorts: []int32{3000, 6767}},
-		{PeerId: "second", Alias: "nas", AssignedIp: "127.100.0.5", Approved: true, Online: true, ExportedPorts: []int32{3000}},
+		{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.1.4", Approved: true, Online: true, ExportedPorts: []int32{3000, 6767}},
+		{PeerId: "second", Alias: "nas", AssignedIp: "127.100.1.5", Approved: true, Online: true, ExportedPorts: []int32{3000}},
 	}
 	if err := c.replaceGuardedRoutes(t.Context(), peers); err != nil {
 		t.Fatalf("one refused listener failed the reconcile: %v", err)
@@ -1067,7 +1067,7 @@ func TestCoordinatorRefusedListenerSkipsOnlyThatItem(t *testing.T) {
 type relocatingNameClient struct{ *coordinatorNameClient }
 
 func (c relocatingNameClient) AcquireMachine(ctx context.Context, account, machine, hostname string, _ netip.Addr, port int) (net.Listener, netip.Addr, error) {
-	return c.coordinatorNameClient.AcquireMachine(ctx, account, machine, hostname, netip.MustParseAddr("127.100.0.77"), port)
+	return c.coordinatorNameClient.AcquireMachine(ctx, account, machine, hostname, netip.MustParseAddr("127.100.1.77"), port)
 }
 
 // PLAN 3b multi-account hosts: the daemon publishes the address the guard assigned, not the server's
@@ -1077,8 +1077,8 @@ func TestCoordinatorUsesTheGuardAssignedAddressAndSendsTheCompleteSet(t *testing
 	names := relocatingNameClient{&coordinatorNameClient{}}
 	c := startClaimsCoordinator(t, names)
 	machines := []api.UserMachine{
-		{ID: "m_hp", Alias: "laptop", AssignedIP: "127.100.0.3", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 1},
-		{ID: "m_off", Alias: "nas", AssignedIP: "127.100.0.4", State: "offline", NetworkApproved: true},
+		{ID: "m_hp", Alias: "laptop", AssignedIP: "127.100.1.3", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 1},
+		{ID: "m_off", Alias: "nas", AssignedIP: "127.100.1.4", State: "offline", NetworkApproved: true},
 	}
 	services := []api.MachineServicesMachine{{MachineID: "m_hp", InstallationGeneration: 1, ExpiresAt: time.Now().Add(time.Hour), Services: []api.MachineServicePort{{Port: 45680, AddressFamily: "ipv4"}}}}
 	if err := c.ApplyMachines(t.Context(), machines, services); err != nil {
@@ -1087,8 +1087,8 @@ func TestCoordinatorUsesTheGuardAssignedAddressAndSendsTheCompleteSet(t *testing
 	names.mu.Lock()
 	got, claims := names.names["laptop."+c.localDomain()], slices.Clone(names.claims)
 	names.mu.Unlock()
-	if got.String() != "127.100.0.77" {
-		t.Fatalf("published %v, want the guard-assigned 127.100.0.77", got)
+	if got.String() != "127.100.1.77" {
+		t.Fatalf("published %v, want the guard-assigned 127.100.1.77", got)
 	}
 	// a test VM, 2026-11-05: pb resolve printed the server's preferred address (.3) while the port listened on the
 	// guard's (.18). The RPC status pb resolve reads names the bound address.
@@ -1096,8 +1096,8 @@ func TestCoordinatorUsesTheGuardAssignedAddressAndSendsTheCompleteSet(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(status.Peers) != 1 || status.Peers[0].AssignedIp != "127.100.0.77" {
-		t.Fatalf("resolve status=%v, want the bound 127.100.0.77", status.Peers)
+	if len(status.Peers) != 1 || status.Peers[0].AssignedIp != "127.100.1.77" {
+		t.Fatalf("resolve status=%v, want the bound 127.100.1.77", status.Peers)
 	}
 	if len(claims) != 1 || claims[0] != "acct_alice:m_hp,m_off" {
 		t.Fatalf("claims=%v, want the complete set including the offline machine", claims)
@@ -1111,8 +1111,8 @@ func TestCoordinatorOutageThenEmptyListReleasesNoClaim(t *testing.T) {
 	names := &coordinatorNameClient{}
 	c := startClaimsCoordinator(t, names)
 	machines := []api.UserMachine{
-		{ID: "m_a", Alias: "a", AssignedIP: "127.100.0.3", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 1},
-		{ID: "m_b", Alias: "b", AssignedIP: "127.100.0.4", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 1},
+		{ID: "m_a", Alias: "a", AssignedIP: "127.100.1.3", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 1},
+		{ID: "m_b", Alias: "b", AssignedIP: "127.100.1.4", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 1},
 	}
 	services := []api.MachineServicesMachine{{MachineID: "m_a", InstallationGeneration: 1, ExpiresAt: time.Now().Add(50 * time.Millisecond), Services: []api.MachineServicePort{{Port: 45679, AddressFamily: "ipv4"}}}}
 	if err := c.ApplyMachines(t.Context(), machines, services); err != nil {

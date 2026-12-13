@@ -21,12 +21,12 @@ import (
 )
 
 func TestLeaseFDNameRoundTripAndRefusals(t *testing.T) {
-	l := &guardedLease{uid: "1001", ip: "127.100.0.9", port: 2222, hostname: "laptop.local.example.test"}
+	l := &guardedLease{uid: "1001", ip: "127.100.1.9", port: 2222, hostname: "laptop.local.example.test"}
 	uid, ip, port, host, err := parseLeaseFDName(leaseFDName(l))
-	if err != nil || uid != "1001" || ip != "127.100.0.9" || port != 2222 || host != "laptop.local.example.test" {
+	if err != nil || uid != "1001" || ip != "127.100.1.9" || port != 2222 || host != "laptop.local.example.test" {
 		t.Fatalf("round trip: %v %v %v %v %v", uid, ip, port, host, err)
 	}
-	for _, bad := range []string{"", "pbl|1|127.100.0.9|2222", "x|1|127.100.0.9|22|h", "pbl|u|127.100.0.9|22|h", "pbl|1|nope|22|h", "pbl|1|127.100.0.9|0|h", "pbl|1|127.100.0.9|22|"} {
+	for _, bad := range []string{"", "pbl|1|127.100.1.9|2222", "x|1|127.100.1.9|22|h", "pbl|u|127.100.1.9|22|h", "pbl|1|nope|22|h", "pbl|1|127.100.1.9|0|h", "pbl|1|127.100.1.9|22|"} {
 		if _, _, _, _, err := parseLeaseFDName(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
@@ -148,12 +148,12 @@ func TestInheritedLeaseKeepsAcceptingAndIsHandedToItsDaemon(t *testing.T) {
 	state := t.TempDir()
 	recordTestDefaultDomain(t, state)
 	host := "laptop." + testBrowserDomain
-	listener, err := net.Listen("tcp4", "127.100.0.77:0")
+	listener, err := net.Listen("tcp4", "127.100.1.77:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
-	old := &guardedLease{uid: "1000", ip: "127.100.0.77", port: port, hostname: host, listener: listener}
+	old := &guardedLease{uid: "1000", ip: "127.100.1.77", port: port, hostname: host, listener: listener}
 	file, err := listener.(*net.TCPListener).File()
 	if err != nil {
 		t.Fatal(err)
@@ -168,15 +168,15 @@ func TestInheritedLeaseKeepsAcceptingAndIsHandedToItsDaemon(t *testing.T) {
 		cfg:         Config{StateDir: state, LoopbackCIDR: "127.100.0.0/16"},
 		names:       map[controlConn]map[string]string{},
 		connections: map[controlConn]string{},
-		leases:      map[string]*guardedLease{net.JoinHostPort("127.100.0.77", strconv.Itoa(port)): inherited[0]},
+		leases:      map[string]*guardedLease{net.JoinHostPort("127.100.1.77", strconv.Itoa(port)): inherited[0]},
 	}
-	conn, err := net.DialTimeout("tcp4", net.JoinHostPort("127.100.0.77", strconv.Itoa(port)), time.Second)
+	conn, err := net.DialTimeout("tcp4", net.JoinHostPort("127.100.1.77", strconv.Itoa(port)), time.Second)
 	if err != nil {
 		t.Fatalf("connect while no guard owns the socket: %v", err)
 	}
 	conn.Close()
 	other, daemon := &namesTestConn{id: 2}, &namesTestConn{id: 1}
-	request := request{Operation: "acquire", Hostname: host, IP: "127.100.0.77", Port: port}
+	request := request{Operation: "acquire", Hostname: host, IP: "127.100.1.77", Port: port}
 	if _, err := g.handle(t.Context(), other, "1001", request); err == nil {
 		t.Fatal("another OS user was handed the inherited listener")
 	}
@@ -186,7 +186,7 @@ func TestInheritedLeaseKeepsAcceptingAndIsHandedToItsDaemon(t *testing.T) {
 	}
 	accepted := make(chan error, 1)
 	go func() { _, err := got.Accept(); accepted <- err }()
-	conn, err = net.DialTimeout("tcp4", net.JoinHostPort("127.100.0.77", strconv.Itoa(port)), time.Second)
+	conn, err = net.DialTimeout("tcp4", net.JoinHostPort("127.100.1.77", strconv.Itoa(port)), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

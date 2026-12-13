@@ -104,7 +104,7 @@ func reconnectsToARestartedGuard(t *testing.T, watch time.Duration, kill func(*r
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Stop() })
-	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	if err = c.reconcileSnapshot(t.Context(), []*daemonrpc.PeerUpdate{peer}, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestCoordinatorRetriesATransientGuardFailureInTheSameReconcile(t *testing.T
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = c.Stop() })
-			peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.0.23", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+			peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.1.23", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 			err = c.reconcileSnapshot(ctx, []*daemonrpc.PeerUpdate{peer}, 1)
 			if dials != tc.wantDials || (err != nil) != tc.wantFailed || c.PendingLocalAccessStep() != "" && !tc.wantFailed {
 				t.Fatalf("dials=%d err=%v; want dials=%d failed=%v", dials, err, tc.wantDials, tc.wantFailed)
@@ -230,7 +230,7 @@ func TestCoordinatorRetriesALateGuardTimeoutWithItsOwnDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Stop() })
-	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.0.24", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.1.24", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	if err = c.reconcileSnapshot(t.Context(), []*daemonrpc.PeerUpdate{peer}, 1); err != nil || dials != 2 {
 		t.Fatalf("dials=%d err=%v; want the retry to succeed on a second dial", dials, err)
 	}
@@ -266,7 +266,7 @@ func TestCoordinatorSnapshotsWaitForTheReconcileBackoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Stop() })
-	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.0.25", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.1.25", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	first := c.reconcileSnapshot(t.Context(), []*daemonrpc.PeerUpdate{peer}, 1)
 	if first == nil || calls.Load() != 1 {
 		t.Fatalf("setup: err=%v calls=%d; want one refused reconcile", first, calls.Load())

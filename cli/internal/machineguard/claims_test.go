@@ -9,9 +9,9 @@ import (
 
 func TestClaimsGiveTwoUsersTheSameSlotAtDifferentAddresses(t *testing.T) {
 	book, now := newClaimBook(), time.Now()
-	slot := netip.MustParseAddr("127.100.0.3")
+	slot := netip.MustParseAddr("127.100.1.3")
 	bob, err := book.assign(claimKey{UID: "1001", Account: "acct_bob", Machine: "m_hp"}, slot, now)
-	if err != nil || bob != "127.100.0.3" {
+	if err != nil || bob != "127.100.1.3" {
 		t.Fatalf("bob=%q err=%v", bob, err)
 	}
 	alice, err := book.assign(claimKey{UID: "1002", Account: "acct_alice", Machine: "m_hp2"}, slot, now)
@@ -27,7 +27,7 @@ func TestClaimsGiveTwoUsersTheSameSlotAtDifferentAddresses(t *testing.T) {
 func TestReleasedClaimsAreHeldThenFreed(t *testing.T) {
 	book, now := newClaimBook(), time.Now()
 	key := claimKey{UID: "1001", Account: "acct", Machine: "m1"}
-	ip, _ := book.assign(key, netip.MustParseAddr("127.100.0.9"), now)
+	ip, _ := book.assign(key, netip.MustParseAddr("127.100.1.9"), now)
 	if err := book.releaseAbsent("1001", "acct", map[string]bool{"other": true}, now); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestReleasedClaimsAreHeldThenFreed(t *testing.T) {
 	if other == ip {
 		t.Fatal("a held address was given to another user inside the hold")
 	}
-	back, _ := book.assign(key, netip.MustParseAddr("127.100.0.50"), now.Add(2*time.Hour))
+	back, _ := book.assign(key, netip.MustParseAddr("127.100.1.50"), now.Add(2*time.Hour))
 	if back != ip {
 		t.Fatalf("the returning machine lost its address: %q -> %q", ip, back)
 	}
@@ -52,7 +52,7 @@ func TestClaimsOfMachinesThatCameAndWentDoNotFillTheCap(t *testing.T) {
 	for i := 0; i < 600; i++ {
 		at := now.Add(time.Duration(i) * claimHold / 50)
 		machine := "m" + strconv.Itoa(i)
-		if _, err := book.assign(claimKey{UID: "1001", Account: "acct", Machine: machine}, netip.MustParseAddr("127.100.0.2"), at); err != nil {
+		if _, err := book.assign(claimKey{UID: "1001", Account: "acct", Machine: machine}, netip.MustParseAddr("127.100.1.2"), at); err != nil {
 			t.Fatalf("machine %d refused: %v", i, err)
 		}
 		if err := book.releaseAbsent("1001", "acct", map[string]bool{machine: true}, at); err != nil {
@@ -63,7 +63,7 @@ func TestClaimsOfMachinesThatCameAndWentDoNotFillTheCap(t *testing.T) {
 		for _, address := range book.addresses("1001") {
 			mine[address] = true
 		}
-		got, err := book.assign(claimKey{UID: "1002", Account: "acct_b", Machine: machine}, netip.MustParseAddr("127.100.0.2"), at)
+		got, err := book.assign(claimKey{UID: "1002", Account: "acct_b", Machine: machine}, netip.MustParseAddr("127.100.1.2"), at)
 		if err != nil || mine[got] {
 			t.Fatalf("round %d: uid 1002 got %q (%v), an address of uid 1001", i, got, err)
 		}
@@ -74,7 +74,7 @@ func TestClaimsOfMachinesThatCameAndWentDoNotFillTheCap(t *testing.T) {
 // 3: an empty set while claims exist is never applied (a failed or empty server answer).
 func TestEmptyMachineSetReleasesNothing(t *testing.T) {
 	book, now := newClaimBook(), time.Now()
-	ip, _ := book.assign(claimKey{UID: "1001", Account: "acct", Machine: "m1"}, netip.MustParseAddr("127.100.0.4"), now)
+	ip, _ := book.assign(claimKey{UID: "1001", Account: "acct", Machine: "m1"}, netip.MustParseAddr("127.100.1.4"), now)
 	if err := book.releaseAbsent("1001", "acct", map[string]bool{}, now); err == nil {
 		t.Fatal("an empty set was applied")
 	}
@@ -87,7 +87,7 @@ func TestEmptyMachineSetReleasesNothing(t *testing.T) {
 // the removed record's claim was held, so pb machine list showed an address nothing listened on.
 func TestRepairedMachineTakesTheAddressOfItsReleasedRecord(t *testing.T) {
 	book, now := newClaimBook(), time.Now()
-	slot := netip.MustParseAddr("127.100.0.32")
+	slot := netip.MustParseAddr("127.100.1.32")
 	old, _ := book.assign(claimKey{UID: "1001", Account: "acct", Machine: "m_old"}, slot, now)
 	if err := book.releaseAbsent("1001", "acct", map[string]bool{"m_new": true}, now); err != nil {
 		t.Fatal(err)
@@ -133,11 +133,11 @@ func TestResetRepairTakesTheAddressOfTheOldRecordsActiveClaim(t *testing.T) {
 	book, now := newClaimBook(), time.Now()
 	bound := map[string]bool{}
 	book.bound = func(ip string) bool { return bound[ip] }
-	slot := netip.MustParseAddr("127.100.0.29")
+	slot := netip.MustParseAddr("127.100.1.29")
 	if _, err := book.assign(claimKey{UID: "1001", Account: "acct", Machine: "m_old"}, slot, now); err != nil {
 		t.Fatal(err)
 	}
-	bound["127.100.0.29"] = true
+	bound["127.100.1.29"] = true
 	if got, _ := book.assign(claimKey{UID: "1001", Account: "acct2", Machine: "m_x"}, slot, now); got == slot.String() {
 		t.Fatal("another account took an active claim's address")
 	}
@@ -146,7 +146,7 @@ func TestResetRepairTakesTheAddressOfTheOldRecordsActiveClaim(t *testing.T) {
 		t.Fatal("the new record took an address the old record's listener is still bound at")
 	}
 	// The old record's listener closes; the new record's next acquire (a daemon restart) moves to the address.
-	bound["127.100.0.29"] = false
+	bound["127.100.1.29"] = false
 	got, err := book.assign(claimKey{UID: "1001", Account: "acct", Machine: "m_new"}, slot, now)
 	if err != nil || got != slot.String() {
 		t.Fatalf("re-pair after reset: got %q err %v, want %s", got, err, slot)
@@ -162,11 +162,33 @@ func TestClaimDoesNotMoveWhileItsListenersAreBound(t *testing.T) {
 	bound := map[string]bool{}
 	book.bound = func(ip string) bool { return bound[ip] }
 	key := claimKey{UID: "1001", Account: "acct", Machine: "m"}
-	book.Claims[claimKey{UID: "1002", Account: "other", Machine: "o"}.String()] = claim{IP: "127.100.0.29"}
-	first, _ := book.assign(key, netip.MustParseAddr("127.100.0.29"), now)
+	book.Claims[claimKey{UID: "1002", Account: "other", Machine: "o"}.String()] = claim{IP: "127.100.1.29"}
+	first, _ := book.assign(key, netip.MustParseAddr("127.100.1.29"), now)
 	delete(book.Claims, claimKey{UID: "1002", Account: "other", Machine: "o"}.String())
 	bound[first] = true
-	if again, _ := book.assign(key, netip.MustParseAddr("127.100.0.29"), now); again != first {
+	if again, _ := book.assign(key, netip.MustParseAddr("127.100.1.29"), now); again != first {
 		t.Fatalf("a bound claim moved from %s to %s", first, again)
+	}
+}
+
+// Only the machine block is claimed: a preferred address in 127.100.0.0/24 (Paperboat's local services) or
+// 127.100.128.0/17 (agentless devices) is never taken; the claim gets the first free machine address instead.
+func TestClaimsUseOnlyTheMachineBlock(t *testing.T) {
+	book, now := newClaimBook(), time.Now()
+	for i, preferred := range []string{"127.100.0.1", "127.100.0.2", "127.100.128.1", "127.100.255.254"} {
+		got, err := book.assign(claimKey{UID: "1001", Account: "acct", Machine: "m" + strconv.Itoa(i)}, netip.MustParseAddr(preferred), now)
+		if want := "127.100.1." + strconv.Itoa(i+1); err != nil || got != want {
+			t.Fatalf("preferred %s: got %q (%v), want %s", preferred, got, err, want)
+		}
+	}
+	for _, value := range []string{"127.100.1.1", "127.100.127.254"} {
+		if !validClaimAddress(netip.MustParseAddr(value)) {
+			t.Errorf("%s refused", value)
+		}
+	}
+	for _, value := range []string{"127.100.0.1", "127.100.0.9", "127.100.1.0", "127.100.1.255", "127.100.128.0", "127.100.128.1", "127.101.1.1"} {
+		if validClaimAddress(netip.MustParseAddr(value)) {
+			t.Errorf("%s accepted", value)
+		}
 	}
 }

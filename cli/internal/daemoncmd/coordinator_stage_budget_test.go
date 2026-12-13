@@ -63,7 +63,7 @@ func TestSlowBrowserTrustNeverSpendsALaterStagesBudget(t *testing.T) {
 	}
 	c.ctx = t.Context()
 	defer c.Stop()
-	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	if err := c.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatalf("slow browser trust withdrew native access: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestStopEndsAReconcileStagePromptly(t *testing.T) {
 	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.lifeCancel, c.running = c.cancel, true
-	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	done := make(chan struct{})
 	go func() { _ = c.replaceGuardedRoutes(context.Background(), []*daemonrpc.PeerUpdate{peer}); close(done) }()
 	select {
@@ -151,8 +151,8 @@ func TestStopAfterAWriteLongerThanCleanupsBudgetStillCleansUp(t *testing.T) {
 	if err = c.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	a := &daemonrpc.PeerUpdate{PeerId: "a", Alias: "laptop", AssignedIp: "127.100.0.24", Approved: true, Online: true, ExportedPorts: []int32{8080}}
-	b := &daemonrpc.PeerUpdate{PeerId: "b", Alias: "desktop", AssignedIp: "127.100.0.25", Approved: true, Online: true, ExportedPorts: []int32{8081}}
+	a := &daemonrpc.PeerUpdate{PeerId: "a", Alias: "laptop", AssignedIp: "127.100.1.24", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	b := &daemonrpc.PeerUpdate{PeerId: "b", Alias: "desktop", AssignedIp: "127.100.1.25", Approved: true, Online: true, ExportedPorts: []int32{8081}}
 	if err = c.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{a}); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestALaterStagesTransientFailureIsRetriedAfterASlowEarlierStage(t *testing.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Stop() })
-	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.0.26", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.1.26", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	if err = c.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil || dials != 2 {
 		t.Fatalf("err=%v dials=%d; want the policy apply retried on a fresh guard connection", err, dials)
 	}
@@ -245,7 +245,7 @@ func TestBrowserCertificatesShareOneStageBudget(t *testing.T) {
 	t.Cleanup(c.resetReconcileRetry)
 	var peers []*daemonrpc.PeerUpdate
 	for i, name := range []string{"one", "two", "three"} {
-		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: name, Alias: name, AssignedIp: fmt.Sprintf("127.100.0.%d", 30+i), Approved: true, Online: true, ExportedPorts: []int32{8080}})
+		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: name, Alias: name, AssignedIp: fmt.Sprintf("127.100.1.%d", 30+i), Approved: true, Online: true, ExportedPorts: []int32{8080}})
 	}
 	started := time.Now()
 	if err := c.reconcileSnapshot(t.Context(), peers, 1); err != nil {

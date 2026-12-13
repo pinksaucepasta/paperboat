@@ -14,8 +14,8 @@ import (
 func TestLocalMachineIndexDoesNotForward(t *testing.T) {
 	var dials int
 	proxy, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, Routes: map[string]BrowserRoute{
-		"3000.laptop.local.example.test": {Address: netip.MustParseAddr("127.100.0.4"), Port: 3000, MachineID: "laptop"},
-		"5173.laptop.local.example.test": {Address: netip.MustParseAddr("127.100.0.4"), Port: 5173, MachineID: "laptop"},
+		"3000.laptop.local.example.test": {Address: netip.MustParseAddr("127.100.1.4"), Port: 3000, MachineID: "laptop"},
+		"5173.laptop.local.example.test": {Address: netip.MustParseAddr("127.100.1.4"), Port: 5173, MachineID: "laptop"},
 	}, DialContext: func(context.Context, string, string) (net.Conn, error) {
 		dials++
 		t.Fatal("machine index forwarded")

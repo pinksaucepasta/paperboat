@@ -256,7 +256,7 @@ func (l *fakeMachineLocator) Close() error {
 
 func machineAnswer(ports ...int32) func() (*daemonpb.MachineAddress, error) {
 	return func() (*daemonpb.MachineAddress, error) {
-		return &daemonpb.MachineAddress{MachineId: "machine_target", AssignedIp: "127.100.0.9", ForwardedPorts: ports}, nil
+		return &daemonpb.MachineAddress{MachineId: "machine_target", AssignedIp: "127.100.1.9", ForwardedPorts: ports}, nil
 	}
 }
 

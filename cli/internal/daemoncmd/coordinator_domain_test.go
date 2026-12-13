@@ -43,7 +43,7 @@ func newUnsetDomainCoordinator(t *testing.T, client guardedNameClient) *Coordina
 func TestCoordinatorUsesTheDomainTheGuardRecordsWhenConfigurationHasNone(t *testing.T) {
 	names := &guardDomainClient{coordinatorNameClient: &coordinatorNameClient{}, domain: "ppr.example.test"}
 	coordinator := newUnsetDomainCoordinator(t, names)
-	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	coordinator.applySnapshot([]*daemonrpc.PeerUpdate{peer}, 1)
 	names.mu.Lock()
 	_, present := names.names["studio.ppr.example.test"]
@@ -65,7 +65,7 @@ func TestCoordinatorUsesTheDomainTheGuardRecordsWhenConfigurationHasNone(t *test
 func TestCoordinatorServesNothingWithoutALocalAccessDomain(t *testing.T) {
 	names := &guardDomainClient{coordinatorNameClient: &coordinatorNameClient{}}
 	coordinator := newUnsetDomainCoordinator(t, names)
-	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	coordinator.applySnapshot([]*daemonrpc.PeerUpdate{peer}, 1)
 	names.mu.Lock()
 	published := len(names.names)

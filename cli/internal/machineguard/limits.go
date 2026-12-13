@@ -33,7 +33,7 @@ const (
 	maxHostNames = 4 * maxUserNames
 	// maxUserClaims leaves room for the machines whose addresses are still held (claimHold) after they left.
 	maxUserClaims = 2 * MaxRoutedMachines
-	maxHostClaims = 65533
+	maxHostClaims = 127 * 254 // every address machineloopback.MachineHost admits
 	// maxClaimMachines bounds the inventory of one "claims" request, offline machines included.
 	maxClaimMachines = 4 * MaxRoutedMachines
 	// maxClaimField bounds the account and machine ids of a claim.
