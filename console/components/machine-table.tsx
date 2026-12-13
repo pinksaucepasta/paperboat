@@ -65,8 +65,8 @@ export function MachineTable() {
   const recipe = useMachineList(workspace?.id, parsed.text, filters, tab === "recipes" ? pages.page : 1, "recipe")
   const list = tab === "direct" ? direct : recipe
   const recipeTab = tab === "recipes"
-  // A user who never used recipes sees no second tab, unless a search is on or it is the tab shown.
-  const showTabs = recipeTab || filtered || (recipe.data?.total ?? 0) > 0
+  // A user who never used recipes sees no second tab, unless a search is on, the tab shown, or its list failed to load.
+  const showTabs = recipeTab || filtered || recipe.isError || (recipe.data?.total ?? 0) > 0
   const { isPending, isError, error, refetch } = list
   // The cards' count (already loaded with them) sizes the loading rows.
   const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
