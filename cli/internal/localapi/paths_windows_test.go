@@ -9,17 +9,17 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
-// The work pipe has one fixed name: paperboatd (SYSTEM), an administrator terminal and the login user all address
-// the same pipe; the server's ACL and per-connection token check decide who may use it.
-func TestWindowsPathsUseTheFixedWorkPipe(t *testing.T) {
+// The work pipe is named for the login user's SID (D9): paperboatd and the login user address the same pipe, and
+// another account's pipe never takes that name.
+func TestWindowsPathsUseTheOwnersWorkPipe(t *testing.T) {
 	t.Setenv(localtestroot.EnvName, "")
 	root := `C:\ProgramData\Paperboat\user\runtime\daemon`
 	paths, err := WindowsPaths(root, "S-1-5-21-1-2-3-1001")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if paths.SocketPath != statedir.WorkPipe {
-		t.Fatalf("pipe %q, want %q", paths.SocketPath, statedir.WorkPipe)
+	if want := statedir.WorkPipe("S-1-5-21-1-2-3-1001"); paths.SocketPath != want {
+		t.Fatalf("pipe %q, want %q", paths.SocketPath, want)
 	}
 }
 

@@ -21,8 +21,11 @@ func TestDialWorkRequiresThePipeOwnersServer(t *testing.T) {
 	self := user.User.Sid.String()
 	original := workPipe
 	t.Cleanup(func() { workPipe = original })
-	workPipe = fmt.Sprintf(`\\.\pipe\paperboat-rootupdate-test-%d`, windows.GetCurrentProcessId())
-	listener, err := winio.ListenPipe(workPipe, &winio.PipeConfig{SecurityDescriptor: "O:" + self + "D:P(A;;GA;;;" + self + ")"})
+	// Named per owner like statedir.WorkPipe: the owner's dial reaches its own pipe, another SID's dial a different name.
+	workPipe = func(owner string) string {
+		return fmt.Sprintf(`\\.\pipe\paperboat-rootupdate-test-%d-%s`, windows.GetCurrentProcessId(), owner)
+	}
+	listener, err := winio.ListenPipe(workPipe(self), &winio.PipeConfig{SecurityDescriptor: "O:" + self + "D:P(A;;GA;;;" + self + ")"})
 	if err != nil {
 		t.Fatal(err)
 	}

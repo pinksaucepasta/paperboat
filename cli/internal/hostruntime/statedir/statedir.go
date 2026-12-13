@@ -116,10 +116,11 @@ func AdminSocket() string { return filepath.Join(RunDir(), "admin.sock") }
 // WorkSocket is the host child's local API socket (Unix). Windows uses WorkPipe.
 func WorkSocket() string { return filepath.Join(RunDir(), "user", "pb.sock") }
 
-const (
-	AdminPipe = `\\.\pipe\paperboat-admin`
-	WorkPipe  = `\\.\pipe\paperboat`
-)
+const AdminPipe = `\\.\pipe\paperboat-admin`
+
+// WorkPipe is the host child's work pipe for the login user ownerSID (Windows), one name per account like the
+// daemon's pipe (daemonrpc), so a pipe another account created first never holds the login user's name.
+func WorkPipe(ownerSID string) string { return `\\.\pipe\paperboat-` + ownerSID }
 
 // Install is the root-owned install record: the only source of the login user and control URL for paperboatd.
 type Install struct {

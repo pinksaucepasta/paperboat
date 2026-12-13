@@ -20,7 +20,9 @@ func TestOpenConnectionsOverAMissingPipeCountsNone(t *testing.T) {
 	}
 	original := workPipe
 	t.Cleanup(func() { workPipe = original })
-	workPipe = fmt.Sprintf(`\\.\pipe\paperboat-rootupdate-absent-%d`, windows.GetCurrentProcessId())
+	workPipe = func(string) string {
+		return fmt.Sprintf(`\\.\pipe\paperboat-rootupdate-absent-%d`, windows.GetCurrentProcessId())
+	}
 	probe := HostBusy(user.User.Sid.String())
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
