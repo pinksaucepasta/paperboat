@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -65,6 +66,39 @@ func TestRecipePairWithoutSystemdBindsThroughTheService(t *testing.T) {
 	out, err := runBrowserLogin(t, t.Context(), path, "pair", token.String())
 	if err != nil || got.Op != adminapi.OpRecipeBind || strings.Contains(out, "no_systemd") || strings.Contains(out, "cannot pair") {
 		t.Fatalf("recipe pair without systemd: err=%v sent=%+v out=%q", err, got, out)
+	}
+}
+
+// G-34/G-35: in a container with no service running, pb pair from a recipe starts paperboatd (the container's one
+// service), then binds. Before, the unanswered admin socket ended it with "start it with pb daemon start".
+func TestRecipePairStartsTheContainerServiceWhenNoneRuns(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd exists only on Linux")
+	}
+	old := hostruntimecmd.NoSystemd
+	hostruntimecmd.NoSystemd = func() bool { return true }
+	t.Cleanup(func() { hostruntimecmd.NoSystemd = old })
+	originalDo, originalStart := adminDo, startContainerSupervisor
+	t.Cleanup(func() { adminDo, startContainerSupervisor = originalDo, originalStart })
+	started := 0
+	startContainerSupervisor = func(context.Context, string) error { started++; return nil }
+	adminDo = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		if started == 0 {
+			return adminapi.Response{}, adminapi.ErrUnavailable
+		}
+		return adminapi.Response{OK: true}, nil
+	}
+	token, _ := recipe.NewToken("")
+	path, _ := browserLoginFixture(t, "https://api.example.test")
+	t.Setenv("PB_RECIPE", "")
+	if _, err := runBrowserLogin(t, t.Context(), path, "pair", token.String()); err != nil || started != 1 {
+		t.Fatalf("recipe pair with no service: err=%v starts=%d", err, started)
+	}
+	// With systemd the service is the administrator's to start: nothing is started here.
+	hostruntimecmd.NoSystemd = func() bool { return false }
+	started = 0
+	if _, err := runBrowserLogin(t, t.Context(), path, "pair", token.String()); !errors.Is(err, adminapi.ErrUnavailable) || started != 0 {
+		t.Fatalf("recipe pair on a systemd host: err=%v starts=%d", err, started)
 	}
 }
 

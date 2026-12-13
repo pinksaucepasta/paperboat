@@ -3,6 +3,7 @@
 package daemoncmd
 
 import (
+	"context"
 	"errors"
 
 	"github.com/spf13/cobra"
@@ -12,5 +13,10 @@ import (
 func hasServiceManager() bool { return true }
 
 func runDetachedDaemonStart(*cobra.Command) error {
+	return errors.New("no service manager to start Paperboat with")
+}
+
+// StartContainerSupervisor is Linux only: macOS and Windows always have a service manager.
+func StartContainerSupervisor(context.Context, string) error {
 	return errors.New("no service manager to start Paperboat with")
 }

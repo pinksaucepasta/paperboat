@@ -1,13 +1,17 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -26,6 +30,11 @@ func recipeTokenFromPair(args []string, enrollmentGiven bool) (token string, ok 
 	return "", false, nil
 }
 
+// startContainerSupervisor starts paperboatd the container way (`pb daemon --foreground`, detached); a test seam.
+var startContainerSupervisor = func(ctx context.Context, configPath string) error {
+	return daemoncmd.StartContainerSupervisor(ctx, configPath)
+}
+
 // recipePair hands the recipe token to paperboatd (OpRecipeBind, administrator only; ARCH-SIMPLIFY 1.6): it
 // writes root/recipe-binding.json and has the host child enroll this machine with the token. The login user's pb
 // re-runs itself with sudo/UAC; nothing else prompts. The CLI itself starts no session and writes no file.
@@ -38,7 +47,15 @@ func recipePair(c *command.Context, tokenText string, _ []string) error {
 		return err
 	}
 	// No deadline here: the admin call waits for recipe-bind's own bound, longer than the host child's enroll.
-	response, err := adminDo(c.Context, adminapi.Request{Op: adminapi.OpRecipeBind, Args: args})
+	request := adminapi.Request{Op: adminapi.OpRecipeBind, Args: args}
+	response, err := adminDo(c.Context, request)
+	if errors.Is(err, adminapi.ErrUnavailable) && hostruntimecmd.NoSystemd() {
+		// A container without an init has no service until something starts it: the recipe pairing does, as the
+		// installed service would already be running elsewhere.
+		if err = startContainerSupervisor(c.Context, c.String("config")); err == nil {
+			response, err = adminDo(c.Context, request)
+		}
+	}
 	if err != nil {
 		return err
 	}
