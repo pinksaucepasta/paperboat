@@ -107,6 +107,8 @@ type paperboatd struct {
 	notifyReady func() error
 	// refreshManuals installs the running release's manual pages at a root start (installManuals; a test seam).
 	refreshManuals func() error
+	// recipeBind is recipeenv.Bind (a test seam).
+	recipeBind func(context.Context, string) error
 	// newWatchdog is systemd's watchdog settings for this process (test seam).
 	newWatchdog func() (watchdogNotifier, error)
 	// serviceDisabled reports the owner's disable of paperboatd's own service (hostinstall.ServiceDisabled; a test seam).
@@ -135,7 +137,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
 		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
 		writeInstall: statedir.WriteInstall, runGuard: machineguard.RunInProcess, failClosed: machineguard.FailClosed,
-		notifyReady: machineguard.NotifyReady, newWatchdog: newWatchdogNotifier, refreshManuals: installManuals, serviceDisabled: hostinstall.ServiceDisabled,
+		notifyReady: machineguard.NotifyReady, newWatchdog: newWatchdogNotifier, refreshManuals: installManuals, recipeBind: recipeenv.Bind, serviceDisabled: hostinstall.ServiceDisabled,
 		automaticDefault: installsource.AutomaticUpdates(buildinfo.Distribution),
 	}
 }
@@ -509,7 +511,7 @@ func (d *paperboatd) RecipeBind(ctx context.Context, args adminapi.RecipeBindArg
 	if len(args.Token) == 0 || len(args.Token) > 4<<10 {
 		return adminapi.RecipeBound{}, paperboatdRefusal("the recipe token is missing or too long")
 	}
-	if err := recipeenv.Bind(ctx, args.Token); err != nil {
+	if err := d.bindRecipe(ctx, args.Token); err != nil {
 		return adminapi.RecipeBound{}, err
 	}
 	if _, ok := d.platform.(supervisor.SSHKeys); !ok {
@@ -518,6 +520,32 @@ func (d *paperboatd) RecipeBind(ctx context.Context, args adminapi.RecipeBindArg
 	pin, err := readCASetPin()
 	return adminapi.RecipeBound{OwnerAccountID: pin.OwnerAccountID}, err
 }
+
+// bindRecipe is recipeenv.Bind, waiting a few seconds for the recipe service of a paperboatd that has just started
+// (a container's first `pb pair` starts it and binds at once).
+func (d *paperboatd) bindRecipe(ctx context.Context, token string) error {
+	ctx, cancel := context.WithTimeout(ctx, recipeStartWait)
+	defer cancel()
+	ticker := time.NewTicker(recipeStartPoll)
+	defer ticker.Stop()
+	for {
+		err := d.recipeBind(ctx, token)
+		if !errors.Is(err, recipeenv.ErrNotRunning) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-ticker.C:
+		}
+	}
+}
+
+// recipeStartWait and recipeStartPoll bound that wait; variables for tests.
+var (
+	recipeStartWait = 15 * time.Second
+	recipeStartPoll = 100 * time.Millisecond
+)
 
 // writeRootFile replaces path in root/ (root-only, so no other account can plant a link there).
 func writeRootFile(path string, data []byte) error {
