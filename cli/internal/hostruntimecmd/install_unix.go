@@ -4,9 +4,9 @@ package hostruntimecmd
 
 // The CLI side of the one-service install and uninstall on Linux and macOS (L9 P5). A non-root `pb install` runs
 // the privileged step `sudo pb __runtime-service install` with a bounded JSON request on stdin; a root `pb install`
-// runs hostinstall.InstallService in process. The step copies pb to /usr/local/bin/pb, records the login user (the
-// sudo caller), writes the one unit, starts it and waits for paperboatd to report the host child ready, under the
-// installer's live step (spinner + elapsed). Without a service manager (a container) only the binary is installed:
+// runs hostinstall.InstallService in process. The step copies pb to /usr/lib/paperboat/pb (linked from
+// /usr/local/bin/pb), records the login user (the sudo caller), writes the one unit, starts it and waits for
+// paperboatd to report the host child ready, under the installer's live step (spinner + elapsed). Without a service manager (a container) only the binary is installed:
 // `pb daemon --foreground` is the container's main command.
 
 import (

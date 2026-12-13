@@ -125,6 +125,7 @@ func (h unixHost) uninstall(ctx context.Context) error {
 			result = errors.Join(result, fmt.Errorf("%s is not a file; left in place", h.binary))
 		}
 	}
+	_ = os.Remove(filepath.Dir(h.binary)) // /usr/lib/paperboat, only while empty
 	if h.link != "" {
 		result = errors.Join(result, removeOurLink(h.link, h.binary))
 		// An install killed inside replaceLink leaves its temporary link to the binary beside the command.
