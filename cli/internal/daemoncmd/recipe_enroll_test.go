@@ -44,8 +44,11 @@ func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 			}
 			return public, nil
 		},
-		setup: func(context.Context) error {
+		setup: func(_ context.Context, name string) error {
 			setups++
+			if name != "web-1" {
+				t.Errorf("setup named %q, want the pairing's --name", name)
+			}
 			enrolled = true
 			if _, err := enrolledMachineID(); !os.IsNotExist(err) {
 				t.Errorf("machine counted as enrolled while setup runs: %v", err)
@@ -62,7 +65,7 @@ func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 	}
 	enroll := hostChildRecipeEnroll(steps)
 	for range 2 {
-		got, err := enroll(t.Context(), localapi.RecipeEnrollRequest{Session: session, RecipeKey: key})
+		got, err := enroll(t.Context(), localapi.RecipeEnrollRequest{Session: session, RecipeKey: key, Name: "web-1"})
 		if err != nil || got.MachineID != "mach_1" || got.IdentityPublicKey != "pk" || got.TokenID != "abcdefgh23" || got.MachinePublicKey != base64.StdEncoding.EncodeToString(public) {
 			t.Fatalf("enroll = %+v, %v", got, err)
 		}
@@ -95,7 +98,7 @@ func TestRecipeEnrollRefusesRemovedMachine(t *testing.T) {
 			saves++
 			return bytes.Repeat([]byte{4}, 32), nil
 		},
-		setup:       func(context.Context) error { t.Error("setup ran"); return nil },
+		setup:       func(context.Context, string) error { t.Error("setup ran"); return nil },
 		identity:    func() (string, string, error) { return "mach_1", "pk", nil },
 		checkSignIn: func(context.Context, *config.Config) error { return probe },
 	}
@@ -107,6 +110,16 @@ func TestRecipeEnrollRefusesRemovedMachine(t *testing.T) {
 	probe = errors.New("server unreachable")
 	if _, err := hostChildRecipeEnroll(steps)(t.Context(), localapi.RecipeEnrollRequest{Session: session, RecipeKey: key}); err != nil || saves != 1 {
 		t.Fatalf("an unreachable server refused the bind: %v, key saves %d", err, saves)
+	}
+}
+
+// L14: the setup child gets the pairing's machine name as one argument, only when one was given.
+func TestRecipeSetupArgs(t *testing.T) {
+	if got := strings.Join(recipeSetupArgs("/state/runtime", ""), " "); got != "setup --enroll-only --state-root /state/runtime" {
+		t.Fatalf("args = %q", got)
+	}
+	if got := strings.Join(recipeSetupArgs("/state/runtime", "web 1"), "|"); got != "setup|--enroll-only|--state-root|/state/runtime|--name=web 1" {
+		t.Fatalf("args = %q", got)
 	}
 }
 
@@ -172,7 +185,7 @@ func TestHostChildRecipeEnrollUndoesOnlyWhatReachedNoServer(t *testing.T) {
 					}
 					return bytes.Repeat([]byte{4}, 32), os.WriteFile(recipekey.Path(cfg.Path()), []byte(`{"root":"key"}`), 0o600)
 				},
-				setup: func(context.Context) error {
+				setup: func(context.Context, string) error {
 					if test.failing == "refused" {
 						return &recipeenv.NotKeptError{Message: refusal, Refused: true}
 					}
@@ -232,7 +245,7 @@ func TestHostChildRecipeEnrollStopsOnAnUnreadableRecipeKey(t *testing.T) {
 			t.Error("the key was saved")
 			return nil, errors.New("saved")
 		},
-		setup:    func(context.Context) error { t.Error("setup ran"); return nil },
+		setup:    func(context.Context, string) error { t.Error("setup ran"); return nil },
 		identity: func() (string, string, error) { return "", "", os.ErrNotExist },
 	}
 	session := clientapi.TokenSet{AccessToken: "at", RefreshToken: "rt", TokenType: "Bearer", ExpiresIn: 600, CLIClientSessionID: "cs_1"}

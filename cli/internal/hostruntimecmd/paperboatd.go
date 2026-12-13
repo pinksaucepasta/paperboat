@@ -505,7 +505,7 @@ func (d *paperboatd) RecipeBind(ctx context.Context, args adminapi.RecipeBindArg
 	if len(args.Token) == 0 || len(args.Token) > 4<<10 {
 		return adminapi.RecipeBound{}, paperboatdRefusal("the recipe token is missing or too long")
 	}
-	if err := recipeenv.Bind(ctx, args.Token); err != nil {
+	if err := recipeenv.Bind(ctx, args.Token, args.Name); err != nil {
 		return adminapi.RecipeBound{}, err
 	}
 	if _, ok := d.platform.(supervisor.SSHKeys); !ok {

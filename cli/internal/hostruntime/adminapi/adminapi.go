@@ -90,9 +90,11 @@ type SetUserArgs struct {
 	User string `json:"user"`
 }
 
-// RecipeBindArgs carries the pbr_ token. Limits: token <= 4 KiB; the server validates format before use.
+// RecipeBindArgs carries the pbr_ token and the machine name pb pair --name gave (empty: the host name). Limits:
+// token <= 4 KiB, name recipeenv.ValidName; the server validates format before use.
 type RecipeBindArgs struct {
 	Token string `json:"token"`
+	Name  string `json:"name,omitempty"`
 }
 
 // KeepAwakeArgs are the arguments of the keep-awake operation; Reason is at most 200 bytes.

@@ -32,9 +32,10 @@ type recipeEnrollSteps struct {
 	loadConfig func() (*config.Config, error)
 	// signIn makes the recipe session this computer's sign-in; undo puts back the sign-in it replaced and revokes it.
 	// A failure after the sign-in switched returns undo with the error.
-	signIn   func(context.Context, *config.Config, clientapi.TokenSet) (undo func(context.Context) error, err error)
-	saveKey  func(*config.Config, recipekey.File) ([]byte, error)
-	setup    func(context.Context) error
+	signIn  func(context.Context, *config.Config, clientapi.TokenSet) (undo func(context.Context) error, err error)
+	saveKey func(*config.Config, recipekey.File) ([]byte, error)
+	// setup adds this machine named name (empty: the host name).
+	setup    func(ctx context.Context, name string) error
 	identity func() (machineID, publicKey string, err error)
 	// checkSignIn asks the server about this machine's sign-in (/v1/me); api.ErrUnauthenticated means it was rejected.
 	checkSignIn func(context.Context, *config.Config) error
@@ -134,7 +135,7 @@ func recipeEnrollNew(ctx context.Context, steps recipeEnrollSteps, cfg *config.C
 	if machinePublic, err = steps.saveKey(cfg, request.RecipeKey); err != nil {
 		return nil, false, err
 	}
-	if err = steps.setup(ctx); err != nil {
+	if err = steps.setup(ctx, request.Name); err != nil {
 		return nil, !errors.As(err, new(*recipeenv.NotKeptError)), err
 	}
 	return machinePublic, true, nil
@@ -152,6 +153,15 @@ func undoRecipeEnroll(ctx context.Context, undo func(context.Context) error, key
 		return fmt.Errorf("undo the recipe sign-in: %w", err)
 	}
 	return nil
+}
+
+// recipeSetupArgs are pb setup's arguments for a recipe enrollment into runtimeRoot, named name when one was given.
+func recipeSetupArgs(runtimeRoot, name string) []string {
+	args := []string{"setup", "--enroll-only", "--state-root", runtimeRoot}
+	if name != "" {
+		args = append(args, "--name="+name)
+	}
+	return args
 }
 
 // productionRecipeEnrollSteps signs in with the daemon's configuration and sets up with this executable.
@@ -196,8 +206,8 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 			}, err
 		},
 		saveKey: recipeenroll.SaveKey,
-		setup: func(ctx context.Context) error {
-			setup := exec.CommandContext(ctx, executable, "setup", "--enroll-only", "--state-root", runtimeRoot)
+		setup: func(ctx context.Context, name string) error {
+			setup := exec.CommandContext(ctx, executable, recipeSetupArgs(runtimeRoot, name)...)
 			processlaunch.ConfigureBackground(setup)
 			// The server's refusal comes back as recipeenroll's exit code and last stdout line.
 			var output recipeenroll.SetupOutput
