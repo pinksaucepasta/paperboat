@@ -31,7 +31,7 @@ const readers = [
   [
     "Files sent to an offline machine",
     "Yes",
-    "The two machines. The encrypted parts wait in your team's storage bucket. Our server sees only their approximate size and whether they were delivered.",
+    "The two machines. The encrypted parts wait in your team's storage bucket. Our server sees the exact total size and file count of a stored transfer and whether it was delivered, never file names or per-file data.",
   ],
   ["Private access to ports", "Yes", "The two machines, including the trusted HTTPS names."],
   ["Terminals in the web console", "Yes", "Your browser and the machine. The encryption runs in the browser. Our edge carries opaque records."],
@@ -97,7 +97,7 @@ const seen = [
   "Byte counts",
   "Audit events: who did what, when, from which IP, with what result",
   "Names of ENV variables, and who may receive them",
-  "For stored file transfers: the approximate encrypted size and delivery state",
+  "For stored file transfers: the exact total size and file count, and delivery state",
 ]
 
 const unseen = [
