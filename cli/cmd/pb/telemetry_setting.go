@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 )
 
 // telemetryNotifyTimeout bounds telling the daemon. Best effort: the choice is saved, a daemon that is not
@@ -65,4 +67,28 @@ func configSetTelemetry(cfg *config.Config, value string) error {
 		return localArgumentError("telemetry must be on, off or default")
 	}
 	return nil
+}
+
+// writeReportRefusal says so when the error tracker refused what the daemon last sent it (a quota used up, a key it no
+// longer accepts): without it a refused tracker looks like a machine with nothing to report. Nothing is printed when the
+// daemon is not running, an older one cannot answer, or its exports are accepted.
+func writeReportRefusal(ctx context.Context, output io.Writer) {
+	paths, err := hostDependenciesOf(ctx).daemonPaths()
+	if err != nil {
+		return
+	}
+	client, err := localapi.NewClient(paths.SocketPath, telemetryNotifyTimeout)
+	if err != nil {
+		return
+	}
+	report, err := client.ReportingDrops(ctx)
+	if err != nil {
+		return
+	}
+	for _, drops := range []*procdiag.Drops{report.Daemon, report.Hostd, report.Worker} {
+		if drops != nil && drops.ExportRefused != "" {
+			fmt.Fprintf(output, "Error reports refused: %s. Paperboat is not receiving this computer's failure reports; they stay in local diagnostics (pb bugreport).\n", strings.Replace(drops.ExportRefused, ":", " ", 1))
+			return
+		}
+	}
 }

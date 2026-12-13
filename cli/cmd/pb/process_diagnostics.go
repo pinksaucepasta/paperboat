@@ -105,12 +105,16 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 		if reporter.FlushStatus() == "timed_out" || reporter.SDKSubmissionsDropped() != 0 || reporter.SDKHTTPFailures() != 0 {
 			severity = "warning"
 		}
-		_ = recorder.RecordWithSupportReference("shutdown", "telemetry_shutdown", severity, supportref.FromContext(ctx), map[string]string{
+		shutdown := map[string]string{
 			"component": errorreport.Component(processComponent(args)),
 			"operation": "component_shutdown", "state": reporter.FlushStatus(),
 			"sdk_submissions_dropped": strconv.FormatUint(reporter.SDKSubmissionsDropped(), 10),
 			"sdk_http_failures":       strconv.FormatUint(reporter.SDKHTTPFailures(), 10),
-		})
+		}
+		if refused := reporter.ExportRefusal(); refused != "" {
+			shutdown["sdk_http_refused"] = refused
+		}
+		_ = recorder.RecordWithSupportReference("shutdown", "telemetry_shutdown", severity, supportref.FromContext(ctx), shutdown)
 		saveCtx, stopSave := context.WithTimeout(context.Background(), saveShutdownLimit)
 		defer stopSave()
 		storageErr := recorder.Flush(saveCtx)

@@ -58,6 +58,7 @@ func statusCommand() *cobra.Command {
 			}
 			writeStatus(command.OutOrStdout(), snapshot, len(args) == 1)
 			writeTelemetryLine(command.OutOrStdout())
+			writeReportRefusal(command.Context(), command.OutOrStdout())
 			return nil
 		},
 	}

@@ -303,6 +303,7 @@ func doctorCommandV1() *cobra.Command {
 				host, _ := os.Hostname()
 				renderDoctorReport(command.OutOrStdout(), report, doctorRenderOptions{verbose: verbose, colour: colour, host: host})
 				writeLastSetupFailure(command.OutOrStdout(), report.LastSetupFailure)
+				writeReportRefusal(command.Context(), command.OutOrStdout())
 				if verbose {
 					writeDoctorTelemetry(command.OutOrStdout())
 				}

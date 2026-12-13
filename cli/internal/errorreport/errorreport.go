@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -53,6 +54,7 @@ type Reporter struct {
 	limits                   [3]signalLimit
 	fence                    reporting.Fence
 	httpFailures             atomic.Uint64
+	refusal                  atomic.Pointer[string] // the last export the tracker answered non-2xx, "429:error_usage_exceeded"; nil after an accepted one
 	failures                 failureTally
 	errorsLimited            atomic.Uint64
 	flood                    *reporting.FloodGuard
@@ -156,7 +158,7 @@ func newReporter(dsn, release string, transport sentry.Transport) *Reporter {
 func newSignalReporter(dsn, release string, transport sentry.Transport, logs, metrics bool, rate float64) *Reporter {
 	r := &Reporter{flood: reporting.NewFloodGuard(""), logs: logs, metrics: metrics, rate: rate, metricSchema: make(map[string]map[string]map[string]bool), sampling: routineSampler{every: DefaultSuccessSampleEvery}}
 	// offGate sits below the hold: held envelopes and the daemon's forwarding go through it too, so nothing leaves while telemetry is off.
-	r.hold = &exitHold{next: offGate{next: sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures}, off: &r.disabled}}
+	r.hold = &exitHold{next: offGate{next: sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures, refusal: &r.refusal}, off: &r.disabled}}
 	client, err := sentry.NewClient(sentry.ClientOptions{
 		Dsn: dsn, Release: release, Environment: environment(), Transport: transport,
 		AttachStacktrace: false, EnableTracing: rate > 0, TracesSampleRate: rate, MaxSpans: 64, BeforeSendLog: sanitizeLog, BeforeSendMetric: r.sanitizeMetric, BeforeSendTransaction: sanitizeTransaction, MaxBreadcrumbs: 0,
@@ -297,9 +299,23 @@ func (r *Reporter) SDKHTTPFailures() uint64 {
 	return r.httpFailures.Load()
 }
 
+// ExportRefusal is why the tracker last refused an export, as "<status>" or "<status>:<reason>" (the reason code of
+// its X-Sentry-Rate-Limits answer, e.g. "429:error_usage_exceeded"); "" when the last answer was accepted or there
+// was none. A quiet tracker is otherwise indistinguishable from a quota or key the tracker rejects.
+func (r *Reporter) ExportRefusal() string {
+	if r == nil {
+		return ""
+	}
+	if refusal := r.refusal.Load(); refusal != nil {
+		return *refusal
+	}
+	return ""
+}
+
 type sdkHTTPObserver struct {
 	next     http.RoundTripper
 	failures *atomic.Uint64
+	refusal  *atomic.Pointer[string]
 }
 
 func (t sdkHTTPObserver) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -307,7 +323,26 @@ func (t sdkHTTPObserver) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil || response == nil || response.StatusCode < 200 || response.StatusCode >= 300 {
 		t.failures.Add(1)
 	}
+	if err == nil && response != nil { // a network error says nothing about the tracker's answer
+		t.refusal.Store(refusalOf(response))
+	}
 	return response, err
+}
+
+var refusalReason = regexp.MustCompile(`\A[a-z0-9_]{1,64}\z`)
+
+// refusalOf is the bounded summary of a non-2xx answer: its status and the reason code of the first rate limit.
+func refusalOf(response *http.Response) *string {
+	if response.StatusCode >= 200 && response.StatusCode < 300 {
+		return nil
+	}
+	refusal := strconv.Itoa(response.StatusCode)
+	// retry_after:categories:scope:reason_code[:namespaces], comma separated.
+	first, _, _ := strings.Cut(response.Header.Get("X-Sentry-Rate-Limits"), ",")
+	if parts := strings.Split(first, ":"); len(parts) >= 4 && refusalReason.MatchString(parts[3]) {
+		refusal += ":" + parts[3]
+	}
+	return &refusal
 }
 
 // ErrorsFloodLimited counts error events the repeated-error limit held back in this process.
