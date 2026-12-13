@@ -24,7 +24,7 @@ func TestUpdateAsksTheServiceAndSendsNoSource(t *testing.T) {
 	command := updateCommand()
 	var out bytes.Buffer
 	command.SetOut(&out)
-	command.SetArgs([]string{"--yes"})
+	command.SetArgs(nil)
 	if err := command.ExecuteContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -52,8 +52,8 @@ func TestUpdateFromSaysWhenItIsAlreadyOnThatVersion(t *testing.T) {
 		name, answer, want string
 		args               []string
 	}{
-		{"up to date", `{"result":"up_to_date","from":"2026.10.20.12"}`, "Paperboat is already on 2026.10.20.12.", []string{"--yes"}},
-		{"installing", `{"result":"restarting","from":"2026.10.20.8","to":"2026.10.20.12"}`, "Updating Paperboat from 2026.10.20.8 to 2026.10.20.12", []string{"--yes"}},
+		{"up to date", `{"result":"up_to_date","from":"2026.10.20.12"}`, "Paperboat is already on 2026.10.20.12.", nil},
+		{"installing", `{"result":"restarting","from":"2026.10.20.8","to":"2026.10.20.12"}`, "Updating Paperboat from 2026.10.20.8 to 2026.10.20.12", nil},
 		{"installing a file", `{"result":"restarting","from":"2026.10.20.8","to":"2026.10.20.12"}`, "Updating Paperboat from 2026.10.20.8 to 2026.10.20.12", []string{"--from", release}},
 	} {
 		adminDo = func(context.Context, adminapi.Request) (adminapi.Response, error) {
