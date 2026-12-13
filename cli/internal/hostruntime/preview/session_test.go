@@ -78,6 +78,10 @@ func (c *sessionLeaseClient) Renew(_ context.Context, lease Lease, idempotencyKe
 	renewed.ETag = formatLeaseETag(lease.ID, generation+1)
 	renewed.LastRenewedAt = time.Now().UTC()
 	renewed.LeaseDeadline = lease.LeaseDeadline.Add(c.renewExtend)
+	// A server lease never outlives its user deadline; validateSessionLease rejects one that does.
+	if renewed.UserDeadline != nil && renewed.LeaseDeadline.After(*renewed.UserDeadline) {
+		renewed.LeaseDeadline = *renewed.UserDeadline
+	}
 	c.renewed = append(c.renewed, renewed)
 	return renewed, nil
 }
@@ -455,7 +459,8 @@ func TestSessionDurationBecomesMaximumUserDeadline(t *testing.T) {
 func startJumpedClockSession(t *testing.T, client *sessionLeaseClient, userDeadline *time.Time) (*Session, *atomic.Int64) {
 	t.Helper()
 	var jump atomic.Int64
-	now := func() time.Time { return time.Now().UTC().Add(time.Duration(jump.Load())) }
+	base := time.Now().UTC()
+	now := func() time.Time { return base.Add(time.Duration(jump.Load())) }
 	carrier := &sessionCarrier{closed: make(chan struct{}), run: func(ctx context.Context, lease Lease, ready func(Lease) error) error {
 		if err := ready(sessionReadyLease(lease)); err != nil {
 			return err
@@ -508,6 +513,10 @@ func TestForegroundSessionSurvivesAClockJumpPastItsLeaseDeadline(t *testing.T) {
 func TestSessionWithUserDeadlineStillExpiresOnAClockJump(t *testing.T) {
 	deadline := time.Now().UTC().Add(time.Hour)
 	session, jump := startJumpedClockSession(t, &sessionLeaseClient{renewExtend: 3 * time.Hour}, &deadline)
+	// Ready first, so the jump is noticed by the renew loop and not raced by the carrier's ready callback.
+	if _, err := session.WaitReady(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	jump.Store(int64(2 * time.Hour))
 	if err := session.Wait(); !errors.Is(err, ErrLeaseExpired) {
 		t.Fatalf("user-deadline expiry error = %v, want ErrLeaseExpired", err)
@@ -524,11 +533,12 @@ func TestSessionReadyAfterTheUserDeadlineReportsExpiry(t *testing.T) {
 		<-jumped
 		return ready(sessionReadyLease(lease))
 	}}
-	deadline := time.Now().UTC().Add(time.Hour)
+	base := time.Now().UTC()
+	deadline := base.Add(time.Hour)
 	session, err := Start(context.Background(), SessionConfig{
 		LeaseClient: client, Carrier: carrier, OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground",
 		Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, UserDeadline: &deadline,
-		Now:           func() time.Time { return time.Now().UTC().Add(time.Duration(jump.Load())) },
+		Now:           func() time.Time { return base.Add(time.Duration(jump.Load())) },
 		RenewInterval: time.Hour, ShutdownTimeout: time.Second, DisableParentWatch: true,
 	})
 	if err != nil {
@@ -561,11 +571,12 @@ func TestSessionRenewAnsweredAfterTheUserDeadlineReportsExpiry(t *testing.T) {
 	var jump atomic.Int64
 	client := jumpOnRenewClient{sessionLeaseClient: &sessionLeaseClient{}, jump: &jump}
 	carrier := &sessionCarrier{closed: make(chan struct{})}
-	deadline := time.Now().UTC().Add(time.Hour)
+	base := time.Now().UTC()
+	deadline := base.Add(time.Hour)
 	session, err := Start(context.Background(), SessionConfig{
 		LeaseClient: client, Carrier: carrier, OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground",
 		Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, UserDeadline: &deadline,
-		Now:           func() time.Time { return time.Now().UTC().Add(time.Duration(jump.Load())) },
+		Now:           func() time.Time { return base.Add(time.Duration(jump.Load())) },
 		RenewInterval: 20 * time.Millisecond, ShutdownTimeout: time.Second, DisableParentWatch: true,
 	})
 	if err != nil {

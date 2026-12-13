@@ -70,7 +70,14 @@ func TestMeasureReadinessTimeoutJoinsLocalProcessCleanup(t *testing.T) {
 
 	started := time.Now()
 	_, err := measure(context.Background(), config{samples: 1, startup: 50 * time.Millisecond, timeout: 100 * time.Millisecond}, "ssh", 1)
-	if err == nil || err.Error() != "raw responder did not become ready" || !errors.Is(err, errResponseTimeout) {
+	// The deferred cleanup in measure joins a cleanup failure onto the primary
+	// error instead of replacing it. Whether the cancelled local process is
+	// reaped as killed by the context watcher or exits on the PTY-close error
+	// is scheduling-dependent, so both contract messages must keep the primary
+	// timeout (checked below).
+	if err == nil || (err.Error() != "raw responder did not become ready" &&
+		err.Error() != "raw responder did not become ready; benchmark cleanup failed") ||
+		!errors.Is(err, errResponseTimeout) {
 		t.Fatalf("readiness failure was not preserved safely: %v", err)
 	}
 	if strings.Contains(err.Error(), privateOutput) {

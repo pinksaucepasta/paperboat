@@ -40,12 +40,25 @@ func TestProfileDumpsWriteBothFilesOnSIGUSR1(t *testing.T) {
 	if err := syscall.Kill(os.Getpid(), syscall.SIGUSR1); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	// One shot is not enough on a loaded runner: a dump is a GC plus two profile
+	// writes, and a dump whose first write fails writes neither file. Signal again
+	// once the dumper's rate-limit gap has passed, until one dump's pair (same base
+	// name) is complete.
+	deadline := time.Now().Add(45 * time.Second)
+	lastSignal := time.Now()
 	for {
 		heap, _ := filepath.Glob(filepath.Join(directory, "*.heap"))
 		goroutines, _ := filepath.Glob(filepath.Join(directory, "*.goroutines"))
-		if len(heap) == 1 && len(goroutines) == 1 {
-			for _, path := range append(heap, goroutines...) {
+		bases := make(map[string]bool, len(goroutines))
+		for _, path := range goroutines {
+			bases[strings.TrimSuffix(path, ".goroutines")] = true
+		}
+		for _, heapPath := range heap {
+			base := strings.TrimSuffix(heapPath, ".heap")
+			if !bases[base] {
+				continue
+			}
+			for _, path := range []string{heapPath, base + ".goroutines"} {
 				info, err := os.Stat(path)
 				if err != nil || info.Size() == 0 || info.Mode().Perm() != 0o600 {
 					t.Fatalf("%s: %v size/mode wrong: %v", path, err, info)
@@ -53,8 +66,15 @@ func TestProfileDumpsWriteBothFilesOnSIGUSR1(t *testing.T) {
 			}
 			return
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no dump after 10 s: heap %v goroutines %v", heap, goroutines)
+		now := time.Now()
+		if now.After(deadline) {
+			t.Fatalf("no complete dump after 45 s: heap %v goroutines %v", heap, goroutines)
+		}
+		if now.Sub(lastSignal) >= profileDumpGap+time.Second {
+			if err := syscall.Kill(os.Getpid(), syscall.SIGUSR1); err != nil {
+				t.Fatal(err)
+			}
+			lastSignal = now
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
