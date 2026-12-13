@@ -105,6 +105,8 @@ type paperboatd struct {
 	runGuard    func(context.Context, machineguard.Config) error
 	failClosed  func(context.Context) error
 	notifyReady func() error
+	// newWatchdog is systemd's watchdog settings for this process (test seam).
+	newWatchdog func() (watchdogNotifier, error)
 	// serviceDisabled reports the owner's disable of paperboatd's own service (hostinstall.ServiceDisabled; a test seam).
 	serviceDisabled func(context.Context) bool
 	// started is the platform's start step that must wait for the machine guard (platformHooks.started: the
@@ -131,7 +133,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
 		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
 		writeInstall: statedir.WriteInstall, runGuard: machineguard.RunInProcess, failClosed: machineguard.FailClosed,
-		notifyReady: machineguard.NotifyReady, serviceDisabled: hostinstall.ServiceDisabled,
+		notifyReady: machineguard.NotifyReady, newWatchdog: newWatchdogNotifier, serviceDisabled: hostinstall.ServiceDisabled,
 		automaticDefault: installsource.AutomaticUpdates(buildinfo.Distribution),
 	}
 }
@@ -821,6 +823,7 @@ func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(c
 		if err := d.notifyReady(); err != nil {
 			fmt.Fprintln(d.stderr, "paperboatd: telling systemd the service started failed:", err)
 		}
+		d.startWatchdog(start)
 		guardCtx, endGuard := context.WithCancel(ctx)
 		guardDone := make(chan struct{})
 		d.mu.Lock()

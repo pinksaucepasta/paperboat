@@ -50,6 +50,17 @@ func NewProcessNotifier() (*ProcessNotifier, error) {
 	return &ProcessNotifier{watchdog: environment.watchdog, socket: environment.socket, now: time.Now}, nil
 }
 
+// NewPaperboatdNotifier is NewProcessNotifier for paperboatd itself: it keeps NOTIFY_SOCKET in the environment,
+// because the machine guard's descriptor handoff and paperboatd's restart choice read it (children never inherit it:
+// controller.go and child_env_unix.go strip it).
+func NewPaperboatdNotifier() (*ProcessNotifier, error) {
+	watchdog, err := daemon.SdWatchdogEnabled(false)
+	if err != nil {
+		return nil, err
+	}
+	return &ProcessNotifier{watchdog: watchdog, socket: os.Getenv("NOTIFY_SOCKET"), now: time.Now}, nil
+}
+
 func (n *ProcessNotifier) WatchdogInterval() time.Duration {
 	if n == nil || n.watchdog == 0 {
 		return 0

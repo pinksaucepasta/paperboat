@@ -136,6 +136,7 @@ func testPaperboatd(t *testing.T, platform *fakePlatform) *paperboatd {
 	d.backoffMin, d.backoffMax = 20*time.Millisecond, 80*time.Millisecond
 	d.removeRecipe = func(context.Context) error { platform.record("recipe-remove"); return nil }
 	d.serviceDisabled = func(context.Context) bool { return false } // never the test host's own service manager
+	d.newWatchdog = func() (watchdogNotifier, error) { return nil, nil }
 	return d
 }
 
