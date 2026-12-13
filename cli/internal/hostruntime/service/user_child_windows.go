@@ -547,7 +547,9 @@ func (c *UserChild) closePipe() {
 	c.pipe = 0
 	c.mu.Unlock()
 	if pipe != 0 {
-		// Disconnect first: it fails a ReadFile pending in readSupervisor, so CloseHandle cannot block on it.
+		// The server end is synchronous: Windows queues Disconnect and Close behind readSupervisor's pending ReadFile,
+		// which only ends when the child writes or exits. Cancel that read first, as Go's FD.Close does for pipes.
+		_ = windows.CancelIoEx(pipe, nil)
 		_ = windows.DisconnectNamedPipe(pipe)
 		_ = windows.CloseHandle(pipe)
 	}
