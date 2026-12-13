@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 	"os"
@@ -47,7 +48,11 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	if e = os.Mkdir(runtimeRoot, 0700); e != nil {
 		t.Fatal(e)
 	}
-	catalog := Catalog{Root: filepath.Join(root, "catalog"), Maximum: 4}
+	// Publish through the real PublishSessions (report T5(3)): statedir points at this fixture, so the
+	// catalog is the production SessionsCatalogRoot under it.
+	restore := statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run"))
+	t.Cleanup(restore)
+	catalog := Catalog{Root: SessionsCatalogRoot(), Maximum: 4}
 	oldRun := filepath.Join(root, "old-run")
 	if e = os.Mkdir(oldRun, 0700); e != nil {
 		t.Fatal(e)
@@ -65,7 +70,9 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for _, d := range []Descriptor{old, active} {
-		publishForTest(t, catalog.Root, d)
+		if e = PublishSessions(d); e != nil {
+			t.Fatal(e)
+		}
 	}
 	durable, e := store.Open(ctx, store.Config{Root: old.StoreRoot()})
 	if e != nil {
@@ -162,7 +169,9 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	}
 	foreign.InitialStore = false
 	foreign.Endpoint = filepath.Join(root, "foreign.sock")
-	publishForTest(t, catalog.Root, foreign)
+	if e = PublishSessions(foreign); e != nil {
+		t.Fatal(e)
+	}
 	if _, e = reader(ctx, foreign.Generation); !errors.Is(e, ErrInvalid) {
 		t.Fatalf("foreign account read accepted: %v", e)
 	}

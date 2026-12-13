@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 )
 
@@ -48,13 +49,19 @@ func ownerCatalog(t testing.TB) (context.Context, *Connections, Descriptor, Desc
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog := Catalog{Root: filepath.Join(root, "catalog"), Maximum: 4}
+	// Publish through the real PublishSessions (report T5(3)): statedir points at this fixture, so the
+	// catalog is the production SessionsCatalogRoot under it.
+	restore := statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run"))
+	t.Cleanup(restore)
+	catalog := Catalog{Root: SessionsCatalogRoot(), Maximum: 4}
 	healthy := Descriptor{Schema: Schema, Generation: generation(1), Instance: "lock-test", Source: source, Executable: pin, RuntimeRoot: runtimeRoot, Endpoint: filepath.Join(root, "a.sock"), UID: 0, GID: os.Getgid(), Workspace: root, Shell: "/bin/sh"}
 	hung := healthy
 	hung.Generation, hung.Endpoint = generation(2), filepath.Join(root, "b.sock")
 	ctx, cancel := context.WithCancel(context.Background())
 	for _, d := range []Descriptor{healthy, hung} {
-		publishForTest(t, catalog.Root, d)
+		if err := PublishSessions(d); err != nil {
+			t.Fatal(err)
+		}
 	}
 	listener, err := net.Listen("unix", hung.Endpoint)
 	if err != nil {
