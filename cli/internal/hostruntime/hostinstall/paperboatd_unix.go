@@ -5,8 +5,8 @@ package hostinstall
 // One-service installer for Linux and macOS (L9 contract, part P5). The installer runs as root (directly, or as the
 // sudo'd `pb __runtime-service install` step) and does one simple transaction:
 //
-//	copy pb (/usr/local/bin/pb on Linux; /Library/Application Support/Paperboat/bin/pb root:wheel, linked from
-//	/usr/local/bin/pb on macOS) -> write root/install.json -> statedir.Ensure -> write the one unit -> start it ->
+//	copy pb (/opt/paperboat/bin/pb on Linux, /Library/Application Support/Paperboat/bin/pb on macOS: root-only
+//	folders; linked from /usr/local/bin/pb) -> write root/install.json -> statedir.Ensure -> write the one unit -> start it ->
 //	wait until paperboatd reports the host child ready
 //
 // On any failure it removes or restores exactly what this install changed. Nothing it writes comes from the
@@ -185,7 +185,7 @@ type unixHost struct {
 	managedUnit  bool // systemd runs here (unit cgroup to kill)
 	stopSessions func(context.Context, statedir.Install) error
 	cleanHome    func(context.Context, statedir.Install) error
-	link         string // macOS: the pb command on PATH, a link to binary; "" on Linux
+	link         string // the pb command on PATH, a link to binary
 	manDir       string // the manual directory install writes (documentation.Install); "" = none
 	processes    func(ctx context.Context, binary string, loginUID int) ([]int, error)
 	signal       func(pid int, sig syscall.Signal) error
@@ -198,8 +198,8 @@ func defaultUnixHost() unixHost {
 	h.stopSessions = stopSessionsAsLoginUser(h.binary)
 	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
 	h.manDir = ManualDirectory
+	h.link = service.PaperboatdBinary
 	if h.platform == "darwin" {
-		h.link = service.PaperboatdBinary
 		h.unitPath = service.PaperboatdLaunchdPath
 		h.launchdDisabled = service.LaunchdController{Runner: service.ExecRunner{}, Label: service.PaperboatdLaunchdLabel}.Disabled
 	} else {
@@ -328,7 +328,7 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}
 	undo, err := replaceFile(h.binary, func(target string) error {
 		if same, err := sameFile(request.Executable, target); err == nil && same {
-			return nil // installing /usr/local/bin/pb over itself
+			return nil // installing the service binary over itself
 		}
 		data, err := h.readExecutable(request.Executable, account.UID, request.Source)
 		if err != nil {

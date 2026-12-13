@@ -125,6 +125,8 @@ func (h unixHost) uninstall(ctx context.Context) error {
 			result = errors.Join(result, fmt.Errorf("%s is not a file; left in place", h.binary))
 		}
 	}
+	// The binary's folder and the product folder above it (/opt/paperboat/bin, /opt/paperboat), each only while empty.
+	_ = removeEmptyDirs(filepath.Dir(h.binary), filepath.Dir(filepath.Dir(h.binary)))
 	if h.link != "" {
 		result = errors.Join(result, removeOurLink(h.link, h.binary))
 		// An install killed inside replaceLink leaves its temporary link to the binary beside the command.

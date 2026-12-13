@@ -51,6 +51,6 @@ inside_user 'systemctl is-active --quiet paperboatd.service' || fail "daemon sto
 
 step "pb uninstall removes it"
 inside_user '/usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)"' > "$work/out3" 2>&1 || { tail -20 "$work/out3"; fail "uninstall failed"; }
-inside_user '! test -e /usr/local/bin/pb' || fail "uninstall left the executable"
+inside_user '! test -e /usr/local/bin/pb && ! test -e /opt/paperboat' || fail "uninstall left the executable"
 inside '! test -e /etc/systemd/system/paperboatd.service && ! systemctl is-active --quiet paperboatd.service' || fail "uninstall left the daemon unit"
 echo "PASS pb one-liner on $base ($(inside 'uname -m'))"

@@ -19,7 +19,7 @@ func TestPaperboatdSystemdUnitGolden(t *testing.T) {
 		t.Fatalf("unit text changed:\n%s\nwant:\n%s", got, want)
 	}
 	text := string(got)
-	for _, line := range []string{"User=root", "ExecStart=/usr/local/bin/pb daemon", "KillMode=process", "Restart=always", "RestartSec=2", "StartLimitIntervalSec=0",
+	for _, line := range []string{"User=root", "ExecStart=/opt/paperboat/bin/pb daemon", "KillMode=process", "Restart=always", "RestartSec=2", "StartLimitIntervalSec=0",
 		"EnvironmentFile=-/etc/default/paperboatd", "UMask=0077", "LimitCORE=0:infinity",
 		// No login before the machine guard's rules: READY (Type=notify) comes once they are loaded.
 		"Type=notify", "Before=systemd-user-sessions.service",
