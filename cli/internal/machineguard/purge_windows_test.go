@@ -3,6 +3,7 @@
 package machineguard
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -11,6 +12,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -93,6 +95,30 @@ func TestPurgeWindowsSucceedsWhenEverythingIsGone(t *testing.T) {
 		}
 		if _, err := os.Lstat(DefaultStateDir); !os.IsNotExist(err) {
 			t.Fatalf("purge %d left %s: %v", run, DefaultStateDir, err)
+		}
+	}
+}
+
+// L17: a failing purge step reports its finite operation code (cmd/pb uninstallCleanupOperations reads
+// CleanupOperation through errors.Join and fmt.Errorf wrapping). A cancelled context fails the WFP and
+// certificate steps on any runner; the state directory is then retained, so no state-removal code appears.
+func TestPurgeWindowsFailuresCarryTheirCleanupOperation(t *testing.T) {
+	if !elevation.IsCurrentProcessElevated() {
+		t.Skip("the purge needs an elevated administrator")
+	}
+	if _, err := os.Lstat(filepath.Dir(DefaultStateDir)); !os.IsNotExist(err) {
+		t.Skipf("Paperboat is installed here (%s): its guard is not this test's to purge", filepath.Dir(DefaultStateDir))
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := Purge(ctx)
+	got := operationsOf(err)
+	if !slices.Contains(got, CleanupCertificatesCleanup) {
+		t.Fatalf("Purge(cancelled) = %v; operations %v lack %s", err, got, CleanupCertificatesCleanup)
+	}
+	for _, operation := range got {
+		if !ValidCleanupOperation(operation) {
+			t.Fatalf("invalid operation %q", operation)
 		}
 	}
 }

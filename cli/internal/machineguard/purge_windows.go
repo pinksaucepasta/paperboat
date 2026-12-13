@@ -29,7 +29,7 @@ const windowsLocalRootSubject = "Paperboat Local Root CA"
 // install. The guard has no task, service or payload of its own. Every step runs; failures are joined.
 func Purge(ctx context.Context) error {
 	if !elevation.IsCurrentProcessElevated() {
-		return errors.New("removing the machine guard requires an elevated administrator")
+		return cleanupFailure(CleanupPrecondition, errors.New("removing the machine guard requires an elevated administrator"))
 	}
 	var result error
 	stateExists := false
@@ -54,20 +54,20 @@ func Purge(ctx context.Context) error {
 			return err
 		}
 		locks = append(locks, running)
-		result = errors.Join(result, cleanupGuardState(ctx))
+		result = errors.Join(result, cleanupFailure(CleanupUninstall, cleanupGuardState(ctx)))
 	} else if !os.IsNotExist(err) {
-		result = errors.Join(result, err)
+		result = errors.Join(result, cleanupFailure(CleanupStateInspect, err))
 	}
-	result = errors.Join(result, wfp.Remove(ctx))
-	result = errors.Join(result, removeGuardRoots(ctx, stateExists))
+	result = errors.Join(result, cleanupFailure(CleanupWFPRemove, wfp.Remove(ctx)))
+	result = errors.Join(result, cleanupFailure(CleanupCertificatesCleanup, removeGuardRoots(ctx, stateExists)))
 	release()
 	// The state holds the root records the steps above read: removed only after they all succeeded.
 	if result == nil {
-		result = errors.Join(result, removeOwnedPath(DefaultStateDir))
+		result = errors.Join(result, cleanupFailure(CleanupStateRemove, removeOwnedPath(DefaultStateDir)))
 	} else {
 		result = errors.Join(result, fmt.Errorf("machine guard state %s retained; fix the errors above and retry", DefaultStateDir))
 	}
-	result = errors.Join(result, removeEmptyDirectory(filepath.Dir(DefaultStateDir)))
+	result = errors.Join(result, cleanupFailure(CleanupStateParentRemove, removeEmptyDirectory(filepath.Dir(DefaultStateDir))))
 	return result
 }
 
