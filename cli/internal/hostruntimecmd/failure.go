@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
@@ -392,7 +393,11 @@ type privilegedStepError struct {
 }
 
 func (e *privilegedStepError) Error() string {
-	return "administrator approval or service installation failed: " + e.Err.Error()
+	text := "administrator approval or service installation failed"
+	if reason := privilegedReason(e); reason != "" {
+		text += ": " + reason // the reason reaches the failure record and the error report, not only the terminal
+	}
+	return text + ": " + e.Err.Error()
 }
 func (e *privilegedStepError) Unwrap() error { return e.Err }
 
@@ -409,6 +414,20 @@ func privilegedReason(err error) string {
 		reason = reason[:400] + "..."
 	}
 	return reason
+}
+
+// FailureCause is why a host runtime command failed, for its caller to print and put in --json beside the authored
+// message: the privileged step's own reason (shown: it already printed it), else the failure's cause text. "" when err
+// carries no cause.
+func FailureCause(err error) (cause string, shown bool) {
+	if reason := privilegedReason(err); reason != "" {
+		return reason, true
+	}
+	var failure *CommandFailure
+	if !errors.As(err, &failure) || failure == nil || len(failure.causes) == 0 {
+		return "", false
+	}
+	return causetext.Text(errors.Join(failure.causes...)), false
 }
 
 type installationStageError struct {

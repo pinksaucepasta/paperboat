@@ -767,6 +767,9 @@ func waitWindowsHostReady(ctx context.Context, timeout time.Duration) error {
 					return nil
 				}
 				last = "Paperboat started but is not connected yet"
+				if status.HostFailure != "" {
+					last = "Paperboat started but its host process is not ready: " + status.HostFailure
+				}
 			}
 		} else if err != nil {
 			last = err.Error()

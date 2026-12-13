@@ -55,6 +55,10 @@ func leafTexts(current error, depth int) []string {
 			break
 		}
 		if strings.Contains(text, child.Error()) {
+			if len(children) == 1 {
+				// fmt.Errorf("%w: detail", sentinel): the detail follows the cause, so the text itself is the leaf.
+				return []string{bounded(text)}
+			}
 			step = ""
 			break
 		}

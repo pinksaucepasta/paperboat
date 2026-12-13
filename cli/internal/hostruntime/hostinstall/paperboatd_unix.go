@@ -249,6 +249,9 @@ func hostReady(ctx context.Context) error {
 // answering is then all an install can wait for, and installing over an offline machine must succeed.
 func readyFrom(status adminapi.Status) error {
 	if !status.HostReady && status.Online {
+		if status.HostFailure != "" {
+			return errors.New("the Paperboat service is running but its host process is not ready: " + status.HostFailure)
+		}
 		return errors.New("the Paperboat service is running but its host process is not ready yet")
 	}
 	return nil
@@ -309,7 +312,7 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		changes = append(changes, installChange{statedir.RunDir(), func(ctx context.Context) error { return removeTree(ctx, statedir.RunDir()) }})
 	}
 	if !baseExisted {
-		changes = append(changes, installChange{"the state directory", func(ctx context.Context) error { return removeTree(ctx, statedir.Base()) }})
+		changes = append(changes, installChange{"the state directory", removeStateKeepingLog})
 	}
 
 	progress("Copying pb to " + h.binary)
@@ -491,6 +494,34 @@ func (h unixHost) forgetUnit(ctx context.Context) error {
 		return nil
 	}
 	return h.run(ctx, "systemctl", "daemon-reload")
+}
+
+// removeStateKeepingLog undoes a first install's state directory but keeps paperboatd's log (launchd writes it to
+// root/paperboatd.log): it holds why the service did not start, which support and pb doctor need after the
+// rollback (macOS 2026-12-11: the host child's fork/exec error was deleted with it). Without a log it is all removed.
+func removeStateKeepingLog(ctx context.Context) error {
+	root := statedir.RootDir()
+	log := filepath.Join(root, "paperboatd.log")
+	if !exists(log) {
+		return removeTree(ctx, statedir.Base())
+	}
+	keep := map[string]bool{root: true, log: true, log + ".1": true}
+	var result error
+	for _, dir := range []string{statedir.Base(), root} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return errors.Join(result, err)
+		}
+		for _, entry := range entries {
+			if path := filepath.Join(dir, entry.Name()); !keep[path] {
+				result = errors.Join(result, removeTree(ctx, path))
+			}
+		}
+	}
+	if result == nil {
+		fmt.Fprintln(os.Stderr, "The Paperboat service log of this failed install is kept at "+log+".")
+	}
+	return result
 }
 
 func (h unixHost) waitReady(ctx context.Context) error {

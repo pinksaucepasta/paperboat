@@ -325,14 +325,18 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 	if executed != nil && executed.Name() == "doctor" && executed.Parent() == root {
 		code = 2
 	}
+	cause, causeShown := installCause(operation, err)
 	if jsonOutput {
-		_ = writeCLIJSONErrorWithReference(stdout, err, diagnosticReference)
+		_ = writeCLIJSONErrorWithReference(stdout, err, diagnosticReference, cause)
 		return code
 	}
 	if message := commandFailureMessage(err, failure); message != "" {
 		// failure.supportReference is set only when a remote answer carried the reference.
 		message = withGenericCause(message, setupFault)
 		fmt.Fprintln(stderr, cliout.Paint(cliout.Color(stderr), "1", "pb:"), commandhint.Rewrite(withSupportReference(message, diagnosticReference, supportref.Valid(failure.supportReference))))
+		if cause != "" && !causeShown {
+			fmt.Fprintln(stderr, "pb: cause:", commandhint.Rewrite(cause))
+		}
 	}
 	if failure.execCount == 1 && failure.execCode > 0 && failure.execCode <= 255 {
 		return presentedCommandExitCode(failure)
@@ -964,6 +968,16 @@ func capturesSetupFailure(kind commandFailureKind, operation string, owner error
 		return false
 	}
 	return setupOperation(operation)
+}
+
+// installCause is why pb install failed, beside its fixed message: three different failures read the same until it
+// was shown (2026-12-11 e2e: a macOS host child that could not start, a Windows OpenSSH owner conflict, a Linux binary
+// location). shown: the privileged step already printed it on this terminal.
+func installCause(operation string, err error) (cause string, shown bool) {
+	if operation != "install" {
+		return "", false
+	}
+	return hostruntimecmd.FailureCause(err)
 }
 
 // withGenericCause adds the failed step and cause class (fixed vocabulary from the fault projection, never error
