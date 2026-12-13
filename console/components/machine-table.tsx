@@ -65,8 +65,12 @@ export function MachineTable() {
   const recipe = useMachineList(workspace?.id, parsed.text, filters, tab === "recipes" ? pages.page : 1, "recipe")
   const list = tab === "direct" ? direct : recipe
   const recipeTab = tab === "recipes"
-  // A user who never used recipes sees no second tab, unless a search is on or it is the tab shown.
-  const showTabs = recipeTab || filtered || (recipe.data?.total ?? 0) > 0
+  const tabs = [
+    { id: "direct", title: "Machines", count: direct.data?.total },
+    { id: "recipes", title: "Recipe machines", count: recipe.data?.total },
+  ] as const
+  // A user who never used recipes sees no second tab, unless a search is on, the tab shown, or its list failed to load.
+  const showTabs = recipeTab || filtered || recipe.isError || (recipe.data?.total ?? 0) > 0
   const { isPending, isError, error, refetch } = list
   // The cards' count (already loaded with them) sizes the loading rows.
   const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
@@ -122,20 +126,25 @@ export function MachineTable() {
 
       {showTabs && (
         <nav className="-mb-px no-scrollbar flex gap-1 overflow-x-auto border-b border-divider" role="tablist">
-          {(
-            [
-              { id: "direct", title: "Machines", count: direct.data?.total },
-              { id: "recipes", title: "Recipe machines", count: recipe.data?.total },
-            ] as const
-          ).map(({ id, title, count }) => (
+          {tabs.map(({ id, title, count }, index) => (
             <button
               key={id}
+              id={`machines-tab-${id}`}
               type="button"
               role="tab"
+              aria-controls={`machines-panel-${id}`}
               data-machine-tab={id}
               data-count={count}
               aria-selected={tab === id}
+              tabIndex={tab === id ? 0 : -1}
               onClick={() => setTab(id)}
+              onKeyDown={(event) => {
+                const step = tabStep(event.key, index, tabs.length)
+                if (step === undefined) return
+                event.preventDefault()
+                setTab(tabs[step].id)
+                document.getElementById(`machines-tab-${tabs[step].id}`)?.focus()
+              }}
               className={cn(
                 "shrink-0 border-b-2 border-transparent px-2.5 pb-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground",
                 tab === id && "border-foreground text-foreground",
@@ -148,7 +157,12 @@ export function MachineTable() {
         </nav>
       )}
 
-      <div>
+      <div
+        id={`machines-panel-${tab}`}
+        role={showTabs ? "tabpanel" : undefined}
+        aria-labelledby={showTabs ? `machines-tab-${tab}` : undefined}
+        tabIndex={showTabs ? 0 : undefined}
+      >
         {/* Fixed column widths: loading data (or a long name) never moves the columns. */}
         <table className="w-full table-fixed text-sm">
           <colgroup>
@@ -233,6 +247,15 @@ function useMachineList(workspace: string | undefined, text: string, filters: Fi
 }
 
 const idle: RunningCounts = { terminals: 0, tunnels: 0, previews: 0 }
+
+/** The tab an arrow, Home or End key moves to (wrapping at the ends), or undefined for other keys. */
+function tabStep(key: string, index: number, count: number): number | undefined {
+  if (key === "ArrowLeft") return (index + count - 1) % count
+  if (key === "ArrowRight") return (index + 1) % count
+  if (key === "Home") return 0
+  if (key === "End") return count - 1
+  return undefined
+}
 
 function MachineRow({
   machine,

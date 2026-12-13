@@ -60,7 +60,14 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
               <td className="hidden truncate sm:table-cell">{actor(event)}</td>
               <td className="truncate">
                 {/* The whole row opens the details; links in other cells sit above this button. */}
-                <button type="button" className="text-left after:absolute after:inset-0" onClick={() => setOpen(event)}>
+                <button
+                  type="button"
+                  className="text-left after:absolute after:inset-0"
+                  aria-label={[eventPhrase(event), actor(event), event.target?.name, time.relative(event.occurred_at)]
+                    .filter(Boolean)
+                    .join(", ")}
+                  onClick={() => setOpen(event)}
+                >
                   {eventPhrase(event)}
                 </button>
                 {event.result === "denied" && (
