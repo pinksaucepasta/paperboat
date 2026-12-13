@@ -44,6 +44,10 @@ PUBLISHED_PACKAGES = {
 SYSTEM_PB = '/usr/local/bin/pb'  # the machine's one pb, whoever installs it
 SUDOERS = '/etc/sudoers.d/pbe2e'
 SUDO_RETRY = 'Run `sudo pb uninstall` to finish removing Paperboat.'  # cli/cmd/pb/errors_types.go uninstallRetryHint
+# The other refusal an ordinary user's uninstall meets first, at the admin socket: the exact elevated command pb
+# prints (cli/internal/adminclient Command). Either wording means: told to re-run with sudo, so do, and judge that run.
+ADMIN_RETRY = 'This needs an administrator. Run: sudo -- '
+SUDO_RETRIES = (SUDO_RETRY, ADMIN_RETRY)
 
 # Inside the container.
 DAEMON_LOG = '/var/log/pbe2e/daemon.log'
@@ -564,7 +568,7 @@ class ContainerDevice(PosixDevice):
             self.pb_path = path
             with self.as_user(user):
                 done, who = self.uninstall(), user or 'root'
-                if user and done.code and SUDO_RETRY in done.output:
+                if user and done.code and any(retry in done.output for retry in SUDO_RETRIES):
                     done, who = self.uninstall(sudo=True), f'{user}, then with sudo as pb said'
                 results.append((f' as {who}', done))
         self.pb_path = before

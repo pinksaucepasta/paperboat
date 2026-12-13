@@ -555,6 +555,21 @@ class ThirtySecondsAfter(unittest.TestCase):
             clock.sleep(busy)
             return device.remaining_after_uninstall(), looks
 
+    def test_linux_uninstall_runs_the_sudo_command_pb_prints(self):
+        # The system install is root's: the harness user's own unprivileged run is refused ("This needs an
+        # administrator. Run: sudo -- ..."), so the driver's uninstall is that exact sudo command.
+        device = LinuxDevice('x', P.LINUX, mock.Mock(claimed_as='linuxpool-1', alias='linuxpool-1'))
+        sent = []
+
+        def command(script, **_):
+            sent.append(script)
+            return base.Result(0, '', '')
+        device.sh = command
+        with mock.patch.object(guard, 'require_wipeable'):
+            self.assertEqual(device.uninstall().code, 0)
+        self.assertIn('sudo -n -- /usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" '
+                      '--hostname "$(hostname)" --json', sent[0])
+
     def test_one_look_at_thirty_seconds(self):
         self.assertEqual(self.read(gone_after=29), ([], [30]))
         self.assertEqual(self.read(gone_after=31), ([STATE], [30]))
@@ -623,23 +638,27 @@ class Containers(unittest.TestCase):
         self.assertEqual((box.pb_installs, box.user, box.pb_path), ({}, None, '/usr/local/bin/pb'))
 
     def test_a_user_told_to_uninstall_with_sudo_does_and_that_run_is_judged(self):
-        told = '{"ok":false,"error":{"message":"Could not remove /usr/local/bin/pb: permission denied. ' \
-               'Run `sudo pb uninstall` to finish removing Paperboat."}}'
-        for sudo_code in (0, 1):
-            box = self.box()
+        # Both wordings pb uses: the cleanup hint, and the admin-socket refusal naming the exact sudo command.
+        for told in ('{"ok":false,"error":{"message":"Could not remove /usr/local/bin/pb: permission denied. '
+                     'Run `sudo pb uninstall` to finish removing Paperboat."}}',
+                     '{"ok":false,"error":{"message":"This needs an administrator. Run: sudo -- /usr/local/bin/pb '
+                     'uninstall --confirmation \'UNINSTALL PAPERBOAT\' --hostname g07user-x --json --yes"}}'):
+            with self.subTest(told=told[:40]):
+                for sudo_code in (0, 1):
+                    box = self.box()
 
-            def sh(script, sudo_code=sudo_code, box=box, **_):
-                self.ran.append((box.user, script))
-                if box.user and not script.startswith('sudo -n '):
-                    return base.Result(1, told, '')
-                return base.Result(sudo_code if box.user else 0, told if box.user and sudo_code else '', '')
-            box.sh = sh
-            with mock.patch.object(guard, 'require_wipeable'):
-                results = box.uninstall_installs()
-            self.assertEqual([(who, done.code) for who, done in results],
-                             [(' as pbuser, then with sudo as pb said', sudo_code), (' as root', 0)])
-            self.assertEqual([(user, script.split()[0]) for user, script in self.ran],
-                             [('pbuser', '/usr/local/bin/pb'), ('pbuser', 'sudo'), (None, '/usr/local/bin/pb')])
+                    def sh(script, sudo_code=sudo_code, box=box, told=told, **_):
+                        self.ran.append((box.user, script))
+                        if box.user and not script.startswith('sudo -n '):
+                            return base.Result(1, told, '')
+                        return base.Result(sudo_code if box.user else 0, told if box.user and sudo_code else '', '')
+                    box.sh = sh
+                    with mock.patch.object(guard, 'require_wipeable'):
+                        results = box.uninstall_installs()
+                    self.assertEqual([(who, done.code) for who, done in results],
+                                     [(' as pbuser, then with sudo as pb said', sudo_code), (' as root', 0)])
+                    self.assertEqual([(user, script.split()[0]) for user, script in self.ran],
+                                     [('pbuser', '/usr/local/bin/pb'), ('pbuser', 'sudo'), (None, '/usr/local/bin/pb')])
 
     def test_any_other_failed_uninstall_is_not_run_again(self):
         box = self.box()
