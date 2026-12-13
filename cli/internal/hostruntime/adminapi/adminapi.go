@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
@@ -95,10 +96,25 @@ type RecipeBindArgs struct {
 	Token string `json:"token"`
 }
 
-// KeepAwakeArgs are the arguments of the keep-awake operation; Reason is at most 200 bytes.
+// KeepAwakeArgs are the arguments of the keep-awake operation; Reason is at most 200 bytes. Version is the
+// availability policy version the host child resolved; paperboatd keeps it with the state it applied.
 type KeepAwakeArgs struct {
-	On     bool   `json:"on"`
-	Reason string `json:"reason,omitempty"`
+	On      bool   `json:"on"`
+	Version int64  `json:"version"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// Observation is OpKeepAwake's result: what paperboatd applied for that policy and what it saw. Status is
+// "applied", or "error"/"unsupported" with an ErrorCode; the host child reports it to the server as is.
+type Observation struct {
+	On                 bool      `json:"on"`
+	Version            int64     `json:"version"`
+	Status             string    `json:"status"`
+	ErrorCode          string    `json:"error_code,omitempty"`
+	ObservedAt         time.Time `json:"observed_at"`
+	HostServiceVersion string    `json:"host_service_version"`
+	UpdateRollbacks    uint64    `json:"update_rollbacks"`
+	UpdateHealth       string    `json:"update_health"` // unknown | healthy | recovery_required
 }
 
 // UpdateFromArgs names a local pb build by absolute path. Only an administrator may send it; rootupdate opens it
@@ -175,7 +191,7 @@ type Supervisor interface {
 	Uninstall(ctx context.Context) error
 	SetUser(ctx context.Context, args SetUserArgs) error
 	RecipeBind(ctx context.Context, args RecipeBindArgs) (RecipeBound, error)
-	KeepAwake(ctx context.Context, args KeepAwakeArgs) error
+	KeepAwake(ctx context.Context, args KeepAwakeArgs) (Observation, error)
 	SSHAuthorizedKeys(ctx context.Context, args SSHAuthorizedKeysArgs) error
 	BindOwner(ctx context.Context, args BindOwnerArgs) error
 	UpdateSettings(ctx context.Context, args UpdateSettingsArgs) error

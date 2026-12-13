@@ -119,6 +119,10 @@ type paperboatd struct {
 	// build's (installsource.AutomaticUpdates). A saved settings.json always wins.
 	automaticDefault bool
 
+	// keepAwake is the last policy applied (paperboatd_keepawake.go); keepAwakeMu serializes applying it.
+	keepAwakeMu sync.Mutex
+	keepAwake   keepAwakeRecord
+
 	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
 	stopRun  func()
 	exitCode atomic.Int32
@@ -528,15 +532,6 @@ func writeRootFile(path string, data []byte) error {
 	return atomicfile.Write(path, data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
 }
 
-// KeepAwake is OpKeepAwake: the host child hands over the availability policy it resolved (AMENDMENT: the old
-// host-service sockets are gone).
-func (d *paperboatd) KeepAwake(ctx context.Context, args adminapi.KeepAwakeArgs) error {
-	if !d.platform.Root() {
-		return errUnavailableUserMode
-	}
-	return d.platform.KeepAwake(ctx, args.On)
-}
-
 // Trust is OpTrust (`pb trust`): the in-process machine guard prepares its local CA again and may ask at the
 // screen (macOS keychain prompt). A trust still waiting for that answer is adminapi.ErrTrustPending.
 func (d *paperboatd) Trust(ctx context.Context) error {
@@ -839,6 +834,7 @@ func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(c
 			return d.runMachineGuard(guardCtx)
 		})
 	}
+	d.restoreKeepAwake(ctx)
 	if d.started != nil {
 		d.started(ctx)
 	}

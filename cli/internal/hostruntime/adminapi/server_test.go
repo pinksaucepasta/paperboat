@@ -59,8 +59,8 @@ func (f *fakeSupervisor) SetUser(context.Context, SetUserArgs) error { return f.
 func (f *fakeSupervisor) RecipeBind(context.Context, RecipeBindArgs) (RecipeBound, error) {
 	return RecipeBound{}, f.record(OpRecipeBind)
 }
-func (f *fakeSupervisor) KeepAwake(context.Context, KeepAwakeArgs) error {
-	return f.record(OpKeepAwake)
+func (f *fakeSupervisor) KeepAwake(context.Context, KeepAwakeArgs) (Observation, error) {
+	return Observation{Status: "applied"}, f.record(OpKeepAwake)
 }
 func (f *fakeSupervisor) SSHAuthorizedKeys(context.Context, SSHAuthorizedKeysArgs) error {
 	err := f.record(OpSSHAuthorizedKeys)

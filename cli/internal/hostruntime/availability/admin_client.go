@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
 )
@@ -31,7 +30,8 @@ func (c *HostClient) Apply(ctx context.Context, policy Resolution) (Observation,
 	if policy.Schema != PolicySchemaV1 || !validMode(policy.Mode) || policy.Version < 0 {
 		return Observation{}, ErrInvalid
 	}
-	args, err := json.Marshal(adminapi.KeepAwakeArgs{On: policy.Mode == hostservice.KeepAwake, Reason: "availability policy " + strconv.FormatInt(policy.Version, 10)})
+	on := policy.Mode == hostservice.KeepAwake
+	args, err := json.Marshal(adminapi.KeepAwakeArgs{On: on, Version: policy.Version, Reason: "availability policy " + strconv.FormatInt(policy.Version, 10)})
 	if err != nil {
 		return Observation{}, localFailure(err)
 	}
@@ -44,6 +44,16 @@ func (c *HostClient) Apply(ctx context.Context, policy Resolution) (Observation,
 	if !response.OK {
 		return Observation{}, localFailure(errors.New(response.Error))
 	}
-	return Observation{Schema: PolicySchemaV1, Mode: policy.Mode, Version: policy.Version, Status: "applied", ObservedAt: time.Now().UTC(),
-		HostServiceVersion: buildinfo.Version, HostServiceScope: "system", UpdateHealth: "unknown"}, nil
+	var seen adminapi.Observation
+	if err := json.Unmarshal(response.Result, &seen); err != nil {
+		return Observation{}, localFailure(errors.Join(ErrInvalid, err))
+	}
+	// paperboatd's own answer, taken as it is once it is about this policy and is well formed.
+	if seen.On != on || seen.Version != policy.Version || seen.ObservedAt.IsZero() || seen.HostServiceVersion == "" ||
+		!validStatus(seen.Status, seen.ErrorCode) || !validUpdateHealth(seen.UpdateHealth) {
+		return Observation{}, localFailure(ErrInvalid)
+	}
+	return Observation{Schema: PolicySchemaV1, Mode: policy.Mode, Version: seen.Version, Status: seen.Status, ObservedAt: seen.ObservedAt.UTC(),
+		ErrorCode: seen.ErrorCode, HostServiceVersion: seen.HostServiceVersion, HostServiceScope: "system", UpdateRollbacks: seen.UpdateRollbacks,
+		UpdateHealth: seen.UpdateHealth}, nil
 }

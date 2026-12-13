@@ -248,20 +248,21 @@ func TestHostPipeCarriesReady(t *testing.T) {
 
 // OpKeepAwake reaches the absorbed applier: keep_awake on, allow_sleep off; user mode answers unavailable.
 func TestKeepAwakeOpDrivesTheApplier(t *testing.T) {
+	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
 	applier := &recordingApplier{}
 	platform := &unixPlatform{root: true, keepAwake: applier}
 	d := newPaperboatd(platform, statedir.Install{LoginUser: "alice"}, io.Discard, io.Discard)
-	if err := d.KeepAwake(context.Background(), adminapi.KeepAwakeArgs{On: true}); err != nil {
+	if _, err := d.KeepAwake(context.Background(), adminapi.KeepAwakeArgs{On: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.KeepAwake(context.Background(), adminapi.KeepAwakeArgs{On: false}); err != nil {
+	if _, err := d.KeepAwake(context.Background(), adminapi.KeepAwakeArgs{On: false}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(applier.modes, ",") != hostservice.KeepAwake+","+hostservice.AllowSleep {
 		t.Fatalf("applier saw %q", applier.modes)
 	}
 	user := newPaperboatd(&unixPlatform{root: false}, statedir.Install{LoginUser: "alice"}, io.Discard, io.Discard)
-	if err := user.KeepAwake(context.Background(), adminapi.KeepAwakeArgs{On: true}); err == nil {
+	if _, err := user.KeepAwake(context.Background(), adminapi.KeepAwakeArgs{On: true}); err == nil {
 		t.Fatal("keep-awake in user mode was accepted")
 	}
 	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Signed: "header.claims.signature"}); err != errNoSSHKeys {
