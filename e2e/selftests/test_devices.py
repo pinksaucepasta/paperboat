@@ -302,11 +302,12 @@ class DestructiveGuard(unittest.TestCase):
         for pool_name, count in (('linuxpool', 5), ('macpool', 1)):
             logged = []
             with mock.patch.object(pool, 'run_tool', side_effect=tool), mock.patch.object(pool.time, 'sleep'), \
+                    mock.patch.object(pool, 'start_runners', side_effect=V.SetupError('no runner is started here')), \
                     mock.patch.object(subprocess, 'run', side_effect=AssertionError('a process ran')), \
                     mock.patch.object(subprocess, 'Popen', side_effect=AssertionError('a process ran')):
                 with self.assertRaises(V.SetupError) as caught:
                     pool.claim_prepared(pool_name, 60, 'p', prepared.append, wait=0, log=logged.append)
-            self.assertEqual(len(logged), count)
+            self.assertEqual(len([line for line in logged if 'could be started' not in line]), count)
             self.assertIn('refusing', str(caught.exception))
         self.assertEqual((prepared, set(calls)), ([], {('board',)}))
 

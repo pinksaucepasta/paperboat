@@ -26,6 +26,10 @@ LINUX_POOL = os.environ.get('E2E_LINUX_POOL') or 'linuxpool'
 if LINUX_POOL not in ('linuxpool', 'circlepool'):
     raise SystemExit(f'E2E_LINUX_POOL must be linuxpool or circlepool, not {LINUX_POOL!r}')
 
+# Every pool whose runners serve a Linux claim, in the order a missing one is started on demand (fixtures/pool.py
+# start_runners): circlepool first (CircleCI, free, 30 at once), linuxpool (GitHub) when it cannot give them.
+LINUX_POOLS = ('circlepool', 'linuxpool')
+
 HOSTS = (LINUX, MACOS, WINDOWS)
 CONTAINERS = tuple(CONTAINER_IMAGES)
 KNOWN = HOSTS + CONTAINERS + (WEB,)
