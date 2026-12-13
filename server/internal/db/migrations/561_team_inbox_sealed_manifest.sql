@@ -11,7 +11,4 @@ ALTER TABLE paperboat.team_inbox_requests ALTER COLUMN manifest DROP NOT NULL,
   OR octet_length(sealed_manifest) BETWEEN 29 AND 16412 AND file_count BETWEEN 1 AND 10 AND total_bytes >= 0) NOT VALID;
 
 -- +goose Down
-SET LOCAL lock_timeout = '5s';
-ALTER TABLE paperboat.team_inbox_requests DROP CONSTRAINT team_inbox_requests_sealed_manifest_check,
- DROP CONSTRAINT team_inbox_requests_one_manifest_check,
- DROP COLUMN total_bytes, DROP COLUMN file_count, DROP COLUMN sealed_manifest;
+-- Forward only.
