@@ -18,7 +18,8 @@ from e2e.platforms.ssh import SshHost
 E2E = Path(__file__).resolve().parents[1]
 COMMIT = 'abc123def4567890abc123def4567890abc12345'
 PURPOSE = 'e2e golden build abc123def456'
-ROOMY = 'go version go1.27.1 linux/amd64\n/dev/sda1 200000000 100000000 90000000 53% /\n'
+GO = f'go{build.wanted_go()}'
+ROOMY = f'go version {GO} linux/amd64\n/dev/sda1 200000000 100000000 90000000 53% /\n'
 
 
 class Runner:
@@ -136,10 +137,10 @@ class Hosts(unittest.TestCase):
         self.assertEqual([call[0] for call in runner.calls], ['take', 'take'])
 
     def test_an_unusable_one_is_freed_and_passed_over_down_to_the_pool(self):
-        for answer, why in (((0, ROOMY.replace('go1.27.1', 'go1.22.0')), 'no Go 1.27'),
-                            ((0, '/dev/sda1 9 9 90000000 1% /\n'), 'no Go 1.27'),
+        for answer, why in (((0, ROOMY.replace(GO, 'go1.22.0')), 'older than'),
+                            ((0, '/dev/sda1 9 9 90000000 1% /\n'), 'older than'),
                             ((0, ROOMY.replace('90000000', '5242879')), 'needs 5 GB'),
-                            ((0, 'go version go1.27.1 linux/amd64\nnonsense\n'), 'cannot be read'),
+                            ((0, f'go version {GO} linux/amd64\nnonsense\n'), 'cannot be read'),
                             ((255, ''), 'did not answer'), (V.SetupError('ssh broke'), 'ssh broke')):
             with self.subTest(why=why):
                 runner = Runner(self)

@@ -166,6 +166,39 @@ class Selected(unittest.TestCase):
                         self.assertRaisesRegex(V.SetupError, 'does not name'):
                     build.broken()
 
+    def test_a_cell_without_the_export_builds_it_once_itself(self):
+        # No E2E_BUILD_BROKEN (a standalone cell, or the runner's background build failed): broken() finds/builds
+        # the candidate for the E2E_BUILD commit itself, cached and locked, never per cell.
+        self.addCleanup(build._broken.clear)
+        build._broken.clear()
+        good = artifacts_in(self.root / COMMIT / 'dev-a', COMMIT)
+        made = []
+
+        def fake(commit, sabotage):
+            made.append((commit, sabotage))
+            return artifacts_in(build.cache_of(commit, sabotage) / 'dev-b', commit, sabotage=sabotage,
+                                patched_commit=PATCHED)
+        env = {k: v for k, v in os.environ.items() if k not in ('E2E_BUILD_BROKEN', 'E2E_G25_VARIANT')}
+        env['E2E_BUILD'] = str(good)
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(build, 'build', fake):
+            self.assertEqual(build.broken('host-exits-late'), build.cache_of(COMMIT, 'host-exits-late') / 'dev-b' / 'manifest.json')
+            self.assertEqual(build.broken('host-exits-late'), build.cache_of(COMMIT, 'host-exits-late') / 'dev-b' / 'manifest.json')
+        self.assertEqual(made, [(COMMIT, 'host-exits-late')])
+
+    def test_a_builder_older_than_go_version_is_refused_before_it_builds(self):
+        # The stacked run: a go1.27.4 builder passed the old go1.27 check, then build_devices.py failed against
+        # go.work's floor, and the cell only heard E2E_BUILD_BROKEN was unnamed.
+        for stdout, too_old in (('go version go1.27.4 linux/amd64', True),
+                                ('go version go1.27.5 linux/amd64', False),
+                                ('go version go1.27.9 linux/amd64', False),
+                                ('go version go1.28.0 linux/amd64', False),
+                                ('', True), ('no go here', True)):
+            with self.subTest(stdout=stdout):
+                self.assertEqual(build.go_too_old(stdout), too_old)
+        host = mock.Mock(alias='pbvm2')
+        host.run.return_value = base.Result(0, 'go version go1.27.4 linux/amd64\n* 1000 1', '', 1.0, 'check')
+        self.assertIn('go1.27.4', build.unusable(host))
+
     def test_the_builder_is_told_which_patch(self):
         dsn = self.root / 'dsn'
         dsn.write_text('unused')

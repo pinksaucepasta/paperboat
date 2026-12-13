@@ -320,14 +320,37 @@ def build_hosts():
     return list(dict.fromkeys(names))
 
 
+def wanted_go():
+    """The one Go version (.go-version at the repo root, the only place it is chosen)."""
+    try:
+        return (config.REPO / '.go-version').read_text().strip()
+    except OSError as problem:
+        raise V.SetupError(f'cannot read .go-version: {problem}') from None
+
+
+def go_too_old(stdout):
+    """True when `go version` output in `stdout` is missing or older than .go-version. A 1.27.4 builder passes a
+    `go1.27` check and then fails deep inside build_devices.py (`go.work requires go >= 1.27.5` with
+    GOTOOLCHAIN=local); gate builders on the exact floor instead (the stacked run's broken-candidate build)."""
+    found = re.search(r'go version go(\d+)\.(\d+)\.(\d+)', stdout or '')
+    if not found:
+        return True
+    want = wanted_go()
+    try:
+        floor = tuple(int(part) for part in want.split('.'))
+    except ValueError:
+        raise V.SetupError(f'.go-version {want[:40]!r} is not a Go release like 1.27.5') from None
+    return tuple(int(part) for part in found.groups()) < floor
+
+
 def unusable(host):
     """Why `host` cannot build, or None."""
     check = host.run(GO_PATH + 'go version; df -Pk "$HOME" | tail -n 1', timeout=90)
     lines = check.stdout.strip().splitlines()
     if check.code or not lines:
         return f'it did not answer the check (exit {check.code}): {check.stderr[-300:]}'
-    if not re.search(r'go version go1\.27\b', check.stdout):
-        return 'no Go 1.27 toolchain'
+    if go_too_old(check.stdout):
+        return f'go older than the .go-version {wanted_go()}: {check.stdout.strip()[:120]}'
     fields = lines[-1].split()
     if len(fields) < 4 or not fields[3].isdigit():
         return 'its free disk space cannot be read'
@@ -374,10 +397,9 @@ def claim_builder(commit, purpose):
         host = pool.golden_host(name)
         guard.require_wipeable(host)
         pool.require_lease(host, name, BUILD_SECONDS + 600, say)
-        check = host.run('ls -d "$HOME"/hostedtoolcache/go/1.27.*/*/bin /opt/hostedtoolcache/go/1.27.*/*/bin '
-                         '"$HOME"/.local/go1.27*/bin 2>/dev/null; command -v go && go version', timeout=90)
-        if 'go' not in check.stdout:
-            raise V.SetupError(f'no Go toolchain: {check.output[-300:]}')
+        check = host.run(GO_PATH + 'go version', timeout=90)
+        if go_too_old(check.stdout):
+            raise V.SetupError(f'go older than the .go-version {wanted_go()} (or none): {check.stdout.strip()[:300]}')
         return host
 
     return pool.claim_prepared(P.LINUX_POOL, BUILD_SECONDS + 600, purpose, prepare, log=say)
@@ -500,16 +522,27 @@ def mark_sabotaged(path, commit, patched, sabotage):
 
 
 def broken(name=None):
-    """The manifest of the broken update candidate `name` among those built for this run (waits for the background
-    build in the runner's process; a cell has them in E2E_BUILD_BROKEN, a path
-    list), checked to be intact and built on top of the very commit under test."""
+    """The manifest of the broken update candidate `name`, checked to be intact and built on top of the very commit
+    under test. In the runner's process this waits for the background build; in a cell the runner exports the built
+    ones in E2E_BUILD_BROKEN (an os.pathsep list of sabotage-<name> manifests). With no E2E_BUILD_BROKEN at all (a
+    cell run on its own, or a runner whose background build failed) the harness builds/finds the candidate itself
+    from the commit in E2E_BUILD: ensure_broken is cached once per commit under ~/e2e-builds, locked, and only
+    builds on a cache miss, so no operator-set variable and no per-cell compile is ever needed."""
     name = name or broken_name()
+    under_test = manifest()
+    commit = json.loads(under_test.read_text())['commit']
     for path in filter(None, broken_paths().split(os.pathsep)):
         if Path(path).is_file() and json.loads(Path(path).read_text()).get('sabotage') == name:
-            verify(path, json.loads(manifest().read_text())['commit'], name)
+            verify(path, commit, name)
             return Path(path)
-    raise V.SetupError(f'E2E_BUILD_BROKEN does not name the broken update candidate {name} (python3 -m e2e run builds '
-                       'them for rows that need broken-candidate)')
+    if not os.environ.get('E2E_BUILD_BROKEN') and 'thread' not in _broken:
+        path = ensure_broken(under_test, name)
+        verify(path, commit, name)
+        return Path(path)
+    raise V.SetupError(f'E2E_BUILD_BROKEN does not name the broken update candidate {name} '
+                       f'(want an {os.pathsep!r}-joined list of sabotage-{name} manifests of commit {commit[:12]}; '
+                       f'produce them with one run: python3 -m e2e run --tests G-25 --copies 1, which builds them '
+                       f'cached under ~/e2e-builds; a cell with E2E_BUILD set and no E2E_BUILD_BROKEN builds it itself)')
 
 
 def manifest():
