@@ -69,8 +69,8 @@ func TestCovDaemonCmdProductionRecipeEnrollStepsSetupMapsExitCodes(t *testing.T)
 			steps := productionRecipeEnrollSteps(unusedLoader, covDaemonCmdWriteSetupScript(t, test.stdout, test.stderr, test.exit), runtimeRoot, logs)
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
-			err := steps.setup(ctx)
-			if want := "args: setup --enroll-only --state-root " + runtimeRoot; !strings.Contains(logs.String(), want) {
+			err := steps.setup(ctx, "web 1")
+			if want := "args: setup --enroll-only --state-root " + runtimeRoot + " --name=web 1"; !strings.Contains(logs.String(), want) {
 				t.Fatalf("setup ran without %q; logs = %q", want, logs.String())
 			}
 			if test.stderr != "" && !strings.Contains(logs.String(), test.stderr) {
