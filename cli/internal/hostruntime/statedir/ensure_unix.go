@@ -100,20 +100,26 @@ func openOwnDir(path string, uid int) (int, error) {
 	return fd, nil
 }
 
-// openBaseDir creates path (its parent must exist and is trusted as a system directory) and opens it without
-// following a final symlink.
+// openBaseDir creates path and opens it without following a final symlink. Outside user mode its ancestors are
+// walked and created by descriptor (openSystemDir); in user mode they are made with MkdirAll.
 func openBaseDir(path string, uid, gid int, mode uint32) (int, error) {
 	path = filepath.Clean(path)
 	if !filepath.IsAbs(path) {
 		return -1, fmt.Errorf("state directory %q is not absolute", path)
 	}
 	parentPath := filepath.Dir(path)
-	if err := os.MkdirAll(parentPath, 0o755); err != nil {
+	var parent int
+	var err error
+	if usermode.Enabled() {
+		if err := os.MkdirAll(parentPath, 0o755); err != nil {
+			return -1, err
+		}
+		if parent, err = unix.Open(parentPath, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0); err != nil {
+			return -1, &os.PathError{Op: "open", Path: parentPath, Err: err}
+		}
+	} else if parent, err = openSystemDir(parentPath, true); err != nil {
+		// Every system ancestor (/var/lib, /run, /Library/Application Support) is root's and closed to others (D10).
 		return -1, err
-	}
-	parent, err := unix.Open(parentPath, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return -1, &os.PathError{Op: "open", Path: parentPath, Err: err}
 	}
 	defer unix.Close(parent)
 	return ensureDir(parent, parentPath, dirSpec{filepath.Base(path), uid, gid, mode}, uid)
