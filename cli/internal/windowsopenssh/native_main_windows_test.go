@@ -73,8 +73,6 @@ func nativeConfig(t *testing.T) Config {
 }
 
 func TestMain(m *testing.M) {
-	// hostinstall registers the real reader; these fixtures have no installation record.
-	InstalledOwnerSID = func() (string, error) { return "", nil }
 	if len(os.Args) == 3 && os.Args[1] == "daemon" && os.Args[2] == "__windows-sshd-service" {
 		os.Exit(runNativeServiceChild())
 	}

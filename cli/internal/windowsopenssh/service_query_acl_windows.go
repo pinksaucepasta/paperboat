@@ -3,7 +3,6 @@
 package windowsopenssh
 
 import (
-	"errors"
 	"fmt"
 	"runtime"
 	"strings"
@@ -11,23 +10,15 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// InstalledOwnerSID reports the account this machine is installed for, "" while it has no installation record.
-// hostinstall owns that record and registers the reader; with no reader every service permission is refused.
-var InstalledOwnerSID func() (string, error)
-
+// validatedServiceQueryOwner admits only PaperboatSshd and a valid owner SID. Every caller passes the login user's SID
+// from the install record (statedir), which the elevated install writes before PaperboatSshd is set up; a foreign
+// service image is refused separately (ownedServiceImage, refuseForeignService).
 func validatedServiceQueryOwner(serviceName, ownerSID string) (*windows.SID, error) {
 	owner, err := windows.StringToSid(ownerSID)
 	if err != nil || owner == nil || !owner.IsValid() {
 		return nil, ErrInvalidConfig
 	}
-	if !strings.EqualFold(serviceName, ServiceName) || InstalledOwnerSID == nil {
-		return nil, ErrServiceOwnership
-	}
-	installed, err := InstalledOwnerSID()
-	if err != nil {
-		return nil, errors.Join(ErrServiceOwnership, err)
-	}
-	if installed != "" && !strings.EqualFold(installed, owner.String()) {
+	if !strings.EqualFold(serviceName, ServiceName) {
 		return nil, ErrServiceOwnership
 	}
 	return owner, nil
