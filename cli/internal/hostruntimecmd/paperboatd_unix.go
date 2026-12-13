@@ -92,7 +92,59 @@ func lookupChildAccount(record statedir.Install) (childAccount, error) {
 	if !filepath.IsAbs(home) {
 		home = "/"
 	}
-	return childAccount{Name: account.Username, UID: uint32(uid), GID: uint32(gid), Groups: groups, Home: home, Shell: loginShell(account.Username)}, nil
+	shell, err := resolveUserShell(account.Username, os.Geteuid() == 0, os.Getenv)
+	if err != nil {
+		return childAccount{}, err
+	}
+	return childAccount{Name: account.Username, UID: uint32(uid), GID: uint32(gid), Groups: groups, Home: home, Shell: shell}, nil
+}
+
+// Test seams: the account database's shell and the shells tried when neither $SHELL nor it is usable.
+var (
+	accountShellLookup = accountShell
+	fallbackShells     = []string{"/bin/sh", "/bin/bash", "/bin/zsh"}
+)
+
+// resolveUserShell is the login user's shell for the host child: $SHELL (not as root, whose environment is not the
+// user's), else the account's shell from the account database, else the first usable fallback. A candidate counts
+// only when validateUserShell accepts it; the account database is read only when $SHELL is unusable.
+func resolveUserShell(name string, root bool, getenv func(string) string) (string, error) {
+	sources := []func() string{
+		func() string {
+			if root {
+				return ""
+			}
+			return strings.TrimSpace(getenv("SHELL"))
+		},
+		func() string { return strings.TrimSpace(accountShellLookup(name)) },
+	}
+	for _, fallback := range fallbackShells {
+		sources = append(sources, func() string { return fallback })
+	}
+	for _, source := range sources {
+		if candidate := source(); candidate != "" {
+			if resolved, err := validateUserShell(candidate); err == nil {
+				return resolved, nil
+			}
+		}
+	}
+	return "", paperboatdRefusal("no usable login shell for " + name + ": give the account an executable shell (chsh) and start Paperboat again")
+}
+
+// validateUserShell accepts an absolute clean path to an executable regular file and returns it with links resolved.
+func validateUserShell(path string) (string, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return "", errors.New("shell must be an absolute canonical path")
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || !filepath.IsAbs(resolved) || filepath.Clean(resolved) != resolved {
+		return "", errors.New("shell must be an executable regular file")
+	}
+	info, err := os.Lstat(resolved)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+		return "", errors.New("shell must be an executable regular file")
+	}
+	return resolved, nil
 }
 
 // accountRecord is the install record for another login user (set-user), keeping the control URL.
@@ -736,7 +788,11 @@ func newUnixPlatform(executable string, root, container bool, stdout, stderr io.
 	} else {
 		platform.account = func(record statedir.Install) (childAccount, error) {
 			// User mode: the children are this account; a --user container may have no passwd entry for it.
-			return childAccount{Name: record.LoginUser, UID: uint32(os.Geteuid()), GID: uint32(os.Getegid()), Home: record.Home, Shell: loginShell(record.LoginUser)}, nil
+			shell, err := resolveUserShell(record.LoginUser, false, os.Getenv)
+			if err != nil {
+				return childAccount{}, err
+			}
+			return childAccount{Name: record.LoginUser, UID: uint32(os.Geteuid()), GID: uint32(os.Getegid()), Home: record.Home, Shell: shell}, nil
 		}
 	}
 	return platform

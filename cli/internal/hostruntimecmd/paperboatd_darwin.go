@@ -6,7 +6,6 @@ import (
 	"context"
 	"io"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -16,17 +15,16 @@ const isDarwin = true
 // noServiceManager is false on macOS: launchd always runs paperboatd.
 func noServiceManager() bool { return false }
 
-// loginShell is the account's UserShell from Directory Services, or /bin/zsh.
-func loginShell(name string) string {
+// accountShell is the account's UserShell from Directory Services, or "" (resolveUserShell validates it).
+func accountShell(name string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	output, err := exec.CommandContext(ctx, "/usr/bin/dscl", ".", "-read", "/Users/"+name, "UserShell").Output()
-	if err == nil {
-		if _, value, ok := strings.Cut(strings.TrimSpace(string(output)), ":"); ok && filepath.IsAbs(strings.TrimSpace(value)) {
-			return strings.TrimSpace(value)
-		}
+	if err != nil {
+		return ""
 	}
-	return "/bin/zsh"
+	_, value, _ := strings.Cut(strings.TrimSpace(string(output)), ":")
+	return strings.TrimSpace(value)
 }
 
 // startContainerSSHD: macOS has no container mode; sshd is the system's.

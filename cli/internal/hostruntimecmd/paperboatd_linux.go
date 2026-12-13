@@ -27,28 +27,23 @@ var NoSystemd = func() bool {
 // noServiceManager: paperboatd runs as a container's main command (no systemd).
 func noServiceManager() bool { return NoSystemd() }
 
-// passwdFile is the account database loginShell reads; a variable for tests.
+// passwdFile is the account database accountShell reads; a variable for tests.
 var passwdFile = "/etc/passwd"
 
-// loginShell is the account's shell from the account database, or /bin/sh.
-func loginShell(name string) string {
-	shell := "/bin/sh"
-	if _, err := os.Stat("/bin/bash"); err == nil {
-		shell = "/bin/bash"
-	}
+// accountShell is the account's shell field from the account database, or "" (resolveUserShell validates it).
+func accountShell(name string) string {
 	file, err := os.Open(passwdFile)
 	if err != nil {
-		return shell
+		return ""
 	}
 	defer file.Close()
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
-		fields := strings.Split(scanner.Text(), ":")
-		if len(fields) == 7 && fields[0] == name && filepath.IsAbs(fields[6]) {
+		if fields := strings.Split(scanner.Text(), ":"); len(fields) == 7 && fields[0] == name {
 			return fields[6]
 		}
 	}
-	return shell
+	return ""
 }
 
 // ensurePlainDir creates or checks path as a plain directory with this owner and mode; a link or another owner is
