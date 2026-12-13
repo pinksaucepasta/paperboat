@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,5 +63,33 @@ func TestUpdateFromSaysWhenItIsAlreadyOnThatVersion(t *testing.T) {
 		if code, stdout, stderr := runUpdateCLI(t, test.args...); code != 0 || !strings.Contains(stdout, test.want) || strings.Contains(stdout, "took the update") {
 			t.Errorf("%s: code=%d stdout=%q stderr=%q", test.name, code, stdout, stderr)
 		}
+	}
+}
+
+// AB4: with a corrupt pending.json the service answers with the state it could read and the failure; pb update
+// status shows that state (JSON and text), then still fails.
+func TestUpdateStatusShowsPartialStateBesideTheFailure(t *testing.T) {
+	original := adminDo
+	t.Cleanup(func() { adminDo = original })
+	corrupt := errors.New("pending.json is corrupt")
+	adminDo = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		return adminapi.Response{Code: adminapi.CodeFailed, Result: []byte(`{"version":"2026.10.20.8","available":"2026.10.20.12"}`)}, corrupt
+	}
+	for _, args := range [][]string{{"status", "--json"}, {"status"}} {
+		command := updateCommand()
+		var out bytes.Buffer
+		command.SetOut(&out)
+		command.SetArgs(args)
+		if err := command.ExecuteContext(t.Context()); !errors.Is(err, corrupt) || !strings.Contains(out.String(), "2026.10.20.8") || !strings.Contains(out.String(), "2026.10.20.12") {
+			t.Fatalf("%v: err=%v out=%q", args, err, out.String())
+		}
+	}
+	adminDo = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		return adminapi.Response{}, corrupt
+	}
+	command := updateCommand()
+	command.SetArgs([]string{"status"})
+	if err := command.ExecuteContext(t.Context()); !errors.Is(err, corrupt) {
+		t.Fatalf("no state: %v", err)
 	}
 }

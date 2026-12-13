@@ -279,7 +279,10 @@ func handle(ctx context.Context, who peer, request Request, sup Supervisor, ops 
 	select {
 	case out := <-done:
 		if out.err != nil {
-			return errorResponse(out.err)
+			// A failed op may still carry what it could read (rootupdate.State beside a corrupt record).
+			response := errorResponse(out.err)
+			response.Result = out.result
+			return response
 		}
 		return Response{OK: true, Result: out.result}
 	case <-opCtx.Done():
