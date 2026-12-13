@@ -223,10 +223,10 @@ func TestCovR2SessionsLimitedBufferWrite(t *testing.T) {
 			t.Fatalf("write %q = %d, %v; want %d, nil", chunk, n, err, len(chunk))
 		}
 		if buf.over {
-			t.Fatalf("exactly at the limit after %q: over = true", buf.String())
+			t.Fatalf("exactly at the limit after %q: over = true", string(buf.Bytes()))
 		}
 	}
-	if got := buf.String(); got != "12345678" {
+	if got := string(buf.Bytes()); got != "12345678" {
 		t.Fatalf("stored = %q, want %q", got, "12345678")
 	}
 	// One byte past the limit: lie success, discard, remember.
@@ -237,14 +237,14 @@ func TestCovR2SessionsLimitedBufferWrite(t *testing.T) {
 	if !buf.over {
 		t.Fatal("over-limit write did not set over")
 	}
-	if got := buf.String(); got != "12345678" {
+	if got := string(buf.Bytes()); got != "12345678" {
 		t.Fatalf("over-limit write changed the stored output to %q", got)
 	}
 	// Further writes stay discarded.
 	if n, err := buf.Write([]byte("ab")); err != nil || n != 2 {
 		t.Fatalf("post-over write = %d, %v; want 2, nil", n, err)
 	}
-	if got := buf.String(); got != "12345678" {
+	if got := string(buf.Bytes()); got != "12345678" {
 		t.Fatalf("post-over write changed the stored output to %q", got)
 	}
 

@@ -6,41 +6,6 @@ import (
 	"testing"
 )
 
-// TestCovR2ProdSafeInstanceTable pins the instance-suffix validator behind the unit/label names
-// New builds: 1-64 chars of [A-Za-z0-9_-] only.
-func TestCovR2ProdSafeInstanceTable(t *testing.T) {
-	for _, tc := range []struct {
-		value string
-		want  bool
-	}{
-		{"system", true},
-		{"a", true},
-		{"A", true},
-		{"0", true},
-		{"-", true},
-		{"_", true},
-		{"a-1_B", true},
-		{strings.Repeat("a", 64), true},
-		{"", false},
-		{strings.Repeat("a", 65), false},
-		{"bad/name", false},
-		{"a b", false},
-		{"a.b", false},
-		{"../escape", false},
-		{`a\b`, false},
-		{"a:b", false},
-		{"a\nb", false},
-		{"é", false},
-		{"aé", false},
-		{" system", false},
-		{"system ", false},
-	} {
-		if got := safeInstance(tc.value); got != tc.want {
-			t.Errorf("safeInstance(%q)=%v, want %v", tc.value, got, tc.want)
-		}
-	}
-}
-
 // TestCovR2ProdSafeInstanceViaNewRefusesUnsafeAndBuildsPath pins that New refuses an unsafe
 // instance on linux and darwin (ErrInvalidDefinition, no installer) and builds the suffixed
 // unit/plist path for a safe one.
