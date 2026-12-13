@@ -142,3 +142,33 @@ func causeTexts(err error) []string {
 	walk(err)
 	return texts
 }
+
+// The host child ending cancels the context the worker was started with; the worker must outlive it until hostd
+// stops it, or it never sends the offline goodbye of `pb service stop` (G-09).
+func TestWindowsWorkerSurvivesTheCancellationOfItsStartContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	command := windowsWorkerCommand(ctx, os.Args[0], "-test.run=^TestWindowsWorkerOutputHelper$")
+	command.Env = append(os.Environ(), "PAPERBOAT_WORKER_OUTPUT_HELPER=1")
+	control, err := command.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- command.Wait() }()
+	defer func() { _ = control.Close(); _ = command.Process.Kill() }()
+	cancel()
+	select {
+	case err := <-exited:
+		t.Fatalf("canceling the start context ended the worker: %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	_ = control.Close() // hostd's stop: the worker's control pipe closes and it exits by itself
+	select {
+	case <-exited:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the worker did not exit when its control pipe closed")
+	}
+}
