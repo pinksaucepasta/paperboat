@@ -42,7 +42,6 @@ import (
 // the Unix supervisor.Platform and the start sequence; the shared logic is paperboatd.go.
 
 const (
-	userDirLimit       = 5 * time.Minute
 	userDirOutputLimit = 64 << 10
 	sessionsStopLimit  = 30 * time.Second
 	childWaitDelay     = 5 * time.Second

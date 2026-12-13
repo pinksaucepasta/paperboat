@@ -37,6 +37,7 @@ func TestWindowsPurgeConvergesWhileAnOldCLIIsRunning(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "state")
 	t.Cleanup(statedir.SetBaseForTest(state, filepath.Join(t.TempDir(), "run")))
 
+	machine := fakeMachineIntegration(t)
 	exited, _ := startRunningImage(t, image)
 	registered := recordRestartDeletions(t)
 
@@ -44,6 +45,10 @@ func TestWindowsPurgeConvergesWhileAnOldCLIIsRunning(t *testing.T) {
 	defer cancel()
 	if err := Uninstall(ctx); err != nil {
 		t.Fatalf("uninstall with an old CLI still running from the install: %v", err)
+	}
+	// L1/L2: the uninstall takes the command off the machine PATH and the firewall group away.
+	if len(machine.pathRemoved) != 1 || machine.pathRemoved[0] != bin || machine.firewallRemovals != 1 {
+		t.Fatalf("PATH removed %v, firewall removals %d; want %s and 1", machine.pathRemoved, machine.firewallRemovals, bin)
 	}
 	waitImageExited(t, exited)
 	if _, err := os.Lstat(root); !os.IsNotExist(err) {

@@ -22,6 +22,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	winenv "github.com/pinksaucepasta/paperboat/cli/internal/windowsenvironment"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowsfirewall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"golang.org/x/sys/windows"
@@ -52,7 +54,19 @@ var (
 	setupSSHD            = windowsopenssh.Setup
 	removeSSHDService    = windowsopenssh.RemoveServiceOwned
 	sshdServiceName      = windowsopenssh.ServiceName
+	ensureMachinePath    = winenv.EnsureMachinePath
+	removeMachinePath    = winenv.RemoveMachinePath
+	adminStatusCall      = adminapi.Call
+	allowFirewall        = func(ctx context.Context, program string) error {
+		return windowsfirewall.Allow(ctx, service.ExecRunner{}, windowsfirewall.Group(windowsFirewallInstance), program)
+	}
+	removeFirewall = func(ctx context.Context) error {
+		return windowsfirewall.Remove(ctx, service.ExecRunner{}, windowsfirewall.Group(windowsFirewallInstance))
+	}
 )
+
+// windowsFirewallInstance names Paperboat's one firewall rule group ("Paperboat system", as the earlier installs').
+const windowsFirewallInstance = "system"
 
 // WindowsBinaryPath is the installed pb.exe: Program Files\Paperboat\bin\pb.exe (administrators-only writable). The
 // folder comes from the machine's known folder, never the environment (an elevated process inherits its caller's).
@@ -250,7 +264,15 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	stopped, err := stopWindowsServiceIfRunning(ctx, manager, name)
 	if stopped {
 		// Undone last, once pb.exe, the record and the registration are back: the previous installation runs again.
-		changes = append(changes, installChange{"the stopped Paperboat service", func(ctx context.Context) error {
+		changes = append(changes, installChange{"the stopped Paperboat service", func(ctx context.Context) (err error) {
+			// The registration is back by now, and SCM refuses to start a disabled service (1058): start it manual and
+			// put the owner's start type back after, as the forward path does.
+			if previous.config.StartType == mgr.StartDisabled {
+				if err := setWindowsServiceStartType(manager, name, mgr.StartManual); err != nil {
+					return err
+				}
+				defer func() { err = errors.Join(err, setWindowsServiceStartType(manager, name, mgr.StartDisabled)) }()
+			}
 			if err := restartWindowsService(manager, name); err != nil {
 				return err
 			}
@@ -264,6 +286,9 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 		if err := replaceWindowsFile(&changes, binary, func() error { return commitWindowsBinary(staged, binary) }); err != nil {
 			return fmt.Errorf("installing pb.exe: %w", err)
 		}
+	}
+	if err := registerWindowsCommand(ctx, &changes, binary, registered); err != nil {
+		return err
 	}
 
 	// The directories are protected (and their owners checked) before the record is written into them.
@@ -731,17 +756,40 @@ func restartWindowsService(manager *mgr.Mgr, name string) error {
 	return startWindowsService(ctx, manager, name)
 }
 
+// windowsHostServing is the Unix readyFrom rule: the host child answers, or the machine is switched off (`pb service
+// stop`, signed out) and paperboatd answering is all an install can wait for; a reinstall over it must succeed.
+func windowsHostServing(status adminapi.Status) bool { return status.HostReady || !status.Online }
+
+// registerWindowsCommand puts pb on the machine PATH and allows it through Windows Firewall, each with its undo. A
+// first install's undo removes them; a reinstall's keeps them (the previous install's entries, for the same path).
+func registerWindowsCommand(ctx context.Context, changes *[]installChange, binary string, reinstall bool) error {
+	dir := filepath.Dir(binary)
+	if !reinstall {
+		*changes = append(*changes, installChange{"pb on the machine PATH", func(context.Context) error { return removeMachinePath(dir) }})
+	}
+	if err := ensureMachinePath(dir); err != nil {
+		return fmt.Errorf("putting pb on the machine PATH: %w", err)
+	}
+	if !reinstall {
+		*changes = append(*changes, installChange{"the Windows Firewall rule", removeFirewall})
+	}
+	if err := allowFirewall(ctx, binary); err != nil {
+		return fmt.Errorf("allowing pb through Windows Firewall (run pb doctor from an elevated prompt): %w", err)
+	}
+	return nil
+}
+
 // waitWindowsHostReady asks paperboatd for its status until the host child answers.
 func waitWindowsHostReady(ctx context.Context, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	last := "the Paperboat service did not answer"
 	for {
-		response, err := adminapi.Call(ctx, adminapi.Request{Op: adminapi.OpStatus})
+		response, err := adminStatusCall(ctx, adminapi.Request{Op: adminapi.OpStatus})
 		if err == nil && response.OK {
 			var status adminapi.Status
 			if decodeErr := json.Unmarshal(response.Result, &status); decodeErr == nil {
-				if status.HostReady {
+				if windowsHostServing(status) {
 					return nil
 				}
 				last = "Paperboat started but is not connected yet"
@@ -784,6 +832,7 @@ func Uninstall(ctx context.Context) error {
 		return errors.Join(result, fmt.Errorf("opening the Windows service manager: %w", err))
 	}
 	defer manager.Disconnect()
+	result = errors.Join(result, removeFirewall(ctx), removeMachinePath(filepath.Dir(installedBinaryPath())))
 	_, err = stopWindowsServiceIfRunning(ctx, manager, WindowsServiceName)
 	result = errors.Join(result, err)
 	result = errors.Join(result, terminateInstalledProcesses(installedBinaryPath()))
@@ -791,10 +840,10 @@ func Uninstall(ctx context.Context) error {
 	config := windowsSSHDConfig(install.SID)
 	sshdErr := windowsopenssh.RemoveServiceOwned(ctx, config)
 	result = errors.Join(result, sshdErr, windowsopenssh.RemovePaperboatState(ctx, config))
-	if service, err := manager.OpenService(WindowsServiceName); err == nil {
-		result = errors.Join(result, service.Delete())
-		service.Close()
-	}
+	result = errors.Join(result, deleteWindowsService(manager, WindowsServiceName))
+	result = errors.Join(result, waitWindowsServicesGone(ctx, func() []string {
+		return registeredWindowsServices(manager, WindowsServiceName, config.ServiceName)
+	}, windowsServicesGoneTimeout, 250*time.Millisecond))
 	result = errors.Join(result, removeOwnedTree(statedir.Base()))
 	if sshdErr != nil {
 		// A PaperboatSshd still registered runs this pb.exe: keep the binary rather than leave a broken service.
@@ -803,7 +852,71 @@ func Uninstall(ctx context.Context) error {
 	return errors.Join(result, removeOwnedTree(filepath.Dir(filepath.Dir(installedBinaryPath()))))
 }
 
-// terminateInstalledProcesses ends every process whose image is the installed pb.exe, except this one.
+const windowsServicesGoneTimeout = 30 * time.Second
+
+// registeredWindowsServices names those of names SCM still lists (one marked for deletion is listed until its last
+// handle closes).
+func registeredWindowsServices(manager *mgr.Mgr, names ...string) []string {
+	var present []string
+	for _, name := range names {
+		if current, err := manager.OpenService(name); err == nil {
+			current.Close()
+			present = append(present, name)
+		} else if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+			present = append(present, name) // unreadable is not gone
+		}
+	}
+	return present
+}
+
+// waitWindowsServicesGone polls present every tick until it lists nothing; after timeout it names what is left, so
+// an uninstall never reports success while SCM still holds a Paperboat service.
+func waitWindowsServicesGone(ctx context.Context, present func() []string, timeout, tick time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		left := present()
+		if len(left) == 0 {
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("the %s service is still registered %s after it was deleted (close services.msc and Task Manager, then run pb uninstall again)",
+				strings.Join(left, " and "), timeout)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for the %s service to be removed: %w", strings.Join(left, " and "), ctx.Err())
+		case <-time.After(tick):
+		}
+	}
+}
+
+// windowsProcess is a process of the snapshot: its ID, its parent's and its image's file name.
+type windowsProcess struct {
+	id, parent uint32
+	exe        string
+}
+
+// installedImageCandidates selects the processes named like exe that an uninstall may end: never self or an
+// ancestor of self (the elevated bridge that waits for this uninstall can itself run the installed pb.exe).
+func installedImageCandidates(processes []windowsProcess, self uint32, exe string) []uint32 {
+	parents := make(map[uint32]uint32, len(processes))
+	for _, process := range processes {
+		parents[process.id] = process.parent
+	}
+	protected := map[uint32]bool{}
+	for id := self; id != 0 && !protected[id]; id = parents[id] {
+		protected[id] = true
+	}
+	var ids []uint32
+	for _, process := range processes {
+		if !protected[process.id] && strings.EqualFold(process.exe, exe) {
+			ids = append(ids, process.id)
+		}
+	}
+	return ids
+}
+
+// terminateInstalledProcesses ends every process whose image is the installed pb.exe, except this one and its ancestors.
 func terminateInstalledProcesses(executable string) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -812,13 +925,13 @@ func terminateInstalledProcesses(executable string) error {
 	defer windows.CloseHandle(snapshot)
 	var entry windows.ProcessEntry32
 	entry.Size = uint32(unsafe.Sizeof(entry))
-	self := windows.GetCurrentProcessId()
-	var result error
+	var processes []windowsProcess
 	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
-		if entry.ProcessID == self || !strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), filepath.Base(executable)) {
-			continue
-		}
-		handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, entry.ProcessID)
+		processes = append(processes, windowsProcess{entry.ProcessID, entry.ParentProcessID, windows.UTF16ToString(entry.ExeFile[:])})
+	}
+	var result error
+	for _, id := range installedImageCandidates(processes, windows.GetCurrentProcessId(), filepath.Base(executable)) {
+		handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, id)
 		if err != nil {
 			continue
 		}
