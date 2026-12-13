@@ -13,6 +13,7 @@ import (
 	"slices"
 	"syscall"
 	"testing"
+	"time"
 
 	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -111,31 +112,38 @@ func plantHalfInstall(t *testing.T, h unixHost) {
 	}
 }
 
-// startSleeper runs sleep for the test's lifetime, from a copy at copyTo when given. argv[0] stays "sleep", so a
-// multi-call coreutils or busybox still runs it as sleep.
+// startSleeper runs a process for the test's lifetime from a copy of this test binary at copyTo, or from the test
+// binary itself when copyTo is empty (a different executable path). It is not the system sleep: uutils coreutils
+// (Ubuntu 26.04) picks the applet from the file's own name, so a copy named pb exits at once ("unknown program
+// 'pb'") and the scan finds nothing to stop.
 func startSleeper(t *testing.T, copyTo string) *exec.Cmd {
 	t.Helper()
-	sleep, err := exec.LookPath("sleep")
-	if err == nil {
-		sleep, err = filepath.EvalSymlinks(sleep)
-	}
+	self, err := os.Executable()
 	if err != nil {
-		t.Skip("no sleep binary:", err)
+		t.Fatal(err)
 	}
 	if copyTo != "" {
-		data, err := os.ReadFile(sleep)
+		data, err := os.ReadFile(self)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(copyTo, data, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		sleep = copyTo
+		self = copyTo
 	}
-	command := &exec.Cmd{Path: sleep, Args: []string{"sleep", "60"}}
+	command := exec.Command(self, "-test.run=^TestSleeperHelper$")
+	command.Env = append(os.Environ(), "PB_TEST_SLEEPER=1")
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = command.Process.Kill(); _ = command.Wait() })
 	return command
+}
+
+// TestSleeperHelper is the process startSleeper runs: it sleeps until the test kills it, and does nothing otherwise.
+func TestSleeperHelper(t *testing.T) {
+	if os.Getenv("PB_TEST_SLEEPER") == "1" {
+		time.Sleep(time.Minute)
+	}
 }
