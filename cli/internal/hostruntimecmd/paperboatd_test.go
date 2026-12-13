@@ -137,6 +137,7 @@ func testPaperboatd(t *testing.T, platform *fakePlatform) *paperboatd {
 	d.removeRecipe = func(context.Context) error { platform.record("recipe-remove"); return nil }
 	d.serviceDisabled = func(context.Context) bool { return false } // never the test host's own service manager
 	d.newWatchdog = func() (watchdogNotifier, error) { return nil, nil }
+	d.refreshManuals = func() error { return nil } // never the test host's /usr/local/share/man
 	return d
 }
 

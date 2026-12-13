@@ -105,6 +105,8 @@ type paperboatd struct {
 	runGuard    func(context.Context, machineguard.Config) error
 	failClosed  func(context.Context) error
 	notifyReady func() error
+	// refreshManuals installs the running release's manual pages at a root start (installManuals; a test seam).
+	refreshManuals func() error
 	// newWatchdog is systemd's watchdog settings for this process (test seam).
 	newWatchdog func() (watchdogNotifier, error)
 	// serviceDisabled reports the owner's disable of paperboatd's own service (hostinstall.ServiceDisabled; a test seam).
@@ -133,7 +135,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
 		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
 		writeInstall: statedir.WriteInstall, runGuard: machineguard.RunInProcess, failClosed: machineguard.FailClosed,
-		notifyReady: machineguard.NotifyReady, newWatchdog: newWatchdogNotifier, serviceDisabled: hostinstall.ServiceDisabled,
+		notifyReady: machineguard.NotifyReady, newWatchdog: newWatchdogNotifier, refreshManuals: installManuals, serviceDisabled: hostinstall.ServiceDisabled,
 		automaticDefault: installsource.AutomaticUpdates(buildinfo.Distribution),
 	}
 }
@@ -833,6 +835,8 @@ func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(c
 			defer close(guardDone)
 			return d.runMachineGuard(guardCtx)
 		})
+		// Best effort, after READY: a failure is logged and never blocks the service (an update ships new pages).
+		start("manual pages", func(context.Context) error { return d.refreshManuals() })
 	}
 	if d.started != nil {
 		d.started(ctx)
