@@ -20,8 +20,47 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 )
 
-// No test runs the real privileged install of a pairing.
-func init() { pairingInstalled = func() (bool, error) { return true, nil } }
+// stubPairingInstalled answers the pairingInstalled probe for one test and restores the real one after.
+// (Report §4 T3: the package-wide init() fake always answered installed, leaving installForPairing's
+// not-installed branch with zero coverage; tests stub per-test instead, so none runs a real privileged install.)
+func stubPairingInstalled(t testing.TB, installed bool, err error) {
+	t.Helper()
+	previous := pairingInstalled
+	t.Cleanup(func() { pairingInstalled = previous })
+	pairingInstalled = func() (bool, error) { return installed, err }
+}
+
+// A pairing on a machine with no service yet installs it with the running binary; an installed machine keeps its
+// service untouched, and a probe error stops before any install. The not-installed case forces NoSystemd=false
+// and an invalid control URL, so InstallRunningBinary refuses at its server-address validation — proving the
+// dispatch reached it — without sudo, a copy, or a service.
+func TestInstallForPairingInstallsWhenNotInstalled(t *testing.T) {
+	previousNoSystemd := NoSystemd
+	t.Cleanup(func() { NoSystemd = previousNoSystemd })
+	NoSystemd = func() bool { return false }
+	const invalidServer = "http://169.254.0.1:9" // non-loopback http: ValidControlURL refuses before any privileged step
+
+	t.Run("installed machine keeps its service", func(t *testing.T) {
+		stubPairingInstalled(t, true, nil)
+		if err := installForPairing(t.Context(), invalidServer); err != nil {
+			t.Fatalf("installed pairing: %v, want no install attempted", err)
+		}
+	})
+	t.Run("not installed dispatches to InstallRunningBinary", func(t *testing.T) {
+		stubPairingInstalled(t, false, nil)
+		err := installForPairing(t.Context(), invalidServer)
+		if err == nil || !strings.Contains(err.Error(), "server address") {
+			t.Fatalf("not-installed pairing: %v, want InstallRunningBinary's control-URL refusal (dispatch reached the install)", err)
+		}
+	})
+	t.Run("probe error propagates before installing", func(t *testing.T) {
+		probe := errors.New("install probe failed")
+		stubPairingInstalled(t, false, probe)
+		if err := installForPairing(t.Context(), invalidServer); !errors.Is(err, probe) {
+			t.Fatalf("probe error: %v, want %v", err, probe)
+		}
+	})
+}
 
 func TestCanonicalUserHomeAndRemovedWorkspaceOverride(t *testing.T) {
 	home, err := canonicalUserHome()

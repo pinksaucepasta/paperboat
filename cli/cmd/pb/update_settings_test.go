@@ -70,6 +70,26 @@ func TestUpdateSettingsReadsByDefaultAndWritesOnlyChangedValues(t *testing.T) {
 		t.Fatalf("only enabled must be sent, got %s", got)
 	}
 
+	// Ported from 5de27f71b6 update_settings_test.go:200 (report §4 T3): opting out (--auto=false) confirms
+	// against the state the service then reports, explains that availability checks continue, and preserves
+	// the configured 04:00 time — only `enabled` is sent.
+	t.Run("opt-out preserves the configured time", func(t *testing.T) {
+		fake := &fakeUpdateAdmin{state: `{"version":"1.2.3","automatic":false,"local_time":"04:00","supported":true}`}
+		fake.install(t)
+		code, stdout, stderr := runUpdateCLI(t, "settings", "--auto=false")
+		if code != 0 || !strings.Contains(stdout, "Automatic updates: Off") ||
+			!strings.Contains(stdout, "Availability checks continue") ||
+			!strings.Contains(stdout, "Daily time: 04:00 ") {
+			t.Fatalf("opt-out: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+		}
+		if len(fake.requests) != 2 || fake.requests[0].Op != adminapi.OpUpdateSettings || fake.requests[1].Op != adminapi.OpUpdateState {
+			t.Fatalf("opt-out requests=%v", fake.requests)
+		}
+		if got := string(fake.requests[0].Args); got != `{"enabled":false}` {
+			t.Fatalf("only enabled must be sent (time preserved), got %s", got)
+		}
+	})
+
 	fake = &fakeUpdateAdmin{}
 	fake.install(t)
 	if code, _, stderr := runUpdateCLI(t, "settings", "--time", "25:60"); code != 2 || len(fake.requests) != 0 || !strings.Contains(stderr, "HH:MM") {
