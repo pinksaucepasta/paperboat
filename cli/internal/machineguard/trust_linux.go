@@ -3,6 +3,7 @@
 package machineguard
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -28,8 +30,14 @@ var (
 	runLinuxTrust             linuxTrustRunner = runGuardPurgeCommand
 )
 
+// installLocalTrust runs as root in paperboatd's guard, the only account that can install NSS certutil (browser
+// trust below needs it). Missing tools leave trust pending after the system store is done, as the old install did.
 func installLocalTrust(ctx context.Context, _ Config, certificatePEM []byte) error {
-	return installLinuxSystemTrust(ctx, linuxSystemTrustDirectory, linuxSystemTrustBundle, certificatePEM, runLinuxTrust)
+	toolsErr := trustPending(ctx, ensureTrustTools(ctx))
+	if err := installLinuxSystemTrust(ctx, linuxSystemTrustDirectory, linuxSystemTrustBundle, certificatePEM, runLinuxTrust); err != nil {
+		return err
+	}
+	return toolsErr
 }
 
 func installLinuxSystemTrust(ctx context.Context, trustDirectory, trustBundle string, certificatePEM []byte, run linuxTrustRunner) error {
@@ -237,4 +245,87 @@ func (out *boundedNSSOutput) Write(data []byte) (int, error) {
 		return 0, errors.New("browser certificate command output exceeds limit")
 	}
 	return out.bytes.Write(data)
+}
+
+// Seams for tests: the package install, the os-release file and the effective user id.
+var (
+	ensureTrustTools = ensureLocalTrustTools
+	osReleasePath    = "/etc/os-release"
+	trustToolsEuid   = os.Geteuid
+)
+
+func ensureLocalTrustTools(ctx context.Context) error {
+	if _, err := exec.LookPath("certutil"); err == nil {
+		return nil
+	}
+	if trustToolsEuid() != 0 {
+		return errors.New("installing Linux NSS certificate tools requires the privileged Paperboat installer")
+	}
+	distro, likes, err := linuxDistributionIDs()
+	if err != nil {
+		return err
+	}
+	ids := append([]string{distro}, likes...)
+	var command string
+	var args []string
+	for _, id := range ids {
+		switch strings.ToLower(id) {
+		case "debian", "ubuntu", "linuxmint", "pop", "raspbian":
+			command, args = "apt-get", []string{"install", "-y", "--no-upgrade", "--no-install-recommends", "libnss3-tools"}
+		case "fedora", "rhel", "centos", "rocky", "almalinux", "amazon":
+			command, args = "dnf", []string{"install", "-y", "nss-tools"}
+		case "opensuse", "opensuse-leap", "opensuse-tumbleweed", "sles":
+			command, args = "zypper", []string{"--non-interactive", "install", "mozilla-nss-tools"}
+		case "arch", "archlinux", "manjaro":
+			command, args = "pacman", []string{"--noconfirm", "--needed", "-S", "nss"}
+		}
+		if command != "" {
+			break
+		}
+	}
+	if command == "" {
+		return fmt.Errorf("Linux browser trust requires NSS certutil; automatic prerequisite installation is unsupported for distribution %q", distro)
+	}
+	if _, err = exec.LookPath(command); err != nil {
+		return fmt.Errorf("Linux browser trust requires NSS certutil; package manager %q is unavailable", command)
+	}
+	output, err := exec.CommandContext(ctx, command, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("install Linux NSS browser trust tools: %w: %s", err, trimTrustCommandOutput(output))
+	}
+	if _, err = exec.LookPath("certutil"); err != nil {
+		return errors.New("NSS certificate tools installed without the certutil executable")
+	}
+	return nil
+}
+
+func linuxDistributionIDs() (string, []string, error) {
+	file, err := os.Open(osReleasePath)
+	if err != nil {
+		return "", nil, fmt.Errorf("read Linux distribution metadata for NSS tools: %w", err)
+	}
+	defer file.Close()
+	values := map[string]string{}
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		key, value, ok := strings.Cut(line, "=")
+		if !ok || key != "ID" && key != "ID_LIKE" {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if unquoted, decodeErr := strconv.Unquote(value); decodeErr == nil {
+			value = unquoted
+		} else {
+			value = strings.Trim(value, "\"'")
+		}
+		values[key] = value
+	}
+	if err = scanner.Err(); err != nil {
+		return "", nil, err
+	}
+	if values["ID"] == "" {
+		return "", nil, errors.New("Linux distribution metadata has no ID")
+	}
+	return values["ID"], strings.Fields(values["ID_LIKE"]), nil
 }
