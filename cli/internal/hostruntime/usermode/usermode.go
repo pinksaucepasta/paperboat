@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"sync"
+	"testing"
 )
 
 // UserSSHPort is the loopback port of a user-mode machine's own sshd: an unprivileged process cannot bind :22.
@@ -59,8 +61,46 @@ var euid = os.Geteuid
 // rerun) and move the SYSTEM-only state under a folder the user controls.
 const supported = runtime.GOOS != "windows"
 
-// Enabled reports a non-root process running in user mode.
-func Enabled() bool { return supported && euid() != 0 && os.Getenv(Env) == "1" }
+// Enabled reports a non-root process running in user mode: declared by the supervisor (Env "1"; any other value
+// declares it off), or, when Env is unset, inferred once per process (inferred).
+func Enabled() bool {
+	if !supported || euid() == 0 {
+		return false
+	}
+	if declared, set := os.LookupEnv(Env); set {
+		return declared == "1"
+	}
+	return inferred()
+}
+
+// LinuxSystemBase is where a Linux system install keeps its state (statedir.Base); user mode is inferred only
+// while it does not exist.
+const LinuxSystemBase = "/var/lib/paperboat"
+
+// Seams for tests: where systemd's run directory and the system install are, whether this is a test binary (which
+// never infers the mode, so a machine's own layout cannot change a test), and the cached answer.
+var (
+	systemdRunDir = "/run/systemd/system"
+	systemBase    = LinuxSystemBase
+	inTestBinary  = testing.Testing
+	inferOnce     sync.Once
+	inferredValue bool
+)
+
+// inferred is true on a Linux machine with no systemd and no system install (a container, `pb daemon start` as an
+// ordinary user): the commands then find the user-mode paperboatd the way the supervisor declares it for its own
+// children. It is decided once, so a system install made while a process runs never moves that process's state.
+func inferred() bool {
+	inferOnce.Do(func() {
+		if runtime.GOOS != "linux" || inTestBinary() {
+			return
+		}
+		_, noSystemd := os.Stat(systemdRunDir)
+		_, noInstall := os.Lstat(systemBase)
+		inferredValue = noSystemd != nil && noInstall != nil
+	})
+	return inferredValue
+}
 
 // TrustedOwner reports whether a path owned by uid may hold state this process trusts: root's always, and in user
 // mode also the invoking user's own.
