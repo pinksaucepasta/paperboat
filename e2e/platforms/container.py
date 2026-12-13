@@ -284,7 +284,10 @@ class ContainerDevice(PosixDevice):
                 f'chmod 440 {SUDOERS}', timeout=600).ok()
 
     def install_build_as_user(self, manifest, user):
-        """The same, run by an ordinary user who may sudo: pb install asks for root itself."""
+        """The same, run by an ordinary user who may sudo: pb install asks for root itself (its privileged step
+        sudo-escalates inside pb, unlike uninstall's printed refusal), and the NOPASSWD rule allow_sudo grants is
+        that step's passwordless sudo. Plain on purpose: the ordinary-user install with no terminal is what
+        G-07 proves, and wrapping it in sudo would stop proving it."""
         self._copy_build(manifest)
         self.add_user(user)
         self.allow_sudo(user)
@@ -582,7 +585,7 @@ class ContainerDevice(PosixDevice):
         """The user's own removal: `pb uninstall`, with nothing stopped first. A running `pb daemon --foreground` is
         left to it: stopping that is pb's job. That daemon is never the container's PID 1 here (PID 1 is the init of
         `docker run --init`, and every daemon is started by `docker exec`)."""
-        return self.sh(f'{"sudo -n " if sudo else ""}{self.pb_path} uninstall --confirmation "UNINSTALL PAPERBOAT" '
+        return self.sh(f'{"sudo -n -- " if sudo else ""}{self.pb_path} uninstall --confirmation "UNINSTALL PAPERBOAT" '
                        '--hostname "$(hostname)" --json', timeout=300)
 
     # ---- test API

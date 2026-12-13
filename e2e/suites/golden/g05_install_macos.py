@@ -122,7 +122,9 @@ def run(t):
         t.cleanup(lambda: device.sh(f'rm -f {staged}'), 'remove the copied build')
 
     with t.step('pb install'):
-        result = device.sh(f'{staged} install --json', timeout=900)
+        # No terminal over ssh for pb's administrator prompt: run the elevated command, as the macOS driver's
+        # uninstall does (the pool user's passwordless sudo; the prompt itself is G-33's, at a real terminal).
+        result = device.sh(f'sudo -n -- {staged} install --json', timeout=900)
         t.equal(result.code, 0, f'pb install exit ({result.output[-1500:]})')
         device.installed()  # from here cleanup holds `pb uninstall` to account
         receipt = common.payload(common.document(result.stdout))

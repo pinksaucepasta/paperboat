@@ -94,6 +94,17 @@ true
         loaded = {self._job(entry)[1] for entry in self._services()}
         return [entry for entry in services if self._job(entry)[1] not in loaded]
 
+    def uninstall(self):
+        # As on Linux, but the install is two paths here (cli/internal/hostruntime/service: the real binary under
+        # /Library/Application Support/Paperboat/bin, linked from /usr/local/bin/pb): an unprivileged run over ssh
+        # is refused with the exact `sudo -- ...` command pb prints, so run that for whichever path is there. This
+        # serves the cleanup check, a row's own uninstall step (G-26) and ensure_clean; nothing-left is unchanged.
+        return self.sh('if [ -x /usr/local/bin/pb ]; then sudo -n -- /usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" '
+                       '--hostname "$(hostname)" --json; '
+                       'elif [ -x "/Library/Application Support/Paperboat/bin/pb" ]; then '
+                       'sudo -n -- "/Library/Application Support/Paperboat/bin/pb" uninstall --confirmation "UNINSTALL PAPERBOAT" '
+                       '--hostname "$(hostname)" --json; fi', timeout=600)
+
     def _kill_processes(self):
         self.sh('sudo -n pkill -9 -x pb; sudo -n pkill -9 "^paperboat"; true', timeout=60)
 

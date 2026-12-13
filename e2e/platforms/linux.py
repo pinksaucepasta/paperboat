@@ -131,7 +131,10 @@ class LinuxDevice(PosixDevice):
 
     def install_build(self, manifest):
         staged = self.stage_build(manifest, f'/tmp/pb-new-{secrets.token_hex(3)}')
-        done = self.sh(f'{staged} install --json; rc=$?; rm -f {staged}; exit $rc', timeout=900)
+        # As uninstall below: over ssh there is no terminal for pb's own administrator prompt, so run the elevated
+        # command itself, with the harness user's passwordless sudo (the staged file is that user's, which the root
+        # step trusts; pb records them as the operator through sudo). MacDevice inherits this.
+        done = self.sh(f'sudo -n -- {staged} install --json; rc=$?; rm -f {staged}; exit $rc', timeout=900)
         if done.code == 0:
             version = manifest_version(manifest)
             check = self.pb('version', '--json', timeout=120)

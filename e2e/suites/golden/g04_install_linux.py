@@ -26,7 +26,9 @@ def run(t):
     name = t.unique('g04')
 
     with t.step('pb install'):
-        result = device.sh(f'{staged} install --json', timeout=900)
+        # No terminal over ssh for pb's administrator prompt: run the elevated command, as LinuxDevice.uninstall does
+        # (the pool user's passwordless sudo; the prompt itself is G-33's, at a real terminal).
+        result = device.sh(f'sudo -n -- {staged} install --json', timeout=900)
         t.equal(result.code, 0, f'pb install exit ({result.output[-1500:]})')
         receipt = common.payload(common.document(result.stdout))
         executable = receipt.get('executable', '')

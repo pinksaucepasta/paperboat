@@ -14,7 +14,7 @@ from unittest import mock
 from e2e.core import platforms as P, verdict as V
 from e2e.core.context import T
 from e2e.fixtures import devices, teams, uninstall
-from e2e.platforms import base, guard, linux, pblogs, windows
+from e2e.platforms import base, guard, linux, macos, pblogs, windows
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.platforms.windows import WindowsDevice
@@ -570,6 +570,57 @@ class ThirtySecondsAfter(unittest.TestCase):
         self.assertIn('sudo -n -- /usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" '
                       '--hostname "$(hostname)" --json', sent[0])
 
+    def test_macos_uninstall_runs_the_sudo_command_pb_prints_at_either_path(self):
+        # macOS has the same refusal; the install is /usr/local/bin/pb linked to the binary under /Library, so the
+        # driver's uninstall is the sudo command for whichever of the two paths is there.
+        device = macos.MacDevice('x', P.MACOS, mock.Mock(claimed_as='macpool-1', alias='macpool-1'))
+        sent = []
+
+        def command(script, **_):
+            sent.append(script)
+            return base.Result(0, '', '')
+        device.sh = command
+        with mock.patch.object(guard, 'require_wipeable'):
+            self.assertEqual(device.uninstall().code, 0)
+        self.assertIn('sudo -n -- /usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" '
+                      '--hostname "$(hostname)" --json', sent[0])
+        self.assertIn('elif [ -x "/Library/Application Support/Paperboat/bin/pb" ]; then '
+                      'sudo -n -- "/Library/Application Support/Paperboat/bin/pb" uninstall '
+                      '--confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)" --json', sent[0])
+
+    def test_install_build_runs_the_sudo_install_on_linux_and_macos(self):
+        # Over ssh there is no terminal for pb install's administrator prompt: the driver's install is the elevated
+        # command, on both pool platforms (MacDevice inherits LinuxDevice.install_build).
+        for cls, platform in ((LinuxDevice, P.LINUX), (macos.MacDevice, P.MACOS)):
+            with self.subTest(os=platform):
+                device = cls('x', platform, mock.Mock(claimed_as='pool-1', alias='pool-1'))
+                sent = []
+
+                def command(script, **_):
+                    sent.append(script)
+                    return base.Result(0, 'test-version-1\n', '')
+                device.sh = command
+                device.stage_build = lambda manifest, dest=None: dest or '/tmp/pb-new-x'
+                with tempfile.TemporaryDirectory() as folder:
+                    manifest = Path(folder, 'manifest.json')
+                    manifest.write_text(json.dumps({'version': 'test-version-1'}))
+                    done = device.install_build(str(manifest))
+                self.assertEqual(done.code, 0)
+                self.assertTrue(sent[0].startswith('sudo -n -- /tmp/pb-new-'), sent)
+                self.assertIn(' install --json; rc=$?; rm -f /tmp/pb-new-', sent[0])
+
+    def test_rows_install_and_second_uninstall_steps_run_the_sudo_command(self):
+        # G-04/G-05's own `pb install` step and G-26's macOS second uninstall are not driver methods: each is the
+        # elevated command over ssh, never the plain one pb refuses without a terminal. (G-33's asks stay plain:
+        # they are typed at a real terminal, where pb prompts and the harness answers.)
+        import inspect
+        from e2e.suites.golden import g04_install_linux, g05_install_macos, g26_uninstall
+        for run in (g04_install_linux.run, g05_install_macos.run):
+            self.assertIn("sudo -n -- {staged} install --json", inspect.getsource(run))
+            self.assertNotIn("device.sh(f'{staged} install --json'", inspect.getsource(run))
+        self.assertIn('sudo -n -- "{staged}" uninstall', inspect.getsource(g26_uninstall.macos_purge_aftermath))
+        self.assertNotIn("device.sh(f'\"{staged}\" uninstall'", inspect.getsource(g26_uninstall.macos_purge_aftermath))
+
     def test_one_look_at_thirty_seconds(self):
         self.assertEqual(self.read(gone_after=29), ([], [30]))
         self.assertEqual(self.read(gone_after=31), ([STATE], [30]))
@@ -659,6 +710,9 @@ class Containers(unittest.TestCase):
                                      [(' as pbuser, then with sudo as pb said', sudo_code), (' as root', 0)])
                     self.assertEqual([(user, script.split()[0]) for user, script in self.ran],
                                      [('pbuser', '/usr/local/bin/pb'), ('pbuser', 'sudo'), (None, '/usr/local/bin/pb')])
+                    # the retry is the exact elevated command pb printed: sudo -n -- <pb> uninstall ...
+                    self.assertIn('sudo -n -- /usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT"',
+                                  self.ran[1][1])
 
     def test_any_other_failed_uninstall_is_not_run_again(self):
         box = self.box()

@@ -253,7 +253,9 @@ class Check:
                 return None if code == 0 and found and int(found.group(2)) >= 2 else 'could not plant foreign files: ' + out[-300:]
             if not self.step('plant-foreign-files', plant):
                 return
-        uninstall = ("%s uninstall --confirmation 'UNINSTALL PAPERBOAT' --hostname \"$(hostname)\" --json" % PB)
+        # The system install is root's: an unprivileged run is refused with the exact `sudo -- ...` command pb
+        # prints; the container user has passwordless sudo (fresh_pair_lib add_user).
+        uninstall = ("sudo -n -- %s uninstall --confirmation 'UNINSTALL PAPERBOAT' --hostname \"$(hostname)\" --json" % PB)
         began = self.exec('date +%T.%N', user=False)[1].strip()
         code, out = self.exec(uninstall, timeout=600)
         self.window = '%s .. %s' % (began, self.exec('date +%T.%N', user=False)[1].strip())

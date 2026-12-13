@@ -198,7 +198,8 @@ def macos_purge_aftermath(t, device, guard):
                     f'PF is still enabled after pb uninstall released the guard\'s enable reference: {info[-400:]}')
         staged = device.stage_build(build.manifest(), '/tmp/pb-new-g26second')
         t.cleanup(lambda: device.sh(f'rm -f "{staged}"', timeout=60), 'remove the staged pb of the second uninstall')
-        second = device.sh(f'"{staged}" uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)" --json',
+        # The first uninstall's command, elevated as pb prints it: over ssh there is no terminal for its prompt.
+        second = device.sh(f'sudo -n -- "{staged}" uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)" --json',
                            timeout=300)
         t.equal(second.code, 0, f'second pb uninstall exit ({second.output[-1500:]})')
         t.check('panic' not in second.output.lower(), f'second pb uninstall panicked: {second.output[-600:]}')
