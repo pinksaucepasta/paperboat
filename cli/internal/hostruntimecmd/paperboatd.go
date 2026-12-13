@@ -630,6 +630,10 @@ type platformHooks interface {
 	readInstall() (statedir.Install, error)
 	checkStart(record statedir.Install) error // a start that cannot work, refused before any child (and before anything else)
 	containerMode() bool                      // the machine guard runs in container mode
+	// discardFirstStart removes what a container's first start created (install record, user directories) when it is
+	// refused before any child ran: nothing else is in them, and a leftover record names this account as the
+	// computer's login user and locks every other account out.
+	discardFirstStart()
 	// started runs once the machine guard's rules are loaded (paperboatd.startInOrder): the container's sshd, and the
 	// enrollment credential the first host child gets.
 	started(ctx context.Context, record statedir.Install) (enrollment []byte)
@@ -662,6 +666,8 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		}
 		readInstall = hooks.readInstall
 	}
+	_, probe := statedir.ReadInstall()
+	firstStart := hooks != nil && hooks.containerMode() && errors.Is(probe, statedir.ErrNotInstalled)
 	record, err := readInstall()
 	if errors.Is(err, statedir.ErrNotInstalled) {
 		return fail(paperboatdRefusal("Paperboat is not installed on this computer: run the installer"))
@@ -669,6 +675,12 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	if err != nil {
 		return fail(err)
 	}
+	childrenStarted := false
+	defer func() {
+		if firstStart && !childrenStarted {
+			hooks.discardFirstStart()
+		}
+	}()
 	prepare := func() int {
 		if err := platform.PrepareDirs(record); err != nil {
 			return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err), os.ErrPermission) // state this user may not write
@@ -714,6 +726,7 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		// starting more (a fork bomb). Tests drive paperboatd through fake platforms instead.
 		return fail(paperboatdRefusal("paperboatd does not start its children from a test binary"))
 	}
+	childrenStarted = true
 	// Everything started from here on (the hooks' container sshd, the children) ends when RunPaperboatd returns.
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()

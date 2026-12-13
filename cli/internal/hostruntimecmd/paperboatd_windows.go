@@ -65,6 +65,7 @@ func listenAdmin() (net.Listener, error) {
 
 // The platformHooks of P2's RunPaperboatd: the installer wrote the record, the enrollment and the state ACLs.
 func (p *windowsPlatform) prepareRootSide() error                 { return nil }
+func (p *windowsPlatform) discardFirstStart()                     {} // the installer prepared everything
 func (p *windowsPlatform) readInstall() (statedir.Install, error) { return statedir.ReadInstall() }
 func (p *windowsPlatform) output() (io.Writer, io.Writer)         { return p.log, p.log }
 

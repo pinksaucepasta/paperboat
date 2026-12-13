@@ -777,6 +777,21 @@ func (p *unixPlatform) checkStart(record statedir.Install) error {
 
 func (p *unixPlatform) containerMode() bool { return p.container }
 
+// discardFirstStart undoes a container's refused first start (RunPaperboatd): the install record, the login user's
+// trees and the lock it made, then the directories above them while they are empty. A leftover record names this
+// account as the computer's login user, and the operator gate then refuses every other account.
+func (p *unixPlatform) discardFirstStart() {
+	for _, path := range []string{statedir.InstallFile(), paperboatdLockPath()} {
+		_ = os.Remove(path)
+	}
+	for _, path := range []string{statedir.UserDir(), filepath.Join(statedir.RunDir(), "user")} {
+		_ = os.RemoveAll(path)
+	}
+	for _, path := range []string{statedir.RootDir(), statedir.RunDir(), statedir.Base()} {
+		_ = os.Remove(path) // fails, and keeps it, when anything else is in it
+	}
+}
+
 // started runs the container's sshd and hands over the container's enrollment credential.
 func (p *unixPlatform) started(ctx context.Context, record statedir.Install) []byte {
 	p.hostEnv = startContainerSSHD(ctx, p.container, p.stderr)
