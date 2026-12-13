@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 // Report §5/T5(3): fixtures used to bypass PublishSessions (publishForTest wrote the descriptor JSON directly,
@@ -15,6 +16,12 @@ import (
 // PublishSessions instead: a valid descriptor reads back through Read and the catalog, an invalid one is
 // refused without writing anything.
 func TestPublishSessionsPublishesValidatesAndReadsBack(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root custody checks refuse a catalog under /tmp; run as the login user")
+	}
+	// The statedir test root lives under /tmp, whose sticky parent only user mode's catalog may sit under
+	// (catalog_sticky_unix_test.go); system mode refuses it by design.
+	t.Setenv(usermode.Env, "1")
 	withSessionsState(t)
 	executable, source, err := installsource.Current()
 	if err != nil {
