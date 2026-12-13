@@ -11,12 +11,13 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 // Catalog.ReadAll fails past MaxCatalogEntries and every owner connection with it, so an owner whose publish would
 // reach the ceiling is refused (the old Catalog.Publish did), and one below it still publishes.
 func TestPublishSessionsRefusesBeyondMaximum(t *testing.T) {
-	withSessionsState(t)
+	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), shorttemp.Dir(t))) // the socket path stays under 100 bytes
 	root := SessionsCatalogRoot()
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		t.Fatal(err)
