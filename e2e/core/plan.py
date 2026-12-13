@@ -118,6 +118,10 @@ ROWS = {
                real='its nft DNS drop is on a whole host, never a packed container'),
     'G-61': own('buys its own team and S3 fixture store for a stored send to an offline teammate; sabotage blocks the bucket address on the sender host',
                real='its sabotage nft block is on a whole host, never a packed container'),
+    'G-62': own('cuts one release-region edge off the control server for 100 s (tagged DROP rules in its container namespace, dead-man timed)',
+                once='cuts one test-environment edge off control once per run, not one per copy'),
+    'G-63': own('holds idle public/TLS/private streams against edges that must run the 120 s idle limit; needs two paired machines (origin and pb access client)'),
+    'G-64': own('sets and clears the client update floor on the configured test environment through the operator API; installs the previous official release and needs a dev build as the custom machine'),
 }
 
 
