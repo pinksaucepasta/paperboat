@@ -160,6 +160,8 @@ type Status struct {
 	Root        bool   `json:"root"`         // paperboatd runs as root/SYSTEM (false in user mode)
 	RecipeBound bool   `json:"recipe_bound"`
 	Update      string `json:"update,omitempty"` // last update outcome sentence
+	// HostFailure is why the host child last failed to start or ended by itself, until one is ready again.
+	HostFailure string `json:"host_failure,omitempty"`
 }
 
 // Supervisor is what paperboatd (W2 Unix, W3 Windows) gives the admin server. Every method is called only after

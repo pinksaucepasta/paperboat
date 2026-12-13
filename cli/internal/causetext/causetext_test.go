@@ -45,3 +45,11 @@ type sentenceError struct{ cause error }
 
 func (e *sentenceError) Error() string { return "the " + e.cause.Error() }
 func (e *sentenceError) Unwrap() error { return e.cause }
+
+func TestTextKeepsTheDetailAfterAWrappedSentinel(t *testing.T) {
+	sentinel := errors.New("invalid request")
+	err := fmt.Errorf("%w: control URL %q must use https", sentinel, "http://x.example.test")
+	if got := Text(err); got != `invalid request: control URL "http://x.example.test" must use https` {
+		t.Fatalf("got %q, want the detail after the sentinel", got)
+	}
+}

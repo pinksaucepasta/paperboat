@@ -40,6 +40,8 @@ type cliJSONError struct {
 	OutcomeUncertain bool   `json:"outcome_uncertain"`
 	SupportReference string `json:"support_reference,omitempty"`
 	Recovery         string `json:"recovery,omitempty"`
+	// Cause is why an install failed (installCause), beside Message's fixed step and fix.
+	Cause string `json:"cause,omitempty"`
 	// FailedStep is the step that stopped a rolled-back update, as it appears in Message.
 	FailedStep string `json:"failed_step,omitempty"`
 	// Details are a plan-limit refusal's limit, plan, usage and Billing page (planLimitJSONDetails).
@@ -102,14 +104,15 @@ func writeCLIJSON(writer io.Writer, data any) error {
 }
 
 func writeCLIJSONError(writer io.Writer, err error) error {
-	return writeCLIJSONErrorWithReference(writer, err, "")
+	return writeCLIJSONErrorWithReference(writer, err, "", "")
 }
 
-func writeCLIJSONErrorWithReference(writer io.Writer, err error, reference string) error {
+func writeCLIJSONErrorWithReference(writer io.Writer, err error, reference, cause string) error {
 	value := classifyCLIJSONError(err)
 	if value.SupportReference == "" && supportref.Valid(reference) {
 		value.SupportReference = reference
 	}
+	value.Cause = boundedCLIJSONMessage(cause)
 	encoder := json.NewEncoder(writer)
 	encoder.SetEscapeHTML(false)
 	return encoder.Encode(cliJSONEnvelope{SchemaVersion: cliJSONSchemaVersion, OK: false, Error: &value})
