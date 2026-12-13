@@ -99,7 +99,7 @@ func recipeEnrollNew(ctx context.Context, steps recipeEnrollSteps, cfg *config.C
 	if err != nil {
 		return nil, false, err
 	}
-	previousKey, err := os.ReadFile(keyPath)
+	previousKey, err := recipekey.ReadFile(keyPath)
 	hadKey := err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, false, fmt.Errorf("read the recipe key: %w", err)
