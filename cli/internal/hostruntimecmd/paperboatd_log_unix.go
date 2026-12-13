@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package localdaemon
+package hostruntimecmd
 
 import (
 	"context"
@@ -11,9 +11,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// daemonLogLimit bounds the macOS daemon log: past it the file moves to .1 (replacing the older one), so at most
-// two limits stay on disk. launchd opens StandardOutPath once per start and never rotates it; newsyslog (what the
-// root guard's logs use) needs root for a file in the user's Library.
+// daemonLogLimit bounds paperboatd's macOS log (root/paperboatd.log, the launchd plist's StandardOutPath): past it the
+// file moves to .1 (replacing the older one), so at most two limits stay on disk, as Windows bounds its own at 4 MiB.
+// launchd opens StandardOutPath once per start and never rotates it. Linux logs to journald.
 const daemonLogLimit = 4 << 20
 
 // keepDaemonLogBounded checks the log once a minute until ctx ends.

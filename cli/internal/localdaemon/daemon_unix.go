@@ -10,7 +10,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -18,7 +17,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
-	hostservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
@@ -89,9 +87,6 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 	defer func() { runErr = daemonCleanupFailure(runErr, lock.Close()) }()
 	if closer, ok := config.FileTransfers.(interface{ Close() error }); ok {
 		defer func() { runErr = daemonCleanupFailure(runErr, closer.Close()) }()
-	}
-	if home, homeErr := os.UserHomeDir(); runtime.GOOS == "darwin" && homeErr == nil {
-		go keepDaemonLogBounded(ctx, hostservice.DaemonLogPath(home))
 	}
 	recorder := diagnostics.FromContext(ctx)
 	ownedRecorder := recorder == nil

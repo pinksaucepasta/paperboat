@@ -116,6 +116,10 @@ func TestCovR3Mac01LoadBaselineRefusesUnsafeFiles(t *testing.T) {
 		{name: "empty values", content: `{"schema":"paperboat.power-baseline/v1","values":{}}`, perm: 0o600},
 		{name: "missing values", content: `{"schema":"paperboat.power-baseline/v1"}`, perm: 0o600},
 		{name: "malformed JSON", content: `not json`, perm: 0o600},
+		{name: "value outside 0 and 1", content: `{"schema":"paperboat.power-baseline/v1","values":{"AC Power":2}}`, perm: 0o600},
+		{name: "unknown power source", content: `{"schema":"paperboat.power-baseline/v1","values":{"Solar Power":1}}`, perm: 0o600},
+		{name: "trailing garbage", content: covR3mac01ValidBaseline + `garbage`, perm: 0o600},
+		{name: "second value", content: covR3mac01ValidBaseline + covR3mac01ValidBaseline, perm: 0o600},
 		{
 			name:    "oversize file",
 			content: `{"schema":"paperboat.power-baseline/v1","values":{"Battery Power":1,"` + strings.Repeat("A", 4100) + `":0}}`,
@@ -184,5 +188,33 @@ func TestCovR3Mac01AllValues(t *testing.T) {
 				t.Fatalf("allValues(%v, %d) = %v, want %v", test.values, test.want, got, test.got)
 			}
 		})
+	}
+}
+
+// Restoring keep_awake's baseline is verified like keep_awake itself: `pmset -g custom` first, and on macOS 26 and
+// later, which hide disablesleep there, the live SleepDisabled value.
+func TestCovR3Mac01BaselineRestoredFallsBackToLive(t *testing.T) {
+	liveCalls := 0
+	live := func(value int, err error) func() (int, error) {
+		return func() (int, error) { liveCalls++; return value, err }
+	}
+	want := map[string]int{"Battery Power": 1, "AC Power": 1}
+	if !baselineRestored(want, map[string]int{"Battery Power": 1, "AC Power": 1}, live(0, errors.New("unused"))) || liveCalls != 0 {
+		t.Fatalf("custom readout matching the baseline was not accepted on its own (live calls %d)", liveCalls)
+	}
+	// macOS 26: custom reports no disablesleep (read as 0) while the live state holds the restored 1.
+	hidden := map[string]int{"Battery Power": 0, "AC Power": 0}
+	if !baselineRestored(want, hidden, live(1, nil)) {
+		t.Fatal("restored value visible only in the live state was refused")
+	}
+	if baselineRestored(want, hidden, live(0, nil)) {
+		t.Fatal("live state that differs from the baseline was accepted")
+	}
+	if baselineRestored(want, hidden, live(0, ErrInvalidConfig)) {
+		t.Fatal("unreadable live state was accepted")
+	}
+	// A mixed baseline cannot be confirmed by the single live value.
+	if baselineRestored(map[string]int{"Battery Power": 0, "AC Power": 1}, hidden, live(1, nil)) {
+		t.Fatal("mixed baseline was confirmed by one live value")
 	}
 }

@@ -15,27 +15,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// a Mac test VM 2026-11-13: pb uninstall left ~/Library/Logs/Paperboat (the per-user daemon's log) behind.
-func TestUninstallRemovesTheDaemonLogFolder(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home) // Windows: os.UserHomeDir reads USERPROFILE
-	command := &cobra.Command{}
-	command.Flags().String("config", "", "")
-	command.Flags().String("state-root", "", "")
-	paths, err := userPaperboatRemovalPaths(command)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := filepath.Join(home, "Library", "Logs", "Paperboat")
-	for _, path := range paths {
-		if path == want {
-			return
-		}
-	}
-	t.Fatalf("%s is not removed on uninstall: %v", want, paths)
-}
-
 // PB-U1 on dev-0a637d078: pb uninstall left $XDG_RUNTIME_DIR/paperboat (managed-SSH known_hosts) behind. The local
 // API now lives below statedir (state in RuntimeDir()/daemon, the socket at WorkSocket() in RunDir()), which root's
 // uninstall removes as fixed paths (hostinstall.Uninstall); nothing of it is in XDG_RUNTIME_DIR any more. Resolving

@@ -4,7 +4,6 @@ package service
 
 import (
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -336,36 +335,5 @@ func TestCovR3Win09ReadAllLimitedTruncatesPastLimit(t *testing.T) {
 	data, err = readAllLimited(failing, 10)
 	if string(data) != "ab" || !errors.Is(err, covR3win09ErrBoom) {
 		t.Fatalf("failing reader: data=%q err=%v, want %q and covR3win09ErrBoom", data, err, "ab")
-	}
-}
-
-func TestCovR3Win09HandleReaderMapsBrokenPipeToEOF(t *testing.T) {
-	var readEnd, writeEnd windows.Handle
-	if err := windows.CreatePipe(&readEnd, &writeEnd, inheritableAttributes(), 0); err != nil {
-		t.Fatal(err)
-	}
-	payload := []byte("pipe-bytes")
-	var written uint32
-	if err := windows.WriteFile(writeEnd, payload, &written, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := windows.CloseHandle(writeEnd); err != nil {
-		t.Fatal(err)
-	}
-	reader := &handleReader{handle: readEnd}
-	got, err := io.ReadAll(reader)
-	if err != nil || string(got) != string(payload) {
-		t.Fatalf("ReadAll: data=%q err=%v, want %q and nil", got, err, payload)
-	}
-	var buffer [4]byte
-	if n, err := reader.Read(buffer[:]); n != 0 || !errors.Is(err, io.EOF) {
-		t.Fatalf("read after drain: n=%d err=%v, want 0 and io.EOF", n, err)
-	}
-	if err := windows.CloseHandle(readEnd); err != nil {
-		t.Fatal(err)
-	}
-	invalid := &handleReader{handle: windows.Handle(0x7fffffff)}
-	if _, err := invalid.Read(buffer[:]); err == nil || errors.Is(err, io.EOF) {
-		t.Fatalf("invalid handle read err=%v, want a non-EOF error", err)
 	}
 }

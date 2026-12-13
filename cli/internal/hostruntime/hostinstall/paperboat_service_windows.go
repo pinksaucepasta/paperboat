@@ -507,6 +507,25 @@ func ServiceDisabled(context.Context) bool {
 	return windowsOwnerStartType(manager, WindowsServiceName) != 0
 }
 
+// UpdateRestartBlocked refuses an update that would leave the machine offline: paperboatd swaps pb.exe and exits for
+// the service manager's recovery restart, which it refuses for a disabled service (a manual one still restarts). The
+// update keeps the owner's start type (teleport lib/autoupdate/agent/process.go), so it names the change instead.
+func UpdateRestartBlocked(context.Context) error {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return nil // unreadable is not disabled, as ServiceDisabled
+	}
+	defer manager.Disconnect()
+	return windowsRestartRefusal(windowsOwnerStartType(manager, WindowsServiceName))
+}
+
+func windowsRestartRefusal(startType uint32) error {
+	if startType != mgr.StartDisabled {
+		return nil
+	}
+	return fmt.Errorf("the %s service is disabled, so Windows would not start the updated version and this machine would stay offline; nothing was changed. Allow it to start (it still will not start at boot) from an administrator PowerShell: Set-Service %s -StartupType Manual, then run pb update again", WindowsServiceName, WindowsServiceName)
+}
+
 // setWindowsServiceStartType changes only the service's start type.
 func setWindowsServiceStartType(manager *mgr.Mgr, name string, startType uint32) error {
 	current, err := manager.OpenService(name)
@@ -763,6 +782,16 @@ func waitWindowsHostReady(ctx context.Context, timeout time.Duration) error {
 // ProgramData\Paperboat and the binary directory. A file Windows keeps open (the running pb.exe) is renamed aside and
 // deleted at the next restart.
 func Uninstall(ctx context.Context) error {
+	if err := UninstallReportingRestart(ctx); err != ErrRemovalAtRestart {
+		return err
+	}
+	return nil
+}
+
+// UninstallReportingRestart is Uninstall for the Windows uninstall helper, which tells the user a restart finishes the
+// removal: it returns exactly ErrRemovalAtRestart when everything else was removed but files in use were left to the
+// next restart.
+func UninstallReportingRestart(ctx context.Context) error {
 	if allowed, err := checkAdministrator(); err != nil {
 		return err
 	} else if !allowed {
@@ -795,12 +824,18 @@ func Uninstall(ctx context.Context) error {
 		result = errors.Join(result, service.Delete())
 		service.Close()
 	}
-	result = errors.Join(result, removeOwnedTree(statedir.Base()))
+	stateAtRestart, err := removeOwnedTreeAtRestart(statedir.Base())
+	result = errors.Join(result, err)
 	if sshdErr != nil {
 		// A PaperboatSshd still registered runs this pb.exe: keep the binary rather than leave a broken service.
 		return errors.Join(result, errors.New("pb.exe was kept because PaperboatSshd could not be removed"))
 	}
-	return errors.Join(result, removeOwnedTree(filepath.Dir(filepath.Dir(installedBinaryPath()))))
+	binaryAtRestart, err := removeOwnedTreeAtRestart(filepath.Dir(filepath.Dir(installedBinaryPath())))
+	result = errors.Join(result, err)
+	if result == nil && (stateAtRestart || binaryAtRestart) {
+		return ErrRemovalAtRestart
+	}
+	return result
 }
 
 // terminateInstalledProcesses ends every process whose image is the installed pb.exe, except this one.
@@ -841,16 +876,22 @@ func terminateInstalledProcesses(executable string) error {
 // while it runs cannot redirect the delete outside root (a junction or link is deleted itself, never its target).
 // A file Windows keeps open (the running pb.exe) is renamed aside and deleted at the next restart.
 func removeOwnedTree(root string) error {
+	_, err := removeOwnedTreeAtRestart(root)
+	return err
+}
+
+// removeOwnedTreeAtRestart is removeOwnedTree that also reports whether something in use was left to the restart.
+func removeOwnedTreeAtRestart(root string) (atRestart bool, _ error) {
 	handle, err := openWindowsDirectoryNoFollow(root, windowsRemoveAccess)
 	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer windows.CloseHandle(handle)
 	if err := requireTrustedOwner(handle, root); err != nil {
-		return err
+		return false, err
 	}
 	inUse, err := removeWindowsTree(handle, root, 0)
 	// Registered only now that every rename aside is done, so each entry names where it lies at the restart; the
@@ -860,7 +901,7 @@ func removeOwnedTree(root string) error {
 			err = errors.Join(err, fmt.Errorf("registering %s for deletion at the next restart (delete it by hand after one): %w", path, registerErr))
 		}
 	}
-	return err
+	return len(inUse) > 0, err
 }
 
 const windowsRemoveAccess = windows.DELETE | windows.READ_CONTROL | windows.FILE_LIST_DIRECTORY | windows.FILE_READ_ATTRIBUTES | windows.SYNCHRONIZE
