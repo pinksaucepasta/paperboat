@@ -7,9 +7,9 @@ package service
 const (
 	// PaperboatdBinary is the pb command on every PATH: a link to the binary the service runs.
 	PaperboatdBinary = "/usr/local/bin/pb"
-	// PaperboatdLinuxBinary is the binary systemd runs on Linux: below folders only root can change (FHS /opt/<package>;
-	// /usr/local can be group- or other-writable, e.g. Debian's staff group or a CI image, so a user could swap it).
-	PaperboatdLinuxBinary = "/opt/paperboat/bin/pb"
+	// PaperboatdLinuxBinary is the binary systemd runs on Linux: below the distribution's root-only /usr/lib (FHS:
+	// internal binaries). GitHub's Ubuntu image leaves /usr/local/bin and /opt mode 777, so a user could swap pb there.
+	PaperboatdLinuxBinary = "/usr/lib/paperboat/pb"
 	// PaperboatdDarwinBinary is the binary launchd runs on macOS: below folders only root can change (Homebrew makes
 	// /usr/local/bin user-owned on Intel Macs, so a user could swap a file root runs there).
 	PaperboatdDarwinBinary = "/Library/Application Support/Paperboat/bin/pb"

@@ -5,9 +5,9 @@ package hostinstall
 // One-service installer for Linux and macOS (L9 contract, part P5). The installer runs as root (directly, or as the
 // sudo'd `pb __runtime-service install` step) and does one simple transaction:
 //
-//	copy pb (/opt/paperboat/bin/pb on Linux, /Library/Application Support/Paperboat/bin/pb on macOS: root-only
-//	folders; linked from /usr/local/bin/pb) -> write root/install.json -> statedir.Ensure -> write the one unit -> start it ->
-//	wait until paperboatd reports the host child ready
+//	copy pb (/usr/lib/paperboat/pb on Linux, /Library/Application Support/Paperboat/bin/pb on macOS: root-only
+//	folders; linked from /usr/local/bin/pb) -> write root/install.json -> statedir.Ensure -> write the one unit ->
+//	start it -> wait until paperboatd reports the host child ready
 //
 // On any failure it removes or restores exactly what this install changed. Nothing it writes comes from the
 // installing account's files or environment except the login user's identity (from sudo's SUDO_UID, resolved

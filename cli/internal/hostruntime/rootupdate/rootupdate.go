@@ -96,7 +96,8 @@ type Deps struct {
 	// Version is the running version (default buildinfo.Version).
 	Version string
 	// Binary is the installed executable this process runs (default os.Executable with links resolved). paperboatd
-	// is started by its unit from the fixed install path, so this is /opt/paperboat/bin/pb (Linux), /Library/Application Support/Paperboat/bin/pb (macOS) or the installed pb.exe.
+	// is started by its unit from the fixed install path, so this is /usr/lib/paperboat/pb (Linux),
+	// /Library/Application Support/Paperboat/bin/pb (macOS) or the installed pb.exe.
 	Binary string
 	// MachineID is the machine's ID from the host child's identity; "" when signed out. Used for rollout cohorts.
 	MachineID func(context.Context) (string, error)

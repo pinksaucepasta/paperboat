@@ -180,7 +180,7 @@ func TestInstallWritesOneUnitTheRecordAndStartsIt(t *testing.T) {
 		t.Fatalf("binary not copied: %v", err)
 	}
 	unit, err := os.ReadFile(h.unitPath)
-	if err != nil || !strings.Contains(string(unit), "ExecStart=/opt/paperboat/bin/pb daemon") {
+	if err != nil || !strings.Contains(string(unit), "ExecStart=/usr/lib/paperboat/pb daemon") {
 		t.Fatalf("unit: %s %v", unit, err)
 	}
 	data, err := os.ReadFile(statedir.InstallFile())
@@ -761,15 +761,15 @@ func TestStopProcessesNeverKillsAReusedPid(t *testing.T) {
 }
 
 // G-59 (release 2026.12.11.0): on GitHub's Linux runner images a folder above /usr/local/bin/pb is writable by
-// others, and the root service ran that file, so pb install refused. The service binary is below root-only folders
-// (/opt/paperboat/bin) on Linux as on macOS, and /usr/local/bin/pb is only the command's link to it.
+// others, and the root service ran that file, so pb install refused. /opt is 777 there too. The service binary is
+// below the distribution's root-only /usr/lib on Linux, and /usr/local/bin/pb is only the command's link to it.
 func TestLinuxServiceBinaryIsNotTheCommandOnPath(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux layout")
 	}
 	h := defaultUnixHost()
-	if h.binary != "/opt/paperboat/bin/pb" || h.link != "/usr/local/bin/pb" {
-		t.Fatalf("service binary %q, command link %q; want /opt/paperboat/bin/pb linked from /usr/local/bin/pb", h.binary, h.link)
+	if h.binary != "/usr/lib/paperboat/pb" || h.link != "/usr/local/bin/pb" {
+		t.Fatalf("service binary %q, command link %q; want /usr/lib/paperboat/pb linked from /usr/local/bin/pb", h.binary, h.link)
 	}
 	if !strings.Contains(string(service.PaperboatdSystemdUnitText()), "ExecStart="+h.binary+" daemon") {
 		t.Fatal("the unit does not run the service binary")
@@ -781,7 +781,7 @@ func TestLinuxServiceBinaryIsNotTheCommandOnPath(t *testing.T) {
 func TestLinuxInstallAllowsACommandFolderOthersCanWrite(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	root := filepath.Dir(filepath.Dir(h.binary))
-	h.binary = filepath.Join(root, "opt", "paperboat", "bin", "pb")
+	h.binary = filepath.Join(root, "usr-lib", "paperboat", "pb")
 	h.link = filepath.Join(root, "usr-local", "bin", "pb")
 	if err := os.MkdirAll(filepath.Dir(h.link), 0o755); err != nil {
 		t.Fatal(err)
@@ -798,7 +798,7 @@ func TestLinuxInstallAllowsACommandFolderOthersCanWrite(t *testing.T) {
 	if err := h.uninstall(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{h.link, filepath.Join(root, "opt", "paperboat")} {
+	for _, path := range []string{h.link, filepath.Dir(h.binary)} {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s left after uninstall: %v", path, err)
 		}
