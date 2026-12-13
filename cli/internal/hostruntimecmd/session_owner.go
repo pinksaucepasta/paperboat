@@ -12,6 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
+// retiredExitGrace is how long a retired owner keeps answering before its process ends.
+const retiredExitGrace = 2 * time.Second
+
 func runIndependentSessions(ctx context.Context, d sessionowner.Descriptor, catalogRoot string, ready func() error, watchdog func() error, interval time.Duration) (resultErr error) {
 	owner, err := hostruntime.NewIndependentSessionOwner(ctx, d, catalogRoot)
 	if err != nil {
@@ -55,6 +58,13 @@ func runIndependentSessions(ctx context.Context, d sessionowner.Descriptor, cata
 				return sessionowner.ErrInvalid
 			}
 			return err
+		case <-owner.Retired():
+			// The retire call that closed this is still being answered: let it finish before the listener closes.
+			select {
+			case <-ctx.Done():
+			case <-time.After(retiredExitGrace):
+			}
+			return nil
 		case <-ticks:
 			if err := watchdog(); err != nil {
 				return err
