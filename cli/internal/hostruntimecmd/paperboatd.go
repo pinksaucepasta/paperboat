@@ -452,7 +452,8 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		return errUnavailableUserMode
 	}
 	name := strings.TrimSpace(args.User)
-	if name == "" || len(name) > 256 || strings.ContainsAny(name, "/\\\x00\n") {
+	// A Windows account is DOMAIN\user: the admin layer allows one backslash, and the account database decides what exists.
+	if name == "" || len(name) > 256 || strings.ContainsAny(name, "/\x00\n") {
 		return paperboatdRefusal("name an account on this computer")
 	}
 	next, err := accountRecord(name, d.current())
