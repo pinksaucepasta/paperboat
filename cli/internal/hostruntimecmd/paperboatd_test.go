@@ -675,3 +675,21 @@ func TestPaperboatdUpdateFrom(t *testing.T) {
 		t.Fatalf("update-from in user mode: %v", err)
 	}
 }
+
+// Windows records are UID -1 on both sides, so only their SIDs tell two accounts apart; Unix records have no SID.
+func TestSameLoginUser(t *testing.T) {
+	for name, tc := range map[string]struct {
+		next, current statedir.Install
+		want          bool
+	}{
+		"unix same uid":      {statedir.Install{UID: 1000}, statedir.Install{UID: 1000}, true},
+		"unix other uid":     {statedir.Install{UID: 1001}, statedir.Install{UID: 1000}, false},
+		"windows same sid":   {statedir.Install{UID: -1, SID: "S-1-5-21-1"}, statedir.Install{UID: -1, SID: "S-1-5-21-1"}, true},
+		"windows other sid":  {statedir.Install{UID: -1, SID: "S-1-5-21-2"}, statedir.Install{UID: -1, SID: "S-1-5-21-1"}, false},
+		"windows no current": {statedir.Install{UID: -1, SID: "S-1-5-21-2"}, statedir.Install{UID: -1}, false},
+	} {
+		if got := sameLoginUser(tc.next, tc.current); got != tc.want {
+			t.Errorf("%s: sameLoginUser = %v, want %v", name, got, tc.want)
+		}
+	}
+}

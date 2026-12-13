@@ -3,9 +3,12 @@
 package hostruntimecmd
 
 import (
+	"errors"
+	"os/user"
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
@@ -35,5 +38,31 @@ func TestWindowsUserDirOpsAreFixed(t *testing.T) {
 	p := &windowsPlatform{executable: `C:\pb.exe`}
 	if _, err := p.RunUserDir(t.Context(), statedir.Install{SID: "S-1-5-21-1-2-3-1001"}, `..\evil`, nil); err == nil {
 		t.Fatal("an unknown user directory operation must be refused")
+	}
+}
+
+// UID is -1 on both sides of a Windows record, so set-user refuses only the account whose SID is already recorded.
+func TestSetUserRefusesOnlySameSID(t *testing.T) {
+	account, err := user.Current()
+	if err != nil {
+		t.Skip(err)
+	}
+	platform := &fakePlatform{root: true}
+	d := testPaperboatd(t, platform)
+	d.writeInstall = func(statedir.Install) error { return nil }
+	d.record = statedir.Install{LoginUser: account.Username, UID: -1, GID: -1, SID: account.Uid, Home: account.HomeDir}
+	err = d.SetUser(t.Context(), adminapi.SetUserArgs{User: account.Username})
+	if !errors.Is(err, errPaperboatdRefused) || !strings.Contains(err.Error(), "already") {
+		t.Fatalf("set-user to the recorded account: %v, want the already-the-login-user refusal", err)
+	}
+	if calls, _, _ := platform.snapshot(); len(calls) != 0 {
+		t.Fatalf("the refused set-user ran %q", calls)
+	}
+	d.record.SID = "S-1-5-21-1-2-3-1001" // another account is recorded: this one is a change
+	if err := d.SetUser(t.Context(), adminapi.SetUserArgs{User: account.Username}); err != nil {
+		t.Fatalf("set-user to another account: %v", err)
+	}
+	if got := d.current().SID; got != account.Uid {
+		t.Fatalf("recorded SID = %s, want %s", got, account.Uid)
 	}
 }

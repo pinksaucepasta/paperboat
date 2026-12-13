@@ -455,7 +455,7 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 	if err != nil {
 		return err
 	}
-	if next.UID == d.current().UID {
+	if sameLoginUser(next, d.current()) {
 		// It would park this account's own state and sign the computer out for nothing.
 		return paperboatdRefusal(name + " is already this computer's login user")
 	}
@@ -494,6 +494,14 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		}
 		return errors.Join(changed, d.platform.StartSessions(ctx, record))
 	})
+}
+
+// sameLoginUser: Windows records have UID -1 on both sides, so they are the same account only by SID; Unix by UID.
+func sameLoginUser(next, current statedir.Install) bool {
+	if next.SID != "" {
+		return next.SID == current.SID
+	}
+	return next.UID == current.UID
 }
 
 // RecipeBind pairs this machine from a recipe; on Windows the answer names the account managed SSH now trusts (the
