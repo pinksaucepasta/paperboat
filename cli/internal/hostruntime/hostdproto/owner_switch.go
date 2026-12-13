@@ -1,7 +1,6 @@
 package hostdproto
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -77,21 +76,6 @@ func answerOwner(r WorkerControlRequest, owner *OwnerSwitch) (Message, func(), e
 	}
 	stopped := owner.Parked
 	return &WorkerControlResponse{Completed: true, OwnerStopped: &stopped}, after, nil
-}
-
-// ControlOwner sends one owner operation and returns whether the answering hostd is parked (stopped by its owner).
-func ControlOwner(ctx context.Context, client WorkerControlClient, operation string) (bool, error) {
-	if !isOwnerOperation(operation) {
-		return false, ErrInvalidFrame
-	}
-	response, err := ControlWorker(ctx, client, WorkerControlRequest{Operation: operation})
-	if err != nil {
-		return false, err
-	}
-	if response.OwnerStopped == nil {
-		return false, ErrInvalidFrame
-	}
-	return *response.OwnerStopped, nil
 }
 
 // GoodbyeFile is hostd's marker for "this machine is going away" (a stop signal: OS shutdown, uninstall, a

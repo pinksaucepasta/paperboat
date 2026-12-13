@@ -162,14 +162,14 @@ func TestLaunchdStartWaitsForThrottledJobToRun(t *testing.T) {
 		"state = spawn scheduled\nactive count = 0\n",
 		"state = running\nactive count = 1\npid = 42\n",
 	}}
-	controller := LaunchdController{Runner: runner, UID: 501, Label: HostdLabel}
-	if err := controller.Start(context.Background(), "/Library/LaunchDaemons/"+HostdLabel+".plist"); err != nil {
+	controller := LaunchdController{Runner: runner, UID: 501, Label: DaemonLabel}
+	if err := controller.Start(context.Background(), "/Library/LaunchDaemons/"+DaemonLabel+".plist"); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
-		"launchctl kickstart system/" + HostdLabel,
-		"launchctl print system/" + HostdLabel,
-		"launchctl print system/" + HostdLabel,
+		"launchctl kickstart system/" + DaemonLabel,
+		"launchctl print system/" + DaemonLabel,
+		"launchctl print system/" + DaemonLabel,
 	}
 	if len(runner.calls) != len(want) {
 		t.Fatalf("calls=%v", runner.calls)
@@ -252,7 +252,7 @@ func TestLaunchdInspectRecognizesKeepAliveProcessProjection(t *testing.T) {
 	pid = 81626
 }`
 	runner := &outputCommandRunner{outputs: []string{output}}
-	status, err := (LaunchdController{Runner: runner, UID: 501, Label: UpdaterLabel}).Inspect(context.Background(), "")
+	status, err := (LaunchdController{Runner: runner, UID: 501, Label: ConfigLabel}).Inspect(context.Background(), "")
 	if err != nil || !status.Registered || !status.Enabled || !status.Running || !status.Ready {
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
@@ -322,7 +322,7 @@ last exit code = 1
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			runner := &outputCommandRunner{outputs: []string{test.output}}
-			status, err := (LaunchdController{Runner: runner, UID: 501, Label: HostdLabel}).Inspect(context.Background(), "")
+			status, err := (LaunchdController{Runner: runner, UID: 501, Label: DaemonLabel}).Inspect(context.Background(), "")
 			if err != nil || status.Ready != test.ready || status.Running != test.ready {
 				t.Fatalf("status=%+v err=%v", status, err)
 			}
@@ -351,7 +351,7 @@ func TestLaunchdRemovalWaitsForTerminatingJobToDisappear(t *testing.T) {
 		t.Run(operation, func(t *testing.T) {
 			// bootout succeeds, but the next print still represents SIGTERMed.
 			runner := &outputCommandRunner{outputs: []string{"", "state = SIGTERMed\npid = 42\n"}, errors: []error{nil, nil, errors.New("launchctl: service not found")}}
-			controller := LaunchdController{Runner: runner, UID: 5391, Label: HostdLabel + ".u5391"}
+			controller := LaunchdController{Runner: runner, UID: 5391, Label: DaemonLabel + ".u5391"}
 			var err error
 			switch operation {
 			case "stop":
@@ -373,7 +373,7 @@ func TestLaunchdRemovalWaitsForTerminatingJobToDisappear(t *testing.T) {
 
 func TestLaunchdRemovalHonorsDeadlineWhileJobRemainsRegistered(t *testing.T) {
 	runner := &outputCommandRunner{}
-	controller := LaunchdController{Runner: runner, UID: 0, Label: HostdLabel}
+	controller := LaunchdController{Runner: runner, UID: 0, Label: DaemonLabel}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	if err := controller.Remove(ctx, ""); !errors.Is(err, context.DeadlineExceeded) {
@@ -391,8 +391,8 @@ func TestSystemdInspectPropagatesUnreachableSystemManagerError(t *testing.T) {
 // Enable bootstraps a RunAtLoad job, which launchd starts; Start must not kill that fresh process.
 func TestLaunchdEnableThenStartDoesNotRestartTheStartedJob(t *testing.T) {
 	runner := &outputCommandRunner{skipDisabledProbe: true, outputs: []string{"", "", "state = running\nactive count = 1\npid = 42\n"}}
-	controller := LaunchdController{Runner: runner, UID: 501, Label: HostdLabel}
-	path := "/Library/LaunchDaemons/" + HostdLabel + ".plist"
+	controller := LaunchdController{Runner: runner, UID: 501, Label: DaemonLabel}
+	path := "/Library/LaunchDaemons/" + DaemonLabel + ".plist"
 	if err := controller.Enable(context.Background(), path); err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestLaunchdEnableThenStartDoesNotRestartTheStartedJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, call := range runner.calls {
-		if strings.Join(call, " ") == "launchctl kickstart -k system/"+HostdLabel {
+		if strings.Join(call, " ") == "launchctl kickstart -k system/"+DaemonLabel {
 			t.Fatalf("Start killed the job launchd just started: calls=%v", runner.calls)
 		}
 	}

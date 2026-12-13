@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -70,12 +71,11 @@ func installService(ctx context.Context, executable string, source installsource
 	if err != nil {
 		return "", err
 	}
-	installed, _ := InheritedInstallServer()
-	if alreadyCurrent(ctx, source, controlURL, installed) {
+	if alreadyCurrent(ctx, source, controlURL, recordedServer()) {
 		return service.PaperboatdBinary, nil // the same build runs and is healthy: nothing changes, nothing restarts
 	}
 	// The caller's PATH (under sudo the secure path, which the children's default covers) for the login user's terminals.
-	request := hostinstall.ServiceRequest{Executable: executable, ControlURL: server, Source: source, Path: os.Getenv("PATH")}
+	request := hostinstall.ServiceRequest{Executable: executable, ControlURL: server, ServerSelected: controlURL != "", Source: source, Path: os.Getenv("PATH")}
 	if err := hostinstall.ValidControlURL(server); err != nil {
 		return "", runtimeFailure("the server address for this computer is not valid; pass --server https://...", err)
 	}
@@ -175,9 +175,28 @@ func runPrivilegedInstall(ctx context.Context, request hostinstall.ServiceReques
 				return refused
 			}
 		}
-		return installFailure("installing the Paperboat service failed; if administrator access was declined, approve it and rerun `pb install`", status, err, stderrReason(reason), runtimeContextFailure(stepCtx))
+		failure := installFailure("installing the Paperboat service failed; if administrator access was declined, approve it and rerun `pb install`", status, err, stderrReason(reason), runtimeContextFailure(stepCtx)).(*CommandFailure)
+		failure.step = privilegedFailedStep(reason.String()) // a --json reader sees only stdout, so the step rides in the error
+		return failure
 	}
 	return nil
+}
+
+// privilegedFailedStep is what the privileged child said failed: its last "pb: cause:" line, else its last "pb:" line.
+func privilegedFailedStep(stderr string) string {
+	step, cause := "", ""
+	for _, line := range strings.Split(stderr, "\n") {
+		if text, ok := strings.CutPrefix(strings.TrimSpace(line), "pb: "); ok {
+			step = text
+			if text, ok := strings.CutPrefix(text, "cause: "); ok {
+				cause = text
+			}
+		}
+	}
+	if cause != "" {
+		return cause
+	}
+	return step
 }
 
 // privilegedInstallCommand runs pb's privileged step through sudo (or directly as root) with a fixed minimal

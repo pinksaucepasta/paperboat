@@ -26,7 +26,6 @@ import (
 // public TCP allocation will supply their own persisted lifecycle fields.
 type SQLIngressSource struct {
 	DB    *db.DB
-	Clock wire.Clock
 	Quota accountingauthority.QuotaChecker
 	// Throttled, when set, receives each admitted public route whose workspace used its fair-use
 	// bandwidth: the route stays in the projection and the edge slows it (never an authority).
@@ -202,9 +201,6 @@ func (s SQLIngressSource) project(ctx context.Context, nodeID, epoch, audience, 
 		return nil, wire.ErrInvalidInput
 	}
 	now := time.Now().UTC()
-	if s.Clock != nil {
-		now = s.Clock.Now().UTC()
-	}
 	out, err := s.scanIngressRows(ctx, now, engineTunnelIngressSQL, now, nodeID, epoch, audience, routeID, hostname)
 	if err != nil {
 		return nil, err

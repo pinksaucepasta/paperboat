@@ -152,7 +152,7 @@ func DefaultConfig(runner Runner) Config {
 		Platform: runtime.GOOS, Architecture: runtime.GOARCH,
 		InstallRoot: filepath.Join(programFiles, "OpenSSH"),
 		StateRoot:   filepath.Join(programData, "Paperboat", "ssh"), ApprovedVersion: ApprovedVersion,
-		ExpectedPublisher: compatibility.ExpectedPublisher, OwnerSID: platformOwnerSID(), ServiceSID: platformServiceSID(), ServiceName: ServiceName, Port: 38222, Runner: runner,
+		ExpectedPublisher: compatibility.ExpectedPublisher, OwnerSID: platformOwnerSID(), ServiceSID: ServiceSID(ServiceName), ServiceName: ServiceName, Port: 38222, Runner: runner,
 		InstallRecordPath: filepath.Join(programData, "Paperboat", InstallRecordName),
 	}
 }
@@ -328,12 +328,4 @@ func supportedWingetVersion(value string) bool {
 		return false
 	}
 	return major > 1 || major == 1 && minor >= 7
-}
-
-func boundedOutput(value []byte) string {
-	value = bytes.TrimSpace(value)
-	if len(value) > 2048 {
-		value = value[:2048]
-	}
-	return string(value)
 }

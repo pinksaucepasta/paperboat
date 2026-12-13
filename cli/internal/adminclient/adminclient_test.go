@@ -108,6 +108,11 @@ func TestCommandQuoting(t *testing.T) {
 	if got != `sudo -- '/opt/my pb/pb' set --user 'o'\''neil'` {
 		t.Fatalf("unix: %s", got)
 	}
+	// CommandLineToArgvW: backslashes double only before a quote and before the closing quote.
+	got = Command("windows", `C:\pb\pb.exe`, []string{`a\"b`, `C:\My Dir\`, ""})
+	if want := `C:\pb\pb.exe "a\\\"b" "C:\My Dir\\" ""`; !strings.HasPrefix(got, want+" (") {
+		t.Fatalf("windows: %s, want %s", got, want)
+	}
 }
 
 func TestPrintedCommandHidesARecipeToken(t *testing.T) {

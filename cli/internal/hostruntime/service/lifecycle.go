@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"time"
 )
 
@@ -25,8 +24,6 @@ func RollbackIncomplete(err error) error {
 	}
 	return fmt.Errorf("%w: %w", ErrLifecycleRollbackIncomplete, err)
 }
-
-const maxNativeServiceDefinitionSize = 128 << 10
 
 // nativeServiceOperationTimeout matches systemd's DefaultTimeoutStartSec (90 s).
 // At 30 s, systemctl was killed while the test host update service was still
@@ -58,22 +55,4 @@ type NativeLifecycleController interface {
 	Disable(context.Context, string) error
 	Start(context.Context, string) error
 	Stop(context.Context, string) error
-}
-
-func readNativeDefinition(path string) ([]byte, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() <= 0 || info.Size() > maxNativeServiceDefinitionSize {
-		return nil, ErrLifecycleInvalid
-	}
-	definition, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	if len(definition) == 0 || len(definition) > maxNativeServiceDefinitionSize {
-		return nil, ErrLifecycleInvalid
-	}
-	return definition, nil
 }

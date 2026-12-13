@@ -72,13 +72,14 @@ var (
 	errEnvironmentEndpointPending = errors.New("environment endpoint enrollment is pending")
 )
 
+// hostRenewalTopics wake the host engine's signed-network renewal: peer_network alone, which a machine entering or
+// leaving the mesh moves too (migration 373). Inventory (renames, capabilities, leases anywhere in the account) once
+// woke every endpoint of an 89-machine account about every 36 s (FIX-PERF-SERVER, 2026-11-16).
+var hostRenewalTopics = []machineevents.Topic{machineevents.TopicPeerNetwork}
+
 type productionClock struct{}
 
 func (productionClock) Now() time.Time { return serverclock.Now().UTC() }
-
-func NewProductionHost(ctx context.Context, version string, environ func(string) string) (*Host, error) {
-	return newProductionHost(ctx, version, environ)
-}
 
 func newProductionHost(ctx context.Context, version string, environ func(string) string, ownerDependencies ...HostDependencies) (*Host, error) {
 	if environ == nil {
@@ -232,11 +233,6 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	revocationRefresh.events = machineEvents.Subscribe(machineevents.TopicMachineAccess)
 	reachable := machineEvents.Recovered()
 	authorizationRefresh := serviceGroup{machineEvents, newDaemonEventForwarder(machineEvents, machineID, pushDaemonEvents), &jwksRefreshService{cache: cache}, revocationRefresh}
-	if len(ownerDependencies) != 0 && ownerDependencies[0].CarrierEvents != nil {
-		forwarder := newCarrierEventForwarder(machineEvents, ownerDependencies[0].CarrierEvents)
-		reachable = forwarder.recovered
-		authorizationRefresh = append(authorizationRefresh, forwarder)
-	}
 	if nativeDispatch == nil {
 		authorizationRefresh = append(authorizationRefresh, newPeerEnrollmentRuntimeService(peerEnrollment, 2*time.Second))
 	}
@@ -449,7 +445,6 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		dependencies.Sessions = ownerDependencies[0].Sessions
 		dependencies.Executions = ownerDependencies[0].Executions
 		dependencies.ReuseAgentToken = true
-		dependencies.ReconcileCarrierSSH = ownerDependencies[0].ReconcileCarrierSSH
 	}
 	result, err := NewHost(ctx, HostConfig{Runtime: runtimeConfig, ListenAddress: listen, WorkspaceRoot: workspaceRoot, ShellPath: agentShell, AgentEnvironment: agentEnvironment, EnvironmentID: identity.EnvironmentID, MachineID: machineID, InboxPath: inboxPath, ShutdownTimeout: shutdownTimeout, RecoveryExitSignal: recoveryExitSignal, FileTransferPolicy: transferPolicy}, dependencies)
 	if err == nil {
@@ -1034,16 +1029,6 @@ func valueOrRuntime(value, fallback string) string {
 	return strings.TrimSpace(value)
 }
 
-func durationRuntime(value string, fallback time.Duration) time.Duration {
-	if value == "" {
-		return fallback
-	}
-	parsed, err := time.ParseDuration(value + "s")
-	if err != nil || parsed <= 0 {
-		return fallback
-	}
-	return parsed
-}
 func safeProductionEnvironmentName(value string) bool {
 	if value == "" {
 		return false

@@ -35,8 +35,8 @@ type featureHost interface {
 	ResumeAccepting(context.Context) error
 }
 
-var newProductionFeatureHost = func(ctx context.Context, version string, environ func(string) string, sessions session.Service, executions execprocess.Service, dispatch *server.NativeDispatchConfig, reconcileSSH func(context.Context, bool) error, workerEpoch uint64, carrierEvents func(context.Context, bool, bool) error) (featureHost, error) {
-	return hostruntime.NewProductionFeatureHost(ctx, version, environ, sessions, executions, dispatch, reconcileSSH, workerEpoch, carrierEvents)
+var newProductionFeatureHost = func(ctx context.Context, version string, environ func(string) string, sessions session.Service, executions execprocess.Service, dispatch *server.NativeDispatchConfig, workerEpoch uint64) (featureHost, error) {
+	return hostruntime.NewProductionFeatureHost(ctx, version, environ, sessions, executions, dispatch, workerEpoch)
 }
 
 type activeFeature struct {
@@ -81,7 +81,7 @@ func newWorkerFeature(ctx context.Context, endpoint string, token []byte, worker
 	}
 	// The worker holds the machine's one connection itself (one-service design): no separate carrier process, no
 	// dispatch to one, no carrier generations.
-	host, err := newProductionFeatureHost(ctx, version, os.Getenv, sessions, executions, nil, nil, epoch, nil)
+	host, err := newProductionFeatureHost(ctx, version, os.Getenv, sessions, executions, nil, epoch)
 	if err != nil {
 		return nil, err
 	}

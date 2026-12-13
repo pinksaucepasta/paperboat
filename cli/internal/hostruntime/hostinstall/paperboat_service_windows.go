@@ -640,7 +640,6 @@ func windowsSSHDConfig(userSID string) windowsopenssh.Config {
 	config.OwnerSID = userSID
 	config.ServiceExecutable = installedBinaryPath()
 	config.ServiceName = sshdServiceName
-	config.ServiceSID = windowsopenssh.ServiceSID(config.ServiceName)
 	config.StateRoot = filepath.Join(statedir.Base(), "ssh")
 	return config
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -550,8 +551,6 @@ func TestExecutePreservesOperationFailureCode(t *testing.T) {
 		{"signed-owner-pending", &RemoteError{Code: "activation_pending", Message: "wait for the approved update owner"}, "activation_pending", "elevated Windows operation failed (activation_pending): wait for the approved update owner"},
 		{"joined-signed-owner-io", errors.Join(&RemoteError{Code: "activation_pending", Message: "wait for the approved update owner"}, errors.New("independent IO")), operationFailed, "elevated Windows operation failed (activation_pending): wait for the approved update owner independent IO"},
 		{"verification", &RemoteError{Code: "update_verification_failed", Message: "invalid proof"}, "update_verification_failed", "elevated Windows operation failed (update_verification_failed): invalid proof"},
-		{"live-legacy", &RemoteError{Code: "legacy_carrier_running", Message: "finish active sessions before stopping"}, "legacy_carrier_running", "elevated Windows operation failed (legacy_carrier_running): finish active sessions before stopping"},
-		{"joined-legacy-io", errors.Join(&RemoteError{Code: "legacy_carrier_running", Message: "finish active sessions before stopping"}, errors.New("independent IO")), operationFailed, "elevated Windows operation failed (legacy_carrier_running): finish active sessions before stopping independent IO"},
 		{"joined-verification-io", errors.Join(&RemoteError{Code: "update_verification_failed", Message: "invalid proof"}, errors.New("independent IO")), operationFailed, "elevated Windows operation failed (update_verification_failed): invalid proof independent IO"},
 		{"unknown-code", &RemoteError{Code: "unrecognized", Message: "operation failed"}, operationFailed, "elevated Windows operation failed (unrecognized): operation failed"},
 		{"joined-busy-io", errors.Join(&RemoteError{Code: "maintenance_busy", Message: "protected work remains"}, errors.New("independent I/O failure")), operationFailed, "elevated Windows operation failed (maintenance_busy): protected work remains independent I/O failure"},
@@ -762,5 +761,20 @@ func TestSuppressProgressSilencesAndRestoresBridgeReports(t *testing.T) {
 	bridgeProgress(time.Second)
 	if reports != 1 {
 		t.Fatalf("reports after restore = %d, want 1", reports)
+	}
+}
+
+func TestQuoteArgumentRoundTripsThroughCommandLineToArgv(t *testing.T) {
+	args := []string{`C:\pb\pb.exe`, `a\"b`, `C:\My Dir\`, "", `x\\y z`, `"`, `tab	here`}
+	quoted := make([]string, len(args))
+	for i, arg := range args {
+		quoted[i] = QuoteArgument(arg)
+	}
+	got, err := windows.DecomposeCommandLine(strings.Join(quoted, " "))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, args) {
+		t.Fatalf("parsed %q, want %q", got, args)
 	}
 }

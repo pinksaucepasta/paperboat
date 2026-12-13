@@ -21,7 +21,6 @@ const (
 	commandRejectMissingServer
 	commandRejectNoninteractiveHome
 	commandRejectUpdateVerification
-	commandRejectLegacyCarrierRunning
 	commandRejectActivationPending
 	commandRejectInboxDeclined
 	commandRejectPreviewExpired
@@ -131,8 +130,6 @@ func (e commandRejection) Error() string {
 		return "close the terminal session before deleting its record."
 	case commandRejectMissingServer:
 		return "Paperboat server is not configured; set server_url or use --server."
-	case commandRejectLegacyCarrierRunning:
-		return hostinstall.ErrLegacyCarrierRunning.Error()
 	case commandRejectUpdateVerification:
 		return "The official update could not be verified; the installed version is unchanged. Download a fresh official update bundle and retry. Force cannot bypass verification."
 	case commandRejectActivationPending:

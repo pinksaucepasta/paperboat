@@ -241,7 +241,7 @@ func TestNativeDispatchKeepsAdmissionDuringWorkerMaintenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = controller.PrepareMaintenance(ctx, false, nil); err != nil {
+	if _, err = controller.PrepareMaintenanceWithDrain(ctx, false, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err = client.Authorize(ctx, h)
@@ -254,7 +254,7 @@ func TestNativeDispatchKeepsAdmissionDuringWorkerMaintenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The owner can enter maintenance after authorization but before the stream opens.
-	if _, err = controller.PrepareMaintenance(ctx, false, nil); err != nil {
+	if _, err = controller.PrepareMaintenanceWithDrain(ctx, false, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	type result struct {

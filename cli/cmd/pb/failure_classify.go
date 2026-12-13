@@ -193,10 +193,6 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 			set(commandRejected, commandRejection{reason: commandRejectActivationPending})
 			continue
 		}
-		if current == hostinstall.ErrLegacyCarrierRunning {
-			set(commandRejected, commandRejection{reason: commandRejectLegacyCarrierRunning})
-			continue
-		}
 		if current == hostinstall.ErrUpdateVerificationFailed {
 			set(commandRejected, commandRejection{reason: commandRejectUpdateVerification})
 			continue
@@ -522,9 +518,6 @@ func soleCommandOwner(err error) error {
 		}
 		if signedActivationPending(err) {
 			return commandRejection{reason: commandRejectActivationPending}
-		}
-		if err == hostinstall.ErrLegacyCarrierRunning {
-			return commandRejection{reason: commandRejectLegacyCarrierRunning}
 		}
 		if err == hostinstall.ErrUpdateVerificationFailed {
 			return commandRejection{reason: commandRejectUpdateVerification}

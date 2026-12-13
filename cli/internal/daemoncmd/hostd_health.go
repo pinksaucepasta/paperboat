@@ -25,9 +25,6 @@ type HostdHealth struct {
 	Version string `json:"version"`
 }
 
-// Down reports an expected host service that does not serve.
-func (h HostdHealth) Down() bool { return h.Installed && !h.Answering }
-
 // hostdTarget is how the host service is reached.
 type hostdTarget struct {
 	installed func() bool

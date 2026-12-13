@@ -27,7 +27,7 @@ func (r *trk35StubbornReplacer) Replace(ctx context.Context, request Replacement
 		r.canceled = ctx.Err() != nil
 		r.mu.Unlock()
 	}
-	return readyResult(identity(), request.NetworkGeneration, request.NetworkGeneration), nil
+	return readyResult(identity(), request.NetworkGeneration), nil
 }
 
 func TestTRK35ControllerCoalescesDNSRouteStormAndFencesStaleCompletion(t *testing.T) {

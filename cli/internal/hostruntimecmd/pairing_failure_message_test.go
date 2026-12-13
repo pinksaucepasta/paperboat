@@ -94,8 +94,8 @@ func TestPrivilegedInstallStepPrintsUnclassifiedCause(t *testing.T) {
 		t.Fatalf("privileged step output=%q", out.String())
 	}
 	out.Reset()
-	finishRuntimeCommand(t.Context(), "doctor", &out, errors.New("private doctor detail"), 1)
-	if strings.Contains(out.String(), "private doctor detail") {
+	finishRuntimeCommand(t.Context(), "activate", &out, errors.New("private activate detail"), 1)
+	if strings.Contains(out.String(), "private activate detail") {
 		t.Fatalf("non-service command exposed its cause: %q", out.String())
 	}
 }

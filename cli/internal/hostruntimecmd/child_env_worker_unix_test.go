@@ -4,6 +4,7 @@ package hostruntimecmd
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -17,11 +18,17 @@ import (
 	"time"
 
 	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
+
+type childEnvSessions struct{ session.Service }
+
+type childEnvExecutions struct{ execprocess.Service }
 
 // The runtime worker inherits the host child's environment, which is exactly paperboatd's childEnvironment (runHostChild
 // adds nothing the worker reads). The worker's production host must build from it alone: the container e2e restarted
@@ -71,23 +78,34 @@ func TestWorkerBuildsFromTheChildEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	// No registration yet: the worker got past the machine id and stops at the registration.
-	if _, err := hostruntime.NewProductionHost(context.Background(), "test", environ); !errors.Is(err, hostruntime.ErrProductionInvalid) || !errors.Is(err, os.ErrNotExist) {
+	if _, err := hostruntime.NewProductionFeatureHost(context.Background(), "test", environ, childEnvSessions{}, childEnvExecutions{}, nil, 0); !errors.Is(err, hostruntime.ErrProductionInvalid) || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("from the child environment: %v, want the missing registration", err)
 	}
 	if err := store.SaveRegistration(runtimeidentity.Registration{AccountID: "acct_1", ServerURL: record.ControlURL, MachineID: "machine_2", EnvironmentID: "env_1",
 		PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := hostruntime.NewProductionHost(context.Background(), "test", environ); !errors.Is(err, hostruntime.ErrProductionInvalid) || errors.Is(err, os.ErrNotExist) {
+	if _, err := hostruntime.NewProductionFeatureHost(context.Background(), "test", environ, childEnvSessions{}, childEnvExecutions{}, nil, 0); !errors.Is(err, hostruntime.ErrProductionInvalid) || errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a registration of another machine: %v, want refused", err)
 	}
 	if err := store.SaveRegistration(runtimeidentity.Registration{AccountID: "acct_1", ServerURL: record.ControlURL, MachineID: "machine_1", EnvironmentID: "env_1",
 		PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
+	// The feature worker reuses the agent token the host child wrote for it.
+	if err := os.MkdirAll(filepath.Join(config.StateRoot, "agent"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rawToken := make([]byte, 32)
+	if _, err := rand.Read(rawToken); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(config.StateRoot, "agent", "token"), []byte(base64.RawURLEncoding.EncodeToString(rawToken)), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	host, err := hostruntime.NewProductionHost(ctx, "test", environ)
+	host, err := hostruntime.NewProductionFeatureHost(ctx, "test", environ, childEnvSessions{}, childEnvExecutions{}, nil, 0)
 	if err != nil {
 		t.Fatalf("the worker did not build from the child environment: %v", err)
 	}

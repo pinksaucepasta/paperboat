@@ -4,9 +4,7 @@ package localdaemon
 
 import (
 	"context"
-	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/endpointbinary"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"os"
@@ -26,8 +24,6 @@ type serviceConfig struct {
 	Root        string
 	Home        string
 	Executable  string
-	ConfigPath  string
-	ServerURL   string
 	Username    string
 	Group       string
 	UID         int
@@ -88,55 +84,6 @@ var daemonServiceDisabled = func(ctx context.Context) bool {
 	return ok && launchd.Disabled(ctx)
 }
 
-// RemoveSystemService stops the system daemon and frees its addresses; the privileged uninstall step that follows
-// removes the units. The stop comes first because a running daemon still holds its socket.
-func RemoveSystemService(ctx context.Context, executable string) error {
-	if err := stopSystemDaemon(ctx, executable); err != nil {
-		return err
-	}
-	return cleanupDaemonAddresses(ctx)
-}
-
-// stopSystemDaemon stops the loaded unit, running or waiting for a restart; replaced in tests, as is the cleanup.
-var stopSystemDaemon = func(ctx context.Context, executable string) error {
-	controller, path, err := currentUserLifecycle(executable)
-	if err != nil {
-		return err
-	}
-	return stopLoadedService(ctx, controller, path)
-}
-
-var cleanupDaemonAddresses = daemonrpc.CleanupUnusedAddresses
-
-func stopLoadedService(ctx context.Context, controller hostservice.NativeLifecycleController, path string) error {
-	state, err := controller.Inspect(ctx, path)
-	if err != nil || !state.Registered {
-		return err
-	}
-	return controller.Stop(ctx, path)
-}
-
-// removeService also removes the config sync service `pb config` installs beside the daemon: it
-// belongs to the same enrollment, and left behind it crash-looped on the missing registration after
-// pb uninstall or pb reset (macOS, 2026-11-04).
-func removeService(ctx context.Context, config serviceConfig) error {
-	definition, err := serviceDefinition(config)
-	if err != nil {
-		return err
-	}
-	if err := hostservice.Remove(ctx, definition); err != nil {
-		return err
-	}
-	definition.Kind = hostservice.ConfigKind
-	if config.Platform == "darwin" {
-		definition.Controller = hostservice.LaunchdController{Runner: config.Runner, UID: config.UID, Label: hostservice.ConfigLabel}
-	} else {
-		definition.Controller = daemonController(config.Runner, hostservice.ConfigUnit,
-			daemonDeclarationPath(config.Platform, config.Home, hostservice.ConfigUnit))
-	}
-	return hostservice.Remove(ctx, definition)
-}
-
 func currentUserServiceConfig(executable string) (serviceConfig, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -184,42 +131,11 @@ func currentUserServiceConfig(executable string) (serviceConfig, error) {
 	}, nil
 }
 
-func installService(ctx context.Context, config serviceConfig) error {
-	if ctx == nil || !filepath.IsAbs(config.Home) || !filepath.IsAbs(config.Executable) || config.Username == "" || config.Group == "" || config.UID < 0 || config.Runner == nil || config.ConfigPath != "" && !filepath.IsAbs(config.ConfigPath) {
-		return ErrInvalidInventoryConfig
-	}
-	if err := refuseOtherProfile(config); err != nil {
-		return err
-	}
-	installer, err := newServiceInstaller(config)
-	if err != nil {
-		return err
-	}
-	if err := installer.Install(ctx); err != nil {
-		return errors.Join(errors.New("install Paperboat local daemon service"), err)
-	}
-	return nil
-}
-
-func newServiceInstaller(config serviceConfig) (*hostservice.Installer, error) {
-	definition, err := serviceDefinition(config)
-	if err != nil {
-		return nil, err
-	}
-	return hostservice.New(definition)
-}
-
 func serviceDefinition(config serviceConfig) (hostservice.Config, error) {
-	if !filepath.IsAbs(config.Home) || !filepath.IsAbs(config.Executable) || config.Username == "" || config.Group == "" || config.UID < 0 || config.Runner == nil || config.ConfigPath != "" && !filepath.IsAbs(config.ConfigPath) {
+	if !filepath.IsAbs(config.Home) || !filepath.IsAbs(config.Executable) || config.Username == "" || config.Group == "" || config.UID < 0 || config.Runner == nil {
 		return hostservice.Config{}, ErrInvalidInventoryConfig
 	}
 	arguments := []string{"daemon"}
-	if config.ConfigPath != "" {
-		arguments = append(arguments, "--config", filepath.Clean(config.ConfigPath))
-	}
-	if strings.TrimSpace(config.ServerURL) != "" {
-		arguments = append(arguments, "--server", strings.TrimSpace(config.ServerURL))
-	}
 	var controller hostservice.Controller
 	switch config.Platform {
 	case "darwin":

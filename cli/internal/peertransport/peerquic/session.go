@@ -383,22 +383,6 @@ func (s *Session) ClosingPeriod() time.Duration {
 	return closingPeriod(s.Connection)
 }
 
-func (s *Session) PTOCount() uint32 {
-	if s == nil || s.pto == nil {
-		return 0
-	}
-	return s.pto.total.Load()
-}
-
-// PTOChanged reports RFC 9002 probe-timeout progress without polling. The
-// notification is edge-triggered; PTOCount is the authoritative total.
-func (s *Session) PTOChanged() <-chan struct{} {
-	if s == nil || s.pto == nil {
-		return nil
-	}
-	return s.pto.changed
-}
-
 // AwaitConfirmation returns once the server has confirmed a dialed handshake (HANDSHAKE_DONE, RFC 9001 section 4.1.2),
 // which every server sends (or other proof, see recordPacket), or the connection has ended some other way. A client's own handshake completes before the
 // server has its Finished: a server that never gets it drops the connection at its accept bound without the client
@@ -437,13 +421,12 @@ type ptoTrace struct {
 	id          string
 	current     atomic.Uint32
 	total       atomic.Uint32
-	changed     chan struct{}
 	confirmed   chan struct{} // closed once the server has proved it finished the handshake
 	confirmOnce sync.Once
 }
 
 func newPTOTrace() *ptoTrace {
-	return &ptoTrace{id: rand.Text(), changed: make(chan struct{}, 1), confirmed: make(chan struct{})}
+	return &ptoTrace{id: rand.Text(), confirmed: make(chan struct{})}
 }
 
 func (*ptoTrace) SupportsSchemas(schema string) bool { return schema == qlog.EventSchema }
@@ -468,12 +451,6 @@ func (r *ptoRecorder) RecordEvent(event qlogwriter.Event) {
 	previous := r.current.Swap(updated.PTOCount)
 	if updated.PTOCount > previous {
 		r.total.Add(updated.PTOCount - previous)
-		if r.changed != nil {
-			select {
-			case r.changed <- struct{}{}:
-			default:
-			}
-		}
 	}
 }
 

@@ -6,8 +6,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
-	"strings"
 	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/endpointbinary"
@@ -53,26 +51,9 @@ func darwinServiceInstalled(path, executable string, uid int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if declaration.Label != hostservice.DaemonLabel || declaration.Program != "" || len(declaration.Arguments) < 2 || declaration.Arguments[0] != expected || declaration.Arguments[1] != "daemon" {
+	// The one service's plist runs exactly `pb daemon` (service.PaperboatdLaunchdPlistText).
+	if declaration.Label != hostservice.DaemonLabel || declaration.Program != "" || len(declaration.Arguments) != 2 || declaration.Arguments[0] != expected || declaration.Arguments[1] != "daemon" {
 		return false, hostservice.ErrInvalidDefinition
-	}
-	for i := 2; i < len(declaration.Arguments); i += 2 {
-		if i+1 >= len(declaration.Arguments) {
-			return false, hostservice.ErrInvalidDefinition
-		}
-		value := declaration.Arguments[i+1]
-		switch declaration.Arguments[i] {
-		case "--config":
-			if !filepath.IsAbs(value) || filepath.Clean(value) != value {
-				return false, hostservice.ErrInvalidDefinition
-			}
-		case "--server":
-			if strings.TrimSpace(value) == "" || strings.ContainsAny(value, "\x00\r\n") {
-				return false, hostservice.ErrInvalidDefinition
-			}
-		default:
-			return false, hostservice.ErrInvalidDefinition
-		}
 	}
 	return true, nil
 }

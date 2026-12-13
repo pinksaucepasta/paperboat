@@ -77,8 +77,6 @@ type covR2WorkerFactoryCapture struct {
 	hasSessions   bool
 	hasExecutions bool
 	dispatchNil   bool
-	reconcileNil  bool
-	carrierNil    bool
 	epoch         uint64
 	environNil    bool
 }
@@ -87,14 +85,12 @@ func covR2WorkerInstallFeatureHostFactory(t *testing.T, host featureHost, factor
 	t.Helper()
 	capture := &covR2WorkerFactoryCapture{}
 	previous := newProductionFeatureHost
-	newProductionFeatureHost = func(_ context.Context, version string, environ func(string) string, sessions session.Service, executions execprocess.Service, dispatch *server.NativeDispatchConfig, reconcileSSH func(context.Context, bool) error, workerEpoch uint64, carrierEvents func(context.Context, bool, bool) error) (featureHost, error) {
+	newProductionFeatureHost = func(_ context.Context, version string, environ func(string) string, sessions session.Service, executions execprocess.Service, dispatch *server.NativeDispatchConfig, workerEpoch uint64) (featureHost, error) {
 		capture.calls++
 		capture.version = version
 		capture.hasSessions = sessions != nil
 		capture.hasExecutions = executions != nil
 		capture.dispatchNil = dispatch == nil
-		capture.reconcileNil = reconcileSSH == nil
-		capture.carrierNil = carrierEvents == nil
 		capture.epoch = workerEpoch
 		capture.environNil = environ == nil
 		if factoryErr != nil {
@@ -237,7 +233,7 @@ func TestCovR2WorkerNewWorkerFeatureBindFailureRollsBack(t *testing.T) {
 	if !bytes.Equal(host.bindToken, token) {
 		t.Fatalf("bind token = %q, want the worker capability token", host.bindToken)
 	}
-	if capture.calls != 1 || !capture.hasSessions || !capture.hasExecutions || !capture.dispatchNil || !capture.reconcileNil || !capture.carrierNil || capture.environNil || capture.epoch != 7 || capture.version != "test-version" {
+	if capture.calls != 1 || !capture.hasSessions || !capture.hasExecutions || !capture.dispatchNil || capture.environNil || capture.epoch != 7 || capture.version != "test-version" {
 		t.Fatalf("factory capture = %+v, want one call with bridge sessions/executions, epoch 7 and the worker version", capture)
 	}
 	if bridge.healthCalls.Load() == 0 {

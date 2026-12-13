@@ -20,8 +20,13 @@ type Layout struct {
 	BinaryStaged   string
 
 	UpdateStateRoot string
-	HostdSocket     string
 	UpdaterSocket   string
+}
+
+// DaemonLogPath is where launchd writes the macOS daemon's output: the user's Library/Logs (Console.app
+// lists it); /var/log is root's. The daemon keeps it bounded itself (localdaemon.KeepDaemonLogBounded).
+func DaemonLogPath(home string) string {
+	return path.Join(home, "Library", "Logs", "Paperboat", "paperboatd.log") // a macOS path on any build host
 }
 
 // darwinRunRoot holds the daemons' socket directories on macOS. It is not /var/run: boot clears that, launchd cannot
@@ -32,24 +37,21 @@ const darwinRunRoot = "/Library/Application Support/Paperboat/run"
 // DefaultLayout returns the fixed, supported native host layout. Windows uses
 // a named pipe rather than pretending a filesystem socket is secure there.
 func DefaultLayout(platform string) (Layout, error) {
-	var installRoot, updateStateRoot, socketRoot, updaterSocketRoot string
+	var installRoot, updateStateRoot, updaterSocketRoot string
 	switch platform {
 	case "linux":
 		installRoot = "/usr/local/libexec/paperboat"
 		updateStateRoot = "/var/lib/paperboat-updated"
-		socketRoot = "/run/paperboat-hostd"
 		updaterSocketRoot = "/run/paperboat-updated"
 	case "darwin":
 		installRoot = "/Library/PrivilegedHelperTools/Paperboat"
 		updateStateRoot = "/Library/Application Support/Paperboat/updated"
-		// Not /var/run: boot clears it, and hostd runs as the enrolled account, which cannot recreate its
-		// socket directory there (root:daemon 0775). The installer creates this parent once, as root.
-		socketRoot = darwinRunRoot + "/paperboat-hostd"
+		// Not /var/run: boot clears it, and the enrolled account cannot recreate a socket
+		// directory there. The installer creates this parent once, as root.
 		updaterSocketRoot = darwinRunRoot + "/paperboat-updated"
 	case "windows":
 		installRoot = `C:\Program Files\Paperboat`
 		updateStateRoot = `C:\ProgramData\Paperboat\updated`
-		socketRoot = `\\.\pipe\Paperboat`
 		updaterSocketRoot = updateStateRoot
 	default:
 		return Layout{}, ErrUnsupportedPlatform
@@ -69,14 +71,12 @@ func DefaultLayout(platform string) (Layout, error) {
 		BinaryStaged:   join(releasesRoot, "pb.staged"),
 
 		UpdateStateRoot: updateStateRoot,
-		HostdSocket:     join(socketRoot, "hostd.sock"),
 		UpdaterSocket:   join(updaterSocketRoot, "control.sock"),
 	}
 	if platform == "windows" {
 		layout.Binary += ".exe"
 		layout.BinaryRollback += ".exe"
 		layout.BinaryStaged += ".exe"
-		layout.HostdSocket = `\\.\pipe\PaperboatHostd`
 		layout.UpdaterSocket = `\\.\pipe\PaperboatUpdatedControl`
 	}
 	if err := layout.Validate(); err != nil {
@@ -91,14 +91,11 @@ func (l Layout) Validate() error {
 	}
 	for _, path := range []string{
 		l.InstallRoot, l.ReleasesRoot, l.Binary, l.BinaryRollback, l.BinaryStaged,
-		l.UpdateStateRoot, l.HostdSocket, l.UpdaterSocket,
+		l.UpdateStateRoot, l.UpdaterSocket,
 	} {
 		if !absoluteForPlatform(l.Platform, path) {
 			return ErrInvalidDefinition
 		}
-	}
-	if l.Platform != "windows" && (path.Dir(l.HostdSocket) == l.UpdateStateRoot || path.Dir(l.HostdSocket) == l.ReleasesRoot) {
-		return ErrInvalidDefinition
 	}
 	for _, path := range []string{l.BinaryRollback, l.BinaryStaged} {
 		if !withinForPlatform(l.Platform, l.ReleasesRoot, path) {
@@ -156,20 +153,4 @@ func withinForPlatform(platform, root, value string) bool {
 
 func pathpkgIsCleanAbsolute(value string) bool {
 	return path.IsAbs(value) && path.Clean(value) == value
-}
-
-// windowsServiceLabels are what the Services app and system dialogs show for a service. The service
-// name (the SCM key) stays PaperboatXxx; people see "Paperboat (<role>)".
-func windowsServiceLabels(kind string) (displayName, description string) {
-	switch kind {
-	case HostdKind:
-		return "Paperboat (supervisor)", "Paperboat stable host supervisor"
-	case CarrierKind:
-		return "Paperboat (carrier)", "Paperboat independent native carrier"
-	case UpdaterKind:
-		return "Paperboat (updater)", "Paperboat signed update service"
-	case DaemonKind:
-		return "Paperboat (daemon)", "Paperboat local daemon"
-	}
-	return "Paperboat (runtime)", "Paperboat host runtime"
 }

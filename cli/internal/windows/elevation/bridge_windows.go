@@ -136,7 +136,7 @@ func LaunchDetached(ctx context.Context, executable string, arguments []string) 
 	defer windows.CloseHandle(handle)
 	quoted := make([]string, len(arguments))
 	for index, argument := range arguments {
-		quoted[index] = quoteWindowsArgument(argument)
+		quoted[index] = QuoteArgument(argument)
 	}
 	launcher := shellExecuteExForRun
 	if isCurrentProcessElevatedForRun() {
@@ -447,7 +447,7 @@ func Execute(ctx context.Context, requestPath, resultPath, cancelPath string, ha
 		if message := RuntimeStepFailureMessage(operationErr); message != "" && errors.As(operationErr, &named) {
 			result.ErrorCode, result.ErrorMessage = named.ElevationFailureCode(), sanitizeMessage(message, 2048)
 		}
-		if typed, ok := operationErr.(*RemoteError); ok && (typed.Code == "maintenance_busy" || typed.Code == "activation_pending" || typed.Code == "update_verification_failed" || typed.Code == "legacy_carrier_running" || typed.Code == "rollback_incomplete") {
+		if typed, ok := operationErr.(*RemoteError); ok && (typed.Code == "maintenance_busy" || typed.Code == "activation_pending" || typed.Code == "update_verification_failed" || typed.Code == "rollback_incomplete") {
 			result.ErrorCode = typed.Code
 		}
 	}
@@ -798,14 +798,6 @@ const administratorsSID = "S-1-5-32-544"
 
 func bridgeOwnerAllowed(fileOwner, requestOwner, self string) bool {
 	return strings.EqualFold(fileOwner, requestOwner) || (strings.EqualFold(fileOwner, administratorsSID) && strings.EqualFold(requestOwner, self))
-}
-
-func validateExecutable(path string) (string, error) {
-	validated, handle, err := pinExecutable(path)
-	if handle != 0 {
-		_ = windows.CloseHandle(handle)
-	}
-	return validated, err
 }
 
 // pinExecutable prevents an unelevated caller from replacing or modifying the
@@ -1265,31 +1257,6 @@ func writeProtectedJSONHandle(handle windows.Handle, value any, limit int64) err
 	return writeHandleBytes(handle, body)
 }
 
-func writeResult(path string, request Request, ownerSID string, result Result) error {
-	if result.Schema == "" {
-		result.Schema = SchemaV1
-	}
-	if result.RequestID == "" {
-		result.RequestID = request.RequestID
-	}
-	result.ErrorMessage = sanitizeMessage(result.ErrorMessage, 2048)
-	if len(result.ErrorCode) > 64 {
-		result.ErrorCode = result.ErrorCode[:64]
-	}
-	handle, err := openBridgeFile(path, windows.FILE_GENERIC_READ|windows.FILE_GENERIC_WRITE)
-	if err != nil {
-		return err
-	}
-	defer windows.CloseHandle(handle)
-	if err := verifyProtectedACLHandle(handle, ownerSID, false); err != nil {
-		return err
-	}
-	if err := writeResultHandle(handle, request, result); err != nil {
-		return err
-	}
-	return nil
-}
-
 func writeResultHandle(handle windows.Handle, request Request, result Result) error {
 	if result.Schema == "" {
 		result.Schema = SchemaV1
@@ -1428,38 +1395,8 @@ func bridgeParameters(paths bridgePaths) string {
 		if index > 0 {
 			builder.WriteByte(' ')
 		}
-		builder.WriteString(quoteWindowsArgument(arg))
+		builder.WriteString(QuoteArgument(arg))
 	}
-	return builder.String()
-}
-
-func quoteWindowsArgument(value string) string {
-	if value != "" && !strings.ContainsAny(value, " \t\"") {
-		return value
-	}
-	var builder strings.Builder
-	builder.WriteByte('"')
-	backslashes := 0
-	for _, r := range value {
-		switch r {
-		case '\\':
-			backslashes++
-		case '"':
-			builder.WriteString(strings.Repeat("\\", backslashes*2+1))
-			builder.WriteRune(r)
-			backslashes = 0
-		default:
-			if backslashes > 0 {
-				builder.WriteString(strings.Repeat("\\", backslashes))
-				backslashes = 0
-			}
-			builder.WriteRune(r)
-		}
-	}
-	if backslashes > 0 {
-		builder.WriteString(strings.Repeat("\\", backslashes*2))
-	}
-	builder.WriteByte('"')
 	return builder.String()
 }
 
@@ -1467,7 +1404,7 @@ func quoteWindowsArgument(value string) string {
 // the caller already owns a full administrator token. This is required for
 // elevated SSH, enterprise deployment, repair, and other unattended flows.
 func createProcessForRun(executable, parameters, directory string) (windows.Handle, error) {
-	commandLine, err := windows.UTF16PtrFromString(quoteWindowsArgument(executable) + " " + parameters)
+	commandLine, err := windows.UTF16PtrFromString(QuoteArgument(executable) + " " + parameters)
 	if err != nil {
 		return 0, err
 	}

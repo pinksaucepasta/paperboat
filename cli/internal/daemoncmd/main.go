@@ -94,7 +94,6 @@ func NewCommand() *cobra.Command {
 		}
 		return nil
 	}
-	root.AddCommand(hostRuntimeCommand())
 	root.AddCommand(hostChildCommand())
 	root.AddCommand(sessionsChildCommand())
 	root.AddCommand(userDirCommand())
@@ -164,25 +163,6 @@ func cliExecutable() (string, error) {
 		return "", err
 	}
 	return endpointbinary.CLI(executable)
-}
-
-func hostRuntimeCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:    "__runtime-host",
-		Hidden: true,
-		Args:   commandArgs(cobra.NoArgs),
-		RunE: func(command *cobra.Command, _ []string) error {
-			code := hostruntimecmd.Execute(
-				command.Context(), []string{"run"}, command.InOrStdin(), command.OutOrStdout(), command.ErrOrStderr(),
-			)
-			if code != 0 {
-				return exitCodeError{code: code}
-			}
-			return nil
-		},
-		SilenceUsage:  true,
-		SilenceErrors: true,
-	}
 }
 
 // withServerFlag hands --server back to bootstrap: pb's persistent --server flag takes it out of the arguments

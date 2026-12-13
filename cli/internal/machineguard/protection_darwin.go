@@ -43,7 +43,8 @@ func darwinLoadAliases(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	if len(data) > 1<<20 || json.Unmarshal(data, &darwinPlatform.aliases) != nil {
+	// A literal null decodes without error into a nil map, which the first assignment would panic on.
+	if len(data) > 1<<20 || json.Unmarshal(data, &darwinPlatform.aliases) != nil || darwinPlatform.aliases == nil {
 		return errors.New("invalid Paperboat alias journal")
 	}
 	for address := range darwinPlatform.aliases {
@@ -149,7 +150,11 @@ func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) er
 			return darwinStep("enable PF", errors.New("PF enable reference was not returned"))
 		}
 		if err = darwinWrite(filepath.Join(cfg.StateDir, "pf-enable-token"), []byte(token), 0600); err != nil {
-			return darwinStep("record the PF enable reference", err)
+			// The token comes from -E, so it cannot be written first: release it now, or retire never can (-X).
+			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			_, releaseErr := darwinRun(releaseCtx, "", "/sbin/pfctl", "-X", token)
+			cancel()
+			return darwinStep("record the PF enable reference", errors.Join(err, releaseErr))
 		}
 	}
 	active := map[string]bool{}

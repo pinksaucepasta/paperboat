@@ -171,9 +171,6 @@ func TestServiceRefusalExitStatusPreservesIndependentFailures(t *testing.T) {
 		{"pre-stop refusal", hostdproto.ErrMaintenanceBusy, 75},
 		{"pre-stop verification", hostinstall.ErrUpdateVerificationFailed, 76},
 		{"rollback of an install that already committed", hostinstall.ErrNoPendingInstallation, 80},
-		{"cold carrier refusal", hostinstall.ErrLegacyCarrierRunning, 77},
-		{"wrapped cold carrier refusal", runtimeFailure("safe owner context", hostinstall.ErrLegacyCarrierRunning), 77},
-		{"joined cold carrier failure", errors.Join(hostinstall.ErrLegacyCarrierRunning, syscall.EIO), 1},
 		{"joined verification", errors.Join(hostinstall.ErrUpdateVerificationFailed, errors.New("independent IO")), 1},
 		{"joined failure", errors.Join(hostdproto.ErrMaintenanceBusy, errors.New("independent IO failure")), 1},
 		{"unfinished restore", service.RollbackIncomplete(syscall.EIO), RollbackIncompleteExitCode},
@@ -182,15 +179,6 @@ func TestServiceRefusalExitStatusPreservesIndependentFailures(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			if got := serviceFailureExitCode(testCase.failure); got != testCase.exit {
 				t.Fatalf("exit status=%d want%d", got, testCase.exit)
-			}
-			if testCase.exit == 77 {
-				var output bytes.Buffer
-				if code := finishRuntimeCommand(context.Background(), "service", &output, testCase.failure, testCase.exit); code != 77 || !strings.Contains(output.String(), "Finish active sessions and SSH connections") {
-					t.Fatal("native admission refusal lost actionable output")
-				}
-				if code := finishRuntimeCommand(context.Background(), "service", runtimeFailingOutput{}, testCase.failure, testCase.exit); code != 1 {
-					t.Fatal("output failure concealed behind refusal exit", code)
-				}
 			}
 		})
 	}

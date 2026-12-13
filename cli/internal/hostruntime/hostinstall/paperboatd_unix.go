@@ -54,6 +54,9 @@ type ServiceRequest struct {
 	ControlURL string               `json:"control_url"`    // the server this machine uses (https, or http on loopback)
 	Source     installsource.Source `json:"source"`         // what the caller verified: root copies only these bytes
 	Path       string               `json:"path,omitempty"` // the caller's PATH, for the login user's terminals
+	// ServerSelected: ControlURL is the caller's --server. Otherwise it is only the caller's configured server, and a
+	// reinstall keeps the server the machine was installed with (pb pair records it nowhere else).
+	ServerSelected bool `json:"server_selected,omitempty"`
 }
 
 // maxRecordedPath bounds the PATH an install records.
@@ -286,6 +289,14 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	if progress == nil {
 		progress = func(string) {}
 	}
+	// The record keeps the login user and the server a reinstall must not change: one it cannot read stops the install
+	// before anything changes, as uninstall does (a fresh install has none).
+	previous, recordErr := h.readInstall()
+	if recordErr != nil && !errors.Is(recordErr, statedir.ErrNotInstalled) {
+		refusal := unreadableRecord(recordErr)
+		refusal.install = true
+		return refusal
+	}
 	var changes []installChange
 	defer func() {
 		if resultErr == nil {
@@ -354,13 +365,16 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 
 	progress("Recording the login user " + account.Name)
 	record := statedir.Install{LoginUser: account.Name, UID: account.UID, GID: account.GID, Home: account.Home, ControlURL: request.ControlURL, Path: request.Path, Version: request.Source.Version, Installed: h.now().UTC()}
-	if previous, err := h.readInstall(); err == nil {
+	if recordErr == nil {
 		// A reinstall keeps the recorded login user; `sudo pb set --user` changes it. Another account's PATH is not
 		// the login user's: theirs stays.
 		if previous.UID != account.UID {
 			record.Path = previous.Path
 		}
 		record.LoginUser, record.UID, record.GID, record.Home = previous.LoginUser, previous.UID, previous.GID, previous.Home
+		if !request.ServerSelected && previous.ControlURL != "" {
+			record.ControlURL = previous.ControlURL
+		}
 	}
 	// root/ is private from the start (statedir.Ensure keeps it so).
 	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {

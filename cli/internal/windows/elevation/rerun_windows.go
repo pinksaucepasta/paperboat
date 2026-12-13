@@ -25,7 +25,7 @@ func RerunElevated(ctx context.Context, executable string, args []string) (int, 
 	defer windows.CloseHandle(handle)
 	quoted := make([]string, len(args))
 	for index, argument := range args {
-		quoted[index] = quoteWindowsArgument(argument)
+		quoted[index] = QuoteArgument(argument)
 	}
 	process, err := shellExecuteShown(validated, strings.Join(quoted, " "), filepath.Dir(validated))
 	if err != nil {

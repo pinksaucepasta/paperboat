@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -82,7 +84,14 @@ func (e commandPreparationFailure) Error() string {
 		if errors.Is(e.cause, elevation.ErrElevationDenied) {
 			return "Paperboat could not repair the installation: administrator approval was not given. Run `pb doctor --repair` again and approve the Windows prompt."
 		}
-		return "Paperboat could not repair the installation: the repair did not finish. Run `pb doctor` to see the current state, then retry `pb doctor --repair`."
+		// paperboatd's answer (e.g. its user child's exit code) is the service's own public wording, as every admin
+		// refusal prints; any other cause stays private.
+		detail := "the repair did not finish"
+		var service *adminapi.Error
+		if errors.As(e.cause, &service) {
+			detail = "the Paperboat service answered: " + strings.TrimSuffix(strings.TrimSpace(service.Error()), ".")
+		}
+		return "Paperboat could not repair the installation: " + detail + ". Run `pb doctor` to see the current state, then retry `pb doctor --repair`."
 	case prepareConfigService:
 		if errors.Is(e.cause, elevation.ErrElevationRestrictedJob) {
 			return "Paperboat could not start or stop the config sync service: this terminal runs inside a restricted job (common in IDEs and CI) that can't start the administrator helper. Open a normal PowerShell window and retry."

@@ -464,7 +464,7 @@ func TestProductionHelperRequiresHTTPSControl(t *testing.T) {
 	base["PAPERBOAT_WORKSPACE_ROOT"] = t.TempDir()
 	base["PAPERBOAT_CONTROL_URL"] = "http://control.example.test"
 	base["PAPERBOAT_MACHINE_ID"] = "um_1"
-	if _, err := NewProductionHost(context.Background(), "test", func(name string) string { return base[name] }); !errors.Is(err, ErrProductionInvalid) {
+	if _, err := newProductionHost(context.Background(), "test", func(name string) string { return base[name] }); !errors.Is(err, ErrProductionInvalid) {
 		t.Fatalf("machine control error=%v", err)
 	}
 }

@@ -24,6 +24,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
 
 // Refusal is a user-facing sentence: the service refused, is not running, or the caller must re-run the command
@@ -203,9 +204,9 @@ func (e Escalator) absExecutable() (string, error) {
 // shell); on Windows the program and arguments to run from an administrator terminal.
 func Command(goos, executable string, args []string) string {
 	if goos == "windows" {
-		parts := []string{windowsQuote(executable)}
+		parts := []string{elevation.QuoteArgument(executable)}
 		for _, arg := range redacted(args) {
-			parts = append(parts, windowsQuote(arg))
+			parts = append(parts, elevation.QuoteArgument(arg))
 		}
 		return strings.Join(parts, " ") + " (from a terminal opened with Run as administrator)"
 	}
@@ -238,13 +239,6 @@ func shellQuote(value string) string {
 		return value
 	}
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
-}
-
-func windowsQuote(value string) string {
-	if value != "" && !strings.ContainsAny(value, " \t\"") {
-		return value
-	}
-	return `"` + strings.ReplaceAll(value, `"`, `\"`) + `"`
 }
 
 // systemd reports a Linux service manager; a variable for tests.

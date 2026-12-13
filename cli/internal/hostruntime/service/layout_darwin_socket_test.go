@@ -5,27 +5,21 @@ import (
 	"testing"
 )
 
-// hostd runs as the enrolled account; /var/run is cleared at boot and that account cannot recreate a directory
-// there, so on macOS its socket must live under a parent root created once and boot does not clear.
-func TestDarwinHostdSocketIsNotUnderVarRun(t *testing.T) {
+// The updater socket must not live under a boot-cleared directory: on macOS it sits under a parent root the
+// installer creates once, as root (root:daemon 0775 applies to the socket's parent, not a boot-cleared /var/run).
+func TestDarwinUpdaterSocketIsNotUnderVarRun(t *testing.T) {
 	layout, err := DefaultLayout("darwin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.HasPrefix(layout.HostdSocket, "/var/run/") || strings.HasPrefix(layout.HostdSocket, "/run/") {
-		t.Fatalf("darwin hostd socket %q is under a boot-cleared directory", layout.HostdSocket)
-	}
-	if !strings.HasPrefix(layout.HostdSocket, "/Library/Application Support/Paperboat/run/paperboat-hostd/") {
-		t.Fatalf("darwin hostd socket = %q", layout.HostdSocket)
+	if strings.HasPrefix(layout.UpdaterSocket, "/var/run/") || strings.HasPrefix(layout.UpdaterSocket, "/run/") {
+		t.Fatalf("darwin updater socket %q is under a boot-cleared directory", layout.UpdaterSocket)
 	}
 	if !strings.HasPrefix(layout.UpdaterSocket, "/Library/Application Support/Paperboat/run/paperboat-updated/") {
 		t.Fatalf("darwin updater socket = %q: boot clears /var/run and nothing recreates the directory", layout.UpdaterSocket)
 	}
-	if len(layout.HostdSocket+".carrier") >= 104 {
-		t.Fatalf("socket path %q exceeds the macOS sockaddr_un limit", layout.HostdSocket+".carrier")
-	}
 	linux, err := DefaultLayout("linux")
-	if err != nil || linux.HostdSocket != "/run/paperboat-hostd/hostd.sock" || linux.UpdaterSocket != "/run/paperboat-updated/control.sock" {
-		t.Fatalf("linux sockets changed: %q %q, %v", linux.HostdSocket, linux.UpdaterSocket, err)
+	if err != nil || linux.UpdaterSocket != "/run/paperboat-updated/control.sock" {
+		t.Fatalf("linux updater socket changed: %q, %v", linux.UpdaterSocket, err)
 	}
 }

@@ -17,7 +17,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -312,11 +311,6 @@ func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string,
 		return nil
 	}
 	account := firstNonEmpty(profile.Account.Email, profile.Account.DisplayName, profile.Account.ID)
-	// A computer set up for another profile is not "removed": this profile's account never owned it, and resetting
-	// would replace that profile's daemon.
-	if other := otherProfileServes(ctx, cfg); other != nil {
-		return browserLoginFailure{message: "Signed in as " + account + ", but this computer's Paperboat is set up for another profile, so nothing was reset. " + other.Error(), cause: other}
-	}
 	// The removed record's team is not kept anywhere once it is gone, so the workspace is the one the user named
 	// with --workspace (else Personal). A team that no longer accepts this account falls back to Personal, said aloud.
 	workspace := firstNonEmpty(strings.TrimSpace(c.String("workspace")), "personal")
@@ -336,27 +330,6 @@ func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string,
 	resume.PreviousSessionID = "" // the wipe removes that session; completing the sign-in must not expect it
 	resume.Enrollment = &config.LoginEnrollment{BootstrapToken: enrollment.BootstrapToken, WorkspaceID: workspace, ExpiresAt: enrollment.ExpiresAt}
 	return &machineRemovedError{account: account, resume: resume}
-}
-
-func installedServiceProfile() (string, error) {
-	executable, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	return localdaemon.ServiceProfile(executable)
-}
-
-// otherProfileServes names the profile the local daemon service already runs for when it is not cfg's own.
-func otherProfileServes(ctx context.Context, cfg *config.Config) *localdaemon.OtherProfileError {
-	existing, err := authDependenciesOf(ctx).serviceProfile()
-	if err != nil || existing == "" || cfg.Path() == "" {
-		return nil
-	}
-	requested, err := filepath.Abs(cfg.Path())
-	if err != nil || filepath.Clean(existing) == filepath.Clean(requested) {
-		return nil
-	}
-	return &localdaemon.OtherProfileError{Existing: existing, Requested: filepath.Clean(requested)}
 }
 
 // signInStillAccepted reports whether the saved sign-in can be read and the server has not rejected it.

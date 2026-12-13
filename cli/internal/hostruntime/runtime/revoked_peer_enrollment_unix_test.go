@@ -114,7 +114,7 @@ func TestRevokedMachinePeerEnrollment401StartsFeatureHostDegraded(t *testing.T) 
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	host, err := NewProductionFeatureHost(ctx, "test", func(k string) string { return env[k] }, revokedPeerTestSessions{}, revokedPeerTestExecutions{}, nil, nil, 1, nil)
+	host, err := NewProductionFeatureHost(ctx, "test", func(k string) string { return env[k] }, revokedPeerTestSessions{}, revokedPeerTestExecutions{}, nil, 1)
 	if err != nil {
 		t.Fatalf("NewProductionFeatureHost failed on revoked peer enrollment 401: %v", err)
 	}

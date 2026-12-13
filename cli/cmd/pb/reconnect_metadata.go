@@ -35,7 +35,6 @@ func retainReconnectMetadata(record slog.Record, fields map[string]string) bool 
 		"native packet lifecycle": "/internal/peertransport/tailnet.",
 		"native scope admission":  "/internal/peertransport/tailnet.",
 		"carrier shutdown":        "/internal/hostruntime/runtime.",
-		"carrier control call":    "/internal/hostruntime/carriercontrol.",
 		"hostd maintenance busy":  "/internal/hostruntime/hostdproto.",
 		"preview owner lease":     "/internal/hostruntime/preview.",
 		// Bounded reason codes of the handover admission path (a test VM feat8).

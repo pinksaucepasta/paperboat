@@ -125,15 +125,6 @@ func TestCommandLocalRejectionAndIndependentFailures(t *testing.T) {
 		t.Fatal("verification rejection concealed independent IO failure")
 	}
 
-	legacy := hostinstall.ErrLegacyCarrierRunning
-	legacyJSON := classifyCLIJSONError(legacy)
-	if classifyCommandFailure(legacy).kind != commandRejected || legacyJSON.Code != "initial_update_requires_stop" || legacyJSON.StateChanged != "unknown" || !legacyJSON.Retryable || !strings.Contains(legacyJSON.Message, "Finish active sessions and SSH connections") {
-		t.Fatal("initial update lost actionable native admission refusal")
-	}
-	if mixed := errors.Join(legacy, syscall.EIO); classifyCommandFailure(mixed).kind != commandUnexpected || classifyCLIJSONError(mixed).Code != "operation_failed" || classifyCLIJSONError(mixed).StateChanged != "unknown" {
-		t.Fatal("initial update refusal concealed independent IO failure")
-	}
-
 	for _, reason := range []commandRejectionReason{commandRejectDefaultSessionRename, commandRejectDefaultSessionDelete, commandRejectOpenSessionDelete, commandRejectMissingServer, commandRejectNoninteractiveHome} {
 		original := commandRejection{reason: reason}
 		if failure := classifyCommandFailure(original); failure.kind != commandRejected {

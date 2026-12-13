@@ -178,7 +178,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 		t.Fatal("response flush never started")
 	}
 	flushing, flushCancel := context.WithTimeout(ctx, 20*time.Millisecond)
-	_, err = controller.PrepareMaintenance(flushing, false, nil)
+	_, err = controller.PrepareMaintenanceWithDrain(flushing, false, nil, nil)
 	flushCancel()
 	if !errors.Is(err, hostdproto.ErrMaintenanceBusy) {
 		t.Fatalf("native admission ended before final response flush: %v", err)
@@ -189,7 +189,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 	}
 	<-entered
 	idle, idleCancel := context.WithTimeout(ctx, 200*time.Millisecond)
-	_, err = controller.PrepareMaintenance(idle, false, nil)
+	_, err = controller.PrepareMaintenanceWithDrain(idle, false, nil, nil)
 	idleCancel()
 	if err != nil {
 		t.Fatalf("idle HTTP association blocks maintenance: %v", err)
@@ -202,7 +202,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 		t.Fatal(ctx.Err())
 	}
 	interrupted, stop := context.WithTimeout(ctx, 20*time.Millisecond)
-	_, err = controller.PrepareMaintenance(interrupted, false, nil)
+	_, err = controller.PrepareMaintenanceWithDrain(interrupted, false, nil, nil)
 	stop()
 	if !errors.Is(err, hostdproto.ErrMaintenanceBusy) {
 		t.Fatalf("incomplete payload not protected: %v", err)
@@ -213,7 +213,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 	}
 	release()
 	prepared := make(chan error, 1)
-	go func() { _, e := controller.PrepareMaintenance(ctx, false, nil); prepared <- e }()
+	go func() { _, e := controller.PrepareMaintenanceWithDrain(ctx, false, nil, nil); prepared <- e }()
 	select {
 	case e := <-prepared:
 		t.Fatalf("payload admitted early: %v", e)
@@ -246,7 +246,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 	}
 	_ = abandoned.Close()
 	cleanup, cleanupCancel := context.WithTimeout(ctx, time.Second)
-	_, err = controller.PrepareMaintenance(cleanup, false, nil)
+	_, err = controller.PrepareMaintenanceWithDrain(cleanup, false, nil, nil)
 	cleanupCancel()
 	if err != nil {
 		t.Fatalf("abandoned payload retained admission: %v", err)

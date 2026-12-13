@@ -35,9 +35,9 @@ func TestSecurityModuleIgnoresAPoisonedWINDIR(t *testing.T) {
 	script := securityModuleImport + "Write-Output (Get-AuthenticodeSignature -LiteralPath '" + filepath.Join(system, "notepad.exe") + "').Status"
 	output, err := CommandRunner{}.Run(context.Background(), "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
 	if _, statErr := os.Lstat(filepath.Join(modules, "ran")); statErr == nil || strings.Contains(string(output), "POISONED") {
-		t.Fatalf("a module under WINDIR was loaded: %s", boundedOutput(output))
+		t.Fatalf("a module under WINDIR was loaded: %s", string(output))
 	}
 	if err != nil || !strings.Contains(string(output), "Valid") {
-		t.Fatalf("signature check under a poisoned WINDIR: %v %s", err, boundedOutput(output))
+		t.Fatalf("signature check under a poisoned WINDIR: %v %s", err, string(output))
 	}
 }
