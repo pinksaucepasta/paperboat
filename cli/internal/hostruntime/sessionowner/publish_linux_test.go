@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
@@ -20,9 +21,21 @@ func TestPublishSessionsPublishesValidatesAndReadsBack(t *testing.T) {
 		t.Skip("root custody checks refuse a catalog under /tmp; run as the login user")
 	}
 	// The statedir test root lives under /tmp, whose sticky parent only user mode's catalog may sit under
-	// (catalog_sticky_unix_test.go); system mode refuses it by design.
+	// (catalog_sticky_unix_test.go); system mode refuses it by design. Create the roots directly under /tmp
+	// (0600-0700, ours) rather than under $TMPDIR, whose ancestors a CI image may leave group-writable —
+	// checkCatalogRoot walks every ancestor.
 	t.Setenv(usermode.Env, "1")
-	withSessionsState(t)
+	base, err := os.MkdirTemp("/tmp", "pbpub-state-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	run, err := os.MkdirTemp("/tmp", "pbpub-run-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(run) })
+	t.Cleanup(statedir.SetBaseForTest(base, run))
 	executable, source, err := installsource.Current()
 	if err != nil {
 		t.Fatal(err)
