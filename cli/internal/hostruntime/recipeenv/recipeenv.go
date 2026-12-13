@@ -41,7 +41,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
@@ -105,6 +107,22 @@ var (
 type EnrollRequest struct {
 	Session   clientapi.TokenSet `json:"session"`
 	RecipeKey recipekey.File     `json:"recipe_key"`
+	// Name is the machine name for setup (pb pair --name; ValidName), empty for the host name.
+	Name string `json:"name,omitempty"`
+}
+
+// ValidName bounds a recipe pairing's machine name: at most 128 bytes of UTF-8 without control characters, not
+// starting with "-" (it becomes a pb setup argument).
+func ValidName(name string) bool {
+	if name == "" || len(name) > 128 || !utf8.ValidString(name) || strings.HasPrefix(name, "-") {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
 }
 
 // Enrollment is the host child's answer to POST /v1/local/recipe/enroll (P3).
@@ -119,7 +137,8 @@ type Enrollment struct {
 
 // NotKeptError is an enrollment the host child ended without keeping the recipe session: it failed before signing
 // in with it, or put the previous sign-in back because nothing reached the server (Refused: the server refused to add
-// this machine, recipe_machine_exists for one). Bind then revokes the session. Message is the sentence pb pair shows.
+// this machine, recipe_machine_exists for one). Bind then revokes the session. Bind also returns one when it refused
+// the host child's answer, after revoking the session itself. Message is the sentence pb pair shows.
 type NotKeptError struct {
 	Message string
 	Refused bool
@@ -232,7 +251,7 @@ func Run(ctx context.Context, deps Deps) error {
 }
 
 // Bind is the recipe-bind admin operation (administrator only, checked by the admin server).
-func Bind(ctx context.Context, token string) error {
+func Bind(ctx context.Context, token, name string) error {
 	s := active.Load()
 	if s == nil {
 		if !privileged() {
@@ -240,7 +259,7 @@ func Bind(ctx context.Context, token string) error {
 		}
 		return ErrNotRunning
 	}
-	return s.Bind(ctx, token)
+	return s.Bind(ctx, token, name)
 }
 
 // Remove is the recipe-remove admin operation: the binding and exactly the ENV it applied go.
@@ -281,7 +300,7 @@ func (s *Service) Run(ctx context.Context) error {
 // Bind validates the token, has the host child enroll the machine from it, then writes the binding (root only,
 // 0600): the enrolled machine id and identity key, the token id and the recipe key. Nothing is written when the
 // enrollment fails or answers for another token.
-func (s *Service) Bind(ctx context.Context, token string) error {
+func (s *Service) Bind(ctx context.Context, token, name string) error {
 	if !s.deps.Privileged() {
 		return ErrUnavailable
 	}
@@ -304,31 +323,36 @@ func (s *Service) Bind(ctx context.Context, token string) error {
 	if err != nil {
 		return fmt.Errorf("start pairing from the recipe: %w", err)
 	}
-	enrolled, err := s.deps.Enroll(ctx, EnrollRequest{Session: session.TokenSet, RecipeKey: key})
+	enrolled, err := s.deps.Enroll(ctx, EnrollRequest{Session: session.TokenSet, RecipeKey: key, Name: name})
 	if err != nil {
 		var notKept *NotKeptError
 		if !errors.As(err, &notKept) {
 			// The host child may hold the session as this computer's sign-in (setup may have reached the server).
 			return fmt.Errorf("pair this machine from the recipe: %w", err)
 		}
-		if revokeErr := s.revoke(ctx, session.RefreshToken); revokeErr != nil {
-			s.deps.Log("recipe bind: revoking the unused recipe session failed; it expires on its own", "error", revokeErr)
-		}
+		s.revokeUnbound(ctx, session.RefreshToken)
 		if notKept.Refused {
 			return notKept // the server's own refusal, as pb pair shows it
 		}
 		return fmt.Errorf("pair this machine from the recipe: %w", err)
 	}
+	// An answer root refuses binds nothing, so the session is revoked too: no recipe session stays signed in on a
+	// machine root did not bind (AB8). Past these checks the host child's sign-in is kept (the owner and binding
+	// steps below): a rerun finds the machine added and only trusts the owner and binds.
+	notBound := func(message string) error {
+		s.revokeUnbound(ctx, session.RefreshToken)
+		return &NotKeptError{Message: message}
+	}
 	identityKey, err := decodePublicKey(enrolled.IdentityPublicKey)
 	if err != nil || enrolled.TokenID != parsed.ID || !validMachineID(enrolled.MachineID) {
-		return errors.New("pairing from the recipe answered for another recipe or without a machine; the binding was not written")
+		return notBound("pairing from the recipe answered for another recipe or without a machine; the binding was not written")
 	}
 	machinePublic, err := key.MachinePublic()
 	if err != nil {
-		return err
+		return notBound(fmt.Sprintf("read the recipe machine key: %v", err))
 	}
 	if reported, err := decodeKey32(enrolled.MachinePublicKey); err != nil || !bytes.Equal(reported, machinePublic) {
-		return errors.New("pairing from the recipe reported another recipe machine key; the binding was not written")
+		return notBound("pairing from the recipe reported another recipe machine key; the binding was not written")
 	}
 	if s.deps.BindOwner != nil {
 		if err := s.deps.BindOwner(ctx, session.AccountID); err != nil {
@@ -369,14 +393,17 @@ func (s *Service) startSession(ctx context.Context, token recipe.Token) (clienta
 }
 
 // revoke ends a recipe session nobody keeps, with its own bound: the pairing's deadline may have run out.
-func (s *Service) revoke(ctx context.Context, refreshToken string) error {
+// revokeUnbound revokes a recipe session no binding uses; a failure only logs, since the session expires on its own.
+func (s *Service) revokeUnbound(ctx context.Context, refreshToken string) {
 	base, client, err := s.controlClient()
-	if err != nil {
-		return err
+	if err == nil {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
+		defer cancel()
+		err = api.RevokeToken(ctx, base, refreshToken, client)
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
-	defer cancel()
-	return api.RevokeToken(ctx, base, refreshToken, client)
+	if err != nil {
+		s.deps.Log("recipe bind: revoking the unused recipe session failed; it expires on its own", "error", err)
+	}
 }
 
 // controlClient is the control plane's base URL and root's own TLS client for it, which follows no redirect.

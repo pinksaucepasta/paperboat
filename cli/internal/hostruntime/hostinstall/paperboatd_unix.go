@@ -20,7 +20,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/user"
@@ -98,31 +97,18 @@ func (r ServiceRequest) validate() error {
 	if len(r.Path) > maxRecordedPath || strings.ContainsAny(r.Path, "\x00\r\n") {
 		return fmt.Errorf("%w: PATH must be one line of at most %d bytes; shorten it and run pb install again", ErrInvalidRequest, maxRecordedPath)
 	}
+	// The children's PATH starts with it: an empty, relative or unclean entry would resolve per working directory.
+	if r.Path != "" {
+		for _, entry := range filepath.SplitList(r.Path) {
+			if entry == "" || !filepath.IsAbs(entry) || filepath.Clean(entry) != entry {
+				return fmt.Errorf("%w: PATH entry %q is not an absolute clean folder; remove it from PATH and run pb install again", ErrInvalidRequest, entry)
+			}
+		}
+	}
 	if err := r.Source.Validate(); err != nil || r.Source.Platform != runtime.GOOS || r.Source.Architecture != runtime.GOARCH {
 		return fmt.Errorf("%w: the source of the executable is not a valid %s/%s build", ErrInvalidRequest, runtime.GOOS, runtime.GOARCH)
 	}
 	return nil
-}
-
-// ValidControlURL accepts an https URL with a host, or http to a loopback host (development servers).
-func ValidControlURL(raw string) error {
-	if raw == "" || len(raw) > 2048 || strings.ContainsAny(raw, "\x00\r\n\t ") {
-		return fmt.Errorf("%w: control URL", ErrInvalidRequest)
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return fmt.Errorf("%w: control URL %q", ErrInvalidRequest, raw)
-	}
-	switch parsed.Scheme {
-	case "https":
-		return nil
-	case "http":
-		host := parsed.Hostname()
-		if host == "localhost" || host == "127.0.0.1" || host == "::1" {
-			return nil
-		}
-	}
-	return fmt.Errorf("%w: control URL %q must use https", ErrInvalidRequest, raw)
 }
 
 // LoginUser is the account resolved for the install record.

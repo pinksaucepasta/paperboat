@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
@@ -28,7 +30,11 @@ func TestTestLocalRootMovesStateDNSAndPipeAwayFromTheInstalledDaemon(t *testing.
 	if isolated.StateRoot != filepath.Join(root, "Paperboat", "state") || isolated.StateRoot == real.StateRoot {
 		t.Fatalf("state root=%q real=%q", isolated.StateRoot, real.StateRoot)
 	}
-	if isolated.SocketPath == real.SocketPath || real.SocketPath != statedir.WorkPipe || !strings.HasPrefix(isolated.SocketPath, statedir.WorkPipe+"-test-") {
+	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if work := statedir.WorkPipe(user.User.Sid.String()); real.SocketPath != work || !strings.HasPrefix(isolated.SocketPath, work+"-test-") {
 		t.Fatalf("pipe=%q real=%q", isolated.SocketPath, real.SocketPath)
 	}
 	if dns := DNSFile(); dns == realDNS || !strings.HasPrefix(dns, root) {

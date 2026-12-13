@@ -171,20 +171,38 @@ func TestInstallRecordNamesTheElevatingUser(t *testing.T) {
 }
 
 func TestInstallRequestValidation(t *testing.T) {
-	good := InstallRequest{User: "ana", UserSID: testSID, Home: `C:\Users\ana`, ControlURL: "https://control.example"}
+	good := InstallRequest{User: "ana", UserSID: testSID, Home: `C:\Users\ana`, ControlURL: "https://control.example", SourceLength: 10, SourceSHA256: strings.Repeat("ab", 32)}
 	if err := validateInstallRequest(good); err != nil {
 		t.Fatalf("good request refused: %v", err)
 	}
+	loopback := good
+	loopback.ControlURL = "http://127.0.0.1:8080"
+	if err := validateInstallRequest(loopback); err != nil {
+		t.Fatalf("loopback http refused: %v", err)
+	}
 	for name, mutate := range map[string]func(*InstallRequest){
-		"bad sid":               func(r *InstallRequest) { r.UserSID = "S-1-bogus" },
-		"no user":               func(r *InstallRequest) { r.User = "" },
-		"newline user":          func(r *InstallRequest) { r.User = "ana\nroot" },
-		"relative home":         func(r *InstallRequest) { r.Home = `Users\ana` },
-		"bad url":               func(r *InstallRequest) { r.ControlURL = "file:///c:/x" },
+		"bad sid":       func(r *InstallRequest) { r.UserSID = "S-1-bogus" },
+		"no user":       func(r *InstallRequest) { r.User = "" },
+		"newline user":  func(r *InstallRequest) { r.User = "ana\nroot" },
+		"relative home": func(r *InstallRequest) { r.Home = `Users\ana` },
+		"bad url":       func(r *InstallRequest) { r.ControlURL = "file:///c:/x" },
+		// L3: the Unix installer's control URL rule (ValidControlURL).
+		"plain http remote":     func(r *InstallRequest) { r.ControlURL = "http://control.example" },
+		"userinfo in url":       func(r *InstallRequest) { r.ControlURL = "https://u:p@control.example" },
+		"query in url":          func(r *InstallRequest) { r.ControlURL = "https://control.example/?a=1" },
+		"no control url":        func(r *InstallRequest) { r.ControlURL = "" },
+		"not a url":             func(r *InstallRequest) { r.ControlURL = "not a url" },
+		"hostless url":          func(r *InstallRequest) { r.ControlURL = "https://" },
 		"system":                func(r *InstallRequest) { r.UserSID = "S-1-5-18" },
 		"local service":         func(r *InstallRequest) { r.UserSID = "S-1-5-19" },
 		"admins group":          func(r *InstallRequest) { r.UserSID = "S-1-5-32-544" },
-		"digest without length": func(r *InstallRequest) { r.SourceSHA256 = strings.Repeat("a", 64) },
+		"digest without length": func(r *InstallRequest) { r.SourceLength = 0 },
+		// D14: the digest is required and well formed, as on Unix.
+		"no digest":             func(r *InstallRequest) { r.SourceSHA256, r.SourceLength = "", 0 },
+		"length without digest": func(r *InstallRequest) { r.SourceSHA256 = "" },
+		"short digest":          func(r *InstallRequest) { r.SourceSHA256 = strings.Repeat("a", 63) },
+		"non-hex digest":        func(r *InstallRequest) { r.SourceSHA256 = strings.Repeat("zz", 32) },
+		"upper-case digest":     func(r *InstallRequest) { r.SourceSHA256 = strings.Repeat("AB", 32) },
 	} {
 		request := good
 		mutate(&request)
@@ -265,7 +283,8 @@ func TestWindowsEnrollmentRoundTrip(t *testing.T) {
 }
 
 func TestInstallRequestRefusesBadEnrollment(t *testing.T) {
-	request := InstallRequest{User: "ana", UserSID: testSID, ControlURL: "https://control.example", EnrollmentCredential: "pbe token"}
+	request := InstallRequest{User: "ana", UserSID: testSID, ControlURL: "https://control.example", EnrollmentCredential: "pbe token",
+		SourceLength: 10, SourceSHA256: strings.Repeat("ab", 32)}
 	if err := validateInstallRequest(request); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("err = %v", err)
 	}

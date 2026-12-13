@@ -191,7 +191,7 @@ func writeIdentity(t *testing.T, machineID string) []byte {
 
 func (h *harness) bind() Binding {
 	h.t.Helper()
-	if err := h.service.Bind(context.Background(), h.token.String()); err != nil {
+	if err := h.service.Bind(context.Background(), h.token.String(), ""); err != nil {
 		h.t.Fatal(err)
 	}
 	binding, ok, err := loadBinding()
@@ -279,7 +279,7 @@ func TestBindWritesRootOnlyBindingAndEnrolls(t *testing.T) {
 func TestBindWritesNothingWhenTheOwnerIsRefused(t *testing.T) {
 	h := newHarness(t)
 	h.service.deps.BindOwner = func(context.Context, string) error { return errors.New("refused") }
-	if err := h.service.Bind(context.Background(), h.token.String()); err == nil || len(h.enrolled) != 1 || len(h.revoked) != 0 {
+	if err := h.service.Bind(context.Background(), h.token.String(), ""); err == nil || len(h.enrolled) != 1 || len(h.revoked) != 0 {
 		t.Fatalf("bind: %v enrolled %d revoked %q", err, len(h.enrolled), h.revoked)
 	}
 	if _, err := os.Lstat(statedir.RecipeBindingFile()); !errors.Is(err, os.ErrNotExist) {
@@ -305,7 +305,7 @@ func TestBindRevokesTheSessionTheHostChildDidNotKeep(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.enrollErr = test.err
-			err := h.service.Bind(context.Background(), h.token.String())
+			err := h.service.Bind(context.Background(), h.token.String(), "")
 			if err == nil || err.Error() != test.message {
 				t.Fatalf("bind = %v, want %q", err, test.message)
 			}
@@ -322,12 +322,12 @@ func TestBindRevokesTheSessionTheHostChildDidNotKeep(t *testing.T) {
 func TestBindRefusesBadTokensAndUnprivileged(t *testing.T) {
 	h := newHarness(t)
 	for _, token := range []string{"", "pbr_short", "pbe_" + strings.Repeat("a", 60), strings.Repeat("x", maxToken+1)} {
-		if err := h.service.Bind(context.Background(), token); !errors.Is(err, ErrInvalidToken) {
+		if err := h.service.Bind(context.Background(), token, ""); !errors.Is(err, ErrInvalidToken) {
 			t.Fatalf("Bind(%q) = %v", token, err)
 		}
 	}
 	h.service.deps.Privileged = func() bool { return false }
-	if err := h.service.Bind(context.Background(), h.token.String()); !errors.Is(err, ErrUnavailable) {
+	if err := h.service.Bind(context.Background(), h.token.String(), ""); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("unprivileged Bind = %v", err)
 	}
 	if err := h.service.Remove(context.Background()); !errors.Is(err, ErrUnavailable) {
@@ -561,8 +561,12 @@ func TestBindWritesNothingWhenEnrollmentDisagrees(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
 			h.enrollTo = change
-			if err := h.service.Bind(context.Background(), h.token.String()); err == nil {
-				t.Fatal("Bind accepted a disagreeing enrollment")
+			// AB8: the session root will not bind is revoked, and pb pair learns nobody kept it.
+			if err := h.service.Bind(context.Background(), h.token.String(), ""); !errors.As(err, new(*NotKeptError)) {
+				t.Fatalf("Bind = %v, want a NotKeptError", err)
+			}
+			if len(h.revoked) != 1 || h.revoked[0] != "rt_1" {
+				t.Fatalf("revoked %q, want the recipe session", h.revoked)
 			}
 			if _, err := os.Lstat(statedir.RecipeBindingFile()); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("binding written: %v", err)
@@ -740,6 +744,22 @@ func TestBindWritesNothingOutsideRoot(t *testing.T) {
 	for path := range snapshot() {
 		if !before[path] && path != statedir.RecipeBindingFile() {
 			t.Fatalf("Bind as root wrote %s; only %s is root's to write", path, statedir.RecipeBindingFile())
+		}
+	}
+}
+
+// L14: pb pair --name reaches the host child's enroll request; ValidName bounds it.
+func TestBindForwardsTheMachineName(t *testing.T) {
+	h := newHarness(t)
+	if err := h.service.Bind(context.Background(), h.token.String(), "web-1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.requested) != 1 || h.requested[0].Name != "web-1" {
+		t.Fatalf("enroll requests = %+v", h.requested)
+	}
+	for name, ok := range map[string]bool{"web-1": true, "Ana's Mac": true, "": false, "-x": false, "a\nb": false, strings.Repeat("n", 129): false, "\xff": false} {
+		if ValidName(name) != ok {
+			t.Errorf("ValidName(%q) = %v, want %v", name, !ok, ok)
 		}
 	}
 }

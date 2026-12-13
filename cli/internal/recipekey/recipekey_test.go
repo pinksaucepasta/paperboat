@@ -2,7 +2,10 @@ package recipekey
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
@@ -47,5 +50,22 @@ func TestRotatedReplacesTheRecipeKey(t *testing.T) {
 	}
 	if _, ok, err := Load(filepath.Join(t.TempDir(), "config.json")); ok || err != nil {
 		t.Fatalf("no file: %v %v", ok, err)
+	}
+}
+
+// A key file larger than 64 KiB, or an endless one, is refused after reading at most the limit.
+func TestReadFileRefusesAnOversizeFile(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(Path(config), bytes.Repeat([]byte{' '}, maxFileSize+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Load(config); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Fatalf("an oversize key file loaded: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if _, err := ReadFile("/dev/zero"); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Fatalf("/dev/zero read: %v", err)
 	}
 }

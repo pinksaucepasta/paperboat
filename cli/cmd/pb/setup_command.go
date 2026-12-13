@@ -68,16 +68,12 @@ func pairCommand() *cobra.Command {
 				return err
 			}
 			if fromRecipe {
-				var setupArgs []string
-				for _, name := range []string{"name", "state-root"} {
-					if value, _ := command.Flags().GetString(name); strings.TrimSpace(value) != "" {
-						setupArgs = append(setupArgs, "--"+name, value)
-					}
+				// The host child enrolls into the machine's own state (paperboatd's layout): another root cannot apply.
+				if stateRoot, _ := command.Flags().GetString("state-root"); strings.TrimSpace(stateRoot) != "" {
+					return localArgumentError("--state-root does not apply to a recipe pairing: the machine's state is where Paperboat is installed; run pb pair again without it")
 				}
-				if jsonOutput {
-					setupArgs = append(setupArgs, "--json")
-				}
-				return recipePair(actionContext(command, nil), recipeToken, setupArgs)
+				name, _ := command.Flags().GetString("name")
+				return recipePair(actionContext(command, nil), recipeToken, strings.TrimSpace(name))
 			}
 			stateRoot, err := command.Flags().GetString("state-root")
 			if err != nil {

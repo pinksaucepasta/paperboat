@@ -73,3 +73,32 @@ func TestUnsafeSnapshotReasonOwnersAndWriters(t *testing.T) {
 	setSnapshotDACL(t, path, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;"+me+")(A;;FR;;;WD)")
 	check("Everyone may only read", "")
 }
+
+// AB9: an object or callback allow entry that grants write is refused (its SID is not read); one that only grants read
+// is not.
+func TestSnapshotDACLReasonRefusesObjectAndCallbackWriters(t *testing.T) {
+	const user = "S-1-5-21-1-2-3-1000"
+	const base = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;" + user + ")"
+	for sddl, want := range map[string]string{
+		base: "",
+		base + "(OA;;FW;bf967aba-0de6-11d0-a285-00aa003049e2;;WD)": "writable_by_other_users",
+		base + "(XA;;FW;;;WD;(Member_of {SID(BA)}))":               "writable_by_other_users",
+		base + "(OA;;FR;bf967aba-0de6-11d0-a285-00aa003049e2;;WD)": "",
+	} {
+		descriptor, err := windows.SecurityDescriptorFromString(sddl)
+		if err != nil {
+			t.Fatalf("%s: %v", sddl, err)
+		}
+		dacl, _, err := descriptor.DACL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sid, err := windows.StringToSid(user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := snapshotDACLReason(dacl, sid); got != want {
+			t.Fatalf("%s: reason %q, want %q", sddl, got, want)
+		}
+	}
+}

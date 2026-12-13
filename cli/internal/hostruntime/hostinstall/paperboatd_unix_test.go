@@ -159,13 +159,16 @@ func TestDecodeServiceRequestValidates(t *testing.T) {
 		"other architecture":  other,
 		"multi-line PATH":     strings.Replace(good, `"source":`, `"path":"/usr/bin\nX=1","source":`, 1),
 		"PATH too long":       strings.Replace(good, `"source":`, `"path":"/`+strings.Repeat("a", maxRecordedPath)+`","source":`, 1),
+		// D15: every entry absolute and clean.
+		"empty PATH entry":    strings.Replace(good, `"source":`, `"path":"/usr/bin::/bin","source":`, 1),
+		"trailing empty":      strings.Replace(good, `"source":`, `"path":"/usr/bin:","source":`, 1),
+		"relative PATH entry": strings.Replace(good, `"source":`, `"path":"bin:/usr/bin","source":`, 1),
+		"dot PATH entry":      strings.Replace(good, `"source":`, `"path":".:/usr/bin","source":`, 1),
+		"unclean PATH entry":  strings.Replace(good, `"source":`, `"path":"/usr/bin/:/usr/../bin","source":`, 1),
 	} {
 		if _, err := DecodeServiceRequest(strings.NewReader(body)); !errors.Is(err, ErrInvalidRequest) {
 			t.Errorf("%s: %v", name, err)
 		}
-	}
-	if err := ValidControlURL("http://127.0.0.1:8080"); err != nil {
-		t.Fatalf("loopback http refused: %v", err)
 	}
 }
 

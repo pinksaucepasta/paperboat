@@ -614,7 +614,7 @@ type RecipeEnrollResult = recipeenv.Enrollment
 func validRecipeEnrollRequest(r RecipeEnrollRequest) bool {
 	s, k := r.Session, r.RecipeKey
 	return s.AccessToken != "" && s.RefreshToken != "" && s.CLIClientSessionID != "" && s.TokenType == "Bearer" && s.ExpiresIn > 0 && s.ExpiresIn <= 86400 &&
-		recipe.ValidID(k.TokenID) && len(k.PrivateKey) == 32 && len(k.Machine) == 32
+		recipe.ValidID(k.TokenID) && len(k.PrivateKey) == 32 && len(k.Machine) == 32 && (r.Name == "" || recipeenv.ValidName(r.Name))
 }
 
 // validRecipeEnrollResult reports a complete answer.

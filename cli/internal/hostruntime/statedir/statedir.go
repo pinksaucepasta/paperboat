@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -116,10 +117,11 @@ func AdminSocket() string { return filepath.Join(RunDir(), "admin.sock") }
 // WorkSocket is the host child's local API socket (Unix). Windows uses WorkPipe.
 func WorkSocket() string { return filepath.Join(RunDir(), "user", "pb.sock") }
 
-const (
-	AdminPipe = `\\.\pipe\paperboat-admin`
-	WorkPipe  = `\\.\pipe\paperboat`
-)
+const AdminPipe = `\\.\pipe\paperboat-admin`
+
+// WorkPipe is the host child's work pipe for the login user ownerSID (Windows), one name per account like the
+// daemon's pipe (daemonrpc), so a pipe another account created first never holds the login user's name.
+func WorkPipe(ownerSID string) string { return `\\.\pipe\paperboat-` + ownerSID }
 
 // Install is the root-owned install record: the only source of the login user and control URL for paperboatd.
 type Install struct {
@@ -158,10 +160,33 @@ func DecodeInstall(data []byte) (Install, error) {
 	if record.LoginUser == "" {
 		return Install{}, fmt.Errorf("the install record names no login user")
 	}
-	if record.UID == 0 && record.LoginUser != "root" {
-		return Install{}, fmt.Errorf("the install record gives %s the root account id", record.LoginUser)
+	if err := checkIdentity(record, runtime.GOOS, usermode.Enabled()); err != nil {
+		return Install{}, err
 	}
 	return record, nil
+}
+
+// checkIdentity refuses an install record whose account ids do not fit its login user, so a record never widens a
+// named account to root (old service validEnrolledIdentity): on Unix only root has uid 0 and a named account has
+// positive ids; on Windows the ids are -1 and the account is its SID. In user mode the record is the process's own
+// account, and a --user N container's group is 0.
+func checkIdentity(record Install, goos string, userMode bool) error {
+	if goos == "windows" {
+		if record.UID != -1 || record.GID != -1 || record.SID == "" {
+			return fmt.Errorf("the install record has no Windows account (SID) for %s", record.LoginUser)
+		}
+		return nil
+	}
+	if record.UID == 0 || record.GID == 0 && !userMode {
+		if record.UID != 0 || record.GID != 0 || record.LoginUser != "root" {
+			return fmt.Errorf("the install record gives %s the root account id", record.LoginUser)
+		}
+		return nil
+	}
+	if record.UID < 0 || record.GID < 0 || record.LoginUser == "root" {
+		return fmt.Errorf("the install record has no valid account id for %s", record.LoginUser)
+	}
+	return nil
 }
 
 // Installed reports whether Paperboat is installed. Root (an elevated process on Windows) reads the install

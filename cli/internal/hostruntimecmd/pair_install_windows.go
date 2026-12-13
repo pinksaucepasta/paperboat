@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
@@ -66,7 +67,8 @@ func windowsServerAllowed(controlURL string) error {
 // windowsInstallRequestFor builds the elevated install request for the account that ran pb. The login user is
 // the elevating user itself: UAC keeps the account (windowsInstallAccount refuses an installation made for another
 // account).
-func windowsInstallRequestFor(request windowsPairRequest, account, sid, home string) (hostinstall.InstallRequest, error) {
+// source is this pb's verified digest (installsource.Current): the installer pins and installs only those bytes.
+func windowsInstallRequestFor(request windowsPairRequest, account, sid, home string, source installsource.Source) (hostinstall.InstallRequest, error) {
 	if request.Token == "" {
 		return hostinstall.InstallRequest{}, errors.New("pairing needs an enrollment token: run the command from Add machine again")
 	}
@@ -77,7 +79,8 @@ func windowsInstallRequestFor(request windowsPairRequest, account, sid, home str
 	if controlURL == "" {
 		return hostinstall.InstallRequest{}, errors.New("pairing needs the Paperboat server URL (--server)")
 	}
-	return hostinstall.InstallRequest{User: account, UserSID: sid, Home: home, ControlURL: strings.TrimRight(controlURL, "/"), EnrollmentCredential: request.Token}, nil
+	return hostinstall.InstallRequest{User: account, UserSID: sid, Home: home, ControlURL: strings.TrimRight(controlURL, "/"), EnrollmentCredential: request.Token,
+		SourceLength: source.Length, SourceSHA256: source.SHA256}, nil
 }
 
 func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdout, stderr io.Writer) error {
@@ -93,7 +96,11 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 	if err != nil {
 		return err
 	}
-	install, err := windowsInstallRequestFor(request, account, sid, home)
+	_, source, err := installsource.Current()
+	if err != nil {
+		return fmt.Errorf("check this pb before installing it: %w", err)
+	}
+	install, err := windowsInstallRequestFor(request, account, sid, home, source)
 	if err != nil {
 		return err
 	}

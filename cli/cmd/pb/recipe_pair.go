@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -28,12 +29,16 @@ func recipeTokenFromPair(args []string, enrollmentGiven bool) (token string, ok 
 
 // recipePair hands the recipe token to paperboatd (OpRecipeBind, administrator only; ARCH-SIMPLIFY 1.6): it
 // writes root/recipe-binding.json and has the host child enroll this machine with the token. The login user's pb
-// re-runs itself with sudo/UAC; nothing else prompts. The CLI itself starts no session and writes no file.
-func recipePair(c *command.Context, tokenText string, _ []string) error {
+// re-runs itself with sudo/UAC; nothing else prompts. The CLI itself starts no session and writes no file. name is
+// pb pair --name, the machine name setup gives (empty: the host name).
+func recipePair(c *command.Context, tokenText, name string) error {
 	if _, err := recipe.ParseToken(tokenText); err != nil {
 		return localArgumentError(err.Error())
 	}
-	args, err := json.Marshal(adminapi.RecipeBindArgs{Token: tokenText})
+	if name != "" && !recipeenv.ValidName(name) {
+		return localArgumentError("--name must be one line of at most 128 bytes")
+	}
+	args, err := json.Marshal(adminapi.RecipeBindArgs{Token: tokenText, Name: name})
 	if err != nil {
 		return err
 	}

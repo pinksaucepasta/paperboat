@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -43,8 +44,11 @@ func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 			}
 			return public, nil
 		},
-		setup: func(context.Context) error {
+		setup: func(_ context.Context, name string) error {
 			setups++
+			if name != "web-1" {
+				t.Errorf("setup named %q, want the pairing's --name", name)
+			}
 			enrolled = true
 			if _, err := enrolledMachineID(); !os.IsNotExist(err) {
 				t.Errorf("machine counted as enrolled while setup runs: %v", err)
@@ -57,10 +61,11 @@ func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 			}
 			return "mach_1", "pk", nil
 		},
+		checkSignIn: func(context.Context, *config.Config) error { return nil },
 	}
 	enroll := hostChildRecipeEnroll(steps)
 	for range 2 {
-		got, err := enroll(t.Context(), localapi.RecipeEnrollRequest{Session: session, RecipeKey: key})
+		got, err := enroll(t.Context(), localapi.RecipeEnrollRequest{Session: session, RecipeKey: key, Name: "web-1"})
 		if err != nil || got.MachineID != "mach_1" || got.IdentityPublicKey != "pk" || got.TokenID != "abcdefgh23" || got.MachinePublicKey != base64.StdEncoding.EncodeToString(public) {
 			t.Fatalf("enroll = %+v, %v", got, err)
 		}
@@ -73,6 +78,48 @@ func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 	}
 	if _, err := enroll(t.Context(), localapi.RecipeEnrollRequest{Session: session}); err == nil {
 		t.Fatal("a request without a recipe key was accepted")
+	}
+}
+
+// L13: binding again on a machine whose sign-in the server rejects (removed since: recipe revoked, lifetime,
+// offline) answers how to start over, as the server's refusal, and stores nothing; any other probe failure binds.
+func TestRecipeEnrollRefusesRemovedMachine(t *testing.T) {
+	key := recipekey.File{TokenID: "abcdefgh23", PrivateKey: bytes.Repeat([]byte{5}, 32), Machine: bytes.Repeat([]byte{9}, 32)}
+	session := clientapi.TokenSet{AccessToken: "at", RefreshToken: "rt", TokenType: "Bearer", ExpiresIn: 600, CLIClientSessionID: "cs_1"}
+	cfg := recipeEnrollConfig(t)
+	probe, saves := api.ErrUnauthenticated, 0
+	steps := recipeEnrollSteps{
+		loadConfig: func() (*config.Config, error) { return cfg, nil },
+		signIn: func(context.Context, *config.Config, clientapi.TokenSet) (func(context.Context) error, error) {
+			t.Error("an added machine signed in again")
+			return nil, errors.New("signed in")
+		},
+		saveKey: func(*config.Config, recipekey.File) ([]byte, error) {
+			saves++
+			return bytes.Repeat([]byte{4}, 32), nil
+		},
+		setup:       func(context.Context, string) error { t.Error("setup ran"); return nil },
+		identity:    func() (string, string, error) { return "mach_1", "pk", nil },
+		checkSignIn: func(context.Context, *config.Config) error { return probe },
+	}
+	_, err := hostChildRecipeEnroll(steps)(t.Context(), localapi.RecipeEnrollRequest{Session: session, RecipeKey: key})
+	var notKept *recipeenv.NotKeptError
+	if !errors.As(err, &notKept) || !notKept.Refused || notKept.Message != recipeMachineRemovedMessage || saves != 0 {
+		t.Fatalf("err = %v, key saves %d; want the removed-machine refusal and no save", err, saves)
+	}
+	probe = errors.New("server unreachable")
+	if _, err := hostChildRecipeEnroll(steps)(t.Context(), localapi.RecipeEnrollRequest{Session: session, RecipeKey: key}); err != nil || saves != 1 {
+		t.Fatalf("an unreachable server refused the bind: %v, key saves %d", err, saves)
+	}
+}
+
+// L14: the setup child gets the pairing's machine name as one argument, only when one was given.
+func TestRecipeSetupArgs(t *testing.T) {
+	if got := strings.Join(recipeSetupArgs("/state/runtime", ""), " "); got != "setup --enroll-only --state-root /state/runtime" {
+		t.Fatalf("args = %q", got)
+	}
+	if got := strings.Join(recipeSetupArgs("/state/runtime", "web 1"), "|"); got != "setup|--enroll-only|--state-root|/state/runtime|--name=web 1" {
+		t.Fatalf("args = %q", got)
 	}
 }
 
@@ -104,6 +151,7 @@ func TestHostChildRecipeEnrollUndoesOnlyWhatReachedNoServer(t *testing.T) {
 		notKept     bool
 	}{
 		{"sign-in fails", "signIn", true, false, true},
+		{"sign-in fails after it switched", "signInSwitched", true, true, true},
 		{"key save fails", "saveKey", false, true, true},
 		{"setup refused, no previous key", "refused", false, true, true},
 		{"setup refused, previous key", "refused", true, true, true},
@@ -125,7 +173,11 @@ func TestHostChildRecipeEnrollUndoesOnlyWhatReachedNoServer(t *testing.T) {
 					if test.failing == "signIn" {
 						return nil, failure
 					}
-					return func(context.Context) error { undos++; return nil }, nil
+					undo := func(context.Context) error { undos++; return nil }
+					if test.failing == "signInSwitched" {
+						return undo, failure
+					}
+					return undo, nil
 				},
 				saveKey: func(cfg *config.Config, _ recipekey.File) ([]byte, error) {
 					if test.failing == "saveKey" {
@@ -133,7 +185,7 @@ func TestHostChildRecipeEnrollUndoesOnlyWhatReachedNoServer(t *testing.T) {
 					}
 					return bytes.Repeat([]byte{4}, 32), os.WriteFile(recipekey.Path(cfg.Path()), []byte(`{"root":"key"}`), 0o600)
 				},
-				setup: func(context.Context) error {
+				setup: func(context.Context, string) error {
 					if test.failing == "refused" {
 						return &recipeenv.NotKeptError{Message: refusal, Refused: true}
 					}
@@ -193,7 +245,7 @@ func TestHostChildRecipeEnrollStopsOnAnUnreadableRecipeKey(t *testing.T) {
 			t.Error("the key was saved")
 			return nil, errors.New("saved")
 		},
-		setup:    func(context.Context) error { t.Error("setup ran"); return nil },
+		setup:    func(context.Context, string) error { t.Error("setup ran"); return nil },
 		identity: func() (string, string, error) { return "", "", os.ErrNotExist },
 	}
 	session := clientapi.TokenSet{AccessToken: "at", RefreshToken: "rt", TokenType: "Bearer", ExpiresIn: 600, CLIClientSessionID: "cs_1"}

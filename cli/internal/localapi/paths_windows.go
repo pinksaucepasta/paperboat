@@ -33,7 +33,7 @@ func DNSFile() string {
 }
 
 // CurrentPaths is the work pipe layout: the host child's local API state in statedir.RuntimeDir()\daemon and the
-// fixed pipe statedir.WorkPipe. The owner is the current process user (the login user for the host child).
+// user's pipe statedir.WorkPipe(SID). The owner is the current process user (the login user for the host child).
 func CurrentPaths(uid int) (Paths, error) {
 	if uid < 0 {
 		return Paths{}, ErrInvalidConfig
@@ -55,8 +55,8 @@ func defaultStateRoot() string {
 	return filepath.Join(statedir.RuntimeDir(), "daemon")
 }
 
-// WindowsPaths resolves the work pipe for an already authenticated login user. The pipe name is fixed
-// (statedir.WorkPipe); a test binary with a test root (localtestroot) gets its own name.
+// WindowsPaths resolves the work pipe for an already authenticated login user: statedir.WorkPipe(ownerSID); a test
+// binary with a test root (localtestroot) gets its own name.
 func WindowsPaths(stateRoot, ownerSID string) (Paths, error) {
 	if !filepath.IsAbs(stateRoot) || filepath.Clean(stateRoot) != stateRoot {
 		return Paths{}, ErrInvalidConfig
@@ -65,7 +65,7 @@ func WindowsPaths(stateRoot, ownerSID string) (Paths, error) {
 	if err != nil || sid == nil || !sid.IsValid() || sid.String() != ownerSID {
 		return Paths{}, ErrInvalidConfig
 	}
-	pipe := statedir.WorkPipe
+	pipe := statedir.WorkPipe(ownerSID)
 	if root := localtestroot.Root(); root != "" {
 		digest := sha256.Sum256([]byte(ownerSID + "\x00" + root))
 		pipe += "-test-" + hex.EncodeToString(digest[:12])

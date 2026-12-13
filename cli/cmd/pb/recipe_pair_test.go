@@ -43,6 +43,32 @@ func TestRecipePairBindsThroughTheService(t *testing.T) {
 	}
 }
 
+// L14: pb pair --name reaches paperboatd's recipe-bind; --state-root cannot apply to a recipe pairing (the host
+// child enrolls into the machine's own state) and is refused before anything is sent, never silently dropped.
+func TestRecipePairForwardsNameAndRefusesStateRoot(t *testing.T) {
+	token, _ := recipe.NewToken("")
+	original := adminDo
+	t.Cleanup(func() { adminDo = original })
+	var sent []adminapi.Request
+	adminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+		sent = append(sent, request)
+		return adminapi.Response{OK: true}, nil
+	}
+	path, _ := browserLoginFixture(t, "https://api.example.test")
+	t.Setenv("PB_RECIPE", "")
+	if _, err := runBrowserLogin(t, t.Context(), path, "pair", "--name", "web-1", token.String()); err != nil {
+		t.Fatal(err)
+	}
+	var args adminapi.RecipeBindArgs
+	if len(sent) != 1 || json.Unmarshal(sent[0].Args, &args) != nil || args.Name != "web-1" || args.Token != token.String() {
+		t.Fatalf("sent %+v", sent)
+	}
+	out, err := runBrowserLogin(t, t.Context(), path, "pair", "--state-root", "/tmp/elsewhere", token.String())
+	if err == nil || !strings.Contains(err.Error()+out, "--state-root does not apply") || len(sent) != 1 {
+		t.Fatalf("--state-root: err=%v out=%q sent %d", err, out, len(sent))
+	}
+}
+
 // A recipe in a container without systemd pairs like on any Linux host: the token reaches paperboatd's recipe-bind
 // instead of a no_systemd refusal (G-35 under the 12-04 model: Paperboat runs as whoever installs it).
 func TestRecipePairWithoutSystemdBindsThroughTheService(t *testing.T) {

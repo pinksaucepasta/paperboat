@@ -6,6 +6,8 @@ package recipekey
 import (
 	"crypto/ecdh"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -52,9 +54,29 @@ func Save(configPath string, f File) error {
 	return SaveFile(path, f)
 }
 
+// maxFileSize bounds reading a key file; a real one is a few hundred bytes.
+const maxFileSize = 64 << 10
+
+// ReadFile reads the key file at path and refuses one larger than 64 KiB.
+func ReadFile(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxFileSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxFileSize {
+		return nil, fmt.Errorf("%s is larger than %d bytes", path, maxFileSize)
+	}
+	return data, nil
+}
+
 // Load reads the file; ok is false on a machine not paired from a recipe.
 func Load(configPath string) (File, bool, error) {
-	data, err := os.ReadFile(Path(configPath))
+	data, err := ReadFile(Path(configPath))
 	if errors.Is(err, os.ErrNotExist) {
 		return File{}, false, nil
 	}

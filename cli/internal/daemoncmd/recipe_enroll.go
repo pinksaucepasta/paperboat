@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
@@ -29,11 +31,18 @@ var recipeEnrollment = make(chan struct{}, 1)
 type recipeEnrollSteps struct {
 	loadConfig func() (*config.Config, error)
 	// signIn makes the recipe session this computer's sign-in; undo puts back the sign-in it replaced and revokes it.
-	signIn   func(context.Context, *config.Config, clientapi.TokenSet) (undo func(context.Context) error, err error)
-	saveKey  func(*config.Config, recipekey.File) ([]byte, error)
-	setup    func(context.Context) error
+	// A failure after the sign-in switched returns undo with the error.
+	signIn  func(context.Context, *config.Config, clientapi.TokenSet) (undo func(context.Context) error, err error)
+	saveKey func(*config.Config, recipekey.File) ([]byte, error)
+	// setup adds this machine named name (empty: the host name).
+	setup    func(ctx context.Context, name string) error
 	identity func() (machineID, publicKey string, err error)
+	// checkSignIn asks the server about this machine's sign-in (/v1/me); api.ErrUnauthenticated means it was rejected.
+	checkSignIn func(context.Context, *config.Config) error
 }
+
+// recipeMachineRemovedMessage is pb pair's answer for a machine whose sign-in the server rejects: it was removed.
+const recipeMachineRemovedMessage = "This machine was removed from Paperboat (its recipe was revoked, or machine_lifetime or remove_after_offline removed it). Run `pb uninstall`, then the recipe install again."
 
 // hostChildRecipeEnroll is POST /v1/local/recipe/enroll in the host child (contract A7 as amended for P8, decision
 // D2): paperboatd, binding a recipe as root, hands over the recipe session it started from the token and root's recipe
@@ -71,6 +80,11 @@ func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, locala
 		}
 		var machinePublic []byte
 		if enrolled {
+			// A machine removed since (recipe revoked, lifetime, offline) is not added again: say how to start over.
+			// Only a rejected sign-in counts; the credential source refreshes an expired access token first.
+			if err := steps.checkSignIn(ctx, cfg); errors.Is(err, api.ErrUnauthenticated) {
+				return localapi.RecipeEnrollResult{}, &recipeenv.NotKeptError{Message: recipeMachineRemovedMessage, Refused: true}
+			}
 			// Root's key is stored as is on a machine already added too, so both copies always hold the same key.
 			if machinePublic, err = steps.saveKey(cfg, request.RecipeKey); err != nil {
 				return localapi.RecipeEnrollResult{}, err
@@ -98,7 +112,7 @@ func recipeEnrollNew(ctx context.Context, steps recipeEnrollSteps, cfg *config.C
 	if err != nil {
 		return nil, false, err
 	}
-	previousKey, err := os.ReadFile(keyPath)
+	previousKey, err := recipekey.ReadFile(keyPath)
 	hadKey := err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, false, fmt.Errorf("read the recipe key: %w", err)
@@ -107,7 +121,7 @@ func recipeEnrollNew(ctx context.Context, steps recipeEnrollSteps, cfg *config.C
 	recipeEnrolling.Store(true)
 	defer recipeEnrolling.Store(false)
 	undo, err := steps.signIn(ctx, cfg, request.Session)
-	if err != nil {
+	if undo == nil {
 		return nil, false, err
 	}
 	defer func() {
@@ -115,10 +129,13 @@ func recipeEnrollNew(ctx context.Context, steps recipeEnrollSteps, cfg *config.C
 			err = errors.Join(err, undoRecipeEnroll(ctx, undo, keyPath, previousKey, hadKey))
 		}
 	}()
+	if err != nil {
+		return nil, false, err
+	}
 	if machinePublic, err = steps.saveKey(cfg, request.RecipeKey); err != nil {
 		return nil, false, err
 	}
-	if err = steps.setup(ctx); err != nil {
+	if err = steps.setup(ctx, request.Name); err != nil {
 		return nil, !errors.As(err, new(*recipeenv.NotKeptError)), err
 	}
 	return machinePublic, true, nil
@@ -136,6 +153,15 @@ func undoRecipeEnroll(ctx context.Context, undo func(context.Context) error, key
 		return fmt.Errorf("undo the recipe sign-in: %w", err)
 	}
 	return nil
+}
+
+// recipeSetupArgs are pb setup's arguments for a recipe enrollment into runtimeRoot, named name when one was given.
+func recipeSetupArgs(runtimeRoot, name string) []string {
+	args := []string{"setup", "--enroll-only", "--state-root", runtimeRoot}
+	if name != "" {
+		args = append(args, "--name="+name)
+	}
+	return args
 }
 
 // productionRecipeEnrollSteps signs in with the daemon's configuration and sets up with this executable.
@@ -167,7 +193,7 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 				return nil, err
 			}
 			signIn, err := recipeenroll.CompleteSignIn(ctx, cfg, store, session, nil)
-			if err != nil {
+			if signIn == nil {
 				return nil, err
 			}
 			return func(ctx context.Context) error {
@@ -177,11 +203,11 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 					err = errors.Join(err, fmt.Errorf("save the configuration: %w", saveErr))
 				}
 				return err
-			}, nil
+			}, err
 		},
 		saveKey: recipeenroll.SaveKey,
-		setup: func(ctx context.Context) error {
-			setup := exec.CommandContext(ctx, executable, "setup", "--enroll-only", "--state-root", runtimeRoot)
+		setup: func(ctx context.Context, name string) error {
+			setup := exec.CommandContext(ctx, executable, recipeSetupArgs(runtimeRoot, name)...)
 			processlaunch.ConfigureBackground(setup)
 			// The server's refusal comes back as recipeenroll's exit code and last stdout line.
 			var output recipeenroll.SetupOutput
@@ -195,6 +221,20 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 				return fmt.Errorf("add this machine (pb setup): %w", err)
 			}
 			return nil
+		},
+		checkSignIn: func(ctx context.Context, cfg *config.Config) error {
+			source, err := auth.NewSource(cfg)
+			if err != nil {
+				return err
+			}
+			credential, err := source.Credential()
+			if err != nil {
+				return err
+			}
+			client := api.New(cfg.ServerURL, credential, nil)
+			client.SetCredentialSource(source)
+			_, err = client.Me(ctx)
+			return err
 		},
 		identity: func() (string, string, error) {
 			store, err := runtimeIdentityStore()

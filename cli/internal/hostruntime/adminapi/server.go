@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
@@ -323,6 +324,9 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 		}
 		if args.Token == "" || len(args.Token) > 4<<10 {
 			return nil, badRequest("the recipe token is missing or too long")
+		}
+		if args.Name != "" && !recipeenv.ValidName(args.Name) {
+			return nil, badRequest("the machine name must be one line of at most 128 bytes")
 		}
 		bound, err := sup.RecipeBind(ctx, args)
 		if err != nil {
