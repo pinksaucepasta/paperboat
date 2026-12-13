@@ -17,11 +17,10 @@ pb update [flags]
 ### Options
 
 ```
-      --force         install now, allowing interruption of work that cannot be preserved; with --from, also a build that is not newer or, on Windows, not signed
+      --force         with --from, also install a release or build that is not newer or, on Windows, an unsigned build (no effect without --from)
       --from string   install from a local file (needs an administrator): an official .pb-update bundle (verified by its signed proof), or a pb build (Linux/macOS trust it by root ownership, Windows also checks its signature)
   -h, --help          help for update
       --json          print JSON
-  -y, --yes           install without asking
 ```
 
 ### Options inherited from parent commands
