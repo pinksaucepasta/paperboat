@@ -254,8 +254,8 @@ func TestCovR2SessionsLimitedBufferWrite(t *testing.T) {
 	if err != nil || n != 9 {
 		t.Fatalf("oversized first write = %d, %v; want 9, nil", n, err)
 	}
-	if !fresh.over || fresh.Len() != 0 {
-		t.Fatalf("oversized first write: over=%v len=%d, want true, 0", fresh.over, fresh.Len())
+	if !fresh.over || len(fresh.Bytes()) != 0 {
+		t.Fatalf("oversized first write: over=%v len=%d, want true, 0", fresh.over, len(fresh.Bytes()))
 	}
 }
 
