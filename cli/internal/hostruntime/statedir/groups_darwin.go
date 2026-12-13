@@ -7,6 +7,11 @@ import (
 	"github.com/ebitengine/purego"
 )
 
+// maxCredentialGroups is darwin's NGROUPS: setgroups(2), and so a fork/exec with a Credential, fails with EINVAL
+// beyond it. shortcut: a spawned child loses the groups past the first 16 (initgroups cannot run between fork and
+// exec); a child that needs them would have to start as root and call setLoginGroups itself.
+const maxCredentialGroups = 16
+
 // libcInitgroups is libSystem's initgroups(3), reached with purego (no cgo, as keychain_lock_darwin.go does Security).
 var libcInitgroups = sync.OnceValues(func() (func(string, int32) int32, error) {
 	libc, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)

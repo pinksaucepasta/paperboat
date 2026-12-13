@@ -30,7 +30,7 @@ import (
 var ErrLoginUserGone = errors.New("the recorded login user no longer exists")
 
 // CleanUserHome removes what pb created in the calling account's home: the shell hook line (envhook), the SSH config
-// include and pb's managed identity and certificates (managedssh), the local root the machine guard put in the
+// include, pb's managed identity and certificates and its ~/.ssh locks (managedssh), the local root the machine guard put in the
 // account's browser certificate stores (Linux NSS: Chrome, Firefox), and the Inbox only when it holds no user file
 // (inbox.Settle). It runs as the login user and refuses to run for another account's home. Nothing follows a link:
 // each helper checks the file it edits (owner = the home's owner, no symlink).
@@ -58,6 +58,10 @@ func CleanUserHome() error {
 	}
 	if err := errors.Join(managedssh.UninstallManagedIdentityPublicKey(home, uint32(euid)), managedssh.UninstallManagedCertificates(home, uint32(euid))); err != nil {
 		result = errors.Join(result, fmt.Errorf("SSH identity: %w", err))
+	}
+	// After the writers stopped (Uninstall stops every process first) and after the two steps above, which take them.
+	if err := managedssh.CleanupUnusedLocks(context.Background(), home, uint32(euid)); err != nil {
+		result = errors.Join(result, fmt.Errorf("SSH locks: %w", err))
 	}
 	// Bounded below cleanHomeAsLoginUser's 30 s for this process; each NSS write needs 10 s of it (nssWriteBudget).
 	trustCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
@@ -97,9 +101,6 @@ func lookupLoginAccount(record statedir.Install) (loginIdentity, error) {
 			}
 		}
 	}
-	if len(result.groups) == 0 {
-		result.groups = []uint32{result.gid}
-	}
 	return result, nil
 }
 
@@ -127,7 +128,7 @@ func runAsLoginUser(ctx context.Context, binary string, record statedir.Install,
 	}
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if os.Geteuid() == 0 && account.uid != 0 {
-		command.SysProcAttr.Credential = &syscall.Credential{Uid: account.uid, Gid: account.gid, Groups: account.groups}
+		command.SysProcAttr.Credential = &syscall.Credential{Uid: account.uid, Gid: account.gid, Groups: statedir.CredentialGroups(account.gid, account.groups)}
 	}
 	command.WaitDelay = 2 * time.Second
 	output, err := command.CombinedOutput()

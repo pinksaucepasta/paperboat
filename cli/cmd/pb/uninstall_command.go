@@ -160,6 +160,9 @@ func uninstallCommand() *cobra.Command {
 					if inboxErr != nil {
 						return errors.New("Paperboat Inbox location could not be proven; product removal was skipped")
 					}
+					if rootFixedPathsOnly { // the SSH locks are in the login user's home: CleanUserHome removed them as that user
+						return nil
+					}
 					productCtx, cancelProduct := context.WithTimeout(context.WithoutCancel(command.Context()), 5*time.Minute)
 					defer cancelProduct()
 					statusPath, err := removePlatformProductInstallation(productCtx, command, preservedInboxes, command.OutOrStdout())

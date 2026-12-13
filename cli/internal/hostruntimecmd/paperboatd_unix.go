@@ -170,13 +170,13 @@ func accountRecord(name string, current statedir.Install) (statedir.Install, err
 	return next, nil
 }
 
-// childSysProcAttr is the full identity drop for a child: uid, gid and every supplementary group of the account
-// (Go calls setgroups because NoSetGroups is false), in a new session. A paperboatd that is not root runs the
+// childSysProcAttr is the full identity drop for a child: uid, gid and the account's supplementary groups (Go calls
+// setgroups because NoSetGroups is false; macOS keeps the first 16, see statedir.CredentialGroups), in a new session. A paperboatd that is not root runs the
 // child as itself: it may not call setgroups, and the child already is its own account.
 func childSysProcAttr(account childAccount, root bool) *syscall.SysProcAttr {
 	attr := &syscall.SysProcAttr{Setsid: true}
 	if root {
-		attr.Credential = &syscall.Credential{Uid: account.UID, Gid: account.GID, Groups: append([]uint32(nil), account.Groups...), NoSetGroups: false}
+		attr.Credential = &syscall.Credential{Uid: account.UID, Gid: account.GID, Groups: statedir.CredentialGroups(account.GID, account.Groups), NoSetGroups: false}
 	}
 	return attr
 }

@@ -120,3 +120,18 @@ func TestBecomeLoginUserDropsRootForGood(t *testing.T) {
 		}
 	}
 }
+
+// The credential list puts the primary gid first, once, keeps the order and never passes the OS limit.
+func TestCredentialGroups(t *testing.T) {
+	if got := CredentialGroups(20, []uint32{12, 20, 61}); !slices.Equal(got, []uint32{20, 12, 61}) {
+		t.Fatalf("CredentialGroups = %v, want [20 12 61]", got)
+	}
+	many := make([]uint32, 0, 40)
+	for group := uint32(100); group < 140; group++ {
+		many = append(many, group)
+	}
+	got := CredentialGroups(20, many)
+	if want := min(len(many)+1, maxCredentialGroups); len(got) != want || got[0] != 20 || got[1] != 100 {
+		t.Fatalf("CredentialGroups of 40 groups = %v, want %d starting 20, 100", got, want)
+	}
+}
