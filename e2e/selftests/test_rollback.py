@@ -19,8 +19,20 @@ from e2e.suites.golden import g25_update as g25
 
 COMMIT, PATCHED = 'a' * 40, 'b' * 40
 LATEST, BROKEN_VERSION, SHA = '2026.11.30.2', 'dev-bbbbbbbbb', 'c' * 64
-ROLLED_BACK = json.dumps({'schema_version': '1.0', 'ok': False, 'error': {
-    'code': 'update_rolled_back', 'failed_step': 'host', 'message': 'the new version did not start'}})
+def rolled_back(failed_step):
+    return json.dumps({'schema_version': '1.0', 'ok': False, 'error': {
+        'code': 'update_rolled_back', 'failed_step': failed_step,
+        'message': f'The new version did not become ready (failed step: {failed_step}), so the previous '
+                   'version was restored and nothing was changed.'}})
+
+
+# The failed_step words the live runs recorded per variant (2026-11-30 rollback runs, Linux).
+ROLLED_BACK_BY_VARIANT = {
+    'host-exits': rolled_back('the new version did not become ready; exit status 1'),
+    'host-exits-late': rolled_back("the new version did not become ready; the new version's hostd did not keep running"),
+    'host-never-ready': rolled_back('the new version did not become ready'),
+}
+ROLLED_BACK = ROLLED_BACK_BY_VARIANT['host-exits']
 
 
 def temporary(case):
@@ -227,7 +239,9 @@ class Machine:
         self.ran.append(args)
         if args[:2] == ('update', '--from'):
             self.clock.sleep(40)
-            return base.Result(self.update[0], self.update[1], '')
+            reply = self.update.pop(0) if isinstance(self.update, list) and len(self.update) > 1 else \
+                (self.update[0] if isinstance(self.update, list) else self.update)
+            return base.Result(reply[0], reply[1], '')
         if args[0] == '--version':
             return base.Result(0, f'pb {self.version}\n', '')
         data = {'version': self.version} if args[0] == 'version' else {'cli_version': self.version}
@@ -238,7 +252,8 @@ class Machine:
 
     def host_state(self):
         pid = self.pids.pop(0) if len(self.pids) > 1 else self.pids[0]
-        return {'pid': pid, 'detail': f'pid={pid}'}
+        serving = getattr(self, 'host_pids', None) or [pid]
+        return {'pid': pid, 'detail': f'paperboatd.service active/running MainPID={pid}; host child pids {serving}'}
 
 
 class BuildMode(unittest.TestCase):
@@ -298,9 +313,11 @@ class BuildMode(unittest.TestCase):
 
 
 class Step(unittest.TestCase):
-    EXEC, HOST, VERSION, UPDATE = 'pb exec works', 'old host child is running', 'version is unchanged', 'says it rolled back'
+    EXEC, HOST, VERSION, UPDATE = 'pb exec works', 'previous generation serves alone', 'version is unchanged', 'says it rolled back'
 
     def run_step(self, answers_after=0, variants=(candidate.NAME,), **product):
+        if 'update' not in product and len(variants) > 1:
+            product['update'] = [(1, ROLLED_BACK_BY_VARIANT[name]) for name in variants]
         clock = Clock()
         directory = temporary(self)
         manifest = artifacts_in(directory / 'build', COMMIT, sabotage=candidate.NAME)
@@ -364,6 +381,37 @@ class Step(unittest.TestCase):
                 self.assertEqual(len(self.updates(machine)), 1)
                 self.assertIn('host-exits-late, host-never-ready: host-exits did not leave',
                               t.notes['rollback_candidates_not_run'])
+
+    def test_a_rolled_back_error_naming_another_variants_failure_fails(self):
+        wrong = [(1, ROLLED_BACK_BY_VARIANT[name]) for name in ('host-never-ready', 'host-exits', 'host-exits-late')]
+        _, machine, steps = self.run_step(variants=candidate.VARIANTS, update=wrong)
+        self.assertEqual(3, len(self.updates(machine)))
+        self.failed(steps, self.UPDATE, self.UPDATE, self.UPDATE)
+
+    def test_the_failed_step_words_of_the_live_runs_match_their_variant(self):
+        live = {
+            'host-exits': 'the new version did not become ready; exit status 1',
+            'host-exits-late': "the new version did not become ready; the new version's hostd did not keep running",
+            'host-never-ready': 'the new version did not become ready',
+        }
+        for variant, step in live.items():
+            self.assertEqual('', g25.failed_step_problem(variant, {'failed_step': step, 'message': ''}), variant)
+            for other in live:
+                if other != variant:
+                    self.assertTrue(g25.failed_step_problem(other, {'failed_step': step, 'message': ''}),
+                                    f'{step!r} must not pass for {other}')
+        self.assertTrue(g25.failed_step_problem('host-exits', {'failed_step': '', 'message': 'boom'}))
+        self.assertTrue(g25.failed_step_problem('host-exits-late', {'failed_step': 'install Paperboat machine guard'}))
+
+    def test_a_leftover_host_child_generation_fails(self):
+        _, _, steps = self.run_step(host_pids=[501, 777])
+        self.failed(steps, self.HOST)
+
+    def test_host_child_pids_reads_every_platforms_detail(self):
+        self.assertEqual([501], g25.host_child_pids('paperboatd.service active/running MainPID=9; host child pids [501]'))
+        self.assertEqual([501, 777], g25.host_child_pids('host child pids [501, 777]'))
+        self.assertEqual([], g25.host_child_pids('host child pids []'))
+        self.assertEqual([42], g25.host_child_pids('host child processes in the container: [42]'))
 
     def test_success_reported_for_a_dead_host_child_fails(self):
         _, _, steps = self.run_step(update=(0, json.dumps({'ok': True, 'data': {}})))

@@ -65,6 +65,45 @@ REMOVE_ATTEMPTS, REMOVE_PAUSE = 4, 10
 ROLLED_BACK = 'update_rolled_back'  # pb --json: the new version did not start and the previous one was restored
 WHY = {'host-exits': 'host child exits at once', 'host-exits-late': 'host child exits 6 s after it started',
        'host-never-ready': 'host child never becomes ready'}
+# What each variant's rolled-back error names in error.failed_step (the step that stopped the update; the same
+# words in error.message). Every variant's step starts "the new version did not become ready"; the words after
+# it say which way the candidate's host child failed, as the live runs recorded (2026-11-30 rollback runs):
+# exits at once "exit status 1" (Linux/macOS) or "is still stopped, not running" (Windows), exits late
+# "did not keep running" / "did not start serving" / "exited after restart", and never-ready names none of those.
+FAILED_STEP_LATE = ('did not keep running', 'did not start serving', 'exited after')
+FAILED_STEP_EXITS = ('exit status', 'still stopped, not running')
+
+
+def failed_step_problem(variant, error):
+    """'' when the rolled-back error's failed_step names this variant's failure, else why it does not. The
+    error-reason check the old device rows made (official_update.py: the tampered bundle's refusal left the
+    install untouched; update_crossbuild.py: each switch ends ready on the target version): a rolled_back code
+    from some other step must not pass for this candidate."""
+    step = str((error or {}).get('failed_step') or '')
+    text = f"{step} {(error or {}).get('message') or ''}".lower()
+    if 'did not become ready' not in text and 'never became ready' not in text and 'not become ready' not in text:
+        return f'failed_step {step!r} does not say the new version did not become ready'
+    late = any(word in text for word in FAILED_STEP_LATE)
+    exits = any(word in text for word in FAILED_STEP_EXITS)
+    if variant == 'host-exits-late':
+        if not late:
+            return f'failed_step {step!r} does not say the host child stopped after it started (want one of {FAILED_STEP_LATE})'
+    elif variant == 'host-exits':
+        if late or not exits:
+            return f'failed_step {step!r} does not say the host child exited at once (want one of {FAILED_STEP_EXITS})'
+    elif variant == 'host-never-ready':
+        if late or exits:
+            return f'failed_step {step!r} says the host child exited or stopped, but this candidate never becomes ready and stays up'
+    return ''
+
+
+def host_child_pids(detail):
+    """The host child pids a Device.host_state detail names (linux/macos/windows: "host child pids [..]";
+    containers: "host child processes in the container: [..]"); [] when it names none."""
+    match = re.search(r'host child (?:pids|processes in the container):? \[([0-9, ]*)\]', detail or '')
+    if not match:
+        return []
+    return [int(word) for word in match.group(1).split(',') if word.strip()]
 
 
 def update_status(t, device):
@@ -285,7 +324,10 @@ def manual_update_on_disabled_service(t, peer, device, name, version):
                  'pb update status agrees: current version is the new one and nothing is pending',
                  'pb update --from a candidate whose host child exits at once fails and says it rolled back',
                  'the same for a host child that exits 6 s after it started, and for one that stays up without becoming ready',
-                 'after each, pb exec works within 30 s, the host child runs and the version is unchanged',
+                 'the error\'s failed_step names that variant\'s failure (exited at once, exited after it started, '
+                 'or never became ready)',
+                 'after each, pb exec works within 30 s, exactly one host child serves (the previous generation '
+                 'alone, no leftover) and the version is unchanged',
                  'Windows: while the Paperboat service start is Manual and then Disabled, the automatic update check '
                  'defers to its 5-minute retry floor (version unchanged, exec works); the start type is Automatic '
                  'and the update settings are restored afterwards',
@@ -489,6 +531,8 @@ def one_rolls_back(t, peer, device, name, latest, variant, manifest):
         # any other refusal may come before anything was replaced, and then the checks below would prove nothing
         t.check(isinstance(reply, dict) and reply.get('ok') is False and error.get('code') == ROLLED_BACK,
                 f'the failure is not {ROLLED_BACK}: {result.output[-1500:]}')
+        problem = failed_step_problem(variant, error)
+        t.check(not problem, f'the rolled-back error does not name this variant\'s failed step ({variant}): {problem}')
 
     before = len(t.failed_steps)  # what fails from here on says the machine is not as it was
     with t.step(f'after the failed update ({variant}) pb exec works within {ROLLBACK_EXEC_BOUND} s', independent=True):
@@ -501,11 +545,16 @@ def one_rolls_back(t, peer, device, name, latest, variant, manifest):
         note('rollback_exec_seconds', round(took, 1))
         t.check(took <= ROLLBACK_EXEC_BOUND, f'pb exec first answered {took:.0f} s after the failed update returned')
 
-    with t.step(f'after the failed update ({variant}) the old host child is running', independent=True):
-        # the host-exits candidates cannot stay up, so a process that stays is the previous version's;
-        # host-never-ready stays alive until paperboatd closes its pipe, so for it the version step below tells which
-        # one is installed
-        lifecycle.host_up(t, device, 'the old host child running after the failed update', timeout=ROLLBACK_EXEC_BOUND)
+    with t.step(f'after the failed update ({variant}) the previous generation serves alone', independent=True):
+        # host_up proves one host child stayed up; the count proves it is alone: host-never-ready stays alive
+        # until paperboatd closes its pipe, so a leftover candidate generation beside the restored previous one
+        # would pass host_up and the version step while two generations serve (the leftover-generation check
+        # the old device rows made with their pin/job inventories).
+        state = lifecycle.host_up(t, device, 'the old host child running after the failed update', timeout=ROLLBACK_EXEC_BOUND)
+        pids = host_child_pids(state.get('detail', ''))
+        note('rollback_host_child_pids', pids)
+        t.check(len(pids) == 1, f'{len(pids)} host child processes serve after the failed update ({variant}), want '
+                                f'the previous generation alone: {state.get("detail")}')
         note('rollback_host_proven_seconds', round(time.monotonic() - returned, 1))
 
     with t.step(f'after the failed update ({variant}) the version is unchanged', independent=True):
