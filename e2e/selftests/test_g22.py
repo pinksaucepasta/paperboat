@@ -63,6 +63,24 @@ class Row(unittest.TestCase):
         self.assertEqual(set(test.breaks), {'worker-stopped'})
         self.assertIn('G-22', meta.IDS)
 
+    def test_no_stale_worker_unit_names_in_the_row_or_the_lifecycle(self):
+        from e2e.suites.golden import g22_config_sync as row
+        import inspect
+        for source in (inspect.getsource(row), config.DEVICE_SMOKE.joinpath('config_sync_lifecycle.py').read_text()):
+            self.assertNotIn('runtime-config', source)
+            self.assertNotIn('PaperboatRuntimeConfig', source)
+
+    def test_pause_and_resume_are_the_whole_daemon(self):
+        from unittest import mock
+        from e2e.suites.golden import g22_config_sync as row, lifecycle
+        machine = mock.Mock()
+        t = mock.Mock()
+        with mock.patch.object(lifecycle, 'host_up', lambda *args, **kwargs: {'pid': 1}):
+            row.pause_sync(t, machine)
+            row.resume_sync(t, machine)
+        machine.daemon_stop.assert_called_once_with()
+        machine.daemon_start.assert_called_once_with()
+
     def test_the_lifecycle_is_the_last_thing_the_row_does(self):
         import inspect
         from e2e.suites.golden import g22_config_sync as row

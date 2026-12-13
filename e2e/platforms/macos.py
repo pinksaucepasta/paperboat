@@ -8,6 +8,12 @@ from e2e.platforms import pblogs
 from e2e.platforms.base import LIMIT
 from e2e.platforms.linux import LinuxDevice
 
+# The machine guard's own names (cli/internal/machineguard: darwinAnchor, DefaultStateDir, PreviewPACURL), spelled
+# out in LEFTOVERS/PURGE above; rows that read the same state import them from here.
+GUARD_ANCHOR = 'com.apple/000.paperboat-machineguard'
+GUARD_STATE_DIR = '/Library/Application Support/Paperboat/machineguard'
+OWN_PAC_URL = 'http://127.0.0.1:17391/proxy.pac'
+
 
 class MacDevice(LinuxDevice):
     os = 'macos'
@@ -88,6 +94,17 @@ true
         loaded = {self._job(entry)[1] for entry in self._services()}
         return [entry for entry in services if self._job(entry)[1] not in loaded]
 
+    def uninstall(self):
+        # As on Linux, but the install is two paths here (cli/internal/hostruntime/service: the real binary under
+        # /Library/Application Support/Paperboat/bin, linked from /usr/local/bin/pb): an unprivileged run over ssh
+        # is refused with the exact `sudo -- ...` command pb prints, so run that for whichever path is there. This
+        # serves the cleanup check, a row's own uninstall step (G-26) and ensure_clean; nothing-left is unchanged.
+        return self.sh('if [ -x /usr/local/bin/pb ]; then sudo -n -- /usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" '
+                       '--hostname "$(hostname)" --json; '
+                       'elif [ -x "/Library/Application Support/Paperboat/bin/pb" ]; then '
+                       'sudo -n -- "/Library/Application Support/Paperboat/bin/pb" uninstall --confirmation "UNINSTALL PAPERBOAT" '
+                       '--hostname "$(hostname)" --json; fi', timeout=600)
+
     def _kill_processes(self):
         self.sh('sudo -n pkill -9 -x pb; sudo -n pkill -9 "^paperboat"; true', timeout=60)
 
@@ -120,17 +137,32 @@ true
         }, timeout=480)
 
     LEFTOVERS = r'''
-for p in "$HOME/.local/bin/pb" /usr/local/bin/pb /opt/homebrew/bin/pb; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
-for d in "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/Paperboat /Library/PrivilegedHelperTools/io.paperboat.machineguard /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat" /etc/paperboat; do
+for p in /usr/local/bin/pb "/Library/Application Support/Paperboat/bin/pb"; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
+for d in "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" "$HOME/.config/paperboat" /etc/paperboat /var/run/paperboat; do
   sudo -n test -e "$d" && echo "state $d"; done
 for f in /etc/bashrc /etc/zshenv; do sudo -n grep -qi "paperboat-env-hook" "$f" 2>/dev/null && echo "state $f (recipe ENV hook)"; done
 for f in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperboat* /Library/LaunchDaemons/*paperboat*; do [ -e "$f" ] && echo "unit $f"; done
 for p in $( (pgrep -x pb; pgrep '^paperboat') 2>/dev/null); do echo "process $p $(ps -o comm= -p $p)"; done
+# What the machine guard leaves on lo0, in PF and in the System keychain survives pb's files: a leftover Paperboat
+# alias (127.100.0.0/16, the browser gateway included, or a managed-SSH source slot 127.0.<0-63>.200), a rule in
+# the guard's PF anchor, a Paperboat root or the guard's own PAC still enabled as the system auto-proxy is left
+# behind by any cell's pb uninstall, not only G-26's.
+IFCONFIG=$(command -v ifconfig || echo /sbin/ifconfig)
+PFCTL=$(command -v pfctl || echo /sbin/pfctl)
+NETWORKSETUP=$(command -v networksetup || echo /usr/sbin/networksetup)
+sudo -n "$IFCONFIG" lo0 2>/dev/null | awk '$1=="inet" { split($2,a,"."); if ((a[1]==127 && a[2]==100) || (a[1]==127 && a[2]==0 && a[3]>=0 && a[3]<64 && a[4]==200)) print "alias-lo0 " $2 }'
+sudo -n "$PFCTL" -a com.apple/000.paperboat-machineguard -s rules 2>/dev/null | awk 'NF { print "pf-anchor com.apple/000.paperboat-machineguard"; exit }'
+for h in $(sudo -n security find-certificate -a -Z -c "Paperboat Local Root CA" /Library/Keychains/System.keychain 2>/dev/null | awk '/^SHA-1 hash:/ {print $3}'); do echo "keychain-root $h"; done
+sudo -n "$NETWORKSETUP" -listallnetworkservices 2>/dev/null | while IFS= read -r s; do
+  case "$s" in ""|"An asterisk"*|\**) continue;; esac
+  "$NETWORKSETUP" -getautoproxyurl "$s" 2>/dev/null | awk -v svc="$s" '/^URL:/ {u=$2} /^Enabled:/ {e=$2} END { if (e=="Yes" && u=="http://127.0.0.1:17391/proxy.pac") print "system-proxy " svc }'
+done
 true
 '''
 
-    # The Paperboat root stays trusted in the System keychain after pb's files are gone (LEFTOVERS and PURGE never look
-    # there), so the next install shows no certificate dialog. Only our root, by its name, as pb's own trust check reads it.
+    # The Paperboat root in the System keychain: LEFTOVERS flags it and PURGE removes it (below), so no cell leaves
+    # it trusted for the next. G-27's setup uses this to take it away before an install on purpose. Only our root,
+    # by its name, as pb's own trust check reads it.
     UNTRUST = r'''
 for h in $(sudo -n security find-certificate -a -Z -c "Paperboat Local Root CA" /Library/Keychains/System.keychain 2>/dev/null \
     | awk '/^SHA-1 hash:/ {print $3}'); do sudo -n security delete-certificate -Z "$h" /Library/Keychains/System.keychain; done
@@ -142,8 +174,20 @@ uid=$(id -u)
 for f in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperboat*; do [ -e "$f" ] && { launchctl bootout "gui/$uid" "$f"; sudo -n rm -f "$f"; }; done
 for f in /Library/LaunchDaemons/*paperboat*; do [ -e "$f" ] && { sudo -n launchctl bootout system "$f"; sudo -n rm -f "$f"; }; done
 sudo -n pkill -x pb; sudo -n pkill '^paperboat'
-rm -f "$HOME/.local/bin/pb"; sudo -n rm -f /usr/local/bin/pb /opt/homebrew/bin/pb
-sudo -n rm -rf "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/Paperboat /Library/PrivilegedHelperTools/io.paperboat.machineguard /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat" /etc/paperboat
+sudo -n rm -f /usr/local/bin/pb
+sudo -n rm -rf "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" "$HOME/.config/paperboat" /etc/paperboat /var/run/paperboat
 rm -f "$HOME"/.pb-e2e-token-* /tmp/pb-new-*
+# The rest of what LEFTOVERS flags, so a runner goes back clean whatever pb left: Paperboat lo0 aliases, the guard
+# PF anchor's rules, its keychain roots and its own PAC still enabled as the system auto-proxy.
+IFCONFIG=$(command -v ifconfig || echo /sbin/ifconfig)
+PFCTL=$(command -v pfctl || echo /sbin/pfctl)
+NETWORKSETUP=$(command -v networksetup || echo /usr/sbin/networksetup)
+sudo -n "$IFCONFIG" lo0 2>/dev/null | awk '$1=="inet" { split($2,a,"."); if ((a[1]==127 && a[2]==100) || (a[1]==127 && a[2]==0 && a[3]>=0 && a[3]<64 && a[4]==200)) print $2 }' | while read -r a; do sudo -n "$IFCONFIG" lo0 -alias "$a" 2>/dev/null; done
+sudo -n "$PFCTL" -a com.apple/000.paperboat-machineguard -F all 2>/dev/null
+for h in $(sudo -n security find-certificate -a -Z -c "Paperboat Local Root CA" /Library/Keychains/System.keychain 2>/dev/null | awk '/^SHA-1 hash:/ {print $3}'); do sudo -n security delete-certificate -Z "$h" /Library/Keychains/System.keychain 2>/dev/null; done
+sudo -n "$NETWORKSETUP" -listallnetworkservices 2>/dev/null | while IFS= read -r s; do
+  case "$s" in ""|"An asterisk"*|\**) continue;; esac
+  sudo -n "$NETWORKSETUP" -getautoproxyurl "$s" 2>/dev/null | awk -v svc="$s" '/^URL:/ {u=$2} /^Enabled:/ {e=$2} END { if (e=="Yes" && u=="http://127.0.0.1:17391/proxy.pac") print svc }' | while read -r on; do sudo -n "$NETWORKSETUP" -setautoproxystate "$on" off; done
+done
 true
 '''

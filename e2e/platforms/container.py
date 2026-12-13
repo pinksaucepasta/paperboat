@@ -44,6 +44,10 @@ PUBLISHED_PACKAGES = {
 SYSTEM_PB = '/usr/local/bin/pb'  # the machine's one pb, whoever installs it
 SUDOERS = '/etc/sudoers.d/pbe2e'
 SUDO_RETRY = 'Run `sudo pb uninstall` to finish removing Paperboat.'  # cli/cmd/pb/errors_types.go uninstallRetryHint
+# The other refusal an ordinary user's uninstall meets first, at the admin socket: the exact elevated command pb
+# prints (cli/internal/adminclient Command). Either wording means: told to re-run with sudo, so do, and judge that run.
+ADMIN_RETRY = 'This needs an administrator. Run: sudo -- '
+SUDO_RETRIES = (SUDO_RETRY, ADMIN_RETRY)
 
 # Inside the container.
 DAEMON_LOG = '/var/log/pbe2e/daemon.log'
@@ -280,7 +284,10 @@ class ContainerDevice(PosixDevice):
                 f'chmod 440 {SUDOERS}', timeout=600).ok()
 
     def install_build_as_user(self, manifest, user):
-        """The same, run by an ordinary user who may sudo: pb install asks for root itself."""
+        """The same, run by an ordinary user who may sudo: pb install asks for root itself (its privileged step
+        sudo-escalates inside pb, unlike uninstall's printed refusal), and the NOPASSWD rule allow_sudo grants is
+        that step's passwordless sudo. Plain on purpose: the ordinary-user install with no terminal is what
+        G-07 proves, and wrapping it in sudo would stop proving it."""
         self._copy_build(manifest)
         self.add_user(user)
         self.allow_sudo(user)
@@ -387,10 +394,20 @@ class ContainerDevice(PosixDevice):
         output = self.sh(f'tail -c +{int(offset) + 1} {DAEMON_LOG} | tail -n 500', timeout=30).stdout
         return Result(code, output, note, time.monotonic() - started, 'pb daemon --foreground')
 
+    # A `pb daemon --foreground` supervisor this harness did not start has no pid file: one `pb daemon start`
+    # spawns detached (cli/internal/daemoncmd/daemon_start_linux.go). argv[1] and argv[2] are compared, so the
+    # shell running this script never matches itself.
+    FOREGROUND = ('for p in /proc/[0-9]*; do [ "$(tr "\\0" "\\n" < "$p/cmdline" 2>/dev/null | sed -n "2,3p" | tr "\\n" " ")" '
+                  '= "daemon --foreground " ] && echo "${p#/proc/}"; done; true')
+
+    def foreground_pids(self):
+        return [int(word) for word in self.sh(self.FOREGROUND, timeout=30).ok().stdout.split() if word.isdigit()]
+
     def daemon_running(self):
         """The pid file's process is really `pb daemon --foreground` (busybox `kill -0 ""` succeeds, so the process's
-        own command line decides). A pid file naming anything else is dropped."""
-        return self.sh(RUNNING_SCRIPT, timeout=30).code == 0
+        own command line decides), or any `pb daemon --foreground` process runs. A pid file naming anything else is
+        dropped."""
+        return self.sh(RUNNING_SCRIPT, timeout=30).code == 0 or bool(self.foreground_pids())
 
     # `pb daemon --foreground` runs paperboatd, whose host child is `pb daemon __host` (its `worker` child has a fourth
     # argument). argv[1] to argv[3] are compared, so the shell running this script never matches itself.
@@ -404,8 +421,15 @@ class ContainerDevice(PosixDevice):
                 else 'no `pb daemon __host` process in the container'}
 
     def daemon_stop(self):
-        """What Ctrl+C / SIGTERM does to the foreground daemon."""
+        """What Ctrl+C / SIGTERM does to the foreground daemon: the harness-started one by its pid file, then any
+        `pb daemon --foreground` still running (one `pb daemon start` spawned has no pid file)."""
         self.sh(kill_script(DAEMON_PID) + f' && rm -f {DAEMON_PID}', timeout=90).ok()
+        for pid in self.foreground_pids():
+            self.sh(f'kill {pid} 2>/dev/null || true; i=0; '
+                    f'while kill -0 {pid} 2>/dev/null && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i+1)); done; '
+                    f'kill -9 {pid} 2>/dev/null; i=0; '
+                    f'while kill -0 {pid} 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done; '
+                    f'! kill -0 {pid} 2>/dev/null', timeout=90).ok()
 
     # ---- switched off: the foreground daemon is the whole machine
     def running(self):
@@ -516,8 +540,8 @@ class ContainerDevice(PosixDevice):
             return [f'container {self.container} on {self.host.alias}']
         return []
 
-    INSIDE = ('for p in /root/.local/bin/pb /usr/local/bin/pb /home/*/.local/bin/pb; do [ -e "$p" ] && echo "binary $p"; done; '
-              'for d in /usr/lib/paperboat /usr/local/libexec/paperboat /var/lib/paperboat-installer /var/lib/paperboat /etc/paperboat /etc/profile.d/paperboat-env.sh /etc/fish/conf.d/paperboat-env.fish /run/paperboat-hostd /run/paperboat-updated /root/.config/paperboat '
+    INSIDE = ('for p in /usr/local/bin/pb; do [ -e "$p" ] && echo "binary $p"; done; '
+              'for d in /usr/lib/paperboat /var/lib/paperboat /etc/paperboat /etc/profile.d/paperboat-env.sh /etc/fish/conf.d/paperboat-env.fish /run/paperboat /run/paperboat-machineguard /root/.config/paperboat '
               '/root/.local/state/paperboat /home/*/.config/paperboat /home/*/.local/state/paperboat '
               # an ordinary user's sockets: $XDG_RUNTIME_DIR/paperboat (by default under /run/user), else /tmp/paperboat-<uid>
               '/run/user/[1-9]*/paperboat "${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/paperboat}" '
@@ -547,7 +571,7 @@ class ContainerDevice(PosixDevice):
             self.pb_path = path
             with self.as_user(user):
                 done, who = self.uninstall(), user or 'root'
-                if user and done.code and SUDO_RETRY in done.output:
+                if user and done.code and any(retry in done.output for retry in SUDO_RETRIES):
                     done, who = self.uninstall(sudo=True), f'{user}, then with sudo as pb said'
                 results.append((f' as {who}', done))
         self.pb_path = before
@@ -561,7 +585,7 @@ class ContainerDevice(PosixDevice):
         """The user's own removal: `pb uninstall`, with nothing stopped first. A running `pb daemon --foreground` is
         left to it: stopping that is pb's job. That daemon is never the container's PID 1 here (PID 1 is the init of
         `docker run --init`, and every daemon is started by `docker exec`)."""
-        return self.sh(f'{"sudo -n " if sudo else ""}{self.pb_path} uninstall --confirmation "UNINSTALL PAPERBOAT" '
+        return self.sh(f'{"sudo -n -- " if sudo else ""}{self.pb_path} uninstall --confirmation "UNINSTALL PAPERBOAT" '
                        '--hostname "$(hostname)" --json', timeout=300)
 
     # ---- test API

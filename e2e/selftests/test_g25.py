@@ -101,28 +101,40 @@ class Row(unittest.TestCase):
             pass
 
         class Device:
-            os, is_windows, name, machine_id = platform, platform == 'windows', '', ''
+            """A fake device recording which build it is given, as what: installing the build under test on the
+            peer (t.machine provisioning it) is the skew this row must not do again."""
+
+            def __init__(self, label, os):
+                self.label, self.os = label, os
+                self.is_windows = os == 'windows'
+                self.name = self.hostname = self.machine_id = ''
 
             def pair(self, name, token):
-                events.append(('pair', name))
+                events.append(('pair', self.label))
+                self.name = name
                 return base.Result(0, '', '')
 
             def shell(self, script):
                 return ['x']
 
-        class Peer:
             def spawn_pb(self, *args, **kwargs):
                 raise Reached
 
         def installed(t, device, url, **how):
-            events.append(('install', how.get('options', ''), sorted(how.get('environment', {}))))
+            events.append(('install', device.label, how.get('options', ''),
+                           (how.get('environment') or {}).get('PB_VERSION', '')))
             return base.Result(0, '', '')
+
+        def machine(*a, **k):
+            events.append(('machine', a[1] if len(a) > 1 else k.get('role', '')))
+            return peer
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         t = cell(directory.name, platform)
         account = mock.Mock(**{'enrollment_token.return_value': TOKEN})
-        device = Device()
-        t.account, t.machine, t.device = lambda *a: account, lambda *a, **k: Peer(), lambda *a, **k: device
+        peer, device = Device('peer', 'linux'), Device('machine', platform)
+        t.account, t.machine = lambda *a: account, machine
+        t.device = lambda role='target', *a, **k: peer if role == 'peer' else device
         with mock.patch.object(build, 'check_published', return_value='2026.11.20.1'), \
                 mock.patch.object(build, 'release_before', return_value='2026.11.18.1'), \
                 mock.patch.object(build, 'broken'), \
@@ -133,19 +145,87 @@ class Row(unittest.TestCase):
                 mock.patch.object(lifecycle, 'installed_version', return_value='2026.11.18.1'), \
                 self.assertRaises(Reached):
             g25.run(t)
-        return events, device
+        return events, device, peer
 
     def test_windows_installs_with_the_token_and_does_not_pair_separately(self):
-        events, device = self.setup_of('windows')
-        self.assertEqual(events, [('install', '', ['PB_NAME', 'PB_TOKEN', 'PB_VERSION'])])
+        events, device, peer = self.setup_of('windows')
+        # The peer gets the previous release too (never the build under test via t.machine provisioning):
+        # a newer peer's exec stream is refused by the older machine before the update even starts.
+        self.assertEqual(events, [('install', 'peer', '--no-setup', '2026.11.18.1'), ('pair', 'peer'),
+                                  ('install', 'machine', '', '2026.11.18.1')])
+        self.assertNotIn('machine', [event[0] for event in events])
         self.assertEqual(device.machine_id, 'machine_1')
         self.assertTrue(device.name.startswith('g25-'))
+        self.assertTrue(peer.name.startswith('peer-'))
 
     def test_linux_and_macos_still_install_without_setup_and_pair(self):
         for platform in ('linux', 'macos'):
-            events, _ = self.setup_of(platform)
-            self.assertEqual([event[0] for event in events], ['install', 'pair'])
-            self.assertEqual(events[0][1:], ('--no-setup', ['PB_VERSION']))
+            events, _, peer = self.setup_of(platform)
+            self.assertEqual(events, [('install', 'peer', '--no-setup', '2026.11.18.1'), ('pair', 'peer'),
+                                      ('install', 'machine', '--no-setup', '2026.11.18.1'), ('pair', 'machine')])
+            self.assertTrue(peer.name.startswith('peer-'))
+
+
+class ServiceStartDeferral(unittest.TestCase):
+    """The Windows Manual/Disabled step's pure logic and its registration: the sc.exe qc parser, the
+    maintenance-time arithmetic that keeps the next window hours away, and the deferred-gap reading of
+    `pb update status` (the scheduler's 5-minute retry floor against an ordinary hours-long gap)."""
+
+    QC = ('SERVICE_NAME: Paperboat\n        TYPE               : 10  WIN32_OWN_PROCESS\n'
+          '        START_TYPE         : {code}   {word}\n        ERROR_CONTROL      : 1   NORMAL\n')
+
+    def test_the_start_type_words_parse_and_garbage_does_not(self):
+        for word, code in (('auto', 2), ('demand', 3), ('disabled', 4)):
+            self.assertEqual(g25.parse_start_type(self.QC.format(code=code, word=g25.START_WORDS[word])),
+                             g25.START_WORDS[word])
+        for junk in ('', 'no such service', 'START_TYPE : 2   BOOT_START', None):
+            self.assertIsNone(g25.parse_start_type(junk))
+
+    def test_times_wrap_at_midnight_and_bad_times_raise(self):
+        self.assertEqual(g25.hhmm_after('23:30', 2), '01:30')
+        self.assertEqual(g25.hhmm_after('00:00', 4), '04:00')
+        self.assertEqual(g25.hhmm_after('04:00', 0), '04:00')
+        for bad in ('', '24:00', '12:60', ' noon', '12-30'):
+            with self.assertRaises(ValueError):
+                g25.hhmm_after(bad, 2)
+
+    def test_the_deferred_gap_is_read_from_the_status_times(self):
+        deferred = {'last_check': '2026-12-11T06:00:00Z', 'next_check': '2026-12-11T06:05:00Z'}
+        self.assertEqual(g25.deferred_gap(deferred), 300)
+        self.assertTrue(g25.DEFERRED_MIN_GAP <= g25.deferred_gap(deferred) <= g25.DEFERRED_MAX_GAP)
+        ordinary = {'last_check': '2026-12-11T06:00:00+01:00', 'next_check': '2026-12-11T08:00:00+01:00'}
+        self.assertEqual(g25.deferred_gap(ordinary), 7200)
+        self.assertFalse(g25.DEFERRED_MIN_GAP <= g25.deferred_gap(ordinary) <= g25.DEFERRED_MAX_GAP)
+        for status in ({}, {'last_check': '2026-12-11T06:00:00Z'}, {'last_check': 'x', 'next_check': 'y'}):
+            self.assertIsNone(g25.deferred_gap(status))
+
+    def test_the_step_and_its_sabotage_are_registered(self):
+        test = meta.collect()['G-25']
+        self.assertIn('service-not-disabled', test.breaks)
+        self.assertTrue(any('Disabled' in text and 'Automatic' in text for text in test.asserts), test.asserts)
+        self.assertTrue(any('EXPECTED RED' in text and 'manual update' in text for text in test.asserts),
+                        test.asserts)
+
+
+class ManualUpdateOnDisabledService(unittest.TestCase):
+    """The expected-red step's pure logic: what counts as a refusal naming the remedy, and how a `pb update`
+    answer's outcome is read. The step itself (no sabotage switch: the bug is the red condition) is registered
+    in the row's asserts."""
+
+    def test_a_refusal_must_name_the_service_and_the_remedy(self):
+        for text in ('the Paperboat service is disabled; enable it with sc.exe config Paperboat start= auto',
+                     'set the service start type to Automatic in services.msc, then run pb update again',
+                     '{"error": {"message": "enable the service first"}}'):
+            self.assertTrue(g25.refusal_names_remedy(text), text)
+        for text in ('the Paperboat service is disabled', 'update_rolled_back: the new version did not start',
+                     'enable yourself', '', None):
+            self.assertFalse(g25.refusal_names_remedy(text), text)
+
+    def test_the_update_outcome_reads_both_envelopes_and_nothing_else(self):
+        self.assertEqual(g25.update_outcome('{"result": "restarting", "from": "a", "to": "b"}'), 'restarting')
+        self.assertEqual(g25.update_outcome('{"ok": true, "data": {"result": "up_to_date"}}'), 'up_to_date')
+        for text in ('', 'not json', '{"ok": false, "error": {"code": "x"}}', '["restarting"]', None):
+            self.assertEqual(g25.update_outcome(text), '')
 
 
 if __name__ == '__main__':

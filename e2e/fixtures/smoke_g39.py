@@ -24,8 +24,8 @@ import time
 import urllib.error
 import urllib.request
 
-from e2e.core import config, verdict as V
-from e2e.fixtures import accounts, browser
+from e2e.core import config, platforms as P, verdict as V
+from e2e.fixtures import accounts, browser, smoke_wrap
 
 STAGE = 'pbts'
 STAGE_BOUND = 180
@@ -88,13 +88,9 @@ def stage(t, device):
     directory = getattr(device, 'smoke_tools', None)
     if directory:
         return directory
-    done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / 'stage_fixtures.py'), str(config.DEVICE_SMOKE)],
-                          capture_output=True, timeout=120, check=False, stdin=subprocess.DEVNULL)
-    if done.returncode or not done.stdout:
-        raise V.SetupError(f'cannot pack tools/device-smoke: exit {done.returncode}')
     directory = f'{device.workdir}/{STAGE}'
     device.sh(f'umask 077; rm -rf {shlex.quote(directory)} && mkdir -p {shlex.quote(directory)} && '
-              f'tar -xzf - -C {shlex.quote(directory)}', timeout=STAGE_BOUND, input=done.stdout).ok()
+              f'tar -xzf - -C {shlex.quote(directory)}', timeout=STAGE_BOUND, input=smoke_wrap.packed_fixtures()).ok()
     t.cleanup(lambda: device.sh(f'rm -rf {shlex.quote(directory)}', timeout=60), f'remove the smoke scripts from {device.label}')
     device.smoke_tools = directory
     return directory
@@ -112,8 +108,18 @@ def run(t, device, script, *args, env=None, input=None, limit=900):
 
 
 def registration(device):
-    """This machine's machine-registration.json: machine_id, account_id, ... (no secrets)."""
-    text = device.sh('cat "$HOME/.local/state/paperboat/runtime/machine-registration.json"', timeout=60).ok().stdout
+    """This machine's machine-registration.json: machine_id, account_id, ... (no secrets).
+
+    The runtime root is statedir.RuntimeDir() (cli/internal/hostruntime/statedir: Base()/user/runtime): the
+    system base per platform, read as root where its parent dirs are not the ssh user's to traverse."""
+    if device.is_windows:
+        text = device.sh("Get-Content -LiteralPath '$env:ProgramData\\Paperboat\\user\\runtime\\machine-registration.json' -Raw",
+                         timeout=60).ok().stdout
+    elif device.platform == P.MACOS:
+        text = device.sh("sudo -n cat '/Library/Application Support/Paperboat/user/runtime/machine-registration.json'",
+                         timeout=60).ok().stdout
+    else:
+        text = device.sh("sudo -n cat '/var/lib/paperboat/user/runtime/machine-registration.json'", timeout=60).ok().stdout
     return json.loads(text)
 
 

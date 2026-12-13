@@ -23,7 +23,7 @@ import time
 from e2e.core import platforms as P, verdict as V
 from e2e.core.meta import golden
 
-CONFIG = Path(os.environ.get('E2E_RELEASE_CONFIG') or Path.home() / '.config' / 'paperboat-release' / 'release.json')
+SHAPE = 'a JSON object with non-empty "regions" (each with "name" and an ssh "host") and "vantages" (each with "name" and an ssh "host"), like deploy/release.example.json'
 LINES = 400        # 0.5 s apart: 200 s of output; the restart starts within about a minute of the first line
 DEAD = ('denied', 'closed', 'transport-error')  # phases a terminal does not leave by itself
 NODE = re.compile(r'node_[0-9a-f-]{36}')
@@ -55,13 +55,22 @@ def now():
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())  # the canary history's own format (tools/probe/canary.py)
 
 
+def config_path():
+    """The operator-local release config: $E2E_RELEASE_CONFIG, else ~/.config/paperboat-release/release.json.
+    Resolved per call so a caller (a selftest) can point the env var at its own file."""
+    return Path(os.environ.get('E2E_RELEASE_CONFIG') or Path.home() / '.config' / 'paperboat-release' / 'release.json')
+
+
 def release_config():
+    path = config_path()
     try:
-        config = json.loads(CONFIG.read_text())
+        config = json.loads(path.read_text())
     except (OSError, ValueError) as problem:
-        raise V.SetupError(f'no usable release config at {CONFIG} (E2E_RELEASE_CONFIG): {problem}') from None
+        raise V.SetupError(f'no usable release config at {path} (set E2E_RELEASE_CONFIG to its path or place it '
+                           f'there): it must be {SHAPE}: {problem}') from None
     if not config.get('regions') or not config.get('vantages'):
-        raise V.SetupError(f'{CONFIG} names no regions or vantages')
+        raise V.SetupError(f'{path} (E2E_RELEASE_CONFIG) names no regions or vantages: it must be {SHAPE} '
+                           f'(have regions: {bool(config.get("regions"))}, vantages: {bool(config.get("vantages"))})')
     return config
 
 

@@ -20,6 +20,7 @@ import tarfile
 import tempfile
 
 from e2e.core import config, platforms as P, verdict as V
+from e2e.fixtures import bundlecache
 
 APT_PYTHON = ('command -v python3 >/dev/null || { export DEBIAN_FRONTEND=noninteractive; apt-get -qq update && '
               'apt-get -qq install -y --no-install-recommends python3 >/dev/null; }')
@@ -52,13 +53,17 @@ def stage(device, *scripts):
     """Copy the checks and what they import to `device` (a Linux or macOS machine); the directory, or '' on Windows."""
     if device.is_windows:
         return ''
-    packed = io.BytesIO()
-    with tarfile.open(fileobj=packed, mode='w:gz') as archive:
-        for name in closure(*scripts):
-            archive.add(config.DEVICE_SMOKE / f'{name}.py', arcname=f'{name}.py')
+    files = [(f'{name}.py', config.DEVICE_SMOKE / f'{name}.py') for name in closure(*scripts)]
+
+    def make():
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode='w:gz') as archive:
+            for arcname, path in files:
+                archive.add(path, arcname=arcname)
+        return packed.getvalue()
     directory = f'{device.workdir}/smoke'  # an f-string: this runs in setup, which must survive fake devices
     device.sh(f'mkdir -p {shlex.quote(directory)} && base64 -d | tar -xzf - -C {shlex.quote(directory)}',
-              input=base64.b64encode(packed.getvalue()), timeout=180).ok()
+              input=base64.b64encode(bundlecache.cached('smoke-closure', files, make)), timeout=180).ok()
     if getattr(device, 'os', '') == 'container':  # a stock image has no python3; the smoke checks need it as on a host
         device.sh(PYTHON_PACKAGES[device.platform], timeout=600).ok()
         device.sh(f'chmod -R a+rX {shlex.quote(directory)} && chmod 777 {shlex.quote(directory)}', timeout=60).ok()  # the enrolled user runs them

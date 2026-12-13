@@ -15,7 +15,8 @@ import tarfile
 from types import SimpleNamespace
 
 from e2e.core import config, verdict as V
-from e2e.fixtures import build, pool, smokerun
+from e2e.fixtures import build, bundlecache, pool, smokerun
+from e2e.platforms.ssh import control_options
 
 DIAGNOSTIC = 'paperboat-f1-error-'  # the smoke's owner-only failure files (pairing_lifecycle.command_diagnostic)
 
@@ -83,7 +84,7 @@ def build_helper(device):
             raise V.SetupError(f'cannot build {HELPER} on {host.alias} (exit {done.code}): {done.stderr[-800:]}')
         partial = out.with_suffix('.part')
         build.CACHE.mkdir(parents=True, exist_ok=True)
-        fetched = subprocess.run(['scp', '-q', '-o', 'BatchMode=yes', f'{host.alias}:{remote}/{HELPER}', str(partial)],
+        fetched = subprocess.run(['scp', '-q', '-o', 'BatchMode=yes', *control_options(host.alias), f'{host.alias}:{remote}/{HELPER}', str(partial)],
                                  capture_output=True, text=True, timeout=300)
         if fetched.returncode:
             raise V.SetupError(f'cannot fetch {HELPER} from {host.alias}: {fetched.stderr[-300:]}')
@@ -107,18 +108,23 @@ def stage(device, *scripts, files=()):
         for name, path in files:
             device.write(device.path(device.workdir, name + '.exe'), pathlib.Path(path).read_bytes())
         return device.workdir
-    packed = io.BytesIO()
-    with tarfile.open(fileobj=packed, mode='w:gz') as archive:
-        for name in closure(*scripts):
-            archive.add(config.DEVICE_SMOKE / f'{name}.py', arcname=f'{name}.py')
-        for name, path in files:
-            info = archive.gettarinfo(str(path), arcname=name)
-            info.mode = 0o755
-            with open(path, 'rb') as handle:
-                archive.addfile(info, handle)
+    packed_files = [(f'{name}.py', config.DEVICE_SMOKE / f'{name}.py') for name in closure(*scripts)]
+    entries = packed_files + [(name, pathlib.Path(path)) for name, path in files]
+
+    def make():
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode='w:gz') as archive:
+            for arcname, path in packed_files:
+                archive.add(path, arcname=arcname)
+            for name, path in files:
+                info = archive.gettarinfo(str(path), arcname=name)
+                info.mode = 0o755
+                with open(path, 'rb') as handle:
+                    archive.addfile(info, handle)
+        return packed.getvalue()
     directory = f'{device.workdir}/smoke'  # an f-string: this runs in setup, which must survive fake devices
     device.sh(f'mkdir -p {shlex.quote(directory)} && base64 -d | tar -xzf - -C {shlex.quote(directory)}',
-              input=base64.b64encode(packed.getvalue()), timeout=180).ok()
+              input=base64.b64encode(bundlecache.cached('smoke-g45', entries, make)), timeout=180).ok()
     device.sh('python3 -c "import sys; assert sys.version_info >= (3, 8)" || { echo "no usable python3 for the smoke checks" >&2; exit 1; }',
               timeout=60).ok()
     return directory

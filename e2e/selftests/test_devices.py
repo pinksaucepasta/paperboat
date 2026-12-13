@@ -394,8 +394,15 @@ class SharedRunnerWait(unittest.TestCase):
     def test_all_claims_of_a_cell_wait_out_of_one_budget(self):
         from e2e.core.context import RunnerWait
         patience, slept = RunnerWait(90), []
+
+        def idle(wait, seconds):
+            # record at the wait boundary, not by patching the stdlib time.sleep every thread shares:
+            # a background thread's polling sleeps once landed here and made this test flaky
+            slept.append(seconds)
+            wait.left -= seconds
+
         with mock.patch.object(pool, 'free_machines', return_value=[]), \
-                mock.patch('e2e.core.context.time.sleep', side_effect=slept.append):
+                mock.patch.object(RunnerWait, 'idle', idle):
             for _ in range(2):  # the second claim of the cell gets only what the first left: nothing
                 with self.assertRaises(V.SetupError):
                     pool.claim_prepared('linuxpool', 60, 'p', lambda name: name, patience=patience)

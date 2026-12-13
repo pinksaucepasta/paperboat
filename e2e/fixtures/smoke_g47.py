@@ -19,6 +19,7 @@ import tarfile
 import tempfile
 
 from e2e.core import config, verdict as V
+from e2e.fixtures import bundlecache
 
 DIAGNOSTIC = 'paperboat-f1-error-'  # the smoke's owner-only failure files (pairing_lifecycle.command_diagnostic)
 
@@ -47,13 +48,17 @@ def stage(device, *scripts):
     """Copy the checks and what they import to `device` (a Linux or macOS machine); the directory, or '' on Windows."""
     if device.is_windows:
         return ''
-    packed = io.BytesIO()
-    with tarfile.open(fileobj=packed, mode='w:gz') as archive:
-        for name in closure(*scripts):
-            archive.add(config.DEVICE_SMOKE / f'{name}.py', arcname=f'{name}.py')
+    files = [(f'{name}.py', config.DEVICE_SMOKE / f'{name}.py') for name in closure(*scripts)]
+
+    def make():
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode='w:gz') as archive:
+            for arcname, path in files:
+                archive.add(path, arcname=arcname)
+        return packed.getvalue()
     directory = f'{device.workdir}/smoke'  # an f-string: this runs in setup, which must survive fake devices
     device.sh(f'mkdir -p {shlex.quote(directory)} && base64 -d | tar -xzf - -C {shlex.quote(directory)}',
-              input=base64.b64encode(packed.getvalue()), timeout=180).ok()
+              input=base64.b64encode(bundlecache.cached('smoke-closure', files, make)), timeout=180).ok()
     device.sh('python3 -c "import sys; assert sys.version_info >= (3, 8)" || { echo "no usable python3 for the smoke checks" >&2; exit 1; }',
               timeout=60).ok()
     return directory

@@ -4,6 +4,8 @@ The row runs the existing device-smoke checks (tools/device-smoke) unchanged aga
 machines, one golden step per smoke check (fixtures/smoke_g36.py reads their PASS/FAIL lines and receipts):
   local_access.py          F9-01/F9-02: https://<port>.<machine>.<local domain>, https://<machine>.<local domain>:<port>,
                            raw TCP on the machine's 127.100.x address and `pb access machine --port --listen`
+  pac_check (own step)     the OS auto-proxy pb's hostd sets for private names: present while pb runs, prior restored
+                           when it stops (macOS networksetup; Windows HKCU and headless Linux must stay untouched)
   tunnel_private_access*   C126: `pb access tunnel` by route and by tunnel id on a private tcp_private route
   policy_cli.py            C244-C253: pb policy get/set/test/explain/versions/restore/schema, pb api-token create/list/revoke
   machine_tags.py          C262, F18-11: pb machine tag add/remove/set, machine list --tag, policy file, pb status
@@ -84,6 +86,91 @@ def owner_command(subject):
     return 'windows' if subject.is_windows else S.ssh_prefix(subject)
 
 
+def own_pac(url):
+    """Paperboat's own PAC URL (hostd's loopback /proxy-<digest>.pac; privatepreviewproxy.publishPAC)."""
+    return url.startswith('http://127.0.0.1:') and '/proxy-' in url and url.endswith('.pac')
+
+
+def pac_snapshot(subject):
+    """The OS auto-proxy state pb's hostd manages: {service: (url, enabled)} on macOS and Linux/GNOME,
+    {'AutoConfigURL': value} on Windows. Mirrors privateproxyconfig's adapters (macos.go, linux.go, windows.go)."""
+    if subject.is_windows:
+        script = ("$k = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'; "
+                  "$v = (Get-ItemProperty -Path $k -Name AutoConfigURL -ErrorAction SilentlyContinue).AutoConfigURL; "
+                  "if ($null -eq $v) { '<absent>' } else { $v }")
+        return {'AutoConfigURL': subject.sh(script, timeout=60).ok().stdout.strip()}
+    if subject.os == 'macos':
+        services = subject.sh('networksetup -listallnetworkservices', timeout=60).ok().stdout.splitlines()
+        snapshot = {}
+        for line in services:
+            name = line.strip()
+            if not name or name.startswith('An asterisk') or name.startswith('*'):
+                continue
+            url, enabled = '', 'No'
+            for row in subject.sh(f'networksetup -getautoproxyurl {shlex.quote(name)}', timeout=60).ok().stdout.splitlines():
+                key, _, value = row.partition(':')
+                if key.strip() == 'URL':
+                    url = '' if value.strip() == '(null)' else value.strip()
+                elif key.strip() == 'Enabled':
+                    enabled = value.strip()
+            snapshot[name] = (url, enabled)
+        return snapshot
+    desktop = subject.sh('echo "$XDG_CURRENT_DESKTOP|$DBUS_SESSION_BUS_ADDRESS"', timeout=60).ok().stdout.strip()
+    current, bus = (desktop.split('|', 1) + [''])[:2]
+    if 'GNOME' not in current.upper() or not bus:
+        return {}  # linux.go supported(): no GNOME session to configure (ErrUnsupported), pb changes nothing
+    mode = subject.sh('gsettings get org.gnome.system.proxy mode', timeout=60).ok().stdout.strip()
+    url = subject.sh('gsettings get org.gnome.system.proxy autoconfig-url', timeout=60).ok().stdout.strip().strip("'\"")
+    return {'gnome': (url, 'Yes' if mode.strip("'\"") == 'auto' else 'No')}
+
+
+def pac_check(t, subject):
+    """pb's own PAC (F9 private access): set in the OS while the service runs, the prior setting restored when it stops.
+    Windows: the service hostd runs as LocalSystem outside the interactive session, so its adapter refuses
+    (ErrUnsupported, windows.go check) and the user's AutoConfigURL must stay untouched. Linux: no GNOME desktop
+    session on these hosts, so nothing is changed either (linux.go supported())."""
+    def signed_in():
+        return common.pb_json(t, subject, 'auth', 'status', '--json', timeout=60).get('signed_in') is True
+
+    def has_own_pac(snapshot):
+        return any(isinstance(value, tuple) and own_pac(value[0]) for value in snapshot.values())
+
+    stopped = False
+    try:
+        subject.clean_stop()
+        stopped = True
+        t.wait_until(lambda: not has_own_pac(pac_snapshot(subject)), 120, 'pb PAC gone after the service stop')
+        prior = pac_snapshot(subject)
+        subject.daemon_start()
+        stopped = False
+        t.wait_until(signed_in, 300, 'the machine signed in again after the service start')
+        if subject.os == 'macos' or 'gnome' in prior:
+            t.wait_until(lambda: has_own_pac(pac_snapshot(subject)), 300, 'pb PAC set in the OS while pb runs')
+            running = pac_snapshot(subject)
+            for name, (url, enabled) in prior.items():
+                if enabled == 'Yes' and not own_pac(url):
+                    t.equal(running.get(name), (url, enabled), f'{name}: a company PAC is left in place')
+                else:
+                    got_url, got_enabled = running.get(name, ('', ''))
+                    t.check(got_enabled == 'Yes' and own_pac(got_url),
+                            f'{name}: pb PAC is set while pb runs, got url={got_url!r} enabled={got_enabled!r}')
+            t.note('pac_prior', str(sorted(prior)))
+        elif subject.is_windows:
+            t.equal(pac_snapshot(subject), prior,
+                    'AutoConfigURL stays as it was: a LocalSystem hostd cannot set the interactive user\'s PAC')
+            t.note('pac_windows', 'unchanged by design (ErrUnsupported for a LocalSystem hostd)')
+        else:
+            t.note('pac_linux', 'no GNOME desktop session on this host: ErrUnsupported, OS proxy untouched')
+        subject.clean_stop()
+        stopped = True
+        t.wait_until(lambda: pac_snapshot(subject) == prior, 300, 'the prior OS auto-proxy state restored')
+        t.equal(pac_snapshot(subject), prior, 'the OS auto-proxy state after pb stops')
+    finally:
+        if stopped:  # the check stops the service twice; the steps after it need it running (signed_in alone would not say)
+            subject.daemon_start()
+            t.wait_until(signed_in, 300, 'the machine signed in again for the steps after the PAC check')
+
+
 def echo_origin(peer):
     """A TCP echo server on the peer's loopback; -> its port. Stopped by the peer's cleanup of its workdir processes."""
     script = peer.path(peer.workdir, 'echo.py')
@@ -104,6 +191,9 @@ def echo_origin(peer):
         asserts=['from the machine under test, the target machine opens at https://<port>.<machine>.<local domain> and '
                  'https://<machine>.<local domain>:<port> with trusted HTTPS, and raw TCP works on its 127.100.x address and '
                  'through `pb access machine --port --listen`',
+                 'the OS auto-proxy (PAC) pb sets for private access is present while pb runs and the prior OS '
+                 'setting is restored when it stops (on Windows and on Linux without a desktop session it must stay '
+                 'untouched)',
                  '`pb access tunnel` opens a private tcp_private route by route id and by tunnel id, exchanges exact bytes and '
                  'closes its listener; its refusals and help read right',
                  '`pb policy get/set/test/explain/versions/restore/schema` and `pb api-token create/list/revoke` work on the '
@@ -218,6 +308,10 @@ def run(t):
             sessions = tunnel_result().get('sessions') or []
             t.check(len(sessions) == 2, f'sessions: {sessions}')
             t.equal(sessions[number].get('status'), 'PASS', f'access by {how}: {sessions[number].get("reason")}')
+
+    with t.step('the OS auto-proxy (PAC) for private access is set while pb runs and the prior setting restored when it stops',
+                independent=True):
+        pac_check(t, subject)
 
     if t.broken('owner-logged-out'):
         subject.pb('auth', 'logout', timeout=60)

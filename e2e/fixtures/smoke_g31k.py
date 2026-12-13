@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 from e2e.core import config, verdict as V
-from e2e.fixtures import s3_fixture
+from e2e.fixtures import s3_fixture, smoke_wrap
 from e2e.platforms.container import ContainerDevice
 
 STAGE = 'pbts'
@@ -73,13 +73,9 @@ def stage(t, device):
     directory = getattr(device, 'smoke_tools', None)
     if directory:
         return directory
-    done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / 'stage_fixtures.py'), str(config.DEVICE_SMOKE)],
-                          capture_output=True, timeout=120, check=False, stdin=subprocess.DEVNULL)
-    if done.returncode or not done.stdout:
-        raise V.SetupError(f'cannot pack tools/device-smoke: exit {done.returncode}')
     directory = f'{device.workdir}/{STAGE}'
     device.sh(f'umask 077; rm -rf {shlex.quote(directory)} && mkdir -p {shlex.quote(directory)} && '
-              f'tar -xzf - -C {shlex.quote(directory)}', timeout=STAGE_BOUND, input=done.stdout).ok()
+              f'tar -xzf - -C {shlex.quote(directory)}', timeout=STAGE_BOUND, input=smoke_wrap.packed_fixtures()).ok()
     t.cleanup(lambda: device.sh(f'rm -rf {shlex.quote(directory)}', timeout=60), f'remove the smoke scripts from {device.label}')
     device.smoke_tools = directory
     return directory

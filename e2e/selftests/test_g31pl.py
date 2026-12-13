@@ -175,7 +175,9 @@ class Step(unittest.TestCase):
                 mock.patch.object(PL.subprocess, 'run', return_value=done) as run:
             self.assertEqual(PL.cancel('gp-0a1b2c3d@example.test', 'gpteam-abc-12')['status'], 'canceled')
         argv = run.call_args[0][0]
-        self.assertEqual(argv[:4], ['ssh', '-o', 'BatchMode=yes', '--'])
+        self.assertEqual(argv[:3], ['ssh', '-o', 'BatchMode=yes'])
+        self.assertIn('--', argv)
+        self.assertIn('ControlMaster=auto', argv)
         self.assertIn('/srv/key.path cancel-team', argv[-1])
         self.assertIn('def cancel_now', run.call_args[1]['input'])
         bad = subprocess.CompletedProcess([], 1, json.dumps({'error': 'Refused: x'}), '')

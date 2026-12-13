@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import pwd
 import shutil
 import subprocess
@@ -68,6 +69,24 @@ try{
 """
 
 
+INSTALL_COMMAND = re.compile(r'pb(?:\.exe)?"?\s+install\b', re.IGNORECASE)
+
+
+def refusal_problem(rc, ok, message):
+    """Why `pb install --json` as a standard user is not the specific refusal, or '' when it is: a non-zero exit, no
+    ok receipt, the word administrator, and the recovery command itself. The product prints that command with the
+    executable's full path (adminclient.Command: `...\\pb.exe install --json (from a terminal opened with Run as
+    administrator)`), so the command is matched as `pb[.exe] install`, never the literal words `pb install`."""
+    if rc == 0 or ok is True:
+        return 'the install was not refused'
+    said = (message or '').lower()
+    if 'administrator' not in said:
+        return 'the refusal does not name an administrator'
+    if not INSTALL_COMMAND.search(message or ''):
+        return 'the refusal does not name the install command to re-run elevated'
+    return ''
+
+
 def check_windows(device):
     import base64
     user = 'pbλ船' + secrets.token_hex(3)
@@ -78,9 +97,10 @@ def check_windows(device):
     except ValueError:
         raise RuntimeError('non-admin install did not return a JSON refusal (exit %s)' % answer['rc']) from None
     message = receipt.get('error', {}).get('message', '')
-    if answer['rc'] == 0 or receipt.get('ok') is True or not all(
-            phrase in message.lower() for phrase in ('administrator', 'pb install')):
-        raise RuntimeError('non-admin refusal lost its installation step or recovery action')
+    problem = refusal_problem(answer['rc'], receipt.get('ok'), message)
+    if problem:
+        raise RuntimeError('non-admin refusal lost its installation step or recovery action: %s (message: %s)'
+                           % (problem, message[:300]))
     if answer['new']:
         raise RuntimeError('refused installation created a system install or service')
     print(json.dumps({'check': 'nonadmin-install', 'status': 'PASS', 'specific_refusal': True, 'no_installation': True,

@@ -5,7 +5,6 @@ sign in or send in this container ... run it as the service user paperboat: dock
 and the signed-in session is the service user's. So every pb command a person types on the machine runs as that user,
 here; ssh as root stays the transport, and install, daemon and uninstall stay root's. Rows need nothing of their own."""
 import contextlib
-import gzip
 from pathlib import Path
 
 from e2e.core import verdict as V
@@ -59,7 +58,6 @@ class ModalDevice(ContainerDevice):
         if machine not in BINARIES:
             raise V.SetupError(f'no linux build for {machine!r} in {self.platform}')
         source = Path(manifest).parent / BINARIES[machine]
-        packed = Path(f'{source}.gz')
-        data = packed.read_bytes() if packed.is_file() and packed.stat().st_mtime >= source.stat().st_mtime \
-            else gzip.compress(source.read_bytes())
+        from e2e.fixtures import build  # here: build imports this package's ssh/guard neighbours
+        data = build.ensure_gz(source).read_bytes()  # compressed once per binary, never per cell
         self.host.run('gunzip > /tmp/pb-new && chmod 755 /tmp/pb-new', input=data, timeout=1200).ok()

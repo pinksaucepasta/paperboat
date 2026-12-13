@@ -28,7 +28,7 @@ from e2e.core import config, platforms as P, verdict as V
 from e2e.fixtures import broken_candidate, pool
 from e2e.platforms import guard
 from e2e.platforms.base import Result
-from e2e.platforms.ssh import OPTIONS
+from e2e.platforms.ssh import OPTIONS, control_options
 
 CACHE = Path(os.environ.get('E2E_BUILD_CACHE') or Path.home() / 'e2e-builds')
 DSN_FILE = Path(os.environ.get('PB_DEV_SENTRY_DSN_FILE') or '~/.config/paperboat-dev/glitchtip-dsn-go').expanduser()
@@ -36,7 +36,7 @@ BINARIES = ('pb-linux-amd64', 'pb-linux-arm64', 'pb-darwin-arm64', 'pb-windows-a
 RELEASE_REPO = os.environ.get('E2E_RELEASE_REPO', 'pinksaucepasta/paperboat')
 BUILD_SECONDS = 1500
 BROKEN_WAIT_SECONDS = 3 * BUILD_SECONDS + 600  # the three candidates, built one after the other
-RELEASE_TAG = re.compile(r'20\d\d\.\d\d\.\d\d\.[1-9]\d*')
+RELEASE_TAG = re.compile(r'20\d\d\.\d\d\.\d\d\.(0|[1-9]\d*)')  # the last component is 0-based: 2026.12.11.0 is a real release
 RELEASE_MAX_BYTES = 512 << 20  # as the installer's --max-filesize
 BUILD_HOSTS = ('pbvm2', 'hermes')  # the only names E2E_BUILD_HOST takes
 BUILD_HOST_MINUTES = 40
@@ -108,6 +108,59 @@ def digest(path):
     return value.hexdigest()
 
 
+def gz_fresh(binary, sha):
+    """The cached `<binary>.gz` compresses exactly this binary: it exists and its sidecar
+    `<binary>.gz.sha256` names `sha` (the binary's sha256, from the manifest or digest())."""
+    binary = Path(binary)
+    try:
+        return Path(f'{binary}.gz').is_file() and Path(f'{binary}.gz.sha256').read_text().strip() == sha
+    except OSError:
+        return False
+
+
+def ensure_gz(binary, sha=None):
+    """`<binary>.gz`, compressed once and reused by every staging of this binary (stage_binary.sh and the
+    Modal copy check the same sidecar): made under an flock beside the binary and published by os.replace,
+    the sidecar last so a reader never matches a fresh .gz against a stale sha, and rebuilt whenever the
+    sidecar does not name the binary's current sha256. -> the .gz path."""
+    binary = Path(binary)
+    sha = sha or digest(binary)
+    compressed = Path(f'{binary}.gz')
+    if gz_fresh(binary, sha):
+        return compressed
+    with open(f'{binary}.gz.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if gz_fresh(binary, sha):
+            return compressed
+        temporary = Path(f'{binary}.gz.tmp-{os.getpid()}')
+        try:
+            with open(temporary, 'wb') as out:
+                subprocess.run(['gzip', '-c', '-6', str(binary)], stdout=out, check=True, timeout=900,
+                               stdin=subprocess.DEVNULL)
+            os.replace(temporary, compressed)
+        finally:
+            temporary.unlink(missing_ok=True)
+        sidecar = Path(f'{binary}.gz.sha256')
+        temporary = Path(f'{binary}.gz.sha256.tmp-{os.getpid()}')
+        try:
+            temporary.write_text(sha + '\n')
+            os.replace(temporary, sidecar)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return compressed
+
+
+def ensure_gzs(manifest_path):
+    """ensure_gz for every artifact of a manifest, with the sha256 the manifest already carries (no rehash)."""
+    path = Path(manifest_path)
+    if not path.is_file():
+        return
+    for name, artifact in (json.loads(path.read_text()).get('artifacts') or {}).items():
+        binary = path.parent / name
+        if binary.is_file():
+            ensure_gz(binary, artifact.get('sha256'))
+
+
 def verify(path, commit, sabotage=''):
     """The manifest at `path` if it is the complete, intact build of `commit`; SetupError otherwise. A sabotaged build
     (broken_candidate.py) only passes when asked for by name, so it can never be taken for the build under test."""
@@ -150,7 +203,9 @@ def ensure(run_dir, platforms, manifest_path=None):
     commit = target_commit()
     if manifest_path:
         verify(manifest_path, commit)
-        return Path(manifest_path).resolve()
+        result = Path(manifest_path).resolve()
+        ensure_gzs(result)
+        return result
     if set(platforms) <= {P.WEB}:
         marker = run_dir / 'no-build.json'
         marker.write_text(json.dumps({'commit': commit, 'version': '', 'artifacts': {}}))
@@ -158,9 +213,10 @@ def ensure(run_dir, platforms, manifest_path=None):
     CACHE.mkdir(parents=True, exist_ok=True)
     with open(CACHE / f'.lock-{commit}', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # parallel runs build once
-        if build_source() == 'compile':
-            return cached(commit) or build(commit)
-        return cached(commit, source='release') or from_release(commit=commit)
+        result = cached(commit) or build(commit) if build_source() == 'compile' \
+            else cached(commit, source='release') or from_release(commit=commit)
+    ensure_gzs(result)  # each binary compressed once here, never per host by the staging script
+    return result
 
 
 def build_source():
@@ -250,7 +306,7 @@ class BuildHost:
         started = time.monotonic()
         data = input.encode() if isinstance(input, str) else input
         from e2e.platforms import ssh  # here: the platforms import this module's neighbours
-        code, out, err = ssh.run_argv(['ssh', *OPTIONS, self.alias, command], data, timeout)
+        code, out, err = ssh.run_argv(['ssh', *OPTIONS, *control_options(self.alias), self.alias, command], data, timeout)
         return Result(code, out.decode(errors='replace'), err.decode(errors='replace'),
                       time.monotonic() - started, command)
 
@@ -264,14 +320,37 @@ def build_hosts():
     return list(dict.fromkeys(names))
 
 
+def wanted_go():
+    """The one Go version (.go-version at the repo root, the only place it is chosen)."""
+    try:
+        return (config.REPO / '.go-version').read_text().strip()
+    except OSError as problem:
+        raise V.SetupError(f'cannot read .go-version: {problem}') from None
+
+
+def go_too_old(stdout):
+    """True when `go version` output in `stdout` is missing or older than .go-version. A 1.27.4 builder passes a
+    `go1.27` check and then fails deep inside build_devices.py (`go.work requires go >= 1.27.5` with
+    GOTOOLCHAIN=local); gate builders on the exact floor instead (the stacked run's broken-candidate build)."""
+    found = re.search(r'go version go(\d+)\.(\d+)\.(\d+)', stdout or '')
+    if not found:
+        return True
+    want = wanted_go()
+    try:
+        floor = tuple(int(part) for part in want.split('.'))
+    except ValueError:
+        raise V.SetupError(f'.go-version {want[:40]!r} is not a Go release like 1.27.5') from None
+    return tuple(int(part) for part in found.groups()) < floor
+
+
 def unusable(host):
     """Why `host` cannot build, or None."""
     check = host.run(GO_PATH + 'go version; df -Pk "$HOME" | tail -n 1', timeout=90)
     lines = check.stdout.strip().splitlines()
     if check.code or not lines:
         return f'it did not answer the check (exit {check.code}): {check.stderr[-300:]}'
-    if not re.search(r'go version go1\.27\b', check.stdout):
-        return 'no Go 1.27 toolchain'
+    if go_too_old(check.stdout):
+        return f'go older than the .go-version {wanted_go()}: {check.stdout.strip()[:120]}'
     fields = lines[-1].split()
     if len(fields) < 4 or not fields[3].isdigit():
         return 'its free disk space cannot be read'
@@ -318,10 +397,9 @@ def claim_builder(commit, purpose):
         host = pool.golden_host(name)
         guard.require_wipeable(host)
         pool.require_lease(host, name, BUILD_SECONDS + 600, say)
-        check = host.run('ls -d "$HOME"/hostedtoolcache/go/1.27.*/*/bin /opt/hostedtoolcache/go/1.27.*/*/bin '
-                         '"$HOME"/.local/go1.27*/bin 2>/dev/null; command -v go && go version', timeout=90)
-        if 'go' not in check.stdout:
-            raise V.SetupError(f'no Go toolchain: {check.output[-300:]}')
+        check = host.run(GO_PATH + 'go version', timeout=90)
+        if go_too_old(check.stdout):
+            raise V.SetupError(f'go older than the .go-version {wanted_go()} (or none): {check.stdout.strip()[:300]}')
         return host
 
     return pool.claim_prepared(P.LINUX_POOL, BUILD_SECONDS + 600, purpose, prepare, log=say)
@@ -368,7 +446,7 @@ def build_in(host, remote, commit, api, sabotage):
         if done.returncode or got != commit:
             raise V.SetupError(f'could not export {commit[:12]} (got {got[:12]}): {done.stderr[-500:]}')
         host.run(f'rm -rf {remote} && mkdir -p {remote}', timeout=90)
-        synced = subprocess.run(['rsync', '-a', '-e', 'ssh -o BatchMode=yes', f'{bare}/', f'{host.alias}:{remote}/src.git/'],
+        synced = subprocess.run(['rsync', '-a', '-e', 'ssh -o BatchMode=yes ' + ' '.join(control_options(host.alias)), f'{bare}/', f'{host.alias}:{remote}/src.git/'],
                                 capture_output=True, text=True, timeout=900, check=False)
         if synced.returncode:
             raise V.SetupError(f'rsync of the source to {host.alias} failed: {synced.stderr[-500:]}')
@@ -401,7 +479,7 @@ def build_in(host, remote, commit, api, sabotage):
     destination = cache_of(commit, sabotage) / version
     shutil.rmtree(destination, ignore_errors=True)
     destination.mkdir(parents=True)
-    fetched = subprocess.run(['rsync', '-a', '-e', 'ssh -o BatchMode=yes', '--include=*.gz', '--include=manifest.json',
+    fetched = subprocess.run(['rsync', '-a', '-e', 'ssh -o BatchMode=yes ' + ' '.join(control_options(host.alias)), '--include=*.gz', '--include=manifest.json',
                               '--exclude=*', f'{host.alias}:{remote}/out/{version}/', f'{destination}/'],
                              capture_output=True, text=True, timeout=1500, check=False)
     if fetched.returncode:
@@ -410,10 +488,14 @@ def build_in(host, remote, commit, api, sabotage):
     if sabotage:
         mark_sabotaged(manifest, commit, patched, sabotage)
     manifest.rename(destination / 'manifest.pending')
+    artifacts = json.loads((destination / 'manifest.pending').read_text()).get('artifacts') or {}
     for name in BINARIES:
         subprocess.run(['gzip', '-d', '-k', '-f', str(destination / f'{name}.gz')], check=True, timeout=600)
         (destination / name).chmod(0o755)
-        os.utime(destination / f'{name}.gz')  # newer than the binary: staging streams it as it is
+        os.utime(destination / f'{name}.gz')  # newer than the binary
+        # the binary was gunzipped from this .gz, so the manifest's sha256 is the .gz's sidecar
+        if artifacts.get(name, {}).get('sha256'):
+            (destination / f'{name}.gz.sha256').write_text(artifacts[name]['sha256'] + '\n')
     (destination / 'manifest.pending').rename(manifest)
     verify(manifest, commit, sabotage)
     say(f'ready: {manifest}')
@@ -440,16 +522,27 @@ def mark_sabotaged(path, commit, patched, sabotage):
 
 
 def broken(name=None):
-    """The manifest of the broken update candidate `name` among those built for this run (waits for the background
-    build in the runner's process; a cell has them in E2E_BUILD_BROKEN, a path
-    list), checked to be intact and built on top of the very commit under test."""
+    """The manifest of the broken update candidate `name`, checked to be intact and built on top of the very commit
+    under test. In the runner's process this waits for the background build; in a cell the runner exports the built
+    ones in E2E_BUILD_BROKEN (an os.pathsep list of sabotage-<name> manifests). With no E2E_BUILD_BROKEN at all (a
+    cell run on its own, or a runner whose background build failed) the harness builds/finds the candidate itself
+    from the commit in E2E_BUILD: ensure_broken is cached once per commit under ~/e2e-builds, locked, and only
+    builds on a cache miss, so no operator-set variable and no per-cell compile is ever needed."""
     name = name or broken_name()
+    under_test = manifest()
+    commit = json.loads(under_test.read_text())['commit']
     for path in filter(None, broken_paths().split(os.pathsep)):
         if Path(path).is_file() and json.loads(Path(path).read_text()).get('sabotage') == name:
-            verify(path, json.loads(manifest().read_text())['commit'], name)
+            verify(path, commit, name)
             return Path(path)
-    raise V.SetupError(f'E2E_BUILD_BROKEN does not name the broken update candidate {name} (python3 -m e2e run builds '
-                       'them for rows that need broken-candidate)')
+    if not os.environ.get('E2E_BUILD_BROKEN') and 'thread' not in _broken:
+        path = ensure_broken(under_test, name)
+        verify(path, commit, name)
+        return Path(path)
+    raise V.SetupError(f'E2E_BUILD_BROKEN does not name the broken update candidate {name} '
+                       f'(want an {os.pathsep!r}-joined list of sabotage-{name} manifests of commit {commit[:12]}; '
+                       f'produce them with one run: python3 -m e2e run --tests G-25 --copies 1, which builds them '
+                       f'cached under ~/e2e-builds; a cell with E2E_BUILD set and no E2E_BUILD_BROKEN builds it itself)')
 
 
 def manifest():
@@ -467,6 +560,9 @@ def info():
 TRACKER_DSN = re.compile(rb'https://[0-9a-f]{16,64}@([a-z0-9.-]{1,200})/([0-9]{1,20})')
 
 
+_tracked = {}  # tracker(manifest) -> its answer, by the binary's and manifest's stat: the binary is read once
+
+
 def tracker(manifest_path=None):
     """(ingest host, project id, release) of the error tracker the build under test reports to: host and project from
     its linux binary (a release reports to the tracker its workflow sets, a test build to the dev one), release from its
@@ -475,10 +571,14 @@ def tracker(manifest_path=None):
     binary = path.parent / 'pb-linux-amd64'
     if not binary.is_file():
         return None
-    dsn, version = TRACKER_DSN.search(binary.read_bytes()), json.loads(path.read_text()).get('version', '')
-    if not dsn or not version:
-        return None
-    return dsn.group(1).decode(), dsn.group(2).decode(), 'paperboat:' + version  # the release tag every build sets
+    stamp = binary.stat()
+    key = (str(binary.resolve()), stamp.st_size, stamp.st_mtime_ns,
+           path.stat().st_mtime_ns if path.is_file() else 0)
+    if key not in _tracked:
+        dsn, version = TRACKER_DSN.search(binary.read_bytes()), json.loads(path.read_text()).get('version', '')
+        _tracked[key] = (dsn.group(1).decode(), dsn.group(2).decode(), 'paperboat:' + version) \
+            if dsn and version else None  # the release tag every build sets
+    return _tracked[key]
 
 
 # ---- the published installer
@@ -606,6 +706,8 @@ def from_release(tag=None, commit=None):
             artifacts[name] = {'sha256': actual, 'bytes': (work / name).stat().st_size}
         (work / 'manifest.json').write_text(json.dumps(dict(commit=commit, version=tag, artifacts=artifacts,
                                                             source='release', tag=tag)))
+        for name in BINARIES:  # compressed once, with the sha256 already checked above: staging never gzips
+            ensure_gz(work / name, artifacts[name]['sha256'])
         shutil.rmtree(destination, ignore_errors=True)
         work.rename(destination)  # the directory appears whole, manifest included
     finally:

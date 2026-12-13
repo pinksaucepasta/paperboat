@@ -1,18 +1,7 @@
 # Paperboat golden-path E2E
 
-The soft-launch gate tests, G-01..G-35 and G-39, and nothing else. The spec is the golden table (id, steps, pass
-
-The soft-launch gate tests, G-01..G-35 and G-48, and nothing else. The spec is the golden table (id, steps, pass
-
-The soft-launch gate tests, G-01..G-35 and G-52, and nothing else. The spec is the golden table (id, steps, pass
-
-The soft-launch gate tests, G-01..G-35 and G-40, and nothing else. The spec is the golden table (id, steps, pass
-
-The soft-launch gate tests, G-01..G-35, G-40 and G-44, and nothing else. The spec is the golden table (id, steps, pass
-
-The soft-launch gate tests, G-01..G-54, and nothing else. The spec is the golden table (id, steps, pass
-
-The soft-launch gate tests, G-01..G-46, and nothing else. The spec is the golden table (id, steps, pass
+The soft-launch gate tests, G-01..G-37, G-39, G-40, G-42, G-44..G-48, G-51, G-52, G-54 and G-57..G-61, and nothing else.
+The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
@@ -371,7 +360,9 @@ runs one alone; each is built, locked and cached under its own name; `fixtures/b
 top of the commit under test, built by `build_devices.py`), cached apart under `~/e2e-builds/<sha>/sabotage-*` with a
 manifest every other path refuses, exported as `E2E_BUILD_BROKEN`, never published, copied only to that row's machine.
 They are always compiled, in the background right after the build under test is known: every cell that does not need them
-starts at once, G-25 cells are started last and only when they are built (`build.broken_env`).
+starts at once, G-25 cells are started last and only when they are built (`build.broken_env`). A cell started without
+`E2E_BUILD_BROKEN` builds/finds its candidate itself from the `E2E_BUILD` commit (`build.broken` -> `ensure_broken`,
+cached once per commit under the same lock); builders older than `.go-version` are refused before they build.
 The installed pb runs the update and its rollback, so the whole row judges the latest published release.
 `E2E_G25_ROLLBACK_ONLY=build` installs the build under test instead (published or not) and runs only the rollback
 step; its result carries the note `g25_mode` and is no proof of updating from a release.
@@ -740,7 +731,10 @@ lock on the controller (`smoke_g39.team_lock`, an flock every cell process takes
 JIT provisioning on (the API; the SSO user becomes a member by signing in), the cell's second account invited and accepted with
 `pb team accept`, the identity parts, SSO sign-in, Require SSO, the as-found check; a cleanup takes the second account out again and turns
 Require SSO off. The SCIM group-role map needs a directory with a group on that organization (WorkOS: Custom SCIM v2.0, seeded with
-`tools/device-smoke/scim_idp.py`).
+`tools/device-smoke/scim_idp.py`). Under the same lock, a throwaway directory user (no Paperboat account, `<cell tag>` name, deleted in
+cleanup) joins finance mapped to billing and is held as an invitation with that role within the sync bound (90 s: the 5 s WorkOS event
+poll plus event delivery and one reconcile); leaving finance drops the mapped role, suspending the directory user cancels the held
+invitation, and the group map is restored as found (`fixtures/identity.py:directory_provisioning`, F19-05/06).
 
 The smoke's non-throwaway fixtures are read through settings (environment, else the operator-local `~/.config/paperboat-dev/targets.json` smoke
 values), copied once to the cell's own browser runner and never to a device: `E2E_SMOKE_TEAM` / `PAPERBOAT_SMOKE_TEAM` (the paid team),
@@ -752,7 +746,8 @@ controller, read by path, registered as secrets and written to 0600 files on tha
 turns Require SSO off on the SSO team and removes the staged scripts. The billing checks need `SMOKE_STRIPE_SANDBOX_HOST` and
 `SMOKE_STRIPE_SANDBOX_KEY_FILE` (the host that holds the key; the key is never read here): without them the row is SETUP-FAIL naming both.
 They make their own throwaway accounts and need `SMOKE_FIXTURE_HOST` and node on the controller; their Chromium runs on the cell's browser runner.
-Sabotage: `foreign-team` (team_commands.py on a team the owner does not own), `sso-not-enforced`, `store-down`.
+Sabotage: `foreign-team` (team_commands.py on a team the owner does not own), `sso-not-enforced`, `store-down`,
+`directory-map-cleared` (the finance group-role map is cleared before the throwaway directory user joins finance, so it is not held with role billing).
 Shared-setup rule: the accounts, the two owner machines, the team and the browser runner come from the harness fixtures in `needs`; the smoke
 owner's two machines are paired through `devices.provision`. The team-machine transfer and removal, `pb reset`, the re-pair and the revoke run last. The row needs five Linux machines (`devices:5`). Classification: LAST.
 
@@ -881,3 +876,32 @@ controller (`smokerun.run`, `SMOKE_WINDOWS_SSH`, `PB_SMOKE_WINDOWS_PB`: `winhost
   `udp_blocked.py` has no Windows path: both stay Linux steps.
 
 The mid-ssh cut of PL-01 is not in any of the three checks.
+
+## G-60: DNS down, the kept verified address carries the machine (linux)
+
+`shared/dnscap` keeps the address a fixed host last answered TLS at (dialed at once for a day, refreshed in the
+background after 10 minutes) and `cli/internal/dnsfile` persists it in `dns.json` between processes. The row pairs
+two machines, warms the kept addresses (`pb team list`, `pb ping`), then drops DNS on the subject itself: an nft
+table (`pbe2e_g60dns`, output and input chains, tcp/udp port 53) armed with the machine's own 900 s removal timer,
+the `netblock.py` pattern narrowed to port 53 so it also catches the loopback stub resolver. A fresh lookup of the
+API host must fail; the daemon is restarted under the drop and must come back (host child up), answer a fresh
+daemon-to-API call (`pb team list`) at the kept address and `pb ping` its peer. Classification: OWN, real hosts
+(the nft drop is on a whole host, never a packed container). Linux only: no port-53 drop mechanism for macOS or
+Windows exists in the harness. Sabotage `kept-address-blocked` also blocks the API host addresses (`netblock`)
+while DNS is down, so no kept dial can land and the step must fail. Selftests: `test_g60.py`.
+
+
+## G-61: a stored send to an offline teammate arrives byte-equal on accept (linux, F25-08)
+
+When the destination is a teammate's machine and the team bucket holds files (`pb team bucket set --use-files`),
+the server decides the send is stored (`teaminbox.routeTx`): the sender seals the file list, uploads ciphertext
+parts to the team bucket and exits with a stored pending receipt; the recipient machine need not be online
+(`cli/cmd/pb/send_stored.go`). The row buys a team (`teams.create_with_member`), shares the member's machine into
+it with `files` granted to the owner, connects this run's S3 fixture store as the team bucket with `--use-files`,
+takes the recipient machine offline and sends from the owner's machine: the receipt must say `stored: true`,
+`status: pending`, and nothing may be written on the recipient. The recipient comes online, lists the pending
+request by the receipt's id, approves it (the approving machine pulls the parts), and the file lands in its Inbox
+with the sent sha256; the request is then no longer pending. Classification: OWN (its own team and fixture store;
+real hosts so the sabotage block is on a whole host). Linux only. Sabotage `bucket-unreachable` blocks the fixture
+store's address on the sender (`netblock`) while the stored upload runs, so the send must fail at that step.
+Selftests: `test_g61.py`.

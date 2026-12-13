@@ -1,7 +1,11 @@
 """The control transport to a pool host: plain ssh, never through pb."""
+import hashlib
+import os
+from pathlib import Path
 import re
 import shlex
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -15,6 +19,24 @@ POWERING_OFF = 'System is going down. Unprivileged users are not permitted to lo
 
 OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=30',
            '-o', 'StrictHostKeyChecking=accept-new']
+
+# One master ssh per host on this controller (ControlMaster=auto: the jump leg, ssh -W through the pool jump, is
+# opened once per host instead of once per command, and idles out after 10 minutes). The socket sits in a private,
+# short-named directory (a unix socket path is capped at ~104 bytes) under /tmp, shared by every cell process of
+# this user; it is keyed by the host identity — alias plus the options that pick its configuration (a Modal
+# sandbox's -F file) — so different hosts never share a master and one host's commands always share exactly one.
+CONTROL_DIR = Path(tempfile.gettempdir()) / f'.paperboat-e2e-ssh-{os.getuid()}'
+
+
+def control_options(alias, options=()):
+    """The connection-reuse options for `alias` with ssh `options`: ControlMaster=auto over a per-host
+    ControlPath (see CONTROL_DIR), persisting 10 minutes idle. Host key checking stays OPTIONS' above; ssh
+    itself replaces a dead master with a fresh connection on the next command."""
+    CONTROL_DIR.mkdir(parents=True, exist_ok=True)
+    CONTROL_DIR.chmod(0o700)
+    key = hashlib.sha256('\0'.join([str(alias), *[str(option) for option in options]]).encode()).hexdigest()[:16]
+    return ['-o', 'ControlMaster=auto', '-o', f'ControlPath={CONTROL_DIR / key}',
+            '-o', 'ControlPersist=600']
 
 
 # The shared jump host sometimes refuses one channel while it is busy (five cells in one second on 2026-12-02): ssh itself
@@ -73,7 +95,7 @@ class SshHost:
         guard.refuse_lane_alias(alias)
         self.claimed_as, self.identity_confirmed = claimed_as, False
         self.alias = alias
-        self.options = [*OPTIONS, *options]
+        self.options = [*OPTIONS, *control_options(alias, options), *options]
 
     def argv(self, command, tty=False):
         # -e none: a test types pb's own detach keys (Enter ~ .); this ssh must pass them on, not disconnect itself.

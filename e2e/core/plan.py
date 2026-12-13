@@ -97,7 +97,7 @@ ROWS = {
     'G-35': own('recipe env vault on a fresh target machine that ends uninstalled'),
     'G-36': last('team', 35, 'buys the cell team (shared with G-15) and member, shares the machine into it, sets a deny rule and tokens; the smoke restores the policy, the token holder ends signed out, the share is removed', box="private local access, policy and tokens on the daemon; no service manager involved"),
     'G-37': last('presence', 5, 'buys its own team for session sharing, revokes and pauses machines and services of its own throwaway containers, starts docker containers on the client host', real="its ssh checks run docker on the client host, which does not work inside a packed machine (overlayfs: invalid argument)"),
-    'G-39': own('buys its own teams, signs a second account in, enrolls containers and changes the smoke\'s SSO team (Require SSO, under a cross-copy lock): its README says OWN', real="its audit stream check runs an S3 store in docker on its host, which does not work inside a packed machine (overlayfs: invalid argument)"),
+    'G-39': own('buys its own teams, signs a second account in, enrolls containers and changes the smoke\'s SSO team (Require SSO, under a cross-copy lock): its README says OWN; its macOS cell runs only the keep-awake leg (one paired Mac, pmset checked), the rest is Linux-only', real="its audit stream check runs an S3 store in docker on its host, which does not work inside a packed machine (overlayfs: invalid argument)"),
     'G-40': shared('pair', 'exec --timeout, Ctrl-C, a 30-minute command, pb ping and pb wait on the paired machines; its remote processes end with the row', box="exec timeout, Ctrl-C, long command, ping and wait are the daemon"),
     'G-42': own('signs a throwaway account up and deletes it; the shared account is only read'),
     'G-44': shared('pair', 'generates and sources completion scripts, reads machine names; installs only a missing bash-completion package', box="completion scripts and machine names"),
@@ -114,6 +114,10 @@ ROWS = {
     'G-59': own('runs mitmproxy, OS proxy and firewall drop rig on a fresh host with a Linux outside peer',
                 real='its firewall rig uses iptables/pf/Windows Firewall and mitmproxy on a whole host, never a packed container'),
     'G-57': own('buys its own paid team (Stripe sandbox) for the team bucket, then cancels the plan at once: the plan loss ends the account fixture, split from G-31 so G-31 stays under 30 minutes', box="the owner machine does plain pb operations; the bucket is on its own fixture host"),
+    'G-60': own('drops DNS port 53 on its own Linux host (nft) and restarts the daemon there: the kept verified address must carry it',
+               real='its nft DNS drop is on a whole host, never a packed container'),
+    'G-61': own('buys its own team and S3 fixture store for a stored send to an offline teammate; sabotage blocks the bucket address on the sender host',
+               real='its sabotage nft block is on a whole host, never a packed container'),
 }
 
 

@@ -30,7 +30,7 @@ class Row(unittest.TestCase):
         self.assertEqual(set(test.breaks), {'target-offline', 'owner-logged-out'})
         self.assertIn('devices:4', test.needs)
         self.assertIn('browser', test.needs)
-        self.assertEqual(len(test.asserts), 6)
+        self.assertEqual(len(test.asserts), 7)
 
     def test_every_smoke_script_it_wraps_exists_in_the_smoke_directory(self):
         from e2e.core import config
@@ -182,6 +182,99 @@ class Wiring(unittest.TestCase):
         local = (config.DEVICE_SMOKE / 'local_access.py').read_text(encoding='utf-8')
         for name, _ in g36.LOCAL:
             self.assertIn(f"'{name}'", local)
+
+
+class PacT(Checked):
+    """A t for pac_check: wait_until calls the probe once (the fakes settle at once), notes recorded."""
+
+    def __init__(self):
+        self.notes = {}
+
+    def note(self, key, value):
+        self.notes[key] = value
+
+    def wait_until(self, probe, timeout, what, interval=1.0, error=V.CheckFailed):
+        value = probe()
+        if not value:
+            raise error(what)
+        return value
+
+
+class PacMac:
+    """A fake Mac: networksetup over a services dict; the service stop restores the prior state, the start
+    installs pb's PAC on every service that is not a company PAC."""
+
+    is_windows = False
+    os = 'macos'
+    OWN = 'http://127.0.0.1:59999/proxy-deadbeef.pac'
+
+    def __init__(self, services):
+        self.prior = {name: tuple(value) for name, value in services.items()}
+        self.services = dict(self.prior)
+        self.running = True
+
+    def sh(self, script, timeout=60):
+        if script == 'networksetup -listallnetworkservices':
+            return SimpleNamespace(ok=lambda: SimpleNamespace(stdout='An asterisk (*) denotes x\n' + '\n'.join(self.services)))
+        name = script.split()[-1].strip("'\"")
+        url, enabled = self.services[name]
+        return SimpleNamespace(ok=lambda: SimpleNamespace(stdout=f'URL: {url or "(null)"}\nEnabled: {enabled}'))
+
+    def pb(self, *args, timeout=60, input=None, env=None):
+        body = '{"signed_in": true}' if self.running else '{"signed_in": false}'
+        return SimpleNamespace(code=0, stdout='{"ok": true, "data": ' + body + '}', stderr='')
+
+    def clean_stop(self):
+        self.running = False
+        self.services = dict(self.prior)
+
+    def daemon_start(self):
+        self.running = True
+        for name, (url, enabled) in self.prior.items():
+            if not (enabled == 'Yes' and url):
+                self.services[name] = (self.OWN, 'Yes')
+
+
+class PacWindows:
+    is_windows = True
+    os = 'windows'
+
+    def __init__(self):
+        self.running = True
+
+    def sh(self, script, timeout=60):
+        return SimpleNamespace(ok=lambda: SimpleNamespace(stdout='<absent>'))
+
+    def pb(self, *args, timeout=60, input=None, env=None):
+        return SimpleNamespace(code=0, stdout='{"ok": true, "data": {"signed_in": true}}', stderr='')
+
+    def clean_stop(self):
+        self.running = False
+
+    def daemon_start(self):
+        self.running = True
+
+
+class Pac(unittest.TestCase):
+    def test_macos_pac_set_while_running_and_prior_restored_after(self):
+        mac = PacMac({'Wi-Fi': ('', 'No'), 'Ethernet': ('http://company.example/x.pac', 'Yes')})
+        t = PacT()
+        g36.pac_check(t, mac)
+        self.assertTrue(mac.running)  # the row's later steps get the machine back, pb PAC set again
+        self.assertEqual(mac.services['Wi-Fi'], (PacMac.OWN, 'Yes'))
+        self.assertEqual(mac.services['Ethernet'], mac.prior['Ethernet'])  # the company PAC was never touched
+
+    def test_windows_autoconfigurl_is_left_untouched(self):
+        win = PacWindows()
+        t = PacT()
+        g36.pac_check(t, win)
+        self.assertTrue(win.running)
+        self.assertIn('unchanged by design', t.notes['pac_windows'])
+
+    def test_own_pac_names_only_the_loopback_proxy_url(self):
+        self.assertTrue(g36.own_pac(PacMac.OWN))
+        self.assertFalse(g36.own_pac('http://company.example/proxy-x.pac'))
+        self.assertFalse(g36.own_pac(''))
 
 
 if __name__ == '__main__':

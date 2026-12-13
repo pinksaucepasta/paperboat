@@ -103,10 +103,15 @@ class Cache(unittest.TestCase):
         with mock.patch.dict(os.environ, {'E2E_BUILD': str(good), 'E2E_BUILD_BROKEN': str(broken)}):
             self.assertEqual(build.broken(), broken)
         other = artifacts_in(self.root / 'other', 'd' * 40, sabotage=candidate.NAME)
-        for value in (str(other), str(good), ''):
+        for value in (str(other), str(good)):
             with mock.patch.dict(os.environ, {'E2E_BUILD': str(good), 'E2E_BUILD_BROKEN': value}), \
                     self.assertRaises(V.SetupError):
                 build.broken()
+        # No operator-set E2E_BUILD_BROKEN at all: the harness finds the candidate it already built and cached
+        # for this commit (broken_build above), with no per-cell compile.
+        with mock.patch.dict(os.environ, {'E2E_BUILD': str(good)}), \
+                mock.patch.dict(os.environ, {'E2E_BUILD_BROKEN': ''}, clear=False):
+            self.assertEqual(build.broken(), broken)
 
     def test_the_sabotage_commit_probe_retries_an_empty_answer_and_names_a_dead_one(self):
         answers = [SimpleNamespace(code=0, stdout='', stderr=''), SimpleNamespace(code=255, stdout='', stderr='reset'),

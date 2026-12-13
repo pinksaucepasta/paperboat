@@ -1,6 +1,7 @@
 """G-58 with fake ssh and a fake browser: the refusals, the order (logs before the restart), the exact commands each host
 gets (only the session's edge container restarts), the gap reading and one cell per run."""
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -88,6 +89,45 @@ class Session:
         return self.result
 
 
+class ReleaseConfig(unittest.TestCase):
+    """The operator-local file is never needed: a missing or empty one is a SetupError naming the file, the env
+    var and the required shape (never the file's values)."""
+
+    def at(self, text=None):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name) / 'release.json'
+        if text is not None:
+            path.write_text(text)
+        patch = mock.patch.dict(os.environ, {'E2E_RELEASE_CONFIG': str(path)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        return path
+
+    def test_a_missing_file_names_the_file_the_env_var_and_the_shape(self):
+        path = self.at()
+        with self.assertRaises(V.SetupError) as raised:
+            g58.release_config()
+        message = str(raised.exception)
+        self.assertIn(str(path), message)
+        self.assertIn('E2E_RELEASE_CONFIG', message)
+        self.assertIn('regions', message)
+        self.assertIn('vantages', message)
+        self.assertIn('deploy/release.example.json', message)
+
+    def test_a_file_without_regions_or_vantages_is_refused_without_echoing_its_values(self):
+        self.at(json.dumps({'regions': [], 'vantages': [{'name': 'us', 'host': 'root@secret.example.test'}]}))
+        with self.assertRaises(V.SetupError) as raised:
+            g58.release_config()
+        message = str(raised.exception)
+        self.assertIn('E2E_RELEASE_CONFIG', message)
+        self.assertNotIn('secret.example.test', message)
+
+    def test_the_env_var_is_read_when_the_config_is_asked_for(self):
+        self.at(json.dumps(CONFIG))
+        self.assertEqual(g58.release_config(), CONFIG)
+
+
 class Row(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -95,7 +135,8 @@ class Row(unittest.TestCase):
         config = Path(directory.name) / 'release.json'
         config.write_text(json.dumps(CONFIG))
         self.dir = Path(directory.name)
-        for patch in (mock.patch.object(g58, 'CONFIG', config), mock.patch.object(g58.time, 'sleep', lambda s: None)):
+        for patch in (mock.patch.dict(os.environ, {'E2E_RELEASE_CONFIG': str(config)}),
+                      mock.patch.object(g58.time, 'sleep', lambda s: None)):
             patch.start()
             self.addCleanup(patch.stop)
 

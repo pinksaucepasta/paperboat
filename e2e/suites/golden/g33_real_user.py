@@ -9,6 +9,7 @@ E2E_G33_INSTALL picks the installer:
                        (point_at, point_at_ps1).
 """
 import base64
+import json
 import os
 from pathlib import Path
 import re
@@ -24,7 +25,8 @@ from e2e.fixtures import build, devices, macsudo, removal_logs, uninstall, unins
 from e2e.platforms import terminal as T
 from e2e.platforms.base import GONE_BY
 from e2e.platforms.linux import stage
-from e2e.platforms.windows import ps_quote
+from e2e.platforms.windows import EXE as WINDOWS_PB_EXE
+from e2e.platforms.windows import HELPER_LIMIT, STATUS_PATH, STATUS_SCHEMA, ps_quote
 
 INSTALL_MODES = ('published', 'build')
 FAKE_RELEASE = '2099.01.01.1'  # the shape the installer demands; no real release has it
@@ -32,6 +34,15 @@ QUIET = 10  # seconds a person may see nothing new while installing and pairing
 SILENCE = 12  # what the silent-gap sabotage adds
 INSTALL_BOUND = 900
 UNINSTALL = 'uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)" --json'
+# Windows `pb uninstall` run from a process inside the install root: the helper must wait for that parent (in
+# addition to the uninstall process itself) before it removes anything (installedWindowsParentPID,
+# cli/cmd/pb/uninstall_product_windows.go). The parent here is a copy of cmd.exe under the install root, named so
+# the harness's own purge (which kills paperboat* processes) still ends it if this cell dies holding it.
+PARENT_EXE = r'C:\Program Files\Paperboat\paperboat-uninstall-parent.exe'
+PARENT_HANDOFF_BOUND = 120  # the product's startup acknowledgement is 30 s (command_timings.go windowsHandoff)
+PARENT_HOLD = 20  # seconds the parent is held after that acknowledgement: the CLI has exited by then, so a helper
+# that does not wait for the parent has long left waiting_for_parent, while the product's plan allows 10 minutes
+PARENT_DONE_BOUND = 120
 SIGNED_IN = re.compile(r'(?m)Signed in as ')
 MAC_PROMPT = r'[%$#] $'
 WINDOWS_PROMPT = r'PS [A-Za-z]:\\[^\r\n]*> ?'
@@ -461,6 +472,160 @@ def judge_path_after_uninstall(device, before, openssh):
     device.remaining_after_uninstall = with_path
 
 
+def uninstall_parent_batch(pb_exe, receipt, rc, release):
+    """The parent's batch: run `pb uninstall` (its JSON receipt to `receipt`, its exit code to `rc`), then wait
+    until `release` exists. The echo stays on its own line so %ERRORLEVEL% is the uninstall's, not the line's."""
+    return ('@echo off\r\n'
+            f'"{pb_exe}" uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "%COMPUTERNAME%" --json '
+            f'> "{receipt}" 2>&1\r\n'
+            f'echo %ERRORLEVEL%>"{rc}"\r\n'
+            ':pbe2e-wait\r\n'
+            f'if exist "{release}" goto pbe2e-done\r\n'
+            'ping 127.0.0.1 -n 2 >nul\r\n'
+            'goto pbe2e-wait\r\n'
+            ':pbe2e-done\r\n')
+
+
+def windows_uninstall_status_path(receipt):
+    """The completion_status_path of a pending Windows uninstall receipt, or None when the receipt is not one:
+    a missing path, another state or a path outside a helper directory proves nothing (as windows.py checks)."""
+    try:
+        data = json.loads(receipt)
+    except (TypeError, ValueError):
+        return None
+    if isinstance(data, dict) and isinstance(data.get('data'), dict):
+        data = data['data']
+    if not isinstance(data, dict) or data.get('state') != 'pending':
+        return None
+    path = data.get('completion_status_path')
+    if not isinstance(path, str) or not re.match(STATUS_PATH, path, re.IGNORECASE) \
+            or '\\..\\' in path or '\\.\\' in path:  # IGNORECASE: the driver matches it with PowerShell -match
+        return None
+    return path
+
+
+def windows_uninstall_state(raw):
+    """The state of a Windows uninstall helper status file. Anything else is a ValueError, never a state."""
+    data = json.loads(raw)
+    if not isinstance(data, dict) or data.get('schema') != STATUS_SCHEMA:
+        raise ValueError('not a paperboat.windows-uninstall-status/v1 file')
+    state = data.get('state')
+    if not isinstance(state, str) or not state:
+        raise ValueError('the status file has no state')
+    return state
+
+
+def windows_uninstall_from_installed_parent(t, device, openssh):
+    """Windows: `pb uninstall` run by a process whose own executable is inside the install root. The elevated
+    helper must wait for that parent as well as for the uninstall process: while the parent lives its state stays
+    waiting_for_parent and the install root is still there; once the parent exits, the helper completes and
+    nothing is left. The sabotage runs the same uninstall from cmd.exe in System32, outside the root, where the
+    helper must not wait -- and this step must then FAIL."""
+    with t.step('pb uninstall from the install root waits for that parent, then leaves nothing'):
+        if not device.exists(WINDOWS_PB_EXE):
+            t.note('uninstall_parent_not_checked', 'pb was never installed for the throwaway user')
+            return
+        outside = t.broken('uninstall-parent-outside-root')
+        openssh.read_record()  # before this uninstall removes the record; the cleanup's read is guarded below
+        removal_logs.save(t, device, "the install-root parent's pb uninstall", force=True)
+        folder = device.path(device.workdir, f'uninstall-parent-{secrets.token_hex(4)}')
+        receipt, rc, release = (device.path(folder, name) for name in ('receipt.json', 'rc.txt', 'release'))
+        device.sh(f'New-Item -ItemType Directory -Force -Path {ps_quote(folder)} | Out-Null', timeout=60).ok()
+
+        def release_parent():
+            try:
+                device.write(release, b'')
+            except Exception:
+                pass  # the harness purge ends a held parent; a dead cell's cleanup must not fail on the write
+
+        t.cleanup(release_parent, 'let the held uninstall parent exit if the step died holding it')
+        system32 = device.sh("[Environment]::SystemDirectory", timeout=60).ok().stdout.strip()
+        parent = device.path(system32, 'cmd.exe') if outside else PARENT_EXE
+        if not outside:
+            device.sh(f'Copy-Item -LiteralPath {ps_quote(device.path(system32, "cmd.exe"))} '
+                      f'-Destination {ps_quote(parent)} -Force', timeout=60).ok()
+        device.write(device.path(folder, 'parent.cmd'),
+                     uninstall_parent_batch(WINDOWS_PB_EXE, receipt, rc, release).encode())
+        line = f'"{parent}" /c "{device.path(folder, "parent.cmd")}"'
+        launched = device.sh(f'$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments '
+                             f'@{{ CommandLine = {ps_quote(line)}; CurrentDirectory = {ps_quote(folder)} }}; '
+                             f'"$($r.ReturnValue) $($r.ProcessId)"', timeout=90)
+        words = launched.stdout.split()
+        t.check(launched.code == 0 and len(words) == 2 and words[0] == '0' and words[1].isdigit(),
+                f'the uninstall parent did not start detached: {t.redact(launched.output)[-600:]}')
+        parent_pid = int(words[1])
+        t.note('uninstall_parent', f'{"outside" if outside else "inside"} the install root, pid {parent_pid}')
+
+        def parent_alive():
+            try:
+                return device.sh(f'if (Get-Process -Id {parent_pid} -ErrorAction SilentlyContinue) {{ "alive" }}',
+                                 timeout=60).stdout.strip() == 'alive'
+            except Exception:
+                return False
+
+        def receipt_path():
+            if not device.exists(receipt):
+                raise AssertionError('the uninstall has written no receipt yet')
+            path = windows_uninstall_status_path(device.read(receipt).decode('utf-8-sig', 'replace'))
+            if path is None:
+                raise AssertionError(f'the receipt is not a pending uninstall: '
+                                     f'{device.read(receipt).decode("utf-8-sig", "replace")[:200]!r}')
+            return path
+
+        def helper_state():
+            try:
+                return windows_uninstall_state(device.read(status_path))
+            except Exception as problem:
+                raise AssertionError(f'the helper status cannot be read: {problem}') from None
+
+        try:
+            status_path = t.wait_until(receipt_path, PARENT_HANDOFF_BOUND,
+                                       'the pending uninstall receipt naming its status file', interval=2)
+            t.note('uninstall_parent_status', status_path)
+
+            def readable_state():
+                return helper_state()  # any state: unreadable (being replaced) retries until the bound
+
+            t.wait_until(readable_state, PARENT_HANDOFF_BOUND, 'the helper status file readable', interval=2)
+            t.pause(PARENT_HOLD, 'the parent is held after the uninstall process exited: a helper that does not '
+                                 'wait for it has left waiting_for_parent by now')
+            state = t.wait_until(readable_state, PARENT_HANDOFF_BOUND,
+                                 'the helper status file readable after the hold', interval=2)
+            t.check(state == 'waiting_for_parent',
+                    f'while the uninstall parent (pid {parent_pid}) was still running the helper said {state!r}, '
+                    'not waiting_for_parent: it is not waiting for a parent inside the install root')
+            t.check(device.exists(WINDOWS_PB_EXE),
+                    'the install root was removed while the parent inside it was still running')
+            t.check(parent_alive(), f'the uninstall parent (pid {parent_pid}) exited before the helper could be '
+                                    'judged waiting for it')
+        finally:
+            release_parent()
+
+        def completed():
+            state = helper_state()
+            assert state == 'completed', f'the helper says {state!r}'
+            return True
+
+        t.wait_until(completed, HELPER_LIMIT, 'the helper completes once the parent has exited', interval=2)
+        t.check(parent_alive() is False, f'the uninstall parent (pid {parent_pid}) is still running')
+
+        def nothing_left():
+            try:
+                left = device.leftovers()
+            except Exception as problem:
+                raise AssertionError(str(problem)[:300]) from None
+            assert not left, f'left behind: {left}'
+            return True
+
+        t.wait_until(nothing_left, PARENT_DONE_BOUND, 'nothing of pb left after the parent-run uninstall',
+                     interval=2)
+        code = device.read(rc).decode('utf-8-sig', 'replace').strip()
+        uninstall.keep(t, 'uninstall-parent.log',
+                       device.read(receipt).decode('utf-8-sig', 'replace')
+                       + f'\nparent pid {parent_pid}, uninstall exit {code}\n')
+        t.equal(code, '0', 'the exit code of the uninstall the parent ran')
+
+
 def powershell_window(device):
     """A new PowerShell with the user's profile, in a window wide enough for the approval link: over ssh it would be
     80 columns, and a wrapped link is cut in two."""
@@ -496,8 +661,13 @@ def windows(t, account, device):
         openssh = windows_openssh.Proof(t, device, writes)
         openssh.before_install(before)
         judge_path_after_uninstall(device, before, openssh)
-    # registered after the machine was claimed, so it runs before the uninstall check that removes the record
-    t.cleanup(openssh.read_record, 'read the record of who installed OpenSSH, before pb uninstall removes it')
+    # registered after the machine was claimed, so it runs before the uninstall check that removes the record;
+    # the parent step below uninstalls pb in the body and reads it there first, and a second read of the gone
+    # record would only overwrite what the first read proved
+    def read_record_once():
+        if openssh.records is None:
+            openssh.read_record()
+    t.cleanup(read_record_once, 'read the record of who installed OpenSSH, before pb uninstall removes it')
     one_liner = f'irm {url} | iex'
     t.note('one_liner', one_liner)
     with t.step('the one-liner typed into a new PowerShell'):
@@ -529,6 +699,7 @@ def windows(t, account, device):
         judge_new_shell(t, again, answered)
         again.kill()
     judge_online(t, account)
+    windows_uninstall_from_installed_parent(t, device, openssh)
 
 
 @golden('G-33', title='a person at a terminal: published one-liner, pb login, then pb by name in a new shell',
@@ -544,12 +715,16 @@ def windows(t, account, device):
                  'pb uninstall by that user leaves nothing behind, shell startup files and PATH as before the install; '
                  'the Inbox that never received a file is gone with ~/Paperboat',
                  'Windows: only Microsoft OpenSSH and its one PATH entry may stay, and only when Paperboat installed '
-                 'them in this run; the result then says so (allowed_leftover)'],
+                 'them in this run; the result then says so (allowed_leftover)',
+                 'Windows: pb uninstall run by a process inside the install root is waited for by the cleanup '
+                 'helper (its parent held, the root still there), and once that parent exits nothing is left'],
         timeout=2100, needs=['account', 'devices:1'],
         breaks={'path-removed': 'whatever the install added to shell startup files or PATH is put back as it was',
                 'silent-gap': 'the terminal shows nothing for 12 s before the one-liner runs',
                 'sudo-prompt-bypassed': 'macOS: the person is not made to type a password (the pool runner\'s own '
-                                        'rule lets them sudo without one)'})
+                                        'rule lets them sudo without one)',
+                'uninstall-parent-outside-root': 'Windows: the process that runs pb uninstall is outside the '
+                                                  'install root, so the helper must not wait for it'})
 def run(t):
     account = t.account()
     device = t.device('machine', unused=True)  # a stranger's machine: pb was never installed on it

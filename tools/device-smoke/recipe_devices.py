@@ -65,11 +65,11 @@ def parse_record(done, what):
 
 
 # pb as the installer leaves it on Linux and macOS
-PB_FIND = ('P=; for c in "/usr/local/bin/pb" "/Library/PrivilegedHelperTools/Paperboat/bin/pb"; do '
+PB_FIND = ('P=; for c in "/usr/local/bin/pb" "/Library/Application Support/Paperboat/bin/pb"; do '
            '[ -x "$c" ] && { P=$c; break; }; done; [ -n "$P" ] || { echo "pb is not installed" >&2; exit 127; }; ')
 # anything of an install or a sign-in: a recipe check only ever starts on a machine with none of it
-POSIX_PRESENT = ('for p in "/usr/local/bin/pb" "/usr/local/libexec/paperboat" '
-                 '"/Library/PrivilegedHelperTools/Paperboat" "$HOME/.config/paperboat/config.json" '
+POSIX_PRESENT = ('for p in "/usr/local/bin/pb" "/Library/Application Support/Paperboat" '
+                 '"$HOME/.config/paperboat/config.json" '
                  '"$HOME/Library/Application Support/paperboat/config.json"; do [ -e "$p" ] && echo "$p"; done; '
                  'command -v pb | grep /; echo END')
 # what the daemon has applied of the machine's recipe, beside pb's config file
@@ -182,7 +182,9 @@ class Posix:
         return done.out.strip().splitlines()[-1]
 
     def uninstall(self):
-        done = self.sh(PB_FIND + '"$P" uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)" 2>&1; rc=$?; rm -rf "$HOME/rcp-work"; exit $rc', timeout=420)
+        # The system install is root's: over ssh an unprivileged run is refused with the exact `sudo -- ...` command
+        # pb prints, so run that (the ssh/container user here has passwordless sudo).
+        done = self.sh(PB_FIND + 'sudo -n -- "$P" uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)" 2>&1; rc=$?; rm -rf "$HOME/rcp-work"; exit $rc', timeout=420)
         if done.code and 'pb is not installed' not in done.text:
             raise AssertionError('pb uninstall: ' + done.tail())
 

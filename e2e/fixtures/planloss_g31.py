@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 from e2e.core import config, verdict as V
+from e2e.platforms.ssh import control_options
 
 SQL_TOOL = Path.home() / 'bin' / 'pb-rehearsal-ro'
 WAIT_MINUTES = 5  # the webhook lands in seconds; the sabotage (no cancel) fails after this
@@ -53,7 +54,7 @@ def cancel(owner_email, team):
     if not host or not key_file:
         raise V.SetupError('set SMOKE_STRIPE_SANDBOX_HOST and SMOKE_STRIPE_SANDBOX_KEY_FILE (the billing rows\' sandbox key)')
     remote = ' '.join(map(shlex.quote, ('python3', '-I', '-', key_file, 'cancel-team', owner_email, team)))
-    done = subprocess.run(['ssh', '-o', 'BatchMode=yes', '--', host, remote], capture_output=True, text=True, timeout=180,
+    done = subprocess.run(['ssh', '-o', 'BatchMode=yes', *control_options(host), '--', host, remote], capture_output=True, text=True, timeout=180,
                           input=(config.DEVICE_SMOKE / 'stripe_sandbox.py').read_text(), check=False)
     out = next(iter(reversed(list(json_lines(done.stdout)))), {})
     if done.returncode or 'error' in out or out.get('status') != 'canceled':

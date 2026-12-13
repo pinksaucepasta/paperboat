@@ -16,6 +16,7 @@ import sys
 import tarfile
 
 from e2e.core import config, verdict as V
+from e2e.fixtures import bundlecache
 from e2e.suites.golden import common
 from e2e.platforms.container import ContainerDevice
 
@@ -91,12 +92,16 @@ class Lazy:
 
 def archive():
     """The smoke scripts as one gzipped tar (every .py and .sh of tools/device-smoke, as stage_scripts sends them)."""
-    buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode='w:gz') as tar:
-        for path in sorted(config.DEVICE_SMOKE.iterdir()):
-            if path.suffix in ('.py', '.sh'):
-                tar.add(path, arcname=path.name)
-    return buffer.getvalue()
+    files = [(path.name, path) for path in sorted(config.DEVICE_SMOKE.iterdir())
+             if path.suffix in ('.py', '.sh')]
+
+    def make():
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode='w:gz') as tar:
+            for arcname, path in files:
+                tar.add(path, arcname=arcname)
+        return buffer.getvalue()
+    return bundlecache.cached('smoke-scripts', files, make)
 
 
 def stage(device):

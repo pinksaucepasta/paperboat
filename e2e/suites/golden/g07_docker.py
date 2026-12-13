@@ -13,7 +13,8 @@ SIZE = 1 << 20
 USER = 'pbuser'
 RUN_UID = 4711  # `docker run --user`
 FOREIGN_UID = 4242  # nobody in either container: what the sabotage gives the inbox to
-ROOT_STATE = '/root/.local/state'  # root's own pb state: its daemon's runtime and container dirs live here
+ROOT_RUNTIME = '/var/lib/paperboat/user/runtime'  # statedir.RuntimeDir() in the system layout root's foreground
+# supervisor runs: the machine registration and runtime identity live here (cli/internal/hostruntime/statedir)
 
 
 @contextlib.contextmanager
@@ -53,11 +54,12 @@ def not_run(t, part, why):
                  'non-root: in a fresh `docker run --user` container, pb daemon --foreground run by that user with the '
                  'one-shot token brings the machine Online',
                  'stock container, as root: pb send run from inside the container by two separate docker execs puts the '
-                 'same bytes in the inbox both times, served both times by the same process of root\'s own daemon; '
+                 'same bytes in the inbox both times, served both times by the same host child process of root\'s own '
+                 'foreground daemon; '
                  'root\'s pb inbox path works and the inbox belongs to root',
                  '--user container: pb inbox path and pb send work as the container\'s user'],
         timeout=3000, needs=['account', 'devices:4'],  # long enough for every part to run when several fail
-        breaks={'state-lost': 'the daemon state in /root/.local/state/paperboat is gone after the restart',
+        breaks={'state-lost': 'the daemon state in /var/lib/paperboat/user/runtime is gone after the restart',
                 'service-send-altered': 'stock container: the file root sent is changed in the receiving inbox',
                 'send-daemon-killed': 'stock container: the daemon that served the first send is killed before the second',
                 'ssh-daemon-stopped': 'stock container: the daemon is stopped when pb ssh first connects',
@@ -149,7 +151,7 @@ def root(t, account, peer, box):
     with checked(t, 'state survives docker restart') as restarted:
         box.restart_container()
         if t.broken('state-lost'):
-            box.sh(f'rm -rf {ROOT_STATE}/paperboat {ROOT_STATE}/paperboat-container').ok()
+            box.sh(f'rm -rf {ROOT_RUNTIME}').ok()
         again = box.start_daemon(timeout=120)
         t.equal(again.code, 0, f'pb daemon --foreground after the restart, without a token ({again.output[-2000:]})')
         item = lifecycle.wait_online(t, account, name)
@@ -276,25 +278,27 @@ def send_step(t, peer, box, where, who, user, altered=None, before=None, once_se
         arrives(t, peer, filename, digest, altered=altered)
 
 
-# What serves root's pb send in the stock container is root's own daemon, not the foreground one: with no systemd, pb
-# starts `pb daemon --config ... --server ...` detached, and a later pb starts another if it is gone
-# (cli/internal/hostruntime/service/detached_controller_linux.go). One line per such process of a uid: its pid and its
-# start time (/proc/<pid>/stat field 22, counted after the command's closing parenthesis, which may hold spaces).
+# What serves root's pb send in the stock container is the host child of root's foreground supervisor: `pb daemon
+# --foreground` is paperboatd, the one service, and the local daemon runs only inside its host child, `pb daemon
+# __host`, serving the work socket (cli/internal/daemoncmd/paperboatd_command.go, host_child.go). One line per such
+# process of a uid: its pid and its start time (/proc/<pid>/stat field 22, counted after the command's closing
+# parenthesis, which may hold spaces). argv[1] to argv[3] are compared (sed -n "2,4p", as ContainerDevice.HOST), so
+# the host child's `worker` child, with a fourth argument, never matches, and neither does the shell running this.
 SEND_DAEMONS = ('for p in /proc/[0-9]*; do '
-                '[ "$(tr "\\0" "\\n" < "$p/cmdline" 2>/dev/null | sed -n "2,3p" | tr "\\n" " ")" = "daemon --config " ] '
+                '[ "$(tr "\\0" "\\n" < "$p/cmdline" 2>/dev/null | sed -n "2,4p" | tr "\\n" " ")" = "daemon __host " ] '
                 '|| continue; [ "$(stat -c %u "$p" 2>/dev/null)" = {uid} ] || continue; '
                 'echo "${{p#/proc/}} $(sed "s/.*) //" "$p/stat" 2>/dev/null | cut -d" " -f20)"; done; true')
 
 
 def send_daemons(box, uid=0):
-    """[(pid, start time)] of the `pb daemon --config` processes of `uid`: root's own daemon, by default."""
+    """[(pid, start time)] of the `pb daemon __host` host-child processes of `uid`: root's own, by default."""
     listed = box.sh(SEND_DAEMONS.format(uid=uid), timeout=60).ok().stdout.split('\n')
     return [tuple(int(word) for word in line.split()) for line in listed if len(line.split()) == 2]
 
 
 def the_send_daemon(t, box, when):
     found = send_daemons(box)
-    t.check(len(found) == 1, f'{when}: want one `pb daemon --config` process of root, (pid, start): {found}')
+    t.check(len(found) == 1, f'{when}: want one `pb daemon __host` process of root, (pid, start): {found}')
     return found[0]
 
 

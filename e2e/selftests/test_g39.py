@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from e2e.core import config, meta, platforms as P, verdict as V
-from e2e.fixtures import identity, smoke_g39 as S, team_hosts_g39 as H
+from e2e.fixtures import bundlecache, identity, smoke_g39 as S, team_hosts_g39 as H
 from e2e.suites.golden import g39_machines_teams as g39
 
 
@@ -22,6 +22,19 @@ class Ticket:
 
     def __init__(self):
         self.cleanups, self.secrets, self.logs, self.tag = [], [], [], 'abc123'
+        self.notes, self.broken_switches = {}, {}
+
+    def broken(self, name):
+        return bool(self.broken_switches.get(name))
+
+    def step(self, *args, **kwargs):
+        return contextlib.nullcontext()
+
+    def setup(self, *args, **kwargs):
+        return contextlib.nullcontext()
+
+    def note(self, key, value):
+        self.notes[key] = value
 
     def check(self, condition, message):
         if not condition:
@@ -49,6 +62,17 @@ class Ticket:
     def unique(self, prefix='gp'):
         return f'{prefix}-abc-12'
 
+    def wait_until(self, probe, timeout, what, interval=1.0, error=V.CheckFailed):
+        import time
+        deadline = time.monotonic() + timeout
+        while True:
+            value = probe()
+            if value:
+                return value
+            if time.monotonic() >= deadline:
+                raise error(f'not within {timeout}s: {what}')
+            time.sleep(min(interval, 0.01))
+
 
 class Shell:
     """A device: sh() records its script, stdin and env and answers from a script of (code, stdout)."""
@@ -71,12 +95,13 @@ class Shell:
 
 
 class Row(unittest.TestCase):
-    def test_registered_on_linux_with_the_hosts_it_claims_and_three_sabotage_switches(self):
+    def test_registered_on_linux_and_macos_with_the_hosts_it_claims_and_five_sabotage_switches(self):
         test = meta.load('G-39')
         self.assertIn('G-39', meta.IDS)
-        self.assertEqual(tuple(test.platforms), (P.LINUX,))
+        self.assertEqual(tuple(test.platforms), (P.LINUX, P.MACOS))
         self.assertEqual(test.needs, ('account:2', 'team', 'devices:5'))
-        self.assertEqual(set(test.breaks), {'foreign-team', 'sso-not-enforced', 'store-down'})
+        self.assertEqual(set(test.breaks), {'foreign-team', 'sso-not-enforced', 'store-down', 'directory-map-cleared',
+                                            'mac-keep-awake-not-set'})
         # copies run at the same time: only the SSO-team steps take turns (smoke_g39.team_lock), and the billing
         # browsers run on the cell's browser runner
         self.assertFalse(test.operator)
@@ -85,6 +110,7 @@ class Row(unittest.TestCase):
     def test_every_host_is_claimed_before_any_fixture_is_read(self):
         """With no smoke fixture configured the body stops in setup, after its two accounts and five machines."""
         t = mock.MagicMock()
+        t.platform = P.LINUX
         t.setup = lambda what: contextlib.nullcontext()
         t.broken = lambda name: False
         seen = []
@@ -228,16 +254,21 @@ class Wiring(unittest.TestCase):
     def test_staging_packs_the_smoke_scripts_once_and_cleans_up(self):
         t, device = Ticket(), Shell()
         packed = SimpleNamespace(returncode=0, stdout=b'tar-bytes')
-        with mock.patch.object(S.subprocess, 'run', return_value=packed) as packer:
+        # a cold bundle cache: the shared on-disk cache may already hold this pack from an earlier test or run
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(bundlecache, 'CACHE', Path(cache)), \
+                mock.patch.object(bundlecache, '_memory', {}), \
+                mock.patch.object(S.subprocess, 'run', return_value=packed) as packer:
             first = S.stage(t, device)
             second = S.stage(t, device)
+            self.assertEqual(packer.call_count, 1)
         self.assertEqual(first, second)
         self.assertEqual(first, '/work/w/pbts')
-        self.assertEqual(packer.call_count, 1)
         self.assertEqual(device.calls[0]['input'], b'tar-bytes')
         self.assertIn('umask 077', device.calls[0]['script'])
         self.assertEqual(len(t.cleanups), 1)
-        with mock.patch.object(S.subprocess, 'run', return_value=SimpleNamespace(returncode=1, stdout=b'')):
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(bundlecache, 'CACHE', Path(cache)), \
+                mock.patch.object(bundlecache, '_memory', {}), \
+                mock.patch.object(S.subprocess, 'run', return_value=SimpleNamespace(returncode=1, stdout=b'', stderr=b'boom')):
             with self.assertRaises(V.SetupError):
                 S.stage(t, Shell())
 
@@ -271,6 +302,23 @@ class Wiring(unittest.TestCase):
         with mock.patch.object(config, 'setting', side_effect=lambda env, smoke=None, default=None: {**values, **fixture}[smoke]):
             S.require_stripe_sandbox()
             self.assertEqual(S.stripe_env(), values)
+
+    def test_the_registration_is_read_from_the_platforms_runtime_root(self):
+        seen = []
+
+        def device(platform, is_windows):
+            fake = SimpleNamespace(platform=platform, is_windows=is_windows)
+            fake.sh = lambda script, timeout=60: seen.append(script) or SimpleNamespace(
+                ok=lambda: SimpleNamespace(stdout='{"machine_id": "m1"}'))
+            return fake
+
+        self.assertEqual({'machine_id': 'm1'}, S.registration(device(P.LINUX, False)))
+        self.assertEqual({'machine_id': 'm1'}, S.registration(device(P.MACOS, False)))
+        self.assertEqual({'machine_id': 'm1'}, S.registration(device(P.WINDOWS, True)))
+        self.assertIn('/var/lib/paperboat/user/runtime/machine-registration.json', seen[0])
+        self.assertIn('/Library/Application Support/Paperboat/user/runtime/machine-registration.json', seen[1])
+        self.assertIn(r'$env:ProgramData\Paperboat\user\runtime\machine-registration.json', seen[2])
+        self.assertNotIn('.local/state/paperboat', ' '.join(seen))
 
     def test_a_reset_peer_that_never_paired_is_revoked_by_the_record_it_had(self):
         device, t = mock.Mock(), mock.Mock()
@@ -494,6 +542,100 @@ class DirectoryGroupAudit(unittest.TestCase):
             self.run_audit(owner_status=200)
 
 
+class DirectoryProvisioning(unittest.TestCase):
+    """F19-05/06 against a fake directory team: the reconcile the server runs is modelled by `sync` (desired():
+    an active user of a mapped group gets its mapped role, otherwise member, or nothing when only mapped groups
+    provision; a suspended user loses the held invitation), and scim_idp.py by a runner over the same fake."""
+
+    class Admin:
+        def __init__(self, mapped_only=False):
+            self.roles, self.held, self.events = {'eng': 'auditor', 'finance': ''}, {}, []
+            self.mapped_only, self.n = mapped_only, 0
+            self.email, self.group, self.active, self.exists = 'g39scim-abc-12@example.test', None, True, False
+
+        def sync(self):
+            if not self.exists:
+                return
+            mapped = self.roles.get(self.group or '')
+            if not self.active or (self.group is None and self.mapped_only) or (self.mapped_only and not mapped):
+                self.held.pop(self.email, None)
+                return
+            role = mapped or 'member'
+            if self.held.get(self.email) is None:
+                self.n += 1
+                self.events.append({'id': f'e{self.n}', 'details': {'role': role}})
+            self.held[self.email] = role
+
+        def json(self, *args, timeout=120):
+            a = list(args)
+            if a[:3] == ['team', 'scim', 'status']:
+                return {'directory': {'mapped_only': self.mapped_only, 'groups': [
+                    {'id': f'g-{n}', 'name': n, 'role': self.roles[n]} for n in ('eng', 'finance')]}}
+            if a[:3] == ['team', 'scim', 'map']:
+                self.roles[a[4]] = '' if a[5] == 'none' else a[5]
+                self.sync()
+                return {}
+            if a[:3] == ['team', 'sso', 'status']:
+                return {'sso': {'domains': [{'domain': 'example.test', 'state': 'verified'}]}}
+            if a[:2] == ['team', 'invitations']:
+                self.sync()
+                return [{'email': e, 'role': r} for e, r in self.held.items()]
+            if a[:2] == ['team', 'activity']:
+                return {'items': list(self.events)}
+            if a[:2] == ['team', 'get']:
+                return {'owner_account': 'owner1', 'members': [{'account_id': 'owner1', 'active': True}]}
+            raise AssertionError(a)
+
+    def runner(self, admin):
+        def run(*args):
+            if args[0] == 'user-add':
+                admin.exists, admin.group, admin.active = True, args[2], True
+                admin.sync()
+                return 0, f'user-add {args[1]} {args[2]} 200'
+            if args[0] == 'group-remove':
+                admin.group = None
+                admin.sync()
+                return 0, f'group-remove {args[1]} {args[2]} 200'
+            if args[0] == 'suspend':
+                admin.active = False
+                admin.sync()
+                return 0, f'suspend {args[1]} 200'
+            if args[0] == 'delete':
+                admin.exists = False
+                admin.held.pop(admin.email, None)
+                return 0, f'delete {args[1]} 204'
+            raise AssertionError(args)
+        return run
+
+    def test_billing_by_group_role_then_group_leave_and_suspend(self):
+        for mapped_only in (False, True):
+            with self.subTest(mapped_only=mapped_only):
+                t, admin = Ticket(), self.Admin(mapped_only)
+                identity.directory_provisioning(t, admin, 'sso-team', scim=self.runner(admin), bound=1)
+                self.assertEqual(len(t.cleanups), 2)  # delete the user, restore the map (run LIFO, as the harness does)
+                for _what, action in reversed(t.cleanups):
+                    action()
+                self.assertEqual(admin.roles, {'eng': 'auditor', 'finance': ''})  # as found
+                self.assertEqual(admin.held, {})
+                self.assertFalse(admin.exists)
+
+    def test_the_sabotage_clear_map_never_gets_billing_and_restores_the_maps(self):
+        t, admin = Ticket(), self.Admin()
+        with self.assertRaises(V.CheckFailed):
+            identity.directory_provisioning(t, admin, 'sso-team', clear_map=True, scim=self.runner(admin), bound=1)
+        for _what, action in reversed(t.cleanups):  # the harness runs cleanups even on a failed step
+            action()
+        self.assertEqual(admin.roles, {'eng': 'auditor', 'finance': ''})
+        self.assertFalse(admin.exists)
+
+    def test_a_missing_scim_fixture_is_setup_fail_naming_the_paths_only(self):
+        with mock.patch.dict(os.environ, {'PB_SCIM_DIR': '/nonexistent-g39-scim'}):
+            with self.assertRaises(V.SetupError) as error:
+                identity._scim(Ticket(), 'example.test', 'users')
+        self.assertIn('/nonexistent-g39-scim/endpoint', str(error.exception))
+        self.assertIn('/nonexistent-g39-scim/token', str(error.exception))
+
+
 class TwoAccounts(unittest.TestCase):
     def test_the_table_of_team_two_account_py_is_read_row_by_row(self):
         out = ('PASS  F12-04 share, grant, revoke, unshare (member view exact)  3.2s  \n'
@@ -518,6 +660,103 @@ class TwoAccounts(unittest.TestCase):
         self.assertEqual(called.call_args.args[0][0], 'bash')
         self.assertTrue((config.DEVICE_SMOKE / 'boxpool.sh').is_file())
         self.assertTrue((config.DEVICE_SMOKE / 'team_two_account.py').is_file())
+
+
+class MacFake:
+    """A paired Mac: pb availability flips the pmset state the product's applier would set, nothing else responds."""
+
+    platform = P.MACOS
+
+    def __init__(self, t):
+        self.t, self.mode, self.version, self.awake = t, 'allow_sleep', 1, False
+        self.machine_id, self.modes, self.cleanups_at_set = 'machine_mac', [], []
+
+    def pb(self, *args, timeout=0, input=None, env=None):
+        if 'availability' in args:
+            self.modes.append(args[args.index('--mode') + 1])
+            self.cleanups_at_set.append(len(self.t.cleanups))
+            self.mode = args[args.index('--mode') + 1].replace('-', '_')
+            self.version += 1
+            self.awake = self.mode == 'keep_awake'
+            body = json.dumps({'availability': {'desired_mode': self.mode, 'desired_version': self.version}})
+        elif 'list' in args:
+            body = json.dumps({'machines': [{'id': self.machine_id, 'availability': {
+                'desired_mode': self.mode, 'desired_version': self.version, 'observed_mode': self.mode,
+                'observed_version': self.version, 'status': 'applied'}}]})
+        else:
+            body = '{}'
+        return SimpleNamespace(code=0, stdout=body, stderr='')
+
+    def sh(self, script, timeout=0, input=None, env=None):
+        if 'pmset -g custom' in script:
+            out = f"Battery Power:\n\t\t\t\tdisablesleep {int(self.awake)}\nAC Power:\n\t\t\t\tdisablesleep {int(self.awake)}\n"
+        elif 'pmset -g' in script:
+            out = f"System-wide power settings:\nCurrently in use:\n SleepDisabled {int(self.awake)}\n standby 0\n"
+        else:
+            out = ''
+        return SimpleNamespace(code=0, stdout=out, stderr='', ok=lambda: SimpleNamespace(stdout=out))
+
+
+class MacKeepAwake(unittest.TestCase):
+    def test_pmset_custom_is_read_section_by_section_and_a_hidden_key_is_none(self):
+        text = ('Battery Power:\n\t\t\t\tdisablesleep 1\n\t\t\t\tpowernap 1\nAC Power:\n\t\t\t\tdisablesleep 1\n'
+                'UPS Power:\n\t\t\t\tpowernap 0\n')
+        self.assertEqual(g39.pmset_custom(text), {'Battery Power': 1, 'AC Power': 1, 'UPS Power': None})
+        hidden = 'Battery Power:\n powernap 1\nAC Power:\n powernap 1\n'  # macOS 26: no disablesleep anywhere
+        self.assertEqual(g39.pmset_custom(hidden), {'Battery Power': None, 'AC Power': None})
+        with self.assertRaises(ValueError):
+            g39.pmset_custom('AC Power:\n disablesleep 2\n')
+
+    def test_pmset_live_is_the_sleep_disabled_line_and_nothing_else(self):
+        self.assertEqual(g39.pmset_live('Currently in use:\n SleepDisabled 1\n standby 0\n'), 1)
+        self.assertIsNone(g39.pmset_live('Currently in use:\n standby 0\n'))
+        with self.assertRaises(ValueError):
+            g39.pmset_live(' SleepDisabled x\n')
+
+    def test_keep_awake_agrees_only_when_the_live_value_and_ever_reported_source_say_so(self):
+        self.assertTrue(g39.pmset_keep_awake_agrees(1, {'AC Power': 1, 'Battery Power': None}))
+        self.assertFalse(g39.pmset_keep_awake_agrees(1, {'AC Power': 0}))
+        self.assertFalse(g39.pmset_keep_awake_agrees(0, {'AC Power': 1}))
+        self.assertFalse(g39.pmset_keep_awake_agrees(None, {'AC Power': 1}))
+        self.assertFalse(g39.pmset_keep_awake_agrees(1, {}))
+
+    def run_mac_leg(self, broken=None):
+        t = Ticket()
+        t.platform = P.MACOS
+        t.broken_switches = broken or {}
+        fake = MacFake(t)
+        spares = []
+        t.account = lambda role='owner': SimpleNamespace(role=role)
+        t.device = lambda role='target', **k: spares.append((role, k.get('platform')))
+        t.machine = lambda account, role='target', **k: fake
+        with mock.patch.object(g39.common, 'sign_in', lambda *a: None):
+            g39.mac_keep_awake(t)
+        return t, fake, spares
+
+    def test_the_mac_leg_sets_keep_awake_then_restores_pmset_with_the_cleanup_registered_first(self):
+        t, fake, spares = self.run_mac_leg()
+        self.assertEqual(spares, [(name, P.LINUX) for name in ('spare1', 'spare2', 'spare3', 'spare4')])
+        self.assertEqual(fake.modes, ['keep-awake', 'allow-sleep'])
+        self.assertEqual(fake.cleanups_at_set[0], 1)  # the restore was registered before the first change
+        self.assertEqual((fake.mode, fake.awake), ('allow_sleep', False))
+        self.assertEqual(len(t.cleanups), 1)
+        t.cleanups[0][1]()  # the cleanup restores what it found, already there: it sets nothing again
+        self.assertEqual(fake.modes, ['keep-awake', 'allow-sleep'])
+
+    def test_the_sabotage_never_sets_keep_awake_and_the_pmset_wait_fails(self):
+        t = Ticket()
+        t.platform = P.MACOS
+        t.broken_switches = {'mac-keep-awake-not-set': True}
+        fake = MacFake(t)
+        t.account = lambda role='owner': SimpleNamespace(role=role)
+        t.device = lambda role='target', **k: None
+        t.machine = lambda account, role='target', **k: fake
+        with mock.patch.object(g39.common, 'sign_in', lambda *a: None), \
+                mock.patch.object(g39, 'MAC_PMSET_BOUND', 0.2):
+            with self.assertRaises(V.CheckFailed):
+                g39.mac_keep_awake(t)
+        self.assertEqual(fake.modes, ['allow-sleep'])
+        self.assertEqual(len(t.cleanups), 1)
 
 
 if __name__ == '__main__':

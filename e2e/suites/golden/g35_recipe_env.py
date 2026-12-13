@@ -5,7 +5,9 @@ vault. A fresh machine pairs from the recipe, and the value must be in everythin
 command, an interactive login shell, a new service-manager job (a systemd user unit, a launchd job, a process started by Windows'
 Task Scheduler with the machine environment) and `pb exec`; a stock container without systemd gets it through `pb daemon start`
 and `pb env run`, and a login shell in it. A changed value must arrive within 6 minutes. `pb uninstall` takes it away again and
-leaves nothing behind.
+leaves nothing behind. On Windows a process already running when the changed value is applied to the
+machine environment must also receive the `WM_SETTINGCHANGE` (`Environment`) broadcast: a listener
+started before the change records it (every surface above is a new process reading the registry).
 
 On the Linux cell the account's other ENV features are run too, by the checks of tools/device-smoke as they are (fixtures/envsmoke.py
 stages and runs them; one golden step per check): personal values and per-machine overrides (env_scopes.py), a revoke that withholds
@@ -19,10 +21,15 @@ import secrets
 from e2e.core import platforms as P
 from e2e.core.meta import golden
 from e2e.fixtures import build, envsmoke, teams
+from e2e.platforms.windows import ps_quote
 from e2e.suites.golden import common, g13_ssh, sshsetup
 
 UPDATE_BOUND = 360  # the user's bound for a changed value to reach the machine
 PAIR_BOUND = 300
+BROADCAST_BOUND = 60  # slack after the changed value is everywhere: the product sends the broadcast itself
+# (SendMessageTimeout, at most 5 s in broadcastEnvironmentChange) during the same registry write
+LISTENER_SECONDS = 600  # the listener exits by itself this long after it starts, if the harness never stops it
+LISTENER_READY_BOUND = 120
 SCOPES_KEYS = ('personal_in_exec_and_terminal', 'rotate_preserves_values', 'override_isolated_to_machine',
                'unset_restores_and_removes', 'never_in_output_or_diagnostics')
 REVOKE_KEYS = ('survivor_untouched_by_revoke',)
@@ -70,6 +77,185 @@ def windows_scan(name):
             "if (Test-Path (Join-Path $env:ProgramData 'Paperboat\\env-hook.json')) { 'env-hook.json' }")
 
 
+# A hidden top-level window in a detached PowerShell process. It records every WM_SETTINGCHANGE it receives as
+# "<utc iso> <lParam string>" in the seen file, writes a ready file (its creation time and pid) once the window
+# exists, and exits by itself after `seconds`: the message loop polls PeekMessage against that deadline, so no
+# harness action is needed for it to end. Started through Win32_Process.Create (as the Windows driver's fixture
+# web server is), so the ssh session that launched it ending does not end it, and it sits in the sshd session the
+# pb service shares, where the product's broadcast (HWND_BROADCAST) reaches it.
+_ENV_LISTENER_CSHARP = r'''
+using System;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public static class Pbe2eEnvListener {
+    const uint WM_SETTINGCHANGE = 0x001A;
+    delegate IntPtr WndProcRoutine(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    static readonly WndProcRoutine proc = Proc;
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct WNDCLASS {
+        public uint style;
+        public WndProcRoutine lpfnWndProc;
+        public int cbClsExtra;
+        public int cbWndExtra;
+        public IntPtr hInstance;
+        public IntPtr hIcon;
+        public IntPtr hCursor;
+        public IntPtr hbrBackground;
+        public string lpszMenuName;
+        public string lpszClassName;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MSG {
+        public IntPtr hwnd;
+        public uint message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public uint time;
+        public int ptX;
+        public int ptY;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern ushort RegisterClassW(ref WNDCLASS windowClass);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateWindowExW(uint exStyle, string className, string windowName, uint style,
+        int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+    [DllImport("user32.dll")]
+    static extern IntPtr DefWindowProcW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    static extern bool DestroyWindow(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    static extern bool PeekMessageW(out MSG msg, IntPtr hWnd, uint min, uint max, uint remove);
+    [DllImport("user32.dll")]
+    static extern bool TranslateMessage(ref MSG msg);
+    [DllImport("user32.dll")]
+    static extern IntPtr DispatchMessageW(ref MSG msg);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr GetModuleHandleW(string moduleName);
+
+    static string seenFile;
+    static string Stamp() { return DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture); }
+    static IntPtr Proc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam) {
+        if (msg == WM_SETTINGCHANGE) {
+            string name = lParam == IntPtr.Zero ? "" : Marshal.PtrToStringUni(lParam);
+            try { File.AppendAllText(seenFile, Stamp() + " " + name + Environment.NewLine); } catch { }
+        }
+        return DefWindowProcW(hWnd, msg, wParam, lParam);
+    }
+    public static void Run(string file, string readyFile, int seconds) {
+        seenFile = file;
+        WNDCLASS wc = new WNDCLASS();
+        wc.lpfnWndProc = proc;
+        wc.hInstance = GetModuleHandleW(null);
+        wc.lpszClassName = "Pbe2eEnvChangeListener";
+        if (RegisterClassW(ref wc) == 0) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        string readyStamp = Stamp();  # before the window exists, so no broadcast it hears predates the stamp
+        IntPtr hWnd = CreateWindowExW(0, wc.lpszClassName, "pbe2e-env-change-listener", 0, 0, 0, 16, 16,
+            IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
+        if (hWnd == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        File.WriteAllText(readyFile, readyStamp + " " + System.Diagnostics.Process.GetCurrentProcess().Id + Environment.NewLine);
+        DateTime deadline = DateTime.UtcNow.AddSeconds(seconds);
+        MSG msg;
+        while (DateTime.UtcNow < deadline) {
+            while (PeekMessageW(out msg, IntPtr.Zero, 0, 0, 1)) {
+                TranslateMessage(ref msg);
+                DispatchMessageW(ref msg);
+            }
+            Thread.Sleep(25);
+        }
+        DestroyWindow(hWnd);
+    }
+}
+'''
+
+
+def env_change_listener_script(seconds=LISTENER_SECONDS):
+    """The listener as a PowerShell script: compile the window class, run its loop, and put any failure in
+    <ready file>.error so the harness can name it instead of timing out on a ready file that never comes."""
+    return ('param([string]$SeenFile, [string]$ReadyFile, [int]$Seconds = ' + str(int(seconds)) + ')\n'
+            'try {\n'
+            "Add-Type -TypeDefinition @'\n" + _ENV_LISTENER_CSHARP + "'@ -Language CSharp\n"
+            '[Pbe2eEnvListener]::Run($SeenFile, $ReadyFile, $Seconds)\n'
+            '} catch {\n'
+            "    try { [IO.File]::WriteAllText($ReadyFile + '.error', $_.Exception.ToString()) } catch { }\n"
+            '    exit 1\n'
+            '}\n')
+
+
+def broadcast_seen_in(text, since):
+    """True when `text` (the listener's seen file) holds an Environment broadcast at or after `since` (the ready
+    file's timestamp; both are the listener's own round-trip UTC stamps, so they compare as strings)."""
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == 'Environment' and parts[0] >= since:
+            return True
+    return False
+
+
+def _listener_ready_since(device, ready_path, error_path):
+    if device.exists(error_path):
+        raise AssertionError('the WM_SETTINGCHANGE listener failed to start: '
+                             + device.read(error_path).decode('utf-8', 'replace')[-500:])
+    if not device.exists(ready_path):
+        return ''
+    return device.read(ready_path).decode().split()[0]
+
+
+def start_env_change_listener(t, device):
+    """Start the listener on `device` and wait until its window exists. Registers the cleanup (stop it, remove
+    its files) before returning — the caller changes the machine environment only after this returns, so the
+    cleanup is registered before the change on every path. Returns (directory, seen path, ready stamp, pid)."""
+    directory = device.path(device.workdir, 'g35-env-change-listener')
+    seen, ready = device.path(directory, 'seen.txt'), device.path(directory, 'ready.txt')
+    device.sh(f'New-Item -ItemType Directory -Force -Path {ps_quote(directory)} | Out-Null', timeout=60).ok()
+    device.write(device.path(directory, 'listener.ps1'), env_change_listener_script().encode('utf-8-sig'))
+    line = (f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{device.path(directory, "listener.ps1")}" '
+            f'-SeenFile "{seen}" -ReadyFile "{ready}" -Seconds {LISTENER_SECONDS}')
+    started = device.sh('$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments '
+                        f'@{{ CommandLine = {ps_quote(line)}; CurrentDirectory = {ps_quote(device.workdir)} }}; '
+                        'if ($r.ReturnValue -ne 0) { exit 1 }; $r.ProcessId', timeout=90)
+    pid_text = started.ok().stdout.strip().splitlines()[-1].strip()
+    assert pid_text.isdigit(), f'the listener process was not started: {started.output[-400:]}'
+    pid = int(pid_text)
+    t.cleanup(lambda: t.check(stop_env_change_listener(device, (directory, seen, '', pid)),
+                              'the WM_SETTINGCHANGE listener is still running or its files remain'),
+              'the WM_SETTINGCHANGE listener on the target')
+    try:
+        since = t.wait_until(lambda: _listener_ready_since(device, ready, ready + '.error'), LISTENER_READY_BOUND,
+                             'the WM_SETTINGCHANGE listener window to exist', interval=2)
+    except BaseException:
+        stop_env_change_listener(device, (directory, seen, '', pid))
+        raise
+    return directory, seen, since, pid
+
+
+def stop_env_change_listener(device, listener):
+    """Stop the listener by pid (only while that pid is still the listener: its command line names its script,
+    so a reused pid is never killed) and remove its directory. True when both are gone; safe to run twice."""
+    directory, _seen, _since, pid = listener
+    script = ('$running = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | '
+              f'Where-Object {{ $_.ProcessId -eq {int(pid)} -and $_.CommandLine -like \'*g35-env-change-listener*\' }}; '
+              f'if ($running) {{ Stop-Process -Force -Id {int(pid)} -ErrorAction SilentlyContinue }}; '
+              'Start-Sleep -Milliseconds 500; '
+              f'Remove-Item -Recurse -Force -LiteralPath {ps_quote(directory)} -ErrorAction SilentlyContinue; '
+              f'if (Test-Path -LiteralPath {ps_quote(directory)}) {{ exit 1 }}; '
+              '$running = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | '
+              f'Where-Object {{ $_.ProcessId -eq {int(pid)} -and $_.CommandLine -like \'*g35-env-change-listener*\' }}; '
+              'if ($running) { exit 1 }; exit 0')
+    return device.sh(script, timeout=90).code == 0
+
+
+def env_change_seen(device, listener):
+    """The wait probe: the listener recorded an Environment broadcast after it became ready."""
+    try:
+        text = device.read(listener[1]).decode('utf-8', 'replace')
+    except Exception:  # noqa: BLE001 a missing or momentarily locked seen file is "not yet"
+        return False
+    return broadcast_seen_in(text, listener[2])
+
+
 def same(got, wanted):
     return got.replace('\r\n', '\n').rstrip('\n') == wanted
 
@@ -101,6 +287,9 @@ def source_problems(recipe_rows, direct_rows, alias, recipe):
                  'does not, `source=bogus` is 400; the console\'s Recipe machines tab (hidden while there is none and no search) '
                  'lists it with its count and the Machines tab does not',
                  'a value changed in the vault reaches the machine within 6 minutes',
+                 'Windows: a process already running when the changed value is applied receives '
+                 'WM_SETTINGCHANGE with lParam Environment (broadcastEnvironmentChange), heard by a listener '
+                 'started before the change',
                  '`pb uninstall` removes the value from every one of those places and leaves nothing behind',
                  'Linux: a value of the account\'s own (non-recipe) ENV vault, set with `pb env set`, shows in a new interactive '
                  'shell after `pb env hook --install`, in `pb env run` and in `pb exec`, and is gone from all three once it is '
@@ -243,10 +432,20 @@ def run(t):
         console.run('console_machine_tabs', args={'recipes': len(recipe_rows), 'id': shown['id'], 'name': shown['alias']}, timeout=300)
 
     with t.step('a changed value arrives within 6 minutes', independent=True):
-        if not t.broken('value-not-changed'):
-            creator.pb('env', 'set', name, '--vault', vault, '--value-stdin', input=second, timeout=120).ok()
-        t.wait_until(lambda: same(exec_value(), second), UPDATE_BOUND, 'the changed value to reach the machine', interval=10)
-        check_all(second, 'after the change')
+        # Windows: a process already running must be told the machine environment changed, not only new
+        # processes reading the registry. The listener (and its cleanup) starts before the value changes.
+        listener = start_env_change_listener(t, target) if target.is_windows else None
+        try:
+            if not t.broken('value-not-changed'):
+                creator.pb('env', 'set', name, '--vault', vault, '--value-stdin', input=second, timeout=120).ok()
+            t.wait_until(lambda: same(exec_value(), second), UPDATE_BOUND, 'the changed value to reach the machine', interval=10)
+            check_all(second, 'after the change')
+            if listener is not None:
+                t.wait_until(lambda: env_change_seen(target, listener), BROADCAST_BOUND,
+                             'the already-running listener to receive WM_SETTINGCHANGE Environment', interval=2)
+        finally:
+            if listener is not None:  # the registered cleanup runs the same stop again as the backstop
+                stop_env_change_listener(target, listener)
 
     if linux:
         normal_vault(t, creator, tag)
