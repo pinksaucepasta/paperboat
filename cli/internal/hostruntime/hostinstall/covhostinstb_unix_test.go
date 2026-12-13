@@ -69,10 +69,10 @@ func TestCovHostInstBDefaultUnixHostWiringMatchesThePlatform(t *testing.T) {
 			t.Errorf("%s wiring does not point at the production function", tc.name)
 		}
 	}
+	if h.link != service.PaperboatdBinary {
+		t.Errorf("link = %q, want %q", h.link, service.PaperboatdBinary)
+	}
 	if runtime.GOOS == "darwin" {
-		if h.link != service.PaperboatdBinary {
-			t.Errorf("link = %q, want %q", h.link, service.PaperboatdBinary)
-		}
 		if h.unitPath != service.PaperboatdLaunchdPath {
 			t.Errorf("unitPath = %q, want %q", h.unitPath, service.PaperboatdLaunchdPath)
 		}
@@ -83,9 +83,6 @@ func TestCovHostInstBDefaultUnixHostWiringMatchesThePlatform(t *testing.T) {
 			t.Error("managedUnit is true on darwin, want false")
 		}
 	} else {
-		if h.link != "" {
-			t.Errorf("link = %q, want empty on linux", h.link)
-		}
 		if h.unitPath != service.PaperboatdSystemdPath {
 			t.Errorf("unitPath = %q, want %q", h.unitPath, service.PaperboatdSystemdPath)
 		}
