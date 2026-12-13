@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,7 +22,16 @@ func fakeTrustToolHost(t *testing.T, id string) (installLog string, bin string) 
 	if err := os.WriteFile(filepath.Join(bin, "apt-get"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin)
+	// The fake apt-get needs chmod, and nothing else of the host's PATH (a real certutil there would hide the install).
+	chmod, err := exec.LookPath("chmod")
+	if err != nil {
+		t.Skip("no chmod:", err)
+	}
+	tools := t.TempDir()
+	if err := os.Symlink(chmod, filepath.Join(tools, "chmod")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+tools)
 	release := filepath.Join(t.TempDir(), "os-release")
 	if err := os.WriteFile(release, []byte("NAME=\"Test\"\nID="+id+"\nID_LIKE=\"debian\"\n"), 0o644); err != nil {
 		t.Fatal(err)
