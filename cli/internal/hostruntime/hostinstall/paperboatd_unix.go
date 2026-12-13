@@ -95,6 +95,14 @@ func (r ServiceRequest) validate() error {
 	if len(r.Path) > maxRecordedPath || strings.ContainsAny(r.Path, "\x00\r\n") {
 		return fmt.Errorf("%w: PATH must be one line of at most %d bytes; shorten it and run pb install again", ErrInvalidRequest, maxRecordedPath)
 	}
+	// The children's PATH starts with it: an empty, relative or unclean entry would resolve per working directory.
+	if r.Path != "" {
+		for _, entry := range filepath.SplitList(r.Path) {
+			if entry == "" || !filepath.IsAbs(entry) || filepath.Clean(entry) != entry {
+				return fmt.Errorf("%w: PATH entry %q is not an absolute clean folder; remove it from PATH and run pb install again", ErrInvalidRequest, entry)
+			}
+		}
+	}
 	if err := r.Source.Validate(); err != nil || r.Source.Platform != runtime.GOOS || r.Source.Architecture != runtime.GOARCH {
 		return fmt.Errorf("%w: the source of the executable is not a valid %s/%s build", ErrInvalidRequest, runtime.GOOS, runtime.GOARCH)
 	}
