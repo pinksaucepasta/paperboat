@@ -3,7 +3,7 @@
 // and checks: the card's online/offline and per-platform counts are the
 // summary's; the table's range or row count is the Machines tab's total (retired machines are in no
 // listing since 828481ae7). Paging past 50 is check-machines-paging-stub.js. Changes
-// nothing. Prints the steps (window.__checkSteps).
+// nothing, except the tab keys step, which moves the tab selection and returns it. Prints the steps (window.__checkSteps).
 ;(async () => {
   const steps = []
   const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })
@@ -51,5 +51,32 @@
   const range = () => document.querySelector("[data-list-range]")?.textContent.trim()
   await until(() => rows() > 0 || direct === 0)
   pass("the table lists every machine of the Machines tab", direct > 50 ? range()?.endsWith(`of ${direct}`) : rows() === direct, range() ?? `${rows()} rows`)
+
+  // The tabs (shown only with recipe machines, a search or the recipe tab): WAI tab pattern, arrow keys move the
+  // selection and focus, and two ArrowRight presses bring the selection back to where it started.
+  const tabList = [...document.querySelectorAll('[role="tablist"] > [role="tab"][data-machine-tab]')]
+  if (tabList.length === 2) {
+    const wired = tabList.every((tab) => tab.id && tab.getAttribute("aria-controls") === `machines-panel-${tab.dataset.machineTab}`)
+    pass("each tab names its panel", wired, tabList.map((tab) => tab.id).join(", "))
+    const selected = tabList.find((tab) => tab.getAttribute("aria-selected") === "true")
+    const other = tabList.find((tab) => tab !== selected)
+    const panel = document.querySelector('[role="tabpanel"]')
+    pass(
+      "the panel is labelled by the selected tab",
+      panel?.id === selected.getAttribute("aria-controls") && panel.getAttribute("aria-labelledby") === selected.id,
+      selected.id,
+    )
+    const key = (tab, name) => tab.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }))
+    selected.focus()
+    key(selected, "ArrowRight")
+    const moved = await until(() => other.getAttribute("aria-selected") === "true" && document.activeElement === other)
+    pass("ArrowRight moves the selection and focus to the other tab", Boolean(moved), other.id)
+    pass("only the selected tab is in the tab order", other.tabIndex === 0 && selected.tabIndex === -1, `${other.id} 0, ${selected.id} -1`)
+    key(other, "ArrowRight")
+    const back = await until(() => selected.getAttribute("aria-selected") === "true" && document.activeElement === selected)
+    pass("ArrowRight wraps back to the first tab", Boolean(back), selected.id)
+  } else {
+    pass("tab keys checked", true, "no recipe tab on this account, skipped")
+  }
   return steps
 })()
