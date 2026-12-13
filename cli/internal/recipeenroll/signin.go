@@ -34,7 +34,8 @@ type SignIn struct {
 }
 
 // CompleteSignIn saves the recipe session t as the sign-in for cfg.ServerURL in store and saves cfg. Errors name the
-// step and say to pair again.
+// step and say to pair again. When only saving cfg failed, the sign-in is already switched: the SignIn comes back with
+// the error so the caller can Undo it.
 func CompleteSignIn(ctx context.Context, cfg *config.Config, store config.ProfileStore, t clientapi.TokenSet, httpClient *http.Client) (*SignIn, error) {
 	issuer := cfg.ServerURL
 	if t.TokenType != "Bearer" || t.AccessToken == "" || t.RefreshToken == "" || t.CLIClientSessionID == "" || t.ExpiresIn <= 0 || t.ExpiresIn > 86400 {
@@ -60,7 +61,7 @@ func CompleteSignIn(ctx context.Context, cfg *config.Config, store config.Profil
 		return nil, fmt.Errorf("save the recipe session; run the same sudo pb pair again: %w", err)
 	}
 	if err = cfg.Save(); err != nil {
-		return nil, fmt.Errorf("save the configuration; run the same sudo pb pair again: %w", err)
+		return signIn, fmt.Errorf("save the configuration; run the same sudo pb pair again: %w", err)
 	}
 	return signIn, nil
 }

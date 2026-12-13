@@ -104,6 +104,7 @@ func TestHostChildRecipeEnrollUndoesOnlyWhatReachedNoServer(t *testing.T) {
 		notKept     bool
 	}{
 		{"sign-in fails", "signIn", true, false, true},
+		{"sign-in fails after it switched", "signInSwitched", true, true, true},
 		{"key save fails", "saveKey", false, true, true},
 		{"setup refused, no previous key", "refused", false, true, true},
 		{"setup refused, previous key", "refused", true, true, true},
@@ -125,7 +126,11 @@ func TestHostChildRecipeEnrollUndoesOnlyWhatReachedNoServer(t *testing.T) {
 					if test.failing == "signIn" {
 						return nil, failure
 					}
-					return func(context.Context) error { undos++; return nil }, nil
+					undo := func(context.Context) error { undos++; return nil }
+					if test.failing == "signInSwitched" {
+						return undo, failure
+					}
+					return undo, nil
 				},
 				saveKey: func(cfg *config.Config, _ recipekey.File) ([]byte, error) {
 					if test.failing == "saveKey" {

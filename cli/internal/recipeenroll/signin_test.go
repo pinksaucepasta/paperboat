@@ -8,9 +8,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -64,33 +66,8 @@ func TestUndoPutsThePreviousSignInBackAndRevokesTheRecipeSession(t *testing.T) {
 		{"signed in, server unreachable for revoke", true, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			var mu sync.Mutex
-			revoked := 0
-			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch r.URL.Path {
-				case "/v1/auth/token/revoke":
-					if test.revokeFails {
-						w.WriteHeader(http.StatusServiceUnavailable)
-						return
-					}
-					if r.Header.Get("Authorization") == "Bearer rcp-refresh" {
-						mu.Lock()
-						revoked++
-						mu.Unlock()
-					}
-					w.WriteHeader(http.StatusNoContent)
-				case "/v1/me":
-					writeData(t, w, map[string]string{"id": "usr_recipe", "email": "ana@example.test", "status": "active"})
-				case "/v1/e2ee/bootstrap":
-					acceptPeerEnrollment(t, w, r)
-				case "/v1/machines":
-					writeData(t, w, map[string]any{"items": []any{}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 0, "next_offset": nil}})
-				case "/v1/teams":
-					writeData(t, w, []any{})
-				default:
-					w.WriteHeader(http.StatusNotFound)
-				}
-			}))
+			var revoked atomic.Int32
+			server := recipeServer(t, test.revokeFails, &revoked)
 			defer server.Close()
 			dir := t.TempDir()
 			cfg, err := config.Load(filepath.Join(dir, "config.json"))
@@ -126,9 +103,7 @@ func TestUndoPutsThePreviousSignInBackAndRevokesTheRecipeSession(t *testing.T) {
 				for _, p := range pending {
 					queued[p.CLIClientSessionID] = true
 				}
-				mu.Lock()
-				got := revoked
-				mu.Unlock()
+				got := int(revoked.Load())
 				if test.revokeFails && (got != 0 || !queued["cls_recipe"]) || !test.revokeFails && (got != run || queued["cls_recipe"]) {
 					t.Fatalf("run %d: recipe session revoked %d times, queued %v", run, got, queued["cls_recipe"])
 				}
@@ -149,6 +124,71 @@ func TestUndoPutsThePreviousSignInBackAndRevokesTheRecipeSession(t *testing.T) {
 			}
 		})
 	}
+}
+
+// When only saving the configuration fails, the recipe sign-in is already active: CompleteSignIn hands it back with
+// the error, so Undo puts the previous sign-in back and revokes the recipe session instead of keeping it.
+func TestCompleteSignInHandsBackItsSignInWhenTheConfigSaveFails(t *testing.T) {
+	var revoked atomic.Int32
+	server := recipeServer(t, false, &revoked)
+	defer server.Close()
+	dir := t.TempDir()
+	cfg, err := config.Load(filepath.Join(dir, "blocked", "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ServerURL = server.URL
+	// A file where the config's directory belongs makes cfg.Save fail.
+	if err := os.WriteFile(filepath.Join(dir, "blocked"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := config.ProfileStore{Path: filepath.Join(dir, "profiles"), Secrets: &memorySecrets{values: map[string]string{}}}
+	previous := config.Credential{AccessToken: "old-access", RefreshToken: "old-refresh", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)}
+	if err := store.Save(config.Profile{Issuer: server.URL, CLIClientSessionID: "cls_old", Account: config.Account{ID: "usr_recipe"}, AccessExpiresAt: previous.ExpiresAt}, previous); err != nil {
+		t.Fatal(err)
+	}
+	session := clientapi.TokenSet{AccessToken: "rcp-access", RefreshToken: "rcp-refresh", TokenType: "Bearer", ExpiresIn: 3600, CLIClientSessionID: "cls_recipe"}
+	signIn, err := CompleteSignIn(t.Context(), cfg, store, session, server.Client())
+	if err == nil || signIn == nil || !strings.Contains(err.Error(), "save the configuration") {
+		t.Fatalf("sign-in = %v, err = %v; want the sign-in back with the save error", signIn, err)
+	}
+	if err := signIn.Undo(t.Context(), server.Client()); err != nil {
+		t.Fatalf("undo: %v", err)
+	}
+	if revoked.Load() != 1 {
+		t.Fatalf("recipe session revoked %d times, want 1", revoked.Load())
+	}
+	profile, err := store.Load(server.URL)
+	if err != nil || profile.CLIClientSessionID != "cls_old" {
+		t.Fatalf("previous sign-in not restored: %+v %v", profile, err)
+	}
+}
+
+// recipeServer answers the recipe sign-in's requests and counts revocations of the recipe session.
+func recipeServer(t *testing.T, revokeFails bool, revoked *atomic.Int32) *httptest.Server {
+	return httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/auth/token/revoke":
+			if revokeFails {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if r.Header.Get("Authorization") == "Bearer rcp-refresh" {
+				revoked.Add(1)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case "/v1/me":
+			writeData(t, w, map[string]string{"id": "usr_recipe", "email": "ana@example.test", "status": "active"})
+		case "/v1/e2ee/bootstrap":
+			acceptPeerEnrollment(t, w, r)
+		case "/v1/machines":
+			writeData(t, w, map[string]any{"items": []any{}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 0, "next_offset": nil}})
+		case "/v1/teams":
+			writeData(t, w, []any{})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
 }
 
 // Undo leaves a sign-in that changed since the pairing alone.

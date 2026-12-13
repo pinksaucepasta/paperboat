@@ -29,6 +29,7 @@ var recipeEnrollment = make(chan struct{}, 1)
 type recipeEnrollSteps struct {
 	loadConfig func() (*config.Config, error)
 	// signIn makes the recipe session this computer's sign-in; undo puts back the sign-in it replaced and revokes it.
+	// A failure after the sign-in switched returns undo with the error.
 	signIn   func(context.Context, *config.Config, clientapi.TokenSet) (undo func(context.Context) error, err error)
 	saveKey  func(*config.Config, recipekey.File) ([]byte, error)
 	setup    func(context.Context) error
@@ -107,7 +108,7 @@ func recipeEnrollNew(ctx context.Context, steps recipeEnrollSteps, cfg *config.C
 	recipeEnrolling.Store(true)
 	defer recipeEnrolling.Store(false)
 	undo, err := steps.signIn(ctx, cfg, request.Session)
-	if err != nil {
+	if undo == nil {
 		return nil, false, err
 	}
 	defer func() {
@@ -115,6 +116,9 @@ func recipeEnrollNew(ctx context.Context, steps recipeEnrollSteps, cfg *config.C
 			err = errors.Join(err, undoRecipeEnroll(ctx, undo, keyPath, previousKey, hadKey))
 		}
 	}()
+	if err != nil {
+		return nil, false, err
+	}
 	if machinePublic, err = steps.saveKey(cfg, request.RecipeKey); err != nil {
 		return nil, false, err
 	}
@@ -167,7 +171,7 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 				return nil, err
 			}
 			signIn, err := recipeenroll.CompleteSignIn(ctx, cfg, store, session, nil)
-			if err != nil {
+			if signIn == nil {
 				return nil, err
 			}
 			return func(ctx context.Context) error {
@@ -177,7 +181,7 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 					err = errors.Join(err, fmt.Errorf("save the configuration: %w", saveErr))
 				}
 				return err
-			}, nil
+			}, err
 		},
 		saveKey: recipeenroll.SaveKey,
 		setup: func(ctx context.Context) error {
