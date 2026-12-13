@@ -62,6 +62,25 @@ class RunnerWait:
             self.left -= time.monotonic() - since
 
 
+def blame_lost_runner(t, record, failed_at, error, what):
+    """The one place a FAIL can become SETUP-FAIL (a cell's, `t` the cell; a row's, `t` the cell the row runs on). True
+    when it changed the record. Only a FAIL with no recorded step failure and no failed assertion (`error` a CheckFailed)
+    on proof that a claimed runner is gone: the cell then had no fair chance, and the failure it had stays in the reason.
+    A real assertion failure is never SETUP-FAIL; the runner loss is only noted in `runner_gone`."""
+    why = t.lost_runner(failed_at) if record['verdict'] == V.FAIL else None
+    if not why:
+        return False
+    why = t.redact(why)
+    if record['failed_steps'] or isinstance(error, V.CheckFailed):
+        record['runner_gone'] = why
+        t.log(f'verdict stays FAIL, runner gone: {why}')
+    else:
+        record.update(verdict=V.SETUP_FAIL, runner_gone=why,
+                      reason=f'runner gone: {why}. The failure the {what} had: {record["reason"]}')
+        t.log(f'verdict FAIL -> SETUP-FAIL, runner gone: {why}')
+    return True
+
+
 @dataclasses.dataclass
 class LastHost:
     what: str              # 'the Mac macpool-N' or 'the Blacksmith VM winpool-N'
@@ -269,22 +288,9 @@ class T:
                 return why
         return None
 
-    def _blame_lost_runner(self, record, failed_at):
-        """A FAIL with no recorded step failure becomes SETUP-FAIL on proof that a claimed runner is gone: the cell then
-        had no fair chance. A recorded step failure is a real FAIL and stays one; the runner loss is only noted in
-        `runner_gone`. The original failure stays in the reason and in failed_steps."""
-        why = self.lost_runner(failed_at) if record['verdict'] == V.FAIL else None
-        if not why:
-            return
-        why = self.redact(why)
-        if record['failed_steps']:
-            record['runner_gone'] = why
-            self.log(f'verdict stays FAIL, runner gone: {why}')
-        else:
-            record.update(verdict=V.SETUP_FAIL, runner_gone=why,
-                          reason=f'runner gone: {why}. The failure the cell had: {record["reason"]}')
-            self.log(f'verdict FAIL -> SETUP-FAIL, runner gone: {why}')
-        self._write(record)
+    def _blame_lost_runner(self, record, failed_at, error):
+        if blame_lost_runner(self, record, failed_at, error, 'cell'):
+            self._write(record)
 
     # ---- the cell's Mac or Blacksmith VM: scarce or paid, so claimed last and freed first
     def hold_last(self, what, device, release, vm=None):
@@ -447,12 +453,12 @@ class T:
         self._write(record)  # a verdict survives even if evidence or cleanup hangs
         # a paid VM that evidence or the cleanup stack would not free first goes before any other host is touched
         self.free_vms(keep=self.last_host and self.last_host.vm, early=True)
-        self._blame_lost_runner(record, failed_at)
+        self._blame_lost_runner(record, failed_at, error)
         if record['verdict'] != V.PASS:
             # a dead Mac has to be asked about while it is still locked: once freed, the board forgets it
-            self._before_last_free = lambda: self._blame_lost_runner(record, failed_at)
+            self._before_last_free = lambda: self._blame_lost_runner(record, failed_at, error)
             self.evidence()
-            self._blame_lost_runner(record, failed_at)  # again, before cleanup frees them: the board may have lagged
+            self._blame_lost_runner(record, failed_at, error)  # again, before cleanup frees them: the board may have lagged
         self.run_cleanups()
         self.free_vms()
         if self.test.server_logs_always:

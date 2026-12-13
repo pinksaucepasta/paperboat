@@ -1,6 +1,7 @@
 """python3 -m e2e list | run | report | cell
 
 run    plan cells, build pb once from origin/main, run the cells in parallel, report N/copies
+rerun  the cells of a run that did not pass, again: same run, same copies, own attempt-N directories
 cell   one cell (what `run` starts for each)
 """
 import argparse
@@ -74,6 +75,11 @@ def main(argv=None):
     running.add_argument('--azure', default='',
                          help='Azure VMs to start for the run and deallocate after it (comma separated); the reboot hosts '
                               'are added when a planned row reboots its hosts (G-47)')
+    again = commands.add_parser('rerun', help='run the cells of a run that did not pass again, under the same run')
+    again.add_argument('run', help='the run id (under $E2E_RUNS) or its directory')
+    again.add_argument('--jobs', type=int, default=8)
+    again.add_argument('--azure', default='', help='as for run')
+    again.add_argument('--container-install', choices=('build', 'published'), default='build')
     azuring = commands.add_parser('azure', help='status, start or deallocate our Azure VMs (fixtures/azure.py)')
     azuring.add_argument('action', choices=('status', 'start', 'stop'))
     azuring.add_argument('names', nargs='*')
@@ -169,13 +175,15 @@ def main(argv=None):
         jobs, roots = tuple(int(n) for n in split(args.jobs)), split(args.runs) or None
         print(plans.render(groups, own, jobs, roots, by or None))
         return 0
-    broken = dict(pair.split(':', 1) for pair in split(args.broken))
     from e2e.core import config
     try:
         config.egress_echo_url()  # sign-ups are paced per egress address: no echo URL, no run
     except V.SetupError as problem:
         parser.error(str(problem))
     os.environ['E2E_CONTAINER_INSTALL'] = args.container_install
+    if args.command == 'rerun':
+        return rerun(parser, tests, args)
+    broken = dict(pair.split(':', 1) for pair in split(args.broken))
     select = (split(args.tests) or None, split(args.platforms) or None, args.copies)
     cells = runner.plan_grouped(tests, *select) if args.grouped else runner.plan(tests, *select)
     for test_id, name in broken.items():
@@ -183,16 +191,50 @@ def main(argv=None):
             parser.error(f'{test_id} has no sabotage switch {name!r}; it has {", ".join(tests[test_id].breaks)}')
     run_id = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()) + f'-{os.getpid()}'
     run_dir = Path(args.run_dir or Path(os.environ.get('E2E_RUNS', Path.home() / 'e2e-runs')) / run_id).resolve()
+    if any((run_dir / name).exists() for name in ('attempts.json', 'results.json')):  # a second run here would overwrite the first's records and logs
+        parser.error(f'{run_dir} already holds a run: `e2e rerun {run_dir.name}` runs its cells that did not pass again')
     run_dir.mkdir(parents=True, exist_ok=True)
     from e2e.fixtures import build
     manifest = build.ensure(run_dir, build_platforms(cells), args.build or None)
+    return run_cells(cells, run_id, run_dir, manifest, args, broken)
+
+
+def rerun(parser, tests, args):
+    """The cells of a run that did not pass, again, as the next attempt of the same cell: same run, same copy number, own
+    `attempt-N` directory (nothing of an earlier attempt is touched), against the build the run tested."""
+    root = Path(os.environ.get('E2E_RUNS', Path.home() / 'e2e-runs'))
+    run_dir = (Path(args.run) if Path(args.run).is_dir() else root / args.run).resolve()
+    previous = runner.load_attempts(run_dir)
+    if any(record.get('sabotage') for record in previous):
+        parser.error('a sabotage run (--break) is not rerun: the rerun would not be sabotaged')
+    try:
+        cells = runner.rerun_cells(previous, tests)
+    except ValueError as problem:
+        parser.error(str(problem))
+    if not cells:
+        print(f'{run_dir.name}: every cell passed, nothing to rerun')
+        return 0
+    shas = sorted({r.get('notes', {}).get('build_sha', '') for r in previous} - {''})
+    if len(shas) == 1:
+        os.environ.setdefault('E2E_BUILD_SHA', shas[0])  # the build the run tested, not whatever main is now
+    from e2e.fixtures import build
+    manifest = build.ensure(run_dir, build_platforms(cells), None)
+    commit = json.loads(Path(manifest).read_text())['commit']
+    if shas and not any(commit.startswith(sha) or sha.startswith(commit) for sha in shas):
+        parser.error(f'the run tested {", ".join(shas)} but this rerun would test {commit}; set E2E_BUILD_SHA to the first')
+    return run_cells(cells, str((previous[0].get('run') or run_dir.name)), run_dir, manifest, args, {}, previous)
+
+
+def run_cells(cells, run_id, run_dir, manifest, args, broken, previous=()):
+    """Start the cells (a run's, or a rerun's) and report. -> exit code: the worst verdict of the cells, as settled."""
+    from e2e.fixtures import build
     os.environ['E2E_BUILD'] = str(manifest)
     os.environ.pop('E2E_BUILD_BROKEN', None)  # never one inherited from another run
     if any('broken-candidate' in test.needs for test, _, _ in flat(cells)):
         build.start_broken(manifest)  # in the background: cells that do not need them start at once
     print(f'run {run_id}: {len(cells)} cells ({len(flat(cells))} rows), {args.jobs} at a time, evidence under {run_dir}', flush=True)
     from e2e.fixtures import azure, warm
-    wanted = plans.wave(cells, args.jobs) if args.preclaim else {}
+    wanted = plans.wave(cells, args.jobs) if getattr(args, 'preclaim', False) else {}
     if wanted:
         print(f'warm pool: claiming {wanted}', flush=True)
     vms = azure_names(cells, split(args.azure))
@@ -201,9 +243,10 @@ def main(argv=None):
              else contextlib.nullcontext()) as claims:
         if claims and plans.wants_browser(cells, args.jobs):
             warm.prewarm(claims, lambda text: print(text, flush=True))  # before the first cell: none pays a cold Playwright install
-        records = runner.run(run_dir, run_id, cells, args.jobs, broken, broken_env=build.broken_env)
+        records = runner.run(run_dir, run_id, cells, args.jobs, broken, broken_env=build.broken_env,
+                             **({'previous': previous} if previous else {}))
     print((run_dir / 'report.md').read_text(), end='')
-    return V.EXIT[V.worst(record['verdict'] for record in records)]
+    return V.EXIT[V.worst(record['verdict'] for record in runner.fold(records))]
 
 
 if __name__ == '__main__':

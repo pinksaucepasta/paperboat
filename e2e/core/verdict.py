@@ -33,6 +33,15 @@ def classify(error, in_setup):
     return FAIL
 
 
+def settled(verdicts):
+    """The verdict of one cell that ran more than once (reruns, in order). A FAIL seen in any attempt stays FAIL; only a
+    SETUP-FAIL (the cell never got a fair chance) is cleared by a later PASS."""
+    verdicts = list(verdicts)
+    if FAIL in verdicts:
+        return FAIL
+    return PASS if PASS in verdicts else SETUP_FAIL
+
+
 def worst(verdicts):
     """FAIL beats SETUP-FAIL beats PASS. No verdicts at all is SETUP-FAIL: nothing was shown."""
     verdicts = list(verdicts)
