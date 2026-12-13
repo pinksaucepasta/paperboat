@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
@@ -41,7 +42,15 @@ func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T
 		steps = append(steps, "owner "+token)
 		return wire.PairingOwnerClaims{AccountID: "user_1", Email: "ana@example.test"}, ownerErr
 	}
+	// D14: the elevated install pins exactly this pb's verified bytes.
+	_, source, err := installsource.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
 	windowsInstallService = func(_ context.Context, request hostinstall.InstallRequest) error {
+		if request.SourceLength != source.Length || request.SourceSHA256 != source.SHA256 {
+			t.Errorf("install request digest %d %q, want this pb's %d %q", request.SourceLength, request.SourceSHA256, source.Length, source.SHA256)
+		}
 		steps = append(steps, "install "+request.EnrollmentCredential+" "+request.OwnerAccountID+" "+request.OwnerEmail)
 		writeServerHeartbeat(t, statedir.RuntimeDir(), 1) // the new host's first hostd goes online at once
 		return nil

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowstest"
@@ -87,9 +88,15 @@ func sandboxInstall(t *testing.T) (*mgr.Mgr, *installFakes) {
 	return manager, fakes
 }
 
+// sandboxRequest carries the running test binary's digest: InstallService installs the pinned running image only
+// when it matches.
 func sandboxRequest() InstallRequest {
-	return InstallRequest{User: `DESKTOP\ana`, UserSID: testSID, Home: `C:\Users\ana`, ControlURL: "https://control.example",
+	request := InstallRequest{User: `DESKTOP\ana`, UserSID: testSID, Home: `C:\Users\ana`, ControlURL: "https://control.example",
 		EnrollmentCredential: "pbe-token", OwnerAccountID: "account-1", OwnerEmail: "ana@example.test"}
+	if executable, err := os.Executable(); err == nil {
+		request.SourceLength, request.SourceSHA256, _ = installsource.Digest(executable)
+	}
+	return request
 }
 
 func requireServiceGone(t *testing.T, manager *mgr.Mgr, name string) {

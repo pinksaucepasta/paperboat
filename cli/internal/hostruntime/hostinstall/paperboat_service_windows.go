@@ -8,6 +8,8 @@ package hostinstall
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
@@ -119,7 +122,7 @@ type InstallRequest struct {
 	UserSID    string
 	Home       string
 	ControlURL string
-	// The installer copies only the pb.exe it runs from, pinned. SourceLength and SourceSHA256, when set, are the
+	// The installer copies only the pb.exe it runs from, pinned. SourceLength and SourceSHA256 (required) are the
 	// digest the caller verified of it (installsource.Source): the pinned file must match, so a file swapped in
 	// after the caller verified it is never installed.
 	SourceLength int64
@@ -154,7 +157,8 @@ func validateInstallRequest(request InstallRequest) error {
 			len(request.OwnerEmail) > 320 || strings.ContainsAny(request.OwnerEmail, "\x00\r\n")) {
 		return fmt.Errorf("%w: the enrollment token is invalid", ErrInvalidRequest)
 	}
-	if request.SourceSHA256 != "" && (request.SourceLength < 1 || len(request.SourceSHA256) != 64) {
+	// Required, as on Unix: the pinned pb.exe must be the bytes the caller verified (D14).
+	if digest, err := hex.DecodeString(request.SourceSHA256); err != nil || len(digest) != sha256.Size || request.SourceSHA256 != strings.ToLower(request.SourceSHA256) || request.SourceLength < 1 || request.SourceLength > installsource.MaxBytes {
 		return fmt.Errorf("%w: the executable to install has no verified digest", ErrInvalidRequest)
 	}
 	if request.Home != "" && (!filepath.IsAbs(request.Home) || strings.ContainsAny(request.Home, "\x00\r\n")) {
