@@ -101,12 +101,14 @@ func TestReconcileAuthorizedKeysHonorsCanceledContextBeforeWriting(t *testing.T)
 func TestReconcileAuthorizedKeysRejectsMoreThanMaxUserCAsWithoutChangingFile(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "ssh")
 	key := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testQualificationSigner(t).PublicKey())))
-	if _, err := ReconcileAuthorizedKeys(root, []string{key}, "pb:machine_1", nil); err != nil {
+	// Seed the trusted file directly: the length guard fires before any lock or write, and a real reconcile
+	// fixture would need the SYSTEM-owned descriptor (the elevated-listed siblings' problem, §4 T2 fix).
+	path := filepath.Join(root, "authorized_keys", "paperboat")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(root, "authorized_keys", "paperboat")
-	before, err := os.ReadFile(path)
-	if err != nil {
+	before := []byte("already trusted\n")
+	if err := os.WriteFile(path, before, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	keys := make([]string, wire.MaxUserCAs+1)
