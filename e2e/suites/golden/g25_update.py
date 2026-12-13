@@ -4,6 +4,12 @@ Only an official install can check for and download updates (a hand-built pb has
 installs the release before the latest with the published installer and updates it to the latest, which has to be a
 release of the build under test (else SETUP-FAIL; E2E_ALLOW_STALE_RELEASE=1 only dry-runs it).
 
+The peer starts on that same previous release: it drives every `pb exec` in the row, including the one running
+during the update, and a newer client's stream is refused by an older target (the version-skew guard in
+cli/cmd/pb/machine_version_skew.go names exactly that), so a build-under-test peer could never start the exec.
+An older peer exec'ing to the updated machine is the supported direction (the guard fires only when the target
+is older), and after the update the peer is used only as an exec client, so it stays on the previous release.
+
 Then the rollbacks: `pb update --from` broken candidates of the build under test, one after the other: the host child
 (`pb daemon __host`) exits at once, exits 6 s after it started, and stays up without ever becoming ready
 (fixtures/broken_candidate.py; E2E_G25_VARIANT=<name> runs that one alone; a bare executable is what --from takes, unsigned, as a custom build) has to fail with
@@ -275,6 +281,23 @@ def manual_update_on_disabled_service(t, peer, device, name, version):
     t.equal(service_start_type(device), START_WORDS['auto'], 'service start type restored to Automatic')
 
 
+def install_previous_paired(t, device, name, account, previous):
+    """Install release `previous` with the published installer and pair this computer under `name`: on Windows the
+    console's Add-machine one-liner (it pairs by itself), elsewhere the installer without setup, then `pb pair`."""
+    if device.is_windows:
+        # the address users are given, as is: it redirects by client; an appended /install.ps1 is a 404
+        devices.published_paired_install(t, device, config.install_url(), name, account.enrollment_token(),
+                                         environment={'PB_VERSION': previous}).ok()
+        return
+    how = {}
+    if device.os == 'container':
+        device.hostname = name
+    else:
+        how['options'] = '--no-setup'
+    devices.published_install(t, device, config.install_url(), environment={'PB_VERSION': previous}, **how).ok()
+    device.pair(name, t.secret(account.enrollment_token())).ok()
+
+
 @golden('G-25', title='pb update: check, download, install; daemon back; an open exec survives or reconnects',
         platforms=P.HOSTS,
         asserts=['pb update check reports the newer release as available and verified',
@@ -305,25 +328,21 @@ def run(t):
     with t.setup('the broken update candidates of the build under test'):
         broken = candidates(t)
     account = t.account()
-    peer = t.machine(account, 'peer', platform=P.LINUX)
+    peer = t.device('peer', platform=P.LINUX)
+    peer_name = t.unique('peer')
+    with t.setup(f'install release {previous} on the peer and pair it'):
+        t.note('peer_install', f'published {previous}')
+        install_previous_paired(t, peer, peer_name, account, previous)
+        online = devices.wait_online(t, account, peer_name)
+        peer.machine_id = peer.machine_id or online.get('id', '')
+        t.equal(lifecycle.installed_version(t, peer), previous, 'peer release before the update')
     with t.setup('pb login on the peer'):
         common.sign_in(t, peer, account)
     device = t.device('machine')
     name = t.unique('g25')
     with t.setup(f'install release {previous} with the published installer and pair it'):
         t.note('install', f'published {previous}')
-        if device.is_windows:
-            # the address users are given, as is: it redirects by client; an appended /install.ps1 is a 404
-            devices.published_paired_install(t, device, config.install_url(), name, account.enrollment_token(),
-                                             environment={'PB_VERSION': previous}).ok()
-        else:
-            how = {}
-            if device.os == 'container':
-                device.hostname = name
-            else:
-                how['options'] = '--no-setup'
-            devices.published_install(t, device, config.install_url(), environment={'PB_VERSION': previous}, **how).ok()
-            device.pair(name, t.secret(account.enrollment_token())).ok()
+        install_previous_paired(t, device, name, account, previous)
         online = devices.wait_online(t, account, name)
         device.machine_id = device.machine_id or online.get('id', '')
         t.equal(lifecycle.installed_version(t, device), previous, 'installed release before the update')
