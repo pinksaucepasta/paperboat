@@ -20,7 +20,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/user"
@@ -107,27 +106,6 @@ func (r ServiceRequest) validate() error {
 		return fmt.Errorf("%w: the source of the executable is not a valid %s/%s build", ErrInvalidRequest, runtime.GOOS, runtime.GOARCH)
 	}
 	return nil
-}
-
-// ValidControlURL accepts an https URL with a host, or http to a loopback host (development servers).
-func ValidControlURL(raw string) error {
-	if raw == "" || len(raw) > 2048 || strings.ContainsAny(raw, "\x00\r\n\t ") {
-		return fmt.Errorf("%w: control URL", ErrInvalidRequest)
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return fmt.Errorf("%w: control URL %q", ErrInvalidRequest, raw)
-	}
-	switch parsed.Scheme {
-	case "https":
-		return nil
-	case "http":
-		host := parsed.Hostname()
-		if host == "localhost" || host == "127.0.0.1" || host == "::1" {
-			return nil
-		}
-	}
-	return fmt.Errorf("%w: control URL %q must use https", ErrInvalidRequest, raw)
 }
 
 // LoginUser is the account resolved for the install record.

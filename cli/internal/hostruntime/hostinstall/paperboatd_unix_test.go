@@ -170,9 +170,6 @@ func TestDecodeServiceRequestValidates(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if err := ValidControlURL("http://127.0.0.1:8080"); err != nil {
-		t.Fatalf("loopback http refused: %v", err)
-	}
 }
 
 func TestInstallWritesOneUnitTheRecordAndStartsIt(t *testing.T) {

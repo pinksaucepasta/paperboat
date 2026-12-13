@@ -160,8 +160,8 @@ func validateInstallRequest(request InstallRequest) error {
 	if request.Home != "" && (!filepath.IsAbs(request.Home) || strings.ContainsAny(request.Home, "\x00\r\n")) {
 		return fmt.Errorf("%w: the login user's home is invalid", ErrInvalidRequest)
 	}
-	if !strings.HasPrefix(request.ControlURL, "https://") && !strings.HasPrefix(request.ControlURL, "http://") || strings.ContainsAny(request.ControlURL, "\x00\r\n ") {
-		return fmt.Errorf("%w: the control URL is invalid", ErrInvalidRequest)
+	if err := ValidControlURL(request.ControlURL); err != nil {
+		return err
 	}
 	return nil
 }
