@@ -38,6 +38,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/availability"
 	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/controlbackoff"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
@@ -375,10 +376,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
-	comparisonHosts := []string{"github.com"}
-	if raw := strings.TrimSpace(environ("PAPERBOAT_CONFIG_REPOSITORY_HOSTS")); raw != "" {
-		comparisonHosts = strings.Split(raw, ",")
-	}
+	comparisonHosts := configsync.RepositoryHostsFromEnvironment(environ("PAPERBOAT_CONFIG_REPOSITORY_HOSTS"))
 	comparison, err := productionConfigComparison(productionConfigSyncConfig{ControlURL: controlURL.String(), ControlHost: controlURL.Hostname(), RepositoryHosts: comparisonHosts, HomeRoot: resolvedDirectory(comparisonHome), StateRoot: resolvedDirectory(runtimeConfig.StateRoot), Identities: machineControlIdentity, Proofs: machineControlIdentity, OperationID: operationID, Transport: transport})
 	if err != nil {
 		return nil, err

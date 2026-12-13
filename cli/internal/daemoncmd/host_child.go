@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
@@ -456,10 +457,7 @@ func runHostChildConfigSync(ctx context.Context, runtimeRoot string) error {
 	if err != nil {
 		return err
 	}
-	hosts := []string{"github.com"}
-	if raw := strings.TrimSpace(os.Getenv("PAPERBOAT_CONFIG_REPOSITORY_HOSTS")); raw != "" {
-		hosts = strings.Split(raw, ",")
-	}
+	hosts := configsync.RepositoryHostsFromEnvironment(os.Getenv("PAPERBOAT_CONFIG_REPOSITORY_HOSTS"))
 	return hostruntimeentry.RunConfigWorker(ctx, hostruntimeentry.ConfigWorkerConfig{
 		ControlURL: registration.ServerURL, StateRoot: runtimeRoot, HomeRoot: filepath.Clean(homeRoot), RepositoryHosts: hosts,
 	})
