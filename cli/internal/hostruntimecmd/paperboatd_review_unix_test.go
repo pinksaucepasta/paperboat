@@ -209,3 +209,39 @@ func assertDir(t *testing.T, path string, uid int, mode uint32) {
 		t.Fatalf("%s: uid %d mode %o (%v), want uid %d mode %o", path, stat.Uid, uint32(stat.Mode)&0o777, err, uid, mode)
 	}
 }
+
+// Stop sends SIGTERM to the host child alone: its worker is stopped by the child (after the goodbye marker `pb
+// service stop` leaves for the worker's last observation), never by a group SIGTERM racing it. The group is only
+// killed once the child is gone.
+func TestHostStopSignalsTheChildNotItsGroup(t *testing.T) {
+	dir := t.TempDir()
+	termed, ready := filepath.Join(dir, "worker-got-term"), filepath.Join(dir, "worker-ready")
+	// The leader takes a second to leave on SIGTERM; its background worker records any SIGTERM it gets.
+	script := `trap 'sleep 1; exit 0' TERM; ( trap 'echo x > "$0"' TERM; echo ok > "$1"; while :; do sleep 0.05; done ) & wait`
+	command := exec.Command("/bin/sh", "-c", script, termed, ready)
+	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	parent, child, err := hostservice.NewChannel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	child.Close()
+	host := &unixHost{command: command, channel: parent, ready: make(chan struct{}), done: make(chan struct{})}
+	go func() { _ = command.Wait(); close(host.done) }()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); <-time.After(10 * time.Millisecond) {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+	}
+	if _, err := os.Stat(ready); err != nil {
+		t.Fatal("the worker did not start")
+	}
+	if err := host.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(termed); err == nil {
+		t.Fatal("the worker got the group SIGTERM; only the host child may")
+	}
+}

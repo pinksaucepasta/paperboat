@@ -83,6 +83,12 @@ func TestNativeWorkerProcessUsesSealedCapabilityAndOwnerLifetime(t *testing.T) {
 			}
 			if mode == "owner cancellation" {
 				cancelOwner()
+				// The owner (the host child) ending must not kill the worker: hostd writes its goodbye marker and stops it.
+				select {
+				case <-process.(*execWorker).exited:
+					t.Fatal("cancelling the owner's context killed the worker before Stop")
+				case <-time.After(500 * time.Millisecond):
+				}
 			}
 			if err := process.Stop(ctx); err != nil {
 				t.Fatal(err)

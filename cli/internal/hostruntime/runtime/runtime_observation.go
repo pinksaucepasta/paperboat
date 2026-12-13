@@ -241,17 +241,21 @@ func (s *runtimeObservationService) Shutdown(ctx context.Context) error {
 		return nil
 	}
 	cancel()
+	var waitErr error
 	select {
 	case <-done:
 	case <-ctx.Done():
-		return ctx.Err()
+		waitErr = ctx.Err()
 	}
-	final, stop := context.WithTimeout(ctx, s.timeout)
+	// The last observation (the goodbye of `pb service stop`) is sent even when the caller's context ended: it is
+	// bounded by the service's own timeout, and a machine that never says goodbye shows online until the server's
+	// OfflineAfter (60 s).
+	final, stop := context.WithTimeout(context.WithoutCancel(ctx), s.timeout)
 	defer stop()
 	if s.ownerStopped != nil && s.ownerStopped() {
-		return s.sender.sendOffline(final)
+		return errors.Join(waitErr, s.sender.sendOffline(final))
 	}
-	return s.sender.Send(final)
+	return errors.Join(waitErr, s.sender.Send(final))
 }
 
 // sendOffline is the signed goodbye: the server marks this machine offline now (an older server ignores the field

@@ -44,7 +44,9 @@ func (nativeWorkerStarter) Start(ctx context.Context, request workerStartRequest
 		writer.Close()
 		return nil, err
 	}
-	command := exec.CommandContext(ctx, request.Executable,
+	// Not tied to ctx: the host child ending cancels it, and Go would kill the worker before hostd has written the
+	// goodbye marker and stopped it (execWorker.Stop) so its last observation can say the machine went offline.
+	command := exec.CommandContext(context.WithoutCancel(ctx), request.Executable,
 		"daemon", "__host", "worker", "--socket", request.HostdEndpoint, "--token-fd", "3",
 		"--worker-id", request.WorkerID, "--version", request.Version,
 		"--api-min", strconv.FormatUint(uint64(request.APIMin), 10),
