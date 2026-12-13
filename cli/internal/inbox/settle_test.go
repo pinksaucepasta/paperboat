@@ -76,3 +76,24 @@ func TestInboxRuleClassifiesEachKindOfFile(t *testing.T) {
 		}
 	}
 }
+
+// Kept names the Inbox Settle would keep and deletes nothing, not even an empty one.
+func TestKeptNamesAnInboxWithFilesAndDeletesNothing(t *testing.T) {
+	home := t.TempDir()
+	full, empty := filepath.Join(home, "a", "Paperboat", "Inbox"), filepath.Join(home, "b", "Paperboat", "Inbox")
+	for _, directory := range []string{full, empty} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(full, "report.pdf"), []byte("user data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kept := Kept([]string{full, empty, filepath.Join(home, "missing")})
+	if len(kept) != 1 || kept[0] != full {
+		t.Fatalf("kept %v", kept)
+	}
+	if _, err := os.Stat(empty); err != nil {
+		t.Fatalf("Kept removed an empty Inbox: %v", err)
+	}
+}
