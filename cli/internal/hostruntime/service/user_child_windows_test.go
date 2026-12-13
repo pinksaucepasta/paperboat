@@ -123,7 +123,12 @@ func TestSupervisorPipeOnlySystemOpensByName(t *testing.T) {
 // The host child reads its pipe end for EOF while it writes "ready" (daemoncmd runSupervisorPipe). Fresh Windows
 // installs 2026-12-14: on a synchronous child end that write waited behind the read, and paperboatd never saw ready.
 func TestSupervisorPipeCarriesReadyWhileTheChildReads(t *testing.T) {
-	server, childHandle, err := newSupervisorPipe()
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Production admits only SYSTEM (paperboatd); the test opens the child end as its own account.
+	server, childHandle, err := newSupervisorPipe(supervisorPipeSDDL + "(A;;GA;;;" + user.User.Sid.String() + ")")
 	if err != nil {
 		t.Fatal(err)
 	}

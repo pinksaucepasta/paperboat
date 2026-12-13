@@ -150,12 +150,13 @@ func supervisorPipeName() (string, error) {
 // supervisorPipeSDDL: only SYSTEM may open the pipe by name. The child uses the handle it inherited, never the name.
 const supervisorPipeSDDL = "D:P(A;;GA;;;SY)"
 
-func newSupervisorPipe() (server, child windows.Handle, err error) {
+// sddl is supervisorPipeSDDL; a test that does not run as SYSTEM adds its own account.
+func newSupervisorPipe(sddl string) (server, child windows.Handle, err error) {
 	name, err := supervisorPipeName()
 	if err != nil {
 		return 0, 0, err
 	}
-	descriptor, err := windows.SecurityDescriptorFromString(supervisorPipeSDDL)
+	descriptor, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -222,7 +223,7 @@ func prepareChildIO(spec UserChildSpec) (_ *childIO, resultErr error) {
 	}
 	c.inherit = append(c.inherit, c.stderr)
 	if spec.SupervisorPipe {
-		if c.pipeServer, c.pipeChild, err = newSupervisorPipe(); err != nil {
+		if c.pipeServer, c.pipeChild, err = newSupervisorPipe(supervisorPipeSDDL); err != nil {
 			return nil, err
 		}
 		c.inherit = append(c.inherit, c.pipeChild)
