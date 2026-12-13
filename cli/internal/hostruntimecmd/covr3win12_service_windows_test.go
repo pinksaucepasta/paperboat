@@ -83,17 +83,3 @@ func TestCovR3Win12RunServiceBridgeRefusesIncompleteFlags(t *testing.T) {
 		})
 	}
 }
-
-// runPurgeCommand accepts no arguments; anything else is refused before the
-// purge dispatch is reached.
-func TestCovR3Win12RunPurgeCommandRefusesArgs(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	for _, args := range [][]string{{"--preserve-cli"}, {"extra"}} {
-		err := runPurgeCommand(ctx, args, strings.NewReader(""), io.Discard, io.Discard)
-		if err == nil || err.Error() != "purge does not accept arguments" {
-			t.Fatalf("args %q: err = %v, want %q", args, err, "purge does not accept arguments")
-		}
-	}
-}

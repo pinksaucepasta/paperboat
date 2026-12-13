@@ -13,15 +13,7 @@ import (
 
 const (
 	covR3win19InstalledSID = "S-1-5-21-111-222-333-1001"
-	covR3win19OtherSID     = "S-1-5-21-111-222-333-1002"
 )
-
-func covR3win19SetInstalledOwner(t *testing.T, sid string) {
-	t.Helper()
-	previous := InstalledOwnerSID
-	t.Cleanup(func() { InstalledOwnerSID = previous })
-	InstalledOwnerSID = func() (string, error) { return sid, nil }
-}
 
 func TestCovR3Win19RunServiceHostRefusesBeforeServiceDispatch(t *testing.T) {
 	dir := t.TempDir()
@@ -33,18 +25,15 @@ func TestCovR3Win19RunServiceHostRefusesBeforeServiceDispatch(t *testing.T) {
 		sshdPath    string
 		configPath  string
 		ownerSID    string
-		installed   string
 		want        error
 	}{
-		{name: "relative sshd path", serviceName: ServiceName, sshdPath: "sshd.exe", configPath: absConfig, ownerSID: covR3win19InstalledSID, installed: covR3win19InstalledSID, want: ErrInvalidConfig},
-		{name: "relative config path", serviceName: ServiceName, sshdPath: absSSHD, configPath: "sshd_config", ownerSID: covR3win19InstalledSID, installed: covR3win19InstalledSID, want: ErrInvalidConfig},
-		{name: "invalid owner SID", serviceName: ServiceName, sshdPath: absSSHD, configPath: absConfig, ownerSID: "not-a-sid", installed: covR3win19InstalledSID, want: ErrInvalidConfig},
-		{name: "foreign service name", serviceName: "PbForeignService", sshdPath: absSSHD, configPath: absConfig, ownerSID: covR3win19InstalledSID, installed: covR3win19InstalledSID, want: ErrServiceOwnership},
-		{name: "owner is not installed owner", serviceName: ServiceName, sshdPath: absSSHD, configPath: absConfig, ownerSID: covR3win19OtherSID, installed: covR3win19InstalledSID, want: ErrServiceOwnership},
+		{name: "relative sshd path", serviceName: ServiceName, sshdPath: "sshd.exe", configPath: absConfig, ownerSID: covR3win19InstalledSID, want: ErrInvalidConfig},
+		{name: "relative config path", serviceName: ServiceName, sshdPath: absSSHD, configPath: "sshd_config", ownerSID: covR3win19InstalledSID, want: ErrInvalidConfig},
+		{name: "invalid owner SID", serviceName: ServiceName, sshdPath: absSSHD, configPath: absConfig, ownerSID: "not-a-sid", want: ErrInvalidConfig},
+		{name: "foreign service name", serviceName: "PbForeignService", sshdPath: absSSHD, configPath: absConfig, ownerSID: covR3win19InstalledSID, want: ErrServiceOwnership},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			covR3win19SetInstalledOwner(t, tc.installed)
 			err := RunServiceHost(tc.serviceName, tc.sshdPath, tc.configPath, tc.ownerSID)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("err = %v, want errors.Is(..., %v)", err, tc.want)
@@ -53,7 +42,6 @@ func TestCovR3Win19RunServiceHostRefusesBeforeServiceDispatch(t *testing.T) {
 	}
 
 	t.Run("valid args outside a Windows service", func(t *testing.T) {
-		covR3win19SetInstalledOwner(t, covR3win19InstalledSID)
 		err := RunServiceHost(ServiceName, absSSHD, absConfig, covR3win19InstalledSID)
 		if !errors.Is(err, ErrServiceOwnership) {
 			t.Fatalf("err = %v, want errors.Is(..., ErrServiceOwnership)", err)

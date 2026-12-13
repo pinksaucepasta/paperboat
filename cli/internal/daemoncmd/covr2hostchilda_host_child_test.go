@@ -197,8 +197,8 @@ func TestCovR2HostChildACurrentHostChildLayout(t *testing.T) {
 		if !strings.HasPrefix(layout.hostdSocket, prefix) || len(layout.hostdSocket) != len(prefix)+32 {
 			t.Fatalf("hostdSocket = %q, want %s<32 random hex>", layout.hostdSocket, prefix)
 		}
-		if !strings.HasPrefix(layout.work.SocketPath, statedir.WorkPipe) {
-			t.Fatalf("work socket = %q, want the %q work pipe", layout.work.SocketPath, statedir.WorkPipe)
+		if !strings.HasPrefix(layout.work.SocketPath, statedir.WorkPipe(sid)) {
+			t.Fatalf("work socket = %q, want the %q work pipe", layout.work.SocketPath, statedir.WorkPipe(sid))
 		}
 		if layout.work.RuntimeRoot != filepath.Join(layout.work.StateRoot, "run") {
 			t.Fatalf("work runtime root = %q, want %q", layout.work.RuntimeRoot, filepath.Join(layout.work.StateRoot, "run"))

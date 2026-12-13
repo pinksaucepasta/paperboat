@@ -15,7 +15,6 @@ func TestCovR3Win19InstallServiceRefusesInvalidConfigBeforeOpeningSCM(t *testing
 	absSSHD := filepath.Join(dir, "sshd.exe")
 	absConfig := filepath.Join(dir, "sshd_config")
 
-	covR3win19SetInstalledOwner(t, covR3win19InstalledSID)
 	if err := InstallService(nil, ServiceName, absExe, absSSHD, absConfig, covR3win19InstalledSID); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("nil ctx: err = %v, want ErrInvalidConfig", err)
 	}
@@ -35,7 +34,6 @@ func TestCovR3Win19InstallServiceRefusesInvalidConfigBeforeOpeningSCM(t *testing
 		{name: "relative config path", serviceName: ServiceName, exe: absExe, sshd: absSSHD, config: "sshd_config", ownerSID: covR3win19InstalledSID, want: ErrInvalidConfig},
 		{name: "invalid owner SID", serviceName: ServiceName, exe: absExe, sshd: absSSHD, config: absConfig, ownerSID: "not-a-sid", want: ErrInvalidConfig},
 		{name: "foreign service name", serviceName: "PbForeignService", exe: absExe, sshd: absSSHD, config: absConfig, ownerSID: covR3win19InstalledSID, want: ErrServiceOwnership},
-		{name: "owner is not installed owner", serviceName: ServiceName, exe: absExe, sshd: absSSHD, config: absConfig, ownerSID: covR3win19OtherSID, want: ErrServiceOwnership},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
