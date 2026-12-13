@@ -96,6 +96,33 @@ func TestReconcileAuthorizedKeysHonorsCanceledContextBeforeWriting(t *testing.T)
 	}
 }
 
+// Report §4 T2: the len(caKeys) > MaxUserCAs guard (authorized_keys.go:33) fired before any file work and
+// had no test: an over-limit CA set must be refused as ErrInvalidConfig with the trusted file untouched.
+func TestReconcileAuthorizedKeysRejectsMoreThanMaxUserCAsWithoutChangingFile(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "ssh")
+	key := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testQualificationSigner(t).PublicKey())))
+	if _, err := ReconcileAuthorizedKeys(root, []string{key}, "pb:machine_1", nil); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "authorized_keys", "paperboat")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]string, wire.MaxUserCAs+1)
+	for i := range keys {
+		keys[i] = key
+	}
+	changed, err := ReconcileAuthorizedKeysContext(context.Background(), root, keys, "pb:machine_1", nil)
+	if changed || !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("over-limit CA set: changed=%t err=%v, want ErrInvalidConfig", changed, err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(after, before) {
+		t.Fatalf("authorized keys changed after over-limit set: before=%q after=%q err=%v", before, after, err)
+	}
+}
+
 func TestReconcileAuthorizedKeysRejectsInvalidReplacementWithoutChangingFile(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "ssh")
 	key := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testQualificationSigner(t).PublicKey())))

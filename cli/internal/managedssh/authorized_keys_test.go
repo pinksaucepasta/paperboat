@@ -99,6 +99,32 @@ func TestReconcileAuthorizedKeysRejectsMarkerConflictSymlinkAndPermissions(t *te
 	}
 }
 
+// Report §4 T2 twin: the Unix guard (authorized_keys_unix.go:40) refuses more than MaxUserCAs before touching
+// the owner's authorized_keys.
+func TestReconcileAuthorizedKeysRejectsMoreThanMaxUserCAsWithoutChangingFile(t *testing.T) {
+	home := managedSSHTestHome(t)
+	directory := filepath.Join(home, ".ssh")
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(directory, "authorized_keys")
+	original := "unrelated\n"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]string, wire.MaxUserCAs+1)
+	for i := range keys {
+		keys[i] = authorizedPublicLine(t)
+	}
+	if _, err := ReconcileAuthorizedKeys(home, uint32(os.Getuid()), keys, testPrincipal); !errors.Is(err, ErrAuthorizedKeysConflict) {
+		t.Fatalf("over-limit CA set error=%v, want ErrAuthorizedKeysConflict", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != original {
+		t.Fatalf("authorized_keys changed after over-limit set: %q err=%v", after, err)
+	}
+}
+
 func TestReconcileAuthorizedKeysSerializesConcurrentRepair(t *testing.T) {
 	home := managedSSHTestHome(t)
 	keys := []string{authorizedPublicLine(t), authorizedPublicLine(t)}

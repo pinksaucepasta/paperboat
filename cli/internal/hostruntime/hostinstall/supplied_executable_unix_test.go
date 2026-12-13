@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -74,11 +75,15 @@ func TestReadSuppliedExecutableRefuses(t *testing.T) {
 		if err := os.Chmod(path, 0o775); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readSuppliedExecutable(path, os.Getuid(), source); !errors.As(err, &refused) {
-			t.Fatalf("group-writable file accepted: %v", err)
+		// Restored from 5de27f71b6 supplied_executable_unix_test.go (report §4 T2): the refusal must name
+		// its fix (`chmod go-w <path>`) and the offending 0775 mode, not just refuse by type.
+		_, err := readSuppliedExecutable(path, os.Getuid(), source)
+		if !errors.As(err, &refused) || !strings.Contains(err.Error(), "chmod go-w "+path) || !strings.Contains(err.Error(), "0775") {
+			t.Fatalf("group-writable file accepted or refusal unnamed: %v", err)
 		}
-		if err := CheckSuppliedExecutable(path, os.Getuid()); !errors.As(err, &refused) {
-			t.Fatalf("caller-side check accepted a group-writable file: %v", err)
+		err = CheckSuppliedExecutable(path, os.Getuid())
+		if !errors.As(err, &refused) || !errors.Is(err, ErrInvalidRequest) || !strings.Contains(err.Error(), "chmod go-w "+path) || !strings.Contains(err.Error(), "0775") {
+			t.Fatalf("caller-side check accepted a group-writable file or refusal unnamed: %v", err)
 		}
 	})
 	t.Run("owned by another user", func(t *testing.T) {
