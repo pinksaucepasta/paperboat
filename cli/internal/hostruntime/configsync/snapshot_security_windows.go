@@ -46,19 +46,39 @@ func unsafeSnapshotReason(path string, _ fs.FileInfo) (reason, detail string) {
 	if dacl == nil { // a NULL DACL grants everyone full control
 		return "writable_by_other_users", ""
 	}
+	return snapshotDACLReason(dacl, user.User.Sid), ""
+}
+
+// Allow-type ACEs other than ACCESS_ALLOWED_ACE_TYPE (winnt.h; x/sys/windows does not name them).
+const (
+	accessAllowedObjectACE         = 5
+	accessAllowedCallbackACE       = 9
+	accessAllowedCallbackObjectACE = 11
+)
+
+// snapshotDACLReason is unsafeSnapshotReason's access-list half: "" when no allow entry gives write to anyone but
+// the user, Administrators, SYSTEM or CREATOR OWNER. An object or callback allow entry that grants write is refused,
+// since its SID is not read here.
+func snapshotDACLReason(dacl *windows.ACL, user *windows.SID) string {
 	for index := uint32(0); index < uint32(dacl.AceCount); index++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if windows.GetAce(dacl, index, &ace) != nil || ace == nil {
-			return "unsafe_permissions", ""
+			return "unsafe_permissions"
 		}
-		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Mask&writeAccess == 0 {
+		if ace.Mask&writeAccess == 0 {
 			continue
 		}
-		if sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)); !trustedSnapshotSID(sid, user.User.Sid) && !sid.IsWellKnown(windows.WinCreatorOwnerSid) {
-			return "writable_by_other_users", ""
+		// Mask sits at the same offset in every allow type; only the basic one has its SID at SidStart.
+		switch ace.Header.AceType {
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+			if sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)); !trustedSnapshotSID(sid, user) && !sid.IsWellKnown(windows.WinCreatorOwnerSid) {
+				return "writable_by_other_users"
+			}
+		case accessAllowedObjectACE, accessAllowedCallbackACE, accessAllowedCallbackObjectACE:
+			return "writable_by_other_users"
 		}
 	}
-	return "", ""
+	return ""
 }
 
 // snapshotOwnerName is DOMAIN\\name for an owner SID, or the SID string when it does not resolve.

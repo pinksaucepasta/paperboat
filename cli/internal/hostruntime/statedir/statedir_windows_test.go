@@ -121,3 +121,24 @@ func TestElevatedBaseIgnoresUserModeVariables(t *testing.T) {
 		t.Fatal("user mode is on in an elevated process")
 	}
 }
+
+// AB9: the root-file check refuses an object or callback allow entry that grants write (its SID is not read), and
+// accepts one that only grants read (rootupdate's checkAdminDescriptor).
+func TestAdminOnlyRefusesObjectAndCallbackWriters(t *testing.T) {
+	const base = "O:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)"
+	for sddl, refused := range map[string]bool{
+		base: false,
+		base + "(OA;;FW;bf967aba-0de6-11d0-a285-00aa003049e2;;WD)": true,
+		base + "(XA;;FW;;;WD;(Member_of {SID(BA)}))":               true,
+		base + "(OA;;FR;bf967aba-0de6-11d0-a285-00aa003049e2;;WD)": false,
+		base + "(A;;FW;;;WD)": true,
+	} {
+		descriptor, err := windows.SecurityDescriptorFromString(sddl)
+		if err != nil {
+			t.Fatalf("%s: %v", sddl, err)
+		}
+		if err := adminOnly(descriptor, "file"); (err != nil) != refused {
+			t.Fatalf("%s: adminOnly = %v, want refused %v", sddl, err, refused)
+		}
+	}
+}
