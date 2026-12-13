@@ -19,7 +19,11 @@ func TestPublishSessionsRefusesBeyondMaximum(t *testing.T) {
 	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), shorttemp.Dir(t))) // the socket path stays under 100 bytes
 	publish := func(i int) error {
 		generation := fmt.Sprintf("%032x", i)
-		return PublishSessions(covRuntimeSessionsDescriptor(t, generation, SessionsEndpoint(generation)))
+		d := covRuntimeSessionsDescriptor(t, generation, SessionsEndpoint(generation))
+		if err := os.Chmod(d.RuntimeRoot, 0o700); err != nil { // an owner's runtime root is private to its account
+			t.Fatal(err)
+		}
+		return PublishSessions(d)
 	}
 	for i := 1; i <= MaxCatalogEntries-1; i++ {
 		if err := publish(i); err != nil {

@@ -248,9 +248,7 @@ func TestHostPipeCarriesReady(t *testing.T) {
 
 // OpKeepAwake reaches the absorbed applier: keep_awake on, allow_sleep off; user mode answers unavailable.
 func TestKeepAwakeOpDrivesTheApplier(t *testing.T) {
-	if os.Geteuid() != 0 {
-		t.Setenv(usermode.Env, "1") // root/ files belong to the test's own account
-	}
+	ownRootFilesForTest(t)
 	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
 	applier := &recordingApplier{}
 	platform := &unixPlatform{root: true, keepAwake: applier}
