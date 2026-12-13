@@ -165,7 +165,9 @@ func newSupervisorPipe() (server, child windows.Handle, err error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	child, err = windows.CreateFile(name16, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, inheritableAttributes(), windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
+	// Overlapped: the host child reads this end for EOF while it writes "ready". On a synchronous handle Windows
+	// serializes the two, so the write waited forever behind the read (fresh installs 2026-12-14: never ready).
+	child, err = windows.CreateFile(name16, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, inheritableAttributes(), windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED|windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
 	if err != nil {
 		return 0, 0, errors.Join(err, windows.CloseHandle(server))
 	}
