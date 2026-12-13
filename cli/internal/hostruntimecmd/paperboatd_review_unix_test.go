@@ -224,7 +224,7 @@ func TestRefusedContainerFirstStartLeavesNoInstallBehind(t *testing.T) {
 	t.Setenv(ControlURLEnv, "https://example.test")
 	t.Setenv("PAPERBOAT_ENROLLMENT_CREDENTIAL", "")
 	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
-	platform := &unixPlatform{root: os.Geteuid() == 0, container: true, stdout: io.Discard, stderr: io.Discard}
+	platform := newUnixPlatform(os.Args[0], os.Geteuid() == 0, true, io.Discard, io.Discard)
 	if code := RunPaperboatd(context.Background(), platform); code != paperboatdExitConfig {
 		t.Fatalf("exit %d, want %d", code, paperboatdExitConfig)
 	}

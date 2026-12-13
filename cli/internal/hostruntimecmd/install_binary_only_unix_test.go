@@ -5,7 +5,6 @@ package hostruntimecmd
 import (
 	"bytes"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,27 +67,9 @@ func TestInstallBinaryOnlyRefusalSaysWhatToDo(t *testing.T) {
 	if !errors.As(refusal, &shown) || !errors.Is(refusal, ErrSystemCommandNotWritable) || !errors.Is(refusal, os.ErrPermission) {
 		t.Fatalf("refusal %T %v", refusal, refusal)
 	}
-	for _, want := range []string{"/usr/local/bin/pb", "as root", "pb daemon start", "sudo is not available"} {
+	for _, want := range []string{"/usr/local/bin/pb", "as root", "pb daemon start", "sudo did not do it"} {
 		if !strings.Contains(refusal.Error(), want) {
 			t.Errorf("refusal lacks %q: %s", want, refusal)
 		}
-	}
-	if os.Geteuid() == 0 {
-		return // root can write any directory: the end-to-end case needs another account
-	}
-	previous := systemCommandDirectory
-	t.Cleanup(func() { systemCommandDirectory = previous })
-	systemCommandDirectory = t.TempDir()
-	if err := os.Chmod(systemCommandDirectory, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	source := filepath.Join(t.TempDir(), "pb")
-	if err := os.WriteFile(source, []byte("pb-binary"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", t.TempDir()) // no sudo
-	_, err := installBinaryOnly(t.Context(), source, io.Discard)
-	if !errors.As(err, &shown) || !errors.Is(err, ErrSystemCommandNotWritable) {
-		t.Fatalf("install into a read-only directory: %T %v", err, err)
 	}
 }

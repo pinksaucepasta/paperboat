@@ -47,7 +47,7 @@ func installBinaryOnly(ctx context.Context, executable string, stderr io.Writer)
 // has no working sudo): it is a sentence the CLI prints as it is, not a masked failure.
 func systemCommandRefusal(target string, cause error) error {
 	return &adminclient.Refusal{
-		Message: fmt.Sprintf("pb install cannot copy pb to %s: this account cannot write there and sudo is not available. "+
+		Message: fmt.Sprintf("pb install cannot copy pb to %s: this account cannot write there and sudo did not do it. "+
 			"Run pb install as root, or skip it and run Paperboat as your own account: pb login, pb pair with a token, or pb daemon start.", target),
 		Cause: errors.Join(ErrSystemCommandNotWritable, cause),
 	}
