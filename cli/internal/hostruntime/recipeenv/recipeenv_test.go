@@ -561,8 +561,12 @@ func TestBindWritesNothingWhenEnrollmentDisagrees(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
 			h.enrollTo = change
-			if err := h.service.Bind(context.Background(), h.token.String()); err == nil {
-				t.Fatal("Bind accepted a disagreeing enrollment")
+			// AB8: the session root will not bind is revoked, and pb pair learns nobody kept it.
+			if err := h.service.Bind(context.Background(), h.token.String()); !errors.As(err, new(*NotKeptError)) {
+				t.Fatalf("Bind = %v, want a NotKeptError", err)
+			}
+			if len(h.revoked) != 1 || h.revoked[0] != "rt_1" {
+				t.Fatalf("revoked %q, want the recipe session", h.revoked)
 			}
 			if _, err := os.Lstat(statedir.RecipeBindingFile()); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("binding written: %v", err)
