@@ -704,6 +704,9 @@ func TestSameLoginUser(t *testing.T) {
 // The policy the host child handed over is saved (pending before the platform applies it, applied or error after),
 // answered as paperboatd observed it, and applied again at the next start before any host child has resolved one.
 func TestKeepAwakePersistsAndAppliesAtStart(t *testing.T) {
+	if os.Geteuid() > 0 {
+		t.Setenv(usermode.Env, "1") // root/ files belong to the test's own account
+	}
 	ctx := context.Background()
 	platform := &fakePlatform{root: true}
 	d := testPaperboatd(t, platform)
