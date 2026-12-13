@@ -175,6 +175,24 @@ Linux and macOS and Git bash on Windows. Not automated: a pairing the server ref
 OS can send one).
 
 
+## Device path rows (`device_paths.py`)
+
+`device_paths.py` drives a target machine and a Linux peer paired to the same account (peer containers by
+`tools/probe/canary-setup.sh` on `--host`, or a Linux peer machine itself with `--peer-ssh`): `rebind` (F21-49,
+the target's network cut while its UDP source ports move, then inbound exec within the limit), `relay`
+(F21-51, cold first contact with the relays dropped and with the direct path dropped), `direct` (F21-160,
+Linux target only: a dead direct path mid-stream resumes over the relay within the limit, and a 20 MB
+output arrives intact over a link limited to `--mtu`, default 1350) and `udp443` (PR-02). Targets: `--mac`
+HOST, `--windows` (`PB_SMOKE_WINDOWS_PB`, `SMOKE_WINDOWS_SSH`) or `--linux` CONTAINER on `--host` (the Linux
+legs of the deleted `direct_path.py`, `rebind.py` and `relay_paths.py`; cut, masquerade and MTU rules are
+host iptables between the two container addresses, each with a dead-man timer, removed on every exit path).
+
+Smoke rows `device-paths-rebind:linux`, `device-paths-relay:linux` and `device-paths-direct:linux` run the
+Linux legs from `smoke.sh` when the fixture is set (`SMOKE_DEVICE_PATHS_HOST`, `SMOKE_DEVICE_PATHS_TARGET`,
+`SMOKE_DEVICE_PATHS_PEER`, plus `SMOKE_DEVICE_PATHS_RELAY` comma-separated for the relay leg and optional
+`SMOKE_DEVICE_PATHS_MTU`); otherwise each row is NOT RUN naming the missing setting. Selftest:
+`test_device_paths.py` (rule shapes, moved-port counting, stream stall math, target selection).
+
 ## Go tests on a Windows test machine
 
 ```sh
