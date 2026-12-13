@@ -70,10 +70,7 @@ func (d *paperboatd) applyKeepAwake(ctx context.Context, on bool, version int64)
 func writeKeepAwake(record keepAwakeRecord) error {
 	data, err := json.Marshal(record)
 	if err == nil {
-		err = os.MkdirAll(statedir.RootDir(), 0o700)
-	}
-	if err == nil {
-		err = writeRootFile(keepAwakeFile(), data)
+		err = statedir.WriteRootFile(keepAwakeFile(), data) // root-only, as ReadRootFile requires
 	}
 	if err != nil {
 		return fmt.Errorf("saving the keep-awake policy failed: %w", err)
