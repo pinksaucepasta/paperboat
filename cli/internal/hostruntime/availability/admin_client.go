@@ -57,3 +57,12 @@ func (c *HostClient) Apply(ctx context.Context, policy Resolution) (Observation,
 		ErrorCode: seen.ErrorCode, HostServiceVersion: seen.HostServiceVersion, HostServiceScope: "system", UpdateRollbacks: seen.UpdateRollbacks,
 		UpdateHealth: seen.UpdateHealth}, nil
 }
+
+func validStatus(status, code string) bool {
+	return status == "applied" && code == "" || (status == "unsupported" || status == "error") && code != ""
+}
+
+// validUpdateHealth: update reporting is independent of applying the power policy, so "unknown" is a valid answer.
+func validUpdateHealth(value string) bool {
+	return value == "unknown" || value == "healthy" || value == "recovery_required"
+}
