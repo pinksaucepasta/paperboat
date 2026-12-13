@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -57,6 +58,7 @@ func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 			}
 			return "mach_1", "pk", nil
 		},
+		checkSignIn: func(context.Context, *config.Config) error { return nil },
 	}
 	enroll := hostChildRecipeEnroll(steps)
 	for range 2 {
@@ -73,6 +75,38 @@ func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 	}
 	if _, err := enroll(t.Context(), localapi.RecipeEnrollRequest{Session: session}); err == nil {
 		t.Fatal("a request without a recipe key was accepted")
+	}
+}
+
+// L13: binding again on a machine whose sign-in the server rejects (removed since: recipe revoked, lifetime,
+// offline) answers how to start over, as the server's refusal, and stores nothing; any other probe failure binds.
+func TestRecipeEnrollRefusesRemovedMachine(t *testing.T) {
+	key := recipekey.File{TokenID: "abcdefgh23", PrivateKey: bytes.Repeat([]byte{5}, 32), Machine: bytes.Repeat([]byte{9}, 32)}
+	session := clientapi.TokenSet{AccessToken: "at", RefreshToken: "rt", TokenType: "Bearer", ExpiresIn: 600, CLIClientSessionID: "cs_1"}
+	cfg := recipeEnrollConfig(t)
+	probe, saves := api.ErrUnauthenticated, 0
+	steps := recipeEnrollSteps{
+		loadConfig: func() (*config.Config, error) { return cfg, nil },
+		signIn: func(context.Context, *config.Config, clientapi.TokenSet) (func(context.Context) error, error) {
+			t.Error("an added machine signed in again")
+			return nil, errors.New("signed in")
+		},
+		saveKey: func(*config.Config, recipekey.File) ([]byte, error) {
+			saves++
+			return bytes.Repeat([]byte{4}, 32), nil
+		},
+		setup:       func(context.Context) error { t.Error("setup ran"); return nil },
+		identity:    func() (string, string, error) { return "mach_1", "pk", nil },
+		checkSignIn: func(context.Context, *config.Config) error { return probe },
+	}
+	_, err := hostChildRecipeEnroll(steps)(t.Context(), localapi.RecipeEnrollRequest{Session: session, RecipeKey: key})
+	var notKept *recipeenv.NotKeptError
+	if !errors.As(err, &notKept) || !notKept.Refused || notKept.Message != recipeMachineRemovedMessage || saves != 0 {
+		t.Fatalf("err = %v, key saves %d; want the removed-machine refusal and no save", err, saves)
+	}
+	probe = errors.New("server unreachable")
+	if _, err := hostChildRecipeEnroll(steps)(t.Context(), localapi.RecipeEnrollRequest{Session: session, RecipeKey: key}); err != nil || saves != 1 {
+		t.Fatalf("an unreachable server refused the bind: %v, key saves %d", err, saves)
 	}
 }
 

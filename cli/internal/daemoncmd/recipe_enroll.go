@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
@@ -34,7 +36,12 @@ type recipeEnrollSteps struct {
 	saveKey  func(*config.Config, recipekey.File) ([]byte, error)
 	setup    func(context.Context) error
 	identity func() (machineID, publicKey string, err error)
+	// checkSignIn asks the server about this machine's sign-in (/v1/me); api.ErrUnauthenticated means it was rejected.
+	checkSignIn func(context.Context, *config.Config) error
 }
+
+// recipeMachineRemovedMessage is pb pair's answer for a machine whose sign-in the server rejects: it was removed.
+const recipeMachineRemovedMessage = "This machine was removed from Paperboat (its recipe was revoked, or machine_lifetime or remove_after_offline removed it). Run `pb uninstall`, then the recipe install again."
 
 // hostChildRecipeEnroll is POST /v1/local/recipe/enroll in the host child (contract A7 as amended for P8, decision
 // D2): paperboatd, binding a recipe as root, hands over the recipe session it started from the token and root's recipe
@@ -72,6 +79,11 @@ func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, locala
 		}
 		var machinePublic []byte
 		if enrolled {
+			// A machine removed since (recipe revoked, lifetime, offline) is not added again: say how to start over.
+			// Only a rejected sign-in counts; the credential source refreshes an expired access token first.
+			if err := steps.checkSignIn(ctx, cfg); errors.Is(err, api.ErrUnauthenticated) {
+				return localapi.RecipeEnrollResult{}, &recipeenv.NotKeptError{Message: recipeMachineRemovedMessage, Refused: true}
+			}
 			// Root's key is stored as is on a machine already added too, so both copies always hold the same key.
 			if machinePublic, err = steps.saveKey(cfg, request.RecipeKey); err != nil {
 				return localapi.RecipeEnrollResult{}, err
@@ -199,6 +211,20 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 				return fmt.Errorf("add this machine (pb setup): %w", err)
 			}
 			return nil
+		},
+		checkSignIn: func(ctx context.Context, cfg *config.Config) error {
+			source, err := auth.NewSource(cfg)
+			if err != nil {
+				return err
+			}
+			credential, err := source.Credential()
+			if err != nil {
+				return err
+			}
+			client := api.New(cfg.ServerURL, credential, nil)
+			client.SetCredentialSource(source)
+			_, err = client.Me(ctx)
+			return err
 		},
 		identity: func() (string, string, error) {
 			store, err := runtimeIdentityStore()
