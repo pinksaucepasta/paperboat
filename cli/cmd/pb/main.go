@@ -63,6 +63,10 @@ func main() {
 	os.Exit(code)
 }
 
+// runCLI runs the command line under the reporter; a var so a test child can make it panic (mainExit's
+// recover-report-exit path has no other trigger).
+var runCLI = runWithReporter
+
 func mainExit() (exitCode int) {
 	ctx := supportref.WithContext(context.Background(), supportref.New())
 	// These invocation-owned signals are ordinary cancellation. Keep custom
@@ -115,7 +119,7 @@ func mainExit() (exitCode int) {
 			exitCode = 1
 		}
 	}()
-	return runWithReporter(ctx, os.Args[1:], os.Stdout, os.Stderr, reporter)
+	return runCLI(ctx, os.Args[1:], os.Stdout, os.Stderr, reporter)
 }
 
 // reportGoroutinePanics reports a panic in a long-lived goroutine (see safego) like one on the main goroutine. The

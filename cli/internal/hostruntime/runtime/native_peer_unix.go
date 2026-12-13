@@ -88,11 +88,14 @@ type productionNativePeerGeneration struct {
 	run    context.Context
 	serve  func(context.Context, *native.Session) error
 	region *tailcfg.DERPRegion
-	// stopListen and listening end and await only the primary accept loop (restartListener).
-	stopListen context.CancelFunc
-	listening  chan struct{}
-	done       sync.WaitGroup
-	once       sync.Once
+	// stopListen and listening end and await only the primary accept loop (restartListener). listenAuthority and
+	// listenOwner are the listener calls listenPrimary makes; nil uses the real authority and owner.
+	stopListen      context.CancelFunc
+	listening       chan struct{}
+	listenAuthority func(*tailcfg.DERPRegion) error
+	listenOwner     func(context.Context, *tailcfg.DERPRegion, func(context.Context, *native.Session) error) error
+	done            sync.WaitGroup
+	once            sync.Once
 }
 
 // errInboundWedged ends a generation whose inbound handshakes keep timing out
@@ -394,8 +397,19 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 // listenPrimary serves the machine's primary network: the enrolled identity's
 // listener that registration, endpoint reports and peers without an offer reach.
 func (g *productionNativePeerGeneration) listenPrimary() error {
-	if _, err := g.authority.Listen(g.region); err != nil {
+	listenAuthority := g.listenAuthority
+	if listenAuthority == nil {
+		listenAuthority = func(region *tailcfg.DERPRegion) error {
+			_, err := g.authority.Listen(region)
+			return err
+		}
+	}
+	if err := listenAuthority(g.region); err != nil {
 		return nativePeerListenerError{cause: err}
+	}
+	listenOwner := g.listenOwner
+	if listenOwner == nil {
+		listenOwner = g.owner.Listen
 	}
 	listen, stop := context.WithCancel(g.run)
 	listening := make(chan struct{})
@@ -405,7 +419,7 @@ func (g *productionNativePeerGeneration) listenPrimary() error {
 		defer safego.Report()
 		defer g.done.Done()
 		defer close(listening)
-		err := g.owner.Listen(listen, g.region, g.serve)
+		err := listenOwner(listen, g.region, g.serve)
 		if listen.Err() != nil && g.run.Err() == nil {
 			return // restartListener ended it and starts the next loop, which replaces any failure here
 		}

@@ -557,6 +557,10 @@ func droppedFilePaths(value string) ([]string, error) {
 }
 
 func homeLoading(command *cobra.Command, title, detail string, work func(context.Context) error) error {
+	return homeDependenciesOf(command.Context()).loading(command, title, detail, work)
+}
+
+func defaultHomeLoading(command *cobra.Command, title, detail string, work func(context.Context) error) error {
 	return selector.Loading(command.Context(), title, detail, os.Stdin, command.ErrOrStderr(), work)
 }
 

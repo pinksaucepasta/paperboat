@@ -59,7 +59,7 @@ func interactiveArgs(parent *cobra.Command, args []string) []string {
 }
 
 func actionHomePreviewLaunch(command *cobra.Command) error {
-	target, err := prompt.Text(prompt.TextOptions{Title: "Share a local app", Description: "Local port, HTTP URL, or absolute Unix socket path", Placeholder: "3000", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error { _, err := parsePreviewTarget(value); return err }})
+	target, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Share a local app", Description: "Local port, HTTP URL, or absolute Unix socket path", Placeholder: "3000", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error { _, err := parsePreviewTarget(value); return err }})
 	if err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ func actionHomePreviewLaunch(command *cobra.Command) error {
 	}
 	args := []string{"preview", target}
 	if mode.ID == "background" {
-		ttl, err := prompt.Text(prompt.TextOptions{Title: "Preview lifetime", Description: "A positive duration up to 24h", Initial: "30m", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
+		ttl, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Preview lifetime", Description: "A positive duration up to 24h", Initial: "30m", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
 			duration, err := time.ParseDuration(value)
 			if err != nil || duration <= 0 || duration > previewMaximumTTL {
 				return errors.New("enter a duration greater than zero and no longer than 24h")
@@ -94,7 +94,7 @@ func actionHomePreviewLaunch(command *cobra.Command) error {
 		args = append(args, "--background", "--ttl", ttl)
 	}
 	if mode.ID == "durable" {
-		name, err := prompt.Text(prompt.TextOptions{Title: "Tunnel name", Description: "A stable name for this app", Placeholder: "my-app", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
+		name, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Tunnel name", Description: "A stable name for this app", Placeholder: "my-app", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
 			if !validTunnelCLIName(value, 63) {
 				return errors.New("use 1–63 letters, numbers, dots, underscores, or hyphens; start with a letter or number")
 			}
@@ -217,7 +217,7 @@ func actionHomePreviewList(command *cobra.Command) error {
 			return err
 		}
 		if action.ID == "stop" {
-			yes, err := prompt.Confirm(prompt.ConfirmOptions{Title: "Stop this preview?", Description: choice.Title, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
+			yes, err := homeDependenciesOf(command.Context()).confirm(prompt.ConfirmOptions{Title: "Stop this preview?", Description: choice.Title, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
 			if err != nil {
 				return err
 			}
@@ -342,7 +342,7 @@ func actionHomeTunnelList(command *cobra.Command) error {
 				run = runConfirmingHomeResult
 			case "pause", "resume":
 				args = append(args, "--wait")
-				yes, confirmErr := prompt.Confirm(prompt.ConfirmOptions{Title: strings.ToUpper(action.ID[:1]) + action.ID[1:] + " tunnel " + choice.Title + "?", Description: action.Description, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
+				yes, confirmErr := homeDependenciesOf(command.Context()).confirm(prompt.ConfirmOptions{Title: strings.ToUpper(action.ID[:1]) + action.ID[1:] + " tunnel " + choice.Title + "?", Description: action.Description, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
 				if confirmErr != nil {
 					if interactiveCanceled(confirmErr) {
 						continue
@@ -595,16 +595,21 @@ func (m homeTextModel) render() string {
 	return strings.Join(lines[:min(len(lines), max(1, m.height))], "\n")
 }
 
-func renderHomeText(command *cobra.Command, title, content string) error {
-	// Strip terminal escape sequences from command/API output before rendering it
-	// as UI content; the viewer owns all terminal control sequences.
+// sanitizeHomeText strips terminal escape sequences and control runes
+// (keeping newline and tab) from command/API output; the viewer owns all
+// terminal control sequences.
+func sanitizeHomeText(content string) string {
 	content = ansi.Strip(content)
-	content = strings.Map(func(r rune) rune {
+	return strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\t' || r >= 32 && r != 127 {
 			return r
 		}
 		return -1
 	}, content)
+}
+
+func renderHomeText(command *cobra.Command, title, content string) error {
+	content = sanitizeHomeText(content)
 	view := viewport.New(viewport.WithWidth(80), viewport.WithHeight(20))
 	view.SetContent(ansi.Hardwrap(content, 80, true))
 	options := append(selector.ProgramOptions(os.Stdin, command.ErrOrStderr()), tea.WithContext(command.Context()))
@@ -690,7 +695,7 @@ func actionHomeTunnelInventory(command *cobra.Command, client *api.Client, tunne
 }
 
 func actionHomeTeams(command *cobra.Command) error {
-	client, err := backendForCommand(command)
+	client, err := homeDependenciesOf(command.Context()).backend(command)
 	if err != nil {
 		return err
 	}
@@ -706,7 +711,7 @@ func actionHomeTeams(command *cobra.Command) error {
 			return err
 		}
 		items := teamHomeItems(teams, len(received))
-		choice, err := selector.Choose(selector.Options{Context: command.Context(), Title: "Teams", Items: items, Empty: "You are not in a team yet.", Stdin: os.Stdin, Output: command.ErrOrStderr()})
+		choice, err := homeDependenciesOf(command.Context()).chooseItem(selector.Options{Context: command.Context(), Title: "Teams", Items: items, Empty: "You are not in a team yet.", Stdin: os.Stdin, Output: command.ErrOrStderr()})
 		if err != nil {
 			return err
 		}
@@ -753,7 +758,7 @@ func actionHomeTeam(command *cobra.Command, team api.Team) error {
 			err = runHomeResult(command, []string{"team", "get", teamID})
 		case "invite":
 			var email string
-			email, err = prompt.Text(prompt.TextOptions{Title: "Invite to " + name, Description: "Email address", Placeholder: "name@example.test", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()}) // pb team invite validates it
+			email, err = homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Invite to " + name, Description: "Email address", Placeholder: "name@example.test", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()}) // pb team invite validates it
 			if err == nil {
 				err = runHomeResult(command, []string{"team", "invite", teamID, strings.TrimSpace(email)})
 			}
@@ -776,7 +781,7 @@ func actionHomeTeam(command *cobra.Command, team api.Team) error {
 }
 
 func actionHomeInvitations(command *cobra.Command, team string, sent bool) error {
-	client, err := backendForCommand(command)
+	client, err := homeDependenciesOf(command.Context()).backend(command)
 	if err != nil {
 		return err
 	}
@@ -824,7 +829,7 @@ func actionHomeInvitations(command *cobra.Command, team string, sent bool) error
 			action = choice.ID
 			args = []string{"team", action, item.InvitationID}
 		}
-		yes, err := prompt.Confirm(prompt.ConfirmOptions{Title: strings.ToUpper(action[:1]) + action[1:] + " invitation?", Description: item.TeamID + " · " + item.AccountID, Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr()})
+		yes, err := homeDependenciesOf(command.Context()).confirm(prompt.ConfirmOptions{Title: strings.ToUpper(action[:1]) + action[1:] + " invitation?", Description: item.TeamID + " · " + item.AccountID, Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr()})
 		if interactiveCanceled(err) {
 			continue
 		}
@@ -855,7 +860,7 @@ func promptInventoryFilters(command *cobra.Command, current url.Values) (url.Val
 		{"state", "Resource state", "Exact resource state; empty matches all"},
 		{"owner", "Resource owner", "mine, shared, or an authorized account ID; empty matches all"},
 	} {
-		value, err := prompt.Text(prompt.TextOptions{Title: field.title, Description: field.description, Initial: current.Get(field.key), Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr()})
+		value, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: field.title, Description: field.description, Initial: current.Get(field.key), Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr()})
 		if err != nil {
 			return nil, err
 		}

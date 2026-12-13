@@ -27,10 +27,7 @@ import (
 // usermode.UserSSHPort (loopback) with host keys and config under its state, installing through sudo -n. hostd (unprivileged) keeps
 // doing the rest: probing the port, publishing the host keys and writing the per-user certificate trust. Set
 // PAPERBOAT_SSHD=off to leave SSH alone.
-const (
-	foregroundSSHDInstallLimit = 5 * time.Minute
-	foregroundSSHDRestartDelay = 5 * time.Second
-)
+const foregroundSSHDInstallLimit = 5 * time.Minute
 
 // Variables so tests choose the answers without a package manager or root.
 var (
@@ -68,8 +65,9 @@ var (
 		}
 		return nil
 	}
-	foregroundOSRelease = "/etc/os-release"
-	foregroundSudoWorks = func(ctx context.Context) bool {
+	foregroundOSRelease        = "/etc/os-release"
+	foregroundSSHDRestartDelay = 5 * time.Second
+	foregroundSudoWorks        = func(ctx context.Context) bool {
 		return foregroundRun(ctx, nil, "sudo", "-n", "true") == nil
 	}
 )

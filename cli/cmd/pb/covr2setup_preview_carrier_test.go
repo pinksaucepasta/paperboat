@@ -1,0 +1,122 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+)
+
+// covR2SetupSeedPreviewRegistration plants a registration for machineID at serverURL.
+func covR2SetupSeedPreviewRegistration(t *testing.T, stateRoot, machineID, serverURL string) {
+	t.Helper()
+	store, err := identity.Open(identity.Config{StateRoot: stateRoot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := store.Current()
+	if err := store.SaveRegistration(identity.Registration{
+		ServerURL:              serverURL,
+		AccountID:              "account_1",
+		MachineID:              machineID,
+		EnvironmentID:          machineID,
+		PublicKeyID:            key.ID,
+		PublicIdentityKey:      base64.RawURLEncoding.EncodeToString(key.Public()),
+		InboxPath:              filepath.Join(stateRoot, "inbox"),
+		InstallationGeneration: 1,
+		UpdatedAt:              time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func covR2SetupAssertPreviewNotConfigured(t *testing.T, carrier preview.Carrier, err error) {
+	t.Helper()
+	if carrier != nil {
+		t.Fatalf("carrier=%#v, want nil", carrier)
+	}
+	if !errors.Is(err, ErrPreviewMachineNotConfigured) {
+		t.Fatalf("err=%v, want ErrPreviewMachineNotConfigured", err)
+	}
+	if err.Error() != ErrPreviewMachineNotConfigured.Error() {
+		t.Fatalf("err=%q, want %q", err.Error(), ErrPreviewMachineNotConfigured.Error())
+	}
+}
+
+func TestCovR2SetupProductionPreviewCarrierRefusesUnconfiguredMachine(t *testing.T) {
+	const machineID = "machine_1"
+	target := preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}
+
+	t.Run("nil context", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
+		covR2SetupSeedPreviewRegistration(t, root, machineID, "https://api.example.test")
+		carrier, err := newProductionPreviewCarrier(nil, target, machineID, "owner_session_01")
+		covR2SetupAssertPreviewNotConfigured(t, carrier, err)
+	})
+
+	t.Run("mismatched machine", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
+		covR2SetupSeedPreviewRegistration(t, root, "machine_other", "https://api.example.test")
+		carrier, err := newProductionPreviewCarrier(context.Background(), target, machineID, "owner_session_01")
+		covR2SetupAssertPreviewNotConfigured(t, carrier, err)
+	})
+
+	t.Run("no registration", func(t *testing.T) {
+		t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", t.TempDir())
+		carrier, err := newProductionPreviewCarrier(context.Background(), target, machineID, "owner_session_01")
+		covR2SetupAssertPreviewNotConfigured(t, carrier, err)
+	})
+
+	t.Run("relative state root", func(t *testing.T) {
+		t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", "relative-state-root")
+		carrier, err := newProductionPreviewCarrier(context.Background(), target, machineID, "owner_session_01")
+		covR2SetupAssertPreviewNotConfigured(t, carrier, err)
+	})
+
+	t.Run("non-https registration", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
+		covR2SetupSeedPreviewRegistration(t, root, machineID, "http://api.example.test")
+		carrier, err := newProductionPreviewCarrier(context.Background(), target, machineID, "owner_session_01")
+		covR2SetupAssertPreviewNotConfigured(t, carrier, err)
+	})
+}
+
+func TestCovR2SetupProductionPreviewCarrierBuildsForMatchingRegistration(t *testing.T) {
+	const machineID = "machine_1"
+	root := t.TempDir()
+	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
+	covR2SetupSeedPreviewRegistration(t, root, machineID, "https://api.example.test")
+
+	carrier, err := newProductionPreviewCarrier(context.Background(), preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, machineID, "owner_session_01")
+	if err != nil {
+		t.Fatalf("err=%v, want nil", err)
+	}
+	observer, ok := carrier.(*preview.LeaseObserverCarrier)
+	if !ok {
+		t.Fatalf("carrier type=%T, want *preview.LeaseObserverCarrier", carrier)
+	}
+	if !observer.NeedsOwnerSessionLease() {
+		t.Fatal("production carrier does not mark NeedsOwnerSessionLease")
+	}
+	if got := observer.LeaseLifecycleOwnership(); got != preview.LeaseLifecycleObserved {
+		t.Fatalf("LeaseLifecycleOwnership=%v, want LeaseLifecycleObserved", got)
+	}
+	auth, err := observer.MachineAuthSource()
+	if err != nil || auth == nil {
+		t.Fatalf("MachineAuthSource=%v err=%v, want a wired source", auth, err)
+	}
+	if err := carrier.Close(context.Background()); err != nil {
+		t.Fatalf("Close err=%v, want nil", err)
+	}
+	if err := carrier.Close(context.Background()); err != nil {
+		t.Fatalf("second Close err=%v, want nil", err)
+	}
+}

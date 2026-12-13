@@ -41,6 +41,9 @@ type hostdBridge interface {
 }
 
 type hostdHostFactory func(context.Context, string, func(string) string) (hostdHost, error)
+
+var newProductionOwner = hostruntime.NewProductionOwner
+
 type hostdWorkerFactory func(context.Context, workerStartRequest) (workerProcess, error)
 
 // RunHostChildHostd starts hostd-owned workloads first, then the worker as a same-user child process
@@ -49,7 +52,7 @@ type hostdWorkerFactory func(context.Context, workerStartRequest) (workerProcess
 func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHostd) error {
 	return runHostdWith(ctx, output, config,
 		func(ctx context.Context, version string, environ func(string) string) (hostdHost, error) {
-			owner, err := hostruntime.NewProductionOwner(ctx, version, environ)
+			owner, err := newProductionOwner(ctx, version, environ)
 			if err != nil {
 				return nil, err
 			}
