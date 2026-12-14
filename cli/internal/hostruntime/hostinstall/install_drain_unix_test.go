@@ -44,6 +44,15 @@ func TestReinstallDrainsTheRunningServicesTransfersBeforeTheRestart(t *testing.T
 	if !slices.Equal(drains, []string{"1>2 bb"}) {
 		t.Fatalf("drains = %v, want the running version 1 drained for 2", drains)
 	}
+	// A reinstall of the running version (another server, a broken service: not the "already installed" no-op)
+	// restarts the service all the same.
+	drains = nil
+	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(drains, []string{"2>2 bb"}) {
+		t.Fatalf("drains = %v, want the running version 2 drained before its own restart", drains)
+	}
 
 	drains, refuse, *commands = nil, true, nil
 	request.Source = installsource.Source{Version: "3", SHA256: "cc"}

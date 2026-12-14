@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,9 +12,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 )
 
@@ -73,11 +76,11 @@ func HostGate(owner string) GateFunc {
 // replaced, so a swap never cuts a transfer (old prepareInstallMaintenance, 5de27f71b6 install_unix.go:341; the
 // canary probe of the running version is old workerupdate Candidate). The worker started after the swap serves
 // transfers again. A gate that does not answer means no host child runs: nothing to drain. A refusal is an error;
-// abort reopens admission when the swap does not happen. from == to (a reinstall of the same version) is not
-// drained: the gate's transaction names two versions.
+// abort reopens admission when the swap does not happen. from == to (a reinstall or repair of the same version)
+// restarts the host child all the same, so it is drained too.
 func DrainForSwap(ctx context.Context, gate GateFunc, from, to, digest string) (abort func(), err error) {
 	abort = func() {}
-	if gate == nil || from == to || from == "" {
+	if gate == nil || from == "" {
 		return abort, nil
 	}
 	digest = strings.ToLower(digest) // a release's signed digest may be upper case; the gate takes lower
@@ -121,4 +124,26 @@ func DrainForSwap(ctx context.Context, gate GateFunc, from, to, digest string) (
 		return func() {}, fmt.Errorf("file transfers in progress did not finish within %s; try again when they are done: %w", drainLimit, err)
 	}
 	return abort, nil
+}
+
+// DrainForRestart is DrainForSwap for an operation that restarts the host child on the running build (pb doctor
+// --repair): the build is its own target, named by the running executable's digest.
+func DrainForRestart(ctx context.Context, gate GateFunc) (abort func(), err error) {
+	if gate == nil {
+		return func() {}, nil
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return func() {}, err
+	}
+	file, err := os.Open(executable)
+	if err != nil {
+		return func() {}, err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return func() {}, err
+	}
+	return DrainForSwap(ctx, gate, buildinfo.Version, buildinfo.Version, hex.EncodeToString(hash.Sum(nil)))
 }

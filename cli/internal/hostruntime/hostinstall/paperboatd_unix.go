@@ -188,6 +188,11 @@ type unixHost struct {
 	drain    func(ctx context.Context, from, to, digest string) (abort func(), err error)
 	signal   func(pid int, sig syscall.Signal) error
 	stopWait time.Duration
+	// launchdGoneWait bounds startUnit's wait for launchd to remove the job bootout stopped (waitLaunchdJobGone);
+	// a variable for tests.
+	launchdGoneWait time.Duration
+	// startReload starts the detached step that reloads the unit (startDetachedReload); a variable for tests.
+	startReload func() error
 }
 
 func defaultUnixHost() unixHost {
@@ -196,6 +201,7 @@ func defaultUnixHost() unixHost {
 		drain: func(ctx context.Context, from, to, digest string) (func(), error) {
 			return rootupdate.DrainForSwap(ctx, rootupdate.HostGate(""), from, to, digest)
 		}}
+	h.startReload = startDetachedReload(h.binary)
 	h.stopSessions = stopSessionsAsLoginUser(h.binary)
 	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
 	h.manDir = ManualDirectory
@@ -290,7 +296,7 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	if progress == nil {
 		progress = func(string) {}
 	}
-	if _, err := h.recoverInterrupted(ctx); err != nil {
+	if _, _, err := h.recoverInterrupted(ctx); err != nil { // startUnit below loads whatever unit is in place
 		return err
 	}
 	// Any kept previous copy left now is debris (a failed best-effort removal): only this install's may be restored.

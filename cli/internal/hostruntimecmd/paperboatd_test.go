@@ -161,6 +161,7 @@ func testPaperboatd(t *testing.T, platform *fakePlatform) *paperboatd {
 	d.serviceDisabled = func(context.Context) bool { return false } // never the test host's own service manager
 	d.newWatchdog = func() (watchdogNotifier, error) { return nil, nil }
 	d.refreshManuals = func() error { return nil } // never the test host's /usr/local/share/man
+	d.gate = nil                                   // never the test host's own host child
 	return d
 }
 

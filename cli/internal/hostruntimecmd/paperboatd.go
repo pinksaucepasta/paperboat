@@ -143,6 +143,9 @@ type paperboatd struct {
 	keepAwakeMu sync.Mutex
 	keepAwake   keepAwakeRecord
 
+	// gate is the host child's update gate (rootupdate.HostGate): repair drains file transfers before its restart.
+	gate rootupdate.GateFunc
+
 	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
 	stopRun  func()
 	exitCode atomic.Int32
@@ -156,7 +159,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
 		writeInstall: statedir.WriteInstall, runGuard: machineguard.RunInProcess, failClosed: machineguard.FailClosed,
 		notifyReady: machineguard.NotifyReady, newWatchdog: newWatchdogNotifier, refreshManuals: installManuals, recipeBind: recipeenv.Bind, serviceDisabled: hostinstall.ServiceDisabled,
-		automaticDefault: installsource.AutomaticUpdates(buildinfo.Distribution),
+		automaticDefault: installsource.AutomaticUpdates(buildinfo.Distribution), gate: rootupdate.HostGate(record.SID),
 	}
 }
 
@@ -436,9 +439,15 @@ func (d *paperboatd) Reset(ctx context.Context) error {
 }
 
 // Repair re-creates the directories (root side by fd, user side as the login user), restarts the host child and then
-// repairs the managed sshd (Windows), outside the hold so the host child is not kept down while it runs.
+// repairs the managed sshd (Windows), outside the hold so the host child is not kept down while it runs. The file
+// transfers in progress finish first, as before an update: the restart would cut them (a host child that does not
+// answer has none). The next host child serves transfers again.
 func (d *paperboatd) Repair(ctx context.Context) error {
-	err := d.hold(ctx, func() error {
+	abort, err := rootupdate.DrainForRestart(ctx, d.gate)
+	if err != nil {
+		return fmt.Errorf("restarting the Paperboat host process: %w", err)
+	}
+	err = d.hold(ctx, func() error {
 		record := d.current()
 		if err := d.platform.PrepareDirs(record); err != nil {
 			return err
@@ -449,6 +458,7 @@ func (d *paperboatd) Repair(ctx context.Context) error {
 		return d.platform.StartSessions(ctx, record)
 	})
 	if err != nil {
+		abort() // a host child that did not stop still runs fenced; reopen its transfers
 		return err
 	}
 	return d.platform.RepairManagedSSH(ctx, d.current())

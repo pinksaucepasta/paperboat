@@ -59,9 +59,9 @@ func TestDrainForSwapFencesTransfersBeforeTheSwap(t *testing.T) {
 	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest); err != nil {
 		t.Fatalf("no host child: %v", err)
 	}
-	gate = &fakeGate{}
-	if _, err := DrainForSwap(context.Background(), gate.call, newVersion, newVersion, testDigest); err != nil || len(gate.ops) != 0 {
-		t.Fatalf("the same version: %v, ops %v", err, gate.ops)
+	gate = &fakeGate{} // a reinstall or repair of the running version restarts the host child too
+	if _, err := DrainForSwap(context.Background(), gate.call, newVersion, newVersion, testDigest); err != nil || strings.Join(gate.ops, ",") != "target,candidate,drain" {
+		t.Fatalf("the same version was not drained: %v, ops %v", err, gate.ops)
 	}
 	gate = &fakeGate{}
 	abort, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest)
