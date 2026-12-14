@@ -560,7 +560,7 @@ func mustPreviewBytes(t *testing.T, deps tunnelDependencies, health api.TunnelHe
 		t.Fatalf("build preview: %v", err)
 	}
 	// Preview.Bytes is deleted; the live Builder.Write is how the bundle bytes leave a preview.
-	path := filepath.Join(t.TempDir(), "bundle.json")
+	path := filepath.Join(realCommandTempDir(t), "bundle.json")
 	if _, err := builder.Write(ctx, preview, path); err != nil {
 		t.Fatalf("write preview: %v", err)
 	}
