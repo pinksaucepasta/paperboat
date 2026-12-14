@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/adrg/xdg"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 
@@ -64,9 +65,11 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
-	// The install lock follows the test local root on Unix (beside statedir's run directory, under
-	// localRoot); the deleted installlock.SetForTest file redirect is gone (see audit RESTORE-NEEDED).
+	// The install lock (pb uninstall, hostinstall) in a file of its own: on Windows the real lock is a Global object
+	// that an unelevated test process can create but not open a second time, so a held lock read as "cannot open".
+	restoreLock := installlock.SetForTest(private)
 	code := m.Run()
+	restoreLock()
 	cleanup()
 	_ = os.RemoveAll(private)
 	os.Exit(code)
