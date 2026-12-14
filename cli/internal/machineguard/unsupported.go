@@ -27,7 +27,7 @@ func Install(context.Context, string, string, map[string]string) (*Undo, error) 
 	return nil, ErrUnsupported
 }
 
-const DefaultSocket = ""
+const defaultSocket = ""
 const DefaultStateDir = ""
 
 func (*Client) ReplaceAliases(context.Context, map[string]string) error { return ErrUnsupported }

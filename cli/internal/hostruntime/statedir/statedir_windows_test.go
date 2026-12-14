@@ -158,7 +158,7 @@ func TestAdminOnlyRefusesObjectAndCallbackWriters(t *testing.T) {
 // D9: each account has its own work pipe, never the admin or daemon pipe's name.
 func TestWorkPipeIsPerAccount(t *testing.T) {
 	a, b := WorkPipe("S-1-5-21-1-2-3-1001"), WorkPipe("S-1-5-21-1-2-3-1002")
-	if a == b || a != `\\.\pipe\paperboat-S-1-5-21-1-2-3-1001` || a == AdminPipe {
+	if a == b || a != `\\.\pipe\paperboat-S-1-5-21-1-2-3-1001` || a == AdminPipe() {
 		t.Fatalf("work pipes %q and %q", a, b)
 	}
 }

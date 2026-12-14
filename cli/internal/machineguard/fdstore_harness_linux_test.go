@@ -26,7 +26,7 @@ func TestHoldLeasesForFDStoreHarness(t *testing.T) {
 	defer cancel()
 	var client *Client
 	for err := error(nil); client == nil; time.Sleep(100 * time.Millisecond) {
-		if client, err = Connect(ctx, DefaultSocket); err != nil && ctx.Err() != nil {
+		if client, err = Connect(ctx, DefaultSocket()); err != nil && ctx.Err() != nil {
 			t.Fatalf("machine guard never answered: %v", err)
 		}
 	}

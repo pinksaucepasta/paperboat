@@ -21,7 +21,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const DefaultSocket = "/Library/Application Support/Paperboat/machineguard-control/control.sock"
+const defaultSocket = "/Library/Application Support/Paperboat/machineguard-control/control.sock"
 const DefaultStateDir = "/Library/Application Support/Paperboat/machineguard"
 
 // portRedirects: every machine and gateway port listens on a free high port and the anchor's rdr rule sends ip:port

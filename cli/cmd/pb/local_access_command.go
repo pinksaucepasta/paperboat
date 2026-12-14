@@ -114,7 +114,7 @@ func applyLocalAccessChange(command *cobra.Command, cfg *config.Config, domain, 
 // machineGuardStatus asks the machine guard, the only owner of the local
 // access domain, for its status.
 func machineGuardStatus(ctx context.Context) (machineguard.RuntimeStatus, error) {
-	guard, err := machineguard.Connect(ctx, machineguard.DefaultSocket)
+	guard, err := machineguard.Connect(ctx, machineguard.DefaultSocket())
 	if err != nil {
 		return machineguard.RuntimeStatus{}, err
 	}

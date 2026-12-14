@@ -13,8 +13,8 @@ import (
 func TestDarwinDefaultControlPathAvoidsSystemRunDirectory(t *testing.T) {
 	parent := filepath.Dir(DefaultStateDir)
 	want := filepath.Join(parent, "machineguard-control", "control.sock")
-	if DefaultSocket != want || filepath.Dir(DefaultSocket) == DefaultStateDir {
-		t.Fatalf("control socket %q must use a separate directory under %q", DefaultSocket, parent)
+	if defaultSocket != want || filepath.Dir(defaultSocket) == DefaultStateDir {
+		t.Fatalf("control socket %q must use a separate directory under %q", defaultSocket, parent)
 	}
 }
 
@@ -25,7 +25,7 @@ func TestDarwinDefaultGuardAcceptsNonrootClient(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Fatal("default guard access must be checked as a non-root client")
 	}
-	info, err := os.Stat(filepath.Dir(DefaultSocket))
+	info, err := os.Stat(filepath.Dir(defaultSocket))
 	if err != nil || info.Mode().Perm() != 0755 {
 		t.Fatalf("control directory must permit traversal under launchd umask: %v, %v", info, err)
 	}

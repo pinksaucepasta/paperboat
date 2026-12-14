@@ -186,7 +186,7 @@ func finalDirectoryPath(dir string) (resolved string, resultErr error) {
 }
 
 func newProductionAvailabilityHostClient(timeout time.Duration) (*availability.HostClient, error) {
-	return availability.NewHostClient(statedir.AdminPipe, timeout)
+	return availability.NewHostClient(statedir.AdminPipe(), timeout)
 }
 
 func cleanupProductionManagedSSH(ctx context.Context, _ runtimeidentity.Registration) error {

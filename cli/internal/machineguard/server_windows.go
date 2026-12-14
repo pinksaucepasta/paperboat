@@ -19,7 +19,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const DefaultSocket = `\\.\pipe\PaperboatMachineGuard`
+const defaultSocket = `\\.\pipe\PaperboatMachineGuard`
 const DefaultStateDir = `C:\ProgramData\Paperboat\MachineGuard`
 
 // releaseDefersPolicy: a release shuts the guard's own socket at once (no other program may accept on the range,

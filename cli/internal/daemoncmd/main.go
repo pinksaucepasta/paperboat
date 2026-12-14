@@ -366,7 +366,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		// left the daemon degraded, so that unsupported case runs without local machine names.
 		coordinatorConfig.DialMachine = access.DialMachine
 		coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
-			return machineguard.Connect(ctx, machineguard.DefaultSocket)
+			return machineguard.Connect(ctx, machineguard.DefaultSocket())
 		}
 	}
 	coordinator, err := NewCoordinator(coordinatorConfig)

@@ -29,11 +29,11 @@ const pipeBuffer = 64<<10 + 4096
 
 var pipeSDDL = fmt.Sprintf("O:SYG:SYD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x%x;;;AU)", clientAccess)
 
-// ListenPipe creates statedir.AdminPipe for paperboatd (LocalSystem). winio creates the first instance with
+// ListenPipe creates statedir.AdminPipe() for paperboatd (LocalSystem). winio creates the first instance with
 // FILE_CREATE (the NT form of FILE_FLAG_FIRST_PIPE_INSTANCE): it fails when anyone already holds the name, and the
 // listener keeps that first handle for its lifetime. Every connection's role comes from the client's token
 // (platformConnPeer).
-func ListenPipe() (net.Listener, error) { return listenPipe(statedir.AdminPipe) }
+func ListenPipe() (net.Listener, error) { return listenPipe(statedir.AdminPipe()) }
 
 func listenPipe(name string) (net.Listener, error) {
 	listener, err := winio.ListenPipe(name, &winio.PipeConfig{
@@ -151,7 +151,7 @@ func pipeClientIdentity(conn net.Conn) (identity clientIdentity, resultErr error
 // dialAdmin connects at identification level with clientAccess and refuses a pipe that SYSTEM or Administrators
 // did not create or whose DACL lets another account serve it (create instances).
 var dialAdmin = func(ctx context.Context) (net.Conn, error) {
-	conn, err := winio.DialPipeAccessImpLevel(ctx, statedir.AdminPipe, clientAccess, winio.PipeImpLevelIdentification)
+	conn, err := winio.DialPipeAccessImpLevel(ctx, statedir.AdminPipe(), clientAccess, winio.PipeImpLevelIdentification)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
 			return nil, errors.Join(ErrUnavailable, err)

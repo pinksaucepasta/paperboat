@@ -23,7 +23,7 @@ func installedTrustWarnings(ctx context.Context) []string {
 var installedGuardStatus = func(ctx context.Context) (machineguard.RuntimeStatus, error) {
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	client, err := machineguard.Connect(probe, machineguard.DefaultSocket)
+	client, err := machineguard.Connect(probe, machineguard.DefaultSocket())
 	if err != nil {
 		return machineguard.RuntimeStatus{}, err
 	}
