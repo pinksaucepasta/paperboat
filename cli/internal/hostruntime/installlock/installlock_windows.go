@@ -36,29 +36,42 @@ func tryMachine() (func() error, error) {
 	}
 	attributes := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: descriptor}
 	// Existence is the lock, not ownership: a mutex is owned by an OS thread, and a goroutine moves between threads.
-	handle, err := windows.CreateMutex(&attributes, false, object)
-	runtime.KeepAlive(descriptor)
-	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
-		_ = windows.CloseHandle(handle)
-		return nil, nil
+	for attempt := 1; ; attempt++ {
+		handle, err := windows.CreateMutex(&attributes, false, object)
+		runtime.KeepAlive(descriptor)
+		if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+			_ = windows.CloseHandle(handle)
+			return nil, nil
+		}
+		// Our DACL refuses a non-elevated token, so an existing lock answers it access denied: held. It never refuses
+		// SYSTEM or an elevated administrator; there, access denied is an object someone else made, and fails at once.
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) && !statedir.Privileged() {
+			probe := openExisting(object)
+			if probe == nil || errors.Is(probe, windows.ERROR_ACCESS_DENIED) {
+				return nil, nil
+			}
+			if errors.Is(probe, windows.ERROR_FILE_NOT_FOUND) && attempt < 3 {
+				continue // the holder let go between the two calls
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("creating the Paperboat install lock: %w", err)
+		}
+		return release(handle), nil
 	}
-	if errors.Is(err, windows.ERROR_ACCESS_DENIED) && exists(object) {
-		return nil, nil // held, and its SYSTEM/Administrators-only DACL refuses this (non-elevated) token
-	}
-	if err != nil {
-		return nil, fmt.Errorf("creating the Paperboat install lock: %w", err)
-	}
-	var once sync.Once
-	// Once: a second CloseHandle could close a handle another open has since been given.
-	return func() (err error) { once.Do(func() { err = windows.CloseHandle(handle) }); return err }, nil
 }
 
-// exists tells a held lock that this token may not open (access denied) from one it may not create (not found).
-func exists(object *uint16) bool {
+func release(handle windows.Handle) func() error {
+	var once sync.Once
+	// Once: a second CloseHandle could close a handle another open has since been given.
+	return func() (err error) { once.Do(func() { err = windows.CloseHandle(handle) }); return err }
+}
+
+// openExisting opens the lock's object only to learn whether it exists (nil or access denied) or not (not found).
+func openExisting(object *uint16) error {
 	handle, err := windows.OpenMutex(windows.SYNCHRONIZE, false, object)
 	if err == nil {
 		_ = windows.CloseHandle(handle)
-		return true
 	}
-	return errors.Is(err, windows.ERROR_ACCESS_DENIED)
+	return err
 }
