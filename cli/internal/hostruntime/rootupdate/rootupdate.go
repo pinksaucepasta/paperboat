@@ -838,6 +838,10 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 	if _, err := os.Lstat(statedir.OfflineFile()); err == nil {
 		return u.confirm(*pending, "confirmed while offline")
 	}
+	pending.Deadline = u.now().Add(u.deps.ReadyLimit + u.deps.StabilityWindow)
+	if err := writeJSON(pendingName, pending); err != nil {
+		u.deps.Log.Warn("pending update deadline not recorded", "error", err)
+	}
 	reason := "the host process did not become ready within " + u.deps.ReadyLimit.String()
 	if u.waitReady(ctx, ready) {
 		if u.waitStable(ctx, ready) {

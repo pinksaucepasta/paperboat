@@ -605,7 +605,7 @@ func TestActivationFinishingTextSaysTimeLeft(t *testing.T) {
 		deadline time.Time
 		want     string
 	}{
-		{time.Time{}, "(up to 10 minutes)"},
+		{time.Time{}, "(starting it)"},
 		{now.Add(6*time.Minute + 10*time.Second), "(about 7 minutes left)"},
 		{now.Add(30 * time.Second), "(about a minute left)"},
 		{now.Add(-time.Minute), "(about a minute left)"},

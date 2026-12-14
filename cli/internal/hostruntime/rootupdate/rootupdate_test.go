@@ -216,9 +216,21 @@ func TestConfirmClearsPendingWhenHostReady(t *testing.T) {
 	next := h.deps
 	next.Version = newVersion
 	calls := 0
-	err := New(next).ConfirmOrRollback(context.Background(), func(context.Context) bool { calls++; return calls >= 2 })
+	var deadline time.Time
+	err := New(next).ConfirmOrRollback(context.Background(), func(context.Context) bool {
+		if calls++; calls == 1 {
+			// win-diff-3 F4: while confirming, pending.json names the latest rollback time for pb doctor.
+			if pending, err := readPending(); err == nil && pending != nil {
+				deadline = pending.Deadline
+			}
+		}
+		return calls >= 2
+	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if deadline.IsZero() {
+		t.Fatal("the confirming start recorded no deadline")
 	}
 	if exists(updatePath(pendingName)) {
 		t.Fatal("pending not cleared")

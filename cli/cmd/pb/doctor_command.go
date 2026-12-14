@@ -825,10 +825,10 @@ func doctorUpdateActivationCheck(ctx context.Context) doctorpkg.Check {
 	}
 	check.Status, check.Summary = doctorpkg.StatusPass, noUpdateSummary
 	if state.Pending != nil {
-		return doctorUpdateActivationPending(state.Pending.To, time.Time{}, time.Now())
+		return doctorUpdateActivationPending(state.Pending.To, state.Pending.Deadline, time.Now())
 	}
 	if state.Last != nil && state.Last.Result == "rolled_back" {
-		return doctorUpdateRolledBack(state.Last.Error, failedUpdate{Version: state.Last.To, RolledBackAt: state.Last.At})
+		return doctorUpdateRolledBack(state.Last.Error, failedUpdate{Version: state.Last.To, RolledBackAt: state.Last.At, Output: state.Last.Output})
 	}
 	return check
 }

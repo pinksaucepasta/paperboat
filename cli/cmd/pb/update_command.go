@@ -118,12 +118,12 @@ func actionUpdate(command *cobra.Command, _ []string) error {
 	return adminUpdate(command, adminapi.OpUpdateNow, 17*time.Minute+30*time.Second)
 }
 
-// activationFinishingText says what a pending activation is doing and roughly when it ends. Without a
-// recorded deadline the signed stability window bounds it (releasepolicy StabilityWindowSeconds, 600).
+// activationFinishingText says what a pending activation is doing and roughly when it ends: paperboatd records the
+// deadline once the new version starts confirming (rootupdate Pending.Deadline); before that it is restarting.
 func activationFinishingText(deadline, now time.Time) string {
 	text := "installed, verifying the new version"
 	if deadline.IsZero() {
-		return text + " (up to 10 minutes)"
+		return text + " (starting it)"
 	}
 	text += " until " + deadline.Local().Format("15:04")
 	left := deadline.Sub(now)

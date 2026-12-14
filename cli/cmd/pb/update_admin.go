@@ -71,8 +71,9 @@ type rootUpdateState struct {
 	Version  string `json:"version"`
 	Previous string `json:"previous"`
 	Pending  *struct {
-		From string `json:"from"`
-		To   string `json:"to"`
+		From     string    `json:"from"`
+		To       string    `json:"to"`
+		Deadline time.Time `json:"deadline"`
 	} `json:"pending"`
 	Last *struct {
 		Result string    `json:"result"`
