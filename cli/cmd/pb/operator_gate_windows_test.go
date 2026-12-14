@@ -64,7 +64,7 @@ func (junctionInfo) IsDir() bool        { return true }
 func (junctionInfo) Sys() any           { return nil }
 
 // Mutations: access denied taken as the login user; Base() type or owner unchecked (a planted folder or junction
-// refuses pb install by name instead of failing closed); a missing or replaced user\ passed.
+// refuses pb install by name instead of failing closed); a replaced user\ passed.
 func TestWindowsOperatorGate(t *testing.T) {
 	fakeInstall(t, false)
 	operatorLoginUser = func() string { return "" } // the service does not answer: the unnamed sentence
@@ -84,11 +84,6 @@ func TestWindowsOperatorGate(t *testing.T) {
 		t.Fatalf("Base() owner unreadable: refusal %q", got)
 	}
 	for name, corrupt := range map[string]func(t *testing.T, base string){
-		"user dir missing": func(t *testing.T, base string) {
-			if err := os.Remove(filepath.Join(base, "user")); err != nil {
-				t.Fatal(err)
-			}
-		},
 		"user dir is a file": func(t *testing.T, base string) {
 			if err := os.Remove(filepath.Join(base, "user")); err != nil {
 				t.Fatal(err)
@@ -136,5 +131,24 @@ func TestWindowsOperatorGate(t *testing.T) {
 	}
 	if err := gate("install"); err != nil {
 		t.Fatalf("install over a planted junction: %v", err)
+	}
+}
+
+// win-diff-1 W8: the login user whose user\ was lost (a partial reset or uninstall) was refused every gated command
+// until a reinstall. Only an account that may list Base() sees user\ missing, so it is the login user and is let in;
+// another account is still refused (by name only while the service answers).
+func TestWindowsOperatorGateLetsTheLoginUserInWithoutUserDir(t *testing.T) {
+	base := fakeInstall(t, true)
+	if err := os.Remove(filepath.Join(base, "user")); err != nil {
+		t.Fatal(err)
+	}
+	if err := gate("status"); err != nil {
+		t.Fatalf("login user without user\\: %v", err)
+	}
+	base = fakeInstall(t, false)
+	operatorStat = deniedFor(filepath.Join(base, "user")) // another account cannot learn whether user\ exists
+	operatorLoginUser = func() string { return "" }       // nor ask the stopped service who the login user is
+	if got := gateRefusal(gate("status")); got != adminclient.OtherAccountMessage("") {
+		t.Fatalf("another account with the service down: refusal %q", got)
 	}
 }

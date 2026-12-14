@@ -28,7 +28,8 @@ var (
 // and the login user read it and its owner, and user\ likewise (statedir.Ensure; a filtered token's Administrators
 // membership is deny-only). So a non-elevated account that can read user\ is the login user, and one refused access
 // is another account, named by paperboatd's status (any local account may ask; "" when the service does not
-// answer). ErrNotInstalled when Base() is absent; anything else untrusted fails closed.
+// answer). One that may list Base() but finds no user\ is the login user too. ErrNotInstalled when Base() is absent;
+// anything else untrusted fails closed.
 func installedOperator() (self bool, name string, err error) {
 	base := operatorSystemBase()
 	userDir := filepath.Join(base, "user")
@@ -48,6 +49,11 @@ func installedOperator() (self bool, name string, err error) {
 	}
 	if err == nil {
 		info, err = operatorStat(userDir)
+		if errors.Is(err, fs.ErrNotExist) {
+			// Only an account that may list Base() learns user\ is missing (another is refused): the login user, whose
+			// state was lost. It is let in (paperboatd's ensure makes user\ again) instead of locked out (win-diff-1 W8).
+			return true, "", nil
+		}
 	}
 	if err == nil {
 		err = realDirectory(userDir, info)
