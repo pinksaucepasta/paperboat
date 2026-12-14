@@ -66,11 +66,11 @@ func (m UpdateGateRequest) validate() error {
 			return ErrInvalidFrame
 		}
 	case UpdateGateDrain:
-		if m.PreviousVersion == "" || m.PreviousVersion == m.Version || !validUpdateDuration(m.TimeoutMillis) || m.Path != "" || m.ExpectedStatus != 0 || m.Samples != 0 || m.WindowMillis != 0 || m.IntervalMillis != 0 || m.ExpectedTarget == nil || m.ExpectedTarget.validate() != nil {
+		if m.PreviousVersion == "" || !validUpdateDuration(m.TimeoutMillis) || m.Path != "" || m.ExpectedStatus != 0 || m.Samples != 0 || m.WindowMillis != 0 || m.IntervalMillis != 0 || m.ExpectedTarget == nil || m.ExpectedTarget.validate() != nil {
 			return ErrInvalidFrame
 		}
 	case UpdateGateRollback:
-		if m.PreviousVersion == "" || m.PreviousVersion == m.Version || !validUpdateDuration(m.TimeoutMillis) || !validUpdatePath(m.Path) || m.ExpectedStatus < 200 || m.ExpectedStatus > 299 || m.Samples < 2 || m.Samples > 32 || m.WindowMillis != 0 || m.IntervalMillis != 0 || m.ExpectedTarget == nil || m.ExpectedTarget.validate() != nil {
+		if m.PreviousVersion == "" || !validUpdateDuration(m.TimeoutMillis) || !validUpdatePath(m.Path) || m.ExpectedStatus < 200 || m.ExpectedStatus > 299 || m.Samples < 2 || m.Samples > 32 || m.WindowMillis != 0 || m.IntervalMillis != 0 || m.ExpectedTarget == nil || m.ExpectedTarget.validate() != nil {
 			return ErrInvalidFrame
 		}
 	case UpdateGateStability:
