@@ -44,7 +44,7 @@ func checkChain(path string, uid int, followLinks bool) error {
 				return err
 			}
 		} else if !trusted(info, stat, uid) {
-			return fmt.Errorf("%s can be changed by another account (owner %d, mode %s)", current, stat.Uid, info.Mode())
+			return fmt.Errorf("%s can be changed by another account (owner %d, mode %s): %w", current, stat.Uid, info.Mode(), ErrChangeableByOthers)
 		}
 		if filepath.Dir(current) == current {
 			return nil
