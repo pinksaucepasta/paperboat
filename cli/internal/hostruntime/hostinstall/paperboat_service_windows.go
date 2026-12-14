@@ -618,13 +618,13 @@ func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 	return setWindowsServiceDACL(current.Handle, windowsServiceSDDL)
 }
 
-// ownsWindowsService: an existing registration is Paperboat's only when it runs this executable's daemon as
-// LocalSystem. Only administrators write that executable's folder; a same-name service running anything else is
-// refused, not taken over (the pre-L9 Enable did the same).
+// ownsWindowsService: an existing registration is Paperboat's only when it runs this executable as LocalSystem. Only
+// administrators write that executable's folder; a same-name service running anything else is refused, not taken
+// over (the pre-L9 Enable did the same). The arguments are rewritten anyway.
 func ownsWindowsService(config mgr.Config, executable string) bool {
 	arguments, err := windows.DecomposeCommandLine(config.BinaryPathName)
-	return err == nil && len(arguments) == 2 && arguments[1] == "daemon" &&
-		strings.EqualFold(filepath.Clean(arguments[0]), filepath.Clean(executable)) && strings.EqualFold(config.ServiceStartName, "LocalSystem")
+	return err == nil && len(arguments) > 0 && strings.EqualFold(filepath.Clean(arguments[0]), filepath.Clean(executable)) &&
+		strings.EqualFold(config.ServiceStartName, "LocalSystem")
 }
 
 func setWindowsServiceDACL(handle windows.Handle, sddl string) error {

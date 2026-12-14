@@ -125,7 +125,7 @@ func TestReinstallKeepsTheOwnersWindowsStartType(t *testing.T) {
 	}
 }
 
-// win-diff-1 W9: only a registration running this executable's daemon as LocalSystem is Paperboat's; anything
+// win-diff-1 W9: only a registration running this executable as LocalSystem is Paperboat's; anything
 // else under the same name is refused instead of reconfigured.
 func TestOnlyPaperboatsOwnServiceRegistrationIsAdopted(t *testing.T) {
 	executable := `C:\Program Files\Paperboat\bin\pb.exe`
@@ -139,10 +139,10 @@ func TestOnlyPaperboatsOwnServiceRegistrationIsAdopted(t *testing.T) {
 		t.Fatal("a case difference refused Paperboat's own registration")
 	}
 	for name, config := range map[string]mgr.Config{
-		"another program":  {BinaryPathName: `"C:\Tools\other.exe" daemon`, ServiceStartName: "LocalSystem"},
-		"another argument": {BinaryPathName: windowsServiceCommandLine(executable) + " --evil", ServiceStartName: "LocalSystem"},
-		"no argument":      {BinaryPathName: `"` + executable + `"`, ServiceStartName: "LocalSystem"},
-		"another account":  {BinaryPathName: windowsServiceCommandLine(executable), ServiceStartName: `.\someone`},
+		"another program":         {BinaryPathName: `"C:\Tools\other.exe" daemon`, ServiceStartName: "LocalSystem"},
+		"a program beside pb.exe": {BinaryPathName: `"C:\Program Files\Paperboat\bin\pb.exe.evil" daemon`, ServiceStartName: "LocalSystem"},
+		"another account":         {BinaryPathName: windowsServiceCommandLine(executable), ServiceStartName: `.\someone`},
+		"no command line":         {ServiceStartName: "LocalSystem"},
 	} {
 		if ownsWindowsService(config, executable) {
 			t.Errorf("%s adopted", name)
