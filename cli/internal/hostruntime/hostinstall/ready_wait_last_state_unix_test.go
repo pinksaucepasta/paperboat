@@ -50,3 +50,17 @@ func TestWaitDaemonReadyReportsLastStateOnCancellation(t *testing.T) {
 		t.Fatalf("readiness polls = %d, want the last-state poll to have happened", calls)
 	}
 }
+
+// The install's readiness error carries why paperboatd's host child did not start (macOS 2026-12-11: the
+// fork/exec error was only in paperboatd.log, which the rollback then deleted).
+func TestWaitReadyNamesTheHostChildStartFailure(t *testing.T) {
+	h, _ := testHost(t, "darwin")
+	h.readyWait = 300 * time.Millisecond
+	h.ready = func(context.Context) error {
+		return readyFrom(adminapi.Status{Online: true, HostFailure: "starting the host child failed: fork/exec /x/pb: invalid argument"})
+	}
+	err := h.waitReady(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "starting the host child failed: fork/exec /x/pb: invalid argument") {
+		t.Fatalf("readiness error = %v, want the host child's start failure", err)
+	}
+}

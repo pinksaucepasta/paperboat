@@ -57,6 +57,7 @@ type fakePlatform struct {
 	repairSSHErr error // RepairManagedSSH's answer
 	hostStopErr  error // every host child's Stop answer
 	ensureErr    error // RunUserDir("ensure")'s answer
+	startErr     error // StartHost's answer while set
 	calls        []string
 	hosts        []*fakeHost
 	starts       []time.Time
@@ -102,6 +103,11 @@ func (p *fakePlatform) StartHost(_ context.Context, _ statedir.Install, enrollme
 	host := newFakeHost()
 	host.stopErr = p.hostStopErr
 	p.mu.Lock()
+	if p.startErr != nil {
+		defer p.mu.Unlock()
+		p.calls = append(p.calls, "start-host-failed")
+		return nil, p.startErr
+	}
 	p.calls = append(p.calls, "start-host")
 	p.hosts = append(p.hosts, host)
 	p.starts = append(p.starts, time.Now())
