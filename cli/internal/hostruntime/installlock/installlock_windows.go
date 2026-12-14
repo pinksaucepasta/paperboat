@@ -34,13 +34,16 @@ func name() string {
 // through go-winio) and localapi's work pipe do: an existing name is refused, never joined. That refusal and the
 // prefix refusing a non-administrator both fail the create, so existence decides: only an administrator or
 // LocalSystem can have made the name, so an existing one is a held lock, busy for every caller, elevated or not.
+// Shortcut: Windows before 10 1709 / Server 2019 has no protected prefix, where any account could take the name.
 func tryMachine() (func() error, error) {
 	path := name()
 	object, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
 	}
-	descriptor, err := windows.SecurityDescriptorFromString("D:P(A;;GA;;;SY)(A;;GA;;;BA)")
+	// No access for anyone: the holder's handle has what it asked for at creation, and a client connection (an
+	// administrator's tool opening the pipe) would keep the name alive after the holder lets go or dies.
+	descriptor, err := windows.SecurityDescriptorFromString("D:P")
 	if err != nil {
 		return nil, err
 	}
@@ -52,11 +55,15 @@ func tryMachine() (func() error, error) {
 		if err == nil {
 			return release(handle), nil
 		}
-		if exists(object) {
+		held, probeErr := exists(object)
+		if held {
 			return nil, nil
 		}
-		if errors.Is(err, windows.ERROR_ACCESS_DENIED) && attempt < 3 {
+		if probeErr == nil && errors.Is(err, windows.ERROR_ACCESS_DENIED) && attempt < 3 {
 			continue // the holder let go between the two calls
+		}
+		if probeErr != nil {
+			err = errors.Join(err, fmt.Errorf("checking whether it is held: %w", probeErr))
 		}
 		return nil, fmt.Errorf("the Paperboat install lock %s could not be created (%w): run the command from an "+
 			"administrator terminal; if it already is one, something that isn't Paperboat's lock may hold the name, "+
@@ -71,8 +78,16 @@ func release(handle windows.Handle) func() error {
 }
 
 // exists asks WaitNamedPipe, which never opens the pipe (any account may ask; sessionowner.endpointServing does the
-// same): a free instance answers at once, a busy one after 1 ms, a missing pipe at once with not found.
-func exists(object *uint16) bool {
+// same): a free instance answers at once, a busy one after 1 ms, a missing pipe at once with not found. Any other
+// answer is an error, never read as missing.
+func exists(object *uint16) (bool, error) {
 	ok, _, err := waitNamedPipe.Call(uintptr(unsafe.Pointer(object)), 1)
-	return ok != 0 || errors.Is(err, windows.ERROR_SEM_TIMEOUT)
+	switch {
+	case ok != 0 || errors.Is(err, windows.ERROR_SEM_TIMEOUT):
+		return true, nil
+	case errors.Is(err, windows.ERROR_FILE_NOT_FOUND):
+		return false, nil
+	default:
+		return false, err
+	}
 }
