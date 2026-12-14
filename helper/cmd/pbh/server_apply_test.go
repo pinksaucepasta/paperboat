@@ -180,8 +180,9 @@ func TestServerUninstallRemovesTheInstallationAndKeepsItWhenDataStays(t *testing
 	}
 }
 
-// --remove-data leaves nothing under /opt/paperboat that install created, and never a release the workflow published.
-func TestRemoveDataTakesAwayTheReleaseDirectoriesInstallCreated(t *testing.T) {
+// Any uninstall leaves nothing under /opt/paperboat that install created (it is the program, not state), and never a
+// release the workflow published.
+func TestUninstallTakesAwayTheReleaseDirectoriesInstallCreated(t *testing.T) {
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -189,7 +190,8 @@ func TestRemoveDataTakesAwayTheReleaseDirectoriesInstallCreated(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	saved := containers.ReleasesRoot
 	t.Cleanup(func() { containers.ReleasesRoot = saved })
-	for _, published := range []bool{false, true} {
+	for _, tc := range []struct{ published, removeData bool }{{false, false}, {false, true}, {true, false}, {true, true}} {
+		published := tc.published
 		top := filepath.Join(t.TempDir(), "paperboat")
 		containers.ReleasesRoot = filepath.Join(top, "releases")
 		if err := os.MkdirAll(filepath.Join(containers.ReleasesRoot, "current"), 0o755); err != nil {
@@ -204,15 +206,15 @@ func TestRemoveDataTakesAwayTheReleaseDirectoriesInstallCreated(t *testing.T) {
 		if err := containers.WritePrivateFile(filepath.Join(dir, "server.json"), []byte("{}")); err != nil {
 			t.Fatal(err)
 		}
-		if err := containers.TeardownServer(t.Context(), dir, true); err != nil {
+		if err := containers.TeardownServer(t.Context(), dir, tc.removeData); err != nil {
 			t.Fatal(err)
 		}
 		_, err := os.Stat(top)
 		if published && err != nil {
-			t.Fatalf("--remove-data deleted a published release: %v", err)
+			t.Fatalf("%+v deleted a published release: %v", tc, err)
 		}
 		if !published && !os.IsNotExist(err) {
-			t.Fatalf("--remove-data left %s: %v", top, err)
+			t.Fatalf("%+v left %s: %v", tc, top, err)
 		}
 	}
 }
