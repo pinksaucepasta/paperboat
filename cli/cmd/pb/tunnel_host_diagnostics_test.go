@@ -190,7 +190,7 @@ func TestTunnelDoctorBundleIncludesTypedHostDiagnosticsAndEvidence(t *testing.T)
 		t.Fatalf("items=%#v", preview.Manifest.Items)
 	}
 	// Preview.Bytes is deleted; read the written bundle back through the live Builder.Write.
-	bundlePath := filepath.Join(t.TempDir(), "bundle.json")
+	bundlePath := filepath.Join(realCommandTempDir(t), "bundle.json")
 	if _, err := builder.Write(deps.context(t.Context()), preview, bundlePath); err != nil {
 		t.Fatal(err)
 	}

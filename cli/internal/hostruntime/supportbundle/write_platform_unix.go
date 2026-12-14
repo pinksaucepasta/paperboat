@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,7 +19,7 @@ import (
 func validatePlatformOutputPath(outputPath string) (err error) {
 	parentFD, err := openOutputParent(outputPath)
 	if err != nil {
-		return &Error{Code: ErrorInvalidOutput, Operation: "write support bundle", Cause: err}
+		return outputError(ErrorInvalidOutput, "write support bundle", err.Error(), err)
 	}
 	defer func() { err = retainCleanup(err, unix.Close(parentFD)) }()
 
@@ -26,47 +27,109 @@ func validatePlatformOutputPath(outputPath string) (err error) {
 	err = unix.Fstatat(parentFD, filepath.Base(outputPath), &stat, unix.AT_SYMLINK_NOFOLLOW)
 	if err == nil {
 		if stat.Mode&unix.S_IFMT == unix.S_IFLNK {
-			return &Error{Code: ErrorOutputSymlink, Operation: "write support bundle"}
+			return outputError(ErrorOutputSymlink, "write support bundle", outputPath+" is a symbolic link; name a new file", nil)
 		}
-		return &Error{Code: ErrorOutputExists, Operation: "write support bundle"}
+		return outputError(ErrorOutputExists, "write support bundle", outputPath+" already exists; name a new file", nil)
 	}
 	if !errors.Is(err, unix.ENOENT) {
-		return &Error{Code: ErrorInvalidOutput, Operation: "write support bundle", Cause: err}
+		return outputError(ErrorInvalidOutput, "write support bundle", fmt.Sprintf("%s: %v", outputPath, err), err)
 	}
 	return nil
 }
 
-// openOutputParent walks from the filesystem root one component at a time.
-// O_NOFOLLOW closes both the ancestor-symlink and parent-swap races, while the
-// returned descriptor pins the verified directory for creation and publish.
+// maxOutputSymlinks bounds the system links one walk follows (Linux's MAXSYMLINKS).
+const maxOutputSymlinks = 40
+
+// openOutputParent walks from the filesystem root one component at a time, as systemd's chase() does
+// (src/basic/chase.c, CHASE_SAFE). O_NOFOLLOW closes both the ancestor-symlink and parent-swap races, while the
+// returned descriptor pins the verified directory for creation and publish. The only links it follows are system
+// links (systemLinkTarget, e.g. macOS's /tmp, /var and /etc), whose targets are walked the same way.
 func openOutputParent(outputPath string) (int, error) {
-	parent := filepath.Dir(outputPath)
 	current, err := unix.Open(string(filepath.Separator), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return -1, err
+		return -1, fmt.Errorf("opening /: %w", err)
 	}
-	components := strings.Split(strings.TrimPrefix(parent, string(filepath.Separator)), string(filepath.Separator))
-	for _, component := range components {
-		if component == "" {
+	currentPath, links := string(filepath.Separator), 0
+	todo := strings.Split(filepath.Dir(outputPath), string(filepath.Separator))
+	for len(todo) > 0 {
+		component := todo[0]
+		todo = todo[1:]
+		if component == "" || component == "." {
 			continue
 		}
+		componentPath := filepath.Join(currentPath, component)
 		next, openErr := unix.Openat(current, component, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
-		closeErr := unix.Close(current)
-		if openErr != nil {
-			return -1, errors.Join(openErr, closeErr)
+		if openErr == nil {
+			if closeErr := unix.Close(current); closeErr != nil {
+				return -1, errors.Join(fmt.Errorf("closing %s: %w", currentPath, closeErr), unix.Close(next))
+			}
+			current, currentPath = next, componentPath
+			continue
 		}
-		if closeErr != nil {
-			return -1, errors.Join(closeErr, unix.Close(next))
+		target, linkErr := systemLinkTarget(current, component, componentPath, openErr)
+		if linkErr == nil && links >= maxOutputSymlinks {
+			linkErr = fmt.Errorf("%s: too many levels of symbolic links", componentPath)
 		}
-		current = next
+		if linkErr != nil {
+			return -1, errors.Join(linkErr, unix.Close(current))
+		}
+		links++
+		if filepath.IsAbs(target) {
+			root, rootErr := unix.Open(string(filepath.Separator), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+			if rootErr != nil {
+				return -1, errors.Join(fmt.Errorf("opening /: %w", rootErr), unix.Close(current))
+			}
+			if closeErr := unix.Close(current); closeErr != nil {
+				return -1, errors.Join(fmt.Errorf("closing %s: %w", currentPath, closeErr), unix.Close(root))
+			}
+			current, currentPath = root, string(filepath.Separator)
+		}
+		todo = append(strings.Split(target, string(filepath.Separator)), todo...)
 	}
 	return current, nil
+}
+
+// systemLinkTarget returns the target of the link name in dirFD when only root could have made it and only root can
+// replace it: the link and its folder are owned by root and the folder is not writable by group or others. Any other
+// link (one an ordinary user could create or swap) is refused; a name that is not a link returns openErr.
+func systemLinkTarget(dirFD int, name, path string, openErr error) (string, error) {
+	var link unix.Stat_t
+	if err := unix.Fstatat(dirFD, name, &link, unix.AT_SYMLINK_NOFOLLOW); err != nil || link.Mode&unix.S_IFMT != unix.S_IFLNK {
+		if errors.Is(openErr, unix.ENOTDIR) {
+			return "", fmt.Errorf("%s is not a folder", path)
+		}
+		return "", fmt.Errorf("%s: %w", path, openErr)
+	}
+	var folder unix.Stat_t
+	if err := unix.Fstat(dirFD, &folder); err != nil {
+		return "", fmt.Errorf("checking the folder of %s: %w", path, err)
+	}
+	target, err := readlinkAt(dirFD, name)
+	if err != nil {
+		return "", fmt.Errorf("reading the symbolic link %s: %w", path, err)
+	}
+	if link.Uid != 0 || folder.Uid != 0 || folder.Mode&(unix.S_IWGRP|unix.S_IWOTH) != 0 || target == "" {
+		return "", fmt.Errorf("%s is a symbolic link (to %s) that an ordinary user could create or replace; use the folder it points to", path, target)
+	}
+	return target, nil
+}
+
+func readlinkAt(dirFD int, name string) (string, error) {
+	buffer := make([]byte, unix.PathMax)
+	n, err := unix.Readlinkat(dirFD, name, buffer)
+	if err != nil {
+		return "", err
+	}
+	if n >= len(buffer) {
+		return "", unix.ENAMETOOLONG
+	}
+	return string(buffer[:n]), nil
 }
 
 func (b *Builder) writeAtomic(ctx context.Context, outputPath string, body []byte) (err error) {
 	parentFD, err := openOutputParent(outputPath)
 	if err != nil {
-		return &Error{Code: ErrorInvalidOutput, Operation: "create support bundle output", Cause: err}
+		return outputError(ErrorInvalidOutput, "create support bundle output", err.Error(), err)
 	}
 	defer func() { err = retainCleanup(err, unix.Close(parentFD)) }()
 

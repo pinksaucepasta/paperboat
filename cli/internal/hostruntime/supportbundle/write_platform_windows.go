@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"os"
 	"path/filepath"
@@ -20,7 +21,7 @@ import (
 func validatePlatformOutputPath(outputPath string) (err error) {
 	parent, err := openWindowsOutputParent(outputPath)
 	if err != nil {
-		return &Error{Code: ErrorInvalidOutput, Operation: "write support bundle", Cause: err}
+		return outputError(ErrorInvalidOutput, "write support bundle", windowsParentDetail(outputPath, err), err)
 	}
 	defer func() { err = retainCleanup(err, windows.CloseHandle(parent)) }()
 
@@ -29,17 +30,17 @@ func validatePlatformOutputPath(outputPath string) (err error) {
 		if windowsObjectMissing(err) {
 			return nil
 		}
-		return &Error{Code: ErrorInvalidOutput, Operation: "write support bundle", Cause: err}
+		return outputError(ErrorInvalidOutput, "write support bundle", fmt.Sprintf("%s: %v", outputPath, err), err)
 	}
 	defer func() { err = retainCleanup(err, windows.CloseHandle(handle)) }()
 	var information windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(handle, &information); err != nil {
-		return &Error{Code: ErrorInvalidOutput, Operation: "write support bundle", Cause: err}
+		return outputError(ErrorInvalidOutput, "write support bundle", fmt.Sprintf("%s: %v", outputPath, err), err)
 	}
 	if information.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		return &Error{Code: ErrorOutputSymlink, Operation: "write support bundle"}
+		return outputError(ErrorOutputSymlink, "write support bundle", outputPath+" is a link (reparse point); name a new file", nil)
 	}
-	return &Error{Code: ErrorOutputExists, Operation: "write support bundle"}
+	return outputError(ErrorOutputExists, "write support bundle", outputPath+" already exists; name a new file", nil)
 }
 
 // openWindowsOutputParent opens the final parent without delete sharing, which
@@ -98,7 +99,7 @@ func (b *Builder) writeAtomic(ctx context.Context, outputPath string, body []byt
 	}
 	parent, err := openWindowsOutputParent(outputPath)
 	if err != nil {
-		return &Error{Code: ErrorInvalidOutput, Operation: "create support bundle output", Cause: err}
+		return outputError(ErrorInvalidOutput, "create support bundle output", windowsParentDetail(outputPath, err), err)
 	}
 	defer func() { err = retainCleanup(err, windows.CloseHandle(parent)) }()
 
@@ -242,4 +243,9 @@ func windowsObjectMissing(err error) bool {
 
 func windowsObjectExists(err error) bool {
 	return err == windows.STATUS_OBJECT_NAME_COLLISION || errors.Is(err, os.ErrExist) || errors.Is(err, windows.ERROR_ALREADY_EXISTS) || errors.Is(err, windows.ERROR_FILE_EXISTS)
+}
+
+// windowsParentDetail names the bundle's folder and why it cannot be used.
+func windowsParentDetail(outputPath string, err error) string {
+	return fmt.Sprintf("the folder %s cannot hold the bundle (it must exist and no folder on the path may be a link): %v", filepath.Dir(outputPath), err)
 }

@@ -8,7 +8,7 @@ import (
 )
 
 // TestMain puts the install lock in a file of this test binary's own: no test here needs root for /run or, on
-// Windows, an elevated process for the Global object (installlock's own tests cover that).
+// Windows, an administrator for the protected pipe (installlock's own tests cover that).
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "pb-install-lock-")
 	if err != nil {

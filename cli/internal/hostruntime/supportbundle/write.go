@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"sort"
@@ -166,10 +167,11 @@ func canonicalDocumentItem(item bundleItem) ([]byte, error) {
 
 // ValidateOutputPath verifies that outputPath is an absolute, clean, new
 // regular-file destination under an existing directory tree containing no
-// symbolic links or platform reparse points.
+// symbolic links or platform reparse points, except Unix system links only root
+// can make or replace (macOS's /tmp, /var, /etc; systemLinkTarget).
 func ValidateOutputPath(outputPath string) error {
 	if outputPath == "" || len(outputPath) > 4096 || !filepath.IsAbs(outputPath) || unsafeOutputPathCharacters(outputPath) || filepath.Clean(outputPath) != outputPath || filepath.Base(outputPath) == "." {
-		return &Error{Code: ErrorInvalidOutput, Operation: "write support bundle"}
+		return outputError(ErrorInvalidOutput, "write support bundle", fmt.Sprintf("the bundle path %q must be an absolute, clean file path", outputPath), nil)
 	}
 	return validatePlatformOutputPath(outputPath)
 }

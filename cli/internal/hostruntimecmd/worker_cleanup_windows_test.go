@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestWindowsWorkerOwnedOutputCancellationAndConcurrentReap(t *testing.T) {
@@ -148,6 +150,9 @@ func causeTexts(err error) []string {
 func TestWindowsWorkerSurvivesTheCancellationOfItsStartContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	command := windowsWorkerCommand(ctx, os.Args[0], "-test.run=^TestWindowsWorkerOutputHelper$")
+	if command.SysProcAttr == nil || !command.SysProcAttr.HideWindow || command.SysProcAttr.CreationFlags&windows.CREATE_NO_WINDOW == 0 {
+		t.Fatal("the worker command does not hide its console window")
+	}
 	command.Env = append(os.Environ(), "PAPERBOAT_WORKER_OUTPUT_HELPER=1")
 	control, err := command.StdinPipe()
 	if err != nil {
