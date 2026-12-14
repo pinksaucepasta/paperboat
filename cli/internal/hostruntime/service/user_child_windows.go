@@ -59,6 +59,7 @@ type UserChild struct {
 	pid       uint32
 	done      chan struct{}
 	ready     chan struct{}
+	sessions  chan struct{} // the child's "sessions" requests (buffered 1: repeats while one waits are dropped)
 	readyOnce sync.Once
 	code      uint32
 	waitErr   error
@@ -365,7 +366,7 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 		return nil, errors.Join(err, cleanFailedEnrolledLaunch(info, job))
 	}
 	_ = windows.Close(info.Thread)
-	child := &UserChild{process: info.Process, job: job, pid: info.ProcessId, done: make(chan struct{}), ready: make(chan struct{}), pipe: pipe}
+	child := &UserChild{process: info.Process, job: job, pid: info.ProcessId, done: make(chan struct{}), ready: make(chan struct{}), sessions: make(chan struct{}, 1), pipe: pipe}
 	if spec.Breakaway {
 		// shortcut: a broken-away child (sessions) outlives paperboatd, so its loaded profile (S4U case) is never
 		// unloaded by paperboatd: one profile reference per sessions start, released when paperboatd exits. Upgrade
@@ -413,7 +414,8 @@ func readAllLimited(reader io.Reader, limit int) ([]byte, error) {
 	return data, err
 }
 
-// readSupervisor closes Ready on the child's "ready" line. The pipe stays open until Stop or Release.
+// readSupervisor closes Ready on the child's "ready" line and passes its "sessions" requests to Sessions. Lines are
+// at most 64 bytes; a longer one ends the reading. The pipe stays open until Stop or Release.
 func (c *UserChild) readSupervisor() {
 	c.mu.Lock()
 	pipe := c.pipe
@@ -422,14 +424,17 @@ func (c *UserChild) readSupervisor() {
 		return
 	}
 	// closePipe's Close cancels a pending Read (os.ErrClosed), so this goroutine never blocks it.
-	reader := bufio.NewReader(io.LimitReader(pipe, 4096))
-	for {
-		line, err := reader.ReadString('\n')
-		if strings.TrimSpace(line) == "ready" {
+	scanner := bufio.NewScanner(pipe)
+	scanner.Buffer(make([]byte, 64), 64)
+	for scanner.Scan() {
+		switch strings.TrimSpace(scanner.Text()) {
+		case "ready":
 			c.readyOnce.Do(func() { close(c.ready) })
-		}
-		if err != nil {
-			return
+		case "sessions":
+			select {
+			case c.sessions <- struct{}{}:
+			default:
+			}
 		}
 	}
 }
@@ -473,6 +478,9 @@ func (c *UserChild) PID() uint32 { return c.pid }
 
 // Ready is closed once the child wrote "ready" on the supervisor pipe (never for a child without one).
 func (c *UserChild) Ready() <-chan struct{} { return c.ready }
+
+// Sessions delivers the host child's requests to start the sessions process.
+func (c *UserChild) Sessions() <-chan struct{} { return c.sessions }
 
 // Done is closed when the child exited.
 func (c *UserChild) Done() <-chan struct{} { return c.done }

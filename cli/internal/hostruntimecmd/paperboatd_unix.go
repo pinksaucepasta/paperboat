@@ -313,13 +313,15 @@ type unixHost struct {
 	command  *exec.Cmd
 	channel  *net.UnixConn
 	ready    chan struct{}
+	sessions chan struct{} // the child's "sessions" requests (buffered 1: repeats while one waits are dropped)
 	done     chan struct{}
 	exitCode int
 	stopOnce sync.Once
 }
 
-func (h *unixHost) Ready() <-chan struct{} { return h.ready }
-func (h *unixHost) Done() <-chan struct{}  { return h.done }
+func (h *unixHost) Ready() <-chan struct{}    { return h.ready }
+func (h *unixHost) Sessions() <-chan struct{} { return h.sessions }
+func (h *unixHost) Done() <-chan struct{}     { return h.done }
 func (h *unixHost) ExitCode() int {
 	select {
 	case <-h.done:
@@ -397,7 +399,7 @@ func (p *unixPlatform) StartHost(ctx context.Context, record statedir.Install, e
 		parent.Close()
 		return nil, err
 	}
-	host := &unixHost{command: command, channel: parent, ready: make(chan struct{}), done: make(chan struct{})}
+	host := &unixHost{command: command, channel: parent, ready: make(chan struct{}), sessions: make(chan struct{}, 1), done: make(chan struct{})}
 	go func() {
 		defer safego.Report()
 		p.readChannel(host)
@@ -423,7 +425,8 @@ func exitStatus(err error) int {
 	}
 }
 
-// readChannel reads the host child's pipe until it closes: the line "ready" closes host.ready.
+// readChannel reads the host child's pipe until it closes: the line "ready" closes host.ready, "sessions" asks
+// for the sessions process.
 func (p *unixPlatform) readChannel(host *unixHost) {
 	buffer := make([]byte, 64)
 	var line []byte
@@ -432,11 +435,17 @@ func (p *unixPlatform) readChannel(host *unixHost) {
 		for _, b := range buffer[:n] {
 			switch {
 			case b == '\n':
-				if string(line) == "ready" {
+				switch string(line) {
+				case "ready":
 					select {
 					case <-host.ready:
 					default:
 						close(host.ready)
+					}
+				case "sessions":
+					select {
+					case host.sessions <- struct{}{}:
+					default:
 					}
 				}
 				line = line[:0]

@@ -226,8 +226,10 @@ func runHostChild(command *cobra.Command) error {
 		hostChildEndpoint.socket, hostChildEndpoint.token = "", nil
 		hostChildEndpoint.Unlock()
 	}()
-	// The host child starts its own version's sessions owner when it is missing (a crash); paperboatd starts it too.
-	hostruntime.StartSessionsOwner = func(ctx context.Context) error { return startSessionsDetached(ctx, executable) }
+	// A missing sessions owner (a crash, or paperboatd's start still coming up) is asked of paperboatd on the
+	// supervisor pipe ("sessions", contract A1): it starts it as at boot (StartSessions), so every start logs to the
+	// same place (Windows: root\logs\sessions.log; the host child cannot open root\logs).
+	hostruntime.StartSessionsOwner = func(context.Context) error { return requestSessions(pipe) }
 	// An enrollment credential comes only on stdin from paperboatd (contract A4), never in the environment or a file.
 	offered := readEnrollmentCredential(command.InOrStdin(), enrollmentReadLimit)
 	// Both parts that need an enrolled machine wait here; the one-shot credential is used once, by the first.
@@ -304,6 +306,16 @@ func hostChildReady(ctx context.Context, offered hostEnrollment, listening, enro
 		return nil
 	}
 	return enrolled(ctx)
+}
+
+// requestSessions asks paperboatd to start the sessions process. *os.File serializes this write with the "ready"
+// line. Run by hand there is no paperboatd to ask.
+func requestSessions(pipe *os.File) error {
+	if pipe == nil {
+		return errors.New("no Paperboat service to start the sessions process: run `pb daemon __sessions`, or start the host child through the service")
+	}
+	_, err := io.WriteString(pipe, "sessions\n")
+	return err
 }
 
 // errSupervisorGone ends the host child when paperboatd closed its end of the supervisor pipe.

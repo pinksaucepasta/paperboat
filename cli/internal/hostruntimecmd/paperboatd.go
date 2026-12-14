@@ -184,6 +184,7 @@ func (d *paperboatd) mayStartLocked() bool { return !d.retired && d.held == 0 &&
 // (pipe closed, then terminated after hostStopLimit) when ctx ends.
 func (d *paperboatd) superviseHost(ctx context.Context) {
 	backoff := d.backoffMin
+	var sessionsStarted time.Time
 	for ctx.Err() == nil {
 		d.mu.Lock()
 		if !d.mayStartLocked() {
@@ -227,6 +228,14 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 					d.mu.Unlock()
 					ready = nil
 					warn.Stop()
+				case <-host.Sessions():
+					// At most one a second: a host child that keeps asking cannot make paperboatd start a process each time.
+					if d.now().Sub(sessionsStarted) >= time.Second {
+						sessionsStarted = d.now()
+						if err := d.platform.StartSessions(ctx, d.current()); err != nil {
+							fmt.Fprintln(d.stderr, "paperboatd: starting the sessions child the host child asked for failed:", err)
+						}
+					}
 				case <-warn.C:
 					fmt.Fprintf(d.stderr, "paperboatd: the host child is running but has not reported ready after %s\n", d.readyWarnAfter)
 				case <-host.Done():

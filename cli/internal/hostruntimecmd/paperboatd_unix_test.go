@@ -247,6 +247,32 @@ func TestHostPipeCarriesReady(t *testing.T) {
 	}
 }
 
+// The host child's "sessions" line reaches Sessions, so paperboatd starts the sessions process for it.
+func TestHostPipeCarriesTheSessionsRequest(t *testing.T) {
+	parent, child, err := hostservice.NewChannel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parent.Close()
+	childConn, err := net.FileConn(child)
+	child.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer childConn.Close()
+	platform := &unixPlatform{stderr: io.Discard}
+	host := &unixHost{channel: parent, ready: make(chan struct{}), sessions: make(chan struct{}, 1), done: make(chan struct{})}
+	go platform.readChannel(host)
+	if _, err := childConn.Write([]byte("sessions\n")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-host.Sessions():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the sessions request was not delivered")
+	}
+}
+
 // OpKeepAwake reaches the absorbed applier: keep_awake on, allow_sleep off; user mode answers unavailable.
 func TestKeepAwakeOpDrivesTheApplier(t *testing.T) {
 	rootStateForTest(t)
