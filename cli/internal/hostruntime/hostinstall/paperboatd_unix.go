@@ -441,6 +441,22 @@ func (h unixHost) unitText() []byte {
 
 func (h unixHost) launchdTarget() string { return "system/" + service.PaperboatdLaunchdLabel }
 
+// waitLaunchdJobGone polls until launchctl print no longer finds paperboatd's job, at most launchdJobGoneLimit; a job
+// still there after that is left to bootstrap, which then reports launchd's refusal.
+func (h unixHost) waitLaunchdJobGone(ctx context.Context) {
+	deadline := time.Now().Add(launchdJobGoneLimit)
+	for h.run(ctx, "/bin/launchctl", "print", h.launchdTarget()) == nil && time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// launchdJobGoneLimit covers launchd's SIGTERM-to-SIGKILL wait (ExitTimeOut, 20 s by default) for the old paperboatd.
+const launchdJobGoneLimit = 30 * time.Second
+
 // startUnit (re)starts the unit on the unit file now in place. keepDisabled leaves an owner's disable in place: the
 // unit runs now but does not start at boot (systemd restarts a disabled unit; launchd refuses to bootstrap a disabled
 // job, so it is enabled for the bootstrap and disabled again, which keeps the loaded job running).
@@ -451,7 +467,11 @@ func (h unixHost) startUnit(ctx context.Context, keepDisabled bool) error {
 		_ = statedir.WriteRootFile(h.restarting, nil)
 	}
 	if h.platform == "darwin" {
-		_ = h.run(ctx, "/bin/launchctl", "bootout", h.launchdTarget()) // not loaded on a first install
+		// Not loaded on a first install. bootout returns before launchd has removed the job, and a bootstrap while
+		// it is still there fails (exit status 5): wait for it like service.LaunchdController.bootoutService does.
+		if h.run(ctx, "/bin/launchctl", "bootout", h.launchdTarget()) == nil {
+			h.waitLaunchdJobGone(ctx)
+		}
 		if err := h.run(ctx, "/bin/launchctl", "enable", h.launchdTarget()); err != nil {
 			return err
 		}

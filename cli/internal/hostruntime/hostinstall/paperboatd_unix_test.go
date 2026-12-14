@@ -77,6 +77,9 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 			return statedir.DecodeInstall(data)
 		},
 		run: func(_ context.Context, name string, args ...string) error {
+			if name == "/bin/launchctl" && len(args) > 0 && args[0] == "print" {
+				return errors.New("exit status 113") // the job is gone once bootout returns
+			}
 			commands = append(commands, strings.Join(append([]string{name}, args...), " "))
 			return nil
 		},
@@ -289,6 +292,35 @@ func TestDarwinInstallBootstrapsTheLaunchDaemon(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(h.unitPath); !strings.Contains(string(data), "<key>AbandonProcessGroup</key>") {
 		t.Fatalf("plist: %s", data)
+	}
+}
+
+// L15 (macOS device run, also on main): pb install over a running machine failed with "starting the Paperboat
+// service: exit status 5": bootstrap ran while launchd was still removing the job bootout had just stopped. startUnit
+// now waits until launchctl print no longer finds the job before it bootstraps.
+func TestDarwinInstallBootstrapsOnlyOnceTheOldJobIsGone(t *testing.T) {
+	h, commands := testHost(t, "darwin")
+	present := 3
+	h.run = func(_ context.Context, name string, args ...string) error {
+		line := strings.Join(append([]string{name}, args...), " ")
+		if args[0] == "print" {
+			if present > 0 {
+				present--
+				return nil
+			}
+			return errors.New("exit status 113")
+		}
+		if args[0] == "bootstrap" && present > 0 {
+			t.Errorf("bootstrap while the old job is still loaded")
+		}
+		*commands = append(*commands, line)
+		return nil
+	}
+	if err := h.startUnit(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if present != 0 || len(*commands) != 3 {
+		t.Fatalf("print polls left %d, commands %q", present, *commands)
 	}
 }
 
