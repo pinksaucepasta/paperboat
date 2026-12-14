@@ -22,6 +22,53 @@ $testName = 'TestNativeS4ULaunchWithoutOwnerSession'
 $prepareName = 'TestNativeS4UPrepareOwner'
 $sessionsName = 'TestNativeStartSessionsRunsAsTheUser'
 
+function Write-ProfileDiagnostics($sid, $regUnloadOut, $removeError) {
+    Write-Host "S4U-DIAG === profile diagnostics for $user $sid root=$root ==="
+    try {
+        Write-Host "S4U-DIAG Win32_UserProfile:"
+        @(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid) | Format-List * | Out-String | Write-Host
+    } catch { Write-Host "S4U-DIAG Win32_UserProfile query failed: $_" }
+    try {
+        Write-Host "S4U-DIAG all Win32_UserProfile SID/Loaded/Status/LocalPath:"
+        Get-CimInstance Win32_UserProfile | Select-Object SID, Loaded, Status, LocalPath | Format-Table -AutoSize | Out-String | Write-Host
+    } catch { Write-Host "S4U-DIAG all profiles query failed: $_" }
+    try {
+        Write-Host "S4U-DIAG reg.exe query HKU:"
+        (& reg.exe query HKU 2>&1 | Out-String).Trim() | Write-Host
+        Write-Host "S4U-DIAG reg query exit=$LASTEXITCODE"
+    } catch { Write-Host "S4U-DIAG reg query HKU failed: $_" }
+    try {
+        Write-Host "S4U-DIAG reg query ProfileList\$sid :"
+        (& reg.exe query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" 2>&1 | Out-String).Trim() | Write-Host
+    } catch { Write-Host "S4U-DIAG ProfileList query failed: $_" }
+    Write-Host "S4U-DIAG last reg unload output: $regUnloadOut"
+    Write-Host "S4U-DIAG last Remove-CimInstance error: $removeError"
+    try {
+        Write-Host "S4U-DIAG processes under $root or owned by ${user}:"
+        $found = $false
+        foreach ($proc in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
+            $underRoot = ($proc.ExecutablePath -like "$root*") -or ($proc.CommandLine -like "*$root*")
+            $ownerText = ''
+            $isUser = $false
+            try {
+                $owner = $proc | Invoke-CimMethod -MethodName GetOwner -ErrorAction Stop
+                $ownerText = "$($owner.Domain)\$($owner.User)"
+                $isUser = ($owner.User -eq $user)
+            } catch { $ownerText = "<GetOwner failed: $_>" }
+            if ($underRoot -or $isUser) {
+                $found = $true
+                Write-Host ("S4U-DIAG proc pid={0} ppid={1} session={2} name={3} owner={4} exe={5} cmd={6}" -f $proc.ProcessId, $proc.ParentProcessId, $proc.SessionId, $proc.Name, $ownerText, $proc.ExecutablePath, $proc.CommandLine)
+            }
+        }
+        if (-not $found) { Write-Host "S4U-DIAG no process under $root and none owned by $user" }
+    } catch { Write-Host "S4U-DIAG process scan failed: $_" }
+    try {
+        Write-Host "S4U-DIAG remaining PaperboatS4U tasks:"
+        @(Get-ScheduledTask -TaskName 'PaperboatS4U*' -ErrorAction SilentlyContinue) | Format-List TaskName, State | Out-String | Write-Host
+    } catch { Write-Host "S4U-DIAG task query failed: $_" }
+    Write-Host "S4U-DIAG === end profile diagnostics ==="
+}
+
 function Remove-Qualification {
     Get-ScheduledTask -TaskName 'PaperboatS4U*' -ErrorAction SilentlyContinue | ForEach-Object {
         Stop-ScheduledTask -InputObject $_ -ErrorAction SilentlyContinue
@@ -30,6 +77,27 @@ function Remove-Qualification {
     $account = Get-LocalUser -Name $user -ErrorAction SilentlyContinue
     if ($account) {
         $sid = $account.SID.Value
+        # Stop anything still running from the qualification root (or as the throwaway user: its conhost/cmd):
+        # such a process holds the loaded profile's registry keys open and blocks the unload below.
+        try {
+            $stoppedAny = $false
+            foreach ($proc in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
+                $underRoot = ($proc.ExecutablePath -like "$root*") -or ($proc.CommandLine -like "*$root*")
+                $isUser = $false
+                if (-not $underRoot) {
+                    try {
+                        $owner = $proc | Invoke-CimMethod -MethodName GetOwner -ErrorAction Stop
+                        $isUser = ($owner.User -eq $user)
+                    } catch { }
+                }
+                if ($underRoot -or $isUser) {
+                    Write-Host "S4U cleanup stopping lingering process pid=$($proc.ProcessId) ppid=$($proc.ParentProcessId) name=$($proc.Name) exe=$($proc.ExecutablePath) cmd=$($proc.CommandLine)"
+                    Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+                    $stoppedAny = $true
+                }
+            }
+            if ($stoppedAny) { Start-Sleep -Seconds 2 }
+        } catch { Write-Host "S4U cleanup lingering-process stop failed: $_" }
         for ($try = 0; $try -lt 10; $try++) {
             $profiles = @(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid)
             if (-not $profiles) { break }
@@ -37,14 +105,56 @@ function Remove-Qualification {
             Start-Sleep -Seconds 2
         }
         Remove-LocalUser -Name $user
+        # One reg unload attempt as LocalSystem (the cleanup token's reg unload gets access denied on a
+        # profile the profile service still counts as loaded; SYSTEM is the only other caller available).
+        try {
+            New-Item -ItemType Directory -Path $root -Force | Out-Null
+            $sysOut = "$root\regunload-sys.out"
+            $sysDone = "$root\regunload-sys.done"
+            $sysCmd = "$root\regunload-sys.cmd"
+            @(
+                '@echo off',
+                "reg.exe unload HKU\$sid > `"$sysOut`" 2>&1",
+                "echo SID_EXIT=%ERRORLEVEL% >> `"$sysOut`"",
+                "reg.exe unload HKU\${sid}_Classes >> `"$sysOut`" 2>&1",
+                "echo CLASSES_EXIT=%ERRORLEVEL% >> `"$sysOut`"",
+                "echo done > `"$sysDone`""
+            ) | Set-Content -Path $sysCmd -Encoding ascii
+            $sysAction = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$sysCmd`""
+            $sysPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+            $sysSettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+            $sysTask = "${taskName}Unload"
+            Register-ScheduledTask -TaskName $sysTask -Action $sysAction -Principal $sysPrincipal -Settings $sysSettings -Force | Out-Null
+            try {
+                Start-ScheduledTask -TaskName $sysTask
+                $sysDeadline = (Get-Date).AddSeconds(90)
+                while (-not (Test-Path $sysDone) -and (Get-Date) -lt $sysDeadline) { Start-Sleep -Seconds 2 }
+            } finally {
+                Unregister-ScheduledTask -TaskName $sysTask -Confirm:$false -ErrorAction SilentlyContinue
+            }
+            Write-Host "S4U cleanup SYSTEM reg unload output:"
+            $sysText = Get-Content $sysOut -Raw -ErrorAction SilentlyContinue
+            if ($sysText) { Write-Host $sysText }
+        } catch { Write-Host "S4U cleanup SYSTEM reg unload failed: $_" }
         # A broken-away sessions process keeps its loaded profile referenced until the system unloads it after the test process ends.
+        $diagRegUnload = ''
+        $diagRemoveError = ''
         for ($try = 0; $try -lt 30 -and (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid); $try++) {
-            reg.exe unload "HKU\$sid" 2>$null | Out-Null
-            reg.exe unload "HKU\${sid}_Classes" 2>$null | Out-Null
-            Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | Remove-CimInstance -ErrorAction SilentlyContinue
+            $diagRegUnload = "try=$try HKU\$sid : " + ((& reg.exe unload "HKU\$sid" 2>&1 | Out-String).Trim()) + " exit=$LASTEXITCODE"
+            $diagRegUnload += " | HKU\${sid}_Classes : " + ((& reg.exe unload "HKU\${sid}_Classes" 2>&1 | Out-String).Trim()) + " exit=$LASTEXITCODE"
+            $remaining = @(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid)
+            if ($try -eq 29) {
+                try { $remaining | Remove-CimInstance -ErrorAction Stop }
+                catch { $diagRemoveError = "try=$try type=$($_.Exception.GetType().FullName) hresult=$($_.Exception.HResult) message=$($_.Exception.Message) detail=$_" }
+            } else {
+                $remaining | Remove-CimInstance -ErrorAction SilentlyContinue
+            }
             Start-Sleep -Seconds 2
         }
-        if (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid) { throw "profile of throwaway user $user was not removed" }
+        if (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid) {
+            Write-ProfileDiagnostics $sid $diagRegUnload $diagRemoveError
+            throw "profile of throwaway user $user was not removed"
+        }
     }
     for ($try = 0; $try -lt 10 -and (Test-Path $root); $try++) {
         Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
