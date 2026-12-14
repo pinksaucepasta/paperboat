@@ -175,3 +175,22 @@ func TestCleanUserHomeRemovesTheBrowserTrust(t *testing.T) {
 		t.Fatalf("CleanUserHome = %v after %d trust cleanups", err, calls)
 	}
 }
+
+// The login user's own cleanup removes pb's unused managed SSH lock files (root's uninstall leaves the home alone).
+func TestCleanUserHomeRemovesTheManagedSSHLocks(t *testing.T) {
+	home := shorttemp.Dir(t)
+	t.Setenv("HOME", home)
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(home, ".ssh", ".paperboat-config.lock")
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := CleanUserHome(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(lock); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the managed SSH lock is still there: %v", err)
+	}
+}

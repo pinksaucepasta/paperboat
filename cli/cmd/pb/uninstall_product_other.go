@@ -12,7 +12,16 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// productEUID is os.Geteuid; tests replace it.
+var productEUID = os.Geteuid
+
 func removePlatformProductInstallation(ctx context.Context, _ *cobra.Command, _ []string, _ io.Writer) (string, error) {
+	if productEUID() == 0 {
+		// Root never deletes by path in a home (rootFixedPathsOnly): sudo keeps the login user's HOME, whose .ssh root
+		// does not own, so this step failed every `sudo pb uninstall` on macOS. hostinstall.CleanUserHome, run as the
+		// login user, removes the locks.
+		return "", nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err

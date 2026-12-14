@@ -59,6 +59,11 @@ func CleanUserHome() error {
 	if err := errors.Join(managedssh.UninstallManagedIdentityPublicKey(home, uint32(euid)), managedssh.UninstallManagedCertificates(home, uint32(euid))); err != nil {
 		result = errors.Join(result, fmt.Errorf("SSH identity: %w", err))
 	}
+	locksCtx, cancelLocks := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelLocks()
+	if err := managedssh.CleanupUnusedLocks(locksCtx, home, uint32(euid)); err != nil {
+		result = errors.Join(result, fmt.Errorf("SSH lock files: %w", err))
+	}
 	// Bounded below cleanHomeAsLoginUser's 30 s for this process; each NSS write needs 10 s of it (nssWriteBudget).
 	trustCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
