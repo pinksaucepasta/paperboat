@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 )
 
@@ -132,7 +133,11 @@ func TestSupervisorPipeCarriesReadyWhileTheChildReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child := &UserChild{pipe: server, ready: make(chan struct{})}
+	pipe, err := winio.NewOpenFile(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := &UserChild{pipe: pipe, ready: make(chan struct{})}
 	go child.readSupervisor()
 	end := os.NewFile(uintptr(childHandle), "supervisor-child") // as daemoncmd supervisorPipe takes it
 	read := make(chan error, 1)

@@ -170,7 +170,7 @@ func TestCovR3Win09NewSupervisorPipeConnectsAndRoundTrips(t *testing.T) {
 	if !covR3win09RunningAsSystem() {
 		t.Skip("needs a SYSTEM test process: newSupervisorPipe opens the pipe's client end by name under a SYSTEM-only DACL, which only paperboatd running as LocalSystem can do")
 	}
-	server, child, err := newSupervisorPipe()
+	server, child, err := newSupervisorPipe(supervisorPipeSDDL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestCovR3Win09NewSupervisorPipeConnectsAndRoundTrips(t *testing.T) {
 	}
 	// While the first pipe is open, a second must succeed (FILE_FLAG_FIRST_PIPE_INSTANCE
 	// refuses an already-taken random name) with distinct handles and payload.
-	server2, child2, err := newSupervisorPipe()
+	server2, child2, err := newSupervisorPipe(supervisorPipeSDDL)
 	if err != nil {
 		t.Fatalf("second newSupervisorPipe: %v", err)
 	}

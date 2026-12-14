@@ -60,8 +60,10 @@ func TestClaimsOfMachinesThatCameAndWentDoNotFillTheCap(t *testing.T) {
 		}
 		// Another user acquiring meanwhile never gets an address still active or held for uid 1001.
 		mine := map[string]bool{}
-		for _, address := range book.addresses("1001") {
-			mine[address] = true
+		for name, value := range book.Claims {
+			if key, ok := parseClaimKey(name); ok && key.UID == "1001" {
+				mine[value.IP] = true
+			}
 		}
 		got, err := book.assign(claimKey{UID: "1002", Account: "acct_b", Machine: machine}, netip.MustParseAddr("127.100.1.2"), at)
 		if err != nil || mine[got] {
