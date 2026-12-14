@@ -39,6 +39,8 @@ function Remove-Qualification {
         Remove-LocalUser -Name $user
         # A broken-away sessions process keeps its loaded profile referenced until the system unloads it after the test process ends.
         for ($try = 0; $try -lt 30 -and (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid); $try++) {
+            reg.exe unload "HKU\$sid" 2>$null | Out-Null
+            reg.exe unload "HKU\${sid}_Classes" 2>$null | Out-Null
             Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | Remove-CimInstance -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 2
         }
