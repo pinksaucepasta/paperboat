@@ -9,6 +9,8 @@ import (
 	"net"
 	"reflect"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
@@ -43,6 +45,9 @@ const (
 type Service struct {
 	config  Config
 	workers sync.WaitGroup
+	// open counts the streams being admitted or served; quiescing refuses new ones (Quiesce).
+	open      atomic.Int64
+	quiescing atomic.Bool
 }
 
 func New(config Config) (*Service, error) {
@@ -78,11 +83,16 @@ func (s *Service) Serve(ctx context.Context, session *native.Session) error {
 			return ctx.Err()
 		}
 		s.workers.Add(1)
+		s.open.Add(1) // before the quiescing check in authorize: Quiesce then waits for this stream or it is refused
 		go func() {
 			defer safego.Report()
 			defer s.workers.Done()
+			defer s.open.Add(-1)
 			var authorizationResource string
 			admitted, header, err := session.Admit(ctx, connection, func(authorizeCtx context.Context, value streamauth.Header) (string, error) {
+				if s.quiescing.Load() {
+					return "", &native.AdmissionRefusal{Code: native.AdmissionUnavailable, Err: errQuiescing}
+				}
 				var authorizeErr error
 				authorizationResource, authorizeErr = s.config.Authorize(authorizeCtx, value)
 				return authorizationResource, authorizeErr
@@ -99,6 +109,35 @@ func (s *Service) Serve(ctx context.Context, session *native.Session) error {
 // maximumAdmissions bounds the streams of one peer session being admitted at once (a served stream no longer counts);
 // QUIC's own incoming-stream credit (peerquic maxInteractiveStreams) bounds how many can wait for this.
 const maximumAdmissions = 512
+
+var errQuiescing = errors.New("this runtime worker is handing over to the next one")
+
+// Quiesce lets a retiring worker exit without cutting a stream (L15): it waits, until ctx ends, for an instant with no
+// stream open, then refuses new ones with AdmissionUnavailable (the client retries those; the host read nothing) and
+// waits for the streams admitted in that instant. Until that instant this worker keeps serving new streams: clients
+// reach the machine through its peer connection until it exits.
+func (s *Service) Quiesce(ctx context.Context) error {
+	if err := s.waitNoneOpen(ctx); err != nil {
+		return err
+	}
+	s.quiescing.Store(true)
+	return s.waitNoneOpen(ctx)
+}
+
+func (s *Service) waitNoneOpen(ctx context.Context) error {
+	ticker := time.NewTicker(quiescePoll)
+	defer ticker.Stop()
+	for s.open.Load() > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+	return nil
+}
+
+const quiescePoll = 20 * time.Millisecond
 
 // Wait joins application handlers after the owning native sessions are closed.
 func (s *Service) Wait() { s.workers.Wait() }

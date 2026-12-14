@@ -703,6 +703,18 @@ func (s *productionNativePeerService) currentIdentityFingerprint() (string, erro
 	return certificate.Fingerprint(), nil
 }
 
+// Quiesce refuses new streams once none is open and waits for the admitted ones (nativesession.Service.Quiesce), so a
+// retiring worker exits without cutting one.
+func (s *productionNativePeerService) Quiesce(ctx context.Context) error {
+	s.mu.Lock()
+	generation := s.current
+	s.mu.Unlock()
+	if generation == nil || generation.apps == nil {
+		return nil
+	}
+	return generation.apps.Quiesce(ctx)
+}
+
 func (s *productionNativePeerService) serveStream(ctx context.Context, header streamauth.Header, stream net.Conn) error {
 	if s.config.dispatch != nil && header.Consumer != "ssh" {
 		var remote net.Conn
