@@ -296,7 +296,18 @@ func daemonDeclarationPath(platform, home, unit string) string {
 		return filepath.Join(string(filepath.Separator), "Library", "LaunchDaemons", service.DaemonLabel+".plist")
 	}
 	if root := updateContainerRoot(home); root != "" {
-		return filepath.Join(root, ".config", "systemd", "user", unit)
+		// Without systemd paperboatd is the detached supervisor pb pair/login started from its own unit.
+		return ContainerSupervisorPath(root, os.Getenv("XDG_STATE_HOME"))
 	}
 	return filepath.Join("/etc/systemd/system", unit)
+}
+
+// ContainerSupervisorPath is the unit the detached supervisor (`pb daemon --foreground`) runs from on a host without
+// systemd: <XDG state, else home/.local/state>/paperboat-container/supervisor.service.
+func ContainerSupervisorPath(home, xdgStateHome string) string {
+	stateBase := filepath.Join(home, ".local", "state")
+	if filepath.IsAbs(xdgStateHome) {
+		stateBase = xdgStateHome
+	}
+	return filepath.Join(filepath.Clean(stateBase), "paperboat-container", "supervisor.service")
 }

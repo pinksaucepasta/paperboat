@@ -9,6 +9,7 @@ import (
 
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 )
 
 // startUserSupervisorDetached runs `pb daemon --foreground` (user mode) as a detached process, on the state root
@@ -74,11 +75,7 @@ func userSupervisorPath(environ func(string) string) (string, error) {
 	if !filepath.IsAbs(home) {
 		return "", errors.New("HOME is not an absolute path")
 	}
-	stateBase := filepath.Join(home, ".local", "state")
-	if base := environ("XDG_STATE_HOME"); filepath.IsAbs(base) {
-		stateBase = base
-	}
-	return filepath.Join(filepath.Clean(stateBase), "paperboat-container", "supervisor.service"), nil
+	return localdaemon.ContainerSupervisorPath(home, environ("XDG_STATE_HOME")), nil
 }
 
 // RemoveUserSupervisor stops and removes the detached user supervisor pb login/pair started on a host without
