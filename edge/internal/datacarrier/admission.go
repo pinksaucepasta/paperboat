@@ -218,8 +218,8 @@ type ExpectedAdmissionRegistry struct {
 	// byIdentity indexes the admitted admissions by carrier identity (sorted by key); rebuilt with
 	// every change, so a carrier's lookup does not scan every admission (audit T2).
 	byIdentity map[Identity][]ExpectedAdmission
-	// superseded holds endpoint admissions a newer attachment of the same machine replaced, until
-	// supersededGrace ends (see superseded.go); supersededByIdentity indexes them like byIdentity.
+	// superseded holds endpoint and runtime admissions a newer attachment of the same machine replaced,
+	// until the drain limit (see superseded.go); supersededByIdentity indexes them like byIdentity.
 	superseded           map[string]ExpectedAdmission
 	supersededByIdentity map[Identity][]ExpectedAdmission
 	changed              chan struct{}
