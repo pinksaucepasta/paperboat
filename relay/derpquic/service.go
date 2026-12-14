@@ -155,6 +155,7 @@ func (s *Server) tryControlService(p *peerConn, msg packet) bool {
 		s.drop(DroppedService)
 		return true
 	}
+	s.noteSendLocked(p) // an admitted control exchange is the connection writing, like a routed packet (dupset.go)
 	if !p.out.push(queued{packet: packet{peer: service.key, data: reply, control: true}, source: p, service: true, lease: lease}) {
 		s.drop(DroppedQueueFull)
 	}
