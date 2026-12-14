@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
@@ -77,7 +76,7 @@ type Page struct {
 
 // List pages the nodes that are not removed by id (after the id `after`, at most limit): healthy when seen within
 // HealthyWithin and not draining.
-func List(ctx context.Context, pool *pgxpool.Pool, after string, limit int) (Page, error) {
+func List(ctx context.Context, pool *db.Pool, after string, limit int) (Page, error) {
 	out := Page{Nodes: []Status{}}
 	if limit < 1 || limit > 100 || len(after) > 128 {
 		return Page{}, ErrInvalidPage

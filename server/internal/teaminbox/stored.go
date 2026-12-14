@@ -84,6 +84,7 @@ func (s *Service) inStoredTeamTx(ctx context.Context, id string, fn func(context
 func (s *Service) StoredRecipients(ctx context.Context, sender, id string) ([]wire.Recipient, error) {
 	var out []wire.Recipient
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
+		out = nil // a replay starts over (InReadOnlySnapshot)
 		r, err := readTx(ctx, tx, id, sender)
 		if err != nil {
 			return err
@@ -285,6 +286,7 @@ const storedMachineAllowed = `EXISTS(SELECT 1 FROM user_machines m JOIN environm
 func (s *Service) StoredDeliverable(ctx context.Context, machine string) (wire.Page, error) {
 	out := wire.Page{Transfers: []wire.Delivery{}}
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
+		out.Transfers = out.Transfers[:0] // a replay starts over (InReadOnlySnapshot)
 		rows, err := tx.Query(ctx, `SELECT r.request_id,r.manifest_digest,r.sealed_manifest,coalesce(r.file_count,0),coalesce(r.total_bytes,0),r.stored_metadata,r.source_machine_id,r.sender_account FROM team_inbox_requests r
  WHERE r.stored_uploaded AND r.stored_deleted_at IS NULL AND r.expires_at>$2
  AND (r.status='approved' AND r.stored_machine_id=$1 OR r.status='consumed' AND r.stored_machine_id=$1)

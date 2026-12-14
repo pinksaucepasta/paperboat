@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 // Topics a host can wait on. A topic carries no data, only "this changed".
@@ -97,7 +98,7 @@ func PublishAudience(ctx context.Context, tx Execer, machineID, topic string) er
 // Hub holds waiting requests and wakes them on notifications from PostgreSQL.
 type Hub struct {
 	// pool serves the queries; direct holds the LISTEN session (db.DB.Direct).
-	pool   *pgxpool.Pool
+	pool   *db.Pool
 	direct *pgxpool.Pool
 	mu     sync.Mutex
 	subs   map[string]map[chan struct{}]struct{}
@@ -107,7 +108,7 @@ type Hub struct {
 	drainOnce sync.Once
 }
 
-func NewHub(pool, direct *pgxpool.Pool) *Hub {
+func NewHub(pool *db.Pool, direct *pgxpool.Pool) *Hub {
 	return &Hub{pool: pool, direct: direct, subs: map[string]map[chan struct{}]struct{}{}, draining: make(chan struct{})}
 }
 

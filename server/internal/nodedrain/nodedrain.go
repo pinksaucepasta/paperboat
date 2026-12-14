@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
@@ -96,7 +95,7 @@ func Resume(ctx context.Context, tx *db.Tx, node string) error {
 
 // Wake tells every machine holding a live carrier on the node to look at its tunnels and previews again, so it
 // re-attaches now instead of when its attachment expires. Call it after Begin has committed.
-func Wake(ctx context.Context, pool *pgxpool.Pool, node string) error {
+func Wake(ctx context.Context, pool *db.Pool, node string) error {
 	after := ""
 	for {
 		rows, err := pool.Query(ctx, `SELECT DISTINCT machine_id FROM paperboat.runtime_carrier_attachments WHERE edge_node_id=$1 AND expires_at>now() AND machine_id>$2 ORDER BY machine_id LIMIT $3`, node, after, wakeBatch)

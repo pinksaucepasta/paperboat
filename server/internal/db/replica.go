@@ -4,8 +4,6 @@ import (
 	"context"
 	"sync"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Read replicas (PLAN 3b, the Aurora/PlanetScale follower-read model): a write answers with the primary's commit
@@ -20,7 +18,7 @@ const (
 )
 
 type replicaState struct {
-	pool *pgxpool.Pool
+	pool *Pool
 
 	mu         sync.Mutex
 	inRotation bool
@@ -88,7 +86,7 @@ func (d *DB) CommitPosition(ctx context.Context) (string, error) {
 
 // ReadPool is the pool for a replica-safe read by a client that has seen position ("" = none): the replica when
 // it is in rotation and has replayed past position, else the primary. Any doubt reads the primary.
-func (d *DB) ReadPool(ctx context.Context, position string) *pgxpool.Pool {
+func (d *DB) ReadPool(ctx context.Context, position string) *Pool {
 	if d == nil || d.replica == nil || !d.replica.available() {
 		return d.Pool()
 	}

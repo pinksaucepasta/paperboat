@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 const (
@@ -31,7 +32,7 @@ type Provider interface {
 
 // Withdraw records keyID as withdrawn and notifies every server process. activeID is the
 // deployment's active signing key, which cannot be withdrawn: rotate to another key first.
-func Withdraw(ctx context.Context, pool *pgxpool.Pool, keyID, activeID, actorUserID, reason string) error {
+func Withdraw(ctx context.Context, pool *db.Pool, keyID, activeID, actorUserID, reason string) error {
 	keyID, actorUserID, reason = strings.TrimSpace(keyID), strings.TrimSpace(actorUserID), strings.TrimSpace(reason)
 	switch {
 	case keyID == "":
@@ -63,12 +64,13 @@ func Withdraw(ctx context.Context, pool *pgxpool.Pool, keyID, activeID, actorUse
 
 // Watcher keeps a Provider's withdrawn set equal to the stored one.
 type Watcher struct {
-	pool, direct *pgxpool.Pool
-	provider     Provider
+	pool     *db.Pool
+	direct   *pgxpool.Pool
+	provider Provider
 }
 
 // NewWatcher reads with pool and holds its LISTEN session on direct (db.DB.Direct).
-func NewWatcher(pool, direct *pgxpool.Pool, provider Provider) *Watcher {
+func NewWatcher(pool *db.Pool, direct *pgxpool.Pool, provider Provider) *Watcher {
 	return &Watcher{pool: pool, direct: direct, provider: provider}
 }
 
