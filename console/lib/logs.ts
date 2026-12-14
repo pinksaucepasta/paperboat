@@ -3,6 +3,20 @@
 import { infiniteQueryOptions } from "@tanstack/react-query"
 import { api, type Data, type Schemas } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
+import {
+  activityAreas,
+  activityParams,
+  logPageSize,
+  logRanges,
+  logViews,
+  protocols,
+  type ActivityArea,
+  type LogFilters,
+  type LogRange,
+  type LogScope,
+  type LogView,
+  type Protocol,
+} from "@/lib/logs-params"
 
 /*
  * Logs: the workspace's activity (audit events, `GET /v1/activity`) and network connections (flow logs,
@@ -14,81 +28,7 @@ export type ActivityEvent = Schemas["ActivityEvent"]
 export type Flow = Schemas["Flow"]
 export type FlowPage = Schemas["FlowPage"]
 
-export const logViews = { activity: "Activity", network: "Network", streaming: "Streaming" } as const
-export type LogView = keyof typeof logViews
-
-/** The server's event areas (its catalog), in the order the menu lists them. */
-export const activityAreas = {
-  all: "All areas",
-  account: "Account",
-  machines: "Machines",
-  sessions: "Sessions",
-  network: "Network",
-  files: "Files",
-  environment: "Environment",
-  team: "Team",
-  billing: "Billing",
-  support: "Support",
-  other: "Other",
-} as const
-export type ActivityArea = keyof typeof activityAreas
-
-/** What a connection was for (the server's `protocol`). */
-export const protocols = {
-  all: "All protocols",
-  terminal: "Terminal",
-  exec: "Command",
-  ssh: "SSH",
-  file_transfer: "File transfer",
-  private_tcp: "Private TCP",
-  private_http: "Private HTTP",
-  inspector: "Inspector",
-  recording: "Recording",
-  config_compare: "Config sync",
-  unknown: "Other",
-} as const
-export type Protocol = keyof typeof protocols
-
-export const logRanges = {
-  all: "Any time",
-  day: "Last 24 hours",
-  week: "Last 7 days",
-  month: "Last 30 days",
-  custom: "Custom",
-} as const
-export type LogRange = keyof typeof logRanges
 const rangeMs: Record<"day" | "week" | "month", number> = { day: 86_400_000, week: 604_800_000, month: 2_592_000_000 }
-
-/** Everything the Logs place keeps in its URL. Member, machine (`?machine=`), range and result carry over between views. */
-export type LogFilters = {
-  view: LogView
-  /** Account id; "" is everyone. */
-  member: string
-  range: LogRange
-  /** RFC 3339; only with range "custom". */
-  since: string
-  until: string
-  denied: boolean
-  /** Activity only. */
-  area: ActivityArea
-  action: string
-  q: string
-  /** Network only. */
-  protocol: Protocol
-}
-
-export const defaultLogFilters: LogFilters = {
-  view: "activity",
-  member: "",
-  range: "all",
-  since: "",
-  until: "",
-  denied: false,
-  area: "all",
-  action: "",
-  q: "",
-  protocol: "all",
-}
 
 const oneOf = <T extends string>(set: Record<T, unknown>, value: string | null, fallback: T) =>
   value !== null && Object.hasOwn(set, value) ? (value as T) : fallback
@@ -148,23 +88,6 @@ export function rangeWindow(filters: LogFilters, now: number): { since?: string;
   return { since: new Date(now - rangeMs[filters.range]).toISOString() }
 }
 
-/** What a list reads: the filters plus the workspace, the machine and the window resolved at a moment. */
-export type LogScope = { workspace: string; machineId?: string | null; filters: LogFilters; since?: string; until?: string }
-
-/** The query string of the activity list and its export. */
-export function activityParams({ workspace, machineId, filters, since, until }: LogScope): URLSearchParams {
-  const params = new URLSearchParams({ workspace })
-  if (machineId) params.set("machine_id", machineId)
-  if (filters.member) params.set("actor", filters.member)
-  if (filters.area !== "all") params.set("area", filters.area)
-  if (filters.action) params.set("action", filters.action)
-  if (filters.q) params.set("q", filters.q)
-  if (filters.denied) params.set("result", "denied")
-  if (since) params.set("since", since)
-  if (until) params.set("until", until)
-  return params
-}
-
 /** The query string of the connections list and its export. */
 export function flowParams({ workspace, machineId, filters, since, until }: LogScope): URLSearchParams {
   const params = new URLSearchParams({ workspace })
@@ -184,8 +107,6 @@ export function exportHref(scope: LogScope, format: "csv" | "json") {
   params.set("format", format)
   return `/api/v1/${network ? "flows" : "activity"}/export?${params}`
 }
-
-export const logPageSize = 50
 
 export const activityQuery = (scope: LogScope) =>
   infiniteQueryOptions({

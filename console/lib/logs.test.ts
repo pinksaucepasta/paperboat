@@ -1,12 +1,9 @@
 import { expect, test } from "bun:test"
 import {
-  activityParams,
   actorName,
-  defaultLogFilters,
   exportHref,
   flowParams,
   pathText,
-  protocols,
   rangeWindow,
   readLogFilters,
   reasonText,
@@ -15,6 +12,7 @@ import {
   writeLogFilters,
   type ActivityEvent,
 } from "@/lib/logs"
+import { activityParams, defaultLogFilters, protocols } from "@/lib/logs-params"
 import openapi from "../../server/docs/openapi.json"
 
 const read = (query: string) => readLogFilters(new URLSearchParams(query))

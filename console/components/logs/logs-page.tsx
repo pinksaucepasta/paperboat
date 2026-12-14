@@ -6,23 +6,17 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { billingQuery } from "@/lib/billing"
 import { teamQuery } from "@/lib/teams"
+import { activityQuery, flowsQuery, exportHref, rangeWindow, readLogFilters, switchView, writeLogFilters } from "@/lib/logs"
 import {
   activityAreas,
-  activityQuery,
   defaultLogFilters,
-  flowsQuery,
-  exportHref,
   logRanges,
   logViews,
   protocols,
-  rangeWindow,
-  readLogFilters,
-  switchView,
-  writeLogFilters,
   type LogFilters,
   type LogScope,
   type LogView,
-} from "@/lib/logs"
+} from "@/lib/logs-params"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { AuditStreams } from "@/components/logs/audit-streams"
 import { ActivityLog } from "@/components/logs/activity-log"

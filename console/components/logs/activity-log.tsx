@@ -3,15 +3,8 @@
 import Link from "next/link"
 import { useState } from "react"
 import { meQuery, useApiQuery, type Data } from "@/lib/api"
-import {
-  activityAreas,
-  actorName,
-  detailLines,
-  eventPhrase,
-  reasonText,
-  targetHref,
-  type ActivityEvent,
-} from "@/lib/logs"
+import { actorName, detailLines, eventPhrase, reasonText, targetHref, type ActivityEvent } from "@/lib/logs"
+import { activityAreas } from "@/lib/logs-params"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useCopy, CopyIcons } from "@/components/copy-button"
 import type { LogPlace } from "@/components/logs/logs-page"
