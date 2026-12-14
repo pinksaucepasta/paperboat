@@ -35,8 +35,8 @@ const (
 	serverHTTPSTimeout    = 5 * time.Minute
 	serverPullTimeout     = 5 * time.Minute // per image
 	serverRollbackTimeout = 3 * time.Minute
-	// installReleaseTimeout bounds the `pbh install` an update runs; it covers the step timeouts above, which add up to 28.5 min.
-	installReleaseTimeout = 30 * time.Minute
+	// installReleaseTimeout bounds the `pbh install` an update runs; it covers the step timeouts above, which add up to 31m5s (see TestInstallReleaseBudgetCoversTheStepsItBounds).
+	installReleaseTimeout = 35 * time.Minute
 )
 
 // setupJournal is replaced by tests (it writes host journald settings).
