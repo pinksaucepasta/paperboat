@@ -308,7 +308,7 @@ func installRelease(ctx context.Context, binary string) error {
 			return err
 		}
 	}
-	install, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	install, cancel := context.WithTimeout(ctx, installReleaseTimeout)
 	defer cancel()
 	output, err := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), "install").CombinedOutput()
 	if err != nil {

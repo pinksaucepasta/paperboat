@@ -416,6 +416,12 @@ func servicePackageBinary(binary string) error {
 	return nil
 }
 
+// Tests replace these: the unit file's path and the systemctl runner.
+var (
+	serviceUnitFile            = "/etc/systemd/system/paperboat-selfhost.service"
+	systemctlCommand commander = systemctlCommander
+)
+
 func installService(ctx context.Context) error {
 	service := `[Unit]
 Description=Paperboat self-hosted node
@@ -439,14 +445,13 @@ ReadWritePaths=/var/lib/paperboat-selfhost
 [Install]
 WantedBy=multi-user.target
 `
-	if err := os.WriteFile("/etc/systemd/system/paperboat-selfhost.service", []byte(service), 0644); err != nil {
+	if err := os.WriteFile(serviceUnitFile, []byte(service), 0644); err != nil {
 		return err
 	}
 	bounded, cancel := context.WithTimeout(ctx, serviceCommandTimeout)
 	defer cancel()
 	for _, args := range [][]string{{"daemon-reload"}, {"enable", "paperboat-selfhost.service"}, {"restart", "paperboat-selfhost.service"}} {
-		cmd := exec.CommandContext(bounded, "systemctl", args...)
-		if err := cmd.Run(); err != nil {
+		if _, err := systemctlCommand(bounded, "systemctl", args...); err != nil {
 			return fmt.Errorf("%w: %w", commandError("systemd configuration failed; state preserved for retry"), err)
 		}
 	}

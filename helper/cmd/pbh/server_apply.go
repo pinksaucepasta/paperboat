@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -31,8 +30,19 @@ type serverInstall struct {
 // Install waits this long for the service to report the new server ready (a first migration, image start), and
 // then for public HTTPS (a first certificate from Let's Encrypt).
 const (
-	serverInstallTimeout = 10 * time.Minute
-	serverHTTPSTimeout   = 5 * time.Minute
+	serverInstallTimeout  = 10 * time.Minute
+	serverHTTPSTimeout    = 5 * time.Minute
+	serverPullTimeout     = 5 * time.Minute // per image
+	serverRollbackTimeout = 3 * time.Minute
+	// installReleaseTimeout bounds the `pbh install` an update runs: both image pulls, the ready and HTTPS waits, a
+	// rollback and the systemd commands. Exceeding it killed a slow but healthy install mid-wait.
+	installReleaseTimeout = 2*serverPullTimeout + serverInstallTimeout + serverHTTPSTimeout + serverRollbackTimeout + serviceCommandTimeout
+)
+
+// setupJournal is replaced by tests (it writes host journald settings).
+var (
+	setupJournal = containers.SetupJournal
+	hostCheck    = checkServerHost // binds the real ports 80 and 443 and resolves the API name
 )
 
 // serverProbe asks https://<host>/healthz through this host's port 443, so it checks the proxy's certificate for that
@@ -81,11 +91,11 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return err
 	}
 	// Before the containers start, so they log to the journal it sizes (as install does for a relay or edge).
-	if _, err := containers.SetupJournal(ctx, out); err != nil {
+	if _, err := setupJournal(ctx, out); err != nil {
 		return commandError("the log size setting is invalid: " + err.Error() + "; fix it and rerun pbh install")
 	}
 	if !in.existing {
-		if err := checkServerHost(*c, c.TLS == containers.TLSACME); err != nil {
+		if err := hostCheck(*c, c.TLS == containers.TLSACME); err != nil {
 			return err
 		}
 	}
@@ -100,7 +110,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 			return // once ready, the post-deploy migration has run: the previous image could not read that schema
 		}
 		// A first install that never served leaves nothing; a failed upgrade puts the previous files back.
-		recovery, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		recovery, cancel := context.WithTimeout(context.Background(), serverRollbackTimeout)
 		defer cancel()
 		err = errors.Join(err, rollbackServerInstall(recovery, in, snapshot, out))
 	}()
@@ -139,7 +149,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 func ensureServerImages(ctx context.Context, c containers.ServerConfig, out io.Writer) error {
 	for _, image := range []string{c.Images.Server, c.Images.Proxy} {
 		fmt.Fprintf(out, "Preparing image %s\n", image)
-		pull, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		pull, cancel := context.WithTimeout(ctx, serverPullTimeout)
 		err := containers.EnsureImage(pull, image)
 		cancel()
 		if err != nil {
@@ -281,7 +291,7 @@ func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFi
 	if !in.existing {
 		// Its secret files stay owner-only in the state directory; a rerun replaces them. Disabled, so a reboot does
 		// not start a service that has no configuration.
-		stop := exec.CommandContext(ctx, "systemctl", "disable", "--now", "paperboat-selfhost.service").Run()
+		_, stop := systemctlCommand(ctx, "systemctl", "disable", "--now", "paperboat-selfhost.service")
 		remove := os.Remove(filepath.Join(in.dir, containers.ServerConfigFile))
 		if errors.Is(remove, os.ErrNotExist) {
 			remove = nil
