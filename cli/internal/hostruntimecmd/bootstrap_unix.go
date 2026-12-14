@@ -4,6 +4,7 @@ package hostruntimecmd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -293,6 +294,8 @@ func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 		return runtimeFailure("bringing this machine online on the new enrollment failed; run `pb service start`", err)
 	}
 	hostReady := false // kept across polls: a status call cut by the deadline must not forget a ready host
+	var first error    // with the last one, what a timeout reports (readinessFailures)
+	failed := 0
 	for {
 		response, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpStatus})
 		var status adminapi.Status
@@ -306,12 +309,18 @@ func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 				return nil
 			}
 		}
+		if err != nil {
+			first = cmp.Or(first, err)
+			failed++
+		}
 		select {
 		case <-ctx.Done():
+			// The pending probe is named (old checkBootstrapWorkerReadyNamed) and tags the error report.
+			seen := readinessFailures(first, cmp.Or(err, first), failed) // a clean last poll keeps the first failure
 			if hostReady {
-				return runtimeFailure("the Paperboat server has not seen this machine online after enrollment; check its network and run `pb doctor`", err, ctx.Err())
+				return &readinessProbeError{Probe: probeServerHeartbeat, Err: runtimeFailure("the Paperboat server has not seen this machine online after enrollment; check its network and run `pb doctor`", seen, ctx.Err())}
 			}
-			return runtimeFailure("the Paperboat host did not become ready after enrollment; run `pb doctor`", err, ctx.Err())
+			return &readinessProbeError{Probe: probeHelperHealth, Err: runtimeFailure("the Paperboat host did not become ready after enrollment; run `pb doctor`", seen, ctx.Err())}
 		case <-time.After(250 * time.Millisecond):
 		}
 	}

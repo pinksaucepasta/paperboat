@@ -187,6 +187,7 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 		RelayInventory:       config.RelayInventory,
 		WorkerOpenSSH:        config.WorkerOpenSSH,
 		HostFileTransfers:    config.HostFileTransfers,
+		UpdateGate:           config.UpdateGate,
 		RecipeEnroll:         config.RecipeEnroll,
 		FileTransfers:        config.FileTransfers,
 		VaultCustody:         vaultCustody,

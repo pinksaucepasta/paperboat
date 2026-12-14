@@ -18,12 +18,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
+	"testing"
 	"time"
 
 	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
@@ -202,7 +204,7 @@ func privilegedFailedStep(stderr string) string {
 // privilegedInstallCommand runs pb's privileged step through sudo (or directly as root) with a fixed minimal
 // environment; sudo itself sets SUDO_UID/SUDO_USER, which the step resolves through the account database. A
 // variable so tests can record the children it would start.
-var privilegedInstallCommand = func(ctx context.Context, effectiveUID int, rootHome, _ string, executable string, arguments ...string) *exec.Cmd {
+var privilegedInstallCommand = func(ctx context.Context, effectiveUID int, rootHome, invokingUID string, executable string, arguments ...string) *exec.Cmd {
 	if rootHome == "" {
 		rootHome = "/root"
 		if runtime.GOOS == "darwin" {
@@ -213,15 +215,65 @@ var privilegedInstallCommand = func(ctx context.Context, effectiveUID int, rootH
 		}
 	}
 	args := append([]string{"HOME=" + rootHome, "USER=root", "LOGNAME=root", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", executable}, arguments...)
-	if effectiveUID == 0 {
-		return exec.CommandContext(ctx, "/usr/bin/env", args...)
+	launcher := []string{"/usr/bin/env"}
+	if transient := detachedLauncher(arguments); transient != nil {
+		launcher = append(transient, launcher...)
+		// The transient service starts with a clean environment: carry the login user the step resolves (SUDO_UID).
+		loginUID := invokingUID
+		if effectiveUID == 0 {
+			loginUID = os.Getenv("SUDO_UID")
+		}
+		if id, err := strconv.Atoi(loginUID); err == nil && id > 0 {
+			args = append([]string{"SUDO_UID=" + strconv.Itoa(id)}, args...)
+		}
 	}
-	sudo := []string{"-H", "--", "/usr/bin/env"}
+	if effectiveUID == 0 {
+		return exec.CommandContext(ctx, launcher[0], append(launcher[1:], args...)...)
+	}
+	sudo := append([]string{"-H", "--"}, launcher...)
 	if os.Getenv("PB_RECIPE") != "" {
 		// A recipe install never asks for a password: without passwordless sudo it fails at once.
 		sudo = append([]string{"-n"}, sudo...)
 	}
 	return exec.CommandContext(ctx, "/usr/bin/sudo", append(sudo, args...)...)
+}
+
+// systemdRun is the transient-unit launcher and systemdRunVersion asks its version; tests replace them.
+var (
+	systemdRun        = "/usr/bin/systemd-run"
+	systemdRunVersion = func() string { out, _ := exec.Command(systemdRun, "--version").Output(); return string(out) }
+)
+
+// detachedLauncher runs the Linux install step as a transient systemd service (Tailscale's clientupdate does the
+// same, clientupdate.go systemd-run --wait --pipe --collect). Under sudo the step is in sudo's terminal session:
+// closing the terminal makes sudo-rs kill it about 3 s later even with every signal ignored (device check 11-27,
+// sudo-rs 0.2.13), leaving a half install. As a service of PID 1 it finishes whatever happens to pb, sudo or the
+// terminal; --wait and --pipe keep its input, output and exit status, and KillMode=process leaves what it started
+// running. macOS needs none: its sudo never kills a child that ignores the hangup (runServiceCommand ignores it).
+// Without a booted systemd 236+ (--collect) the step stays a plain child.
+func detachedLauncher(arguments []string) []string {
+	if runtime.GOOS != "linux" || len(arguments) != 2 || arguments[0] != "__runtime-service" || arguments[1] != "install" {
+		return nil
+	}
+	if info, err := os.Stat(systemdRun); err != nil || !info.Mode().IsRegular() || !systemdBooted() {
+		return nil
+	}
+	fields := strings.Fields(systemdRunVersion())
+	if len(fields) < 2 || fields[0] != "systemd" {
+		return nil
+	}
+	if version, err := strconv.Atoi(fields[1]); err != nil || version < 236 {
+		return nil
+	}
+	// systemd names the unit: a fixed name would make a retry while the step still runs fail as "unit exists" instead
+	// of reaching the install lock, which says another install is running.
+	return []string{systemdRun, "--quiet", "--wait", "--pipe", "--collect", "--property=KillMode=process"}
+}
+
+// systemdBooted reports systemd as init (sd_booted: /run/systemd/system exists); a variable for tests.
+var systemdBooted = func() bool {
+	info, err := os.Stat("/run/systemd/system")
+	return err == nil && info.IsDir()
 }
 
 // runServiceCommand is `pb __runtime-service <op>` (root): install (request on stdin), uninstall and browser-domain
@@ -242,6 +294,12 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, _, _
 	defer cancel()
 	switch args[0] {
 	case "install":
+		// A half-done install must not end with the terminal: Ctrl-C, a hangup or a terminate sudo relays are
+		// ignored, and writes to pb's closed output return EPIPE instead of killing the step (Tailscale ignores
+		// SIGPIPE the same way, tailscaled.go). Its own bound above still ends it.
+		if !testing.Testing() { // tests run this step in-process: the test binary keeps its signals
+			signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGPIPE)
+		}
 		request, err := hostinstall.DecodeServiceRequest(stdin)
 		if err != nil {
 			return err

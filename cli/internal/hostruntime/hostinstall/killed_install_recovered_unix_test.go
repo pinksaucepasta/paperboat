@@ -16,14 +16,11 @@ import (
 )
 
 // Restored from main 15fc66e584 TestInterruptedInstallIsRecoveredOnceAndTheUpdaterReadsTheInstalledSource
-// (recover_interrupted_unix_test.go:75), ported to the one-service tip. The journal-based
-// recoverInterruptedInstall was deleted in 7e7743aea6 (recover_interrupted_unix.go, 223 lines, removed with the
-// multi-unit machinery); a SIGKILLed install has no automatic rollback (writer G4's note), because the in-process
-// undo in install() (paperboatd_unix.go:287) never runs. What survives is recovery by the next install: each file
-// replaceFile (paperboatd_unix.go:522) puts keeps the previous file hard-linked aside, removes any stale
-// aside (paperboatd_unix.go:532), and finishReplace (paperboatd_unix.go:423,559) drops the asides on success. A
-// later install carrying the previous source therefore overwrites the killed attempt's candidate files, clears
-// their stale asides, and the install record reads the installed (previous) source again, exactly once.
+// (recover_interrupted_unix_test.go:75), ported to the one-service tip. A killed install's pending mark makes
+// paperboatd's next start (RecoverInterrupted, install_recovery_unix_test.go) or the next install put the kept
+// copies back. This fixture has no mark: it is the next install, carrying the previous source, that overwrites the
+// killed attempt's candidate files, drops their stale kept copies, and the record reads the installed (previous)
+// source again, exactly once.
 func TestInterruptedInstallIsRecoveredOnceAndTheUpdaterReadsTheInstalledSource(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	source := sourceBinary(t)
@@ -91,6 +88,10 @@ func simulateKilledInstall(t *testing.T, h unixHost, candidate []byte, version s
 				t.Fatalf("keeping the previous %s aside: %v", path, err)
 			}
 		} else if err := os.WriteFile(asideOf(path), []byte("stale aside\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// The install replaces each file with a new one (atomicfile): the kept copy keeps the previous bytes.
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(path, body, 0o644); err != nil {

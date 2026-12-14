@@ -34,6 +34,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
@@ -177,13 +178,18 @@ type unixHost struct {
 	link         string // the pb command on PATH, a link to binary
 	manDir       string // the manual directory install writes (documentation.Install); "" = none
 	processes    func(ctx context.Context, binary string, loginUID int) ([]int, error)
-	signal       func(pid int, sig syscall.Signal) error
-	stopWait     time.Duration
+	// drain lets the running service's file transfers finish before the restart (rootupdate.DrainForSwap); nil skips.
+	drain    func(ctx context.Context, from, to, digest string) (abort func(), err error)
+	signal   func(pid int, sig syscall.Signal) error
+	stopWait time.Duration
 }
 
 func defaultUnixHost() unixHost {
 	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdServiceBinary(runtime.GOOS), run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
-		processes: installedProcesses, signal: syscall.Kill, stopWait: 5 * time.Second}
+		processes: installedProcesses, signal: syscall.Kill, stopWait: 5 * time.Second,
+		drain: func(ctx context.Context, from, to, digest string) (func(), error) {
+			return rootupdate.DrainForSwap(ctx, rootupdate.HostGate(""), from, to, digest)
+		}}
 	h.stopSessions = stopSessionsAsLoginUser(h.binary)
 	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
 	h.manDir = ManualDirectory
@@ -278,6 +284,12 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	if progress == nil {
 		progress = func(string) {}
 	}
+	if _, err := h.recoverInterrupted(ctx); err != nil {
+		return err
+	}
+	// Any kept previous copy left now is debris (a failed best-effort removal): only this install's may be restored.
+	finishReplace(h.binary, statedir.InstallFile(), h.unitPath, h.link)
+	baseExisted, runExisted := exists(statedir.Base()), exists(statedir.RunDir())
 	// The record keeps the login user and the server a reinstall must not change: one it cannot read stops the install
 	// before anything changes, as uninstall does (a fresh install has none).
 	previous, recordErr := h.readInstall()
@@ -294,14 +306,25 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		if err := undoChanges(ctx, changes, time.Minute); err != nil {
 			resultErr = errors.Join(resultErr, err)
 		}
+		// The undo ran (whatever it could not restore it reported): nothing is left for recovery to put back.
+		if err := os.Remove(installPendingFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			resultErr = errors.Join(resultErr, err)
+		}
 	}()
 
-	baseExisted, runExisted := exists(statedir.Base()), exists(statedir.RunDir())
 	// A reinstall keeps the owner's choice of whether paperboatd starts at boot; a first install enables it.
 	keepDisabled := exists(h.unitPath) && h.unitDisabled(ctx)
+	runningVersion := ""    // the version the running service serves, whose file transfers the restart must not cut
+	serviceTouched := false // set before the unit is replaced (its undo stops the service) and restarted
 	if exists(h.unitPath) && exists(h.binary) {
+		if previous, err := h.readInstall(); err == nil {
+			runningVersion = previous.Version
+		}
 		// Undone last, after every file is back: the previous installation runs again on its own binary and record.
 		changes = append(changes, installChange{"the previous service", func(ctx context.Context) error {
+			if !serviceTouched {
+				return nil // still running on its own (restored) files: starting it again would only cut its work
+			}
 			if err := h.startUnit(ctx, keepDisabled); err != nil {
 				return err
 			}
@@ -314,14 +337,25 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	if !baseExisted {
 		changes = append(changes, installChange{"the state directory", removeStateKeepingLog})
 	}
+	// root/ is private from the start (statedir.Ensure keeps it so); the pending mark is there before any file changes.
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		return fmt.Errorf("creating %s: %w", statedir.RootDir(), err)
+	}
+	if err := atomicfile.Write(installPendingFile(), nil, ownedBy(0o600)); err != nil {
+		return fmt.Errorf("marking the install as started: %w", err)
+	}
 
 	progress("Copying pb to " + h.binary)
 	binaryDir := filepath.Dir(h.binary)
-	if top := firstMissing(binaryDir); top != "" {
+	top := firstMissing(binaryDir)
+	if top != "" {
 		changes = append(changes, installChange{binaryDir, func(context.Context) error { return removeEmptyDirs(binaryDir, top) }})
 	}
 	if err := os.MkdirAll(binaryDir, 0o755); err != nil {
 		return fmt.Errorf("creating %s: %w", binaryDir, err)
+	}
+	if err := openToLoginUser(binaryDir, top); err != nil {
+		return fmt.Errorf("making %s reachable for %s: %w", binaryDir, account.Name, err)
 	}
 	if err := checkBinaryLocation(h.binary); err != nil {
 		return err
@@ -365,10 +399,6 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 			record.ControlURL = previous.ControlURL
 		}
 	}
-	// root/ is private from the start (statedir.Ensure keeps it so).
-	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
-		return fmt.Errorf("creating %s: %w", statedir.RootDir(), err)
-	}
 	undo, err = replaceFile(statedir.InstallFile(), func(target string) error {
 		data, err := json.MarshalIndent(record, "", "  ")
 		if err != nil {
@@ -386,14 +416,25 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		return fmt.Errorf("preparing %s: %w", statedir.Base(), err)
 	}
 
+	if h.drain != nil && runningVersion != "" {
+		progress("Letting file transfers in progress finish")
+		abort, err := h.drain(ctx, runningVersion, request.Source.Version, request.Source.SHA256)
+		if err != nil {
+			return fmt.Errorf("restarting the Paperboat service: %w", err)
+		}
+		// The restart ends the drained worker (the next one serves transfers); an undo before it reopens them.
+		changes = append(changes, installChange{"the file transfer fence", func(context.Context) error { abort(); return nil }})
+	}
+
 	progress("Registering the Paperboat service")
 	unitExisted := exists(h.unitPath)
 	undo, err = replaceFile(h.unitPath, func(target string) error {
 		return atomicfile.Write(target, h.unitText(), ownedBy(0o644))
 	})
 	if err != nil {
-		return fmt.Errorf("writing %s: %w", h.unitPath, err)
+		return fmt.Errorf("writing %s: %w", h.unitPath, err) // replaceFile put the old unit back: the service is untouched
 	}
+	serviceTouched = true // from here the undo stops the unit, so the previous service must be started again
 	changes = append(changes, installChange{h.unitPath, func(ctx context.Context) error {
 		stopErr := h.stopUnit(ctx)
 		// As uninstall: what still answers was not stopped, so nothing it runs on is removed.
@@ -417,6 +458,10 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	progress("Waiting for the Paperboat service to be ready")
 	if err := h.waitReady(ctx); err != nil {
 		return err
+	}
+	// Committed: from here a killed install keeps the new files (the kept copies are debris the next install drops).
+	if err := os.Remove(installPendingFile()); err != nil {
+		return fmt.Errorf("finishing the install: %w", err)
 	}
 	finishReplace(h.binary, statedir.InstallFile(), h.unitPath, h.link)
 	return nil
@@ -663,6 +708,9 @@ func (h unixHost) installLink() (undo func(context.Context) error, _ error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
 		}
+		if err := os.Chmod(dir, 0o755); err != nil { // not the root umask's mode: the login user runs pb from here
+			return nil, err
+		}
 		if fileOwner >= 0 {
 			if err := os.Chown(dir, fileOwner, fileOwner); err != nil { // root:wheel
 				return nil, err
@@ -736,6 +784,30 @@ func removeOurLink(path, target string) error {
 		return err
 	}
 	return nil
+}
+
+// openToLoginUser gives dir, and each folder this install created up to top ("" = none), read and search for
+// everyone: the host child runs pb as the login user, and a strict root umask (077) or a host left 0700 would keep it
+// out (old ensureInstallTree). Only root-owned real folders are changed; checkBinaryLocation refuses the rest.
+func openToLoginUser(dir, top string) error {
+	for current := dir; ; current = filepath.Dir(current) {
+		info, err := os.Lstat(current)
+		if err != nil {
+			return err
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !info.IsDir() || !ok || (stat.Uid != 0 && int(stat.Uid) != trustedUID()) {
+			return nil
+		}
+		if perm := info.Mode().Perm(); perm&0o055 != 0o055 {
+			if err := os.Chmod(current, perm|0o055); err != nil {
+				return err
+			}
+		}
+		if top == "" || current == top || filepath.Dir(current) == current {
+			return nil
+		}
+	}
 }
 
 // firstMissing is the topmost missing directory on the way to dir ("" when dir exists).

@@ -141,6 +141,13 @@ type Deps struct {
 	// ready line before ConfirmOrRollback confirms the update.
 	StabilityWindow time.Duration
 	StabilityPoll   time.Duration
+	// Gate is the worker's update gate (default HostGate(LoginUserSID)): file transfers are drained before a swap.
+	Gate GateFunc
+	// Probe is the ready host child's own report (GET /v1/snapshot on the work socket): taken before the swap as the
+	// baseline and compared after the stability window (notWorse). nil skips the comparison.
+	Probe func(context.Context) (Health, error)
+	// SettleLimit bounds how long the comparison waits for a report no worse than the baseline.
+	SettleLimit time.Duration
 	// Paused reports that the host child is down on purpose (an admin stop, hold or reset; P2 wires its hold marker).
 	// While it is, the stability window stands still instead of counting a not-ready host child as a failure.
 	Paused func() bool
@@ -170,6 +177,9 @@ func New(deps Deps) *Updater {
 	}
 	if deps.Busy == nil {
 		deps.Busy = HostBusy(deps.LoginUserSID)
+	}
+	if deps.Gate == nil {
+		deps.Gate = HostGate(deps.LoginUserSID)
 	}
 	if deps.NewSource == nil {
 		deps.NewSource = newTUFSource
@@ -206,6 +216,9 @@ func New(deps Deps) *Updater {
 	}
 	if deps.StabilityPoll <= 0 {
 		deps.StabilityPoll = defaultStabilityPoll
+	}
+	if deps.SettleLimit <= 0 {
+		deps.SettleLimit = defaultSettleLimit
 	}
 	if deps.Supported == nil {
 		deps.Supported = supported
@@ -692,13 +705,29 @@ func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool,
 			return Outcome{}, errWindowClosed
 		}
 	}
+	abortDrain, err := DrainForSwap(ctx, u.deps.Gate, from, to, digest)
+	if err != nil {
+		return fail(err)
+	}
+	swapped := false
+	defer func() {
+		if !swapped {
+			abortDrain()
+		}
+	}()
 	previousDigest, previousLength, err := savePrevious(binary)
 	if err != nil {
 		return fail(fmt.Errorf("keeping the previous version: %w", err))
 	}
-	pending := Pending{From: from, To: to, At: u.now(), SHA256: next.sha256, Source: next.source, PreviousSHA256: previousDigest, PreviousLength: previousLength}
+	pending := Pending{From: from, To: to, At: u.now(), SHA256: next.sha256, Source: next.source, PreviousSHA256: previousDigest, PreviousLength: previousLength, Baseline: u.baseline(ctx)}
 	if err := writeJSON(pendingName, pending); err != nil {
 		return fail(err)
+	}
+	// A killed pb install's mark would make the next start undo this update to that install's previous files: the
+	// update supersedes the install (its own pending.json and pb.previous take over).
+	if err := os.Remove(statedir.InstallPendingFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		_ = removeState(pendingName)
+		return fail(fmt.Errorf("clearing an interrupted install's mark: %w", err))
 	}
 	if err := swapStaged(ctx, next.staged, binary, from); err != nil {
 		err = fmt.Errorf("replacing %s: %w", binary, err)
@@ -712,6 +741,7 @@ func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool,
 		_ = removeState(pendingName)
 		return fail(err)
 	}
+	swapped = true // the restart ends the drained worker; the next one serves transfers again
 	outcome := Outcome{Result: "restarting", From: from, To: to, Source: source, SHA256: digest}
 	u.record(outcome)
 	outcome.At = u.now()
@@ -877,10 +907,11 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 	}
 	reason := "the host process did not become ready within " + u.deps.ReadyLimit.String()
 	if u.waitReady(ctx, ready) {
-		if u.waitStable(ctx, ready) {
+		if !u.waitStable(ctx, ready) {
+			reason = "the host process stopped within " + u.deps.StabilityWindow.String() + " of becoming ready"
+		} else if reason = u.settle(ctx, *pending); reason == "" {
 			return u.confirm(*pending, "update confirmed")
 		}
-		reason = "the host process stopped within " + u.deps.StabilityWindow.String() + " of becoming ready"
 	}
 	if ctx.Err() != nil {
 		// An orderly stop (reboot, service stop) is not an early death: clear this start's count so the next start

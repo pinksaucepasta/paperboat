@@ -104,6 +104,10 @@ func SystemEnvAppliedFile() string { return filepath.Join(RootDir(), "systemenv-
 // does not start the host child.
 func OfflineFile() string { return filepath.Join(RootDir(), "offline") }
 
+// InstallPendingFile marks a pb install that has begun replacing files and has neither committed nor undone itself
+// (hostinstall.RecoverInterrupted); an update that swaps pb supersedes it.
+func InstallPendingFile() string { return filepath.Join(RootDir(), "install.pending") }
+
 // AdminSocket is paperboatd's socket (Unix). Windows uses AdminPipe.
 func AdminSocket() string { return filepath.Join(RunDir(), "admin.sock") }
 

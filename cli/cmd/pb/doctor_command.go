@@ -316,7 +316,7 @@ func doctorCommandV1() *cobra.Command {
 		},
 	}
 	command.Flags().Bool("json", false, "print JSON")
-	command.Flags().Bool("repair", false, "repair a host service that is not serving and start the local daemon, then check (may ask for administrator approval)")
+	command.Flags().Bool("repair", false, "repair the Paperboat folders and their ownership, restart the host process and start the service, then check (may ask for administrator approval)")
 	command.Flags().BoolP("verbose", "v", false, "list every check")
 	return command
 }

@@ -15,7 +15,7 @@ import (
 
 // Restored from main (purge_unix_test.go): pb's own manual pages are removed however the manual tree is moded (Intel
 // Homebrew: /usr/local/share is user:admin, mode 775), and the user's data is removed either way: a manual tree pb
-// cannot clean fails the uninstall only after the state, the binary and the unit are gone.
+// cannot clean is a warning, never a failed uninstall.
 func TestDarwinPurgeSharedManualCustodyNeverBlocksTheUsersData(t *testing.T) {
 	for name, tc := range map[string]struct{ shareMode, man1Mode os.FileMode }{
 		"group-writable parent":         {0o775, 0o755},
@@ -52,8 +52,12 @@ func TestDarwinPurgeSharedManualCustodyNeverBlocksTheUsersData(t *testing.T) {
 		if err := os.Symlink(elsewhere, section); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.uninstall(context.Background()); err == nil {
-			t.Fatal("a manual section behind a link was reported clean")
+		// Warning only (old purge_unix.go removeUnneededSharedManuals): failing would repeat on every retry.
+		if err := h.uninstall(context.Background()); err != nil {
+			t.Fatalf("a manual section pb cannot clean failed the uninstall: %v", err)
+		}
+		if entries, err := os.ReadDir(elsewhere); err != nil || len(entries) != 0 {
+			t.Fatalf("the uninstall followed the manual link: %v %v", entries, err)
 		}
 		assertUserDataGone(t, h)
 	})

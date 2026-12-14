@@ -45,6 +45,9 @@ type Pending struct {
 	// Deadline is when the confirming start rolls back at the latest (ready limit plus stability window from its
 	// start), for pb doctor; zero until the new version's paperboatd starts confirming.
 	Deadline time.Time `json:"deadline,omitzero"`
+	// Baseline is the host's own report just before the swap (nil: not running): ConfirmOrRollback confirms only a
+	// new version that is no worse (notWorse).
+	Baseline *Health `json:"baseline,omitempty"`
 }
 
 // Bad lists versions that failed their health check here; the automatic updater never installs them again.

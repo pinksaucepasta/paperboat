@@ -665,6 +665,9 @@ type platformHooks interface {
 	output() (stdout, stderr io.Writer)
 }
 
+// recoverInterruptedInstall is hostinstall.RecoverInterrupted; tests replace it.
+var recoverInterruptedInstall = hostinstall.RecoverInterrupted
+
 // RunPaperboatd is paperboatd on every system (P6 calls it from the Windows service): verify root's directories,
 // read the install record, prepare the directories, check a pending update, then serve the admin socket and run
 // both children until ctx ends. The return value is the process exit status. It never exits over an update
@@ -690,6 +693,19 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 			return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err), os.ErrPermission) // state this user may not write
 		}
 		readInstall = hooks.readInstall
+		// A killed pb install is undone before its record is read, and the restored binary starts in this one's
+		// place (the service manager starts it, or the exec does). A failure is logged and this version serves.
+		restored, err := recoverInterruptedInstall(ctx)
+		if err != nil {
+			fmt.Fprintln(stderr, "paperboatd: undoing an interrupted install did not finish:", err)
+		}
+		if restored { // whatever came back runs now; this process is the killed install's version
+			fmt.Fprintln(stderr, "paperboatd: an interrupted install was undone; restarting on the previous version")
+			if err := platform.Restart(ctx); err != nil {
+				fmt.Fprintln(stderr, "paperboatd: restarting on the previous version failed:", err)
+			}
+			return 1
+		}
 	}
 	_, probe := statedir.ReadInstall()
 	firstStart := hooks != nil && hooks.containerMode() && errors.Is(probe, statedir.ErrNotInstalled)
@@ -782,6 +798,26 @@ func guardFailClosed() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = machineguard.FailClosed(ctx)
+}
+
+// updateProbe is the ready host child's own report: the updater's pre-swap baseline and its post-swap comparison.
+func (d *paperboatd) updateProbe(ctx context.Context) (rootupdate.Health, error) {
+	if !d.hostReady(ctx) {
+		return rootupdate.Health{}, errHostNotReady
+	}
+	client, err := workClient(d.current())
+	if err != nil {
+		return rootupdate.Health{}, err
+	}
+	snapshot, err := client.Snapshot(ctx)
+	if err != nil {
+		return rootupdate.Health{}, err
+	}
+	health := rootupdate.Health{State: snapshot.DaemonState, Version: snapshot.DaemonVersion, Machines: len(snapshot.Machines)}
+	for _, item := range snapshot.Health {
+		health.Codes = append(health.Codes, item.Code)
+	}
+	return health, nil
 }
 
 // errHostNotReady: no host child has said ready, so nothing answers on the work socket yet.
@@ -962,6 +998,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 				Eligible:         d.updateEligible,
 				LoginUserSID:     record.SID,
 				Paused:           d.updatePaused,
+				Probe:            d.updateProbe,
 				AutomaticDefault: d.automaticDefault,
 			}))
 		})

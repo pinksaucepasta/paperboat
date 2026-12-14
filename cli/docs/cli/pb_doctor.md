@@ -44,7 +44,7 @@ pb doctor [machine] [flags]
 ```
   -h, --help      help for doctor
       --json      print JSON
-      --repair    repair a host service that is not serving and start the local daemon, then check (may ask for administrator approval)
+      --repair    repair the Paperboat folders and their ownership, restart the host process and start the service, then check (may ask for administrator approval)
   -v, --verbose   list every check
 ```
 
