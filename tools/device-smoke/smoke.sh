@@ -1208,6 +1208,33 @@ test_update_fresh_install() {
   fixture_check fresh-install-window
 }
 
+# Device path legs with a Linux target (device_paths.py on the controller: F21-49 rebind, F21-51 relay,
+# F21-160 direct; the Mac/Windows targets of the same script run by hand). Needs two paired containers on
+# SMOKE_DEVICE_PATHS_HOST (tools/probe/canary-setup.sh); the relay leg also needs SMOKE_DEVICE_PATHS_RELAY
+# (comma-separated relay addresses to drop). The script's host rules carry their own dead-man timers.
+test_device_paths() {
+  local id check out status t0 extra
+  for id in device-paths-rebind:linux device-paths-relay:linux device-paths-direct:linux; do
+    skipped "$id" && continue
+    check="${id#device-paths-}"; check="${check%%:*}"
+    if [ -z "${SMOKE_DEVICE_PATHS_HOST:-}" ] || [ -z "${SMOKE_DEVICE_PATHS_TARGET:-}" ] || [ -z "${SMOKE_DEVICE_PATHS_PEER:-}" ]; then
+      record "$id" "NOT RUN" 0 "the device-paths fixture is not set (SMOKE_DEVICE_PATHS_HOST, SMOKE_DEVICE_PATHS_TARGET and SMOKE_DEVICE_PATHS_PEER: two paired containers on one Docker host)"
+      continue
+    fi
+    extra=()
+    if [ "$check" = relay ]; then
+      [ -n "${SMOKE_DEVICE_PATHS_RELAY:-}" ] || { record "$id" "NOT RUN" 0 "SMOKE_DEVICE_PATHS_RELAY (the relay addresses to drop, comma separated) is not set"; continue; }
+      for relay in ${SMOKE_DEVICE_PATHS_RELAY//,/ }; do extra+=(--relay "$relay"); done
+    fi
+    t0=$(now)
+    out=$(python3 "$HERE/device_paths.py" "$check" --host "$SMOKE_DEVICE_PATHS_HOST" --linux "$SMOKE_DEVICE_PATHS_TARGET" \
+      --name "$SMOKE_DEVICE_PATHS_TARGET" --peer "$SMOKE_DEVICE_PATHS_PEER" --mtu "${SMOKE_DEVICE_PATHS_MTU:-1350}" \
+      "${extra[@]}" 2>&1); status=$?
+    if [ "$status" = 0 ]; then record "$id" PASS $(( $(now)-t0 )) "device_paths.py $check with a Linux target on $SMOKE_DEVICE_PATHS_HOST"
+    else record_command_failure "$id" $(( $(now)-t0 )) "$out"; fi
+  done
+}
+
 # Runs only when SMOKE_FRESH_HOST (a Linux VM with Docker, image test-systemd, and a signed-in `pb` user)
 # and SMOKE_FRESH_BINARY (the linux-amd64 build under test) are set: a FRESH pair, then `pb access machine` to it
 # with no daemon restart (the private-access P0 of 2026-10-26 showed only on freshly paired machines).
@@ -1640,6 +1667,7 @@ for id in $CONSOLE_PAGE_CHECKS; do fixture_check "$id"; done
 browser_links_run
 recipe_checks_run
 account_rows_run
+test_device_paths
 fixture_check billing-console
 fixture_check bandwidth-throttle-send
 fixture_check plus-alias-signup

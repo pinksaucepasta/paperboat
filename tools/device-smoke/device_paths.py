@@ -1,23 +1,28 @@
 #!/usr/bin/env python3
-"""F21-49 (rebind), F21-51 (relay paths): those checks with a Mac or Windows machine as the target.
-TARGET is a hosted runner paired to the production account (macpool / winpool), PEER a Linux container on
---host (or a Linux machine itself, --peer-ssh) paired to the same account (tools/probe/canary-setup.sh);
+"""F21-49 (rebind), F21-51 (relay paths), F21-160 (direct): those checks with a Mac, Windows or Linux machine as the target.
+TARGET is a hosted runner paired to the production account (macpool / winpool), a Linux container on --host (--linux), or
+PEER a Linux container on --host (or a Linux machine itself, --peer-ssh) paired to the same account (tools/probe/canary-setup.sh);
 both end up in results/<check>-<target kind>-*.json.
 
   device_paths.py rebind     --mac macpool-3 --name relmw-mac  --peer relmw-p1 [--peer-ip-of ...]
   device_paths.py relay      --windows (PB_SMOKE_WINDOWS_PB, SMOKE_WINDOWS_SSH) --name relmw-win --peer relmw-p1 --relay IP --relay IP
+  device_paths.py rebind|relay|direct|udp443 --host HOST --linux CT --name CT --peer PEER [--relay IP ...]
 
 rebind: the target loses its network for --outage-seconds (everything except the SSH that drives it), and while it is away
 its UDP source ports move (macOS: a userspace NAT behind a utun, mac_udp_nat.py, changes every flow's outbound port while the daemon runs; Windows: a WinDivert
-filter that rewrites the source port, pydivert),
+filter that rewrites the source port, pydivert; Linux: the host flushes the target's conntrack entries and masquerades its
+UDP to a new port range, as the old rebind.py did from the Docker host),
 then the peer execs INTO it: the first exec must succeed within --limit s of the network returning, the next three too,
 and the outbound exec from the target works.
 relay: cold first contact (daemons restarted) target -> peer: relay allowed (then a 1 MB reply), every packet to the given
 relays dropped, the direct path to the peer's addresses dropped.
+direct (Linux target, F21-160): a long exec target->peer prints a line every 0.5 s; mid-stream the direct path between the
+two containers is dropped on the host and the output must resume within --limit s with every line; then the target's link
+is limited to --mtu bytes and a 20 MB exec output from the peer must arrive intact (sha256 equal).
 All rules are removed on every exit path; a root/admin timer on the device removes them even when this script dies.
 """
 from results_dir import results_dir
-import argparse, base64, contextlib, json, os, re, shlex, subprocess, sys, time
+import argparse, base64, contextlib, hashlib, json, os, re, shlex, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -176,6 +181,148 @@ class Windows:
                 self.device.ps("stop the WinDivert NAT", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*divert.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
 
 
+class Linux:
+    """A Linux target as a container on the Docker host (the old direct_path.py / rebind.py / relay_paths.py shape):
+    pb runs in the container as its user, and every cut is a host iptables rule between the container addresses,
+    with a dead-man timer on the host removing them even when this script dies."""
+    kind = "linux"
+    echo = "echo"
+    pb_path = "/usr/local/bin/pb"
+
+    def __init__(self, host, ct, name, user="pbt"):
+        self.host, self.ct, self.name = host, ct, name
+        self.prefix = f"sudo -n docker exec -u {user} -e HOME=/home/{user} -e XDG_RUNTIME_DIR=/run/user/$(sudo -n docker exec {ct} id -u {user}) -w /home/{user} {ct}"
+
+    def pb(self, *args, timeout=120):
+        return ssh(self.host, f"{self.prefix} sh -c {shlex.quote(f'timeout {timeout} {self.pb_path} {shlex.join(args)}')}", timeout + 20)
+
+    def restart_daemon(self):
+        return ssh(self.host, f"{self.prefix} sudo -n systemctl restart paperboatd")
+
+    def _ip(self):
+        rc, ip = ssh(self.host, f"sudo -n docker inspect -f '{{{{range .NetworkSettings.Networks}}}}{{{{.IPAddress}}}}{{{{end}}}}' {self.ct}")
+        if rc or not re.fullmatch(r"[0-9.]+", ip or ""):
+            raise RuntimeError(f"no address of the Linux target container {self.ct}: {ip[-200:]}")
+        return ip
+
+    @contextlib.contextmanager
+    def _rules(self, insert, undo, seconds):
+        ssh(self.host, f"(sudo -n sh -c 'sleep {seconds}; {undo}' >/dev/null 2>&1 &)", 60)  # the dead man first
+        rc, out = ssh(self.host, insert, 60)
+        if rc:
+            raise RuntimeError(f"host rules not applied: {out[-200:]}")
+        try:
+            yield
+        finally:
+            ssh(self.host, undo, 60)
+
+    def _drop_pair(self, *rules):
+        """(insert, undo) for DOCKER-USER DROP rules given without the chain."""
+        insert, undo = [], []
+        for rule in rules:
+            insert.append(f"sudo -n iptables -I DOCKER-USER {rule} -j DROP")
+            undo.append(f"sudo -n iptables -D DOCKER-USER {rule} -j DROP 2>/dev/null; true")
+        return "; ".join(insert), "; ".join(undo)
+
+    def cut_all(self, seconds):
+        ip = self._ip()
+        insert, undo = self._drop_pair(f"-s {ip}", f"-d {ip}")
+        return self._rules(insert, undo, seconds)
+
+    @staticmethod
+    def udp_rules(ip, allow):
+        """Outbound UDP except `allow` dropped, and its replies: (outbound rule, inbound rule)."""
+        out_denied = "".join(f" ! --dport {port}" for port in allow)
+        in_denied = "".join(f" ! --sport {port}" for port in allow)
+        return f"-s {ip} -p udp{out_denied}", f"-d {ip} -p udp{in_denied}"
+
+    def udp_blocked(self, allow, seconds):
+        insert, undo = self._drop_pair(*self.udp_rules(self._ip(), allow))
+        return self._rules(insert, undo, seconds)
+
+    @staticmethod
+    def cut_rules(ip, addresses, ports, protocols):
+        """DROP rules to and from `addresses` on `ports` (ranges as iptables takes them), both directions."""
+        rules = []
+        for address in addresses:
+            for protocol in protocols:
+                for port in ports:
+                    rules.append(f"-s {ip} -d {address} -p {protocol.lower()} --dport {port}")
+                    rules.append(f"-s {address} -d {ip} -p {protocol.lower()} --sport {port}")
+        return rules
+
+    def cut_addresses(self, addresses, ports, protocols, seconds):
+        insert, undo = self._drop_pair(*self.cut_rules(self._ip(), addresses, ports, protocols))
+        return self._rules(insert, undo, seconds)
+
+    def cut_between(self, peer_ip, seconds):
+        """All traffic between this container and the peer's address dropped on the host (the direct path)."""
+        ip = self._ip()
+        insert, undo = self._drop_pair(f"-s {ip} -d {peer_ip}", f"-s {peer_ip} -d {ip}")
+        return self._rules(insert, undo, seconds)
+
+    def nat_front(self, seconds):
+        return contextlib.nullcontext()  # the masquerade of rebind() starts during the cut
+
+    @contextlib.contextmanager
+    def rebind(self, seconds):
+        """Conntrack flushed and the target's UDP masqueraded to RANGE on the host while it is cut: its source
+        ports move under the running daemon (the old rebind.py)."""
+        ip = self._ip()
+        ssh(self.host, f"sudo -n conntrack -D -s {ip}; sudo -n conntrack -D -d {ip}; true", 60)
+        lo, hi = (int(part) for part in RANGE.split("-"))
+        rule = f"-s {ip} -p udp -j MASQUERADE --to-ports {RANGE} --random-fully"
+        insert = f"sudo -n iptables -t nat -I POSTROUTING {rule}"
+        undo = f"sudo -n iptables -t nat -D POSTROUTING {rule} 2>/dev/null; true"
+        with self._rules(insert, undo, seconds):
+            yield lambda: moved_count(ssh(self.host, "sudo -n conntrack -L 2>/dev/null", 60)[1], ip, lo, hi)
+
+    def set_mtu(self, mtu):
+        rc, _ = ssh(self.host, f"sudo -n docker exec {self.ct} ip link set eth0 mtu {mtu}", 60)
+        return rc == 0
+
+    def spawn_stream(self, peer_name, script):
+        """The long exec target->peer as a process whose lines the caller timestamps."""
+        command = f"{self.prefix} {self.pb_path} exec {peer_name} -- sh -c {shlex.quote(script)}"
+        return subprocess.Popen(ssh_argv(self.host, command), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+
+    def exec_output_sha256(self, peer_name, total):
+        """sha256 of the peer's `total` bytes of exec output into this target, computed here so no shell layer
+        re-quotes the pipeline (the old direct_path.py)."""
+        body = f"#!/bin/sh\ntimeout 250 {self.pb_path} exec {peer_name} -- sh -c 'yes 0123456789abcdef | head -c {total}' 2>/dev/null | sha256sum\n"
+        encoded = base64.b64encode(body.encode()).decode()
+        ssh(self.host, f"echo {encoded} | base64 -d | sudo -n docker exec -i {self.ct} sh -c 'cat > /tmp/mtu.sh'", 60)
+        rc, out = ssh(self.host, f"{self.prefix} sh /tmp/mtu.sh", 400)
+        return out.split()[0] if rc == 0 and out.split() else ""
+
+
+def ssh_argv(host, script):
+    return ["ssh", "-o", "BatchMode=yes", host, script]
+
+
+def moved_count(conntrack_text, ip, lo, hi):
+    """Conntrack entries of `ip` whose source port is in [lo, hi]: the flows the masquerade moved."""
+    count = 0
+    for line in (conntrack_text or "").splitlines():
+        src = re.search(rf"\bsrc={re.escape(ip)}\b", line)
+        sport = re.search(r"\bsport=(\d+)", line)
+        if src and sport and lo <= int(sport.group(1)) <= hi:
+            count += 1
+    return count
+
+
+def worst_stall(cut, stamps):
+    """Longest gap between the cut and the next stream line, and between lines after it (inf: none arrived)."""
+    after = [stamp for stamp in stamps if stamp >= cut]
+    gaps = [b - a for a, b in zip([cut] + after, after)]
+    return max(gaps) if gaps else float("inf")
+
+
+def mtu_digest(total, chunk=b"0123456789abcdef\n"):
+    """sha256 of the first `total` bytes of `chunk` repeated: the intact 20 MB the direct check expects."""
+    return hashlib.sha256((chunk * (total // len(chunk) + 1))[:total]).hexdigest()
+
+
 DIVERT = r'''
 import pydivert, time
 import sys
@@ -201,7 +348,7 @@ class Peer:
     """A Linux peer: a container ct on ssh host `host`, or (ct is the machine name, direct=True) the Linux machine at `host` itself."""
 
     def __init__(self, host, ct, direct=False, user=None):
-        self.host, self.ct = host, ct
+        self.host, self.ct, self.direct = host, ct, direct
         if direct:
             self.prefix = f"sudo -n -u {user} env HOME=/home/{user} XDG_RUNTIME_DIR=/run/user/$(id -u {user})" if user else ""
         else:  # a container; --peer-user names its user (the fleet's test-l2 runs pb as tester), default pbt
@@ -218,6 +365,13 @@ class Peer:
 
     def restart_daemon(self):
         return ssh(self.host, f"{self.prefix} sudo -n systemctl restart paperboatd")
+
+    def ip(self):
+        """The peer container's address on the Docker host (the direct check drops between the two)."""
+        if self.direct:
+            return ""
+        rc, ip = ssh(self.host, f"sudo -n docker inspect -f '{{{{range .NetworkSettings.Networks}}}}{{{{.IPAddress}}}}{{{{end}}}}' {self.ct}")
+        return ip if rc == 0 else ""
 
     def addresses(self):
         """The addresses the target may reach the peer at: its public (host) address, as the relay sees it."""
@@ -335,11 +489,83 @@ def udp443(args, target, peer):
     return report.finish()
 
 
+LINES = 80       # the direct check's stream: one line every 0.5 s (the old direct_path.py)
+PERIOD = 0.5
+STREAM_BEFORE_CUT = 12
+
+
+def direct(args, target, peer):
+    """F21-160 with a Linux target: a dead direct path is noticed in seconds (the stream resumes over the
+    relay), and a 20 MB output arrives intact over a link limited to --mtu (the old direct_path.py)."""
+    if not hasattr(target, "spawn_stream") or not peer.ip():
+        raise RuntimeError("the direct check needs a Linux container target and a container peer on --host")
+    report = Report(f"direct-path-{target.kind}")
+    rc, out = target.pb("exec", peer.ct, "--", "true", timeout=90)
+    report.add(f"baseline exec {target.kind}->peer", rc == 0, out[-120:])
+    script = f"i=0; while [ $i -lt {LINES} ]; do echo $i; i=$((i+1)); sleep {PERIOD}; done"
+    proc = target.spawn_stream(peer.ct, script)
+    stamps, lines = [], []
+
+    def reader():
+        for line in proc.stdout:
+            if line.strip().isdigit():
+                stamps.append(time.time())
+                lines.append(int(line.strip()))
+
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+    mtu_set = False
+    try:
+        time.sleep(STREAM_BEFORE_CUT)
+        cut = time.time()
+        with target.cut_between(peer.ip(), 600):
+            thread.join(timeout=LINES * PERIOD + 120)
+            proc.wait(timeout=30)
+        worst = worst_stall(cut, stamps)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=30)
+    report.add(f"all {LINES} lines of the stream arrived in order", lines == list(range(LINES)), f"{len(lines)} lines")
+    report.add(f"stream resumed over the relay within {args.limit:.0f} s of the drop", worst <= args.limit,
+               f"longest stall after the drop {worst:.1f} s")
+    time.sleep(5)
+    try:
+        mtu_set = target.set_mtu(args.mtu)
+        report.add(f"link of {target.kind} limited to {args.mtu} bytes", mtu_set, "")
+        got = target.exec_output_sha256(peer.ct, 20_000_000) if mtu_set else ""
+        want = mtu_digest(20_000_000)
+        report.add("20 MB exec output peer->target intact over the limited link", got == want,
+                   f"sha256 {got[:16]} want {want[:16]}")
+    finally:
+        if mtu_set:
+            target.set_mtu(1500)
+    return report.finish()
+
+
+def target_of(args):
+    """The one target a run names: --mac HOST, --linux CONTAINER (on --host) or --windows."""
+    named = [name for name, value in (("--mac", args.mac), ("--linux", args.linux), ("--windows", args.windows)) if value]
+    if len(named) != 1:
+        raise SystemExit(f"name exactly one target (--mac HOST, --linux CONTAINER or --windows), got {named or 'none'}")
+    if args.linux:
+        if not args.host:
+            raise SystemExit("--linux needs --host (the Docker host running both containers)")
+        if args.peer_ssh:
+            raise SystemExit("--linux target is a container on --host; its peer is the other container there (no --peer-ssh)")
+        return Linux(args.host, args.linux, args.name, user=args.linux_user)
+    if args.mac:
+        return Mac(args.mac, args.name, args.cut_ip)
+    return Windows(args.name)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("check", choices=["rebind", "relay", "udp443"])
+    parser.add_argument("check", choices=["rebind", "relay", "udp443", "direct"])
     parser.add_argument("--host", help="the Docker host running the peer container (not needed with --peer-ssh)")
     parser.add_argument("--mac", help="SSH host of the Mac")
+    parser.add_argument("--linux", help="container of the Linux target on --host (its machine name is --name)")
+    parser.add_argument("--linux-user", default="pbt", help="the OS user that runs pb in the --linux container (default pbt)")
     parser.add_argument("--windows", action="store_true")
     parser.add_argument("--name", required=True, help="the target's machine name")
     parser.add_argument("--peer", required=True, help="container of the Linux peer (also its machine name)")
@@ -347,7 +573,8 @@ def main():
     parser.add_argument("--peer-user", help="the OS user that runs pb: with --peer-ssh on that host, else in the --peer container (default pbt)")
     parser.add_argument("--peer-address", help="the address the target reaches the peer at (default: the peer's public address)")
     parser.add_argument("--outage-seconds", type=int, default=120)
-    parser.add_argument("--limit", type=float, default=10.0)
+    parser.add_argument("--limit", type=float, default=None, help="seconds (defaults: rebind 10, relay 15, direct 12)")
+    parser.add_argument("--mtu", type=int, default=1350, help="direct: the target link limit in bytes (default 1350)")
     parser.add_argument("--cut-ip", action="append", default=[], help="Mac only, rebind: an address the cut drops (the API, the hosted relays); repeat")
     parser.add_argument("--relay", action="append", default=[], help="address of a hosted relay (repeat)")
     parser.add_argument("--same-lan", action="store_true", help="the peer is on the target's LAN: also check with no usable relay")
@@ -355,11 +582,11 @@ def main():
     args = parser.parse_args()
     if not args.host and not args.peer_ssh:
         parser.error("pass --host (the Docker host running the peer container) or --peer-ssh")
-    target = Mac(args.mac, args.name, args.cut_ip) if args.mac else Windows(args.name)
+    target = target_of(args)
     peer = Peer(args.peer_ssh or args.host, args.peer, direct=bool(args.peer_ssh), user=args.peer_user)
-    if args.check == "relay":
-        args.limit = 15.0
-    sys.exit({"rebind": rebind, "relay": relay, "udp443": udp443}[args.check](args, target, peer))
+    if args.limit is None:
+        args.limit = {"rebind": 10.0, "relay": 15.0, "direct": 12.0, "udp443": 10.0}[args.check]
+    sys.exit({"rebind": rebind, "relay": relay, "udp443": udp443, "direct": direct}[args.check](args, target, peer))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Paperboat golden-path E2E
 
-The soft-launch gate tests, G-01..G-37, G-39, G-40, G-42, G-44..G-48, G-51, G-52, G-54 and G-57..G-61, and nothing else.
+The soft-launch gate tests, G-01..G-37, G-39, G-40, G-42, G-44..G-48, G-51, G-52, G-54, G-57..G-61 and G-62..G-64, and nothing else.
 The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
@@ -587,6 +587,49 @@ failed (words per refusal in `refusals()`; the bad flag must name the flag and t
 "The command arguments are invalid"), name a next step, carry a snake_case code (`error.code`; `pb exec --json` prints `error_code`), and show no raw Go
 error or bare 500. The offline step is last: it stops the target's daemon, and the cleanup starts it and waits for Online. A plan limit is not provoked
 (a throwaway Free account is far from its limits); the Go tests keep it. `stale-docs` and `server-unreachable` are the sabotage variants.
+
+## G-62: an edge cut off the control server serves last-good decisions (CHECKLIST F21-17)
+
+Ported from the deleted `tools/device-smoke/staging_edge_outage.py` to the configured test environment (no staging).
+The edge is the first release region of the release config (`E2E_RELEASE_CONFIG`, as G-58) whose deployment reports to
+the run's configured API (`config.api_url()`); the row refuses (SETUP-FAIL) when none does, when its container is not
+running, or when it already carries DROP rules. A preview and a public tunnel on a paired Linux machine serve, then
+the edge's container namespace loses its route to the control server for 100 s (tagged DROP rules on the control
+address and port only, public traffic untouched; a dead-man timer on the edge host removes them after 420 s whatever
+happens to the cell, and the cell lifts them itself at the end). Both addresses are sampled every 2 s and must answer
+200 with the marker throughout, the tagged rules must have dropped packets (the cut was real; sabotage
+`edge-not-cut` cuts a TEST-NET address instead and fails there), and both serve for 60 s after control returns.
+Deleting the preview, then the tunnel, settles each on 404 while the other keeps serving. Class: OWN, once per run
+(`core/plan.py`): it disturbs one shared edge's control connection. Helpers: `e2e/fixtures/release_edges.py`
+(selftests `e2e/selftests/test_g62.py`).
+
+## G-63: edge idle streams EOF at 115-130 s, busy ones alive at 200 s (CHECKLIST F21-37)
+
+Ported from the deleted `staging_edge_idle.py` + `idle_streams.py` (the holder and origin now live in
+`e2e/fixtures/idle_streams.py`, staged onto the cell machines). Precondition, guarded before anything is created:
+every edge reporting to the configured API runs with `public_tcp_idle_timeout` of exactly 120 s in its deployment
+(the edge default is 1 h); set it and restart the edges (`pbh restart edge`) for the run, and the row refuses
+(SETUP-FAIL naming the region and its limit) otherwise. With the TLS route's own idle limit at 90 s, one quiet and
+one busy (a byte every 10 s) stream are held on public TCP, on TLS passthrough (origin certificate pinned) and on
+private TCP through `pb access` from a second paired machine: the quiet ones must close with a clean EOF 115-130 s
+after their last byte, the busy ones must be alive at 200 s with every byte echoed, and an HTTPS tunnel on the edge
+answers 200 every 30 s meanwhile. Sabotage `quiet-fed` feeds the quiet streams a byte every 60 s so they never idle
+out. Class: OWN. Selftests `e2e/selftests/test_g63.py` (the judge window, the guard, the holder on real sockets).
+
+## G-64: the update floor refuses an old official build (CHECKLIST F14-07)
+
+Ported from the deleted `tools/device-smoke/update_floor.py`. Through the operator API of the configured test
+environment (`e2e/fixtures/operator_api.py`; credential file `$E2E_OPERATOR_CRED` / `SMOKE_OPERATOR_CRED`, lines
+email/password/authenticator key, read only in the cell process) the row sets the client-update-policy floor to the
+newest published release, above the previous release installed on the official machine by the published installer
+(as G-25). It refuses (SETUP-FAIL) when a floor is already set, and when the custom machine's build is an official
+four-part version (run with `E2E_BUILD_SOURCE=compile` so it is a dev build). Under the floor the official build's
+`machine list`, `session list` and `exec` are refused within 180 s with "Update required: Paperboat <floor> or
+newer", "no longer supported" and `` `pb update` ``, while `update status`, `update check` and `auth status` keep
+working; the dev build works and its doctor health is unchanged. The floor is cleared by a cleanup registered
+before it is set, and the official build works again at its unchanged version. Sabotage `floor-not-set` leaves the
+floor unset so the refusal step fails. Class: OWN. Selftests `e2e/selftests/test_g64.py` (refusal words, version
+keys, TOTP vector, operator calls against a fake opener).
 
 ## A golden run in shards
 
