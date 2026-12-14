@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -134,5 +135,29 @@ func TestCounterDeltaJudgesEachDirectionAlone(t *testing.T) {
 	}
 	if maxNodeBytes(0) != maxBytesPerSecond || maxNodeBytes(time.Minute) != 60*maxBytesPerSecond {
 		t.Fatal("maxNodeBytes must allow at least one second of traffic")
+	}
+}
+
+// A relay observation stores the relay's capability version (shared/capver header) on its node; one without it keeps
+// the last.
+func TestRelayObservationStoresCapabilityVersion(t *testing.T) {
+	n := newRelaySubjectsNode(t, "capver")
+	stored := func() (v sql.NullInt32) {
+		t.Helper()
+		if err := n.store.SQL().QueryRowContext(t.Context(), `SELECT capability_version FROM control_tunnel_nodes WHERE id=$1`, n.id).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if v := stored(); v.Valid {
+		t.Fatalf("a new node has capability version %d before reporting one", v.Int32)
+	}
+	for _, step := range []struct{ sent, want int32 }{{2, 2}, {0, 2}, {3, 3}} {
+		if _, err := n.service.ObserveRelayNode(t.Context(), relayNodeObservation{NodeID: n.id, Generation: n.generation, ProcessEpoch: n.epoch, Ready: true, CapVersion: int(step.sent)}); err != nil {
+			t.Fatal(err)
+		}
+		if v := stored(); v.Int32 != step.want {
+			t.Fatalf("after sending %d: capability version %v, want %d", step.sent, v, step.want)
+		}
 	}
 }

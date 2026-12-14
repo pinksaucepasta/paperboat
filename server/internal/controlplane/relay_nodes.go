@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/capver"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
@@ -71,6 +72,8 @@ type relayNodeObservation struct {
 	Mesh *nodemesh.Stats `json:"mesh,omitempty"`
 	// ServingSPKISHA256 is the "sha256:" + hex pin of the relay's serving certificate; optional, kept in the node's stored observation.
 	ServingSPKISHA256 string `json:"serving_spki_sha256,omitempty"`
+	// CapVersion is the request's shared/capver header, stored on the node; 0 (none or malformed) keeps the stored one.
+	CapVersion int `json:"-"`
 }
 
 // relayAccountSpeed is one account a relay holds to less than the default speed.
@@ -441,7 +444,7 @@ func (s *EdgeService) observeRelayNodeTx(ctx context.Context, in relayNodeObserv
 	if operatorDraining {
 		state = drainedState // draining, or offline once the deadline passed
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET state=$4,ready=$5,capacity_used=$6,capacity_observed_at=$7,last_heartbeat_at=$7,registry_expires_at=$8,drain_deadline=CASE WHEN $10 THEN coalesce(drain_deadline,$7) ELSE NULL END,observation=(coalesce(observation,'{}'::jsonb)-'mesh')||$9::jsonb,updated_at=$7 WHERE id=$1 AND node_generation=$2 AND process_epoch=$3`, in.NodeID, in.Generation, in.ProcessEpoch, state, in.Ready && !in.Draining && !operatorDraining, in.CapacityUsed, now, expires, observation, operatorDraining)
+	_, err = tx.ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET state=$4,ready=$5,capacity_used=$6,capacity_observed_at=$7,last_heartbeat_at=$7,registry_expires_at=$8,drain_deadline=CASE WHEN $10 THEN coalesce(drain_deadline,$7) ELSE NULL END,observation=(coalesce(observation,'{}'::jsonb)-'mesh')||$9::jsonb,updated_at=$7,capability_version=coalesce(nullif($11::integer,0),capability_version) WHERE id=$1 AND node_generation=$2 AND process_epoch=$3`, in.NodeID, in.Generation, in.ProcessEpoch, state, in.Ready && !in.Draining && !operatorDraining, in.CapacityUsed, now, expires, observation, operatorDraining, min(in.CapVersion, math.MaxInt32))
 	if err != nil {
 		return out, set, required, err
 	}
@@ -528,6 +531,7 @@ func (s *EdgeService) handleRelayObserve(w http.ResponseWriter, r *http.Request)
 	if s.refuseBelowFloor(w, r, "relay", in.Metrics) {
 		return
 	}
+	in.CapVersion = capver.FromRequest(r)
 	out, err := s.ObserveRelayNode(r.Context(), in)
 	if err != nil {
 		if !errors.Is(err, ErrInvalidUsageReport) {
