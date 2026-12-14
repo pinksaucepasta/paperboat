@@ -6,14 +6,15 @@ import (
 	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
-// Without systemd the daemon runs detached from a declaration under the operator's home; systemd hosts run the
+// Without systemd the daemon is the detached supervisor pb pair/login started from its unit under the operator's home; systemd hosts run the
 // system unit.
 func TestDaemonControllerWithoutSystemd(t *testing.T) {
 	old := service.SystemdAvailable
 	t.Cleanup(func() { service.SystemdAvailable = old })
 
 	service.SystemdAvailable = func() bool { return false }
-	if got, want := daemonDeclarationPath("linux", "/h", "paperboatd.service"), "/h/.config/systemd/user/paperboatd.service"; got != want {
+	t.Setenv("XDG_STATE_HOME", "")
+	if got, want := daemonDeclarationPath("linux", "/h", "paperboatd.service"), "/h/.local/state/paperboat-container/supervisor.service"; got != want {
 		t.Fatalf("declaration=%q want %q", got, want)
 	}
 	if _, ok := daemonController(service.ExecRunner{}, "paperboatd.service", "/h/.config/systemd/user/paperboatd.service").(service.DetachedController); !ok {

@@ -26,7 +26,8 @@ func covLocalDmnBStubSystemdAvailable(t *testing.T, available bool) {
 // host keeps it, owned by the test process's euid.
 func covLocalDmnBWriteContainerDeclaration(t *testing.T, home string) string {
 	t.Helper()
-	path := filepath.Join(home, ".config", "systemd", "user", "paperboatd.service")
+	t.Setenv("XDG_STATE_HOME", "")
+	path := ContainerSupervisorPath(home, "")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}

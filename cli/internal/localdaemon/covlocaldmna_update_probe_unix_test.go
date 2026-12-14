@@ -165,7 +165,7 @@ func covLocalDmnADefinitionPath(t *testing.T, f *covLocalDmnAFixture) string {
 	switch runtime.GOOS {
 	case "linux":
 		if f.containerRoot != "" {
-			return filepath.Join(f.containerRoot, ".config", "systemd", "user", "paperboatd.service")
+			return ContainerSupervisorPath(f.containerRoot, os.Getenv("XDG_STATE_HOME"))
 		}
 		return "/etc/systemd/system/paperboatd.service"
 	case "darwin":
