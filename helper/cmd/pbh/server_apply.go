@@ -35,7 +35,7 @@ const (
 	serverHTTPSTimeout    = 5 * time.Minute
 	serverPullTimeout     = 5 * time.Minute // per image
 	serverRollbackTimeout = 3 * time.Minute
-	// installReleaseTimeout bounds the `pbh install` an update runs; it covers the step timeouts above, which add up to 31m5s (see TestInstallReleaseBudgetCoversTheStepsItBounds).
+	// installReleaseTimeout bounds the `pbh install` an update runs; it covers the step timeouts above, which TestInstallReleaseBudgetCoversTheStepsItBounds sums (28.5 min here; CI reported 31m5s with one more step).
 	installReleaseTimeout = 35 * time.Minute
 )
 
