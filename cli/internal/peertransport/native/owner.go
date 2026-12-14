@@ -193,7 +193,9 @@ func normalPeerServeLeaf(err error, typeOf reflect.Type, deadline bool) bool {
 	if !typeOf.Comparable() {
 		return false
 	}
-	return err == io.EOF || err == net.ErrClosed || err == context.Canceled || deadline && err == context.DeadlineExceeded
+	// The owner closing or abandoning a stream is how one ends (OrderlyStreamReset); only serving treats it as normal,
+	// not the retry decision (deadline), which must not retry a stream the peer reset.
+	return err == io.EOF || err == net.ErrClosed || err == context.Canceled || deadline && err == context.DeadlineExceeded || !deadline && OrderlyStreamReset(err)
 }
 
 type Config struct {
