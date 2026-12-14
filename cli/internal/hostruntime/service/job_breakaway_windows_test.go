@@ -3,6 +3,7 @@
 package service
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
@@ -15,7 +16,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// startBroken runs whoami.exe outside every job, as the host child starts the sessions process.
+// startBroken runs whoami.exe with CREATE_BREAKAWAY_FROM_JOB, as the host child starts the sessions process.
 func startBroken() error {
 	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "whoami.exe"))
 	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_BREAKAWAY_FROM_JOB}
@@ -53,6 +54,8 @@ func TestUserChildJobLetsTheHostChildStartTheSessionsProcess(t *testing.T) {
 	}
 	helper := exec.Command(self, "-test.run=^TestBreakawayFromTheUserChildJobHelper$")
 	helper.Env = append(os.Environ(), "PB_BREAKAWAY_READY="+ready)
+	var output bytes.Buffer
+	helper.Stdout, helper.Stderr = &output, &output
 	if err := helper.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -68,10 +71,12 @@ func TestUserChildJobLetsTheHostChildStartTheSessionsProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(ready, nil, 0o600); err != nil {
+		_ = helper.Process.Kill()
+		_ = helper.Wait()
 		t.Fatal(err)
 	}
 	if err := helper.Wait(); err != nil {
-		t.Fatalf("a process in the user child job could not start one outside it: %v", err)
+		t.Fatalf("a process in the user child job could not start one outside it: %v\n%s", err, output.String())
 	}
 }
 
