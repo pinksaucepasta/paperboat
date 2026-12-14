@@ -51,7 +51,7 @@ var allowedFields = map[string]bool{
 	"cause": true, "error_type": true, "error_chain": true, "quic_error": true,
 	"component": true, "service_component": true, "errno": true, "http_status": true,
 	"source_file": true, "source_function": true, "source_line": true,
-	"sdk_submissions_dropped": true, "sdk_http_failures": true, "delta": true,
+	"sdk_submissions_dropped": true, "sdk_http_failures": true, "sdk_http_refused": true, "delta": true,
 	"after_backoff": true, "first_in_process": true, "error_class": true, "caller_canceled": true, // identity renewal (G-32)
 	"kind": true, // relay connect/read failure type (P-15: the gate showed relay_connect_failed with no cause)
 }

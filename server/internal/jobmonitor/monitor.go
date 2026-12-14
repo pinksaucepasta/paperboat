@@ -36,6 +36,7 @@ type Monitor struct {
 	slug               string
 	logger             *slog.Logger
 	httpFailures       atomic.Uint64
+	refusal            atomic.Pointer[string]
 	submissionsDropped atomic.Uint64
 	flushStatus        atomic.Uint32
 	deliveryMu         sync.Mutex
@@ -61,6 +62,7 @@ func (t deliveryTransport) RoundTrip(request *http.Request) (*http.Response, err
 	status := 0
 	if response != nil {
 		status = response.StatusCode
+		t.monitor.refusal.Store(reporting.Refusal(response))
 	} else if err == nil {
 		err = errors.New("Sentry endpoint returned no response")
 	}
@@ -175,7 +177,7 @@ func (m *Monitor) Close() {
 		m.flush(true)
 		if m.slug != "" {
 			status := m.FlushStatus()
-			m.logger.Log(context.Background(), slog.LevelInfo, "Sentry job monitor shutdown complete", "component", "paperboat-server", "operation", "service_watchdog", "stage", "service_shutdown", "flush_status", status, "sdk_http_failures", m.httpFailures.Load(), "sdk_submissions_dropped", m.submissionsDropped.Load(), "delivery", "unconfirmed")
+			m.logger.Log(context.Background(), slog.LevelInfo, "Sentry job monitor shutdown complete", "component", "paperboat-server", "operation", "service_watchdog", "stage", "service_shutdown", "flush_status", status, "sdk_http_failures", m.httpFailures.Load(), "sdk_http_refused", reporting.RefusalText(&m.refusal), "sdk_submissions_dropped", m.submissionsDropped.Load(), "delivery", "unconfirmed")
 		}
 		m.client.Close()
 	}
@@ -207,7 +209,7 @@ func (m *Monitor) flush(shutdown bool) {
 	m.flushStatus.Store(status)
 	if status == flushTimedOut && (shutdown || previous != flushTimedOut) {
 		fault := supportreport.ProjectFault(context.Background(), "paperboat-server", "service_watchdog", "service_error", "sentry_delivery_failed", context.DeadlineExceeded)
-		m.logger.Log(context.Background(), slog.LevelWarn, "Sentry job monitor flush timed out", append(fault.LogAttrs(), "flush_status", "timed_out", "sdk_http_failures", m.httpFailures.Load(), "sdk_submissions_dropped", m.submissionsDropped.Load(), "delivery", "unconfirmed")...)
+		m.logger.Log(context.Background(), slog.LevelWarn, "Sentry job monitor flush timed out", append(fault.LogAttrs(), "flush_status", "timed_out", "sdk_http_failures", m.httpFailures.Load(), "sdk_http_refused", reporting.RefusalText(&m.refusal), "sdk_submissions_dropped", m.submissionsDropped.Load(), "delivery", "unconfirmed")...)
 	}
 }
 

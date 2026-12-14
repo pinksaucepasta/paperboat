@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ func productionFixture(t *testing.T, serverURL string, transport sentry.Transpor
 	t.Helper()
 	r := &Reporter{enabled: true, component: serviceComponentName, logs: logs, metrics: metrics, traces: traces, localFault: func(Fault) {}}
 	config := options(serviceComponentName, "release", "http://public@"+strings.TrimPrefix(serverURL, "http://")+"/1", transport)
-	config.HTTPTransport = sdkHTTPObserver{next: &http.Transport{Proxy: http.ProxyFromEnvironment}, failures: &r.httpFailures}
+	config.HTTPTransport = sdkHTTPObserver{next: &http.Transport{Proxy: http.ProxyFromEnvironment}, failures: &r.httpFailures, refusal: &r.refusal}
 	config.EnableTracing, config.TracesSampleRate = traces, 1
 	client, err := sentry.NewClient(config)
 	if err != nil {
@@ -290,4 +291,53 @@ func metricItemCount(t *testing.T, data []byte) int {
 		count += len(item.Items)
 	}
 	return count
+}
+
+// A tracker that refuses everything (2026-12 prod: 429 error_usage_exceeded) must be visible on the reporter, and an
+// accepted answer clears it.
+func TestExportRefusalKeepsStatusAndReason(t *testing.T) {
+	var refuse atomic.Bool
+	refuse.Store(true)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if refuse.Load() {
+			w.Header().Set("X-Sentry-Rate-Limits", "60:default;error;security;attachment:organization:error_usage_exceeded")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	r := productionFixture(t, server.URL, productionHTTPTransport(), false, false, false)
+	send := func() {
+		r.CaptureFailure(context.Background(), "service_run", syscall.ECONNREFUSED)
+		r.CloseContext(context.Background())
+	}
+	send()
+	if got := r.ExportRefusal(); got != "429:error_usage_exceeded" || r.SDKHTTPFailures() == 0 {
+		t.Fatalf("refusal=%q failures=%d", got, r.SDKHTTPFailures())
+	}
+	refuse.Store(false)
+	r = productionFixture(t, server.URL, productionHTTPTransport(), false, false, false)
+	send()
+	if got := r.ExportRefusal(); got != "" {
+		t.Fatalf("an accepted export left refusal %q", got)
+	}
+}
+
+func TestRefusalBoundsTheHeader(t *testing.T) {
+	for header, want := range map[string]string{
+		"":                                     "503",
+		"60:error:organization":                "503",
+		"60:error:organization:Quota Exceeded": "503",
+		"60:error::" + strings.Repeat("a", 65): "503",
+		"60:error:organization:error_usage_exceeded,5:log_item:project:x": "503:error_usage_exceeded",
+	} {
+		got := Refusal(&http.Response{StatusCode: 503, Header: http.Header{"X-Sentry-Rate-Limits": {header}}})
+		if got == nil || *got != want {
+			t.Errorf("header %q: got %v, want %q", header, got, want)
+		}
+	}
+	if Refusal(&http.Response{StatusCode: 202}) != nil {
+		t.Error("accepted answer reported as a refusal")
+	}
 }

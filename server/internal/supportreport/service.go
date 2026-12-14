@@ -107,6 +107,7 @@ type Service struct {
 	cleanupFailures       atomic.Uint64
 	storeFailures         atomic.Uint64
 	sdkHTTPFailures       atomic.Uint64
+	sdkRefusal            atomic.Pointer[string]
 	sdkSubmissionsDropped atomic.Uint64
 	flushStatus           atomic.Uint32
 	deliveryMu            sync.Mutex
@@ -136,6 +137,7 @@ func (t sentryHTTPRoundTripper) RoundTrip(request *http.Request) (*http.Response
 	status := 0
 	if response != nil {
 		status = response.StatusCode
+		t.service.sdkRefusal.Store(reporting.Refusal(response))
 	}
 	if err != nil || response == nil || status >= http.StatusBadRequest {
 		t.service.observeSentryDeliveryFailure(status, err)
@@ -563,6 +565,14 @@ func (s *Service) SDKHTTPFailures() uint64 {
 		return 0
 	}
 	return s.sdkHTTPFailures.Load()
+}
+
+// ExportRefusal is why Sentry last refused a delivery ("429:error_usage_exceeded"); "" when it did not.
+func (s *Service) ExportRefusal() string {
+	if s == nil {
+		return ""
+	}
+	return reporting.RefusalText(&s.sdkRefusal)
 }
 func (s *Service) SDKSubmissionsDropped() uint64 {
 	if s == nil {
@@ -1020,6 +1030,7 @@ func (s *Service) flushLogAttrs(status string) []any {
 	return []any{
 		"flush_status", status,
 		"sdk_http_failures", s.SDKHTTPFailures(),
+		"sdk_http_refused", s.ExportRefusal(),
 		"sdk_submissions_dropped", s.SDKSubmissionsDropped(),
 		"delivery", "unconfirmed",
 	}

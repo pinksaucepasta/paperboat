@@ -3,6 +3,9 @@ package reporting
 import (
 	"context"
 	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
 	"sync/atomic"
 )
 
@@ -51,9 +54,28 @@ func (r *Reporter) SDKHTTPFailures() uint64 {
 	return r.httpFailures.Load()
 }
 
+// ExportRefusal is why the tracker last refused an export, as "<status>" or "<status>:<reason>" (the reason code of its
+// X-Sentry-Rate-Limits answer, e.g. "429:error_usage_exceeded"); "" when the last answer was accepted or there was
+// none. Without it a tracker that refuses everything looks like a service with nothing to report.
+func (r *Reporter) ExportRefusal() string {
+	if r == nil {
+		return ""
+	}
+	return RefusalText(&r.refusal)
+}
+
+// RefusalText is the refusal a service keeps in refusal, "" when none.
+func RefusalText(refusal *atomic.Pointer[string]) string {
+	if text := refusal.Load(); text != nil {
+		return *text
+	}
+	return ""
+}
+
 type sdkHTTPObserver struct {
 	next     http.RoundTripper
 	failures *atomic.Uint64
+	refusal  *atomic.Pointer[string]
 }
 
 func (t sdkHTTPObserver) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -61,5 +83,25 @@ func (t sdkHTTPObserver) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil || response == nil || response.StatusCode < 200 || response.StatusCode >= 300 {
 		t.failures.Add(1)
 	}
+	if err == nil && response != nil { // a network error says nothing about the tracker's answer
+		t.refusal.Store(Refusal(response))
+	}
 	return response, err
+}
+
+var refusalReason = regexp.MustCompile(`\A[a-z0-9_]{1,64}\z`)
+
+// Refusal is the bounded summary of a non-2xx tracker answer: its status and the reason code of the first rate limit
+// ("429:error_usage_exceeded"); nil for an accepted one. The one parser every service and the CLI use.
+func Refusal(response *http.Response) *string {
+	if response.StatusCode >= 200 && response.StatusCode < 300 {
+		return nil
+	}
+	refusal := strconv.Itoa(response.StatusCode)
+	// retry_after:categories:scope:reason_code[:namespaces], comma separated.
+	first, _, _ := strings.Cut(response.Header.Get("X-Sentry-Rate-Limits"), ",")
+	if parts := strings.Split(first, ":"); len(parts) >= 4 && refusalReason.MatchString(parts[3]) {
+		refusal += ":" + parts[3]
+	}
+	return &refusal
 }

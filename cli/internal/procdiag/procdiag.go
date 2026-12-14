@@ -50,6 +50,8 @@ type Drops struct {
 	MetricSnapshots     uint64 `json:"metric_snapshots"`
 	ShutdownSubmissions uint64 `json:"shutdown_submissions"`
 	ExportHTTPFailures  uint64 `json:"export_http_failures"`
+	// ExportRefused is why the tracker last refused an export ("429:error_usage_exceeded"); empty when it did not.
+	ExportRefused string `json:"export_refused,omitempty"`
 }
 
 // Report is the drop counts by process; a process that is not running or did not answer is absent.
@@ -86,6 +88,7 @@ func LocalDrops() Drops {
 		MetricSnapshots:     reporter.SnapshotDropped(),
 		ShutdownSubmissions: reporter.SDKSubmissionsDropped(),
 		ExportHTTPFailures:  reporter.SDKHTTPFailures(),
+		ExportRefused:       reporter.ExportRefusal(),
 	}
 }
 
