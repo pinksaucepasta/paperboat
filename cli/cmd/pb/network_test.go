@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/adrg/xdg"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 
@@ -64,9 +65,11 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
-	// The install lock follows the test local root on Unix (beside statedir's run directory, under
-	// localRoot); the deleted installlock.SetForTest file redirect is gone (see audit RESTORE-NEEDED).
+	// The install lock is a file of this test binary's own: no test here needs root for /run or, on Windows, an
+	// administrator for the protected pipe (installlock's own tests cover the machine lock).
+	restoreInstallLock := installlock.SetForTest(localRoot)
 	code := m.Run()
+	restoreInstallLock()
 	cleanup()
 	_ = os.RemoveAll(private)
 	os.Exit(code)

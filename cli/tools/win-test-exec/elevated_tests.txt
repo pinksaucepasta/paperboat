@@ -1,6 +1,7 @@
 # Tests that need an elevated token: they create objects owned by Administrators or SYSTEM, write under Program Files
 # or ProgramData, or exercise service installation. Every other Windows test runs unelevated, as a normal user's
 # session does. CI runs the rest with `win-test-exec` and these with `win-test-exec -elevated`.
+TestAStandardUserSeesTheLockHeldButCannotTakeOrSquatIt
 TestBrowserAliasesRequireOwnedHTTPSGatewayAndCanonicalShape
 TestBrowserAliasesRequireOwnedHTTPSListenerAndReservationLimits
 TestCertificateForTheBareDomainNeedsOnlyTheOwnedGateway
@@ -181,8 +182,7 @@ TestStateShowsMaintenanceTimeAndNextWindow
 TestStateShowsTheSchedulersChecks
 TestSwapThatLeavesNoBinaryKeepsPendingWhenRestoreFails
 TestSwapThatLeavesNoBinaryRestoresThePreviousVersion
-TestTheMachineLockIsAGlobalObject
-TestTheMachineLockRefusesAnObjectSomeoneElseMadeAtOnce
+TestTheMachineLockIsAProtectedPipe
 TestUnchangedSettingsKeepMissedWindowDue
 TestUnsupportedRefusesNow
 TestVerifyFailureLeavesInstalledBinaryUntouched

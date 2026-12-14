@@ -16,17 +16,27 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// name is a Global named object per state root (one in production). It exists while a holder keeps a handle open,
-// and Windows closes that handle when the holder dies. Only SYSTEM and Administrators may open it, and a standard
-// user cannot create Global objects, so nobody else can hold it.
+// protectedPrefix is the pipe namespace only LocalSystem and Administrators may create names in (Tailscale's
+// paths.WindowsProtectedPipePrefix, NetBird's ipcauth/pipeserver_windows.go), so no other account can take the name.
+const protectedPrefix = `\\.\pipe\ProtectedPrefix\Administrators\`
+
+var waitNamedPipe = windows.NewLazySystemDLL("kernel32.dll").NewProc("WaitNamedPipeW")
+
+// name is the lock's pipe per state root (one in production). It exists while a holder keeps its handle open, and
+// Windows closes that handle when the holder dies.
 func name() string {
 	sum := sha256.Sum256([]byte(strings.ToLower(statedir.Base())))
-	return `Global\PaperboatInstall-` + hex.EncodeToString(sum[:8])
+	return protectedPrefix + `Paperboat\install-` + hex.EncodeToString(sum[:8])
 }
 
-// tryMachine creates the Global object: the release function, nil and nil when another process holds it, or the error.
+// tryMachine creates the lock's pipe: the release function, nil and nil when another process holds it, or the error.
+// The first instance is created with FILE_FLAG_FIRST_PIPE_INSTANCE, as Tailscale's safesocket (pipe_windows.go,
+// through go-winio) and localapi's work pipe do: an existing name is refused, never joined. That refusal and the
+// prefix refusing a non-administrator both fail the create, so existence decides: only an administrator or
+// LocalSystem can have made the name, so an existing one is a held lock, busy for every caller, elevated or not.
 func tryMachine() (func() error, error) {
-	object, err := windows.UTF16PtrFromString(name())
+	path := name()
+	object, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
 	}
@@ -35,29 +45,22 @@ func tryMachine() (func() error, error) {
 		return nil, err
 	}
 	attributes := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: descriptor}
-	// Existence is the lock, not ownership: a mutex is owned by an OS thread, and a goroutine moves between threads.
 	for attempt := 1; ; attempt++ {
-		handle, err := windows.CreateMutex(&attributes, false, object)
+		handle, err := windows.CreateNamedPipe(object, windows.PIPE_ACCESS_INBOUND|windows.FILE_FLAG_FIRST_PIPE_INSTANCE,
+			windows.PIPE_TYPE_BYTE|windows.PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 0, 0, &attributes)
 		runtime.KeepAlive(descriptor)
-		if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
-			_ = windows.CloseHandle(handle)
+		if err == nil {
+			return release(handle), nil
+		}
+		if exists(object) {
 			return nil, nil
 		}
-		// Our DACL refuses a non-elevated token, so an existing lock answers it access denied: held. It never refuses
-		// SYSTEM or an elevated administrator; there, access denied is an object someone else made, and fails at once.
-		if errors.Is(err, windows.ERROR_ACCESS_DENIED) && !statedir.Privileged() {
-			probe := openExisting(object)
-			if probe == nil || errors.Is(probe, windows.ERROR_ACCESS_DENIED) {
-				return nil, nil
-			}
-			if errors.Is(probe, windows.ERROR_FILE_NOT_FOUND) && attempt < 3 {
-				continue // the holder let go between the two calls
-			}
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) && attempt < 3 {
+			continue // the holder let go between the two calls
 		}
-		if err != nil {
-			return nil, fmt.Errorf("creating the Paperboat install lock: %w", err)
-		}
-		return release(handle), nil
+		return nil, fmt.Errorf("the Paperboat install lock %s could not be created (%w): run the command from an "+
+			"administrator terminal; if it already is one, something that isn't Paperboat's lock may hold the name, "+
+			"so restart Windows and run the command again", path, err)
 	}
 }
 
@@ -67,11 +70,9 @@ func release(handle windows.Handle) func() error {
 	return func() (err error) { once.Do(func() { err = windows.CloseHandle(handle) }); return err }
 }
 
-// openExisting opens the lock's object only to learn whether it exists (nil or access denied) or not (not found).
-func openExisting(object *uint16) error {
-	handle, err := windows.OpenMutex(windows.SYNCHRONIZE, false, object)
-	if err == nil {
-		_ = windows.CloseHandle(handle)
-	}
-	return err
+// exists asks WaitNamedPipe, which never opens the pipe (any account may ask; sessionowner.endpointServing does the
+// same): a free instance answers at once, a busy one after 1 ms, a missing pipe at once with not found.
+func exists(object *uint16) bool {
+	ok, _, err := waitNamedPipe.Call(uintptr(unsafe.Pointer(object)), 1)
+	return ok != 0 || errors.Is(err, windows.ERROR_SEM_TIMEOUT)
 }
