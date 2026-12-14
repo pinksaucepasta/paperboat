@@ -156,10 +156,6 @@ func covR2WinSetupNewScenario(t *testing.T) *covR2WinSetupScenario {
 		scenario.healthCalls++
 		return scenario.health, scenario.healthErr
 	}
-	// The real custody sets SYSTEM owners: elevated Windows only (TestHealthySetupRestoresCustody covers it).
-	previousCustody := restoreStateCustody
-	t.Cleanup(func() { restoreStateCustody = previousCustody })
-	restoreStateCustody = func(context.Context, Config) error { return nil }
 	return scenario
 }
 
