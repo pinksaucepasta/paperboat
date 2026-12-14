@@ -70,19 +70,21 @@ func redialAfterPeerClose(t *testing.T, anotherFlow, secondSession, localCloseFi
 		t.Fatal(err)
 	}
 	defer clientOwner.Close()
-	watcherWoke, watcherRelease := make(chan struct{}), make(chan struct{})
+	watcherWoke, watcherRelease, watcherDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	releaseWatcher := sync.OnceFunc(func() { close(watcherRelease) })
 	t.Cleanup(releaseWatcher)
 	if localCloseFirst {
 		// Hold the first watcher to wake (the held session's: no other client session ends before it) in the gap
 		// between its connection's end and reading the close cause.
 		var first sync.Once
-		clientOwner.SetPeerCloseSeen(func() {
+		clientOwner.SetPeerCloseSeen(func() func() {
 			blocked := false
 			first.Do(func() { close(watcherWoke); blocked = true })
-			if blocked {
-				<-watcherRelease
+			if !blocked {
+				return func() {}
 			}
+			<-watcherRelease
+			return func() { close(watcherDone) }
 		})
 	}
 	serverOwner, err := native.NewOwner(native.Config{Authority: receiver, TLS: serverTLS})
@@ -151,6 +153,11 @@ func redialAfterPeerClose(t *testing.T, anotherFlow, secondSession, localCloseFi
 		}
 		_ = held.Close() // the session is closing before the watcher reads the cause
 		releaseWatcher()
+		select { // the watcher has decided before the redial consumes its mark
+		case <-watcherDone:
+		case <-ctx.Done():
+			t.Fatal("the peer-close watcher never finished")
+		}
 	}
 	listener, err := receiver.Listen(region)
 	if err != nil {
@@ -165,7 +172,9 @@ func redialAfterPeerClose(t *testing.T, anotherFlow, secondSession, localCloseFi
 	// new engine's DERP connection exists waits for the one-second meow resend, which this check is not about. The
 	// wait is for the connection itself, not a sleep a loaded runner can outlast.
 	waitDERPConnected(t, derp, machine.WireGuardPublicKey, true)
-	_ = held.Close() // the supervisor's Close of the dead session; when it lands does not decide the restart mark
+	if !localCloseFirst {
+		_ = held.Close() // the supervisor's Close of the dead session; when it lands does not decide the restart mark
+	}
 
 	// Each dial step is recorded, so a slow redial shows which attempt and step took the time.
 	recorder := diagnostics.NewMemoryRecorder()
