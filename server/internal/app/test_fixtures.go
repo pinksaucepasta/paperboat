@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"os"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -15,7 +14,7 @@ import (
 // newTestFixtures builds the final re-check runner's scoped surface. Its DNS records are written with the server's own
 // Cloudflare DNS token (the same reference the certificate coordinator uses), confined to the configured test domain.
 func newTestFixtures(cfg config.Config, store *db.DB, auditWriter *audit.Writer) (*testfixtures.Service, error) {
-	secrets := tunnelcert.EnvironmentReferenceSource{Prefix: "PAPERBOAT_CERT_SECRET_", LookupEnv: os.LookupEnv}
+	secrets := tunnelcert.DerivedReferenceSource(cfg.Secrets.CertificateReferences)
 	reference := cfg.Certificates.DNSTokenReference
 	service, err := testfixtures.New(testfixtures.Config{
 		DB: store, Audit: auditWriter, Token: cfg.Secrets.TestFixturesToken, Domain: cfg.TestFixtures.Domain, ZoneID: cfg.TestFixtures.ZoneID,

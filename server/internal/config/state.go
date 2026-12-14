@@ -1,8 +1,12 @@
 package config
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -47,6 +51,7 @@ func (c *Config) loadGeneratedSecrets() error {
 		return err
 	}
 	def := Default()
+	cert := &c.Certificates
 	for _, s := range []generatedSecret{
 		{"session_keys", slices.Equal(c.Secrets.SessionKeys, def.Secrets.SessionKeys), randomKey,
 			func(v string) { c.Secrets.SessionKeys = splitCSV(strings.ReplaceAll(v, "\n", ",")) }},
@@ -63,6 +68,12 @@ func (c *Config) loadGeneratedSecrets() error {
 			func(v string) { c.Secrets.MintSigningKeys = splitCSV(strings.ReplaceAll(v, "\n", ",")) }},
 		{"edge_control_credential", c.Secrets.EdgeControlCredential == "", randomKey,
 			func(v string) { c.Secrets.EdgeControlCredential = v }},
+		{"acme_account_key", cert.Enabled && cert.AccountKeyReference == "", acmeAccountKey,
+			func(v string) { cert.AccountKeyReference = c.certificateReference("state:acme_account_key", v) }},
+		{"certificate_master_key", cert.Enabled && cert.MasterKeyReference == "", randomKey,
+			func(v string) { cert.MasterKeyReference = c.certificateReference("state:certificate_master_key", v) }},
+		{"certificate_owner_id", cert.Enabled && cert.OwnerID == "", randomKey,
+			func(v string) { cert.OwnerID = v }},
 	} {
 		if !s.unset {
 			continue
@@ -75,6 +86,59 @@ func (c *Config) loadGeneratedSecrets() error {
 	}
 	// A key another process just linked may not be durable yet; sealed data must never depend on a lost entry.
 	return syncDir(dir)
+}
+
+// deriveCertificates fills what an operator need not give for managed certificates: Let's Encrypt production,
+// Cloudflare DNS-01, one zone for both the challenge and the public records, a public CAA resolver, the DNS token
+// from PAPERBOAT_CERTIFICATES_DNS_TOKEN(_FILE), and the edge control credential as the distribution credential.
+// A value set in the environment or the config file wins.
+func (c *Config) deriveCertificates() {
+	cert := &c.Certificates
+	if !cert.Enabled {
+		return
+	}
+	for _, d := range []struct {
+		target *string
+		value  string
+	}{
+		{&cert.DirectoryURL, "https://acme-v02.api.letsencrypt.org/directory"},
+		{&cert.Issuer, "letsencrypt"},
+		{&cert.DNSProvider, "cloudflare"},
+		{&cert.CAAResolver, "1.1.1.1:53"},
+		{&cert.PublicDNSZoneID, cert.DNSZoneID},
+	} {
+		if strings.TrimSpace(*d.target) == "" {
+			*d.target = d.value
+		}
+	}
+	if cert.DNSTokenReference == "" && c.Secrets.CertificateDNSToken != "" {
+		cert.DNSTokenReference = c.certificateReference("file:dns_token", c.Secrets.CertificateDNSToken)
+	}
+	if cert.DistributionCredentialReference == "" && c.Secrets.EdgeControlCredential != "" {
+		cert.DistributionCredentialReference = c.certificateReference("state:edge_control_credential", c.Secrets.EdgeControlCredential)
+	}
+}
+
+// certificateReference records value under reference for the certificate runtime and returns the reference.
+func (c *Config) certificateReference(reference, value string) string {
+	if c.Secrets.CertificateReferences == nil {
+		c.Secrets.CertificateReferences = map[string]string{}
+	}
+	c.Secrets.CertificateReferences[reference] = value
+	return reference
+}
+
+// acmeAccountKey is a new ACME account key: ECDSA P-256, PKCS#8 PEM (certmagic's default key type).
+func acmeAccountKey() (string, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return "", fmt.Errorf("generate the ACME account key: %w", err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return "", fmt.Errorf("encode the ACME account key: %w", err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), nil
 }
 
 // randomKey is 32 random bytes, base64url: a session or encryption key, an edge credential, or an Ed25519 seed.

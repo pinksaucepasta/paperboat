@@ -9,7 +9,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/certrenewal"
 	"net"
-	"os"
 	"strings"
 	"time"
 
@@ -40,7 +39,7 @@ func newCertificateRuntime(ctx context.Context, database *db.DB, cfg config.Conf
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	secrets := tunnelcert.EnvironmentReferenceSource{Prefix: "PAPERBOAT_CERT_SECRET_", LookupEnv: os.LookupEnv}
+	secrets := tunnelcert.DerivedReferenceSource(cfg.Secrets.CertificateReferences)
 	distributionCredential, err := secrets.Resolve(ctx, certificateConfig.DistributionCredentialReference)
 	if err != nil {
 		return nil, fmt.Errorf("%w: distribution credential reference is unavailable: %w", tunnelv1.ErrCertificateRuntimeUnavailable, err)
@@ -135,7 +134,7 @@ func platformWildcardInputs(challenge string, bases tunnelcert.PlatformCertifica
 // only) answers through the edges and returns the responses the edge snapshot serves.
 func newPublicCertificateIssuer(cfg config.Config) (*tunnelcert.ACMEIssuer, tunnelcert.CAAInspector, *tunnelcert.HTTP01Responses, error) {
 	certificateConfig := cfg.Certificates
-	secrets := tunnelcert.EnvironmentReferenceSource{Prefix: "PAPERBOAT_CERT_SECRET_", LookupEnv: os.LookupEnv}
+	secrets := tunnelcert.DerivedReferenceSource(cfg.Secrets.CertificateReferences)
 	issuerConfig := acmeIssuerConfig(cfg, secrets)
 	var http01 *tunnelcert.HTTP01Responses
 	if certificateConfig.ChallengeType() == config.CertificateChallengeHTTP01 {
@@ -219,7 +218,7 @@ func acmeIssuerConfig(cfg config.Config, secrets tunnelcert.EnvironmentReference
 // newRegionalCertificateIssuer issues the server-node wildcard *.<regional_domain> with DNS-01 in the regional
 // zone only, so a node without edges (no preview or runtime domain) can issue it too.
 func newRegionalCertificateIssuer(cfg config.Config) (*tunnelcert.ACMEIssuer, error) {
-	secrets := tunnelcert.EnvironmentReferenceSource{Prefix: "PAPERBOAT_CERT_SECRET_", LookupEnv: os.LookupEnv}
+	secrets := tunnelcert.DerivedReferenceSource(cfg.Secrets.CertificateReferences)
 	if err := checkRegionalCertificateSecrets(cfg, secrets); err != nil {
 		return nil, err
 	}

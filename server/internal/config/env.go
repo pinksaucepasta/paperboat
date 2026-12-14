@@ -242,6 +242,9 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if err := setSecret("PAPERBOAT_EDGE_CONTROL_CREDENTIAL", &c.Secrets.EdgeControlCredential); err != nil {
 		return err
 	}
+	if err := setSecret("PAPERBOAT_CERTIFICATES_DNS_TOKEN", &c.Secrets.CertificateDNSToken); err != nil {
+		return err
+	}
 	if err := setSecret("PAPERBOAT_DIAGNOSTICS_ACCESS_KEY", &c.Secrets.DiagnosticsAccessKey); err != nil {
 		return err
 	}
