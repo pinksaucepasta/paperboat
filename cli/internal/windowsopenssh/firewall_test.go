@@ -1,6 +1,7 @@
 package windowsopenssh
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -40,5 +41,33 @@ func TestFirewallStateRoundTripRejectsUnsafeOwnership(t *testing.T) {
 	loaded.Owned[0].Rule.Program = `C:\Other\server.exe`
 	if err := validateFirewallState(loaded); err == nil {
 		t.Fatal("unsafe firewall ownership was accepted")
+	}
+}
+
+// A forced re-install (repair) sees the rule the first install claimed in its before snapshot; ownership stays, so
+// uninstall still removes it.
+func TestPersistFirewallOwnershipKeepsRulesAnEarlierInstallClaimed(t *testing.T) {
+	config := Config{StateRoot: t.TempDir(), Runner: &fakeRunner{}}
+	installer := FirewallRule{Name: "{ABE0DCEE-593C-4174-A11C-3402E66AF8A9}", DisplayName: "OpenSSH SSH Server Preview (sshd)", Direction: "Inbound", Action: "Allow", Enabled: true, Profiles: "Private", Program: `C:\Program Files\OpenSSH\sshd.exe`, Protocol: "TCP", LocalPort: "22"}
+	empty := FirewallSnapshot{CapturedAt: time.Now().UTC()}
+	if err := persistFirewallOwnership(context.Background(), config, empty, FirewallSnapshot{CapturedAt: time.Now().UTC(), OpenSSHInbound: []FirewallRule{installer}}); err != nil {
+		t.Fatal(err)
+	}
+	disabled := installer
+	disabled.Enabled = false
+	repaired := FirewallSnapshot{CapturedAt: time.Now().UTC(), OpenSSHInbound: []FirewallRule{disabled}}
+	if err := persistFirewallOwnership(context.Background(), config, repaired, repaired); err != nil {
+		t.Fatal(err)
+	}
+	state, exists, err := readFirewallState(config)
+	if err != nil || !exists || len(state.Owned) != 1 || state.Owned[0].Rule.Name != installer.Name {
+		t.Fatalf("owned after the repair=%+v exists=%t err=%v", state.Owned, exists, err)
+	}
+	gone := FirewallSnapshot{CapturedAt: time.Now().UTC()}
+	if err := persistFirewallOwnership(context.Background(), config, gone, gone); err != nil {
+		t.Fatal(err)
+	}
+	if state, _, _ := readFirewallState(config); len(state.Owned) != 0 {
+		t.Fatalf("a rule that is gone stayed owned: %+v", state.Owned)
 	}
 }

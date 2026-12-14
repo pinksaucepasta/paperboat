@@ -85,6 +85,21 @@ func firewallOwnershipPlan(before, after FirewallSnapshot) []OwnedFirewallRule {
 	return owned
 }
 
+// carryOwnedFirewallRules keeps the rules an earlier install claimed that are still there unchanged: a forced
+// re-install (repair) sees them in its before snapshot, so the plan alone would drop them and uninstall would leave them.
+func carryOwnedFirewallRules(owned, previous []OwnedFirewallRule, after FirewallSnapshot) []OwnedFirewallRule {
+	for _, earlier := range previous {
+		if slices.ContainsFunc(owned, func(rule OwnedFirewallRule) bool { return strings.EqualFold(rule.Rule.Name, earlier.Rule.Name) }) {
+			continue
+		}
+		if slices.ContainsFunc(after.OpenSSHInbound, func(rule FirewallRule) bool { return sameFirewallRule(rule, earlier.Rule) }) {
+			owned = append(owned, earlier)
+		}
+	}
+	slices.SortFunc(owned, func(left, right OwnedFirewallRule) int { return strings.Compare(left.Rule.Name, right.Rule.Name) })
+	return owned
+}
+
 func isOpenSSHAllowInbound(rule FirewallRule) bool {
 	return rule.Enabled && isOpenSSHInboundIdentity(rule)
 }
@@ -154,8 +169,16 @@ func validateFirewallState(state FirewallState) error {
 }
 
 func persistFirewallOwnership(ctx context.Context, config Config, before, after FirewallSnapshot) error {
-	owned := firewallOwnershipPlan(before, after)
+	previous, _, _ := readFirewallState(config) // unreadable: replaced, as before
+	owned := carryOwnedFirewallRules(firewallOwnershipPlan(before, after), previous.Owned, after)
+	current := make(map[string]FirewallRule, len(after.OpenSSHInbound))
+	for _, rule := range after.OpenSSHInbound {
+		current[strings.ToLower(rule.Name)] = rule
+	}
 	for _, rule := range owned {
+		if !current[strings.ToLower(rule.Rule.Name)].Enabled {
+			continue
+		}
 		if err := disableOwnedFirewallRule(ctx, config, rule.Rule.Name); err != nil {
 			return errors.Join(ErrFirewallOwnership, err)
 		}
