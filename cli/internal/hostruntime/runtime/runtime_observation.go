@@ -294,6 +294,7 @@ func (s *runtimeObservationSender) post(ctx context.Context, body []byte) error 
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Paperboat-Protocol", buildinfo.ProtocolVersion) // stored with reporter_version on the machine
 	response, err := s.client.Do(request)
 	if err != nil {
 		return runtimeObservationFailure{stage: "control_request", cause: err}
@@ -496,6 +497,7 @@ func (s *runtimeObservationSender) send(ctx context.Context) error {
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Paperboat-Protocol", buildinfo.ProtocolVersion) // stored with reporter_version on the machine
 	response, err := s.client.Do(request)
 	if err != nil {
 		return runtimeObservationFailure{stage: "control_request", cause: err}

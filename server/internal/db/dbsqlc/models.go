@@ -1051,6 +1051,7 @@ type ControlTunnelNode struct {
 	Site                             sql.NullString
 	PublicHttpsPort                  sql.NullInt32
 	OperatorRevision                 int64
+	CapabilityVersion                sql.NullInt32
 }
 
 type ControlUsageCounter struct {
@@ -1834,6 +1835,8 @@ type LiveUserMachine struct {
 	CapabilitiesApplied            []string
 	ReporterVersion                sql.NullString
 	ReporterSha256                 sql.NullString
+	ReporterProtocolVersion        sql.NullInt32
+	ReporterCapabilityVersion      sql.NullInt32
 }
 
 type MachineControlRenewal struct {
@@ -3587,6 +3590,8 @@ type UserMachine struct {
 	CapabilitiesApplied            []string
 	ReporterVersion                sql.NullString
 	ReporterSha256                 sql.NullString
+	ReporterProtocolVersion        sql.NullInt32
+	ReporterCapabilityVersion      sql.NullInt32
 }
 
 type UserMachineAccessSession struct {

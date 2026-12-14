@@ -35,8 +35,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
-	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=optional-authorized-relay-region
-	"tailscale.com/tailcfg"
 )
 
 type productionNativePeerConfig struct {

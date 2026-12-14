@@ -346,13 +346,21 @@ func validMachineArchitecture(value string) bool {
 	return value == "amd64" || value == "arm64"
 }
 
-// reportedRuntimeVersions is the version the machine's runtime reported in its latest observation. The
-// runtime_versions column is written once, at pairing, and every update after it would leave it behind.
+// reportedRuntimeVersions is the version, protocol and capability version (shared/capver) the machine's runtime
+// reported in its latest observation. The runtime_versions column is written once, at pairing, and every update after
+// it would leave it behind.
 func reportedRuntimeVersions(row dbsqlc.UserMachine) json.RawMessage {
 	if !row.ReporterVersion.Valid || row.ReporterVersion.String == "" {
 		return row.RuntimeVersions
 	}
-	encoded, _ := json.Marshal(map[string]string{"pb": row.ReporterVersion.String}) // a string map always encodes
+	versions := map[string]string{"pb": row.ReporterVersion.String}
+	if row.ReporterProtocolVersion.Valid {
+		versions["protocol"] = strconv.Itoa(int(row.ReporterProtocolVersion.Int32))
+	}
+	if row.ReporterCapabilityVersion.Valid {
+		versions["capability"] = strconv.Itoa(int(row.ReporterCapabilityVersion.Int32))
+	}
+	encoded, _ := json.Marshal(versions) // a string map always encodes
 	return encoded
 }
 

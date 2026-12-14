@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"sync"
 	"time"
 
@@ -96,11 +97,15 @@ func (r *RuntimeRepository) FlushPresence(ctx context.Context) error {
 }
 
 type RuntimeObservation struct {
-	EnvironmentID         string
-	MachineID             string
-	ObservedAt            time.Time
-	ReporterVersion       string
-	ReporterSHA256        string
+	EnvironmentID   string
+	MachineID       string
+	ObservedAt      time.Time
+	ReporterVersion string
+	ReporterSHA256  string
+	// ProtocolVersion (X-Paperboat-Protocol) and CapabilityVersion (shared/capver) are the request's headers; 0 keeps
+	// the stored value.
+	ProtocolVersion       int
+	CapabilityVersion     int
 	WorkerGeneration      uint64
 	OSBootID              string
 	WorkerServiceScope    string
@@ -145,7 +150,7 @@ func (r *RuntimeRepository) RecordRuntimeObservation(ctx context.Context, observ
 			}
 		}
 		refresh := r.presenceRefresh.Seconds()
-		eligible, err := tx.Queries().MarkUserMachineOnlineFromHelper(ctx, dbsqlc.MarkUserMachineOnlineFromHelperParams{ID: observation.MachineID, EnvironmentID: observation.EnvironmentID, ObservedCapabilities: observation.Capabilities, ReporterVersion: observation.ReporterVersion, ReporterSha256: observation.ReporterSHA256, PresenceRefreshSeconds: refresh})
+		eligible, err := tx.Queries().MarkUserMachineOnlineFromHelper(ctx, dbsqlc.MarkUserMachineOnlineFromHelperParams{ID: observation.MachineID, EnvironmentID: observation.EnvironmentID, ObservedCapabilities: observation.Capabilities, ReporterVersion: observation.ReporterVersion, ReporterSha256: observation.ReporterSHA256, ReporterProtocolVersion: reportedVersion(observation.ProtocolVersion), ReporterCapabilityVersion: reportedVersion(observation.CapabilityVersion), PresenceRefreshSeconds: refresh})
 		if err != nil || !eligible {
 			return err
 		}
@@ -162,4 +167,12 @@ func (r *RuntimeRepository) RecordRuntimeObservation(ctx context.Context, observ
 		}
 		return nil
 	})
+}
+
+// reportedVersion is a self-reported version number as stored; 0 (not reported, or out of range) keeps the stored value.
+func reportedVersion(v int) int32 {
+	if v < 1 || v > math.MaxInt32 {
+		return 0
+	}
+	return int32(v)
 }

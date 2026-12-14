@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/shared/capver"
 )
 
 type fakeRuntimeObservationRepository struct {
@@ -555,6 +556,32 @@ func TestRuntimeObservationReporterHash(t *testing.T) {
 			}
 			if test.code == http.StatusAccepted && (repository.recorded == nil || repository.recorded.ReporterSHA256 != test.hash) {
 				t.Fatalf("recorded %#v", repository.recorded)
+			}
+		})
+	}
+}
+
+// The protocol and capability version headers reach the stored observation; a malformed or missing one is 0 (kept).
+func TestRuntimeObservationPassesReportedVersions(t *testing.T) {
+	for name, test := range map[string]struct {
+		protocol, capability string
+		want                 [2]int
+	}{"sent": {"1", "2", [2]int{1, 2}}, "absent": {"", "", [2]int{}}, "malformed": {"1.0", "x", [2]int{}}} {
+		t.Run(name, func(t *testing.T) {
+			repository := &fakeRuntimeObservationRepository{}
+			body := `{"environment_id":"prj_test","resource_id":"machine_test","sampled_at":"2026-08-29T12:00:01Z","reporter_version":"2026.8.29.1"}`
+			request := httptest.NewRequest(http.MethodPost, "/v1/runtime-observations", strings.NewReader(body))
+			request.Header.Set("Authorization", "Bearer machine-token")
+			request.Header.Set("X-Paperboat-Protocol", test.protocol)
+			request.Header.Set(capver.Header, test.capability)
+			addRuntimeProof(request)
+			recorder := httptest.NewRecorder()
+			runtimeObservation(repository, &fakeRuntimeIdentity{}, 10).ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusAccepted || repository.recorded == nil {
+				t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+			}
+			if got := [2]int{repository.recorded.ProtocolVersion, repository.recorded.CapabilityVersion}; got != test.want {
+				t.Fatalf("recorded versions %v, want %v", got, test.want)
 			}
 		})
 	}

@@ -1,6 +1,8 @@
 // Package capver is the one capability version every Paperboat binary (pb, pbh, edge, relay) sends
 // to the server on each HTTP request, so the server can tailor an answer to what its sender
-// understands (prior art: Tailscale tailcfg.CapabilityVersion, ~/ref/tailscale/tailcfg/tailcfg.go).
+// understands (prior art: Tailscale tailcfg.CapabilityVersion, ~/ref/tailscale/tailcfg/tailcfg.go). It is the only
+// number Paperboat gates on. tailcfg.CurrentCapabilityVersion is still required only as tailcfg.Node.Cap on the netmap
+// cli/internal/peertransport builds, because vendored magicsock reads it (capVerIsRelayCapable); never gate on it.
 package capver
 
 import (
