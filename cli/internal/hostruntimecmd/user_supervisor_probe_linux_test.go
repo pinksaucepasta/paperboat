@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
@@ -123,5 +124,15 @@ func TestForegroundBinaryLeftIsTheUserModePb(t *testing.T) {
 	}
 	if got := ForegroundBinaryLeft(); got != path {
 		t.Fatalf("ForegroundBinaryLeft() = %q, want the account's %q", got, path)
+	}
+}
+
+// A pair that started Paperboat in a container says how to keep it running across restarts: the container's main
+// command is `pb daemon --foreground` (2fcfb328f2; nothing started inside a container outlives it).
+func TestNoSystemdPairNamesTheContainerMainCommand(t *testing.T) {
+	for _, want := range []string{"no systemd", "container", "`pb daemon --foreground`", "main command"} {
+		if !strings.Contains(noSystemdStartedMessage, want) {
+			t.Fatalf("message %q lacks %q", noSystemdStartedMessage, want)
+		}
 	}
 }
