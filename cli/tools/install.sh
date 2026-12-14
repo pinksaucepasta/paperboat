@@ -423,7 +423,8 @@ if [ "$resume" = true ]; then
 else
   install_result="$temporary/install.json"
   echo "Installing the pb command..." >&2
-  # pb install escalates its own privileged steps (sudo, or root already) and installs /usr/local/bin/pb.
+  # pb install escalates its own privileged steps (sudo, or root already) and installs /usr/local/bin/pb; in user mode
+  # (no systemd, no system install, not root) it needs no administrator and installs ~/.local/bin/pb.
   "$installer_pb" install --json > "$install_result" || {
     status=$?
     # pb install printed its refusal of a recipe install without root or passwordless sudo, which says what to do

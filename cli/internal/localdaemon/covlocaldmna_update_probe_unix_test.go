@@ -354,7 +354,6 @@ func TestCovLocalDmnACurrentUserDaemonStates(t *testing.T) {
 			name: "oversize socket env refused with status",
 			setup: func(f *covLocalDmnAFixture) {
 				f.controller.status = running
-				f.euid = 1000 // root ignores the override (TestCovLocalDmnAProbeRootIgnoresDeclaredRoot)
 				f.env = map[string]string{"HOME": f.home, "PAPERBOAT_RUNTIME_STATE_ROOT": "/" + strings.Repeat("a", 180)}
 			},
 			wantStatus: running, wantErr: localapi.ErrInvalidConfig, wantInspect: 1, wantEnvCalls: 1,
@@ -394,17 +393,16 @@ func TestCovLocalDmnACurrentUserDaemonStates(t *testing.T) {
 	}
 }
 
-// A root daemon resolves its socket through statedir.UserOverride, which ignores PAPERBOAT_RUNTIME_STATE_ROOT; the
-// probe applied the unit's value and dialed <root>/run/pb.sock, which no daemon serves (container pair, 2026-12-14).
-func TestCovLocalDmnAProbeRootIgnoresDeclaredRoot(t *testing.T) {
-	t.Setenv(localtestroot.EnvName, "") // a shipped pb: the test root would keep the override honored
-	f := covLocalDmnANewFixture(t)
-	f.euid = 0
-	f.controller.status = service.NativeControllerStatus{Enabled: true, Running: true}
-	f.env = map[string]string{"HOME": f.home, "PAPERBOAT_RUNTIME_STATE_ROOT": "/" + strings.Repeat("a", 180)}
-	f.covLocalDmnAInstall(t)
-	if _, _, err := currentUserDaemon(context.Background()); errors.Is(err, localapi.ErrInvalidConfig) {
-		t.Fatalf("root probe used the unit's PAPERBOAT_RUNTIME_STATE_ROOT: %v", err)
+// The child serving the local API never gets PAPERBOAT_RUNTIME_STATE_ROOT, so the probe must not resolve the unit's
+// value: it dialed <root>/run/pb.sock, which nothing serves (container pair, 2026-12-14).
+func TestCovLocalDmnAProbeIgnoresDeclaredRoot(t *testing.T) {
+	t.Setenv(localtestroot.EnvName, "") // a shipped pb
+	environ := servedEnvironment(map[string]string{"PAPERBOAT_RUNTIME_STATE_ROOT": "/declared", "XDG_RUNTIME_DIR": "/run/user/1000"})
+	if got := environ("PAPERBOAT_RUNTIME_STATE_ROOT"); got != "" {
+		t.Fatalf("probe resolves the unit's PAPERBOAT_RUNTIME_STATE_ROOT %q", got)
+	}
+	if got := environ("XDG_RUNTIME_DIR"); got != "/run/user/1000" {
+		t.Fatalf("XDG_RUNTIME_DIR = %q, want the unit's", got)
 	}
 }
 

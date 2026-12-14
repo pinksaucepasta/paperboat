@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # CI end-to-end, 3 server instances (tools/ci-job.sh e2e-multi): the real server services (server/internal/app TestE2EServe,
 # identity provider faked) on PostgreSQL, systemd containers each running a real `pb` that pairs, then the stages in
-# E2E_STAGES (pair exec multi; multi = 3 server instances behind TestE2EProxy, one SIGKILLed). Any failing step fails
+# E2E_STAGES (pair exec installpair multi; installpair = the curl one-liner in containers with and without systemd;
+# multi = 3 server instances behind TestE2EProxy, one SIGKILLed). Any failing step fails
 # the run. Every other core path is TestE2ECore (tools/ci-job.sh e2e).
 #   PAPERBOAT_TEST_DATABASE_DSN  isolated *_test database (CI service container)
 set -euo pipefail
@@ -35,7 +36,7 @@ diagnose() { # on failure: what the server answered and what the daemons said
     echo "--- $c daemon (last 25 lines; full journal: $work/$c.journal.log)"; tail -n 25 "$work/$c.journal.log" | cut -c1-300
   done
 }
-trap 'rc=$?; [ $rc -eq 0 ] || diagnose; touch "$work/stop"; sleep 3; docker rm -f "$(ctr e2e-a)" "$(ctr e2e-b)" "$(ctr e2e-c)" >/dev/null 2>&1 || true; kill $(jobs -p) 2>/dev/null || true' EXIT
+trap 'rc=$?; [ $rc -eq 0 ] || diagnose; touch "$work/stop"; sleep 3; docker rm -f "$(ctr e2e-a)" "$(ctr e2e-b)" "$(ctr e2e-c)" "$(ctr e2e-ip1)" "$(ctr e2e-ip2)" "$(ctr e2e-ip3)" >/dev/null 2>&1 || true; kill $(jobs -p) 2>/dev/null || true' EXIT
 step() { printf '\n== %s\n' "$*"; }
 has() { [[ " $stages " == *" $1 "* ]]; }
 
@@ -107,6 +108,48 @@ if has exec; then
   step "exec"
   [ "$(pbx e2e-a exec e2e-b -- echo e2e-ok)" = e2e-ok ]
   echo "stage exec: PASS"
+fi
+if has installpair; then
+  # The user's one-liner, `curl … | PB_TOKEN=… sh`: the real cli/tools/install.sh with a signed release of this build,
+  # pointed at it as e2e/suites/golden/g33_real_user.py point_at does, in plain containers without systemd (root, and
+  # an account without sudo: user mode) and in the systemd one. Each must pair and serve exec.
+  step "installpair"
+  rel=$work/release; mkdir -p "$rel"; cp "$work/pb" "$rel/pb-linux-amd64"
+  printf '# paperboat-release 2099.01.01.1\n%s  pb-linux-amd64\n' "$(sha256sum "$rel/pb-linux-amd64" | cut -d' ' -f1)" >"$rel/SHA256SUMS"
+  ssh-keygen -q -t ed25519 -N '' -C pbe2e -f "$work/release.key"
+  ssh-keygen -q -Y sign -f "$work/release.key" -n paperboat-release "$rel/SHA256SUMS"
+  signers="paperboat-release namespaces=\"paperboat-release\" $(cut -d' ' -f1,2 "$work/release.key.pub")"
+  python3 tools/e2e/point_installer.py cli/tools/install.sh "$rel/install.sh" "$signers"
+  chmod -R a+rX "$rel"
+  cell() { # name docker-run-args...: a fresh container with the test CA, the release at /release and the server's name
+    local c; c=$(ctr "$1"); shift
+    docker run -d --name "$c" --dns-option single-request --add-host "$host:$gateway" "$@" >/dev/null
+    sleep 3
+    docker exec "$c" mkdir -p /usr/local/share/ca-certificates # a plain image has it only once ca-certificates is installed
+    docker cp "$work/ca.pem" "$c:/usr/local/share/ca-certificates/e2e-ca.crt"
+    docker cp "$rel" "$c:/release"
+  }
+  installpair() { # name user home: the one-liner as user, then exec on the machine from e2e-a
+    local name=$1 user=$2 home=$3 c; c=$(ctr "$1")
+    docker exec "$c" update-ca-certificates >/dev/null
+    python3 -c 'import json,sys;sys.stdout.write(json.load(open(sys.argv[1]))[sys.argv[2]])' "$work/tokens.json" "$name" |
+      docker exec -i -u "$user" "$c" sh -c "umask 077; cat >$home/token"
+    docker exec -u "$user" -e HOME="$home" -w "$home" "$c" sh -c \
+      "curl -fsSL file:///release/install.sh | PB_TOKEN=\"\$(cat token)\" PB_NAME=$name sh; rc=\$?; rm -f token; exit \$rc" ||
+      { echo "install and pair of $name failed" >&2; exit 1; }
+    [ "$(pbx e2e-a exec "$name" -- echo e2e-ok)" = e2e-ok ] || { echo "exec on $name failed" >&2; exit 1; }
+    echo "installed and paired $name"
+  }
+  plain() { docker exec "$(ctr "$1")" sh -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates $2 >/dev/null"; }
+  cell e2e-ip1 ubuntu:24.04 sleep infinity; plain e2e-ip1 "" # root: the installer installs OpenSSH for its signature check
+  installpair e2e-ip1 root /root
+  # no sudo in the image: user mode; without root the installer cannot add OpenSSH, so it is there beforehand
+  cell e2e-ip2 ubuntu:24.04 sleep infinity; plain e2e-ip2 openssh-client; docker exec "$(ctr e2e-ip2)" useradd -m pbu
+  installpair e2e-ip2 pbu /home/pbu
+  cell e2e-ip3 --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock e2e-machine
+  sleep 3
+  installpair e2e-ip3 pbt /home/pbt
+  echo "stage installpair: PASS"
 fi
 if has multi; then
   step "multi"

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 // pb install on a machine without systemd copies the pb and changes nothing else (main 15fc66e584
@@ -71,5 +72,32 @@ func TestInstallBinaryOnlyRefusalSaysWhatToDo(t *testing.T) {
 		if !strings.Contains(refusal.Error(), want) {
 			t.Errorf("refusal lacks %q: %s", want, refusal)
 		}
+	}
+}
+
+// In user mode (no systemd, no system install, not root) pb install puts pb in the account's own ~/.local/bin, so an
+// account without sudo installs and pairs (container, 2026-12-14).
+func TestInstallBinaryOnlyUserModeNeedsNoAdministrator(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("user mode is never on for root")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", root)
+	t.Setenv(usermode.Env, "1")
+	t.Setenv("PATH", "/usr/bin")
+	source := filepath.Join(root, "downloaded")
+	if err := os.WriteFile(source, []byte("pb-binary"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	target, err := installBinaryOnly(t.Context(), source, &stderr)
+	if want := filepath.Join(root, ".local", "bin", "pb"); err != nil || target != want {
+		t.Fatalf("target = %q, %v; want %q", target, err, want)
+	}
+	if !strings.Contains(stderr.String(), "is not on your PATH") {
+		t.Fatalf("message %q does not say ~/.local/bin is off PATH", stderr.String())
 	}
 }

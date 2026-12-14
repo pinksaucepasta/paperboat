@@ -748,7 +748,7 @@ func paperboatdSeen() bool {
 }
 
 // foregroundRunning reports a running paperboatd (a pairing then starts no second supervisor).
-func foregroundRunning() bool { return paperboatdSeen() }
+var foregroundRunning = paperboatdSeen // replaced in tests
 
 // foregroundSupervisorSeen is a paperboatd running as a container's main command (no service manager), seen
 // without creating anything: `docker exec pb login` has no supervisor environment of its own.

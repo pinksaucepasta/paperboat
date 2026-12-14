@@ -10,8 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 // systemCommandDirectory is where the machine's one pb command lives (on every PATH). A variable so tests can use a
@@ -23,6 +25,14 @@ var systemCommandDirectory = "/usr/local/bin"
 // that directory, so another account is asked for administrator approval.
 func installBinaryOnly(ctx context.Context, executable string, stderr io.Writer) (string, error) {
 	directory := systemCommandDirectory
+	if usermode.Enabled() {
+		// User mode runs Paperboat as this account alone, so its pb is the account's own: no administrator approval.
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("finding this account's home directory for pb failed: %w", err)
+		}
+		directory = filepath.Join(home, ".local", "bin")
+	}
 	target := filepath.Join(directory, "pb")
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return "", fmt.Errorf("creating the install directory failed: %w", err)
@@ -40,6 +50,9 @@ func installBinaryOnly(ctx context.Context, executable string, stderr io.Writer)
 	}
 	// pb pair (with a token) and pb login start pb daemon --foreground themselves on a machine without systemd.
 	fmt.Fprintf(stderr, "Installed pb at %s. This machine has no systemd: pb login, or pb pair with a token, starts Paperboat here.\n", target)
+	if !strings.Contains(":"+os.Getenv("PATH")+":", ":"+directory+":") {
+		fmt.Fprintf(stderr, "%s is not on your PATH: add it to run pb by name.\n", directory)
+	}
 	return target, nil
 }
 
