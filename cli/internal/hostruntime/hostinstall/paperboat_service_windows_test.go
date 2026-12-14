@@ -252,18 +252,37 @@ func TestWindowsEnrollmentRoundTrip(t *testing.T) {
 	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := TakeWindowsEnrollment(); err != nil || data != nil {
+	if data, err := ReadWindowsEnrollment(); err != nil || data != nil {
 		t.Fatalf("no enrollment: %q %v", data, err)
 	}
 	if err := writeWindowsEnrollment("pbe_token", "m-1", "user_1", "ana@example.test"); err != nil {
 		t.Fatal(err)
 	}
-	data, err := TakeWindowsEnrollment()
+	data, err := ReadWindowsEnrollment()
 	if err != nil || !strings.Contains(string(data), `"enrollment_credential":"pbe_token"`) || !strings.Contains(string(data), `"machine_id":"m-1"`) {
 		t.Fatalf("enrollment = %q, %v", data, err)
 	}
+	// win-diff-1 W3: the first paperboatd start used to delete it, so an enrollment that failed once was gone for good.
+	if again, err := ReadWindowsEnrollment(); err != nil || string(again) != string(data) {
+		t.Fatalf("the enrollment is gone before a host child confirmed it: %q %v", again, err)
+	}
+	if err := RemoveWindowsEnrollment(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Lstat(WindowsEnrollmentFile()); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("the enrollment must be offered once: the file stays")
+		t.Fatal("a confirmed enrollment stays on disk")
+	}
+	if err := RemoveWindowsEnrollment(); err != nil {
+		t.Fatalf("removing no enrollment: %v", err)
+	}
+	if err := os.WriteFile(WindowsEnrollmentFile(), []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadWindowsEnrollment(); err == nil {
+		t.Fatal("an unusable enrollment was accepted")
+	}
+	if _, err := os.Lstat(WindowsEnrollmentFile()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("an unusable enrollment stays to be offered again")
 	}
 }
 

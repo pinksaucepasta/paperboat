@@ -248,3 +248,23 @@ func TestEnrollmentOfferEnrollsOnceAndRefusesAnotherMachinesState(t *testing.T) 
 		t.Fatalf("no offer: %v, %d enrolls", err, enrolls)
 	}
 }
+
+// win-diff-1 W3: "ready" used to mean only that the work socket listened, so paperboatd dropped the enrollment
+// before it was used; an enrollment that then failed left the machine signed out for good. Offered an enrollment,
+// the host child is ready only once enrolled; a failed enrollment is never ready (the next child gets the offer).
+func TestHostChildIsReadyOnlyOnceTheOfferedEnrollmentWorked(t *testing.T) {
+	listening := func(context.Context) error { return nil }
+	failed := errors.New("server unreachable")
+	enrolls := 0
+	enrolled := func(context.Context) error { enrolls++; return failed }
+	offer := hostEnrollment{Credential: "pbe_secret"}
+	if err := hostChildReady(t.Context(), offer, listening, enrolled); !errors.Is(err, failed) || enrolls != 1 {
+		t.Fatalf("a failed enrollment reported ready: %v (%d enrolls)", err, enrolls)
+	}
+	if err := hostChildReady(t.Context(), offer, listening, func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("an enrolled child was not ready: %v", err)
+	}
+	if err := hostChildReady(t.Context(), hostEnrollment{}, listening, enrolled); err != nil || enrolls != 1 {
+		t.Fatalf("without an offer the child waited for enrollment: %v (%d enrolls)", err, enrolls)
+	}
+}
