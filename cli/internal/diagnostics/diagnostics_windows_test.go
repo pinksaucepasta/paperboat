@@ -111,3 +111,17 @@ func TestWindowsDiagnosticsRejectReparseDirectory(t *testing.T) {
 		t.Fatalf("reparse directory err=%v", err)
 	}
 }
+
+// W2-6: paperboatd (SYSTEM) and every elevated pb write root\diagnostics, and each demanded its own exact DACL;
+// paperboatd's SYSTEM-only one left elevated pb unable to re-stamp the folder ("Local diagnostics could not be
+// saved"). Both now use one SYSTEM + Administrators list; a normal user keeps its own ACE.
+func TestElevatedDiagnosticsShareOneACL(t *testing.T) {
+	system := diagnosticSDDL(diagnosticOwner{sid: "S-1-5-18", elevated: true})
+	admin := diagnosticSDDL(diagnosticOwner{sid: "S-1-5-21-1-2-3-500", elevated: true})
+	if system != admin || system != "D:P(A;;FA;;;SY)(A;;FA;;;BA)" {
+		t.Fatalf("SYSTEM %q and an elevated administrator %q need one access list", system, admin)
+	}
+	if user := diagnosticSDDL(diagnosticOwner{sid: "S-1-5-21-1-2-3-1001"}); user != "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;S-1-5-21-1-2-3-1001)" {
+		t.Fatalf("a normal user's diagnostics lost its own ACE: %q", user)
+	}
+}
