@@ -257,7 +257,9 @@ func printServerDone(out io.Writer, in serverInstall) {
 	}
 	fmt.Fprintf(out, "Paperboat server installed: https://%s\nSign in with %s: that account is the first operator.\nBack up the database where it runs: pbh does not manage it.\n", c.APIHost(), c.Email)
 	if c.TLS == containers.TLSInternal {
-		fmt.Fprintf(out, "Certificates come from this server's own CA: trust %s on every client (on Linux, SSL_CERT_FILE or the system store), and on edges and relays pass it as pbh install --control-ca.\n", containers.ProxyCAFile(in.dir))
+		// Only the CA certificate (public) is printed or copied, never the proxy's key.
+		ca := containers.ProxyCAFile(in.dir)
+		fmt.Fprintf(out, "Certificates come from this server's own CA, which every client must trust. On a Linux client:\n  sudo cp %s /usr/local/share/ca-certificates/paperboat.crt && sudo update-ca-certificates\nOn edges and relays pass it as pbh install --control-ca %s.\n", ca, ca)
 	}
 }
 
