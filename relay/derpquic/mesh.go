@@ -574,15 +574,7 @@ func (m *Mesh) answerNeed(l *meshLink, f meshFrame) error {
 	s.mu.Lock()
 	var tokens []string
 	var namespace [32]byte
-	p := s.peers[route]
-	if d := s.dups[route]; d != nil { // the freshest grant of the route's connections, whichever sent last
-		for _, q := range d.members {
-			if q.tokenGeneration > p.tokenGeneration {
-				p = q
-			}
-		}
-	}
-	if p != nil {
+	if p := s.freshestGrantLocked(route); p != nil {
 		tokens, namespace = slices.Clone(p.tokens), p.namespace
 	}
 	s.mu.Unlock()
@@ -742,4 +734,26 @@ func (s *Server) rememberTokens(p *peerConn, g Grant, tokens []string) {
 	} else {
 		p.tokens, p.tokenGeneration = slices.Clone(tokens), g.Generation
 	}
+}
+
+// freshestGrantLocked is the connection of route whose grant tokens a peer relay should get: one with tokens, of
+// the highest generation, then the latest expiry, whichever of the route's connections sent last (dupset.go).
+func (s *Server) freshestGrantLocked(route key.NodePublic) *peerConn {
+	p := s.peers[route]
+	d := s.dups[route]
+	if d == nil {
+		return p
+	}
+	for _, q := range d.members {
+		if (len(q.tokens) > 0) != (len(p.tokens) > 0) {
+			if len(q.tokens) > 0 {
+				p = q
+			}
+			continue
+		}
+		if q.tokenGeneration > p.tokenGeneration || q.tokenGeneration == p.tokenGeneration && q.grant.ExpiresAt > p.grant.ExpiresAt {
+			p = q
+		}
+	}
+	return p
 }

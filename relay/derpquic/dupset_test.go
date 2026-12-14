@@ -282,3 +282,20 @@ func TestRevokeBelowTheFenceEndsTheOlderConnectionOfTheKey(t *testing.T) {
 		t.Fatal("the older connection is still registered")
 	}
 }
+
+// A peer relay asking for a key's grant gets the freshest one among the key's connections: tokens first, then the
+// highest generation, then the latest expiry, not merely the active connection's.
+func TestMeshAnswersWithTheFreshestGrantOfTheKey(t *testing.T) {
+	k := key.NewNode().Public()
+	s := bareServer()
+	p := conns(s, k, 3) // p[2] is active
+	p[2].tokens, p[2].tokenGeneration, p[2].grant.ExpiresAt = []string{"t2"}, 2, 100
+	p[0].tokens, p[0].tokenGeneration, p[0].grant.ExpiresAt = []string{"t0"}, 2, 200
+	if got := s.freshestGrantLocked(k); got != p[0] {
+		t.Fatal("the active connection's grant won over a later-expiring one of its generation")
+	}
+	p[1].tokens, p[1].tokenGeneration, p[1].grant.ExpiresAt = []string{"t1"}, 3, 50
+	if got := s.freshestGrantLocked(k); got != p[1] {
+		t.Fatal("not the connection of the highest generation")
+	}
+}
