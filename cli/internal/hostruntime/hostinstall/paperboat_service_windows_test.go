@@ -305,7 +305,7 @@ func TestEnsureWindowsDirectoryOwner(t *testing.T) {
 
 // P-17: a second, standard account must be able to start pb.exe, or Windows answers "Access is denied" before pb can
 // say who set it up. The installed file (and so every file the updater stages beside it) grants Users read and run,
-// and no write.
+// and no write; nor does its folder.
 func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 	if allowed, err := checkAdministrator(); err != nil {
 		t.Fatal(err)
@@ -329,6 +329,12 @@ func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	windowstest.RequireUsersReadRunNoWrite(t, target)
+	// W2-9: Users read and run, but neither pb.exe nor its folder is writable by anyone but SYSTEM or Administrators.
+	for _, path := range []string{target, dir} {
+		if err := statedir.CheckAdminOnly(path); err != nil {
+			t.Fatalf("a non-administrator could change %s: %v", path, err)
+		}
+	}
 }
 
 // pinTestFile pins a file that is not the running image, as pinExecutable does after its identity check.
