@@ -180,9 +180,26 @@ func TestRuntimeChoiceObeysEnvironmentAndBuild(t *testing.T) {
 	t.Setenv("PB_TELEMETRY", "")
 	buildinfo.DefaultSentryDSN = ""
 	t.Setenv("PB_SENTRY_DSN", "")
-	reporter.ApplyChoice()
-	if reporter.Enabled() {
-		t.Fatal("config on enabled a build without a reporting address")
+	if on, source := ReportingChoice(); on || source != "config" {
+		t.Fatalf("config on enabled a build without a reporting address: %v %s", on, source)
+	}
+}
+
+// A reporter's sampler re-reads the choice for the build it was made for: a later change of the package variable
+// (a test's, as choiceEnv makes while an earlier test's reporter still runs) races with nothing.
+func TestSamplerChoiceUsesTheBuildTheReporterWasMadeFor(t *testing.T) {
+	set := choiceEnv(t)
+	set("on")
+	old := samplerInterval
+	samplerInterval = time.Millisecond
+	reporter := newReporter("https://public@example.invalid/1", "paperboat-test", &recordingTransport{})
+	samplerInterval = old
+	defer reporter.Flush(context.Background())
+	time.Sleep(10 * time.Millisecond) // the sampler ticks and re-reads the choice
+	buildinfo.DefaultSentryDSN = ""
+	time.Sleep(10 * time.Millisecond)
+	if !reporter.Enabled() {
+		t.Fatal("the reporter's choice followed a later change of the build variable")
 	}
 }
 
