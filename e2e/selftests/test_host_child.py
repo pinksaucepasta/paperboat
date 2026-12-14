@@ -166,3 +166,36 @@ class Rows(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WindowsPairConfirmsTheAccount(unittest.TestCase):
+    """The elevated Windows pb pair outside a terminal asks for --yes --account: the harness answers with the account
+    pb names, once, and never retries a pair that failed for another reason."""
+
+    def pair_with(self, *results):
+        device = windows.WindowsDevice.__new__(windows.WindowsDevice)
+        device.label, device.name, device.machine_id = 'the machine', None, None
+        device.sh = lambda script, **_: base.Result(0, r'C:\Users\a\.pb-e2e-token-1', '', 0.0, script)
+        calls, answers = [], list(results)
+        def pb(*args, **_):
+            calls.append(args)
+            return answers.pop(0)
+        device.pb = pb
+        return device, calls
+
+    def test_an_account_question_is_answered_once(self):
+        account = 'user_8f1939da-8875-405d-a218-20148ae0766d'
+        asked = base.Result(1, '{"ok":false,"error":{"message":"cause: pb pair asks an administrator to confirm the account '
+                               f'managed SSH trusts; outside a terminal pass --yes --account {account}"}}', '')
+        paired = base.Result(0, '{"ok":true,"data":{"machine_id":"machine_ef9133cd-0542-42ce-9f89-9ef95e6d7846"}}', '')
+        device, calls = self.pair_with(asked, paired)
+        self.assertEqual(device.pair('subjec-1', 'pbe_token').code, 0)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1][-3:], ('--yes', '--account', account))
+        self.assertEqual(device.machine_id, 'machine_ef9133cd-0542-42ce-9f89-9ef95e6d7846')
+
+    def test_another_failure_is_not_retried(self):
+        failed = base.Result(1, '{"ok":false,"error":{"message":"the server refused the token"}}', '')
+        device, calls = self.pair_with(failed)
+        self.assertEqual(device.pair('subjec-1', 'pbe_token').code, 1)
+        self.assertEqual(len(calls), 1)
