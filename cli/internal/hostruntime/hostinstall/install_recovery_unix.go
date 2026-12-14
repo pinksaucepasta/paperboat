@@ -23,6 +23,9 @@ func installPendingFile() string { return filepath.Join(statedir.RootDir(), "ins
 // reports whether anything was put back, in which case paperboatd restarts on the restored binary. An install that
 // is running holds the lock and finishes or undoes itself, so nothing is touched then.
 func RecoverInterrupted(ctx context.Context) (restored bool, _ error) {
+	if !exists(installPendingFile()) {
+		return false, nil // the usual start: no lock taken (a container may have no lock folder yet)
+	}
 	release, err := installlock.Try()
 	if errors.Is(err, installlock.ErrBusy) {
 		return false, nil
