@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"io"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ import (
 // same node key. The client's cached lease still holds the old WireGuard session, so the first QUIC
 // flight of the redial was lost and the handshake failed after 1 s before the retry took 6 ms.
 func TestRedialAfterPeerClosedSessionDoesNotLoseFirstHandshake(t *testing.T) {
-	redialAfterPeerClose(t, false, false)
+	redialAfterPeerClose(t, false, false, false)
 }
 
 // The same restart while another flow still owns the cached client (the exec probe loop's dial in flight, or a session
@@ -30,7 +31,7 @@ func TestRedialAfterPeerClosedSessionDoesNotLoseFirstHandshake(t *testing.T) {
 // data on the old keys. a test VM update check: 7 handshake failures at 1 s each, then success at +12 s, when WireGuard's
 // own no-reply rekey fired.
 func TestRedialAfterPeerCloseWhileAnotherFlowOwnsTheClient(t *testing.T) {
-	redialAfterPeerClose(t, true, false)
+	redialAfterPeerClose(t, true, false, false)
 }
 
 // The restart also killed a second session to the peer, but its close has not reached the client when the redial
@@ -38,10 +39,17 @@ func TestRedialAfterPeerCloseWhileAnotherFlowOwnsTheClient(t *testing.T) {
 // reset was skipped and the held terminal waited 16 s for WireGuard's own rekey). The peer's clean close is the restart
 // signal; another session that looks alive does not cancel it.
 func TestRedialAfterPeerCloseWhileASecondSessionLooksAlive(t *testing.T) {
-	redialAfterPeerClose(t, false, true)
+	redialAfterPeerClose(t, false, true, false)
 }
 
-func redialAfterPeerClose(t *testing.T, anotherFlow, secondSession bool) {
+// A CircleCI runner: the local Close of the dead held session ran before the peer-close watcher read the close, and the
+// watcher skipped the mark because the session was closing, so the redial kept the stale idle client. The peer's clean
+// close came first and is the connection's cause; a later local Close must not hide it.
+func TestRedialAfterPeerCloseMarksWhenLocalCloseWinsTheWatcher(t *testing.T) {
+	redialAfterPeerClose(t, false, false, true)
+}
+
+func redialAfterPeerClose(t *testing.T, anotherFlow, secondSession, localCloseFirst bool) {
 	t.Setenv("IN_TS_TEST", "true")
 	regions, derp := runDERPAndSTUNWithServer(t, "127.0.0.1")
 	region := regions.Regions[1]
@@ -62,6 +70,21 @@ func redialAfterPeerClose(t *testing.T, anotherFlow, secondSession bool) {
 		t.Fatal(err)
 	}
 	defer clientOwner.Close()
+	watcherWoke, watcherRelease := make(chan struct{}), make(chan struct{})
+	releaseWatcher := sync.OnceFunc(func() { close(watcherRelease) })
+	t.Cleanup(releaseWatcher)
+	if localCloseFirst {
+		// Hold the first watcher to wake (the held session's: no other client session ends before it) in the gap
+		// between its connection's end and reading the close cause.
+		var first sync.Once
+		clientOwner.SetPeerCloseSeen(func() {
+			blocked := false
+			first.Do(func() { close(watcherWoke); blocked = true })
+			if blocked {
+				<-watcherRelease
+			}
+		})
+	}
 	serverOwner, err := native.NewOwner(native.Config{Authority: receiver, TLS: serverTLS})
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +143,15 @@ func redialAfterPeerClose(t *testing.T, anotherFlow, secondSession bool) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	_ = held.Close()
+	if localCloseFirst {
+		select {
+		case <-watcherWoke:
+		case <-ctx.Done():
+			t.Fatal("the peer-close watcher never saw the held session end")
+		}
+		_ = held.Close() // the session is closing before the watcher reads the cause
+		releaseWatcher()
+	}
 	listener, err := receiver.Listen(region)
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +165,7 @@ func redialAfterPeerClose(t *testing.T, anotherFlow, secondSession bool) {
 	// new engine's DERP connection exists waits for the one-second meow resend, which this check is not about. The
 	// wait is for the connection itself, not a sleep a loaded runner can outlast.
 	waitDERPConnected(t, derp, machine.WireGuardPublicKey, true)
+	_ = held.Close() // the supervisor's Close of the dead session; when it lands does not decide the restart mark
 
 	// Each dial step is recorded, so a slow redial shows which attempt and step took the time.
 	recorder := diagnostics.NewMemoryRecorder()
