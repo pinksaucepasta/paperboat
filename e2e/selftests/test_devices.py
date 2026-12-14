@@ -802,3 +802,22 @@ class ControlTransport(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WaitOnlineNamesTheList(unittest.TestCase):
+    """A machine missing from GET /v1/machines names what the list held, so a listing bug shows in the transcript."""
+
+    def test_a_miss_lists_alias_name_and_id(self):
+        class Account:
+            def machines(self):
+                return [{'alias': 'other-1', 'name': 'host-a', 'id': 'machine_1', 'online': True}]
+
+        class T:
+            def wait_until(self, probe, timeout, what, interval, error):
+                return probe()
+
+        with self.assertRaises(AssertionError) as raised:
+            devices.wait_online(T(), Account(), 'subjec-1')
+        self.assertIn("not in the machine list [('other-1', 'host-a', 'machine_1')]", str(raised.exception))
+        found = devices.wait_online(T(), Account(), 'host-a')
+        self.assertEqual(found['id'], 'machine_1')
