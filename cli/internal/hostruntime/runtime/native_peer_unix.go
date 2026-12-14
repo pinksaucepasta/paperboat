@@ -755,6 +755,9 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 	case "inspector":
 		return s.serveInspector(ctx, header, stream)
 	case "terminal", "exec", "config_compare", "recording":
+		if offline, ok := stream.(*native.OfflineConn); ok {
+			stream = answeringOfflineConn{OfflineConn: offline, answering: s.paperboatAnswering()}
+		}
 		return s.config.serve(stream)
 	case "ssh":
 		reason, err := s.serveSSH(ctx, header, stream)
@@ -775,6 +778,16 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 		return ErrProductionInvalid
 	}
 }
+
+// answeringOfflineConn tells the server whether Paperboat answered when this carrier admitted the stream, as a
+// worker's dispatchOfflineConn does. Without it the server treats every standing-rule exec as offline and
+// reports "ENV needs Paperboat online" while Paperboat is reachable.
+type answeringOfflineConn struct {
+	*native.OfflineConn
+	answering bool
+}
+
+func (c answeringOfflineConn) PaperboatAnswering() bool { return c.answering }
 
 // dispatchDenial is the flow log's reason for a stream the worker did not open: revoked when its authority was
 // withdrawn, else unavailable (the worker refused it or is down).
