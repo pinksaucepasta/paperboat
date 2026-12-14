@@ -248,8 +248,7 @@ func TestHostPipeCarriesReady(t *testing.T) {
 
 // OpKeepAwake reaches the absorbed applier: keep_awake on, allow_sleep off; user mode answers unavailable.
 func TestKeepAwakeOpDrivesTheApplier(t *testing.T) {
-	ownRootFilesForTest(t)
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	rootStateForTest(t)
 	applier := &recordingApplier{}
 	platform := &unixPlatform{root: true, keepAwake: applier}
 	d := newPaperboatd(platform, statedir.Install{LoginUser: "alice"}, io.Discard, io.Discard)

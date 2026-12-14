@@ -2,20 +2,8 @@
 
 package hostruntimecmd
 
-import (
-	"testing"
+import "testing"
 
-	"golang.org/x/sys/windows"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/windowstest"
-)
-
-// ownRootFilesForTest: root\ files are read back only when SYSTEM or Administrators own them, so the test needs an
-// elevated process whose new files Administrators own (as paperboatd's are).
-func ownRootFilesForTest(t *testing.T) {
-	t.Helper()
-	if !windows.GetCurrentProcessToken().IsElevated() {
-		t.Skip("needs an elevated process")
-	}
-	windowstest.OwnNewObjectsAsAdministrators(t)
-}
+// rootStateForTest gives the test a state directory whose root\ only SYSTEM and Administrators may write, as paperboatd's
+// is: root\ files are read back only then (an elevated process; the test is in the elevated list).
+func rootStateForTest(t *testing.T) { trustedRootForTest(t) }
