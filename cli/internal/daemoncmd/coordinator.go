@@ -408,7 +408,7 @@ func (c *Coordinator) completedCleanupLocked() error {
 		}
 	}
 	c.cleanups = pending
-	return coordinatorFailure("local access generation cleanup failed", causes...)
+	return coordinatorOperationFailure("route_cleanup", coordinatorFailure("local access generation cleanup failed", causes...))
 }
 
 func (c *Coordinator) applySnapshot(peers []*daemonrpc.PeerUpdate, revision uint64) {
@@ -612,13 +612,13 @@ func (c *Coordinator) ReconcileStatus(ctx context.Context) error {
 
 func (c *Coordinator) applySnapshotLocked(parent context.Context, peers []*daemonrpc.PeerUpdate, revision uint64) error {
 	localPeers, skipped := mapPeerSnapshot(peers, machineloopback.DefaultCIDR)
-	skipped = coordinatorFailure("machine snapshot entries left out of local access", skipped)
+	skipped = coordinatorOperationFailure("machine_snapshot", coordinatorFailure("machine snapshot entries left out of local access", skipped))
 	c.mu.Lock()
 	namesEnabled := c.nameClient != nil || c.cfg.ConnectNameClient != nil
 	c.mu.Unlock()
 	if namesEnabled {
 		if parent == nil {
-			return errors.New("local access coordinator is not running")
+			return coordinatorOperationFailure("reconcile", localAccessReason("local access coordinator is not running"))
 		}
 		// No deadline over the whole reconcile: each stage has its own (stageCtx), so a slow browser stage never
 		// spends the native access stages' budget.

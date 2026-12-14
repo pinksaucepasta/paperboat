@@ -808,6 +808,22 @@ func signedOutSnapshot(desired *localapi.Snapshot) {
 // LocalAccessCause names the failing local access step (when the error carries one) and the error's class from
 // the finite cause vocabulary, never its text: health titles and the journal can show it without secrets.
 func LocalAccessCause(err error) string {
+	var step interface{ LocalAccessStep() string }
+	name := "a local access step failed"
+	if errors.As(err, &step) && step.LocalAccessStep() != "" {
+		// The class is the step's own cause, not a sibling failure joined beside it.
+		name, err = "the "+strings.ReplaceAll(step.LocalAccessStep(), "_", " ")+" step failed", step.(error)
+	}
+	return name + " (" + localAccessClass(err) + ")"
+}
+
+// localAccessClass is a failure's reason when the code that detected it gave a fixed one (LocalAccessReason),
+// otherwise its class: never the error's text, which can hold names, addresses or a server's words.
+func localAccessClass(err error) string {
+	var reason interface{ LocalAccessReason() string }
+	if errors.As(err, &reason) && reason.LocalAccessReason() != "" {
+		return reason.LocalAccessReason()
+	}
 	fault := errorreport.ProjectFault(context.Background(), "paperboatd", "local_access", "reconciliation", "local_access_failed", err)
 	class := fault.Cause
 	if fault.HTTPStatus != 0 {
@@ -816,11 +832,7 @@ func LocalAccessCause(err error) string {
 	if fault.Cause == "internal" {
 		class += ", " + fault.ErrorType // an unclassified failure still says which kind of error it was
 	}
-	var step interface{ LocalAccessStep() string }
-	if errors.As(err, &step) && step.LocalAccessStep() != "" {
-		return "the " + strings.ReplaceAll(step.LocalAccessStep(), "_", " ") + " step failed (" + class + ")"
-	}
-	return "a local access step failed (" + class + ")"
+	return class
 }
 
 func localAccessTitle(title string, err error) string { return title + ": " + LocalAccessCause(err) }

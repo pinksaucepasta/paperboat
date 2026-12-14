@@ -475,7 +475,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 					diagnosticlog.TryWarn("machines shared by teams are unavailable; keeping the last known ones", "error", sharedErr)
 				}
 				if err := coordinator.ApplyMachines(ctx, machines, services); err != nil {
-					return err
+					return localAccessStepped(err)
 				}
 				if step := coordinator.PendingLocalAccessStep(); step != "" {
 					return localdaemon.LocalAccessPendingError{Step: step, Detail: coordinator.PendingLocalAccessDetail()}
