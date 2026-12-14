@@ -45,6 +45,10 @@ case "$arch" in x86_64) arch=amd64;; aarch64) arch=arm64;; *) fail "unexpected a
 if [ -z "$published" ]; then
 step "build the $arch package and installer"
 export PAPERBOAT_SELFHOST_ADDRESS_URL=https://address.example.test/selfhost/address
+# Server mode is not qualified here; its images only need to be valid references for the build.
+export PAPERBOAT_SELFHOST_SERVER_IMAGE=${PAPERBOAT_SELFHOST_SERVER_IMAGE:-example.test/server:1}
+export PAPERBOAT_SELFHOST_PROXY_IMAGE=${PAPERBOAT_SELFHOST_PROXY_IMAGE:-example.test/caddy:2}
+export PAPERBOAT_SELFHOST_RELEASE_URL=${PAPERBOAT_SELFHOST_RELEASE_URL:-https://releases.example.test/tuf}
 version=2026.01.01.1
 "$repo/helper/deploy/package-selfhost.sh" "$version" "$arch" "$work/site" >/dev/null
 # A throwaway signing key stands in for the release key: the installer under test is a copy that embeds its public half.

@@ -124,7 +124,8 @@ class RequireTest(unittest.TestCase):
                                   'while [ "$1" != -o ]; do shift; done\n: > "$2"\n' % (self.clone / 'relay' / 'tailscale-module', built))
         (tools / 'go').chmod(0o755)
         env = dict(ENV, PATH=f'{tools}{os.pathsep}{ENV["PATH"]}', PAPERBOAT_SELFHOST_ADDRESS_URL='https://api.example.test/selfhost/address',
-                   PAPERBOAT_SELFHOST_RELAY_IMAGE='example.test/relay:1', PAPERBOAT_SELFHOST_EDGE_IMAGE='example.test/edge:1')
+                   PAPERBOAT_SELFHOST_RELAY_IMAGE='example.test/relay:1', PAPERBOAT_SELFHOST_EDGE_IMAGE='example.test/edge:1',
+                   PAPERBOAT_SELFHOST_SERVER_IMAGE='example.test/server:1', PAPERBOAT_SELFHOST_PROXY_IMAGE='example.test/caddy:2', PAPERBOAT_SELFHOST_RELEASE_URL='https://releases.example.test/tuf')
         output = self.clone / '.build' / 'selfhost'
 
         def package():
