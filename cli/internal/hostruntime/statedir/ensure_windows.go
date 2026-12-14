@@ -46,7 +46,7 @@ func Ensure(record Install) error {
 		if err := ensureWindowsDir(step.path); err != nil {
 			return err
 		}
-		if err := setProtectedDACL(step.path, step.dacl); err != nil {
+		if err := setProtectedDACL(step.path, step.dacl, nil); err != nil {
 			return err
 		}
 	}
@@ -54,8 +54,10 @@ func Ensure(record Install) error {
 }
 
 // UserDirEnsure creates config\ runtime\ logs\ inside user\; it runs as the login user (pb daemon __userdir
-// ensure). Each gets the protected owner-only DACL the session catalog and the store check (an inherited copy of
-// user\'s DACL was refused: "session owner identity or custody is invalid", fresh Windows installs 2026-12-14).
+// ensure). Each gets the login user as owner and the protected owner-only DACL the session catalog and the store
+// check (an inherited copy of user\'s DACL was refused: "session owner identity or custody is invalid", fresh Windows
+// installs 2026-12-14). The owner is set because an administrator's token (an S4U one too) creates objects owned
+// by Administrators, and the catalog requires runtime\ to be the login user's own.
 func UserDirEnsure() error {
 	info, err := os.Lstat(UserDir())
 	if err != nil {
@@ -81,7 +83,7 @@ func UserDirEnsure() error {
 		if !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			return fmt.Errorf("%s is not a directory (a link or a file is in its place)", path)
 		}
-		if err := setProtectedDACL(path, dacl); err != nil {
+		if err := setProtectedDACL(path, dacl, user.User.Sid); err != nil {
 			return err
 		}
 	}
@@ -115,7 +117,9 @@ func trustedPathOwner(path string) bool {
 	return false
 }
 
-func setProtectedDACL(path, sddl string) error {
+// setProtectedDACL sets path's protected DACL and, when owner is not nil, its owner (always allowed for the caller's
+// own SID with WRITE_OWNER).
+func setProtectedDACL(path, sddl string, owner *windows.SID) error {
 	descriptor, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return err
@@ -124,8 +128,11 @@ func setProtectedDACL(path, sddl string) error {
 	if err != nil {
 		return err
 	}
-	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+	information := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION)
+	if owner != nil {
+		information |= windows.OWNER_SECURITY_INFORMATION
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, information, owner, nil, dacl, nil); err != nil {
 		return &os.PathError{Op: "set access", Path: path, Err: err}
 	}
 	return nil
