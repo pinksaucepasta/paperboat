@@ -35,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
@@ -188,13 +189,18 @@ type unixHost struct {
 	link         string // macOS: the pb command on PATH, a link to binary; "" on Linux
 	manDir       string // the manual directory install writes (documentation.Install); "" = none
 	processes    func(ctx context.Context, binary string, loginUID int) ([]int, error)
-	signal       func(pid int, sig syscall.Signal) error
-	stopWait     time.Duration
+	// drain lets the running service's file transfers finish before the restart (rootupdate.DrainForSwap); nil skips.
+	drain    func(ctx context.Context, from, to, digest string) (abort func(), err error)
+	signal   func(pid int, sig syscall.Signal) error
+	stopWait time.Duration
 }
 
 func defaultUnixHost() unixHost {
 	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdServiceBinary(runtime.GOOS), run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
-		processes: installedProcesses, signal: syscall.Kill, stopWait: 5 * time.Second}
+		processes: installedProcesses, signal: syscall.Kill, stopWait: 5 * time.Second,
+		drain: func(ctx context.Context, from, to, digest string) (func(), error) {
+			return rootupdate.DrainForSwap(ctx, rootupdate.HostGate(""), from, to, digest)
+		}}
 	h.stopSessions = stopSessionsAsLoginUser(h.binary)
 	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
 	h.manDir = ManualDirectory
@@ -308,9 +314,17 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 
 	// A reinstall keeps the owner's choice of whether paperboatd starts at boot; a first install enables it.
 	keepDisabled := exists(h.unitPath) && h.unitDisabled(ctx)
+	runningVersion := ""    // the version the running service serves, whose file transfers the restart must not cut
+	serviceTouched := false // set before the unit is replaced (its undo stops the service) and restarted
 	if exists(h.unitPath) && exists(h.binary) {
+		if previous, err := h.readInstall(); err == nil {
+			runningVersion = previous.Version
+		}
 		// Undone last, after every file is back: the previous installation runs again on its own binary and record.
 		changes = append(changes, installChange{"the previous service", func(ctx context.Context) error {
+			if !serviceTouched {
+				return nil // still running on its own (restored) files: starting it again would only cut its work
+			}
 			if err := h.startUnit(ctx, keepDisabled); err != nil {
 				return err
 			}
@@ -399,8 +413,19 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		return fmt.Errorf("preparing %s: %w", statedir.Base(), err)
 	}
 
+	if h.drain != nil && runningVersion != "" {
+		progress("Letting file transfers in progress finish")
+		abort, err := h.drain(ctx, runningVersion, request.Source.Version, request.Source.SHA256)
+		if err != nil {
+			return fmt.Errorf("restarting the Paperboat service: %w", err)
+		}
+		// The restart ends the drained worker (the next one serves transfers); an undo before it reopens them.
+		changes = append(changes, installChange{"the file transfer fence", func(context.Context) error { abort(); return nil }})
+	}
+
 	progress("Registering the Paperboat service")
 	unitExisted := exists(h.unitPath)
+	serviceTouched = true
 	undo, err = replaceFile(h.unitPath, func(target string) error {
 		return atomicfile.Write(target, h.unitText(), ownedBy(0o644))
 	})

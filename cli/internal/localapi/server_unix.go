@@ -141,7 +141,10 @@ type ServerConfig struct {
 	RecipeEnroll func(context.Context, RecipeEnrollRequest) (RecipeEnrollResult, error)
 	// HostFileTransfers counts the incoming file transfers the host side serves now (GET /v1/local/busy). Optional.
 	HostFileTransfers func(context.Context) (int, error)
-	MachineEvents     func(context.Context, MachineEventPush) error
+	// UpdateGate forwards paperboatd's update gate request (POST /v1/local/update-gate, JSON in and out) to the
+	// worker's gate, which fences and drains file transfers before a swap. Root only. Optional.
+	UpdateGate    func(ctx context.Context, request []byte) ([]byte, error)
+	MachineEvents func(context.Context, MachineEventPush) error
 	// Identity answers GET /v1/local/identity (the enrolled machine ID and sign-in state) for paperboatd. Optional.
 	Identity func(context.Context) (LocalIdentity, error)
 }
@@ -361,6 +364,10 @@ func (s *Server) handler() http.Handler {
 		}
 		if request.URL.Path == "/v1/local/busy" {
 			s.busy(writer, request, requestID, peer)
+			return
+		}
+		if request.URL.Path == UpdateGatePath {
+			s.updateGate(writer, request, requestID, peer)
 			return
 		}
 		if request.URL.Path == "/v1/local/recipe/enroll" {
@@ -983,6 +990,42 @@ func (s *Server) recipeEnroll(writer http.ResponseWriter, request *http.Request,
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("X-Paperboat-Protocol", ProtocolV1)
 	_ = json.NewEncoder(writer).Encode(result)
+}
+
+// UpdateGatePath is the work-socket route paperboatd's updater and installer drain file transfers through.
+const UpdateGatePath = "/v1/local/update-gate"
+
+// maxUpdateGateRequest bounds one gate request body (the gate's own frame is far smaller).
+const maxUpdateGateRequest = 8 << 10
+
+// updateGate is POST /v1/local/update-gate: paperboatd (root) only, since it closes file-transfer admission.
+func (s *Server) updateGate(writer http.ResponseWriter, request *http.Request, requestID string, peer Peer) {
+	if !peerIsRoot(peer) {
+		writeError(writer, http.StatusForbidden, requestID, "permission_denied", "the update gate is for the Paperboat service")
+		return
+	}
+	if request.Method != http.MethodPost {
+		writer.Header().Set("Allow", http.MethodPost)
+		writeError(writer, http.StatusMethodNotAllowed, requestID, "method_not_allowed", "update gate method not allowed")
+		return
+	}
+	if s.config.UpdateGate == nil {
+		writeError(writer, http.StatusServiceUnavailable, requestID, "unavailable", "no update gate runs here")
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(request.Body, maxUpdateGateRequest+1))
+	if err != nil || len(body) > maxUpdateGateRequest || request.URL.RawQuery != "" {
+		writeError(writer, http.StatusBadRequest, requestID, "invalid_request", "update gate request is invalid")
+		return
+	}
+	answer, err := s.config.UpdateGate(request.Context(), body)
+	if err != nil {
+		writeError(writer, http.StatusConflict, requestID, "update_gate_refused", err.Error())
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	writer.Header().Set("X-Paperboat-Protocol", ProtocolV1)
+	_, _ = writer.Write(answer)
 }
 
 // Busy is what GET /v1/local/busy answers.

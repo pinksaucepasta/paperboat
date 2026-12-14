@@ -137,6 +137,8 @@ type Deps struct {
 	// ready line before ConfirmOrRollback confirms the update.
 	StabilityWindow time.Duration
 	StabilityPoll   time.Duration
+	// Gate is the worker's update gate (default HostGate(LoginUserSID)): file transfers are drained before a swap.
+	Gate GateFunc
 	// Probe is the ready host child's own report (GET /v1/snapshot on the work socket): taken before the swap as the
 	// baseline and compared after the stability window (notWorse). nil skips the comparison.
 	Probe func(context.Context) (Health, error)
@@ -171,6 +173,9 @@ func New(deps Deps) *Updater {
 	}
 	if deps.Busy == nil {
 		deps.Busy = HostBusy(deps.LoginUserSID)
+	}
+	if deps.Gate == nil {
+		deps.Gate = HostGate(deps.LoginUserSID)
 	}
 	if deps.NewSource == nil {
 		deps.NewSource = newTUFSource
@@ -667,6 +672,16 @@ func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool,
 			return Outcome{}, errWindowClosed
 		}
 	}
+	abortDrain, err := DrainForSwap(ctx, u.deps.Gate, from, to, digest)
+	if err != nil {
+		return fail(err)
+	}
+	swapped := false
+	defer func() {
+		if !swapped {
+			abortDrain()
+		}
+	}()
 	previousDigest, previousLength, err := savePrevious(binary)
 	if err != nil {
 		return fail(fmt.Errorf("keeping the previous version: %w", err))
@@ -687,6 +702,7 @@ func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool,
 		_ = removeState(pendingName)
 		return fail(err)
 	}
+	swapped = true // the restart ends the drained worker; the next one serves transfers again
 	outcome := Outcome{Result: "restarting", From: from, To: to, Source: source, SHA256: digest}
 	u.record(outcome)
 	outcome.At = u.now()

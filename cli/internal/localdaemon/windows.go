@@ -52,6 +52,8 @@ type DaemonConfig struct {
 	// from a recipe token. Both are set by the host child (localapi.ServerConfig).
 	HostFileTransfers func(context.Context) (int, error)
 	RecipeEnroll      func(context.Context, localapi.RecipeEnrollRequest) (localapi.RecipeEnrollResult, error)
+	// UpdateGate forwards paperboatd's update gate requests to the worker (localapi.ServerConfig.UpdateGate).
+	UpdateGate func(context.Context, []byte) ([]byte, error)
 	// NativeTransport reports the native runtime's paths and relay status for pb status (F21-06).
 	NativeTransport         func() tunnel.NativeTransport
 	InvalidatePeerAuthority func(string)

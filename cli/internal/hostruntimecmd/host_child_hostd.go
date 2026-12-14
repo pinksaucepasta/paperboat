@@ -1,6 +1,10 @@
 package hostruntimecmd
 
-import "context"
+import (
+	"context"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+)
 
 // HostChildHostd is hostd inside pb daemon __host: its private lifecycle socket and state under the login user's
 // runtime directory, the executable the worker runs, and the capability token the host child made in memory for
@@ -17,4 +21,6 @@ type HostChildHostd struct {
 type HostChildWork interface {
 	OpenSSHStreams(context.Context) (int, error)
 	FileTransfers(context.Context) (int, error)
+	// HandleUpdateGate is the worker's update gate (target, candidate probe, transfer drain, rollback).
+	HandleUpdateGate(context.Context, hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error)
 }

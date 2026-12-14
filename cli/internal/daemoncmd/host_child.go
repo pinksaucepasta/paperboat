@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
@@ -262,6 +263,23 @@ func runHostChild(command *cobra.Command) error {
 				return 0, err
 			}
 			return work.FileTransfers(ctx)
+		}
+		daemon.UpdateGate = func(ctx context.Context, body []byte) ([]byte, error) {
+			work, err := currentHostChildWork()
+			if err != nil {
+				return nil, err
+			}
+			var request hostdproto.UpdateGateRequest
+			decoder := json.NewDecoder(bytes.NewReader(body))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&request); err != nil || request.Validate() != nil {
+				return nil, errors.New("invalid update gate request")
+			}
+			response, err := work.HandleUpdateGate(ctx, request)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(response)
 		}
 	}
 	components := []hostComponent{
