@@ -23,7 +23,7 @@ func TestPrivilegedInstallStepRunsDetachedUnderSystemd(t *testing.T) {
 	t.Cleanup(func() { systemdRun, systemdRunVersion, systemdBooted = previousRun, previousVersion, previousBooted })
 	systemdRun, systemdRunVersion, systemdBooted = launcher, func() string { return version }, func() bool { return true }
 
-	detached := []string{launcher, "--quiet", "--wait", "--pipe", "--collect", "--property=KillMode=process", "--unit=paperboat-install-u1000.service", "/usr/bin/env", "SUDO_UID=1000", "HOME=/root"}
+	detached := []string{launcher, "--quiet", "--wait", "--pipe", "--collect", "--property=KillMode=process", "/usr/bin/env", "SUDO_UID=1000", "HOME=/root"}
 	command := privilegedInstallCommand(context.Background(), 1000, "/root", "1000", "/usr/local/bin/pb", "__runtime-service", "install")
 	if want := append([]string{"/usr/bin/sudo", "-H", "--"}, detached...); !slices.Equal(command.Args[:len(want)], want) {
 		t.Fatalf("sudo step args = %q, want prefix %q", command.Args, want)
@@ -34,7 +34,6 @@ func TestPrivilegedInstallStepRunsDetachedUnderSystemd(t *testing.T) {
 
 	t.Setenv("SUDO_UID", "1000") // `sudo pb install`: pb is root, the login user is sudo's
 	command = privilegedInstallCommand(context.Background(), 0, "/root", "0", "/usr/local/bin/pb", "__runtime-service", "install")
-	detached[6] = "--unit=paperboat-install-u0.service"
 	if !slices.Equal(command.Args[:len(detached)], detached) {
 		t.Fatalf("root step args = %q, want prefix %q", command.Args, detached)
 	}

@@ -198,7 +198,7 @@ var privilegedInstallCommand = func(ctx context.Context, effectiveUID int, rootH
 	}
 	args := append([]string{"HOME=" + rootHome, "USER=root", "LOGNAME=root", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", executable}, arguments...)
 	launcher := []string{"/usr/bin/env"}
-	if transient := detachedLauncher(arguments, invokingUID); transient != nil {
+	if transient := detachedLauncher(arguments); transient != nil {
 		launcher = append(transient, launcher...)
 		// The transient service starts with a clean environment: carry the login user the step resolves (SUDO_UID).
 		loginUID := invokingUID
@@ -233,7 +233,7 @@ var (
 // terminal; --wait and --pipe keep its input, output and exit status, and KillMode=process leaves what it started
 // running. macOS needs none: its sudo never kills a child that ignores the hangup (runServiceCommand ignores it).
 // Without a booted systemd 236+ (--collect) the step stays a plain child.
-func detachedLauncher(arguments []string, invokingUID string) []string {
+func detachedLauncher(arguments []string) []string {
 	if runtime.GOOS != "linux" || len(arguments) != 2 || arguments[0] != "__runtime-service" || arguments[1] != "install" {
 		return nil
 	}
@@ -247,8 +247,9 @@ func detachedLauncher(arguments []string, invokingUID string) []string {
 	if version, err := strconv.Atoi(fields[1]); err != nil || version < 236 {
 		return nil
 	}
-	// One fixed name per account: systemd refuses a second concurrent step.
-	return []string{systemdRun, "--quiet", "--wait", "--pipe", "--collect", "--property=KillMode=process", "--unit=paperboat-install-u" + invokingUID + ".service"}
+	// systemd names the unit: a fixed name would make a retry while the step still runs fail as "unit exists" instead
+	// of reaching the install lock, which says another install is running.
+	return []string{systemdRun, "--quiet", "--wait", "--pipe", "--collect", "--property=KillMode=process"}
 }
 
 // systemdBooted reports systemd as init (sd_booted: /run/systemd/system exists); a variable for tests.
