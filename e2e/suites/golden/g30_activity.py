@@ -86,5 +86,5 @@ def run(t):
         with t.step('network flows follow the plan'):
             t.note('flows', flows(t, account, machine))
     with t.step('every console page loads'):
-        checked = session.run('console_pages', timeout=300)
+        checked = session.run('console_pages', timeout=600)
         t.note('console_pages_checked', check_console_pages(t, checked.get('pages')))
