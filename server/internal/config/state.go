@@ -1,10 +1,15 @@
 package config
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,28 +34,46 @@ type generatedSecret struct {
 // PAPERBOAT_MINT_ACTIVE_KEY_ID names the active one. Every server instance sharing a database must share this
 // directory or be given the keys.
 func (c *Config) loadGeneratedSecrets() error {
-	dir := c.StateDirectory
+	dir := filepath.Clean(c.StateDirectory) // a trailing slash would make lstat follow a symlink
 	// Instances sharing a database must share keys; a per-host state directory would give each its own.
-	if dir == "" || c.ServerInstances > 1 {
+	if c.StateDirectory == "" || c.ServerInstances > 1 {
 		return nil
 	}
 	if !filepath.IsAbs(dir) {
 		return errors.New("state_directory (PAPERBOAT_STATE_DIRECTORY) must be an absolute path")
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create the state directory: %w", err)
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("create the state directory: %w", err)
+		}
+	}
+	if err := checkStateDirectory(dir); err != nil {
+		return err
 	}
 	def := Default()
+	cert := &c.Certificates
 	for _, s := range []generatedSecret{
 		{"session_keys", slices.Equal(c.Secrets.SessionKeys, def.Secrets.SessionKeys), randomKey,
-			func(v string) { c.Secrets.SessionKeys = splitCSV(v) }},
+			func(v string) { c.Secrets.SessionKeys = splitCSV(strings.ReplaceAll(v, "\n", ",")) }},
 		{"encryption_key", c.Secrets.EncryptionKey == def.Secrets.EncryptionKey, randomKey,
 			func(v string) { c.Secrets.EncryptionKey = v }},
 		{"mint_signing_keys", len(c.Secrets.MintSigningKeys) == 0,
-			func() (string, error) { k, err := randomKey(); return c.CLIAuth.MintActiveKeyID + ":" + k, err },
+			func() (string, error) {
+				if strings.TrimSpace(c.CLIAuth.MintActiveKeyID) == "" {
+					return "", errors.New("mint_active_key_id (PAPERBOAT_MINT_ACTIVE_KEY_ID) must not be empty")
+				}
+				k, err := randomKey()
+				return c.CLIAuth.MintActiveKeyID + ":" + k, err
+			},
 			func(v string) { c.Secrets.MintSigningKeys = splitCSV(strings.ReplaceAll(v, "\n", ",")) }},
 		{"edge_control_credential", c.Secrets.EdgeControlCredential == "", randomKey,
 			func(v string) { c.Secrets.EdgeControlCredential = v }},
+		{"acme_account_key", cert.Enabled && cert.AccountKeyReference == "", acmeAccountKey,
+			func(v string) { cert.AccountKeyReference = c.certificateReference("state:acme_account_key", v) }},
+		{"certificate_master_key", cert.Enabled && cert.MasterKeyReference == "", randomKey,
+			func(v string) { cert.MasterKeyReference = c.certificateReference("state:certificate_master_key", v) }},
+		{"certificate_owner_id", cert.Enabled && cert.OwnerID == "", randomKey,
+			func(v string) { cert.OwnerID = v }},
 	} {
 		if !s.unset {
 			continue
@@ -61,7 +84,61 @@ func (c *Config) loadGeneratedSecrets() error {
 		}
 		s.assign(v)
 	}
-	return nil
+	// A key another process just linked may not be durable yet; sealed data must never depend on a lost entry.
+	return syncDir(dir)
+}
+
+// deriveCertificates fills what an operator need not give for managed certificates: Let's Encrypt production,
+// Cloudflare DNS-01, one zone for both the challenge and the public records, a public CAA resolver, the DNS token
+// from PAPERBOAT_CERTIFICATES_DNS_TOKEN(_FILE), and the edge control credential as the distribution credential.
+// A value set in the environment or the config file wins.
+func (c *Config) deriveCertificates() {
+	cert := &c.Certificates
+	if !cert.Enabled {
+		return
+	}
+	for _, d := range []struct {
+		target *string
+		value  string
+	}{
+		{&cert.DirectoryURL, "https://acme-v02.api.letsencrypt.org/directory"},
+		{&cert.Issuer, "letsencrypt"},
+		{&cert.DNSProvider, "cloudflare"},
+		{&cert.CAAResolver, "1.1.1.1:53"},
+		{&cert.PublicDNSZoneID, cert.DNSZoneID},
+	} {
+		if strings.TrimSpace(*d.target) == "" {
+			*d.target = d.value
+		}
+	}
+	if cert.DNSTokenReference == "" && c.Secrets.CertificateDNSToken != "" {
+		cert.DNSTokenReference = c.certificateReference("file:dns_token", c.Secrets.CertificateDNSToken)
+	}
+	if cert.DistributionCredentialReference == "" && c.Secrets.EdgeControlCredential != "" {
+		cert.DistributionCredentialReference = c.certificateReference("state:edge_control_credential", c.Secrets.EdgeControlCredential)
+	}
+}
+
+// certificateReference records value under reference for the certificate runtime and returns the reference.
+func (c *Config) certificateReference(reference, value string) string {
+	if c.Secrets.CertificateReferences == nil {
+		c.Secrets.CertificateReferences = map[string]string{}
+	}
+	c.Secrets.CertificateReferences[reference] = value
+	return reference
+}
+
+// acmeAccountKey is a new ACME account key: ECDSA P-256, PKCS#8 PEM (certmagic's default key type).
+func acmeAccountKey() (string, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return "", fmt.Errorf("generate the ACME account key: %w", err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return "", fmt.Errorf("encode the ACME account key: %w", err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), nil
 }
 
 // randomKey is 32 random bytes, base64url: a session or encryption key, an edge credential, or an Ed25519 seed.
@@ -109,20 +186,44 @@ func readOrCreateStateFile(path string, create func() (string, error)) (string, 
 	return readStateFile(path)
 }
 
-func readStateFile(path string) (string, error) {
-	info, err := os.Lstat(path)
+// checkStateDirectory refuses a directory another user could swap files in: a symlink, one that is not ours (or
+// root's), or one writable by group or others.
+func checkStateDirectory(dir string) error {
+	info, err := os.Lstat(dir)
 	if err != nil {
-		return "", err
+		return fmt.Errorf("check the state directory: %w", err)
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
-		return "", fmt.Errorf("%s must be a regular file only its owner can read (chmod 600)", path)
+	if !info.IsDir() || !ownedByUs(info) || info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("state directory %s must be a real directory owned by the server's user and not writable by others (chmod 700)", dir)
+	}
+	return nil
+}
+
+func readStateFile(path string) (string, error) {
+	f, err := openNoFollow(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		return "", fmt.Errorf("open %s: %w (symlinks and special files are refused)", path, err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return "", fmt.Errorf("stat %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || !ownedByUs(info) {
+		return "", fmt.Errorf("%s must be a regular file owned by the server's user that only its owner can read (chmod 600)", path)
 	}
 	if info.Size() > maxStateFileBytes {
 		return "", fmt.Errorf("%s is larger than %d bytes", path, maxStateFileBytes)
 	}
-	b, err := os.ReadFile(path)
+	b, err := io.ReadAll(io.LimitReader(f, maxStateFileBytes+1))
 	if err != nil {
 		return "", fmt.Errorf("read %s: %w", path, err)
+	}
+	if len(b) > maxStateFileBytes { // grew after the stat
+		return "", fmt.Errorf("%s is larger than %d bytes", path, maxStateFileBytes)
 	}
 	value := strings.TrimSpace(string(b))
 	if value == "" {

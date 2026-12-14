@@ -7,6 +7,12 @@ import (
 
 func (c Config) RedactedJSON() string {
 	redacted := c
+	if len(c.Secrets.CertificateReferences) > 0 {
+		redacted.Secrets.CertificateReferences = map[string]string{}
+		for reference := range c.Secrets.CertificateReferences {
+			redacted.Secrets.CertificateReferences[reference] = "[redacted]"
+		}
+	}
 	if redacted.Secrets.ResendAPIKey != "" {
 		redacted.Secrets.ResendAPIKey = "[redacted]"
 	}

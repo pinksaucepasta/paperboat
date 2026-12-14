@@ -616,16 +616,23 @@ type Secrets struct {
 	WorkOSActionsSecret string   `json:"workos_actions_secret"`
 	// ConsoleClientIPKey signs the browser client IP the console forwards (X-Paperboat-Client-IP),
 	// so per-network limits key on the visitor instead of the console host. Empty: header ignored.
-	ConsoleClientIPKey    string   `json:"console_client_ip_key"`
-	StripeAPIKey          string   `json:"stripe_api_key"`
-	StripeWebhookSecret   string   `json:"stripe_webhook_secret"`
-	GitHubClientID        string   `json:"github_client_id"`
-	GitHubClientSecret    string   `json:"github_client_secret"`
-	EdgeControlCredential string   `json:"edge_control_credential"`
-	MintSigningKeys       []string `json:"mint_signing_keys"`
-	DiagnosticsAccessKey  string   `json:"diagnostics_access_key"`
-	DiagnosticsSecretKey  string   `json:"diagnostics_secret_key"`
-	ReceiptEmailToken     string   `json:"receipt_email_token"`
+	ConsoleClientIPKey    string `json:"console_client_ip_key"`
+	StripeAPIKey          string `json:"stripe_api_key"`
+	StripeWebhookSecret   string `json:"stripe_webhook_secret"`
+	GitHubClientID        string `json:"github_client_id"`
+	GitHubClientSecret    string `json:"github_client_secret"`
+	EdgeControlCredential string `json:"edge_control_credential"`
+	// CertificateDNSToken is the Cloudflare DNS token (PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE) used when no
+	// certificates.dns_token_reference is given.
+	CertificateDNSToken string `json:"-"`
+	// CertificateReferences maps a certificate reference the server derived (state:acme_account_key, ...) to its
+	// value; it is resolved before the PAPERBOAT_CERT_SECRET_* environment names. It is in the JSON so an enrolled
+	// server node gets the same keys.
+	CertificateReferences map[string]string `json:"certificate_references,omitempty"`
+	MintSigningKeys       []string          `json:"mint_signing_keys"`
+	DiagnosticsAccessKey  string            `json:"diagnostics_access_key"`
+	DiagnosticsSecretKey  string            `json:"diagnostics_secret_key"`
+	ReceiptEmailToken     string            `json:"receipt_email_token"`
 }
 
 type LoadOptions struct {
@@ -673,9 +680,14 @@ func Load(ctx context.Context, opts LoadOptions) (Config, error) {
 		return Config{}, err
 	}
 	cfg.applyDomain()
+	// Production refuses to run without managed certificates, so they are on there unless the environment says.
+	if _, set := opts.LookupEnv("PAPERBOAT_CERTIFICATES_ENABLED"); !set && cfg.Environment == EnvironmentProduction {
+		cfg.Certificates.Enabled = true
+	}
 	if err := cfg.loadGeneratedSecrets(); err != nil {
 		return Config{}, err
 	}
+	cfg.deriveCertificates()
 	return cfg, nil
 }
 
@@ -1172,11 +1184,11 @@ func (c Certificates) Validate(environment Environment) error {
 		"owner_id":                          c.OwnerID,
 	} {
 		if !validCertificateReference(value) {
-			errs = append(errs, fmt.Errorf("certificates.%s is required and must be a safe reference", name))
+			errs = append(errs, fmt.Errorf("certificates.%s is required and must be a safe reference: set PAPERBOAT_STATE_DIRECTORY to generate it", name))
 		}
 	}
 	if c.ChallengeType() == CertificateChallengeDNS01 && !validCertificateReference(c.DNSTokenReference) {
-		errs = append(errs, fmt.Errorf("certificates.dns_token_reference is required and must be a safe reference"))
+		errs = append(errs, fmt.Errorf("certificates.dns_token_reference is required and must be a safe reference: set PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE to a file holding the Cloudflare DNS token"))
 	}
 	switch c.ChallengeType() {
 	case CertificateChallengeDNS01:
@@ -1227,7 +1239,7 @@ func (c Certificates) validateDNS01() []error {
 		errs = append(errs, fmt.Errorf("certificates.dns_provider must be cloudflare"))
 	}
 	if !validConfigMetadata(c.DNSZoneID, 128) {
-		errs = append(errs, fmt.Errorf("certificates.dns_zone_id is required"))
+		errs = append(errs, fmt.Errorf("certificates.dns_zone_id is required: set PAPERBOAT_CERTIFICATES_DNS_ZONE_ID to the Cloudflare zone id"))
 	}
 	if !validConfigMetadata(c.PublicDNSZoneID, 128) {
 		errs = append(errs, fmt.Errorf("certificates.public_dns_zone_id is required"))

@@ -175,8 +175,9 @@ check_source_policy() {
 
   # The service-level aliases are intentional. They make the migration and
   # serving paths visibly inherit the same production overlay.
+  # x-server template, migrate and server: the three places the shared env file is attached.
   service_env_file_count=$(grep -Fc 'env_file: *server-env-file' "$COMPOSE_FILE" || true)
-  [ "$service_env_file_count" -ge 4 ] || fail "Compose does not explicitly attach the shared env_file to server phases"
+  [ "$service_env_file_count" -ge 3 ] || fail "Compose does not explicitly attach the shared env_file to server phases"
 
   grep -Fq 'PAPERBOAT_CERTIFICATES_ENABLED=true' "$EXAMPLE_ENV_FILE" || fail "the example overlay must require certificates enabled"
   grep -Fq 'PAPERBOAT_CERTIFICATES_ENABLED=false' "$runbook" && fail "the production runbook must not document enabled=false as a workaround"
