@@ -353,6 +353,7 @@ func TestCovLocalDmnACurrentUserDaemonStates(t *testing.T) {
 			name: "oversize socket env refused with status",
 			setup: func(f *covLocalDmnAFixture) {
 				f.controller.status = running
+				f.euid = 1000 // root ignores the override (TestCovLocalDmnAProbeRootIgnoresDeclaredRoot)
 				f.env = map[string]string{"HOME": f.home, "PAPERBOAT_RUNTIME_STATE_ROOT": "/" + strings.Repeat("a", 180)}
 			},
 			wantStatus: running, wantErr: localapi.ErrInvalidConfig, wantInspect: 1, wantEnvCalls: 1,
@@ -389,6 +390,19 @@ func TestCovLocalDmnACurrentUserDaemonStates(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A root daemon resolves its socket through statedir.UserOverride, which ignores PAPERBOAT_RUNTIME_STATE_ROOT; the
+// probe applied the unit's value and dialed <root>/run/pb.sock, which no daemon serves (container pair, 2026-12-14).
+func TestCovLocalDmnAProbeRootIgnoresDeclaredRoot(t *testing.T) {
+	f := covLocalDmnANewFixture(t)
+	f.euid = 0
+	f.controller.status = service.NativeControllerStatus{Enabled: true, Running: true}
+	f.env = map[string]string{"HOME": f.home, "PAPERBOAT_RUNTIME_STATE_ROOT": "/" + strings.Repeat("a", 180)}
+	f.covLocalDmnAInstall(t)
+	if _, _, err := currentUserDaemon(context.Background()); errors.Is(err, localapi.ErrInvalidConfig) {
+		t.Fatalf("root probe used the unit's PAPERBOAT_RUNTIME_STATE_ROOT: %v", err)
 	}
 }
 

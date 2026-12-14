@@ -19,6 +19,7 @@ import (
 	"github.com/coreos/go-systemd/v22/unit"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"howett.net/plist"
 )
 
@@ -120,7 +121,15 @@ func currentUserDaemon(ctx context.Context) (*localapi.Client, service.NativeCon
 	if !status.Running {
 		return nil, status, nil
 	}
-	paths, err := localapi.ResolvePaths(func(key string) string { return environment[key] }, home, updateEUID())
+	// The daemon resolves its socket through statedir.UserOverride: root ignores the overrides outside a test root.
+	// Applying the unit's PAPERBOAT_RUNTIME_STATE_ROOT as root dialed a socket no daemon serves (container pair).
+	privileged := updateEUID() == 0 && localtestroot.Root() == ""
+	paths, err := localapi.ResolvePaths(func(key string) string {
+		if privileged {
+			return ""
+		}
+		return environment[key]
+	}, home, updateEUID())
 	if err != nil {
 		return nil, status, err
 	}
