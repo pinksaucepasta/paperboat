@@ -3,10 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
-	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
 	"strings"
 	"testing"
 	"time"
+
+	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
 
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
@@ -35,7 +36,7 @@ func TestDoctorNamesAFailingHostStepUntilItRecovers(t *testing.T) {
 			t.Fatal(err)
 		}
 		var output bytes.Buffer
-		writeDoctorReport(&output, report)
+		renderDoctorReport(&output, report, doctorRenderOptions{})
 		return report, output.String()
 	}
 	if report, output := run(); report.Overall != "healthy" {

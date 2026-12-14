@@ -448,19 +448,9 @@ func TestVaultScopesMutationPublishesCiphertextWithoutPlaintext(t *testing.T) {
 
 	canary := []byte("scope plaintext must never cross the client boundary")
 	control.canary = canary
-	var callbackValue []byte
-	err := vault.MutateScope(context.Background(), "personal", vaultScopesTestAccount, "", func(values map[string][]byte) error {
-		values["APP_SECRET"] = append([]byte(nil), canary...)
-		callbackValue = values["APP_SECRET"]
-		return nil
-	})
+	err := vault.SetScopeVariable(context.Background(), "personal", vaultScopesTestAccount, "", "APP_SECRET", append([]byte(nil), canary...))
 	if err != nil {
-		clear(callbackValue)
 		t.Fatal(err)
-	}
-	defer clear(callbackValue)
-	if !allZeroBytes(callbackValue) {
-		t.Fatal("scope mutation retained callback plaintext after sealing")
 	}
 	if !control.sawScopeOperation || len(control.scopePuts) != 1 || len(control.events) != 2 || control.events[0] != "scope" || control.events[1] != "records" || len(control.recordPuts) != 1 {
 		t.Fatalf("scope staging/publication sequence: staged=%v puts=%d events=%v", control.sawScopeOperation, len(control.scopePuts), control.events)
@@ -519,15 +509,6 @@ func TestVaultScopesMutationPublishesCiphertextWithoutPlaintext(t *testing.T) {
 	if final.Pending != nil || final.Operation != nil {
 		t.Fatal("successful scope mutation left local publication state")
 	}
-}
-
-func allZeroBytes(value []byte) bool {
-	for _, b := range value {
-		if b != 0 {
-			return false
-		}
-	}
-	return true
 }
 
 func clearScopeTestValues(values map[string][]byte) {
@@ -687,10 +668,7 @@ func (deniedScopeControl) PutVaultScope(context.Context, string, string, string,
 func TestVaultOperationErrorIsNotWrappedInAJoinWhenUnlockSucceeds(t *testing.T) {
 	v, control, _ := newVaultScopesFixture(t)
 	v.Client = deniedScopeControl{control}
-	err := v.MutateScope(context.Background(), "personal", v.AccountID, "", func(values map[string][]byte) error {
-		values["DENIED"] = []byte("value")
-		return nil
-	})
+	err := v.SetScopeVariable(context.Background(), "personal", v.AccountID, "", "DENIED", []byte("value"))
 	var rejected *api.APIError
 	if !errors.As(err, &rejected) || rejected.Code != "forbidden" {
 		t.Fatalf("typed rejection lost: %v", err)

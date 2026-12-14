@@ -46,5 +46,3 @@ func windowsServiceName(kind, instance string) string {
 		return "PaperboatRuntime"
 	}
 }
-
-func renderWindowsService(Config) ([]byte, error) { return nil, ErrUnsupportedPlatform }

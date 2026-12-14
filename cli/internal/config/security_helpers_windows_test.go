@@ -10,6 +10,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Test-only helpers (restored as _test.go files: the dead-code pass deleted
+// the non-_test.go copies because -test=false reported them dead).
 func configTestFilePrivate(path string, _ fs.FileInfo) bool {
 	return credentialFilePrivate(path)
 }

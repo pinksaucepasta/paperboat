@@ -393,17 +393,6 @@ func startLocalDaemonAndWaitWithin(ctx context.Context, cfg *config.Config, inst
 	return client, snapshot, nil
 }
 
-// ensureLocalDaemonService is used by auth. Before the first setup it is a
-// deliberate no-op; setup owns the first machine-bound daemon launch.
-func ensureLocalDaemonService(ctx context.Context, cfg *config.Config) error {
-	matches, err := localDaemonRegistrationMatches(cfg)
-	if err != nil || !matches {
-		return err
-	}
-	_, _, err = startLocalDaemonAndWait(ctx, cfg, installDependenciesOf(ctx).installService)
-	return err
-}
-
 // requireLocalDaemonService is the bounded recovery path for peer commands.
 // It covers reboot followed only by a non-interactive Windows OpenSSH logon,
 // where the managed local daemon service is temporarily cold.

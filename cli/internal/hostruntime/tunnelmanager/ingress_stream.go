@@ -9,7 +9,6 @@ import (
 	"os"
 	"reflect"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -120,39 +119,6 @@ func captureIngressFailure(ctx context.Context, stage string, err error) {
 		code, operation = "transport_failed", "origin"
 	}
 	errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", operation, stage, code, err)
-}
-
-// ingressTermination owns one carrier close and one final failure capture.
-// Expiry can win the close race while an in-flight authority lookup still
-// returns an independent error; that late cause must remain observable.
-func ingressTermination(ctx context.Context, cancel context.CancelCauseFunc, stream io.Closer) func(error) error {
-	var closeOnce, captureOnce sync.Once
-	var closeErr error
-	return func(cause error) error {
-		// Revoke before closing: Close may wait on work which needs ctx canceled.
-		cancel(cause)
-		closeOnce.Do(func() { closeErr = stream.Close() })
-		result := errors.Join(cause, closeErr)
-		if result != nil && !ingressExpectedOnly(result, true) {
-			faultCause := result
-			if cause != nil && ingressExpectedOnly(closeErr, true) {
-				// Keep expected teardown in the returned cause tree, but do not
-				// let it replace the independent operational fault projection.
-				faultCause = cause
-			}
-			captured := false
-			captureOnce.Do(func() {
-				captured = true
-				captureIngressFailure(ctx, "peer_authority", faultCause)
-			})
-			if !captured && cause != nil {
-				// Cleanup may already own the final exception; retain the late
-				// authority cause as an observation without a second exception.
-				errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "browser_authorization", "peer_authority", "peer_authority_failed", cause)
-			}
-		}
-		return result
-	}
 }
 
 func ingressDenialOnly(err error) bool { return ingressExpectedOnly(err, false) }

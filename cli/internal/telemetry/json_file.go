@@ -111,22 +111,9 @@ type JSONFileSink struct {
 	failed  atomic.Uint64
 }
 
-func NewJSONFileSink(path string) (*JSONFileSink, error) {
-	return NewJSONFileSinkWithOptions(path, defaultJSONFileSinkOptions())
-}
-
 func NewJSONFileSinkWithLimit(path string, maxBytes int64) (*JSONFileSink, error) {
 	options := defaultJSONFileSinkOptions()
 	options.MaxBytes = maxBytes
-	return NewJSONFileSinkWithOptions(path, options)
-}
-
-// NewJSONFileSinkWithQueueLimit is useful for callers that need a deliberately
-// small producer queue while retaining the normal one-backup rotation policy.
-func NewJSONFileSinkWithQueueLimit(path string, maxBytes int64, queueCapacity int) (*JSONFileSink, error) {
-	options := defaultJSONFileSinkOptions()
-	options.MaxBytes = maxBytes
-	options.QueueCapacity = queueCapacity
 	return NewJSONFileSinkWithOptions(path, options)
 }
 

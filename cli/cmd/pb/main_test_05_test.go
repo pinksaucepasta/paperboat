@@ -701,7 +701,7 @@ func localDaemonReadinessTestConfig(t *testing.T, registered bool) (*config.Conf
 	return cfg, configPath
 }
 
-func TestEnsureLocalDaemonServiceDefersUntilMachineRegistration(t *testing.T) {
+func TestRefreshSignedInDaemonDefersUntilMachineRegistration(t *testing.T) {
 	cfg, _ := localDaemonReadinessTestConfig(t, false)
 	calls := 0
 	installService := func(context.Context, string, string, string) error {
@@ -710,7 +710,7 @@ func TestEnsureLocalDaemonServiceDefersUntilMachineRegistration(t *testing.T) {
 	}
 	installCtx := withInstallDependencies(t.Context(), func(d *installDependencies) { d.installService = installService })
 
-	if err := ensureLocalDaemonService(installCtx, cfg); err != nil {
+	if err := refreshSignedInDaemon(installCtx, cfg, false); err != nil {
 		t.Fatalf("clean auth readiness error=%v", err)
 	}
 	if calls != 0 {
@@ -718,7 +718,7 @@ func TestEnsureLocalDaemonServiceDefersUntilMachineRegistration(t *testing.T) {
 	}
 }
 
-func TestEnsureLocalDaemonServiceUsesInstallerAfterRegistration(t *testing.T) {
+func TestRefreshSignedInDaemonUsesInstallerAfterRegistration(t *testing.T) {
 	cfg, configPath := localDaemonReadinessTestConfig(t, true)
 	calls := 0
 	sentinel := errors.New("test installer sentinel")
@@ -738,7 +738,7 @@ func TestEnsureLocalDaemonServiceUsesInstallerAfterRegistration(t *testing.T) {
 	}
 	installCtx := withInstallDependencies(t.Context(), func(d *installDependencies) { d.installService = installService })
 
-	if err := ensureLocalDaemonService(installCtx, cfg); !errors.Is(err, sentinel) {
+	if err := refreshSignedInDaemon(installCtx, cfg, false); !errors.Is(err, sentinel) {
 		t.Fatalf("ensure error=%v", err)
 	}
 	if calls != 1 {

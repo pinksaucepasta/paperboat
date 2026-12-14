@@ -18,10 +18,7 @@ func TestSingleFileSupportsRangeAndDisposition(t *testing.T) {
 	if err := os.WriteFile(file, []byte("0123456789"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	source, err := ResolveSource(file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := mustResolveSource(t, file)
 	handler, err := NewHandler(HandlerConfig{Source: source})
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +40,7 @@ func TestDirectoryIndexNoListingAndSPA(t *testing.T) {
 	mustWrite(t, filepath.Join(root, "index.html"), "home")
 	mustWrite(t, filepath.Join(root, "app.js"), "asset")
 	mustWrite(t, filepath.Join(root, "empty", "hidden.txt"), "hidden")
-	source, _ := ResolveSource(root)
+	source := mustResolveSource(t, root)
 	handler, err := NewHandler(HandlerConfig{Source: source, SPA: true})
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +68,7 @@ func TestDirectoryDeniesDotfilesTraversalAndSymlinkEscape(t *testing.T) {
 		}
 		t.Fatal(err)
 	}
-	source, _ := ResolveSource(root)
+	source := mustResolveSource(t, root)
 	handler, err := NewHandler(HandlerConfig{Source: source})
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +86,7 @@ func TestDirectoryDeniesDotfilesTraversalAndSymlinkEscape(t *testing.T) {
 func TestSingleFileSupportsConditionalRequest(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "report.txt")
 	mustWrite(t, file, "report")
-	source, _ := ResolveSource(file)
+	source := mustResolveSource(t, file)
 	handler, _ := NewHandler(HandlerConfig{Source: source})
 	info, _ := os.Stat(file)
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -105,49 +102,13 @@ func TestSourceReplacementReturnsGone(t *testing.T) {
 	directory := t.TempDir()
 	file := filepath.Join(directory, "page.html")
 	mustWrite(t, file, "original")
-	source, _ := ResolveSource(file)
+	source := mustResolveSource(t, file)
 	handler, _ := NewHandler(HandlerConfig{Source: source})
 	if err := os.Rename(file, file+".old"); err != nil {
 		t.Fatal(err)
 	}
 	mustWrite(t, file, "replacement")
 	assertResponse(t, handler, "/", "", http.StatusGone, "source unavailable\n")
-}
-
-func TestResolvePinnedSourceRejectsReplacement(t *testing.T) {
-	directory := t.TempDir()
-	file := filepath.Join(directory, "page.html")
-	mustWrite(t, file, "original")
-	source, _ := ResolveSource(file)
-	identity, err := source.Identity()
-	if err != nil || identity == "" {
-		t.Fatalf("identity=%q err=%v", identity, err)
-	}
-	if _, err := ResolvePinnedSource(source.Path, source.Kind, identity); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(file, file+".old"); err != nil {
-		t.Fatal(err)
-	}
-	mustWrite(t, file, "replacement")
-	if _, err := ResolvePinnedSource(source.Path, source.Kind, identity); !errors.Is(err, ErrSourceChanged) {
-		t.Fatalf("error = %v", err)
-	}
-}
-
-func TestResolveSourceFailurePreservesCauseWithoutExposingPath(t *testing.T) {
-	privateDirectory := filepath.Join(t.TempDir(), "PRIVATE-serve-source")
-	if err := os.MkdirAll(privateDirectory, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	privatePath := filepath.Join(privateDirectory, "missing.txt")
-	_, err := ResolveSource(privatePath)
-	if !errors.Is(err, ErrInvalidSource) || !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("error does not preserve source classification and cause: %v", err)
-	}
-	if strings.Contains(err.Error(), privatePath) {
-		t.Fatalf("source error exposes local path: %v", err)
-	}
 }
 
 func TestServerBindsLoopbackAndServes(t *testing.T) {
@@ -211,6 +172,33 @@ func assertResponse(t *testing.T, handler http.Handler, target, accept string, s
 	if recorder.Code != status || recorder.Body.String() != body {
 		t.Fatalf("%s response = %d %q", target, recorder.Code, recorder.Body.String())
 	}
+}
+
+// mustResolveSource builds the identity-pinned Source the deleted
+// ResolveSource constructor used to return (canonical path plus stat), for
+// tests of the live handler and foreground workflows.
+func mustResolveSource(t *testing.T, path string) Source {
+	t.Helper()
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical = filepath.Clean(canonical)
+	info, err := os.Stat(canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind := SourceFile
+	if info.IsDir() {
+		kind = SourceDirectory
+	} else if !info.Mode().IsRegular() {
+		t.Fatalf("serve source %q is neither a regular file nor a directory", path)
+	}
+	return Source{Path: canonical, Kind: kind, info: info}
 }
 
 func mustWrite(t *testing.T, name, content string) {

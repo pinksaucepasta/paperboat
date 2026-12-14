@@ -38,7 +38,7 @@ func TestDoctorReportsNoPathToAPeerAsUnhealthy(t *testing.T) {
 		t.Fatalf("a peer with no path is not unhealthy: %v", err)
 	}
 	var output bytes.Buffer
-	writeDoctorReport(&output, report)
+	renderDoctorReport(&output, report, doctorRenderOptions{})
 	if !strings.Contains(output.String(), "✗ 1 problem needs your attention") || !strings.Contains(output.String(), "✗ Machines       No path to macl") || !strings.Contains(output.String(), "→ fix: pb doctor macl") {
 		t.Fatalf("doctor output: %s", output.String())
 	}

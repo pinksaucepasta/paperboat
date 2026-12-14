@@ -8,7 +8,7 @@ import (
 )
 
 func TestClaimsGiveTwoUsersTheSameSlotAtDifferentAddresses(t *testing.T) {
-	book, now := newClaimBook(), time.Now()
+	book, now := &claimBook{Claims: map[string]claim{}}, time.Now()
 	slot := netip.MustParseAddr("127.100.0.3")
 	bob, err := book.assign(claimKey{UID: "1001", Account: "acct_bob", Machine: "m_hp"}, slot, now)
 	if err != nil || bob != "127.100.0.3" {
@@ -25,7 +25,7 @@ func TestClaimsGiveTwoUsersTheSameSlotAtDifferentAddresses(t *testing.T) {
 }
 
 func TestReleasedClaimsAreHeldThenFreed(t *testing.T) {
-	book, now := newClaimBook(), time.Now()
+	book, now := &claimBook{Claims: map[string]claim{}}, time.Now()
 	key := claimKey{UID: "1001", Account: "acct", Machine: "m1"}
 	ip, _ := book.assign(key, netip.MustParseAddr("127.100.0.9"), now)
 	if err := book.releaseAbsent("1001", "acct", map[string]bool{"other": true}, now); err != nil {
@@ -48,7 +48,7 @@ func TestReleasedClaimsAreHeldThenFreed(t *testing.T) {
 
 // 1: a uid whose machines come and go must never fill its cap for good.
 func TestClaimsOfMachinesThatCameAndWentDoNotFillTheCap(t *testing.T) {
-	book, now := newClaimBook(), time.Now()
+	book, now := &claimBook{Claims: map[string]claim{}}, time.Now()
 	for i := 0; i < 600; i++ {
 		at := now.Add(time.Duration(i) * claimHold / 50)
 		machine := "m" + strconv.Itoa(i)
@@ -60,8 +60,10 @@ func TestClaimsOfMachinesThatCameAndWentDoNotFillTheCap(t *testing.T) {
 		}
 		// Another user acquiring meanwhile never gets an address still active or held for uid 1001.
 		mine := map[string]bool{}
-		for _, address := range book.addresses("1001") {
-			mine[address] = true
+		for name, value := range book.Claims {
+			if key, ok := parseClaimKey(name); ok && key.UID == "1001" {
+				mine[value.IP] = true
+			}
 		}
 		got, err := book.assign(claimKey{UID: "1002", Account: "acct_b", Machine: machine}, netip.MustParseAddr("127.100.0.2"), at)
 		if err != nil || mine[got] {
@@ -73,7 +75,7 @@ func TestClaimsOfMachinesThatCameAndWentDoNotFillTheCap(t *testing.T) {
 
 // 3: an empty set while claims exist is never applied (a failed or empty server answer).
 func TestEmptyMachineSetReleasesNothing(t *testing.T) {
-	book, now := newClaimBook(), time.Now()
+	book, now := &claimBook{Claims: map[string]claim{}}, time.Now()
 	ip, _ := book.assign(claimKey{UID: "1001", Account: "acct", Machine: "m1"}, netip.MustParseAddr("127.100.0.4"), now)
 	if err := book.releaseAbsent("1001", "acct", map[string]bool{}, now); err == nil {
 		t.Fatal("an empty set was applied")
@@ -86,7 +88,7 @@ func TestEmptyMachineSetReleasesNothing(t *testing.T) {
 // smoke 1126 local access wp1: a re-paired machine (new record, same server address) got another address while
 // the removed record's claim was held, so pb machine list showed an address nothing listened on.
 func TestRepairedMachineTakesTheAddressOfItsReleasedRecord(t *testing.T) {
-	book, now := newClaimBook(), time.Now()
+	book, now := &claimBook{Claims: map[string]claim{}}, time.Now()
 	slot := netip.MustParseAddr("127.100.0.32")
 	old, _ := book.assign(claimKey{UID: "1001", Account: "acct", Machine: "m_old"}, slot, now)
 	if err := book.releaseAbsent("1001", "acct", map[string]bool{"m_new": true}, now); err != nil {
@@ -108,7 +110,7 @@ func TestRepairedMachineTakesTheAddressOfItsReleasedRecord(t *testing.T) {
 
 // A re-pair at the user's claim cap replaces the held claim instead of failing.
 func TestRepairAtTheClaimCapReplacesTheHeldClaim(t *testing.T) {
-	book, now := newClaimBook(), time.Now()
+	book, now := &claimBook{Claims: map[string]claim{}}, time.Now()
 	present := map[string]bool{}
 	for i := 0; i < maxUserClaims; i++ {
 		m := "m" + strconv.Itoa(i)
@@ -130,7 +132,7 @@ func TestRepairAtTheClaimCapReplacesTheHeldClaim(t *testing.T) {
 // old record's still-active claim yields the server's address when nothing is bound there, never while it is,
 // and never to another account.
 func TestResetRepairTakesTheAddressOfTheOldRecordsActiveClaim(t *testing.T) {
-	book, now := newClaimBook(), time.Now()
+	book, now := &claimBook{Claims: map[string]claim{}}, time.Now()
 	bound := map[string]bool{}
 	book.bound = func(ip string) bool { return bound[ip] }
 	slot := netip.MustParseAddr("127.100.0.29")
@@ -158,7 +160,7 @@ func TestResetRepairTakesTheAddressOfTheOldRecordsActiveClaim(t *testing.T) {
 
 // A claim at another address stays there while a listener is bound at it: one machine's ports never split.
 func TestClaimDoesNotMoveWhileItsListenersAreBound(t *testing.T) {
-	book, now := newClaimBook(), time.Now()
+	book, now := &claimBook{Claims: map[string]claim{}}, time.Now()
 	bound := map[string]bool{}
 	book.bound = func(ip string) bool { return bound[ip] }
 	key := claimKey{UID: "1001", Account: "acct", Machine: "m"}

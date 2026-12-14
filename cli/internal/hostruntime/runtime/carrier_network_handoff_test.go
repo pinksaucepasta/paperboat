@@ -11,8 +11,8 @@ import (
 )
 
 // A standby carrier (the update's candidate) prepares without the machine's
-// state or network: StartNetwork waits for the serving carrier's release, then
-// assembles and starts on the same identity; ReleaseNetwork stops it and
+// state or network: serve waits for the serving carrier's release, then
+// assembles and starts on the same identity; Shutdown stops it and
 // frees the role. One carrier owns the network and its state at any time.
 func TestStandbyCarrierStartsOnlyAfterTheServingCarrierReleasedTheRole(t *testing.T) {
 	lock := filepath.Join(t.TempDir(), "carrier-0.lock")
@@ -39,16 +39,16 @@ func TestStandbyCarrierStartsOnlyAfterTheServingCarrierReleasedTheRole(t *testin
 	go func() { time.Sleep(200 * time.Millisecond); _ = unlockServing() }()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if err := carrier.StartNetwork(ctx); err != nil {
+	if err := carrier.serve(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if assembled.Load() != 1 || started.Load() != 1 {
 		t.Fatalf("after the release: assembled %d, network starts %d, want 1 and 1", assembled.Load(), started.Load())
 	}
-	if err := carrier.StartNetwork(ctx); err != nil || started.Load() != 1 {
+	if err := carrier.serve(ctx); err != nil || started.Load() != 1 {
 		t.Fatal("a second start must not build another network", err, started.Load())
 	}
-	if err := carrier.ReleaseNetwork(ctx); err != nil {
+	if err := carrier.Shutdown(ctx); err != nil {
 		t.Fatal(err)
 	}
 	unlock, err := lockCarrierFile(lock)

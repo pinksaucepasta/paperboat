@@ -32,7 +32,7 @@ type hostAuthorizer struct{}
 func TestCommandManagedEnvironmentDoesNotMutatePersistedCommand(t *testing.T) {
 	managed := fixedLaunchEnvironment{values: []string{"API_TOKEN=canary-secret", "EMPTY="}}
 	persisted := pty.Command{Path: "/bin/sh", Env: []string{"PATH=/bin", "API_TOKEN=base"}}
-	launched, err := commandWithManagedEnvironment(persisted, managed)
+	launched, err := commandWithManagedEnvironmentContext(context.Background(), persisted, managed)
 	if err != nil {
 		t.Fatal(err)
 	}

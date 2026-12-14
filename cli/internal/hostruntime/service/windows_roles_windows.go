@@ -2,8 +2,6 @@
 
 package service
 
-func windowsController() (Controller, error) { return WindowsController{}, nil }
-
 func windowsConfiguredServiceName(config Config) string {
 	switch config.Kind {
 	case CarrierKind, HostdKind:

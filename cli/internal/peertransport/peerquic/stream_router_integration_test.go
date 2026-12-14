@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic"
-	peerpreview "github.com/pinksaucepasta/paperboat/cli/internal/peertransport/privatepreview"
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
 )
@@ -102,7 +102,7 @@ func TestPrivatePreviewExtendedConnectWaitsForHTTP3Handoff(t *testing.T) {
 	request := (&http.Request{
 		Method: http.MethodConnect,
 		URL:    &url.URL{Scheme: "https", Host: "private-preview.paperboat", Path: "/"},
-		Proto:  peerpreview.HTTP3ConnectProtocol,
+		Proto:  nativeprivate.HTTP3ConnectProtocol,
 		Host:   "private-preview.paperboat",
 		Header: make(http.Header),
 	}).WithContext(requestCtx)
@@ -129,7 +129,7 @@ func TestPrivatePreviewExtendedConnectWaitsForHTTP3Handoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	previewServer := &http3.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.Method != http.MethodConnect || request.Proto != peerpreview.HTTP3ConnectProtocol || request.URL.Path != "/" {
+		if request.Method != http.MethodConnect || request.Proto != nativeprivate.HTTP3ConnectProtocol || request.URL.Path != "/" {
 			http.Error(writer, "invalid preview request", http.StatusBadRequest)
 			return
 		}
@@ -335,7 +335,7 @@ func routerSessionPairForClass(t *testing.T, class peerquic.Class) (*peerquic.Se
 	t.Helper()
 	clientTLS, serverTLS := probeTLSConfigs(t)
 	clientConn, serverConn := net.Pipe()
-	listener, err := peerquic.Listen(serverConn, serverTLS, class)
+	listener, err := peerquic.ListenPacket(pipeSocket(t, serverConn), serverTLS, peerquic.DevelopmentSessionConfig(class))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +350,7 @@ func routerSessionPairForClass(t *testing.T, class peerquic.Class) (*peerquic.Se
 		}
 		accepted <- session
 	}()
-	client, err := peerquic.Dial(ctx, clientConn, clientTLS, class)
+	client, err := peerquic.DialPacket(ctx, pipeSocket(t, clientConn), clientTLS, peerquic.DevelopmentSessionConfig(class))
 	if err != nil {
 		cancel()
 		_ = listener.Close()

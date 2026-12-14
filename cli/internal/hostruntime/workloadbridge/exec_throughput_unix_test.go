@@ -54,7 +54,7 @@ func BenchmarkExecOutputThroughTwoBridgeHops(b *testing.B) {
 	root := shorttemp.Dir(b)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	owner, err := execprocess.New(execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 2, MaximumOperations: 8, ChunkBytes: 128 << 10})
+	owner, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 2, MaximumOperations: 8, ChunkBytes: 128 << 10})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestExecBridgeAnswersFramesAndRefusesJSONBodies(t *testing.T) {
 	root := shorttemp.Dir(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	owner, err := execprocess.New(execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 2, MaximumOperations: 8})
+	owner, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 2, MaximumOperations: 8})
 	if err != nil {
 		t.Fatal(err)
 	}

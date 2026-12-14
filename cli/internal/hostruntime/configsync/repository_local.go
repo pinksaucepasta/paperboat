@@ -23,9 +23,6 @@ import (
 const localMaxObjects = 100_000
 const localMaxBytes int64 = 500 << 20
 
-func openLocalRepository(path string) (*git.Repository, error) {
-	return openLocalRepositoryContext(context.Background(), path)
-}
 func openLocalRepositoryContext(ctx context.Context, path string) (*git.Repository, error) {
 	native, err := nativeRepositoryPath(path)
 	if err != nil {

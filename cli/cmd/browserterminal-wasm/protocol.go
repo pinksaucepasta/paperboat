@@ -14,10 +14,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"io"
 	"math/big"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 
 	"github.com/google/uuid"
 

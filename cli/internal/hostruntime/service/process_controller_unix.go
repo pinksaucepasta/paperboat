@@ -39,63 +39,6 @@ type ProcessController struct {
 
 var _ NativeLifecycleController = (*ProcessController)(nil)
 
-func (c *ProcessController) running() bool {
-	if c.done == nil {
-		return false
-	}
-	select {
-	case <-c.done:
-		return false
-	default:
-		return true
-	}
-}
-
-func (c *ProcessController) start() error {
-	if c.closed {
-		return ErrProcessShutdown
-	}
-	if c.Command == nil {
-		return ErrInvalidDefinition
-	}
-	command := c.Command()
-	if command == nil {
-		return ErrInvalidDefinition
-	}
-	if err := command.Start(); err != nil {
-		return err
-	}
-	done := make(chan struct{})
-	c.cmd, c.done = command, done
-	go func() {
-		_ = command.Wait()
-		close(done)
-	}()
-	return nil
-}
-
-func (c *ProcessController) stop(ctx context.Context) error {
-	if !c.running() {
-		return nil
-	}
-	_ = c.cmd.Process.Signal(syscall.SIGTERM)
-	timer := time.NewTimer(processStopLimit)
-	defer timer.Stop()
-	select {
-	case <-c.done:
-		return nil
-	case <-timer.C:
-	case <-ctx.Done():
-	}
-	_ = c.cmd.Process.Kill()
-	select {
-	case <-c.done:
-		return nil
-	case <-time.After(processKillLimit):
-		return fmt.Errorf("service process %d did not exit after SIGKILL", c.cmd.Process.Pid)
-	}
-}
-
 // Shutdown stops the child and refuses every later start, so a request still in flight when the supervisor
 // leaves cannot begin a child that outlives it.
 func (c *ProcessController) Shutdown(ctx context.Context) error {
@@ -152,4 +95,61 @@ func (c *ProcessController) Stop(ctx context.Context, _ string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.stop(ctx)
+}
+
+func (c *ProcessController) running() bool {
+	if c.done == nil {
+		return false
+	}
+	select {
+	case <-c.done:
+		return false
+	default:
+		return true
+	}
+}
+
+func (c *ProcessController) start() error {
+	if c.closed {
+		return ErrProcessShutdown
+	}
+	if c.Command == nil {
+		return ErrInvalidDefinition
+	}
+	command := c.Command()
+	if command == nil {
+		return ErrInvalidDefinition
+	}
+	if err := command.Start(); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	c.cmd, c.done = command, done
+	go func() {
+		_ = command.Wait()
+		close(done)
+	}()
+	return nil
+}
+
+func (c *ProcessController) stop(ctx context.Context) error {
+	if !c.running() {
+		return nil
+	}
+	_ = c.cmd.Process.Signal(syscall.SIGTERM)
+	timer := time.NewTimer(processStopLimit)
+	defer timer.Stop()
+	select {
+	case <-c.done:
+		return nil
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	_ = c.cmd.Process.Kill()
+	select {
+	case <-c.done:
+		return nil
+	case <-time.After(processKillLimit):
+		return fmt.Errorf("service process %d did not exit after SIGKILL", c.cmd.Process.Pid)
+	}
 }

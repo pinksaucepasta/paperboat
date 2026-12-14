@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"runtime"
 	"strings"
 
@@ -59,10 +58,6 @@ Usage:
   pb daemon __sessions
 
 This entry point is managed by Paperboat services and is not a user command.`
-
-func run(args []string, stdout, stderr io.Writer) int {
-	return execute(context.Background(), args, os.Stdin, stdout, stderr)
-}
 
 // Execute runs a validated host-runtime mode from the endpoint daemon or short-lived service management command.
 func Execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {

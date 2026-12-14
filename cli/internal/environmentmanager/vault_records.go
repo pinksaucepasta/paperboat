@@ -1,7 +1,6 @@
 package environmentmanager
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,81 +11,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 )
-
-func (v PasswordVault) mutateScopeRecords(ctx context.Context, kind, owner, machine string, mutate func(map[string][]byte) error) error {
-	return v.withVaultKeys(ctx, func(local *config.PasswordVaultRecord, keys *env.VaultKeys, c VaultDataClient) error {
-		anchor, err := v.ensureRecordAnchor(ctx, local, keys, c, kind, owner, machine)
-		if err != nil {
-			return err
-		}
-		values, states, err := v.readScopeRecords(ctx, keys, anchor)
-		if err != nil {
-			return err
-		}
-		defer clearVaultValues(values)
-		before := map[string][]byte{}
-		for name, value := range values {
-			before[name] = bytes.Clone(value)
-		}
-		defer clearVaultValues(before)
-		if err := mutate(values); err != nil {
-			return err
-		}
-		if len(values) > env.MaximumVariables {
-			return env.ErrInvalid
-		}
-		key, err := v.recordKey(keys, anchor)
-		if err != nil {
-			return err
-		}
-		defer clear(key)
-		byID := map[string]api.VaultRecordState{}
-		for _, state := range states {
-			byID[state.RecordID] = state
-		}
-		names := map[string]bool{}
-		for name := range before {
-			names[name] = true
-		}
-		for name := range values {
-			names[name] = true
-		}
-		changes := []api.VaultRecordMutation{}
-		seen := map[string]bool{}
-		for name := range names {
-			value, present := values[name]
-			old, existed := before[name]
-			if present == existed && bytes.Equal(old, value) {
-				continue
-			}
-			id, err := env.VaultRecordIdentifier(key, name)
-			if err != nil {
-				return err
-			}
-			if seen[id] {
-				return env.ErrInvalid
-			}
-			seen[id] = true
-			previous := byID[id].Revision
-			record, err := env.SealVaultRecord(ctx, env.VaultRecordClaims{Issuer: v.Issuer, WorkspaceID: anchor.Claims.WorkspaceID, OwnerKind: kind, OwnerID: owner, MachineID: machine, KeyEpoch: anchor.Claims.KeyEpoch, Revision: previous + 1, Deleted: !present, WriterAccount: v.AccountID, WriterVaultGeneration: local.Head.Generation}, key, keys.WriterSeed, name, value)
-			if err != nil {
-				return err
-			}
-			changes = append(changes, api.VaultRecordMutation{ExpectedRevision: previous, Envelope: vaultEncoded(record.Raw)})
-		}
-		if len(changes) == 0 {
-			return nil
-		}
-		if len(changes) > env.MaximumVariables {
-			return env.ErrInvalid
-		}
-		op, err := newVaultOperationID()
-		if err != nil {
-			return err
-		}
-		return v.stageOperation(ctx, local, "records-put", kind, owner, machine, api.VaultRecordsPut{OperationID: op, Records: changes})
-	})
-}
 
 type VaultRecordClient interface {
 	GetVaultRecord(context.Context, api.VaultLayerCoordinate, string) (api.VaultRecordState, error)

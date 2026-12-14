@@ -6,7 +6,7 @@ import (
 )
 
 func TestReporterCountsHeldBackErrorEvents(t *testing.T) {
-	reporter := newReporter("https://public@example.invalid/1", "paperboat-test", &recordingTransport{})
+	reporter := newSignalReporter("https://public@example.invalid/1", "paperboat-test", &recordingTransport{}, false, false, 0)
 	defer reporter.Flush(context.Background())
 	// One fault repeats: three are sent, the flood limit holds the rest.
 	for range 5 {

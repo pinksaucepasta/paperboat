@@ -7,6 +7,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	bugreportpkg "github.com/pinksaucepasta/paperboat/cli/internal/bugreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
@@ -22,19 +35,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
-	"io"
-	"net"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
-	"sync"
-	"sync/atomic"
-	"syscall"
-	"testing"
-	"time"
 )
 
 // inboxActionTestCommand is `pb inbox` with one child's behaviour replaced, to
@@ -198,25 +198,12 @@ func TestShellCompletionIsBoundedSilentAndResourceSpecific(t *testing.T) {
 		t.Fatalf("values=%v directive=%v", values, directive)
 	}
 
-	items := []api.TerminalSession{{ID: "session_02", Name: "worker", State: "running"}, {ID: "session_01", Name: "web", State: "stopped"}}
-	got := sessionCompletionValues(items, "w")
-	want := []string{"web\tstopped", "worker\trunning"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("session completions=%v, want %v", got, want)
-	}
-	for _, value := range got {
-		for _, forbidden := range []string{"token", "endpoint", "address", "fingerprint"} {
-			if strings.Contains(strings.ToLower(value), forbidden) {
-				t.Fatalf("completion exposed forbidden category %q: %q", forbidden, value)
-			}
-		}
-	}
 }
 
 func TestPerformUninstallCleanupRunsEveryStepAndAggregatesFailures(t *testing.T) {
 	var calls []string
 	failure := errors.New("control service unavailable")
-	err := performUninstallCleanup([]uninstallCleanupStep{
+	err := performUninstallCleanupShowing(context.Background(), nil, nil, []uninstallCleanupStep{
 		{name: "previews", run: func() error { calls = append(calls, "previews"); return failure }},
 		{name: "daemon", run: func() error { calls = append(calls, "daemon"); return nil }},
 		{name: "runtime", run: func() error { calls = append(calls, "runtime"); return errors.New("service removal failed") }},
@@ -430,12 +417,12 @@ func TestWrappedNativeSSHExitIsAnInvocationFailureWithoutAnException(t *testing.
 	for _, code := range []int{7, 143, 255} {
 		err := fmt.Errorf("SSH invocation: %w", managedssh.NativeExitError{Code: code, Err: errors.New("PRIVATE_PAYLOAD")})
 		var exit interface{ ExitCode() int }
-		if !errors.As(err, &exit) || exit.ExitCode() != code || !nativeExitFailure(err) || unexpectedCLIError(err) || operationalCLIError(err) {
+		if !errors.As(err, &exit) || exit.ExitCode() != code || classifyCommandFailure(err).kind != commandNativeExit || classifyCommandFailure(err).kind == commandUnexpected || (classifyCommandFailure(err).kind == commandOperational || classifyCommandFailure(err).kind == commandDeadline) {
 			t.Fatalf("native status %d was misclassified", code)
 		}
 	}
 	launch := managedssh.NativeLaunchError{Err: &os.PathError{Op: "fork/exec", Path: "PRIVATE_PAYLOAD", Err: syscall.ENOENT}}
-	if !unexpectedCLIError(launch) || nativeExitFailure(launch) {
+	if classifyCommandFailure(launch).kind != commandUnexpected || classifyCommandFailure(launch).kind == commandNativeExit {
 		t.Fatal("native launch failure was mistaken for a completed native command")
 	}
 }
@@ -443,7 +430,7 @@ func TestWrappedNativeSSHExitIsAnInvocationFailureWithoutAnException(t *testing.
 func TestPresentedStructuredFailureRetainsCauseAndInvocationClassification(t *testing.T) {
 	cause := errors.New("PRIVATE_BUNDLE_FAILURE")
 	err := presentedCommandFailure{cause: &bugreportpkg.StageError{Stage: "create local bundle", Err: cause}}
-	if !errors.Is(err, cause) || err.ExitCode() != 1 || !unexpectedCLIError(err) {
+	if !errors.Is(err, cause) || err.ExitCode() != 1 || classifyCommandFailure(err).kind != commandUnexpected {
 		t.Fatal("structured result erased the owning command failure")
 	}
 	fault := errorreport.ProjectFault(t.Context(), "pb", "bugreport", "command", "unexpected_cli_failure", err)

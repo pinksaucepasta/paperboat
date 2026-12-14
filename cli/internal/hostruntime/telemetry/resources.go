@@ -3,10 +3,9 @@ package telemetry
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"sync"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var ErrInvalidResourceSampler = errors.New("invalid resource sampler")
@@ -30,24 +29,6 @@ type ResourceSampler struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	done   chan struct{}
-}
-
-func NewResourceSampler(config ResourceSamplerConfig) (*ResourceSampler, error) {
-	if config.Metrics == nil || len(config.Sources) == 0 {
-		return nil, ErrInvalidResourceSampler
-	}
-	for _, source := range config.Sources {
-		if source == nil {
-			return nil, ErrInvalidResourceSampler
-		}
-	}
-	if config.Interval == 0 {
-		config.Interval = 10 * time.Second
-	}
-	if config.Interval <= 0 {
-		return nil, ErrInvalidResourceSampler
-	}
-	return &ResourceSampler{config: config}, nil
 }
 
 func (s *ResourceSampler) Start(ctx context.Context) error {

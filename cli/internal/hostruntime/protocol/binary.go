@@ -32,36 +32,6 @@ func (f BinaryFrame) EndSequence() (uint64, error) {
 	return f.StartSequence + uint64(len(f.Data)), nil
 }
 
-func ReadBinaryFrame(r io.Reader) (BinaryFrame, error) {
-	var prefix [4]byte
-	if _, err := io.ReadFull(r, prefix[:]); err != nil {
-		return BinaryFrame{}, err
-	}
-	n := binary.BigEndian.Uint32(prefix[:])
-	if n < binaryHeaderLen {
-		return BinaryFrame{}, &Error{Code: InvalidFrame, Cause: errors.New("binary header is truncated")}
-	}
-	if n > MaxBinaryFrame {
-		return BinaryFrame{}, &Error{Code: Oversized}
-	}
-	var header [binaryHeaderLen]byte
-	if _, err := io.ReadFull(r, header[:]); err != nil {
-		return BinaryFrame{}, &Error{Code: InvalidFrame, Cause: err}
-	}
-	if header[0] != Stdout && header[0] != Stderr && header[0] != TerminalInput {
-		return BinaryFrame{}, &Error{Code: UnsupportedChannel}
-	}
-	f := BinaryFrame{Channel: header[0], StartSequence: binary.BigEndian.Uint64(header[1:])}
-	f.Data = make([]byte, int(n)-binaryHeaderLen)
-	if _, err := io.ReadFull(r, f.Data); err != nil {
-		return BinaryFrame{}, &Error{Code: InvalidFrame, Cause: err}
-	}
-	if _, err := f.EndSequence(); err != nil {
-		return BinaryFrame{}, err
-	}
-	return f, nil
-}
-
 func WriteBinaryFrame(w io.Writer, f BinaryFrame) error {
 	if f.Channel != Stdout && f.Channel != Stderr && f.Channel != TerminalInput {
 		return &Error{Code: UnsupportedChannel}

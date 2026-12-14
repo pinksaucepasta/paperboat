@@ -170,9 +170,8 @@ func signedIndex(t *testing.T, version string, body []byte, edit func(*releasein
 		ManifestSHA256: manifest, DeploymentPlan: &plan,
 	}
 	if platform == "windows" {
-		compatibility := windowsopenssh.CompatibilityMetadata()
-		index.OpenSSHPackageID, index.OpenSSHApprovedVersion = compatibility.PackageID, compatibility.ApprovedVersion
-		index.TestedWindowsBuilds, index.Stability, index.NativeTested = compatibility.TestedWindowsBuilds, "stable", true
+		index.OpenSSHPackageID, index.OpenSSHApprovedVersion = windowsopenssh.PackageID, windowsopenssh.ApprovedVersion
+		index.TestedWindowsBuilds, index.Stability, index.NativeTested = []string{"26100"}, "stable", true
 	}
 	if edit != nil {
 		edit(&index)

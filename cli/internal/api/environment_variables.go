@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/envname"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/envname"
 )
 
 func environmentNoStoreRequestHeaders(headers http.Header) http.Header {
@@ -40,15 +41,10 @@ func validateEnvironmentNoStore(headers http.Header) error {
 type EnvironmentVariableScope string
 
 const (
-	EnvironmentVariableScopeGlobal  EnvironmentVariableScope = "global"
-	EnvironmentVariableScopeMachine EnvironmentVariableScope = "machine"
-
-	// These limits are part of the runtime injection contract. Keeping the
-	// client-side check here avoids sending a value that the host could never
-	// apply, while the server remains authoritative.
-	MaximumEnvironmentVariableNameBytes  = envname.MaxBytes
-	MaximumEnvironmentVariableValueBytes = 32_767
-	MaximumEnvironmentVariables          = 128
+	EnvironmentVariableScopeGlobal       EnvironmentVariableScope = "global"
+	EnvironmentVariableScopeMachine      EnvironmentVariableScope = "machine"
+	MaximumEnvironmentVariableValueBytes                          = 32_767
+	MaximumEnvironmentVariables                                   = 128
 )
 
 // EnvironmentVariable is redacted metadata. Values are intentionally absent
@@ -124,16 +120,6 @@ func (c *Client) ListEnvironmentVariables(ctx context.Context, machineID string)
 }
 
 func validateEnvironmentVariableName(name string) error { return envname.Check(name) }
-
-func validateEnvironmentVariableMetadata(value EnvironmentVariable, machineID, requestedName string, expectedVersion int64) error {
-	if err := validateEnvironmentVariableName(value.Name); err != nil || !strings.EqualFold(value.Name, requestedName) {
-		return errors.New("paperboat-server returned invalid environment-variable metadata")
-	}
-	if value.Scope != expectedEnvironmentVariableScope(machineID) || machineID != "" && value.MachineID != machineID || machineID == "" && value.MachineID != "" || value.Version < 1 || value.Version != expectedVersion || !value.Configured || value.UpdatedAt.IsZero() {
-		return errors.New("paperboat-server returned invalid environment-variable metadata")
-	}
-	return nil
-}
 
 func validateEnvironmentVariableCollection(value EnvironmentVariableCollection, machineID string) error {
 	if value.Scope != expectedEnvironmentVariableScope(machineID) || machineID != "" && value.MachineID != machineID || machineID == "" && value.MachineID != "" || value.Version < 0 || len(value.Variables) > MaximumEnvironmentVariables {

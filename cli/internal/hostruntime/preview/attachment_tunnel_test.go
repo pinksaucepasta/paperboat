@@ -24,6 +24,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 const tunnelTestHost = "edge-tunnel.example.test"
@@ -155,7 +156,7 @@ func TestMachineAttachmentCarrierRunsPinnedMTLSThroughTheEdgeTunnel(t *testing.T
 				sessions.Add(1)
 				w.WriteHeader(http.StatusOK)
 				w.(http.Flusher).Flush()
-				carrier, err := connector.NewDataCarrierServer(r.Context(), &previewHTTPLink{Reader: r.Body, writer: w}, connector.DefaultDataCarrierConfig(), connector.DataCarrierAdmission{Identity: identityValue, Authorize: func(context.Context, connector.StreamOpen) error { return nil }})
+				carrier, err := newPreviewEdgeCarrier(r.Context(), &previewHTTPLink{Reader: r.Body, writer: w}, connector.DefaultDataCarrierConfig(), identityValue)
 				if err != nil {
 					return
 				}
@@ -165,6 +166,9 @@ func TestMachineAttachmentCarrierRunsPinnedMTLSThroughTheEdgeTunnel(t *testing.T
 					return
 				}
 				defer stream.Close()
+				if _, err := connectorprotocol.ReadStreamOpen(stream); err != nil {
+					return
+				}
 				_, _ = io.Copy(stream, stream)
 			})
 			tunneled := newTunnelConnListener()

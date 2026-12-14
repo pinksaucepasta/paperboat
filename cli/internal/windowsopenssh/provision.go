@@ -17,8 +17,7 @@ import (
 )
 
 const (
-	MinimumWingetVersion = "1.7.0"
-	ServiceName          = "PaperboatSshd"
+	ServiceName = "PaperboatSshd"
 	// [Environment]::SystemDirectory asks Windows; $env:WINDIR can be set by the user who elevates.
 	securityModuleImport = "$m=Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\\v1.0\\Modules\\Microsoft.PowerShell.Security\\Microsoft.PowerShell.Security.psd1';Import-Module -Name $m -ErrorAction Stop;"
 )

@@ -9,15 +9,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic"
-	peerpreview "github.com/pinksaucepasta/paperboat/cli/internal/peertransport/privatepreview"
 	"github.com/quic-go/quic-go/http3"
 )
 
 func TestPreviewHTTP3StreamOutlivesSetupContext(t *testing.T) {
 	clientTLS, serverTLS := probeTLSConfigs(t)
 	clientPacket, serverPacket := net.Pipe()
-	listener, err := peerquic.Listen(serverPacket, serverTLS, peerquic.ClassPreview)
+	listener, err := peerquic.ListenPacket(pipeSocket(t, serverPacket), serverTLS, peerquic.DevelopmentSessionConfig(peerquic.ClassPreview))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestPreviewHTTP3StreamOutlivesSetupContext(t *testing.T) {
 		session, _ := listener.Accept(ctx)
 		accepted <- session
 	}()
-	clientSession, err := peerquic.Dial(ctx, clientPacket, clientTLS, peerquic.ClassPreview)
+	clientSession, err := peerquic.DialPacket(ctx, pipeSocket(t, clientPacket), clientTLS, peerquic.DevelopmentSessionConfig(peerquic.ClassPreview))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestPreviewHTTP3StreamOutlivesSetupContext(t *testing.T) {
 	setupCtx, cancelSetup := context.WithCancel(context.Background())
 	streamCtx, cancelStream := context.WithCancel(context.WithoutCancel(setupCtx))
 	reader, writer := io.Pipe()
-	request := (&http.Request{Method: http.MethodConnect, URL: &url.URL{Scheme: "https", Host: "private-preview.paperboat", Path: "/"}, Proto: peerpreview.HTTP3ConnectProtocol, Host: "private-preview.paperboat", Header: make(http.Header), Body: reader}).WithContext(streamCtx)
+	request := (&http.Request{Method: http.MethodConnect, URL: &url.URL{Scheme: "https", Host: "private-preview.paperboat", Path: "/"}, Proto: nativeprivate.HTTP3ConnectProtocol, Host: "private-preview.paperboat", Header: make(http.Header), Body: reader}).WithContext(streamCtx)
 	response, err := client.RoundTrip(request)
 	if err != nil {
 		t.Fatal(err)

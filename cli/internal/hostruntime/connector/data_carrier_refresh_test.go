@@ -30,7 +30,7 @@ func TestHealthyPoolRefreshesTargetsOnlyNearExpiry(t *testing.T) {
 	}
 	pool, err := NewDataCarrierPool(ctx, config, func(_ context.Context, r DataCarrierDialRequest) (DataCarrierDialResult, error) {
 		local, remote := net.Pipe()
-		if _, err := NewDataCarrierServer(ctx, remote, config.Carrier, DataCarrierAdmission{Identity: config.Session, Authorize: func(context.Context, StreamOpen) error { return nil }}); err != nil {
+		if _, err := newTestDataCarrierServer(ctx, remote, config.Carrier, DataCarrierAdmission{Identity: config.Session, Authorize: func(context.Context, StreamOpen) error { return nil }}); err != nil {
 			return DataCarrierDialResult{}, err
 		}
 		return DataCarrierDialResult{Link: local, PeerIdentity: config.Session, Transport: r.Transport, EdgeID: r.EdgeID, FailureDomain: r.FailureDomain}, nil

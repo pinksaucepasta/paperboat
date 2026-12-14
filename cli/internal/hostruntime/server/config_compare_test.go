@@ -8,11 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"net"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
@@ -61,7 +62,7 @@ func TestConfigComparisonStreamsCompleteLargeSidesAndClears(t *testing.T) {
 		if err := protocol.WriteBinaryFrame(&wire, frame); err != nil {
 			t.Fatal(err)
 		}
-		decoded, err := protocol.ReadBinaryFrame(&wire)
+		decoded, err := testReadBinaryFrame(&wire)
 		if err != nil {
 			t.Fatal(err)
 		}

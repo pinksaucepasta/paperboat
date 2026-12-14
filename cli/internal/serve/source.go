@@ -2,7 +2,6 @@ package serve
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -47,44 +46,6 @@ func (s Source) Identity() (string, error) {
 		return "", err
 	}
 	return sourceIdentity(s.info), nil
-}
-
-func ResolvePinnedSource(path string, kind SourceKind, identity string) (Source, error) {
-	source, err := ResolveSource(path)
-	if err != nil {
-		return Source{}, err
-	}
-	actual, err := source.Identity()
-	if err != nil || source.Kind != kind || identity == "" || actual != identity {
-		return Source{}, serveOperationFailure("pinned serve source changed or became unavailable", ErrSourceChanged, err)
-	}
-	return source, nil
-}
-
-func ResolveSource(path string) (Source, error) {
-	if path == "" {
-		return Source{}, ErrInvalidSource
-	}
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return Source{}, serveOperationFailure("could not resolve selected serve source", ErrInvalidSource, err)
-	}
-	canonical, err := filepath.EvalSymlinks(absolute)
-	if err != nil {
-		return Source{}, serveOperationFailure("could not resolve selected serve source", ErrInvalidSource, err)
-	}
-	canonical = filepath.Clean(canonical)
-	info, err := os.Stat(canonical)
-	if err != nil {
-		return Source{}, serveOperationFailure("could not inspect selected serve source", ErrInvalidSource, err)
-	}
-	kind := SourceFile
-	if info.IsDir() {
-		kind = SourceDirectory
-	} else if !info.Mode().IsRegular() {
-		return Source{}, fmt.Errorf("serve source must be a regular file or directory: %w", ErrInvalidSource)
-	}
-	return Source{Path: canonical, Kind: kind, info: info}, nil
 }
 
 func (s Source) Revalidate() error {

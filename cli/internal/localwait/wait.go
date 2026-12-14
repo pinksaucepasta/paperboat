@@ -86,18 +86,6 @@ func ResolveMachine(machines []localapi.MachineStatus, target string) (localapi.
 	return *match, nil
 }
 
-// Wait and WaitTargetFromSnapshot wait for as long as ctx allows, so ctx must carry a deadline (pb wait --timeout).
-func Wait(ctx context.Context, client Client, machineID, condition string) (Result, error) {
-	if !bounded(ctx) || client == nil || strings.TrimSpace(machineID) == "" || !validCondition(condition) {
-		return Result{}, ErrInvalid
-	}
-	snapshot, err := client.Snapshot(ctx)
-	if err != nil {
-		return Result{}, err
-	}
-	return waitFromSnapshot(ctx, client, snapshot, machineID, condition)
-}
-
 func WaitTargetFromSnapshot(ctx context.Context, client Client, snapshot localapi.Snapshot, target, condition string) (Result, error) {
 	if !bounded(ctx) || client == nil || snapshot.Validate() != nil || strings.TrimSpace(target) == "" || !validCondition(condition) {
 		return Result{}, ErrInvalid

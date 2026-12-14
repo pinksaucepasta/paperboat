@@ -44,15 +44,6 @@ func TestNativeProvisionAndService(t *testing.T) {
 	if len(health.Listeners) < 2 {
 		t.Fatalf("expected IPv4 and IPv6 loopback listeners: %+v", health)
 	}
-	report, err := Qualify(ctx, config, result.Result)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !report.Authenticated || !report.Exec || !report.ExitStatus || !report.PTY ||
-		!report.SCPUpload || !report.SCPDownload || !report.SFTPUpload || !report.SFTPDownload ||
-		!report.Restored || !report.TemporaryStateRemoved {
-		t.Fatalf("incomplete native OpenSSH qualification report: %+v", report)
-	}
 }
 
 // TestNativeRepairStoppedService proves that the production repair engine
@@ -112,10 +103,6 @@ func TestNativeRepairStoppedService(t *testing.T) {
 	}
 	if err := verifyHostKeyFile(hostKey+".pub", hostKeySDDL+"(A;;FR;;;"+config.ServiceSID+")(A;;FR;;;"+config.OwnerSID+")"); err != nil {
 		t.Fatalf("repair did not grant the enrolled owner read-only host-public-key access: %v", err)
-	}
-	qualified, err := Qualify(ctx, config, repaired.SetupResult.Result)
-	if err != nil || !qualified.Authenticated || !qualified.Exec || !qualified.PTY || !qualified.SCPUpload || !qualified.SCPDownload || !qualified.SFTPUpload || !qualified.SFTPDownload {
-		t.Fatalf("repaired service qualification failed: report=%+v error=%v", qualified, err)
 	}
 }
 
@@ -186,15 +173,10 @@ func TestNativeUninstallOwnership(t *testing.T) {
 			t.Errorf("Paperboat-owned state remained after uninstall: %s: %v", path, statErr)
 		}
 	}
-	recreated, err := Setup(ctx, config)
-	if err != nil {
+	if _, err := Setup(ctx, config); err != nil {
 		t.Fatalf("restore Paperboat OpenSSH after uninstall: %v", err)
 	}
 	restored = true
-	report, err := Qualify(ctx, config, recreated.Result)
-	if err != nil || !report.Authenticated || !report.Exec || !report.PTY || !report.SCPUpload || !report.SCPDownload || !report.SFTPUpload || !report.SFTPDownload {
-		t.Fatalf("restored service qualification failed: report=%+v error=%v", report, err)
-	}
 }
 
 func TestNativeFirewallProfiles(t *testing.T) {
@@ -209,9 +191,6 @@ func TestNativeFirewallProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckFirewallOwnership(ctx, config); err != nil {
-		t.Fatalf("unsafe Paperboat firewall ownership: %v", err)
-	}
 	snapshot, err := snapshotFirewall(ctx, config)
 	if err != nil {
 		t.Fatal(err)
@@ -224,11 +203,6 @@ func TestNativeFirewallProfiles(t *testing.T) {
 		profile, found := profiles[name]
 		if !found || !profile.Enabled {
 			t.Errorf("Windows Defender Firewall profile %s is absent or disabled: %+v", name, profile)
-		}
-	}
-	for _, rule := range snapshot.OpenSSHInbound {
-		if paperboatEndpointFirewallRule(rule, config.Port) {
-			t.Errorf("enabled inbound firewall rule exposes Paperboat endpoint: %+v", rule)
 		}
 	}
 	if _, err := CheckLoopbackHealth(ctx, config, setup.Result); err != nil {
@@ -303,9 +277,5 @@ func TestNativeSCMCrashRecovery(t *testing.T) {
 	}
 	if _, err := CheckLoopbackHealth(ctx, config, setup.Result); err != nil {
 		t.Fatalf("recovered PaperboatSshd is unhealthy: %v", err)
-	}
-	report, err := Qualify(ctx, config, setup.Result)
-	if err != nil || !report.Authenticated || !report.Exec || !report.PTY || !report.SCPUpload || !report.SCPDownload || !report.SFTPUpload || !report.SFTPDownload {
-		t.Fatalf("recovered service qualification failed: report=%+v error=%v", report, err)
 	}
 }

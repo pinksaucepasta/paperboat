@@ -3,7 +3,6 @@
 package service
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -14,15 +13,8 @@ import (
 func TestWindowsServiceNameBindsItsInstance(t *testing.T) {
 	instance := "system"
 	args := []string{"daemon", "__runtime-updated", "--instance", instance}
-	cfg := Config{Platform: "windows", Kind: UpdaterKind, Instance: instance, Executable: `C:\Program Files\Paperboat\releases\versions\2026.10.12.1\pb.exe`, User: "Paperboat", Arguments: args}
-	body, err := renderWindowsService(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var definition windowsServiceDefinition
-	if err := json.Unmarshal(body, &definition); err != nil {
-		t.Fatal(err)
-	}
+	// The renderer that wrote this JSON is gone; the live checks below read the definition struct itself.
+	definition := windowsServiceDefinition{Name: windowsServiceName(UpdaterKind, instance), Executable: `C:\Program Files\Paperboat\releases\versions\2026.10.12.1\pb.exe`, Arguments: args}
 	name := definition.Name
 	if name != WindowsUpdaterName+"-"+instance || windowsServiceInstanceFromName(name) != instance || !windowsServiceUsesSID(name) || !windowsServiceArgumentsMatch(name, definition.Arguments) {
 		t.Fatalf("%q lost its instance, SCM account or exact command binding", name)

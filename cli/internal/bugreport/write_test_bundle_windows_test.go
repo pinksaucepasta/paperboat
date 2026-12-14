@@ -9,6 +9,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// writeTestBundle is a test-only helper (restored as a _test.go file: the
+// dead-code pass deleted the non-_test.go copy because -test=false).
 func writeTestBundle(path string, content []byte) error {
 	if err := os.WriteFile(path, content, 0o600); err != nil {
 		return err

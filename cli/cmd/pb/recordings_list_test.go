@@ -131,7 +131,7 @@ func TestRecordingsListStopsOnAStallOrAFailedPage(t *testing.T) {
 // opened with the list's key copy only while this computer's vault is unlocked, else "(locked)".
 func TestRecordingsListShowsKindsAndExecCommands(t *testing.T) {
 	fixture := newCommandVaultFixture(t)
-	if err := fixture.manager.Initialize(context.Background(), []byte("list test password")); err != nil {
+	if err := fixture.manager.InitializeWithRecovery(context.Background(), []byte("list test password"), nil); err != nil {
 		t.Fatal(err)
 	}
 	var sharing []byte
@@ -162,7 +162,7 @@ func TestRecordingsListShowsKindsAndExecCommands(t *testing.T) {
 	deploy, three := "dep\u202eloy", int32(3) // a bidi override is shown as a space
 	page := recording.List{Total: 3, TeamID: "acme", ViewerKey: &recording.SealedKey{Generation: 1, Sealed: viewerCopy}, Recordings: []recording.Recording{
 		{ID: listedRecordingID(1), MachineID: "m_1", MachineName: "prod", Kind: recording.KindTerminal, Trigger: recording.TriggerRule, State: recording.StateRecording, KeyGeneration: 1, StartedAt: ended},
-		{ID: execID, MachineID: "m_1", MachineName: "prod", Kind: recording.KindExec, CommandSealed: command, RunAs: &deploy, ExitCode: &three, Trigger: recording.TriggerRule, State: recording.StateEnded, KeyGeneration: 1, StartedAt: ended, EndedAt: &ended},
+		{ID: execID, MachineID: "m_1", MachineName: "prod", Kind: recording.KindExec, CommandSealed: command, RunAs: &deploy, ExitCode: &three, Trigger: recording.TriggerRule, State: "ended", KeyGeneration: 1, StartedAt: ended, EndedAt: &ended},
 		{ID: lockedID, MachineID: "m_1", MachineName: "prod", Kind: recording.KindExec, CommandSealed: []byte("sealed to another key, too short"), Trigger: recording.TriggerRule, State: recording.StateRecording, KeyGeneration: 1, StartedAt: ended},
 	}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

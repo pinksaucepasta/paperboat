@@ -92,7 +92,7 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 		switch {
 		case r.URL.Path == "/v1/machines":
 			machine := api.UserMachine{ID: "machine_destination", Alias: "offline-recipient", Platform: "linux", State: "offline", Online: false, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: false}}}
-			writeAPIData(t, w, api.UserMachinePage{Items: []api.UserMachine{machine}, Pagination: api.Pagination{Limit: 200, Total: 1}})
+			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{machine}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 		case r.URL.Path == "/v1/team-inbox/send-mode":
 			// The first answer is stale: the team gained a bucket before the prepare call.
 			modeCalls++

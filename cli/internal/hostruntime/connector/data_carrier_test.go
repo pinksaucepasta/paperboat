@@ -122,7 +122,7 @@ func TestDataCarrierAdmissionContextRetainsReferenceAndCancelsWithCarrier(t *tes
 	}
 	authorized := make(chan string, 1)
 	authorizeDone := make(chan error, 1)
-	server, err := NewDataCarrierServer(carrierContext, remote, testDataCarrierConfig(), DataCarrierAdmission{
+	server, err := newTestDataCarrierServer(carrierContext, remote, testDataCarrierConfig(), DataCarrierAdmission{
 		Identity: identity,
 		Authorize: func(ctx context.Context, _ StreamOpen) error {
 			authorized <- supportref.FromContext(ctx)
@@ -174,7 +174,7 @@ func TestDataCarrierAuthorizationFailurePreservesCauseWithoutRawText(t *testing.
 	identity := testDataCarrierIdentity()
 	secret := errors.New("private authorization claim")
 	local, remote := net.Pipe()
-	server, err := NewDataCarrierServer(context.Background(), remote, testDataCarrierConfig(), DataCarrierAdmission{
+	server, err := newTestDataCarrierServer(context.Background(), remote, testDataCarrierConfig(), DataCarrierAdmission{
 		Identity: identity,
 		Authorize: func(context.Context, StreamOpen) error {
 			return secret
@@ -211,6 +211,15 @@ func TestDataCarrierAuthorizationFailurePreservesCauseWithoutRawText(t *testing.
 	if strings.Contains(err.Error(), secret.Error()) {
 		t.Fatalf("raw authorization detail escaped: %v", err)
 	}
+}
+
+// newTestDataCarrierServer builds a server carrier the way the deleted
+// NewDataCarrierServer wrapper did, through the live newDataCarrier.
+func newTestDataCarrierServer(ctx context.Context, link io.ReadWriteCloser, config DataCarrierConfig, admission DataCarrierAdmission) (*DataCarrier, error) {
+	if err := admission.validate(); err != nil {
+		return nil, err
+	}
+	return newDataCarrier(ctx, link, config, false, DataCarrierIdentity{}, &admission)
 }
 
 type failingOpenCarrierSession struct {
@@ -310,7 +319,7 @@ func TestDataCarrierPoolFallbackAndLifecycle(t *testing.T) {
 			return DataCarrierDialResult{}, &TransportDialError{Transport: request.Transport, Err: errors.New("udp unavailable"), Fallback: true}
 		}
 		local, remote := net.Pipe()
-		server, err := NewDataCarrierServer(context.Background(), remote, config, DataCarrierAdmission{Identity: testDataCarrierIdentity(), Authorize: func(context.Context, StreamOpen) error { return nil }})
+		server, err := newTestDataCarrierServer(context.Background(), remote, config, DataCarrierAdmission{Identity: testDataCarrierIdentity(), Authorize: func(context.Context, StreamOpen) error { return nil }})
 		if err != nil {
 			_ = local.Close()
 			_ = remote.Close()
@@ -431,7 +440,7 @@ func TestDataCarrierPoolTransportValidation(t *testing.T) {
 		t.Fatalf("single transport validation: %v", err)
 	}
 	config.SingleTransport = false
-	config.Preferred = TCPDedicated
+	config.Preferred = Transport("tcp_dedicated")
 	config.Fallback = QUIC
 	if err := config.Validate(); !errors.Is(err, ErrInvalidDataCarrierConfig) {
 		t.Fatalf("unsupported transport validation error = %v, want invalid config", err)
@@ -498,7 +507,7 @@ func TestPreparedDataCarrierStagesReadinessAndExplicitActivation(t *testing.T) {
 			return DataCarrierDialResult{}, errors.New("unexpected dial request")
 		}
 		local, remote := net.Pipe()
-		edge, err := NewDataCarrierServer(context.Background(), remote, config.Carrier, DataCarrierAdmission{Identity: identity, Authorize: func(context.Context, StreamOpen) error { return nil }})
+		edge, err := newTestDataCarrierServer(context.Background(), remote, config.Carrier, DataCarrierAdmission{Identity: identity, Authorize: func(context.Context, StreamOpen) error { return nil }})
 		if err != nil {
 			_ = local.Close()
 			_ = remote.Close()
@@ -507,7 +516,7 @@ func TestPreparedDataCarrierStagesReadinessAndExplicitActivation(t *testing.T) {
 		edgeCarriers = append(edgeCarriers, edge)
 		return DataCarrierDialResult{Link: local, PeerIdentity: request.Identity, Transport: request.Transport, EdgeID: request.EdgeID, FailureDomain: request.FailureDomain}, nil
 	}
-	prepared, err := PrepareDataCarrier(context.Background(), identity, config, dialer)
+	prepared, err := PrepareDataCarrierRequest(context.Background(), DataCarrierPrepareRequest{Identity: identity, Config: config, Dialer: dialer})
 	if err != nil {
 		t.Fatalf("prepare carrier: %v", err)
 	}
@@ -557,7 +566,7 @@ func TestPreparedDataCarrierSurvivesStagingContextCancellation(t *testing.T) {
 	dialer := func(_ context.Context, request DataCarrierDialRequest) (DataCarrierDialResult, error) {
 		local, remote := net.Pipe()
 		var err error
-		edge, err = NewDataCarrierServer(context.Background(), remote, config.Carrier, DataCarrierAdmission{
+		edge, err = newTestDataCarrierServer(context.Background(), remote, config.Carrier, DataCarrierAdmission{
 			Identity:  identity,
 			Authorize: func(context.Context, StreamOpen) error { return nil },
 		})
@@ -576,7 +585,7 @@ func TestPreparedDataCarrierSurvivesStagingContextCancellation(t *testing.T) {
 	}
 
 	stagingContext, cancel := context.WithCancel(context.Background())
-	prepared, err := PrepareDataCarrier(stagingContext, identity, config, dialer)
+	prepared, err := PrepareDataCarrierRequest(stagingContext, DataCarrierPrepareRequest{Identity: identity, Config: config, Dialer: dialer})
 	if err != nil {
 		cancel()
 		t.Fatalf("prepare carrier: %v", err)
@@ -623,9 +632,9 @@ func TestPrepareDataCarrierRejectsIdentityMismatch(t *testing.T) {
 	identity := testDataCarrierIdentity()
 	config := DefaultDataCarrierPoolConfig()
 	config.Session = DataCarrierIdentity{AccountID: "other", HostID: "host-a", TunnelID: "tunnel-a", ConnectorID: "connector-a", SessionID: "session-a", ProcessGeneration: 7, Generation: 11}
-	_, err := PrepareDataCarrier(context.Background(), identity, config, func(context.Context, DataCarrierDialRequest) (DataCarrierDialResult, error) {
+	_, err := PrepareDataCarrierRequest(context.Background(), DataCarrierPrepareRequest{Identity: identity, Config: config, Dialer: func(context.Context, DataCarrierDialRequest) (DataCarrierDialResult, error) {
 		return DataCarrierDialResult{}, errors.New("dialer must not run")
-	})
+	}})
 	if !errors.Is(err, ErrInvalidDataCarrierConfig) {
 		t.Fatalf("mismatched identity error = %v, want invalid config", err)
 	}
@@ -647,7 +656,7 @@ func TestActiveDataCarrierBeginDrainFencesAdmissionAndPreservesExistingStream(t 
 	dialer := func(_ context.Context, request DataCarrierDialRequest) (DataCarrierDialResult, error) {
 		local, remote := net.Pipe()
 		var err error
-		edge, err = NewDataCarrierServer(context.Background(), remote, config.Carrier, DataCarrierAdmission{Identity: identity, Authorize: func(context.Context, StreamOpen) error { return nil }})
+		edge, err = newTestDataCarrierServer(context.Background(), remote, config.Carrier, DataCarrierAdmission{Identity: identity, Authorize: func(context.Context, StreamOpen) error { return nil }})
 		if err != nil {
 			_ = local.Close()
 			_ = remote.Close()
@@ -661,7 +670,7 @@ func TestActiveDataCarrierBeginDrainFencesAdmissionAndPreservesExistingStream(t 
 		}()
 		return DataCarrierDialResult{Link: local, PeerIdentity: identity, Transport: request.Transport, EdgeID: request.EdgeID, FailureDomain: request.FailureDomain}, nil
 	}
-	prepared, err := PrepareDataCarrier(context.Background(), identity, config, dialer)
+	prepared, err := PrepareDataCarrierRequest(context.Background(), DataCarrierPrepareRequest{Identity: identity, Config: config, Dialer: dialer})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -714,7 +723,7 @@ func dataCarrierPair(t *testing.T, config DataCarrierConfig) (*DataCarrier, *Dat
 	local, remote := net.Pipe()
 	identity := testDataCarrierIdentity()
 	serverAdmission := DataCarrierAdmission{Identity: identity, Authorize: func(context.Context, StreamOpen) error { return nil }}
-	server, err := NewDataCarrierServer(context.Background(), remote, config, serverAdmission)
+	server, err := newTestDataCarrierServer(context.Background(), remote, config, serverAdmission)
 	if err != nil {
 		_ = local.Close()
 		_ = remote.Close()

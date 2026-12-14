@@ -182,7 +182,7 @@ func TestCoordinatorProtectedHTTPFrontDoorUsesAuthenticatedMachineDial(t *testin
 	if response.StatusCode != http.StatusOK || <-dialed != 3000 {
 		t.Fatalf("status=%d", response.StatusCode)
 	}
-	coordinator.withdrawGuardedLocked()
+	coordinator.resetNameGenerationLocked(coordinator.ctx) // withdrawGuardedLocked's live body
 }
 
 func TestCoordinatorRawRouteDrainsDelayedResponseAfterClientHalfClose(t *testing.T) {
@@ -223,7 +223,7 @@ func TestCoordinatorRawRouteDrainsDelayedResponseAfterClientHalfClose(t *testing
 	if err != nil || string(response) != "delayed-response" {
 		t.Fatalf("response=%q err=%v", response, err)
 	}
-	coordinator.withdrawGuardedLocked()
+	coordinator.resetNameGenerationLocked(coordinator.ctx) // withdrawGuardedLocked's live body
 }
 
 func TestCoordinatorWithdrawalCancelsActiveAndPendingRawRoutes(t *testing.T) {

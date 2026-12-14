@@ -26,7 +26,7 @@ func testManager(t *testing.T, root string, configure func(*Config)) *Manager {
 	if configure != nil {
 		configure(&config)
 	}
-	manager, err := New(config)
+	manager, err := NewPersistent(context.Background(), config)
 	if err != nil {
 		t.Fatal(err)
 	}

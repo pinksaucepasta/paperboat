@@ -47,7 +47,7 @@ func TestPasswordVaultInitializationDoesNotTreatMixedStoreFailureAsMissing(t *te
 	control := &vaultControl{store: store}
 	vault := PasswordVault{WorkspaceID: "personal", Client: control, Store: store, Issuer: "https://control.example", AccountID: "account_1"}
 
-	err := vault.Initialize(context.Background(), []byte("test master password"))
+	err := vault.InitializeWithRecovery(context.Background(), []byte("test master password"), nil)
 	if !errors.Is(err, config.ErrSecretNotFound) || !errors.Is(err, syscall.EIO) {
 		t.Fatalf("initialization did not preserve the mixed secure-store failure: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestPasswordVaultOfflineMachineAndInterruptedRewrap(t *testing.T) {
 	control := &vaultControl{store: store}
 	a := PasswordVault{WorkspaceID: "personal", Client: control, Store: store, Issuer: "https://control.example", AccountID: "account_1"}
 	password := []byte("first test master password")
-	if err := a.Initialize(ctx, password); err != nil {
+	if err := a.InitializeWithRecovery(ctx, password, nil); err != nil {
 		t.Fatal(err)
 	}
 	initial, err := store.LoadPasswordVault(a.Issuer, a.AccountID)
@@ -286,12 +286,45 @@ func TestRecoveryKeepsTeamKeysCurrentAndResumesExactSuccessor(t *testing.T) {
 		t.Fatal(err)
 	}
 	teamKey := bytes.Repeat([]byte{0x37}, 32)
-	if err := a.UpdateKeys(ctx, func(keys *environmente2ee.VaultKeys) error {
+	// Inject the team key the way the removed UpdateKeys did: parse the
+	// unlocked payload, mutate it, and stage it under the current protection.
+	func() {
+		unlock, err := a.lock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := unlock(); err != nil {
+				t.Error(err)
+			}
+		}()
+		local, err := store.LoadPasswordVault(a.Issuer, a.AccountID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer local.Clear()
+		if local.Pending != nil || local.Operation != nil || len(local.Payload) == 0 {
+			t.Fatal("vault not in a clean unlocked state for key injection")
+		}
+		keys, err := environmente2ee.ParseVaultKeys(local.Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer keys.Clear()
 		keys.Teams = []environmente2ee.VaultTeamKey{{TeamID: "team_1", Epoch: 2, MembershipGeneration: 1, Key: bytes.Clone(teamKey)}}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+		payload, err := keys.MarshalBinary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer clear(payload)
+		protection, err := environmente2ee.PasswordVaultProtection(local.Envelope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.stageVault(ctx, &local, protection, payload); err != nil {
+			t.Fatal(err)
+		}
+	}()
 	before, err := store.LoadPasswordVault(a.Issuer, a.AccountID)
 	if err != nil {
 		t.Fatal(err)
@@ -402,10 +435,7 @@ func TestPasswordVaultUnlockPreservesInterruptedScopePublication(t *testing.T) {
 	v, base, store := newVaultScopesFixture(t)
 	control := &interruptedUnlockScopeControl{vaultScopesControl: base, interrupt: true}
 	v.Client = control
-	if err := v.MutateScope(ctx, "personal", v.AccountID, "", func(values map[string][]byte) error {
-		values["KEPT"] = []byte("scope-retry-value")
-		return nil
-	}); err == nil {
+	if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "KEPT", []byte("scope-retry-value")); err == nil {
 		t.Fatal("lost scope acknowledgement not reported")
 	}
 	pending, err := store.LoadPasswordVault(v.Issuer, v.AccountID)
@@ -437,10 +467,7 @@ func TestPasswordVaultUnlockPreservesInterruptedScopePublication(t *testing.T) {
 	// The interrupted write staged the scope anchor before its record edit.
 	// Resume completes that exact anchor; subsequent management uses the
 	// restored keys to publish and read an actual variable.
-	if err := v.MutateScope(ctx, "personal", v.AccountID, "", func(values map[string][]byte) error {
-		values["AFTER"] = []byte("post-resume-value")
-		return nil
-	}); err != nil {
+	if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "AFTER", []byte("post-resume-value")); err != nil {
 		t.Fatal(err)
 	}
 	names, err := v.ListScopeNames(ctx, "personal", v.AccountID, "")

@@ -3,11 +3,12 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
+	"time"
+
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
-	"regexp"
-	"time"
 )
 
 const TunnelV1Schema = "paperboat.preview-tunnel/v1"
@@ -148,10 +149,6 @@ type TunnelRouteMutation struct {
 
 type TunnelDomain = tunnelv1.Domain
 
-type TunnelDomainDNS = tunnelv1.DomainDNS
-
-type TunnelDomainCertificate = tunnelv1.DomainCertificate
-
 type TunnelDomainPage = tunnelv1.DomainPage
 
 type TunnelDomainInput struct {
@@ -168,19 +165,13 @@ type TunnelDomainMutation struct {
 	Changed   bool            `json:"changed"`
 }
 
-type TunnelEventActor = tunnelv1.EventActor
-
 type TunnelEvent = tunnelv1.Event
 
 type TunnelEventPage = tunnelv1.EventPage
 
 type TunnelHealthDimension = tunnelv1.HealthDimension
 
-type TunnelHealthDimensions = tunnelv1.HealthDimensions
-
 type TunnelHealth = tunnelv1.Health
-
-type TunnelFloodProtection = tunnelv1.FloodProtection
 
 type TunnelLogEntry = tunnelv1.LogEntry
 

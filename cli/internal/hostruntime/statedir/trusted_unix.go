@@ -86,15 +86,15 @@ func custody(path string, folder bool, stat unix.Stat_t, want uint32) *CustodyEr
 // trustedOwner is usermode.TrustedOwner; tests replace it (SetTrustedOwnerForTest) to run the checks unprivileged.
 var trustedOwner = usermode.TrustedOwner
 
+// rootFileOptions owns root/ files by root:root, or by the process's own account in user mode (a container run
+// with --user N cannot chown to root).
+func rootFileOptions() atomicfile.Options {
+	return atomicfile.Options{Mode: 0o600, OwnerUID: usermode.OwnerUID(), OwnerGID: usermode.OwnerGID()}
+}
+
 // SetTrustedOwnerForTest replaces which owners the trusted reads accept, for tests only.
 func SetTrustedOwnerForTest(trusted func(uid uint32) bool) (restore func()) {
 	old := trustedOwner
 	trustedOwner = trusted
 	return func() { trustedOwner = old }
-}
-
-// rootFileOptions owns root/ files by root:root, or by the process's own account in user mode (a container run
-// with --user N cannot chown to root).
-func rootFileOptions() atomicfile.Options {
-	return atomicfile.Options{Mode: 0o600, OwnerUID: usermode.OwnerUID(), OwnerGID: usermode.OwnerGID()}
 }

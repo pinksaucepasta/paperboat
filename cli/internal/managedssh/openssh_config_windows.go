@@ -129,33 +129,6 @@ func InstallOpenSSHConfig(config OpenSSHConfig) (result OpenSSHConfigResult, res
 	return OpenSSHConfigResult{Changed: true}, nil
 }
 
-func ValidateOpenSSHConfig(config OpenSSHConfig) (resultErr error) {
-	defer func() { resultErr = managedSSHBoundary("command", resultErr) }()
-	directory, sid, unlock, err := openWindowsSSHDirectory(config.Home, false)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	expected, err := renderOwnedOpenSSHConfig(config)
-	if err != nil {
-		return err
-	}
-	main, mainSet, err := readWindowsSSHFile(directory, "config", sid, false)
-	if err != nil {
-		return err
-	}
-	owned, ownedSet, err := readWindowsSSHFile(directory, "paperboat_config", sid, true)
-	if err != nil {
-		return err
-	}
-	record, recordSet, err := readWindowsSSHRecord(directory, sid)
-	line := "Include ~/.ssh/paperboat_config # " + openSSHIncludeMarker + "\n"
-	if err != nil || !mainSet || !ownedSet || !recordSet || record.Version != 1 || record.AliasSuffix != config.AliasDomain || !validRecordedInclude(record.IncludeChunk, line) || !openSSHIncludeInPlace(lfOpenSSHInclude(main), record.IncludeChunk, line) || !bytes.Equal(owned, expected) || record.OwnedHash != hashOpenSSHBytes(owned) {
-		return errors.Join(ErrOpenSSHConfigConflict, err)
-	}
-	return findOpenSSHOptionConflict(main, config)
-}
-
 func ValidateInstalledOpenSSHConfig(home string, ownerUID uint32, agentSocket, domain string) (resultErr error) {
 	config := OpenSSHConfig{AliasDomain: domain}
 	defer func() { resultErr = managedSSHBoundary("command", resultErr) }()

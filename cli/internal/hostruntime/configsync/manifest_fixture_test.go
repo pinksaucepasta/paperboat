@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
+	"path"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -94,6 +95,26 @@ func parseIgnore(value []byte, limits ManifestLimits) ([]gitignore.Pattern, erro
 		patterns = append(patterns, gitignore.ParsePattern(line, nil))
 	}
 	return patterns, nil
+}
+
+// safeIgnorePattern was the production validator ParseManifest's fixture uses; it only rejects
+// patterns no gitignore pattern can mean, and its only callers are these tests.
+func safeIgnorePattern(pattern string) bool {
+	if strings.ContainsRune(pattern, 0) || strings.Contains(pattern, "\\") || strings.HasPrefix(pattern, "//") {
+		return false
+	}
+	for _, component := range strings.Split(pattern, "/") {
+		if component == ".." {
+			return false
+		}
+		if component == "**" {
+			continue
+		}
+		if _, err := path.Match(component, component); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func manifestLines(value []byte, limits ManifestLimits) ([]string, error) {

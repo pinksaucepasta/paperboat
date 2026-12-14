@@ -10,6 +10,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 )
 
 func TestTextModelValidatesBeforeQuitting(t *testing.T) {
@@ -41,7 +42,7 @@ func TestTextRejectsNonTerminalInput(t *testing.T) {
 	defer reader.Close()
 	defer writer.Close()
 
-	if _, err := Text(TextOptions{Stdin: reader, Output: io.Discard}); !errors.Is(err, ErrNotTerminal) {
+	if _, err := Text(TextOptions{Stdin: reader, Output: io.Discard}); !errors.Is(err, selector.ErrNotTerminal) {
 		t.Fatalf("text error=%v, want ErrNotTerminal", err)
 	}
 }

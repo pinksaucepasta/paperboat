@@ -18,6 +18,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// bridgeTestMutex serializes tests that drive the bridge's process-global
+// launch state. It is the test-only replacement for the deleted production
+// test seam of the same name.
+var bridgeTestMutex sync.Mutex
+
 func TestCreateProcessForRunRequestsBreakawayFromParentJob(t *testing.T) {
 	flags := createProcessFlagsForRun()
 	if flags&windows.CREATE_BREAKAWAY_FROM_JOB == 0 {
@@ -99,7 +104,7 @@ func TestProtectedBridgeFilesUseCurrentUserACL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanup()
-	if err := verifyProtectedDirectory(paths.directory, ownerSID); err != nil {
+	if err := verifyProtectedACL(paths.directory, ownerSID, true); err != nil {
 		t.Fatalf("request directory ACL: %v", err)
 	}
 	request := Request{Schema: SchemaV1, RequestID: "request-test", OwnerSID: ownerSID, Operation: OperationRuntimeService, Action: ActionPurge, CancelPath: paths.cancel, CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Minute)}
@@ -109,7 +114,13 @@ func TestProtectedBridgeFilesUseCurrentUserACL(t *testing.T) {
 	if err := verifyProtectedFile(paths.request, ownerSID, true); err != nil {
 		t.Fatalf("request file ACL: %v", err)
 	}
-	decoded, err := readProtectedRequest(paths.request)
+	requestFile, err := openBridgeFile(paths.request, windows.FILE_GENERIC_READ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Request
+	err = readBoundedJSONHandle(requestFile, MaxRequestBytes, &decoded)
+	_ = windows.CloseHandle(requestFile)
 	if err != nil {
 		t.Fatal(err)
 	}

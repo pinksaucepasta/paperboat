@@ -6,9 +6,20 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
+
+// quotedSystemdWord quotes one word the way a written systemd definition does (the old systemdEscape):
+// double-quoted, with backslash, quote, % and $ escaped, so splitSystemdWords reads it back unchanged.
+func quotedSystemdWord(word string) string {
+	word = strings.ReplaceAll(word, `\`, `\\`)
+	word = strings.ReplaceAll(word, `"`, `\"`)
+	word = strings.ReplaceAll(word, `%`, `%%`)
+	word = strings.ReplaceAll(word, `$`, `$$`)
+	return `"` + word + `"`
+}
 
 func TestSplitSystemdWordsReversesEscape(t *testing.T) {
 	words := []string{"/opt/pb", "daemon", `a "quoted" \ value`, "100%", "$HOME"}
@@ -17,7 +28,7 @@ func TestSplitSystemdWordsReversesEscape(t *testing.T) {
 		if i > 0 {
 			line += " "
 		}
-		line += systemdEscape(word)
+		line += quotedSystemdWord(word)
 	}
 	got, err := splitSystemdWords(line)
 	if err != nil || !reflect.DeepEqual(got, words) {
@@ -47,8 +58,8 @@ func TestDetachedControllerStartsOneDaemonFromTheUnitAndStopsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	definition := filepath.Join(directory, "paperboatd.service")
-	unitBody := "[Service]\nExecStart=" + systemdEscape(executable) + " " + systemdEscape("-test.run=^TestDetachedHelperDaemon$") +
-		"\nEnvironment=" + systemdEscape("PB_DETACHED_HELPER=1") + "\n"
+	unitBody := "[Service]\nExecStart=" + quotedSystemdWord(executable) + " " + quotedSystemdWord("-test.run=^TestDetachedHelperDaemon$") +
+		"\nEnvironment=" + quotedSystemdWord("PB_DETACHED_HELPER=1") + "\n"
 	if err := os.WriteFile(definition, []byte(unitBody), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -100,8 +111,8 @@ func TestDetachedControllerStartReturnsWhenTheCallerGivesUp(t *testing.T) {
 	if err := os.WriteFile(executable, body, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	unitBody := "[Service]\nExecStart=" + systemdEscape(executable) + " " + systemdEscape("-test.run=^TestDetachedHelperDaemon$") +
-		"\nEnvironment=" + systemdEscape("PB_DETACHED_HELPER=1") + "\n"
+	unitBody := "[Service]\nExecStart=" + quotedSystemdWord(executable) + " " + quotedSystemdWord("-test.run=^TestDetachedHelperDaemon$") +
+		"\nEnvironment=" + quotedSystemdWord("PB_DETACHED_HELPER=1") + "\n"
 	if err := os.WriteFile(definition, []byte(unitBody), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -7,13 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/command"
-	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +18,14 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/command"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
 func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
@@ -515,7 +516,11 @@ func TestDefaultEnvironmentRevalidatesRememberedIDWithinSelectedWorkspace(t *tes
 	if err := client.SetWorkspace("team-a"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := defaultEnvironment(context.Background(), client, "um_1", "team-a")
+	machines, err := client.ListUserMachines(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := defaultEnvironmentFrom(machines, "um_1", "team-a")
 	if err != nil || got != "um_1" {
 		t.Fatalf("target=%q err=%v", got, err)
 	}
@@ -535,7 +540,11 @@ func TestDefaultEnvironmentSelectsOnlyAvailableTarget(t *testing.T) {
 	if err := client.SetWorkspace("personal"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := defaultEnvironment(context.Background(), client, "", "personal")
+	machines, err := client.ListUserMachines(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := defaultEnvironmentFrom(machines, "", "personal")
 	if err != nil || got != "um_1" {
 		t.Fatalf("target=%q err=%v", got, err)
 	}

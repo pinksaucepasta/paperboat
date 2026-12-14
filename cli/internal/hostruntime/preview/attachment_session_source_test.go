@@ -72,7 +72,7 @@ func TestMachineAttachmentSessionSourceSharesAndReleasesMachineCarrier(t *testin
 		endpointConfig, poolConfig = endpoints, config
 		mu.Unlock()
 		local, remote := net.Pipe()
-		edge, err := connector.NewDataCarrierServer(ctx, remote, config.Carrier, connector.DataCarrierAdmission{Identity: got, Authorize: func(context.Context, connector.StreamOpen) error { return nil }})
+		edge, err := newPreviewEdgeCarrier(ctx, remote, config.Carrier, got)
 		if err != nil {
 			_ = local.Close()
 			_ = remote.Close()
@@ -467,7 +467,7 @@ func TestMachineAttachmentProductionSourceUsesAuthenticatedHTTP2CONNECT(t *testi
 		}
 		w.WriteHeader(http.StatusOK)
 		w.(http.Flusher).Flush()
-		carrier, err := connector.NewDataCarrierServer(r.Context(), &previewHTTPLink{Reader: r.Body, writer: w}, connector.DefaultDataCarrierConfig(), connector.DataCarrierAdmission{Identity: identityValue, Authorize: func(context.Context, connector.StreamOpen) error { return nil }})
+		carrier, err := newPreviewEdgeCarrier(r.Context(), &previewHTTPLink{Reader: r.Body, writer: w}, connector.DefaultDataCarrierConfig(), identityValue)
 		if err != nil {
 			handlerErrors <- err
 			return
@@ -479,6 +479,10 @@ func TestMachineAttachmentProductionSourceUsesAuthenticatedHTTP2CONNECT(t *testi
 			return
 		}
 		defer stream.Close()
+		if _, err := connectorprotocol.ReadStreamOpen(stream); err != nil {
+			handlerErrors <- err
+			return
+		}
 		_, err = io.Copy(stream, stream)
 		handlerErrors <- err
 	})
@@ -958,7 +962,7 @@ func TestPrivateAccessorCarrierUsesCanonicalKeyThumbprint(t *testing.T) {
 			t.Fatal("carrier certificate uses another principal key")
 		}
 		local, remote := net.Pipe()
-		edge, err = connector.NewDataCarrierServer(ctx, remote, c.Carrier, connector.DataCarrierAdmission{Identity: got, Authorize: func(context.Context, connector.StreamOpen) error { return nil }})
+		edge, err = newPreviewEdgeCarrier(ctx, remote, c.Carrier, got)
 		if err != nil {
 			local.Close()
 			remote.Close()
@@ -1015,7 +1019,7 @@ func TestRuntimeCarrierUsesRawKeyFingerprint(t *testing.T) {
 			t.Fatal("carrier certificate uses another principal key")
 		}
 		local, remote := net.Pipe()
-		edge, err = connector.NewDataCarrierServer(ctx, remote, c.Carrier, connector.DataCarrierAdmission{Identity: got, Authorize: func(context.Context, connector.StreamOpen) error { return nil }})
+		edge, err = newPreviewEdgeCarrier(ctx, remote, c.Carrier, got)
 		if err != nil {
 			local.Close()
 			remote.Close()

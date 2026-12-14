@@ -101,9 +101,12 @@ func TestOriginHealthCodeNamesTheFailure(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%v: %q, want %q", tc.err, got, tc.want)
 		}
-		// The edge's page table (edge/internal/edgehttp) is keyed by this shared list.
-		if !slices.Contains(sharedprotocol.OriginFailureCodes, got) {
-			t.Errorf("%v: code %q is not in connectorprotocol.OriginFailureCodes", tc.err, got)
+		// The edge's page table (edge/internal/edgehttp) is keyed by the producer codes in
+		// shared/connectorprotocol/origin_failure.go; the shared list var was deleted, so the
+		// test keeps the same enumeration from the live constants.
+		producerCodes := []string{sharedprotocol.OriginRefused, sharedprotocol.OriginTimeout, sharedprotocol.OriginTLS, sharedprotocol.OriginCertificateChanged, sharedprotocol.OriginUnreachable}
+		if !slices.Contains(producerCodes, got) {
+			t.Errorf("%v: code %q is not a connectorprotocol origin-failure code", tc.err, got)
 		}
 	}
 }

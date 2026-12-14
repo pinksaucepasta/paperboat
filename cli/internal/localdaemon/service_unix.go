@@ -4,16 +4,16 @@ package localdaemon
 
 import (
 	"context"
-	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/endpointbinary"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"os"
 	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/endpointbinary"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 
 	hostservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
@@ -87,27 +87,6 @@ var daemonServiceDisabled = func(ctx context.Context) bool {
 	return ok && launchd.Disabled(ctx)
 }
 
-// removeService also removes the config sync service `pb config` installs beside the daemon: it
-// belongs to the same enrollment, and left behind it crash-looped on the missing registration after
-// pb uninstall or pb reset (macOS, 2026-11-04).
-func removeService(ctx context.Context, config serviceConfig) error {
-	definition, err := serviceDefinition(config)
-	if err != nil {
-		return err
-	}
-	if err := hostservice.Remove(ctx, definition); err != nil {
-		return err
-	}
-	definition.Kind = hostservice.ConfigKind
-	if config.Platform == "darwin" {
-		definition.Controller = hostservice.LaunchdController{Runner: config.Runner, UID: config.UID, Label: hostservice.ConfigLabel}
-	} else {
-		definition.Controller = daemonController(config.Runner, hostservice.ConfigUnit,
-			daemonDeclarationPath(config.Platform, config.Home, hostservice.ConfigUnit))
-	}
-	return hostservice.Remove(ctx, definition)
-}
-
 func currentUserServiceConfig(executable string) (serviceConfig, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -153,23 +132,6 @@ func currentUserServiceConfig(executable string) (serviceConfig, error) {
 		Username: account.Username, Group: group.Name, UID: uid,
 		Environment: environment, Runner: hostservice.ExecRunner{},
 	}, nil
-}
-
-func installService(ctx context.Context, config serviceConfig) error {
-	if ctx == nil || !filepath.IsAbs(config.Home) || !filepath.IsAbs(config.Executable) || config.Username == "" || config.Group == "" || config.UID < 0 || config.Runner == nil || config.ConfigPath != "" && !filepath.IsAbs(config.ConfigPath) {
-		return ErrInvalidInventoryConfig
-	}
-	if err := refuseOtherProfile(config); err != nil {
-		return err
-	}
-	installer, err := newServiceInstaller(config)
-	if err != nil {
-		return err
-	}
-	if err := installer.Install(ctx); err != nil {
-		return errors.Join(errors.New("install Paperboat local daemon service"), err)
-	}
-	return nil
 }
 
 func newServiceInstaller(config serviceConfig) (*hostservice.Installer, error) {

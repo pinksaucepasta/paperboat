@@ -24,7 +24,7 @@ func userModeLayout(t *testing.T) (base, run string) {
 	t.Setenv(usermode.Env, "1")
 	dir := t.TempDir()
 	base, run = filepath.Join(dir, "state"), filepath.Join(dir, "run")
-	t.Cleanup(SetBaseForTest(base, run))
+	t.Cleanup(setBaseForTest(base, run))
 	return base, run
 }
 
@@ -131,7 +131,7 @@ func TestEnsureOwnershipAsRoot(t *testing.T) {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(SetBaseForTest(filepath.Join(dir, "state"), filepath.Join(dir, "run")))
+	t.Cleanup(setBaseForTest(filepath.Join(dir, "state"), filepath.Join(dir, "run")))
 	record := Install{LoginUser: "someone", UID: 4242, GID: 4243}
 	if err := Ensure(record); err != nil {
 		t.Fatal(err)
@@ -263,7 +263,7 @@ func TestBecomeLoginUserWithoutRootDoesNothing(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("checks the non-root path")
 	}
-	t.Cleanup(SetBaseForTest("/nonexistent/state", "/nonexistent/run"))
+	t.Cleanup(setBaseForTest("/nonexistent/state", "/nonexistent/run"))
 	if err := BecomeLoginUser(); err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ func TestInstalledAsNonRootChecksRootDir(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads the install record")
 	}
-	t.Cleanup(SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Cleanup(setBaseForTest(t.TempDir(), t.TempDir()))
 	if installed, err := Installed(); err != nil || installed {
 		t.Fatalf("fresh: installed=%t err=%v", installed, err)
 	}

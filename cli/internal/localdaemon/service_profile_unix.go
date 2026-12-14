@@ -4,7 +4,6 @@ package localdaemon
 
 import (
 	"fmt"
-	"path/filepath"
 
 	hostservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
@@ -59,18 +58,6 @@ func DeclaredServer(executable string) (string, error) {
 		return "", err
 	}
 	return declaredFlagAt(config.Platform, installer.DefinitionPath(), "--server")
-}
-
-// refuseOtherProfile fails when the installed service runs for a different config than the one being installed.
-func refuseOtherProfile(config serviceConfig) error {
-	if config.ConfigPath == "" {
-		return nil
-	}
-	existing, err := declaredConfigPath(config)
-	if err != nil || existing == "" || filepath.Clean(existing) == filepath.Clean(config.ConfigPath) {
-		return nil // nothing installed, or it is this profile's; an unreadable definition keeps the install's own checks
-	}
-	return &OtherProfileError{Existing: existing, Requested: filepath.Clean(config.ConfigPath)}
 }
 
 // ServiceProfile is the config path the installed local daemon service runs for ("" when none is installed).

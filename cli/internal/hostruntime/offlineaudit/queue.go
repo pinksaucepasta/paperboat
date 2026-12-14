@@ -38,9 +38,7 @@ const (
 	OriginOnline  = "online"
 	OriginOffline = "offline"
 
-	ReasonNoScope     = "no_scope"
-	ReasonBacklogFull = "backlog_full"
-	ReasonPeerUnknown = "peer_unknown"
+	ReasonNoScope = "no_scope"
 )
 
 // ErrFull refuses a new offline session: it needs Paperboat online.

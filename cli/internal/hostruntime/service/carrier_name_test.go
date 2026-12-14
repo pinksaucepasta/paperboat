@@ -1,10 +1,22 @@
 package service
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// windowsCarrierExecutable writes the real executable file New validates (NewPending, which allowed a
+// not-yet-published binary, is gone: recovery before publication has no live caller).
+func windowsCarrierExecutable(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "pb.exe")
+	if err := os.WriteFile(path, []byte("binary"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
 
 // Windows carriers run one service per generation, like session owners, so an update's standby candidate runs
 // beside the serving one (W21 Part A).
@@ -29,7 +41,7 @@ func TestWindowsCarrierGenerationNames(t *testing.T) {
 
 func TestWindowsCarrierGenerationInstallerPath(t *testing.T) {
 	generation := "0123456789abcdef0123456789abcdef"
-	installer, err := NewPending(Config{Platform: "windows", Kind: CarrierKind, Generation: generation, ConfigRoot: t.TempDir(), Executable: filepath.Join(t.TempDir(), "pb.exe"), User: "Paperboat", Group: "Paperboat",
+	installer, err := New(Config{Platform: "windows", Kind: CarrierKind, Generation: generation, ConfigRoot: t.TempDir(), Executable: windowsCarrierExecutable(t), User: "Paperboat", Group: "Paperboat",
 		Arguments: []string{"daemon", "__runtime-carrier", "--generation", generation}, Controller: WindowsController{}})
 	if err != nil {
 		t.Fatal(err)
@@ -54,12 +66,12 @@ func TestWindowsHostdGenerationNames(t *testing.T) {
 			t.Fatalf("%q accepted as a hostd generation", bad)
 		}
 	}
-	installer, err := NewPending(Config{Platform: "windows", Kind: HostdKind, Generation: generation, ConfigRoot: t.TempDir(), Executable: filepath.Join(t.TempDir(), "pb.exe"), User: "Paperboat", Group: "Paperboat",
+	installer, err := New(Config{Platform: "windows", Kind: HostdKind, Generation: generation, ConfigRoot: t.TempDir(), Executable: windowsCarrierExecutable(t), User: "Paperboat", Group: "Paperboat",
 		Arguments: []string{"daemon", "__runtime-hostd", "--generation", generation}, Controller: WindowsController{}})
 	if err != nil || !strings.HasSuffix(installer.DefinitionPath(), name+".json") {
 		t.Fatalf("installer %v err %v", installer, err)
 	}
-	if _, err := NewPending(Config{Platform: "windows", Kind: HostdKind, ConfigRoot: t.TempDir(), Executable: filepath.Join(t.TempDir(), "pb.exe"), User: "Paperboat", Group: "Paperboat",
+	if _, err := New(Config{Platform: "windows", Kind: HostdKind, ConfigRoot: t.TempDir(), Executable: windowsCarrierExecutable(t), User: "Paperboat", Group: "Paperboat",
 		Arguments: []string{"daemon", "__runtime-hostd"}, Controller: WindowsController{}}); err == nil {
 		t.Fatal("a Windows hostd without a generation was declared")
 	}

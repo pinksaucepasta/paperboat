@@ -138,9 +138,19 @@ func validEnvironmentCollectionData(machineID string, overrides map[string]any) 
 }
 
 func TestEnvironmentVariableMetadataRejectsZeroUpdatedAt(t *testing.T) {
-	if err := validateEnvironmentVariableMetadata(EnvironmentVariable{
-		Scope: EnvironmentVariableScopeGlobal, Name: "API_MODE", Configured: true, Version: 1,
-	}, "", "API_MODE", 1); err == nil {
+	// validateEnvironmentVariableMetadata was folded into the collection
+	// validator; exercise the same rejection (zero UpdatedAt) through it.
+	if err := validateEnvironmentVariableCollection(EnvironmentVariableCollection{
+		Scope:      EnvironmentVariableScopeGlobal,
+		ScopeState: "active",
+		KeyState:   "ready",
+		Version:    1,
+		KeyEpoch:   1,
+		ManifestID: "sha256:" + strings.Repeat("a", 64),
+		Variables: []EnvironmentVariable{{
+			Scope: EnvironmentVariableScopeGlobal, Name: "API_MODE", Configured: true, Version: 1,
+		}},
+	}, ""); err == nil {
 		t.Fatal("zero updated_at metadata was accepted")
 	}
 }

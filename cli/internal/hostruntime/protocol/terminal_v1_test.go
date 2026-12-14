@@ -61,7 +61,7 @@ func TestTerminalV1FramesRoundTrip(t *testing.T) {
 
 func TestTerminalScreenCheckpointFrameRoundTrip(t *testing.T) {
 	data := append([]byte{1}, bytes.Repeat([]byte("\x1b[48;2;126;58;242mpurple"), 500)...)
-	wire, err := EncodeTerminalOutputAdaptive(TerminalOutputFrame{Channel: TerminalScreenCheckpoint, StreamID: 7, StartSequence: 123, Data: data}, nil)
+	wire, err := EncodeTerminalOutputGated(TerminalOutputFrame{Channel: TerminalScreenCheckpoint, StreamID: 7, StartSequence: 123, Data: data}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestTerminalScreenCheckpointFrameRoundTrip(t *testing.T) {
 
 func TestTerminalOutputAdaptiveCompression(t *testing.T) {
 	data := bytes.Repeat([]byte("agent output with ansi \x1b[32mready\x1b[0m\r\n"), 200)
-	wire, err := EncodeTerminalOutputAdaptive(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 3, StartSequence: 41, Data: data}, nil)
+	wire, err := EncodeTerminalOutputGated(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 3, StartSequence: 41, Data: data}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestTerminalOutputAdaptiveCompression(t *testing.T) {
 }
 
 func TestTerminalOutputAdaptiveRawFallback(t *testing.T) {
-	wire, err := EncodeTerminalOutputAdaptive(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 1, Data: []byte("prompt")}, nil)
+	wire, err := EncodeTerminalOutputGated(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 1, Data: []byte("prompt")}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestTerminalOutputAdaptiveRawFallback(t *testing.T) {
 }
 
 func TestTerminalOutputRejectsDeclaredLengthAndTrailingData(t *testing.T) {
-	wire, err := EncodeTerminalOutputAdaptive(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 1, Data: bytes.Repeat([]byte("x"), 4096)}, nil)
+	wire, err := EncodeTerminalOutputGated(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 1, Data: bytes.Repeat([]byte("x"), 4096)}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,8 +179,8 @@ func TestTerminalOutputRejectsOversizedWindowBeforeDecode(t *testing.T) {
 }
 
 func FuzzDecodeTerminalOutput(f *testing.F) {
-	raw, _ := EncodeTerminalOutputAdaptive(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 1, Data: []byte("prompt")}, nil)
-	compressed, _ := EncodeTerminalOutputAdaptive(TerminalOutputFrame{Channel: TerminalStderr, StreamID: 2, StartSequence: 9, Data: bytes.Repeat([]byte("agent log\r\n"), 400)}, nil)
+	raw, _ := EncodeTerminalOutputGated(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 1, Data: []byte("prompt")}, nil, nil)
+	compressed, _ := EncodeTerminalOutputGated(TerminalOutputFrame{Channel: TerminalStderr, StreamID: 2, StartSequence: 9, Data: bytes.Repeat([]byte("agent log\r\n"), 400)}, nil, nil)
 	for _, seed := range [][]byte{nil, {TerminalOutputOpcode}, raw, compressed, append(append([]byte(nil), compressed...), 0)} {
 		f.Add(seed)
 	}
@@ -206,7 +206,7 @@ func TestTerminalOutputRoundTripsDeterministicSizes(t *testing.T) {
 		if size%2 == 0 {
 			channel = TerminalStderr
 		}
-		wire, err := EncodeTerminalOutputAdaptive(TerminalOutputFrame{Channel: channel, StreamID: 3, StartSequence: sequence, Data: data}, nil)
+		wire, err := EncodeTerminalOutputGated(TerminalOutputFrame{Channel: channel, StreamID: 3, StartSequence: sequence, Data: data}, nil, nil)
 		if err != nil {
 			t.Fatalf("size=%d encode: %v", size, err)
 		}
@@ -220,7 +220,7 @@ func TestTerminalOutputRoundTripsDeterministicSizes(t *testing.T) {
 
 func TestTerminalCodecConcurrentUseAndRepeatedFailures(t *testing.T) {
 	data := bytes.Repeat([]byte("concurrent agent output\r\n"), 1300)
-	wire, err := EncodeTerminalOutputAdaptive(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 1, Data: data}, nil)
+	wire, err := EncodeTerminalOutputGated(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 1, Data: data}, nil, nil)
 	if err != nil || wire[2] != TerminalOutputZstd {
 		t.Fatalf("encoding=%d err=%v", wire[2], err)
 	}
@@ -266,7 +266,7 @@ func BenchmarkTerminalOutputAdaptive32KiB(b *testing.B) {
 	frame := TerminalOutputFrame{Channel: TerminalStdout, StreamID: 1, Data: bytes.Repeat([]byte("structured agent log line with ansi \x1b[0m\n"), 800)}
 	b.ReportAllocs()
 	for range b.N {
-		if _, err := EncodeTerminalOutputAdaptive(frame, nil); err != nil {
+		if _, err := EncodeTerminalOutputGated(frame, nil, nil); err != nil {
 			b.Fatal(err)
 		}
 	}

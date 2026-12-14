@@ -2,10 +2,30 @@ package nativeproto
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"io"
 	"testing"
 )
+
+// writePrefaceForTest encodes one preface with the wire layout ReadPreface
+// parses. It is the deleted WritePreface, kept test-only: the production
+// writers build their prefaces elsewhere, but ReadPreface (live, used by the
+// server) still needs round-trip coverage.
+func writePrefaceForTest(w io.Writer, p Preface) error {
+	if zeroID(p.ConnectionID) || len(p.Token) > MaxTokenSize || !validLengths(p.Role, len(p.Binding), len(p.Token)) {
+		return ErrPreface
+	}
+	buffer := make([]byte, 26+len(p.Binding)+len(p.Token))
+	copy(buffer[:4], Magic[:])
+	buffer[4], buffer[5] = Version, p.Role
+	copy(buffer[6:22], p.ConnectionID[:])
+	binary.BigEndian.PutUint16(buffer[22:24], uint16(len(p.Binding)))
+	binary.BigEndian.PutUint16(buffer[24:26], uint16(len(p.Token)))
+	copy(buffer[26:], p.Binding)
+	copy(buffer[26+len(p.Binding):], p.Token)
+	return writeFull(w, buffer)
+}
 
 type fragmentReader struct{ data []byte }
 
@@ -32,7 +52,7 @@ func TestPrefaceRoundTripWithFragmentation(t *testing.T) {
 	}
 	want := Preface{Role: RoleControl, ConnectionID: id, Token: "signed-token"}
 	var encoded bytes.Buffer
-	if err := WritePreface(&encoded, want); err != nil {
+	if err := writePrefaceForTest(&encoded, want); err != nil {
 		t.Fatal(err)
 	}
 	got, err := ReadPreface(&fragmentReader{data: encoded.Bytes()})
@@ -46,7 +66,7 @@ func TestAuxiliaryPrefaceRoundTrip(t *testing.T) {
 	id[0] = 1
 	binding := bytes.Repeat([]byte{7}, BindingSize)
 	var encoded bytes.Buffer
-	if err := WritePreface(&encoded, Preface{Role: RoleInput, ConnectionID: id, Binding: binding}); err != nil {
+	if err := writePrefaceForTest(&encoded, Preface{Role: RoleInput, ConnectionID: id, Binding: binding}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := ReadPreface(&encoded)
@@ -58,11 +78,8 @@ func TestAuxiliaryPrefaceRoundTrip(t *testing.T) {
 func TestPrefaceRejectsInvalidRoleAndVersion(t *testing.T) {
 	var id [ConnectionIDSize]byte
 	id[0] = 1
-	if err := WritePreface(io.Discard, Preface{Role: 9, ConnectionID: id, Token: "x"}); !errors.Is(err, ErrPreface) {
-		t.Fatalf("err=%v", err)
-	}
 	var encoded bytes.Buffer
-	if err := WritePreface(&encoded, Preface{Role: RoleControl, ConnectionID: id, Token: "x"}); err != nil {
+	if err := writePrefaceForTest(&encoded, Preface{Role: RoleControl, ConnectionID: id, Token: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	data := encoded.Bytes()

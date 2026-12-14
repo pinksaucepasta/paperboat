@@ -13,10 +13,6 @@ import (
 
 var ErrLaunchRejected = errors.New("shell launch rejected")
 
-type Launcher interface {
-	Launch(context.Context, LaunchRequest) (session.Snapshot, error)
-}
-
 type SessionRuntime interface {
 	Create(context.Context, session.CreateRequest) (session.Snapshot, error)
 	Close(context.Context, string) (session.Snapshot, error)

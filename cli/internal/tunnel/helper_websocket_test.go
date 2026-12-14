@@ -189,7 +189,7 @@ func TestPreAttachCompressedOutputIsBoundedByDecodedBytes(t *testing.T) {
 	message := newEarlyOutputMessageConnection()
 	data := bytes.Repeat([]byte("x"), protocol.MaxTerminalOutputBytes)
 	for sequence := uint64(0); sequence < uint64(5*len(data)); sequence += uint64(len(data)) {
-		wire, err := protocol.EncodeTerminalOutputAdaptive(protocol.TerminalOutputFrame{Channel: protocol.TerminalStdout, StreamID: 7, StartSequence: sequence, Data: data}, nil)
+		wire, err := protocol.EncodeTerminalOutputGated(protocol.TerminalOutputFrame{Channel: protocol.TerminalStdout, StreamID: 7, StartSequence: sequence, Data: data}, nil, nil)
 		if err != nil || wire[2] != protocol.TerminalOutputZstd {
 			t.Fatalf("encoding=%d err=%v", wire[2], err)
 		}
@@ -388,7 +388,7 @@ func TestCorruptCompressedOutputIsNeverQueuedOrAcknowledged(t *testing.T) {
 	message := newEarlyOutputMessageConnection()
 	conn := newHelperTerminalConn(message, &resolver.TerminalTarget{SessionID: "ses_corrupt"}, 1)
 	conn.streamID = 7
-	wire, err := protocol.EncodeTerminalOutputAdaptive(protocol.TerminalOutputFrame{Channel: protocol.TerminalStdout, StreamID: 7, StartSequence: 20, Data: bytes.Repeat([]byte("agent output\r\n"), 200)}, nil)
+	wire, err := protocol.EncodeTerminalOutputGated(protocol.TerminalOutputFrame{Channel: protocol.TerminalStdout, StreamID: 7, StartSequence: 20, Data: bytes.Repeat([]byte("agent output\r\n"), 200)}, nil, nil)
 	if err != nil || wire[2] != protocol.TerminalOutputZstd {
 		t.Fatalf("wire encoding=%d err=%v", wire[2], err)
 	}
@@ -808,7 +808,7 @@ func writeHelperTestFrame(t *testing.T, ws *websocket.Conn, frame helperFrame) {
 
 func writeHelperTestBinary(t *testing.T, ws *websocket.Conn, streamID uint32, sequence uint64, body []byte) {
 	t.Helper()
-	data, err := protocol.EncodeTerminalOutputAdaptive(protocol.TerminalOutputFrame{Channel: protocol.TerminalStdout, StreamID: streamID, StartSequence: sequence, Data: body}, nil)
+	data, err := protocol.EncodeTerminalOutputGated(protocol.TerminalOutputFrame{Channel: protocol.TerminalStdout, StreamID: streamID, StartSequence: sequence, Data: body}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

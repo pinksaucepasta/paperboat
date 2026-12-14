@@ -29,10 +29,6 @@ type ReconcilePlan struct {
 	Conflicts      []PathSummary
 }
 
-func PlanReconciliation(baseline, local, remote map[string]FileState) ReconcilePlan {
-	return PlanReconciliationMode(baseline, local, remote, ModeBidirectional)
-}
-
 func PlanReconciliationMode(baseline, local, remote map[string]FileState, mode AssignmentMode) ReconcilePlan {
 	all := make(map[string]struct{}, len(baseline)+len(local)+len(remote))
 	for path := range baseline {

@@ -610,10 +610,6 @@ func (s *runtimeObservationSender) lazyRuntimeObservation() *lazyRuntimeObservat
 
 type runtimeUpdateObservation = updateobservation.Observation
 
-func (s *runtimeObservationSender) updateObservation(now time.Time, availabilityState *availability.Observation) *runtimeUpdateObservation {
-	return s.updateObservationFrom(now, availabilityState, nil, nil)
-}
-
 func (s *runtimeObservationSender) updateObservationFrom(now time.Time, availabilityState *availability.Observation, updaterState *rootupdate.Status, updaterErr error) *runtimeUpdateObservation {
 	if s.reporterVersion == "" || s.installationGeneration == 0 || s.workerGeneration == 0 || s.osBootID == "" {
 		return nil

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"sync/atomic"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -22,13 +20,6 @@ import (
 type ingressErrorSpy struct{}
 
 func (*ingressErrorSpy) Error() string { panic("private ingress error formatted") }
-
-type ingressCloseCause struct {
-	io.ReadWriteCloser
-	cause error
-}
-
-func (s ingressCloseCause) Close() error { return errors.Join(s.ReadWriteCloser.Close(), s.cause) }
 
 type ingressFailedDialer struct{ cause error }
 
@@ -90,32 +81,20 @@ func TestIngressLookupPreservesOperationalCauseAndFreshAdmission(t *testing.T) {
 	}
 }
 
-func TestIngressRefreshPreservesLookupAndCloseCausesAndRecovers(t *testing.T) {
+// The deleted ingressTermination owned the close/capture half of this flow; what remains live is
+// refreshIngress itself: a failed lookup keeps its operational cause, and a fresh lookup recovers.
+func TestIngressRefreshPreservesLookupCauseAndRecovers(t *testing.T) {
 	decision, open := browserDecisionFixture(time.Now().UTC())
 	cause := errors.Join(connectorprotocol.ErrIngressDenied, syscall.EIO, &ingressErrorSpy{})
 	f := OriginStreamForwarder{IngressAuthority: func(context.Context, connectorprotocol.StreamOpen, connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error) {
 		return connectorprotocol.IngressDecision{}, cause
 	}}
-	ctx, cancel := context.WithCancelCause(t.Context())
-	input, output := net.Pipe()
-	defer input.Close()
 	var faults []errorreport.Fault
 	restore := errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })
 	defer restore()
-	_, err := f.refreshIngress(ctx, open, decision, decision)
+	_, err := f.refreshIngress(t.Context(), open, decision, decision)
 	if !errors.Is(err, syscall.EIO) {
 		t.Fatal("refresh lost operational cause")
-	}
-	terminate := ingressTermination(ctx, cancel, ingressCloseCause{ReadWriteCloser: output, cause: syscall.ENOSPC})
-	result := terminate(err)
-	if !errors.Is(context.Cause(ctx), syscall.EIO) || !errors.Is(result, syscall.ENOSPC) {
-		t.Fatal("termination lost refresh/close cause")
-	}
-	if len(faults) != 1 {
-		t.Fatal("mixed denial unexpectedly quiet or duplicated")
-	}
-	if _, err := input.Write([]byte{1}); err == nil {
-		t.Fatal("revoked stream stayed open")
 	}
 	f.IngressAuthority = func(context.Context, connectorprotocol.StreamOpen, connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error) {
 		return decision, nil
@@ -123,8 +102,8 @@ func TestIngressRefreshPreservesLookupAndCloseCausesAndRecovers(t *testing.T) {
 	if _, err := f.refreshIngress(t.Context(), open, decision, decision); err != nil {
 		t.Fatal("fresh refresh did not recover")
 	}
-	if len(faults) != 1 {
-		t.Fatal("healthy refresh emitted failure")
+	if len(faults) != 0 {
+		t.Fatal("refresh emitted failure")
 	}
 }
 
@@ -160,129 +139,6 @@ func TestIngressTCPDialPreservesOriginalCause(t *testing.T) {
 	if err.Error() != "Tunnel ingress operation failed." {
 		t.Fatal("TCP dial exposed cause text")
 	}
-}
-
-func TestIngressExpiryDoesNotHideLateAuthorityFailure(t *testing.T) {
-	ctx, cancel := context.WithCancelCause(t.Context())
-	input, output := net.Pipe()
-	defer input.Close()
-	var faults []errorreport.Fault
-	restore := errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })
-	defer restore()
-	terminate := ingressTermination(ctx, cancel, output)
-	if err := terminate(nil); err != nil {
-		t.Fatal("normal expiry close failed")
-	}
-	if err := terminate(syscall.EIO); !errors.Is(err, syscall.EIO) {
-		t.Fatal("late authority error lost")
-	}
-	if len(faults) != 1 || faults[0].Errno != int(syscall.EIO) {
-		t.Fatal("expiry hid late operational failure")
-	}
-}
-
-func TestIngressTerminationQuietClosePreservesLateOperationalOwner(t *testing.T) {
-	for _, fixture := range []struct {
-		name string
-		open func(*testing.T) io.Closer
-	}{
-		{"cached_data_carrier", closedIngressCarrier},
-		{"already_closed_tcp", closedIngressTCP},
-	} {
-		t.Run(fixture.name, func(t *testing.T) {
-			stream := fixture.open(t)
-			ctx, cancel := context.WithCancelCause(t.Context())
-			var faults []errorreport.Fault
-			restore := errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })
-			defer restore()
-			terminate := ingressTermination(ctx, cancel, stream)
-			closeErr := terminate(nil)
-			if closeErr != nil && !ingressExpectedOnly(closeErr, true) {
-				t.Fatal("healthy teardown did not preserve expected close")
-			}
-			if len(faults) != 0 {
-				t.Fatal("normal closed-stream teardown captured failure")
-			}
-			original := errors.Join(syscall.EIO, &ingressErrorSpy{})
-			err := terminate(original)
-			if !errors.Is(err, syscall.EIO) {
-				t.Fatal("late operational cause was lost")
-			}
-			if len(faults) != 1 || faults[0].Errno != int(syscall.EIO) || faults[0].Outcome != "failed" {
-				t.Fatal("quiet close consumed final operational capture")
-			}
-		})
-	}
-}
-
-func closedIngressTCP(t *testing.T) io.Closer {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal("listen failed")
-	}
-	defer listener.Close()
-	accepted := make(chan net.Conn, 1)
-	go func() {
-		connection, err := listener.Accept()
-		if err == nil {
-			accepted <- connection
-		}
-	}()
-	client, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second)
-	if err != nil {
-		t.Fatal("dial failed")
-	}
-	defer client.Close()
-	var server net.Conn
-	select {
-	case server = <-accepted:
-	case <-time.After(time.Second):
-		t.Fatal("accept did not finish")
-	}
-	if err := server.Close(); err != nil {
-		t.Fatal("initial connection close failed")
-	}
-	return server
-}
-
-func closedIngressCarrier(t *testing.T) io.Closer {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	t.Cleanup(cancel)
-	left, right := net.Pipe()
-	identity := connector.DataCarrierIdentity{AccountID: "account-1", HostID: "host-1", TunnelID: "tunnel-1", ConnectorID: "connector-1", SessionID: "session-1", ProcessGeneration: 1, Generation: 1}
-	config := connector.DefaultDataCarrierConfig()
-	server, err := connector.NewDataCarrierServer(ctx, right, config, connector.DataCarrierAdmission{Identity: identity, Authorize: func(context.Context, connector.StreamOpen) error { return nil }})
-	if err != nil {
-		left.Close()
-		right.Close()
-		t.Fatal("server carrier failed")
-	}
-	t.Cleanup(func() { server.Close() })
-	client, err := connector.NewDataCarrierClient(ctx, left, config, identity)
-	if err != nil {
-		left.Close()
-		t.Fatal("client carrier failed")
-	}
-	t.Cleanup(func() { client.Close() })
-	_, open := browserDecisionFixture(time.Now().UTC())
-	stream, err := client.OpenStream(ctx, open)
-	if err != nil {
-		t.Fatal("carrier stream open failed")
-	}
-	remote, _, err := server.AcceptStream(ctx)
-	if err != nil {
-		stream.Close()
-		t.Fatal("carrier accept failed")
-	}
-	t.Cleanup(func() { remote.Close() })
-	first := stream.Close()
-	second := stream.Close()
-	if first != nil || second != nil {
-		t.Fatal("healthy carrier cached close failed")
-	}
-	return stream
 }
 
 func TestIngressTerminationExpectedLeavesAreLifecycleScoped(t *testing.T) {

@@ -58,16 +58,6 @@ func browserAliasTarget(aliases map[string]string, name, domain string) string {
 	return target
 }
 
-// leaseServesName requires the registry lock. Aliases never cross a control
-// connection, and cannot remain usable after their protected base lease retires.
-func (g *guardServer) leaseServesName(conn controlConn, lease *guardedLease, name string) bool {
-	if lease.hostname == name {
-		return true
-	}
-	domain, err := selectedBrowserDomain(g.cfg.StateDir, lease.uid)
-	return err == nil && lease.port == 443 && lease.hostname == splitdns.BrowserGatewayHostname && browserAliasTarget(g.aliases[conn], name, domain) != ""
-}
-
 func (g *guardServer) replaceAliases(ctx context.Context, conn controlConn, uid string, aliases map[string]string) error {
 	if len(aliases) > MaxBrowserAliases {
 		return errors.New("too many browser aliases")

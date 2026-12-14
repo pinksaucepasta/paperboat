@@ -80,7 +80,7 @@ func TestWaitReadinessProgressionAndBoundMachineIdentity(t *testing.T) {
 		{"ssh", []watchBatch{{snapshots: []localapi.Snapshot{runtimeReady, transportReady, sshReady}, err: io.EOF}}, 4},
 	} {
 		client := &fakeClient{initial: initial, batches: test.batches}
-		result, err := Wait(testDeadline(t), client, machine.ID, test.condition)
+		result, err := WaitTargetFromSnapshot(testDeadline(t), client, client.initial, machine.ID, test.condition)
 		if err != nil || result.Schema != ResultSchemaV1 || result.Outcome != "ready" || result.Condition != test.condition || result.SnapshotGeneration != test.wantGen || result.Machine.ID != machine.ID {
 			t.Fatalf("condition=%s result=%#v err=%v", test.condition, result, err)
 		}
@@ -103,7 +103,7 @@ func TestWaitReturnsTypedTerminalAndRemovalResults(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client := &fakeClient{initial: initial, batches: []watchBatch{{snapshots: []localapi.Snapshot{test.next}, err: io.EOF}}}
-			result, err := Wait(testDeadline(t), client, machine.ID, "runtime")
+			result, err := WaitTargetFromSnapshot(testDeadline(t), client, client.initial, machine.ID, "runtime")
 			if err != nil || result.Outcome != "failed" || result.Code != test.code || result.Machine.ID != machine.ID {
 				t.Fatalf("result=%#v err=%v", result, err)
 			}
@@ -131,7 +131,8 @@ func TestWaitReturnsTimeoutAndCancellationWithoutPolling(t *testing.T) {
 			ctx, cancel := test.context()
 			defer cancel()
 			machine := waitMachine()
-			result, err := Wait(ctx, &fakeClient{initial: waitSnapshot(1, machine)}, machine.ID, "transport")
+			client := &fakeClient{initial: waitSnapshot(1, machine)}
+			result, err := WaitTargetFromSnapshot(ctx, client, client.initial, machine.ID, "transport")
 			if err != nil || result.Outcome != test.outcome || result.Code != test.code || result.SnapshotGeneration != 1 {
 				t.Fatalf("result=%#v err=%v", result, err)
 			}
@@ -173,7 +174,7 @@ func TestWaitMixedEOFFailureIsNotSilentlyRetried(t *testing.T) {
 	client := &fakeClient{initial: waitSnapshot(1, machine), batches: []watchBatch{{err: mixed}}}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	_, err := Wait(ctx, client, machine.ID, "transport")
+	_, err := WaitTargetFromSnapshot(ctx, client, client.initial, machine.ID, "transport")
 	if !errors.Is(err, syscall.EIO) || !errors.Is(err, io.EOF) || client.watches != 1 {
 		t.Fatal("independent watch failure was lost or retried as clean EOF")
 	}
@@ -205,13 +206,13 @@ func TestWatchTerminationRequiresCompleteOwnedCleanup(t *testing.T) {
 }
 
 func TestWaitRejectsInvalidInputAndPropagatesWatchFailure(t *testing.T) {
-	if _, err := Wait(testDeadline(t), nil, "machine_1", "runtime"); err == nil {
+	if _, err := WaitTargetFromSnapshot(testDeadline(t), nil, waitSnapshot(1, waitMachine()), "machine_1", "runtime"); err == nil {
 		t.Fatal("nil client was accepted")
 	}
 	machine := waitMachine()
 	watchErr := errors.New("watch failed")
 	client := &fakeClient{initial: waitSnapshot(1, machine), batches: []watchBatch{{err: watchErr}}}
-	if _, err := Wait(testDeadline(t), client, machine.ID, "runtime"); !errors.Is(err, watchErr) {
+	if _, err := WaitTargetFromSnapshot(testDeadline(t), client, client.initial, machine.ID, "runtime"); !errors.Is(err, watchErr) {
 		t.Fatalf("watch err=%v", err)
 	}
 }
@@ -252,7 +253,7 @@ func testDeadline(t *testing.T) context.Context {
 func TestWaitRequiresADeadline(t *testing.T) {
 	machine := waitMachine()
 	client := &fakeClient{initial: waitSnapshot(1, machine)}
-	if _, err := Wait(context.Background(), client, machine.ID, "runtime"); !errors.Is(err, ErrInvalid) {
+	if _, err := WaitTargetFromSnapshot(context.Background(), client, client.initial, machine.ID, "runtime"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an unbounded wait = %v, want ErrInvalid", err)
 	}
 	if _, err := WaitTargetFromSnapshot(context.Background(), client, client.initial, machine.ID, "runtime"); !errors.Is(err, ErrInvalid) {

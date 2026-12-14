@@ -133,7 +133,7 @@ func TestEnvironmentVariableSetCommandEncryptsLocallyAndHidesInput(t *testing.T)
 	fixture := newCommandVaultFixture(t)
 	password := []byte("command test password")
 	defer clear(password)
-	if err := fixture.manager.Initialize(context.Background(), password); err != nil {
+	if err := fixture.manager.InitializeWithRecovery(context.Background(), password, nil); err != nil {
 		t.Fatal(err)
 	}
 	ctx := withEnvDependencies(t.Context(), func(d *envDependencies) {
@@ -148,7 +148,7 @@ func TestEnvironmentVariableSetCommandEncryptsLocallyAndHidesInput(t *testing.T)
 	var output bytes.Buffer
 	command := newEnvironmentTestCommand(strings.NewReader(canary), &output)
 	command.SetContext(ctx)
-	if err := setEnvironmentVariable(command, "", "API_MODE", true); err != nil {
+	if err := setEnvironmentVariableForScope(command, "", "", "API_MODE", true, ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(fixture.control.sourceRefreshes) != 1 || fixture.control.sourceRefreshes[0] != (api.VaultLayerCoordinate{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: commandVaultAccount}) {
@@ -176,17 +176,37 @@ func TestEnvironmentVariableSetCommandRoutesTeamScopeWithoutPlaintext(t *testing
 	fixture := newCommandVaultFixture(t)
 	password := []byte("team command password")
 	defer clear(password)
-	if err := fixture.manager.Initialize(context.Background(), password); err != nil {
+	if err := fixture.manager.InitializeWithRecovery(context.Background(), password, nil); err != nil {
 		t.Fatal(err)
 	}
 	teamKey := bytes.Repeat([]byte{0x42}, 32)
 	defer clear(teamKey)
-	if err := fixture.manager.UpdateKeys(context.Background(), func(keys *environmente2ee.VaultKeys) error {
-		keys.Teams = append(keys.Teams, environmente2ee.VaultTeamKey{TeamID: "team-one", Epoch: 1, MembershipGeneration: 1, Key: bytes.Clone(teamKey)})
-		return nil
-	}); err != nil {
+	// Seed the team key into the local vault custody (the deleted PasswordVault.UpdateKeys resealed it;
+	// seeding the stored payload is the setup the assertion below needs, cf. the same pattern in
+	// environmentmanager's vault_record_rotation_test.go).
+	local, err := fixture.store.LoadPasswordVault(commandVaultIssuer, commandVaultAccount)
+	if err != nil {
 		t.Fatal(err)
 	}
+	seedKeys, err := environmente2ee.ParseVaultKeys(local.Payload)
+	if err != nil {
+		local.Clear()
+		t.Fatal(err)
+	}
+	seedKeys.Teams = append(seedKeys.Teams, environmente2ee.VaultTeamKey{TeamID: "team-one", Epoch: 1, MembershipGeneration: 1, Key: bytes.Clone(teamKey)})
+	seedPayload, err := seedKeys.MarshalBinary()
+	seedKeys.Clear()
+	if err != nil {
+		local.Clear()
+		t.Fatal(err)
+	}
+	clear(local.Payload)
+	local.Payload = seedPayload
+	if err := fixture.store.SavePasswordVault(local); err != nil {
+		local.Clear()
+		t.Fatal(err)
+	}
+	local.Clear()
 	ctx := withEnvDependencies(t.Context(), func(d *envDependencies) {
 		d.backendForCommand = func(*cobra.Command) (*api.Client, error) {
 			return api.New("https://api.example.test", config.Credential{}, linuxMachinesOnlyClient(t)), nil
@@ -320,13 +340,10 @@ func TestEnvironmentVariableUnsetCommandUsesEncryptedManagerAndYes(t *testing.T)
 	fixture := newCommandVaultFixture(t)
 	password := []byte("command test password")
 	defer clear(password)
-	if err := fixture.manager.Initialize(context.Background(), password); err != nil {
+	if err := fixture.manager.InitializeWithRecovery(context.Background(), password, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := fixture.manager.MutateScope(context.Background(), "personal", commandVaultAccount, "", func(values map[string][]byte) error {
-		values["API_MODE"] = []byte("secret")
-		return nil
-	}); err != nil {
+	if err := fixture.manager.SetScopeVariable(context.Background(), "personal", commandVaultAccount, "", "API_MODE", []byte("secret")); err != nil {
 		t.Fatal(err)
 	}
 	ctx := withEnvDependencies(t.Context(), func(d *envDependencies) {
@@ -344,7 +361,7 @@ func TestEnvironmentVariableUnsetCommandUsesEncryptedManagerAndYes(t *testing.T)
 	previewCommand.SetContext(ctx)
 	previewCommand.Flags().String("config", configPath, "")
 	addYesFlag(previewCommand)
-	if err := unsetEnvironmentVariable(previewCommand, "", "API_MODE"); err == nil || err.(exitCodeError).code != 2 {
+	if err := unsetEnvironmentVariableForScope(previewCommand, "", "", "API_MODE"); err == nil || err.(exitCodeError).code != 2 {
 		t.Fatalf("unconfirmed error=%v", err)
 	}
 	if len(fixture.control.recordRequests) != 1 || len(fixture.control.sourceRefreshes) != 0 {
@@ -358,7 +375,7 @@ func TestEnvironmentVariableUnsetCommandUsesEncryptedManagerAndYes(t *testing.T)
 	if err := command.Flags().Set("yes", "true"); err != nil {
 		t.Fatal(err)
 	}
-	if err := unsetEnvironmentVariable(command, "", "API_MODE"); err != nil {
+	if err := unsetEnvironmentVariableForScope(command, "", "", "API_MODE"); err != nil {
 		t.Fatal(err)
 	}
 	if len(fixture.control.sourceRefreshes) != 1 || fixture.control.sourceRefreshes[0] != (api.VaultLayerCoordinate{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: commandVaultAccount}) {
@@ -378,13 +395,10 @@ func TestEnvironmentVariableListCommandReportsNamesWithoutValues(t *testing.T) {
 	fixture := newCommandVaultFixture(t)
 	password := []byte("command list password")
 	defer clear(password)
-	if err := fixture.manager.Initialize(context.Background(), password); err != nil {
+	if err := fixture.manager.InitializeWithRecovery(context.Background(), password, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := fixture.manager.MutateScope(context.Background(), "personal", commandVaultAccount, "", func(values map[string][]byte) error {
-		values["API_SECRET"] = []byte(canary)
-		return nil
-	}); err != nil {
+	if err := fixture.manager.SetScopeVariable(context.Background(), "personal", commandVaultAccount, "", "API_SECRET", []byte(canary)); err != nil {
 		t.Fatal(err)
 	}
 	ctx := withEnvDependencies(t.Context(), func(d *envDependencies) {
@@ -420,13 +434,10 @@ func TestEnvironmentVariableCapabilityFilteringAndCaseInsensitiveNames(t *testin
 			t.Fatal("unconfigured machine exposed Environment variables action")
 		}
 	}
-	if !environmentVariableConfigured([]api.EnvironmentVariable{{Name: "PATH", Configured: true}}, "path") {
-		t.Fatal("case-insensitive environment-variable lookup failed")
-	}
 }
 
 func TestEnvironmentVariableScopePickerUsesGlobalScopeAndDevices(t *testing.T) {
-	items := environmentVariableScopePickerItems([]api.UserMachine{{ID: "host_1", Alias: "host-one", Capabilities: api.MachineCapabilities{EnvironmentInjection: api.MachineCapability{Configured: true}}}})
+	items := environmentVariableScopePickerItemsFor([]api.UserMachine{{ID: "host_1", Alias: "host-one", Capabilities: api.MachineCapabilities{EnvironmentInjection: api.MachineCapability{Configured: true}}}}, "personal")
 	if len(items) != 2 || items[0].ID != "workspace" || items[0].Title != "All my machines" || strings.Contains(items[0].Description, "every connected") || !strings.Contains(items[0].Description, "automatic delivery") {
 		t.Fatalf("personal picker item=%+v", items[0])
 	}
@@ -662,7 +673,7 @@ func linuxMachinesOnlyClient(t *testing.T) *http.Client {
 			http.NotFound(w, r)
 			return
 		}
-		writeAPIData(t, w, api.UserMachinePage{Items: []api.UserMachine{{ID: "machine_linux", Alias: "linux", Platform: "linux"}}, Pagination: api.Pagination{Limit: 200, Total: 1}})
+		writeAPIData(t, w, map[string]any{"items": []api.UserMachine{{ID: "machine_linux", Alias: "linux", Platform: "linux"}}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 	}))
 	t.Cleanup(server.Close)
 	target, _ := url.Parse(server.URL)

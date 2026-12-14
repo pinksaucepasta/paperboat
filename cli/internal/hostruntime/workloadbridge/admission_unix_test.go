@@ -38,7 +38,7 @@ func TestAcceptedFeatureAdmissionHoldsNativeMaintenanceUntilReleased(t *testing.
 		t.Fatal(err)
 	}
 	defer sessions.Shutdown(context.Background())
-	executions, err := execprocess.New(execprocess.Config{WorkspaceRoot: root, MaximumActive: 1, MaximumOperations: 2, ReplayBytes: 64 << 10})
+	executions, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: root, MaximumActive: 1, MaximumOperations: 2, ReplayBytes: 64 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestAcceptedFeatureAdmissionHoldsNativeMaintenanceUntilReleased(t *testing.
 	}
 	defer release()
 	bounded, stop := context.WithTimeout(ctx, 20*time.Millisecond)
-	if _, err := controller.PrepareMaintenance(bounded, false, nil); !errors.Is(err, hostdproto.ErrMaintenanceBusy) {
+	if _, err := controller.PrepareMaintenanceWithDrain(bounded, false, nil, nil); !errors.Is(err, hostdproto.ErrMaintenanceBusy) {
 		stop()
 		t.Fatalf("accepted stream did not hold maintenance: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestAcceptedFeatureAdmissionHoldsNativeMaintenanceUntilReleased(t *testing.
 	case <-ctx.Done():
 		t.Fatal("released lease remained connected")
 	}
-	if _, err := controller.PrepareMaintenance(ctx, false, nil); err != nil {
+	if _, err := controller.PrepareMaintenanceWithDrain(ctx, false, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if release, _, err := client.AcquireAdmission(ctx); !errors.Is(err, ErrFenced) {

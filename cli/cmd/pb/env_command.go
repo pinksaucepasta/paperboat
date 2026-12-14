@@ -352,14 +352,6 @@ func environmentVariableMachines(machines []api.UserMachine) []api.UserMachine {
 	return filtered
 }
 
-func setEnvironmentVariable(command *cobra.Command, requestedMachine, name string, valueStdin bool) error {
-	return setEnvironmentVariableForScope(command, "", requestedMachine, name, valueStdin, "")
-}
-
-func unsetEnvironmentVariable(command *cobra.Command, requestedMachine, name string) error {
-	return unsetEnvironmentVariableForScope(command, "", requestedMachine, name)
-}
-
 func readEnvironmentVariableValueFile(command *cobra.Command, valueStdin bool, valueFile string) ([]byte, error) {
 	valueFile = strings.TrimSpace(valueFile)
 	if valueStdin && valueFile != "" {
@@ -603,20 +595,6 @@ func environmentVariableScopeLabel(target environmentVariableTarget) string {
 	return target.machineName + " (" + target.machineID + ")"
 }
 
-func environmentVariableConfigured(items []api.EnvironmentVariable, name string) bool {
-	_, ok := environmentVariableConfiguredName(items, name)
-	return ok
-}
-
-func environmentVariableConfiguredName(items []api.EnvironmentVariable, name string) (string, bool) {
-	for _, item := range items {
-		if strings.EqualFold(item.Name, name) && item.Configured {
-			return item.Name, true
-		}
-	}
-	return "", false
-}
-
 func runEnvironmentVariablesTUI(command *cobra.Command) error {
 	client, err := envDependenciesOf(command.Context()).backendForCommand(command)
 	if err != nil {
@@ -665,10 +643,6 @@ func runEnvironmentVariablesTUI(command *cobra.Command) error {
 			return err
 		}
 	}
-}
-
-func environmentVariableScopePickerItems(machines []api.UserMachine) []selector.Item {
-	return environmentVariableScopePickerItemsFor(machines, "personal")
 }
 
 func environmentVariableScopePickerItemsFor(machines []api.UserMachine, workspace string) []selector.Item {

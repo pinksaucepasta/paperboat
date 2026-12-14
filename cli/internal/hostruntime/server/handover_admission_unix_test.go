@@ -105,7 +105,7 @@ func startHandoverGeneration(t *testing.T, ctx context.Context, name string, sha
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sessions.Shutdown(context.Background()) })
-	executions, err := execprocess.New(execprocess.Config{WorkspaceRoot: root, MaximumActive: 1, MaximumOperations: 2, ReplayBytes: 64 << 10})
+	executions, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: root, MaximumActive: 1, MaximumOperations: 2, ReplayBytes: 64 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestHostdHandoverAdmitsEveryDispatchAndKeepsForegroundLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := NewNativeDispatchClient(NativeDispatchClientConfig{Address: shared.Addr().String(), Token: "handover-capability-0123456789-abcdef", DialTimeout: time.Second})
+	client, err := newTestNativeDispatchClient(NativeDispatchClientConfig{Address: shared.Addr().String(), Token: "handover-capability-0123456789-abcdef", DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

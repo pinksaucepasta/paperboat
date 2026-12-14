@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkadaptation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/portmapping"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=selected-network-monitor
 	"tailscale.com/net/netmon"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=selected-portmapper-client
@@ -379,11 +380,6 @@ func (m *Monitor) PortMappingTrust() portmapping.InterfaceTrust {
 		return portmapping.TrustUntrusted
 	}
 	trust, _ := classifyPortMapping(m.backend.InterfaceState())
-	return trust
-}
-
-func classifyPortMappingTrust(state *netmon.State) portmapping.InterfaceTrust {
-	trust, _ := classifyPortMapping(state)
 	return trust
 }
 

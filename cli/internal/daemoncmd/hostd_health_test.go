@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 func fakeHostd(dial func() error, ask func() (string, error)) hostdTarget {
@@ -37,9 +37,6 @@ func TestProbeHostdTellsNotRunningFromNotAnswering(t *testing.T) {
 	} {
 		if got := probeHostd(t.Context(), test.target, 10*time.Millisecond, time.Millisecond); got != test.want {
 			t.Errorf("%s: %+v, want %+v", test.name, got, test.want)
-		}
-		if test.want.Down() != (test.want.Installed && !test.want.Answering) {
-			t.Errorf("%s: Down() = %v", test.name, test.want.Down())
 		}
 	}
 }
@@ -75,7 +72,9 @@ func TestProbeHostdWaitEndsWithTheContext(t *testing.T) {
 // pre-one-service hostd binary and socket, so an installed machine was "no host service" and a down host never showed.
 func TestProbeHostdReadsPaperboatdStatus(t *testing.T) {
 	base := t.TempDir()
-	t.Cleanup(statedir.SetBaseForTest(base, filepath.Join(base, "run")))
+	// statedir.SetBaseForTest was deleted; the live test seam is
+	// localtestroot.Root(), which statedir.Base()/RunDir() honour in test binaries.
+	t.Setenv(localtestroot.EnvName, base)
 	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}

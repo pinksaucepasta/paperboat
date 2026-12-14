@@ -7,7 +7,6 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -16,8 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
-	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -135,7 +136,7 @@ func TestConfigCredentialInteractiveSecretRejectsNonTerminal(t *testing.T) {
 	command := &cobra.Command{}
 	command.SetIn(input)
 	command.SetErr(&output)
-	if _, err := credentialInteractiveSecret(command, "Secret", "Hidden input", false); !errors.Is(err, prompt.ErrNotTerminal) {
+	if _, err := credentialInteractiveSecret(command, "Secret", "Hidden input", false); !errors.Is(err, selector.ErrNotTerminal) {
 		t.Fatal("plaintext input accepted", err)
 	}
 	if output.Len() != 0 {

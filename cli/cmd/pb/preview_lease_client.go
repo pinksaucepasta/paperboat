@@ -154,13 +154,6 @@ func previewLeaseGeneration(etag string) int64 {
 	return 0
 }
 
-func observePreviewDomains(ctx context.Context, client *api.Client, previewID string, requested []string, writer io.Writer) error {
-	if writer == nil {
-		return errors.New("preview domain writer is required")
-	}
-	return observePreviewDomainChanges(ctx, client, previewID, requested, func(domain api.PreviewDomainSummary) error { return writePreviewDomainStatus(writer, domain) })
-}
-
 func observePreviewDomainChanges(ctx context.Context, client *api.Client, previewID string, requested []string, observe func(api.PreviewDomainSummary) error) error {
 	if ctx == nil || client == nil || observe == nil {
 		return errors.New("preview domain observer is not configured")

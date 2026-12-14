@@ -282,10 +282,7 @@ func newPreviewCarrierPair(t *testing.T, ctx context.Context, identity connector
 	pair := &previewCarrierPair{}
 	dialer := connector.DataCarrierDialer(func(_ context.Context, request connector.DataCarrierDialRequest) (connector.DataCarrierDialResult, error) {
 		local, remote := net.Pipe()
-		edge, err := connector.NewDataCarrierServer(ctx, remote, carrierConfig, connector.DataCarrierAdmission{
-			Identity:  identity,
-			Authorize: func(context.Context, connector.StreamOpen) error { return nil },
-		})
+		edge, err := newPreviewEdgeCarrier(ctx, remote, carrierConfig, identity)
 		if err != nil {
 			_ = local.Close()
 			_ = remote.Close()
@@ -294,7 +291,7 @@ func newPreviewCarrierPair(t *testing.T, ctx context.Context, identity connector
 		pair.edge = edge
 		return connector.DataCarrierDialResult{Link: local, PeerIdentity: identity, Transport: request.Transport, EdgeID: request.EdgeID, FailureDomain: request.FailureDomain}, nil
 	})
-	prepared, err := connector.PrepareDataCarrier(ctx, identity, poolConfig, dialer)
+	prepared, err := connector.PrepareDataCarrierRequest(ctx, connector.DataCarrierPrepareRequest{Identity: identity, Config: poolConfig, Dialer: dialer})
 	if err != nil {
 		t.Fatalf("prepare carrier: %v", err)
 	}

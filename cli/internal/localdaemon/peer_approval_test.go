@@ -273,7 +273,10 @@ func TestApproveOwnedMachineEnrollmentRequiresExactOwnedPendingMachine(t *testin
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
 				case "/v1/machines":
-					_ = json.NewEncoder(w).Encode(map[string]any{"data": api.UserMachinePage{Items: test.machines, Pagination: api.Pagination{Limit: 200, Total: len(test.machines)}}})
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": struct {
+						Items      []api.UserMachine `json:"items"`
+						Pagination api.Pagination    `json:"pagination"`
+					}{Items: test.machines, Pagination: api.Pagination{Limit: 200, Total: len(test.machines)}}})
 				case "/v1/e2ee/pending-endpoints":
 					_ = json.NewEncoder(w).Encode(map[string]any{"data": test.pending})
 				default:

@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -221,7 +222,7 @@ func TestBrowserTerminalCredentialUsesRealHostProtocolAndPTY(t *testing.T) {
 		if decodeErr != nil {
 			t.Fatalf("decode endpoint certificate: %v", decodeErr)
 		}
-		clientTLSConfig, tlsConfigErr := endpointidentity.ClientTLS(browserCertificate, endpointidentity.PeerExpectation{RootPublic: rootPublic, Certificate: peerCertificate, Expected: endpointidentity.Expected{AccountID: accountID, Role: endpointidentity.RoleMachine, EndpointID: machineID, Generation: endpointGeneration}}, server.BrowserTerminalTLSALPN, time.Now)
+		clientTLSConfig, tlsConfigErr := browserPinnedClientTLS(browserCertificate, rootPublic, peerCertificate, endpointidentity.Expected{AccountID: accountID, Role: endpointidentity.RoleMachine, EndpointID: machineID, Generation: endpointGeneration}, server.BrowserTerminalTLSALPN)
 		if tlsConfigErr != nil {
 			t.Fatalf("build pinned browser TLS client: %v", tlsConfigErr)
 		}
@@ -602,6 +603,53 @@ func (c *browserTerminalTestClient) Close(code websocket.StatusCode, reason stri
 	c.cancel()
 	_ = c.stream.Close()
 	return c.websocket.Close(code, reason)
+}
+
+// browserPinnedClientTLS is a test-only copy of the deleted
+// endpointidentity.ClientTLS: the pinned client config the browser client
+// uses (root public key + expected endpoint claims + ALPN).
+func browserPinnedClientTLS(local tls.Certificate, rootPublic ed25519.PublicKey, peerCertificate []byte, expected endpointidentity.Expected, alpn string) (*tls.Config, error) {
+	if len(local.Certificate) != 1 || local.PrivateKey == nil || alpn == "" {
+		return nil, errors.New("invalid endpoint TLS configuration")
+	}
+	verifyExpected := func() (endpointidentity.Certificate, error) {
+		return endpointidentity.Verify(peerCertificate, rootPublic, expected, time.Now())
+	}
+	if _, err := verifyExpected(); err != nil {
+		return nil, fmt.Errorf("verify expected peer: %w", err)
+	}
+	verify := func(state tls.ConnectionState) error {
+		expectedCert, err := verifyExpected()
+		if err != nil {
+			return fmt.Errorf("revalidate expected peer: %w", err)
+		}
+		if len(state.PeerCertificates) != 1 {
+			return errors.New("peer presented an invalid certificate chain")
+		}
+		leaf := state.PeerCertificates[0]
+		if now := time.Now(); now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
+			return errors.New("peer QUIC leaf is not currently valid")
+		}
+		public, ok := leaf.PublicKey.(ed25519.PublicKey)
+		if !ok || !bytes.Equal(public, expectedCert.Claims.QUICPublicKey) {
+			return errors.New("peer QUIC key does not match endpoint certificate")
+		}
+		if err := leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature); err != nil {
+			return errors.New("peer QUIC leaf self-signature is invalid")
+		}
+		if state.NegotiatedProtocol != alpn {
+			return errors.New("peer QUIC ALPN mismatch")
+		}
+		return nil
+	}
+	return &tls.Config{
+		MinVersion:         tls.VersionTLS13,
+		MaxVersion:         tls.VersionTLS13,
+		NextProtos:         []string{alpn},
+		Certificates:       []tls.Certificate{local},
+		InsecureSkipVerify: true, //nolint:gosec // pinned by VerifyConnection above
+		VerifyConnection:   verify,
+	}, nil
 }
 
 func newBrowserTerminalClientCertificate(t *testing.T, now time.Time) (tls.Certificate, string) {

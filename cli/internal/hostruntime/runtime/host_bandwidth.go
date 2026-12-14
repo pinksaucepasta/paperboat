@@ -5,9 +5,10 @@ package runtime
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
 )
 
 // hostBandwidthService owns one durable recorder across native generations and

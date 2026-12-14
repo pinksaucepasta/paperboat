@@ -332,7 +332,7 @@ func TestNetworkAuthorityRejectsInvalidBindingsAndScopes(t *testing.T) {
 		"scope_expired":        func(c *NetworkConfiguration) { c.Peers[0].Scopes[0].ExpiresAt = c.IssuedAt },
 		"address_collision":    func(c *NetworkConfiguration) { c.Peers[0].Identity.VirtualAddress = c.Self.VirtualAddress },
 		"oversized_peers": func(c *NetworkConfiguration) {
-			for len(c.Peers) <= MaxConfigurationPeers {
+			for len(c.Peers) <= peernetwork.MaxEndpoints {
 				c.Peers = append(c.Peers, c.Peers[0])
 			}
 		},
@@ -1119,7 +1119,7 @@ func TestNetworkReceiptPrunesExpiredScopesAfterSignedValidation(t *testing.T) {
 				c.Peers[1].Scopes[0].Port = 22
 			}
 			if invalid == "expired_scope_overflow" {
-				for i := 0; i <= MaxConfigurationScopes; i++ {
+				for i := 0; i <= peernetwork.MaxScopes; i++ {
 					scope := old
 					scope.ResourceID = fmt.Sprintf("old_%d", i)
 					c.Peers[1].Scopes = append(c.Peers[1].Scopes, scope)

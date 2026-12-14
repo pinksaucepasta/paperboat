@@ -20,6 +20,7 @@ import (
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
@@ -32,7 +33,7 @@ func TestWorkerBuildsFromTheChildEnvironment(t *testing.T) {
 	// A short root of its own: the worker's state (and any socket below it) stays under the macOS path limit, and
 	// nothing of an installed machine is read or removed. HOME is the same directory, as the login user's is.
 	root := shorttemp.Dir(t) // symlink-free (macOS /tmp is a link) and short
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
+	t.Setenv(localtestroot.EnvName, root)
 	t.Setenv("HOME", root)
 	// The control plane registers the machine's endpoint and leaves its approval pending, which the worker starts on.
 	control := pendingPeerIdentityServer(t)

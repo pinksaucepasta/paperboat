@@ -111,7 +111,7 @@ func (w *execCanaryWire) WriteBinary(frame protocol.BinaryFrame) error {
 }
 
 func (w *execCanaryWire) WriteTerminalOutput(streamID uint32, frame protocol.BinaryFrame) error {
-	encoded, err := protocol.EncodeTerminalOutputAdaptive(protocol.TerminalOutputFrame{Channel: frame.Channel, StreamID: streamID, StartSequence: frame.StartSequence, Data: frame.Data}, nil)
+	encoded, err := protocol.EncodeTerminalOutputGated(protocol.TerminalOutputFrame{Channel: frame.Channel, StreamID: streamID, StartSequence: frame.StartSequence, Data: frame.Data}, nil, nil)
 	if err != nil {
 		return err
 	}
@@ -141,6 +141,31 @@ func signExecCanaryCredential(t *testing.T, keyID string, private ed25519.Privat
 	return signed + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(private, []byte(signed)))
 }
 
+// staticTestKeys is the KeySource the deleted NewStaticAuthorizer wrapped.
+type staticTestKeys struct{ keys map[string]ed25519.PublicKey }
+
+func (s staticTestKeys) Lookup(_ context.Context, keyID string) (ed25519.PublicKey, bool, error) {
+	key, ok := s.keys[keyID]
+	return append(ed25519.PublicKey(nil), key...), ok, nil
+}
+
+func (staticTestKeys) Refresh(context.Context) error { return nil }
+
+// newTestAuthorizerFactory builds the server authorizer factory the way
+// production does (NewCredentialAuthorizer over a credential verifier),
+// replacing the deleted test-only NewStaticAuthorizer.
+func newTestAuthorizerFactory(t *testing.T, issuer, environmentID, machineID, helperID string, keys map[string]ed25519.PublicKey, clock auth.Clock) server.AuthorizerFactory {
+	t.Helper()
+	factory, err := hostruntime.NewCredentialAuthorizer(hostruntime.CredentialAuthConfig{
+		Issuer: issuer, EnvironmentID: environmentID, MachineID: machineID, HelperID: helperID,
+		Verifier: auth.Verifier{Keys: staticTestKeys{keys: keys}, Clock: clock, ClockSkew: time.Minute},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return factory
+}
+
 func TestExecApplicationProtocolCanary(t *testing.T) {
 	root := shorttemp.Dir(t)
 	now := time.Now().UTC().Truncate(time.Second)
@@ -155,10 +180,7 @@ func TestExecApplicationProtocolCanary(t *testing.T) {
 		EnvironmentID: "env_canary", UserID: "user_canary", CLIClientSessionID: "cli_canary", HelperID: "helper_canary", MachineID: "machine_canary", OperationID: operationID,
 	}
 	token := signExecCanaryCredential(t, "key_canary", private, claims)
-	authorizers, err := hostruntime.NewStaticAuthorizer(hostruntime.StaticAuthConfig{Issuer: claims.Issuer, EnvironmentID: claims.EnvironmentID, MachineID: claims.MachineID, HelperID: claims.HelperID, Keys: map[string]ed25519.PublicKey{"key_canary": public}, Clock: execCanaryClock{now}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authorizers := newTestAuthorizerFactory(t, claims.Issuer, claims.EnvironmentID, claims.MachineID, claims.HelperID, map[string]ed25519.PublicKey{"key_canary": public}, execCanaryClock{now})
 	authorizer, err := authorizers(token)
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +189,7 @@ func TestExecApplicationProtocolCanary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	executions, err := execprocess.New(execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin", "LANG=C"}, MaximumActive: 2, ReplayBytes: 64 << 10})
+	executions, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin", "LANG=C"}, MaximumActive: 2, ReplayBytes: 64 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}

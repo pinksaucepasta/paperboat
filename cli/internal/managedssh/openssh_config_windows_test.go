@@ -128,7 +128,7 @@ func TestWindowsOpenSSHConfigMovedIncludeIsRepaired(t *testing.T) {
 				t.Fatal(err)
 			}
 			write(test.moved)
-			if err := ValidateOpenSSHConfig(config); !errors.Is(err, ErrOpenSSHConfigConflict) {
+			if err := ValidateInstalledOpenSSHConfig(home, config.OwnerUID, config.AgentSocket, config.AliasDomain); !errors.Is(err, ErrOpenSSHConfigConflict) {
 				t.Fatalf("%s: validate=%v", test.name, err)
 			}
 			if repair {

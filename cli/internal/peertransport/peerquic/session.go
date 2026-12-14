@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/fixedpacket"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/qlog"
@@ -64,14 +63,6 @@ func DevelopmentSessionConfig(class Class) SessionConfig {
 	}
 }
 
-func (c SessionConfig) WithKeepAlive(period time.Duration) (SessionConfig, error) {
-	c.KeepAlivePeriod = period
-	if err := c.validate(); err != nil {
-		return SessionConfig{}, err
-	}
-	return c, nil
-}
-
 func (c SessionConfig) validate() error {
 	if !validClass(c.Class) || c.KeepAlivePeriod <= 0 || c.MaxIdleTimeout <= 2*c.KeepAlivePeriod || c.InitialPacketSize < 1200 || c.HandshakeTimeout < 0 {
 		return errors.New("invalid peer QUIC session configuration")
@@ -85,42 +76,6 @@ type Session struct {
 	pto        *ptoTrace
 	closeOnce  sync.Once
 	closeErr   error
-}
-
-func Dial(ctx context.Context, iceConn net.Conn, tlsConfig *tls.Config, class Class) (*Session, error) {
-	return DialConfigured(ctx, iceConn, tlsConfig, DevelopmentSessionConfig(class))
-}
-
-func DialConfigured(ctx context.Context, iceConn net.Conn, tlsConfig *tls.Config, sessionConfig SessionConfig) (*Session, error) {
-	if err := sessionConfig.validate(); err != nil {
-		return nil, err
-	}
-	if err := validateClientTLS(tlsConfig); err != nil {
-		return nil, err
-	}
-	q := quicConfig(sessionConfig)
-	q.HandshakeIdleTimeout = dialHandshake(sessionConfig)
-	return dial(ctx, iceConn, tlsConfig, q)
-}
-
-// DialProbe creates a probe-only connection with automatic keepalives disabled
-// so an idle interval measures the network mapping rather than QUIC traffic.
-func DialProbe(ctx context.Context, iceConn net.Conn, tlsConfig *tls.Config, maximumIdle time.Duration) (*Session, error) {
-	if err := validateClientTLS(tlsConfig); err != nil || maximumIdle <= 0 {
-		if err == nil {
-			err = errors.New("probe maximum idle must be positive")
-		}
-		return nil, err
-	}
-	return dial(ctx, iceConn, tlsConfig, probeConfig(maximumIdle))
-}
-
-func dial(ctx context.Context, iceConn net.Conn, tlsConfig *tls.Config, quicConfig *quic.Config) (*Session, error) {
-	packetConn, err := fixedpacket.New(iceConn)
-	if err != nil {
-		return nil, err
-	}
-	return dialPacket(ctx, packetConn, packetConn.RemoteAddr(), tlsConfig, quicConfig)
 }
 
 func dialPacket(ctx context.Context, packetConn net.PacketConn, remote net.Addr, tlsConfig *tls.Config, quicConfig *quic.Config) (*Session, error) {
@@ -157,48 +112,6 @@ type Listener struct {
 	closingUntil time.Time
 }
 
-func Listen(iceConn net.Conn, tlsConfig *tls.Config, class Class) (*Listener, error) {
-	return ListenConfigured(iceConn, tlsConfig, DevelopmentSessionConfig(class))
-}
-
-func ListenConfigured(iceConn net.Conn, tlsConfig *tls.Config, sessionConfig SessionConfig) (*Listener, error) {
-	if err := sessionConfig.validate(); err != nil {
-		return nil, err
-	}
-	if err := validateServerTLS(tlsConfig); err != nil {
-		return nil, err
-	}
-	return listen(iceConn, tlsConfig, quicConfig(sessionConfig))
-}
-
-// ListenProbe accepts only probe-control streams and sends no automatic
-// keepalive packets during the measured idle period.
-func ListenProbe(iceConn net.Conn, tlsConfig *tls.Config, maximumIdle time.Duration) (*Listener, error) {
-	if err := validateServerTLS(tlsConfig); err != nil || maximumIdle <= 0 {
-		if err == nil {
-			err = errors.New("probe maximum idle must be positive")
-		}
-		return nil, err
-	}
-	return listen(iceConn, tlsConfig, probeConfig(maximumIdle))
-}
-
-func listen(iceConn net.Conn, tlsConfig *tls.Config, quicConfig *quic.Config) (*Listener, error) {
-	started := time.Now()
-	timing := map[string]int64{}
-	defer func() {
-		diagnosticlog.TryInfo("peer QUIC listener timing", "milestones_us", timing, "elapsed_us", time.Since(started).Microseconds())
-	}()
-	packetConn, err := fixedpacket.New(iceConn)
-	if err != nil {
-		return nil, err
-	}
-	timing["packet_adapter_ready"] = time.Since(started).Microseconds()
-	listener, err := listenPacket(packetConn, tlsConfig, quicConfig)
-	timing["transport_listen_returned"] = time.Since(started).Microseconds()
-	return listener, err
-}
-
 func listenPacket(packetConn net.PacketConn, tlsConfig *tls.Config, quicConfig *quic.Config) (*Listener, error) {
 	// Reuse the endpoint's private identity across carrier processes. A new
 	// transport can then authenticate a reset for a connection ID it no longer
@@ -230,16 +143,6 @@ func listenPacket(packetConn net.PacketConn, tlsConfig *tls.Config, quicConfig *
 		return nil, fmt.Errorf("listen peer QUIC: %w", err)
 	}
 	return &Listener{listener: listener, transport: transport, pto: pto}, nil
-}
-
-func probeConfig(maximumIdle time.Duration) *quic.Config {
-	probeSession := DevelopmentSessionConfig(ClassInteractive)
-	probeSession.MaxIdleTimeout = maximumIdle
-	result := quicConfig(probeSession)
-	result.HandshakeIdleTimeout = dialHandshake(probeSession)
-	result.KeepAlivePeriod = 0
-	result.MaxIncomingStreams = 3
-	return result
 }
 
 func (l *Listener) Accept(ctx context.Context) (*Session, error) {
@@ -305,15 +208,6 @@ func (l *Listener) Close() error {
 		l.closeErr = errors.Join(listenerErr, errors.Join(failures...), l.transport.Conn.Close(), l.transport.Close())
 	})
 	return l.closeErr
-}
-
-// ClosingDeadline is when the latest locally closed connection's closing
-// period ends. Closing the socket keeps a CONNECTION_CLOSE already queued in a
-// userspace path; tearing that network down before this deadline drops it.
-func (l *Listener) ClosingDeadline() time.Time {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.closingUntil
 }
 
 func (s *Session) Close() error {
@@ -455,10 +349,6 @@ func (r *ptoRecorder) RecordEvent(event qlogwriter.Event) {
 }
 
 func (*ptoRecorder) Close() error { return nil }
-
-func config(class Class) *quic.Config {
-	return quicConfig(DevelopmentSessionConfig(class))
-}
 
 // maxInteractiveStreams is how many streams one peer may have open on an interactive session. A terminal holds two (control
 // and output) and a machine holds 100 terminals plus the viewers of a shared one (F21-164): the previous 64 stopped a client

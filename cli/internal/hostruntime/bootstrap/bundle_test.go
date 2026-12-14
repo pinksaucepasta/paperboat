@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
 
 // These checks own the offline transport contract: proof authenticity, receiver
@@ -46,11 +48,9 @@ func TestUpdateBundleOfflineAuthentication(t *testing.T) {
 	if err != nil || !bytes.Equal(got, body) || result.Index.Version != "2026.10.11.1" {
 		t.Fatalf("artifact=%q result=%+v err=%v", got, result, err)
 	}
-	if err = secureArtifactFile(result.ArtifactPath); err != nil {
-		t.Fatal(err)
-	}
+	checkArtifactFileMode(t, result.ArtifactPath)
 	os.Remove(result.ArtifactPath)
-	cached, err := fetchCachedVerifiedReleaseIndex(context.Background(), origin, receiver, now, repository.root, runtime.GOOS, runtime.GOARCH)
+	cached, err := fetchCachedVerifiedReleaseIndexForTest(context.Background(), origin, receiver, now, repository.root, runtime.GOOS, runtime.GOARCH)
 	if err != nil || cached.Version != result.Index.Version {
 		t.Fatalf("offline receiver recovery policy: %s, %v", cached.Version, err)
 	}
@@ -344,7 +344,7 @@ func TestUpdateBundleExpiredProofRejected(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := fetchCachedVerifiedReleaseIndex(context.Background(), "https://official.invalid", cached, now, repo.root, runtime.GOOS, runtime.GOARCH); err == nil {
+	if _, err := fetchCachedVerifiedReleaseIndexForTest(context.Background(), "https://official.invalid", cached, now, repo.root, runtime.GOOS, runtime.GOARCH); err == nil {
 		t.Fatal("expired retained proof accepted for offline recovery")
 	}
 }
@@ -481,4 +481,27 @@ func TestUpdateBundleExportNamesUnpublishedPlatform(t *testing.T) {
 	if _, statErr := os.Lstat(output); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("output exists after a refused export: %v", statErr)
 	}
+}
+
+// fetchCachedVerifiedReleaseIndexForTest reads the release index from the
+// proofs already stored in a receiver state directory, without any network.
+func fetchCachedVerifiedReleaseIndexForTest(ctx context.Context, repositoryURL, stateDirectory string, now time.Time, root []byte, platform, architecture string) (releaseindex.Index, error) {
+	unlock, err := lockArtifactState(ctx, stateDirectory)
+	if err != nil {
+		return releaseindex.Index{}, err
+	}
+	defer unlock()
+	proofs, err := bundleProofs(stateDirectory, root)
+	if err != nil {
+		return releaseindex.Index{}, err
+	}
+	source := bundleFetcher{prefix: strings.TrimRight(repositoryURL, "/") + "/metadata/", files: proofs}
+	client, err := newArtifactVerifier(ctx, repositoryURL, stateDirectory, root, nil, source)
+	if err != nil {
+		return releaseindex.Index{}, err
+	}
+	if err := refreshArtifactVerifier(client, stateDirectory); err != nil {
+		return releaseindex.Index{}, err
+	}
+	return verifiedIndex(client, now, platform, architecture)
 }

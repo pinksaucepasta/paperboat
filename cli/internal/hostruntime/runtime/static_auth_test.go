@@ -39,7 +39,7 @@ func TestStaticAuthorizerVerifiesExactFakePeerCredentialPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 7, 19, 0, 0, 0, 0, time.UTC)
-	factory, err := NewStaticAuthorizer(StaticAuthConfig{Issuer: "https://control.test", EnvironmentID: "env_test", MachineID: "machine_test", HelperID: "hlp_test", Keys: map[string]ed25519.PublicKey{"key-1": public}, RevokedJTIs: []string{"jti_revoked"}, Clock: staticClock{now}})
+	factory, err := NewCredentialAuthorizer(CredentialAuthConfig{Issuer: "https://control.test", EnvironmentID: "env_test", MachineID: "machine_test", HelperID: "hlp_test", Verifier: auth.Verifier{Keys: staticKeys{keys: map[string]ed25519.PublicKey{"key-1": public}}, Clock: staticClock{now}, ClockSkew: time.Minute, Revocations: staticRevocations{"jti_revoked": true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestStaticAuthorizerBindsBrowserTerminalCredentialToTerminalOnly(t *testing
 func TestStaticAuthorizerMapsConfigAssignmentOnlyAfterMachineVerification(t *testing.T) {
 	public, private, _ := ed25519.GenerateKey(rand.Reader)
 	now := time.Now().UTC()
-	factory, err := NewStaticAuthorizer(StaticAuthConfig{Issuer: "https://control.test", EnvironmentID: "env_test", MachineID: "machine_test", HelperID: "hlp_test", Keys: map[string]ed25519.PublicKey{"key-1": public}, Clock: staticClock{now}})
+	factory, err := NewCredentialAuthorizer(CredentialAuthConfig{Issuer: "https://control.test", EnvironmentID: "env_test", MachineID: "machine_test", HelperID: "hlp_test", Verifier: auth.Verifier{Keys: staticKeys{keys: map[string]ed25519.PublicKey{"key-1": public}}, Clock: staticClock{now}, ClockSkew: time.Minute}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestStaticAuthorizerMapsConfigAssignmentOnlyAfterMachineVerification(t *tes
 func TestStaticAuthorizerExecRequiresExactExecCredentialAndOperation(t *testing.T) {
 	public, private, _ := ed25519.GenerateKey(rand.Reader)
 	now := time.Now().UTC()
-	factory, err := NewStaticAuthorizer(StaticAuthConfig{Issuer: "https://control.test", EnvironmentID: "env_test", MachineID: "machine_test", HelperID: "hlp_test", Keys: map[string]ed25519.PublicKey{"key-1": public}, Clock: staticClock{now}})
+	factory, err := NewCredentialAuthorizer(CredentialAuthConfig{Issuer: "https://control.test", EnvironmentID: "env_test", MachineID: "machine_test", HelperID: "hlp_test", Verifier: auth.Verifier{Keys: staticKeys{keys: map[string]ed25519.PublicKey{"key-1": public}}, Clock: staticClock{now}, ClockSkew: time.Minute}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestStaticAuthorizerExecRequiresExactExecCredentialAndOperation(t *testing.
 func TestStaticAuthorizerSSHRequiresExactSSHCredentialAndOperation(t *testing.T) {
 	public, private, _ := ed25519.GenerateKey(rand.Reader)
 	now := time.Now().UTC()
-	factory, err := NewStaticAuthorizer(StaticAuthConfig{Issuer: "https://control.test", EnvironmentID: "env_test", MachineID: "machine_test", HelperID: "hlp_test", Keys: map[string]ed25519.PublicKey{"key-1": public}, Clock: staticClock{now}})
+	factory, err := NewCredentialAuthorizer(CredentialAuthConfig{Issuer: "https://control.test", EnvironmentID: "env_test", MachineID: "machine_test", HelperID: "hlp_test", Verifier: auth.Verifier{Keys: staticKeys{keys: map[string]ed25519.PublicKey{"key-1": public}}, Clock: staticClock{now}, ClockSkew: time.Minute}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestStaticAuthorizerSSHRequiresExactSSHCredentialAndOperation(t *testing.T)
 }
 
 func TestStaticAuthorizerRejectsInvalidConfiguration(t *testing.T) {
-	if _, err := NewStaticAuthorizer(StaticAuthConfig{}); !errors.Is(err, ErrStaticAuthInvalid) {
+	if _, err := NewCredentialAuthorizer(CredentialAuthConfig{}); !errors.Is(err, ErrStaticAuthInvalid) {
 		t.Fatalf("err=%v", err)
 	}
 }
@@ -350,7 +350,7 @@ func TestStaticAuthorizerFileTransferBindsThisMachineAndSignature(t *testing.T) 
 	public, private, _ := ed25519.GenerateKey(rand.Reader)
 	_, otherPrivate, _ := ed25519.GenerateKey(rand.Reader)
 	now := time.Unix(1_700_000_000, 0)
-	factory, err := NewStaticAuthorizer(StaticAuthConfig{Issuer: "https://control.test", EnvironmentID: "env_test", MachineID: "machine_test", HelperID: "hlp_test", Keys: map[string]ed25519.PublicKey{"key-1": public}, Clock: staticClock{now}})
+	factory, err := NewCredentialAuthorizer(CredentialAuthConfig{Issuer: "https://control.test", EnvironmentID: "env_test", MachineID: "machine_test", HelperID: "hlp_test", Verifier: auth.Verifier{Keys: staticKeys{keys: map[string]ed25519.PublicKey{"key-1": public}}, Clock: staticClock{now}, ClockSkew: time.Minute}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,49 +4,11 @@ package windowsopenssh
 
 import (
 	"errors"
-	"os"
-
 	"golang.org/x/sys/windows"
+	"os"
 )
 
 type qualificationSecurity string
-
-func validateQualificationFile(path string, allowMissing bool) error {
-	info, err := os.Lstat(path)
-	if err != nil {
-		if allowMissing && errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("qualification file is not a regular file")
-	}
-	attributes, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(path))
-	if err != nil {
-		return err
-	}
-	if attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		return errors.New("qualification file is a reparse point")
-	}
-	return nil
-}
-
-func captureQualificationSecurity(path string, exists bool) (qualificationSecurity, error) {
-	if !exists {
-		return "", nil
-	}
-	descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
-		windows.OWNER_SECURITY_INFORMATION|windows.GROUP_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
-		return "", err
-	}
-	sddl := descriptor.String()
-	if sddl == "" {
-		return "", errors.New("empty qualification security descriptor")
-	}
-	return qualificationSecurity(sddl), nil
-}
 
 func restoreQualificationSecurity(path string, security qualificationSecurity) error {
 	if security == "" {
@@ -85,5 +47,23 @@ func restoreQualificationSecurity(path string, security qualificationSecurity) e
 	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, information, owner, group, dacl, nil)
 }
 
-func lstatQualificationFile(path string) (os.FileInfo, error) { return os.Lstat(path) }
-func isQualificationNotExist(err error) bool                  { return errors.Is(err, os.ErrNotExist) }
+func validateQualificationFile(path string, allowMissing bool) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		if allowMissing && errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("qualification file is not a regular file")
+	}
+	attributes, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(path))
+	if err != nil {
+		return err
+	}
+	if attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return errors.New("qualification file is a reparse point")
+	}
+	return nil
+}

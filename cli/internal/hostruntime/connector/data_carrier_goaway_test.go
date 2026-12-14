@@ -50,7 +50,7 @@ func newGoawayHost(t *testing.T, fail func(dial int) bool) *goawayHost {
 			return DataCarrierDialResult{}, &TransportDialError{Transport: request.Transport, Err: errors.New("edge refused"), Fallback: false}
 		}
 		local, remote := net.Pipe()
-		edge, err := NewDataCarrierServer(context.Background(), remote, config, DataCarrierAdmission{Identity: testDataCarrierIdentity(), Authorize: func(context.Context, StreamOpen) error { return nil }})
+		edge, err := newTestDataCarrierServer(context.Background(), remote, config, DataCarrierAdmission{Identity: testDataCarrierIdentity(), Authorize: func(context.Context, StreamOpen) error { return nil }})
 		if err != nil {
 			_ = local.Close()
 			_ = remote.Close()

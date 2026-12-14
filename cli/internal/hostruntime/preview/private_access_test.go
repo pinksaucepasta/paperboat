@@ -106,6 +106,11 @@ func TestPrivateAccessSourceIssuesMachineProofAndOpensBoundCarrierStream(t *test
 			return
 		}
 		defer stream.Close()
+		streamOpen, openErr := connectorprotocol.ReadStreamOpen(stream)
+		if openErr != nil {
+			edgeResult <- openErr
+			return
+		}
 		if streamOpen.RouteID != "route_private_01" || streamOpen.Kind != connectorprotocol.PrivateAccessHTTP {
 			edgeResult <- errors.New("wrong stream binding")
 			return
@@ -513,6 +518,11 @@ func TestPrivateAccessorPreviewHTTPOutlivesGrantAndRevokes(t *testing.T) {
 			return
 		}
 		defer stream.Close()
+		streamOpen, openErr := connectorprotocol.ReadStreamOpen(stream)
+		if openErr != nil {
+			edgeResult <- openErr
+			return
+		}
 		if streamOpen.RouteID != "route_private_01" || streamOpen.Kind != connectorprotocol.PrivateAccessHTTP {
 			edgeResult <- errors.New("wrong stream binding")
 			return

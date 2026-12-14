@@ -2,8 +2,6 @@
 
 package service
 
-func windowsController() (Controller, error) { return nil, ErrUnsupportedPlatform }
-
 func windowsConfiguredServiceName(config Config) string {
 	if config.Kind == CarrierKind && config.Platform == "windows" {
 		if config.Instance == "" {

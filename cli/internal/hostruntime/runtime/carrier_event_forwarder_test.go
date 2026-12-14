@@ -16,9 +16,9 @@ func TestWorkerForwardsCarrierRefreshAndRecovery(t *testing.T) {
 	carrier := &ProductionCarrier{events: machineevents.NewPushed()}
 	network := carrier.events.Subscribe(carrierRenewalTopics...)
 	forwarder := newCarrierEventForwarder(hub, func(_ context.Context, refresh, healthy bool) error {
-		carrier.EventsHealth(healthy)
+		carrier.events.Push(nil, healthy)
 		if refresh {
-			carrier.RefreshNetwork()
+			carrier.events.Push(carrierRenewalTopics, carrier.events.Healthy())
 		}
 		return nil
 	})

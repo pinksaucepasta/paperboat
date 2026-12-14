@@ -43,35 +43,6 @@ type OpenSSHConfig struct {
 
 type OpenSSHConfigResult struct{ Changed bool }
 
-// ValidateOpenSSHConfig verifies the exact installed Paperboat state without
-// repairing, creating, or otherwise mutating any SSH configuration file.
-func ValidateOpenSSHConfig(config OpenSSHConfig) (resultErr error) {
-	defer func() { resultErr = managedSSHBoundary("command", resultErr) }()
-	directoryFD, closeDirectory, err := openExistingOpenSSHConfigDirectory(config.Home, config.OwnerUID)
-	if err != nil {
-		return err
-	}
-	defer closeDirectory()
-	expectedOwned, err := renderOwnedOpenSSHConfig(config)
-	if err != nil {
-		return err
-	}
-	main, mainSet, err := readOpenSSHFileAt(directoryFD, "config", config.OwnerUID)
-	if err != nil {
-		return err
-	}
-	owned, ownedSet, err := readOpenSSHFileAt(directoryFD, "paperboat_config", config.OwnerUID)
-	if err != nil {
-		return err
-	}
-	record, recordSet, err := readOpenSSHRecord(directoryFD, config.OwnerUID)
-	includeLine := "Include ~/.ssh/paperboat_config # " + openSSHIncludeMarker + "\n"
-	if err != nil || !mainSet || !ownedSet || !recordSet || record.Version != 1 || record.AliasSuffix != config.AliasDomain || !validRecordedInclude(record.IncludeChunk, includeLine) || !openSSHIncludeInPlace(main, record.IncludeChunk, includeLine) || !bytes.Equal(owned, expectedOwned) || record.OwnedHash != hashOpenSSHBytes(owned) {
-		return errors.Join(ErrOpenSSHConfigConflict, err)
-	}
-	return findOpenSSHOptionConflict(main, config)
-}
-
 // ValidateInstalledOpenSSHConfig validates the daemon-installed fragment
 // without assuming the doctor command was invoked through the same executable
 // pathname. Updates and package layouts may expose the same installed binary at

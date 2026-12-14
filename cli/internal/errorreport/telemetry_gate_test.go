@@ -225,7 +225,9 @@ func TestOffGateAlsoRefusesWhatTheHoldAndForwardingSend(t *testing.T) {
 		return err
 	}
 	send := func() {
-		reporter.hold.begin()
+		reporter.hold.mu.Lock()
+		reporter.hold.sending++
+		reporter.hold.mu.Unlock()
 		reporter.hold.send(context.Background(), []heldRequest{{url: exporter.URL, header: http.Header{}, body: []byte("x")}})
 	}
 	set("off")

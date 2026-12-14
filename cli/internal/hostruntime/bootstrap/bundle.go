@@ -592,24 +592,3 @@ func metadataBundleLimit(name string) int64 {
 	}
 	return 0
 }
-
-func fetchCachedVerifiedReleaseIndex(ctx context.Context, repositoryURL, stateDirectory string, now time.Time, root []byte, platform, architecture string) (releaseindex.Index, error) {
-	unlock, err := lockArtifactState(ctx, stateDirectory)
-	if err != nil {
-		return releaseindex.Index{}, err
-	}
-	defer unlock()
-	proofs, err := bundleProofs(stateDirectory, root)
-	if err != nil {
-		return releaseindex.Index{}, err
-	}
-	source := bundleFetcher{prefix: strings.TrimRight(repositoryURL, "/") + "/metadata/", files: proofs}
-	client, err := newArtifactVerifier(ctx, repositoryURL, stateDirectory, root, nil, source)
-	if err != nil {
-		return releaseindex.Index{}, err
-	}
-	if err := refreshArtifactVerifier(client, stateDirectory); err != nil {
-		return releaseindex.Index{}, err
-	}
-	return verifiedIndex(client, now, platform, architecture)
-}

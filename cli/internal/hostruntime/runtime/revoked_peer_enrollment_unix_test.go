@@ -22,6 +22,7 @@ import (
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
@@ -39,7 +40,7 @@ func (revokedPeerTestExecutions) ActiveSnapshots() []execprocess.Snapshot { retu
 // degraded (NeedsLogin) instead of failing fatally and triggering a host-child exit loop (S4_revoked, 2026-12-10).
 func TestRevokedMachinePeerEnrollment401StartsFeatureHostDegraded(t *testing.T) {
 	root := shorttemp.Dir(t)
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
+	t.Setenv(localtestroot.EnvName, root)
 	t.Setenv("HOME", root)
 
 	var peerPosts atomic.Int32

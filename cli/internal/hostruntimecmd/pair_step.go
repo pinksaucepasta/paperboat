@@ -42,8 +42,6 @@ type pairStep struct {
 
 // Frames and locale rule are the TUI's (selector), so every pb spinner looks the same.
 var (
-	asciiFrames      = selector.ASCIIFrames
-	utf8Locale       = selector.UTF8Locale
 	spinnerFramesFor = selector.SpinnerFrames
 )
 

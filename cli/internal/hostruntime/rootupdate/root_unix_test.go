@@ -9,8 +9,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // testRoot points statedir at a fresh directory. Unix tests run in user mode, where statedir trusts files owned by
@@ -21,8 +21,7 @@ func testRoot(t *testing.T) {
 	if !usermode.Enabled() {
 		t.Skip("needs a non-root test user")
 	}
-	base := tempDir(t)
-	t.Cleanup(statedir.SetBaseForTest(base, filepath.Join(base, "run")))
+	t.Setenv(localtestroot.EnvName, filepath.Clean(tempDir(t)))
 }
 
 // folderSecurity is what a login user's access to dir hangs on: its mode and owner.

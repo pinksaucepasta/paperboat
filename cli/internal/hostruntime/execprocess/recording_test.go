@@ -31,7 +31,7 @@ func recordedManager(t *testing.T) (*Manager, *recordings.Service, *ecdh.Private
 		environment = []string{"PATH=" + os.Getenv("PATH"), "PATHEXT=" + os.Getenv("PATHEXT"), "SystemRoot=" + os.Getenv("SystemRoot"),
 			"TEMP=" + os.Getenv("TEMP"), "TMP=" + os.Getenv("TMP"), "WINDIR=" + os.Getenv("WINDIR")}
 	}
-	manager, err := New(Config{WorkspaceRoot: root, BaseEnvironment: environment, MaximumActive: 4, ReplayBytes: 64 << 10,
+	manager, err := NewPersistent(context.Background(), Config{WorkspaceRoot: root, BaseEnvironment: environment, MaximumActive: 4, ReplayBytes: 64 << 10,
 		ChunkBytes: 1024, CancelGrace: 100 * time.Millisecond, Recordings: service})
 	if err != nil {
 		t.Fatal(err)

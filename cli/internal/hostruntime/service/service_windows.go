@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
@@ -44,117 +43,6 @@ type windowsServiceDefinition struct {
 	Account          string            `json:"account"`
 }
 
-func windowsServiceName(kind, instance string) string {
-	base := windowsServiceBaseNameForKind(kind)
-	if base == "" || instance == "" {
-		return base
-	}
-	return base + "-" + instance
-}
-
-func windowsServiceBaseNameForKind(kind string) string {
-	switch kind {
-	case CarrierKind:
-		return "PaperboatCarrier"
-	case HostdKind:
-		return "PaperboatHostd"
-	case UpdaterKind:
-		return WindowsUpdaterName
-	case HostKind:
-		return "PaperboatHost"
-	case ConfigKind:
-		return "PaperboatRuntimeConfig"
-	case DaemonKind:
-		return WindowsLocalDaemonName
-	case WorkerKind:
-		return "PaperboatRuntime"
-	default:
-		return ""
-	}
-}
-
-func safeWindowsServiceKind(kind, instance string) bool {
-	if kind == CarrierKind {
-		// For a generational role the name suffix is its generation (WindowsCarrierName).
-		return validGeneration(instance)
-	}
-	if kind == HostdKind {
-		return validGeneration(instance)
-	}
-	if windowsServiceBaseNameForKind(kind) == "" {
-		return false
-	}
-	if instance == "" {
-		return true
-	}
-	if len(instance) > windowsServiceInstanceMax || instance != strings.TrimSpace(instance) {
-		return false
-	}
-	for _, character := range instance {
-		if character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9' || character == '-' || character == '_' {
-			continue
-		}
-		return false
-	}
-	return true
-}
-
-func windowsServiceNameFromDefinitionPath(path string) (string, error) {
-	if !filepath.IsAbs(path) || filepath.Ext(path) != ".json" {
-		return "", ErrInvalidDefinition
-	}
-	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	if windowsServiceBaseNameFromName(name) == "" {
-		return "", ErrInvalidDefinition
-	}
-	return name, nil
-}
-
-// windowsServiceBaseNameFromName accepts the fixed production names and the
-// same names with one bounded instance suffix. It deliberately does not
-// accept arbitrary SCM names, even when they happen to live under the
-// Paperboat declaration directory.
-func windowsServiceBaseNameFromName(name string) string {
-	for _, base := range []string{
-		"PaperboatCarrier", "PaperboatHostd", "PaperboatUpdated", "PaperboatHost",
-		"PaperboatRuntimeConfig", "PaperboatLocalDaemon", "PaperboatRuntime",
-	} {
-		if strings.EqualFold(name, base) {
-			if base == "PaperboatCarrier" {
-				return ""
-			}
-			return base
-		}
-		prefix := base + "-"
-		if len(name) > len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
-			instance := name[len(prefix):]
-			if safeWindowsServiceKind(windowsServiceKindForBaseName(base), instance) {
-				return base
-			}
-		}
-	}
-	return ""
-}
-
-func windowsServiceKindForBaseName(base string) string {
-	switch base {
-	case "PaperboatCarrier":
-		return CarrierKind
-	case "PaperboatHostd":
-		return HostdKind
-	case "PaperboatUpdated":
-		return UpdaterKind
-	case "PaperboatHost":
-		return HostKind
-	case "PaperboatRuntimeConfig":
-		return ConfigKind
-	case "PaperboatLocalDaemon":
-		return DaemonKind
-	default:
-		return WorkerKind
-	}
-}
-
 var windowsServiceProbe = probeWindowsService
 
 func probeWindowsService(name string) (owned bool, resultErr error) {
@@ -179,129 +67,10 @@ func probeWindowsService(name string) (owned bool, resultErr error) {
 	return true, nil
 }
 
-func validateWindowsDirectoryNoReparse(path string) error {
-	if !filepath.IsAbs(path) {
-		return ErrInvalidDefinition
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return ErrInvalidDefinition
-	}
-	attributes, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(path))
-	if err != nil || attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		return errors.Join(ErrInvalidDefinition, err)
-	}
-	return nil
-}
-
-func validateWindowsAncestorDirectories(path string, allowMissingTail bool) error {
-	if !filepath.IsAbs(path) {
-		return ErrInvalidDefinition
-	}
-	current := filepath.Dir(filepath.Clean(path))
-	for {
-		err := validateWindowsDirectoryNoReparse(current)
-		if errors.Is(err, os.ErrNotExist) && allowMissingTail {
-			parent := filepath.Dir(current)
-			if parent == current {
-				return nil
-			}
-			current = parent
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			return nil
-		}
-		current = parent
-	}
-}
-
-func validateWindowsRegularFileNoReparse(path string, allowMissing bool) error {
-	if !filepath.IsAbs(path) {
-		return ErrInvalidDefinition
-	}
-	if err := validateWindowsAncestorDirectories(path, allowMissing); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return errors.Join(ErrInvalidDefinition, err)
-		}
-		return err
-	}
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) && allowMissing {
-		return nil
-	}
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.Join(ErrInvalidDefinition, err)
-	}
-	attributes, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(path))
-	if err != nil || attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		return errors.Join(ErrInvalidDefinition, err)
-	}
-	return nil
-}
-
-func safeExecutableWindows(path string) error {
-	return validateWindowsExecutable(path, false)
-}
-
-func validateWindowsExecutable(path string, allowMissing bool) error {
-	if !filepath.IsAbs(path) || !strings.EqualFold(filepath.Ext(path), ".exe") {
-		return ErrInvalidDefinition
-	}
-	return validateWindowsRegularFileNoReparse(path, allowMissing)
-}
-
-func renderWindowsService(config Config) ([]byte, error) {
-	name := windowsConfiguredServiceName(config)
-	if validateCarrierConfig(config) != nil || validateGenerationConfig(config) != nil || name == "" || config.Kind != CarrierKind && config.Kind != HostdKind && !safeWindowsServiceKind(config.Kind, config.Instance) {
-		return nil, ErrInvalidDefinition
-	}
-	displayName, description := windowsServiceLabels(config.Kind)
-	definition := windowsServiceDefinition{
-		Schema: "paperboat.windows-service/v1", Name: name,
-		DisplayName: displayName, Description: description, Executable: config.Executable,
-		Arguments: append([]string(nil), config.Arguments...), Environment: copyEnvironment(config.Environment),
-		Account: config.User,
-	}
-	if config.Kind == HostdKind || config.Kind == UpdaterKind || config.Kind == DaemonKind || config.Kind == CarrierKind {
-		length, sum, err := installsource.Digest(config.Executable)
-		if err == nil {
-			if length > 256<<20 {
-				return nil, ErrInvalidDefinition
-			}
-			definition.ExecutableSHA256, definition.ExecutableLength = sum, length
-			if config.ExecutableSHA256 != "" && (sum != config.ExecutableSHA256 || length != config.ExecutableLength) {
-				return nil, ErrInvalidDefinition
-			}
-		} else if config.ExecutableSHA256 != "" || !errors.Is(err, os.ErrNotExist) {
-			if errors.Is(err, os.ErrNotExist) {
-				return nil, err
-			}
-			return nil, ErrInvalidDefinition
-		}
-	}
-	return json.MarshalIndent(definition, "", "  ")
-}
-
 // WindowsController registers services directly with the Service Control
 // Manager. The declaration is parsed strictly from the file written by the
 // installer; callers cannot pass an arbitrary executable through Apply.
 type WindowsController struct{}
-
-func windowsNativeOperationContext(ctx context.Context) (context.Context, context.CancelFunc, error) {
-	if ctx == nil {
-		return nil, nil, ErrLifecycleInvalid
-	}
-	operationCtx, cancel := context.WithTimeout(ctx, windowsServiceOperationTimeout)
-	return operationCtx, cancel, nil
-}
 
 // Inspect reports the SCM registration and process state for the exact
 // declaration path. A registered service without its declaration is returned
@@ -418,70 +187,6 @@ func (WindowsController) Enable(ctx context.Context, definitionPath string) (res
 	return nil
 }
 
-// windowsServiceConfigForDefinition is the owned transition boundary used by
-// lifecycle rollback. An SCM entry may still contain the just-failed new
-// declaration, so exact equality with the old declaration is not sufficient.
-// A transition is accepted only for the fixed Paperboat executable, expected
-// role argument, LocalSystem account, and service SID policy; a same-name
-// foreign registration cannot be adopted.
-func windowsServiceConfigForDefinition(current mgr.Config, definition windowsServiceDefinition) (mgr.Config, error) {
-	if !windowsServiceConfigurationOwnsDefinition(current, definition) && !windowsServiceConfigurationTrustedForTransition(current, definition) {
-		return mgr.Config{}, ErrInvalidDefinition
-	}
-	current.BinaryPathName = windows.ComposeCommandLine(append([]string{definition.Executable}, definition.Arguments...))
-	current.DisplayName = definition.DisplayName
-	current.Description = definition.Description
-	current.StartType = mgr.StartAutomatic
-	current.ErrorControl = mgr.ErrorNormal
-	current.ServiceStartName = "LocalSystem"
-	if windowsServiceUsesSID(definition.Name) {
-		current.SidType = windows.SERVICE_SID_TYPE_UNRESTRICTED
-	}
-	return current, nil
-}
-
-func windowsServiceConfigurationTrustedForTransition(config mgr.Config, definition windowsServiceDefinition) bool {
-	if !isWindowsSystemAccount(config.ServiceStartName) || !windowsServiceUsesSID(definition.Name) || config.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
-		return false
-	}
-	arguments, err := windows.DecomposeCommandLine(config.BinaryPathName)
-	if err != nil || len(arguments) < 2 || !windowsServiceArgumentsMatch(definition.Name, arguments[1:]) {
-		return false
-	}
-	layout, err := DefaultLayout("windows")
-	if err != nil || !windowsServiceExecutableOwned(layout, filepath.Clean(arguments[0])) {
-		return false
-	}
-	wantArgument := windowsServiceRoleArgument(definition.Name)
-	return wantArgument != "" && arguments[2] == wantArgument
-}
-
-func windowsServiceInstanceFromName(name string) string {
-	if _, valid := windowsCarrierNameGeneration(name); valid {
-		return ""
-	}
-	if _, valid := windowsHostdNameGeneration(name); valid {
-		return ""
-	}
-	base := windowsServiceBaseNameFromName(name)
-	if base == "" || len(name) <= len(base)+1 || name[len(base)] != '-' {
-		return ""
-	}
-	return name[len(base)+1:]
-}
-
-func windowsServiceRoleArgument(name string) string {
-	base := windowsServiceBaseNameFromName(name)
-	return map[string]string{
-		"PaperboatCarrier":       "__runtime-carrier",
-		"PaperboatHostd":         "__runtime-hostd",
-		WindowsUpdaterName:       "__runtime-updated",
-		WindowsLocalDaemonName:   "__runtime-local-daemon",
-		"PaperboatHost":          "__runtime-host-service",
-		"PaperboatRuntimeConfig": "__runtime-config",
-	}[base]
-}
-
 func (WindowsController) Disable(ctx context.Context, definitionPath string) (resultErr error) {
 	operationCtx, cancel, err := windowsNativeOperationContext(ctx)
 	if err != nil {
@@ -595,60 +300,6 @@ func (WindowsController) Stop(ctx context.Context, definitionPath string) error 
 		return ErrInvalidDefinition
 	}
 	return stopWindowsService(operationCtx, service)
-}
-
-func windowsServiceManagerConfig(definition windowsServiceDefinition) mgr.Config {
-	config := mgr.Config{
-		ServiceType: windows.SERVICE_WIN32_OWN_PROCESS,
-		StartType:   mgr.StartAutomatic, ErrorControl: mgr.ErrorNormal,
-		DisplayName: definition.DisplayName, Description: definition.Description,
-		ServiceStartName: "LocalSystem",
-	}
-	if windowsServiceUsesSID(definition.Name) {
-		config.SidType = windows.SERVICE_SID_TYPE_UNRESTRICTED
-	}
-	return config
-}
-
-func windowsServiceUsesSID(name string) bool {
-	base := windowsServiceBaseNameFromName(name)
-	return base == "PaperboatCarrier" || base == "PaperboatHostd" || base == "PaperboatUpdated" || base == "PaperboatLocalDaemon" || base == "PaperboatRuntimeConfig"
-}
-
-func configureWindowsServiceRecovery(service *mgr.Service, name string) error {
-	if service == nil {
-		return ErrInvalidDefinition
-	}
-	if !windowsServiceUsesSID(name) {
-		return nil
-	}
-	if err := service.SetRecoveryActions(windowsRecoveryActions(name), WindowsRecoveryResetSeconds); err != nil {
-		return err
-	}
-	return service.SetRecoveryActionsOnNonCrashFailures(true)
-}
-
-// WindowsRecoveryActions is the SCM restart ladder Paperboat configures on the named service; the updater checks an
-// installed service against it before staging an update.
-func WindowsRecoveryActions(name string) []mgr.RecoveryAction { return windowsRecoveryActions(name) }
-
-// windowsRecoveryActions is the SCM restart ladder. hostd exits on purpose to switch modes for `pb service stop` and
-// `pb service start` (a stop and a start within the reset window are two "failures"), so its first two restarts are
-// 1 s instead of 5 s; a crash loop still backs off to 15 s, then a minute.
-func windowsRecoveryActions(name string) []mgr.RecoveryAction {
-	if windowsServiceBaseNameFromName(name) == "PaperboatHostd" {
-		return []mgr.RecoveryAction{
-			{Type: mgr.ServiceRestart, Delay: time.Second},
-			{Type: mgr.ServiceRestart, Delay: time.Second},
-			{Type: mgr.ServiceRestart, Delay: 15 * time.Second},
-			{Type: mgr.ServiceRestart, Delay: time.Minute},
-		}
-	}
-	return []mgr.RecoveryAction{
-		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: 15 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: time.Minute},
-	}
 }
 
 // WindowsRecoveryResetSeconds is how long a Paperboat service must run without failing before SCM starts its
@@ -824,12 +475,38 @@ func (WindowsController) Remove(ctx context.Context, definitionPath string) (res
 	return errors.Join(disconnectErr, waitWindowsServiceDeletion(deleteCtx, definition.Name))
 }
 
-func readWindowsServiceDefinition(path string) (windowsServiceDefinition, error) {
-	return readWindowsServiceDefinitionWithExecutablePolicy(path, false)
-}
-
 func readWindowsServiceDefinitionForRemoval(path string) (windowsServiceDefinition, error) {
 	return readWindowsServiceDefinitionWithExecutablePolicy(path, true)
+}
+
+// WindowsStopRefusalIsTransient reports a Stop refusal the stop loops send again on their next turn: a service
+// mid-transition (start pending, controls not yet accepted) answers 1061, or 1052 ERROR_INVALID_SERVICE_CONTROL
+// (GO-4J, main b5d6167920); one that already stopped answers 1062.
+func WindowsStopRefusalIsTransient(err error) bool {
+	return errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) || errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) ||
+		errors.Is(err, windows.ERROR_SERVICE_REQUEST_TIMEOUT) || errors.Is(err, windows.ERROR_INVALID_SERVICE_CONTROL)
+}
+
+var (
+	_ Controller                = WindowsController{}
+	_ NativeLifecycleController = WindowsController{}
+)
+
+func configureWindowsServiceRecovery(service *mgr.Service, name string) error {
+	if service == nil {
+		return ErrInvalidDefinition
+	}
+	if !windowsServiceUsesSID(name) {
+		return nil
+	}
+	if err := service.SetRecoveryActions(windowsRecoveryActions(name), WindowsRecoveryResetSeconds); err != nil {
+		return err
+	}
+	return service.SetRecoveryActionsOnNonCrashFailures(true)
+}
+
+func readWindowsServiceDefinition(path string) (windowsServiceDefinition, error) {
+	return readWindowsServiceDefinitionWithExecutablePolicy(path, false)
 }
 
 func readWindowsServiceDefinitionWithExecutablePolicy(path string, allowMissingExecutable bool) (windowsServiceDefinition, error) {
@@ -867,14 +544,77 @@ func readWindowsServiceDefinitionWithExecutablePolicy(path string, allowMissingE
 	return definition, nil
 }
 
-func windowsServiceConfigurationOwnsDefinition(config mgr.Config, definition windowsServiceDefinition) bool {
-	wantPath := windows.ComposeCommandLine(append([]string{definition.Executable}, definition.Arguments...))
-	return strings.EqualFold(config.BinaryPathName, wantPath) && isWindowsSystemAccount(config.ServiceStartName)
+func stopWindowsService(ctx context.Context, service *mgr.Service) error {
+	if ctx == nil {
+		return ErrLifecycleInvalid
+	}
+	operationCtx, cancel := context.WithTimeout(ctx, windowsServiceOperationTimeout)
+	defer cancel()
+	var refusal error
+	for {
+		status, err := service.Query()
+		if err != nil {
+			return err
+		}
+		if status.State == svc.Stopped {
+			return nil
+		}
+		if status.State != svc.StopPending {
+			// A service mid-transition refuses the stop: it is sent again on the next turn.
+			if _, refusal = service.Control(svc.Stop); refusal != nil && !WindowsStopRefusalIsTransient(refusal) {
+				return refusal
+			}
+		}
+		timer := time.NewTimer(100 * time.Millisecond)
+		select {
+		case <-operationCtx.Done():
+			timer.Stop()
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			// A refusal that outlasts the bound is SCM's real answer, not a transition (GO-4J).
+			return errors.Join(operationCtx.Err(), refusal)
+		case <-timer.C:
+		}
+	}
 }
 
-func isWindowsSystemAccount(value string) bool {
-	value = strings.TrimSpace(value)
-	return strings.EqualFold(value, "SYSTEM") || strings.EqualFold(value, "LocalSystem") || strings.EqualFold(value, `NT AUTHORITY\SYSTEM`)
+func waitWindowsService(ctx context.Context, service *mgr.Service, want svc.State) error {
+	if ctx == nil {
+		return ErrLifecycleInvalid
+	}
+	operationCtx, cancel := context.WithTimeout(ctx, windowsServiceOperationTimeout)
+	defer cancel()
+	extended := false
+	for {
+		status, err := service.Query()
+		if err != nil {
+			return err
+		}
+		if status.State == want {
+			return nil
+		}
+		timer := time.NewTimer(100 * time.Millisecond)
+		select {
+		case <-operationCtx.Done():
+			timer.Stop()
+			cause := operationCtx.Err()
+			if ctx.Err() != nil {
+				cause = ctx.Err()
+			}
+			if !extended && windowsServiceWaitRetriable(status.State, want, cause) {
+				// A slow starter (AV scan, busy disk) is still making progress: give it one more bounded wait.
+				extended = true
+				cancel()
+				var extendedCancel context.CancelFunc
+				operationCtx, extendedCancel = context.WithTimeout(ctx, windowsServiceOperationTimeout)
+				defer extendedCancel() // runs once: extended guards this branch
+				continue
+			}
+			return windowsServiceWaitError(service.Name, status.State, want, cause)
+		case <-timer.C:
+		}
+	}
 }
 
 func waitWindowsServiceDeletion(ctx context.Context, name string) error {
@@ -893,6 +633,108 @@ func waitWindowsServiceDeletion(ctx context.Context, name string) error {
 		}
 		return service.Close()
 	})
+}
+
+func windowsNativeOperationContext(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	if ctx == nil {
+		return nil, nil, ErrLifecycleInvalid
+	}
+	operationCtx, cancel := context.WithTimeout(ctx, windowsServiceOperationTimeout)
+	return operationCtx, cancel, nil
+}
+
+// windowsServiceConfigForDefinition is the owned transition boundary used by
+// lifecycle rollback. An SCM entry may still contain the just-failed new
+// declaration, so exact equality with the old declaration is not sufficient.
+// A transition is accepted only for the fixed Paperboat executable, expected
+// role argument, LocalSystem account, and service SID policy; a same-name
+// foreign registration cannot be adopted.
+func windowsServiceConfigForDefinition(current mgr.Config, definition windowsServiceDefinition) (mgr.Config, error) {
+	if !windowsServiceConfigurationOwnsDefinition(current, definition) && !windowsServiceConfigurationTrustedForTransition(current, definition) {
+		return mgr.Config{}, ErrInvalidDefinition
+	}
+	current.BinaryPathName = windows.ComposeCommandLine(append([]string{definition.Executable}, definition.Arguments...))
+	current.DisplayName = definition.DisplayName
+	current.Description = definition.Description
+	current.StartType = mgr.StartAutomatic
+	current.ErrorControl = mgr.ErrorNormal
+	current.ServiceStartName = "LocalSystem"
+	if windowsServiceUsesSID(definition.Name) {
+		current.SidType = windows.SERVICE_SID_TYPE_UNRESTRICTED
+	}
+	return current, nil
+}
+
+func windowsServiceConfigurationOwnsDefinition(config mgr.Config, definition windowsServiceDefinition) bool {
+	wantPath := windows.ComposeCommandLine(append([]string{definition.Executable}, definition.Arguments...))
+	return strings.EqualFold(config.BinaryPathName, wantPath) && isWindowsSystemAccount(config.ServiceStartName)
+}
+
+func windowsServiceManagerConfig(definition windowsServiceDefinition) mgr.Config {
+	config := mgr.Config{
+		ServiceType: windows.SERVICE_WIN32_OWN_PROCESS,
+		StartType:   mgr.StartAutomatic, ErrorControl: mgr.ErrorNormal,
+		DisplayName: definition.DisplayName, Description: definition.Description,
+		ServiceStartName: "LocalSystem",
+	}
+	if windowsServiceUsesSID(definition.Name) {
+		config.SidType = windows.SERVICE_SID_TYPE_UNRESTRICTED
+	}
+	return config
+}
+
+func windowsServiceNameFromDefinitionPath(path string) (string, error) {
+	if !filepath.IsAbs(path) || filepath.Ext(path) != ".json" {
+		return "", ErrInvalidDefinition
+	}
+	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	if windowsServiceBaseNameFromName(name) == "" {
+		return "", ErrInvalidDefinition
+	}
+	return name, nil
+}
+
+func windowsServiceUsesSID(name string) bool {
+	base := windowsServiceBaseNameFromName(name)
+	return base == "PaperboatCarrier" || base == "PaperboatHostd" || base == "PaperboatUpdated" || base == "PaperboatLocalDaemon" || base == "PaperboatRuntimeConfig"
+}
+
+func safeExecutableWindows(path string) error {
+	return validateWindowsExecutable(path, false)
+}
+
+func safeWindowsServiceKind(kind, instance string) bool {
+	if kind == CarrierKind {
+		// For a generational role the name suffix is its generation (WindowsCarrierName).
+		return validGeneration(instance)
+	}
+	if kind == HostdKind {
+		return validGeneration(instance)
+	}
+	if windowsServiceBaseNameForKind(kind) == "" {
+		return false
+	}
+	if instance == "" {
+		return true
+	}
+	if len(instance) > windowsServiceInstanceMax || instance != strings.TrimSpace(instance) {
+		return false
+	}
+	for _, character := range instance {
+		if character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9' || character == '-' || character == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// stopped: systemd units do not exist on Windows.
+func (SystemdController) stopped(context.Context) bool { return false }
+
+func isWindowsSystemAccount(value string) bool {
+	value = strings.TrimSpace(value)
+	return strings.EqualFold(value, "SYSTEM") || strings.EqualFold(value, "LocalSystem") || strings.EqualFold(value, `NT AUTHORITY\SYSTEM`)
 }
 
 func pollWindowsServiceDeletion(ctx context.Context, timeout, delay time.Duration, probe func() error) error {
@@ -934,149 +776,72 @@ func pollWindowsServiceDeletion(ctx context.Context, timeout, delay time.Duratio
 	}
 }
 
-func exactWindowsPath(left, right string) bool {
-	return filepath.IsAbs(left) && filepath.IsAbs(right) && filepath.Clean(left) == left && filepath.Clean(right) == right && strings.EqualFold(left, right)
+func validateWindowsDirectoryNoReparse(path string) error {
+	if !filepath.IsAbs(path) {
+		return ErrInvalidDefinition
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return ErrInvalidDefinition
+	}
+	attributes, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(path))
+	if err != nil || attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return errors.Join(ErrInvalidDefinition, err)
+	}
+	return nil
 }
 
-func stopWindowsService(ctx context.Context, service *mgr.Service) error {
-	if ctx == nil {
-		return ErrLifecycleInvalid
+func validateWindowsExecutable(path string, allowMissing bool) error {
+	if !filepath.IsAbs(path) || !strings.EqualFold(filepath.Ext(path), ".exe") {
+		return ErrInvalidDefinition
 	}
-	operationCtx, cancel := context.WithTimeout(ctx, windowsServiceOperationTimeout)
-	defer cancel()
-	var refusal error
-	for {
-		status, err := service.Query()
-		if err != nil {
-			return err
-		}
-		if status.State == svc.Stopped {
-			return nil
-		}
-		if status.State != svc.StopPending {
-			// A service mid-transition refuses the stop: it is sent again on the next turn.
-			if _, refusal = service.Control(svc.Stop); refusal != nil && !WindowsStopRefusalIsTransient(refusal) {
-				return refusal
-			}
-		}
-		timer := time.NewTimer(100 * time.Millisecond)
-		select {
-		case <-operationCtx.Done():
-			timer.Stop()
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			// A refusal that outlasts the bound is SCM's real answer, not a transition (GO-4J).
-			return errors.Join(operationCtx.Err(), refusal)
-		case <-timer.C:
-		}
-	}
+	return validateWindowsRegularFileNoReparse(path, allowMissing)
 }
 
-// WindowsStopRefusalIsTransient reports a Stop refusal the stop loops send again on their next turn: a service
-// mid-transition (start pending, controls not yet accepted) answers 1061, or 1052 ERROR_INVALID_SERVICE_CONTROL
-// (GO-4J, main b5d6167920); one that already stopped answers 1062.
-func WindowsStopRefusalIsTransient(err error) bool {
-	return errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) || errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) ||
-		errors.Is(err, windows.ERROR_SERVICE_REQUEST_TIMEOUT) || errors.Is(err, windows.ERROR_INVALID_SERVICE_CONTROL)
+func validateWindowsRegularFileNoReparse(path string, allowMissing bool) error {
+	if !filepath.IsAbs(path) {
+		return ErrInvalidDefinition
+	}
+	if err := validateWindowsAncestorDirectories(path, allowMissing); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return errors.Join(ErrInvalidDefinition, err)
+		}
+		return err
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) && allowMissing {
+		return nil
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return errors.Join(ErrInvalidDefinition, err)
+	}
+	attributes, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(path))
+	if err != nil || attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return errors.Join(ErrInvalidDefinition, err)
+	}
+	return nil
 }
 
-func waitWindowsService(ctx context.Context, service *mgr.Service, want svc.State) error {
-	if ctx == nil {
-		return ErrLifecycleInvalid
-	}
-	operationCtx, cancel := context.WithTimeout(ctx, windowsServiceOperationTimeout)
-	defer cancel()
-	extended := false
-	for {
-		status, err := service.Query()
-		if err != nil {
-			return err
-		}
-		if status.State == want {
-			return nil
-		}
-		timer := time.NewTimer(100 * time.Millisecond)
-		select {
-		case <-operationCtx.Done():
-			timer.Stop()
-			cause := operationCtx.Err()
-			if ctx.Err() != nil {
-				cause = ctx.Err()
-			}
-			if !extended && windowsServiceWaitRetriable(status.State, want, cause) {
-				// A slow starter (AV scan, busy disk) is still making progress: give it one more bounded wait.
-				extended = true
-				cancel()
-				var extendedCancel context.CancelFunc
-				operationCtx, extendedCancel = context.WithTimeout(ctx, windowsServiceOperationTimeout)
-				defer extendedCancel() // runs once: extended guards this branch
-				continue
-			}
-			return windowsServiceWaitError(service.Name, status.State, want, cause)
-		case <-timer.C:
+// windowsRecoveryActions is the SCM restart ladder. hostd exits on purpose to switch modes for `pb service stop` and
+// `pb service start` (a stop and a start within the reset window are two "failures"), so its first two restarts are
+// 1 s instead of 5 s; a crash loop still backs off to 15 s, then a minute.
+func windowsRecoveryActions(name string) []mgr.RecoveryAction {
+	if windowsServiceBaseNameFromName(name) == "PaperboatHostd" {
+		return []mgr.RecoveryAction{
+			{Type: mgr.ServiceRestart, Delay: time.Second},
+			{Type: mgr.ServiceRestart, Delay: time.Second},
+			{Type: mgr.ServiceRestart, Delay: 15 * time.Second},
+			{Type: mgr.ServiceRestart, Delay: time.Minute},
 		}
 	}
-}
-
-// windowsServiceWaitRetriable reports a wait that hit its own deadline while SCM still shows the service moving
-// towards want; a terminal wrong state or a caller cancellation is final.
-func windowsServiceWaitRetriable(have, want svc.State, cause error) bool {
-	if !errors.Is(cause, context.DeadlineExceeded) {
-		return false
+	return []mgr.RecoveryAction{
+		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
+		{Type: mgr.ServiceRestart, Delay: 15 * time.Second},
+		{Type: mgr.ServiceRestart, Delay: time.Minute},
 	}
-	switch have {
-	case svc.StartPending, svc.ContinuePending:
-		return want == svc.Running
-	case svc.StopPending, svc.PausePending:
-		return want == svc.Stopped || want == svc.Paused
-	}
-	return false
-}
-
-// windowsServiceWaitError names the service and the state it is stuck in: a bare deadline told Windows test machine's operator
-// nothing about which of a generation's services never left StartPending.
-func windowsServiceWaitError(name string, have, want svc.State, cause error) error {
-	return fmt.Errorf("Windows service %s is still %s, not %s (check it with: sc.exe queryex %s): %w",
-		name, windowsServiceStateText(have), windowsServiceStateText(want), name, cause)
-}
-
-func windowsServiceStateText(state svc.State) string {
-	switch state {
-	case svc.Stopped:
-		return "stopped"
-	case svc.StartPending:
-		return "start pending"
-	case svc.StopPending:
-		return "stop pending"
-	case svc.Running:
-		return "running"
-	case svc.ContinuePending:
-		return "continue pending"
-	case svc.PausePending:
-		return "pause pending"
-	case svc.Paused:
-		return "paused"
-	}
-	return fmt.Sprintf("in state %d", state)
-}
-
-var (
-	_ Controller                = WindowsController{}
-	_ NativeLifecycleController = WindowsController{}
-)
-
-func (d windowsServiceDefinition) String() string {
-	return fmt.Sprintf("%s (%s)", d.Name, d.Executable)
-}
-
-func windowsServiceExecutableOwned(layout Layout, path string) bool {
-	if exactWindowsPath(path, layout.Binary) {
-		return true
-	}
-	relative, err := filepath.Rel(filepath.Join(layout.ReleasesRoot, "versions"), path)
-	parts := strings.Split(relative, string(filepath.Separator))
-	return err == nil && len(parts) == 2 && parts[0] != "." && parts[0] != ".." && len(parts[0]) <= 128 && !strings.ContainsAny(parts[0], `:*?"<>|`+"\x00\r\n") && strings.EqualFold(parts[1], "pb.exe")
 }
 
 func windowsServiceArgumentsMatch(name string, arguments []string) bool {
@@ -1104,5 +869,199 @@ func windowsServiceArgumentsMatch(name string, arguments []string) bool {
 	return true
 }
 
-// stopped: systemd units do not exist on Windows.
-func (SystemdController) stopped(context.Context) bool { return false }
+func windowsServiceBaseNameForKind(kind string) string {
+	switch kind {
+	case CarrierKind:
+		return "PaperboatCarrier"
+	case HostdKind:
+		return "PaperboatHostd"
+	case UpdaterKind:
+		return WindowsUpdaterName
+	case HostKind:
+		return "PaperboatHost"
+	case ConfigKind:
+		return "PaperboatRuntimeConfig"
+	case DaemonKind:
+		return WindowsLocalDaemonName
+	case WorkerKind:
+		return "PaperboatRuntime"
+	default:
+		return ""
+	}
+}
+
+// windowsServiceBaseNameFromName accepts the fixed production names and the
+// same names with one bounded instance suffix. It deliberately does not
+// accept arbitrary SCM names, even when they happen to live under the
+// Paperboat declaration directory.
+func windowsServiceBaseNameFromName(name string) string {
+	for _, base := range []string{
+		"PaperboatCarrier", "PaperboatHostd", "PaperboatUpdated", "PaperboatHost",
+		"PaperboatRuntimeConfig", "PaperboatLocalDaemon", "PaperboatRuntime",
+	} {
+		if strings.EqualFold(name, base) {
+			if base == "PaperboatCarrier" {
+				return ""
+			}
+			return base
+		}
+		prefix := base + "-"
+		if len(name) > len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
+			instance := name[len(prefix):]
+			if safeWindowsServiceKind(windowsServiceKindForBaseName(base), instance) {
+				return base
+			}
+		}
+	}
+	return ""
+}
+
+func windowsServiceConfigurationTrustedForTransition(config mgr.Config, definition windowsServiceDefinition) bool {
+	if !isWindowsSystemAccount(config.ServiceStartName) || !windowsServiceUsesSID(definition.Name) || config.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
+		return false
+	}
+	arguments, err := windows.DecomposeCommandLine(config.BinaryPathName)
+	if err != nil || len(arguments) < 2 || !windowsServiceArgumentsMatch(definition.Name, arguments[1:]) {
+		return false
+	}
+	layout, err := DefaultLayout("windows")
+	if err != nil || !windowsServiceExecutableOwned(layout, filepath.Clean(arguments[0])) {
+		return false
+	}
+	wantArgument := windowsServiceRoleArgument(definition.Name)
+	return wantArgument != "" && arguments[2] == wantArgument
+}
+
+func windowsServiceExecutableOwned(layout Layout, path string) bool {
+	if exactWindowsPath(path, layout.Binary) {
+		return true
+	}
+	relative, err := filepath.Rel(filepath.Join(layout.ReleasesRoot, "versions"), path)
+	parts := strings.Split(relative, string(filepath.Separator))
+	return err == nil && len(parts) == 2 && parts[0] != "." && parts[0] != ".." && len(parts[0]) <= 128 && !strings.ContainsAny(parts[0], `:*?"<>|`+"\x00\r\n") && strings.EqualFold(parts[1], "pb.exe")
+}
+
+func windowsServiceRoleArgument(name string) string {
+	base := windowsServiceBaseNameFromName(name)
+	return map[string]string{
+		"PaperboatCarrier":       "__runtime-carrier",
+		"PaperboatHostd":         "__runtime-hostd",
+		WindowsUpdaterName:       "__runtime-updated",
+		WindowsLocalDaemonName:   "__runtime-local-daemon",
+		"PaperboatHost":          "__runtime-host-service",
+		"PaperboatRuntimeConfig": "__runtime-config",
+	}[base]
+}
+
+// windowsServiceWaitError names the service and the state it is stuck in: a bare deadline told Windows test machine's operator
+// nothing about which of a generation's services never left StartPending.
+func windowsServiceWaitError(name string, have, want svc.State, cause error) error {
+	return fmt.Errorf("Windows service %s is still %s, not %s (check it with: sc.exe queryex %s): %w",
+		name, windowsServiceStateText(have), windowsServiceStateText(want), name, cause)
+}
+
+// windowsServiceWaitRetriable reports a wait that hit its own deadline while SCM still shows the service moving
+// towards want; a terminal wrong state or a caller cancellation is final.
+func windowsServiceWaitRetriable(have, want svc.State, cause error) bool {
+	if !errors.Is(cause, context.DeadlineExceeded) {
+		return false
+	}
+	switch have {
+	case svc.StartPending, svc.ContinuePending:
+		return want == svc.Running
+	case svc.StopPending, svc.PausePending:
+		return want == svc.Stopped || want == svc.Paused
+	}
+	return false
+}
+
+func validateWindowsAncestorDirectories(path string, allowMissingTail bool) error {
+	if !filepath.IsAbs(path) {
+		return ErrInvalidDefinition
+	}
+	current := filepath.Dir(filepath.Clean(path))
+	for {
+		err := validateWindowsDirectoryNoReparse(current)
+		if errors.Is(err, os.ErrNotExist) && allowMissingTail {
+			parent := filepath.Dir(current)
+			if parent == current {
+				return nil
+			}
+			current = parent
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return nil
+		}
+		current = parent
+	}
+}
+
+func exactWindowsPath(left, right string) bool {
+	return filepath.IsAbs(left) && filepath.IsAbs(right) && filepath.Clean(left) == left && filepath.Clean(right) == right && strings.EqualFold(left, right)
+}
+
+func windowsServiceInstanceFromName(name string) string {
+	if _, valid := windowsCarrierNameGeneration(name); valid {
+		return ""
+	}
+	if _, valid := windowsHostdNameGeneration(name); valid {
+		return ""
+	}
+	base := windowsServiceBaseNameFromName(name)
+	if base == "" || len(name) <= len(base)+1 || name[len(base)] != '-' {
+		return ""
+	}
+	return name[len(base)+1:]
+}
+
+func windowsServiceKindForBaseName(base string) string {
+	switch base {
+	case "PaperboatCarrier":
+		return CarrierKind
+	case "PaperboatHostd":
+		return HostdKind
+	case "PaperboatUpdated":
+		return UpdaterKind
+	case "PaperboatHost":
+		return HostKind
+	case "PaperboatRuntimeConfig":
+		return ConfigKind
+	case "PaperboatLocalDaemon":
+		return DaemonKind
+	default:
+		return WorkerKind
+	}
+}
+
+func windowsServiceStateText(state svc.State) string {
+	switch state {
+	case svc.Stopped:
+		return "stopped"
+	case svc.StartPending:
+		return "start pending"
+	case svc.StopPending:
+		return "stop pending"
+	case svc.Running:
+		return "running"
+	case svc.ContinuePending:
+		return "continue pending"
+	case svc.PausePending:
+		return "pause pending"
+	case svc.Paused:
+		return "paused"
+	}
+	return fmt.Sprintf("in state %d", state)
+}
+
+func windowsServiceName(kind, instance string) string {
+	base := windowsServiceBaseNameForKind(kind)
+	if base == "" || instance == "" {
+		return base
+	}
+	return base + "-" + instance
+}

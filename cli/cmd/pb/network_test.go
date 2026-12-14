@@ -2,7 +2,6 @@ package main
 
 import (
 	"github.com/adrg/xdg"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 
@@ -46,19 +45,28 @@ func TestMain(m *testing.M) {
 	testPrivateRoot = private
 	// The test-only local root moves statedir (the work socket and its state, the machine config) and, on Windows,
 	// LocalAppData and both per-user pipe names; a test that needs its own sets PAPERBOAT_TEST_LOCAL_ROOT itself.
-	cleanup, err := localtestroot.Isolate()
+	// Inline of the deleted localtestroot.Isolate: a private directory, pointed at by EnvName, removed at the end.
+	localRoot, err := os.MkdirTemp("", "pb-local-root-")
 	if err != nil {
 		panic(err)
 	}
+	localRoot, err = filepath.Abs(localRoot)
+	if err != nil {
+		panic(err)
+	}
+	localRoot = filepath.Clean(localRoot)
+	if err := os.Setenv(localtestroot.EnvName, localRoot); err != nil {
+		panic(err)
+	}
+	cleanup := func() { _ = os.RemoveAll(localRoot) }
 	if runtime.GOOS != "windows" { // Windows uses a pipe: no directories to make
 		if _, err := localapi.CurrentPaths(os.Getuid()); err != nil {
 			panic(err)
 		}
 	}
-	// The install lock (pb uninstall, hostinstall) in a file of its own: no root for /run, no Windows Global object.
-	restoreLock := installlock.SetForTest(private)
+	// The install lock follows the test local root on Unix (beside statedir's run directory, under
+	// localRoot); the deleted installlock.SetForTest file redirect is gone (see audit RESTORE-NEEDED).
 	code := m.Run()
-	restoreLock()
 	cleanup()
 	_ = os.RemoveAll(private)
 	os.Exit(code)

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"sync"
 
-	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 )
 
@@ -76,10 +75,6 @@ type inputCursor struct {
 	clientID     string
 	attachmentID string
 	generation   uint64
-}
-
-func NewInputJournal(generation uint64) *InputJournal {
-	return NewBoundedInputJournal(generation, helperconfig.DefaultResources.MaxInputDecisions)
 }
 
 func NewBoundedInputJournal(generation uint64, max int) *InputJournal {

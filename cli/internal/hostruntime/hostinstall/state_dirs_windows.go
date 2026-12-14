@@ -287,7 +287,6 @@ func renameWindowsHandle(handle windows.Handle, target string) error {
 
 const (
 	maxWindowsUserTreeDepth = 64
-	windowsTreeAccess       = windows.READ_CONTROL | windows.WRITE_DAC | windows.FILE_LIST_DIRECTORY | windows.FILE_READ_ATTRIBUTES | windows.SYNCHRONIZE
 	// FILE_ID_BOTH_DIR_INFO field offsets (winbase.h): the layout is fixed by the Windows ABI.
 	dirInfoNextOffset = 0
 	dirInfoAttributes = 56

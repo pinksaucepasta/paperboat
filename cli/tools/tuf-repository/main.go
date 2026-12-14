@@ -252,10 +252,6 @@ func validateSigners(repo, trustedRootPath string) error {
 	return nil
 }
 
-func publish(repo, version, artifacts string, qualificationEvidencePaths map[string]string, rolloutRevision uint64, severity string, supervisorMaintenance bool) error {
-	return publishWithPolicy(repo, version, artifacts, qualificationEvidencePaths, rolloutRevision, severity, supervisorMaintenance, false, "", "")
-}
-
 func publishWithPolicy(repo, version, artifacts string, qualificationEvidencePaths map[string]string, rolloutRevision uint64, severity string, supervisorMaintenance, windowsAuthenticodeSigned bool, manifestPath, planPath string) error {
 	repo, err := validateRepository(repo, true)
 	if err != nil {

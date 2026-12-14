@@ -72,33 +72,33 @@ func TestResolveUsernamePrecedence(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := ResolveUsername(test.requested, test.openSSH, test.registered, test.local, test.hasRegistered)
+			got, err := ResolveUsernameForPlatform(test.requested, test.openSSH, test.registered, test.local, test.hasRegistered, "")
 			if err != nil || got != test.want {
-				t.Fatalf("ResolveUsername() = %q, %v; want %q", got, err, test.want)
+				t.Fatalf("ResolveUsernameForPlatform() = %q, %v; want %q", got, err, test.want)
 			}
 		})
 	}
 }
 
 func TestResolveUsernameRejectsConflictAndUnsafeValues(t *testing.T) {
-	if _, err := ResolveUsername("root", "deploy", "", "", false); !errors.Is(err, ErrSSHUsernameConflict) {
+	if _, err := ResolveUsernameForPlatform("root", "deploy", "", "", false, ""); !errors.Is(err, ErrSSHUsernameConflict) {
 		t.Fatalf("conflict error = %v", err)
 	}
-	if _, err := ResolveUsername("", "", "", "local", true); !errors.Is(err, ErrSSHUsernameMissing) {
+	if _, err := ResolveUsernameForPlatform("", "", "", "local", true, ""); !errors.Is(err, ErrSSHUsernameMissing) {
 		t.Fatalf("registered-user absence error = %v", err)
 	}
 	// Another OS user than the one who set pb up is not refused: they sign in with their own credentials.
-	if got, err := ResolveUsername("bob", "", "deploy", "local", true); err != nil || got != "bob" {
+	if got, err := ResolveUsernameForPlatform("bob", "", "deploy", "local", true, ""); err != nil || got != "bob" {
 		t.Fatalf("another user = %q, %v", got, err)
 	}
 	for _, value := range []string{"-oProxyCommand=x", "user@host", "bad;user", "bad\"user", "bad\nuser", ""} {
-		_, err := ResolveUsername(value, "", "", "", false)
+		_, err := ResolveUsernameForPlatform(value, "", "", "", false, "")
 		if value == "" {
 			if !errors.Is(err, ErrSSHUsernameMissing) {
-				t.Fatalf("ResolveUsername(%q) error = %v", value, err)
+				t.Fatalf("ResolveUsernameForPlatform(%q) error = %v", value, err)
 			}
 		} else if !errors.Is(err, ErrSSHUsernameInvalid) {
-			t.Fatalf("ResolveUsername(%q) error = %v", value, err)
+			t.Fatalf("ResolveUsernameForPlatform(%q) error = %v", value, err)
 		}
 	}
 }

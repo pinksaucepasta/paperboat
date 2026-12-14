@@ -47,13 +47,6 @@ func (m Manifest) Clone() Manifest {
 	}
 }
 
-func DefaultManifestLimits() ManifestLimits {
-	return ManifestLimits{
-		MaxBytes: DefaultManifestMaxBytes, MaxLines: DefaultManifestMaxLines,
-		MaxPatternBytes: DefaultManifestMaxPatternBytes,
-	}
-}
-
 func (m Manifest) Manages(name string, isDir bool) bool {
 	name = path.Clean(strings.ReplaceAll(name, "\\", "/"))
 	if name == "." || !safeManifestPath(name) || manifestHardExcluded(name) {
@@ -108,24 +101,6 @@ func safeManifestPath(name string) bool {
 	}
 	first := strings.Split(name, "/")[0]
 	return len(first) < 2 || first[1] != ':'
-}
-
-func safeIgnorePattern(pattern string) bool {
-	if strings.ContainsRune(pattern, 0) || strings.Contains(pattern, "\\") || strings.HasPrefix(pattern, "//") {
-		return false
-	}
-	for _, component := range strings.Split(pattern, "/") {
-		if component == ".." {
-			return false
-		}
-		if component == "**" {
-			continue
-		}
-		if _, err := path.Match(component, component); err != nil {
-			return false
-		}
-	}
-	return true
 }
 
 func manifestHardExcluded(name string) bool {

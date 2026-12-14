@@ -266,11 +266,6 @@ type RuntimeDiagnostics struct {
 	ObservedAt          *time.Time `json:"observed_at,omitempty"`
 }
 
-type UserMachinePage struct {
-	Items      []UserMachine `json:"items"`
-	Pagination Pagination    `json:"pagination"`
-}
-
 // Me fetches the authenticated user, validating the reused credential.
 func (c *Client) Me(ctx context.Context) (Me, error) {
 	var out Me

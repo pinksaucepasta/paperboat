@@ -16,7 +16,7 @@ func TestWindowsEnrollmentCustodyProbeCauseAndRecovery(t *testing.T) {
 		name  string
 		check func(string, os.FileInfo, int64) (bool, error)
 	}{
-		{"configuration", checkEnrollmentConfigFile}, {"identity", checkIdentityFile},
+		{"identity", checkIdentityFile},
 	}
 	for _, item := range checks {
 		t.Run(item.name, func(t *testing.T) {
@@ -44,12 +44,6 @@ func TestWindowsEnrollmentCustodyProbeCauseAndRecovery(t *testing.T) {
 			matches, err := item.check(path, info, 1024)
 			if matches || !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 				t.Fatal("disappeared object probe lost native cause")
-			}
-			if item.name == "configuration" && secureEnrollmentConfigFile(path, info, 1024) {
-				t.Fatal("configuration boolean did not fail closed")
-			}
-			if item.name == "identity" && secureIdentityFile(path, info, 1024) {
-				t.Fatal("identity boolean did not fail closed")
 			}
 			if matches, err := item.check(path+"\x00", info, 1024); matches || !errors.Is(err, syscall.EINVAL) {
 				t.Fatal("invalid native path lost encoding cause")
@@ -83,7 +77,7 @@ func TestWindowsEnrollmentCustodyPreservesSingleLinkAndReparsePolicy(t *testing.
 	if err != nil {
 		t.Fatal("stat fixture failed")
 	}
-	for _, check := range []func(string, os.FileInfo, int64) (bool, error){checkEnrollmentConfigFile, checkIdentityFile} {
+	for _, check := range []func(string, os.FileInfo, int64) (bool, error){checkIdentityFile} {
 		if matches, err := check(path, info, 1024); err != nil || matches {
 			t.Fatal("hardlink custody policy changed")
 		}
@@ -99,7 +93,7 @@ func TestWindowsEnrollmentCustodyPreservesSingleLinkAndReparsePolicy(t *testing.
 	if err != nil {
 		t.Fatal("stat reparse failed")
 	}
-	for _, check := range []func(string, os.FileInfo, int64) (bool, error){checkEnrollmentConfigFile, checkIdentityFile} {
+	for _, check := range []func(string, os.FileInfo, int64) (bool, error){checkIdentityFile} {
 		if matches, err := check(symlink, linkInfo, 1024); err != nil || matches {
 			t.Fatal("reparse custody policy changed")
 		}

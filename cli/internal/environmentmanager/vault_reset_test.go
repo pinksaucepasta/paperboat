@@ -56,7 +56,7 @@ func TestPersonalResetWorksOnALockedVault(t *testing.T) {
 	v, base, store := newVaultScopesFixture(t)
 	control := &resetControl{personalRotationControl: &personalRotationControl{vaultScopesControl: base, stages: map[string]api.VaultPersonalScopeStage{}, epoch: 1, records: map[string]api.VaultRecordsResult{}}}
 	v.Client = control
-	if err := v.MutateScope(ctx, "personal", v.AccountID, "", func(values map[string][]byte) error { values["LOST"] = []byte("gone-after-reset"); return nil }); err != nil {
+	if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "LOST", []byte("gone-after-reset")); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.LockPasswordVault(v.Issuer, v.AccountID); err != nil {

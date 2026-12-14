@@ -6,13 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 func TestTunnelRouteSelectorsResolveNamesToCanonicalIDs(t *testing.T) {
@@ -31,7 +33,7 @@ func TestTunnelRouteSelectorsResolveNamesToCanonicalIDs(t *testing.T) {
 				if input.RouteID != route.ID {
 					t.Fatalf("route id=%q", input.RouteID)
 				}
-				domain := api.TunnelDomain{Schema: api.TunnelV1Schema, Kind: "domain_binding", ID: "domain_1", AccountID: "account_1", TunnelID: "tun_1", RouteID: route.ID, Hostname: "app.example.test", MatchType: "exact", State: "waiting_dns", DNS: api.TunnelDomainDNS{Target: "edge.example.test"}, Certificate: api.TunnelDomainCertificate{State: "not_requested"}, Generation: 1, ETag: `"domain:domain_1:1"`}
+				domain := api.TunnelDomain{Schema: api.TunnelV1Schema, Kind: "domain_binding", ID: "domain_1", AccountID: "account_1", TunnelID: "tun_1", RouteID: route.ID, Hostname: "app.example.test", MatchType: "exact", State: "waiting_dns", DNS: tunnelv1.DomainDNS{Target: "edge.example.test"}, Certificate: tunnelv1.DomainCertificate{State: "not_requested"}, Generation: 1, ETag: `"domain:domain_1:1"`}
 				_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelDomainMutation{Domain: domain, Operation: validCommandOperation("domain_binding", domain.ID), Changed: true}})
 			default:
 				t.Fatalf("request=%s %s", r.Method, r.URL.Path)

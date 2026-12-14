@@ -2,7 +2,6 @@
 package recoverykey
 
 import (
-	"crypto/subtle"
 	"encoding/base32"
 	"errors"
 	"strings"
@@ -32,31 +31,6 @@ func Encode(seed []byte) (string, error) {
 	encoded := strings.ToLower(encoding.EncodeToString(payload))
 	clear(payload)
 	return Prefix + encoded, nil
-}
-
-// Decode validates a canonical recovery key and returns an independent seed.
-// The caller must clear the returned seed after importing it into credential storage.
-func Decode(value string) ([]byte, error) {
-	if !strings.HasPrefix(value, Prefix) || strings.TrimSpace(value) != value {
-		return nil, ErrInvalid
-	}
-	encoded := strings.TrimPrefix(value, Prefix)
-	if encoded == "" || encoded != strings.ToLower(encoded) {
-		return nil, ErrInvalid
-	}
-	payload, err := encoding.DecodeString(strings.ToUpper(encoded))
-	if err != nil || len(payload) != SeedSize+checksumSize || strings.ToLower(encoding.EncodeToString(payload)) != encoded {
-		clear(payload)
-		return nil, ErrInvalid
-	}
-	want := recoveryChecksum(payload[:SeedSize])
-	if subtle.ConstantTimeCompare(payload[SeedSize:], want[:]) != 1 {
-		clear(payload)
-		return nil, ErrInvalid
-	}
-	seed := append([]byte(nil), payload[:SeedSize]...)
-	clear(payload)
-	return seed, nil
 }
 
 func recoveryChecksum(seed []byte) [checksumSize]byte {

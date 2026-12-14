@@ -3,8 +3,6 @@ package daemoncmd
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"io"
 	"net"
 	"net/netip"
@@ -14,6 +12,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
@@ -472,14 +473,6 @@ func (c *Coordinator) replaceClaimsLocked(ctx context.Context, nameClient guarde
 			diagnosticlog.TryWarn("local machine address claims were not updated; the guard keeps them", "error", err)
 		}
 	}
-}
-
-func (c *Coordinator) withdrawGuardedLocked() {
-	ctx := c.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	c.resetNameGenerationLocked(ctx)
 }
 
 func (c *Coordinator) resetNameGenerationLocked(ctx context.Context) {

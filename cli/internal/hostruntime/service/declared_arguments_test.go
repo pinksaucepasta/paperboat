@@ -5,10 +5,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"howett.net/plist"
 )
 
-// What the renderers write is what DeclaredArguments reads back, including characters systemd and launchd treat
-// specially.
+// DeclaredArguments reads back the arguments a definition carries, including characters systemd and launchd
+// treat specially. The renderers that used to write these definitions are gone, so the bodies below are the
+// formats production definitions use, written out directly.
 func TestDeclaredArgumentsReadBackWhatTheRenderersWrote(t *testing.T) {
 	executable := filepath.Join(t.TempDir(), "pb")
 	if err := os.WriteFile(executable, []byte("binary"), 0o755); err != nil {
@@ -16,10 +19,19 @@ func TestDeclaredArgumentsReadBackWhatTheRenderersWrote(t *testing.T) {
 	}
 	arguments := []string{"daemon", "--config", "/home/a b/50%/\"q\"/$HOME/c.json", "--server", "https://api.example.test"}
 	for _, platform := range []string{"darwin", "linux"} {
-		config := Config{Platform: platform, Kind: DaemonKind, ConfigRoot: t.TempDir(), Executable: executable, User: "u", Group: "g", Arguments: arguments, Environment: map[string]string{"HOME": "/home/u"}}
-		body, err := (&Installer{config: config}).render()
-		if err != nil {
-			t.Fatal(platform, err)
+		var body []byte
+		switch platform {
+		case "linux":
+			// systemd double-quotes each word and doubles % and $ (see systemdWords).
+			body = []byte("[Service]\nExecStart=\"" + executable + "\" \"daemon\" \"--config\" \"/home/a b/50%%/\\\"q\\\"/$$HOME/c.json\" \"--server\" \"https://api.example.test\"\n")
+		case "darwin":
+			encoded, err := plist.Marshal(struct {
+				Arguments []string `plist:"ProgramArguments"`
+			}{Arguments: append([]string{executable}, arguments...)}, plist.XMLFormat)
+			if err != nil {
+				t.Fatal(platform, err)
+			}
+			body = encoded
 		}
 		path := filepath.Join(t.TempDir(), "definition")
 		if err := os.WriteFile(path, body, 0o600); err != nil {

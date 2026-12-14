@@ -19,17 +19,13 @@ import (
 
 const (
 	ModeAuto = "auto"
-	ModeOn   = "on"
 	ModeOff  = "off"
 
 	FullscreenHide = "hide"
-	FullscreenShow = "show"
-
-	ThemeTerminal = "terminal"
-	ThemeDark     = "dark"
-	ThemeLight    = "light"
-	ThemeMono     = "mono"
-	minimumWidth  = 20
+	ThemeTerminal  = "terminal"
+	ThemeLight     = "light"
+	ThemeMono      = "mono"
+	minimumWidth   = 20
 )
 
 // Layout controls which widgets appear in each status-bar region.

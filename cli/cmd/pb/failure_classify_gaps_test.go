@@ -15,7 +15,7 @@ import (
 func TestAMissingDaemonServiceIsNotReported(t *testing.T) {
 	windows := fmt.Errorf("%w: %w", localdaemon.ErrServiceNotInstalled, syscall.Errno(1060))
 	for name, err := range map[string]error{"unix": daemonStopped(localdaemon.ErrServiceNotInstalled), "windows": daemonStopped(windows)} {
-		if unexpectedCLIError(err) {
+		if classifyCommandFailure(err).kind == commandUnexpected {
 			t.Errorf("%s: a missing daemon service is reported as unexpected", name)
 		}
 	}
@@ -24,7 +24,7 @@ func TestAMissingDaemonServiceIsNotReported(t *testing.T) {
 		"errno alone":       errors.Join(syscall.Errno(1060), errors.New("bug")),
 		"errno unexplained": fmt.Errorf("query service: %w", syscall.Errno(1060)),
 	} {
-		if !unexpectedCLIError(err) {
+		if classifyCommandFailure(err).kind != commandUnexpected {
 			t.Errorf("%s: a genuine failure is no longer reported", name)
 		}
 	}
@@ -38,10 +38,10 @@ func TestASudoRefusalFromInstallIsNotCaptured(t *testing.T) {
 	if failure.kind != commandRejected || capturesSetupFailure(failure.kind, "install", failure.owner) {
 		t.Fatalf("kind = %v, captured as setup failure = %v", failure.kind, capturesSetupFailure(failure.kind, "install", failure.owner))
 	}
-	if !unexpectedCLIError(errors.Join(refused, errors.New("bug"))) {
+	if classifyCommandFailure(errors.Join(refused, errors.New("bug"))).kind != commandUnexpected {
 		t.Fatal("a failure beside the refusal is no longer reported")
 	}
-	if !unexpectedCLIError(hostruntimecmd.StillFinishingFailure("installing failed", &exec.ExitError{})) {
+	if classifyCommandFailure(hostruntimecmd.StillFinishingFailure("installing failed", &exec.ExitError{})).kind != commandUnexpected {
 		t.Fatal("a failed install step is no longer reported")
 	}
 }

@@ -101,24 +101,6 @@ func uintValue(value any, allowZero bool) (uint64, error) {
 	return result, nil
 }
 
-func nullableText(value any) (*string, error) {
-	if value == nil {
-		return nil, nil
-	}
-	v, err := text(value)
-	if err != nil {
-		return nil, err
-	}
-	return &v, nil
-}
-
-func nullableBytes(value any) ([]byte, error) {
-	if value == nil {
-		return nil, nil
-	}
-	return bytesValue(value, -1)
-}
-
 func requireDomain(items []any, domain string, version uint64) error {
 	got, err := text(items[0])
 	if err != nil || got != domain {
@@ -130,7 +112,5 @@ func requireDomain(items []any, domain string, version uint64) error {
 	}
 	return nil
 }
-
-func cloneBytes(value []byte) []byte { return append([]byte(nil), value...) }
 
 var ErrInvalid = errors.New("invalid environment E2EE document")

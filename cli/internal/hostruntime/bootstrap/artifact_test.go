@@ -106,10 +106,9 @@ func newTestTUFRepositoryForMetadataVersion(t *testing.T, body []byte, version s
 		ManifestSHA256: manifest, DeploymentPlanSHA256: planDigest, DeploymentPlan: &plan,
 	}
 	if platform == "windows" {
-		compatibility := windowsopenssh.CompatibilityMetadata()
-		index.OpenSSHPackageID = compatibility.PackageID
-		index.OpenSSHApprovedVersion = compatibility.ApprovedVersion
-		index.TestedWindowsBuilds = compatibility.TestedWindowsBuilds
+		index.OpenSSHPackageID = windowsopenssh.PackageID
+		index.OpenSSHApprovedVersion = windowsopenssh.ApprovedVersion
+		index.TestedWindowsBuilds = []string{"26100"}
 		// This is synthetic signed verifier input, not release qualification evidence.
 		index.Stability, index.NativeTested = "stable", true
 	}
@@ -323,8 +322,50 @@ func (r testTUFRepository) server(t *testing.T) *httptest.Server {
 	return server
 }
 
-func descriptor(repositoryURL, version string) ArtifactTarget {
-	return ArtifactTarget{Schema: ArtifactTargetSchemaV1, Kind: ArtifactKindPB, Version: version, Platform: runtime.GOOS, Architecture: runtime.GOARCH, RepositoryURL: repositoryURL, TargetPath: releaseindex.AssetName(runtime.GOOS, runtime.GOARCH)}
+func (r testTUFRepository) releaseIndex(t *testing.T) releaseindex.Index {
+	t.Helper()
+	for path, body := range r.files {
+		if !strings.HasSuffix(path, ".targets.json") {
+			continue
+		}
+		var document struct {
+			Signed struct {
+				Targets map[string]struct {
+					Custom *json.RawMessage `json:"custom"`
+				} `json:"targets"`
+			} `json:"signed"`
+		}
+		if json.Unmarshal(body, &document) != nil {
+			continue
+		}
+		info, ok := document.Signed.Targets[releaseindex.AssetName(runtime.GOOS, runtime.GOARCH)]
+		if !ok || info.Custom == nil {
+			continue
+		}
+		custom, ok := decodeTUFAssetCustom(*info.Custom)
+		if ok {
+			return custom.ReleaseIndex
+		}
+	}
+	t.Fatal("test repository has no signed release index")
+	return releaseindex.Index{}
+}
+
+func fetchVerifiedTestComponent(t *testing.T, ctx context.Context, repository testTUFRepository, repositoryURL, stateDirectory string, client *http.Client, root []byte) (string, error) {
+	t.Helper()
+	index := repository.releaseIndex(t)
+	return fetchVerifiedReleaseComponentWithRoot(ctx, repositoryURL, stateDirectory, index, "pb", client, time.Now().UTC(), root, runtime.GOOS, runtime.GOARCH)
+}
+
+func checkArtifactFileMode(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("artifact file info=%v err=%v", info, err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+		t.Fatalf("artifact file mode=%v, want 0700", info.Mode().Perm())
+	}
 }
 
 func TestFetchVerifiedArtifactThroughTUF(t *testing.T) {
@@ -332,7 +373,7 @@ func TestFetchVerifiedArtifactThroughTUF(t *testing.T) {
 	repository := newTestTUFRepository(t, body, "2026.08.07.1", time.Now().UTC().Add(time.Hour))
 	server := repository.server(t)
 	defer server.Close()
-	path, err := fetchVerifiedArtifact(context.Background(), descriptor(server.URL, "2026.08.07.1"), filepath.Join(t.TempDir(), "tuf"), server.Client(), repository.root, runtime.GOOS, runtime.GOARCH)
+	path, err := fetchVerifiedTestComponent(t, context.Background(), repository, server.URL, filepath.Join(t.TempDir(), "tuf"), server.Client(), repository.root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,9 +381,7 @@ func TestFetchVerifiedArtifactThroughTUF(t *testing.T) {
 	if err != nil || string(got) != string(body) {
 		t.Fatalf("artifact=%q err=%v", got, err)
 	}
-	if err := secureArtifactFile(path); err != nil {
-		t.Fatalf("artifact security error=%v", err)
-	}
+	checkArtifactFileMode(t, path)
 }
 
 func TestFetchVerifiedArtifactRetriesTransientMetadataAndAssetConnections(t *testing.T) {
@@ -369,7 +408,7 @@ func TestFetchVerifiedArtifactRetriesTransientMetadataAndAssetConnections(t *tes
 		}
 		return base.RoundTrip(request)
 	})
-	path, err := fetchVerifiedArtifact(context.Background(), descriptor(server.URL, "2026.08.28.1"), filepath.Join(t.TempDir(), "tuf"), client, repository.root, runtime.GOOS, runtime.GOARCH)
+	path, err := fetchVerifiedTestComponent(t, context.Background(), repository, server.URL, filepath.Join(t.TempDir(), "tuf"), client, repository.root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +426,7 @@ func TestFetchVerifiedArtifactRejectsTargetMismatch(t *testing.T) {
 	}
 	server := repository.server(t)
 	defer server.Close()
-	if _, err := fetchVerifiedArtifact(context.Background(), descriptor(server.URL, "2026.08.07.1"), filepath.Join(t.TempDir(), "tuf"), server.Client(), repository.root, runtime.GOOS, runtime.GOARCH); err == nil {
+	if _, err := fetchVerifiedTestComponent(t, context.Background(), repository, server.URL, filepath.Join(t.TempDir(), "tuf"), server.Client(), repository.root); err == nil {
 		t.Fatal("tampered target was accepted")
 	}
 }
@@ -396,26 +435,17 @@ func TestFetchVerifiedArtifactRejectsExpiredTimestampAndWrongVersion(t *testing.
 	repository := newTestTUFRepository(t, []byte("pb"), "2026.08.07.1", time.Now().UTC().Add(-time.Minute))
 	server := repository.server(t)
 	defer server.Close()
-	if _, err := fetchVerifiedArtifact(context.Background(), descriptor(server.URL, "2026.08.07.1"), filepath.Join(t.TempDir(), "expired-tuf"), server.Client(), repository.root, runtime.GOOS, runtime.GOARCH); err == nil {
+	if _, err := fetchVerifiedTestComponent(t, context.Background(), repository, server.URL, filepath.Join(t.TempDir(), "expired-tuf"), server.Client(), repository.root); err == nil {
 		t.Fatal("expired timestamp was accepted")
 	}
 	repository = newTestTUFRepository(t, []byte("pb"), "2026.08.07.1", time.Now().UTC().Add(time.Hour))
 	server = repository.server(t)
 	defer server.Close()
-	if _, err := fetchVerifiedArtifact(context.Background(), descriptor(server.URL, "2026.08.08.1"), filepath.Join(t.TempDir(), "wrong-version-tuf"), server.Client(), repository.root, runtime.GOOS, runtime.GOARCH); !errors.Is(err, ErrArtifactMismatch) {
+	wrongVersion := repository.releaseIndex(t)
+	wrongVersion.Version = "2026.08.08.1"
+	wrongVersion.ReleaseID = "rel_2026.08.08.1"
+	if _, err := fetchVerifiedReleaseComponentWithRoot(context.Background(), server.URL, filepath.Join(t.TempDir(), "wrong-version-tuf"), wrongVersion, "pb", server.Client(), time.Now().UTC(), repository.root, runtime.GOOS, runtime.GOARCH); !errors.Is(err, ErrArtifactMismatch) {
 		t.Fatalf("wrong version error=%v", err)
-	}
-}
-
-func TestVerifyArtifactTargetRejectsWrongPlatformAndOrigin(t *testing.T) {
-	target := descriptor("https://updates.example.test/paperboat", "2026.08.07.1")
-	target.Platform = "unsupported"
-	if err := VerifyArtifactTarget(target); !errors.Is(err, ErrArtifactTarget) {
-		t.Fatalf("platform err=%v", err)
-	}
-	target = descriptor("http://updates.example.test/paperboat", "2026.08.07")
-	if err := VerifyArtifactTarget(target); !errors.Is(err, ErrArtifactTarget) {
-		t.Fatalf("origin err=%v", err)
 	}
 }
 

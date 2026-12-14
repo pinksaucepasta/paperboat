@@ -10,6 +10,22 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 )
 
+// sealPasswordVaultForTest replicates the deleted
+// environmente2ee.SealPasswordVault wrapper with the live
+// ParseVaultKeys/NewVaultProtection/SealProtectedVault APIs.
+func sealPasswordVaultForTest(ctx context.Context, head environmente2ee.VaultHead, previous environmente2ee.DocumentID, password, payload []byte) ([]byte, environmente2ee.VaultHead, error) {
+	keys, err := environmente2ee.ParseVaultKeys(payload)
+	if err != nil {
+		return nil, environmente2ee.VaultHead{}, err
+	}
+	defer keys.Clear()
+	p, err := environmente2ee.NewVaultProtection(ctx, head, password, nil, keys.WriterSeed)
+	if err != nil {
+		return nil, environmente2ee.VaultHead{}, err
+	}
+	return environmente2ee.SealProtectedVault(ctx, head, previous, p, payload)
+}
+
 type environmentSecureMemoryStore struct {
 	values map[string]string
 }
@@ -56,7 +72,7 @@ func passwordVaultTestEnvelope(t *testing.T, issuer, accountID string, generatio
 		t.Fatal(err)
 	}
 	defer clear(payload)
-	raw, head, err := environmente2ee.SealPasswordVault(context.Background(), environmente2ee.VaultHead{
+	raw, head, err := sealPasswordVaultForTest(context.Background(), environmente2ee.VaultHead{
 		Issuer: issuer, AccountID: accountID, Generation: generation,
 	}, previous, []byte("test-password"), payload)
 	if err != nil {

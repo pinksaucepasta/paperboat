@@ -59,10 +59,10 @@ func TestTerminalStreamIDsCannotCrossConnections(t *testing.T) {
 	first := boundTerminalState(7)
 	second := boundTerminalState(9)
 	message, _ := protocol.EncodeTerminalInput(protocol.TerminalInputFrame{StreamID: 7, Sequence: 1, Data: []byte("x")}, nil)
-	if err := server.handleTerminalData(context.Background(), message, first); err != nil {
+	if err := server.handleTerminalDataWithWriter(context.Background(), message, first, nil); err != nil {
 		t.Fatal(err)
 	}
-	requireInvalidTerminalFrame(t, server.handleTerminalData(context.Background(), message, second))
+	requireInvalidTerminalFrame(t, server.handleTerminalDataWithWriter(context.Background(), message, second, nil))
 	if handler.inputs != 1 {
 		t.Fatalf("input calls=%d", handler.inputs)
 	}
@@ -78,12 +78,12 @@ func TestLateFramesForClosedTerminalStreamDoNotKillCarrier(t *testing.T) {
 	ack, _ := protocol.EncodeTerminalACK(protocol.TerminalACKFrame{StreamID: 7, NextSequence: 1}, nil)
 	resize, _ := protocol.EncodeTerminalResize(protocol.TerminalResizeFrame{StreamID: 7, Columns: 80, Rows: 24, Sequence: 1}, nil)
 	for _, frame := range [][]byte{input, ack, resize} {
-		if err := server.handleTerminalData(context.Background(), frame, state); err != nil {
+		if err := server.handleTerminalDataWithWriter(context.Background(), frame, state, nil); err != nil {
 			t.Fatalf("late frame error=%v", err)
 		}
 	}
 	unknown, _ := protocol.EncodeTerminalInput(protocol.TerminalInputFrame{StreamID: 8, Sequence: 1, Data: []byte("unknown")}, nil)
-	requireInvalidTerminalFrame(t, server.handleTerminalData(context.Background(), unknown, state))
+	requireInvalidTerminalFrame(t, server.handleTerminalDataWithWriter(context.Background(), unknown, state, nil))
 	if handler.inputs != 0 || handler.acks != 0 || handler.resizes != 0 {
 		t.Fatalf("handler calls: input=%d ack=%d resize=%d", handler.inputs, handler.acks, handler.resizes)
 	}
@@ -95,20 +95,20 @@ func TestTerminalInputAndResizeSequencesMustBeContiguous(t *testing.T) {
 	state := boundTerminalState(7)
 
 	input, _ := protocol.EncodeTerminalInput(protocol.TerminalInputFrame{StreamID: 7, Sequence: 1, Data: []byte("x")}, nil)
-	if err := server.handleTerminalData(context.Background(), input, state); err != nil {
+	if err := server.handleTerminalDataWithWriter(context.Background(), input, state, nil); err != nil {
 		t.Fatal(err)
 	}
-	requireInvalidTerminalFrame(t, server.handleTerminalData(context.Background(), input, state))
+	requireInvalidTerminalFrame(t, server.handleTerminalDataWithWriter(context.Background(), input, state, nil))
 	gap, _ := protocol.EncodeTerminalInput(protocol.TerminalInputFrame{StreamID: 7, Sequence: 3, Data: []byte("x")}, nil)
-	requireInvalidTerminalFrame(t, server.handleTerminalData(context.Background(), gap, state))
+	requireInvalidTerminalFrame(t, server.handleTerminalDataWithWriter(context.Background(), gap, state, nil))
 
 	resize, _ := protocol.EncodeTerminalResize(protocol.TerminalResizeFrame{StreamID: 7, Columns: 120, Rows: 40, Sequence: 1}, nil)
-	if err := server.handleTerminalData(context.Background(), resize, state); err != nil {
+	if err := server.handleTerminalDataWithWriter(context.Background(), resize, state, nil); err != nil {
 		t.Fatal(err)
 	}
-	requireInvalidTerminalFrame(t, server.handleTerminalData(context.Background(), resize, state))
+	requireInvalidTerminalFrame(t, server.handleTerminalDataWithWriter(context.Background(), resize, state, nil))
 	resizeGap, _ := protocol.EncodeTerminalResize(protocol.TerminalResizeFrame{StreamID: 7, Columns: 80, Rows: 24, Sequence: 3}, nil)
-	requireInvalidTerminalFrame(t, server.handleTerminalData(context.Background(), resizeGap, state))
+	requireInvalidTerminalFrame(t, server.handleTerminalDataWithWriter(context.Background(), resizeGap, state, nil))
 
 	if handler.inputs != 1 || handler.resizes != 1 {
 		t.Fatalf("input calls=%d resize calls=%d", handler.inputs, handler.resizes)
@@ -122,14 +122,14 @@ func TestTerminalActivityFrameReachesTheHandler(t *testing.T) {
 	state := boundTerminalState(7)
 	frame, _ := protocol.EncodeTerminalActivity(protocol.TerminalActivityFrame{StreamID: 7}, nil)
 	for range 2 {
-		if err := server.handleTerminalData(context.Background(), frame, state); err != nil {
+		if err := server.handleTerminalDataWithWriter(context.Background(), frame, state, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if handler.activities != 2 {
 		t.Fatalf("activity calls=%d, want 2", handler.activities)
 	}
-	requireInvalidTerminalFrame(t, server.handleTerminalData(context.Background(), append(frame, 0), state))
+	requireInvalidTerminalFrame(t, server.handleTerminalDataWithWriter(context.Background(), append(frame, 0), state, nil))
 }
 
 func TestRevokedTerminalBindingRejectsDataFrames(t *testing.T) {
@@ -145,7 +145,7 @@ func TestRevokedTerminalBindingRejectsDataFrames(t *testing.T) {
 	resize, _ := protocol.EncodeTerminalResize(protocol.TerminalResizeFrame{StreamID: 7, Columns: 80, Rows: 24, Sequence: 1}, nil)
 	for _, frame := range [][]byte{input, ack, resize} {
 		var protocolErr *protocol.Error
-		err := server.handleTerminalData(context.Background(), frame, state)
+		err := server.handleTerminalDataWithWriter(context.Background(), frame, state, nil)
 		if !errors.As(err, &protocolErr) || protocolErr.Code != protocol.CredentialExpired {
 			t.Fatalf("error=%v, want credential expired", err)
 		}

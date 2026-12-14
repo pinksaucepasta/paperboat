@@ -226,20 +226,8 @@ func readLocalPeerFrame(reader io.Reader) (byte, []byte, error) {
 	return header[0], payload, nil
 }
 
-// ServeLocalPeerConn projects the terminal connection contract over one
-// authenticated local Unix stream. The remote carrier remains daemon-owned.
-func ServeLocalPeerConn(ctx context.Context, local net.Conn, remote Conn) error {
-	return serveLocalPeerConn(ctx, local, remote, false, nil)
-}
-
 func ServeLocalPeerTerminalConn(ctx context.Context, local net.Conn, remote Conn, cursor *LocalPeerCursorBridge) error {
 	return serveLocalPeerConn(ctx, local, remote, false, cursor)
-}
-
-// ServeLocalPeerDebugConn includes one negotiated metadata frame before the
-// terminal byte stream. Normal terminal and exec streams remain unchanged.
-func ServeLocalPeerDebugConn(ctx context.Context, local net.Conn, remote Conn) error {
-	return serveLocalPeerConn(ctx, local, remote, true, nil)
 }
 
 func ServeLocalPeerDebugTerminalConn(ctx context.Context, local net.Conn, remote Conn, cursor *LocalPeerCursorBridge) error {

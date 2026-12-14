@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // On Linux and macOS a fresh pb install could not tell "no server anywhere" and went on to the install lock
@@ -29,7 +29,7 @@ func TestInheritedInstallServerOnAFreshComputer(t *testing.T) {
 	// The machine's config is statedir's (root ignores PAPERBOAT_CONFIG: statedir.UserOverride), so the test gives
 	// statedir its own base and runs the same as root or as a login user.
 	t.Setenv(config.EnvConfigPath, "")
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	if server, known := InheritedInstallServer(); !known || server != "" {
 		t.Fatalf("fresh computer: server %q known %t; want a definite none", server, known)
 	}

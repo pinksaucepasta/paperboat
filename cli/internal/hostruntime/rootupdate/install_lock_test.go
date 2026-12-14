@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // Main 15fc66e584 TestExplicitUpdateWaitsForAnotherInstallsRootStep and TestSuppliedUpdateCommitSaysWhatItWaitsForAndIsBounded
@@ -22,7 +22,7 @@ import (
 // on to ErrNoRestart while the lock is held), or lockInstall without installLockWait (the first call never returns).
 func TestAnUpdateWaitsForAnInstallAndIsBounded(t *testing.T) {
 	root := t.TempDir()
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
+	t.Setenv(localtestroot.EnvName, filepath.Clean(root))
 	release, err := installlock.Try() // TestMain's file
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func TestAnUpdateWaitsForAnInstallAndIsBounded(t *testing.T) {
 // Mutation that fails it: rollback without installlock.Try (it goes on to restore pb.previous over the binary).
 func TestARollbackDuringAnInstallChangesNothingAndDoesNotWait(t *testing.T) {
 	root := t.TempDir()
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
+	t.Setenv(localtestroot.EnvName, filepath.Clean(root))
 	binary := filepath.Join(root, "pb")
 	if err := os.WriteFile(binary, []byte("installed by pb install"), 0o755); err != nil {
 		t.Fatal(err)

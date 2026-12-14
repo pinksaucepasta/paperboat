@@ -25,7 +25,7 @@ func TestDoctorNamesAFailingDaemonStepUntilItRecovers(t *testing.T) {
 			t.Fatal(err)
 		}
 		var output bytes.Buffer
-		writeDoctorReport(&output, report)
+		renderDoctorReport(&output, report, doctorRenderOptions{})
 		return report, output.String()
 	}
 	failing := []localapi.HealthItem{

@@ -10,13 +10,13 @@ import (
 
 	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // With no sessions owner of this build running (it crashed, or paperboatd has not started it yet), the host child
 // starts one itself (pb daemon __sessions, detached) and says so when that fails, naming the repair (GO-4E).
 func TestMissingSessionsOwnerIsStartedByTheHostChild(t *testing.T) {
-	restore := statedir.SetBaseForTest(t.TempDir(), t.TempDir())
-	defer restore()
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	startFailed := errors.New("start refused")
 	calls := 0
 	old := StartSessionsOwner

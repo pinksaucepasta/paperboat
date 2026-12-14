@@ -30,7 +30,7 @@ func daemonStopped(after error) error {
 // GO-Z, GO-3G: a daemon that is not running is not a crash report; any other failure beside it still is.
 func TestAMissingDaemonSocketIsNotReported(t *testing.T) {
 	for name, err := range map[string]error{"request": daemonDial(syscall.ENOENT), "status": daemonStopped(context.DeadlineExceeded)} {
-		if unexpectedCLIError(err) {
+		if classifyCommandFailure(err).kind == commandUnexpected {
 			t.Fatalf("%s: a missing daemon socket is reported as unexpected", name)
 		}
 		if message := userFacingError(err); name == "request" && message != localServiceUnavailableMessage {
@@ -44,7 +44,7 @@ func TestAMissingDaemonSocketIsNotReported(t *testing.T) {
 		"missing sibling":  errors.Join(daemonDial(syscall.ENOENT), &os.PathError{Op: "open", Path: "x", Err: syscall.ENOENT}),
 		"sentinel and bug": errors.Join(localapi.ErrTransportUnavailable, errors.New("bug")),
 	} {
-		if !unexpectedCLIError(err) {
+		if classifyCommandFailure(err).kind != commandUnexpected {
 			t.Fatalf("%s: a genuine failure is no longer reported", name)
 		}
 	}
@@ -62,7 +62,7 @@ func TestARefusedFileIsNotReported(t *testing.T) {
 			t.Fatalf("%v: message = %q", errno, userFacingError(err))
 		}
 	}
-	if err := (preferenceLoadFailure{cause: &os.PathError{Op: "read", Path: "preferences.json", Err: syscall.EIO}}); !unexpectedCLIError(err) {
+	if err := (preferenceLoadFailure{cause: &os.PathError{Op: "read", Path: "preferences.json", Err: syscall.EIO}}); classifyCommandFailure(err).kind != commandUnexpected {
 		t.Fatal("an I/O error is no longer reported")
 	}
 }
@@ -96,7 +96,7 @@ func TestACutTransferIsNotReported(t *testing.T) {
 		"bare end of stream": transferCut(io.EOF),
 		"with another fault": transferCut(errors.Join(io.ErrUnexpectedEOF, errors.New("bug"))),
 	} {
-		if !unexpectedCLIError(err) {
+		if classifyCommandFailure(err).kind != commandUnexpected {
 			t.Fatalf("%s: no longer reported", name)
 		}
 	}
@@ -107,7 +107,7 @@ func TestADaemonExitStatusIsNotReportedAgain(t *testing.T) {
 	if kind := classifyCommandFailure(daemoncmd.ExitCodeError{}).kind; kind != commandNativeExit {
 		t.Fatalf("kind = %v, want commandNativeExit", kind)
 	}
-	if err := errors.Join(daemoncmd.ExitCodeError{}, errors.New("bug")); !unexpectedCLIError(err) {
+	if err := errors.Join(daemoncmd.ExitCodeError{}, errors.New("bug")); classifyCommandFailure(err).kind != commandUnexpected {
 		t.Fatal("a fault beside the exit status is no longer reported")
 	}
 }
@@ -127,7 +127,7 @@ func TestACommandOnAnUnaddedComputerIsNotReported(t *testing.T) {
 		"unreadable registration": commandPreparationFailure{step: prepareMachineRegistration, cause: cause},
 		"not added and a fault":   errors.Join(err, errors.New("bug")),
 	} {
-		if !unexpectedCLIError(other) {
+		if classifyCommandFailure(other).kind != commandUnexpected {
 			t.Fatalf("%s: no longer reported", name)
 		}
 	}

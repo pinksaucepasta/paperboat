@@ -5,15 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelcreatejournal"
 	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelcreatejournal"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 func TestResolveTunnelRouteAndDomainAreAmbiguitySafeAndBounded(t *testing.T) {
@@ -120,7 +122,7 @@ func validCommandRoute(id, name string) api.TunnelRoute {
 }
 
 func validCommandDomain(id, hostname string) api.TunnelDomain {
-	return api.TunnelDomain{Schema: api.TunnelV1Schema, Kind: "domain_binding", ID: id, AccountID: "account_1", TunnelID: "tun_1", RouteID: "route_1", Hostname: hostname, MatchType: "exact", State: "ready", DNS: api.TunnelDomainDNS{Target: "edge.example.test"}, Certificate: api.TunnelDomainCertificate{State: "ready"}, Generation: 1, ETag: `"domain:` + id + `:1"`}
+	return api.TunnelDomain{Schema: api.TunnelV1Schema, Kind: "domain_binding", ID: id, AccountID: "account_1", TunnelID: "tun_1", RouteID: "route_1", Hostname: hostname, MatchType: "exact", State: "ready", DNS: tunnelv1.DomainDNS{Target: "edge.example.test"}, Certificate: tunnelv1.DomainCertificate{State: "ready"}, Generation: 1, ETag: `"domain:` + id + `:1"`}
 }
 
 func TestTunnelNameSelectorResolvesToDurableID(t *testing.T) {

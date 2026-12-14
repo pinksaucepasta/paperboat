@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
-	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"io"
 	"log/slog"
 	"net"
@@ -14,6 +12,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
@@ -83,7 +84,7 @@ func testNativeDispatchAcceptedStream(t *testing.T, consumer string) {
 	defer handler.Close(ctx)
 	worker := httptest.NewServer(handler)
 	defer worker.Close()
-	client, err := NewNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
+	client, err := newTestNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +146,7 @@ func testNativeDispatchAcceptedStream(t *testing.T, consumer string) {
 	if !errors.Is(staleErr, hostdproto.ErrFenced) {
 		t.Fatalf("stale=%v", staleErr)
 	}
-	wrong, err := NewNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("b", 43), DialTimeout: time.Second})
+	wrong, err := newTestNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("b", 43), DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +174,7 @@ func TestNativeDispatchClosesStreamWhenNativeAdmissionIsLost(t *testing.T) {
 	defer handler.Close(ctx)
 	worker := httptest.NewServer(handler)
 	defer worker.Close()
-	client, _ := NewNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
+	client, _ := newTestNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
 	header, _ := streamauth.New("operation", "config_compare", "stream", "allowed", time.Now().Add(time.Minute), 1<<20)
 	conn, err := client.Open(ctx, header)
 	if err != nil {
@@ -233,7 +234,7 @@ func TestNativeDispatchKeepsAdmissionDuringWorkerMaintenance(t *testing.T) {
 	defer handler.Close(ctx)
 	worker := httptest.NewServer(handler)
 	defer worker.Close()
-	client, err := NewNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
+	client, err := newTestNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +242,7 @@ func TestNativeDispatchKeepsAdmissionDuringWorkerMaintenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = controller.PrepareMaintenance(ctx, false, nil); err != nil {
+	if _, err = controller.PrepareMaintenanceWithDrain(ctx, false, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err = client.Authorize(ctx, h)
@@ -254,7 +255,7 @@ func TestNativeDispatchKeepsAdmissionDuringWorkerMaintenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The owner can enter maintenance after authorization but before the stream opens.
-	if _, err = controller.PrepareMaintenance(ctx, false, nil); err != nil {
+	if _, err = controller.PrepareMaintenanceWithDrain(ctx, false, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	type result struct {
@@ -321,7 +322,7 @@ func TestNativeDispatchResumeStreamCarriesTheCarrierProvenPeer(t *testing.T) {
 	defer handler.Close(ctx)
 	worker := httptest.NewServer(handler)
 	defer worker.Close()
-	client, err := NewNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
+	client, err := newTestNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +376,7 @@ func TestNativeDispatchReplayOutlivesItsTicketDeadline(t *testing.T) {
 	defer handler.Close(ctx)
 	worker := httptest.NewServer(handler)
 	defer worker.Close()
-	client, _ := NewNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
+	client, _ := newTestNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
 	deadline := time.Now().Add(2 * time.Second)
 	for _, consumer := range []string{"recording", "config_compare"} {
 		header, _ := streamauth.New("operation-"+consumer, consumer, "stream-"+consumer, "allowed", deadline, 1<<20)
@@ -429,7 +430,7 @@ func TestNativeDispatchCarriesAnOfflineSessionsPeerToTheWorker(t *testing.T) {
 	defer handler.Close(ctx)
 	worker := httptest.NewServer(handler)
 	defer worker.Close()
-	client, err := NewNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
+	client, err := newTestNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +478,7 @@ func TestNativeDispatchRefusesWhatMayNotStartOffline(t *testing.T) {
 			t.Fatal(err)
 		}
 		worker := httptest.NewServer(handler)
-		client, err := NewNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
+		client, err := newTestNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -537,7 +538,7 @@ func TestNativeDispatchRefusesAnExpiredHeader(t *testing.T) {
 	}
 	worker := httptest.NewServer(handler)
 	defer func() { worker.Close(); _ = handler.Close(ctx) }()
-	client, err := NewNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
+	client, err := newTestNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

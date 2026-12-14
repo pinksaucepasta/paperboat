@@ -27,7 +27,7 @@ func publishTestRelease(t *testing.T, repository, version string) {
 		}
 		evidence[architecture] = path
 	}
-	if err := publish(repository, version, artifacts, evidence, 1, "routine", false); err != nil {
+	if err := publishWithPolicy(repository, version, artifacts, evidence, 1, "routine", false, false, "", ""); err != nil {
 		t.Fatal(err)
 	}
 }

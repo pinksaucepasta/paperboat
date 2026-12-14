@@ -68,33 +68,3 @@ func NewClientServedBy(socketPath, ownerSID string, timeout time.Duration) (*Cli
 		return pipeauth.DialServedBy(dialCtx, socketPath, ownerSID)
 	}), nil
 }
-
-// ReadSystemOwnerSnapshot is the privileged updater's read-only readiness
-// probe. The owner comes from its protected installation configuration.
-func ReadSystemOwnerSnapshot(ctx context.Context, socketPath, ownerSID string, timeout time.Duration) (Snapshot, error) {
-	if ctx == nil || !validPipePath(socketPath) || timeout <= 0 || timeout > time.Minute {
-		return Snapshot{}, ErrInvalidConfig
-	}
-	client := newClientWithDial(socketPath, timeout, func(callCtx context.Context) (net.Conn, error) {
-		dialCtx, cancel := context.WithTimeout(callCtx, timeout)
-		defer cancel()
-		return pipeauth.DialSystemOwner(dialCtx, socketPath, ownerSID)
-	})
-	defer client.http.CloseIdleConnections()
-	return client.Snapshot(ctx)
-}
-
-// ReadSystemOwnerConnections is the privileged updater's read-only count of the SSH streams and access forwards the
-// enrolled user's daemon carries now (the same answer the CLI's update guard reads).
-func ReadSystemOwnerConnections(ctx context.Context, socketPath, ownerSID string, timeout time.Duration) (OpenConnections, error) {
-	if ctx == nil || !validPipePath(socketPath) || timeout <= 0 || timeout > time.Minute {
-		return OpenConnections{}, ErrInvalidConfig
-	}
-	client := newClientWithDial(socketPath, timeout, func(callCtx context.Context) (net.Conn, error) {
-		dialCtx, cancel := context.WithTimeout(callCtx, timeout)
-		defer cancel()
-		return pipeauth.DialSystemOwner(dialCtx, socketPath, ownerSID)
-	})
-	defer client.http.CloseIdleConnections()
-	return client.OpenConnections(ctx)
-}

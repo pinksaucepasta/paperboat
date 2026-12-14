@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // dialWork reaches the listener at statedir.WorkSocket(): with nothing bound
@@ -23,7 +24,7 @@ func TestCovRootUpADialWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(dir, "state"), filepath.Join(dir, "run")))
+	t.Setenv(localtestroot.EnvName, filepath.Clean(dir))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	conn, err := dialWork(ctx, "")

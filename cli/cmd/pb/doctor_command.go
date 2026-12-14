@@ -1103,21 +1103,6 @@ func configSyncState(ctx context.Context) string {
 	return "installed_inactive"
 }
 
-// launchdConfigState is the config service's state from `launchctl print`: launchd prints any loaded job, so a job
-// the owner disabled (`launchctl disable`) or one that exited is installed but inactive, as systemctl is-active says
-// on Linux. Doctor called both active, hiding that configuration changes never applied.
-func launchdConfigState(printed string, disabled bool) string {
-	if disabled {
-		return "installed_inactive"
-	}
-	for _, line := range strings.Split(printed, "\n") {
-		if strings.TrimSpace(line) == "state = running" {
-			return "active"
-		}
-	}
-	return "installed_inactive"
-}
-
 func inspectLocalRuntimeHealth(parent context.Context, report *localDoctorReport, stateRoot string) {
 	ctx, cancel := context.WithTimeout(parent, 4*time.Second)
 	defer cancel()

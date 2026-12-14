@@ -4,17 +4,16 @@ package installlock
 
 import (
 	"errors"
-	"path/filepath"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // The machine lock is a Global object per state root (elevated: cli/tools/win-test-exec/elevated_tests.txt): held
 // while its handle is open, refused to a second taker, free again once closed.
 // Mutation that fails it: tryMachine treating ERROR_ALREADY_EXISTS as taken.
 func TestTheMachineLockIsAGlobalObject(t *testing.T) {
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(t.TempDir(), "state"), filepath.Join(t.TempDir(), "run")))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	release, err := Try()
 	if err != nil {
 		t.Fatal(err)

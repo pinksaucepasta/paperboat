@@ -18,6 +18,7 @@ import (
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
@@ -29,7 +30,7 @@ func machineEnvTestEnv(t *testing.T) systemenv.Env {
 	old := envHookSystemEnv
 	envHookSystemEnv = func() systemenv.Env { return env }
 	t.Cleanup(func() { envHookSystemEnv = old })
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
+	t.Setenv(localtestroot.EnvName, root)
 	return env
 }
 

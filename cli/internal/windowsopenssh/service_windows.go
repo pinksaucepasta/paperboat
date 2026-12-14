@@ -22,13 +22,6 @@ var paperboatServiceRecovery = []mgr.RecoveryAction{
 	{Type: mgr.NoAction, Delay: 0},
 }
 
-// ServiceRecoveryActions returns the exact SCM recovery policy owned by the
-// Paperboat OpenSSH service. Update activation must preserve this policy when
-// it changes only the service executable target.
-func ServiceRecoveryActions() []mgr.RecoveryAction {
-	return append([]mgr.RecoveryAction(nil), paperboatServiceRecovery...)
-}
-
 func InstallService(ctx context.Context, serviceName, serviceExecutable, sshdPath, configPath, ownerSID string) error {
 	if ctx == nil || serviceName == "" || !filepath.IsAbs(serviceExecutable) || !filepath.IsAbs(sshdPath) || !filepath.IsAbs(configPath) {
 		return ErrInvalidConfig

@@ -141,53 +141,6 @@ func TestManagedSSHSessionsAreQueuedForAuditOnlineAndOffline(t *testing.T) {
 	}
 }
 
-// F5-12: the carrier serves real `pb ssh` streams on its own Host, so its sessions reach its persisted backlog.
-func TestCarrierSSHSessionsAreQueuedInTheCarrierBacklog(t *testing.T) {
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	go func() {
-		for {
-			connection, acceptErr := listener.Accept()
-			if acceptErr != nil {
-				return
-			}
-			go func() { defer connection.Close(); _, _ = io.Copy(connection, connection) }()
-		}
-	}()
-	host, err := managedssh.NewHost(managedssh.HostConfig{ProbeTimeout: time.Second, DialTimeout: time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
-	if _, err := auditCarrierSSH(filepath.Join(root, "carrier-0-offline-audit.json"), host); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := host.ReconcileTarget(context.Background(), 5, uint16(listener.Addr().(*net.TCPAddr).Port)); err != nil {
-		t.Fatal(err)
-	}
-	client, server := net.Pipe()
-	done := make(chan struct{})
-	go func() {
-		_, _ = host.Serve(managedssh.WithPeer(context.Background(), managedssh.Peer{AccountID: "acct", EndpointID: "cli_1", OperationID: "op_1"}), 5, server)
-		close(done)
-	}()
-	_, _ = client.Write([]byte("abc"))
-	_, _ = io.ReadFull(client, make([]byte, 3))
-	_ = client.Close()
-	<-done
-	reopened, err := offlineaudit.Open(filepath.Join(root, "carrier-0-offline-audit.json"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	events := reopened.Oldest(10)
-	if len(events) != 2 || events[0].Kind != offlineaudit.KindSSHStarted || events[1].Kind != offlineaudit.KindSSHEnded || events[1].BytesIn != 3 {
-		t.Fatalf("carrier backlog = %+v", events)
-	}
-}
-
 func offlineHost() bool { return false }
 
 // Audit fails closed (F21-11): with the backlog full, a start the signed scopes allow is refused, because its record

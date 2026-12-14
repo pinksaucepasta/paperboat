@@ -1,7 +1,6 @@
 package environmente2ee
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -14,8 +13,6 @@ import (
 )
 
 const (
-	ProtocolVersion        = uint64(1)
-	CryptoProfile          = uint64(1)
 	MaximumContractInteger = uint64(1<<53 - 1)
 	MaximumManagers        = 32
 	MaximumHosts           = 512
@@ -129,13 +126,6 @@ func validateNames(names []string) error {
 	return nil
 }
 
-func KeyIDEd25519(public ed25519.PublicKey) (string, error) {
-	if len(public) != ed25519.PublicKeySize {
-		return "", ErrInvalid
-	}
-	return jwkThumbprint("Ed25519", public, "sigk_"), nil
-}
-
 func KeyIDX25519(public []byte) (string, error) {
 	if len(public) != 32 || allZero(public) {
 		return "", ErrInvalid
@@ -148,25 +138,6 @@ func jwkThumbprint(curve string, public []byte, prefix string) string {
 	canonical := `{"crv":"` + curve + `","kty":"OKP","x":"` + x + `"}`
 	digest := sha256.Sum256([]byte(canonical))
 	return prefix + base64.RawURLEncoding.EncodeToString(digest[:])
-}
-
-func validKeyID(value string) bool {
-	if strings.HasPrefix(value, "aek_") {
-		if len(value) != 4+64 {
-			return false
-		}
-		decoded, err := hex.DecodeString(value[4:])
-		return err == nil && hex.EncodeToString(decoded) == value[4:]
-	}
-	if !strings.HasPrefix(value, "sigk_") && !strings.HasPrefix(value, "envk_") {
-		return false
-	}
-	prefixLen := 5
-	if len(value) != prefixLen+43 {
-		return false
-	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(value[prefixLen:])
-	return err == nil && len(decoded) == sha256.Size && base64.RawURLEncoding.EncodeToString(decoded) == value[prefixLen:]
 }
 
 func allZero(value []byte) bool {

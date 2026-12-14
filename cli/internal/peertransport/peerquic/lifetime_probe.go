@@ -216,10 +216,6 @@ func serveLifetimeProbe(ctx context.Context, stream probeStream) error {
 	return nil
 }
 
-func lifetimeFrame(kind byte, nonce [16]byte) [lifetimeProbeSize]byte {
-	return lifetimeFrameWithIdle(kind, nonce, 0)
-}
-
 func lifetimeFrameWithIdle(kind byte, nonce [16]byte, idle time.Duration) [lifetimeProbeSize]byte {
 	var frame [lifetimeProbeSize]byte
 	copy(frame[:4], lifetimeProbeMagic[:])

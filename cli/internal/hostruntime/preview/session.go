@@ -6,14 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/google/uuid"
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/shared/base64url"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	"github.com/pinksaucepasta/paperboat/shared/reattach"
-	"github.com/pinksaucepasta/paperboat/shared/reporting"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"net"
 	"net/http"
@@ -24,6 +16,15 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/reattach"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
 const (
@@ -1017,10 +1018,6 @@ func leaseGenerationForID(id, etag string) int64 {
 		return 0
 	}
 	return generation
-}
-
-func formatLeaseETag(id string, generation int64) string {
-	return fmt.Sprintf(`"ptv1:%s:%s:%d"`, PreviewLeaseKind, base64.RawURLEncoding.EncodeToString([]byte(id)), generation)
 }
 
 const (

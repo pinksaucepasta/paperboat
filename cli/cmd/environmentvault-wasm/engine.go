@@ -7,8 +7,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 	"sync"
+
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
@@ -83,6 +84,7 @@ type request struct {
 	// stored-names: stored team-inbox requests whose file names this account may read.
 	StoredManifests []storedManifest `json:"stored_manifests"`
 }
+
 type engine struct {
 	mu          sync.Mutex
 	keys        env.VaultKeys

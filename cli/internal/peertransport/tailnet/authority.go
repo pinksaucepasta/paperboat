@@ -36,9 +36,7 @@ import (
 // the server issues under (shared/peernetwork). Engine socket limits (MaxFlows) and the client's own
 // scope request limit (api.MaxAdmittedNetworkScopes) are not configuration bounds.
 const (
-	MaxConfigurationBytes  = peernetwork.MaxConfigurationBytes
-	MaxConfigurationPeers  = peernetwork.MaxEndpoints
-	MaxConfigurationScopes = peernetwork.MaxScopes
+	MaxConfigurationBytes = peernetwork.MaxConfigurationBytes
 )
 
 // IdleRefresh is the average fallback renewal when no machine event announced a change (idleRefreshDelay).

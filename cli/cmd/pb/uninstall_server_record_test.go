@@ -13,7 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/spf13/cobra"
 )
 
@@ -32,7 +32,7 @@ func TestUninstallDisconnectsOwnMachineRecord(t *testing.T) {
 	// Root never takes a state location from the environment (statedir.UserOverride): it reads statedir's own
 	// runtime root, so that is moved into the test's directory too, and the record is saved where pb reads it.
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", filepath.Join(dir, "identity"))
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(dir, "base"), filepath.Join(dir, "run")))
+	t.Setenv(localtestroot.EnvName, dir)
 	stateRoot, err := runtimeStateRoot()
 	if err != nil {
 		t.Fatal(err)

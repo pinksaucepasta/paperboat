@@ -210,7 +210,7 @@ func TestServerIssuedCrossAccountNativeRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	executions, err := execprocess.New(execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"HOME=" + root, "PATH=/usr/bin:/bin", "LANG=C"}, MaximumActive: 3, MaximumOperations: 8, ReplayBytes: 64 << 10})
+	executions, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"HOME=" + root, "PATH=/usr/bin:/bin", "LANG=C"}, MaximumActive: 3, MaximumOperations: 8, ReplayBytes: 64 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}

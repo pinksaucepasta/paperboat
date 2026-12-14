@@ -7,20 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	sharedprotocol "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"regexp"
+
+	sharedprotocol "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 const (
-	Schema        = "paperboat.host-state"
-	SchemaVersion = 1
-	MaxStateBytes = 8 << 20
-
-	maxTunnels        = 1_000
-	maxRoutes         = 20_000
-	maxConnectors     = 10_000
-	maxJournalEntries = 2_000
-	maxSnapshotBytes  = 4 << 20
+	maxSnapshotBytes = 4 << 20
 )
 
 var (

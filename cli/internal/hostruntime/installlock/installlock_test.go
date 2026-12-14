@@ -8,11 +8,12 @@ import (
 )
 
 // One holder at a time: a second Try refuses at once, Wait refuses when its context ends and takes the lock as soon
-// as the holder lets go, and a released lock is free again. The file the tests use (SetForTest) and the machine lock
-// (installlock_unix_test.go, installlock_windows_test.go) share Try and Wait.
+// as the holder lets go, and a released lock is free again. The file lock the test sets directly (testDir) and the
+// machine lock (installlock_unix_test.go, installlock_windows_test.go) share Try and Wait.
 // Mutation that fails it: try reporting a held lock as taken.
 func TestOneHolderAtATime(t *testing.T) {
-	t.Cleanup(SetForTest(t.TempDir()))
+	testDir = t.TempDir()
+	t.Cleanup(func() { testDir = "" })
 	release, err := Try()
 	if err != nil {
 		t.Fatal(err)

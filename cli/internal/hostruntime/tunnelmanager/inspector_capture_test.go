@@ -139,7 +139,7 @@ func TestInspectorCapturePreservesStreaming(t *testing.T) {
 	}
 	// Viewers must not open the inspection API even though forwarding worked.
 	viewer := inspectorTestCredential("route_01")
-	viewer.Action = inspector.ActionView
+	viewer.Action = inspector.Action("view")
 	if _, err := store.List(context.Background(), viewer, "", 10); err != inspector.ErrForbidden {
 		t.Fatalf("viewer list = %v, want forbidden", err)
 	}

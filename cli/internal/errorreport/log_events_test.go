@@ -19,7 +19,7 @@ import (
 
 func TestCLIErrorLogBecomesOneEventWithoutItsText(t *testing.T) {
 	transport := &recordingTransport{}
-	reporter := newReporter("https://public@example.invalid/1", "paperboat-test", transport)
+	reporter := newSignalReporter("https://public@example.invalid/1", "paperboat-test", transport, false, false, 0)
 	reference := supportref.New()
 	bridge := logging.New(reporter.LogSink("paperboatd", reference), logging.Options{})
 	defer bridge.Close()
@@ -57,7 +57,7 @@ func TestCLIErrorLogBecomesOneEventWithoutItsText(t *testing.T) {
 
 func TestCLILogBurstNeverCrowdsOutAnExplicitReport(t *testing.T) {
 	transport := &recordingTransport{}
-	reporter := newReporter("https://public@example.invalid/1", "paperboat-test", transport)
+	reporter := newSignalReporter("https://public@example.invalid/1", "paperboat-test", transport, false, false, 0)
 	sink := reporter.LogSink("paperboatd", supportref.New())
 	for line := 1; line <= 100; line++ {
 		sink.CaptureLog(reporting.LogEvent{At: time.Now(), SourceFile: "main.go", SourceFunction: "main.serve", SourceLine: line})
@@ -79,7 +79,7 @@ func TestCrashLoopingProcessesShareTheLogLimit(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "sentry-flood.json")
 	transport := &recordingTransport{}
 	for process := range 40 {
-		r := newReporter("https://public@example.invalid/1", "paperboat-test", transport)
+		r := newSignalReporter("https://public@example.invalid/1", "paperboat-test", transport, false, false, 0)
 		r.PersistFloodState(state)
 		r.LogSink("paperboatd", "").CaptureLog(reporting.LogEvent{At: time.Now(), SourceFile: "main.go", SourceFunction: "main.serve", SourceLine: process + 1})
 		r.Flush(context.Background())

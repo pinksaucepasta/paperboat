@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
@@ -55,7 +54,7 @@ func TestPrepareWindowsStateDirsLeavesUserFilesAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	lock := filepath.Join(user, "profile"+config.SharedLockDirectorySuffix)
+	lock := filepath.Join(user, "profile"+".lock.d")
 	if err := os.Mkdir(lock, 0o700); err != nil {
 		t.Fatal(err)
 	}

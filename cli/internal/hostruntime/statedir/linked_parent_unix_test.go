@@ -35,7 +35,7 @@ func TestInstallDirectoryReachedThroughALinkIsCheckedWhereItResolves(t *testing.
 		t.Setenv(usermode.Env, "1")
 		record = selfRecord()
 	}
-	t.Cleanup(SetBaseForTest(filepath.Join(top, "var", "lib", "paperboat"), filepath.Join(top, "var", "run", "paperboat")))
+	t.Cleanup(setBaseForTest(filepath.Join(top, "var", "lib", "paperboat"), filepath.Join(top, "var", "run", "paperboat")))
 	if err := Ensure(record); err != nil {
 		t.Fatalf("a state directory below a link refused: %v", err)
 	}

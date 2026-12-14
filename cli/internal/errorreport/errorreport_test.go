@@ -2,6 +2,7 @@ package errorreport
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -9,7 +10,6 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
-	"os"
 )
 
 type recordingTransport struct{ events []*sentry.Event }
@@ -35,7 +35,7 @@ func TestDisabledByDefaultAndIncompleteConfiguration(t *testing.T) {
 
 func TestCaptureIsSanitizedAndRateBounded(t *testing.T) {
 	transport := &recordingTransport{}
-	reporter := newReporter("https://public@example.invalid/1", "paperboat-test", transport)
+	reporter := newSignalReporter("https://public@example.invalid/1", "paperboat-test", transport, false, false, 0)
 	ctx := supportref.WithContext(context.Background(), "support_01234567-89ab-4def-8123-456789abcdef")
 	for i := 0; i < maximumPerMinute+2; i++ {
 		reporter.Capture(ctx, "pb", "unexpected_failure")

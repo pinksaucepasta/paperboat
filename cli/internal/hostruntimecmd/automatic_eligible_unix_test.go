@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
@@ -33,7 +34,7 @@ func (eligibleSnapshotSource) Snapshot(context.Context) (localapi.Snapshot, erro
 // identity, so main's ready/degraded/offline true cases are the one true case here: a ready host
 // child reporting a signed-in machine.
 func TestAutomaticUpdateEligibleOnlyForARunningSignedInMachine(t *testing.T) {
-	t.Cleanup(statedir.SetBaseForTest(shorttemp.Dir(t), shorttemp.Dir(t)))
+	t.Setenv(localtestroot.EnvName, shorttemp.Dir(t))
 	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 
 	"github.com/adrg/xdg"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -31,7 +31,7 @@ func TestUninstallRemovesEverythingTheWritersCreated(t *testing.T) {
 	home := isolatedReplacementNote(t)
 	// Config, credentials and runtime state live below statedir now; keep it inside this home so the walk below
 	// sees everything the writers made.
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(home, "pb-base"), filepath.Join(home, "pb-run")))
+	t.Setenv(localtestroot.EnvName, home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
@@ -49,7 +49,9 @@ func TestUninstallRemovesEverythingTheWritersCreated(t *testing.T) {
 	cfg, err := config.Load(configPath)
 	must(err)
 	must(cfg.Save())
-	must(preferences.Save(filepath.Join(filepath.Dir(configPath), "config.preferences.json"), preferences.Default()))
+	rev, revErr := preferences.Revision(filepath.Join(filepath.Dir(configPath), "config.preferences.json"))
+	must(revErr)
+	must(preferences.SaveIfUnchanged(filepath.Join(filepath.Dir(configPath), "config.preferences.json"), preferences.Default(), rev))
 	must(recipekey.Save(configPath, recipekey.File{TokenID: "t", PrivateKey: []byte("k"), Machine: []byte("m")}))
 	must(bootstrap.SaveReplacement("machine_old", false, time.Now()))
 	credentials, err := config.DefaultCredentialDir()

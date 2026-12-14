@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"io"
 	"net"
 	"net/http"
@@ -17,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
@@ -87,7 +88,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 		t.Fatal(err)
 	}
 	defer sessions.Shutdown(context.Background())
-	executions, err := execprocess.New(execprocess.Config{WorkspaceRoot: root, MaximumActive: 1, MaximumOperations: 2, ReplayBytes: 64 << 10})
+	executions, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: root, MaximumActive: 1, MaximumOperations: 2, ReplayBytes: 64 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 	defer handler.Close(ctx)
 	worker := httptest.NewServer(handler)
 	defer worker.Close()
-	client, err := NewNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
+	client, err := newTestNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +179,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 		t.Fatal("response flush never started")
 	}
 	flushing, flushCancel := context.WithTimeout(ctx, 20*time.Millisecond)
-	_, err = controller.PrepareMaintenance(flushing, false, nil)
+	_, err = controller.PrepareMaintenanceWithDrain(flushing, false, nil, nil)
 	flushCancel()
 	if !errors.Is(err, hostdproto.ErrMaintenanceBusy) {
 		t.Fatalf("native admission ended before final response flush: %v", err)
@@ -189,7 +190,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 	}
 	<-entered
 	idle, idleCancel := context.WithTimeout(ctx, 200*time.Millisecond)
-	_, err = controller.PrepareMaintenance(idle, false, nil)
+	_, err = controller.PrepareMaintenanceWithDrain(idle, false, nil, nil)
 	idleCancel()
 	if err != nil {
 		t.Fatalf("idle HTTP association blocks maintenance: %v", err)
@@ -202,7 +203,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 		t.Fatal(ctx.Err())
 	}
 	interrupted, stop := context.WithTimeout(ctx, 20*time.Millisecond)
-	_, err = controller.PrepareMaintenance(interrupted, false, nil)
+	_, err = controller.PrepareMaintenanceWithDrain(interrupted, false, nil, nil)
 	stop()
 	if !errors.Is(err, hostdproto.ErrMaintenanceBusy) {
 		t.Fatalf("incomplete payload not protected: %v", err)
@@ -213,7 +214,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 	}
 	release()
 	prepared := make(chan error, 1)
-	go func() { _, e := controller.PrepareMaintenance(ctx, false, nil); prepared <- e }()
+	go func() { _, e := controller.PrepareMaintenanceWithDrain(ctx, false, nil, nil); prepared <- e }()
 	select {
 	case e := <-prepared:
 		t.Fatalf("payload admitted early: %v", e)
@@ -246,7 +247,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 	}
 	_ = abandoned.Close()
 	cleanup, cleanupCancel := context.WithTimeout(ctx, time.Second)
-	_, err = controller.PrepareMaintenance(cleanup, false, nil)
+	_, err = controller.PrepareMaintenanceWithDrain(cleanup, false, nil, nil)
 	cleanupCancel()
 	if err != nil {
 		t.Fatalf("abandoned payload retained admission: %v", err)

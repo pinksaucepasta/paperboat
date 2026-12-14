@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -489,7 +490,7 @@ func TestPasswordVaultRemoveDeletesOnlyLocalCustodyAfterTypedConfirmation(t *tes
 	fixture := newCommandVaultFixture(t)
 	password := []byte("local custody password")
 	defer clear(password)
-	if err := fixture.manager.Initialize(context.Background(), password); err != nil {
+	if err := fixture.manager.InitializeWithRecovery(context.Background(), password, nil); err != nil {
 		t.Fatal(err)
 	}
 	remoteBefore := fixture.control.state
@@ -541,7 +542,7 @@ func TestPasswordVaultUnlockRefreshesRecipientsAndKeepsPendingRecovery(t *testin
 	fixture := newCommandVaultFixture(t)
 	password := []byte("refresh master password")
 	defer clear(password)
-	if err := fixture.manager.Initialize(context.Background(), password); err != nil {
+	if err := fixture.manager.InitializeWithRecovery(context.Background(), password, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := fixture.manager.Store.LockPasswordVault(fixture.manager.Issuer, fixture.manager.AccountID); err != nil {
@@ -602,7 +603,7 @@ func TestEnvironmentVariablePrivateTeamPickerWorksWithoutSharedInitialization(t 
 	fixture := newCommandVaultFixture(t)
 	control := &uninitializedPickerTeamControl{commandVaultControl: fixture.control}
 	fixture.manager.Client = control
-	if err := fixture.manager.Initialize(context.Background(), []byte("picker-test-password")); err != nil {
+	if err := fixture.manager.InitializeWithRecovery(context.Background(), []byte("picker-test-password"), nil); err != nil {
 		t.Fatal(err)
 	}
 	fixture.manager.WorkspaceID = "team_1"

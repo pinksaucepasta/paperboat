@@ -24,14 +24,6 @@ const (
 // testDir, set by SetForTest, puts the lock in a file there on every system.
 var testDir string
 
-// SetForTest puts the lock in a file in dir on every system and returns the restore function. Packages whose tests
-// reach the lock call it from TestMain, so none of their tests needs root or, on Windows, an elevated process.
-func SetForTest(dir string) (restore func()) {
-	previous := testDir
-	testDir = dir
-	return func() { testDir = previous }
-}
-
 // Try takes the lock, or returns ErrBusy at once: an install or uninstall refuses, its user reruns it.
 func Try() (release func() error, err error) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -73,4 +65,12 @@ func tryFile(path string) (func() error, error) {
 		return nil, fmt.Errorf("opening the Paperboat install lock: %w", err)
 	}
 	return release, nil
+}
+
+// SetForTest puts the lock in a file in dir on every system and returns the restore function. Packages whose tests
+// reach the lock call it from TestMain, so none of their tests needs root or, on Windows, an elevated process.
+func SetForTest(dir string) (restore func()) {
+	previous := testDir
+	testDir = dir
+	return func() { testDir = previous }
 }

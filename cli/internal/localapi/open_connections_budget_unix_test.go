@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// A slow but alive worker is still counted: the guard's budget (OpenConnectionsTimeout) outlasts the worker query, and a
+// A slow but alive worker is still counted: the guard's budget (a client timeout past the worker query) outlasts it, and a
 // worker that never answers adds zero once its own budget ends.
 func TestOpenConnectionsWaitsForASlowWorker(t *testing.T) {
 	socket := filepath.Join(localAPITestDir(t), "budget.sock")
@@ -34,14 +34,11 @@ func TestOpenConnectionsWaitsForASlowWorker(t *testing.T) {
 	defer cancel()
 	go func() { _ = server.Run(ctx) }()
 	waitForSocket(t, socket)
-	guard, err := NewClient(socket, OpenConnectionsTimeout)
+	guard, err := NewClient(socket, WorkerOpenSSHTimeout+3*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, err := guard.OpenConnections(ctx); err != nil || got.SSH < 2 {
 		t.Fatalf("a slow worker was counted as zero: %+v (err %v)", got, err)
-	}
-	if OpenConnectionsTimeout <= WorkerOpenSSHTimeout {
-		t.Fatal("the guard must outlast the worker query")
 	}
 }

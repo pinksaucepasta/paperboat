@@ -115,7 +115,7 @@ func TestFaultLocalEvidenceSurvivesDisabledExportAndQuota(t *testing.T) {
 		t.Fatal("local fault missing or shared mutable chain")
 	}
 	transport := &recordingTransport{}
-	r := newReporter("https://public@example.invalid/1", "test", transport)
+	r := newSignalReporter("https://public@example.invalid/1", "test", transport, false, false, 0)
 	defer r.Flush(context.Background())
 	ctx := supportref.WithContext(context.Background(), f.SupportReference)
 	for range maximumPerMinute + 2 {
@@ -139,7 +139,7 @@ func TestFaultCancellationIsLocalInfoAndLifecycleCapturesOnce(t *testing.T) {
 	restore := InstallFaultObserver(func(_ context.Context, f Fault) { observed = append(observed, f) })
 	defer restore()
 	transport := &recordingTransport{}
-	r := newReporter("https://public@example.invalid/1", "test", transport)
+	r := newSignalReporter("https://public@example.invalid/1", "test", transport, false, false, 0)
 	defer r.Flush(context.Background())
 	r.CaptureFailure(context.Background(), "pb", "connect", "peer_connect", "transport_failed", context.Canceled)
 	if len(transport.events) != 0 || observed[0].Severity != "info" || observed[0].Outcome != "canceled" {
@@ -196,7 +196,7 @@ func TestFaultLocalEvidenceSurvivesBlockedSentryQueue(t *testing.T) {
 	transport := sentry.NewHTTPTransport()
 	transport.BufferSize = 1
 	transport.Timeout = 100 * time.Millisecond
-	r := newReporter(strings.Replace(server.URL, "http://", "http://public@", 1)+"/1", "test", transport)
+	r := newSignalReporter(strings.Replace(server.URL, "http://", "http://public@", 1)+"/1", "test", transport, false, false, 0)
 	var local atomic.Uint64
 	restore := InstallFaultObserver(func(context.Context, Fault) { local.Add(1) })
 	defer restore()
@@ -409,7 +409,7 @@ func TestCrashLoopingProcessesShareTheFloodLimit(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "sentry-flood.json")
 	transport := &recordingTransport{}
 	for range 25 {
-		r := newReporter("https://public@example.invalid/1", "test", transport)
+		r := newSignalReporter("https://public@example.invalid/1", "test", transport, false, false, 0)
 		r.PersistFloodState(state)
 		r.CaptureFailure(context.Background(), "paperboat-daemon", "daemon", "command", "unexpected_cli_failure", syscall.EIO)
 		r.Flush(context.Background())

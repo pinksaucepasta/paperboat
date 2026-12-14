@@ -9,8 +9,7 @@ import (
 	"runtime"
 )
 
-func Daemon(executable string) (string, error) { return installed(executable) }
-func CLI(executable string) (string, error)    { return installed(executable) }
+func CLI(executable string) (string, error) { return installed(executable) }
 
 // DaemonPathForRemoval resolves the executable path recorded in an existing
 // service definition. The daemon and CLI share this executable.

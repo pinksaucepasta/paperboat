@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 func TestTeardownDiagnosticsDoesNotOpenRemovedStorage(t *testing.T) {
@@ -63,7 +64,7 @@ func TestElevatedStepsWriteNoDiagnosticsUnderRootsHome(t *testing.T) {
 	}
 	// A root process keeps its disk diagnostics in root/ of the installed machine, never in the login user's state.
 	t.Setenv(usermode.Env, "")
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}

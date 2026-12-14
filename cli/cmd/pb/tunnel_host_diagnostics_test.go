@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,12 +14,17 @@ import (
 	"testing"
 	"time"
 
+	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	hosttelemetry "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/telemetry"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 func TestCollectTunnelHostDiagnosticsUsesLoopbackNoProxyAndStrictBounds(t *testing.T) {
@@ -80,7 +83,7 @@ func TestCollectTunnelHostDiagnosticsUsesLoopbackNoProxyAndStrictBounds(t *testi
 	// Root ignores PAPERBOAT_RUNTIME_STATE_ROOT (statedir.UserOverride in previewRuntimeStateRoot), so the test uses
 	// statedir's own runtime directory under a test base: the same for root and a login user.
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", "")
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	stateRoot := statedir.RuntimeDir()
 	if err := os.MkdirAll(stateRoot, 0o700); err != nil {
 		t.Fatal(err)
@@ -178,18 +181,27 @@ func TestTunnelDoctorBundleIncludesTypedHostDiagnosticsAndEvidence(t *testing.T)
 		return tunnelHostDiagnostics{Schema: tunnelHostDiagnosticsSchemaV1, Health: tracker.Snapshot(), Metrics: metrics.Snapshot(), Events: events.Snapshot()}, nil
 	}
 	dimension := api.TunnelHealthDimension{Status: "healthy", Code: "ready"}
-	tunnelHealth := api.TunnelHealth{Schema: api.TunnelV1Schema, Kind: "health", ResourceKind: "tunnel", ResourceID: "tun_1", OverallCode: "ready", Summary: "Tunnel is ready.", RepairAction: "none", Since: time.Unix(1, 0).UTC(), Dimensions: api.TunnelHealthDimensions{Service: dimension, Edge: dimension, Config: dimension, Route: dimension, Origin: dimension, DNS: dimension, Certificate: dimension, Access: dimension, Update: dimension}}
-	_, preview, err := buildTunnelDoctorBundle(deps.context(t.Context()), tunnelHealth, tunnelDoctorBundleDefaultBytes)
+	tunnelHealth := api.TunnelHealth{Schema: api.TunnelV1Schema, Kind: "health", ResourceKind: "tunnel", ResourceID: "tun_1", OverallCode: "ready", Summary: "Tunnel is ready.", RepairAction: "none", Since: time.Unix(1, 0).UTC(), Dimensions: tunnelv1.HealthDimensions{Service: dimension, Edge: dimension, Config: dimension, Route: dimension, Origin: dimension, DNS: dimension, Certificate: dimension, Access: dimension, Update: dimension}}
+	builder, preview, err := buildTunnelDoctorBundle(deps.context(t.Context()), tunnelHealth, tunnelDoctorBundleDefaultBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(preview.Manifest.Items) != 3 {
 		t.Fatalf("items=%#v", preview.Manifest.Items)
 	}
-	if !bytes.Contains(preview.Bytes(), []byte(`"path":"diagnostics/host-runtime.json"`)) {
-		t.Fatalf("host diagnostics item missing: %s", preview.Bytes())
+	// Preview.Bytes is deleted; read the written bundle back through the live Builder.Write.
+	bundlePath := filepath.Join(t.TempDir(), "bundle.json")
+	if _, err := builder.Write(deps.context(t.Context()), preview, bundlePath); err != nil {
+		t.Fatal(err)
 	}
-	if bytes.Contains(preview.Bytes(), []byte(`"code":"configuration_generation","status":"unavailable"`)) || bytes.Contains(preview.Bytes(), []byte(`"code":"transport_fallback","status":"unavailable"`)) {
-		t.Fatalf("typed evidence remained unavailable: %s", preview.Bytes())
+	body, err := os.ReadFile(bundlePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(body, []byte(`"path":"diagnostics/host-runtime.json"`)) {
+		t.Fatalf("host diagnostics item missing: %s", body)
+	}
+	if bytes.Contains(body, []byte(`"code":"configuration_generation","status":"unavailable"`)) || bytes.Contains(body, []byte(`"code":"transport_fallback","status":"unavailable"`)) {
+		t.Fatalf("typed evidence remained unavailable: %s", body)
 	}
 }

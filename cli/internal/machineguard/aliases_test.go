@@ -46,7 +46,7 @@ func TestBrowserAliasesRequireOwnedHTTPSGatewayAndCanonicalShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	aliases[name] = "gateway.example.com"
-	if g.aliases[owner][name] != splitdns.BrowserGatewayHostname || !g.leaseServesName(owner, g.leases["gateway"], name) || g.leaseServesName(other, g.leases["gateway"], name) {
+	if g.aliases[owner][name] != splitdns.BrowserGatewayHostname || g.aliases[other][name] != "" {
 		t.Fatal("alias ownership or copy semantics changed")
 	}
 	if saved, err := os.ReadFile(filepath.Join(g.cfg.StateDir, "reservations.json")); err != nil {
@@ -139,7 +139,7 @@ func TestMachineProxyPatternRequiresOwnedNumericRouteAndWithdraws(t *testing.T) 
 	}
 	for _, app := range []string{"first", "second", "third"} {
 		name := app + "." + base
-		if !g.leaseServesName(owner, gateway, name) || !g.certificateRequestAuthorizedDomain(owner, "owner", name, "homelab", testBrowserDomain) {
+		if !g.certificateRequestAuthorizedDomain(owner, "owner", name, "homelab", testBrowserDomain) {
 			t.Fatalf("app denied: %s", name)
 		}
 	}
@@ -167,14 +167,14 @@ func TestMachineProxyPatternRequiresOwnedNumericRouteAndWithdraws(t *testing.T) 
 		t.Fatal("per-app reservations")
 	}
 	for _, name := range []string{"bob." + base, "81." + base, "080." + base, "65536." + base, "foo.bar." + base, "first.other." + testBrowserDomain} {
-		if g.leaseServesName(owner, gateway, name) || g.certificateRequestAuthorizedDomain(owner, "owner", name, "homelab", testBrowserDomain) {
+		if g.certificateRequestAuthorizedDomain(owner, "owner", name, "homelab", testBrowserDomain) {
 			t.Fatalf("invalid fallback: %s", name)
 		}
 	}
 	if err := g.replaceAliases(t.Context(), owner, "owner", nil); err != nil {
 		t.Fatal(err)
 	}
-	if g.leaseServesName(owner, gateway, "third."+base) || g.certificateRequestAuthorizedDomain(owner, "owner", "third."+base, "homelab", testBrowserDomain) {
+	if g.certificateRequestAuthorizedDomain(owner, "owner", "third."+base, "homelab", testBrowserDomain) {
 		t.Fatal("withdrawal retained authorization")
 	}
 	if _, err := g.certificate(t.Context(), owner, "owner", "third."+base); err == nil {

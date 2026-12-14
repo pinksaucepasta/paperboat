@@ -21,7 +21,7 @@ func TestPlanReconciliationPreservesConcurrentChanges(t *testing.T) {
 		".conflict": state("remote"), ".local": state("base"), ".remote": state("remote"),
 		".local-delete": state("base"),
 	}
-	plan := PlanReconciliation(baseline, local, remote)
+	plan := PlanReconciliationMode(baseline, local, remote, ModeBidirectional)
 	if len(plan.Conflicts) != 1 || plan.Conflicts[0].Path != ".conflict" {
 		t.Fatalf("conflicts = %#v", plan.Conflicts)
 	}

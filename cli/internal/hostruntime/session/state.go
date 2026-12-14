@@ -84,15 +84,3 @@ type Attachment struct {
 	mu    sync.RWMutex
 	state AttachmentState
 }
-
-func NewAttachment() *Attachment { return &Attachment{state: Attaching} }
-
-func (a *Attachment) Transition(to AttachmentState) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if !attachmentTransitions[a.state][to] {
-		return fmt.Errorf("attachment %s to %s: %w", a.state, to, ErrInvalidTransition)
-	}
-	a.state = to
-	return nil
-}

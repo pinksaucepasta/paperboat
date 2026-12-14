@@ -35,15 +35,6 @@ const (
 	GenesisEstablished GenesisState = "established"
 )
 
-// GenesisMarker is the installation-level capability that permits creation of
-// the first local high-water record. Implementations must keep it in the same
-// approved secure custody boundary as the host key, not in ENV cache files.
-type GenesisMarker interface {
-	GenesisState() (GenesisState, error)
-	PrepareGenesis() error
-	CommitGenesis() error
-}
-
 type genesisMarkerRecord struct {
 	LayersEstablished      bool         `json:"layers_established,omitempty"`
 	Schema                 string       `json:"schema"`

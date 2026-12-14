@@ -112,8 +112,14 @@ func serveEveryMachine(t *testing.T, n int, names, aliases map[string]string, ma
 	timed("aliases", func() error { return call(request{Operation: "aliases", Names: aliases}) })
 	timed("names", func() error { return call(request{Operation: "names", Names: names}) })
 	timed("claims", func() error { return call(request{Operation: "claims", Account: "acct", Machines: machines}) })
-	if len(g.names[conn]) != n || len(g.aliases[conn]) != 4*n || len(g.claims.addresses("1001")) != n {
-		t.Fatalf("names=%d aliases=%d claims=%d, want %d machines", len(g.names[conn]), len(g.aliases[conn]), len(g.claims.addresses("1001")), n)
+	claimCount := 0
+	for name := range g.claims.Claims {
+		if key, ok := parseClaimKey(name); ok && key.UID == "1001" {
+			claimCount++
+		}
+	}
+	if len(g.names[conn]) != n || len(g.aliases[conn]) != 4*n || claimCount != n {
+		t.Fatalf("names=%d aliases=%d claims=%d, want %d machines", len(g.names[conn]), len(g.aliases[conn]), claimCount, n)
 	}
 	g.certificates = map[controlConn]map[string]cachedCertificate{conn: {}}
 	for i := range n {

@@ -281,7 +281,7 @@ func TestOwnerSessionLeaseClientRejectsDuplicateAndOversizedResponses(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := client.AcquireWithKey(context.Background(), "", LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, "owner_request_04"); !errors.Is(err, ErrOwnerSessionLeaseInvalid) {
+		if _, err := client.acquireWithKey(context.Background(), OwnerSessionLeaseRequest{OwnerSessionID: "", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}}, "owner_request_04"); !errors.Is(err, ErrOwnerSessionLeaseInvalid) {
 			t.Fatalf("response %q error = %v", responseBody[:min(len(responseBody), 20)], err)
 		}
 	}

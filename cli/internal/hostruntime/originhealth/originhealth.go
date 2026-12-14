@@ -7,11 +7,11 @@ package originhealth
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
-	"net"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 )
 
 // State is the last known reachability of one origin.
@@ -162,16 +162,6 @@ func (t *Tracker) Forget(key string) {
 	t.mu.Lock()
 	delete(t.origins, key)
 	t.mu.Unlock()
-}
-
-// ProbeTCP dials address once with a short timeout and returns the dial error.
-func ProbeTCP(ctx context.Context, network, address string, timeout time.Duration) error {
-	dialer := net.Dialer{Timeout: timeout}
-	conn, err := dialer.DialContext(ctx, network, address)
-	if err != nil {
-		return err
-	}
-	return conn.Close()
 }
 
 // Probe observes the result of probe for key every interval until ctx ends; interval <= 0

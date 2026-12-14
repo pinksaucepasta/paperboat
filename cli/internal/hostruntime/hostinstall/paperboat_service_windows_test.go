@@ -237,7 +237,7 @@ func TestParseWindowsDirInfoRefusesBadOffsets(t *testing.T) {
 
 func TestOpenWindowsChildRefusesPathNames(t *testing.T) {
 	for _, name := range []string{"", `..\x`, "a/b", "a\x00"} {
-		if _, err := openWindowsChild(0, name, windowsTreeAccess); err == nil {
+		if _, err := openWindowsChild(0, name, windowsRemoveAccess); err == nil {
 			t.Fatalf("name %q accepted", name)
 		}
 	}

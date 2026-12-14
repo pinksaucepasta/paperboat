@@ -14,7 +14,7 @@ func (rejectedHTTP) DiagnosticStatus() int { return 409 }
 // exception, so GlitchTip had nothing for it. CaptureSetupFailure sends it; CaptureFailure still drops refusals.
 func TestCaptureSetupFailureSendsRefusalsWithReference(t *testing.T) {
 	transport := &recordingTransport{}
-	r := newReporter("https://public@example.invalid/1", "test", transport)
+	r := newSignalReporter("https://public@example.invalid/1", "test", transport, false, false, 0)
 	defer r.Flush(context.Background())
 	plain := r.CaptureFailure(context.Background(), "pb", "login", "command", "command_failed", rejectedHTTP{})
 	if plain.Outcome != "rejected" || len(transport.events) != 0 {
@@ -38,7 +38,7 @@ func (e stuckProbe) DiagnosticReadinessProbe() string { return e.probe }
 // sanitizer; anything outside the vocabulary is dropped.
 func TestReadinessProbeTagSurvivesTheSanitizer(t *testing.T) {
 	transport := &recordingTransport{}
-	r := newReporter("https://public@example.invalid/1", "test", transport)
+	r := newSignalReporter("https://public@example.invalid/1", "test", transport, false, false, 0)
 	defer r.Flush(context.Background())
 	r.CaptureSetupFailure(context.Background(), "pb", "login", "command", "command_failed", stuckProbe{"system_service_scope"})
 	r.CaptureSetupFailure(context.Background(), "pb", "pair", "command", "command_failed", stuckProbe{"/Users/alice secret"})

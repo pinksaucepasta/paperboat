@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"charm.land/lipgloss/v2"
 	"golang.org/x/term"
@@ -52,14 +51,3 @@ func Warning(w io.Writer, text string) {
 
 // KV is one row of a key: value block.
 type KV struct{ Key, Value string }
-
-// KeyValues writes rows as "Key:  value" with the values aligned on the longest key.
-func KeyValues(w io.Writer, rows ...KV) {
-	width := 0
-	for _, row := range rows {
-		width = max(width, len(row.Key))
-	}
-	for _, row := range rows {
-		fmt.Fprintf(w, "%s%s  %s\n", row.Key+":", strings.Repeat(" ", width-len(row.Key)), row.Value)
-	}
-}

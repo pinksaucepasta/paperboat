@@ -116,7 +116,7 @@ func TestHeadlessVaultUnlockSurvivesCLIExitUntilLock(t *testing.T) {
 	password := []byte("headless private test password")
 	defer clear(password)
 	a := manager("init")
-	if err := a.Initialize(ctx, password); err != nil {
+	if err := a.InitializeWithRecovery(ctx, password, nil); err != nil {
 		t.Fatal(err)
 	}
 	initial, err := a.Store.LoadPasswordVault(a.Issuer, a.AccountID)

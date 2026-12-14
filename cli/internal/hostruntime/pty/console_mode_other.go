@@ -10,8 +10,6 @@ const (
 	ExitInputRaw       = 11
 )
 
-var QueryConsoleModeArgs = []string{"daemon", "__query-console-mode"}
-
 func QueryConsoleInputProcessed() (bool, error) {
 	return false, errors.New("the console mode query exists only on Windows")
 }

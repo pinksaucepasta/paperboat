@@ -103,23 +103,6 @@ func (s *Scheduler) Snapshot() Observation {
 	return s.state
 }
 
-// SeedBlockedActiveTerminalSessions restores a durable expected admission
-// result before Run starts, preventing a restarted updater from immediately
-// retrying the same activation through a recovery helper.
-func (s *Scheduler) SeedBlockedActiveTerminalSessions(requiredVersion string, nextCheckAt time.Time) error {
-	if requiredVersion == "" || nextCheckAt.IsZero() {
-		return ErrInvalidConfig
-	}
-	s.mu.Lock()
-	s.state.BlockedReason = BlockedActiveTerminalSessions
-	s.state.RequiredVersion = requiredVersion
-	s.state.NextCheckAt = nextCheckAt.UTC()
-	s.state.Failure = ""
-	s.state.Failures = 0
-	s.mu.Unlock()
-	return nil
-}
-
 func (s *Scheduler) Run(ctx context.Context) error {
 	if ctx == nil {
 		return ErrInvalidConfig
@@ -174,24 +157,9 @@ func (s *Scheduler) Run(ctx context.Context) error {
 	}
 }
 
-func (s *Scheduler) CheckNow(ctx context.Context) (Result, error) {
-	return s.runCheck(ctx, s.config.Check, false)
-}
-
 func (s *Scheduler) runOnce(ctx context.Context) error {
 	_, err := s.runCheck(ctx, s.config.Check, false)
 	return err
-}
-
-// ObserveCheck records a caller-supplied check using the scheduler's normal
-// success and retry bookkeeping without invoking the automatic activation
-// callback. It is used by read-only control operations such as `pb update
-// check`.
-func (s *Scheduler) ObserveCheck(ctx context.Context, check Check) (Result, error) {
-	if check == nil {
-		return Result{}, ErrInvalidConfig
-	}
-	return s.runCheck(ctx, check, true)
 }
 
 // runCheck records one check. An observed (manual, read-only) check never moves the next automatic check later: a

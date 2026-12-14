@@ -65,7 +65,10 @@ func TestExecCancellationRetainsResultAfterOriginalAttachmentEnds(t *testing.T) 
 			initial <- tunnel.ExecEvent{OperationID: request.OperationID, State: "started"}
 			initial <- tunnel.ExecEvent{OperationID: request.OperationID, EventSequence: 1, Stream: "stdout", Data: []byte("before")}
 			remote := &execRecoveryRemote{events: initial}
-			go func() { defer close(firstDone); _ = tunnel.ServeLocalPeerConn(t.Context(), server, remote) }()
+			go func() {
+				defer close(firstDone)
+				_ = tunnel.ServeLocalPeerTerminalConn(t.Context(), server, remote, nil)
+			}()
 			return client, nil
 		}
 		// Reattaching for cancellation retires the old output attachment first.
@@ -85,7 +88,7 @@ func TestExecCancellationRetainsResultAfterOriginalAttachmentEnds(t *testing.T) 
 			case <-remote.closed:
 			}
 		}()
-		go func() { _ = tunnel.ServeLocalPeerConn(t.Context(), server, remote) }()
+		go func() { _ = tunnel.ServeLocalPeerTerminalConn(t.Context(), server, remote, nil) }()
 		// The replacement result remains asynchronous to the retired original stream.
 		go func() {
 			select {

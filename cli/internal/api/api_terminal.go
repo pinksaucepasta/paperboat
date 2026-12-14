@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/remotepath"
@@ -79,11 +80,6 @@ type TerminalSession struct {
 	CreatedAt         time.Time        `json:"created_at"`
 	UpdatedAt         time.Time        `json:"updated_at"`
 	EvictedSession    *TerminalSession `json:"evicted_session,omitempty"`
-}
-
-type TerminalSessionPage struct {
-	Items      []TerminalSession `json:"items"`
-	Pagination Pagination        `json:"pagination"`
 }
 
 // AuthMaterial is short-lived auth material scoped by paperboat-server for a

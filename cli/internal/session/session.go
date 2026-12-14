@@ -9,13 +9,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"os"
 	"runtime"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"golang.org/x/term"
@@ -33,11 +34,6 @@ type runOptions struct {
 	remoteSize        func() (uint16, uint16)
 	readOnly          func() bool
 	paste             *RemotePaste
-}
-
-// WithReadOnly keeps input and resize local. Ctrl-C detaches without signaling the shell.
-func WithReadOnly() RunOption {
-	return WithReadOnlyWhile(func() bool { return true })
 }
 
 // WithReadOnlyWhile is WithReadOnly for as long as readOnly reports true, so a shared terminal

@@ -8,13 +8,14 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 func failingHealth(code, dimension, dimensionCode, summary, action string, retrying bool) api.TunnelHealth {
 	ready := api.TunnelHealthDimension{Status: "ready", Code: "ok"}
 	health := api.TunnelHealth{Schema: api.TunnelV1Schema, Kind: "health", ResourceKind: "tunnel", ResourceID: "tun_1", OverallCode: code, Summary: summary,
 		RepairAction: action, Retrying: retrying, Since: time.Unix(1, 0).UTC(),
-		Dimensions: api.TunnelHealthDimensions{Service: ready, Edge: ready, Config: ready, Route: ready, Origin: ready, DNS: ready, Certificate: ready, Access: ready, Update: ready}}
+		Dimensions: tunnelv1.HealthDimensions{Service: ready, Edge: ready, Config: ready, Route: ready, Origin: ready, DNS: ready, Certificate: ready, Access: ready, Update: ready}}
 	failing := api.TunnelHealthDimension{Status: "down", Code: dimensionCode}
 	switch dimension {
 	case "service":
@@ -88,7 +89,7 @@ func TestTunnelStatusStaysOneLineWhenReady(t *testing.T) {
 // says so even while the tunnel is ready.
 func TestTunnelStatusNamesFloodProtectionRefusals(t *testing.T) {
 	health := failingHealth("ready", "", "", "Tunnel is ready to accept traffic.", "No action required.", false)
-	health.FloodProtection = &api.TunnelFloodProtection{Refused: 42, Since: time.Unix(0, 0).UTC(), Summary: "Paperboat's flood protection refused 42 requests to this tunnel since 00:00 UTC."}
+	health.FloodProtection = &tunnelv1.FloodProtection{Refused: 42, Since: time.Unix(0, 0).UTC(), Summary: "Paperboat's flood protection refused 42 requests to this tunnel since 00:00 UTC."}
 	if got := tunnelStatusText(health); !strings.Contains(got, "\n  Paperboat's flood protection refused 42 requests") {
 		t.Fatalf("status = %q", got)
 	}

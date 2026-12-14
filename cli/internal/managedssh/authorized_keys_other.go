@@ -11,9 +11,3 @@ type AuthorizedKeysResult struct {
 	Changed bool
 	Count   int
 }
-
-// ReconcileAuthorizedKeys reports this platform as unsupported. Windows hosts trust the user CA in PaperboatSshd's own file (windowsopenssh), never in a
-// user's authorized_keys.
-func ReconcileAuthorizedKeys(string, uint32, []string, string) (AuthorizedKeysResult, error) {
-	return AuthorizedKeysResult{}, errors.New("managed SSH authorized_keys reconciliation is unsupported on this platform")
-}

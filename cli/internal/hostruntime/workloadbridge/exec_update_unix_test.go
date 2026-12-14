@@ -29,7 +29,7 @@ func TestBridgeCanceledExecUpdateDrainReopensAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sessions.Shutdown(context.Background())
-	executions, err := execprocess.New(execprocess.Config{
+	executions, err := execprocess.NewPersistent(context.Background(), execprocess.Config{
 		WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"},
 		MaximumActive: 2, MaximumOperations: 8, ReplayBytes: 64 << 10,
 	})

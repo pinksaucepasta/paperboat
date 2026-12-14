@@ -42,7 +42,7 @@ func TestENVDecodedIntegrityKeepsHelpfulPresentationAndOneFaultOwner(t *testing.
 	ctx := supportref.WithContext(t.Context(), reference)
 	client := api.New(server.URL, config.Credential{AccessToken: "fixture-token"}, server.Client())
 	vault := environmentmanager.PasswordVault{WorkspaceID: "personal", Client: client, Issuer: state.Issuer, AccountID: state.AccountID, Store: config.ProfileStore{Path: filepath.Join(shorttemp.Dir(t), "profiles.json"), Secrets: envIntegrityEmptyStore{}}}
-	err := vault.Initialize(ctx, []byte("unused-password"))
+	err := vault.InitializeWithRecovery(ctx, []byte("unused-password"), nil)
 	var corrupt base64.CorruptInputError
 	if !errors.As(err, &corrupt) || !errors.Is(err, environmentmanager.ErrIntegrity) || !onlyEnvironmentIntegrityFailure(err) {
 		t.Fatal("actual API decoder cause lost its proven verification ownership")

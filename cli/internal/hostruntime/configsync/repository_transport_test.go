@@ -281,7 +281,7 @@ func TestLocalMissingUnsafeAndStalePublication(t *testing.T) {
 	}
 	nonbare := filepath.Join(shorttemp.Dir(t), "worktree")
 	git.PlainInit(nonbare, false)
-	if _, err := openLocalRepository(nonbare); err == nil {
+	if _, err := openLocalRepositoryContext(context.Background(), nonbare); err == nil {
 		t.Fatal("nonbare push target accepted")
 	}
 }

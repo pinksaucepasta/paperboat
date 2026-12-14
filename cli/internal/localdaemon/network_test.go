@@ -1,10 +1,11 @@
 package localdaemon
 
 import (
-	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
-
 	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 func TestMain(m *testing.M) {
@@ -12,11 +13,18 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("NO_PROXY", "127.0.0.1,localhost,::1"); err != nil {
 		panic(err)
 	}
-	cleanup, err := localtestroot.Isolate()
+	dir, err := os.MkdirTemp("", "pb-local-root-")
 	if err != nil {
 		panic(err)
 	}
+	if dir, err = filepath.Abs(dir); err != nil {
+		panic(err)
+	}
+	dir = filepath.Clean(dir)
+	if err := os.Setenv(localtestroot.EnvName, dir); err != nil {
+		panic(err)
+	}
 	code := m.Run()
-	cleanup()
+	_ = os.RemoveAll(dir)
 	os.Exit(code)
 }

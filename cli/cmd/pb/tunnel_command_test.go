@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supportbundle"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelcreatejournal"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
 )
 
@@ -327,7 +328,7 @@ func TestTunnelDoctorPrintsDeterministicHealth(t *testing.T) {
 			return
 		}
 		d := api.TunnelHealthDimension{Status: "healthy", Code: "ready"}
-		health := api.TunnelHealth{Schema: api.TunnelV1Schema, Kind: "health", ResourceKind: "tunnel", ResourceID: "tun_1", OverallCode: "ready", Summary: "Tunnel is ready.", RepairAction: "none", Since: time.Unix(1, 0).UTC(), Dimensions: api.TunnelHealthDimensions{Service: d, Edge: d, Config: d, Route: d, Origin: d, DNS: d, Certificate: d, Access: d, Update: d}}
+		health := api.TunnelHealth{Schema: api.TunnelV1Schema, Kind: "health", ResourceKind: "tunnel", ResourceID: "tun_1", OverallCode: "ready", Summary: "Tunnel is ready.", RepairAction: "none", Since: time.Unix(1, 0).UTC(), Dimensions: tunnelv1.HealthDimensions{Service: d, Edge: d, Config: d, Route: d, Origin: d, DNS: d, Certificate: d, Access: d, Update: d}}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": health})
 	})
 	var output bytes.Buffer
@@ -348,7 +349,7 @@ func TestTunnelDoctorPrintsDeterministicHealth(t *testing.T) {
 
 func TestTunnelDoctorBundleRequiresPreviewAndExplicitWrite(t *testing.T) {
 	dimension := api.TunnelHealthDimension{Status: "healthy", Code: "ready"}
-	health := api.TunnelHealth{Schema: api.TunnelV1Schema, Kind: "health", ResourceKind: "tunnel", ResourceID: "tun_1", OverallCode: "ready", Summary: "Tunnel is ready.", RepairAction: "none", Since: time.Unix(1, 0).UTC(), Dimensions: api.TunnelHealthDimensions{Service: dimension, Edge: dimension, Config: dimension, Route: dimension, Origin: dimension, DNS: dimension, Certificate: dimension, Access: dimension, Update: dimension}}
+	health := api.TunnelHealth{Schema: api.TunnelV1Schema, Kind: "health", ResourceKind: "tunnel", ResourceID: "tun_1", OverallCode: "ready", Summary: "Tunnel is ready.", RepairAction: "none", Since: time.Unix(1, 0).UTC(), Dimensions: tunnelv1.HealthDimensions{Service: dimension, Edge: dimension, Config: dimension, Route: dimension, Origin: dimension, DNS: dimension, Certificate: dimension, Access: dimension, Update: dimension}}
 	deps := tunnelCommandFixture(t, func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/v1/tunnels":
@@ -553,11 +554,21 @@ func executeTunnelDoctorJSON(t *testing.T, deps tunnelDependencies, selector, ou
 
 func mustPreviewBytes(t *testing.T, deps tunnelDependencies, health api.TunnelHealth) []byte {
 	t.Helper()
-	builder, preview, err := buildTunnelDoctorBundle(deps.context(t.Context()), health, tunnelDoctorBundleDefaultBytes)
+	ctx := deps.context(t.Context())
+	builder, preview, err := buildTunnelDoctorBundle(ctx, health, tunnelDoctorBundleDefaultBytes)
 	if err != nil || builder == nil {
 		t.Fatalf("build preview: %v", err)
 	}
-	return preview.Bytes()
+	// Preview.Bytes is deleted; the live Builder.Write is how the bundle bytes leave a preview.
+	path := filepath.Join(t.TempDir(), "bundle.json")
+	if _, err := builder.Write(ctx, preview, path); err != nil {
+		t.Fatalf("write preview: %v", err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read preview: %v", err)
+	}
+	return body
 }
 
 func tunnelSelectorTestClient(t *testing.T, handler http.HandlerFunc) *api.Client {

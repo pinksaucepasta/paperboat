@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 func stubForegroundSSHD(t *testing.T, listening bool, installed bool, osRelease string) *[]string {
@@ -133,15 +135,15 @@ func TestForegroundSSHDUserModeSharesThePath(t *testing.T) {
 }
 
 func TestForegroundSSHDTargetByMode(t *testing.T) {
-	restore := statedir.SetBaseForTest("/var/lib/paperboat-test", "/run/paperboat-test")
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	saved := sshdEUID
-	t.Cleanup(func() { restore(); sshdEUID = saved })
+	t.Cleanup(func() { sshdEUID = saved })
 	sshdEUID = func() int { return 0 }
 	if target := foregroundSSHDTarget(); target != (sshdTarget{port: 22, privilege: true}) {
 		t.Fatalf("root target = %+v", target)
 	}
 	sshdEUID = func() int { return 1000 }
-	if target := foregroundSSHDTarget(); target.port != 22022 || target.privilege || target.keyDir != "/var/lib/paperboat-test/user/sshd" {
+	if target := foregroundSSHDTarget(); target.port != 22022 || target.privilege || target.keyDir != filepath.Join(statedir.UserDir(), "sshd") {
 		t.Fatalf("user target = %+v", target)
 	}
 }

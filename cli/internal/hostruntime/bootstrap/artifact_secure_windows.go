@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
 )
 
@@ -61,51 +60,6 @@ func artifactDirectorySDDL(user string) string {
 		return "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 	}
 	return "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;" + user + ")"
-}
-
-func secureArtifactFile(path string) error {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || !windowsHasSingleLink(path) {
-		return ErrArtifactTarget
-	}
-	attributes, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(path))
-	if err != nil || attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		return ErrArtifactTarget
-	}
-	token, err := windowssecurity.OpenEffectiveToken()
-	if err != nil {
-		return err
-	}
-	defer token.Close()
-	user, err := token.GetTokenUser()
-	if err != nil || user == nil || user.User.Sid == nil || !user.User.Sid.IsValid() {
-		return ErrArtifactTarget
-	}
-	descriptor := "D:P(A;;FA;;;SY)(A;;FA;;;BA)"
-	if user.User.Sid.String() != "S-1-5-18" {
-		descriptor += "(A;;FA;;;" + user.User.Sid.String() + ")"
-	}
-	want, err := windows.SecurityDescriptorFromString(descriptor)
-	if err != nil {
-		return err
-	}
-	abs, err := want.ToAbsolute()
-	if err != nil {
-		return err
-	}
-	dacl, _, err := abs.DACL()
-	if err != nil {
-		return err
-	}
-	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
-		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
-		user.User.Sid, nil, dacl, nil); err != nil {
-		return err
-	}
-	if !windowssecurity.ProtectedDACLMatches(path, want.String()) {
-		return ErrArtifactTarget
-	}
-	return nil
 }
 
 func windowsHasSingleLink(path string) bool {

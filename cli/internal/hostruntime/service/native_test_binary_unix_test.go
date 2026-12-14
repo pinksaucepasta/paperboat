@@ -12,49 +12,6 @@ import (
 	"testing"
 )
 
-const nativeServiceTestPreferredRoot = "/usr/local/libexec/paperboat-test"
-
-// installNativeServiceTestExecutable places the test binary outside /tmp so
-// Linux systemd's PrivateTmp namespace can execute it. Root-capable runs use
-// the conventional /usr/local/libexec location. Unprivileged user-systemd
-// runs use a private cache directory that remains visible inside PrivateTmp.
-// Each opt-in test gets a unique directory and removes only that directory
-// after native services have been uninstalled.
-func installNativeServiceTestExecutable(t *testing.T, source string) string {
-	t.Helper()
-	if err := validateNativeServiceTestExecutable(source); err != nil {
-		t.Fatalf("invalid native test executable %q: %v", source, err)
-	}
-	cacheRoot, err := os.UserCacheDir()
-	if err != nil {
-		t.Fatalf("locate native test executable cache: %v", err)
-	}
-	root, err := createNativeServiceTestExecutableRoot(
-		nativeServiceTestPreferredRoot,
-		cacheRoot,
-	)
-	if err != nil {
-		t.Fatalf("create native test executable root: %v", err)
-	}
-	t.Cleanup(func() { cleanupNativeServiceTestExecutableRoot(root) })
-	destination := filepath.Join(root, "service.test")
-	if err := copyNativeServiceTestExecutable(source, destination); err != nil {
-		t.Fatalf("copy native test executable: %v", err)
-	}
-	return destination
-}
-
-func validateNativeServiceTestExecutable(source string) error {
-	info, err := os.Lstat(source)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o111 == 0 || info.Mode().Perm()&0o022 != 0 {
-		return errors.New("must be a private regular executable")
-	}
-	return nil
-}
-
 // createNativeServiceTestExecutableRoot prefers the conventional system
 // location, but only after proving that it is a safe directory in which this
 // process can create a unique child. A failed preferred attempt is expected

@@ -188,7 +188,7 @@ func TestRunViewerKeepsInputLocalAndDetachesWithoutSignal(t *testing.T) {
 	c := &testConn{Reader: bytes.NewBufferString("recent"), wait: make(chan struct{})}
 	var out bytes.Buffer
 	s := &sink{}
-	code, err := Run(context.Background(), c, s, WithReadOnly(), WithOutput(&out))
+	code, err := Run(context.Background(), c, s, WithReadOnlyWhile(func() bool { return true }), WithOutput(&out))
 	if err != nil || code != 0 || s.Len() != 0 || c.halfClosed.Load() || !c.closed.Load() {
 		t.Fatalf("viewer code=%d err=%v input bytes=%d halfclose=%v", code, err, s.Len(), c.halfClosed.Load())
 	}

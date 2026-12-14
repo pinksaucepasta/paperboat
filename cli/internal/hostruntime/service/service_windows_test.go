@@ -90,7 +90,9 @@ func TestWindowsServiceConfigTransitionRestoresOwnedDeclaration(t *testing.T) {
 	}
 }
 
-func TestPendingWindowsInstallerAllowsRecoveryBeforeBinaryPublication(t *testing.T) {
+// NewPending (which admitted a not-yet-published binary for recovery) is gone; the ordinary constructor
+// still refuses the missing executable, which is the live half of this test.
+func TestWindowsInstallerRejectsMissingExecutable(t *testing.T) {
 	layout, err := DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
@@ -102,9 +104,6 @@ func TestPendingWindowsInstallerAllowsRecoveryBeforeBinaryPublication(t *testing
 	}
 	if _, err := New(config); !errors.Is(err, ErrInvalidDefinition) {
 		t.Fatalf("ordinary Windows installer accepted missing runtime: %v", err)
-	}
-	if _, err := NewPending(config); err != nil {
-		t.Fatalf("pending Windows installer rejected recovery boundary: %v", err)
 	}
 }
 

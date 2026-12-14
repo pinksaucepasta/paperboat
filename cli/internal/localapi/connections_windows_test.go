@@ -57,7 +57,7 @@ func TestWindowsOpenConnectionsIncludeWorkerBridgedSSH(t *testing.T) {
 	// A slow but alive worker still blocks the update: the guard's budget outlasts the worker query.
 	workerErr.Store(false)
 	workerDelay.Store(int64(3 * time.Second))
-	guard, err := NewClient(pipe, OpenConnectionsTimeout)
+	guard, err := NewClient(pipe, WorkerOpenSSHTimeout+3*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

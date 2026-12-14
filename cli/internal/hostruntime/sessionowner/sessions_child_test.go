@@ -8,13 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 func withSessionsState(t *testing.T) {
 	t.Helper()
-	restore := statedir.SetBaseForTest(t.TempDir(), t.TempDir())
-	t.Cleanup(restore)
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 }
 
 func TestVersionGenerationIsTheBuildDigestPrefix(t *testing.T) {

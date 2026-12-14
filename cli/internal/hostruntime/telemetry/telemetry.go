@@ -380,44 +380,6 @@ type Diagnostics struct {
 	CorrelationIDs []string                     `json:"correlation_ids,omitempty"`
 }
 
-func BuildDiagnostics(version string, snapshot health.Snapshot, queues map[string]uint64, correlationIDs []string, maxBytes int) ([]byte, error) {
-	if !safeValue(version) || maxBytes < 1 {
-		return nil, ErrUnsafeValue
-	}
-	allowedQueues := map[string]bool{"attachment_bytes": true, "cleanup_backlog": true, "connector_retries": true, "update_pending": true}
-	copyQueues := make(map[string]uint64, len(queues))
-	for key, value := range queues {
-		if !allowedQueues[key] {
-			return nil, ErrUnsafeValue
-		}
-		copyQueues[key] = value
-	}
-	ids := make([]string, 0, len(correlationIDs))
-	for _, id := range correlationIDs {
-		if !safeValue(id) {
-			return nil, ErrUnsafeValue
-		}
-		ids = append(ids, id)
-	}
-	capabilities := make(map[string]health.Capability, len(snapshot.Capabilities))
-	for name, capability := range snapshot.Capabilities {
-		validState := capability.State == health.Ready || capability.State == health.Degraded || capability.State == health.Unavailable
-		if !safeValue(name) || !validState || capability.Reason != "" && !safeValue(capability.Reason) {
-			return nil, ErrUnsafeValue
-		}
-		capabilities[name] = capability
-	}
-	diagnostics := Diagnostics{Version: version, CheckedAt: snapshot.CheckedAt, Live: snapshot.Live, Capabilities: capabilities, Queues: copyQueues, CorrelationIDs: ids}
-	encoded, err := json.Marshal(diagnostics)
-	if err != nil {
-		return nil, err
-	}
-	if len(encoded) > maxBytes {
-		return nil, ErrDiagnosticLimit
-	}
-	return encoded, nil
-}
-
 func safeValue(value string) bool {
 	if len(value) < 1 || len(value) > 128 {
 		return false

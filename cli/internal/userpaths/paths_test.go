@@ -8,8 +8,6 @@ func TestCanonicalXDGPathsAreAbsolute(t *testing.T) {
 		func() (string, error) { return Cache("paperboat/file-index.json") },
 		func() (string, error) { return Data("paperboat") },
 		func() (string, error) { return State("paperboat") },
-		Downloads,
-		Home,
 	}
 	for _, check := range checks {
 		if path, err := check(); err != nil || path == "" {

@@ -14,7 +14,6 @@ import (
 )
 
 var ErrCanceled = errors.New("input canceled")
-var ErrNotTerminal = selector.ErrNotTerminal
 
 type TextOptions struct {
 	Context     context.Context

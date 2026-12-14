@@ -139,7 +139,7 @@ func TestTask27LazyDaemonInterop(t *testing.T) {
 	pool.Session = identity
 	pool.SingleTransport = true
 	pool.Preferred, pool.Fallback = connector.HTTP2, connector.HTTP2
-	prepared, err := connector.PrepareDataCarrier(ctx, identity, pool, connector.NewHTTPNetworkDialer(connector.NetworkDialerConfig{TCPMux: endpoint}))
+	prepared, err := connector.PrepareDataCarrierRequest(ctx, connector.DataCarrierPrepareRequest{Identity: identity, Config: pool, Dialer: connector.NewHTTPNetworkDialer(connector.NetworkDialerConfig{TCPMux: endpoint})})
 	if err != nil {
 		t.Fatal(err)
 	}
