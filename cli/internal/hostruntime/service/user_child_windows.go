@@ -414,8 +414,8 @@ func readAllLimited(reader io.Reader, limit int) ([]byte, error) {
 	return data, err
 }
 
-// readSupervisor closes Ready on the child's "ready" line and passes its "sessions" requests to Sessions. Lines are
-// at most 64 bytes; a longer one ends the reading. The pipe stays open until Stop or Release.
+// readSupervisor closes Ready on the child's "ready" line and passes its "sessions" requests to Sessions. A line
+// longer than 64 bytes is skipped. The pipe stays open until Stop or Release.
 func (c *UserChild) readSupervisor() {
 	c.mu.Lock()
 	pipe := c.pipe
@@ -424,17 +424,28 @@ func (c *UserChild) readSupervisor() {
 		return
 	}
 	// closePipe's Close cancels a pending Read (os.ErrClosed), so this goroutine never blocks it.
-	scanner := bufio.NewScanner(pipe)
-	scanner.Buffer(make([]byte, 64), 64)
-	for scanner.Scan() {
-		switch strings.TrimSpace(scanner.Text()) {
-		case "ready":
-			c.readyOnce.Do(func() { close(c.ready) })
-		case "sessions":
-			select {
-			case c.sessions <- struct{}{}:
-			default:
+	reader := bufio.NewReaderSize(pipe, 64)
+	long := false
+	for {
+		line, err := reader.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			long = true // the rest of this line is read and skipped
+			continue
+		}
+		if !long {
+			switch strings.TrimSpace(string(line)) {
+			case "ready":
+				c.readyOnce.Do(func() { close(c.ready) })
+			case "sessions":
+				select {
+				case c.sessions <- struct{}{}:
+				default:
+				}
 			}
+		}
+		long = false
+		if err != nil {
+			return
 		}
 	}
 }

@@ -213,6 +213,16 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 			// was offered one reports ready only once enrolled, so a failed enrollment is offered again.
 			ready := host.Ready()
 			warn := time.NewTimer(d.readyWarnAfter)
+			// The host child's sessions requests start at most once a second: one within a second of the last start
+			// runs when that second is over (sessionsDue), so a host child that keeps asking cannot make paperboatd
+			// start a process each time, and a quick second request is not lost.
+			var sessionsDue <-chan time.Time
+			startSessions := func() {
+				sessionsStarted, sessionsDue = d.now(), nil
+				if err := d.platform.StartSessions(ctx, d.current()); err != nil {
+					fmt.Fprintln(d.stderr, "paperboatd: starting the sessions child the host child asked for failed:", err)
+				}
+			}
 			for waiting := true; waiting; {
 				select {
 				case <-ready:
@@ -229,13 +239,13 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 					ready = nil
 					warn.Stop()
 				case <-host.Sessions():
-					// At most one a second: a host child that keeps asking cannot make paperboatd start a process each time.
-					if d.now().Sub(sessionsStarted) >= time.Second {
-						sessionsStarted = d.now()
-						if err := d.platform.StartSessions(ctx, d.current()); err != nil {
-							fmt.Fprintln(d.stderr, "paperboatd: starting the sessions child the host child asked for failed:", err)
-						}
+					if wait := time.Second - d.now().Sub(sessionsStarted); wait <= 0 {
+						startSessions()
+					} else if sessionsDue == nil {
+						sessionsDue = time.After(wait)
 					}
+				case <-sessionsDue:
+					startSessions()
 				case <-warn.C:
 					fmt.Fprintf(d.stderr, "paperboatd: the host child is running but has not reported ready after %s\n", d.readyWarnAfter)
 				case <-host.Done():

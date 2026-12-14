@@ -180,7 +180,8 @@ func waitFor(t *testing.T, what string, condition func() bool) {
 }
 
 // A host child that asks for the sessions process gets paperboatd's own start (StartSessions, which logs where the
-// boot start does), at most once a second however often it asks.
+// boot start does), before and after it reported ready; a request within a second of the last start runs when the
+// second is over (not lost), and requests in between are one start.
 func TestPaperboatdStartsTheSessionsProcessTheHostChildAsksFor(t *testing.T) {
 	platform := &fakePlatform{}
 	d := testPaperboatd(t, platform)
@@ -200,10 +201,22 @@ func TestPaperboatdStartsTheSessionsProcessTheHostChildAsksFor(t *testing.T) {
 	}
 	hosts[0].sessions <- struct{}{}
 	waitFor(t, "the requested sessions start", func() bool { return sessionStarts() == 1 })
+	close(hosts[0].ready)
+	asked := time.Now()
+	hosts[0].sessions <- struct{}{}
+	time.Sleep(200 * time.Millisecond)
 	hosts[0].sessions <- struct{}{}
 	time.Sleep(200 * time.Millisecond)
 	if n := sessionStarts(); n != 1 {
-		t.Fatalf("a second request within a second started the sessions process again (%d starts)", n)
+		t.Fatalf("a request within a second started the sessions process at once (%d starts)", n)
+	}
+	waitFor(t, "the deferred sessions start", func() bool { return sessionStarts() == 2 })
+	if waited := time.Since(asked); waited < 500*time.Millisecond {
+		t.Fatalf("the deferred start came after %s; want the rest of the second", waited)
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if n := sessionStarts(); n != 2 {
+		t.Fatalf("the requests within one second gave %d starts; want 2 in all", n)
 	}
 }
 
