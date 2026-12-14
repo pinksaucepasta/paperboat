@@ -18,7 +18,13 @@ func TestCredentialGroupsFitsMacOSSetgroupsLimit(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		want = 16
 	}
-	if len(got) != want || got[0] != 20 || slices.Index(got, 20) != slices.LastIndex(got, 20) {
+	primaries := 0
+	for _, group := range got {
+		if group == 20 {
+			primaries++
+		}
+	}
+	if len(got) != want || got[0] != 20 || primaries != 1 {
 		t.Fatalf("CredentialGroups = %v (%d), want %d with the primary group 20 first and once", got, len(got), want)
 	}
 	if got := CredentialGroups(20, nil); !slices.Equal(got, []uint32{20}) {
