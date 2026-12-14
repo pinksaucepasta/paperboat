@@ -161,6 +161,12 @@ func TestCovR3Win12StopSessionsProcess(t *testing.T) {
 
 	t.Run("reaped pid is ignored", func(t *testing.T) {
 		proc := covR3win12StartPing(t)
+		// A handle someone else still holds keeps the exited process openable, as it was in the CI failure.
+		held, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(proc.pid))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer windows.CloseHandle(held)
 		if err := proc.cmd.Process.Kill(); err != nil {
 			t.Fatal(err)
 		}
