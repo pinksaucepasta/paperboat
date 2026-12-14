@@ -520,6 +520,15 @@ func TestAutomaticDefersWhenWorkStartsDuringTheDownload(t *testing.T) {
 	if last, _ := readLast(); last == nil || last.Result != "waiting" || !strings.Contains(last.Error, "file transfer") {
 		t.Fatalf("last = %+v", last)
 	}
+	// A host child that says busy without a reason is named as waitIdle names it.
+	probes = 0
+	h.deps.Busy = func(context.Context) (bool, string, error) { probes++; return probes > 1, "", nil }
+	if result, err := New(h.deps).automaticCheck(context.Background()); err != nil || !result.Deferred {
+		t.Fatalf("no reason: %+v, %v", result, err)
+	}
+	if last, _ := readLast(); last == nil || !strings.Contains(last.Error, "an open session began") {
+		t.Fatalf("last without a reason = %+v", last)
+	}
 }
 
 func TestAutomaticDefersWhenNotEligibleOrSignedOut(t *testing.T) {

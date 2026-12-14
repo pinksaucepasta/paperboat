@@ -426,10 +426,14 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 	}
 	// Checked again after the download, under settingsLock through the swap (install). The download and verify take
 	// minutes after waitIdle, so the host child is asked once more right before the swap (win-diff-3 F1b).
-	// shortcut: a check, not the pre-L9 drain fence; work admitted between it and the restart (about restartDelay) is
-	// still cut. Upgrade to a host-child update fence (filetransfer BeginUpdate through the work socket) if that shows.
+	// No drain fence as pre-L9 had: work admitted between this check and the restart (about restartDelay) is not cut,
+	// because paperboatd's restart retires the old host child instead of killing it (L15 handover, fix/l15-handover:
+	// TestPaperboatdUpdaterRestartRetiresTheHostChild), so that work finishes in the old generation.
 	outcome, err := u.apply(ctx, source, release, func() (bool, error) {
 		if busy, reason, err := u.deps.Busy(ctx); err == nil && busy {
+			if reason == "" {
+				reason = "session" // as waitIdle says it
+			}
 			return false, &busyAtSwapError{reason: reason}
 		}
 		return u.windowStillDue(version)
