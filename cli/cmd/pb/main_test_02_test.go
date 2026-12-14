@@ -32,6 +32,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/identitybootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
@@ -564,6 +565,7 @@ func TestBugreportJSONFailureAcrossLocalAPIHasOneResultAndCorrelatedCause(t *tes
 }
 
 func TestRemoteExecCommandFormsReachExecutionInsteadOfTerminalUsage(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	for _, args := range [][]string{
 		{"--config", configPath, "Studio", "--", "/bin/echo", "hello world"},

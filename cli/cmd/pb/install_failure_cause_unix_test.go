@@ -30,6 +30,7 @@ import (
 // executable: the server address is refused before any privileged step, so the failure carries a real cause.
 func failingInstall(t *testing.T) context.Context {
 	t.Helper()
+	shorttemp.LocalRoot(t)
 	home := shorttemp.Dir(t)
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))

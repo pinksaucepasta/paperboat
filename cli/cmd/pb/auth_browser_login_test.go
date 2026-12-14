@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
@@ -51,6 +52,7 @@ func browserLoginFixture(t *testing.T, issuer string) (string, config.ProfileSto
 }
 func runBrowserLogin(t *testing.T, ctx context.Context, path string, args ...string) (string, error) {
 	t.Helper()
+	shorttemp.LocalRoot(t)
 	r := newRootCommand()
 	var b bytes.Buffer
 	r.SetOut(&b)
@@ -758,6 +760,8 @@ func loginDeviceServer(t *testing.T, f *loginDeviceFixture) *httptest.Server {
 
 // loginDeviceContext is the context of a login against srv: its HTTP client and no waiting between polls.
 func loginDeviceContext(t *testing.T, srv *httptest.Server, configure func(*authDependencies)) context.Context {
+	t.Helper()
+	shorttemp.LocalRoot(t)
 	return withAuthDependencies(t.Context(), func(d *authDependencies) {
 		d.httpClient = srv.Client
 		d.loginWait = func(context.Context, time.Duration) error { return nil }

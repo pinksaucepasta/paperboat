@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 func manyPeers(n int) []*daemonrpc.PeerUpdate {
@@ -22,6 +23,7 @@ func manyPeers(n int) []*daemonrpc.PeerUpdate {
 // reconcile never finished inside its deadline, so no native listener ever came up. One reconcile now asks the
 // guard for one policy transaction, however many listeners it acquired.
 func TestCoordinatorAppliesTheGuardPolicyOncePerReconcile(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	names := &coordinatorNameClient{}
 	c, err := NewCoordinator(CoordinatorConfig{NameClient: names, DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, errors.New("unused") }})
 	if err != nil {
@@ -40,6 +42,7 @@ func TestCoordinatorAppliesTheGuardPolicyOncePerReconcile(t *testing.T) {
 // A failed policy transaction leaves the guard's previous policy in place (the new addresses stay denied) and the
 // daemon keeps none of the listeners it cannot make reachable: it withdraws and retries on the next reconcile.
 func TestCoordinatorFailedGuardPolicyWithdrawsTheNewListeners(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	names := &coordinatorNameClient{failApply: errors.New("apply guard policy: transaction aborted")}
 	c, err := NewCoordinator(CoordinatorConfig{NameClient: names, DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, errors.New("unused") }})
 	if err != nil {

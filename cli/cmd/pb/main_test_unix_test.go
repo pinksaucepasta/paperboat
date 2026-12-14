@@ -11,6 +11,7 @@ import (
 
 	"github.com/adrg/xdg"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 func commandLocalAPIServerConfig(path string, source localapi.SnapshotSource) (localapi.ServerConfig, error) {
@@ -19,6 +20,7 @@ func commandLocalAPIServerConfig(path string, source localapi.SnapshotSource) (l
 
 func commandRuntimeTestRoot(t *testing.T) string {
 	t.Helper()
+	shorttemp.LocalRoot(t)
 	root, err := os.MkdirTemp("/tmp", "pb-command-")
 	if err != nil {
 		t.Fatal(err)
@@ -34,6 +36,7 @@ func commandRuntimeTestRoot(t *testing.T) string {
 
 func isolateCommandCredentialLocation(t *testing.T, root string) {
 	t.Helper()
+	shorttemp.LocalRoot(t)
 	previous := xdg.ConfigHome
 	xdg.ConfigHome = root
 	t.Cleanup(func() { xdg.ConfigHome = previous })

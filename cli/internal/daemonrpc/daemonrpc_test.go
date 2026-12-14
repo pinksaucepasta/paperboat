@@ -17,6 +17,7 @@ import (
 
 	pb "github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc/proto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -125,6 +126,7 @@ func (m *mockBackend) ApprovePeer(ctx context.Context, machineID string, approve
 }
 
 func TestDaemonRPCServerAndClient(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	sockPath := testSocket(t)
 
 	listener, err := Listen(sockPath)
@@ -528,6 +530,7 @@ func TestResolveMachineProjectsBackendFailuresSafelyAndRecovers(t *testing.T) {
 }
 
 func TestDefaultSocketAddress(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	addr := DefaultSocketAddress()
 	if addr == "" {
 		t.Fatalf("DefaultSocketAddress() returned empty string")

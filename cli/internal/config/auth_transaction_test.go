@@ -3,12 +3,14 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
 func TestAuthTransactionRestartRetainsNewSessionAndPreservesActiveProfile(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	dir := t.TempDir()
 	secrets := &faultSecretStore{values: map[string]string{}}
 	store := ProfileStore{Path: dir, Secrets: secrets}

@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/adrg/xdg"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 func TestLockEnvironmentHostKeySerializesPerInstallation(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	previousConfigHome := xdg.ConfigHome
 	configHome := t.TempDir()
 	xdg.ConfigHome = configHome

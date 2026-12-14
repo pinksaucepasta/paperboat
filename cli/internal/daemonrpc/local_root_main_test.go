@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 // TestMain keeps every test (and re-executed helper) off an installed Paperboat's state and pipes.
@@ -23,6 +24,7 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv(localtestroot.EnvName, dir); err != nil {
 		panic(err)
 	}
+	shorttemp.MarkSharedLocalRoot(dir)
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 // resetForwardFixture is a coordinator with one forwarded connection open through a guarded route.
@@ -55,6 +56,7 @@ func (g *shutdownGuardClient) Close() error {
 
 func newResetForwardFixture(t *testing.T) *resetForwardFixture {
 	t.Helper()
+	shorttemp.LocalRoot(t)
 	f := &resetForwardFixture{clients: []*coordinatorNameClient{{}, {}, {}}}
 	opened := make(chan net.Conn, 1)
 	next := 0

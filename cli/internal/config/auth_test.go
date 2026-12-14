@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -1053,6 +1054,7 @@ func TestPublishCredentialLocation(t *testing.T) {
 // A second config without profile_dir keeps its sign-in next to it; the default config keeps the
 // default profile (a --config login replaced a recipe machine's own session on Windows, F26).
 func TestSecondConfigHasItsOwnProfileDir(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	root := t.TempDir()
 	def := filepath.Join(root, "default", "config.json")
 	t.Setenv(EnvConfigPath, def)
