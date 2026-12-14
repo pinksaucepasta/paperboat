@@ -56,3 +56,24 @@ func TestCoordinatorAmbiguousMachineNameNamesItsStep(t *testing.T) {
 		t.Fatalf("cause = %q (err %v), want %q", got, err, want)
 	}
 }
+
+// A fresh Mac paired against a server that still leased 127.100.0.x (before migration 565): the machine left out of
+// local access is named, with the reason, instead of "a local access step failed (internal, errorString)".
+func TestCoordinatorAddressOutsideTheMachineBlockNamesItsStep(t *testing.T) {
+	names := &coordinatorNameClient{}
+	c, err := NewCoordinator(CoordinatorConfig{
+		ConnectNameClient: func(context.Context) (guardedNameClient, error) { return names, nil },
+		DialMachine:       func(context.Context, string, int) (net.Conn, error) { return nil, net.ErrClosed },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.ctx, c.cancel = context.WithCancel(t.Context())
+	defer c.Stop()
+	peers := []*daemonrpc.PeerUpdate{{PeerId: "machine_a", Alias: "studio", AssignedIp: "127.100.0.37", Approved: true, Online: true}}
+	err = c.reconcileSnapshot(t.Context(), peers, 1)
+	want := "the machine snapshot step failed (a machine's address is outside the machine block 127.100.1.1 - 127.100.127.254)"
+	if got := localdaemon.LocalAccessCause(localAccessStepped(err)); got != want {
+		t.Fatalf("cause = %q (err %v), want %q", got, err, want)
+	}
+}

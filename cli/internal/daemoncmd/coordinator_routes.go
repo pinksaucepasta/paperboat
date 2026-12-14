@@ -39,12 +39,13 @@ func mapPeerSnapshot(peers []*daemonrpc.PeerUpdate, cidr string) ([]*daemonrpc.P
 		if strings.TrimSpace(peer.GetAssignedIp()) != "" {
 			canonical, err := netip.ParseAddr(peer.GetAssignedIp())
 			if err != nil {
-				skipped = append(skipped, coordinatorFailure("machine snapshot contains an invalid assigned address", err))
+				skipped = append(skipped, coordinatorFailure("machine snapshot contains an invalid assigned address", localAccessReason("a machine's address is not an IP address"), err))
 				continue
 			}
 			local, err := machineloopback.MapCanonical(canonical, cidr)
 			if err != nil {
-				skipped = append(skipped, coordinatorFailure("machine snapshot address could not be mapped", err))
+				// A server older than this pb (before migration 565) still leases 127.100.0.x: pb doctor says so.
+				skipped = append(skipped, coordinatorFailure("machine snapshot address could not be mapped", localAccessReason("a machine's address is outside the machine block 127.100.1.1 - 127.100.127.254"), err))
 				continue
 			}
 			copyPeer.AssignedIp = local.String()
