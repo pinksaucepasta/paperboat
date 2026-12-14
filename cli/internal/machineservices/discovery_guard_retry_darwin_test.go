@@ -45,3 +45,15 @@ func TestSnapshotAsksAGuardThatHungUpOnceMore(t *testing.T) {
 		t.Fatalf("calls=%d guard reports=%d faults=%+v", calls, guardReports, faults)
 	}
 }
+
+// A guard call the daemon itself canceled (its own shutdown, or a caller that gave up) is no guard failure.
+func TestGuardCanceledCallIsNotReported(t *testing.T) {
+	var faults []errorreport.Fault
+	defer errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })()
+	guardFailing.Store(false)
+	defer guardFailing.Store(false)
+	reportGuardFailure(t.Context(), errors.Join(context.Canceled, io.EOF))
+	if len(faults) != 0 {
+		t.Fatalf("a canceled guard call was reported: %+v", faults)
+	}
+}
