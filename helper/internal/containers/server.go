@@ -45,13 +45,18 @@ type ServerImages struct {
 
 // ServerConfig is what the owner chose at install. Secrets never appear here: they are files in ServerSecretsDir.
 type ServerConfig struct {
-	Domain      string       `json:"domain"`
-	Email       string       `json:"email"`
-	TLS         string       `json:"tls,omitempty"`          // TLSACME (default) or TLSInternal
-	DNSProvider string       `json:"dns_provider,omitempty"` // with DNSZone: the zone edge wildcard certificates use
-	DNSZone     string       `json:"dns_zone,omitempty"`
-	MailFrom    string       `json:"mail_from,omitempty"`
-	Images      ServerImages `json:"images"`
+	Domain      string `json:"domain"`
+	Email       string `json:"email"`
+	TLS         string `json:"tls,omitempty"`          // TLSACME (default) or TLSInternal
+	DNSProvider string `json:"dns_provider,omitempty"` // with DNSZone: the zone edge wildcard certificates use
+	DNSZone     string `json:"dns_zone,omitempty"`
+	MailFrom    string `json:"mail_from,omitempty"`
+	// The object store support diagnostics are uploaded to (the server requires one in production). Its keys are
+	// secrets. An empty endpoint is AWS S3; any other S3-compatible store (MinIO, R2) gives its endpoint.
+	DiagnosticsEndpoint string       `json:"diagnostics_endpoint,omitempty"`
+	DiagnosticsRegion   string       `json:"diagnostics_region"`
+	DiagnosticsBucket   string       `json:"diagnostics_bucket"`
+	Images              ServerImages `json:"images"`
 }
 
 // Secret files of a server installation, in ServerSecretsDir.
@@ -63,6 +68,8 @@ const (
 	SecretStripeAPIKey   = "stripe-api-key"
 	SecretStripeWebhook  = "stripe-webhook-secret"
 	SecretResendAPIKey   = "resend-api-key"
+	SecretDiagAccessKey  = "diagnostics-access-key"
+	SecretDiagSecretKey  = "diagnostics-secret-key"
 	maxServerSecretBytes = 64 << 10
 	maxServerConfigBytes = 64 << 10
 	serverHTTPAddress    = "127.0.0.1:8080"
@@ -92,8 +99,11 @@ var ReleasesRoot = "/opt/paperboat/releases"
 const releasesInContainer = "/srv/paperboat-releases"
 
 var (
-	domainLabel    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	dnsZonePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+	bucketPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
+	regionPattern   = regexp.MustCompile(`^[a-z0-9-]{1,128}$`)
+	endpointPattern = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
+	domainLabel     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	dnsZonePattern  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 )
 
 // ValidDomain reports whether d is a lowercase DNS name of at least two labels, without port or trailing dot.
@@ -129,6 +139,12 @@ func (c ServerConfig) Validate() error {
 	}
 	if c.DNSZone != "" && (c.DNSProvider != "cloudflare" || !dnsZonePattern.MatchString(c.DNSZone)) {
 		return errors.New("the DNS provider must be cloudflare and the zone ID one word")
+	}
+	if !bucketPattern.MatchString(c.DiagnosticsBucket) || !regionPattern.MatchString(c.DiagnosticsRegion) {
+		return errors.New("the diagnostics bucket (3-63 lowercase letters, digits, dots, hyphens) and region are required")
+	}
+	if c.DiagnosticsEndpoint != "" && !endpointPattern.MatchString(c.DiagnosticsEndpoint) {
+		return errors.New("the diagnostics endpoint must be an http(s) URL of a host, such as https://s3.example.com")
 	}
 	if c.MailFrom != "" && !ValidEmail(c.MailFrom) {
 		return errors.New("the mail sender must be a plain address")
@@ -258,6 +274,13 @@ func serverEnvironment(dir string, c ServerConfig) []string {
 		"PAPERBOAT_WORKOS_API_KEY_FILE=" + secret(SecretWorkOSAPIKey),
 		"PAPERBOAT_CERTIFICATES_ACCOUNT_EMAIL=" + c.Email,
 		"PAPERBOAT_OPERATOR_EMAIL=" + c.Email,
+		"PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=" + c.DiagnosticsRegion,
+		"PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=" + c.DiagnosticsBucket,
+		"PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=" + secret(SecretDiagAccessKey),
+		"PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=" + secret(SecretDiagSecretKey),
+	}
+	if c.DiagnosticsEndpoint != "" { // a self-hosted store (MinIO) is addressed by path, not by bucket host name
+		env = append(env, "PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT="+c.DiagnosticsEndpoint, "PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true")
 	}
 	if c.DNSZone != "" {
 		env = append(env, "PAPERBOAT_CERTIFICATES_DNS_PROVIDER="+c.DNSProvider, "PAPERBOAT_CERTIFICATES_DNS_ZONE_ID="+c.DNSZone,
