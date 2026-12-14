@@ -304,7 +304,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 				set(commandRejected, current)
 			}
 			continue
-		case *TunnelCreateExistingError, *TunnelCreateChangedError, *TunnelOperationOutcomeError, *filetransfer.LimitError, destinationStorageFullError, destinationFileTooLargeError, destinationBusyError, destinationGoneError, *sshTargetNotReadyError, *hostinstall.SuppliedExecutableError, *accessMachineStepError:
+		case *TunnelCreateExistingError, *TunnelCreateChangedError, *TunnelOperationOutcomeError, *filetransfer.LimitError, destinationStorageFullError, destinationFileTooLargeError, destinationBusyError, destinationGoneError, *sshTargetNotReadyError, *hostinstall.SuppliedExecutableError, *hostinstall.UnsupportedWindowsError, *accessMachineStepError:
 			set(commandRejected, current)
 			continue
 		case *TunnelOperationWaitTimeoutError:
@@ -525,7 +525,7 @@ func soleCommandOwner(err error) error {
 			return err
 		}
 		switch err.(type) {
-		case *sessionauth.CredentialFailure, accessTunnelCauseError, *filetransfer.LimitError, destinationStorageFullError, destinationFileTooLargeError, destinationBusyError, destinationGoneError, *sshTargetNotReadyError, *hostinstall.SuppliedExecutableError, *accessMachineStepError, commandRejection, *envCommandFailure, *envHostRefreshFailure, *recordingReplayFailure, setupFailureError, machineReplacementError, commandPreparationFailure, *api.APIError, *localapi.RemoteError, *TunnelCreateExistingError, *TunnelCreateChangedError, *TunnelOperationOutcomeError, *TunnelOperationWaitTimeoutError, uninstallCleanupError, freshResetCleanupError, preferenceLoadFailure, usageError, unsupportedJSONOutputError, managedssh.NativeExitError, managedssh.NativeLaunchError, exitCodeError, daemoncmd.ExitCodeError, adminclient.RerunExit, *adminclient.Refusal, jsonFailureExitCodeError, *sshDialError, *managedssh.RefusedError:
+		case *sessionauth.CredentialFailure, accessTunnelCauseError, *filetransfer.LimitError, destinationStorageFullError, destinationFileTooLargeError, destinationBusyError, destinationGoneError, *sshTargetNotReadyError, *hostinstall.SuppliedExecutableError, *hostinstall.UnsupportedWindowsError, *accessMachineStepError, commandRejection, *envCommandFailure, *envHostRefreshFailure, *recordingReplayFailure, setupFailureError, machineReplacementError, commandPreparationFailure, *api.APIError, *localapi.RemoteError, *TunnelCreateExistingError, *TunnelCreateChangedError, *TunnelOperationOutcomeError, *TunnelOperationWaitTimeoutError, uninstallCleanupError, freshResetCleanupError, preferenceLoadFailure, usageError, unsupportedJSONOutputError, managedssh.NativeExitError, managedssh.NativeLaunchError, exitCodeError, daemoncmd.ExitCodeError, adminclient.RerunExit, *adminclient.Refusal, jsonFailureExitCodeError, *sshDialError, *managedssh.RefusedError:
 			return err
 		}
 		wrapper, ok := err.(interface{ Unwrap() error })

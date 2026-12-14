@@ -109,6 +109,10 @@ func runtimeFailureMessage(err error) string {
 	if failure, ok := err.(*CommandFailure); ok && failure != nil {
 		return failure.message
 	}
+	var unsupported *hostinstall.UnsupportedWindowsError
+	if errors.As(err, &unsupported) {
+		return unsupported.Error()
+	}
 	var remote *elevation.RemoteError
 	if errors.As(err, &remote) && remote != nil {
 		if message := elevation.RuntimeInstallFailureMessage(remote.Code); message != "" {

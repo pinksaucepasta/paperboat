@@ -34,7 +34,6 @@ func name() string {
 // through go-winio) and localapi's work pipe do: an existing name is refused, never joined. That refusal and the
 // prefix refusing a non-administrator both fail the create, so existence decides: only an administrator or
 // LocalSystem can have made the name, so an existing one is a held lock, busy for every caller, elevated or not.
-// Shortcut: Windows before 10 1709 / Server 2019 has no protected prefix, where any account could take the name.
 func tryMachine() (func() error, error) {
 	path := name()
 	object, err := windows.UTF16PtrFromString(path)

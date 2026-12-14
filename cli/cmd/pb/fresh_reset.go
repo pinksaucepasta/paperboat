@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/spf13/cobra"
 )
@@ -50,6 +51,10 @@ func freshEnrollmentResetCommand() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(command *cobra.Command, _ []string) error {
+			// Before the confirmation and the wipe: the re-pair at the end would refuse.
+			if err := hostinstall.RefuseUnsupportedWindows(); err != nil {
+				return err
+			}
 			hostname, err := os.Hostname()
 			if err != nil || strings.TrimSpace(hostname) == "" {
 				return errors.New("could not resolve this machine hostname")

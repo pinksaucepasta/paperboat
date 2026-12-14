@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/spf13/cobra"
@@ -24,6 +25,9 @@ func suppliedInstallTimeout(platform string) time.Duration {
 func platformInstallCommand() *cobra.Command {
 	command := &cobra.Command{Use: "install", Short: "Install this executable and its local service", Args: commandArgs(cobra.NoArgs), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(c *cobra.Command, _ []string) error {
+			if err := hostinstall.RefuseUnsupportedWindows(); err != nil {
+				return err
+			}
 			if err := refuseRecipeInstallWithoutRoot(c); err != nil {
 				return err
 			}

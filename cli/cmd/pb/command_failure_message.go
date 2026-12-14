@@ -148,6 +148,10 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	if failure.kind == commandRejected && errors.As(err, &refusedExecutable) {
 		return refusedExecutable.Error()
 	}
+	var unsupportedWindows *hostinstall.UnsupportedWindowsError
+	if failure.kind == commandRejected && errors.As(err, &unsupportedWindows) {
+		return unsupportedWindows.Error()
+	}
 	var inWorkspaces *machineInWorkspacesError
 	if failure.kind == commandRejected && errors.As(err, &inWorkspaces) {
 		return inWorkspaces.Error()

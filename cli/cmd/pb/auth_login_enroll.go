@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
@@ -227,6 +228,10 @@ func machineWorkspaceSummary(ctx context.Context, store config.ProfileStore, iss
 // startFresh removes this computer's local setup and reinstalls the running executable, so login can add
 // the computer again from nothing; the new pairing then replaces the old machine record.
 func startFresh(c *command.Context, replacesRecord bool) error {
+	// Before anything is wiped: the reinstall at the end would refuse, leaving this computer with nothing.
+	if err := hostinstall.RefuseUnsupportedWindows(); err != nil {
+		return err
+	}
 	cobraCommand, ok := c.Context.Value(confirmationCommandKey{}).(*cobra.Command)
 	if !ok {
 		return errors.New("start fresh needs a CLI command context")

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"runtime"
 	"strings"
 	"testing"
@@ -155,5 +156,20 @@ func TestInstallRefusesARecipeWithoutRootBeforeInstalling(t *testing.T) {
 	err := command.Execute()
 	if err == nil || err.Error() != hostruntimecmd.RecipeNeedsRootMessage || !strings.Contains(stderr.String(), hostruntimecmd.RecipeNeedsRootMessage) {
 		t.Fatalf("err = %v, stderr = %q", err, stderr.String())
+	}
+}
+
+// An unsupported Windows build (from hostinstall.RefuseUnsupportedWindows, the first step of every install route) is
+// a refusal about this computer, shown as its own message, never as a usage error or the generic failure text.
+// Mutation that fails it: hostinstall.UnsupportedWindowsError missing from classifyCommandFailure or
+// commandFailureMessage.
+func TestUnsupportedWindowsIsARefusalWithItsMessage(t *testing.T) {
+	err := fmt.Errorf("install Paperboat: %w", &hostinstall.UnsupportedWindowsError{Build: 19045})
+	failure := classifyCommandFailure(err)
+	if failure.kind != commandRejected {
+		t.Fatalf("kind = %v, want a refusal", failure.kind)
+	}
+	if message := commandFailureMessage(err, failure); message != "Paperboat needs Windows 11, or Windows Server 2022 or newer. This computer runs build 19045." {
+		t.Fatalf("message = %q", message)
 	}
 }

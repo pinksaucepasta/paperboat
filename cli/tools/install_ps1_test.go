@@ -12,7 +12,8 @@ import (
 // fakePB answers like pb for the calls the PowerShell installer makes and logs each one.
 const fakePB = "#!/bin/sh\necho \"pb $*\" >> \"$FAKE_LOG\"\n" +
 	"case \"$1\" in\n" +
-	"install) printf '{\"ok\":true,\"data\":{\"executable\":\"%s\"}}' \"$FAKE_PB\" ;;\n" +
+	"install) if [ -n \"$FAKE_INSTALL_ERROR\" ]; then printf '{\"ok\":false,\"error\":{\"message\":\"%s\"}}' \"$FAKE_INSTALL_ERROR\"; exit 2; fi\n" +
+	"  printf '{\"ok\":true,\"data\":{\"executable\":\"%s\"}}' \"$FAKE_PB\" ;;\n" +
 	"reset) printf '{\"ok\":true,\"data\":{\"resume\":false,\"executable\":\"\"}}' ;;\n" +
 	"esac\n"
 
@@ -59,6 +60,7 @@ func runWindowsInstaller(t *testing.T, r *fakeRelease, noSSHKeygen bool, env ...
 		"  if (-not (Test-Path -LiteralPath $source)) { throw ('404 ' + $Uri) }\n" +
 		"  Copy-Item -LiteralPath $source -Destination $OutFile; if ($OutFile -like '*pb-windows-*') { & chmod 0755 $OutFile } }\n" +
 		"function Unblock-File { param($LiteralPath) }\n" +
+		"function Get-ItemProperty { param($LiteralPath, $Name) [pscustomobject]@{ CurrentBuildNumber = $(if ($env:FAKE_WINDOWS_BUILD) { $env:FAKE_WINDOWS_BUILD } else { '26100' }) } }\n" +
 		"$ErrorActionPreference = 'Stop'\n"
 	if noSSHKeygen {
 		script += "$env:PATH = '" + filepath.Join(r.root, "empty") + "'\n"
@@ -358,5 +360,28 @@ func TestInstallPowerShellStepShowsLiveProgress(t *testing.T) {
 	out, err = run("0", "Invoke-PaperboatStep 'Verifying' { throw 'bad signature' }")
 	if err == nil || !strings.Contains(out, "  failed (0s)") || !strings.Contains(out, "bad signature") {
 		t.Fatalf("failure: err %v, output %q", err, out)
+	}
+}
+
+// Windows 10 and Server 2019 are refused before anything is downloaded or run, with pb's own message.
+// Mutation that fails it: the build check removed or moved after the first download.
+func TestInstallPowerShellRefusesWindowsOlderThanServer2022BeforeDownloading(t *testing.T) {
+	r := windowsRelease(t)
+	calls, out, err := runWindowsInstaller(t, r, false, "FAKE_WINDOWS_BUILD=19045")
+	if err == nil || !strings.Contains(out, "Paperboat needs Windows 11, or Windows Server 2022 or newer. This computer runs build 19045.") {
+		t.Fatalf("installer on build 19045: %v\n%s", err, out)
+	}
+	if joined := strings.Join(calls, "\n"); strings.TrimSpace(joined) != "" {
+		t.Fatalf("the installer downloaded or ran pb on an unsupported Windows: %q", calls)
+	}
+}
+
+// A pb install refusal reaches the user as pb's own message, not only its exit code.
+// Mutation that fails it: Invoke-PaperboatInstall ignoring the JSON error on a non-zero exit.
+func TestInstallPowerShellShowsPbInstallsOwnRefusal(t *testing.T) {
+	r := windowsRelease(t)
+	_, out, err := runWindowsInstaller(t, r, false, "FAKE_INSTALL_ERROR=Paperboat is still being removed")
+	if err == nil || !strings.Contains(out, "pb install failed: Paperboat is still being removed") {
+		t.Fatalf("installer with a refusing pb install: %v\n%s", err, out)
 	}
 }

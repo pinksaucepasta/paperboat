@@ -201,6 +201,9 @@ func installRecord(request InstallRequest, now time.Time) statedir.Install {
 // InstallService installs Paperboat on this computer (elevated): binary, install record, state directories, the
 // Paperboat and PaperboatSshd services; then starts Paperboat and waits until its host child is ready.
 func InstallService(ctx context.Context, request InstallRequest) error {
+	if err := RefuseUnsupportedWindows(); err != nil {
+		return err
+	}
 	if allowed, err := checkAdministrator(); err != nil {
 		return err
 	} else if !allowed {
