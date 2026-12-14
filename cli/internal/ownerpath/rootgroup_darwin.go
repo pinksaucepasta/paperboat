@@ -4,6 +4,7 @@ import (
 	"context"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,7 +35,8 @@ var daemonRootOnly = sync.OnceValue(func() bool {
 // primary group.
 func daemonRootOnlyRecords(group, rootUser, primaryGroups string) bool {
 	daemon, rootUID := dsclRecord(group), dsclRecord(rootUser)["GeneratedUID"]
-	if !slices.Equal(daemon["GroupMembership"], []string{"root"}) || len(daemon["NestedGroups"]) != 0 || len(rootUID) != 1 {
+	if !slices.Equal(daemon["PrimaryGroupID"], []string{"1"}) || !slices.Equal(daemon["GroupMembership"], []string{"root"}) ||
+		len(daemon["NestedGroups"]) != 0 || len(rootUID) != 1 {
 		return false
 	}
 	for _, member := range daemon["GroupMembers"] {
@@ -42,23 +44,38 @@ func daemonRootOnlyRecords(group, rootUser, primaryGroups string) bool {
 			return false
 		}
 	}
+	listed := false
 	for _, line := range strings.Split(primaryGroups, "\n") {
-		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == "1" && fields[0] != "root" && fields[0] != "daemon" {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		// A line that is not "name gid" (a spaced name, several values) fails closed: it could hide gid 1.
+		if gid, err := strconv.Atoi(fields[len(fields)-1]); len(fields) != 2 || err != nil ||
+			gid == 1 && fields[0] != "root" && fields[0] != "daemon" {
 			return false
 		}
+		listed = listed || fields[0] == "daemon"
 	}
-	return strings.TrimSpace(primaryGroups) != ""
+	return listed
 }
 
 // dsclRecord reads `dscl -read` output: "Key: v1 v2" lines, or "Key:" followed by indented value lines.
 func dsclRecord(out string) map[string][]string {
 	record, key := map[string][]string{}, ""
 	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, " ") {
+		name, values, ok := strings.Cut(line, ": ")
+		if !ok {
+			name, ok = strings.CutSuffix(line, ":")
+		}
+		switch {
+		case strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t"):
 			record[key] = append(record[key], strings.Fields(line)...)
-		} else if name, values, ok := strings.Cut(line, ":"); ok {
+		case ok && name != "" && !strings.ContainsAny(name, " \t<"):
 			key = name
 			record[key] = append(record[key], strings.Fields(values)...)
+		default:
+			key = "" // an unindented line that is not a key ends the value it followed
 		}
 	}
 	return record
