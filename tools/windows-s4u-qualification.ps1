@@ -1,24 +1,25 @@
-# Windows logged-out S4U qualification (cli/internal/hostruntime/service/s4u_qualification_windows_test.go, tag paperboat_native_e2e).
-# Proves Paperboat works while nobody is signed in: a LocalSystem service starts a workload as the enrolled owner through S4U and the
-# owner's DPAPI/FileSecretStore/EFS/Git/network all work. Runs in a GitHub Windows runner step (elevated administrator, console session) from the
-# repository root: .github/workflows/test.yml job `s4u`.
-#   1. a throwaway local user with a random password (masked, never printed, piped to the test as UTF-16 on stdin);
-#   2. phase one runs as that owner under LogonUser impersonation (the test process itself stays the runner);
-#   3. phase two is the logged-out part: a LocalSystem service launches the owner workload through S4U.
-# Every test must print `--- PASS`: a skip or a test that never ran fails the step, and so does a report file without the expected content.
-# -Cleanup removes the user, its profile, the service and the working directory (the workflow runs it with if: always()).
+# Windows logged-out launch gate (cli/internal/hostruntime/service/s4u_launch_windows_test.go, tag paperboat_native_e2e).
+# Proves the production launch path with nobody signed in as the owner: as LocalSystem, enrolledSessionToken finds no session for the owner and
+# returns an S4U token for exactly the owner's SID, and StartUserChild starts a child that runs as that user with its profile and environment.
+# Runs in a GitHub Windows runner step (elevated administrator) from the repository root: .github/workflows/test.yml job `s4u`.
+#   1. a throwaway local user with a random password (masked, never printed; S4U needs none, the account just has one) that never signs in;
+#   2. the test binary is built and run as LocalSystem through a scheduled task (the runner is not LocalSystem);
+#   3. the step fails when the test did not print `--- PASS` (a skip or a test that never ran) or its report lacks the expected content.
+# -Cleanup removes the user, its profile, the task and the working directory (the workflow runs it with if: always()).
 param([switch]$Cleanup)
 $ErrorActionPreference = 'Stop'
 
 $id = "$($env:GITHUB_RUN_ID)$($env:GITHUB_RUN_ATTEMPT)"
 if ($id -notmatch '^\d{2,20}$') { $id = [string][DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
 $user = "pbs4u$id"
+$taskName = "PaperboatS4U$id"
 $root = 'C:\ProgramData\PaperboatS4UQual'
+$testName = 'TestNativeS4ULaunchWithoutOwnerSession'
 
 function Remove-Qualification {
-    foreach ($service in @(Get-Service -Name 'PaperboatS4U*' -ErrorAction SilentlyContinue)) {
-        Stop-Service -Name $service.Name -Force -ErrorAction SilentlyContinue
-        sc.exe delete $service.Name | Out-Null
+    Get-ScheduledTask -TaskName 'PaperboatS4U*' -ErrorAction SilentlyContinue | ForEach-Object {
+        Stop-ScheduledTask -InputObject $_ -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -InputObject $_ -Confirm:$false
     }
     $account = Get-LocalUser -Name $user -ErrorAction SilentlyContinue
     if ($account) {
@@ -38,12 +39,12 @@ function Remove-Qualification {
     }
     if (Test-Path $root) { throw "$root was not removed" }
     if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { throw "throwaway user $user was not removed" }
-    if (Get-Service -Name 'PaperboatS4U*' -ErrorAction SilentlyContinue) { throw 'a PaperboatS4U service was not removed' }
+    if (Get-ScheduledTask -TaskName 'PaperboatS4U*' -ErrorAction SilentlyContinue) { throw 'a PaperboatS4U task was not removed' }
 }
 
-if ($Cleanup) { Remove-Qualification; Write-Host "removed throwaway user $user, its profile, the service and $root"; return }
+if ($Cleanup) { Remove-Qualification; Write-Host "removed throwaway user $user, its profile, the task and $root"; return }
 
-# The password exists only in this process: masked first, then given to New-LocalUser and to the test's stdin.
+# Masked first, then given to New-LocalUser and nothing else.
 $alphabet = [char[]]'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
 $random = New-Object byte[] 24
 [Security.Cryptography.RandomNumberGenerator]::Fill($random)
@@ -51,93 +52,66 @@ $password = (-join ($random | ForEach-Object { $alphabet[$_ % $alphabet.Length] 
 Write-Host "::add-mask::$password"
 
 Remove-Qualification
-New-Item -ItemType Directory -Path $root | Out-Null
+$bin = Join-Path $root 'bin'
+New-Item -ItemType Directory -Path $bin -Force | Out-Null
 $account = New-LocalUser -Name $user -Password (ConvertTo-SecureString $password -AsPlainText -Force) -PasswordNeverExpires -AccountNeverExpires
 Add-LocalGroupMember -Group (Get-LocalGroup -SID 'S-1-5-32-545') -Member $user
 $sid = $account.SID.Value
-Write-Host "throwaway owner $env:COMPUTERNAME\$user $sid"
+Write-Host "throwaway owner $env:COMPUTERNAME\$user $sid (no session)"
 
-# fixture: the future LocalSystem executable, owned by administrators; the owner may read and execute it, nothing else.
-$fixtureDir, $bin, $report, $temp = 'fixture', 'bin', 'report', 'tmp' | ForEach-Object { Join-Path $root $_ }
-$fixtureDir, $bin, $report, $temp | ForEach-Object { New-Item -ItemType Directory -Path $_ | Out-Null }
+$testExe = "$bin\service.test.exe"
 Push-Location cli
 try {
-    $env:CGO_ENABLED = '0'
-    go build -trimpath -o "$fixtureDir\s4u-fixture.exe" ./internal/hostruntime/service/testdata/s4u-fixture
-    if ($LASTEXITCODE) { throw 'building the S4U fixture failed' }
-    go test -c -tags paperboat_native_e2e -o "$bin\service.test.exe" ./internal/hostruntime/service
-    if ($LASTEXITCODE) { throw 'building the qualification test failed' }
+    go test -c -tags paperboat_native_e2e -o $testExe ./internal/hostruntime/service
+    if ($LASTEXITCODE) { throw 'building the launch test failed' }
 } finally { Pop-Location }
-function Set-Acl-Of([string]$path, [string]$ownerRights) {
-    icacls $path /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "*${sid}:(OI)(CI)$ownerRights" | Out-Null
-    if ($LASTEXITCODE) { throw "icacls $path failed" }
-}
-Set-Acl-Of $fixtureDir 'RX'
-Set-Acl-Of $report 'M'
-Set-Acl-Of $temp 'M'
-$fixture = "$fixtureDir\s4u-fixture.exe"
-$digest = (Get-FileHash -Algorithm SHA256 $fixture).Hash.ToLowerInvariant()
+# The owner's child runs this binary: read and execute only.
+icacls $bin /grant "*${sid}:(OI)(CI)RX" | Out-Null
+if ($LASTEXITCODE) { throw 'icacls failed' }
 
-$reportPath = "$report\s4u-report.json"
-$serviceName = "PaperboatS4UDPAPI-$id"
-$environment = @{
-    PAPERBOAT_WINDOWS_E2E_S4U_FIXTURE        = $fixture
-    PAPERBOAT_WINDOWS_E2E_S4U_FIXTURE_SHA256 = $digest
-    PAPERBOAT_WINDOWS_E2E_S4U_OWNER_SID      = $sid
-    PAPERBOAT_WINDOWS_E2E_S4U_REPORT_PATH    = $reportPath
-    PAPERBOAT_WINDOWS_E2E_S4U_SERVICE_NAME   = $serviceName
-    PAPERBOAT_WINDOWS_E2E_S4U_OWNER_ACCOUNT  = "$env:COMPUTERNAME\$user"
-    TEMP = $temp; TMP = $temp
-}
+$reportPath = "$root\report.json"
+$log = "$root\task.log"
+$exitFile = "$root\task.exit"
+$command = "$root\run.cmd"
+@(
+    '@echo off',
+    "`"$testExe`" -test.run=$testName -test.v -test.count=1 -test.timeout=8m -s4u-owner-sid=$sid -s4u-report=$reportPath > `"$log`" 2>&1",
+    "echo %ERRORLEVEL% > `"$exitFile`""
+) | Set-Content -Path $command -Encoding ascii
+
+$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$command`""
+$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings | Out-Null
+Start-ScheduledTask -TaskName $taskName
+$deadline = (Get-Date).AddMinutes(10)
+while (-not (Test-Path $exitFile) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
 
 $failures = [Collections.Generic.List[string]]::new()
-function Invoke-QualificationTest([string]$name, [bool]$withPassword) {
-    $start = [Diagnostics.ProcessStartInfo]::new("$bin\service.test.exe")
-    foreach ($argument in "-test.run=^$name`$", '-test.v', '-test.count=1', '-test.timeout=10m') { $start.ArgumentList.Add($argument) }
-    $start.WorkingDirectory = $report # phase one requires its working directory to be the report directory
-    $start.UseShellExecute = $false
-    $start.RedirectStandardInput = $true
-    $start.RedirectStandardOutput = $true
-    $start.RedirectStandardError = $true
-    foreach ($key in $environment.Keys) { $start.Environment[$key] = $environment[$key] }
-    $process = [Diagnostics.Process]::Start($start)
-    $stdout = $process.StandardOutput.ReadToEndAsync()
-    $stderr = $process.StandardError.ReadToEndAsync()
-    if ($withPassword) {
-        $bytes = [Text.Encoding]::Unicode.GetBytes($password)
-        $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-        [Array]::Clear($bytes, 0, $bytes.Length)
-    }
-    $process.StandardInput.Close()
-    if (-not $process.WaitForExit(12 * 60 * 1000)) { $process.Kill($true); $failures.Add("$name timed out"); return }
-    $text = $stdout.Result + $stderr.Result
-    Write-Host "=== $name (exit $($process.ExitCode))"
-    Write-Host $text
-    if ($process.ExitCode -ne 0) { $failures.Add("$name exited $($process.ExitCode)") }
-    if ($text -match "--- SKIP: $name\b") { $failures.Add("$name skipped") }
-    elseif ($text -notmatch "--- PASS: $name \(") { $failures.Add("$name did not report PASS: it did not run") }
-}
+$text = if (Test-Path $log) { Get-Content $log -Raw } else { '' }
+Write-Host "=== $testName"
+Write-Host $text
+if (-not (Test-Path $exitFile)) { $failures.Add('the test did not finish') }
+elseif ([int](Get-Content $exitFile) -ne 0) { $failures.Add("the test exited $((Get-Content $exitFile).Trim())") }
+if ($text -match "--- SKIP: $testName\b") { $failures.Add('the test skipped') }
+elseif ($text -notmatch "--- PASS: $testName \(") { $failures.Add('the test did not report PASS: it did not run') }
 
-# Phase one needs the owner's password; every logged-out phase needs the owner to have no session.
-Invoke-QualificationTest 'TestNativePrepareS4UDPAPIQualification' $true
-Invoke-QualificationTest 'TestNativeOwnerCannotMutateS4UFixture' $true
-Invoke-QualificationTest 'TestNativeLoggedOutS4UDPAPIQualification' $false
-Invoke-QualificationTest 'TestNativeLoggedOutS4UFileSecretQualification' $false
-Invoke-QualificationTest 'TestNativeLoggedOutS4UQualification' $false
-
-# The service's own report is the evidence the owner workload ran with no session: it must exist with the expected content.
+# The report is written by the LocalSystem test after it checked the child: it must exist with the expected content.
 if (-not (Test-Path $reportPath)) { $failures.Add("report $reportPath does not exist") }
 else {
     $json = Get-Content $reportPath -Raw
-    Write-Host "=== report $reportPath"
+    Write-Host "=== report"
     Write-Host $json
     $record = $json | ConvertFrom-Json
-    if ($record.schema -ne 'paperboat.windows-s4u-qualification/v1') { $failures.Add('report schema') }
+    $child = $record.child
     if ($record.owner_sid -ne $sid) { $failures.Add('report owner_sid is not the throwaway owner') }
-    if ($record.session_id -ne 0) { $failures.Add('report session_id is not 0') }
-    foreach ($name in 'dpapi', 'dpapi_second_credential', 'file_secret_store', 'efs', 'git', 'network') {
-        if ($record.limitations.$name.status -ne 'pass') { $failures.Add("report limitation $name is $($record.limitations.$name.status)") }
-    }
+    if ($record.service_user_sid -ne 'S-1-5-18') { $failures.Add('the service side did not run as LocalSystem') }
+    if ($record.owner_had_session) { $failures.Add('the owner had a session') }
+    if ($record.token_session -ne 4294967295) { $failures.Add('the token was not the no-session S4U token') }
+    if (-not $record.profile_loaded) { $failures.Add('the owner profile was not loaded') }
+    if ($record.child_exit_code -ne 0 -or -not $record.child_pid) { $failures.Add('the child did not run and exit 0') }
+    if ($record.child_ran_as_system -or $child.user_sid -ne $sid) { $failures.Add('the child did not run as exactly the owner') }
+    if ($child.username -ne $user -or $child.userprofile -notlike "*\$user") { $failures.Add('the child is not in the owner profile and environment') }
 }
-if ($failures.Count) { throw ("S4U qualification failed:`n" + ($failures -join "`n")) }
-Write-Host 'S4U qualification passed: 5 of 5 tests ran, report verified'
+if ($failures.Count) { throw ("S4U launch gate failed:`n" + ($failures -join "`n")) }
+Write-Host 'S4U launch gate passed: the test ran as LocalSystem and its report was verified'

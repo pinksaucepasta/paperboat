@@ -140,8 +140,9 @@ jobs:
           path: ${{ runner.temp }}/flaky
           if-no-files-found: ignore
 
-  # Paperboat on Windows while nobody is signed in: a LocalSystem service starts the owner's workload through S4U (the s4u_qualification test,
-  # tag paperboat_native_e2e). It needs a throwaway local user, so it has its own job; the script fails the job when a test skips or its report is wrong.
+  # Paperboat on Windows while nobody is signed in: as LocalSystem, the service launch path finds no session for the owner, gets an S4U token for
+  # exactly that SID and starts a child as that user (s4u_launch_windows_test.go, tag paperboat_native_e2e). It needs a throwaway local user,
+  # so it has its own job; the script fails the job when the test skips or its report is wrong.
   s4u:
     name: Windows logged-out S4U
     needs: changes
