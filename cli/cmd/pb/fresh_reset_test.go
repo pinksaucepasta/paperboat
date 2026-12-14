@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
@@ -375,6 +376,11 @@ func TestFreshEnrollmentCleanupIsOneAdminReset(t *testing.T) {
 	failure = &adminclient.Refusal{Message: adminclient.OtherAccountMessage("alice")}
 	if err := runFreshEnrollmentCleanup(command); err == nil || err.Error() != adminclient.OtherAccountMessage("alice") {
 		t.Fatalf("other account: got %v", err)
+	}
+	// Nothing installed (the installer's pair on a fresh computer runs reset before pb install): nothing to clear.
+	failure = &adminclient.Refusal{Message: "Paperboat is not installed on this computer. Run `sudo pb install`.", Cause: hostinstall.ErrNotInstalled}
+	if err := runFreshEnrollmentCleanup(command); err != nil {
+		t.Fatalf("fresh computer: got %v, want nothing to clear", err)
 	}
 	failure = errors.New("wipe failed")
 	err := runFreshEnrollmentCleanup(command)
