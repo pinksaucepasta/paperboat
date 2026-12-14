@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
+	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -32,18 +34,45 @@ func RecoverInterrupted(ctx context.Context) (restored bool, _ error) {
 		return false, err
 	}
 	defer func() { _ = release() }()
-	return newUnixHost().recoverInterrupted(ctx)
+	h := newUnixHost()
+	restored, unitRestored, err := h.recoverInterrupted(ctx)
+	if unitRestored && h.platform == "darwin" {
+		// launchd keeps the plist it bootstrapped: only bootout + bootstrap loads the restored one, and a bootout
+		// from inside the job ends this process first. A step in its own session survives it (NetBird's macOS
+		// updater, client/internal/updater/installer/procattr_darwin.go).
+		err = errors.Join(err, h.startReload())
+	}
+	return restored, err
+}
+
+// ReloadService is the step startDetachedReload runs: the service manager loads the unit file now in place and
+// starts it, keeping the owner's disable.
+func ReloadService(ctx context.Context) error {
+	h := newUnixHost()
+	return h.startUnit(ctx, h.unitDisabled(ctx))
+}
+
+// startDetachedReload starts `binary __runtime-service reload` (ReloadService) in its own session, not waited for.
+func startDetachedReload(binary string) func() error {
+	return func() error {
+		command := exec.Command(binary, "__runtime-service", "reload")
+		command.Dir = "/"
+		command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := command.Start(); err != nil {
+			return err
+		}
+		return command.Process.Release()
+	}
 }
 
 // recoverInterrupted puts back what a killed install replaced; the caller holds the install lock. A first install
 // kept no previous copies: what it installed stays (there is nothing to go back to; `pb install` or `pb uninstall`
 // finishes the job). The mark stays until everything is back, so the next start tries again.
-func (h unixHost) recoverInterrupted(ctx context.Context) (restored bool, _ error) {
+func (h unixHost) recoverInterrupted(ctx context.Context) (restored, unitRestored bool, _ error) {
 	if !exists(installPendingFile()) {
-		return false, nil
+		return false, false, nil
 	}
 	var result error
-	unitRestored := false
 	for _, path := range []string{h.unitPath, statedir.InstallFile(), h.link, h.binary} {
 		if path == "" || !exists(previousCopy(path)) {
 			continue
@@ -59,10 +88,10 @@ func (h unixHost) recoverInterrupted(ctx context.Context) (restored bool, _ erro
 		result = errors.Join(result, h.forgetUnit(ctx)) // systemd reads the restored unit
 	}
 	if result != nil {
-		return restored, result
+		return restored, unitRestored, result
 	}
 	if err := os.Remove(installPendingFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return restored, err
+		return restored, unitRestored, err
 	}
-	return restored, nil
+	return restored, unitRestored, nil
 }

@@ -193,14 +193,20 @@ type unixHost struct {
 	drain    func(ctx context.Context, from, to, digest string) (abort func(), err error)
 	signal   func(pid int, sig syscall.Signal) error
 	stopWait time.Duration
+	// launchdGoneWait bounds startUnit's wait for launchd to remove the job bootout stopped (waitLaunchdJobGone);
+	// a variable for tests.
+	launchdGoneWait time.Duration
+	// startReload starts the detached step that reloads the unit (startDetachedReload); a variable for tests.
+	startReload func() error
 }
 
 func defaultUnixHost() unixHost {
 	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdServiceBinary(runtime.GOOS), run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
-		processes: installedProcesses, signal: syscall.Kill, stopWait: 5 * time.Second,
+		processes: installedProcesses, signal: syscall.Kill, stopWait: 5 * time.Second, launchdGoneWait: launchdJobGoneLimit,
 		drain: func(ctx context.Context, from, to, digest string) (func(), error) {
 			return rootupdate.DrainForSwap(ctx, rootupdate.HostGate(""), from, to, digest)
 		}}
+	h.startReload = startDetachedReload(h.binary)
 	h.stopSessions = stopSessionsAsLoginUser(h.binary)
 	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
 	h.manDir = ManualDirectory
@@ -292,7 +298,7 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	if progress == nil {
 		progress = func(string) {}
 	}
-	if _, err := h.recoverInterrupted(ctx); err != nil {
+	if _, _, err := h.recoverInterrupted(ctx); err != nil { // startUnit below loads whatever unit is in place
 		return err
 	}
 	// Any kept previous copy left now is debris (a failed best-effort removal): only this install's may be restored.
@@ -483,12 +489,32 @@ func (h unixHost) unitText() []byte {
 
 func (h unixHost) launchdTarget() string { return "system/" + service.PaperboatdLaunchdLabel }
 
+// waitLaunchdJobGone polls until launchctl print no longer finds paperboatd's job, at most launchdGoneWait; a job
+// still there after that is left to bootstrap, which then reports launchd's refusal.
+func (h unixHost) waitLaunchdJobGone(ctx context.Context) {
+	deadline := time.Now().Add(h.launchdGoneWait)
+	for time.Now().Before(deadline) && h.run(ctx, "/bin/launchctl", "print", h.launchdTarget()) == nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// launchdJobGoneLimit covers launchd's SIGTERM-to-SIGKILL wait (ExitTimeOut, 20 s by default) for the old paperboatd.
+const launchdJobGoneLimit = 30 * time.Second
+
 // startUnit (re)starts the unit on the unit file now in place. keepDisabled leaves an owner's disable in place: the
 // unit runs now but does not start at boot (systemd restarts a disabled unit; launchd refuses to bootstrap a disabled
 // job, so it is enabled for the bootstrap and disabled again, which keeps the loaded job running).
 func (h unixHost) startUnit(ctx context.Context, keepDisabled bool) error {
 	if h.platform == "darwin" {
-		_ = h.run(ctx, "/bin/launchctl", "bootout", h.launchdTarget()) // not loaded on a first install
+		// Not loaded on a first install. bootout returns before launchd has removed the job, and a bootstrap while
+		// it is still there fails (exit status 5): wait for it like service.LaunchdController.bootoutService does.
+		if h.run(ctx, "/bin/launchctl", "bootout", h.launchdTarget()) == nil {
+			h.waitLaunchdJobGone(ctx)
+		}
 		if err := h.run(ctx, "/bin/launchctl", "enable", h.launchdTarget()); err != nil {
 			return err
 		}

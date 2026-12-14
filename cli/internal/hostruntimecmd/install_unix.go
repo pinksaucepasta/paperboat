@@ -269,7 +269,7 @@ func stderrReason(reason *tailBuffer) error {
 // (pb local-access's trusted browser domain, request on stdin).
 func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, _, _ io.Writer) error {
 	if len(args) != 1 {
-		return serviceUsageError{message: "usage: __runtime-service install|uninstall|browser-domain"}
+		return serviceUsageError{message: "usage: __runtime-service install|uninstall|browser-domain|reload"}
 	}
 	if !runningAsRoot() {
 		return runtimeFailure("this step needs administrator rights", hostinstall.ErrNotPrivileged)
@@ -296,6 +296,12 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, _, _
 		return installServiceAsRoot(ctx, request)
 	case "uninstall":
 		return uninstallHostService(ctx)
+	case "reload":
+		// Started by recovery from inside paperboatd's launchd job, which the bootout ends: nothing waits for it.
+		if !testing.Testing() {
+			signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGPIPE)
+		}
+		return hostinstall.ReloadService(ctx)
 	case "browser-domain":
 		request, err := decodeBrowserDomain(stdin)
 		if err != nil {
