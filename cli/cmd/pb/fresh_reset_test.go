@@ -378,9 +378,17 @@ func TestFreshEnrollmentCleanupIsOneAdminReset(t *testing.T) {
 		t.Fatalf("other account: got %v", err)
 	}
 	// Nothing installed (the installer's pair on a fresh computer runs reset before pb install): nothing to clear.
+	// State left without a service (an interrupted uninstall) still refuses, so it is never reused.
+	oldNever := neverInstalled
+	t.Cleanup(func() { neverInstalled = oldNever })
 	failure = &adminclient.Refusal{Message: "Paperboat is not installed on this computer. Run `sudo pb install`.", Cause: hostinstall.ErrNotInstalled}
+	neverInstalled = func() bool { return true }
 	if err := runFreshEnrollmentCleanup(command); err != nil {
 		t.Fatalf("fresh computer: got %v, want nothing to clear", err)
+	}
+	neverInstalled = func() bool { return false }
+	if err := runFreshEnrollmentCleanup(command); !errors.Is(err, hostinstall.ErrNotInstalled) {
+		t.Fatalf("state without a service: got %v, want the not-installed refusal", err)
 	}
 	failure = errors.New("wipe failed")
 	err := runFreshEnrollmentCleanup(command)
