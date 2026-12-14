@@ -30,6 +30,11 @@ const DrainTimeout = 2*time.Minute + 5*time.Second
 const HandoverTimeout = StartupTimeout + DrainTimeout
 const commandTimeout = 15 * time.Second
 
+// StopTimeout bounds stopping and removing a runtime container: docker stop waits up to the edge's whole
+// drain (its --stop-timeout is DrainTimeout), plus the inspect and remove around it. A plain pbh stop
+// gave the edge 5 s (docker stop --time 5), which cut its open preview websockets mid-drain (1006, prod 12-05..12-11).
+const StopTimeout = DrainTimeout + 2*commandTimeout
+
 type Launcher struct {
 	StateDir      string
 	Images        Images
@@ -133,7 +138,7 @@ func (l *Launcher) Run(ctx context.Context, capability, componentDir string, out
 		if adopted && ctx.Err() == nil {
 			return
 		}
-		cleanup, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		cleanup, cancel := context.WithTimeout(context.Background(), StopTimeout)
 		defer cancel()
 		if err := removeRuntime(cleanup, l.StateDir, capability, ctx.Err() != nil); err != nil {
 			result = errors.Join(result, err)
@@ -206,14 +211,14 @@ func (l *Launcher) handOver(ctx context.Context, capability, image, name, owner 
 		if err == nil && nextErr == nil && !replacement {
 			last := lastOutputLine(next)
 			writeLogTail(output, next)
-			cleanup, stop := context.WithTimeout(context.Background(), 12*time.Second)
+			cleanup, stop := context.WithTimeout(context.Background(), StopTimeout)
 			defer stop()
 			return errors.Join(&ChildExit{Err: fmt.Errorf("%w before taking over; the serving container keeps serving", errContainerExited), LastLine: last}, removeOwned(cleanup, next, owner))
 		}
 		select {
 		case <-wait.Done():
 			writeLogTail(output, next)
-			cleanup, stop := context.WithTimeout(context.Background(), 12*time.Second)
+			cleanup, stop := context.WithTimeout(context.Background(), StopTimeout)
 			defer stop()
 			return errors.Join(fmt.Errorf("tunnel handover did not finish: %w", wait.Err()), err, nextErr, removeOwned(cleanup, next, owner))
 		case <-ticker.C:
@@ -311,7 +316,11 @@ func removeOwnedContainer(ctx context.Context, name, owner string, info containe
 		return errors.New("container name belongs to another installation; nothing removed")
 	}
 	if info.Running {
-		if _, err := docker(ctx, "stop", "--time", "5", name); err != nil {
+		// No --time: the container's own stop timeout applies (the edge's is its drain, the relay's docker's default).
+		stop, cancel := context.WithTimeout(ctx, StopTimeout)
+		_, err := dockerWithDeadline(stop, "stop", name)
+		cancel()
+		if err != nil {
 			return errors.New("stop owned runtime container failed; state retained")
 		}
 	}

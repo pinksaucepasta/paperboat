@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -390,6 +391,10 @@ func servicePackageBinary(binary string) error {
 	return nil
 }
 
+// serviceStopTimeout is systemd's TimeoutStopSec: pbh's own stop removes the edge container, whose drain takes up to
+// containers.StopTimeout; 15 s killed pbh mid-drain.
+const serviceStopTimeout = containers.StopTimeout + 15*time.Second
+
 func installService(ctx context.Context) error {
 	service := `[Unit]
 Description=Paperboat self-hosted node
@@ -401,7 +406,7 @@ Type=simple
 ExecStart=/usr/local/lib/paperboat-selfhost/pbh serve
 Restart=on-failure
 RestartSec=3
-TimeoutStopSec=15
+TimeoutStopSec=` + strconv.Itoa(int(serviceStopTimeout/time.Second)) + `
 KillMode=control-group
 UMask=0077
 NoNewPrivileges=true
