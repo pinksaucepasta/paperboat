@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
@@ -316,6 +317,9 @@ func validateClaim(c Config, r ClaimRequest) error {
 				return errors.New("this edge serves every account and needs --preview-domain, --tunnel-domain and --runtime-domain (and --browser-access) on pbh install; copy the command from the admin panel's Enrol a node")
 			}
 		}
+	}
+	if err := edgeports.CheckRouteDomains(c.PreviewDomain, c.TunnelDomain, c.RuntimeDomain); err != nil {
+		return err
 	}
 	u, err := url.Parse(r.ControlURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" {

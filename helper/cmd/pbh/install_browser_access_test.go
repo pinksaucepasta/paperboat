@@ -89,3 +89,22 @@ func installTestFlags() *flag.FlagSet {
 	}
 	return fs
 }
+
+func TestInstallRefusesOverlappingRouteDomains(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		ok   bool
+	}{
+		{[]string{"--preview-domain", "d.example.test", "--tunnel-domain", "d.example.test", "--runtime-domain", "runtime.d.example.test"}, false},
+		{[]string{"--preview-domain", "d.example.test", "--tunnel-domain", "d.example.test", "--runtime-domain", "r.example.test"}, true},
+	} {
+		fs := installTestFlags()
+		if err := fs.Parse(append([]string{"--endpoint-host", "203.0.113.10"}, c.args...)); err != nil {
+			t.Fatal(err)
+		}
+		_, err := freshInstallConfig(context.Background(), fs, "tunnel", "selfhost")
+		if (err == nil) != c.ok || (err != nil && !strings.Contains(err.Error(), "must not overlap")) {
+			t.Errorf("%v: err=%v", c.args, err)
+		}
+	}
+}

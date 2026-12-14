@@ -47,3 +47,26 @@ func TestInboundRulesPerRole(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckRouteDomains(t *testing.T) {
+	for _, tc := range []struct {
+		preview, tunnel, runtime string
+		ok                       bool
+	}{
+		{"d.example.test", "d.example.test", "r.example.test", true}, // preview and tunnel may be the same domain
+		{"p.example.test", "t.example.test", "r.example.test", true}, // siblings
+		{"", "", "", true}, // nothing configured
+		{"d.example.test", "d.example.test", "runtime.d.example.test", false}, // the server's single-domain derivation
+		{"d.example.test", "d.example.test", "d.example.test", false},
+		{"d.example.test", "d.example.test", "example.test", false},     // runtime above
+		{"a.example.test", "x.a.example.test", "r.example.test", false}, // tunnel inside preview
+	} {
+		err := CheckRouteDomains(tc.preview, tc.tunnel, tc.runtime)
+		if (err == nil) != tc.ok {
+			t.Errorf("%+v: err=%v", tc, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "must not overlap") {
+			t.Errorf("%+v: unclear message %q", tc, err)
+		}
+	}
+}
