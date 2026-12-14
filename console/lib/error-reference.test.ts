@@ -7,6 +7,8 @@ const { errorReference, traceFrom } = await import("@/lib/error-reference")
 const { GET } = await import("@/app/api/v1/[...path]/route")
 
 const reference = "support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64"
+// The control plane's format (server/internal/supportreport ValidReference): a UUID v4.
+const referencePattern = /^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const realFetch = globalThis.fetch
 let logged: string[] = []
 const answer = (fn: (input: unknown, init?: RequestInit) => Promise<Response>) =>
@@ -55,18 +57,26 @@ test("a malformed id is dropped, never shown", () => {
   expect(trace).toEqual({ reference: undefined, requestId: undefined })
 })
 
-test("an error no server answered gets one client reference, the same each time and logged", async () => {
+test("an error no server answered gets one support reference, the same each time and logged", async () => {
   answer(() => Promise.reject(new TypeError("Failed to fetch")))
   const error = await api<never>("machines").catch((e) => e)
   const first = errorReference(error)
-  expect(first).toMatch(/^client_[0-9a-f]{32}$/)
+  expect(first).toMatch(referencePattern)
   expect(errorReference(error)).toBe(first)
   expect(logged.filter((line) => line.includes(first))).toHaveLength(1)
   expect(errorReference(new Error("another"))).not.toBe(first)
 })
 
-test("a render error from the server shows Next's digest", () => {
-  expect(errorReference(Object.assign(new Error("x"), { digest: "1234567890" }))).toBe("1234567890")
+test("a minted reference passes the control plane's own check, so it can be quoted back and kept", () => {
+  const minted = errorReference(new Error("render"))
+  const trace = traceFrom(new Response(null, { headers: { "support-reference": minted } }))
+  expect(trace.reference).toBe(minted)
+})
+
+test("a render error from the server shows a support reference, not Next's digest", () => {
+  const shown = errorReference(Object.assign(new Error("x"), { digest: "1234567890" }))
+  expect(shown).toMatch(referencePattern)
+  expect(shown).not.toBe("1234567890")
 })
 
 test("the API relay sends one reference to the control plane, returns it, and logs a failure with the request id", async () => {

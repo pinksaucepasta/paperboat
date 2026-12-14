@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { activityParams, defaultLogFilters, logPageSize } from "@/lib/logs"
+import { activityParams, defaultLogFilters, logPageSize } from "@/lib/logs-params"
 import { queryKeys } from "@/lib/query-keys"
 import { sections } from "@/lib/sections"
 import { UrlScope } from "@/components/list-toolbar"

@@ -22,6 +22,7 @@ process.env.NEXT_PUBLIC_SENTRY_DSN = "https://publickey@sentry.example.test/1"
 const Sentry = await import("@sentry/browser")
 const { buildSentryOptions, sentryOptions } = await import("@/lib/sentry-options")
 const { scrubFile, scrubText } = await import("@/lib/sentry-mask")
+const { errorReference } = await import("@/lib/error-reference")
 const { ApiError } = await import("@/lib/api")
 
 beforeAll(() => {
@@ -89,7 +90,16 @@ test("another error sends its type and stack but not its text, which can quote i
   )
   expect(blob).toContain("SyntaxError")
   expect(leaked(blob)).toEqual([])
-  expect(blob).toMatch(/"support_reference":"client_[0-9a-f]{32}"/)
+  expect(blob).toMatch(/"support_reference":"support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"/)
+})
+
+test("a render error sends Next's digest as its own tag, and the shown reference as support_reference", async () => {
+  const error = Object.assign(new Error("render"), { digest: "1234567890" })
+  const blob = await capture(error)
+  expect(blob).toContain(`"digest":"1234567890"`)
+  const shown = blob.match(/"support_reference":"(support_[^"]+)"/)?.[1] ?? ""
+  expect(shown).toMatch(/^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  expect(errorReference(error)).toBe(shown)
 })
 
 test("a message sent on its own and a string thrown are masked too", async () => {
