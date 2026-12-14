@@ -223,5 +223,10 @@ var closeAfterRules = true
 // for an update or rollback (L9 D1). The anchor is never left empty: the lo0 aliases stay, and an empty anchor would
 // let 127.100.x.y:P reach any user's wildcard listener on P.
 func FailClosed(ctx context.Context) error {
+	// It records lo0 aliases and the PF enable reference in the state folder, which Serve would only create later: on
+	// a fresh install every start failed here ("atomic file write failed") and the guard never ran.
+	if err := protectedDirectory(DefaultStateDir, 0700); err != nil {
+		return darwinStep("create its state folder", err)
+	}
 	return applyPolicy(ctx, Config{StateDir: DefaultStateDir, LoopbackCIDR: machineloopback.DefaultCIDR}, nil)
 }
