@@ -2,11 +2,11 @@ package errorreport
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 
 	"github.com/getsentry/sentry-go"
@@ -31,7 +31,8 @@ func TestExportRefusalKeepsStatusAndReason(t *testing.T) {
 		transport.BufferSize = queueCapacity
 		transport.Timeout = flushLimit
 		r := newSignalReporter(strings.Replace(server.URL, "http://", "http://public@", 1)+"/1", "test", transport, false, false, 0)
-		r.CaptureFailure(context.Background(), "pb", "connect", "peer_connect", "transport_failed", syscall.ECONNREFUSED)
+		// A defect of ours: the expected-cause gate keeps it, so it reaches the tracker (a refused connection would not).
+		r.CaptureFailure(context.Background(), "pb", "connect", "peer_connect", "transport_failed", errors.New("frame decode"))
 		r.Flush(context.Background())
 		return r
 	}
