@@ -122,6 +122,12 @@ func TestPrepareWindowsStateDirsGivesTheLoginUserItsTreeBack(t *testing.T) {
 	if err := os.WriteFile(note, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Written by this elevated process: the elevating administrator's file (owner Administrators), as when an admin
+	// approved UAC for the person signed in at the machine, whose SID the record holds.
+	written := filepath.Join(runtimeDir, "written-by-the-elevating-admin.json")
+	if err := os.WriteFile(written, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +149,7 @@ func TestPrepareWindowsStateDirsGivesTheLoginUserItsTreeBack(t *testing.T) {
 	if err := PrepareWindowsStateDirs(record); err != nil {
 		t.Fatalf("preparing a poisoned user\\: %v", err)
 	}
-	for _, path := range []string{runtimeDir, diagnostics, note} {
+	for _, path := range []string{runtimeDir, diagnostics, note, written} {
 		descriptor := userTreeTestDescriptor(t, path)
 		owner, _, err := descriptor.Owner()
 		if err != nil || owner == nil || owner.String() != testSID {
