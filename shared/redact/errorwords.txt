@@ -101,6 +101,7 @@ acknowledgements
 acknowledgment
 acl
 acme
+acme_account_key
 acme_behind_tunnel
 acme_timeout
 acquire
@@ -716,6 +717,7 @@ browser_begin_max_live
 browser_begin_per_minute
 browser_certificate
 browser_domain
+browser_gateway
 browser_gateway_port
 browser_http_listener
 browser_http_port
@@ -861,6 +863,7 @@ canonical
 canonical_scope
 canonicalize
 canonicaljson
+cap
 capabilities
 capabilities_mismatch
 capabilities_unavailable
@@ -899,6 +902,7 @@ carrier_connector_id
 carrier_dial
 carrier_dns_failed
 carrier_down_health_refresh_failed
+carrier_drain_deadline
 carrier_draining
 carrier_edge_failed
 carrier_endpoint
@@ -996,7 +1000,9 @@ certificate_id
 certificate_invalid
 certificate_issuance_failed
 certificate_lifecycle
+certificate_master_key
 certificate_operation_failed
+certificate_owner_id
 certificate_pem
 certificate_pending
 certificate_ready
@@ -1178,6 +1184,7 @@ collision-free
 color
 column
 combined
+come
 comes
 command
 command_failed
@@ -1576,6 +1583,7 @@ custom_domain_not_ready
 custom_domain_pending
 custom_domain_required
 customer
+customer_id
 customer_notice
 customernotices
 cut
@@ -1765,7 +1773,13 @@ diagnostic_upload_not_found
 diagnostic_upload_unavailable
 diagnosticlog
 diagnostics
+diagnostics-bucket
+diagnostics-endpoint
+diagnostics-region
 diagnostics_access_key
+diagnostics_bucket
+diagnostics_endpoint
+diagnostics_region
 diagnostics_secret_key
 diagnostics_unavailable
 diagnosticuploads
@@ -1936,6 +1950,7 @@ drain_completed
 drain_deadline
 drain_failed
 drain_forced
+drain_limit
 drain_started
 drain_timeout_seconds
 draining
@@ -2074,6 +2089,7 @@ edges
 edgeset
 edited
 ee
+effect
 either
 elapsed_ms
 elevated
@@ -2462,6 +2478,7 @@ filelock
 files
 filesystem
 filetransfer
+fill
 filter
 filters
 final
@@ -2477,6 +2494,7 @@ finished
 finished_at
 finished_enrollments
 finished_operations
+finishing
 finite
 firefox
 firewall
@@ -2757,6 +2775,7 @@ handoffs
 handover
 handover_record
 handovers
+hands
 handshake
 handshake_lease
 handshake_rate
@@ -2831,7 +2850,6 @@ holds_copy
 home
 home_kept
 home_not_answering
-home_override
 hook
 hop_label
 hop_source_file
@@ -3392,6 +3410,7 @@ jobmonitor
 join
 joined_at
 journal
+journald
 json
 json_decode
 json_trailing
@@ -3518,6 +3537,7 @@ lets
 letter
 letters
 level
+levels
 licensed
 lifecycle
 lifecycle_event
@@ -3589,13 +3609,20 @@ local_access
 local_access_base_domain
 local_access_browser_aliases_failed
 local_access_browser_certificate_failed
+local_access_browser_gateway_failed
 local_access_browser_http_listener_failed
 local_access_browser_https_listener_failed
 local_access_browser_proxy_failed
+local_access_browser_services_failed
+local_access_credentials_failed
 local_access_failed
 local_access_guard_connect_failed
+local_access_guard_status_failed
 local_access_machine_names_failed
+local_access_machine_snapshot_failed
 local_access_native_listener_failed
+local_access_reconcile_failed
+local_access_route_cleanup_failed
 local_access_unavailable
 local_api
 local_authority
@@ -3810,6 +3837,7 @@ machine_services_unavailable
 machine_setup_failed
 machine_share
 machine_signing_public
+machine_snapshot
 machine_ssh_host_key_set
 machine_ssh_target
 machine_tags
@@ -3854,6 +3882,7 @@ maintenance_approval_unavailable
 maintenance_busy
 make
 makes
+making
 malformed
 malformed_frame
 malformed_message
@@ -3922,6 +3951,7 @@ marked
 marker
 marker_prefix
 markers
+marking
 marshal
 master
 master_key_reference
@@ -4734,7 +4764,7 @@ paperboat_diagnostic_persistence_available
 paperboat_diagnostic_queue_dropped_total_snapshot
 paperboat_diagnostic_records_dropped_total_snapshot
 paperboat_diagnostic_records_failed_total_snapshot
-paperboat_diagnostics_retention
+paperboat_domain
 paperboat_edge_access_decisions_total
 paperboat_edge_active_streams
 paperboat_edge_carrier_tunnel_total
@@ -4786,10 +4816,12 @@ paperboat_edge_traffic_bytes_total
 paperboat_edge_update_operations_total
 paperboat_edge_visitor_errors_total
 paperboat_edge_watchdog_failures_total
+paperboat_github_client_id
+paperboat_github_client_secret
 paperboat_machine_id
 paperboat_machineguard
 paperboat_mail_record_only
-paperboat_max_body_bytes
+paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
 paperboat_peer_relay_admissions_total
@@ -4806,6 +4838,8 @@ paperboat_relay_packets_total_snapshot
 paperboat_relay_refusals_total
 paperboat_relay_refusals_total_snapshot
 paperboat_relay_sessions
+paperboat_release_base_url
+paperboat_release_directory
 paperboat_release_source_commit
 paperboat_release_toolchain
 paperboat_reporting_enabled
@@ -4884,6 +4918,7 @@ paperboat_server_service_watchdog_total
 paperboat_server_worker_mode
 paperboat_service
 paperboat_session_keys_file
+paperboat_state_directory
 paperboat_topup_operation
 paperboat_tuf_online_key
 paperboat_tunnel_active_streams
@@ -4897,7 +4932,6 @@ paperboat_tunnel_traffic_ingress_bytes_total
 paperboat_tunnel_usage_oldest_age_seconds
 paperboat_tunnel_usage_pending_bytes
 paperboat_tunnel_usage_pending_reports
-paperboat_worker_stall_timeout
 paperboat_workos_api_key
 paperboat_workos_client_id
 paperboatd
@@ -5658,6 +5692,7 @@ raw_too_large
 raw_truncated
 rcode
 re-authentication
+re-enrol
 re-pairing
 re-place
 reach
@@ -6387,6 +6422,7 @@ route_5xx
 route_allocation
 route_attach
 route_binding
+route_cleanup
 route_closed
 route_conflict
 route_detach
@@ -6451,6 +6487,7 @@ rsa
 rss_bytes
 rss_mb
 rsync
+rsyslog
 rtt_ms
 rtt_nanoseconds
 rtt_us
@@ -6712,6 +6749,7 @@ server_error
 server_flags
 server_header
 server_heartbeat
+server_image
 server_instances
 server_name
 server_node_exists
@@ -6863,8 +6901,6 @@ shutdown_canceled
 shutdown_deadline
 shutdown_failed
 shutdown_flush_timeout
-shutdown_grace_period
-shutdown_report_timeout
 shutdown_submissions
 shutdown_timeout
 shutting
@@ -6914,6 +6950,7 @@ slow_down
 slug
 slugs
 small
+smallest
 smtp
 snapshot
 snapshot_apply
@@ -6966,6 +7003,7 @@ spaces
 span_id
 span_indexed
 speak
+special
 specific_emails
 specification
 specified
@@ -7094,6 +7132,7 @@ state_change
 state_changed
 state_changed_at
 state_conflict
+state_directory
 state_kept
 state_migration
 state_root
@@ -7151,6 +7190,7 @@ stored_route_id
 stored_uploaded
 storedfiles
 storedmanifest
+stores
 storesqlc
 storing
 strategies
@@ -7263,6 +7303,7 @@ switched
 switching
 symbolic
 symlink
+symlinks
 sync
 sync_age_ms
 sync_parent
@@ -7676,6 +7717,7 @@ transfer_to_team
 transfer_too_large
 transfername
 transferring
+transfers
 transition
 transition_id
 transition_in_progress
@@ -7924,6 +7966,7 @@ update_check
 update_check_unavailable
 update_download
 update_failed
+update_gate_refused
 update_gate_request
 update_gate_response
 update_health
@@ -8154,6 +8197,7 @@ visitor_http
 visitor_tcp
 visitors
 volume
+volumes
 wait
 wait_canceled
 wait_for_change
@@ -8224,6 +8268,7 @@ windows
 windows_build
 windows_capability
 windows_command
+windowsbuild
 windowsenvironment
 windowsfirewall
 windowsopenssh

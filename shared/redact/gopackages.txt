@@ -175,6 +175,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/tunnel
 github.com/pinksaucepasta/paperboat/cli/internal/userpaths
 github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation
 github.com/pinksaucepasta/paperboat/cli/internal/windows/pipeauth
+github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild
 github.com/pinksaucepasta/paperboat/cli/internal/windowsenvironment
 github.com/pinksaucepasta/paperboat/cli/internal/windowsfirewall
 github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh
