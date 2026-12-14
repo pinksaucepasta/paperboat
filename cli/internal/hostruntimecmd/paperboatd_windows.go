@@ -343,11 +343,20 @@ func (p *windowsPlatform) KeepAwake(ctx context.Context, on bool) error {
 // recovery action (restart) the installer registered.
 const windowsRestartExitCode = 3
 
-var exitProcess = os.Exit
+var (
+	exitProcess = os.Exit
+	restartSSHD = hostinstall.RestartWindowsSSHD
+)
 
 // Restart ends paperboatd so the service manager starts the new binary (amendment A3). The host child dies with its
-// kill-on-close job; the sessions child broke away and keeps the terminals.
+// kill-on-close job; the sessions child broke away and keeps the terminals. PaperboatSshd's service process runs
+// pb.exe too: it is started again first, on the binary now installed (an update's, or a rollback's).
 func (p *windowsPlatform) Restart(ctx context.Context) error {
+	sshdCtx, cancelSSHD := context.WithTimeout(ctx, 70*time.Second)
+	if err := restartSSHD(sshdCtx); err != nil {
+		fmt.Fprintln(p.log, "paperboatd: restarting PaperboatSshd on the installed pb.exe failed:", err)
+	}
+	cancelSSHD()
 	p.keepAwakeMu.Lock()
 	closeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	_ = p.keepAwake.Close(closeCtx)

@@ -417,3 +417,34 @@ func TestFailedWindowsInstallAfterStagingLeavesNoStagedFile(t *testing.T) {
 	}
 	waitServiceState(t, service, svc.Running)
 }
+
+// win-diff-1 W7: an install that replaces pb.exe stops PaperboatSshd (whose service process runs it) first, so the
+// setup starts it on the new image; a healthy running one would otherwise be left on the old image for good.
+func TestWindowsReinstallStopsPaperboatSshdBeforeReplacingPbExe(t *testing.T) {
+	manager, _ := sandboxInstall(t)
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshd := createTestService(t, manager, sshdServiceName, executable)
+	if err := startWindowsService(context.Background(), manager, sshdServiceName); err != nil {
+		t.Fatal(err)
+	}
+	waitServiceState(t, sshd, svc.Running)
+	installPreviousPaperboat(t, manager)
+	var atSetup svc.State
+	setupSSHD = func(context.Context, windowsopenssh.Config) (windowsopenssh.SetupResult, error) {
+		status, err := sshd.Query()
+		if err != nil {
+			t.Error(err)
+		}
+		atSetup = status.State
+		return windowsopenssh.SetupResult{}, nil
+	}
+	if err := InstallService(context.Background(), sandboxRequest()); err != nil {
+		t.Fatal(err)
+	}
+	if atSetup != svc.Stopped {
+		t.Fatalf("PaperboatSshd was in state %d when pb.exe had been replaced; want stopped", atSetup)
+	}
+}

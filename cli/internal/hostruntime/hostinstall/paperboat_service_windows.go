@@ -261,6 +261,17 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 		return fmt.Errorf("installing pb.exe: %w", err)
 	}
 	if staged != "" {
+		// PaperboatSshd's service runs pb.exe too: stopped before the image changes, setupWindowsSSHD starts it on the
+		// new one (a running healthy one is left as it is, P-08, so it would keep the old image for good).
+		sshdStopped, err := stopWindowsServiceIfRunning(ctx, manager, sshd.ServiceName)
+		if sshdStopped {
+			changes = append(changes, installChange{"the stopped " + sshd.ServiceName + " service", func(ctx context.Context) error {
+				return startWindowsService(ctx, manager, sshd.ServiceName)
+			}})
+		}
+		if err != nil {
+			return fmt.Errorf("installing pb.exe: %w", err)
+		}
 		if err := replaceWindowsFile(&changes, binary, func() error { return commitWindowsBinary(staged, binary) }); err != nil {
 			return fmt.Errorf("installing pb.exe: %w", err)
 		}
@@ -684,6 +695,21 @@ func RepairWindowsSSHD(ctx context.Context, userSID string) error {
 		return fmt.Errorf("repairing PaperboatSshd: %w", err)
 	}
 	return nil
+}
+
+// RestartWindowsSSHD starts a running PaperboatSshd again, so its service process runs the pb.exe that is installed
+// now (paperboatd's restart after an update or rollback replaced it). A stopped or missing one is left alone.
+func RestartWindowsSSHD(ctx context.Context) error {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer manager.Disconnect()
+	stopped, err := stopWindowsServiceIfRunning(ctx, manager, sshdServiceName)
+	if !stopped {
+		return err
+	}
+	return errors.Join(err, startWindowsService(ctx, manager, sshdServiceName))
 }
 
 func startWindowsService(ctx context.Context, manager *mgr.Mgr, name string) error {
