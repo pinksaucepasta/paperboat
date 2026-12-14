@@ -32,6 +32,12 @@ func TestOpenSystemDirRefusesAGroupWritableAncestor(t *testing.T) {
 	if err := os.Chmod(open, 0o775); err != nil {
 		t.Fatal(err)
 	}
+	// As root the folder would be root:wheel, whose group write macOS treats as root's own; give it a shared group.
+	if os.Geteuid() == 0 {
+		if err := os.Chown(open, -1, 20); err != nil {
+			t.Fatal(err)
+		}
+	}
 	link := filepath.Join(top, "link")
 	if err := os.Symlink(open, link); err != nil {
 		t.Fatal(err)

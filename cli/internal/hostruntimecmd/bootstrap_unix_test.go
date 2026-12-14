@@ -71,7 +71,12 @@ func TestCanonicalUserHomeAndRemovedWorkspaceOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if home != filepath.Clean(want) {
+	// The workspace root is the home with links resolved (macOS root: /var/root is /private/var/root), which
+	// ValidateWorkspace requires; the session's HOME is set from the account entry elsewhere.
+	if want, err = filepath.EvalSymlinks(want); err != nil {
+		t.Fatal(err)
+	}
+	if home != want {
 		t.Fatalf("home=%q want=%q", home, want)
 	}
 	if err := runBootstrap(context.Background(), []string{"--workspace", t.TempDir()}, strings.NewReader(""), io.Discard, io.Discard); err == nil {
