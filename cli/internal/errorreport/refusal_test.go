@@ -44,21 +44,3 @@ func TestExportRefusalKeepsStatusAndReason(t *testing.T) {
 		t.Fatalf("an accepted export left refusal %q", got)
 	}
 }
-
-func TestRefusalOfBoundsTheHeader(t *testing.T) {
-	for header, want := range map[string]string{
-		"":                                     "503",
-		"60:error:organization":                "503",
-		"60:error:organization:Quota Exceeded": "503",
-		"60:error::" + strings.Repeat("a", 65): "503",
-		"60:error:organization:error_usage_exceeded,5:log_item:project:x": "503:error_usage_exceeded",
-	} {
-		got := refusalOf(&http.Response{StatusCode: 503, Header: http.Header{"X-Sentry-Rate-Limits": {header}}})
-		if got == nil || *got != want {
-			t.Errorf("header %q: got %v, want %q", header, got, want)
-		}
-	}
-	if refusalOf(&http.Response{StatusCode: 202}) != nil {
-		t.Error("accepted answer reported as a refusal")
-	}
-}

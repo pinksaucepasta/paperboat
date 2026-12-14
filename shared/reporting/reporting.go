@@ -77,6 +77,7 @@ type Reporter struct {
 	droppedTraces         atomic.Uint64
 	fence                 Fence
 	httpFailures          atomic.Uint64
+	refusal               atomic.Pointer[string]
 }
 
 // NewOrDisabled is New for long-running services: a Sentry configuration that cannot be used must never stop a
@@ -171,7 +172,7 @@ func New(component string) (*Reporter, error) {
 	r := &Reporter{enabled: true, logs: logs, traces: traceRate > 0, metrics: metrics, component: component, region: region, instance: instance, node: node, localFault: writeLocalFault, flood: NewFloodGuard("")}
 	// Reports take the process's proxy choice (administrator, environment, then the OS proxy including PAC), so they
 	// still arrive from a company network that allows only its proxy.
-	config.HTTPTransport = sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures}
+	config.HTTPTransport = sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures, refusal: &r.refusal}
 	client, err := sentry.NewClient(config)
 	if err != nil {
 		return nil, errors.New("cannot configure Sentry reporting")

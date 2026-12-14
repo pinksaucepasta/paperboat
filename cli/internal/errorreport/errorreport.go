@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -324,25 +323,9 @@ func (t sdkHTTPObserver) RoundTrip(req *http.Request) (*http.Response, error) {
 		t.failures.Add(1)
 	}
 	if err == nil && response != nil { // a network error says nothing about the tracker's answer
-		t.refusal.Store(refusalOf(response))
+		t.refusal.Store(reporting.Refusal(response))
 	}
 	return response, err
-}
-
-var refusalReason = regexp.MustCompile(`\A[a-z0-9_]{1,64}\z`)
-
-// refusalOf is the bounded summary of a non-2xx answer: its status and the reason code of the first rate limit.
-func refusalOf(response *http.Response) *string {
-	if response.StatusCode >= 200 && response.StatusCode < 300 {
-		return nil
-	}
-	refusal := strconv.Itoa(response.StatusCode)
-	// retry_after:categories:scope:reason_code[:namespaces], comma separated.
-	first, _, _ := strings.Cut(response.Header.Get("X-Sentry-Rate-Limits"), ",")
-	if parts := strings.Split(first, ":"); len(parts) >= 4 && refusalReason.MatchString(parts[3]) {
-		refusal += ":" + parts[3]
-	}
-	return &refusal
 }
 
 // ErrorsFloodLimited counts error events the repeated-error limit held back in this process.

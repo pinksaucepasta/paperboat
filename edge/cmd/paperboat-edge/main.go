@@ -1407,7 +1407,7 @@ func logReportingShutdown(ctx context.Context, reporter *reporting.Reporter) {
 		"schema", sharedtelemetry.EventSchemaV1, "at", time.Now().UTC(), "severity", severity, "name", "reporting_shutdown", "outcome", "state_change", "component", "paperboat-edge",
 		"operation", "service_lifecycle", "stage", "shutdown", "code", "telemetry_shutdown",
 		"support_reference", reference, "correlation_id", reference,
-		"flush_status", reporter.FlushStatus(), "sdk_http_failures", reporter.SDKHTTPFailures(),
+		"flush_status", reporter.FlushStatus(), "sdk_http_failures", reporter.SDKHTTPFailures(), "sdk_http_refused", reporter.ExportRefusal(),
 		"sdk_submissions_dropped", reporter.SDKSubmissionsDropped(), "delivery", "unconfirmed")
 }
 
