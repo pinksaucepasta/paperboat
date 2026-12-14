@@ -18,13 +18,16 @@ import (
 func fakeInstall(t *testing.T, self bool) string {
 	t.Helper()
 	base := filepath.Join(t.TempDir(), "Paperboat")
-	if err := os.MkdirAll(filepath.Join(base, "user"), 0o700); err != nil {
-		t.Fatal(err)
+	for _, dir := range []string{"user", "root"} {
+		if err := os.MkdirAll(filepath.Join(base, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	oldPrivileged, oldBase, oldStat, oldOwner, oldLogin := privileged, operatorSystemBase, operatorStat, operatorOwner, operatorLoginUser
+	oldPrivileged, oldBase, oldStat, oldOwner, oldLogin, oldShared := privileged, operatorSystemBase, operatorStat, operatorOwner, operatorLoginUser, operatorBaseShared
 	t.Cleanup(func() {
-		privileged, operatorSystemBase, operatorStat, operatorOwner, operatorLoginUser = oldPrivileged, oldBase, oldStat, oldOwner, oldLogin
+		privileged, operatorSystemBase, operatorStat, operatorOwner, operatorLoginUser, operatorBaseShared = oldPrivileged, oldBase, oldStat, oldOwner, oldLogin, oldShared
 	})
+	operatorBaseShared = func(string) (bool, error) { return false, nil } // statedir.Ensure's protected DACL
 	privileged = func() bool { return false }
 	operatorSystemBase = func() string { return base }
 	operatorOwner = func(string) (*windows.SID, error) { return wellKnownSID(t, windows.WinLocalSystemSid), nil }
@@ -135,19 +138,31 @@ func TestWindowsOperatorGate(t *testing.T) {
 }
 
 // win-diff-1 W8: the login user whose user\ was lost (a partial reset or uninstall) was refused every gated command
-// until a reinstall. Only an account that may list Base() sees user\ missing, so it is the login user and is let in;
-// another account is still refused (by name only while the service answers).
+// until a reinstall. Only an account that may list Base() sees user\ missing, so it is the login user and is let in,
+// while Base() keeps its protected DACL and root\ is there; otherwise it fails closed. Another account, denied
+// Base() itself, is still refused (by name only while the service answers).
 func TestWindowsOperatorGateLetsTheLoginUserInWithoutUserDir(t *testing.T) {
 	base := fakeInstall(t, true)
 	if err := os.Remove(filepath.Join(base, "user")); err != nil {
 		t.Fatal(err)
 	}
 	if err := gate("status"); err != nil {
-		t.Fatalf("login user without user\\: %v", err)
+		t.Fatalf(`login user without user\: %v`, err)
 	}
+	operatorBaseShared = func(string) (bool, error) { return true, nil } // a pre-created folder Users may read
+	assertFailsClosed(t, "Base() open to every user")
+	operatorBaseShared = func(string) (bool, error) { return false, nil }
+	if err := os.Remove(filepath.Join(base, "root")); err != nil {
+		t.Fatal(err)
+	}
+	assertFailsClosed(t, `neither user\ nor root\`)
+
 	base = fakeInstall(t, false)
-	operatorStat = deniedFor(filepath.Join(base, "user")) // another account cannot learn whether user\ exists
-	operatorLoginUser = func() string { return "" }       // nor ask the stopped service who the login user is
+	if err := os.Remove(filepath.Join(base, "user")); err != nil {
+		t.Fatal(err)
+	}
+	operatorStat = deniedFor(base)                  // another account is denied Base() itself
+	operatorLoginUser = func() string { return "" } // and the stopped service names nobody
 	if got := gateRefusal(gate("status")); got != adminclient.OtherAccountMessage("") {
 		t.Fatalf("another account with the service down: refusal %q", got)
 	}

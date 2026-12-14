@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -18,9 +19,10 @@ import (
 
 // Seams for tests: reading a directory's attributes and owner, and asking paperboatd who its login user is.
 var (
-	operatorStat      = os.Lstat
-	operatorOwner     = pathOwner
-	operatorLoginUser = serviceLoginUser
+	operatorStat       = os.Lstat
+	operatorOwner      = pathOwner
+	operatorLoginUser  = serviceLoginUser
+	operatorBaseShared = sharedWithEveryone
 )
 
 // installedOperator reports whether this account is the install's login user. Base() must be a real directory (no
@@ -51,8 +53,9 @@ func installedOperator() (self bool, name string, err error) {
 		info, err = operatorStat(userDir)
 		if errors.Is(err, fs.ErrNotExist) {
 			// Only an account that may list Base() learns user\ is missing (another is refused): the login user, whose
-			// state was lost. It is let in (paperboatd's ensure makes user\ again) instead of locked out (win-diff-1 W8).
-			return true, "", nil
+			// state was lost. It is let in (paperboatd's ensure makes user\ again) instead of locked out (win-diff-1 W8),
+			// but only while Base() keeps its protected DACL and root\ is there (an install, not a planted folder).
+			return missingUserDir(base)
 		}
 	}
 	if err == nil {
@@ -65,6 +68,55 @@ func installedOperator() (self bool, name string, err error) {
 		return false, "", err
 	}
 	return true, "", nil
+}
+
+// missingUserDir decides for a caller that may list Base() but finds no user\ in it.
+func missingUserDir(base string) (bool, string, error) {
+	root := filepath.Join(base, "root")
+	info, err := operatorStat(root)
+	if err == nil {
+		err = realDirectory(root, info)
+	}
+	if err != nil {
+		return false, "", fmt.Errorf("%s has neither user\\ nor a usable root\\: %w", base, err)
+	}
+	shared, err := operatorBaseShared(base)
+	if err == nil && shared {
+		err = fmt.Errorf("%s lets every user in, so it cannot tell which account the install is for", base)
+	}
+	if err != nil {
+		return false, "", err
+	}
+	return true, "", nil
+}
+
+// sharedWithEveryone reports whether path's DACL allows any access to Users, Authenticated Users, Everyone or
+// Interactive: Base()'s protected DACL (statedir.Ensure) grants none of them.
+func sharedWithEveryone(path string) (bool, error) {
+	descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return false, &os.PathError{Op: "read access list", Path: path, Err: err}
+	}
+	dacl, _, err := descriptor.DACL()
+	if err != nil || dacl == nil {
+		return true, err // no DACL: everyone has full access
+	}
+	for index := uint32(0); index < uint32(dacl.AceCount); index++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, index, &ace); err != nil {
+			return false, err
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
+			continue
+		}
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		for _, broad := range []windows.WELL_KNOWN_SID_TYPE{windows.WinBuiltinUsersSid, windows.WinAuthenticatedUserSid, windows.WinWorldSid, windows.WinInteractiveSid} {
+			if sid.IsWellKnown(broad) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 func realDirectory(path string, info os.FileInfo) error {
