@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -496,10 +497,29 @@ func TestAutomaticProceedsWhenBusyEnds(t *testing.T) {
 	probes := 0
 	h.deps.Busy = func(context.Context) (bool, string, error) { probes++; return probes < 3, "file transfer", nil }
 	result, err := New(h.deps).automaticCheck(context.Background())
-	if err != nil || !result.Updated || probes != 3 {
+	if err != nil || !result.Updated || probes != 4 { // three while waiting, one right before the swap
 		t.Fatalf("result %+v, %v, probes %d", result, err, probes)
 	}
 	h.waitExit()
+}
+
+// win-diff-3 F1b: work that starts while the automatic update downloads (after the idle check) defers the swap; the
+// installed binary stays and the window stays pending, as the pre-L9 drain kept a transfer from being cut.
+func TestAutomaticDefersWhenWorkStartsDuringTheDownload(t *testing.T) {
+	h := setup(t, oldVersion)
+	automaticReady(t, oldVersion)
+	probes := 0
+	h.deps.Busy = func(context.Context) (bool, string, error) { probes++; return probes > 1, "file transfer", nil }
+	result, err := New(h.deps).automaticCheck(context.Background())
+	if err != nil || result.Updated || !result.Deferred {
+		t.Fatalf("result %+v, %v", result, err)
+	}
+	if h.source.fetches() == 0 || h.read(h.binary) != "old binary" || exists(updatePath(pendingName)) {
+		t.Fatal("swapped in while a transfer had started")
+	}
+	if last, _ := readLast(); last == nil || last.Result != "waiting" || !strings.Contains(last.Error, "file transfer") {
+		t.Fatalf("last = %+v", last)
+	}
 }
 
 func TestAutomaticDefersWhenNotEligibleOrSignedOut(t *testing.T) {

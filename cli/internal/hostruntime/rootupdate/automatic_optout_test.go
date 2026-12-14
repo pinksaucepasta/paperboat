@@ -44,7 +44,11 @@ func TestAutomaticRechecksSettingsAfterBusyWait(t *testing.T) {
 			current.Store(updater) // saveSettings anchors the window through the running updater
 			t.Cleanup(func() { current.Store(nil) })
 			result, err := updater.automaticCheck(context.Background())
-			if err != nil || result.Updated != tc.installs || result.Deferred || probes != 3 {
+			wantProbes := 3 // until idle
+			if tc.installs {
+				wantProbes++ // and once more right before the swap
+			}
+			if err != nil || result.Updated != tc.installs || result.Deferred || probes != wantProbes {
 				t.Fatalf("result %+v, %v, probes %d", result, err, probes)
 			}
 			if tc.installs {
