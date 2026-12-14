@@ -134,8 +134,8 @@ if has installpair; then
     docker exec "$c" update-ca-certificates >/dev/null
     python3 -c 'import json,sys;sys.stdout.write(json.load(open(sys.argv[1]))[sys.argv[2]])' "$work/tokens.json" "$name" |
       docker exec -i -u "$user" "$c" sh -c "umask 077; cat >$home/token"
-    docker exec -u "$user" -e HOME="$home" -w "$home" "$c" sh -c \
-      "curl -fsSL file:///release/install.sh | PB_TOKEN=\"\$(cat token)\" PB_NAME=$name sh; rc=\$?; rm -f token; exit \$rc" ||
+    docker exec -u "$user" -e HOME="$home" -w "$home" "$c" bash -c \
+      "set -o pipefail; curl -fsSL file:///release/install.sh | PB_TOKEN=\"\$(cat token)\" PB_NAME=$name sh; rc=\$?; rm -f token; exit \$rc" ||
       { echo "install and pair of $name failed" >&2; exit 1; }
     [ "$(pbx e2e-a exec "$name" -- echo e2e-ok)" = e2e-ok ] || { echo "exec on $name failed" >&2; exit 1; }
     echo "installed and paired $name"
@@ -147,7 +147,10 @@ if has installpair; then
   cell e2e-ip2 ubuntu:24.04 sleep infinity; plain e2e-ip2 openssh-client; docker exec "$(ctr e2e-ip2)" useradd -m pbu
   installpair e2e-ip2 pbu /home/pbu
   cell e2e-ip3 --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock e2e-machine
-  sleep 3
+  for _ in $(seq 60); do # booted, so install.sh sees systemd (as TestE2ECore waits for it)
+    docker exec "$(ctr e2e-ip3)" systemctl is-system-running 2>/dev/null | grep -qE '^(running|degraded)$' && break
+    sleep 1
+  done
   installpair e2e-ip3 pbt /home/pbt
   echo "stage installpair: PASS"
 fi

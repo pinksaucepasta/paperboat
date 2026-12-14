@@ -19,7 +19,7 @@ func startUserDaemonWithoutSystemd(ctx context.Context, stderr io.Writer, stateR
 	step := newPairStep(stderr, "Starting Paperboat for this user...")
 	step.spin()
 	defer func() { step.end(err == nil) }()
-	if !enrolledByForegroundSupervisor() && foregroundRunning() {
+	if foregroundRunning() { // also with PAPERBOAT_USER_MODE set (our image, a Paperboat terminal): a supervisor answers
 		// A supervisor started by hand or by an entrypoint has no unit the probe below reads (it waited 60 s and
 		// failed): have that supervisor's host serve the new enrollment, as on a systemd host.
 		return restartEnrolledHost(ctx, stateRoot)

@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 // foregroundPurgeAsRoot is a variable so tests run the purge unprivileged.
@@ -94,11 +95,17 @@ func remainingContainerPath(path string) bool {
 	return true
 }
 
-// ForegroundBinaryLeft names the container's root-owned pb that a non-root uninstall cannot remove (empty when there
-// is none, or when root runs it): uninstall must not report success over it (G-07 user mode).
+// ForegroundBinaryLeft names the pb a non-root uninstall must remove on a machine without systemd: the account's own
+// ~/.local/bin/pb in user mode, else the container's root-owned one, which it cannot remove (empty when there is none,
+// or when root runs it): uninstall must not report success over it (G-07 user mode).
 func ForegroundBinaryLeft() string {
 	if foregroundPurgeAsRoot() || !NoSystemd() {
 		return ""
+	}
+	if path := userCommandPath(); usermode.Enabled() && path != "" {
+		if _, err := os.Lstat(path); err == nil {
+			return path // the account's own pb (installBinaryOnly in user mode): uninstall removes it
+		}
 	}
 	if _, err := os.Lstat(foregroundBinary); err != nil {
 		return ""

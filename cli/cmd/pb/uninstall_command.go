@@ -202,7 +202,7 @@ func uninstallCommand() *cobra.Command {
 				}
 				return uninstallCleanupError{err: cleanupErr}
 			}
-			// A container's pb in /usr/local/bin: removed when this user may, else uninstall fails naming it and the
+			// A container's pb (/usr/local/bin, or ~/.local/bin in user mode): removed when this user may, else uninstall fails naming it and the
 			// root retry, never "completely removed" over it.
 			if left := hostruntimecmd.ForegroundBinaryLeft(); left != "" {
 				if err := os.Remove(left); err != nil && !errors.Is(err, fs.ErrNotExist) {
