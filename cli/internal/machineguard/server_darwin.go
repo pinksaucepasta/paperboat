@@ -224,6 +224,15 @@ var closeAfterRules = true
 // rollback (L9 D1). An ordinary stop has already retired every alias and its states by then (closeOwned keeps no
 // lease on macOS). The anchor is never left empty: the lo0 aliases stay, and an empty anchor would
 // let 127.100.x.y:P reach any user's wildcard listener on P.
+//
+// It makes the state directory first, as Serve does: at paperboatd's first start Serve has not run yet, and enabling
+// PF records its token (pf-enable-token) and the alias journal there.
 func FailClosed(ctx context.Context) error {
+	if err := makeStateDir(DefaultStateDir, 0700); err != nil {
+		return darwinStep("create the machine guard state directory", err)
+	}
 	return applyPolicy(ctx, Config{StateDir: DefaultStateDir, LoopbackCIDR: machineloopback.DefaultCIDR}, nil)
 }
+
+// makeStateDir is protectedDirectory; tests replace it (creating DefaultStateDir needs root).
+var makeStateDir = protectedDirectory

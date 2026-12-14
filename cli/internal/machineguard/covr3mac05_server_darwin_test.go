@@ -5,6 +5,7 @@ package machineguard
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -71,9 +72,21 @@ func TestCovR3Mac05FailClosedAppliesDefaultBlockOnlyPolicy(t *testing.T) {
 	var gotCfg Config
 	var gotLeases []*guardedLease
 	called := 0
-	previous := applyPolicy
-	t.Cleanup(func() { applyPolicy = previous })
+	previous, previousMake := applyPolicy, makeStateDir
+	t.Cleanup(func() { applyPolicy, makeStateDir = previous, previousMake })
+	made := ""
+	makeStateDir = func(path string, mode os.FileMode) error {
+		if mode != 0700 {
+			t.Errorf("state directory mode = %o, want 700", mode)
+		}
+		made = path
+		return nil
+	}
 	applyPolicy = func(ctx context.Context, cfg Config, leases []*guardedLease) error {
+		// A fresh Mac: paperboatd's first FailClosed runs before Serve, and enabling PF writes pf-enable-token there.
+		if made != cfg.StateDir {
+			t.Errorf("applyPolicy ran before the state directory %q was made (made %q)", cfg.StateDir, made)
+		}
 		called++
 		gotCtx, gotCfg, gotLeases = ctx, cfg, leases
 		return sentinel
