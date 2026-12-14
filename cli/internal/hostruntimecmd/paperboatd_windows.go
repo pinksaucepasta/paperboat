@@ -308,8 +308,13 @@ func (p *windowsPlatform) RunUserDir(ctx context.Context, install statedir.Insta
 	if !windowsUserDirOps[op] {
 		return nil, fmt.Errorf("unknown user directory operation %q", op)
 	}
-	return p.runAsUser(ctx, install, []string{"daemon", "__userdir", op}, stdin, 1<<20, "userdir")
+	ctx, cancel := context.WithTimeout(ctx, userDirLimit)
+	defer cancel()
+	return userDirChild(p, ctx, install, []string{"daemon", "__userdir", op}, stdin, 1<<20, "userdir")
 }
+
+// userDirChild is runAsUser; a test replaces it with a child that hangs.
+var userDirChild = (*windowsPlatform).runAsUser
 
 // ParkUserDir moves the old login user's user\ to root\parked\user in one rename (set-user only).
 func (p *windowsPlatform) ParkUserDir() error {

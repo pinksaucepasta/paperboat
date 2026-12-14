@@ -38,6 +38,9 @@ import (
 // operation), and the order of reset and set-user. Everything that touches the operating system or the login
 // user's files goes through supervisor.Platform: paperboatd_unix.go on Linux and macOS, P6's on Windows.
 
+// userDirLimit bounds one `__userdir` child (a var so a Windows test can shorten it).
+var userDirLimit = 5 * time.Minute
+
 const (
 	paperboatdExitConfig = 78 // sysexits EX_CONFIG: the environment or state is wrong, not the machine
 	// hostStopLimit bounds a host child's drain before it is killed.

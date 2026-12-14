@@ -3,8 +3,11 @@
 package hostruntimecmd
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
@@ -28,6 +31,22 @@ func TestWindowsChildSpecs(t *testing.T) {
 	env := windowsChildEnvironment(install)
 	if env["PAPERBOAT_LOGIN_USER"] != "ana" || env["PAPERBOAT_CONTROL_URL"] != "https://control.example" || len(env) != 2 {
 		t.Fatalf("env = %v", env)
+	}
+}
+
+// AB3: a `__userdir ensure` child that hangs ends at userDirLimit (as on Unix) instead of blocking startup forever.
+func TestWindowsUserDirChildThatHangsEndsAtTheLimit(t *testing.T) {
+	limit, child := userDirLimit, userDirChild
+	t.Cleanup(func() { userDirLimit, userDirChild = limit, child })
+	userDirLimit = 200 * time.Millisecond
+	userDirChild = func(_ *windowsPlatform, ctx context.Context, _ statedir.Install, _ []string, _ []byte, _ int, _ string) ([]byte, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	started := time.Now()
+	_, err := (&windowsPlatform{}).RunUserDir(context.Background(), statedir.Install{}, "ensure", nil)
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(started) > 10*time.Second {
+		t.Fatalf("RunUserDir = %v after %s; want a deadline at the limit", err, time.Since(started))
 	}
 }
 

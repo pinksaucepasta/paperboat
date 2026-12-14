@@ -27,6 +27,7 @@ import (
 type installFakes struct {
 	started      int // Paperboat starts
 	sshdRemovals int // PaperboatSshd service removals
+	machine      *machineFakes
 }
 
 // sandboxSerial gives each sandbox its own service names: a deleted service's name may stay taken for a while.
@@ -60,7 +61,7 @@ func sandboxInstall(t *testing.T) (*mgr.Mgr, *installFakes) {
 	sandboxSerial++
 	paperboatServiceName = fmt.Sprintf("PaperboatInstallTest%d-%d", os.Getpid(), sandboxSerial)
 	sshdServiceName = fmt.Sprintf("PaperboatSshdInstallTest%d-%d", os.Getpid(), sandboxSerial)
-	fakes := &installFakes{}
+	fakes := &installFakes{machine: fakeMachineIntegration(t)}
 	startPaperboat = func(context.Context, *mgr.Mgr, string) error { fakes.started++; return nil }
 	waitPaperboatReady = func(context.Context, time.Duration) error { return nil }
 	setupSSHD = func(context.Context, windowsopenssh.Config) (windowsopenssh.SetupResult, error) {
@@ -222,6 +223,33 @@ func TestFailedWindowsReinstallRestoresThePreviousServiceAndImage(t *testing.T) 
 		if exists(leftover) {
 			t.Fatalf("%s is left after a failed reinstall", leftover)
 		}
+	}
+}
+
+// AB2: the owner disabled a running Paperboat; a reinstall stops it and then fails. The undo restores the disabled
+// registration, which SCM refuses to start (1058): the previous service must still run again, and end disabled.
+func TestFailedWindowsReinstallRestartsAPreviouslyDisabledRunningService(t *testing.T) {
+	manager, _ := sandboxInstall(t)
+	service, _, _ := installPreviousPaperboat(t, manager)
+	if err := setWindowsServiceStartType(manager, paperboatServiceName, mgr.StartDisabled); err != nil {
+		t.Fatal(err)
+	}
+	notReady := errors.New("paperboatd did not answer")
+	readyCalls := 0
+	waitPaperboatReady = func(context.Context, time.Duration) error {
+		if readyCalls++; readyCalls == 1 {
+			return notReady
+		}
+		return nil
+	}
+
+	err := InstallService(context.Background(), sandboxRequest())
+	if !errors.Is(err, notReady) || strings.Contains(err.Error(), "undoing") {
+		t.Fatalf("InstallService = %v; want only the readiness failure", err)
+	}
+	waitServiceState(t, service, svc.Running)
+	if state, found, err := readWindowsService(manager, paperboatServiceName); err != nil || !found || state.config.StartType != mgr.StartDisabled {
+		t.Fatalf("start type after the undo = %+v, %v, %v; want disabled", state.config.StartType, found, err)
 	}
 }
 
