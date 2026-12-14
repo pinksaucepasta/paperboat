@@ -64,3 +64,13 @@ func TestOpenSystemDirAcceptsARootChain(t *testing.T) {
 	}
 	unix.Close(fd)
 }
+
+// The run directory's parent as the OS ships it must pass: macOS's /var/run is /private/var/run, root:daemon 0775, and
+// a fresh macOS paperboatd refused it, so the socket directory was never made.
+func TestOpenSystemDirAcceptsTheRunDirParent(t *testing.T) {
+	fd, err := openSystemDir(filepath.Dir(platformRun()), false)
+	if err != nil {
+		t.Fatalf("%s refused: %v", filepath.Dir(platformRun()), err)
+	}
+	unix.Close(fd)
+}
