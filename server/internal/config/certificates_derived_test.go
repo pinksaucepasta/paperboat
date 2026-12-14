@@ -172,3 +172,18 @@ func TestDerivedCertificateReferencesTravelInConfigJSONOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestExplicitMasterKeyRefusedOverGeneratedOne(t *testing.T) {
+	env, files := minimalCertificateEnv(t)
+	loadFixture(t, env, files) // generates certificate_master_key
+	env["PAPERBOAT_CERTIFICATES_MASTER_KEY_REFERENCE"] = "secret://paperboat/master"
+	if _, err := loadWith(env, files); err == nil || !strings.Contains(err.Error(), "PAPERBOAT_CERTIFICATES_MASTER_KEY_REFERENCE") ||
+		!strings.Contains(err.Error(), "unreadable") {
+		t.Fatalf("switch from the generated master key: %v", err)
+	}
+	// A state directory without a generated master key takes the explicit one.
+	env["PAPERBOAT_STATE_DIRECTORY"] = filepath.Join(t.TempDir(), "fresh")
+	if _, err := loadWith(env, files); err != nil {
+		t.Fatal(err)
+	}
+}
