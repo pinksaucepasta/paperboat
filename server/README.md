@@ -133,7 +133,11 @@ console may sit at the reserved `app.` label of the preview domain. The allowed 
 console origins plus the console's parent (the marketing site) unless that is the preview domain.
 With one domain the server publishes no global node names (`infrastructureDomain` refuses the
 preview domain); move the API (`PAPERBOAT_PUBLIC_BASE_URL`) to another domain to get them. A field
-set in a config file keeps its value.
+set in a config file keeps its value. Add your preview domain to the
+[Public Suffix List](https://publicsuffix.org/submit/): customer previews are subdomains of it, and
+without a listing browsers treat them and the console as one site (shared cookies, no site isolation).
+Derivation never strips a label into a public suffix (`example.co.uk` and `x.vercel.app` have no parent
+of their own).
 
 Required in production:
 
