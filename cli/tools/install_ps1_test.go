@@ -60,7 +60,7 @@ func runWindowsInstaller(t *testing.T, r *fakeRelease, noSSHKeygen bool, env ...
 		"  if (-not (Test-Path -LiteralPath $source)) { throw ('404 ' + $Uri) }\n" +
 		"  Copy-Item -LiteralPath $source -Destination $OutFile; if ($OutFile -like '*pb-windows-*') { & chmod 0755 $OutFile } }\n" +
 		"function Unblock-File { param($LiteralPath) }\n" +
-		"function Get-ItemPropertyValue { param($LiteralPath, $Name) if ($env:FAKE_WINDOWS_BUILD) { $env:FAKE_WINDOWS_BUILD } else { '26100' } }\n" +
+		"function Get-ItemProperty { param($LiteralPath, $Name) [pscustomobject]@{ CurrentBuildNumber = $(if ($env:FAKE_WINDOWS_BUILD) { $env:FAKE_WINDOWS_BUILD } else { '26100' }) } }\n" +
 		"$ErrorActionPreference = 'Stop'\n"
 	if noSSHKeygen {
 		script += "$env:PATH = '" + filepath.Join(r.root, "empty") + "'\n"

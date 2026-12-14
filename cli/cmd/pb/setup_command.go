@@ -61,6 +61,10 @@ func pairCommand() *cobra.Command {
 		Example: "  pb pair pbr_k7f3q9xa2m_...\n  PB_RECIPE=pbr_k7f3q9xa2m_... pb pair\n  pb pair --enrollment-token-file /root/pb-token",
 		Args:    commandArgs(cobra.MaximumNArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
+			// Before a re-pair wipes the old setup, the identity is written or a recipe is bound.
+			if err := hostinstall.RefuseUnsupportedWindows(); err != nil {
+				return err
+			}
 			jsonOutput, _ := command.Flags().GetBool("json")
 			enrollmentToken, _ := command.Flags().GetString("enrollment-token")
 			enrollmentFile, _ := command.Flags().GetString("enrollment-token-file")

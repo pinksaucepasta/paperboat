@@ -106,7 +106,9 @@ var errAlreadyEnrolled = runtimeFailure("this OS user already has a Paperboat ma
 // exception: a signal stopping hostd (GO-3A), pairing an enrolled account again (GO-39), sudo refusing or missing
 // (GO-4T), or a state directory another account can change (the machine's doing). A failure joined beside any of them is still sent.
 func expectedRuntimeFailure(err error) bool {
-	return runtimeCausesOnly(err, errHostdStoppedServing, errAlreadyEnrolled, ownerpath.ErrChangeableByOthers) || SudoRefused(err)
+	var unsupported *hostinstall.UnsupportedWindowsError
+	return runtimeCausesOnly(err, errHostdStoppedServing, errAlreadyEnrolled, ownerpath.ErrChangeableByOthers) || SudoRefused(err) ||
+		errors.As(err, &unsupported)
 }
 
 // SudoRefused follows single wrappers to the authored failure that carries sudo's refusal. That failure also keeps

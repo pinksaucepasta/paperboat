@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -40,6 +41,10 @@ func newLoginHTTPClient() *http.Client {
 // authBrowserLogin adds this computer to the account, or signs it in again when it is already added.
 // "Start fresh" removes the old local setup and machine record first, then adds the computer again.
 func authBrowserLogin(c *command.Context) error {
+	// Before any sign-in, server request or fresh start: login adds this computer, which needs a supported Windows.
+	if err := hostinstall.RefuseUnsupportedWindows(); err != nil {
+		return err
+	}
 	if cobraCommand, ok := c.Context.Value(confirmationCommandKey{}).(*cobra.Command); ok {
 		if err := refuseInvalidGivenServer(cobraCommand); err != nil {
 			return err
