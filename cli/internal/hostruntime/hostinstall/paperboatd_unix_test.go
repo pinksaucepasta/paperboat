@@ -77,9 +77,6 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 			return statedir.DecodeInstall(data)
 		},
 		run: func(_ context.Context, name string, args ...string) error {
-			if name == "/bin/launchctl" && len(args) > 0 && args[0] == "print" {
-				return errors.New("exit status 113") // the job is gone once bootout returns
-			}
 			commands = append(commands, strings.Join(append([]string{name}, args...), " "))
 			return nil
 		},
@@ -300,6 +297,7 @@ func TestDarwinInstallBootstrapsTheLaunchDaemon(t *testing.T) {
 // now waits until launchctl print no longer finds the job before it bootstraps.
 func TestDarwinInstallBootstrapsOnlyOnceTheOldJobIsGone(t *testing.T) {
 	h, commands := testHost(t, "darwin")
+	h.launchdGoneWait = 5 * time.Second
 	present := 3
 	h.run = func(_ context.Context, name string, args ...string) error {
 		line := strings.Join(append([]string{name}, args...), " ")

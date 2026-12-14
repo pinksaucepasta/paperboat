@@ -173,9 +173,12 @@ type unixHost struct {
 	// restarting is the marker startUnit writes before it restarts a running paperboatd (statedir.RestartingFile);
 	// "" writes none (tests).
 	restarting string
-	run        func(ctx context.Context, name string, args ...string) error
-	ready      func(ctx context.Context) error
-	readyWait  time.Duration
+	// launchdGoneWait bounds startUnit's wait for launchd to remove the job bootout stopped (waitLaunchdJobGone);
+	// 0 skips it (tests).
+	launchdGoneWait time.Duration
+	run             func(ctx context.Context, name string, args ...string) error
+	ready           func(ctx context.Context) error
+	readyWait       time.Duration
 	// launchdDisabled reads the owner's `launchctl disable` of paperboatd's job (macOS; LaunchdController.Disabled).
 	launchdDisabled func(context.Context) bool
 	now             func() time.Time
@@ -196,7 +199,7 @@ type unixHost struct {
 }
 
 func defaultUnixHost() unixHost {
-	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdServiceBinary(runtime.GOOS), restarting: statedir.RestartingFile(), run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
+	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdServiceBinary(runtime.GOOS), restarting: statedir.RestartingFile(), launchdGoneWait: launchdJobGoneLimit, run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
 		processes: installedProcesses, signal: syscall.Kill, stopWait: 5 * time.Second}
 	h.stopSessions = stopSessionsAsLoginUser(h.binary)
 	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
@@ -441,11 +444,11 @@ func (h unixHost) unitText() []byte {
 
 func (h unixHost) launchdTarget() string { return "system/" + service.PaperboatdLaunchdLabel }
 
-// waitLaunchdJobGone polls until launchctl print no longer finds paperboatd's job, at most launchdJobGoneLimit; a job
+// waitLaunchdJobGone polls until launchctl print no longer finds paperboatd's job, at most launchdGoneWait; a job
 // still there after that is left to bootstrap, which then reports launchd's refusal.
 func (h unixHost) waitLaunchdJobGone(ctx context.Context) {
-	deadline := time.Now().Add(launchdJobGoneLimit)
-	for h.run(ctx, "/bin/launchctl", "print", h.launchdTarget()) == nil && time.Now().Before(deadline) {
+	deadline := time.Now().Add(h.launchdGoneWait)
+	for time.Now().Before(deadline) && h.run(ctx, "/bin/launchctl", "print", h.launchdTarget()) == nil {
 		select {
 		case <-ctx.Done():
 			return
