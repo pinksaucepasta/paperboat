@@ -20,6 +20,15 @@ import (
 // temporary directory.
 var systemCommandDirectory = "/usr/local/bin"
 
+// userCommandPath is the pb a user-mode pb install puts in the account's own ~/.local/bin ("" without a home).
+func userCommandPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".local", "bin", "pb")
+}
+
 // installBinaryOnly is pb install on a machine without systemd: it puts the binary in place and changes nothing
 // else, then tells the user how to run it. The one pb of the machine is systemCommandDirectory/pb; only root writes
 // that directory, so another account is asked for administrator approval.
@@ -27,11 +36,11 @@ func installBinaryOnly(ctx context.Context, executable string, stderr io.Writer)
 	directory := systemCommandDirectory
 	if usermode.Enabled() {
 		// User mode runs Paperboat as this account alone, so its pb is the account's own: no administrator approval.
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("finding this account's home directory for pb failed: %w", err)
+		path := userCommandPath()
+		if path == "" {
+			return "", errors.New("finding this account's home directory for pb failed: HOME is not set")
 		}
-		directory = filepath.Join(home, ".local", "bin")
+		directory = filepath.Dir(path)
 	}
 	target := filepath.Join(directory, "pb")
 	if err := os.MkdirAll(directory, 0o755); err != nil {

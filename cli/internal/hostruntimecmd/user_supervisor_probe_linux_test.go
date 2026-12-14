@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -66,11 +67,20 @@ func TestUpdateProbeFindsDetachedSupervisor(t *testing.T) {
 // pb pair beside a supervisor started by hand (pb daemon start) or by an entrypoint: it has no unit the probe reads, so
 // pair waited 60 s and failed. Pair now has that supervisor restart its host on the new enrollment.
 func TestPairBesideUnitlessSupervisorRestartsItsHost(t *testing.T) {
+	// PAPERBOAT_USER_MODE unset (docker exec), and set as our image and a Paperboat terminal set it
+	for _, declared := range []bool{false, true} {
+		t.Run(fmt.Sprintf("declared=%v", declared), func(t *testing.T) { testPairBesideUnitlessSupervisor(t, declared) })
+	}
+}
+
+func testPairBesideUnitlessSupervisor(t *testing.T, declared bool) {
 	oldRunning, oldAdmin := foregroundRunning, adminCall
 	t.Cleanup(func() { foregroundRunning, adminCall = oldRunning, oldAdmin })
-	t.Setenv(usermode.Env, "")
-	if err := os.Unsetenv(usermode.Env); err != nil { // not a pair the supervisor itself runs
-		t.Fatal(err)
+	t.Setenv(usermode.Env, "1")
+	if !declared {
+		if err := os.Unsetenv(usermode.Env); err != nil {
+			t.Fatal(err)
+		}
 	}
 	foregroundRunning = func() bool { return true }
 	stateRoot := t.TempDir()
@@ -89,5 +99,29 @@ func TestPairBesideUnitlessSupervisorRestartsItsHost(t *testing.T) {
 	}
 	if len(ops) == 0 || ops[0] != string(adminapi.OpRestartHost) {
 		t.Fatalf("admin ops = %v, want the running supervisor's host restarted first", ops)
+	}
+}
+
+// In user mode pb install put pb in ~/.local/bin, so a non-root uninstall removes that one (2026-12-14).
+func TestForegroundBinaryLeftIsTheUserModePb(t *testing.T) {
+	oldRoot, oldNoSystemd := foregroundPurgeAsRoot, NoSystemd
+	t.Cleanup(func() { foregroundPurgeAsRoot, NoSystemd = oldRoot, oldNoSystemd })
+	foregroundPurgeAsRoot = func() bool { return false }
+	NoSystemd = func() bool { return true }
+	if os.Geteuid() == 0 {
+		t.Skip("user mode is never on for root")
+	}
+	home := shorttemp.Dir(t)
+	t.Setenv("HOME", home)
+	t.Setenv(usermode.Env, "1")
+	path := filepath.Join(home, ".local", "bin", "pb")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("pb"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := ForegroundBinaryLeft(); got != path {
+		t.Fatalf("ForegroundBinaryLeft() = %q, want the account's %q", got, path)
 	}
 }
