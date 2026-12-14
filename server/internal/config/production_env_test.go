@@ -203,6 +203,12 @@ func TestProductionConfigUnchanged(t *testing.T) {
 	if err := json.Unmarshal(b, &want); err != nil {
 		t.Fatal(err)
 	}
+	// The derived order is fixed: the console origins (primary first), then the marketing site. The golden lists
+	// the production env's own order; every reader checks membership only (httpapi/router_02.go cors,
+	// operator_auth_handlers.go, billingReturnAllowed), so the set is what must not change.
+	if wantOrder := append(cfg.HTTP.TrustedBrowserOrigins(), "https://example-site.test"); !slices.Equal(cfg.HTTP.AllowedOrigins, wantOrder) {
+		t.Fatalf("derived allowed origins order = %v, want %v", cfg.HTTP.AllowedOrigins, wantOrder)
+	}
 	for _, view := range []map[string]any{got, want} {
 		for section, keys := range productionGoldenDropped {
 			target := view
@@ -213,7 +219,7 @@ func TestProductionConfigUnchanged(t *testing.T) {
 				delete(target, key)
 			}
 		}
-		// Allowed origins are a set (every reader checks membership); the derived list orders them differently.
+		// Compared as a set (see above).
 		origins := view["http"].(map[string]any)["allowed_origins"].([]any)
 		slices.SortFunc(origins, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 	}
