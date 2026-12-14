@@ -25,6 +25,7 @@ type serverInstall struct {
 	existing bool
 	secrets  map[string]string
 	sentry   sentryChange
+	envFile  envFileChange
 }
 
 // Install waits this long for the service to report the new server ready (a first migration, image start), and
@@ -84,6 +85,9 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		if err := in.sentry.apply(in.dir); err != nil {
 			return err
 		}
+		if err := in.envFile.apply(in.dir); err != nil {
+			return err
+		}
 		return containers.SaveServerConfig(in.dir, *c)
 	}
 	if err := ensureServerImages(ctx, *c, out); err != nil {
@@ -117,6 +121,9 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return err
 	}
 	if err := in.sentry.apply(in.dir); err != nil {
+		return err
+	}
+	if err := in.envFile.apply(in.dir); err != nil {
 		return err
 	}
 	if err := containers.SaveServerConfig(in.dir, *c); err != nil {
@@ -267,7 +274,7 @@ func printServerDone(out io.Writer, in serverInstall) {
 type serverFiles map[string][]byte // nil value: the file did not exist
 
 func snapshotServerFiles(dir string, secrets map[string]string) (serverFiles, error) {
-	paths := []string{filepath.Join(dir, containers.ServerConfigFile)}
+	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir)}
 	for name := range secrets {
 		paths = append(paths, filepath.Join(containers.ServerSecretsDir(dir), name))
 	}

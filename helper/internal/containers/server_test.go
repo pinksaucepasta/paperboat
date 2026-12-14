@@ -331,3 +331,21 @@ func TestServeServerOrdersDatabaseMigrationServerProxy(t *testing.T) {
 		t.Fatalf("Caddyfile not written: %v", err)
 	}
 }
+
+// The operator's settings file is read first and pbh's own --env after it, so a flag beats the file.
+func TestServerEnvFileComesBeforePbhsOwnSettings(t *testing.T) {
+	dir, c := t.TempDir(), testServerConfig()
+	if strings.Contains(strings.Join(serverArgs(dir, c, "owner", false, false), " "), "--env-file") {
+		t.Fatal("an env file is passed without the operator's file")
+	}
+	if err := WritePrivateFile(ServerEnvFile(dir), []byte("PAPERBOAT_ISSUER=x\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, migrate := range []bool{false, true} {
+		args := serverArgs(dir, c, "owner", false, migrate)
+		file, first := indexOf(args, func(a string) bool { return a == "--env-file" }), indexOf(args, func(a string) bool { return a == "--env" })
+		if file < 0 || first < 0 || file > first || args[file+1] != ServerEnvFile(dir) {
+			t.Fatalf("migrate=%v: --env-file must precede --env: %v", migrate, args)
+		}
+	}
+}

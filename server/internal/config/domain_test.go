@@ -117,3 +117,19 @@ func TestParentOriginKeepsPortAndNormalizesHost(t *testing.T) {
 		}
 	}
 }
+
+// The preview and tunnel domains can be set by environment, as production does with its own names; they win over the
+// derivation from PAPERBOAT_DOMAIN.
+func TestPreviewAndTunnelDomainsCanBeSetByEnvironment(t *testing.T) {
+	cfg := loadFixture(t, map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_PREVIEW_BASE_DOMAIN": "p.example.net", "PAPERBOAT_TUNNEL_BASE_DOMAIN": "t.example.net"}, nil)
+	if cfg.Preview.BaseDomain != "p.example.net" || cfg.Tunnel.BaseDomain != "t.example.net" {
+		t.Fatalf("preview %q tunnel %q", cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain)
+	}
+	if cfg.HTTP.PublicBaseURL != "https://api.example.com" {
+		t.Fatalf("the API name no longer follows PAPERBOAT_DOMAIN: %q", cfg.HTTP.PublicBaseURL)
+	}
+	cfg = loadFixture(t, map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_PREVIEW_BASE_DOMAIN": "p.example.net"}, nil)
+	if cfg.Tunnel.BaseDomain != "p.example.net" {
+		t.Fatalf("an unset tunnel domain follows the preview domain: %q", cfg.Tunnel.BaseDomain)
+	}
+}
