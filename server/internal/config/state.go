@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,6 +40,9 @@ func (c *Config) loadGeneratedSecrets() error {
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create the state directory: %w", err)
+	}
+	if err := checkStateDirectory(dir); err != nil {
+		return err
 	}
 	def := Default()
 	for _, s := range []generatedSecret{
@@ -109,18 +113,39 @@ func readOrCreateStateFile(path string, create func() (string, error)) (string, 
 	return readStateFile(path)
 }
 
-func readStateFile(path string) (string, error) {
-	info, err := os.Lstat(path)
+// checkStateDirectory refuses a directory another user could swap files in: a symlink, one that is not ours (or
+// root's), or one writable by group or others.
+func checkStateDirectory(dir string) error {
+	info, err := os.Lstat(dir)
 	if err != nil {
-		return "", err
+		return fmt.Errorf("check the state directory: %w", err)
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
-		return "", fmt.Errorf("%s must be a regular file only its owner can read (chmod 600)", path)
+	if !info.IsDir() || !ownedByUs(info) || info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("state directory %s must be a real directory owned by the server's user and not writable by others (chmod 700)", dir)
+	}
+	return nil
+}
+
+func readStateFile(path string) (string, error) {
+	f, err := openNoFollow(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		return "", fmt.Errorf("open %s (a symlink is refused): %w", path, err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return "", fmt.Errorf("stat %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || !ownedByUs(info) {
+		return "", fmt.Errorf("%s must be a regular file owned by the server's user that only its owner can read (chmod 600)", path)
 	}
 	if info.Size() > maxStateFileBytes {
 		return "", fmt.Errorf("%s is larger than %d bytes", path, maxStateFileBytes)
 	}
-	b, err := os.ReadFile(path)
+	b, err := io.ReadAll(io.LimitReader(f, maxStateFileBytes+1))
 	if err != nil {
 		return "", fmt.Errorf("read %s: %w", path, err)
 	}

@@ -131,3 +131,42 @@ func TestEmptyEnvironmentValuesKeepDerivedNames(t *testing.T) {
 		t.Fatalf("empty optional variables changed the config (%v)", err)
 	}
 }
+
+func TestStateDirectoryRefusesSymlinksAndOpenDirectories(t *testing.T) {
+	root := t.TempDir()
+	env := func(dir string) map[string]string {
+		return map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "example.test", "PAPERBOAT_STATE_DIRECTORY": dir}
+	}
+	real := filepath.Join(root, "real")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	if _, err := loadState(t, env(link)); err == nil || !strings.Contains(err.Error(), "real directory") {
+		t.Fatalf("a symlinked state directory was accepted: %v", err)
+	}
+	open := filepath.Join(root, "open")
+	if err := os.Mkdir(open, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadState(t, env(open)); err == nil || !strings.Contains(err.Error(), "not writable by others") {
+		t.Fatalf("a world-writable state directory was accepted: %v", err)
+	}
+	// A key file that is a symlink to a readable-only-by-us file is still refused: it could be swapped.
+	target := filepath.Join(root, "target")
+	if err := os.WriteFile(target, []byte("planted\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(real, "encryption_key")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadState(t, env(real)); err == nil || !strings.Contains(err.Error(), "symlink is refused") {
+		t.Fatalf("a symlinked key file was accepted: %v", err)
+	}
+}
