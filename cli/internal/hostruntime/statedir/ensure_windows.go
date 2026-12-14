@@ -54,12 +54,18 @@ func Ensure(record Install) error {
 }
 
 // UserDirEnsure creates config\ runtime\ logs\ inside user\; it runs as the login user (pb daemon __userdir
-// ensure). They inherit user\'s DACL.
+// ensure). Each gets the protected owner-only DACL the session catalog and the store check (an inherited copy of
+// user\'s DACL was refused: "session owner identity or custody is invalid", fresh Windows installs 2026-12-14).
 func UserDirEnsure() error {
 	info, err := os.Lstat(UserDir())
 	if err != nil {
 		return err
 	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return err
+	}
+	dacl := windowssecurity.OwnerFullControlDirectoryDACL(user.User.Sid.String())
 	if !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 		return fmt.Errorf("%s is not a directory", UserDir())
 	}
@@ -74,6 +80,9 @@ func UserDirEnsure() error {
 		}
 		if !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			return fmt.Errorf("%s is not a directory (a link or a file is in its place)", path)
+		}
+		if err := setProtectedDACL(path, dacl); err != nil {
+			return err
 		}
 	}
 	return nil
