@@ -42,6 +42,9 @@ const (
 	paperboatdExitConfig = 78 // sysexits EX_CONFIG: the environment or state is wrong, not the machine
 	// hostStopLimit bounds a host child's drain before it is killed.
 	hostStopLimit = 60 * time.Second
+	// installRestartWindow bounds how long the installer's restart marker counts: a stale one never turns a later stop
+	// into a handover.
+	installRestartWindow = time.Minute
 	// hostStableAfter: a host child that ran this long before ending starts again after the shortest wait.
 	hostStableAfter = time.Minute
 	// SupervisedEnv tells a child it was started by paperboatd (it must not start a supervisor of its own).
@@ -200,6 +203,11 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 				case <-host.Done():
 					waiting = false
 				case <-ctx.Done():
+					if restartingForInstall(d.now()) {
+						// The pipe closes when this process exits: the host child's hostd serves until the next
+						// paperboatd's host child takes its listeners over (L15).
+						return
+					}
 					if err := d.stopHost(context.WithoutCancel(ctx)); err != nil {
 						fmt.Fprintln(d.stderr, "paperboatd: stopping the host child:", err)
 					}
@@ -232,6 +240,13 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 		}
 		backoff = min(backoff*2, d.backoffMax)
 	}
+}
+
+// restartingForInstall reports the installer's fresh root/restarting marker (only root writes root/): this stop is
+// the installer restarting the unit over a running install (pb install), not a shutdown, uninstall or service stop.
+func restartingForInstall(now time.Time) bool {
+	info, err := os.Lstat(statedir.RestartingFile())
+	return err == nil && info.Mode().IsRegular() && now.Sub(info.ModTime()) < installRestartWindow
 }
 
 // stopHost stops the running host child, if any, and waits for it.
@@ -852,6 +867,10 @@ func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(c
 // run is paperboatd after its record is read and its directories exist: the admin socket, the sessions child, the
 // host child and the root goroutines, until ctx ends (or the admin socket stops serving: exit 78).
 func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
+	// This paperboatd serves now: the installer's marker for the previous one's stop is spent.
+	if err := os.Remove(statedir.RestartingFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintln(d.stderr, "paperboatd: removing the installer's restart marker failed:", err)
+	}
 	var background sync.WaitGroup
 	start := func(name string, fn func(context.Context) error) {
 		background.Add(1)

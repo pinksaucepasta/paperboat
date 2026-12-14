@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 // pb doctor --repair after systemctl stop or launchctl bootout (P-14): the installed, stopped unit is started as
@@ -81,5 +84,28 @@ func TestStartStoppedServiceWaitsForARunningUnitToAnswer(t *testing.T) {
 		if err := h.startStopped(t.Context(), 1000); err == nil || !strings.Contains(err.Error(), "pb doctor") {
 			t.Fatalf("%s running unit, paperboatd never answers: err=%v", platform, err)
 		}
+	}
+}
+
+// L15: pb install restarts the unit over a running paperboatd. root/restarting is in place before the restart (or
+// launchd bootout) stops it, so that paperboatd leaves its host child to hand over to the next one's.
+func TestStartUnitMarksTheRestartFirst(t *testing.T) {
+	for _, platform := range []string{"linux", "darwin"} {
+		h, _ := testHost(t, platform)
+		t.Setenv(usermode.Env, "1") // root/ files owned by this test's account
+		h.restarting = statedir.RestartingFile()
+		marked := false
+		run := h.run
+		h.run = func(ctx context.Context, name string, args ...string) error {
+			if args[0] == "restart" || args[0] == "bootout" {
+				_, err := os.Lstat(h.restarting)
+				marked = err == nil
+			}
+			return run(ctx, name, args...)
+		}
+		if err := h.startUnit(context.Background(), false); err != nil || !marked {
+			t.Fatalf("%s: err=%v, marker before the restart=%v", platform, err, marked)
+		}
+		_ = os.Remove(h.restarting)
 	}
 }

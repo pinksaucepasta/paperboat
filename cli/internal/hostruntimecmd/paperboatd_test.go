@@ -364,6 +364,10 @@ func TestPaperboatdEnrollmentGoesToTheFirstHostOnly(t *testing.T) {
 func TestPaperboatdRunStartsSessionsAndReportsReady(t *testing.T) {
 	platform := &fakePlatform{}
 	d := testPaperboatd(t, platform)
+	// The installer's marker for the previous paperboatd's stop is spent once this one serves.
+	if err := os.WriteFile(statedir.RestartingFile(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	admin, err := net.Listen("tcp", "127.0.0.1:0")
@@ -372,6 +376,9 @@ func TestPaperboatdRunStartsSessionsAndReportsReady(t *testing.T) {
 	}
 	go func() { defer close(done); d.run(ctx, admin) }()
 	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	if _, err := os.Lstat(statedir.RestartingFile()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("restart marker after start: %v, want removed", err)
+	}
 	calls, hosts, _ := platform.snapshot()
 	if strings.Join(calls[:2], ",") != "userdir ensure,start-sessions" {
 		t.Fatalf("start ran %q", calls)
@@ -673,5 +680,41 @@ func TestPaperboatdUpdateFrom(t *testing.T) {
 	user := testPaperboatd(t, &fakePlatform{root: false})
 	if _, err := user.UpdateFrom(context.Background(), adminapi.UpdateFromArgs{Path: release}); !errors.Is(err, errUnavailableUserMode) {
 		t.Fatalf("update-from in user mode: %v", err)
+	}
+}
+
+// L15: pb install restarts paperboatd's unit over a running install. The installer's fresh root/restarting marker
+// makes the stopping paperboatd leave its host child running (it reads EOF when paperboatd exits and hands over to
+// the next host child); any other stop, or a stale marker, still stops the host child.
+func TestPaperboatdInstallRestartLeavesTheHostChildToHandOver(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		age       time.Duration // marker age; <0: no marker
+		wantStops int
+	}{
+		{"fresh marker", 0, 0},
+		{"stale marker", 2 * installRestartWindow, 1},
+		{"no marker", -1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			platform := &fakePlatform{root: true}
+			d := testPaperboatd(t, platform)
+			stop := supervise(t, d)
+			waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+			if tc.age >= 0 {
+				if err := os.WriteFile(statedir.RestartingFile(), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				at := time.Now().Add(-tc.age)
+				if err := os.Chtimes(statedir.RestartingFile(), at, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stop()
+			_, hosts, _ := platform.snapshot()
+			if hosts[0].stops != tc.wantStops {
+				t.Fatalf("host child stops = %d, want %d", hosts[0].stops, tc.wantStops)
+			}
+		})
 	}
 }

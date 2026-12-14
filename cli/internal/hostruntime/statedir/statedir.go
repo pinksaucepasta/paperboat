@@ -110,6 +110,10 @@ func SystemEnvAppliedFile() string { return filepath.Join(RootDir(), "systemenv-
 // does not start the host child.
 func OfflineFile() string { return filepath.Join(RootDir(), "offline") }
 
+// RestartingFile is root/restarting: the installer writes it just before it restarts paperboatd's unit over a running
+// install, so the stopping paperboatd leaves its host child to hand over to the next one's.
+func RestartingFile() string { return filepath.Join(RootDir(), "restarting") }
+
 // AdminSocket is paperboatd's socket (Unix). Windows uses AdminPipe.
 func AdminSocket() string { return filepath.Join(RunDir(), "admin.sock") }
 

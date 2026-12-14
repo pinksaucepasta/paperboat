@@ -167,12 +167,15 @@ func ResolveLoginUser(euid int, getenv func(string) string, lookupID func(string
 
 // unixHost is the machine the installer acts on; tests replace its fields.
 type unixHost struct {
-	platform  string
-	binary    string
-	unitPath  string
-	run       func(ctx context.Context, name string, args ...string) error
-	ready     func(ctx context.Context) error
-	readyWait time.Duration
+	platform string
+	binary   string
+	unitPath string
+	// restarting is the marker startUnit writes before it restarts a running paperboatd (statedir.RestartingFile);
+	// "" writes none (tests).
+	restarting string
+	run        func(ctx context.Context, name string, args ...string) error
+	ready      func(ctx context.Context) error
+	readyWait  time.Duration
 	// launchdDisabled reads the owner's `launchctl disable` of paperboatd's job (macOS; LaunchdController.Disabled).
 	launchdDisabled func(context.Context) bool
 	now             func() time.Time
@@ -193,7 +196,7 @@ type unixHost struct {
 }
 
 func defaultUnixHost() unixHost {
-	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdServiceBinary(runtime.GOOS), run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
+	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdServiceBinary(runtime.GOOS), restarting: statedir.RestartingFile(), run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
 		processes: installedProcesses, signal: syscall.Kill, stopWait: 5 * time.Second}
 	h.stopSessions = stopSessionsAsLoginUser(h.binary)
 	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
@@ -442,6 +445,11 @@ func (h unixHost) launchdTarget() string { return "system/" + service.Paperboatd
 // unit runs now but does not start at boot (systemd restarts a disabled unit; launchd refuses to bootstrap a disabled
 // job, so it is enabled for the bootstrap and disabled again, which keeps the loaded job running).
 func (h unixHost) startUnit(ctx context.Context, keepDisabled bool) error {
+	// A running paperboatd stopped by the restart below leaves its host child to hand over to the next one's (L15).
+	// Nothing runs on a first install, and the next paperboatd removes the marker: an error here only costs that.
+	if h.restarting != "" {
+		_ = statedir.WriteRootFile(h.restarting, nil)
+	}
 	if h.platform == "darwin" {
 		_ = h.run(ctx, "/bin/launchctl", "bootout", h.launchdTarget()) // not loaded on a first install
 		if err := h.run(ctx, "/bin/launchctl", "enable", h.launchdTarget()); err != nil {
