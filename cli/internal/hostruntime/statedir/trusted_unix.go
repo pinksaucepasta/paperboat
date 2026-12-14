@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
 // openTrusted opens path with O_NOFOLLOW (a final symlink fails with ELOOP) and O_NONBLOCK (a FIFO put in its
@@ -168,7 +169,7 @@ func systemDirCustody(fd int, path string) error {
 	sticky := stat.Uid == 0 && stat.Mode&unix.S_ISVTX != 0
 	// Group write is root's own when root owns the folder and only root is in its group (macOS's /private/var/run).
 	writers := uint32(stat.Mode) & 0o022
-	if stat.Uid == 0 && rootOnlyGroup(stat.Gid) {
+	if stat.Uid == 0 && ownerpath.RootOnlyGroup(stat.Gid) {
 		writers &= 0o002
 	}
 	refused := CustodyError{Path: path, Folder: true, WrongOwner: stat.Uid != 0 && !trustedOwner(stat.Uid), OpenToOthers: writers != 0 && !sticky}
