@@ -1,0 +1,105 @@
+package config
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func loadState(t *testing.T, env map[string]string) (Config, error) {
+	t.Helper()
+	return Load(context.Background(), LoadOptions{
+		LookupEnv: func(k string) (string, bool) { v, ok := env[k]; return v, ok },
+		ReadFile:  os.ReadFile,
+	})
+}
+
+func TestStateDirectoryGeneratesKeysOnceAndReusesThem(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	env := map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "example.test", "PAPERBOAT_STATE_DIRECTORY": dir}
+	first, err := loadState(t, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := first.Secrets
+	if len(s.SessionKeys) != 1 || len(s.SessionKeys[0]) < 32 || len(s.EncryptionKey) < 32 || len(s.EdgeControlCredential) < 32 ||
+		len(s.MintSigningKeys) != 1 || !strings.HasPrefix(s.MintSigningKeys[0], "current:") {
+		t.Fatalf("generated secrets: %d session keys, mint %d", len(s.SessionKeys), len(s.MintSigningKeys))
+	}
+	for _, name := range []string{"session_keys", "encryption_key", "mint_signing_keys", "edge_control_credential"} {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("%s: %v %v", name, err, info)
+		}
+	}
+	// A restart reuses every key.
+	second, err := loadState(t, env)
+	if err != nil || !reflect.DeepEqual(first.Secrets, second.Secrets) {
+		t.Fatalf("restart generated new keys: %v", err)
+	}
+	// Production validation finds the keys strong (the provider secrets are still missing).
+	if err := first.Validate(); err == nil || strings.Contains(err.Error(), "production secrets") || strings.Contains(err.Error(), "mint") || strings.Contains(err.Error(), "edge control") {
+		t.Fatalf("generated keys refused: %v", err)
+	}
+	// Rotation: the new key first, the old one kept.
+	if err := os.WriteFile(filepath.Join(dir, "session_keys"), []byte("new-session-key-0123456789abcdef0123,"+s.SessionKeys[0]+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rotated, err := loadState(t, env); err != nil || len(rotated.Secrets.SessionKeys) != 2 || rotated.Secrets.SessionKeys[1] != s.SessionKeys[0] {
+		t.Fatalf("rotated ring not read: %v", err)
+	}
+}
+
+func TestStateDirectoryKeepsGivenKeysAndRefusesLooseFiles(t *testing.T) {
+	dir := t.TempDir()
+	given, err := loadState(t, map[string]string{"PAPERBOAT_STATE_DIRECTORY": dir, "PAPERBOAT_SESSION_KEYS": "given-session-key"})
+	if err != nil || len(given.Secrets.SessionKeys) != 1 || given.Secrets.SessionKeys[0] != "given-session-key" {
+		t.Fatalf("given key replaced: %v %v", err, given.Secrets.SessionKeys)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "session_keys")); !os.IsNotExist(err) {
+		t.Fatal("a given key was also generated")
+	}
+	if err := os.Chmod(filepath.Join(dir, "encryption_key"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadState(t, map[string]string{"PAPERBOAT_STATE_DIRECTORY": dir}); err == nil || !strings.Contains(err.Error(), "chmod 600") {
+		t.Fatalf("a group-readable key was accepted: %v", err)
+	}
+	if _, err := loadState(t, map[string]string{"PAPERBOAT_STATE_DIRECTORY": "relative/state"}); err == nil {
+		t.Fatal("a relative state directory was accepted")
+	}
+	if plain, err := loadState(t, nil); err != nil || plain.Secrets.EdgeControlCredential != "" {
+		t.Fatal("without a state directory nothing may be generated")
+	}
+}
+
+func TestStateDirectoryConcurrentStartsAgree(t *testing.T) {
+	dir := t.TempDir()
+	var wg sync.WaitGroup
+	keys := make([]string, 8)
+	for i := range keys {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cfg, err := loadState(t, map[string]string{"PAPERBOAT_STATE_DIRECTORY": dir})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			keys[i] = cfg.Secrets.EncryptionKey
+		}()
+	}
+	wg.Wait()
+	for _, k := range keys {
+		if k != keys[0] || k == "" {
+			t.Fatal("concurrent starts generated different keys")
+		}
+	}
+	if leftovers, _ := filepath.Glob(filepath.Join(dir, ".new-*")); len(leftovers) != 0 {
+		t.Fatalf("temporary files left: %v", leftovers)
+	}
+}

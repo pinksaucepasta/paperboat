@@ -74,6 +74,9 @@ type Config struct {
 	// Domain is the base domain every public name derives from (domain.go): api.<domain>, app.<domain>,
 	// get.<domain>, runtime.<domain>, apps.<domain>, local.<domain>, challenges.<domain>. Required in production.
 	Domain string `json:"domain"`
+	// StateDirectory holds the keys the server makes itself (state.go), created once with mode 0600. Empty: nothing is
+	// generated and every key must be configured.
+	StateDirectory string `json:"state_directory"`
 	// ServerInstances is how many server instances share this database (0 or 1: one). Above one, every
 	// per-process secret must be shared configuration: startup refuses generated signing keys (F21-56).
 	ServerInstances int `json:"server_instances"`
@@ -664,6 +667,9 @@ func Load(ctx context.Context, opts LoadOptions) (Config, error) {
 		return Config{}, err
 	}
 	cfg.applyDomain()
+	if err := cfg.loadGeneratedSecrets(); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
@@ -728,6 +734,7 @@ func Default() Config {
 			VerificationURL:            "http://localhost:3000/cli/authorize",
 			MachinesURL:                "http://localhost:3000/dashboard/machines",
 			ClientID:                   "paperboat",
+			MintActiveKeyID:            "current",
 			AllowedScopes:              []string{"account:read", "clients:revoke", "machines:read", "machines:connect", "session:refresh", "diagnostics:upload", "previews:read", "previews:write", "tunnels:read", "tunnels:write", "operations:read", "operations:write"},
 			DeviceGrantLifetime:        30 * time.Minute,
 			AccessTokenLifetime:        15 * time.Minute,
@@ -1115,15 +1122,15 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("production provider secrets are required"))
 		}
 		if len(c.Secrets.EdgeControlCredential) < 32 {
-			errs = append(errs, fmt.Errorf("production edge control credential is required"))
+			errs = append(errs, fmt.Errorf("production edge control credential is required: set PAPERBOAT_STATE_DIRECTORY or PAPERBOAT_EDGE_CONTROL_CREDENTIAL_FILE"))
 		}
 		if strings.TrimSpace(c.CLIAuth.MintActiveKeyID) == "" || len(c.Secrets.MintSigningKeys) == 0 {
-			errs = append(errs, fmt.Errorf("production mint active key id and signing keys are required"))
+			errs = append(errs, fmt.Errorf("production mint active key id and signing keys are required: set PAPERBOAT_STATE_DIRECTORY or PAPERBOAT_MINT_SIGNING_KEYS_FILE"))
 		}
 		// The encryption key is a ring ("newest,older"): every key in it must be strong.
 		for _, secret := range append(slices.Clone(c.Secrets.SessionKeys), secrets.Split(c.Secrets.EncryptionKey)...) {
 			if strings.Contains(secret, "development") || len(secret) < 32 {
-				errs = append(errs, fmt.Errorf("production secrets must be strong and non-development"))
+				errs = append(errs, fmt.Errorf("production secrets must be strong and non-development: set PAPERBOAT_STATE_DIRECTORY to generate them"))
 				break
 			}
 		}

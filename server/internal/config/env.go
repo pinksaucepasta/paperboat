@@ -112,6 +112,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_ENV", (*string)(&c.Environment))
 	setString("PAPERBOAT_HTTP_ADDRESS", &c.HTTP.Address)
 	setString("PAPERBOAT_DOMAIN", &c.Domain)
+	setString("PAPERBOAT_STATE_DIRECTORY", &c.StateDirectory)
 	if v, ok := lookup("PAPERBOAT_BROWSER_LOGIN_ORIGIN"); ok {
 		origins := strings.Split(v, ",")
 		c.HTTP.BrowserLoginOrigin, c.HTTP.BrowserLoginExtraOrigins = strings.TrimSpace(origins[0]), nil

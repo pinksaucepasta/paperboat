@@ -1,0 +1,129 @@
+package config
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// maxStateFileBytes bounds one generated secret file (a key ring of a few keys).
+const maxStateFileBytes = 64 << 10
+
+// generatedSecret is one key the server can make itself.
+type generatedSecret struct {
+	file   string
+	unset  bool // neither the environment, a secret file nor the config file gave it
+	create func() (string, error)
+	assign func(string)
+}
+
+// loadGeneratedSecrets fills every key the server can make itself from the state directory, creating each file once
+// (0600) and reusing it on every later start, as relay/selfhost/state.go Initialize does for a node's identity. A
+// value given in the environment (or its _FILE) wins. Rotation is unchanged: a ring file (session_keys,
+// encryption_key) takes the new key first and keeps the old one; mint_signing_keys takes a second kid:key line and
+// PAPERBOAT_MINT_ACTIVE_KEY_ID names the active one. Every server instance sharing a database must share this
+// directory or be given the keys.
+func (c *Config) loadGeneratedSecrets() error {
+	dir := c.StateDirectory
+	if dir == "" {
+		return nil
+	}
+	if !filepath.IsAbs(dir) {
+		return errors.New("state_directory (PAPERBOAT_STATE_DIRECTORY) must be an absolute path")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create the state directory: %w", err)
+	}
+	def := Default()
+	for _, s := range []generatedSecret{
+		{"session_keys", slices.Equal(c.Secrets.SessionKeys, def.Secrets.SessionKeys), randomKey,
+			func(v string) { c.Secrets.SessionKeys = splitCSV(v) }},
+		{"encryption_key", c.Secrets.EncryptionKey == def.Secrets.EncryptionKey, randomKey,
+			func(v string) { c.Secrets.EncryptionKey = v }},
+		{"mint_signing_keys", len(c.Secrets.MintSigningKeys) == 0,
+			func() (string, error) { k, err := randomKey(); return c.CLIAuth.MintActiveKeyID + ":" + k, err },
+			func(v string) { c.Secrets.MintSigningKeys = splitCSV(strings.ReplaceAll(v, "\n", ",")) }},
+		{"edge_control_credential", c.Secrets.EdgeControlCredential == "", randomKey,
+			func(v string) { c.Secrets.EdgeControlCredential = v }},
+	} {
+		if !s.unset {
+			continue
+		}
+		v, err := readOrCreateStateFile(filepath.Join(dir, s.file), s.create)
+		if err != nil {
+			return err
+		}
+		s.assign(v)
+	}
+	return nil
+}
+
+// randomKey is 32 random bytes, base64url: a session or encryption key, an edge credential, or an Ed25519 seed.
+func randomKey() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generate a key: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// readOrCreateStateFile returns the file's value, creating it with create() first if it does not exist. The new file
+// is written aside and linked into place, so two processes starting together (migrate and serve) both end up with
+// the one that won.
+func readOrCreateStateFile(path string, create func() (string, error)) (string, error) {
+	if v, err := readStateFile(path); !errors.Is(err, os.ErrNotExist) {
+		return v, err
+	}
+	value, err := create()
+	if err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".new-*") // 0600
+	if err != nil {
+		return "", fmt.Errorf("create %s: %w", path, err)
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.WriteString(value + "\n")
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		if err = os.Link(tmp.Name(), path); errors.Is(err, os.ErrExist) {
+			err = nil
+		}
+	}
+	if err != nil {
+		return "", fmt.Errorf("create %s: %w", path, err)
+	}
+	return readStateFile(path)
+}
+
+func readStateFile(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
+		return "", fmt.Errorf("%s must be a regular file only its owner can read (chmod 600)", path)
+	}
+	if info.Size() > maxStateFileBytes {
+		return "", fmt.Errorf("%s is larger than %d bytes", path, maxStateFileBytes)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", path, err)
+	}
+	value := strings.TrimSpace(string(b))
+	if value == "" {
+		return "", fmt.Errorf("%s is empty: restore it from a backup", path)
+	}
+	return value, nil
+}

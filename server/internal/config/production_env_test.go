@@ -173,7 +173,7 @@ var productionDerived = []string{
 
 // productionGoldenDropped are golden fields this change deleted or added on purpose.
 var productionGoldenDropped = map[string][]string{
-	"":            {"domain"},
+	"":            {"domain", "state_directory"},
 	"access":      {"route_subdomain_prefix"},
 	"config_sync": {"home_override", "shutdown_grace_period", "shutdown_report_timeout"},
 }
