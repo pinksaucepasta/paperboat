@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,6 +11,7 @@ import (
 // The system daemon cannot open a login keychain: pairing from a GUI session stored the sign-in there and the
 // macOS daemon reported its account credentials unavailable. The shared sign-in is an owner-only file instead.
 func TestSignInTheDaemonReadsIsAnOwnerOnlyFile(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	previous := daemonReadsKeychain
 	t.Cleanup(func() { daemonReadsKeychain = previous })
 	daemonReadsKeychain = false

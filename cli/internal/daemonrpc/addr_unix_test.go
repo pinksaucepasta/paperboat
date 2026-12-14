@@ -7,10 +7,12 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 // The daemon socket is in statedir next to the work socket, whatever TMPDIR or the login session say.
 func TestDaemonSocketIsInStatedir(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	t.Setenv("PAPERBOAT_DAEMON_SOCK", "")
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", "")
 	want := filepath.Join(filepath.Dir(statedir.WorkSocket()), "daemon.sock")

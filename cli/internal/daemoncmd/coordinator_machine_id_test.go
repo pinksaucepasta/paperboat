@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 // claimingNameClient assigns addresses per machine id like the guard: an id keeps its claim, and a held
@@ -30,6 +31,7 @@ func (c *claimingNameClient) AcquireMachine(ctx context.Context, _, machineID, h
 // A machine re-paired under the same name gets a new id; the daemon must resolve it to the address the guard
 // bound its listener on, not the snapshot's address (still held for the old id), or connects are refused.
 func TestCoordinatorResolvesAMachineWithANewIDToTheAddressItsListenerHolds(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	names := &claimingNameClient{coordinatorNameClient: &coordinatorNameClient{}, claims: map[string]netip.Addr{}, next: netip.MustParseAddr("127.100.1.7")}
 	c, err := NewCoordinator(CoordinatorConfig{
 		ConnectNameClient: func(context.Context) (guardedNameClient, error) { return names, nil },

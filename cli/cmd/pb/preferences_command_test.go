@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/spf13/cobra"
 )
 
@@ -84,6 +85,7 @@ func TestCustomizationImportShowAndInvalidRecovery(t *testing.T) {
 }
 
 func TestCustomizationInvalidImportPreservesSavedFile(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
 	path, _ := preferences.Path(configPath)

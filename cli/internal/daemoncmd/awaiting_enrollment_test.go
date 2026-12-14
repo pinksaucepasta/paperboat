@@ -21,6 +21,7 @@ import (
 )
 
 func TestAwaitingEnrollmentServesIPCAndTransitions(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	for _, enroll := range []bool{false, true} {
 		t.Run(map[bool]string{false: "cancel", true: "enroll"}[enroll], func(t *testing.T) {
 			root := shorttemp.Dir(t) // the local API socket path below it must fit the unix limit
@@ -105,6 +106,7 @@ func TestAwaitingEnrollmentCancellationRetainsStartupFailure(t *testing.T) {
 }
 
 func TestDaemonReportsCredentialProfileFailureBeforeReadiness(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	root := shorttemp.Dir(t) // the local API socket path below it must fit the unix limit
 	oldConfigHome := xdg.ConfigHome
 	xdg.ConfigHome = filepath.Join(root, "config-home")

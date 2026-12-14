@@ -38,6 +38,7 @@ func TestCoordinatorBrowserGatewayPreservesRoutesWhenNativePortsConflict(t *test
 // A web server on :443 made the guard refuse the browser gateway port, which kept the whole daemon degraded
 // and blocked `pb pair` (caddy on the Raspberry Pi test machine). Native routes must survive; only browser URLs go.
 func TestCoordinatorBrowserGatewayPortInUseKeepsNativeRoutes(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer origin.Close()
 	names := &coordinatorNameClient{conflictPorts: map[int]bool{443: true}}
@@ -66,6 +67,7 @@ func TestCoordinatorBrowserGatewayPortInUseKeepsNativeRoutes(t *testing.T) {
 // answer with the machine's bytes; only the http:// links are off, and pb doctor names that step (curl from a
 // Windows client got "connection refused" on :443 because a busy :80 withdrew the whole gateway).
 func TestCoordinatorBusyHTTPPortKeepsHTTPSBrowserURLs(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
 	if err != nil {
 		t.Fatal(err)
@@ -123,6 +125,7 @@ func TestCoordinatorCustomDomainWithdrawsWithAuthorization(t *testing.T) {
 
 func testCoordinatorSharedBrowserGateway(t *testing.T, nativeConflict bool, domain string) {
 	t.Helper()
+	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
 	if err != nil {
 		t.Fatal(err)
@@ -349,6 +352,7 @@ func TestCoordinatorGuardedNamesFollowFullSnapshots(t *testing.T) {
 }
 
 func TestCoordinatorPortConflictPreservesOtherRoutesRecoversAndRevokes(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	names := &coordinatorNameClient{conflictPorts: map[int]bool{5000: true}}
 	c, err := NewCoordinator(CoordinatorConfig{NameClient: names, DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, errors.New("not dialed") }})
 	if err != nil {
@@ -694,6 +698,7 @@ func (c *coordinatorNameClient) Close() error {
 }
 
 func TestCoordinatorBoundsGuardReconciliationAndWithdrawsNames(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	names := &coordinatorNameClient{names: map[string]netip.Addr{"stale.local.example.test": netip.MustParseAddr("127.100.1.44")}, blockAcquire: true}
 	coordinator, err := NewCoordinator(CoordinatorConfig{
 		NameClient: names, ReconcileTimeout: 20 * time.Millisecond,
@@ -819,6 +824,7 @@ func TestCoordinatorServesMachineHostOnPublishedPortsOverPipeListeners(t *testin
 }
 
 func testCoordinatorServesMachineHostOnPublishedPorts(t *testing.T, names *coordinatorNameClient) {
+	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
 	if err != nil {
 		t.Fatal(err)
@@ -917,6 +923,7 @@ func TestCoordinatorKeepsForwardedPortsPastTheServerLease(t *testing.T) {
 // stopped and rebuilt, so a request right after the port appears is served instead of meeting a TLS
 // internal error or a refused connection (private-https to a fresh port).
 func TestCoordinatorBrowserGatewayAddsARouteWithoutRestarting(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
 	if err != nil {
 		t.Fatal(err)
@@ -977,6 +984,7 @@ func TestCoordinatorBrowserGatewayAddsARouteWithoutRestarting(t *testing.T) {
 // started) waits for the route instead of failing the TLS handshake (tlsv1 alert internal
 // error on a fresh port); the gateway asks for a services refresh meanwhile.
 func TestCoordinatorBrowserGatewayWaitsForAJustStartedServiceRoute(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
 	if err != nil {
 		t.Fatal(err)
@@ -1044,6 +1052,7 @@ func (c refusingNameClient) AcquireMachine(ctx context.Context, account, machine
 // A second OS user on a host failed its whole reconcile when the guard refused one listener as the first
 // user's (multi-account hosts, 2026-10-26): only that listener is skipped.
 func TestCoordinatorRefusedListenerSkipsOnlyThatItem(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	names := refusingNameClient{coordinatorNameClient: &coordinatorNameClient{}, refused: 3000}
 	c, err := NewCoordinator(CoordinatorConfig{NameClient: names, DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, errors.New("unused") }})
 	if err != nil {

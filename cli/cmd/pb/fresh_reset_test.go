@@ -425,6 +425,7 @@ func TestFreshEnrollmentResetPreservesMatchingResume(t *testing.T) {
 // A new pairing token re-pairs an enrolled computer (user decision 12-07, as `tailscale up --authkey`): the old
 // enrollment is wiped with no flag or prompt, one line names what it leaves, and the token pairs it.
 func TestPairWithANewTokenReplacesTheOldEnrollment(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	isolatedReplacementNote(t)
 	stateRoot := t.TempDir()
 	store, err := identity.Open(identity.Config{StateRoot: stateRoot})

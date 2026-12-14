@@ -9,11 +9,13 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 // `pb update check` reads the signed release itself: it needs no service, updater or sign-in, and a failed read is
 // an error, never "up to date".
 func TestUpdateCheckReadsTheSignedReleaseWithoutAService(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	oldVersion := buildinfo.Version
 	t.Cleanup(func() { buildinfo.Version = oldVersion })
 	buildinfo.Version = "2026.09.01.1"

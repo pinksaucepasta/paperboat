@@ -45,6 +45,7 @@ func (g deadlineGuard) ReplaceAliases(ctx context.Context, aliases map[string]st
 // A browser-trust step that runs longer than a whole reconcile budget never withdraws native access: the policy
 // and every later guard call (the per-port browser listener) have budgets of their own.
 func TestSlowBrowserTrustNeverSpendsALaterStagesBudget(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +91,7 @@ func containsPort(ports []int, want int) bool {
 // Stop cancels every reconcile stage before it waits for the coordinator's lock: a stage blocked on the guard (or
 // on browser trust) ends at once instead of holding Stop for its whole budget.
 func TestStopEndsAReconcileStagePromptly(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	entered := make(chan struct{})
 	c, err := NewCoordinator(CoordinatorConfig{
 		NameClient: deadlineGuard{&coordinatorNameClient{}}, ReconcileTimeout: time.Minute,
@@ -215,6 +217,7 @@ func TestALaterStagesTransientFailureIsRetriedAfterASlowEarlierStage(t *testing.
 // Several new browser routes share one stage budget: certificate calls that block never hold the reconcile (and
 // c.mu) for one budget per route; the routes left over stay pending and the retry issues them.
 func TestBrowserCertificatesShareOneStageBudget(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
 	if err != nil {
 		t.Fatal(err)

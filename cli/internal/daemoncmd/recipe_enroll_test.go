@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
@@ -126,6 +127,7 @@ func TestRecipeSetupArgs(t *testing.T) {
 // recipeEnrollConfig is a configuration in its own directory, where the recipe key lives next to it.
 func recipeEnrollConfig(t *testing.T) *config.Config {
 	t.Helper()
+	shorttemp.LocalRoot(t)
 	cfg, err := config.Load(filepath.Join(t.TempDir(), "config.json"))
 	if err != nil {
 		t.Fatal(err)

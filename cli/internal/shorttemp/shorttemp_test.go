@@ -38,3 +38,24 @@ func TestLocalRootIsPrivateToOneTest(t *testing.T) {
 		t.Fatalf("local roots leaked between tests: first %q, second %q, after %q", first, second, localtestroot.Root())
 	}
 }
+
+// A root the test set itself (not the TestMain root) is kept, and a second LocalRoot call in the same test returns the
+// root the first call set instead of replacing state written through it.
+func TestLocalRootKeepsARootTheTestSetItself(t *testing.T) {
+	MarkSharedLocalRoot("/pb-shared-test-root")
+	t.Cleanup(func() { MarkSharedLocalRoot("") })
+	t.Setenv(localtestroot.EnvName, "/pb-this-tests-own-root")
+	if got := LocalRoot(t); got != "/pb-this-tests-own-root" || localtestroot.Root() != got {
+		t.Fatalf("LocalRoot replaced the test's own root: got %q, root %q", got, localtestroot.Root())
+	}
+}
+
+func TestLocalRootIsStableWithinOneTest(t *testing.T) {
+	MarkSharedLocalRoot("/pb-shared-test-root")
+	t.Cleanup(func() { MarkSharedLocalRoot("") })
+	t.Setenv(localtestroot.EnvName, "/pb-shared-test-root")
+	first := LocalRoot(t)
+	if first == "/pb-shared-test-root" || LocalRoot(t) != first {
+		t.Fatalf("LocalRoot in one test gave %q, then changed", first)
+	}
+}
