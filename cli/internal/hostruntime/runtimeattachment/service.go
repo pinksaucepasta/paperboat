@@ -303,18 +303,22 @@ func (s *Service) handOver(ctx context.Context) {
 	})
 }
 
-// DrainBrowserTerminals is a retiring worker's drain (pb update), as nginx's graceful shutdown
-// keeps an old worker's open connections (ngx_process_cycle.c): after the handover it keeps its
-// carriers for the browser terminals it already serves, and only those, until the last one leaves,
-// runtimewire.DrainLimit, or ctx. New terminals land on the next worker (the edge sends
-// them to the route's current carrier). A revocation ends a drained terminal at the edge at once.
-// Shutdown then closes the carriers.
-func (s *Service) DrainBrowserTerminals(ctx context.Context) error {
+// DrainCarriers is a retiring worker's drain (pb update), as nginx's graceful shutdown keeps an old
+// worker's open connections (ngx_process_cycle.c) and cloudflared serves in-flight streams after it
+// unregisters (connection/control.go:124 waitForUnregister): after the handover the edges send new
+// requests and terminals to the next worker, and this one keeps its carriers for what it already
+// serves: the browser terminals it holds and every open stream (a preview's websocket or request),
+// until the last one ends, runtimewire.DrainLimit, or ctx. Shutdown then closes the carriers; it
+// cancelled the route forwarders and closed the pools at once, which cut a preview websocket on
+// every worker replacement (websocket close 1006, prod canary 12-05..12-11). A revocation ends a
+// drained terminal at the edge at once.
+func (s *Service) DrainCarriers(ctx context.Context) error {
 	s.handOver(ctx)
 	// The edges now send to the successor. A browser still on this worker is not served any more by a retiring
 	// generation: end it, and the edge moves it at once instead of leaving it attached to silence.
 	s.mu.Lock()
 	end := s.endTerminals
+	done := s.done
 	s.mu.Unlock()
 	if end != nil {
 		end()
@@ -324,21 +328,23 @@ func (s *Service) DrainBrowserTerminals(ctx context.Context) error {
 		attached = s.broadcaster.Attached
 	}
 	if attached == nil {
-		return nil
+		attached = func() int { return 0 }
 	}
-	s.mu.Lock()
-	done := s.done
-	s.mu.Unlock()
-	limit := time.NewTimer(terminalDrainLimit)
+	limit := time.NewTimer(drainLimit)
 	defer limit.Stop()
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
-	for attached() != 0 {
+	for attached() != 0 || s.openStreams() != 0 {
 		select {
 		case <-done: // nil before Start: never ready
 			return nil
 		case <-limit.C:
-			diagnosticlog.TryInfo("browser terminal drain reached its limit; the edge moves them to the next worker", "attached", attached())
+			// What is still open is closed by Shutdown; each carrier logs the reason first.
+			hubs, _ := s.Hubs()
+			for _, hub := range hubs {
+				hub.Carrier().LogEvent(connector.CarrierEvent{Event: "drain", Reason: "drain_limit"})
+			}
+			diagnosticlog.TryInfo("retiring worker drain reached its limit; its open streams close, the edge moves browser terminals to the next worker", "attached", attached(), "open_streams", s.openStreams())
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
@@ -346,6 +352,17 @@ func (s *Service) DrainBrowserTerminals(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// openStreams is how many streams this worker's carriers still carry. Hubs may share a carrier: the
+// sum is only compared with zero.
+func (s *Service) openStreams() int {
+	hubs, _ := s.Hubs()
+	total := 0
+	for _, hub := range hubs {
+		total += hub.Carrier().ActiveStreams()
+	}
+	return total
 }
 
 func (s *Service) Shutdown(ctx context.Context) error {
@@ -914,8 +931,8 @@ func (s *Service) sendGoaways() {
 // to the next worker's carrier within it) and how long its open streams may then finish.
 const carrierDrainGrace = 10 * time.Second
 
-// terminalDrainLimit is runtimewire.DrainLimit; a variable for tests.
-var terminalDrainLimit = runtimewire.DrainLimit
+// drainLimit is runtimewire.DrainLimit; a variable for tests.
+var drainLimit = runtimewire.DrainLimit
 
 // handoverQuiet: once the edges have opened no stream on this worker's carriers for this long
 // after the goaway, they have moved to the next worker's carriers (an edge pulls a changed
