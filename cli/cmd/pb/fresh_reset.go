@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/spf13/cobra"
 )
@@ -274,6 +275,10 @@ func runFreshEnrollmentCleanup(command *cobra.Command) error {
 	switch {
 	case err == nil || errors.As(err, &rerun):
 		return err
+	case errors.Is(err, hostinstall.ErrNotInstalled):
+		// A computer Paperboat was never installed on has no setup to clear: the installer's pair runs reset before
+		// pb install, and this refusal ended a fresh systemd install (e2e-multi installpair, 2026-12-14).
+		return nil
 	case errors.As(err, &service): // the reset's own failure; adminclient.Do wraps every service answer in a Refusal
 		if errors.Is(err, adminapi.ErrStateKept) {
 			err = errors.Join(errFreshResetStateRetained, err)

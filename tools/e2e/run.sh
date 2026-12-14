@@ -137,7 +137,13 @@ if has installpair; then
     docker exec -u "$user" -e HOME="$home" -w "$home" "$c" bash -c \
       "set -o pipefail; curl -fsSL file:///release/install.sh | PB_TOKEN=\"\$(cat token)\" PB_NAME=$name sh; rc=\$?; rm -f token; exit \$rc" ||
       { echo "install and pair of $name failed" >&2; exit 1; }
-    [ "$(pbx e2e-a exec "$name" -- echo e2e-ok)" = e2e-ok ] || { echo "exec on $name failed" >&2; exit 1; }
+    # e2e-a learns of the new machine on its next peer update: exec until it answers, bounded (60 s)
+    local out=
+    for _ in $(seq 30); do
+      out=$(pbx e2e-a exec "$name" -- echo e2e-ok 2>&1) && [ "$out" = e2e-ok ] && break
+      sleep 2
+    done
+    [ "$out" = e2e-ok ] || { echo "exec on $name failed: $out" >&2; exit 1; }
     echo "installed and paired $name"
   }
   plain() { docker exec "$(ctr "$1")" sh -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates $2 >/dev/null"; }
