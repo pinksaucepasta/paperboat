@@ -33,6 +33,7 @@ import (
 type fakeHost struct {
 	ready, done chan struct{}
 	sessions    chan struct{}
+	answers     chan error // AnswerSessions' answers, buffered
 	once        sync.Once
 	stops       int
 	retires     int
@@ -41,14 +42,18 @@ type fakeHost struct {
 }
 
 func newFakeHost() *fakeHost {
-	return &fakeHost{ready: make(chan struct{}), done: make(chan struct{}), sessions: make(chan struct{}, 1)}
+	return &fakeHost{ready: make(chan struct{}), done: make(chan struct{}), sessions: make(chan struct{}, 1), answers: make(chan error, 8)}
 }
 
 func (h *fakeHost) Ready() <-chan struct{}    { return h.ready }
 func (h *fakeHost) Sessions() <-chan struct{} { return h.sessions }
-func (h *fakeHost) Done() <-chan struct{}     { return h.done }
-func (h *fakeHost) ExitCode() int             { return 1 }
-func (h *fakeHost) exit()                     { h.once.Do(func() { close(h.done) }) }
+func (h *fakeHost) AnswerSessions(err error) error {
+	h.answers <- err
+	return nil
+}
+func (h *fakeHost) Done() <-chan struct{} { return h.done }
+func (h *fakeHost) ExitCode() int         { return 1 }
+func (h *fakeHost) exit()                 { h.once.Do(func() { close(h.done) }) }
 func (h *fakeHost) Retire() error {
 	h.mu.Lock()
 	h.retires++
@@ -73,6 +78,7 @@ type fakePlatform struct {
 	ensureErr    error // RunUserDir("ensure")'s answer
 	startErr     error // StartHost's answer while set
 	keepAwakeErr error // KeepAwake's answer
+	sessionsErr  error // StartSessions' answer
 	keepAwakes   []bool
 	calls        []string
 	hosts        []*fakeHost
@@ -97,7 +103,9 @@ func (p *fakePlatform) KeepAwake(_ context.Context, on bool) error {
 }
 func (p *fakePlatform) StartSessions(context.Context, statedir.Install) error {
 	p.record("start-sessions")
-	return nil
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.sessionsErr
 }
 func (p *fakePlatform) RepairManagedSSH(context.Context, statedir.Install) error {
 	p.record("repair-ssh")
@@ -209,6 +217,9 @@ func TestPaperboatdStartsTheSessionsProcessTheHostChildAsksFor(t *testing.T) {
 	}
 	hosts[0].sessions <- struct{}{}
 	waitFor(t, "the requested sessions start", func() bool { return sessionStarts() == 1 })
+	if answer := <-hosts[0].answers; answer != nil {
+		t.Fatalf("a started sessions process was answered %v", answer)
+	}
 	close(hosts[0].ready)
 	asked := time.Now()
 	hosts[0].sessions <- struct{}{}
@@ -225,6 +236,26 @@ func TestPaperboatdStartsTheSessionsProcessTheHostChildAsksFor(t *testing.T) {
 	time.Sleep(1200 * time.Millisecond)
 	if n := sessionStarts(); n != 2 {
 		t.Fatalf("the requests within one second gave %d starts; want 2 in all", n)
+	}
+}
+
+// A sessions start the host child asked for that fails is answered with its step and cause, so hostd fails at once
+// with them instead of waiting for an endpoint that never comes.
+func TestPaperboatdAnswersAFailedSessionsStartWithItsCause(t *testing.T) {
+	platform := &fakePlatform{sessionsErr: errors.New("loading the login user's profile: Access is denied.")}
+	d := testPaperboatd(t, platform)
+	stop := supervise(t, d)
+	defer stop()
+	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	_, hosts, _ := platform.snapshot()
+	hosts[0].sessions <- struct{}{}
+	select {
+	case answer := <-hosts[0].answers:
+		if answer == nil || !strings.Contains(answer.Error(), "starting the sessions process failed: loading the login user's profile: Access is denied.") {
+			t.Fatalf("the failed start was answered %v; want its step and cause", answer)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the failed sessions start was not answered")
 	}
 }
 

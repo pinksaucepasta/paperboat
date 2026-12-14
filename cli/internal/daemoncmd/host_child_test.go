@@ -90,7 +90,7 @@ func TestHostChildSupervisorEOFIsACleanStop(t *testing.T) {
 	hostd := func(ctx context.Context) error { <-ctx.Done(); return errors.New("hostd was stopped while it served") }
 	pipe := func(readErr error) hostComponent {
 		return hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
-			return runSupervisorPipe(ctx, readFailingPipe{readErr}, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+			return runSupervisorPipe(ctx, readFailingPipe{readErr}, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, nil)
 		}}
 	}
 	if err := runHostComponents(t.Context(), time.Second, []hostComponent{{name: "hostd", run: hostd}, pipe(io.EOF)}); err != nil {
@@ -109,7 +109,7 @@ func TestHostChildSupervisorEOFStopsHostdToo(t *testing.T) {
 	hostdStopped := make(chan error, 1)
 	hostd := func(ctx context.Context) error { <-ctx.Done(); hostdStopped <- ctx.Err(); return ctx.Err() }
 	pipe := hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
-		return runSupervisorPipe(ctx, linesPipe{strings.NewReader("")}, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+		return runSupervisorPipe(ctx, linesPipe{strings.NewReader("")}, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, nil)
 	}}
 	if err := runHostComponents(t.Context(), time.Second, []hostComponent{{name: "hostd", run: hostd, outlivesSupervisor: true}, pipe}); err != nil {
 		t.Fatalf("EOF: err = %v, want a clean stop", err)
@@ -158,7 +158,7 @@ func TestHostChildSupervisorPipeReadyThenEOF(t *testing.T) {
 			case <-ctx.Done():
 				return ctx.Err()
 			}
-		})
+		}, nil)
 	}()
 	line := make(chan string, 1)
 	go func() {
@@ -295,7 +295,7 @@ func TestHostChildSupervisorRetireLeavesHostdServing(t *testing.T) {
 	}
 	pipe := func(said string) hostComponent {
 		return hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
-			return runSupervisorPipe(ctx, linesPipe{strings.NewReader(said)}, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+			return runSupervisorPipe(ctx, linesPipe{strings.NewReader(said)}, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, nil)
 		}}
 	}
 	parts := func(said string) []hostComponent {
