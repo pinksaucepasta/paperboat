@@ -43,6 +43,9 @@ func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T
 	}
 	windowsInstallService = func(_ context.Context, request hostinstall.InstallRequest) error {
 		steps = append(steps, "install "+request.EnrollmentCredential+" "+request.OwnerAccountID+" "+request.OwnerEmail)
+		if request.MachineName != "build-box" {
+			t.Errorf("pb pair --name build-box installed with machine name %q", request.MachineName)
+		}
 		writeServerHeartbeat(t, statedir.RuntimeDir(), 1) // the new host's first hostd goes online at once
 		return nil
 	}
@@ -55,7 +58,7 @@ func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T
 		steps = nil
 		var console bytes.Buffer
 		confirm.Command, confirm.Out = "pb pair", &console
-		request := windowsPairRequest{ServerURL: serverURL, Token: "pbe_token", Confirm: confirm}
+		request := windowsPairRequest{ServerURL: serverURL, Token: "pbe_token", Name: "build-box", Confirm: confirm}
 		err := runWindowsPairInstall(t.Context(), request, io.Discard, io.Discard)
 		return console.String(), err
 	}

@@ -56,6 +56,7 @@ const (
 type HostEnrollment struct {
 	Credential string `json:"enrollment_credential"`
 	MachineID  string `json:"machine_id,omitempty"` // PAPERBOAT_MACHINE_ID: refuse a state enrolled as another machine
+	Name       string `json:"name,omitempty"`       // the name pb pair --name chose (Windows); empty: the host's name
 }
 
 // errUnavailableUserMode answers root-only operations when paperboatd is not root.

@@ -31,6 +31,8 @@ type windowsPairRequest struct {
 	ServerURL string
 	Token     string
 	TokenFile string
+	// Name is the machine name pb pair --name typed; empty: the host child takes the computer's name.
+	Name string
 	// Confirm is the administrator's approval of the account managed SSH will trust (pb pair --yes --account).
 	Confirm OwnerConfirmation
 }
@@ -64,9 +66,8 @@ func windowsServerAllowed(controlURL string) error {
 	return fmt.Errorf("pairing refuses the server %s: this Paperboat pairs only with %s or the server it is installed for", controlURL, strings.TrimRight(buildinfo.DefaultServerURL, "/"))
 }
 
-// windowsInstallRequestFor builds the elevated install request for the account that ran pb. The login user is
-// the elevating user itself: UAC keeps the account (windowsInstallAccount refuses an installation made for another
-// account).
+// windowsInstallRequestFor builds the elevated install request for the login user (windowsInstallAccount: the
+// account signed in to this Windows session, which refuses an installation made for another account).
 func windowsInstallRequestFor(request windowsPairRequest, account, sid, home string) (hostinstall.InstallRequest, error) {
 	if request.Token == "" {
 		return hostinstall.InstallRequest{}, errors.New("pairing needs an enrollment token: run the command from Add machine again")
@@ -78,7 +79,7 @@ func windowsInstallRequestFor(request windowsPairRequest, account, sid, home str
 	if controlURL == "" {
 		return hostinstall.InstallRequest{}, errors.New("pairing needs the Paperboat server URL (--server)")
 	}
-	return hostinstall.InstallRequest{User: account, UserSID: sid, Home: home, ControlURL: strings.TrimRight(controlURL, "/"), EnrollmentCredential: request.Token}, nil
+	return hostinstall.InstallRequest{User: account, UserSID: sid, Home: home, ControlURL: strings.TrimRight(controlURL, "/"), EnrollmentCredential: request.Token, MachineName: request.Name}, nil
 }
 
 func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdout, stderr io.Writer) error {
@@ -193,9 +194,9 @@ var pairAccountSID = currentBootstrapSID
 // its elevation: it writes the machine's identity and ENV custody under user\runtime, which the host child (the login
 // user) owns and checks against its own SID. Written by this elevated process, those files were owned by
 // Administrators instead (an administrator token's default owner); Unix pair runs it as the user
-// (bootstrap_unix.go). The pairing's login user is the account that elevated (windowsInstallAccount: the person
-// whose credentials UAC took, even over the shoulder of a standard user), so the unelevated token is that account; any
-// other account is refused before anything is written, never left owning the login user's files.
+// (bootstrap_unix.go). The pairing's login user is the session's user (windowsInstallAccount), so when an
+// administrator elevated over that person's shoulder this process is another account: it writes nothing and the host
+// child, which runs as the login user, sets ENV up instead; nothing is left owned by the wrong account.
 func prepareWindowsPairEnvironment(ctx context.Context, stateRoot, controlURL, loginSID string) error {
 	current, err := pairAccountSID()
 	if err != nil {

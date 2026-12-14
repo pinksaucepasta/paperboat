@@ -266,6 +266,25 @@ func TestPairThatFailsNeverReplacesTheOldRecord(t *testing.T) {
 	}
 }
 
+// pb pair --name reaches the enrollment: the bootstrap gets it (Unix enrolls with it as the typed alias; Windows hands
+// it to the service with the token, which gives it to the host child).
+func TestPairPassesItsNameToTheEnrollment(t *testing.T) {
+	isolatedReplacementNote(t)
+	var arguments []string
+	command := pairCommand()
+	command.SetContext(withAuthDependencies(noServer(t, t.Context()), func(d *authDependencies) {
+		d.pairBootstrap = func(_ context.Context, args []string, _ io.Reader, _, _ io.Writer) int { arguments = args; return 1 }
+	}))
+	command.PersistentFlags().String("server", "", "") // the root command's flag
+	command.SetOut(&bytes.Buffer{})
+	command.SetErr(&bytes.Buffer{})
+	command.SetArgs([]string{"--server", "https://api.example.test", "--enrollment-token-file", freshResetTokenFile(t), "--state-root", t.TempDir(), "--name", "build-box"})
+	_ = command.Execute()
+	if !strings.Contains(strings.Join(arguments, " "), "--name build-box") {
+		t.Fatalf("the bootstrap ran with %q", arguments)
+	}
+}
+
 func TestFreshEnrollmentResetRequiresCleanupBeforeSuccess(t *testing.T) {
 	hostname, err := os.Hostname()
 	if err != nil {

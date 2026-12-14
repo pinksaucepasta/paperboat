@@ -88,7 +88,11 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			return runtimeFailure(tokenFileErr.Error(), tokenFileErr)
 		}
 		confirm := OwnerConfirmation{Command: "pb pair", Yes: *yes, Account: *confirmAccount, In: stdin, Terminal: ConsoleConfirms(stdin, stderr), Out: stderr}
-		return runWindowsPairInstall(ctx, windowsPairRequest{ServerURL: *serverURL, Token: token, TokenFile: *tokenFile, Confirm: confirm}, stdout, stderr)
+		request := windowsPairRequest{ServerURL: *serverURL, Token: token, TokenFile: *tokenFile, Confirm: confirm}
+		if aliasExplicit {
+			request.Name = *name // a typed name; without one the host child takes this computer's name itself
+		}
+		return runWindowsPairInstall(ctx, request, stdout, stderr)
 	}
 	defaultStateRoot, err := helperconfig.DefaultStateRoot(os.Getenv)
 	if err != nil {

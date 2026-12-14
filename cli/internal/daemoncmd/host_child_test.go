@@ -224,9 +224,9 @@ func TestEnrollmentCredentialIsReadFromAPipeAndNotWaitedForOnATerminal(t *testin
 // state enrolled as another one.
 func TestEnrollmentOfferEnrollsOnceAndRefusesAnotherMachinesState(t *testing.T) {
 	enrolls := 0
-	enroll := func(_ context.Context, credential string) error {
-		if credential != "pbe_secret" {
-			t.Errorf("credential %q", credential)
+	enroll := func(_ context.Context, offer hostEnrollment) error {
+		if offer.Credential != "pbe_secret" {
+			t.Errorf("credential %q", offer.Credential)
 		}
 		enrolls++
 		return nil
@@ -266,5 +266,19 @@ func TestHostChildIsReadyOnlyOnceTheOfferedEnrollmentWorked(t *testing.T) {
 	}
 	if err := hostChildReady(t.Context(), hostEnrollment{}, listening, enrolled); err != nil || enrolls != 1 {
 		t.Fatalf("without an offer the child waited for enrollment: %v (%d enrolls)", err, enrolls)
+	}
+}
+
+// Windows pb pair --name travels with the enrollment (root\enrollment.json, paperboatd's offer on stdin): the host child
+// enrolls with that name, and without one it leaves the name to bootstrap (the computer's name).
+func TestHostChildEnrollsWithTheNamePairChose(t *testing.T) {
+	offer := readEnrollmentCredential(strings.NewReader(`{"enrollment_credential":"pbe_secret","name":"build-box"}`), time.Second)
+	got := strings.Join(enrollArguments("https://control.example.test", "/state", offer), " ")
+	if offer.Name != "build-box" || !strings.HasSuffix(got, "--state-root /state --name build-box") {
+		t.Fatalf("offer %+v enrolled with %q", offer, got)
+	}
+	offer = readEnrollmentCredential(strings.NewReader(`{"enrollment_credential":"pbe_secret"}`), time.Second)
+	if got := strings.Join(enrollArguments("https://control.example.test", "/state", offer), " "); strings.Contains(got, "--name") {
+		t.Fatalf("no chosen name enrolled with %q", got)
 	}
 }
