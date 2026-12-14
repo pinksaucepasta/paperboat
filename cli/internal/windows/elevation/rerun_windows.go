@@ -30,17 +30,17 @@ func RerunElevated(ctx context.Context, executable string, args []string) (int, 
 	for index, argument := range args {
 		quoted[index] = quoteWindowsArgument(argument)
 	}
-	launched := make(chan launchResult, 1)
+	launched, launch := make(chan launchResult, 1), rerunLaunch // read once: the goroutine may outlive this call
 	go func() {
-		process, err := rerunLaunch(validated, strings.Join(quoted, " "), filepath.Dir(validated))
+		process, err := launch(validated, strings.Join(quoted, " "), filepath.Dir(validated))
 		// The pin only keeps the file from changing between its check and the launch. Held longer, it denies the
 		// elevated child renaming its own image aside (uninstall from the installed pb.exe).
 		_ = windows.CloseHandle(pin)
 		launched <- launchResult{handle: process, err: err}
 	}()
-	var launch launchResult
+	var result launchResult
 	select {
-	case launch = <-launched:
+	case result = <-launched:
 	case <-ctx.Done():
 		go func() {
 			if late := <-launched; late.handle != 0 {
@@ -49,15 +49,15 @@ func RerunElevated(ctx context.Context, executable string, args []string) (int, 
 		}()
 		return -1, ctx.Err()
 	}
-	if launch.err != nil {
-		return -1, classifyLaunchError(launch.err)
+	if result.err != nil {
+		return -1, classifyLaunchError(result.err)
 	}
-	defer windows.CloseHandle(launch.handle)
-	if err := waitForProcessExit(ctx, launch.handle); err != nil {
+	defer windows.CloseHandle(result.handle)
+	if err := waitForProcessExit(ctx, result.handle); err != nil {
 		return -1, err
 	}
 	var code uint32
-	if err := windows.GetExitCodeProcess(launch.handle, &code); err != nil {
+	if err := windows.GetExitCodeProcess(result.handle, &code); err != nil {
 		return -1, err
 	}
 	return int(code), nil
