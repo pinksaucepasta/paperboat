@@ -71,7 +71,7 @@ func installService(ctx context.Context, executable string, source installsource
 	if err != nil {
 		return "", err
 	}
-	if alreadyCurrent(ctx, source, controlURL, recordedServer()) {
+	if alreadyCurrent(ctx, source, controlURL) {
 		return service.PaperboatdBinary, nil // the same build runs and is healthy: nothing changes, nothing restarts
 	}
 	// The caller's PATH (under sudo the secure path, which the children's default covers) for the login user's terminals.

@@ -32,12 +32,3 @@ func InheritedInstallServer() (server string, known bool) {
 	}
 	return "", false
 }
-
-// recordedServer is the server install.json records, "" when there is none or this process cannot read it.
-func recordedServer() string {
-	install, err := statedir.ReadInstall()
-	if err != nil {
-		return ""
-	}
-	return install.ControlURL
-}
