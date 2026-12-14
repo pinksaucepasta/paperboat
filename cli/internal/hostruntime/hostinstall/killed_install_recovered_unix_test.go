@@ -90,6 +90,10 @@ func simulateKilledInstall(t *testing.T, h unixHost, candidate []byte, version s
 		} else if err := os.WriteFile(asideOf(path), []byte("stale aside\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		// The install replaces each file with a new one (atomicfile): the kept copy keeps the previous bytes.
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(path, body, 0o644); err != nil {
 			t.Fatal(err)
 		}
