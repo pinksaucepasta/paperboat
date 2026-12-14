@@ -250,6 +250,10 @@ func freshResetPreserved(command *cobra.Command) ([]string, error) {
 	return append(preserved, freshEnrollmentPreserved(command)...), err
 }
 
+// resetAdminDo sends the reset, starting a stopped paperboatd unit first as pb doctor --repair does (win-diff-1 W2:
+// a stopped service dead-ended the reset); a variable for tests.
+var resetAdminDo = daemoncmd.AdminDoStarting
+
 // runFreshEnrollmentCleanup asks paperboatd to reset: it stops the host child, wipes user/ (keeps the install
 // record) and starts it again. The CLI deletes nothing itself (ARCH-SIMPLIFY 1.5). Another account gets the
 // other-account sentence; a service that is not running is said plainly. Only a failure before the wipe keeps the
@@ -257,7 +261,7 @@ func freshResetPreserved(command *cobra.Command) ([]string, error) {
 func runFreshEnrollmentCleanup(command *cobra.Command) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(command.Context()), daemoncmd.ServiceElevationTimeout()+5*time.Minute)
 	defer cancel()
-	_, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpReset})
+	_, err := resetAdminDo(ctx, adminapi.Request{Op: adminapi.OpReset})
 	var service *adminapi.Error
 	var refusal *adminclient.Refusal
 	var rerun adminclient.RerunExit

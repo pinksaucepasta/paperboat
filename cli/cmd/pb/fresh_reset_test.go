@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
@@ -338,11 +340,11 @@ func TestFreshEnrollmentResetReportsOnlyAfterCleanup(t *testing.T) {
 // pb reset only asks paperboatd: OpReset, nothing deleted by the CLI. A refusal (other account) is returned as the
 // sentence; any other failure is a freshResetCleanupError (the retained-state marker only for state_kept).
 func TestFreshEnrollmentCleanupIsOneAdminReset(t *testing.T) {
-	original := adminDo
-	t.Cleanup(func() { adminDo = original })
+	original := resetAdminDo
+	t.Cleanup(func() { resetAdminDo = original })
 	var sent []adminapi.Op
 	failure := error(nil)
-	adminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+	resetAdminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
 		sent = append(sent, request.Op)
 		return adminapi.Response{}, failure
 	}
@@ -360,6 +362,14 @@ func TestFreshEnrollmentCleanupIsOneAdminReset(t *testing.T) {
 	var cleanup freshResetCleanupError
 	if !errors.As(err, &cleanup) {
 		t.Fatalf("failure: got %#v", err)
+	}
+}
+
+// win-diff-1 W2: a reset over a stopped Paperboat service said only "not running"; it goes through the call that
+// starts a stopped unit first (daemoncmd.AdminDoStarting, as pb doctor --repair does; its start is tested there).
+func TestFreshEnrollmentCleanupStartsAStoppedService(t *testing.T) {
+	if reflect.ValueOf(resetAdminDo).Pointer() != reflect.ValueOf(daemoncmd.AdminDoStarting).Pointer() {
+		t.Fatal("the reset does not start a stopped Paperboat service first")
 	}
 }
 
