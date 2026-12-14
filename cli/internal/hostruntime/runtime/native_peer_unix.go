@@ -634,6 +634,11 @@ func (s *productionNativePeerService) recordPeerState(
 			return
 		}
 	}
+	// A refusal made locally and already explained (a revoked identity waiting out its backoff) is not captured.
+	if diagnosticlog.QuietFailure(err) {
+		errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "peer_identity", "peer_authority", "peer_authority_failed", err)
+		return
+	}
 	errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "peer_identity", "peer_authority", "peer_authority_failed", err)
 }
 

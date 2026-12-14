@@ -26,6 +26,24 @@ func TestPeerListenerFailureKeepsBindStageAndOriginalCause(t *testing.T) {
 	}
 }
 
+type quietPeerRefusal struct{}
+
+func (quietPeerRefusal) Error() string      { return "held back" }
+func (quietPeerRefusal) QuietFailure() bool { return true }
+
+// A locally explained refusal (a revoked identity waiting out its backoff) is not a failure to record or report.
+func TestPeerStateDoesNotRecordLocallyExplainedRefusals(t *testing.T) {
+	ctx, local := peerDiagnosticContext(t)
+	s := &productionNativePeerService{}
+	s.recordPeerState(ctx, nil, quietPeerRefusal{})
+	if events := local.Recent(); len(events) != 0 {
+		t.Fatalf("a held-back refusal was recorded: %#v", events)
+	}
+	if s.LastError() == nil {
+		t.Fatal("the held-back refusal was not kept as the last error")
+	}
+}
+
 func peerDiagnosticContext(t *testing.T) (context.Context, *diagnostics.Recorder) {
 	t.Helper()
 	restore := errorreport.Install(nil)
