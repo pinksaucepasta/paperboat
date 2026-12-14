@@ -1656,6 +1656,7 @@ jobs:
             PAPERBOAT_VERSION=${{ inputs.release_tag || github.ref_name }}
             PAPERBOAT_COMMIT=${{ steps.source.outputs.sha }}
             PAPERBOAT_SENTRY_DSN=${{ vars[matrix.sentry_variable] }}
+            PAPERBOAT_DEFAULT_RELEASE_BASE_URL=${{ vars.PAPERBOAT_RELEASE_BASE_URL }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ steps.source.outputs.sha }}

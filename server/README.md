@@ -89,7 +89,9 @@ files through `current` for every request, the `/tuf/` metadata switches
 atomically without restarting the container. The server serves no install script: first
 install comes from GitHub (`cli/tools/install.sh`, `install.ps1`). Do not bind-mount the `current` child directly:
 Docker would keep serving its old inode after an exchange. The server never receives TUF
-signing keys or signing state. Release URLs use `https://get.<PAPERBOAT_DOMAIN>`.
+signing keys or signing state. Installer and update URLs use `PAPERBOAT_RELEASE_BASE_URL`; an official image
+defaults to the official release feed (`config.DefaultReleaseBaseURL`, set at image build from the repository
+variable `PAPERBOAT_RELEASE_BASE_URL`), a source build to the public URL.
 
 The server exposes health/readiness, authentication, machine billing, machine, environment,
 and config-repository APIs. See [docs/api.md](docs/api.md) and
@@ -100,7 +102,7 @@ defined in [docs/runbooks/p2p-control-plane.md](docs/runbooks/p2p-control-plane.
 For direct server OAuth testing, set the GitHub OAuth app callback URL to:
 
 ```text
-https://api.<domain>/v1/github/oauth/callback
+https://<public-base-url>/v1/github/oauth/callback
 ```
 
 Run the server with:
@@ -120,12 +122,18 @@ environment variables. Secret-file variables use the same name with `_FILE`, for
 
 Tuning values (limits, lifetimes, timeouts, retries, provider endpoints) live in `Default()`
 in `internal/config/config.go`, the one place they change; the environment carries only the
-inputs below. Every public name derives from `PAPERBOAT_DOMAIN` (`internal/config/domain.go`):
-`api.<domain>` (public URL), `app.<domain>` (console; its parent is the marketing site, and the
-allowed origins are the console origins plus that site), `get.<domain>` (release URL),
-`runtime.<domain>`, `apps.<domain>` (previews and tunnels), `local.<domain>` (local access),
-`challenges.<domain>` (ACME DNS-01 zone), `/srv/paperboat-releases/current` (release directory,
-production). A field set in a config file keeps its value.
+inputs below. `PAPERBOAT_DOMAIN` is the preview and tunnel domain and every other public name
+derives from it (`internal/config/domain.go`, after Pangolin's one base domain): `api.<domain>`
+(public URL), then under the API host's parent (the infrastructure domain) `app.` (console),
+`runtime.` (machine runtime hosts and edge carrier tunnels: a wildcard certificate and DNS records
+of their own), `local.` (local-access names `<port>.<alias>.local.<infra>`, resolved only by pb's
+split DNS on clients, like Tailscale's ts.net, Headscale's `dns.base_domain` and NetBird's DNS
+domain) and `challenges.` (ACME DNS-01 zone). Those labels are reserved tunnel names, and the
+console may sit at the reserved `app.` label of the preview domain. The allowed origins are the
+console origins plus the console's parent (the marketing site) unless that is the preview domain.
+With one domain the server publishes no global node names (`infrastructureDomain` refuses the
+preview domain); move the API (`PAPERBOAT_PUBLIC_BASE_URL`) to another domain to get them. A field
+set in a config file keeps its value.
 
 Required in production:
 
@@ -144,10 +152,11 @@ Required in production:
 
 Overrides, only where a deployment differs from the derived names:
 
+- `PAPERBOAT_PUBLIC_BASE_URL`: the API on another domain (production keeps it apart from the preview domain)
 - `PAPERBOAT_BROWSER_LOGIN_ORIGIN`: console origins, comma-separated, primary first
-- `PAPERBOAT_PREVIEW_BASE_DOMAIN` (tunnels use the same domain): a separate registrable domain
-  keeps customer apps away from the console
-- `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`, `PAPERBOAT_MAIL_FROM`, `PAPERBOAT_RELEASE_DIRECTORY`
+- `PAPERBOAT_ALLOWED_ORIGINS`, `PAPERBOAT_RUNTIME_BASE_DOMAIN`, `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`, `PAPERBOAT_MAIL_FROM`
+- `PAPERBOAT_RELEASE_BASE_URL` (default: the official release feed) and `PAPERBOAT_RELEASE_DIRECTORY` (only a server
+  that publishes its own releases)
 - `PAPERBOAT_HTTP_ADDRESS` (default `127.0.0.1:8080`), `PAPERBOAT_TRUSTED_PROXY_CIDRS`
 - `PAPERBOAT_DATABASE_DIRECT_DSN` (a connection that bypasses any connection pooler, for advisory locks, LISTEN and migrations; empty uses `PAPERBOAT_DATABASE_DSN`), `PAPERBOAT_DATABASE_REPLICA_DSN`
 - `PAPERBOAT_DATABASE_STARTUP_PARAMS` (default `true`; `false` behind a pooler that rejects startup parameters, after `paperboat-server db-role-defaults` has run as the application role)

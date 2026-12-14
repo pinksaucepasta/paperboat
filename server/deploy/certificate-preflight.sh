@@ -270,14 +270,26 @@ check_runtime_settings() {
 }
 
 # The names the server derives from PAPERBOAT_DOMAIN (server/internal/config/domain.go).
+# PAPERBOAT_DOMAIN is the preview domain; runtime.<infra> hangs off the API host's parent (api.<domain> by default).
 preview_domain() {
-  value=$(read_env_value PAPERBOAT_PREVIEW_BASE_DOMAIN "$ENV_FILE")
-  [ -n "$value" ] || value=apps.$(read_env_value PAPERBOAT_DOMAIN "$ENV_FILE")
-  printf '%s' "$value"
+  read_env_value PAPERBOAT_DOMAIN "$ENV_FILE"
 }
 
 runtime_domain() {
-  printf 'runtime.%s' "$(read_env_value PAPERBOAT_DOMAIN "$ENV_FILE")"
+  value=$(read_env_value PAPERBOAT_RUNTIME_BASE_DOMAIN "$ENV_FILE")
+  if [ -z "$value" ]; then
+    api=$(read_env_value PAPERBOAT_PUBLIC_BASE_URL "$ENV_FILE")
+    host=${api#https://}
+    host=${host%%/*}
+    infra=${host#*.}
+    case "$host:$infra" in
+      :*|*:*.*) ;;
+      *) infra= ;;
+    esac
+    [ -n "$host" ] && [ -n "$infra" ] || infra=$(read_env_value PAPERBOAT_DOMAIN "$ENV_FILE")
+    value=runtime.$infra
+  fi
+  printf '%s' "$value"
 }
 
 check_container_secret_env() {

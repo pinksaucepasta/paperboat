@@ -71,8 +71,8 @@ type Config struct {
 	Backups                BackupReporting   `json:"backups"`
 	Reporting              Reporting         `json:"reporting"`
 	Environment            Environment       `json:"environment"`
-	// Domain is the base domain every public name derives from (domain.go): api.<domain>, app.<domain>,
-	// get.<domain>, runtime.<domain>, apps.<domain>, local.<domain>, challenges.<domain>. Required in production.
+	// Domain is the preview and tunnel domain, the one domain every other public name derives from (domain.go).
+	// Required in production.
 	Domain string `json:"domain"`
 	// StateDirectory holds the keys the server makes itself (state.go), created once with mode 0600. Empty: nothing is
 	// generated and every key must be configured.
@@ -446,6 +446,8 @@ func defaultReservedSubdomains() []string {
 		"login", "signin", "auth", "oauth", "sso", "verify", "secure", "account", "billing", "payment", "paperboat",
 		"security", "abuse", "postmaster", "hostmaster", "dns", "vpn", "portal", "signup", "password", "webmail", "autodiscover",
 		"domains", "staging", "dev", "test", "demo", "beta", "root", "ssh", "git", "download", "downloads", "install", "update", "updates",
+		// names domain.go derives under the infrastructure domain, which is the preview domain on a one-domain install
+		"get", "runtime", "local", "challenges", "smoke",
 	}
 }
 
@@ -637,9 +639,13 @@ var githubAppSlug = regexp.MustCompile(`^[a-z0-9-]{1,100}$`)
 
 // DefaultSentryDSN and DefaultSentryRelease are populated only in official
 // release artifacts. Source builds leave both empty and keep reporting off.
+// DefaultReleaseBaseURL is the official release feed (installers and update
+// metadata) an official image serves its clients unless
+// PAPERBOAT_RELEASE_BASE_URL names another; empty falls back to the public URL.
 var (
-	DefaultSentryDSN     string
-	DefaultSentryRelease string
+	DefaultSentryDSN      string
+	DefaultSentryRelease  string
+	DefaultReleaseBaseURL string
 )
 
 func Load(ctx context.Context, opts LoadOptions) (Config, error) {
@@ -713,6 +719,7 @@ func Default() Config {
 		Business:          defaultBusiness(),
 		WorkspacePolicy:   defaultWorkspacePolicy(),
 		RuntimeBaseDomain: "localhost",
+		ReleaseBaseURL:    DefaultReleaseBaseURL,
 		ManagedSSH:        ManagedSSH{CertificateValidity: 12 * time.Hour},
 		BreakGlass:        BreakGlass{PickupThreshold: 0.9, PickupTimeout: 20 * time.Minute, OnlineWindow: 30 * time.Minute, MintDrain: 65 * time.Minute, Batch: 500, Interval: 2 * time.Second},
 		UserMachines:      UserMachines{PairingLifetime: 10 * time.Minute, OfflineAfter: 90 * time.Second, ExpiredAccessSessionRetention: 7 * 24 * time.Hour, AllowedPlatforms: []string{"darwin", "linux", "windows"}, RuntimeListenPort: 38080},
@@ -869,9 +876,12 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("http.browser_login_origin must be written as a browser sends it: lower case, no default port, no trailing dot"))
 			continue
 		}
-		// The console must not live inside a preview or tunnel domain: those hosts run customer apps.
+		// The console must not live inside a preview or tunnel domain: those hosts run customer apps. A reserved
+		// label directly under it (app.<domain> on a one-domain install) is no customer app: no tunnel or preview
+		// can take it, and the session cookies are __Host- cookies a sibling host cannot set.
 		for _, domain := range []string{c.Preview.BaseDomain, c.Tunnel.BaseDomain} {
-			if domain != "" && (origin.Hostname() == domain || strings.HasSuffix(origin.Hostname(), "."+domain)) {
+			label, inside := strings.CutSuffix(origin.Hostname(), "."+domain)
+			if domain != "" && (origin.Hostname() == domain || inside && (strings.Contains(label, ".") || !slices.Contains(c.Tunnel.ReservedSubdomains, label))) {
 				errs = append(errs, fmt.Errorf("http.browser_login_origin must not be inside a preview or tunnel domain"))
 			}
 		}
@@ -948,15 +958,15 @@ func (c Config) Validate() error {
 		if publicURLErr != nil || publicURL.Scheme != "https" || publicURL.User != nil || publicURL.Hostname() == "" || (publicURL.Path != "" && publicURL.Path != "/") || publicURL.RawQuery != "" || publicURL.Fragment != "" {
 			errs = append(errs, fmt.Errorf("http.public_base_url must be an HTTPS origin in production"))
 		}
-		if strings.TrimSpace(c.ReleaseDirectory) == "" || !filepath.IsAbs(c.ReleaseDirectory) || strings.TrimSpace(c.RuntimeBaseDomain) == "" || c.UserMachines.RuntimeListenPort < 1024 {
-			errs = append(errs, fmt.Errorf("release directory and user-machine runtime route are required in production"))
-		}
-		if strings.TrimSpace(c.ReleaseBaseURL) == "" {
-			errs = append(errs, fmt.Errorf("release_base_url is required in production"))
+		if strings.TrimSpace(c.RuntimeBaseDomain) == "" || c.UserMachines.RuntimeListenPort < 1024 {
+			errs = append(errs, fmt.Errorf("the user-machine runtime route is required in production"))
 		}
 		if strings.TrimSpace(c.Preview.BaseDomain) == "" || strings.TrimSpace(c.Tunnel.BaseDomain) == "" {
 			errs = append(errs, fmt.Errorf("preview and tunnel base domains are required in production"))
 		}
+	}
+	if c.ReleaseDirectory != "" && !filepath.IsAbs(c.ReleaseDirectory) {
+		errs = append(errs, fmt.Errorf("release_directory (PAPERBOAT_RELEASE_DIRECTORY) must be an absolute path"))
 	}
 	if strings.TrimSpace(c.ReleaseBaseURL) != "" {
 		releaseURL, releaseURLErr := url.Parse(c.ReleaseBaseURL)

@@ -311,7 +311,12 @@
    "downloads",
    "install",
    "update",
-   "updates"
+   "updates",
+   "get",
+   "runtime",
+   "local",
+   "challenges",
+   "smoke"
   ],
   "address_move_timeout": 300000000000,
   "address_cooldown": 86400000000000

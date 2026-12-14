@@ -18,7 +18,7 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 		"PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID":     "bpc_team",
 		"PAPERBOAT_ENV":                      "test",
 		"PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN": "local.example.test",
-		"PAPERBOAT_PREVIEW_BASE_DOMAIN":      "preview.example.test",
+		"PAPERBOAT_DOMAIN":                   "preview.example.test",
 		"PAPERBOAT_HTTP_ADDRESS":             "127.0.0.1:9090",
 		"PAPERBOAT_ENCRYPTION_KEY_FILE":      "/run/secrets/encryption",
 		"PAPERBOAT_SESSION_KEYS":             "one,two",

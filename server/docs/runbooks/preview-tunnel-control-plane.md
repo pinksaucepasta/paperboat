@@ -254,8 +254,8 @@ distribution handler, and edge broker must all be composed together.
    ```sh
    psql "$PAPERBOAT_DATABASE_DSN" \
      --set=ON_ERROR_STOP=1 \
-     --set=preview_base_domain="$PAPERBOAT_PREVIEW_BASE_DOMAIN" \
-     --set=runtime_base_domain="runtime.$PAPERBOAT_DOMAIN" <<'SQL'
+     --set=preview_base_domain="$PAPERBOAT_DOMAIN" \
+     --set=runtime_base_domain="<runtime domain: runtime. under the API host's parent>" <<'SQL'
    BEGIN READ ONLY;
    SELECT 'platform_target' AS source, id, kind, hostname, desired_state,
           certificate_state, certificate_reference, certificate_expires_at,

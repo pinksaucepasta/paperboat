@@ -162,11 +162,11 @@ var productionDerived = []string{
 	"PAPERBOAT_CERTIFICATES_POLL_INTERVAL", "PAPERBOAT_CERTIFICATES_PROPAGATION_TIMEOUT", "PAPERBOAT_CERTIFICATES_RETRY_BASE",
 	"PAPERBOAT_CERTIFICATES_RETRY_MAX", "PAPERBOAT_DIAGNOSTICS_RETENTION", "PAPERBOAT_MAIL_ENDPOINT", "PAPERBOAT_SENTRY_LOGS_ENABLED",
 	"PAPERBOAT_SENTRY_METRICS_ENABLED", "PAPERBOAT_STRIPE_BASE_URL", "PAPERBOAT_WORKOS_BASE_URL",
-	// derived from PAPERBOAT_DOMAIN and the console origin
-	"PAPERBOAT_PUBLIC_BASE_URL", "PAPERBOAT_ALLOWED_ORIGINS", "PAPERBOAT_CLI_VERIFICATION_URL", "PAPERBOAT_MACHINES_URL",
-	"PAPERBOAT_MAIL_CONSOLE_ORIGIN", "PAPERBOAT_MAIL_SITE_URL", "PAPERBOAT_MAIL_FROM", "PAPERBOAT_RUNTIME_BASE_DOMAIN",
-	"PAPERBOAT_RELEASE_BASE_URL", "PAPERBOAT_RELEASE_DIRECTORY", "PAPERBOAT_TUNNEL_BASE_DOMAIN",
-	"PAPERBOAT_CERTIFICATES_CHALLENGE_ZONE", "PAPERBOAT_TEST_FIXTURES_DOMAIN", "PAPERBOAT_TEST_FIXTURES_ZONE_ID",
+	// derived from PAPERBOAT_DOMAIN (the preview and tunnel domain), the API address and the console origin
+	"PAPERBOAT_PREVIEW_BASE_DOMAIN", "PAPERBOAT_TUNNEL_BASE_DOMAIN", "PAPERBOAT_ALLOWED_ORIGINS",
+	"PAPERBOAT_CLI_VERIFICATION_URL", "PAPERBOAT_MACHINES_URL", "PAPERBOAT_MAIL_CONSOLE_ORIGIN", "PAPERBOAT_MAIL_SITE_URL",
+	"PAPERBOAT_MAIL_FROM", "PAPERBOAT_RUNTIME_BASE_DOMAIN", "PAPERBOAT_CERTIFICATES_CHALLENGE_ZONE",
+	"PAPERBOAT_TEST_FIXTURES_DOMAIN", "PAPERBOAT_TEST_FIXTURES_ZONE_ID",
 	// never read by the server
 	"PAPERBOAT_PROVIDERS_FAKE_MODE", "PAPERBOAT_GITHUB_APP_PRIVATE_KEY_FILE",
 }
@@ -180,7 +180,8 @@ var productionGoldenDropped = map[string][]string{
 
 // TestProductionConfigUnchanged loads today's production names, minus the derived ones, plus PAPERBOAT_DOMAIN, and
 // compares the result with testdata/production_config.json: the configuration the loader before this change built
-// from production's full environment (same placeholder values).
+// from production's full environment (same placeholder values). The one edit to that capture is on purpose: five
+// more reserved tunnel labels (get, runtime, local, challenges, smoke), the names a one-domain install derives.
 func TestProductionConfigUnchanged(t *testing.T) {
 	env, files := productionEnv()
 	for _, name := range productionDerived {
@@ -189,7 +190,7 @@ func TestProductionConfigUnchanged(t *testing.T) {
 		}
 		delete(env, name)
 	}
-	env["PAPERBOAT_DOMAIN"] = "example.test"
+	env["PAPERBOAT_DOMAIN"] = "apps-example.test"
 	cfg := loadFixture(t, env, files)
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)

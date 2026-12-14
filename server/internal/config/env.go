@@ -112,6 +112,9 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_ENV", (*string)(&c.Environment))
 	setString("PAPERBOAT_HTTP_ADDRESS", &c.HTTP.Address)
 	setString("PAPERBOAT_DOMAIN", &c.Domain)
+	setString("PAPERBOAT_PUBLIC_BASE_URL", &c.HTTP.PublicBaseURL)
+	setString("PAPERBOAT_RUNTIME_BASE_DOMAIN", &c.RuntimeBaseDomain)
+	setString("PAPERBOAT_RELEASE_BASE_URL", &c.ReleaseBaseURL)
 	setString("PAPERBOAT_STATE_DIRECTORY", &c.StateDirectory)
 	if v, ok := lookup("PAPERBOAT_BROWSER_LOGIN_ORIGIN"); ok {
 		origins := strings.Split(v, ",")
@@ -166,7 +169,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		}
 		c.ReleaseAuthority.Threshold = parsed
 	}
-	setString("PAPERBOAT_PREVIEW_BASE_DOMAIN", &c.Preview.BaseDomain)
 	setString("PAPERBOAT_CERTIFICATES_DIRECTORY_URL", &c.Certificates.DirectoryURL)
 	setString("PAPERBOAT_CERTIFICATES_ACCOUNT_KID", &c.Certificates.AccountKID)
 	setString("PAPERBOAT_CERTIFICATES_ACCOUNT_EMAIL", &c.Certificates.AccountEmail)
@@ -196,6 +198,9 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 			return fmt.Errorf("PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS: %w", err)
 		}
 		c.Certificates.ManageEdgeWildcards = parsed
+	}
+	if v, ok := lookup("PAPERBOAT_ALLOWED_ORIGINS"); ok {
+		c.HTTP.AllowedOrigins = splitCSV(v)
 	}
 	if v, ok := lookup("PAPERBOAT_TRUSTED_PROXY_CIDRS"); ok {
 		c.HTTP.TrustedProxyCIDRs = splitCSV(v)
