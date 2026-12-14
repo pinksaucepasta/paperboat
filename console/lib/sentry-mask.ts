@@ -14,7 +14,7 @@ const keptContexts = ["browser", "os", "runtime"] as const
 const keptTags = ["support_reference", "request_id", "digest", "runtime"] as const
 const maxMessage = 200
 
-const idPrefix = /^(support|client|request)_/
+const idPrefix = /^(support|request)_/
 const patterns: [RegExp, string][] = [
   [/https?:\/\/[^\s"'<>)]+/gi, "[url]"],
   [/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[email]"],
@@ -66,6 +66,8 @@ export function maskEvent(event: ErrorEvent, hint?: EventHint): ErrorEvent {
   const tags: Record<string, string> = {}
   for (const key of keptTags) if (typeof event.tags?.[key] === "string") tags[key] = event.tags[key] as string
   tags.support_reference ??= errorReference(cause)
+  const digest = (cause as { digest?: unknown } | undefined)?.digest
+  if (typeof digest === "string" && /^[\w-]{1,64}$/.test(digest)) tags.digest ??= digest
   const requestId = (cause as { requestId?: unknown } | undefined)?.requestId
   if (typeof requestId === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(requestId)) tags.request_id ??= requestId
   const contexts: NonNullable<ErrorEvent["contexts"]> = {}

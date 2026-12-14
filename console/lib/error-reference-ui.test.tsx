@@ -30,7 +30,7 @@ test("every error state shows its reference with a copy button: a form error, a 
   expect(refusal).toContain("Use SSO.")
   expect(refusal).toContain(reference)
 
-  // No server answered: a client reference stands in, in the same place.
+  // No server answered: a support reference of the console's own stands in, in the same place.
   const offline = renderToStaticMarkup(<ErrorMessage error={new ApiError(0, "network", "Couldn’t reach Paperboat.")} />)
-  expect(offline).toMatch(/Reference:.*client_[0-9a-f]{32}/)
+  expect(offline).toMatch(/Reference:.*support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/)
 })
