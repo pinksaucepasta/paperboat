@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
 	"io"
 	"os"
 	"path/filepath"
@@ -288,16 +287,7 @@ func runHostChild(command *cobra.Command) error {
 			return runSupervisorPipe(ctx, pipe, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) })
 		}})
 	}
-	return reportHostChildFailure(command.ErrOrStderr(), runHostComponents(ctx, hostChildStopLimit, components))
-}
-
-// reportHostChildFailure writes a failed host child's causes to its log (host.log): the CLI prints only the
-// failure's public message, and paperboatd only sees the exit code.
-func reportHostChildFailure(log io.Writer, err error) error {
-	if err != nil {
-		_, _ = fmt.Fprintln(log, "pb daemon __host:", causetext.Text(err))
-	}
-	return err
+	return runHostComponents(ctx, hostChildStopLimit, components)
 }
 
 // errSupervisorGone ends the host child when paperboatd closed its end of the supervisor pipe.
