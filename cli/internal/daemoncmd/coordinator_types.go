@@ -38,6 +38,30 @@ func coordinatorFailure(message string, causes ...error) error {
 	return coordinatorError{message: message, causes: retained}
 }
 
+// shutdownCleanupFailure joins a component's cleanup failure into the daemon's result. A component that only reports
+// the shutdown's own cancellation, once ctx is done, did what stopping asked of it: that is no failure to report.
+func shutdownCleanupFailure(ctx context.Context, resultErr, cleanupErr error) error {
+	if ctx.Err() != nil && canceledOnly(cleanupErr) {
+		return resultErr
+	}
+	return coordinatorFailure("Paperboat daemon cleanup failed", resultErr, cleanupErr)
+}
+
+// canceledOnly reports whether err is context.Canceled, alone or under single wrappers (never a join with another failure).
+func canceledOnly(err error) bool {
+	for range 8 {
+		if err == context.Canceled {
+			return true
+		}
+		wrapped, ok := err.(interface{ Unwrap() error })
+		if !ok {
+			return false
+		}
+		err = wrapped.Unwrap()
+	}
+	return false
+}
+
 // Operation provenance survives joined cleanup failures without exposing the
 // guard's response text, peer names, addresses, or certificate material.
 type coordinatorOperationError struct {
