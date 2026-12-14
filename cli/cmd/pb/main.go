@@ -322,7 +322,7 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 	if executed != nil && executed.Name() == "doctor" && executed.Parent() == root {
 		code = 2
 	}
-	cause, causeShown := failureCause(failure.kind, err)
+	cause, causeShown := failureCause(failure.kind, operation, internalCommand(executed), err)
 	if jsonOutput {
 		_ = writeCLIJSONErrorWithReference(stdout, err, diagnosticReference, cause)
 		return code
@@ -967,19 +967,34 @@ func capturesSetupFailure(kind commandFailureKind, operation string, owner error
 	return setupOperation(operation)
 }
 
-// failureCause is why a command failed, beside a public message that does not carry it: a host runtime failure's
-// causes (the privileged step's reason, or the CommandFailure's leaves) or an unexpected failure's error text. It is
-// printed on stderr, which is a service child's own log, so it survives a diagnostics store that cannot be written
-// (Windows 2026-12-14: host.log said only "hostd initialization failed"). shown: the privileged step already printed
-// it on this terminal.
-func failureCause(kind commandFailureKind, err error) (cause string, shown bool) {
+// failureCause is why a command failed, beside a public message that does not carry it. Only pb install (three
+// different failures read the same until it was shown, 2026-12-11) and the internal service children get it: a
+// child's stderr is its own protected log (host.log, sessions.log), so the cause survives a diagnostics store that
+// cannot be written (Windows 2026-12-14: host.log said only "hostd initialization failed"). Other commands keep
+// their causes out of terminal and JSON output, which may hold private paths and payloads. shown: the privileged
+// step already printed it on this terminal.
+func failureCause(kind commandFailureKind, operation string, internal bool, err error) (cause string, shown bool) {
+	if operation != "install" && !internal {
+		return "", false
+	}
 	if cause, shown := hostruntimecmd.FailureCause(err); cause != "" {
 		return cause, shown
 	}
-	if kind == commandUnexpected {
+	if internal && kind == commandUnexpected {
 		return causetext.Text(err), false
 	}
 	return "", false
+}
+
+// internalCommand reports a hidden or `__*` command in the chain: an entry point a service or helper runs, never a
+// person at a terminal.
+func internalCommand(command *cobra.Command) bool {
+	for current := command; current != nil && current.HasParent(); current = current.Parent() {
+		if current.Hidden || strings.HasPrefix(current.Name(), "__") {
+			return true
+		}
+	}
+	return false
 }
 
 // withGenericCause adds the failed step and cause class (fixed vocabulary from the fault projection, never error
