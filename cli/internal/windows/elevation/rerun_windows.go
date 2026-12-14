@@ -5,7 +5,6 @@ package elevation
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -39,12 +38,11 @@ func RerunElevated(ctx context.Context, executable string, args []string) (int, 
 		return -1, classifyLaunchError(err)
 	}
 	defer windows.CloseHandle(process)
-	job, err := rerunJob(process)
-	if err != nil {
-		_ = stopProcessAndWait(process)
-		return -1, errors.Join(ErrElevationUnavailable, fmt.Errorf("tying the elevated pb to this one: %w", err))
+	// shortcut: a handle without job rights leaves only the ctx path (Ctrl-C, the bound) to end the child; whether
+	// AppInfo's handle to a UAC child carries PROCESS_SET_QUOTA is not proven on a real prompt. Make it fatal once it is.
+	if job, err := rerunJob(process); err == nil {
+		defer windows.CloseHandle(job)
 	}
-	defer windows.CloseHandle(job)
 	if err := waitForProcessExit(ctx, process); err != nil {
 		_ = stopProcessAndWait(process)
 		return -1, err

@@ -30,7 +30,7 @@ func TestRerunElevatedReleasesThePinAndEndsTheChildOnCancel(t *testing.T) {
 			return 0, err
 		}
 		started <- command
-		return windows.OpenProcess(windows.PROCESS_ALL_ACCESS, false, uint32(command.Process.Pid))
+		return windows.OpenProcess(rerunChildAccess, false, uint32(command.Process.Pid))
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan error, 1)
@@ -71,7 +71,7 @@ func TestRerunJobKillsTheChildWhenClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = command.Process.Kill() }()
-	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, uint32(command.Process.Pid))
+	process, err := windows.OpenProcess(rerunChildAccess, false, uint32(command.Process.Pid))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +87,9 @@ func TestRerunJobKillsTheChildWhenClosed(t *testing.T) {
 		t.Fatalf("the child survived its job: %#x, %v", event, err)
 	}
 }
+
+// rerunChildAccess is what RerunElevated does with the child's handle: wait, read its exit code, end it, tie it to a job.
+const rerunChildAccess = windows.SYNCHRONIZE | windows.PROCESS_QUERY_LIMITED_INFORMATION | windows.PROCESS_TERMINATE | windows.PROCESS_SET_QUOTA
 
 func copyFile(t *testing.T, from, to string) {
 	t.Helper()
