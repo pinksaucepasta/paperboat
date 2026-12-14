@@ -51,6 +51,10 @@ open to the internet (Let's Encrypt connects to them).
 | `--sentry-dsn <url>`, `--remove-sentry-dsn` | Report errors to your own Sentry or GlitchTip (every install mode). Without a DSN nothing is reported; a rerun replaces or removes it. |
 | `--server-image`, `--proxy-image` | Container images; the defaults are this release's own. |
 
+Edges and relays that enrol with this server must have public IP addresses: a production server refuses to claim a
+node on a private address (a container, a LAN host), and no setting changes that. `--tls internal` only changes the
+certificates of the API and download names; it does not make a private network claimable.
+
 Running the same command again upgrades in place; `pbh update` fetches the latest signed release (the release feed
 is built into pbh) and reruns install with the images that release names. A failed upgrade restores the previous
 configuration and release, except once the new server has reported ready: the post-deploy migration has run by then,
