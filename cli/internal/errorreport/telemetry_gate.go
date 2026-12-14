@@ -28,7 +28,7 @@ func (r *Reporter) ApplyChoice() {
 	if _, err := config.Load(""); err != nil {
 		return
 	}
-	on, _ := ReportingChoice()
+	on, _ := reportingChoice(r.buildDSN)
 	r.disabled.Store(!on)
 }
 

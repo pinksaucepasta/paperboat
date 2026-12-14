@@ -34,6 +34,9 @@ const (
 )
 
 type Reporter struct {
+	// buildDSN is the build's reporting address (buildinfo.DefaultSentryDSN) when the reporter was built: its sampler
+	// tick re-reads the choice (ApplyChoice) and must not read the package variable from its goroutine.
+	buildDSN                 string
 	ambientReference         atomic.Pointer[string]
 	snapshotDropped          atomic.Uint64
 	snapshotCursor           int
@@ -78,7 +81,10 @@ const DefaultReportingOn = true
 // "env" (PB_TELEMETRY, or its older alias PB_SENTRY_ENABLED), "config" (pb config set telemetry),
 // "default", or "unavailable" (this build has no reporting address: dev and test builds).
 // An unrecognised env value turns it off.
-func ReportingChoice() (on bool, source string) {
+func ReportingChoice() (on bool, source string) { return reportingChoice(buildinfo.DefaultSentryDSN) }
+
+// reportingChoice is ReportingChoice for a build whose reporting address is buildDSN.
+func reportingChoice(buildDSN string) (on bool, source string) {
 	switch os.Getenv("PB_TELEMETRY") {
 	case "1", "true", "on":
 		return true, "env"
@@ -99,11 +105,11 @@ func ReportingChoice() (on bool, source string) {
 	}
 	switch config.TelemetrySetting("") {
 	case "on":
-		return buildinfo.DefaultSentryDSN != "" || os.Getenv("PB_SENTRY_DSN") != "", "config"
+		return buildDSN != "" || os.Getenv("PB_SENTRY_DSN") != "", "config"
 	case "off":
 		return false, "config"
 	}
-	if buildinfo.DefaultSentryDSN == "" {
+	if buildDSN == "" {
 		return false, "unavailable"
 	}
 	return DefaultReportingOn, "default"
@@ -152,7 +158,7 @@ func FromEnvironment() *Reporter {
 }
 
 func newSignalReporter(dsn, release string, transport sentry.Transport, logs, metrics bool, rate float64) *Reporter {
-	r := &Reporter{flood: reporting.NewFloodGuard(""), logs: logs, metrics: metrics, rate: rate, metricSchema: make(map[string]map[string]map[string]bool), sampling: routineSampler{every: DefaultSuccessSampleEvery}}
+	r := &Reporter{buildDSN: buildinfo.DefaultSentryDSN, flood: reporting.NewFloodGuard(""), logs: logs, metrics: metrics, rate: rate, metricSchema: make(map[string]map[string]map[string]bool), sampling: routineSampler{every: DefaultSuccessSampleEvery}}
 	// offGate sits below the hold: held envelopes and the daemon's forwarding go through it too, so nothing leaves while telemetry is off.
 	r.hold = &exitHold{next: offGate{next: sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures, refusal: &r.refusal}, off: &r.disabled}}
 	client, err := sentry.NewClient(sentry.ClientOptions{
@@ -177,7 +183,7 @@ func newSignalReporter(dsn, release string, transport sentry.Transport, logs, me
 	// Always run: its tick also re-reads the telemetry choice, which the daemon's other service processes hear only there.
 	r.samplerStop = make(chan struct{})
 	r.samplerDone = make(chan struct{})
-	go r.runMetrics()
+	go r.runMetrics(samplerInterval) // read here, not in the goroutine: a reporter's interval is fixed when it is built
 	return r
 }
 

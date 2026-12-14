@@ -60,7 +60,9 @@ func CleanUserHome() error {
 		result = errors.Join(result, fmt.Errorf("SSH identity: %w", err))
 	}
 	// After the writers stopped (Uninstall stops every process first) and after the two steps above, which take them.
-	if err := managedssh.CleanupUnusedLocks(context.Background(), home, uint32(euid)); err != nil {
+	locksCtx, cancelLocks := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelLocks()
+	if err := managedssh.CleanupUnusedLocks(locksCtx, home, uint32(euid)); err != nil {
 		result = errors.Join(result, fmt.Errorf("SSH locks: %w", err))
 	}
 	// Bounded below cleanHomeAsLoginUser's 30 s for this process; each NSS write needs 10 s of it (nssWriteBudget).

@@ -147,9 +147,9 @@ func (r *Reporter) changedMetricSamples(all []MetricSample, now time.Time) []Met
 	return changed
 }
 
-func (r *Reporter) runMetrics() {
+func (r *Reporter) runMetrics(interval time.Duration) {
 	defer close(r.samplerDone)
-	ticker := time.NewTicker(samplerInterval)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {
