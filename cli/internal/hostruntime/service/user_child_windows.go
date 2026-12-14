@@ -586,13 +586,13 @@ func (c *UserChild) Retire() error {
 	c.mu.Lock()
 	pipe := c.pipe
 	c.mu.Unlock()
-	if pipe == 0 {
+	writer, ok := pipe.(io.Writer)
+	if !ok {
 		return windows.ERROR_INVALID_HANDLE
 	}
-	// The server end is synchronous: the write would queue behind readSupervisor's pending ReadFile (closePipe).
-	_ = windows.CancelIoEx(pipe, nil)
-	var written uint32
-	return windows.WriteFile(pipe, []byte("retire\n"), &written, nil)
+	// The server end is overlapped, so this write does not queue behind readSupervisor's pending read.
+	_, err := writer.Write([]byte("retire\n"))
+	return err
 }
 
 // Release closes paperboatd's handles without ending a broken-away child (the sessions child) or one that holds its
