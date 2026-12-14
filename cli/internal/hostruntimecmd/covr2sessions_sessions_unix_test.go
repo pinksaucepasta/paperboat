@@ -39,7 +39,7 @@ func (b *covR2SessionsLockedBuffer) String() string {
 	return b.b.String()
 }
 
-var covR2SessionsAccountErr = errors.New("covR2Sessions: no such account")
+var errCovR2SessionsAccount = errors.New("covR2Sessions: no such account")
 
 func covR2SessionsAccount(dir string) func(statedir.Install) (childAccount, error) {
 	return func(statedir.Install) (childAccount, error) {
@@ -147,9 +147,9 @@ func TestCovR2SessionsStartSessions(t *testing.T) {
 		body := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argsPath + "\nexit 0\n"
 		script := covR2SessionsWriteScript(t, dir, body)
 		platform := &unixPlatform{executable: script, stdout: io.Discard, stderr: io.Discard,
-			account: func(statedir.Install) (childAccount, error) { return childAccount{}, covR2SessionsAccountErr }}
+			account: func(statedir.Install) (childAccount, error) { return childAccount{}, errCovR2SessionsAccount }}
 		err := platform.StartSessions(context.Background(), statedir.Install{LoginUser: "self", Home: dir})
-		if !errors.Is(err, covR2SessionsAccountErr) {
+		if !errors.Is(err, errCovR2SessionsAccount) {
 			t.Fatalf("StartSessions error = %v, want the account error", err)
 		}
 		if _, err := os.Stat(argsPath); !errors.Is(err, os.ErrNotExist) {
@@ -204,9 +204,9 @@ func TestCovR2SessionsStopSessions(t *testing.T) {
 		body := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argsPath + "\nexit 0\n"
 		script := covR2SessionsWriteScript(t, dir, body)
 		platform := &unixPlatform{executable: script, stdout: io.Discard, stderr: io.Discard,
-			account: func(statedir.Install) (childAccount, error) { return childAccount{}, covR2SessionsAccountErr }}
+			account: func(statedir.Install) (childAccount, error) { return childAccount{}, errCovR2SessionsAccount }}
 		err := platform.StopSessions(context.Background(), statedir.Install{LoginUser: "self", Home: dir})
-		if !errors.Is(err, covR2SessionsAccountErr) {
+		if !errors.Is(err, errCovR2SessionsAccount) {
 			t.Fatalf("StopSessions error = %v, want the account error", err)
 		}
 		if _, err := os.Stat(argsPath); !errors.Is(err, os.ErrNotExist) {

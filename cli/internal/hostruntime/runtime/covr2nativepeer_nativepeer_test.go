@@ -43,6 +43,7 @@ func TestCovR2NativePeerPrivateDialRefusesNilContextAndNonTCP(t *testing.T) {
 			t.Errorf("network %q: conn=%v err=%v, want binding refusal", network, conn != nil, err)
 		}
 	}
+	//lint:ignore SA1012 This test verifies that a nil context is refused.
 	if conn, err := productionNativePrivateDial(nil, "tcp", "127.0.0.1:9"); conn != nil || !errors.Is(err, server.ErrNativePrivateBinding) {
 		t.Fatalf("nil context: conn=%v err=%v, want binding refusal", conn != nil, err)
 	}

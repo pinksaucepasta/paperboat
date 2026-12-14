@@ -13,7 +13,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-var covR3win09ErrBoom = errors.New("covr3win09 forced failure")
+var errCovR3win09Boom = errors.New("covr3win09 forced failure")
 
 var covR3win09ProcGetHandleInformation = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetHandleInformation")
 var covR3win09ProcGetProcessHandleCount = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessHandleCount")
@@ -331,9 +331,9 @@ func TestCovR3Win09ReadAllLimitedTruncatesPastLimit(t *testing.T) {
 	if string(data) != "12345" || err != nil {
 		t.Fatalf("limit 10: data=%q err=%v, want %q and nil", data, err, "12345")
 	}
-	failing := &covR3win09FailReader{data: []byte("ab"), err: covR3win09ErrBoom}
+	failing := &covR3win09FailReader{data: []byte("ab"), err: errCovR3win09Boom}
 	data, err = readAllLimited(failing, 10)
-	if string(data) != "ab" || !errors.Is(err, covR3win09ErrBoom) {
-		t.Fatalf("failing reader: data=%q err=%v, want %q and covR3win09ErrBoom", data, err, "ab")
+	if string(data) != "ab" || !errors.Is(err, errCovR3win09Boom) {
+		t.Fatalf("failing reader: data=%q err=%v, want %q and errCovR3win09Boom", data, err, "ab")
 	}
 }

@@ -104,6 +104,7 @@ func TestCovR2TunnelRegisterNetworkRefusesBadCredentialAndRegistersOnce(t *testi
 	if err := covNilTunnel.RegisterNetwork(ctx); !errors.Is(err, ErrPeerTerminalInvalid) {
 		t.Fatalf("nil tunnel: err=%v, want ErrPeerTerminalInvalid", err) // mutation: drop the guard at native_runtime.go:770 and this panics
 	}
+	//lint:ignore SA1012 This test verifies that a nil context is refused.
 	if err := (&PeerTerminalTunnel{}).RegisterNetwork(nil); !errors.Is(err, ErrPeerTerminalInvalid) {
 		t.Fatalf("nil ctx: err=%v, want ErrPeerTerminalInvalid", err) // mutation: drop the ctx check at native_runtime.go:770 and this panics on the nil Auth
 	}
