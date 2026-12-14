@@ -21,7 +21,8 @@ type fakeSupervisor struct {
 	mu    sync.Mutex
 	calls []Op
 	err   error
-	hold  chan struct{} // SSHAuthorizedKeys waits for it when set
+	hold  chan struct{}   // SSHAuthorizedKeys waits for it when set
+	state json.RawMessage // UpdateState's result when set
 }
 
 func (f *fakeSupervisor) record(op Op) error {
@@ -52,6 +53,9 @@ func (f *fakeSupervisor) UpdateNow(context.Context) (json.RawMessage, error) {
 	return json.RawMessage(`{"started":true}`), f.record(OpUpdateNow)
 }
 func (f *fakeSupervisor) UpdateState(context.Context) (json.RawMessage, error) {
+	if f.state != nil {
+		return f.state, f.record(OpUpdateState)
+	}
 	return json.RawMessage(`{}`), f.record(OpUpdateState)
 }
 func (f *fakeSupervisor) Uninstall(context.Context) error            { return f.record(OpUninstall) }
@@ -307,5 +311,14 @@ func TestStateKeptCrossesTheConnectionWithItsStep(t *testing.T) {
 func TestOwnerUntrustedCrossesTheConnection(t *testing.T) {
 	if err := responseError(errorResponse(fmt.Errorf("managed SSH: %w", ErrOwnerUntrusted))); !errors.Is(err, ErrOwnerUntrusted) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// AB4: an op that fails but could read part of its answer (update state beside a corrupt record) sends both.
+func TestFailedOpKeepsItsPartialResult(t *testing.T) {
+	sup := &fakeSupervisor{err: errors.New("pending.json is corrupt"), state: json.RawMessage(`{"version":"1.2.3"}`)}
+	response := handle(context.Background(), as(RoleOther), Request{Op: OpUpdateState}, sup, make(chan struct{}, 1))
+	if response.OK || response.Code != CodeFailed || string(response.Result) != `{"version":"1.2.3"}` {
+		t.Fatalf("response %+v", response)
 	}
 }

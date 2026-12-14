@@ -25,7 +25,9 @@ func TestServiceJSONReportsActualOperationAndPropagatesFailure(t *testing.T) {
 				failure = errors.New("service refused")
 			}
 			fake := func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
-				called = request.Op
+				if request.Op != adminapi.OpStatus || op == adminapi.OpStatus { // start and restart then poll the status
+					called = request.Op
+				}
 				result, _ := json.Marshal(adminapi.Status{Online: true, HostRunning: true, HostReady: true, LoginUser: "alice"})
 				return adminapi.Response{OK: failure == nil, Result: result}, failure
 			}

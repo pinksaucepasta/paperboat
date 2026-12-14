@@ -3,12 +3,15 @@
 package daemoncmd
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/spf13/cobra"
 )
 
@@ -54,5 +57,43 @@ func TestForegroundDaemonRunningCountsOnlyThisUser(t *testing.T) {
 	}
 	if foregroundDaemonRunning(proc, 1, os.Geteuid()+1) {
 		t.Fatal("another uid's supervisor counted as running")
+	}
+}
+
+// G-07: pb daemon start in a container starts paperboatd and is done once its admin socket answers; nothing else is
+// started beside it (the old per-user daemon install failed with ErrSystemServiceMissing after "daemon is running").
+func TestStartContainerSupervisorWaitsForTheAdminSocket(t *testing.T) {
+	originalCall, originalPoll, originalWait := adminCall, containerSupervisorPoll, containerSupervisorWait
+	t.Cleanup(func() {
+		adminCall, containerSupervisorPoll, containerSupervisorWait = originalCall, originalPoll, originalWait
+	})
+	containerSupervisorPoll = time.Millisecond
+	spawned, polls := 0, 0
+	adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		if polls++; polls < 3 {
+			return adminapi.Response{}, adminapi.ErrUnavailable
+		}
+		return adminapi.Response{OK: true}, nil
+	}
+	spawn := func() error { spawned++; return nil }
+	if err := startContainerSupervisor(t.Context(), func() bool { return false }, spawn, "/log"); err != nil || spawned != 1 || polls != 3 {
+		t.Fatalf("err=%v spawned=%d polls=%d", err, spawned, polls)
+	}
+	// One already runs: it is not started twice.
+	spawned, polls = 0, 0
+	if err := startContainerSupervisor(t.Context(), func() bool { return true }, spawn, "/log"); err != nil || spawned != 0 {
+		t.Fatalf("running: err=%v spawned=%d", err, spawned)
+	}
+	// A service that never answers is a bounded failure naming the log.
+	containerSupervisorWait = 20 * time.Millisecond
+	adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		return adminapi.Response{}, adminapi.ErrUnavailable
+	}
+	if err := startContainerSupervisor(t.Context(), func() bool { return true }, spawn, "/log"); err == nil || !strings.Contains(err.Error(), "/log") {
+		t.Fatalf("never answered: %v", err)
+	}
+	failure := errors.New("no pb")
+	if err := startContainerSupervisor(t.Context(), func() bool { return false }, func() error { return failure }, "/log"); !errors.Is(err, failure) {
+		t.Fatalf("spawn failure: %v", err)
 	}
 }

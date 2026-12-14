@@ -111,6 +111,12 @@ type paperboatd struct {
 	runGuard    func(context.Context, machineguard.Config) error
 	failClosed  func(context.Context) error
 	notifyReady func() error
+	// refreshManuals installs the running release's manual pages at a root start (installManuals; a test seam).
+	refreshManuals func() error
+	// recipeBind is recipeenv.Bind (a test seam).
+	recipeBind func(ctx context.Context, token, name string) error
+	// newWatchdog is systemd's watchdog settings for this process (test seam).
+	newWatchdog func() (watchdogNotifier, error)
 	// serviceDisabled reports the owner's disable of paperboatd's own service (hostinstall.ServiceDisabled; a test seam).
 	serviceDisabled func(context.Context) bool
 	// started is the platform's start step that must wait for the machine guard (platformHooks.started: the
@@ -137,7 +143,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
 		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
 		writeInstall: statedir.WriteInstall, runGuard: machineguard.RunInProcess, failClosed: machineguard.FailClosed,
-		notifyReady: machineguard.NotifyReady, serviceDisabled: hostinstall.ServiceDisabled,
+		notifyReady: machineguard.NotifyReady, newWatchdog: newWatchdogNotifier, refreshManuals: installManuals, recipeBind: recipeenv.Bind, serviceDisabled: hostinstall.ServiceDisabled,
 		automaticDefault: installsource.AutomaticUpdates(buildinfo.Distribution),
 	}
 }
@@ -524,7 +530,7 @@ func (d *paperboatd) RecipeBind(ctx context.Context, args adminapi.RecipeBindArg
 	if len(args.Token) == 0 || len(args.Token) > 4<<10 {
 		return adminapi.RecipeBound{}, paperboatdRefusal("the recipe token is missing or too long")
 	}
-	if err := recipeenv.Bind(ctx, args.Token, args.Name); err != nil {
+	if err := d.bindRecipe(ctx, args.Token, args.Name); err != nil {
 		return adminapi.RecipeBound{}, err
 	}
 	if _, ok := d.platform.(supervisor.SSHKeys); !ok {
@@ -533,6 +539,32 @@ func (d *paperboatd) RecipeBind(ctx context.Context, args adminapi.RecipeBindArg
 	pin, err := readCASetPin()
 	return adminapi.RecipeBound{OwnerAccountID: pin.OwnerAccountID}, err
 }
+
+// bindRecipe is recipeenv.Bind, waiting a few seconds for the recipe service of a paperboatd that has just started
+// (a container's first `pb pair` starts it and binds at once).
+func (d *paperboatd) bindRecipe(ctx context.Context, token, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, recipeStartWait)
+	defer cancel()
+	ticker := time.NewTicker(recipeStartPoll)
+	defer ticker.Stop()
+	for {
+		err := d.recipeBind(ctx, token, name)
+		if !errors.Is(err, recipeenv.ErrNotRunning) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-ticker.C:
+		}
+	}
+}
+
+// recipeStartWait and recipeStartPoll bound that wait; variables for tests.
+var (
+	recipeStartWait = 15 * time.Second
+	recipeStartPoll = 100 * time.Millisecond
+)
 
 // writeRootFile replaces path in root/ (root-only, so no other account can plant a link there).
 func writeRootFile(path string, data []byte) error {
@@ -617,6 +649,10 @@ type platformHooks interface {
 	readInstall() (statedir.Install, error)
 	checkStart(record statedir.Install) error // a start that cannot work, refused before any child (and before anything else)
 	containerMode() bool                      // the machine guard runs in container mode
+	// discardFirstStart removes what a container's first start created (install record, user directories) when it is
+	// refused before any child ran: nothing else is in them, and a leftover record names this account as the
+	// computer's login user and locks every other account out.
+	discardFirstStart()
 	// started runs once the machine guard's rules are loaded (paperboatd.startInOrder): the container's sshd, and the
 	// enrollment credential the first host child gets.
 	started(ctx context.Context, record statedir.Install) (enrollment []byte)
@@ -649,6 +685,8 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		}
 		readInstall = hooks.readInstall
 	}
+	_, probe := statedir.ReadInstall()
+	firstStart := hooks != nil && hooks.containerMode() && errors.Is(probe, statedir.ErrNotInstalled)
 	record, err := readInstall()
 	if errors.Is(err, statedir.ErrNotInstalled) {
 		return fail(paperboatdRefusal("Paperboat is not installed on this computer: run the installer"))
@@ -656,6 +694,12 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	if err != nil {
 		return fail(err)
 	}
+	childrenStarted := false
+	defer func() {
+		if firstStart && !childrenStarted {
+			hooks.discardFirstStart()
+		}
+	}()
 	prepare := func() int {
 		if err := platform.PrepareDirs(record); err != nil {
 			return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err), os.ErrPermission) // state this user may not write
@@ -701,6 +745,7 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		// starting more (a fork bomb). Tests drive paperboatd through fake platforms instead.
 		return fail(paperboatdRefusal("paperboatd does not start its children from a test binary"))
 	}
+	childrenStarted = true
 	// Everything started from here on (the hooks' container sshd, the children) ends when RunPaperboatd returns.
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -840,6 +885,7 @@ func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(c
 		if err := d.notifyReady(); err != nil {
 			fmt.Fprintln(d.stderr, "paperboatd: telling systemd the service started failed:", err)
 		}
+		d.startWatchdog(start)
 		guardCtx, endGuard := context.WithCancel(ctx)
 		guardDone := make(chan struct{})
 		d.mu.Lock()
@@ -849,6 +895,8 @@ func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(c
 			defer close(guardDone)
 			return d.runMachineGuard(guardCtx)
 		})
+		// Best effort, after READY: a failure is logged and never blocks the service (an update ships new pages).
+		start("manual pages", func(context.Context) error { return d.refreshManuals() })
 	}
 	if d.started != nil {
 		d.started(ctx)

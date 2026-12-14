@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 )
 
 // systemCommandDirectory is where the machine's one pb command lives (on every PATH). A variable so tests can use a
@@ -33,12 +35,22 @@ func installBinaryOnly(ctx context.Context, executable string, stderr io.Writer)
 			err = command.Run()
 		}
 		if err != nil {
-			return "", fmt.Errorf("installing pb to %s: %w: %w", target, ErrSystemCommandNotWritable, err)
+			return "", systemCommandRefusal(target, err)
 		}
 	}
 	// pb pair (with a token) and pb login start pb daemon --foreground themselves on a machine without systemd.
 	fmt.Fprintf(stderr, "Installed pb at %s. This machine has no systemd: pb login, or pb pair with a token, starts Paperboat here.\n", target)
 	return target, nil
+}
+
+// systemCommandRefusal says plainly what to do when this account cannot put pb in the system command directory (and
+// has no working sudo): it is a sentence the CLI prints as it is, not a masked failure.
+func systemCommandRefusal(target string, cause error) error {
+	return &adminclient.Refusal{
+		Message: fmt.Sprintf("pb install cannot copy pb to %s: this account cannot write there and sudo did not do it. "+
+			"Run pb install as root, or skip it and run Paperboat as your own account: pb login, pb pair with a token, or pb daemon start.", target),
+		Cause: errors.Join(ErrSystemCommandNotWritable, cause),
+	}
 }
 
 // copyExecutable replaces target atomically, so a running pb at target is never half written.

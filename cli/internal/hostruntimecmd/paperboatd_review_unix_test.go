@@ -209,3 +209,28 @@ func assertDir(t *testing.T, path string, uid int, mode uint32) {
 		t.Fatalf("%s: uid %d mode %o (%v), want uid %d mode %o", path, stat.Uid, uint32(stat.Mode)&0o777, err, uid, mode)
 	}
 }
+
+// A container's first start that is refused (no enrollment credential) leaves nothing behind: before, it left an
+// install record naming the starting account (root) as the computer's login user and a user/ tree it owned, and
+// the operator gate then refused every other account ("used by root", or "cannot check which account...").
+func TestRefusedContainerFirstStartLeavesNoInstallBehind(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Setenv(usermode.Env, "1")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
+	t.Setenv(ControlURLEnv, "https://example.test")
+	t.Setenv("PAPERBOAT_ENROLLMENT_CREDENTIAL", "")
+	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	platform := newUnixPlatform(os.Args[0], os.Geteuid() == 0, true, io.Discard, io.Discard)
+	if code := RunPaperboatd(context.Background(), platform); code != paperboatdExitConfig {
+		t.Fatalf("exit %d, want %d", code, paperboatdExitConfig)
+	}
+	for _, path := range []string{statedir.InstallFile(), statedir.UserDir(), statedir.RootDir()} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s survived the refused first start: %v", path, err)
+		}
+	}
+}

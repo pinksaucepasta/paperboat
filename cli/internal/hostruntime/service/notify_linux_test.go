@@ -151,3 +151,20 @@ func TestProcessNotifierRejectsInvalidWatchdogConfiguration(t *testing.T) {
 		t.Fatal("accepted invalid watchdog configuration")
 	}
 }
+
+// paperboatd's notifier leaves NOTIFY_SOCKET set: the machine guard's descriptor handoff reads it later.
+func TestPaperboatdNotifierKeepsTheSocket(t *testing.T) {
+	t.Setenv("NOTIFY_SOCKET", "/run/systemd/notify")
+	t.Setenv("WATCHDOG_USEC", "300000000")
+	t.Setenv("WATCHDOG_PID", "")
+	notifier, err := NewPaperboatdNotifier()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notifier.WatchdogInterval() != 150*time.Second {
+		t.Fatalf("watchdog interval=%s", notifier.WatchdogInterval())
+	}
+	if os.Getenv("NOTIFY_SOCKET") == "" {
+		t.Fatal("NOTIFY_SOCKET was removed from paperboatd's environment")
+	}
+}

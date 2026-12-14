@@ -34,7 +34,9 @@ const (
 // listening sockets in systemd's store, so a restart or an update hands them to the next paperboatd (machineguard
 // lease_handoff_linux.go). The store is released when the unit stops (FileDescriptorStorePreserve's default), before
 // uninstall removes the unit file: systemd 255.4 aborts in daemon-reload on a unit with stored descriptors and no file
-// (systemd #35288).
+// (systemd #35288). WatchdogSec: paperboatd pings systemd every half of it (hostruntimecmd paperboatd_watchdog.go),
+// so a hung paperboatd is restarted, not only a crashed one (Restart=always acts on exit). TimeoutStopSec and
+// TimeoutAbortSec bound a stop that hangs: SIGKILL after 60 s, and after 10 s more for a stuck abort.
 //
 // Hardening: EnvironmentFile is the administrator's (proxy policy, control CA; optional, root's to write).
 // UMask=0077 keeps what paperboatd writes private; the children that run the user's programs set the usual login
@@ -57,6 +59,9 @@ ExecStart=` + PaperboatdLinuxBinary + ` daemon
 KillMode=process
 Restart=always
 RestartSec=2
+WatchdogSec=300s
+TimeoutStopSec=60s
+TimeoutAbortSec=10s
 UMask=0077
 LimitCORE=0:infinity
 FileDescriptorStoreMax=4096

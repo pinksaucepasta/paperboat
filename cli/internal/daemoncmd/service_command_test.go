@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
@@ -136,5 +137,65 @@ func TestServiceStatusNotRunningNamesTheStartCommand(t *testing.T) {
 	if err := command.ExecuteContext(t.Context()); err != nil || !strings.Contains(stdout.String(), "not-running") ||
 		!strings.Contains(stdout.String(), "`"+adminclient.StartCommand()+"`") {
 		t.Fatalf("err=%v stdout=%q", err, stdout.String())
+	}
+}
+
+// pb service start and restart wait for the host after paperboatd's ack: ready on the third poll completes.
+func TestServiceStartWaitsForTheHost(t *testing.T) {
+	originalDo, originalCall, poll := adminDo, adminCall, readyPoll
+	t.Cleanup(func() { adminDo, adminCall, readyPoll = originalDo, originalCall, poll })
+	readyPoll = time.Millisecond
+	polls := 0
+	adminDo = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		return adminapi.Response{OK: true}, nil
+	}
+	adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		polls++
+		result, _ := json.Marshal(adminapi.Status{Online: true, HostRunning: true, Sessions: true, HostReady: polls >= 3})
+		return adminapi.Response{OK: true, Result: result}, nil
+	}
+	for _, action := range []string{"start", "restart"} {
+		polls = 0
+		command := ServiceCommand()
+		var stdout bytes.Buffer
+		command.SetOut(&stdout)
+		command.SetArgs([]string{action, "--json"})
+		if err := command.ExecuteContext(t.Context()); err != nil || polls != 3 || !strings.Contains(stdout.String(), `"completed":true`) {
+			t.Fatalf("%s: %v after %d polls: %q", action, err, polls, stdout.String())
+		}
+	}
+}
+
+// A host that never becomes ready is a degraded error naming the item, and the JSON says completed:false.
+func TestServiceStartNamesTheItemThatStayedFalse(t *testing.T) {
+	originalDo, originalCall, poll, wait := adminDo, adminCall, readyPoll, readyWait
+	t.Cleanup(func() { adminDo, adminCall, readyPoll, readyWait = originalDo, originalCall, poll, wait })
+	readyPoll, readyWait = time.Millisecond, 30*time.Millisecond
+	adminDo = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		return adminapi.Response{OK: true}, nil
+	}
+	for _, test := range []struct {
+		status adminapi.Status
+		field  string
+	}{
+		{adminapi.Status{Online: true, Sessions: true}, "HostRunning"},
+		{adminapi.Status{Online: true, HostRunning: true}, "Sessions"},
+		{adminapi.Status{HostRunning: true, Sessions: true}, "Online"},
+	} {
+		adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+			result, _ := json.Marshal(test.status)
+			return adminapi.Response{OK: true, Result: result}, nil
+		}
+		command := ServiceCommand()
+		var stdout bytes.Buffer
+		command.SetOut(&stdout)
+		command.SilenceErrors, command.SilenceUsage = true, true
+		command.SetArgs([]string{"start", "--json"})
+		err := command.ExecuteContext(t.Context())
+		var degraded *ServiceDegraded
+		if !errors.As(err, &degraded) || degraded.Field != test.field || !strings.Contains(err.Error(), test.field) ||
+			!strings.Contains(stdout.String(), `"completed":false`) {
+			t.Fatalf("%+v: err=%v stdout=%q", test.status, err, stdout.String())
+		}
 	}
 }

@@ -119,19 +119,22 @@ type adminUpdateStatus struct {
 	LastFailure       string                 `json:"last_failure,omitempty"`
 }
 
-// readRootUpdateState asks paperboatd for rootupdate's state (any account may).
+// readRootUpdateState asks paperboatd for rootupdate's state (any account may). When the service could read only
+// part of it (a corrupt pending.json) the partial state comes back beside the error.
 func readRootUpdateState(ctx context.Context) (rootUpdateState, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	response, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpUpdateState})
-	if err != nil {
-		return rootUpdateState{}, err
-	}
 	var state rootUpdateState
-	if err := json.Unmarshal(response.Result, &state); err != nil {
-		return rootUpdateState{}, fmt.Errorf("the Paperboat service sent an update state this pb cannot read: %w", err)
+	if len(response.Result) > 0 {
+		if decodeErr := json.Unmarshal(response.Result, &state); decodeErr != nil {
+			if err == nil {
+				err = fmt.Errorf("the Paperboat service sent an update state this pb cannot read: %w", decodeErr)
+			}
+			return rootUpdateState{}, err
+		}
 	}
-	return state, nil
+	return state, err
 }
 
 func adminUpdateStatusOf(state rootUpdateState) adminUpdateStatus {
@@ -167,10 +170,18 @@ func adminUpdateStatusOf(state rootUpdateState) adminUpdateStatus {
 }
 
 func actionUpdateStatus(command *cobra.Command, _ []string) error {
-	state, err := readRootUpdateState(command.Context())
-	if err != nil {
+	state, readErr := readRootUpdateState(command.Context())
+	if readErr != nil && state.Version == "" {
+		return readErr
+	}
+	// A partial state is shown, then the failure is still returned.
+	if err := printUpdateStatus(command, state); err != nil {
 		return err
 	}
+	return readErr
+}
+
+func printUpdateStatus(command *cobra.Command, state rootUpdateState) error {
 	result := adminUpdateStatusOf(state)
 	if updateJSON(command) {
 		return writeCLIJSON(command.OutOrStdout(), result)
@@ -206,7 +217,7 @@ func actionUpdateStatus(command *cobra.Command, _ []string) error {
 	if result.Settings.Enabled {
 		automatic = "On"
 	}
-	_, err = fmt.Fprintf(out, "Automatic updates: %s\n", automatic)
+	_, err := fmt.Fprintf(out, "Automatic updates: %s\n", automatic)
 	return err
 }
 

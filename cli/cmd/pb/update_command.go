@@ -19,8 +19,7 @@ import (
 func updateCommand() *cobra.Command {
 	command := &cobra.Command{Use: "update", Short: "Update pb from the signed Paperboat release", Args: commandArgs(cobra.NoArgs), RunE: actionUpdate}
 	command.Flags().Bool("json", false, "print JSON")
-	command.Flags().BoolP("yes", "y", false, "install without asking")
-	command.Flags().Bool("force", false, "install now, allowing interruption of work that cannot be preserved; with --from, also a build that is not newer or, on Windows, not signed")
+	command.Flags().Bool("force", false, "with --from, also install a release or build that is not newer or, on Windows, an unsigned build (no effect without --from)")
 	command.Flags().String("from", "", "install from a local file (needs an administrator): an official .pb-update bundle (verified by its signed proof), or a pb build (Linux/macOS trust it by root ownership, Windows also checks its signature)")
 	check := &cobra.Command{Use: "check", Short: "Check the signed Paperboat release without installing it", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateCheck}
 	check.Flags().Bool("json", false, "print JSON")

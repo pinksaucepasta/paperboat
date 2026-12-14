@@ -5,6 +5,7 @@ package daemoncmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,9 +14,10 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
@@ -31,37 +33,49 @@ func runDetachedDaemonStart(command *cobra.Command) error {
 	}
 	logPath := daemonStartLogPath(os.TempDir(), os.Geteuid())
 	env := systemenv.Host(runtime.GOOS)
-	return startSupervisorThenDaemon(func() error {
-		return daemonStarter{
-			running: func() bool { return foregroundDaemonRunning("/proc", os.Getpid(), os.Geteuid()) },
-			spawn:   func() error { return spawnDetached(command, configPath, logPath) },
-			ready:   func() bool { return recipeEnvReady(keyPath, env) },
-			logPath: logPath,
-		}.start(command.Context(), command.ErrOrStderr(), daemonStartWait, 500e6)
-	}, func() error { return ensureContainerDaemon(command.Context(), configPath) })
+	return daemonStarter{
+		running: func() bool { return foregroundDaemonRunning("/proc", os.Getpid(), os.Geteuid()) },
+		spawn:   func() error { return spawnDetached(command, configPath, logPath) },
+		ready:   func() bool { return recipeEnvReady(keyPath, env) },
+		logPath: logPath,
+	}.start(command.Context(), command.ErrOrStderr(), daemonStartWait, 500e6)
 }
 
-// startSupervisorThenDaemon starts (or finds) the supervisor, then always makes sure the background daemon runs too,
-// also when the supervisor already ran.
-func startSupervisorThenDaemon(startSupervisor, ensureDaemon func() error) error {
-	if err := startSupervisor(); err != nil {
-		return err
-	}
-	return ensureDaemon()
+// StartContainerSupervisor starts `pb daemon --foreground` (paperboatd, the container's one service) detached when
+// none runs for this account, and returns once its admin socket answers: what a command that needs the service
+// (pb pair from a recipe) does in a container without an init.
+func StartContainerSupervisor(ctx context.Context, configPath string) error {
+	logPath := daemonStartLogPath(os.TempDir(), os.Geteuid())
+	return startContainerSupervisor(ctx, func() bool { return foregroundDaemonRunning("/proc", os.Getpid(), os.Geteuid()) },
+		func() error { return spawnForegroundDaemon(configPath, logPath) }, logPath)
 }
 
-// ensureContainerDaemon starts the background daemon (the local API pb status and pb ssh use) beside the supervisor:
-// pb daemon --foreground does not run it, so after a container restart pb daemon start found the supervisor and left
-// the daemon down. A machine that is not signed in yet has no daemon to start. A variable for tests.
-var ensureContainerDaemon = func(ctx context.Context, configPath string) error {
-	cfg, err := config.Load(configPath)
-	if err != nil || config.CheckDaemonSignIn(cfg, cfg.ServerURL) != nil {
-		return nil
+// containerSupervisorWait bounds the wait for the admin socket; the poll interval is a variable for tests.
+var (
+	containerSupervisorWait = 30 * time.Second
+	containerSupervisorPoll = 250 * time.Millisecond
+)
+
+func startContainerSupervisor(ctx context.Context, running func() bool, spawn func() error, logPath string) error {
+	if !running() {
+		if err := spawn(); err != nil {
+			return fmt.Errorf("start the Paperboat service: %w", err)
+		}
 	}
-	if err := hostruntimecmd.StartContainerDaemon(ctx, cfg); err != nil {
-		return fmt.Errorf("starting the Paperboat background daemon failed: %w", err)
+	ctx, cancel := context.WithTimeout(ctx, containerSupervisorWait)
+	defer cancel()
+	ticker := time.NewTicker(containerSupervisorPoll)
+	defer ticker.Stop()
+	for {
+		if _, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpStatus}); !errors.Is(err, adminapi.ErrUnavailable) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the Paperboat service did not answer within %s; its output is in %s", containerSupervisorWait, logPath)
+		case <-ticker.C:
+		}
 	}
-	return nil
 }
 
 // spawnDetached pairs from PB_RECIPE first (a no-op on a paired machine): the pairing enrolls this machine as the

@@ -71,7 +71,7 @@ func uninstallCommand() *cobra.Command {
 			rootFixedPathsOnly := runtime.GOOS != "windows" && os.Geteuid() == 0
 			rootInboxes, inboxErr := uninstallInboxPaths(command)
 			if rootFixedPathsOnly {
-				rootInboxes, inboxErr = nil, nil
+				rootInboxes, inboxErr = loginUserInboxes(), nil
 			}
 			preservedInboxes := append([]string(nil), rootInboxes...)
 			foreign := foreignPathsOf(command, preservedInboxes)
@@ -205,7 +205,11 @@ func uninstallCommand() *cobra.Command {
 					return uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: err}}
 				}
 			}
-			keptInboxes := inbox.Settle(preservedInboxes)
+			settle := inbox.Settle
+			if rootFixedPathsOnly {
+				settle = inbox.Kept // the login user's own process settled it (CleanUserHome); root only names what stayed
+			}
+			keptInboxes := settle(preservedInboxes)
 			if jsonOutput {
 				result := uninstallJSONResult(hostname)
 				if len(keptInboxes) > 0 {
@@ -460,6 +464,23 @@ func userPaperboatRemovalPaths(command *cobra.Command) ([]string, error) {
 		validPaths = append(validPaths, filepath.Clean(path))
 	}
 	return validPaths, result
+}
+
+// loginUserInboxes is the Inbox of the login user the install record names (root's uninstall must name it, never
+// resolve it from root's own home). Without a record there is none.
+func loginUserInboxes() []string {
+	record, err := statedir.ReadInstall()
+	if err != nil {
+		return nil
+	}
+	return inboxesOf(record)
+}
+
+func inboxesOf(record statedir.Install) []string {
+	if !filepath.IsAbs(record.Home) || filesystemRoot(record.Home) {
+		return nil
+	}
+	return []string{filepath.Join(filepath.Clean(record.Home), "Paperboat", "Inbox")}
 }
 
 func uninstallInboxPaths(command *cobra.Command) ([]string, error) {

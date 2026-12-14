@@ -14,16 +14,11 @@ import (
 // path that cannot be read is kept (never delete what could not be inspected).
 func Settle(inboxes []string) (kept []string) {
 	for _, path := range inboxes {
-		info, err := os.Lstat(path)
-		if errors.Is(err, fs.ErrNotExist) {
+		keep, gone := inspect(path)
+		if gone {
 			continue
 		}
-		if err != nil || !info.IsDir() {
-			kept = append(kept, path)
-			continue
-		}
-		holdsFiles, err := directoryHoldsFiles(path)
-		if err != nil || holdsFiles {
+		if keep {
 			kept = append(kept, path)
 			continue
 		}
@@ -37,6 +32,30 @@ func Settle(inboxes []string) (kept []string) {
 		}
 	}
 	return kept
+}
+
+// Kept returns the inboxes Settle would keep and deletes nothing: root's uninstall names the login user's Inbox that
+// way, because that user's own process already settled it and root never deletes by path in a home directory.
+func Kept(inboxes []string) (kept []string) {
+	for _, path := range inboxes {
+		if keep, _ := inspect(path); keep {
+			kept = append(kept, path)
+		}
+	}
+	return kept
+}
+
+// inspect says whether an Inbox must be kept (it holds a user file, or cannot be read) or is gone already.
+func inspect(path string) (keep, gone bool) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, true
+	}
+	if err != nil || !info.IsDir() {
+		return true, false
+	}
+	holdsFiles, err := directoryHoldsFiles(path)
+	return err != nil || holdsFiles, false
 }
 
 // inboxClutter reports a file that is not a user file: OS clutter (.DS_Store, ._* AppleDouble, .localized, Icon\r,

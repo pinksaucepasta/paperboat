@@ -5,6 +5,8 @@ package usermode
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
 )
 
@@ -77,3 +79,70 @@ func TestRuntimeDirByMode(t *testing.T) {
 		t.Fatalf("user mode without XDG_RUNTIME_DIR: %s", dir)
 	}
 }
+
+// With no declaration, a non-root process on Linux with no systemd and no system install is in user mode (so a plain
+// `pb service status` finds the user-mode paperboatd `pb daemon start` started); a declaration, root, systemd, a
+// system install and a test binary each keep it off. Decided once per process.
+func TestUserModeIsInferredOnlyWithoutSystemdAndWithoutAnInstall(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("inferred on Linux only")
+	}
+	oldEuid, oldRun, oldBase, oldTest := euid, systemdRunDir, systemBase, inTestBinary
+	t.Cleanup(func() {
+		euid, systemdRunDir, systemBase, inTestBinary = oldEuid, oldRun, oldBase, oldTest
+		inferOnce = sync.Once{}
+	})
+	missing := func() string { return filepath.Join(t.TempDir(), "missing") }
+	present := func() string { return t.TempDir() }
+	for _, tc := range []struct {
+		name    string
+		euid    int
+		env     *string
+		systemd func() string
+		install func() string
+		testing bool
+		want    bool
+	}{
+		{"container, no install", 1000, nil, missing, missing, false, true},
+		{"systemd present", 1000, nil, present, missing, false, false},
+		{"a system install exists", 1000, nil, missing, present, false, false},
+		{"root", 0, nil, missing, missing, false, false},
+		{"declared off", 1000, ptr(""), missing, missing, false, false},
+		{"declared on without the layout", 1000, ptr("1"), present, present, false, true},
+		{"a test binary never infers", 1000, nil, missing, missing, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			euid = func() int { return tc.euid }
+			systemdRunDir, systemBase = tc.systemd(), tc.install()
+			inTestBinary = func() bool { return tc.testing }
+			inferOnce, inferredValue = sync.Once{}, false
+			if tc.env == nil {
+				t.Setenv(Env, "")
+				if err := os.Unsetenv(Env); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				t.Setenv(Env, *tc.env)
+			}
+			if got := Enabled(); got != tc.want {
+				t.Fatalf("Enabled() = %t, want %t", got, tc.want)
+			}
+		})
+	}
+	// Once decided, a system install made later does not move a running process's state.
+	euid = func() int { return 1000 }
+	systemdRunDir, systemBase = missing(), missing()
+	inTestBinary = func() bool { return false }
+	inferOnce, inferredValue = sync.Once{}, false
+	t.Setenv(Env, "")
+	_ = os.Unsetenv(Env)
+	if !Enabled() {
+		t.Fatal("not inferred")
+	}
+	systemBase = present()
+	if !Enabled() {
+		t.Fatal("the inference changed after a system install appeared")
+	}
+}
+
+func ptr(s string) *string { return &s }

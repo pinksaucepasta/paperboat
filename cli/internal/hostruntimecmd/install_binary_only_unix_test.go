@@ -4,10 +4,13 @@ package hostruntimecmd
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 )
 
 // pb install on a machine without systemd copies the pb and changes nothing else (main 15fc66e584
@@ -53,5 +56,20 @@ func TestInstallBinaryOnlyCopiesThePbAndNothingElse(t *testing.T) {
 	}
 	if after, err := os.Stat(target); err != nil || !os.SameFile(before, after) {
 		t.Fatalf("the installed pb was rewritten by its own reinstall: %v", err)
+	}
+}
+
+// A non-root account without sudo that cannot write the system command directory is told plainly what to do, and
+// callers still recognise the cause (it was a masked "could not finish the command" with only a support reference).
+func TestInstallBinaryOnlyRefusalSaysWhatToDo(t *testing.T) {
+	refusal := systemCommandRefusal("/usr/local/bin/pb", os.ErrPermission)
+	var shown *adminclient.Refusal
+	if !errors.As(refusal, &shown) || !errors.Is(refusal, ErrSystemCommandNotWritable) || !errors.Is(refusal, os.ErrPermission) {
+		t.Fatalf("refusal %T %v", refusal, refusal)
+	}
+	for _, want := range []string{"/usr/local/bin/pb", "as root", "pb daemon start", "sudo did not do it"} {
+		if !strings.Contains(refusal.Error(), want) {
+			t.Errorf("refusal lacks %q: %s", want, refusal)
+		}
 	}
 }

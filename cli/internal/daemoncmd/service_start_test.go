@@ -3,6 +3,7 @@ package daemoncmd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -17,8 +18,14 @@ import (
 // as a non-root user escalates; a missing unit names the install; a container (nothing to start) keeps the refusal.
 // Before, the unanswered request was the end: "an administrator can start it with sudo systemctl start paperboatd".
 func TestAdminDoStartingStartsOnlyAStoppedService(t *testing.T) {
-	originalDo, originalStart, originalElevated := adminDo, startStoppedUnit, runElevated
-	t.Cleanup(func() { adminDo, startStoppedUnit, runElevated = originalDo, originalStart, originalElevated })
+	originalDo, originalCall, originalStart, originalElevated := adminDo, adminCall, startStoppedUnit, runElevated
+	t.Cleanup(func() {
+		adminDo, adminCall, startStoppedUnit, runElevated = originalDo, originalCall, originalStart, originalElevated
+	})
+	adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) { // pb service start waits for the host
+		result, _ := json.Marshal(adminapi.Status{Online: true, HostRunning: true, Sessions: true, HostReady: true})
+		return adminapi.Response{OK: true, Result: result}, nil
+	}
 	serving, starts, escalations := false, 0, 0
 	var startErr error
 	adminDo = func(context.Context, adminapi.Request) (adminapi.Response, error) {

@@ -20,6 +20,8 @@ func TestPaperboatdSystemdUnitGolden(t *testing.T) {
 	}
 	text := string(got)
 	for _, line := range []string{"User=root", "ExecStart=/usr/lib/paperboat/pb daemon", "KillMode=process", "Restart=always", "RestartSec=2", "StartLimitIntervalSec=0",
+		// A hung paperboatd is restarted (it pings every half of WatchdogSec); a hung stop is killed.
+		"WatchdogSec=300s", "TimeoutStopSec=60s", "TimeoutAbortSec=10s",
 		"EnvironmentFile=-/etc/default/paperboatd", "UMask=0077", "LimitCORE=0:infinity",
 		// No login before the machine guard's rules: READY (Type=notify) comes once they are loaded.
 		"Type=notify", "Before=systemd-user-sessions.service",

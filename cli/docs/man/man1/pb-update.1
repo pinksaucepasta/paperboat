@@ -21,7 +21,7 @@ JSON output is supported with --json.
 
 .SH OPTIONS
 \fB--force\fP[=false]
-	install now, allowing interruption of work that cannot be preserved; with --from, also a build that is not newer or, on Windows, not signed
+	with --from, also install a release or build that is not newer or, on Windows, an unsigned build (no effect without --from)
 
 .PP
 \fB--from\fP=""
@@ -34,10 +34,6 @@ JSON output is supported with --json.
 .PP
 \fB--json\fP[=false]
 	print JSON
-
-.PP
-\fB-y\fP, \fB--yes\fP[=false]
-	install without asking
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
