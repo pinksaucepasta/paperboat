@@ -7,6 +7,7 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 // testRuntimeRoot moves this test's machine state under base and returns the runtime state root pb reads there
@@ -20,5 +21,8 @@ func testRuntimeRoot(t *testing.T, base string) string {
 	t.Helper()
 	t.Setenv(helperconfig.RuntimeRootEnv, "")
 	t.Setenv(localtestroot.EnvName, filepath.Dir(base))
+	// The run directory holds the daemon's sockets, whose paths must stay under the ~104-byte Unix limit: below
+	// t.TempDir() (long on macOS) localapi.NewClient refused them and every command that builds its deps failed.
+	t.Cleanup(statedir.SetBaseForTest("", shorttemp.Dir(t)))
 	return statedir.RuntimeDir()
 }
