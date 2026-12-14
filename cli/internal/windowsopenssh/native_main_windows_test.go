@@ -39,6 +39,7 @@ func nativeConfig(t *testing.T) Config {
 	if config.ServiceExecutable, err = os.Executable(); err != nil {
 		t.Fatal(err)
 	}
+	installedFor(t, config.OwnerSID)
 	data, err := json.Marshal(nativeFixture{OwnerSID: config.OwnerSID, StateRoot: config.StateRoot})
 	if err != nil {
 		t.Fatal(err)
@@ -86,8 +87,18 @@ func runNativeServiceChild() int {
 		return 1
 	}
 	config := DefaultConfig(nil)
+	// The service child is a test fixture with no install record: the fixture names the installed account.
+	installedOwnerSID = func() (string, error) { return fixture.OwnerSID, nil }
 	if RunServiceHost(ServiceName, filepath.Join(config.InstallRoot, "sshd.exe"), filepath.Join(fixture.StateRoot, "sshd_config"), fixture.OwnerSID) != nil {
 		return 1
 	}
 	return 0
+}
+
+// installedFor makes sid the account the install record names, for this test.
+func installedFor(t *testing.T, sid string) {
+	t.Helper()
+	previous := installedOwnerSID
+	installedOwnerSID = func() (string, error) { return sid, nil }
+	t.Cleanup(func() { installedOwnerSID = previous })
 }

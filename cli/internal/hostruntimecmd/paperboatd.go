@@ -92,6 +92,9 @@ type paperboatd struct {
 	// cleared only when the next host child reports ready or ends by itself, so the gap never counts as a failure.
 	paused  bool
 	retired bool // uninstall: stop both children and never start them again
+	// hostFailure is why the last host child did not start or ended by itself, until one reports ready: Status gives
+	// it to an install waiting for readiness, so its error names the real cause (macOS fork/exec, 2026-12-11).
+	hostFailure string
 	// stopGuard ends the in-process machine guard and waits for it (uninstall: machineguard.Purge needs it stopped).
 	stopGuard  func()
 	enrollment []byte
@@ -115,6 +118,8 @@ type paperboatd struct {
 	// started is the platform's start step that must wait for the machine guard (platformHooks.started: the
 	// container's sshd and enrollment credential); nil without hooks.
 	started func(context.Context)
+	// enrollmentConfirmed is platformHooks.enrollmentConfirmed (Windows removes root\enrollment.json); nil without hooks.
+	enrollmentConfirmed func()
 	// applySupplied installs an administrator's release file (rootupdate.ApplySupplied; a test seam).
 	applySupplied func(ctx context.Context, path string, force bool) (json.RawMessage, error)
 	// sshKeys serializes OpSSHAuthorizedKeys and owns the server JWKS it verifies CA sets with (paperboatd_sshkeys.go).
@@ -185,19 +190,26 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 		host, err := d.platform.StartHost(ctx, d.record, d.enrollment)
 		if err == nil {
 			d.host = host
+		} else {
+			d.hostFailure = boundedHostFailure("starting the host child failed: " + err.Error())
 		}
 		d.mu.Unlock()
 		if err != nil {
 			fmt.Fprintln(d.stderr, "paperboatd: starting the host child failed:", err)
 		} else {
-			// The enrollment credential is offered until a host child reports ready, then never again.
+			// The enrollment credential is offered until a host child reports ready, then never again: a child that
+			// was offered one reports ready only once enrolled, so a failed enrollment is offered again.
 			ready := host.Ready()
 			warn := time.NewTimer(d.readyWarnAfter)
 			for waiting := true; waiting; {
 				select {
 				case <-ready:
 					d.mu.Lock()
+					if d.enrollment != nil && d.enrollmentConfirmed != nil {
+						d.enrollmentConfirmed()
+					}
 					d.enrollment = nil
+					d.hostFailure = ""
 					if !d.stopping[host] {
 						d.paused = false // only a child nobody is stopping ends the deliberate gap
 					}
@@ -233,6 +245,7 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 			delete(d.stopping, host)
 			if !requested {
 				d.paused = false // it ended by itself: a crash, which the update confirmation must see
+				d.hostFailure = fmt.Sprintf("the host child ended (exit %d)", host.ExitCode())
 			}
 			d.mu.Unlock()
 			if requested {
@@ -350,6 +363,7 @@ func (d *paperboatd) Status(ctx context.Context) adminapi.Status {
 	d.mu.Lock()
 	running := d.host != nil
 	loginUser := d.record.LoginUser
+	hostFailure := d.hostFailure
 	d.mu.Unlock()
 	_, bindingErr := os.Lstat(statedir.RecipeBindingFile())
 	// The host child says whether the sessions child serves: paperboatd never probes it (AMENDMENT 1 B10).
@@ -357,8 +371,16 @@ func (d *paperboatd) Status(ctx context.Context) adminapi.Status {
 	return adminapi.Status{
 		Version: buildinfo.Version, LoginUser: loginUser, Online: !offline(), HostRunning: running,
 		HostReady: d.hostReady(ctx), Root: d.platform.Root(), RecipeBound: bindingErr == nil,
-		Sessions: identityErr == nil && identity.Sessions,
+		Sessions: identityErr == nil && identity.Sessions, HostFailure: hostFailure,
 	}
+}
+
+// boundedHostFailure keeps a start error to what an install error can carry.
+func boundedHostFailure(text string) string {
+	if len(text) > 400 {
+		return text[:400] + "..."
+	}
+	return text
 }
 
 // SetOnline is pb service start/stop: remove or write root/offline, then start or stop the host child.
@@ -627,6 +649,9 @@ type platformHooks interface {
 	// started runs once the machine guard's rules are loaded (paperboatd.startInOrder): the container's sshd, and the
 	// enrollment credential the first host child gets.
 	started(ctx context.Context, record statedir.Install) (enrollment []byte)
+	// enrollmentConfirmed runs when a host child that was offered the enrollment reports ready, which it does only
+	// once enrolled (daemoncmd host child): the platform drops what it kept to offer the enrollment again.
+	enrollmentConfirmed()
 	output() (stdout, stderr io.Writer)
 }
 
@@ -720,6 +745,7 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 			d.enrollment = enrollment
 			d.mu.Unlock()
 		}
+		d.enrollmentConfirmed = hooks.enrollmentConfirmed
 	}
 	admin, err := listenAdmin()
 	if err != nil {

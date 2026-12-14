@@ -63,7 +63,12 @@ func (h *sshdServiceHandler) Execute(_ []string, requests <-chan svc.ChangeReque
 		return true, 1
 	}
 	logPath := filepath.Join(filepath.Dir(h.configPath), "logs", "service.log")
-	if logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_RDWR, 0o600); err == nil {
+	logFile, err := openServiceLog(logPath, h.ownerSID)
+	if err != nil {
+		status <- svc.Status{State: svc.Stopped}
+		return true, 1
+	}
+	if logFile != nil {
 		defer logFile.Close()
 		capped, err := newCappedLog(logFile)
 		if err != nil {
@@ -124,4 +129,19 @@ func (h *sshdServiceHandler) Execute(_ []string, requests <-chan svc.ChangeReque
 			return false, 0
 		}
 	}
+}
+
+// openServiceLog opens sshd's log and re-protects it at every start (SYSTEM's, the owner reads it), so an inherited or
+// widened access list on an existing file never carries sshd's output to another account. A log that cannot be
+// opened is nil: sshd runs without one. One that cannot be protected is an error: the service does not start.
+func openServiceLog(path, ownerSID string) (*os.File, error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, nil //nolint:nilerr // no log is not a reason to keep SSH down
+	}
+	if err := setFileSecurity(path, "O:SY"+configFileDACL(ownerSID)); err != nil {
+		file.Close()
+		return nil, err
+	}
+	return file, nil
 }

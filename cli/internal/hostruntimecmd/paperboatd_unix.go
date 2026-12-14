@@ -783,6 +783,9 @@ func (p *unixPlatform) checkStart(record statedir.Install) error {
 
 func (p *unixPlatform) containerMode() bool { return p.container }
 
+// enrollmentConfirmed has nothing to remove: a container's credential is in its environment.
+func (p *unixPlatform) enrollmentConfirmed() {}
+
 // started runs the container's sshd and hands over the container's enrollment credential.
 func (p *unixPlatform) started(ctx context.Context, record statedir.Install) []byte {
 	p.hostEnv = startContainerSSHD(ctx, p.container, p.stderr)

@@ -25,6 +25,7 @@ func TestNativeStoppedSSHRegistrationRollback(t *testing.T) {
 	owner := fmt.Sprintf("S-1-5-21-102938-475869-192837-%d", binary.LittleEndian.Uint32(nonce[:])|1024)
 	config := DefaultConfig(nil)
 	config.OwnerSID = owner
+	installedFor(t, owner)
 	config.ServiceName = ServiceName
 	config.StateRoot = t.TempDir()
 	var err error

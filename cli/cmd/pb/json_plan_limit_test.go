@@ -18,7 +18,7 @@ func TestJSONPlanLimitRefusalCarriesTheWholeMessageAndDetails(t *testing.T) {
 	err := &api.APIError{Status: 409, Code: "public_tcp_limit_reached", Message: api.PublicTCPNeedsPro,
 		Details: map[string]any{"kind": "public_tcp", "plan": "free", "limit": float64(0), "used": float64(0), "billing_url": "https://console.example.test/billing", "token": "must-not-appear"}}
 	var out bytes.Buffer
-	if e := writeCLIJSONErrorWithReference(&out, err, ""); e != nil {
+	if e := writeCLIJSONErrorWithReference(&out, err, "", ""); e != nil {
 		t.Fatal(e)
 	}
 	var envelope struct {

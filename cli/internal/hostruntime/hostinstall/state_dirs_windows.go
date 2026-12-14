@@ -12,6 +12,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
@@ -19,12 +20,13 @@ import (
 
 // The state directories' DACLs (protected: nothing inherited from ProgramData).
 //
-//	Base   SYSTEM + Administrators full; the login user may list and traverse (to reach user\)
+//	Base   SYSTEM + Administrators full, inherited (ssh\ and anything else made there); the login user may list and
+//	       traverse Base itself only (to reach user\)
 //	root\  SYSTEM + Administrators only (inherited by its contents)
 //	run\   the same as root\ (Windows uses named pipes; the directory only exists for statedir.RunDir())
 //	user\  SYSTEM + Administrators + the login user, full, inherited by what is created inside
 func windowsBaseDACL(userSID string) string {
-	return "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;" + userSID + ")"
+	return "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;" + userSID + ")"
 }
 
 func windowsRootDACL() string { return "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" }
@@ -40,7 +42,7 @@ func validWindowsSID(value string) bool {
 
 // PrepareWindowsStateDirs creates Base, root\, root\update, root\logs, run\ and user\ and sets each one's DACL by
 // handle, opened without following a reparse point; it refuses a reparse point or non-directory in their place.
-// Nothing inside user\ is opened (amendment B8): its new ACE reaches what the login user creates there by inheritance.
+// Inside user\ it only gives the login user back what another account created there (repairWindowsUserTree).
 func PrepareWindowsStateDirs(install statedir.Install) error {
 	if !validWindowsSID(install.SID) {
 		return fmt.Errorf("%w: the install record has no valid Windows SID", ErrInvalidRequest)
@@ -62,7 +64,104 @@ func PrepareWindowsStateDirs(install statedir.Install) error {
 			return fmt.Errorf("preparing %s: %w", item.path, err)
 		}
 	}
+	if err := repairWindowsUserTree(install.SID); err != nil {
+		return fmt.Errorf("giving the login user back its Paperboat state in %s: %w", statedir.UserDir(), err)
+	}
 	return nil
+}
+
+// repairWindowsUserTree gives the login user (sid) every entry under user\ that another account owns: SYSTEM or an
+// elevated administrator writing there leaves entries the login user's host child and sessions owner cannot use
+// (the catalog requires runtime\ to be the login user's). Such an entry gets owner sid and sid's protected full-control
+// DACL. The walk is by handle, never following a reparse point; it leaves alone what the login user already owns, a
+// file with a second hard link (its other name may be outside the tree) and shared credential lock directories
+// (their exact DACL is checked by every account that waits on them). Backup and restore privileges let it open a
+// SYSTEM-only entry and set an owner other than the caller; both paperboatd and the elevated installer hold them.
+func repairWindowsUserTree(sid string) error {
+	return windowssecurity.WithBackupRestorePrivileges(func() error {
+		root, err := openWindowsDirectoryNoFollow(statedir.UserDir(), windowsRepairAccess|windows.FILE_LIST_DIRECTORY)
+		if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		defer windows.CloseHandle(root)
+		return repairWindowsUserChildren(root, statedir.UserDir(), sid, 0)
+	})
+}
+
+const windowsRepairAccess = windows.READ_CONTROL | windows.WRITE_DAC | windows.WRITE_OWNER | windows.FILE_READ_ATTRIBUTES | windows.SYNCHRONIZE
+
+func repairWindowsUserChildren(directory windows.Handle, path, sid string, depth int) error {
+	if depth > maxWindowsUserTreeDepth {
+		return fmt.Errorf("%s is nested too deeply", path)
+	}
+	entries, err := listWindowsDirectory(directory)
+	if err != nil {
+		return fmt.Errorf("listing %s: %w", path, err)
+	}
+	var result error
+	for _, entry := range entries {
+		directoryEntry := entry.attributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0
+		if entry.attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || (directoryEntry && strings.HasSuffix(entry.name, config.SharedLockDirectorySuffix)) {
+			continue
+		}
+		access := uint32(windowsRepairAccess)
+		if directoryEntry {
+			access |= windows.FILE_LIST_DIRECTORY // READ_CONTROL and the rest never conflict with a file's share mode
+		}
+		childPath := filepath.Join(path, entry.name)
+		child, err := openWindowsChild(directory, entry.name, access)
+		if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+			continue // removed while the walk ran
+		}
+		if err != nil {
+			result = errors.Join(result, fmt.Errorf("opening %s: %w", childPath, err))
+			continue
+		}
+		result = errors.Join(result, repairWindowsUserEntry(child, childPath, sid, directoryEntry, depth))
+		windows.CloseHandle(child)
+	}
+	return result
+}
+
+// repairWindowsUserEntry re-owns the opened entry if another account owns it, then walks it if it is a directory.
+func repairWindowsUserEntry(handle windows.Handle, path, sid string, listed bool, depth int) error {
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
+		return fmt.Errorf("reading %s: %w", path, err)
+	}
+	directory := info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || directory != listed || (!directory && info.NumberOfLinks > 1) {
+		return nil // swapped since the listing, or a hard link: never changed through this name
+	}
+	descriptor, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return fmt.Errorf("reading the owner of %s: %w", path, err)
+	}
+	owner, _, err := descriptor.Owner()
+	if err != nil {
+		return fmt.Errorf("reading the owner of %s: %w", path, err)
+	}
+	if owner == nil || owner.String() != sid {
+		dacl := "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;" + sid + ")"
+		if directory {
+			dacl = windowssecurity.OwnerFullControlDirectoryDACL(sid)
+		}
+		wanted, err := windows.SecurityDescriptorFromString("O:" + sid + dacl)
+		if err != nil {
+			return err
+		}
+		// SetKernelObjectSecurity: no propagation into children, which the walk visits and judges one by one.
+		if err := windows.SetKernelObjectSecurity(handle, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, wanted); err != nil {
+			return fmt.Errorf("giving %s to the login user: %w", path, err)
+		}
+	}
+	if !directory {
+		return nil
+	}
+	return repairWindowsUserChildren(handle, path, sid, depth+1)
 }
 
 // parkForeignWindowsUserDir parks a user\ that was not made for the account sid: an owner other than SYSTEM,
@@ -367,7 +466,8 @@ func openWindowsChild(parent windows.Handle, name string, access uint32) (window
 	attributes.Length = uint32(unsafe.Sizeof(attributes))
 	var handle windows.Handle
 	var status windows.IO_STATUS_BLOCK
-	err = windows.NtCreateFile(&handle, access, &attributes, &status, nil, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_OPEN, windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
+	// Backup intent only takes effect while the caller enabled backup/restore privileges (repairWindowsUserTree).
+	err = windows.NtCreateFile(&handle, access, &attributes, &status, nil, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_OPEN, windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT|windows.FILE_OPEN_FOR_BACKUP_INTENT, 0, 0)
 	if err != nil {
 		return 0, err
 	}

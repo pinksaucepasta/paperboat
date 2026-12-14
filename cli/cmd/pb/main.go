@@ -27,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
 	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/commandhint"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -321,14 +322,18 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 	if executed != nil && executed.Name() == "doctor" && executed.Parent() == root {
 		code = 2
 	}
+	cause, causeShown := failureCause(failure.kind, err)
 	if jsonOutput {
-		_ = writeCLIJSONErrorWithReference(stdout, err, diagnosticReference)
+		_ = writeCLIJSONErrorWithReference(stdout, err, diagnosticReference, cause)
 		return code
 	}
 	if message := commandFailureMessage(err, failure); message != "" {
 		// failure.supportReference is set only when a remote answer carried the reference.
 		message = withGenericCause(message, setupFault)
 		fmt.Fprintln(stderr, cliout.Paint(cliout.Color(stderr), "1", "pb:"), commandhint.Rewrite(withSupportReference(message, diagnosticReference, supportref.Valid(failure.supportReference))))
+		if cause != "" && !causeShown {
+			fmt.Fprintln(stderr, "pb: cause:", commandhint.Rewrite(cause))
+		}
 	}
 	if failure.execCount == 1 && failure.execCode > 0 && failure.execCode <= 255 {
 		return presentedCommandExitCode(failure)
@@ -960,6 +965,21 @@ func capturesSetupFailure(kind commandFailureKind, operation string, owner error
 		return false
 	}
 	return setupOperation(operation)
+}
+
+// failureCause is why a command failed, beside a public message that does not carry it: a host runtime failure's
+// causes (the privileged step's reason, or the CommandFailure's leaves) or an unexpected failure's error text. It is
+// printed on stderr, which is a service child's own log, so it survives a diagnostics store that cannot be written
+// (Windows 2026-12-14: host.log said only "hostd initialization failed"). shown: the privileged step already printed
+// it on this terminal.
+func failureCause(kind commandFailureKind, err error) (cause string, shown bool) {
+	if cause, shown := hostruntimecmd.FailureCause(err); cause != "" {
+		return cause, shown
+	}
+	if kind == commandUnexpected {
+		return causetext.Text(err), false
+	}
+	return "", false
 }
 
 // withGenericCause adds the failed step and cause class (fixed vocabulary from the fault projection, never error

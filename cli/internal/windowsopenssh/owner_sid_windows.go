@@ -37,8 +37,17 @@ func managedKeysFileOptions() atomicfile.Options {
 
 const managedKeysSecurity = "O:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)"
 
-func setManagedKeysSecurity(path string) error {
-	descriptor, err := windows.SecurityDescriptorFromString(managedKeysSecurity)
+func setManagedKeysSecurity(path string) error { return setFileSecurity(path, managedKeysSecurity) }
+
+// setServiceConfigSecurity gives an existing sshd_config its owner and DACL again, in place (serviceConfigFileOptions).
+func setServiceConfigSecurity(path, owner string) error {
+	return setFileSecurity(path, serviceConfigFileOptions(owner).SecurityDescriptor)
+}
+
+// setFileSecurity sets path's owner and protected DACL from sddl; restore privilege lets an administrator make
+// SYSTEM the owner.
+func setFileSecurity(path, sddl string) error {
+	descriptor, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return err
 	}

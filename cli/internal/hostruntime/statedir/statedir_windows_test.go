@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowstest"
 )
 
@@ -119,5 +120,29 @@ func TestElevatedBaseIgnoresUserModeVariables(t *testing.T) {
 	}
 	if usermode.Enabled() {
 		t.Fatal("user mode is on in an elevated process")
+	}
+}
+
+// The login user's runtime\ (and config\, logs\) are its own and carry the protected owner-only DACL: the session
+// catalog refused an inherited copy of user\'s DACL, or an owner other than the login user, so no sessions owner
+// published on a fresh Windows install (2026-12-14).
+func TestUserDirEnsureProtectsTheUserFolders(t *testing.T) {
+	windowsLayout(t)
+	if err := UserDirEnsure(); err != nil {
+		t.Fatal(err)
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := windowssecurity.OwnerFullControlDirectoryDACL(user.User.Sid.String())
+	for _, name := range []string{"config", "runtime", "logs"} {
+		if ok, err := windowssecurity.CheckProtectedDACLMatches(filepath.Join(UserDir(), name), want); err != nil || !ok {
+			t.Fatalf("%s DACL is not the protected owner DACL (%v)", name, err)
+		}
+		// This elevated test token creates objects owned by Administrators, as the S4U host child of an admin does.
+		if !windowssecurity.OwnerMatchesSID(filepath.Join(UserDir(), name), user.User.Sid) {
+			t.Fatalf("%s is not owned by the login user", name)
+		}
 	}
 }

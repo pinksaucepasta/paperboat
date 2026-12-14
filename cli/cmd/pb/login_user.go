@@ -45,6 +45,9 @@ func becomeLoginUserUnlessAdmin(args []string) error {
 			}
 		}
 	}
+	if err := refuseOtherElevatedAccount(args); err != nil {
+		return err
+	}
 	return statedir.BecomeLoginUser()
 }
 

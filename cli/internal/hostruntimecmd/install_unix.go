@@ -175,7 +175,7 @@ func runPrivilegedInstall(ctx context.Context, request hostinstall.ServiceReques
 				return refused
 			}
 		}
-		return installFailure("installing the Paperboat service failed; if administrator access was declined, approve it and rerun `pb install`", status, err, stderrReason(reason), runtimeContextFailure(stepCtx))
+		return installFailure("installing the Paperboat service failed; if administrator access was declined, approve it and rerun `pb install`", status, &privilegedStepError{Err: err, Output: reason.String()}, runtimeContextFailure(stepCtx))
 	}
 	return nil
 }
@@ -203,13 +203,6 @@ var privilegedInstallCommand = func(ctx context.Context, effectiveUID int, rootH
 		sudo = append([]string{"-n"}, sudo...)
 	}
 	return exec.CommandContext(ctx, "/usr/bin/sudo", append(sudo, args...)...)
-}
-
-func stderrReason(reason *tailBuffer) error {
-	if text := reason.String(); text != "" {
-		return errors.New("privileged step: " + text)
-	}
-	return nil
 }
 
 // runServiceCommand is `pb __runtime-service <op>` (root): install (request on stdin), uninstall and browser-domain

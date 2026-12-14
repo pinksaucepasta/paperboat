@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 )
 
 // P-08 (main's TestOpenSSHSetupLeavesAnActiveGenerationAlone, for the one PaperboatSshd): rerunning pb setup or
@@ -55,6 +57,10 @@ func TestOpenSSHSetupLeavesAHealthyServiceAlone(t *testing.T) {
 	previous := loopbackHealth
 	t.Cleanup(func() { loopbackHealth = previous })
 	loopbackHealth = func(context.Context, Config, Result) (ServiceHealth, error) { return health, healthErr }
+	previousCustody := restoreStateCustody
+	t.Cleanup(func() { restoreStateCustody = previousCustody })
+	custodyRestored := 0 // the real one sets SYSTEM owners, which needs the elevated TestHealthySetupRestoresCustody
+	restoreStateCustody = func(context.Context, Config) error { custodyRestored++; return nil }
 	setup := func() error {
 		runner.calls = nil
 		_, err := Setup(context.Background(), config)
@@ -68,6 +74,9 @@ func TestOpenSSHSetupLeavesAHealthyServiceAlone(t *testing.T) {
 	}
 	if after := stateFiles(t, config.StateRoot); !maps.Equal(before, after) {
 		t.Fatalf("setup over a healthy service changed its state:\nbefore %v\nafter  %v", before, after)
+	}
+	if custodyRestored != 1 {
+		t.Fatalf("setup over a healthy service restored custody %d times, want once", custodyRestored)
 	}
 	for _, call := range runner.calls {
 		if !strings.EqualFold(call, "powershell.exe") {
@@ -120,4 +129,56 @@ func stateFiles(t *testing.T, root string) map[string]string {
 		t.Fatal(err)
 	}
 	return files
+}
+
+// W2-4: the healthy path used to return before any ACL work, so a widened host key, a deleted KRL (sshd then refuses
+// every key) or a widened sshd_config survived pb install. restoreStateCustody fixes each in place, without touching
+// the contents, and the folders get their fixed DACL (W2-3).
+func TestHealthySetupRestoresCustody(t *testing.T) {
+	config := DefaultConfig(nil)
+	config.ServiceName = ServiceName
+	config.ServiceSID = ServiceSID(ServiceName)
+	config.OwnerSID = platformOwnerSID()
+	config.StateRoot = filepath.Join(t.TempDir(), "ssh")
+	widened := "D:P(A;;FA;;;WD)"
+	files := map[string]string{
+		filepath.Join(config.StateRoot, "sshd_config"):                          "# config\n",
+		filepath.Join(config.StateRoot, "hostkeys", "ssh_host_ed25519_key"):     "private",
+		filepath.Join(config.StateRoot, "hostkeys", "ssh_host_ed25519_key.pub"): "public",
+		filepath.Join(config.StateRoot, "authorized_keys", "paperboat"):         "",
+	}
+	for path, body := range files {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := setFileSecurity(path, "O:BA"+widened); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := restoreStateCustody(context.Background(), config); err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range files {
+		if data, err := os.ReadFile(path); err != nil || string(data) != body {
+			t.Fatalf("%s contents changed: %q %v", path, data, err)
+		}
+	}
+	for path, want := range map[string]string{
+		filepath.Join(config.StateRoot, "sshd_config"):                      configFileDACL(config.OwnerSID),
+		filepath.Join(config.StateRoot, "hostkeys", "ssh_host_ed25519_key"): "D:P(A;;FA;;;SY)(A;;FA;;;BA)",
+		filepath.Join(config.StateRoot, "authorized_keys", "paperboat"):     "D:P(A;;FA;;;SY)(A;;FA;;;BA)",
+		revokedKeysFile(config.StateRoot):                                   "D:P(A;;FA;;;SY)(A;;FA;;;BA)",
+	} {
+		if !windowssecurity.ProtectedDACLMatches(path, want) {
+			t.Errorf("%s does not have its protected DACL %s", path, want)
+		}
+	}
+	for _, name := range []string{"", "hostkeys", "logs", "authorized_keys"} {
+		if path := filepath.Join(config.StateRoot, name); !windowssecurity.ProtectedDACLMatches(path, stateDirectoryDACL(config.OwnerSID)) {
+			t.Errorf("%s does not have the managed folder DACL", path)
+		}
+	}
 }

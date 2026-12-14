@@ -297,11 +297,15 @@ func runHostChild(command *cobra.Command) error {
 			return runHostChildConfigSync(ctx, layout.runtime)
 		}},
 	}
-	// The supervisor pipe (contract A1): "ready" once the work socket listens, and the whole child ends when
-	// paperboatd is gone (EOF), except hostd after paperboatd said "retire". Run by hand (no pipe) the child just runs.
+	// The supervisor pipe (contract A1): "ready" once the work socket listens and, when paperboatd offered an
+	// enrollment, once this machine is enrolled: paperboatd keeps offering the credential until ready, so a first
+	// enrollment that fails is retried by the next host child. The whole child ends when paperboatd is gone (EOF),
+	// except hostd after paperboatd said "retire". Run by hand (no pipe) the child just runs.
 	if pipe != nil {
 		components = append(components, hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
-			err := runSupervisorPipe(ctx, pipe, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) })
+			err := runSupervisorPipe(ctx, pipe, func(ctx context.Context) error {
+				return hostChildReady(ctx, offered, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) }, enrolled)
+			})
 			if errors.Is(err, errSupervisorRetire) {
 				close(retire) // before returning: runHostComponents then leaves hostd running
 			}
@@ -326,6 +330,17 @@ func afterPreviousHostChild(ctx context.Context, limit time.Duration, run func(c
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
+}
+
+// hostChildReady returns once the work socket listens and, when an enrollment was offered, the machine is enrolled.
+func hostChildReady(ctx context.Context, offered hostEnrollment, listening, enrolled func(context.Context) error) error {
+	if err := listening(ctx); err != nil {
+		return err
+	}
+	if offered.Credential == "" {
+		return nil
+	}
+	return enrolled(ctx)
 }
 
 // errSupervisorGone ends the host child when paperboatd closed its end of the supervisor pipe.
@@ -370,7 +385,7 @@ func runSupervisorPipe(ctx context.Context, pipe io.ReadWriteCloser, listening f
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if readErr != nil && !errors.Is(readErr, os.ErrClosed) {
+	if readErr != nil && !errors.Is(readErr, os.ErrClosed) && !supervisorDisconnected(readErr) {
 		return fmt.Errorf("reading the supervisor pipe failed: %w", readErr)
 	}
 	if retiring {
