@@ -330,7 +330,7 @@ remains explicitly deployment-owned and unverified by the control plane.
 The deployment producer sends bounded reports to
 `POST /v1/operations/backups/reports` using a dedicated bearer credential configured
 with `PAPERBOAT_BACKUP_REPORT_TOKEN_FILE`. That credential can only report for
-`PAPERBOAT_BACKUP_DATABASE_ID`, and grants no staff/database/user API authority.
+the configured `backups.database_id`, and grants no staff/database/user API authority.
 Evidence contains run IDs, timestamps, outcome/error code, byte count, SHA-256 and
 retention, never archive content, paths, SQL output or connection credentials.
 Reports cannot be overwritten; a retry must preserve its ID and content. Restore
@@ -373,8 +373,7 @@ undelivered evidence and its referenced archives. Pending reports older than the
 server's 90-day evidence window need operator investigation; they are not silently
 removed. Schedule backup, restore drills, retry and cleanup on the deployment host.
 Default monitoring thresholds are 26 hours for backups and eight days for restore
-tests; configure `PAPERBOAT_BACKUP_MAX_AGE_SECONDS` and
-`PAPERBOAT_BACKUP_RESTORE_MAX_AGE_SECONDS` to the actual schedule. No scheduler,
+tests (`backups.max_age_seconds` and `backups.restore_max_age_seconds` in the server's Default()). No scheduler,
 backup storage, or restore service is implicitly deployed by the API.
 
 ## Sentry issue browsing

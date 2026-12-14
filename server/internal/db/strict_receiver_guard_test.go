@@ -20,7 +20,6 @@ import (
 // or a capability the sender checks first (shared/capver), never a silently ignorable body field.
 var strictDecoders = map[string]string{
 	"cmd/paperboat-watchdog/main.go:run":                                           "operator config file",
-	"internal/config/env.go:overlayEnv":                                            "server configuration",
 	"internal/controlplane/config_repository_access.go:replay":                     "server-minted grant read back from its own database",
 	"internal/controlplane/helper_proof.go:strictProofJSON":                        "signed helper proof claims",
 	"internal/controlplane/machine_proof.go:strictCanonicalMachineJSON":            "signed machine proof claims",

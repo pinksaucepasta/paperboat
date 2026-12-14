@@ -32,20 +32,9 @@ PAPERBOAT_CERTIFICATES_DNS_PROVIDER
 PAPERBOAT_CERTIFICATES_DNS_ZONE_ID
 PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID
 PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE
-PAPERBOAT_CERTIFICATES_CHALLENGE_ZONE
 PAPERBOAT_CERTIFICATES_CAA_RESOLVER
 PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE
-PAPERBOAT_CERTIFICATES_OWNER_ID
-PAPERBOAT_CERTIFICATES_LOCK_TTL
-PAPERBOAT_CERTIFICATES_DISTRIBUTION_TIMEOUT
-PAPERBOAT_CERTIFICATES_MAX_LIFETIME
-PAPERBOAT_CERTIFICATES_ACME_TIMEOUT
-PAPERBOAT_CERTIFICATES_PROPAGATION_TIMEOUT
-PAPERBOAT_CERTIFICATES_CLEANUP_TIMEOUT
-PAPERBOAT_CERTIFICATES_POLL_INTERVAL
-PAPERBOAT_CERTIFICATES_RETRY_BASE
-PAPERBOAT_CERTIFICATES_RETRY_MAX
-PAPERBOAT_CERTIFICATES_MAX_ATTEMPTS'
+PAPERBOAT_CERTIFICATES_OWNER_ID'
 
 REFERENCE_VALUES='secret://acme/account
 secret://paperboat/master
@@ -190,7 +179,6 @@ check_source_policy() {
   [ "$service_env_file_count" -ge 4 ] || fail "Compose does not explicitly attach the shared env_file to server phases"
 
   grep -Fq 'PAPERBOAT_CERTIFICATES_ENABLED=true' "$EXAMPLE_ENV_FILE" || fail "the example overlay must require certificates enabled"
-  grep -Fq 'PAPERBOAT_CERTIFICATES_RETRY_MAX=2m' "$EXAMPLE_ENV_FILE" || fail "the example retry maximum must stay within the runtime validation bound"
   grep -Fq 'PAPERBOAT_CERTIFICATES_ENABLED=false' "$runbook" && fail "the production runbook must not document enabled=false as a workaround"
   grep -Fq 'baseline migration 1' "$runbook" || fail "runbook does not gate rollout on baseline migration 1"
   grep -Fq 'platform_cert_public_v1' "$runbook" || fail "runbook does not name the preview platform target"
@@ -244,16 +232,13 @@ check_runtime_settings() {
 
 	for key in \
 	    PAPERBOAT_DATABASE_DSN \
-	    PAPERBOAT_RUNTIME_BASE_DOMAIN \
-	    PAPERBOAT_PREVIEW_BASE_DOMAIN \
-    PAPERBOAT_TUNNEL_BASE_DOMAIN \
+	    PAPERBOAT_DOMAIN \
     PAPERBOAT_CERTIFICATES_DIRECTORY_URL \
     PAPERBOAT_CERTIFICATES_ACCOUNT_KEY_REFERENCE \
     PAPERBOAT_CERTIFICATES_MASTER_KEY_REFERENCE \
     PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE \
     PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE \
-    PAPERBOAT_CERTIFICATES_DNS_ZONE_ID \
-    PAPERBOAT_CERTIFICATES_CHALLENGE_ZONE; do
+    PAPERBOAT_CERTIFICATES_DNS_ZONE_ID; do
     value=$(read_env_value "$key" "$ENV_FILE")
     [ -n "$value" ] || fail "required production value is missing: $key"
   done
@@ -267,11 +252,9 @@ check_runtime_settings() {
     replace-with-*|example*|*example.*) fail "production DNS zone must be provisioned" ;;
   esac
 
-  preview_domain=$(read_env_value PAPERBOAT_PREVIEW_BASE_DOMAIN "$ENV_FILE")
-  tunnel_domain=$(read_env_value PAPERBOAT_TUNNEL_BASE_DOMAIN "$ENV_FILE")
-  [ "$preview_domain" = "$tunnel_domain" ] || fail "preview and tunnel must share the public base domain"
-  case "$preview_domain$tunnel_domain" in
-    *[!A-Za-z0-9.-]*) fail "preview/tunnel base domains contain unsupported characters" ;;
+  # Tunnels always share the preview domain (server/internal/config/domain.go).
+  case "$(preview_domain)$(runtime_domain)" in
+    *[!A-Za-z0-9.-]*) fail "preview/runtime base domains contain unsupported characters" ;;
   esac
 
   for key in $REFERENCE_KEYS; do
@@ -284,6 +267,29 @@ check_runtime_settings() {
 
   DATABASE_DSN=$(read_env_value PAPERBOAT_DATABASE_DSN "$ENV_FILE")
   [ -n "$DATABASE_DSN" ] || fail "PAPERBOAT_DATABASE_DSN is required"
+}
+
+# The names the server derives from PAPERBOAT_DOMAIN (server/internal/config/domain.go).
+# PAPERBOAT_DOMAIN is the preview domain; runtime.<infra> hangs off the API host's parent (api.<domain> by default).
+preview_domain() {
+  read_env_value PAPERBOAT_DOMAIN "$ENV_FILE"
+}
+
+runtime_domain() {
+  value=$(read_env_value PAPERBOAT_RUNTIME_BASE_DOMAIN "$ENV_FILE")
+  if [ -z "$value" ]; then
+    api=$(read_env_value PAPERBOAT_PUBLIC_BASE_URL "$ENV_FILE")
+    host=${api#https://}
+    host=${host%%/*}
+    infra=${host#*.}
+    case "$host:$infra" in
+      :*|*:*.*) ;;
+      *) infra= ;;
+    esac
+    [ -n "$host" ] && [ -n "$infra" ] || infra=$(read_env_value PAPERBOAT_DOMAIN "$ENV_FILE")
+    value=runtime.$infra
+  fi
+  printf '%s' "$value"
 }
 
 check_container_secret_env() {
@@ -319,8 +325,8 @@ check_distribution_credential_equality() {
 
 wait_for_certificate_state() {
   require_command psql
-  preview_base_domain=$(read_env_value PAPERBOAT_PREVIEW_BASE_DOMAIN "$ENV_FILE")
-  runtime_base_domain=$(read_env_value PAPERBOAT_RUNTIME_BASE_DOMAIN "$ENV_FILE")
+  preview_base_domain=$(preview_domain)
+  runtime_base_domain=$(runtime_domain)
   deadline=$(( $(date +%s) + WAIT_SECONDS ))
   while :; do
     now=$(date +%s)

@@ -14,27 +14,15 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 		"/run/secrets/encryption": []byte("secret-from-file\n"),
 	}
 	env := map[string]string{
-		"PAPERBOAT_BILLING_TOPUP_MAX_QUANTITY":              "7",
 		"PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID": "bpc_personal",
 		"PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID":     "bpc_team",
-		"PAPERBOAT_ENV":                                         "test",
-		"PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN":                    "local.example.test",
-		"PAPERBOAT_RUNTIME_BASE_DOMAIN":                         "runtime.example.test",
-		"PAPERBOAT_PREVIEW_BASE_DOMAIN":                         "preview.example.test",
-		"PAPERBOAT_TUNNEL_BASE_DOMAIN":                          "tunnels.example.test",
-		"PAPERBOAT_HTTP_ADDRESS":                                "127.0.0.1:9090",
-		"PAPERBOAT_ENCRYPTION_KEY_FILE":                         "/run/secrets/encryption",
-		"PAPERBOAT_PREVIEW_SUBDOMAIN_PREFIX":                    "pc",
-		"PAPERBOAT_ACCESS_CONNECT_READY_TIMEOUT":                "7s",
-		"PAPERBOAT_ACCESS_CONNECT_POLL_INTERVAL":                "250ms",
-		"PAPERBOAT_TERMINAL_SESSIONS_OPERATION_TIMEOUT":         "20s",
-		"PAPERBOAT_TERMINAL_SESSIONS_RETRY_BACKOFF":             "3s",
-		"PAPERBOAT_TERMINAL_SESSIONS_WORKER_INTERVAL":           "2s",
-		"PAPERBOAT_TERMINAL_SESSIONS_MAX_ATTEMPTS_BEFORE_ALERT": "7",
-		"PAPERBOAT_SESSION_KEYS":                                "one,two",
-		"PAPERBOAT_CONFIG_SYNC_MODE":                            "read_only",
-		"PAPERBOAT_CONFIG_SYNC_INCLUDES":                        ".bashrc,.gitconfig",
-		"PAPERBOAT_MACHINES_URL":                                "https://dashboard.example.test/machines",
+		"PAPERBOAT_ENV":                      "test",
+		"PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN": "local.example.test",
+		"PAPERBOAT_DOMAIN":                   "preview.example.test",
+		"PAPERBOAT_HTTP_ADDRESS":             "127.0.0.1:9090",
+		"PAPERBOAT_ENCRYPTION_KEY_FILE":      "/run/secrets/encryption",
+		"PAPERBOAT_SESSION_KEYS":             "one,two",
+		"PAPERBOAT_CONFIG_SYNC_MODE":         "read_only",
 	}
 	cfg, err := Load(context.Background(), LoadOptions{
 		LookupEnv: func(key string) (string, bool) {
@@ -48,26 +36,17 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Billing.TopupMaxQuantity != 7 {
-		t.Fatal("top-up quantity configuration mapping lost")
-	}
 	if cfg.Billing.PersonalPortalConfigurationID != "bpc_personal" || cfg.Billing.TeamPortalConfigurationID != "bpc_team" {
 		t.Fatal("workspace portal configuration environment mapping lost")
 	}
 	if cfg.Environment != EnvironmentTest {
 		t.Fatalf("environment = %q", cfg.Environment)
 	}
-	if cfg.CLIAuth.MachinesURL != env["PAPERBOAT_MACHINES_URL"] {
-		t.Fatalf("machines URL = %q", cfg.CLIAuth.MachinesURL)
-	}
 	if cfg.LocalAccessBaseDomain != "local.example.test" {
 		t.Fatalf("local access domain = %q", cfg.LocalAccessBaseDomain)
 	}
-	if cfg.RuntimeBaseDomain != "runtime.example.test" {
-		t.Fatalf("runtime base domain = %q", cfg.RuntimeBaseDomain)
-	}
-	if cfg.Preview.BaseDomain != "preview.example.test" || cfg.Tunnel.BaseDomain != "tunnels.example.test" {
-		t.Fatalf("preview/tunnel base domains = %q/%q", cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain)
+	if cfg.Preview.BaseDomain != "preview.example.test" {
+		t.Fatalf("preview base domain = %q", cfg.Preview.BaseDomain)
 	}
 	if cfg.HTTP.Address != "127.0.0.1:9090" {
 		t.Fatalf("address = %q", cfg.HTTP.Address)
@@ -75,16 +54,8 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 	if cfg.Secrets.EncryptionKey != "secret-from-file" {
 		t.Fatalf("encryption key was not loaded from secret file")
 	}
-	if cfg.Access.RouteSubdomainPrefix != "pc" ||
-		cfg.Access.ConnectReadyTimeout.String() != "7s" ||
-		cfg.Access.ConnectPollInterval.String() != "250ms" {
-		t.Fatalf("access config was not loaded from env: %#v", cfg.Access)
-	}
 	if got := strings.Join(cfg.Secrets.SessionKeys, ","); got != "one,two" {
 		t.Fatalf("session keys = %q", got)
-	}
-	if cfg.TerminalSessions.OperationTimeout.String() != "20s" || cfg.TerminalSessions.RetryBackoff.String() != "3s" || cfg.TerminalSessions.WorkerInterval.String() != "2s" || cfg.TerminalSessions.MaxAttemptsBeforeAlert != 7 {
-		t.Fatalf("terminal session config was not loaded from env: %#v", cfg.TerminalSessions)
 	}
 	if cfg.ConfigSync.Mode != "read_only" {
 		t.Fatalf("config sync rollout was not loaded from env: %#v", cfg.ConfigSync)
@@ -166,14 +137,6 @@ func TestValidationRejectsConfigSyncPoliciesHelpersCannotConsume(t *testing.T) {
 	}
 }
 
-func TestValidationRejectsRelativeConfigHomeOverride(t *testing.T) {
-	cfg := Default()
-	cfg.ConfigSync.HomeOverride = "relative/home"
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "config_sync.home_override") {
-		t.Fatalf("relative home validation error = %v", err)
-	}
-}
-
 func TestProductionValidationRejectsMissingProvidersAndWeakSecrets(t *testing.T) {
 	cfg := Default()
 	cfg.Environment = EnvironmentProduction
@@ -193,7 +156,9 @@ func TestProductionValidationRejectsMissingProvidersAndWeakSecrets(t *testing.T)
 func validProductionConfig() Config {
 	cfg := Default()
 	cfg.Environment = EnvironmentProduction
+	cfg.Domain = "example.test"
 	cfg.HTTP.PublicBaseURL = "https://pb.example.test"
+	cfg.ReleaseBaseURL = "https://get.example.test"
 	cfg.Secrets.SessionKeys = []string{"0123456789abcdef0123456789abcdef"}
 	cfg.Secrets.EncryptionKey = "abcdef0123456789abcdef0123456789"
 	cfg.Secrets.WorkOSAPIKey = "workos-api-key"
@@ -241,6 +206,20 @@ func TestProductionWorkOSRequiresClientIDAndAPIKey(t *testing.T) {
 	cfg.Secrets.WorkOSAPIKey = ""
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "production provider secrets") {
 		t.Fatalf("missing WorkOS API key accepted: %v", err)
+	}
+}
+
+// Config sync is a feature: production runs without GitHub OAuth, but never with half of it.
+func TestProductionGitHubOAuthIsOptionalButPaired(t *testing.T) {
+	cfg := validProductionConfig()
+	cfg.Secrets.GitHubClientID, cfg.Secrets.GitHubClientSecret = "", ""
+	cfg.GitHub.AppID, cfg.GitHub.AppSlug = "", ""
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("production without GitHub OAuth refused: %v", err)
+	}
+	cfg.Secrets.GitHubClientID = "github-client-id"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "GitHub client ID and secret") {
+		t.Fatalf("a GitHub client ID without its secret accepted: %v", err)
 	}
 }
 
@@ -446,7 +425,6 @@ func TestCertificatesEnvironmentReferencesOverlayWithoutSecretFields(t *testing.
 				"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID":                       "zone_01",
 				"PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID":                "zone_public",
 				"PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE":               "secret://cloudflare/dns",
-				"PAPERBOAT_CERTIFICATES_CHALLENGE_ZONE":                    "challenges.example.test",
 				"PAPERBOAT_CERTIFICATES_CAA_RESOLVER":                      "127.0.0.1:53",
 				"PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE": "secret://edge/distribution",
 				"PAPERBOAT_CERTIFICATES_OWNER_ID":                          "server_01",
@@ -542,7 +520,7 @@ func TestValidationRejectsAnAutomaticBoundOver2GB(t *testing.T) {
 }
 
 func TestBrowserLoginOriginMustStayOutOfPreviewAndTunnelDomains(t *testing.T) {
-	for _, origin := range []string{"https://app.preview.example.test", "https://preview.example.test", "https://x.tunnels.example.test"} {
+	for _, origin := range []string{"https://customer.preview.example.test", "https://a.app.preview.example.test", "https://preview.example.test", "https://x.tunnels.example.test"} {
 		cfg := Default()
 		cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain = "preview.example.test", "tunnels.example.test"
 		cfg.HTTP.BrowserLoginOrigin = origin
@@ -552,9 +530,11 @@ func TestBrowserLoginOriginMustStayOutOfPreviewAndTunnelDomains(t *testing.T) {
 	}
 	cfg := Default()
 	cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain = "preview.example.test", "tunnels.example.test"
-	cfg.HTTP.BrowserLoginOrigin = "https://app.example.test"
-	if err := cfg.Validate(); err != nil && strings.Contains(err.Error(), "browser_login_origin") {
-		t.Fatalf("console outside the route domains refused: %v", err)
+	for _, origin := range []string{"https://app.example.test", "https://app.preview.example.test"} { // app. is a reserved label
+		cfg.HTTP.BrowserLoginOrigin = origin
+		if err := cfg.Validate(); err != nil && strings.Contains(err.Error(), "browser_login_origin") {
+			t.Fatalf("console %q refused: %v", origin, err)
+		}
 	}
 }
 
@@ -583,5 +563,63 @@ func TestFairUseRelaySpeedPerPlan(t *testing.T) {
 	fair.RelayMbitPaid = 5
 	if fair.valid() {
 		t.Fatal("a paid relay speed below Free's was accepted")
+	}
+}
+
+// The tuning values live in Default(); the environment no longer changes them, so a stale server.env line is inert.
+func TestTuningValuesAreNotReadFromEnvironment(t *testing.T) {
+	removed := []string{
+		"PAPERBOAT_INVITATION_LIFETIME_SECONDS", "PAPERBOAT_SENTRY_LOGS_ENABLED", "PAPERBOAT_SENTRY_METRICS_ENABLED",
+		"PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE", "PAPERBOAT_WORKER_STALL_TIMEOUT", "PAPERBOAT_BACKUP_DATABASE_ID",
+		"PAPERBOAT_BACKUP_MAX_AGE_SECONDS", "PAPERBOAT_BACKUP_RESTORE_MAX_AGE_SECONDS", "PAPERBOAT_NODE_MONTHLY_TRAFFIC_BYTES",
+		"PAPERBOAT_NODE_CAPACITY_LOAD_OUT_PERCENT", "PAPERBOAT_NODE_CAPACITY_LOAD_IN_PERCENT", "PAPERBOAT_DATABASE_DRIVER",
+		"PAPERBOAT_CONFIG_SYNC_HOME", "PAPERBOAT_CONFIG_SYNC_POLICY_REVISION", "PAPERBOAT_CONFIG_SYNC_WARNING_REVISION",
+		"PAPERBOAT_CONFIG_SYNC_MANIFEST_CONTRACT", "PAPERBOAT_CONFIG_SYNC_MAX_FILE_BYTES", "PAPERBOAT_CONFIG_SYNC_MAX_BATCH_BYTES",
+		"PAPERBOAT_CONFIG_SYNC_DEBOUNCE", "PAPERBOAT_CONFIG_SYNC_MIN_PUSH_INTERVAL", "PAPERBOAT_CONFIG_SYNC_MAX_DIRTY_DELAY",
+		"PAPERBOAT_CONFIG_SYNC_REMOTE_POLL_INTERVAL", "PAPERBOAT_CONFIG_SYNC_SHUTDOWN_FLUSH_TIMEOUT",
+		"PAPERBOAT_CONFIG_SYNC_SHUTDOWN_GRACE_PERIOD", "PAPERBOAT_CONFIG_SYNC_SHUTDOWN_REPORT_TIMEOUT",
+		"PAPERBOAT_CONFIG_SYNC_STALE_HEARTBEAT_AFTER", "PAPERBOAT_CONFIG_SYNC_MANIFEST_MAX_BYTES",
+		"PAPERBOAT_CONFIG_SYNC_MANIFEST_MAX_LINES", "PAPERBOAT_CONFIG_SYNC_MANIFEST_MAX_PATTERN_BYTES",
+		"PAPERBOAT_CONFIG_SYNC_RETRY_LIMIT", "PAPERBOAT_CONFIG_SYNC_SUMMARY_LIMIT", "PAPERBOAT_CLI_CLIENT_ID",
+		"PAPERBOAT_CLI_ALLOWED_SCOPES", "PAPERBOAT_CLI_DEVICE_GRANT_LIFETIME", "PAPERBOAT_CLI_ACCESS_TOKEN_LIFETIME",
+		"PAPERBOAT_CLI_REFRESH_TOKEN_LIFETIME", "PAPERBOAT_CLI_POLL_INTERVAL", "PAPERBOAT_CLI_SESSION_TOUCH_INTERVAL",
+		"PAPERBOAT_MINT_JWKS_MAX_AGE", "PAPERBOAT_MINT_PROOF_LIFETIME", "PAPERBOAT_CLI_MAX_CLIENT_LABEL_LENGTH",
+		"PAPERBOAT_CLI_NETWORK_REQUESTS_PER_MINUTE", "PAPERBOAT_CLI_GRANT_POLLS_PER_MINUTE",
+		"PAPERBOAT_CLI_ACCOUNT_ACTIONS_PER_MINUTE", "PAPERBOAT_GITHUB_OAUTH_AUTHORIZE_URL", "PAPERBOAT_GITHUB_OAUTH_TOKEN_URL",
+		"PAPERBOAT_GITHUB_OAUTH_SCOPES", "PAPERBOAT_GITHUB_CONFIG_REPO_NAME", "PAPERBOAT_GITHUB_CONFIG_REPO_BRANCH",
+		"PAPERBOAT_WORKOS_BASE_URL", "PAPERBOAT_STRIPE_BASE_URL", "PAPERBOAT_GITHUB_BASE_URL", "PAPERBOAT_MAIL_ENDPOINT",
+		"PAPERBOAT_PREVIEW_SUBDOMAIN_PREFIX", "PAPERBOAT_BILLING_TOPUP_MAX_QUANTITY",
+		"PAPERBOAT_MANAGED_SSH_CERTIFICATE_VALIDITY_HOURS", "PAPERBOAT_USER_MACHINES_OFFLINE_AFTER_SECONDS",
+		"PAPERBOAT_USER_MACHINES_HELPER_LISTEN_PORT", "PAPERBOAT_BROWSER_SESSIONS_LOGIN_LIFETIME",
+		"PAPERBOAT_BROWSER_SESSIONS_LOGIN_ROTATE_BEFORE", "PAPERBOAT_BROWSER_SESSIONS_RESOURCE_ABSOLUTE_LIFETIME",
+		"PAPERBOAT_BROWSER_SESSIONS_RESOURCE_IDLE_LIFETIME", "PAPERBOAT_CERTIFICATES_LOCK_TTL",
+		"PAPERBOAT_CERTIFICATES_DISTRIBUTION_TIMEOUT", "PAPERBOAT_CERTIFICATES_MAX_LIFETIME", "PAPERBOAT_CERTIFICATES_ACME_TIMEOUT",
+		"PAPERBOAT_CERTIFICATES_PROPAGATION_TIMEOUT", "PAPERBOAT_CERTIFICATES_CLEANUP_TIMEOUT",
+		"PAPERBOAT_CERTIFICATES_POLL_INTERVAL", "PAPERBOAT_CERTIFICATES_RETRY_BASE", "PAPERBOAT_CERTIFICATES_RETRY_MAX",
+		"PAPERBOAT_CERTIFICATES_MAX_ATTEMPTS", "PAPERBOAT_FILE_TRANSFER_POLICY_JSON",
+		"PAPERBOAT_TERMINAL_SESSIONS_MAX_ATTEMPTS_BEFORE_ALERT", "PAPERBOAT_TERMINAL_SESSIONS_OPERATION_TIMEOUT",
+		"PAPERBOAT_TERMINAL_SESSIONS_RETRY_BACKOFF", "PAPERBOAT_TERMINAL_SESSIONS_WORKER_INTERVAL",
+		"PAPERBOAT_PREVIEW_SHARED_FILE_MAX_BYTES", "PAPERBOAT_ACCESS_CONNECT_READY_TIMEOUT",
+		"PAPERBOAT_ACCESS_CONNECT_POLL_INTERVAL", "PAPERBOAT_MAX_BODY_BYTES", "PAPERBOAT_DIAGNOSTICS_RETENTION",
+	}
+	junk := map[string]string{}
+	for _, name := range removed {
+		junk[name] = "not-a-value"
+	}
+	got, err := Load(context.Background(), LoadOptions{LookupEnv: func(k string) (string, bool) { v, ok := junk[k]; return v, ok }})
+	if err != nil {
+		t.Fatalf("a removed tuning name was still read: %v", err)
+	}
+	want, _ := Load(context.Background(), LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }})
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("a removed tuning name still changed the configuration")
+	}
+}
+
+func TestProductionRequiresReleaseBaseURL(t *testing.T) {
+	cfg := validProductionConfig()
+	cfg.ReleaseBaseURL = ""
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "PAPERBOAT_RELEASE_BASE_URL") {
+		t.Fatalf("production without a release URL: %v", err)
 	}
 }

@@ -52,7 +52,7 @@ as subscription order. Duplicate receipts do not mutate another subscription.
 
 The adapter pins Stripe API `2026-09-30.endive`. Configure test credentials through
 `PAPERBOAT_STRIPE_API_KEY_FILE` and `PAPERBOAT_STRIPE_WEBHOOK_SECRET_FILE`; the endpoint is
-`PAPERBOAT_STRIPE_BASE_URL` (there is no default; with none set Stripe calls fail as unavailable).
+`https://api.stripe.com` (`providers.stripe.base_url` in a config file; tests point it at a fake).
 Live keys are rejected before an HTTP request.
 Portal sessions require `PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID` and
 `PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID`. Each scope uses its own product

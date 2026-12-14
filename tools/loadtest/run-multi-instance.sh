@@ -48,12 +48,8 @@ for i in $(seq 1 "$N"); do
   port=$((18080 + i))
   # Throwaway values: no WorkOS call is on the load paths; the session is seeded directly.
   PAPERBOAT_ENV=development PAPERBOAT_HTTP_ADDRESS=127.0.0.1:$port PAPERBOAT_DATABASE_DSN=$DSN \
-  PAPERBOAT_PUBLIC_BASE_URL=http://api.example.test PAPERBOAT_BROWSER_LOGIN_ORIGIN=http://console.example.test \
+  PAPERBOAT_DOMAIN=example.test PAPERBOAT_PUBLIC_BASE_URL=http://api.example.test PAPERBOAT_BROWSER_LOGIN_ORIGIN=http://console.example.test \
   PAPERBOAT_WORKOS_CLIENT_ID=load-test PAPERBOAT_WORKOS_API_KEY=load-test \
-  PAPERBOAT_RELEASE_BASE_URL=https://api.example.test PAPERBOAT_CLI_VERIFICATION_URL=http://console.example.test/cli \
-  PAPERBOAT_MACHINES_URL=http://console.example.test/machines PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN=local.example.test \
-  PAPERBOAT_RUNTIME_BASE_DOMAIN=runtime.example.test PAPERBOAT_PREVIEW_BASE_DOMAIN=preview.example.test \
-  PAPERBOAT_TUNNEL_BASE_DOMAIN=tunnel.example.test \
     "$SERVER" serve >"$WORK/server-$i.log" 2>&1 &
   pids+=($!); echo "$!" >"$WORK/server-$i.pid"
   upstreams="$upstreams 127.0.0.1:$port"
