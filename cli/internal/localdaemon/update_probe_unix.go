@@ -92,6 +92,18 @@ func ProbeCurrentUserForUpdate(ctx context.Context) (UpdateProbe, error) {
 	return result, nil
 }
 
+// servedEnvironment is the unit's environment as the child serving the local API sees it: paperboatd never passes it
+// PAPERBOAT_RUNTIME_STATE_ROOT (hostruntimecmd childEnvironment), so the unit's value named a socket nothing serves
+// (container pair, 2026-12-14). Test binaries keep it: their in-process daemons resolve it.
+func servedEnvironment(environment map[string]string) func(string) string {
+	return func(key string) string {
+		if key == "PAPERBOAT_RUNTIME_STATE_ROOT" && localtestroot.Root() == "" {
+			return ""
+		}
+		return environment[key]
+	}
+}
+
 // currentUserDaemonClient returns a local API client for the enrolled user's daemon, or nil when it
 // is not installed or not running.
 func currentUserDaemonClient(ctx context.Context) (*localapi.Client, error) {
@@ -121,15 +133,7 @@ func currentUserDaemon(ctx context.Context) (*localapi.Client, service.NativeCon
 	if !status.Running {
 		return nil, status, nil
 	}
-	// The daemon resolves its socket through statedir.UserOverride: root ignores the overrides outside a test root.
-	// Applying the unit's PAPERBOAT_RUNTIME_STATE_ROOT as root dialed a socket no daemon serves (container pair).
-	privileged := updateEUID() == 0 && localtestroot.Root() == ""
-	paths, err := localapi.ResolvePaths(func(key string) string {
-		if privileged {
-			return ""
-		}
-		return environment[key]
-	}, home, updateEUID())
+	paths, err := localapi.ResolvePaths(servedEnvironment(environment), home, updateEUID())
 	if err != nil {
 		return nil, status, err
 	}

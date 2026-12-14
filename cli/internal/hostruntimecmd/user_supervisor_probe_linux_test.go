@@ -2,12 +2,14 @@ package hostruntimecmd
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
@@ -47,7 +49,7 @@ func TestUpdateProbeFindsDetachedSupervisor(t *testing.T) {
 	}
 	probe, err := localdaemon.ProbeCurrentUserForUpdate(context.Background())
 	// No local API answers here, so the probe fails reaching it; before the fix it stopped earlier with no error.
-	if err == nil || !probe.Enabled {
+	if !errors.Is(err, localapi.ErrTransportUnavailable) || !probe.Enabled {
 		t.Fatalf("probe did not reach the running supervisor: %+v, err %v", probe, err)
 	}
 	// pb login restarts the daemon only when this sees it installed (auth_daemon_restart_unix.go).
