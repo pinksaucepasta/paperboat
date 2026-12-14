@@ -141,10 +141,38 @@ jobs:
           path: ${{ runner.temp }}/flaky
           if-no-files-found: ignore
 
+  # Paperboat on Windows while nobody is signed in: as LocalSystem, the service launch path finds no session for the owner, gets an S4U token for
+  # exactly that SID and starts a child as that user (s4u_launch_windows_test.go, tag paperboat_native_e2e). It needs a throwaway local user,
+  # so it has its own job; the script fails the job when the test skips or its report is wrong.
+  s4u:
+    name: Windows logged-out S4U
+    needs: changes
+    # A package shard (shared=false) tests cli packages only: it would repeat this job once per shard.
+    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && (github.event_name != 'workflow_dispatch' || inputs.shared) }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: true
+          cache-dependency-path: |
+            cli/go.sum
+            shared/go.sum
+            go.work.sum
+      - name: S4U qualification
+        shell: pwsh
+        run: ./tools/windows-s4u-qualification.ps1
+      - name: Remove the throwaway user, its profile and the service
+        if: ${{ always() }}
+        shell: pwsh
+        run: ./tools/windows-s4u-qualification.ps1 -Cleanup
+
   # The one check for a commit: both jobs above and every CircleCI job. A narrowed dispatch is not a commit's verdict, so only pushes wait.
   ci:
     name: CI
-    needs: [changes, platform]
+    needs: [changes, platform, s4u]
     if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -160,6 +188,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PLATFORM: ${{ needs.platform.result }}
+          S4U: ${{ needs.s4u.result }}
           SHA: ${{ github.sha }}
           SKIP: ${{ needs.changes.outputs.skip }}
           ANCHOR: ${{ needs.changes.outputs.anchor }}
@@ -170,6 +199,7 @@ jobs:
             inherit=(--inherit "$ANCHOR")
           else
             [ "$PLATFORM" = success ] || { echo "macOS or Windows: $PLATFORM" >&2; exit 1; }
+            [ "$S4U" = success ] || { echo "Windows logged-out S4U: $S4U" >&2; exit 1; }
           fi
           # CircleCI jobs can sit queued 30+ min before the first status appears, so wait up to an hour for the pipeline to start
           python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --timeout 8400 --start-wait 3600 "${inherit[@]}"
@@ -192,6 +222,7 @@ jobs:
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
     needs:
       - platform
+      - s4u
       - ci
     runs-on: ubuntu-24.04
     timeout-minutes: 5
