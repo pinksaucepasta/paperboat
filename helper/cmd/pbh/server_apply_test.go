@@ -276,3 +276,21 @@ func TestServerInstallPrintsHowToTrustTheInternalCA(t *testing.T) {
 		t.Errorf("a Let's Encrypt install asks clients to trust a CA:\n%s", out.String())
 	}
 }
+
+// Caddy gets its certificates a few seconds after the server is ready: the first probe fails and a later one must
+// still be made (a real install ended in the 5 minute timeout although the certificates were already served).
+func TestWaitPublicHTTPSProbesAgainAfterAFailure(t *testing.T) {
+	probe := serverProbe
+	t.Cleanup(func() { serverProbe = probe })
+	calls := 0
+	serverProbe = func(context.Context, string, *x509.CertPool) error {
+		if calls++; calls == 1 {
+			return io.ErrUnexpectedEOF
+		}
+		return nil
+	}
+	c := containers.ServerConfig{Domain: "pb.example.test", TLS: containers.TLSACME}
+	if err := waitPublicHTTPS(t.Context(), t.TempDir(), c, time.Minute); err != nil {
+		t.Fatalf("a failed first probe was never retried: %v", err)
+	}
+}
