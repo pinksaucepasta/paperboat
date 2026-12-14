@@ -125,6 +125,7 @@ if has installpair; then
     local c; c=$(ctr "$1"); shift
     docker run -d --name "$c" --dns-option single-request --add-host "$host:$gateway" "$@" >/dev/null
     sleep 3
+    docker exec "$c" mkdir -p /usr/local/share/ca-certificates # a plain image has it only once ca-certificates is installed
     docker cp "$work/ca.pem" "$c:/usr/local/share/ca-certificates/e2e-ca.crt"
     docker cp "$rel" "$c:/release"
   }
