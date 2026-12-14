@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"errors"
 	"math"
 	"testing"
 
@@ -43,7 +44,7 @@ func TestMetricsRecordSnapshotDeterministicAndRejectBadInput(t *testing.T) {
 		{"NaN", m.ObserveHistogram("t_latency_seconds", Labels{"op": "read"}, math.NaN()), safe.ErrorInvalidObservation},
 	}
 	for _, c := range cases {
-		if safe.ErrorCodeOf(c.err) != c.code {
+		if errorCodeOf(c.err) != c.code {
 			t.Errorf("%s: error = %v, want %s", c.name, c.err, c.code)
 		}
 	}
@@ -54,7 +55,7 @@ func TestMetricsBoundSeriesAndCloneDescriptors(t *testing.T) {
 	if err := m.AddCounter("t_requests_total", Labels{"outcome": "success"}, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.AddCounter("t_requests_total", Labels{"outcome": "failed"}, 1); safe.ErrorCodeOf(err) != safe.ErrorMetricCardinality {
+	if err := m.AddCounter("t_requests_total", Labels{"outcome": "failed"}, 1); errorCodeOf(err) != safe.ErrorMetricCardinality {
 		t.Fatalf("second series error = %v", err)
 	}
 	cloned := Clone(testDescriptors)
@@ -93,7 +94,17 @@ func TestRaiseGaugeKeepsTheHighWaterMark(t *testing.T) {
 	if got := m.Snapshot(); len(got) != 1 || got[0].Value != 9 {
 		t.Fatalf("snapshot = %+v, want one gauge at 9", got)
 	}
-	if err := m.RaiseGauge("t_requests_total", Labels{"outcome": "success"}, 1); safe.ErrorCodeOf(err) != safe.ErrorMetricKindMismatch {
+	if err := m.RaiseGauge("t_requests_total", Labels{"outcome": "success"}, 1); errorCodeOf(err) != safe.ErrorMetricKindMismatch {
 		t.Fatalf("raising a counter error = %v", err)
 	}
+}
+
+// errorCodeOf returns the typed safe error code carried by err, or "" for other errors
+// (safe.ErrorCodeOf before its removal).
+func errorCodeOf(err error) safe.ErrorCode {
+	var typed *safe.Error
+	if errors.As(err, &typed) && typed != nil {
+		return typed.Code
+	}
+	return ""
 }

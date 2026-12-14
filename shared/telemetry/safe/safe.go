@@ -72,23 +72,6 @@ func ReplaceDomains(value string, replace func(string) string) string {
 	return domainPattern.ReplaceAllStringFunc(value, replace)
 }
 
-// Redact returns a bounded, printable, secret-safe form of value. It never
-// returns an error, so it is safe for last-resort logging paths.
-func Redact(value string) string {
-	redacted, err := BoundedString(value, MaximumMessageBytes, false)
-	if err != nil {
-		return RedactedValue
-	}
-	return redacted
-}
-
-// SafeString returns a validated, redacted and UTF-8-safe string no longer
-// than maximum bytes. It is intended for adapters that need a field-specific
-// bound while keeping the same construction-time redaction policy.
-func SafeString(value string, maximum int) (string, error) {
-	return BoundedString(value, maximum, false)
-}
-
 // BoundedString redacts, strips control characters from and truncates value to
 // maximum bytes. With required set it rejects a value that is empty afterwards.
 func BoundedString(value string, maximum int, required bool) (string, error) {

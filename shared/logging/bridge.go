@@ -43,9 +43,6 @@ const (
 	reportKey = "report_error"
 )
 
-// Report marks a Warn record that must also become an event. The attribute is printed with the record.
-func Report() slog.Attr { return slog.Bool(reportKey, true) }
-
 // Options adjust a Bridge.
 type Options struct {
 	// Classify names the causes of the binary's own error types, as reporting.Options does.

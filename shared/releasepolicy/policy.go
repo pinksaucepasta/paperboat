@@ -131,15 +131,6 @@ type Plan struct {
 	Rollback         RollbackPolicy   `json:"rollback"`
 }
 
-// ManifestBinding is implemented by a publisher-owned artifact manifest. It
-// keeps this package independent of release tooling while allowing callers to
-// bind a plan to the exact version and manifest bytes.
-type ManifestBinding interface {
-	Validate() error
-	ReleaseVersion() string
-	ManifestSHA256() (string, error)
-}
-
 func (p Plan) Validate() error {
 	if p.Schema != PlanSchema || !IsVersion(p.Version) || !IsDigest(p.ManifestSHA256) || p.Channel != "stable" || (p.RolloutState != RolloutStateActive && p.RolloutState != RolloutStatePaused && p.RolloutState != RolloutStateQuarantined) || p.PolicyRevision == 0 || !IsIdentifier(p.CohortSeed) || len(p.Cohorts) == 0 || len(p.Cohorts) > 256 || (p.Severity != "routine" && p.Severity != "security" && p.Severity != "critical") {
 		return ErrInvalidPolicy

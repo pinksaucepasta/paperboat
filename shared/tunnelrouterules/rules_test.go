@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
 )
 
 func TestNormalizeAcceptsAGoodRuleSetInCanonicalForm(t *testing.T) {
@@ -36,7 +38,7 @@ func TestNormalizeAcceptsAGoodRuleSetInCanonicalForm(t *testing.T) {
 func TestNormalizeRefusesWhatTheEdgeOwnsAndWhatIsMalformed(t *testing.T) {
 	long := strings.Repeat("a", MaximumHeaderValue+1)
 	var tooMany []HeaderRule
-	for i := 0; i < MaximumHeaderRules+1; i++ {
+	for i := 0; i < clientcaps.Default().RouteHeaderRules+1; i++ {
 		tooMany = append(tooMany, HeaderRule{Op: "set", Name: "X-A", Value: "1"})
 	}
 	for name, rules := range map[string]Rules{

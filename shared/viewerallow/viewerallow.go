@@ -47,14 +47,8 @@ var (
 	Terminal = Rules{fold: true, unicodeLocal: true, ipDomain: true, wildcardUnbounded: true, listSortedMayBeEmpty: true}
 )
 
-// Email returns the canonical form of one exact address by the Viewer rules.
-func Email(raw string) (string, bool) { return Viewer.Email(raw) }
-
 // Domain returns the canonical ASCII form of an email domain by the Viewer rules.
 func Domain(raw string) (string, bool) { return Viewer.Domain(raw) }
-
-// Entry returns the canonical form of one list entry by the Viewer rules.
-func Entry(raw string) (string, bool) { return Viewer.Entry(raw) }
 
 // Canonical validates a whole list by the Viewer rules.
 func Canonical(raw []string) ([]string, error) { return Viewer.Canonical(raw) }

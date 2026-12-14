@@ -24,25 +24,25 @@ func key(t *testing.T, kid string) string {
 
 func TestParseHonorsWithdrawnKeysAndBounds(t *testing.T) {
 	both := `{"keys":[` + key(t, "old") + `,` + key(t, "new") + `]`
-	keys, err := Parse([]byte(both + `}`))
+	keys, err := new(Trust).Apply([]byte(both + `}`))
 	if err != nil || len(keys) != 2 {
 		t.Fatalf("overlap = %v, %v", keys, err)
 	}
-	keys, err = Parse([]byte(both + `,"withdrawn_key_ids":["old","never-listed"]}`))
+	keys, err = new(Trust).Apply([]byte(both + `,"withdrawn_key_ids":["old","never-listed"]}`))
 	if err != nil || len(keys) != 1 || keys["new"] == nil {
 		t.Fatalf("withdrawn old kept: %v, %v", keys, err)
 	}
-	if _, err = Parse([]byte(both + `,"withdrawn_key_ids":["old","new"]}`)); err == nil {
+	if _, err = new(Trust).Apply([]byte(both + `,"withdrawn_key_ids":["old","new"]}`)); err == nil {
 		t.Fatal("a document that withdraws every key was accepted")
 	}
 	many := make([]string, MaxKeys+1)
 	for i := range many {
 		many[i] = key(t, fmt.Sprint("k", i))
 	}
-	if _, err = Parse([]byte(`{"keys":[` + strings.Join(many, ",") + `]}`)); err == nil {
+	if _, err = new(Trust).Apply([]byte(`{"keys":[` + strings.Join(many, ",") + `]}`)); err == nil {
 		t.Fatal("more keys than the cap accepted")
 	}
-	if keys, err = Parse([]byte(`{"keys":[` + strings.Join(many[1:], ",") + `]}`)); err != nil || len(keys) != MaxKeys {
+	if keys, err = new(Trust).Apply([]byte(`{"keys":[` + strings.Join(many[1:], ",") + `]}`)); err != nil || len(keys) != MaxKeys {
 		t.Fatalf("a document at the cap = %d keys, %v", len(keys), err)
 	}
 }
@@ -50,7 +50,7 @@ func TestParseHonorsWithdrawnKeysAndBounds(t *testing.T) {
 func TestParseRefusesWhatTheStrictTunnelParserRefused(t *testing.T) {
 	good := key(t, "good")
 	// RFC 7517 section 4: a member a newer server adds is ignored, so released edges and relays keep trusting.
-	if _, err := Parse([]byte(`{"keys":[` + good + `],"extra":1}`)); err != nil {
+	if _, err := new(Trust).Apply([]byte(`{"keys":[` + good + `],"extra":1}`)); err != nil {
 		t.Fatalf("unknown member refused: %v", err)
 	}
 	for name, doc := range map[string]string{
@@ -63,7 +63,7 @@ func TestParseRefusesWhatTheStrictTunnelParserRefused(t *testing.T) {
 		"overlong kid":     `{"keys":[` + key(t, strings.Repeat("k", 129)) + `]}`,
 		"overlong too big": `{"keys":[` + good + `],"withdrawn_key_ids":["` + strings.Repeat("a", MaxBytes) + `"]}`,
 	} {
-		if _, err := Parse([]byte(doc)); err == nil {
+		if _, err := new(Trust).Apply([]byte(doc)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

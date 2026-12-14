@@ -289,6 +289,3 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer c.Close()
 	connect(r.Context(), c)
 }
-
-// Active is how many tunnels are open now.
-func (h *Handler) Active() int { return int(h.active.Load()) }

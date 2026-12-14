@@ -5,6 +5,20 @@ import (
 	"testing"
 )
 
+// rewriteSymbols applies renames and drops to every reference string via RewriteFunc,
+// mirroring the removed Rewrite wrapper.
+func rewriteSymbols(src []byte, rename map[string]string, remove map[string]bool) ([]byte, bool, error) {
+	return RewriteFunc(src, func(s string) (string, bool) {
+		if remove[s] {
+			return s, false
+		}
+		if to, ok := rename[s]; ok {
+			return to, true
+		}
+		return s, true
+	})
+}
+
 func TestRewriteRenamesAndRemovesKeepingComments(t *testing.T) {
 	src := `{
 	// prod machines
@@ -20,7 +34,7 @@ func TestRewriteRenamesAndRemovesKeepingComments(t *testing.T) {
 		{"src": "user:bo@example.test", "dst": "machine:db1", "allow": ["exec"]},
 	],
 }`
-	out, changed, err := Rewrite([]byte(src), map[string]string{"machine:db1": "machine:db9"},
+	out, changed, err := rewriteSymbols([]byte(src), map[string]string{"machine:db1": "machine:db9"},
 		map[string]bool{"user:cy@example.test": true, "machine:web1": true})
 	if err != nil || !changed {
 		t.Fatal(changed, err)
@@ -41,7 +55,7 @@ func TestRewriteRenamesAndRemovesKeepingComments(t *testing.T) {
 	if _, errs := Parse(out); len(errs) > 0 {
 		t.Fatalf("rewritten file must parse: %v", errs)
 	}
-	if _, changed, _ := Rewrite(out, map[string]string{"machine:zzz": "machine:y"}, nil); changed {
+	if _, changed, _ := rewriteSymbols(out, map[string]string{"machine:zzz": "machine:y"}, nil); changed {
 		t.Fatal("nothing matched, nothing changed")
 	}
 }

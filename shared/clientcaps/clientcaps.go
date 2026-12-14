@@ -97,6 +97,3 @@ func Set(got Caps) {
 	c := Merge(got)
 	current.Store(&c)
 }
-
-// Reset restores Default (tests).
-func Reset() { current.Store(nil) }

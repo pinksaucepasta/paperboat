@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -52,54 +50,22 @@ func TestIdentityThumbprintUsesCanonicalRFC7638JWK(t *testing.T) {
 	}
 }
 
-func testAuth(t *testing.T, now time.Time, generation uint64) (AuthRequest, ed25519.PrivateKey) {
+// testAuth builds an AuthRequest whose SignedProof has the validated shape;
+// cryptographic proof verification left this package with SignAuthProof.
+func testAuth(t *testing.T, now time.Time, generation uint64) AuthRequest {
 	t.Helper()
-	private, keyID, thumbprint := testIdentity()
-	request := AuthRequest{AccountID: "acct_1", TunnelID: "tunnel_1", ConnectorID: "connector_1", HostID: "host_1", IdentityKeyID: keyID, IdentityKeyThumbprint: thumbprint, ProcessGeneration: generation, CredentialGeneration: 4, Nonce: "nonce-1234567890", IssuedAt: now, ExpiresAt: now.Add(time.Minute)}
-	var err error
-	request, err = SignAuthProof(request, func(payload []byte) []byte { return ed25519.Sign(private, payload) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	return request, private
+	_, keyID, thumbprint := testIdentity()
+	return AuthRequest{AccountID: "acct_1", TunnelID: "tunnel_1", ConnectorID: "connector_1", HostID: "host_1", IdentityKeyID: keyID, IdentityKeyThumbprint: thumbprint, ProcessGeneration: generation, CredentialGeneration: 4, Nonce: "nonce-1234567890", SignedProof: strings.Repeat("a", 64), IssuedAt: now, ExpiresAt: now.Add(time.Minute)}
 }
 
 func testConfigPayload(generation uint64, hostname string) []byte {
 	return []byte(fmt.Sprintf(`{"schema":"paperboat.preview-tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":"tunnel_1","generation":%d,"name":"demo","desired_state":"active","access_mode":"public","stable_endpoint":"https://123e4567-e89b-42d3-a456-426614174000.tunnels.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":"route_1","name":"default","protocol":"http","match_type":"exact","match_hostname":"%s","path_prefix":null,"origin_scheme":"http","origin_address":"127.0.0.1:3000","preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":10000,"idle_timeout_ms":90000,"max_concurrent_streams":128,"desired_state":"active"}]}`, generation, hostname))
 }
 
-func TestAuthProofBindsEveryIdentityField(t *testing.T) {
-	now := time.Date(2026, 8, 30, 10, 0, 0, 0, time.UTC)
-	request, private := testAuth(t, now, 3)
-	if err := VerifyAuthProof(request, func(message, signature []byte) bool {
-		return ed25519.Verify(private.Public().(ed25519.PublicKey), message, signature)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	for name, mutate := range map[string]func(*AuthRequest){
-		"account":    func(v *AuthRequest) { v.AccountID = "acct_2" },
-		"tunnel":     func(v *AuthRequest) { v.TunnelID = "tunnel_2" },
-		"connector":  func(v *AuthRequest) { v.ConnectorID = "connector_2" },
-		"host":       func(v *AuthRequest) { v.HostID = "host_2" },
-		"generation": func(v *AuthRequest) { v.ProcessGeneration++ },
-		"credential": func(v *AuthRequest) { v.CredentialGeneration++ },
-		"nonce":      func(v *AuthRequest) { v.Nonce = "nonce-0987654321" },
-	} {
-		mutated := request
-		mutate(&mutated)
-		if err := VerifyAuthProof(mutated, func(message, signature []byte) bool {
-			return ed25519.Verify(private.Public().(ed25519.PublicKey), message, signature)
-		}); err == nil {
-			t.Fatalf("mutated %s proof verified", name)
-		}
-	}
-}
-
 func TestAuthValidationRejectsControlCharactersButAllowsOrdinaryNonceLetters(t *testing.T) {
 	now := time.Now().UTC()
-	request, _ := testAuth(t, now, 1)
+	request := testAuth(t, now, 1)
 	request.Nonce = "nonce-contains-r-and-n"
-	request, _ = SignAuthProof(request, func(payload []byte) []byte { return bytes.Repeat([]byte{1}, ed25519.SignatureSize) })
 	if err := request.Validate(now); err != nil {
 		t.Fatalf("ordinary nonce rejected: %v", err)
 	}
@@ -111,7 +77,7 @@ func TestAuthValidationRejectsControlCharactersButAllowsOrdinaryNonceLetters(t *
 
 func TestAuthValidationRejectsStaleIssuedAt(t *testing.T) {
 	now := time.Date(2026, 8, 30, 10, 0, 0, 0, time.UTC)
-	request, _ := testAuth(t, now.Add(-MaxClockSkew-time.Second), 1)
+	request := testAuth(t, now.Add(-MaxClockSkew-time.Second), 1)
 	if err := request.Validate(now); !errors.Is(err, ErrCredentialExpired) {
 		t.Fatalf("stale auth error=%v", err)
 	}
@@ -149,64 +115,15 @@ func TestSecretBearingPayloadsAreRejected(t *testing.T) {
 		`{"url":"https://user:password@example.test/path"}`,
 		`{"url":"https://example.test/path?token=x"}`,
 	} {
-		if _, err := NewSnapshot("tunnel_1", 1, []byte(payload)); err == nil {
+		if err := ValidateConfigSnapshotPayload([]byte(payload), "tunnel_1", 1); err == nil {
 			t.Fatalf("secret payload accepted: %s", payload)
 		}
 	}
 	// An mTLS client identity belongs to an https origin: the route is https with system verification.
 	safe := strings.Replace(string(testConfigPayload(1, "preview.example.test")), `"mtls_credential_reference":null`, `"mtls_credential_reference":"keychain://paperboat/connectors/connector_1"`, 1)
 	safe = strings.Replace(strings.Replace(safe, `"origin_scheme":"http"`, `"origin_scheme":"https"`, 1), `"tls_verification":"not_applicable"`, `"tls_verification":"system"`, 1)
-	if _, err := NewSnapshot("tunnel_1", 1, []byte(safe)); err != nil {
+	if err := ValidateConfigSnapshotPayload([]byte(safe), "tunnel_1", 1); err != nil {
 		t.Fatalf("safe reference rejected: %v", err)
-	}
-}
-
-func TestFrameRoundTripAndBounds(t *testing.T) {
-	payload, err := NewSnapshot("tunnel_1", 1, testConfigPayload(1, "preview.example.test"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload.AccountID = "acct_1"
-	payload.ConnectorID = "connector_1"
-	payload.SessionID = "sess_1"
-	payload.ProcessGeneration = 1
-	frame, err := NewFrame(MessageSnapshot, "req_1", payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var wire bytes.Buffer
-	if err := WriteFrame(&wire, frame); err != nil {
-		t.Fatal(err)
-	}
-	decoded, err := ReadFrame(&wire)
-	if err != nil || decoded.Type != MessageSnapshot || decoded.RequestID != "req_1" {
-		t.Fatalf("decoded=%+v err=%v", decoded, err)
-	}
-	oversizedPayload := append([]byte{'"'}, bytes.Repeat([]byte("x"), MaxSnapshotBytes-1)...)
-	oversizedPayload = append(oversizedPayload, '"')
-	oversized := Snapshot{TunnelID: "tunnel_1", Generation: 1, ContentHash: "sha256:" + strings.Repeat("a", 64), Payload: oversizedPayload}
-	if _, err := NewFrame(MessageSnapshot, "req_1", oversized); !errors.Is(err, ErrFrameTooLarge) {
-		t.Fatalf("oversize frame error=%v", err)
-	}
-	var invalid bytes.Buffer
-	body := []byte(`{"type":"hello","version":17,"request_id":"private-frame-marker","payload":{}}`)
-	var prefix [4]byte
-	binary.BigEndian.PutUint32(prefix[:], uint32(len(body)))
-	invalid.Write(prefix[:])
-	invalid.Write(body)
-	_, decodeErr := ReadFrame(&invalid)
-	var typeErr *json.UnmarshalTypeError
-	if !errors.Is(decodeErr, ErrMalformedFrame) || !errors.As(decodeErr, &typeErr) {
-		t.Fatalf("invalid frame error=%v, want original JSON type cause", decodeErr)
-	}
-	if strings.Contains(decodeErr.Error(), "private-frame-marker") {
-		t.Fatal("invalid frame diagnostic exposed client content")
-	}
-	var truncated bytes.Buffer
-	truncated.Write([]byte{0, 0, 0, 4})
-	truncated.WriteString("{}{}")
-	if _, err := ReadFrame(&truncated); !errors.Is(err, ErrMalformedFrame) {
-		t.Fatalf("trailing frame error=%v", err)
 	}
 }
 
@@ -233,60 +150,6 @@ func TestPublicStreamSnapshotAccessBoundary(t *testing.T) {
 				t.Fatalf("%s accepted %s snapshot", protocol, mode)
 			}
 		}
-	}
-}
-
-func TestReadFrameChecksTypeBeforeAllocating(t *testing.T) {
-	frameOf := func(body string, length int) *bytes.Reader {
-		var prefix [4]byte
-		binary.BigEndian.PutUint32(prefix[:], uint32(length))
-		return bytes.NewReader(append(prefix[:], body+strings.Repeat(" ", frameTypeProbe)...))
-	}
-	// Claims 3 MiB but is a heartbeat: refused from the first bytes, body unread.
-	reader := frameOf(`{"type":"heartbeat","version":"1.0"`, 3<<20)
-	if _, err := ReadFrame(reader); !errors.Is(err, ErrFrameTooLarge) {
-		t.Fatalf("oversized non-snapshot frame: %v", err)
-	}
-	// Unauthorized type is refused before the body is read.
-	reader = frameOf(`{"type":"snapshot","version":"1.0"`, 3<<20)
-	allowed := func(m MessageType) bool { return m == MessageHello }
-	if _, err := ReadFrameAllowed(reader, allowed); CodeOf(err) == "" || !errors.Is(err, ErrUnsupportedMessage) {
-		t.Fatalf("unauthorized frame: %v", err)
-	}
-	if reader.Len() == 0 {
-		t.Fatal("body of an unauthorized frame was read")
-	}
-	if _, err := ReadFrame(frameOf(`{"version":"1.0","type":"hello"}`, 40)); !errors.Is(err, ErrMalformedFrame) {
-		t.Fatalf("type not first: %v", err)
-	}
-}
-
-func TestSnapshotFrameIsValidatedOnce(t *testing.T) {
-	// valid wire snapshot via the existing helper
-	snap, err := NewSnapshot("tunnel_1", 1, testConfigPayload(1, "preview.example.test"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	snap.AccountID, snap.ConnectorID, snap.SessionID, snap.ProcessGeneration = "acct_1", "connector_1", "sess_1", 1
-	frame, err := NewFrame(MessageSnapshot, "req_1", snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var wire bytes.Buffer
-	if err := WriteFrame(&wire, frame); err != nil {
-		t.Fatal(err)
-	}
-	before := snapshotValidations.Load()
-	read, err := ReadFrame(&wire)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var snapshot Snapshot
-	if err := read.DecodePayload(&snapshot); err != nil {
-		t.Fatal(err)
-	}
-	if n := snapshotValidations.Load() - before; n != 1 {
-		t.Fatalf("snapshot validated %d times on read+decode, want 1", n)
 	}
 }
 

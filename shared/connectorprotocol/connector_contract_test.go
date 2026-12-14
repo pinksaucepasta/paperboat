@@ -46,8 +46,8 @@ func TestSharedConnectorV1Vectors(t *testing.T) {
 			checkSnapshotVector(t, vector)
 		} else if err == nil {
 			t.Fatalf("%s accepted", vector.Case)
-		} else if vector.ExpectedCode != "" && CodeOf(err) != vector.ExpectedCode {
-			t.Fatalf("%s error code=%q want=%q error=%v", vector.Case, CodeOf(err), vector.ExpectedCode, err)
+		} else if vector.ExpectedCode != "" && codeOf(err) != vector.ExpectedCode {
+			t.Fatalf("%s error code=%q want=%q error=%v", vector.Case, codeOf(err), vector.ExpectedCode, err)
 		}
 		seen++
 	}
@@ -135,7 +135,14 @@ func TestVersionNegotiationPicksInsideBothRanges(t *testing.T) {
 			t.Errorf("NegotiateVersion(%s, %s) err=%v, want incompatible", c[0], c[1], err)
 		}
 	}
-	if !versionInRange("1.4", "1.0", "1.9") || versionInRange("2.0", "1.0", "1.9") || versionInRange("0.9", "1.0", "1.9") {
-		t.Fatal("versionInRange bounds are wrong")
+}
+
+// codeOf returns the typed protocol error code carried by err, or "" for other errors
+// (CodeOf before its removal; its bounded traversal is errors.As here).
+func codeOf(err error) Code {
+	var typed *Error
+	if errors.As(err, &typed) && typed != nil {
+		return typed.Code
 	}
+	return ""
 }

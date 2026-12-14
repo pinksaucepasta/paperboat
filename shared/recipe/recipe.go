@@ -22,19 +22,11 @@ import (
 // client sets from the server (server/internal/limits).
 const (
 	MaxSourceBytes = 64 << 10
-	MaxTags        = 32
-	MaxReach       = 64
-	MaxVaults      = 16
-	MaxPreviews    = 16
-	MaxTunnels     = 16
-
-	DefaultExpires = 90 * 24 * time.Hour
 	MaxExpires     = 365 * 24 * time.Hour
 	MinOffline     = 5 * time.Minute
 	MaxOffline     = 30 * 24 * time.Hour
 	MinLifetime    = 5 * time.Minute
 	MaxLifetime    = 365 * 24 * time.Hour
-	DefaultTTL     = time.Hour
 	MaxTTL         = 24 * time.Hour
 )
 

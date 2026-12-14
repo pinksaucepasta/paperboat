@@ -4,7 +4,6 @@
 package safe
 
 import (
-	"errors"
 	"fmt"
 )
 
@@ -57,13 +56,4 @@ func (e *Error) Error() string {
 // NewError returns a typed error for operation.
 func NewError(code ErrorCode, operation string) error {
 	return &Error{Code: code, Operation: operation}
-}
-
-// ErrorCodeOf returns the code carried by err, or "" for errors outside this package.
-func ErrorCodeOf(err error) ErrorCode {
-	var typed *Error
-	if errors.As(err, &typed) && typed != nil {
-		return typed.Code
-	}
-	return ""
 }

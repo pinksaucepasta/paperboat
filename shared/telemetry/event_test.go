@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
@@ -56,17 +57,17 @@ func TestEventValidationBoundsAndLogIsolation(t *testing.T) {
 		t.Fatalf("message not safely bounded: %d", len(event.Message))
 	}
 	base.Message = string([]byte{0xff})
-	if _, err := NewEvent(base); safe.ErrorCodeOf(err) != safe.ErrorInvalidString {
+	if _, err := NewEvent(base); errorCodeOf(err) != safe.ErrorInvalidString {
 		t.Fatalf("invalid UTF-8 error = %v", err)
 	}
 	base.Message = "ok"
 	base.IDs.RouteID = "customer.example.com"
-	if _, err := NewEvent(base); safe.ErrorCodeOf(err) != safe.ErrorInvalidID {
+	if _, err := NewEvent(base); errorCodeOf(err) != safe.ErrorInvalidID {
 		t.Fatalf("invalid id error = %v", err)
 	}
 	base.IDs = SafeIDs{}
 	base.Retry = health.RetryScheduled
-	if _, err := NewEvent(base); safe.ErrorCodeOf(err) != safe.ErrorInvalidRetry {
+	if _, err := NewEvent(base); errorCodeOf(err) != safe.ErrorInvalidRetry {
 		t.Fatalf("invalid retry error = %v", err)
 	}
 
@@ -225,4 +226,14 @@ func TestEventLogKeepsTheNewestEventsInOrderPastCapacity(t *testing.T) {
 			t.Fatalf("event %d is %s, want %s", i, event.Name, want)
 		}
 	}
+}
+
+// errorCodeOf returns the typed safe error code carried by err, or "" for other errors
+// (safe.ErrorCodeOf before its removal).
+func errorCodeOf(err error) safe.ErrorCode {
+	var typed *safe.Error
+	if errors.As(err, &typed) && typed != nil {
+		return typed.Code
+	}
+	return ""
 }

@@ -2,6 +2,7 @@ package health
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -62,7 +63,7 @@ func TestHealthSnapshotJSONRejectsInvalidWireState(t *testing.T) {
 	tracker := newTestHealthTracker(t, time.Now)
 	snapshot := tracker.Snapshot()
 	snapshot.Dimensions.Service.Summary = "authorization=Bearer leaked"
-	if _, err := snapshot.JSON(); safe.ErrorCodeOf(err) != safe.ErrorInvalidObservation {
+	if _, err := snapshot.JSON(); errorCodeOf(err) != safe.ErrorInvalidObservation {
 		t.Fatalf("unsafe snapshot error = %v", err)
 	}
 }
@@ -108,7 +109,7 @@ func TestHealthConstructionRedactsAndBoundsStrings(t *testing.T) {
 		t.Fatalf("redaction/bound failure: %s", body)
 	}
 	invalid := HealthUpdate{Dimension: Dimension("host.customer.example"), Status: StatusReady, Code: "ready", Summary: "ready", RepairAction: "none", Retry: RetryNone}
-	if err := tracker.Update(invalid); safe.ErrorCodeOf(err) != safe.ErrorInvalidDimension {
+	if err := tracker.Update(invalid); errorCodeOf(err) != safe.ErrorInvalidDimension {
 		t.Fatalf("invalid dimension error = %v", err)
 	}
 }
@@ -175,18 +176,18 @@ func TestHealthReadySummaryIsAParameter(t *testing.T) {
 }
 
 func TestHealthRejectsInvalidClockRetryAndMissingETag(t *testing.T) {
-	if tracker, err := NewHealthTracker(func() time.Time { return time.Time{} }, testReadySummary); safe.ErrorCodeOf(err) != safe.ErrorInvalidTime || tracker != nil {
+	if tracker, err := NewHealthTracker(func() time.Time { return time.Time{} }, testReadySummary); errorCodeOf(err) != safe.ErrorInvalidTime || tracker != nil {
 		t.Fatalf("invalid clock = %#v, %v", tracker, err)
 	}
 	tracker := newTestHealthTracker(t, time.Now)
 	update := readyUpdate(DimensionService)
 	update.Retry = RetryScheduled
-	if err := tracker.Update(update); safe.ErrorCodeOf(err) != safe.ErrorInvalidRetry {
+	if err := tracker.Update(update); errorCodeOf(err) != safe.ErrorInvalidRetry {
 		t.Fatalf("invalid retry = %v", err)
 	}
 	snapshot := tracker.Snapshot()
 	snapshot.ETag = ""
-	if err := snapshot.Validate(); safe.ErrorCodeOf(err) != safe.ErrorInvalidObservation {
+	if err := snapshot.Validate(); errorCodeOf(err) != safe.ErrorInvalidObservation {
 		t.Fatalf("empty ETag validated: %v", err)
 	}
 }
@@ -211,4 +212,14 @@ func TestHealthSuppressionFollowsTheDependencyChainToTheRoot(t *testing.T) {
 	if alerts := snapshot.Alerts(); len(alerts) != 1 || alerts[0].Dimension != DimensionService {
 		t.Fatalf("alerts = %#v", alerts)
 	}
+}
+
+// errorCodeOf returns the typed safe error code carried by err, or "" for other errors
+// (safe.ErrorCodeOf before its removal).
+func errorCodeOf(err error) safe.ErrorCode {
+	var typed *safe.Error
+	if errors.As(err, &typed) && typed != nil {
+		return typed.Code
+	}
+	return ""
 }

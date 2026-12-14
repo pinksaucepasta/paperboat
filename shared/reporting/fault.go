@@ -74,7 +74,6 @@ var failureDefinitions = map[string]Definition{
 type PanicFailure struct{}
 
 func (PanicFailure) Error() string { return "process panicked" }
-func (PanicFailure) processPanic() {}
 
 type supportReferenceContextKey struct{}
 
@@ -500,3 +499,5 @@ func writeLocalFault(fault Fault) {
 	}
 	localLogger.LogAttrs(context.Background(), level, fault.Name, attrs...)
 }
+
+func (PanicFailure) processPanic() {}

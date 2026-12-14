@@ -388,13 +388,6 @@ func TestWhoCanAndWhatCan(t *testing.T) {
 	}
 }
 
-func TestCanonicalDropsComments(t *testing.T) {
-	out, err := Canonical([]byte("{\n // c\n \"rules\": [],\n}"))
-	if err != nil || string(out) != `{"rules":[]}` {
-		t.Fatalf("%s %v", out, err)
-	}
-}
-
 func TestSameAliasNeedsTheOwnerQualifiedName(t *testing.T) {
 	inv := team()
 	inv.Machines = append(inv.Machines, Machine{ID: "m-web1b", Alias: "web1", PersonalOwner: "bo"})

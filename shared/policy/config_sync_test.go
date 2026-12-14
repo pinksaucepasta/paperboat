@@ -65,7 +65,7 @@ func TestRewriteDropsConfigSyncRulesThatLostTheirTargets(t *testing.T) {
 		{"dst": ["tag:gone"], "repository": "https://git.example.test/tag:gone.git"},
 		{"dst": ["tag:gone", "tag:kept"], "repository": "tag:gone", "branch": "tag:gone"},
 	]}`
-	out, changed, err := Rewrite([]byte(src), nil, map[string]bool{"tag:gone": true})
+	out, changed, err := rewriteSymbols([]byte(src), nil, map[string]bool{"tag:gone": true})
 	if err != nil || !changed {
 		t.Fatal(changed, err)
 	}

@@ -62,9 +62,6 @@ func ErrnoCause(value syscall.Errno) string {
 	return platformErrnoCause(value)
 }
 
-// TypeName is the bounded Go type name of an error (pointers dereferenced), or "error".
-func TypeName(typ reflect.Type) string { return safeErrorType(typ) }
-
 // ValidErrorType reports whether value is a bounded type-name token.
 func ValidErrorType(value string) bool { return validErrorType(value) }
 

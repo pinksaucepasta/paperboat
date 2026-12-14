@@ -1,6 +1,8 @@
 package policy
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"regexp"
 	"slices"
@@ -8,12 +10,8 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/shared/schemagen/schematest"
+	"github.com/tailscale/hujson"
 )
-
-// schema.json is generated from the Go types (go test . -run TestSchemaIsGenerated -update).
-func TestSchemaIsGenerated(t *testing.T) {
-	schematest.Generated(t, "schema.json", Document{}, SchemaOptions())
-}
 
 func TestSchemaIsDocumented(t *testing.T) {
 	schematest.Documented(t, Schema)
@@ -72,7 +70,7 @@ func TestSchemaAgreesWithTheServer(t *testing.T) {
 
 func checkAgainstSchema(t *testing.T, doc string) []string {
 	t.Helper()
-	canonical, err := Canonical([]byte(doc))
+	canonical, err := canonicalForSchema([]byte(doc))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,4 +124,18 @@ func TestReadmeExampleValidates(t *testing.T) {
 			t.Errorf("schema refuses the README example: %v\n%s", problems, ex[1])
 		}
 	}
+}
+
+// canonicalForSchema standardizes a HuJSON document for the schema check: comments and
+// trailing commas removed, compact JSON (policy.Canonical before its removal).
+func canonicalForSchema(src []byte) ([]byte, error) {
+	out, err := hujson.Minimize(src)
+	if err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	if err := json.Compact(&b, out); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
 }

@@ -83,8 +83,7 @@ func TryInfo(message string, args ...any) {
 	tryLog(slog.LevelInfo, message, args...)
 }
 
-func TryWarn(message string, args ...any)  { tryLog(slog.LevelWarn, message, args...) }
-func TryError(message string, args ...any) { tryLog(slog.LevelError, message, args...) }
+func TryWarn(message string, args ...any) { tryLog(slog.LevelWarn, message, args...) }
 
 // carriesQuietFailure reports a record about a refusal made locally and already explained (a revoked identity waiting
 // out its backoff): it is no record.

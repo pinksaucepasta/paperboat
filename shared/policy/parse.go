@@ -1,8 +1,6 @@
 package policy
 
 import (
-	"bytes"
-	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -49,23 +47,6 @@ func Parse(src []byte) (Document, Errors) {
 	}
 	return d, c.errs.sorted()
 }
-
-// Canonical returns the file as plain, compact JSON (comments and trailing commas removed),
-// the form the server stores next to the original text and hashes.
-func Canonical(src []byte) ([]byte, error) {
-	out, err := hujson.Minimize(src)
-	if err != nil {
-		return nil, err
-	}
-	var b bytes.Buffer
-	if err := json.Compact(&b, out); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
-}
-
-// Format pretty-prints a policy file, keeping its comments.
-func Format(src []byte) ([]byte, error) { return hujson.Format(src) }
 
 func syntaxMessage(err error) string {
 	s := err.Error()

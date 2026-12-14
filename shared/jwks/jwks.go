@@ -77,9 +77,6 @@ func (t *Trust) Apply(raw []byte) (map[string]ed25519.PublicKey, error) {
 	return keys, nil
 }
 
-// Parse reads one document on its own, without memory of earlier ones.
-func Parse(raw []byte) (map[string]ed25519.PublicKey, error) { return new(Trust).Apply(raw) }
-
 // decode validates the document and returns its listed keys and its withdrawn ids.
 func decode(raw []byte) (map[string]ed25519.PublicKey, []string, error) {
 	if len(raw) == 0 || len(raw) > MaxBytes {
