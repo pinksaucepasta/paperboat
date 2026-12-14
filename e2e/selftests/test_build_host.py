@@ -137,9 +137,7 @@ class Hosts(unittest.TestCase):
         self.assertEqual([call[0] for call in runner.calls], ['take', 'take'])
 
     def test_an_unusable_one_is_freed_and_passed_over_down_to_the_pool(self):
-        for answer, why in (((0, ROOMY.replace(GO, 'go1.22.0')), 'older than'),
-                            ((0, '/dev/sda1 9 9 90000000 1% /\n'), 'older than'),
-                            ((0, ROOMY.replace('90000000', '5242879')), 'needs 5 GB'),
+        for answer, why in (((0, ROOMY.replace('90000000', '5242879')), 'needs 5 GB'),
                             ((0, f'go version {GO} linux/amd64\nnonsense\n'), 'cannot be read'),
                             ((255, ''), 'did not answer'), (V.SetupError('ssh broke'), 'ssh broke')):
             with self.subTest(why=why):
@@ -325,6 +323,15 @@ class OwnDirectory(unittest.TestCase):
         self.assertLess(script.index(own), script.index('build_devices.py'))
         self.assertNotRegex(script, r'chown|chmod|sudo|go-build\b(?<!e2e-go-build)|go clean')
         self.assertNotIn('GOCACHE', self.build_script(mock.Mock(alias='linuxpool-7')))
+
+    def test_a_pool_runner_without_go_gets_the_exact_go_from_go_ensure_in_the_clone(self):
+        script = self.build_script(mock.Mock(alias='linuxpool-7'))
+        ensure = 'gobin=$(src/tools/go-ensure.sh) || exit; export PATH=$gobin:$PATH GOTOOLCHAIN=local; '
+        self.assertIn(ensure, script)
+        self.assertLess(script.index('git clone'), script.index(ensure))
+        self.assertLess(script.index(ensure), script.index('go version'))
+        self.assertLess(script.index(ensure), script.index('build_devices.py'))
+        self.assertNotIn('hostedtoolcache', script)
 
 
 if __name__ == '__main__':

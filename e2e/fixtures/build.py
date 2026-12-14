@@ -328,29 +328,12 @@ def wanted_go():
         raise V.SetupError(f'cannot read .go-version: {problem}') from None
 
 
-def go_too_old(stdout):
-    """True when `go version` output in `stdout` is missing or older than .go-version. A 1.27.4 builder passes a
-    `go1.27` check and then fails deep inside build_devices.py (`go.work requires go >= 1.27.5` with
-    GOTOOLCHAIN=local); gate builders on the exact floor instead (the stacked run's broken-candidate build)."""
-    found = re.search(r'go version go(\d+)\.(\d+)\.(\d+)', stdout or '')
-    if not found:
-        return True
-    want = wanted_go()
-    try:
-        floor = tuple(int(part) for part in want.split('.'))
-    except ValueError:
-        raise V.SetupError(f'.go-version {want[:40]!r} is not a Go release like 1.27.5') from None
-    return tuple(int(part) for part in found.groups()) < floor
-
-
 def unusable(host):
-    """Why `host` cannot build, or None."""
-    check = host.run(GO_PATH + 'go version; df -Pk "$HOME" | tail -n 1', timeout=90)
+    """Why `host` cannot build, or None. Go is not checked here: the build script gets the exact Go itself (go-ensure)."""
+    check = host.run('df -Pk "$HOME" | tail -n 1', timeout=90)
     lines = check.stdout.strip().splitlines()
     if check.code or not lines:
         return f'it did not answer the check (exit {check.code}): {check.stderr[-300:]}'
-    if go_too_old(check.stdout):
-        return f'go older than the .go-version {wanted_go()}: {check.stdout.strip()[:120]}'
     fields = lines[-1].split()
     if len(fields) < 4 or not fields[3].isdigit():
         return 'its free disk space cannot be read'
@@ -397,9 +380,6 @@ def claim_builder(commit, purpose):
         host = pool.golden_host(name)
         guard.require_wipeable(host)
         pool.require_lease(host, name, BUILD_SECONDS + 600, say)
-        check = host.run(GO_PATH + 'go version', timeout=90)
-        if go_too_old(check.stdout):
-            raise V.SetupError(f'go older than the .go-version {wanted_go()} (or none): {check.stdout.strip()[:300]}')
         return host
 
     return pool.claim_prepared(P.LINUX_POOL, BUILD_SECONDS + 600, purpose, prepare, log=say)
@@ -462,8 +442,10 @@ def build_in(host, remote, commit, api, sabotage):
         patch = f'python3 -I "$PWD/sabotage.py" "$PWD/src" {commit} {shlex.quote(sabotage)}; '
         revision = '"$(git -C src rev-parse HEAD)"'
     cache = OWN_GO_CACHE if isinstance(host, BuildHost) else ''  # a pool runner keeps its warm one
+    # the exact Go of the clone's .go-version, downloaded once per host and checked (tools/go-ensure.sh)
+    go = 'gobin=$(src/tools/go-ensure.sh) || exit; export PATH=$gobin:$PATH GOTOOLCHAIN=local; '
     script = (f'set -e; cd {remote}; git clone --quiet -b build src.git src; '
-              + GO_PATH + cache + 'go version; ' + patch +
+              + go + cache + 'go version; ' + patch +
               f'python3 src/tools/device-smoke/build_devices.py --revision {revision} --server-url {shlex.quote(api)} '
               '--output "$PWD/out" --sentry-dsn-file "$PWD/dsn"; '
               'cd out/dev-*; for f in pb-linux-amd64 pb-linux-arm64 pb-darwin-arm64 pb-windows-amd64.exe; do gzip -c -6 "$f" > "$f.gz"; done')

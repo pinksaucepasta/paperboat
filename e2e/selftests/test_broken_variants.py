@@ -185,19 +185,6 @@ class Selected(unittest.TestCase):
             self.assertEqual(build.broken('host-exits-late'), build.cache_of(COMMIT, 'host-exits-late') / 'dev-b' / 'manifest.json')
         self.assertEqual(made, [(COMMIT, 'host-exits-late')])
 
-    def test_a_builder_older_than_go_version_is_refused_before_it_builds(self):
-        # The stacked run: a go1.27.4 builder passed the old go1.27 check, then build_devices.py failed against
-        # go.work's floor, and the cell only heard E2E_BUILD_BROKEN was unnamed.
-        for stdout, too_old in (('go version go1.27.4 linux/amd64', True),
-                                ('go version go1.27.5 linux/amd64', False),
-                                ('go version go1.27.9 linux/amd64', False),
-                                ('go version go1.28.0 linux/amd64', False),
-                                ('', True), ('no go here', True)):
-            with self.subTest(stdout=stdout):
-                self.assertEqual(build.go_too_old(stdout), too_old)
-        host = mock.Mock(alias='pbvm2')
-        host.run.return_value = base.Result(0, 'go version go1.27.4 linux/amd64\n* 1000 1', '', 1.0, 'check')
-        self.assertIn('go1.27.4', build.unusable(host))
 
     def test_the_builder_is_told_which_patch(self):
         dsn = self.root / 'dsn'
