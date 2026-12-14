@@ -31,7 +31,7 @@ type serverSecretInput struct {
 var serverSecretInputs = []serverSecretInput{
 	{"workos-client-id", containers.SecretWorkOSClientID, "WorkOS client ID", true, true},
 	{"workos-api-key", containers.SecretWorkOSAPIKey, "WorkOS API key", true, false},
-	{"dns-token", containers.SecretDNSToken, "Cloudflare API token with Zone DNS edit on the zone", true, false},
+	{"dns-token", containers.SecretDNSToken, "Cloudflare API token with Zone DNS edit on --dns-zone", false, false},
 	{"database-url", containers.SecretDatabaseURL, "PostgreSQL URL of the server's database", true, false},
 	{"stripe-api-key", containers.SecretStripeAPIKey, "Stripe secret API key (optional billing)", false, false},
 	{"stripe-webhook-secret", containers.SecretStripeWebhook, "Stripe webhook signing secret", false, false},
@@ -43,8 +43,9 @@ var serverSecretInputs = []serverSecretInput{
 var serverSettings = []struct{ flag, help string }{
 	{"domain", "base domain; the API answers on api.<domain>, which must resolve to this host"},
 	{"email", "email for Let's Encrypt and the first operator account"},
-	{"dns-provider", "DNS provider of the zone the server issues edge certificates in (cloudflare)"},
-	{"dns-zone", "DNS zone ID at the provider"},
+	{"tls", "acme: Let's Encrypt certificates (api.<domain> and get.<domain> must resolve here, ports 80 and 443 open to the internet); internal: the proxy's own CA, for private or LAN installs (default acme)"},
+	{"dns-provider", "DNS provider of --dns-zone (cloudflare)"},
+	{"dns-zone", "DNS zone ID the server issues edge wildcard certificates in with DNS-01 (with --dns-token-file)"},
 	{"mail-from", "sender address for email (with --resend-api-key)"},
 }
 
@@ -74,7 +75,10 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 	}
 	fs.Lookup("dns-provider").DefValue = "cloudflare"
 	for _, s := range serverSecretInputs {
-		fs.String(s.flag, "", s.label+" (visible in the process list; prefer --"+s.flag+"-file or the prompt)")
+		// A secret never goes on the command line (ps, and sudo's log of the elevated re-run); only its file does.
+		if s.visible {
+			fs.String(s.flag, "", s.label)
+		}
 		fs.String(s.flag+"-file", "", "file holding the "+s.label)
 	}
 	dir := fs.String("state-dir", defaultState, "protected installation directory")
@@ -115,18 +119,21 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 	}
 	c := serverConfigFromFlags(fs, previous, existing, images)
 	if !existing {
-		if err := promptServerInputs(fs, &c, secrets, os.Stdin, out, isTerminal(os.Stdin)); err != nil {
+		if err := promptServerInputs(*dir, &c, secrets, os.Stdin, out, isTerminal(os.Stdin)); err != nil {
 			return err
 		}
 	}
 	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, secrets: secrets}, *noService, out)
 }
 
-// serverSecretsFromFlags reads every secret given as --NAME or --NAME-file (both for one secret is refused).
+// serverSecretsFromFlags reads every secret given as --NAME-file (--NAME for the one that is no secret; both is refused).
 func serverSecretsFromFlags(fs *flag.FlagSet) (map[string]string, error) {
 	secrets := map[string]string{}
 	for _, s := range serverSecretInputs {
-		value, path := fs.Lookup(s.flag).Value.String(), fs.Lookup(s.flag+"-file").Value.String()
+		value, path := "", fs.Lookup(s.flag+"-file").Value.String()
+		if plain := fs.Lookup(s.flag); plain != nil {
+			value = plain.Value.String()
+		}
 		if value != "" && path != "" {
 			return nil, usage("give --" + s.flag + " or --" + s.flag + "-file, not both")
 		}
@@ -159,7 +166,7 @@ func existingServerConfig(dir string, fs *flag.FlagSet) (containers.ServerConfig
 	}
 	stored := map[string]string{"domain": c.Domain, "email": c.Email}
 	fs.Visit(func(f *flag.Flag) {
-		if want, ok := stored[f.Name]; ok && err == nil && f.Value.String() != want {
+		if want, ok := stored[f.Name]; ok && err == nil && strings.ToLower(strings.TrimSuffix(strings.TrimSpace(f.Value.String()), ".")) != want {
 			err = commandError(fmt.Sprintf("existing --%s is %s; omit that flag to keep the installation's settings", f.Name, want))
 		}
 	})
@@ -171,13 +178,16 @@ func existingServerConfig(dir string, fs *flag.FlagSet) (containers.ServerConfig
 func serverConfigFromFlags(fs *flag.FlagSet, c containers.ServerConfig, existing bool, images containers.ServerImages) containers.ServerConfig {
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	for name, target := range map[string]*string{"domain": &c.Domain, "email": &c.Email, "dns-zone": &c.DNSZone, "mail-from": &c.MailFrom, "dns-provider": &c.DNSProvider} {
+	for name, target := range map[string]*string{"domain": &c.Domain, "email": &c.Email, "tls": &c.TLS, "dns-zone": &c.DNSZone, "mail-from": &c.MailFrom, "dns-provider": &c.DNSProvider} {
 		if given[name] || !existing {
 			*target = strings.TrimSpace(fs.Lookup(name).Value.String())
 		}
 	}
 	c.Domain = strings.ToLower(strings.TrimSuffix(c.Domain, "."))
-	if c.DNSProvider == "" {
+	if c.TLS == "" {
+		c.TLS = containers.TLSACME
+	}
+	if c.DNSProvider == "" && c.DNSZone != "" {
 		c.DNSProvider = "cloudflare"
 	}
 	c.Images = images
@@ -185,7 +195,7 @@ func serverConfigFromFlags(fs *flag.FlagSet, c containers.ServerConfig, existing
 }
 
 // promptServerInputs asks on a terminal for what a fresh install still lacks. Without a terminal it names the flags.
-func promptServerInputs(fs *flag.FlagSet, c *containers.ServerConfig, secrets map[string]string, in io.Reader, out io.Writer, terminal bool) error {
+func promptServerInputs(dir string, c *containers.ServerConfig, secrets map[string]string, in io.Reader, out io.Writer, terminal bool) error {
 	reader := bufio.NewReader(in)
 	var missing []string
 	ask := func(label string, hidden bool) string {
@@ -203,7 +213,7 @@ func promptServerInputs(fs *flag.FlagSet, c *containers.ServerConfig, secrets ma
 	for _, field := range []struct {
 		flag, label string
 		target      *string
-	}{{"domain", "Base domain (the server answers on api.<domain>)", &c.Domain}, {"email", "Email for certificates and the first operator", &c.Email}, {"dns-zone", "Cloudflare zone ID of that domain", &c.DNSZone}} {
+	}{{"domain", "Base domain (the server answers on api.<domain>)", &c.Domain}, {"email", "Email for certificates and the first operator", &c.Email}} {
 		if *field.target == "" && terminal {
 			*field.target = ask(field.label, false)
 		}
@@ -213,8 +223,8 @@ func promptServerInputs(fs *flag.FlagSet, c *containers.ServerConfig, secrets ma
 	}
 	c.Domain = strings.ToLower(strings.TrimSuffix(c.Domain, "."))
 	for _, s := range serverSecretInputs {
-		if !s.prompt || secrets[s.file] != "" {
-			continue
+		if stored, _ := containers.ReadServerSecret(dir, s.file); !s.prompt || secrets[s.file] != "" || stored != "" {
+			continue // given now, or kept from an install that failed before it served
 		}
 		if terminal {
 			if answer := ask(s.label, !s.visible); answer != "" && !strings.ContainsAny(answer, "\r\n\x00") {
@@ -222,7 +232,11 @@ func promptServerInputs(fs *flag.FlagSet, c *containers.ServerConfig, secrets ma
 				continue
 			}
 		}
-		missing = append(missing, "--"+s.flag+"-file")
+		if s.visible {
+			missing = append(missing, "--"+s.flag)
+		} else {
+			missing = append(missing, "--"+s.flag+"-file")
+		}
 	}
 	if len(missing) > 0 {
 		return usage("missing " + strings.Join(missing, ", ") + " (pbh install --server asks for them on a terminal)")
@@ -243,6 +257,9 @@ func checkServerSecrets(dir string, c containers.ServerConfig, secrets map[strin
 		if s.prompt && !have(s.file) {
 			return usage("missing --" + s.flag + "-file")
 		}
+	}
+	if (c.DNSZone != "") != have(containers.SecretDNSToken) {
+		return usage("edge wildcard certificates need both --dns-zone and --dns-token-file (or neither)")
 	}
 	if have(containers.SecretStripeAPIKey) != have(containers.SecretStripeWebhook) {
 		return usage("Stripe billing needs both --stripe-api-key-file and --stripe-webhook-secret-file")

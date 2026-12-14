@@ -78,6 +78,9 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 			}
 			writeServerStatus(dir, ServerStatus{State: "failed", ServerImage: c.Images.Server, Detail: detail})
 		}
+		if ctx.Err() != nil {
+			result = nil // a stop requested by systemd (restart, upgrade, uninstall) is not a failure
+		}
 		cleanup, cancel := context.WithTimeout(context.Background(), (2*serverStopSeconds+30)*time.Second)
 		defer cancel()
 		result = errors.Join(result, stopServerContainers(cleanup, owner))
@@ -196,6 +199,16 @@ func waitServerHealthy(ctx context.Context, name, owner string) error {
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// ProxyCA returns the root certificate of the proxy's own CA (TLSInternal), as Caddy wrote it into its volume. It
+// exists once Caddy has signed its first certificate.
+func ProxyCA(ctx context.Context, dir string) ([]byte, error) {
+	out, err := docker(ctx, "exec", ServerContainer(dir, "proxy"), "cat", proxyCAInContainer)
+	if err != nil || !strings.Contains(string(out), "BEGIN CERTIFICATE") {
+		return nil, errors.New("the HTTPS proxy has not created its CA yet")
+	}
+	return out, nil
 }
 
 // stopOwned stops the named container gracefully (seconds before Docker kills it) and removes it.

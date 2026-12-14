@@ -14,7 +14,7 @@ import (
 )
 
 func testServerConfig() ServerConfig {
-	return ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", DNSProvider: "cloudflare", DNSZone: "zone123",
+	return ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: TLSACME, DNSProvider: "cloudflare", DNSZone: "zone123",
 		Images: ServerImages{Server: "registry.example.test/server:1", Proxy: "caddy:2"}}
 }
 
@@ -29,6 +29,9 @@ func TestServerConfigValidateRefusesWhatReachesCommandLines(t *testing.T) {
 		"ip domain":             func(c *ServerConfig) { c.Domain = "10.0.0.1" },
 		"email with brace":      func(c *ServerConfig) { c.Email = "a}@example.test" },
 		"email with name":       func(c *ServerConfig) { c.Email = "Ops <ops@example.test>" },
+		"unknown tls":           func(c *ServerConfig) { c.TLS = "selfsigned" },
+		"empty tls":             func(c *ServerConfig) { c.TLS = "" },
+		"zone without provider": func(c *ServerConfig) { c.DNSProvider = "" },
 		"zone with newline":     func(c *ServerConfig) { c.DNSZone = "zone\n" },
 		"other dns provider":    func(c *ServerConfig) { c.DNSProvider = "route53" },
 		"mail sender with name": func(c *ServerConfig) { c.MailFrom = "Ops <ops@example.test>" },
@@ -40,6 +43,49 @@ func TestServerConfigValidateRefusesWhatReachesCommandLines(t *testing.T) {
 		if c.Validate() == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestServerConfigTLSInternalNeedsNoDNSAndUsesItsOwnCA(t *testing.T) {
+	c := testServerConfig()
+	c.TLS, c.DNSZone, c.DNSProvider = TLSInternal, "", ""
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	file := caddyfile(c)
+	for _, want := range []string{"local_certs", "skip_install_trust", "admin off"} {
+		if !strings.Contains(file, want) {
+			t.Errorf("internal Caddyfile lacks %q:\n%s", want, file)
+		}
+	}
+	if strings.Contains(caddyfile(testServerConfig()), "local_certs") {
+		t.Error("an ACME install uses the internal CA")
+	}
+	env := strings.Join(serverEnvironment(t.TempDir(), c), " ")
+	if strings.Contains(env, "DNS") {
+		t.Errorf("DNS-01 configured without a zone: %s", env)
+	}
+}
+
+func TestServeServerStopRequestedBySystemdIsNotAFailure(t *testing.T) {
+	fakeDocker(t)
+	healthyServer(t)
+	dir := t.TempDir()
+	if err := SaveServerConfig(dir, testServerConfig()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- ServeServer(ctx, dir, io.Discard) }()
+	for i := 0; i < 1000; i++ {
+		if status, err := ReadServerStatus(dir); err == nil && status.State == "ready" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("a requested stop returned %v", err)
 	}
 }
 

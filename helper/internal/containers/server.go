@@ -21,6 +21,19 @@ import (
 // (~/ref/netbird/infrastructure_files/getting-started.sh); Headscale needs only server_url and generates its keys
 // (~/ref/headscale/docs/ref/config-example.yaml).
 
+// TLSACME has Caddy take Let's Encrypt certificates (the names must resolve to this host and ports 80/443 be open to
+// the internet); TLSInternal has it sign them with its own CA, for a private or LAN install Let's Encrypt cannot reach.
+const (
+	TLSACME     = "acme"
+	TLSInternal = "internal"
+)
+
+// ProxyCAFile is where install copies the proxy's own CA certificate with TLSInternal, for clients to trust.
+func ProxyCAFile(dir string) string { return filepath.Join(dir, "server", "internal-ca.crt") }
+
+// proxyCAInContainer is the root certificate of Caddy's local CA in its data volume.
+const proxyCAInContainer = "/data/caddy/pki/authorities/local/root.crt"
+
 // ServerConfigFile is the server installation's configuration in the state directory.
 const ServerConfigFile = "server.json"
 
@@ -34,8 +47,9 @@ type ServerImages struct {
 type ServerConfig struct {
 	Domain      string       `json:"domain"`
 	Email       string       `json:"email"`
-	DNSProvider string       `json:"dns_provider"`
-	DNSZone     string       `json:"dns_zone"`
+	TLS         string       `json:"tls,omitempty"`          // TLSACME (default) or TLSInternal
+	DNSProvider string       `json:"dns_provider,omitempty"` // with DNSZone: the zone edge wildcard certificates use
+	DNSZone     string       `json:"dns_zone,omitempty"`
 	MailFrom    string       `json:"mail_from,omitempty"`
 	Images      ServerImages `json:"images"`
 }
@@ -110,11 +124,11 @@ func (c ServerConfig) Validate() error {
 	if !ValidEmail(c.Email) {
 		return errors.New("the email must be a plain address such as ops@example.com")
 	}
-	if c.DNSProvider != "cloudflare" {
-		return errors.New("the DNS provider must be cloudflare")
+	if c.TLS != TLSACME && c.TLS != TLSInternal {
+		return errors.New("--tls must be acme or internal")
 	}
-	if !dnsZonePattern.MatchString(c.DNSZone) {
-		return errors.New("the DNS zone id is missing or invalid")
+	if c.DNSZone != "" && (c.DNSProvider != "cloudflare" || !dnsZonePattern.MatchString(c.DNSZone)) {
+		return errors.New("the DNS provider must be cloudflare and the zone ID one word")
 	}
 	if c.MailFrom != "" && !ValidEmail(c.MailFrom) {
 		return errors.New("the mail sender must be a plain address")
@@ -242,11 +256,12 @@ func serverEnvironment(dir string, c ServerConfig) []string {
 		"PAPERBOAT_DATABASE_DSN_FILE=" + secret(SecretDatabaseURL),
 		"PAPERBOAT_WORKOS_CLIENT_ID_FILE=" + secret(SecretWorkOSClientID),
 		"PAPERBOAT_WORKOS_API_KEY_FILE=" + secret(SecretWorkOSAPIKey),
-		"PAPERBOAT_CERTIFICATES_DNS_PROVIDER=" + c.DNSProvider,
-		"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=" + c.DNSZone,
-		"PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=" + secret(SecretDNSToken),
 		"PAPERBOAT_CERTIFICATES_ACCOUNT_EMAIL=" + c.Email,
 		"PAPERBOAT_OPERATOR_EMAIL=" + c.Email,
+	}
+	if c.DNSZone != "" {
+		env = append(env, "PAPERBOAT_CERTIFICATES_DNS_PROVIDER="+c.DNSProvider, "PAPERBOAT_CERTIFICATES_DNS_ZONE_ID="+c.DNSZone,
+			"PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE="+secret(SecretDNSToken))
 	}
 	if hasServerSecret(dir, SecretStripeAPIKey) {
 		env = append(env, "PAPERBOAT_STRIPE_API_KEY_FILE="+secret(SecretStripeAPIKey), "PAPERBOAT_STRIPE_WEBHOOK_SECRET_FILE="+secret(SecretStripeWebhook))
@@ -280,8 +295,14 @@ func caddyfile(c ServerConfig) string {
 			keepalive 50s
 		}
 	}`, serverHTTPAddress)
+	// The admin API would listen on the host network, where any local process could reconfigure the proxy.
+	global := "email " + c.Email + "\n\tadmin off"
+	if c.TLS == TLSInternal {
+		// Caddy's own CA signs every site; the container has no trust store to install it into.
+		global += "\n\tlocal_certs\n\tskip_install_trust"
+	}
 	return fmt.Sprintf(`{
-	email %s
+	%s
 }
 %s {
 	%s
@@ -297,5 +318,5 @@ func caddyfile(c ServerConfig) string {
 		%s
 	}
 }
-`, c.Email, c.APIHost(), upstream, c.DownloadHost(), releasesInContainer, strings.ReplaceAll(upstream, "\n", "\n\t"))
+`, global, c.APIHost(), upstream, c.DownloadHost(), releasesInContainer, strings.ReplaceAll(upstream, "\n", "\n\t"))
 }

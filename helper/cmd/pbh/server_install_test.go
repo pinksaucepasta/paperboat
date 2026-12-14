@@ -20,7 +20,7 @@ func TestServerModeFollowsTheFlagOrTheInstallation(t *testing.T) {
 			t.Errorf("serverMode(%q) = %v", args, got)
 		}
 	}
-	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", DNSProvider: "cloudflare", DNSZone: "z", Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
+	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, DNSProvider: "cloudflare", DNSZone: "z", Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
 		t.Fatal(err)
 	}
 	// A rerun and a self-update run plain `pbh install`.
@@ -118,7 +118,7 @@ func TestServerInstallNamesWhatIsMissingWithoutATerminal(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "state")
 	err := run(context.Background(), []string{"install", "--server", "--no-service", "--state-dir", dir, "--domain", "pb.example.test", "--server-image", "s:1", "--proxy-image", "c:2"}, io.Discard)
-	for _, flag := range []string{"--email", "--dns-zone", "--workos-api-key-file", "--dns-token-file", "--database-url-file"} {
+	for _, flag := range []string{"--email", "--workos-client-id", "--workos-api-key-file", "--database-url-file"} {
 		if err == nil || !strings.Contains(err.Error(), flag) {
 			t.Fatalf("error %v does not name %s", err, flag)
 		}
@@ -129,24 +129,23 @@ func TestServerInstallNamesWhatIsMissingWithoutATerminal(t *testing.T) {
 }
 
 func TestServerInstallPromptsOnATerminal(t *testing.T) {
-	fs := flag.NewFlagSet("t", flag.ContinueOnError)
 	c := containers.ServerConfig{}
 	secrets := map[string]string{}
-	in := strings.NewReader("PB.Example.test.\nops@example.test\nzone9\nclient_1\nsk_1\ncf_1\npostgres://u:p@db.example.test/pb\n")
-	if err := promptServerInputs(fs, &c, secrets, in, io.Discard, true); err != nil {
+	in := strings.NewReader("PB.Example.test.\nops@example.test\nclient_1\nsk_1\npostgres://u:p@db.example.test/pb\n")
+	if err := promptServerInputs(t.TempDir(), &c, secrets, in, io.Discard, true); err != nil {
 		t.Fatal(err)
 	}
-	if c.Domain != "pb.example.test" || c.Email != "ops@example.test" || c.DNSZone != "zone9" {
+	if c.Domain != "pb.example.test" || c.Email != "ops@example.test" {
 		t.Fatalf("config %+v", c)
 	}
-	if secrets[containers.SecretWorkOSClientID] != "client_1" || secrets[containers.SecretWorkOSAPIKey] != "sk_1" || secrets[containers.SecretDNSToken] != "cf_1" || secrets[containers.SecretDatabaseURL] != "postgres://u:p@db.example.test/pb" {
+	if secrets[containers.SecretWorkOSClientID] != "client_1" || secrets[containers.SecretWorkOSAPIKey] != "sk_1" || secrets[containers.SecretDatabaseURL] != "postgres://u:p@db.example.test/pb" {
 		t.Fatalf("secrets %v", secrets)
 	}
 }
 
 func TestServerSecretsMustAddUp(t *testing.T) {
 	dir := t.TempDir()
-	base := map[string]string{containers.SecretWorkOSClientID: "c", containers.SecretWorkOSAPIKey: "k", containers.SecretDNSToken: "t", containers.SecretDatabaseURL: "postgres://d"}
+	base := map[string]string{containers.SecretWorkOSClientID: "c", containers.SecretWorkOSAPIKey: "k", containers.SecretDatabaseURL: "postgres://d"}
 	c := containers.ServerConfig{}
 	with := func(extra map[string]string) map[string]string {
 		m := map[string]string{}
@@ -167,6 +166,12 @@ func TestServerSecretsMustAddUp(t *testing.T) {
 	if checkServerSecrets(dir, c, with(map[string]string{containers.SecretResendAPIKey: "re"})) == nil {
 		t.Error("email sending without --mail-from accepted")
 	}
+	if checkServerSecrets(dir, containers.ServerConfig{DNSZone: "z"}, with(nil)) == nil {
+		t.Error("a DNS zone without its token accepted")
+	}
+	if checkServerSecrets(dir, c, with(map[string]string{containers.SecretDNSToken: "t"})) == nil {
+		t.Error("a DNS token without its zone accepted")
+	}
 	delete(base, containers.SecretDatabaseURL)
 	if checkServerSecrets(dir, c, with(nil)) == nil {
 		t.Error("an install without a database accepted")
@@ -184,5 +189,38 @@ func TestServerInstallRefusesAHostRunningARelayOrEdge(t *testing.T) {
 	}
 	if err := run(context.Background(), serverInstallArgs(t, dir), io.Discard); err == nil || !strings.Contains(err.Error(), "relay or edge") {
 		t.Fatalf("install over a relay: %v", err)
+	}
+}
+
+func TestServerInstallTLSInternalNeedsNoDNSAndACertificateAuthorityOfItsOwn(t *testing.T) {
+	if err := containers.CheckHost(); err != nil {
+		t.Skip("supported installer host required")
+	}
+	dir := filepath.Join(t.TempDir(), "state")
+	args := []string{"install", "--server", "--no-service", "--state-dir", dir, "--domain", "pb.example.test", "--email", "ops@example.test", "--tls", "internal",
+		"--workos-client-id", "client_123", "--workos-api-key-file", writeInput(t, "workos", "sk_test_1"), "--database-url-file", writeInput(t, "dsn", testDatabaseURL),
+		"--server-image", "example.test/server:1", "--proxy-image", "caddy:2"}
+	if err := run(context.Background(), args, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := containers.LoadServerConfig(dir); err != nil || c.TLS != containers.TLSInternal || c.DNSZone != "" {
+		t.Fatalf("config %+v %v", c, err)
+	}
+	bad := append([]string{}, args...)
+	for i, a := range bad {
+		if a == "internal" {
+			bad[i] = "selfsigned"
+		}
+	}
+	if err := run(context.Background(), bad, io.Discard); err == nil {
+		t.Fatal("an unknown --tls accepted")
+	}
+}
+
+func TestServerSecretsAreNeverCommandLineFlags(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	err := run(context.Background(), []string{"install", "--server", "--no-service", "--state-dir", dir, "--database-url", "postgres://u:pw@db.example.test/pb"}, io.Discard)
+	if err == nil || strings.Contains(err.Error(), "pw@db") {
+		t.Fatalf("a secret as a plain flag: %v", err)
 	}
 }

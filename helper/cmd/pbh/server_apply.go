@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -32,10 +34,17 @@ const (
 	serverHTTPSTimeout   = 5 * time.Minute
 )
 
-// serverProbe is how install reaches the server through its public name; tests replace it.
-var serverProbe = func(ctx context.Context, url string) error {
-	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+// serverProbe asks https://<host>/healthz through this host's port 443, so it checks the proxy's certificate for that
+// name without depending on how the name resolves here. roots nil means the system roots. Tests replace it.
+var serverProbe = func(ctx context.Context, host string, roots *x509.CertPool) error {
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, "127.0.0.1:443")
+		}}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Timeout: 10 * time.Second, Transport: transport}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/healthz", nil)
 	if err != nil {
 		return err
 	}
@@ -72,7 +81,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return commandError("the log size setting is invalid: " + err.Error() + "; fix it and rerun pbh install")
 	}
 	if !in.existing {
-		if err := checkServerHost(*c); err != nil {
+		if err := checkServerHost(*c, c.TLS == containers.TLSACME); err != nil {
 			return err
 		}
 	}
@@ -81,9 +90,10 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return err
 	}
 	started := time.Now()
+	served := false
 	defer func() {
-		if err == nil {
-			return
+		if err == nil || served {
+			return // once ready, the post-deploy migration has run: the previous image could not read that schema
 		}
 		// A first install that never served leaves nothing; a failed upgrade puts the previous files back.
 		recovery, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -107,11 +117,12 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	if err := waitServerReady(ctx, in.dir, c.Images.Server, started, out); err != nil {
 		return err
 	}
+	served = true
 	timeout := serverHTTPSTimeout
 	if in.existing {
 		timeout = time.Minute
 	}
-	if err := waitPublicHTTPS(ctx, *c, timeout); err != nil {
+	if err := waitPublicHTTPS(ctx, in.dir, *c, timeout); err != nil {
 		return err
 	}
 	printServerDone(out, in)
@@ -133,13 +144,16 @@ func ensureServerImages(ctx context.Context, c containers.ServerConfig, out io.W
 
 // checkServerHost runs before a first install changes anything: the ports Caddy and the server bind are free, and
 // the API name resolves (Let's Encrypt reaches this host through it).
-func checkServerHost(c containers.ServerConfig) error {
+func checkServerHost(c containers.ServerConfig, public bool) error {
 	for _, address := range []string{":80", ":443", "127.0.0.1:8080"} {
 		listener, err := net.Listen("tcp", address)
 		if err != nil {
 			return commandError(fmt.Sprintf("port %s is in use on this host; the server's HTTPS proxy and API need it, stop what holds it (ss -ltnp) and rerun", strings.TrimPrefix(address, ":")))
 		}
 		listener.Close()
+	}
+	if !public {
+		return nil // a private install's names resolve where its clients are (LAN DNS, hosts files)
 	}
 	lookup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -173,21 +187,50 @@ func waitServerReady(ctx context.Context, dir, image string, since time.Time, ou
 	}
 }
 
-func waitPublicHTTPS(ctx context.Context, c containers.ServerConfig, timeout time.Duration) error {
+// waitPublicHTTPS waits until the proxy serves both names with a valid certificate. With TLSInternal it first copies
+// the proxy's CA out (clients must trust it) and checks against that CA.
+func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig, timeout time.Duration) error {
 	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	url := "https://" + c.APIHost() + "/healthz"
+	var roots *x509.CertPool
 	var last error
 	for {
-		if last = serverProbe(wait, url); last == nil {
-			return nil
+		if c.TLS == containers.TLSInternal && roots == nil {
+			if roots, last = proxyRoots(wait, dir); last != nil {
+				roots = nil
+			}
+		}
+		if last == nil {
+			if last = serverProbe(wait, c.APIHost(), roots); last == nil {
+				last = serverProbe(wait, c.DownloadHost(), roots)
+			}
+			if last == nil {
+				return nil
+			}
 		}
 		select {
 		case <-wait.Done():
-			return fmt.Errorf("%w: %w", commandError(fmt.Sprintf("the server runs, but %s is not reachable over HTTPS: check that %s points at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them), then rerun pbh install", url, c.APIHost())), last)
+			hint := fmt.Sprintf("check that %s and %s point at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them)", c.APIHost(), c.DownloadHost())
+			if c.TLS == containers.TLSInternal {
+				hint = "check pbh logs proxy"
+			}
+			return fmt.Errorf("%w: %w", commandError("the server runs, but HTTPS on "+c.APIHost()+" does not answer with a valid certificate: "+hint+", then rerun pbh install"), last)
 		case <-time.After(3 * time.Second):
 		}
 	}
+}
+
+// proxyRoots copies the proxy's CA to ProxyCAFile (readable, it is public) and returns it as a pool.
+func proxyRoots(ctx context.Context, dir string) (*x509.CertPool, error) {
+	ca, err := containers.ProxyCA(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(ca) {
+		return nil, errors.New("the proxy's CA certificate is not PEM")
+	}
+	return roots, os.WriteFile(containers.ProxyCAFile(dir), ca, 0o644)
 }
 
 func printServerDone(out io.Writer, in serverInstall) {
@@ -197,6 +240,9 @@ func printServerDone(out io.Writer, in serverInstall) {
 		return
 	}
 	fmt.Fprintf(out, "Paperboat server installed: https://%s\nSign in with %s: that account is the first operator.\nBack up the database where it runs: pbh does not manage it.\n", c.APIHost(), c.Email)
+	if c.TLS == containers.TLSInternal {
+		fmt.Fprintf(out, "Certificates come from this server's own CA: trust %s on every client (on Linux, SSL_CERT_FILE or the system store), and on edges and relays pass it as pbh install --control-ca.\n", containers.ProxyCAFile(in.dir))
+	}
 }
 
 // serverFiles is the content of every file an install replaces, to put back when it fails.
@@ -226,11 +272,14 @@ func snapshotServerFiles(dir string, secrets map[string]string) (serverFiles, er
 // restarts the previous release and waits until it serves again.
 func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFiles, out io.Writer) error {
 	if !in.existing {
-		// Its secret files stay owner-only in the state directory; a rerun replaces them.
-		if err := stopInstallation(ctx); err != nil {
-			return err
+		// Its secret files stay owner-only in the state directory; a rerun replaces them. Disabled, so a reboot does
+		// not start a service that has no configuration.
+		stop := exec.CommandContext(ctx, "systemctl", "disable", "--now", "paperboat-selfhost.service").Run()
+		remove := os.Remove(filepath.Join(in.dir, containers.ServerConfigFile))
+		if errors.Is(remove, os.ErrNotExist) {
+			remove = nil
 		}
-		return os.Remove(filepath.Join(in.dir, containers.ServerConfigFile))
+		return errors.Join(stop, remove)
 	}
 	fmt.Fprintln(out, "Upgrade failed; restoring the previous server release.")
 	var errs []error
