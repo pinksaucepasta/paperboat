@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,6 +70,34 @@ func withMessage(message string, err error) error {
 func requireContainer(ctx context.Context, component, container string) error {
 	if err := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.Id}}", container).Run(); err != nil {
 		return withMessage("the "+component+" is not running yet: claim this node in Dashboard → Network first (pbh selfhost code prints the code), then check pbh status", err)
+	}
+	return nil
+}
+
+// journalCommand is `pbh journal`: the log setup pbh install runs, for a host whose containers pbh does not start
+// (our control-plane server's rollout runs `pbh journal server`). Named a component, it prints that container's
+// Docker logging as JSON on out, and its report goes to stderr.
+func journalCommand(ctx context.Context, args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("journal", flag.ContinueOnError)
+	if done, err := parseFlags(fs, args, out); done {
+		return err
+	}
+	if fs.NArg() > 1 || fs.NArg() == 1 && !slices.Contains(containers.Components, fs.Arg(0)) {
+		return usage("use pbh journal [server|edge|relay]")
+	}
+	if os.Geteuid() != 0 {
+		return elevated(ctx, append([]string{"journal"}, args...), out)
+	}
+	report := out
+	if fs.NArg() == 1 {
+		report = os.Stderr
+	}
+	journald, err := containers.SetupJournal(ctx, report)
+	if err != nil {
+		return withMessage("the log size setting is invalid; fix it and rerun pbh journal", err)
+	}
+	if fs.NArg() == 1 {
+		return json.NewEncoder(out).Encode(containers.ContainerLogging(journald, fs.Arg(0)))
 	}
 	return nil
 }
