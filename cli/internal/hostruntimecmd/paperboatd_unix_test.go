@@ -3,6 +3,7 @@
 package hostruntimecmd
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -244,6 +245,40 @@ func TestHostPipeCarriesReady(t *testing.T) {
 	case <-finished:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the pipe read did not end at EOF")
+	}
+}
+
+// The host child's "sessions" line reaches Sessions, so paperboatd starts the sessions process for it.
+func TestHostPipeCarriesTheSessionsRequest(t *testing.T) {
+	parent, child, err := hostservice.NewChannel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parent.Close()
+	childConn, err := net.FileConn(child)
+	child.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer childConn.Close()
+	platform := &unixPlatform{stderr: io.Discard}
+	host := &unixHost{channel: parent, ready: make(chan struct{}), sessions: make(chan struct{}, 1), done: make(chan struct{})}
+	go platform.readChannel(host)
+	if _, err := childConn.Write([]byte("sessions\n")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-host.Sessions():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the sessions request was not delivered")
+	}
+	// paperboatd's answer goes back on the same pipe, cause and all.
+	if err := host.AnswerSessions(errors.New("starting the sessions process failed: no such user")); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(childConn).ReadString('\n')
+	if err != nil || line != "sessions failed starting the sessions process failed: no such user\n" {
+		t.Fatalf("the host child read %q, %v; want the failure and its cause", line, err)
 	}
 }
 

@@ -184,6 +184,7 @@ func (d *paperboatd) mayStartLocked() bool { return !d.retired && d.held == 0 &&
 // (pipe closed, then terminated after hostStopLimit) when ctx ends.
 func (d *paperboatd) superviseHost(ctx context.Context) {
 	backoff := d.backoffMin
+	var sessionsStarted time.Time
 	for ctx.Err() == nil {
 		d.mu.Lock()
 		if !d.mayStartLocked() {
@@ -212,6 +213,21 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 			// was offered one reports ready only once enrolled, so a failed enrollment is offered again.
 			ready := host.Ready()
 			warn := time.NewTimer(d.readyWarnAfter)
+			// The host child's sessions requests start at most once a second: one within a second of the last start
+			// runs when that second is over (sessionsDue), so a host child that keeps asking cannot make paperboatd
+			// start a process each time, and a quick second request is not lost.
+			var sessionsDue <-chan time.Time
+			startSessions := func() {
+				sessionsStarted, sessionsDue = d.now(), nil
+				err := d.platform.StartSessions(ctx, d.current())
+				if err != nil {
+					err = fmt.Errorf("starting the sessions process failed: %w", err)
+					fmt.Fprintln(d.stderr, "paperboatd: the sessions start the host child asked for:", err)
+				}
+				if answerErr := host.AnswerSessions(err); answerErr != nil {
+					fmt.Fprintln(d.stderr, "paperboatd: answering the host child's sessions request failed:", answerErr)
+				}
+			}
 			for waiting := true; waiting; {
 				select {
 				case <-ready:
@@ -227,6 +243,14 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 					d.mu.Unlock()
 					ready = nil
 					warn.Stop()
+				case <-host.Sessions():
+					if wait := time.Second - d.now().Sub(sessionsStarted); wait <= 0 {
+						startSessions()
+					} else if sessionsDue == nil {
+						sessionsDue = time.After(wait)
+					}
+				case <-sessionsDue:
+					startSessions()
 				case <-warn.C:
 					fmt.Fprintf(d.stderr, "paperboatd: the host child is running but has not reported ready after %s\n", d.readyWarnAfter)
 				case <-host.Done():

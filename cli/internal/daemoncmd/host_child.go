@@ -1,6 +1,7 @@
 package daemoncmd
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -22,6 +23,7 @@ import (
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimeentry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -226,8 +228,11 @@ func runHostChild(command *cobra.Command) error {
 		hostChildEndpoint.socket, hostChildEndpoint.token = "", nil
 		hostChildEndpoint.Unlock()
 	}()
-	// The host child starts its own version's sessions owner when it is missing (a crash); paperboatd starts it too.
-	hostruntime.StartSessionsOwner = func(ctx context.Context) error { return startSessionsDetached(ctx, executable) }
+	// A missing sessions owner (a crash, or paperboatd's start still coming up) is asked of paperboatd on the
+	// supervisor pipe ("sessions", contract A1): it starts it as at boot (StartSessions), so every start logs to the
+	// same place (Windows: root\logs\sessions.log; the host child cannot open root\logs).
+	sessions := &sessionsRequests{pipe: pipe}
+	hostruntime.StartSessionsOwner = sessions.request
 	// An enrollment credential comes only on stdin from paperboatd (contract A4), never in the environment or a file.
 	offered := readEnrollmentCredential(command.InOrStdin(), enrollmentReadLimit)
 	// Both parts that need an enrolled machine wait here; the one-shot credential is used once, by the first.
@@ -289,7 +294,7 @@ func runHostChild(command *cobra.Command) error {
 		components = append(components, hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
 			return runSupervisorPipe(ctx, pipe, func(ctx context.Context) error {
 				return hostChildReady(ctx, offered, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) }, enrolled)
-			})
+			}, sessions.answer)
 		}})
 	}
 	return runHostComponents(ctx, hostChildStopLimit, components)
@@ -306,12 +311,65 @@ func hostChildReady(ctx context.Context, offered hostEnrollment, listening, enro
 	return enrolled(ctx)
 }
 
+// sessionsRequests asks paperboatd to start the sessions process and waits for its answer (contract A1), so a
+// failed start reaches hostd at once with its cause. paperboatd answers every request it takes, and several waiting
+// requests may share one start, so an answer wakes every waiter. *os.File serializes the request with "ready".
+type sessionsRequests struct {
+	pipe    *os.File // nil when run by hand: there is no paperboatd to ask
+	mu      sync.Mutex
+	waiters []chan error
+}
+
+func (s *sessionsRequests) request(ctx context.Context) error {
+	if s.pipe == nil {
+		return errors.New("no Paperboat service to start the sessions process: run `pb daemon __sessions`, or start the host child through the service")
+	}
+	answer := make(chan error, 1)
+	s.mu.Lock()
+	s.waiters = append(s.waiters, answer)
+	s.mu.Unlock()
+	if _, err := io.WriteString(s.pipe, "sessions\n"); err != nil {
+		s.drop(answer)
+		return fmt.Errorf("asking the Paperboat service for the sessions process failed: %w", err)
+	}
+	select {
+	case err := <-answer:
+		return err
+	case <-ctx.Done():
+		s.drop(answer)
+		return ctx.Err()
+	}
+}
+
+// answer hands paperboatd's answer (or the pipe's end) to every request waiting for one.
+func (s *sessionsRequests) answer(err error) {
+	s.mu.Lock()
+	waiters := s.waiters
+	s.waiters = nil
+	s.mu.Unlock()
+	for _, waiter := range waiters {
+		waiter <- err
+	}
+}
+
+func (s *sessionsRequests) drop(answer chan error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, waiter := range s.waiters {
+		if waiter == answer {
+			s.waiters = append(s.waiters[:i], s.waiters[i+1:]...)
+			return
+		}
+	}
+}
+
 // errSupervisorGone ends the host child when paperboatd closed its end of the supervisor pipe.
 var errSupervisorGone = errors.New("paperboatd closed the supervisor pipe")
 
-// runSupervisorPipe writes "ready\n" once listening returns, then waits for EOF on the pipe; it returns
+// runSupervisorPipe writes "ready\n" once listening returns, then reads paperboatd's lines until EOF, handing its
+// answers to sessions requests to answer (nil: none expected) and errSupervisorGone to them at the end; it returns
 // errSupervisorGone at EOF, or ctx's error when the host child stops for another reason.
-func runSupervisorPipe(ctx context.Context, pipe io.ReadWriteCloser, listening func(context.Context) error) error {
+func runSupervisorPipe(ctx context.Context, pipe io.ReadWriteCloser, listening func(context.Context) error, answer func(error)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	closed := make(chan struct{})
@@ -333,7 +391,10 @@ func runSupervisorPipe(ctx context.Context, pipe io.ReadWriteCloser, listening f
 		_, err := io.WriteString(pipe, "ready\n")
 		readyErr <- err
 	}()
-	_, readErr := io.Copy(io.Discard, pipe)
+	readErr := readSupervisorAnswers(pipe, answer)
+	if answer != nil {
+		answer(errSupervisorGone)
+	}
 	close(closed)
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -342,6 +403,32 @@ func runSupervisorPipe(ctx context.Context, pipe io.ReadWriteCloser, listening f
 		return fmt.Errorf("reading the supervisor pipe failed: %w", readErr)
 	}
 	return errSupervisorGone
+}
+
+// readSupervisorAnswers reads paperboatd's lines (at most 1 KiB; a longer one is skipped) until the pipe ends and
+// returns the read error (io.EOF included as nil).
+func readSupervisorAnswers(pipe io.Reader, answer func(error)) error {
+	reader := bufio.NewReaderSize(pipe, 1024)
+	long := false
+	for {
+		line, err := reader.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			long = true
+			continue
+		}
+		if !long && answer != nil {
+			if result, ok := supervisor.ParseSessionsAnswer(string(line)); ok {
+				answer(result)
+			}
+		}
+		long = false
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 }
 
 // waitWorkSocketListening returns once the work socket accepts a connection.

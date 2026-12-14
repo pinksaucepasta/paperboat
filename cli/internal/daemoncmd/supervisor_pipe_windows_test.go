@@ -41,7 +41,7 @@ func TestHostChildSupervisorPipeStopsOnAnOverlappedPipe(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- runSupervisorPipe(ctx, pipe, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+		done <- runSupervisorPipe(ctx, pipe, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, nil)
 	}()
 	time.Sleep(100 * time.Millisecond) // the part is now blocked reading the pipe
 	cancel()
@@ -83,7 +83,7 @@ func TestHostChildSupervisorPipeEndsWhenPaperboatdDisconnects(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- runSupervisorPipe(t.Context(), pipe, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+		done <- runSupervisorPipe(t.Context(), pipe, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, nil)
 	}()
 	time.Sleep(100 * time.Millisecond) // the part is now blocked reading the pipe
 	if err := windows.DisconnectNamedPipe(server); err != nil {

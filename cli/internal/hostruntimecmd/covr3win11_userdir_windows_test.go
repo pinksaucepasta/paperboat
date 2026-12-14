@@ -310,13 +310,14 @@ func TestCovR3Win11RestartClosesKeepAwakeThenExits3(t *testing.T) {
 	order := &covR3win11Order{}
 	sentinel := errors.New("covr3win11 close sentinel")
 	fake := &covR3win11FakeApplier{closeErr: sentinel, order: order}
-	previous := exitProcess
+	previous, previousSSHD := exitProcess, restartSSHD
 	exitCode := -1
 	exitProcess = func(code int) {
 		exitCode = code
 		order.covR3win11Add("exit")
 	}
-	t.Cleanup(func() { exitProcess = previous })
+	restartSSHD = func(context.Context) error { order.covR3win11Add("sshd"); return nil } // never the real SCM
+	t.Cleanup(func() { exitProcess, restartSSHD = previous, previousSSHD })
 
 	p := &windowsPlatform{keepAwake: fake}
 	// No deadline of its own: only Restart's bounded Close context can give Close a deadline.
@@ -330,8 +331,8 @@ func TestCovR3Win11RestartClosesKeepAwakeThenExits3(t *testing.T) {
 	if exitCode != windowsRestartExitCode {
 		t.Fatalf("exit code = %d, want windowsRestartExitCode = %d", exitCode, windowsRestartExitCode)
 	}
-	if events := order.covR3win11Snapshot(); len(events) != 2 || events[0] != "close" || events[1] != "exit" {
-		t.Fatalf("event order = %v, want [close exit]", events)
+	if events := order.covR3win11Snapshot(); len(events) != 3 || events[0] != "sshd" || events[1] != "close" || events[2] != "exit" {
+		t.Fatalf("event order = %v, want [sshd close exit]", events)
 	}
 	if calls := fake.covR3win11CloseCalls(); calls != 1 {
 		t.Fatalf("applier Close ran %d times, want 1", calls)

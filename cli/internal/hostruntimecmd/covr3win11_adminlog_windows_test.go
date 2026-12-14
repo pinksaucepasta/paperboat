@@ -79,9 +79,10 @@ func TestCovR3Win11ListenAdminJoinsReadyError(t *testing.T) {
 	}
 }
 
-// started hands the installer's one-shot enrollment to the first caller only: the file is consumed, a second
-// call gets nothing, and a malformed file is removed, logged as unusable and handed over as nothing.
-func TestCovR3Win11StartedHandsEnrollmentOnce(t *testing.T) {
+// started hands the installer's enrollment to every host child until one confirms it: the file stays after a
+// handover, enrollmentConfirmed removes it and later calls get nothing; a malformed file is removed, logged as
+// unusable and handed over as nothing.
+func TestCovR3Win11StartedHandsEnrollmentUntilConfirmed(t *testing.T) {
 	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
 	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
 		t.Fatal(err)
@@ -99,11 +100,15 @@ func TestCovR3Win11StartedHandsEnrollmentOnce(t *testing.T) {
 	if got := p.started(t.Context(), install); string(got) != string(valid) {
 		t.Fatalf("started() = %q, want the enrollment bytes %q", got, valid)
 	}
+	if got := p.started(t.Context(), install); string(got) != string(valid) {
+		t.Fatalf("started() before a confirmation = %q, want the enrollment bytes again", got)
+	}
+	p.enrollmentConfirmed()
 	if _, err := os.Lstat(enrollmentFile); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("enrollment file after the handover: err = %v, want it gone (offered once)", err)
+		t.Fatalf("enrollment file after the confirmation: err = %v, want it gone", err)
 	}
 	if got := p.started(t.Context(), install); got != nil {
-		t.Fatalf("second started() = %q, want nil", got)
+		t.Fatalf("started() after the confirmation = %q, want nil", got)
 	}
 	if log.Len() != 0 {
 		t.Fatalf("log after clean handovers = %q, want empty", log.String())
