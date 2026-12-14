@@ -52,6 +52,9 @@ func (c *Config) loadGeneratedSecrets() error {
 	}
 	def := Default()
 	cert := &c.Certificates
+	if err := checkMasterKeySwitch(dir, *cert); err != nil {
+		return err
+	}
 	for _, s := range []generatedSecret{
 		{"session_keys", slices.Equal(c.Secrets.SessionKeys, def.Secrets.SessionKeys), randomKey,
 			func(v string) { c.Secrets.SessionKeys = splitCSV(strings.ReplaceAll(v, "\n", ",")) }},
@@ -71,7 +74,7 @@ func (c *Config) loadGeneratedSecrets() error {
 		{"acme_account_key", cert.Enabled && cert.AccountKeyReference == "", acmeAccountKey,
 			func(v string) { cert.AccountKeyReference = c.certificateReference("state:acme_account_key", v) }},
 		{"certificate_master_key", cert.Enabled && cert.MasterKeyReference == "", randomKey,
-			func(v string) { cert.MasterKeyReference = c.certificateReference("state:certificate_master_key", v) }},
+			func(v string) { cert.MasterKeyReference = c.certificateReference(generatedMasterKey, v) }},
 		{"certificate_owner_id", cert.Enabled && cert.OwnerID == "", randomKey,
 			func(v string) { cert.OwnerID = v }},
 	} {
@@ -86,6 +89,26 @@ func (c *Config) loadGeneratedSecrets() error {
 	}
 	// A key another process just linked may not be durable yet; sealed data must never depend on a lost entry.
 	return syncDir(dir)
+}
+
+// generatedMasterKey is the state-directory master key's reference; certificates sealed with it record this name.
+const generatedMasterKey = "state:certificate_master_key"
+
+// checkMasterKeySwitch refuses an explicit master key reference once the state directory holds a generated master
+// key: certificates already stored were sealed with the generated key and would become unreadable.
+func checkMasterKeySwitch(dir string, cert Certificates) error {
+	if !cert.Enabled || cert.MasterKeyReference == "" || cert.MasterKeyReference == generatedMasterKey {
+		return nil
+	}
+	path := filepath.Join(dir, "certificate_master_key")
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("check %s: %w", path, err)
+	}
+	return fmt.Errorf("PAPERBOAT_CERTIFICATES_MASTER_KEY_REFERENCE names %q, but %s holds the generated master key "+
+		"that sealed the stored certificates, which would become unreadable: unset PAPERBOAT_CERTIFICATES_MASTER_KEY_REFERENCE "+
+		"to keep the generated key, or remove %s only after deleting every stored certificate", cert.MasterKeyReference, path, path)
 }
 
 // deriveCertificates fills what an operator need not give for managed certificates: Let's Encrypt production,
