@@ -299,3 +299,7 @@ func TestSamplerIntervalIsReadWhenTheReporterIsBuilt(t *testing.T) {
 	time.Sleep(10 * time.Millisecond) // the sampler goroutine has started
 	samplerInterval = old
 }
+
+func newReporter(dsn, release string, transport sentry.Transport) *Reporter {
+	return newSignalReporter(dsn, release, transport, false, false, 0)
+}
