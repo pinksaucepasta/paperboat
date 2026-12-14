@@ -23,6 +23,8 @@ func CheckRouteDomains(preview, tunnel, runtime string) error {
 }
 
 func domainsOverlap(a, b string) bool {
+	// The server and edge accept lowercase names without a trailing dot only; compare the way they will read them.
+	a, b = strings.TrimSuffix(strings.ToLower(a), "."), strings.TrimSuffix(strings.ToLower(b), ".")
 	return a != "" && b != "" && (a == b || strings.HasSuffix(a, "."+b) || strings.HasSuffix(b, "."+a))
 }
 

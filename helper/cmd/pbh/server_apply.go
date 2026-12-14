@@ -25,6 +25,7 @@ type serverInstall struct {
 	existing bool
 	secrets  map[string]string
 	sentry   sentryChange
+	envFile  envFileChange
 }
 
 // Install waits this long for the service to report the new server ready (a first migration, image start), and
@@ -34,8 +35,8 @@ const (
 	serverHTTPSTimeout    = 5 * time.Minute
 	serverPullTimeout     = 5 * time.Minute // per image
 	serverRollbackTimeout = 3 * time.Minute
-	// installReleaseTimeout bounds the `pbh install` an update runs; it covers the step timeouts above, which add up to 28.5 min.
-	installReleaseTimeout = 30 * time.Minute
+	// installReleaseTimeout bounds the `pbh install` an update runs; it covers the step timeouts above, which TestInstallReleaseBudgetCoversTheStepsItBounds sums (28.5 min here; CI reported 31m5s with one more step).
+	installReleaseTimeout = 35 * time.Minute
 )
 
 // setupJournal is replaced by tests (it writes host journald settings).
@@ -84,6 +85,9 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		if err := in.sentry.apply(in.dir); err != nil {
 			return err
 		}
+		if err := in.envFile.apply(in.dir); err != nil {
+			return err
+		}
 		return containers.SaveServerConfig(in.dir, *c)
 	}
 	if err := ensureServerImages(ctx, *c, out); err != nil {
@@ -117,6 +121,9 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return err
 	}
 	if err := in.sentry.apply(in.dir); err != nil {
+		return err
+	}
+	if err := in.envFile.apply(in.dir); err != nil {
 		return err
 	}
 	if err := containers.SaveServerConfig(in.dir, *c); err != nil {
@@ -267,7 +274,7 @@ func printServerDone(out io.Writer, in serverInstall) {
 type serverFiles map[string][]byte // nil value: the file did not exist
 
 func snapshotServerFiles(dir string, secrets map[string]string) (serverFiles, error) {
-	paths := []string{filepath.Join(dir, containers.ServerConfigFile)}
+	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir)}
 	for name := range secrets {
 		paths = append(paths, filepath.Join(containers.ServerSecretsDir(dir), name))
 	}
@@ -293,11 +300,14 @@ func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFi
 		// Its secret files stay owner-only in the state directory; a rerun replaces them. Disabled, so a reboot does
 		// not start a service that has no configuration.
 		_, stop := systemctlCommand(ctx, "systemctl", "disable", "--now", "paperboat-selfhost.service")
-		remove := os.Remove(filepath.Join(in.dir, containers.ServerConfigFile))
-		if errors.Is(remove, os.ErrNotExist) {
-			remove = nil
+		// The env file goes too: a rerun without --env-file must not reuse a setting that kept the server from serving.
+		var removed []error
+		for _, name := range []string{filepath.Join(in.dir, containers.ServerConfigFile), containers.ServerEnvFile(in.dir)} {
+			if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+				removed = append(removed, err)
+			}
 		}
-		return errors.Join(stop, remove)
+		return errors.Join(append(removed, stop)...)
 	}
 	fmt.Fprintln(out, "Upgrade failed; restoring the previous server release.")
 	var errs []error

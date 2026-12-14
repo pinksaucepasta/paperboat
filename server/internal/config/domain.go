@@ -9,13 +9,14 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-// applyDomain derives the server's public names from its one input, the preview and tunnel domain, the way
-// Pangolin's installer asks only for a base domain and defaults the dashboard to pangolin.<base>
-// (install/main.go): previews and tunnels are <name>.<domain>, the API api.<domain>. Every other name hangs off
-// the API host's parent (the infrastructure domain; the preview domain itself unless the API moves): app.<infra>
-// the console (its parent, when that is not the preview domain, the marketing site), runtime.<infra> host runtimes,
-// local.<infra> local-access names (resolved only on clients, like Tailscale's ts.net and NetBird's DNS domain),
-// challenges.<infra> the ACME DNS-01 zone. Those labels are reserved tunnel names (defaultReservedSubdomains). A
+// applyDomain derives the server's public names from its one input, the base domain D, the way Pangolin's installer
+// asks only for a base domain and defaults the dashboard to pangolin.<base> (install/main.go): previews and tunnels
+// are <name>.preview.D (one domain for both: separate tunnel certificates are not supported yet), the API api.D.
+// Every other name hangs off the API host's parent (the infrastructure domain, D unless the API moves): app.<infra>
+// the console, runtime.<infra> host runtimes. D itself is the operator's own site and is never derived into a
+// marketing site (Mail.SiteURL, allowed origins): production sets those explicitly. local.<infra> holds
+// local-access names (resolved only on clients, like Tailscale's ts.net and NetBird's DNS domain) and
+// challenges.<infra> is the ACME DNS-01 zone; those labels are reserved tunnel names (defaultReservedSubdomains). A
 // field changed from its default (by the environment or a config file) keeps its value, so a deployment overrides
 // only what differs.
 func (c *Config) applyDomain() {
@@ -29,7 +30,7 @@ func (c *Config) applyDomain() {
 			*target = derived
 		}
 	}
-	set(&c.Preview.BaseDomain, def.Preview.BaseDomain, d)
+	set(&c.Preview.BaseDomain, def.Preview.BaseDomain, "preview."+d)
 	set(&c.Tunnel.BaseDomain, def.Tunnel.BaseDomain, c.Preview.BaseDomain)
 	set(&c.HTTP.PublicBaseURL, def.HTTP.PublicBaseURL, "https://api."+d)
 	infra := d
@@ -40,10 +41,7 @@ func (c *Config) applyDomain() {
 	}
 	set(&c.HTTP.BrowserLoginOrigin, def.HTTP.BrowserLoginOrigin, "https://app."+infra)
 	console := c.HTTP.BrowserLoginOrigin
-	site := parentOrigin(console)
-	if u, err := url.Parse(site); err != nil || u.Hostname() == c.Preview.BaseDomain || site == console {
-		site = "" // no marketing site of its own: mail links the console
-	}
+	site := c.Mail.SiteURL // only ever explicit (PAPERBOAT_MAIL_SITE_URL)
 	if slices.Equal(c.HTTP.AllowedOrigins, def.HTTP.AllowedOrigins) {
 		c.HTTP.AllowedOrigins = c.HTTP.TrustedBrowserOrigins()
 		if site != "" && !slices.Contains(c.HTTP.AllowedOrigins, site) {
@@ -53,7 +51,6 @@ func (c *Config) applyDomain() {
 	set(&c.CLIAuth.VerificationURL, def.CLIAuth.VerificationURL, console+"/cli/authorize")
 	set(&c.CLIAuth.MachinesURL, def.CLIAuth.MachinesURL, console+"/machines")
 	set(&c.Mail.ConsoleOrigin, def.Mail.ConsoleOrigin, console)
-	set(&c.Mail.SiteURL, def.Mail.SiteURL, site)
 	mailDomain := infra
 	if u, err := url.Parse(site); err == nil && u.Hostname() != "" {
 		mailDomain = u.Hostname()
@@ -66,23 +63,6 @@ func (c *Config) applyDomain() {
 		set(&c.TestFixtures.Domain, def.TestFixtures.Domain, "smoke."+infra)
 		set(&c.TestFixtures.ZoneID, def.TestFixtures.ZoneID, c.Certificates.DNSZoneID)
 	}
-}
-
-// parentOrigin is the origin one label up from a console origin (https://app.example.com -> https://example.com): the
-// marketing site. A host whose parent is a public suffix (example.co.uk, x.vercel.app) is its own parent.
-func parentOrigin(origin string) string {
-	u, err := url.Parse(origin)
-	if err != nil {
-		return origin
-	}
-	if parent := parentDomain(u.Hostname()); parent != "" {
-		port := u.Port()
-		u.Host = parent
-		if port != "" {
-			u.Host = net.JoinHostPort(parent, port)
-		}
-	}
-	return u.String()
 }
 
 // parentDomain is host without its first label, or "" when that remainder is a public suffix (co.uk, vercel.app) or

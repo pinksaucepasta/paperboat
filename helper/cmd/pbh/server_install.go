@@ -89,6 +89,7 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 		fs.String(s.flag+"-file", "", "file holding the "+s.label)
 	}
 	addSentryFlags(fs)
+	addEnvFileFlags(fs)
 	dir := fs.String("state-dir", defaultState, "protected installation directory")
 	noService := fs.Bool("no-service", false, "write the configuration without starting anything (isolated testing)")
 	images := containers.ServerImages{}
@@ -130,6 +131,10 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	envFile, err := envFileFromFlags(fs)
+	if err != nil {
+		return err
+	}
 	previous, existing, err := existingServerConfig(*dir, fs)
 	if err != nil {
 		return err
@@ -140,7 +145,7 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 	}
-	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, secrets: secrets, sentry: sentry}, *noService, out)
+	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, secrets: secrets, sentry: sentry, envFile: envFile}, *noService, out)
 }
 
 // serverSecretsFromFlags reads every secret given as --NAME-file (--NAME for the one that is no secret; both is refused).

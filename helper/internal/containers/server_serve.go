@@ -322,6 +322,10 @@ func serverArgs(dir string, c ServerConfig, owner string, journald, migrate bool
 		args = append(args, "--mount", bindMount(dsn, true))
 	}
 	args = append(args, "--mount", mountBind(ReleasesRoot, releasesInContainer, true))
+	// The operator's file first, then pbh's own settings: a later --env wins, so a flag beats the file.
+	if fileExists(ServerEnvFile(dir)) {
+		args = append(args, "--env-file", ServerEnvFile(dir))
+	}
 	for _, e := range serverEnvironment(dir, c) {
 		args = append(args, "--env", e)
 	}

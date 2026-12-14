@@ -78,6 +78,9 @@ const (
 )
 
 // ServerSecretsDir holds the owner-only secret files; the server reads them by path (*_FILE), never from env values.
+// ServerEnvFile holds the operator's extra, non-secret server settings (pbh install --env-file), owner-only.
+func ServerEnvFile(dir string) string { return filepath.Join(dir, "server", "env") }
+
 func ServerSecretsDir(dir string) string { return filepath.Join(dir, "server", "secrets") }
 
 // serverDataDir is the server's own writable state (the keys it generates on first start).
