@@ -31,6 +31,7 @@ func TestServerEnvFileIsNormalizedAndRefusesWhatPbhMustNeverPass(t *testing.T) {
 		"lowercase":         "paperboat_domain=x",
 		"duplicate":         "PAPERBOAT_DOMAIN=a\nPAPERBOAT_DOMAIN=b",
 		"control character": "PAPERBOAT_DOMAIN=a\x00b",
+		"escape character":  "PAPERBOAT_MAIL_SITE_URL=a\x1bb",
 	} {
 		if _, err := parseServerEnvFile(text); err == nil {
 			t.Errorf("%s accepted", name)

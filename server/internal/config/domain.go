@@ -14,9 +14,9 @@ import (
 // are <name>.preview.D (one domain for both: separate tunnel certificates are not supported yet), the API api.D.
 // Every other name hangs off the API host's parent (the infrastructure domain, D unless the API moves): app.<infra>
 // the console, runtime.<infra> host runtimes. D itself is the operator's own site and is never derived into a
-// marketing site (Mail.SiteURL, allowed origins): production sets those explicitly.
-// local.<infra> local-access names (resolved only on clients, like Tailscale's ts.net and NetBird's DNS domain),
-// challenges.<infra> the ACME DNS-01 zone. Those labels are reserved tunnel names (defaultReservedSubdomains). A
+// marketing site (Mail.SiteURL, allowed origins): production sets those explicitly. local.<infra> holds
+// local-access names (resolved only on clients, like Tailscale's ts.net and NetBird's DNS domain) and
+// challenges.<infra> is the ACME DNS-01 zone; those labels are reserved tunnel names (defaultReservedSubdomains). A
 // field changed from its default (by the environment or a config file) keeps its value, so a deployment overrides
 // only what differs.
 func (c *Config) applyDomain() {

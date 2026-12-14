@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/shared/serverenv"
@@ -68,7 +69,7 @@ func parseServerEnvFile(text string) ([]byte, error) {
 		if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
 			value = value[1 : len(value)-1]
 		}
-		if strings.ContainsAny(value, "\x00\r") {
+		if strings.IndexFunc(value, func(r rune) bool { return unicode.IsControl(r) && r != '\t' }) >= 0 {
 			return nil, fmt.Errorf("line %d: the value of %s has a control character", i+1, key)
 		}
 		values[key] = value

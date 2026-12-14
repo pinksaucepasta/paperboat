@@ -98,6 +98,19 @@ func TestServerFirstInstallThatDoesNotServeLeavesNothingAndDisablesTheService(t 
 	}
 }
 
+func TestServerFirstInstallThatDoesNotServeRemovesItsEnvFile(t *testing.T) {
+	h := newServerHarness(t)
+	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, DNSZoneID: "zone123", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test",
+		Images: containers.ServerImages{Server: "example.test/server:bad", Proxy: "caddy:2"}}
+	in := serverInstall{dir: h.dir, config: c, secrets: installSecrets("sk_1"), envFile: envFileChange{content: []byte("PAPERBOAT_MAIL_SITE_URL=https://site.example.test\n")}}
+	if err := applyServerInstall(t.Context(), in, false, io.Discard); err == nil {
+		t.Fatal("a server that reports failed was installed")
+	}
+	if _, err := os.Stat(containers.ServerEnvFile(h.dir)); !os.IsNotExist(err) {
+		t.Fatalf("a failed first install left its env file for the next run: %v", err)
+	}
+}
+
 func TestServerUpgradeThatDoesNotServeRestoresThePreviousRelease(t *testing.T) {
 	h := newServerHarness(t)
 	if err := h.install(t.Context(), "example.test/server:1", false, containers.ServerConfig{}, installSecrets("sk_old")); err != nil {

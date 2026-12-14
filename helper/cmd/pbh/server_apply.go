@@ -300,11 +300,14 @@ func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFi
 		// Its secret files stay owner-only in the state directory; a rerun replaces them. Disabled, so a reboot does
 		// not start a service that has no configuration.
 		_, stop := systemctlCommand(ctx, "systemctl", "disable", "--now", "paperboat-selfhost.service")
-		remove := os.Remove(filepath.Join(in.dir, containers.ServerConfigFile))
-		if errors.Is(remove, os.ErrNotExist) {
-			remove = nil
+		// The env file goes too: a rerun without --env-file must not reuse a setting that kept the server from serving.
+		var removed []error
+		for _, name := range []string{filepath.Join(in.dir, containers.ServerConfigFile), containers.ServerEnvFile(in.dir)} {
+			if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+				removed = append(removed, err)
+			}
 		}
-		return errors.Join(stop, remove)
+		return errors.Join(append(removed, stop)...)
 	}
 	fmt.Fprintln(out, "Upgrade failed; restoring the previous server release.")
 	var errs []error

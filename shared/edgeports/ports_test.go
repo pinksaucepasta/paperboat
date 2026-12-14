@@ -58,8 +58,11 @@ func TestCheckRouteDomains(t *testing.T) {
 		{"", "", "", true}, // nothing configured
 		{"d.example.test", "d.example.test", "runtime.d.example.test", false}, // the server's single-domain derivation
 		{"d.example.test", "d.example.test", "d.example.test", false},
-		{"d.example.test", "d.example.test", "example.test", false},     // runtime above
-		{"a.example.test", "x.a.example.test", "r.example.test", false}, // tunnel inside preview
+		{"d.example.test", "d.example.test", "example.test", false},             // runtime above
+		{"a.example.test", "x.a.example.test", "r.example.test", false},         // tunnel inside preview
+		{"D.example.test", "D.example.test", "runtime.d.example.test", false},   // case does not hide an overlap
+		{"d.example.test.", "d.example.test.", "runtime.d.example.test", false}, // nor a trailing dot
+		{"xexample.test", "xexample.test", "example.test", true},                // a suffix of the text is not a parent domain
 	} {
 		err := CheckRouteDomains(tc.preview, tc.tunnel, tc.runtime)
 		if (err == nil) != tc.ok {

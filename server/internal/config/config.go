@@ -447,7 +447,7 @@ func defaultReservedSubdomains() []string {
 		"login", "signin", "auth", "oauth", "sso", "verify", "secure", "account", "billing", "payment", "paperboat",
 		"security", "abuse", "postmaster", "hostmaster", "dns", "vpn", "portal", "signup", "password", "webmail", "autodiscover",
 		"domains", "staging", "dev", "test", "demo", "beta", "root", "ssh", "git", "download", "downloads", "install", "update", "updates",
-		// names domain.go derives under the infrastructure domain, which is the preview domain on a one-domain install
+		// names domain.go derives under the infrastructure domain
 		"get", "runtime", "local", "challenges", "smoke",
 	}
 }
