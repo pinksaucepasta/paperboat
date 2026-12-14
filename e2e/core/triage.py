@@ -187,6 +187,8 @@ def classify(text, verdict='', step=''):
         return 'infra', 'runner stopped answering during a claim'
     if re.search(r'no free machine|no usable [^\n]{0,40}runner', low):
         return 'infra', 'no free runner to claim'
+    if 'this needs an administrator' in low:  # the product refused an unprivileged call correctly: the caller must elevate
+        return 'harness', "'This needs an administrator' (pb was run without sudo/elevation)"
     if 'unknown service operation' in low:
         return 'product', "'unknown service operation'"
     if re.search(r'offline[^\n]{0,60}(only after|must show within)', low):

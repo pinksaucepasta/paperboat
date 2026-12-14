@@ -62,7 +62,7 @@ class NormaliseAndClassify(unittest.TestCase):
 
     def test_class_guesses_for_the_stacked_runs_real_lines(self):
         cases = [
-            (admin_line(REF_A, 'machine-linuxpool-37-d8f8', 'az-box-c894fd829cd'), 'FAIL', 'cleanup', 'product'),
+            (admin_line(REF_A, 'machine-linuxpool-37-d8f8', 'az-box-c894fd829cd'), 'FAIL', 'cleanup', 'harness'),
             ('pb: cause: unknown service operation "browser-domain"', 'FAIL', '', 'product'),
             ('e2e.core.verdict.CheckFailed: pb daemon start exited 1: '
              f'Support reference: {REF_A}.', 'FAIL', 'pb daemon start', 'product'),
@@ -160,7 +160,7 @@ class SyntheticRun(unittest.TestCase):
         self.assertNotIn('G-03', json.dumps(document))
         top = document['signatures'][0]
         self.assertEqual(len(top['cells']), 2, 'most cells first: the administrator signature groups two rows')
-        self.assertEqual(top['class_guess'], 'product')
+        self.assertEqual(top['class_guess'], 'harness')
         self.assertIn('This needs an administrator', top['normalised'])
         self.assertEqual(sorted(cell['label'] for cell in top['cells']),
                          ['G-01 linux #1', 'G-02 windows #1'])
