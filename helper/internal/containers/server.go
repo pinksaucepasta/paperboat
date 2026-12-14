@@ -45,12 +45,14 @@ type ServerImages struct {
 
 // ServerConfig is what the owner chose at install. Secrets never appear here: they are files in ServerSecretsDir.
 type ServerConfig struct {
-	Domain      string `json:"domain"`
-	Email       string `json:"email"`
-	TLS         string `json:"tls,omitempty"`          // TLSACME (default) or TLSInternal
-	DNSProvider string `json:"dns_provider,omitempty"` // with DNSZone: the zone edge wildcard certificates use
-	DNSZone     string `json:"dns_zone,omitempty"`
-	MailFrom    string `json:"mail_from,omitempty"`
+	Domain string `json:"domain"`
+	Email  string `json:"email"`
+	TLS    string `json:"tls,omitempty"` // TLSACME (default) or TLSInternal
+	// The Cloudflare zones the server issues its certificates in with DNS-01 (the server requires managed certificates
+	// in production). PublicDNSZoneID (previews and tunnels) defaults to DNSZoneID. The API token is a secret file.
+	DNSZoneID       string `json:"dns_zone_id"`
+	PublicDNSZoneID string `json:"public_dns_zone_id,omitempty"`
+	MailFrom        string `json:"mail_from,omitempty"`
 	// The S3-compatible object store support diagnostics are uploaded to (the server requires all three in production,
 	// and refuses an endpoint that is not an https origin). Its keys are secrets.
 	DiagnosticsEndpoint string       `json:"diagnostics_endpoint"`
@@ -137,8 +139,8 @@ func (c ServerConfig) Validate() error {
 	if c.TLS != TLSACME && c.TLS != TLSInternal {
 		return errors.New("--tls must be acme or internal")
 	}
-	if c.DNSZone != "" && (c.DNSProvider != "cloudflare" || !dnsZonePattern.MatchString(c.DNSZone)) {
-		return errors.New("the DNS provider must be cloudflare and the zone ID one word")
+	if !dnsZonePattern.MatchString(c.DNSZoneID) || (c.PublicDNSZoneID != "" && !dnsZonePattern.MatchString(c.PublicDNSZoneID)) {
+		return errors.New("the server needs the Cloudflare zone ID its certificates are issued in: give --dns-zone-id (one word) and --dns-token-file")
 	}
 	if !bucketPattern.MatchString(c.DiagnosticsBucket) || !regionPattern.MatchString(c.DiagnosticsRegion) {
 		return errors.New("the server needs an S3-compatible object store for support diagnostics: give --diagnostics-bucket (3-63 lowercase letters, digits, dots, hyphens), --diagnostics-region and the two key files")
@@ -282,9 +284,9 @@ func serverEnvironment(dir string, c ServerConfig) []string {
 	}
 	// Path-style addressing works with AWS S3 and with self-hosted stores (MinIO, R2), which have no bucket host names.
 	env = append(env, "PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT="+c.DiagnosticsEndpoint, "PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true")
-	if c.DNSZone != "" {
-		env = append(env, "PAPERBOAT_CERTIFICATES_DNS_PROVIDER="+c.DNSProvider, "PAPERBOAT_CERTIFICATES_DNS_ZONE_ID="+c.DNSZone,
-			"PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE="+secret(SecretDNSToken))
+	env = append(env, "PAPERBOAT_CERTIFICATES_DNS_ZONE_ID="+c.DNSZoneID, "PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE="+secret(SecretDNSToken))
+	if c.PublicDNSZoneID != "" {
+		env = append(env, "PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID="+c.PublicDNSZoneID)
 	}
 	if hasServerSecret(dir, SecretStripeAPIKey) {
 		env = append(env, "PAPERBOAT_STRIPE_API_KEY_FILE="+secret(SecretStripeAPIKey), "PAPERBOAT_STRIPE_WEBHOOK_SECRET_FILE="+secret(SecretStripeWebhook))

@@ -105,7 +105,7 @@ Moving production onto it replaces `rollout-server.py` for the server host and h
 
 1. Put the WorkOS API key, the database URL and the S3 keys into files on the server host (owner-only).
 2. `pbh install --server` with the production domain, email, WorkOS client ID, `--database-url-file`, the
-   `--diagnostics-*` flags and, as today, the Stripe, Resend and DNS-01 files.
+   `--diagnostics-*` flags `--dns-zone-id`, `--dns-token-file` and, as today, the Stripe and Resend files.
 3. Stop the old compose stack only after the new service reports ready on a second port or host; point `api.` and
    `get.` at it; `pbh update` takes over later upgrades.
 

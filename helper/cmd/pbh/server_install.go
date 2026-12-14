@@ -31,7 +31,7 @@ type serverSecretInput struct {
 var serverSecretInputs = []serverSecretInput{
 	{"workos-client-id", containers.SecretWorkOSClientID, "WorkOS client ID", true, true},
 	{"workos-api-key", containers.SecretWorkOSAPIKey, "WorkOS API key", true, false},
-	{"dns-token", containers.SecretDNSToken, "Cloudflare API token with Zone DNS edit on --dns-zone", false, false},
+	{"dns-token", containers.SecretDNSToken, "Cloudflare API token with Zone DNS edit on the zones", true, false},
 	{"database-url", containers.SecretDatabaseURL, "PostgreSQL URL of the server's database", true, false},
 	{"diagnostics-access-key", containers.SecretDiagAccessKey, "object store access key for support diagnostics", true, false},
 	{"diagnostics-secret-key", containers.SecretDiagSecretKey, "object store secret key for support diagnostics", true, false},
@@ -46,8 +46,8 @@ var serverSettings = []struct{ flag, help string }{
 	{"domain", "base domain; the API answers on api.<domain>, which must resolve to this host"},
 	{"email", "email for Let's Encrypt and the first operator account"},
 	{"tls", "acme: Let's Encrypt certificates (api.<domain> and get.<domain> must resolve here, ports 80 and 443 open to the internet); internal: the proxy's own CA, for private or LAN installs (default acme)"},
-	{"dns-provider", "DNS provider of --dns-zone (cloudflare)"},
-	{"dns-zone", "DNS zone ID the server issues edge wildcard certificates in with DNS-01 (with --dns-token-file)"},
+	{"dns-zone-id", "Cloudflare zone ID the server issues its certificates in with DNS-01 (required, with --dns-token-file)"},
+	{"public-dns-zone-id", "Cloudflare zone ID of the preview and tunnel names, when it is not the --dns-zone-id zone"},
 	{"diagnostics-bucket", "bucket for support diagnostics in an S3-compatible object store (required; with --diagnostics-access-key-file and --diagnostics-secret-key-file)"},
 	{"diagnostics-region", "region of that bucket (default us-east-1)"},
 	{"diagnostics-endpoint", "https origin of that store (required, no path), such as https://s3.example.com or https://minio.internal:9000"},
@@ -81,7 +81,6 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 	for _, s := range serverSettings {
 		fs.String(s.flag, "", s.help)
 	}
-	fs.Lookup("dns-provider").DefValue = "cloudflare"
 	for _, s := range serverSecretInputs {
 		// A secret never goes on the command line (ps, and sudo's log of the elevated re-run); only its file does.
 		if s.visible {
@@ -196,7 +195,7 @@ func existingServerConfig(dir string, fs *flag.FlagSet) (containers.ServerConfig
 func serverConfigFromFlags(fs *flag.FlagSet, c containers.ServerConfig, existing bool, images containers.ServerImages) containers.ServerConfig {
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	for name, target := range map[string]*string{"domain": &c.Domain, "email": &c.Email, "tls": &c.TLS, "dns-zone": &c.DNSZone, "mail-from": &c.MailFrom, "diagnostics-bucket": &c.DiagnosticsBucket, "diagnostics-region": &c.DiagnosticsRegion, "diagnostics-endpoint": &c.DiagnosticsEndpoint, "dns-provider": &c.DNSProvider} {
+	for name, target := range map[string]*string{"domain": &c.Domain, "email": &c.Email, "tls": &c.TLS, "dns-zone-id": &c.DNSZoneID, "public-dns-zone-id": &c.PublicDNSZoneID, "mail-from": &c.MailFrom, "diagnostics-bucket": &c.DiagnosticsBucket, "diagnostics-region": &c.DiagnosticsRegion, "diagnostics-endpoint": &c.DiagnosticsEndpoint} {
 		if given[name] || !existing {
 			*target = strings.TrimSpace(fs.Lookup(name).Value.String())
 		}
@@ -207,9 +206,6 @@ func serverConfigFromFlags(fs *flag.FlagSet, c containers.ServerConfig, existing
 	}
 	if c.DiagnosticsRegion == "" {
 		c.DiagnosticsRegion = "us-east-1"
-	}
-	if c.DNSProvider == "" && c.DNSZone != "" {
-		c.DNSProvider = "cloudflare"
 	}
 	c.Images = images
 	return c
@@ -236,7 +232,8 @@ func promptServerInputs(dir string, c *containers.ServerConfig, secrets map[stri
 		target      *string
 	}{{"domain", "Base domain (the server answers on api.<domain>)", &c.Domain}, {"email", "Email for certificates and the first operator", &c.Email},
 		{"diagnostics-bucket", "Object store bucket for support diagnostics", &c.DiagnosticsBucket},
-		{"diagnostics-endpoint", "Object store https endpoint, such as https://s3.example.com", &c.DiagnosticsEndpoint}} {
+		{"diagnostics-endpoint", "Object store https endpoint, such as https://s3.example.com", &c.DiagnosticsEndpoint},
+		{"dns-zone-id", "Cloudflare zone ID for the server's certificates", &c.DNSZoneID}} {
 		if *field.target == "" && terminal {
 			*field.target = ask(field.label, false)
 		}
@@ -280,9 +277,6 @@ func checkServerSecrets(dir string, c containers.ServerConfig, secrets map[strin
 		if s.prompt && !have(s.file) {
 			return usage("missing --" + s.flag + "-file")
 		}
-	}
-	if (c.DNSZone != "") != have(containers.SecretDNSToken) {
-		return usage("edge wildcard certificates need both --dns-zone and --dns-token-file (or neither)")
 	}
 	if have(containers.SecretStripeAPIKey) != have(containers.SecretStripeWebhook) {
 		return usage("Stripe billing needs both --stripe-api-key-file and --stripe-webhook-secret-file")
