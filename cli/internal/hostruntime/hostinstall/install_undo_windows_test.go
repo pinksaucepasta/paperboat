@@ -474,3 +474,55 @@ func TestWindowsInstallRefusesAForeignPaperboatServiceBeforeChangingAnything(t *
 		t.Fatalf("the foreign service changed: %+v -> %+v (%v)", before, after, err)
 	}
 }
+
+// win-diff-1 W7 (review): the undo of a failed reinstall started PaperboatSshd (keepSSHDForUndo) before pb.exe was
+// restored, so it ran the failed new image, which the restore then renamed aside. PaperboatSshd runs the installed
+// pb.exe here (the previous image, a copy of this test binary); after the undo it runs that path again.
+func TestWindowsReinstallUndoStartsPaperboatSshdOnTheRestoredImage(t *testing.T) {
+	manager, _ := sandboxInstall(t)
+	_, previousImage, _ := installPreviousPaperboat(t, manager)
+	binary := WindowsBinaryPath()
+	sshd := createTestService(t, manager, sshdServiceName, binary)
+	if err := startWindowsService(context.Background(), manager, sshdServiceName); err != nil {
+		t.Fatal(err)
+	}
+	waitServiceState(t, sshd, svc.Running)
+	notReady := errors.New("paperboatd did not answer")
+	readyCalls := 0
+	waitPaperboatReady = func(context.Context, time.Duration) error {
+		if readyCalls++; readyCalls == 1 {
+			return notReady
+		}
+		return nil
+	}
+	if err := InstallService(context.Background(), sandboxRequest()); !errors.Is(err, notReady) {
+		t.Fatalf("InstallService = %v; want the readiness failure", err)
+	}
+	if got, err := os.ReadFile(binary); err != nil || !bytes.Equal(got, previousImage) {
+		t.Fatalf("pb.exe is not the previous image after the undo (%v)", err)
+	}
+	waitServiceState(t, sshd, svc.Running)
+	if image := serviceImage(t, sshd); !strings.EqualFold(image, binary) {
+		t.Fatalf("PaperboatSshd runs %s after the undo; want %s", image, binary)
+	}
+}
+
+// serviceImage is the executable path of the service's running process.
+func serviceImage(t *testing.T, service *mgr.Service) string {
+	t.Helper()
+	status, err := service.Query()
+	if err != nil {
+		t.Fatal(err)
+	}
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, status.ProcessId)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(process)
+	buffer := make([]uint16, windows.MAX_LONG_PATH)
+	size := uint32(len(buffer))
+	if err := windows.QueryFullProcessImageName(process, 0, &buffer[0], &size); err != nil {
+		t.Fatal(err)
+	}
+	return windows.UTF16ToString(buffer[:size])
+}

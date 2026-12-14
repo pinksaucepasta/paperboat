@@ -265,13 +265,15 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	if err != nil {
 		return fmt.Errorf("installing pb.exe: %w", err)
 	}
+	sshdStopped := false
 	if staged != "" {
 		// PaperboatSshd's service runs pb.exe too: stopped before the image changes, setupWindowsSSHD starts it on the
-		// new one (a running healthy one is left as it is, P-08, so it would keep the old image for good).
-		sshdStopped, err := stopWindowsServiceIfRunning(ctx, manager, sshd.ServiceName)
+		// new one (a running healthy one is left as it is, P-08, so it would keep the old image for good). Its undo
+		// runs after pb.exe's, so it starts again on the restored image; a stop still pending finishes first.
+		sshdStopped, err = stopWindowsServiceIfRunning(ctx, manager, sshd.ServiceName)
 		if sshdStopped {
-			changes = append(changes, installChange{"the stopped " + sshd.ServiceName + " service", func(ctx context.Context) error {
-				return startWindowsService(ctx, manager, sshd.ServiceName)
+			changes = append(changes, installChange{"the stopped " + sshd.ServiceName + " service", func(context.Context) error {
+				return restartWindowsService(manager, sshd.ServiceName)
 			}})
 		}
 		if err != nil {
@@ -307,7 +309,7 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	if err := registerWindowsService(manager, name, binary); err != nil {
 		return err
 	}
-	if err := keepSSHDForUndo(&changes, manager, sshd, sshdPrevious, sshdRegistered); err != nil {
+	if err := keepSSHDForUndo(&changes, manager, sshd, sshdPrevious, sshdRegistered, sshdStopped); err != nil {
 		return err
 	}
 	if err := setupWindowsSSHD(ctx, request.UserSID); err != nil {
@@ -336,8 +338,9 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 
 // keepSSHDForUndo records how to undo setupWindowsSSHD: a PaperboatSshd this attempt creates is removed (its host
 // keys and state stay); one that was registered before, which setup repairs in place, gets its sshd_config (bytes and
-// access list, kept by a hard link) back first, then is stopped, registered as it was and, if it ran, started again.
-func keepSSHDForUndo(changes *[]installChange, manager *mgr.Mgr, sshd windowsopenssh.Config, previous windowsServiceState, registered bool) error {
+// access list, kept by a hard link) back first, then is stopped, registered as it was and, if it ran, started again;
+// startedLater (the binary step stopped it) leaves the start to that step's undo, which runs once pb.exe is back.
+func keepSSHDForUndo(changes *[]installChange, manager *mgr.Mgr, sshd windowsopenssh.Config, previous windowsServiceState, registered, startedLater bool) error {
 	if !registered {
 		*changes = append(*changes, installChange{sshd.ServiceName, func(ctx context.Context) error { return removeSSHDService(ctx, sshd) }})
 		return nil
@@ -346,7 +349,7 @@ func keepSSHDForUndo(changes *[]installChange, manager *mgr.Mgr, sshd windowsope
 		if _, err := stopWindowsServiceIfRunning(ctx, manager, sshd.ServiceName); err != nil {
 			return err
 		}
-		if err := previous.restore(manager, sshd.ServiceName); err != nil || !previous.running {
+		if err := previous.restore(manager, sshd.ServiceName); err != nil || !previous.running || startedLater {
 			return err
 		}
 		return startWindowsService(ctx, manager, sshd.ServiceName)
@@ -721,19 +724,64 @@ func RepairWindowsSSHD(ctx context.Context, userSID string) error {
 	return nil
 }
 
-// RestartWindowsSSHD starts a running PaperboatSshd again, so its service process runs the pb.exe that is installed
-// now (paperboatd's restart after an update or rollback replaced it). A stopped or missing one is left alone.
+// RestartWindowsSSHD starts PaperboatSshd again, so its service process runs the pb.exe installed now (paperboatd's
+// restart after an update or a rollback replaced it). Only Paperboat's own registration is touched; one the owner
+// disabled is left alone; any other is (re)started even when it was down (a failed update may have stopped it). A
+// stop still pending is waited out, and it returns once the service runs.
 func RestartWindowsSSHD(ctx context.Context) error {
 	manager, err := mgr.Connect()
 	if err != nil {
 		return err
 	}
 	defer manager.Disconnect()
-	stopped, err := stopWindowsServiceIfRunning(ctx, manager, sshdServiceName)
-	if !stopped {
+	return restartOwnedService(ctx, manager, sshdServiceName, installedBinaryPath())
+}
+
+func restartOwnedService(ctx context.Context, manager *mgr.Mgr, name, executable string) error {
+	current, found, err := readWindowsService(manager, name)
+	if err != nil || !found {
 		return err
 	}
-	return errors.Join(err, startWindowsService(ctx, manager, sshdServiceName))
+	if !ownsWindowsService(current.config, executable) {
+		return foreignServiceError(name, current.config)
+	}
+	if current.config.StartType == mgr.StartDisabled {
+		return nil
+	}
+	if err := restartWindowsService(manager, name); err != nil {
+		return err
+	}
+	// Its own bound, as restartWindowsService's: a caller's deadline spent waiting out a pending stop must not leave
+	// the service unconfirmed.
+	waitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return waitWindowsServiceRunning(waitCtx, manager, name)
+}
+
+// waitWindowsServiceRunning waits until the service reports running.
+func waitWindowsServiceRunning(ctx context.Context, manager *mgr.Mgr, name string) error {
+	current, err := manager.OpenService(name)
+	if err != nil {
+		return err
+	}
+	defer current.Close()
+	for {
+		status, err := current.Query()
+		if err != nil {
+			return err
+		}
+		switch status.State {
+		case svc.Running:
+			return nil
+		case svc.Stopped:
+			return fmt.Errorf("the %s service stopped while starting", name)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the %s service did not start: %w", name, ctx.Err())
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
 }
 
 func startWindowsService(ctx context.Context, manager *mgr.Mgr, name string) error {

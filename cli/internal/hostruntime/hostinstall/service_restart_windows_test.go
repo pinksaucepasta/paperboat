@@ -100,3 +100,76 @@ func TestFailedReplaceStartsTheStoppedServiceAgain(t *testing.T) {
 	restartWindowsService(manager, name)
 	waitServiceState(t, service, svc.Running)
 }
+
+// slowStopHandler reports a pending stop for three seconds before it ends.
+type slowStopHandler struct{}
+
+func (slowStopHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
+	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop}
+	for request := range requests {
+		switch request.Cmd {
+		case svc.Interrogate:
+			status <- request.CurrentStatus
+		case svc.Stop, svc.Shutdown:
+			status <- svc.Status{State: svc.StopPending, WaitHint: 10_000}
+			time.Sleep(3 * time.Second)
+			return false, 0
+		}
+	}
+	return false, 0
+}
+
+func TestHelperStopsSlowlyAsTheTestService(t *testing.T) {
+	if is, err := svc.IsWindowsService(); err != nil || !is {
+		t.Skip("runs only as the service of TestRestartOwnedServiceWaitsOutAPendingStop")
+	}
+	_ = svc.Run("", slowStopHandler{})
+}
+
+// win-diff-1 W7 (review): paperboatd's restart of PaperboatSshd after an update started it while a stop was still
+// pending (the start fails, SSH stays down) once the caller's deadline ran out. The pending stop is waited out under
+// its own bound and the service runs again; a stopped one is started too (a failed update may have stopped it).
+func TestRestartOwnedServiceWaitsOutAPendingStop(t *testing.T) {
+	if allowed, err := checkAdministrator(); err != nil {
+		t.Fatal(err)
+	} else if !allowed {
+		t.Skip("elevated Windows runner required")
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := mgr.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Disconnect()
+	name := fmt.Sprintf("PaperboatSlowStop%d", os.Getpid())
+	service, err := manager.CreateService(name, executable, mgr.Config{StartType: mgr.StartManual, DisplayName: name}, "-test.run=^TestHelperStopsSlowlyAsTheTestService$")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = service.Control(svc.Stop)
+		_ = service.Delete()
+		_ = service.Close()
+	})
+	if err := restartOwnedService(t.Context(), manager, name, executable); err != nil {
+		t.Fatalf("a stopped service: %v", err)
+	}
+	waitServiceState(t, service, svc.Running)
+	if _, err := service.Control(svc.Stop); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second) // spent while the stop is pending
+	defer cancel()
+	if err := restartOwnedService(ctx, manager, name, executable); err != nil {
+		t.Fatalf("a pending stop: %v", err)
+	}
+	if status, err := service.Query(); err != nil || status.State != svc.Running {
+		t.Fatalf("after the restart: %+v, %v", status, err)
+	}
+	if err := restartOwnedService(t.Context(), manager, name, `C:\Other\pb.exe`); err == nil {
+		t.Fatal("a service running another program was restarted")
+	}
+}
