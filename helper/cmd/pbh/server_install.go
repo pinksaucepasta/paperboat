@@ -67,7 +67,7 @@ func serverMode(args []string) bool {
 }
 
 func installServer(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("install --server", flag.ContinueOnError)
+	fs := flag.NewFlagSet("install", flag.ContinueOnError) // the install help paragraph covers --server
 	fs.Bool("server", false, "install the Paperboat server (control plane and its HTTPS proxy) against an existing PostgreSQL")
 	for _, s := range serverSettings {
 		fs.String(s.flag, "", s.help)
