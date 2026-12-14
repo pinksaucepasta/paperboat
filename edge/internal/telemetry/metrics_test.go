@@ -1,13 +1,24 @@
 package telemetry
 
 import (
-	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
-	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
+	"errors"
 	"math"
 	"strings"
 	"sync"
 	"testing"
+
+	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 )
+
+// errorCodeOf mirrors the deleted errorCodeOf for these assertions.
+func errorCodeOf(err error) safe.ErrorCode {
+	var typed *safe.Error
+	if errors.As(err, &typed) && typed != nil {
+		return typed.Code
+	}
+	return ""
+}
 
 func TestMetricsAreFixedCardinalityDeterministicAndExactJSON(t *testing.T) {
 	metrics := NewMetrics()
@@ -57,21 +68,21 @@ func TestMetricsRejectUnknownAndHighCardinalityLabels(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if err := metrics.AddCounter("paperboat_edge_requests_total", test.labels, 1); safe.ErrorCodeOf(err) != test.code {
+			if err := metrics.AddCounter("paperboat_edge_requests_total", test.labels, 1); errorCodeOf(err) != test.code {
 				t.Fatalf("error = %v", err)
 			}
 		})
 	}
-	if err := metrics.SetGauge("paperboat_edge_requests_total", base, 1); safe.ErrorCodeOf(err) != safe.ErrorMetricKindMismatch {
+	if err := metrics.SetGauge("paperboat_edge_requests_total", base, 1); errorCodeOf(err) != safe.ErrorMetricKindMismatch {
 		t.Fatalf("kind mismatch = %v", err)
 	}
-	if err := metrics.AddCounter("paperboat_edge_unknown_total", base, 1); safe.ErrorCodeOf(err) != safe.ErrorUnknownMetric {
+	if err := metrics.AddCounter("paperboat_edge_unknown_total", base, 1); errorCodeOf(err) != safe.ErrorUnknownMetric {
 		t.Fatalf("unknown metric = %v", err)
 	}
 	if err := metrics.AddCounter("paperboat_edge_requests_total", base, math.MaxUint64); err != nil {
 		t.Fatal(err)
 	}
-	if err := metrics.AddCounter("paperboat_edge_requests_total", base, 1); safe.ErrorCodeOf(err) != safe.ErrorMetricOverflow {
+	if err := metrics.AddCounter("paperboat_edge_requests_total", base, 1); errorCodeOf(err) != safe.ErrorMetricOverflow {
 		t.Fatalf("overflow = %v", err)
 	}
 	body, _ := metrics.JSON()

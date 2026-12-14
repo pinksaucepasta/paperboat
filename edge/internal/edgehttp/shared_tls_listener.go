@@ -130,13 +130,6 @@ func (l *SharedTLSListener) ServeUnknownNamesWithPage(config *tls.Config) {
 	l.unknown = config
 }
 
-func NewSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string) (*SharedTLSListener, error) {
-	if listener == nil || authority == nil || routes == nil || httpsHostname == nil || infrastructureHostname != "" && !validSNIHostname(infrastructureHostname) && net.ParseIP(infrastructureHostname) == nil {
-		return nil, errors.New("shared TLS listener configuration is invalid")
-	}
-	return newSharedTLSListener(listener, authority, routes, httpsHostname, infrastructureHostname, nil, nil, nil), nil
-}
-
 func newSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string, admittedHTTPSHostname func(string) bool, previewHTTPSAuthority func(context.Context, string) error, observe func(context.Context, string, error)) *SharedTLSListener {
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &SharedTLSListener{Listener: listener, authority: authority, routes: routes, httpsHostname: httpsHostname, admittedHTTPSHostname: admittedHTTPSHostname, previewHTTPSAuthority: previewHTTPSAuthority, infrastructureHostname: infrastructureHostname, ctx: ctx, cancel: cancel, ready: make(chan net.Conn), held: newHoldSet(takeoverHoldMax, takeoverHoldPerName, takeoverHoldReserve), http3Held: newHoldSet(http3HoldMax, takeoverHoldPerName, 0), forward: routes.ForwardPublicTCP, done: make(chan struct{}), onFailure: observe,

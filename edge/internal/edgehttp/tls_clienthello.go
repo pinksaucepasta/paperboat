@@ -67,14 +67,6 @@ func (c *replayTLSConn) CloseWrite() error {
 	return c.Conn.(interface{ CloseWrite() error }).CloseWrite()
 }
 
-func inspectTLSClientHello(ctx context.Context, connection net.Conn) (net.Conn, string, error) {
-	return inspectTLSInfrastructureClientHello(ctx, connection, "")
-}
-func inspectTLSInfrastructureClientHello(ctx context.Context, connection net.Conn, infrastructureHost string) (net.Conn, string, error) {
-	replay, info, err := inspectClientHello(ctx, connection, infrastructureHost, false)
-	return replay, info.host, err
-}
-
 // helloInfo is what the inspection learned: the exact SNI hostname, or link when the hello offers the node-link ALPN
 // (a peer's forward link has no SNI and is handed to the mesh before any name check).
 type helloInfo struct {

@@ -529,14 +529,10 @@ func TestTask30EdgeProcess(t *testing.T) {
 	web := &http.Server{Handler: handler, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{certificate}}}
 	defer web.Close()
 	if f.PublicTLSListenHost != "" {
-		shared, err := NewSharedTLSListener(webListener, task365FileAuthority{path: f.AuthorityPath}, registry, func(host string) bool {
+		shared := newTestSharedTLSListener(t, webListener, task365FileAuthority{path: f.AuthorityPath}, registry, func(host string) bool {
 			current, err := task30ReadCurrentAuthority(ctx, f.AuthorityPath, "http")
 			return err == nil && current.Binding.Hostname == host
 		}, "")
-		if err != nil {
-			_ = webListener.Close()
-			t.Fatal(err)
-		}
 		webListener = shared
 	}
 	go web.ServeTLS(webListener, "", "")

@@ -5,13 +5,11 @@ import (
 	"errors"
 	"testing"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 )
 
 func TestCarrierTrustLifetimeRequestsBoundedProcessReplacement(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
-	trust, err := control.NewProcessCarrierServerTrust("edge_1", "epoch_1", "edge.example.test", now, 4*time.Minute)
+	trust, err := newTestProcessCarrierServerTrust("edge_1", "epoch_1", "edge.example.test", now, 4*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +37,7 @@ func TestCarrierTrustLifetimeRequestsBoundedProcessReplacement(t *testing.T) {
 
 func TestCarrierTrustLifetimeShutdownCancelsTimer(t *testing.T) {
 	now := time.Now().UTC()
-	trust, err := control.NewProcessCarrierServerTrust("edge_1", "epoch_1", "edge.example.test", now, time.Hour)
+	trust, err := newTestProcessCarrierServerTrust("edge_1", "epoch_1", "edge.example.test", now, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

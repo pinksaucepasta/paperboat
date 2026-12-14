@@ -35,7 +35,7 @@ func TestCarrierStaysOpenWhenItsAdmissionLeavesThePullAndServesAgainWhenItReturn
 	}
 	defer func() { _ = w.Shutdown(context.Background()) }()
 	waitRuntime(t, func() bool { return len(expected.Snapshot()) == 1 })
-	ea, err := control.ExpectedRuntimeAdmission(a, a.Binding.EdgeNodeID, a.Binding.EdgeProcessEpoch, time.Now())
+	ea, err := control.ExpectedRuntimeAdmissionOnNode(a, a.Binding.EdgeNodeID, a.Binding.EdgeProcessEpoch, "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

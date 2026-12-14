@@ -12,31 +12,13 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"net/http"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	quic "github.com/quic-go/quic-go"
 )
-
-func TestEndpointRejectsWeakClientAuthentication(t *testing.T) {
-	_, serverTLS, _ := testEndpointCertificates(t)
-	peer := func(tls.ConnectionState) (Identity, error) { return testCarrierIdentity(), nil }
-	for _, auth := range []tls.ClientAuthType{tls.NoClientCert, tls.VerifyClientCertIfGiven, tls.RequireAnyClientCert} {
-		t.Run(auth.String(), func(t *testing.T) {
-			config := EndpointConfig{Address: "127.0.0.1:0", TLS: serverTLS.Clone(), PeerBinding: peer}
-			config.TLS.ClientAuth = auth
-			listener, err := ListenTCPMux(context.Background(), config, testCarrierConfig(2))
-			if listener != nil {
-				_ = listener.Close()
-			}
-			if !errors.Is(err, ErrCarrierTLS) {
-				t.Fatalf("auth %v error = %v, want TLS authentication error", auth, err)
-			}
-		})
-	}
-}
 
 func TestEndpointClientAuthVerifierRules(t *testing.T) {
 	_, serverTLS, _ := testEndpointCertificates(t)
@@ -54,369 +36,6 @@ func TestEndpointClientAuthVerifierRules(t *testing.T) {
 		if (err != nil) != tc.want {
 			t.Fatalf("client auth %v error = %v, rejected = %v, want rejected %v", tc.auth, err, err != nil, tc.want)
 		}
-	}
-}
-
-func TestTCPMuxListenerUsesBoundedConcurrentHandshakes(t *testing.T) {
-	clientTLS, serverTLS, _ := testEndpointCertificates(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	config := testCarrierConfig(4)
-	// The silent socket's handshake times out after this limit while the authenticated one, which must
-	// complete inside the same limit, is not blocked by it. Short enough to test, long enough for the
-	// race detector on a busy machine.
-	config.ConnectionWriteLimit = 750 * time.Millisecond
-	identity := testCarrierIdentity()
-	listener, err := ListenTCPMux(ctx, EndpointConfig{Address: "127.0.0.1:0", TLS: serverTLS, PeerBinding: func(tls.ConnectionState) (Identity, error) { return identity, nil }}, config)
-	if err != nil {
-		t.Fatalf("listen TCP: %v", err)
-	}
-	defer listener.Close()
-	unauthenticated, err := net.Dial("tcp", listener.Addr().String())
-	if err != nil {
-		t.Fatalf("open unauthenticated socket: %v", err)
-	}
-	defer unauthenticated.Close()
-
-	acceptContext, acceptCancel := context.WithTimeout(ctx, 4*time.Second)
-	defer acceptCancel()
-	accepted := make(chan *Server, 1)
-	acceptErr := make(chan error, 1)
-	go func() {
-		server, err := listener.Accept(acceptContext)
-		if err != nil {
-			acceptErr <- err
-			return
-		}
-		accepted <- server
-	}()
-	tlsConnection, err := (&tls.Dialer{Config: clientTLS}).DialContext(ctx, "tcp", listener.Addr().String())
-	if err != nil {
-		t.Fatalf("dial authenticated socket: %v", err)
-	}
-	defer tlsConnection.Close()
-	select {
-	case server := <-accepted:
-		defer server.Close()
-	case err := <-acceptErr:
-		t.Fatalf("accept authenticated socket: %v", err)
-	case <-ctx.Done():
-		t.Fatal("timed out waiting for authenticated socket")
-	}
-}
-
-func TestTCPMuxListenerRejectsPeerIdentityMismatch(t *testing.T) {
-	clientTLS, serverTLS, _ := testEndpointCertificates(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	config := testCarrierConfig(2)
-	identity := testCarrierIdentity()
-	wrongIdentity := identity
-	wrongIdentity.HostID = "host-other"
-	listener, err := ListenTCPMux(ctx, EndpointConfig{Address: "127.0.0.1:0", TLS: serverTLS, PeerBinding: func(tls.ConnectionState) (Identity, error) { return wrongIdentity, nil }}, config)
-	if err != nil {
-		t.Fatalf("listen TCP: %v", err)
-	}
-	defer listener.Close()
-	connection, err := (&tls.Dialer{Config: clientTLS}).DialContext(ctx, "tcp", listener.Addr().String())
-	if err != nil {
-		t.Fatalf("dial TCP: %v", err)
-	}
-	_ = connection.Close()
-	acceptContext, acceptCancel := context.WithTimeout(ctx, 100*time.Millisecond)
-	defer acceptCancel()
-	if _, err := listener.Accept(acceptContext); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("mismatched peer accept error = %v, want deadline", err)
-	}
-}
-
-func TestTCPMuxListenerAcceptsMultiplePeerIdentities(t *testing.T) {
-	clientTLS, serverTLS, _ := testEndpointCertificates(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	config := testCarrierConfig(4)
-	config.Identity = Identity{}
-	first := testCarrierIdentity()
-	second := first
-	second.HostID = "host-b"
-	second.TunnelID = "tunnel-b"
-	second.ConnectorID = "connector-b"
-	second.SessionID = "session-b"
-	second.ProcessGeneration = 8
-	second.Generation = 12
-	identities := []Identity{first, second}
-	var peerCalls atomic.Int32
-	listener, err := ListenTCPMux(ctx, EndpointConfig{
-		Address: "127.0.0.1:0",
-		TLS:     serverTLS,
-		PeerBinding: func(state tls.ConnectionState) (Identity, error) {
-			if len(state.PeerCertificates) == 0 {
-				return Identity{}, errors.New("peer certificate was not verified")
-			}
-			index := int(peerCalls.Add(1)) - 1
-			if index < 0 || index >= len(identities) {
-				return Identity{}, errors.New("unexpected peer")
-			}
-			return identities[index], nil
-		},
-	}, config)
-	if err != nil {
-		t.Fatalf("listen TCP: %v", err)
-	}
-	defer listener.Close()
-
-	dial := func(identity Identity) (*Client, *tls.Conn) {
-		t.Helper()
-		connection, err := (&tls.Dialer{Config: clientTLS.Clone()}).DialContext(ctx, "tcp", listener.Addr().String())
-		if err != nil {
-			t.Fatalf("dial TCP: %v", err)
-		}
-		clientConfig := config
-		clientConfig.Identity = identity
-		client, err := NewClient(ctx, connection, clientConfig)
-		if err != nil {
-			_ = connection.Close()
-			t.Fatalf("new client: %v", err)
-		}
-		return client, connection.(*tls.Conn)
-	}
-	client1, connection1 := dial(first)
-	defer client1.Close()
-	defer connection1.Close()
-	server1, err := listener.Accept(ctx)
-	if err != nil {
-		t.Fatalf("accept first identity: %v", err)
-	}
-	defer server1.Close()
-	client2, connection2 := dial(second)
-	defer client2.Close()
-	defer connection2.Close()
-	server2, err := listener.Accept(ctx)
-	if err != nil {
-		t.Fatalf("accept second identity: %v", err)
-	}
-	defer server2.Close()
-	if peerCalls.Load() != 2 {
-		t.Fatalf("peer binding calls = %d, want 2", peerCalls.Load())
-	}
-
-	open1 := streamOpenForIdentity(first, "route-a", "multi-first")
-	stream1, err := server1.OpenStream(ctx, open1)
-	if err != nil {
-		t.Fatalf("open first identity stream: %v", err)
-	}
-	connector1, metadata1, err := client1.AcceptStream(ctx)
-	if err != nil {
-		t.Fatalf("accept first identity stream: %v", err)
-	}
-	if metadata1 != open1 {
-		t.Fatalf("first metadata = %+v, want %+v", metadata1, open1)
-	}
-	_ = stream1.Close()
-	_ = connector1.Close()
-
-	if _, err := server1.OpenStream(ctx, streamOpenForIdentity(second, "route-a", "cross-identity")); !errors.Is(err, ErrIdentityMismatch) {
-		t.Fatalf("cross-identity open error = %v, want identity mismatch", err)
-	}
-
-	open2 := streamOpenForIdentity(second, "route-a", "multi-second")
-	stream2, err := server2.OpenStream(ctx, open2)
-	if err != nil {
-		t.Fatalf("open second identity stream: %v", err)
-	}
-	connector2, metadata2, err := client2.AcceptStream(ctx)
-	if err != nil {
-		t.Fatalf("accept second identity stream: %v", err)
-	}
-	if metadata2 != open2 {
-		t.Fatalf("second metadata = %+v, want %+v", metadata2, open2)
-	}
-	_ = stream2.Close()
-	_ = connector2.Close()
-
-	if err := server1.Close(); err != nil {
-		t.Fatalf("close first identity: %v", err)
-	}
-	open2.RequestID = "multi-second-after-first-close"
-	stream2, err = server2.OpenStream(ctx, open2)
-	if err != nil {
-		t.Fatalf("second identity after first close: %v", err)
-	}
-	connector2, _, err = client2.AcceptStream(ctx)
-	if err != nil {
-		t.Fatalf("accept second identity after first close: %v", err)
-	}
-	_ = stream2.Close()
-	_ = connector2.Close()
-}
-
-func TestTCPMuxListenerEdgeOpenConnectorAcceptAndALPN(t *testing.T) {
-	clientTLS, serverTLS, _ := testEndpointCertificates(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	config := testCarrierConfig(4)
-	identity := testCarrierIdentity()
-	listener, err := ListenTCPMux(ctx, EndpointConfig{Address: "127.0.0.1:0", TLS: serverTLS, PeerBinding: func(state tls.ConnectionState) (Identity, error) {
-		if len(state.PeerCertificates) == 0 {
-			return Identity{}, errors.New("peer certificate was not verified")
-		}
-		return identity, nil
-	}}, config)
-	if err != nil {
-		t.Fatalf("listen TCP: %v", err)
-	}
-	defer listener.Close()
-	serverResult := make(chan struct {
-		server *Server
-		err    error
-	}, 1)
-	go func() {
-		server, err := listener.Accept(ctx)
-		serverResult <- struct {
-			server *Server
-			err    error
-		}{server: server, err: err}
-	}()
-	tlsConnection, err := (&tls.Dialer{Config: clientTLS}).DialContext(ctx, "tcp", listener.Addr().String())
-	if err != nil {
-		t.Fatalf("dial TCP: %v", err)
-	}
-	tlsState := tlsConnection.(*tls.Conn).ConnectionState()
-	if tlsState.NegotiatedProtocol != DataCarrierALPN {
-		t.Fatalf("TCP negotiated ALPN = %q, want %q", tlsState.NegotiatedProtocol, DataCarrierALPN)
-	}
-	client, err := NewClient(ctx, tlsConnection, config)
-	if err != nil {
-		_ = tlsConnection.Close()
-		t.Fatalf("new TCP client: %v", err)
-	}
-	defer client.Close()
-	result := <-serverResult
-	if result.err != nil {
-		t.Fatalf("accept TCP carrier: %v", result.err)
-	}
-	server := result.server
-	defer server.Close()
-	open := testStreamOpen("route-a", "endpoint-tcp")
-	edgeStream, err := server.OpenStream(ctx, open)
-	if err != nil {
-		t.Fatalf("edge open TCP stream: %v", err)
-	}
-	connectorStream, metadata, err := client.AcceptStream(ctx)
-	if err != nil {
-		t.Fatalf("connector accept TCP stream: %v", err)
-	}
-	const body = "listener-tcp-body"
-	_, _ = io.WriteString(edgeStream, body)
-	_ = edgeStream.Close()
-	got, err := io.ReadAll(connectorStream)
-	if err != nil {
-		t.Fatalf("read TCP stream: %v", err)
-	}
-	_ = connectorStream.Close()
-	if metadata != open || string(got) != body {
-		t.Fatalf("TCP metadata/body = %+v/%q, want %+v/%q", metadata, got, open, body)
-	}
-}
-
-func TestTCPMuxListenerRejectsMissingOrWrongALPN(t *testing.T) {
-	_, serverTLS, _ := testEndpointCertificates(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	identity := testCarrierIdentity()
-	config := testCarrierConfig(2)
-	listener, err := ListenTCPMux(ctx, EndpointConfig{Address: "127.0.0.1:0", TLS: serverTLS, PeerBinding: func(tls.ConnectionState) (Identity, error) { return identity, nil }}, config)
-	if err != nil {
-		t.Fatalf("listen TCP: %v", err)
-	}
-	defer listener.Close()
-	for _, tc := range []struct {
-		name   string
-		protos []string
-	}{
-		{name: "missing", protos: nil},
-		{name: "wrong", protos: []string{"wrong.protocol"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			connection, err := (&tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true, NextProtos: tc.protos}}).DialContext(ctx, "tcp", listener.Addr().String())
-			if err == nil {
-				state := connection.(*tls.Conn).ConnectionState()
-				if state.NegotiatedProtocol == DataCarrierALPN {
-					_ = connection.Close()
-					t.Fatal("invalid ALPN unexpectedly negotiated carrier protocol")
-				}
-				_ = connection.Close()
-			}
-		})
-	}
-}
-
-func TestQUICListenerEdgeOpenConnectorAcceptAndALPN(t *testing.T) {
-	clientTLS, serverTLS, _ := testEndpointCertificates(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	config := testCarrierConfig(4)
-	identity := testCarrierIdentity()
-	listener, err := ListenQUIC(ctx, EndpointConfig{Address: "127.0.0.1:0", TLS: serverTLS, PeerBinding: func(state tls.ConnectionState) (Identity, error) {
-		if len(state.PeerCertificates) == 0 {
-			return Identity{}, errors.New("peer certificate was not verified")
-		}
-		return identity, nil
-	}}, config)
-	if err != nil {
-		t.Fatalf("listen QUIC: %v", err)
-	}
-	defer listener.Close()
-	serverResult := make(chan struct {
-		server *Server
-		err    error
-	}, 1)
-	go func() {
-		server, err := listener.Accept(ctx)
-		serverResult <- struct {
-			server *Server
-			err    error
-		}{server: server, err: err}
-	}()
-	connection, err := quic.DialAddr(ctx, listener.Addr().String(), clientTLS.Clone(), endpointQUICConfig(config))
-	if err != nil {
-		t.Fatalf("dial QUIC: %v", err)
-	}
-	state := connection.ConnectionState().TLS
-	if state.NegotiatedProtocol != DataCarrierALPN {
-		t.Fatalf("QUIC negotiated ALPN = %q, want %q", state.NegotiatedProtocol, DataCarrierALPN)
-	}
-	client, err := NewClientWithSession(ctx, newQUICSession(connection), config)
-	if err != nil {
-		_ = connection.CloseWithError(0, "test failed")
-		t.Fatalf("new QUIC client: %v", err)
-	}
-	defer client.Close()
-	result := <-serverResult
-	if result.err != nil {
-		t.Fatalf("accept QUIC carrier: %v", result.err)
-	}
-	server := result.server
-	defer server.Close()
-	open := testStreamOpen("route-a", "endpoint-quic")
-	edgeStream, err := server.OpenStream(ctx, open)
-	if err != nil {
-		t.Fatalf("edge open QUIC stream: %v", err)
-	}
-	connectorStream, metadata, err := client.AcceptStream(ctx)
-	if err != nil {
-		t.Fatalf("connector accept QUIC stream: %v", err)
-	}
-	const body = "listener-quic-body"
-	_, _ = io.WriteString(edgeStream, body)
-	_ = edgeStream.Close()
-	got, err := io.ReadAll(connectorStream)
-	if err != nil {
-		t.Fatalf("read QUIC stream: %v", err)
-	}
-	_ = connectorStream.Close()
-	if metadata != open || string(got) != body {
-		t.Fatalf("QUIC metadata/body = %+v/%q, want %+v/%q", metadata, got, open, body)
 	}
 }
 
@@ -488,4 +107,178 @@ func newSerial(t *testing.T) *big.Int {
 
 func bigSerial(value int64) *big.Int {
 	return new(big.Int).SetInt64(value)
+}
+
+func TestTCPMuxListenerAcceptsMultiplePeerIdentities(t *testing.T) {
+	clientTLS, serverTLS, _ := testEndpointCertificates(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	config := testCarrierConfig(4)
+	config.Identity = Identity{}
+	first := testCarrierIdentity()
+	second := first
+	second.HostID = "host-b"
+	second.TunnelID = "tunnel-b"
+	second.ConnectorID = "connector-b"
+	second.SessionID = "session-b"
+	second.ProcessGeneration = 8
+	second.Generation = 12
+	identities := []Identity{first, second}
+	var peerCalls atomic.Int32
+	service, err := NewHTTPService(ctx, ServiceConfig{
+		Carrier:        config,
+		RebindInterval: time.Hour,
+		TCP: &EndpointConfig{
+			Address: "127.0.0.1:0",
+			TLS:     serverTLS,
+			PeerBinding: func(state tls.ConnectionState) (Identity, error) {
+				if len(state.PeerCertificates) == 0 {
+					return Identity{}, errors.New("peer certificate was not verified")
+				}
+				index := int(peerCalls.Add(1)) - 1
+				if index < 0 || index >= len(identities) {
+					return Identity{}, errors.New("unexpected peer")
+				}
+				return identities[index], nil
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("listen TCP: %v", err)
+	}
+	defer service.Close()
+
+	connect := func(identity Identity) (*Server, *testClient) {
+		t.Helper()
+		tlsConfig := clientTLS.Clone()
+		tlsConfig.NextProtos = []string{"h2"}
+		transport := h2OnlyTransport(tlsConfig)
+		t.Cleanup(transport.CloseIdleConnections)
+		reader, writer := io.Pipe()
+		t.Cleanup(func() { _ = writer.Close() })
+		req, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+service.TCPAddr().String()+connectorprotocol.CarrierHTTPPath, reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := transport.RoundTrip(req)
+		if err != nil {
+			t.Fatalf("CONNECT TCP: %v", err)
+		}
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("CONNECT status = %d, want 200", response.StatusCode)
+		}
+		t.Cleanup(func() { _ = response.Body.Close() })
+		server, err := service.Accept(ctx)
+		if err != nil {
+			t.Fatalf("accept identity: %v", err)
+		}
+		clientConfig := config
+		clientConfig.Identity = identity
+		client, err := newTestClient(ctx, &testHTTPLink{Reader: response.Body, Writer: writer}, clientConfig)
+		if err != nil {
+			t.Fatalf("new client: %v", err)
+		}
+		return server, client
+	}
+
+	server1, client1 := connect(first)
+	defer client1.Close()
+	defer server1.Close()
+	server2, client2 := connect(second)
+	defer client2.Close()
+	defer server2.Close()
+	if peerCalls.Load() != 2 {
+		t.Fatalf("peer binding calls = %d, want 2", peerCalls.Load())
+	}
+
+	open1 := streamOpenForIdentity(first, "route-a", "multi-first")
+	stream1, err := server1.OpenStream(ctx, open1)
+	if err != nil {
+		t.Fatalf("open first identity stream: %v", err)
+	}
+	connector1, metadata1, err := client1.AcceptStream(ctx)
+	if err != nil {
+		t.Fatalf("accept first identity stream: %v", err)
+	}
+	if metadata1 != open1 {
+		t.Fatalf("first metadata = %+v, want %+v", metadata1, open1)
+	}
+	_ = stream1.Close()
+	_ = connector1.Close()
+
+	if _, err := server1.OpenStream(ctx, streamOpenForIdentity(second, "route-a", "cross-identity")); !errors.Is(err, ErrIdentityMismatch) {
+		t.Fatalf("cross-identity open error = %v, want identity mismatch", err)
+	}
+
+	open2 := streamOpenForIdentity(second, "route-a", "multi-second")
+	stream2, err := server2.OpenStream(ctx, open2)
+	if err != nil {
+		t.Fatalf("open second identity stream: %v", err)
+	}
+	connector2, metadata2, err := client2.AcceptStream(ctx)
+	if err != nil {
+		t.Fatalf("accept second identity stream: %v", err)
+	}
+	if metadata2 != open2 {
+		t.Fatalf("second metadata = %+v, want %+v", metadata2, open2)
+	}
+	_ = stream2.Close()
+	_ = connector2.Close()
+
+	if err := server1.Close(); err != nil {
+		t.Fatalf("close first identity: %v", err)
+	}
+	open2.RequestID = "multi-second-after-first-close"
+	stream2, err = server2.OpenStream(ctx, open2)
+	if err != nil {
+		t.Fatalf("second identity after first close: %v", err)
+	}
+	connector2, _, err = client2.AcceptStream(ctx)
+	if err != nil {
+		t.Fatalf("accept second identity after first close: %v", err)
+	}
+	_ = stream2.Close()
+	_ = connector2.Close()
+}
+
+func TestTCPMuxListenerRejectsMissingOrWrongALPN(t *testing.T) {
+	clientTLS, serverTLS, _ := testEndpointCertificates(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	identity := testCarrierIdentity()
+	config := testCarrierConfig(2)
+	service, err := NewHTTPService(ctx, ServiceConfig{Carrier: config, TCP: &EndpointConfig{Address: "127.0.0.1:0", TLS: serverTLS, PeerBinding: func(tls.ConnectionState) (Identity, error) { return identity, nil }}})
+	if err != nil {
+		t.Fatalf("listen TCP: %v", err)
+	}
+	defer service.Close()
+	for _, tc := range []struct {
+		name   string
+		protos []string
+	}{
+		{name: "missing", protos: nil},
+		{name: "wrong", protos: []string{"wrong.protocol"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// A raw TLS dial, not an HTTP transport: net/http's forced-HTTP2
+			// transport rewrites NextProtos to ["h2"], which would hide the
+			// very ALPN this test withholds.
+			tlsConfig := clientTLS.Clone()
+			tlsConfig.NextProtos = tc.protos
+			connection, err := (&tls.Dialer{Config: tlsConfig}).DialContext(ctx, "tcp", service.TCPAddr().String())
+			if err == nil {
+				state := connection.(*tls.Conn).ConnectionState()
+				if state.NegotiatedProtocol == "h2" {
+					_ = connection.Close()
+					t.Fatal("invalid ALPN unexpectedly negotiated carrier protocol")
+				}
+				_ = connection.Close()
+			}
+			acceptCtx, acceptCancel := context.WithTimeout(ctx, 300*time.Millisecond)
+			defer acceptCancel()
+			if _, err := service.Accept(acceptCtx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("invalid ALPN accept error = %v, want deadline (no carrier accepted)", err)
+			}
+		})
+	}
 }

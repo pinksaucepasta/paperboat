@@ -405,14 +405,6 @@ func carrierRouteIdentityKey(identity datacarrier.Identity) string {
 	return strings.Join([]string{identity.AccountID, identity.HostID, identity.TunnelID, identity.ConnectorID, identity.SessionID, fmt.Sprint(identity.ProcessGeneration), fmt.Sprint(identity.Generation)}, "\x00")
 }
 
-func (r *DataCarrierRouteRegistry) entryFor(rule route.RouteRule, requestID string) (*dataCarrierRouteEntry, error) {
-	entries, err := r.entriesFor(rule, requestID)
-	if err != nil {
-		return nil, err
-	}
-	return entries[0], nil
-}
-
 // entriesFor lists the route's eligible carriers best first; a draining carrier (its host sent
 // goaway, e.g. the worker a handover replaced) sorts after every live one.
 func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID string) ([]*dataCarrierRouteEntry, error) {

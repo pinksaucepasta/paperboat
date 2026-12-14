@@ -48,6 +48,13 @@ func NewSignedReport(keyID string, private ed25519.PrivateKey, document SignedDo
 	return Report{OperationID: document.OperationID, Key: document.Key, Bytes: document.Bytes, Interval: [2]time.Time{document.Start, document.End}, Payload: envelope}, nil
 }
 
+func validateDocument(document SignedDocument) error {
+	if document.OperationID == "" || document.Key.Node == "" || document.Key.Epoch == "" || document.Key.Environment == "" || document.Key.Route == "" || document.Key.Revision == 0 || (document.Key.Direction != "ingress" && document.Key.Direction != "egress") || document.Start.IsZero() || document.End.Before(document.Start) {
+		return ErrSignature
+	}
+	return nil
+}
+
 func VerifySignedReport(expectedKeyID string, public ed25519.PublicKey, envelopeBytes []byte) (SignedDocument, error) {
 	if expectedKeyID == "" || len(public) != ed25519.PublicKeySize || len(envelopeBytes) == 0 || len(envelopeBytes) > 1<<20 {
 		return SignedDocument{}, ErrSignature
@@ -88,13 +95,6 @@ func VerifySignedReportWithKeys(keys map[string]ed25519.PublicKey, envelopeBytes
 		return SignedDocument{}, ErrSignature
 	}
 	return VerifySignedReport(envelope.KeyID, public, envelopeBytes)
-}
-
-func validateDocument(document SignedDocument) error {
-	if document.OperationID == "" || document.Key.Node == "" || document.Key.Epoch == "" || document.Key.Environment == "" || document.Key.Route == "" || document.Key.Revision == 0 || (document.Key.Direction != "ingress" && document.Key.Direction != "egress") || document.Start.IsZero() || document.End.Before(document.Start) {
-		return ErrSignature
-	}
-	return nil
 }
 
 func strictDecode(data []byte, target any) error {

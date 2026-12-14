@@ -10,41 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+
 	quic "github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
 )
-
-// The edge must detect a silent path even when its peer advertises a long idle timeout.
-func TestEdgeQUICCarrierDetectsABlackholedPath(t *testing.T) {
-	clientTLS, serverTLS, _ := testEndpointCertificates(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-	defer cancel()
-	config := testCarrierConfig(4)
-	config.KeepAliveInterval = DefaultConfig().KeepAliveInterval
-	config.QUICIdleTimeout = livenessIdleTimeout
-	listener, err := ListenQUIC(ctx, EndpointConfig{Address: "127.0.0.1:0", TLS: serverTLS,
-		PeerBinding: func(tls.ConnectionState) (Identity, error) { return config.Identity, nil },
-	}, config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	dropped, address := endpointUDPBlackhole(t, listener.Addr().(*net.UDPAddr))
-	client, err := quic.DialAddr(ctx, address, clientTLS, &quic.Config{MaxIdleTimeout: 2 * time.Minute})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.CloseWithError(0, "test finished")
-	carrier, err := listener.Accept(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer carrier.Close()
-	// With no application traffic or peer keepalives, edge keepalives preserve a live path.
-	requireAliveBeyondIdle(t, carrier.Done())
-	dropped.Store(true)
-	requireDetectsBlackhole(t, carrier.Done())
-}
 
 func endpointUDPBlackhole(t *testing.T, target *net.UDPAddr) (*atomic.Bool, string) {
 	t.Helper()
@@ -110,7 +80,7 @@ func TestHTTPServiceHTTP3CarrierDetectsABlackholedPath(t *testing.T) {
 	defer transport.Close()
 	bodyReader, bodyWriter := io.Pipe()
 	defer bodyWriter.Close()
-	request, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+address+httpCarrierPath, bodyReader)
+	request, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+address+connectorprotocol.CarrierHTTPPath, bodyReader)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -341,7 +341,7 @@ func TestPrivateTCPRuleMatchesTheEngineRouteRuleAndRequiresExactGenerations(t *t
 	}
 }
 
-type privateTLSStreamConn struct{ *datacarrier.Stream }
+type privateTLSStreamConn struct{ *testCarrierStream }
 
 func (c privateTLSStreamConn) LocalAddr() net.Addr  { return &net.TCPAddr{} }
 func (c privateTLSStreamConn) RemoteAddr() net.Addr { return &net.TCPAddr{} }
@@ -423,7 +423,7 @@ func TestPrivatePreviewGrantReachesTLSHTTPIngress(t *testing.T) {
 				originDone <- fmt.Errorf("incorrect private origin stream binding")
 				return
 			}
-			originDone <- datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "private origin reached") }), 4096, time.Second)
+			originDone <- serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "private origin reached") }), 4096, time.Second)
 		}
 	}()
 	var revoked atomic.Bool
@@ -651,7 +651,7 @@ func TestPrivateAccessTargetFailureRecoveryAndJoinedShutdown(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- bridge.Serve(ctx, server) }()
-	open := func(id string, want int) *datacarrier.Stream {
+	open := func(id string, want int) *testCarrierStream {
 		r := request
 		r.RequestID = id
 		stream, err := client.OpenStream(ctx, connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: r.AccountID, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, SessionID: r.CarrierSessionID, ProcessGeneration: r.ProcessGeneration, Generation: r.ConfigGeneration, RouteID: r.RouteID, RequestID: id, Kind: connectorprotocol.PrivateAccessHTTP})

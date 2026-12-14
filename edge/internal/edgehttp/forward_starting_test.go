@@ -58,10 +58,7 @@ func TestSharedTLSStartingEdgeNeverAnswersNotFound(t *testing.T) {
 	}
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
-	shared, err := NewSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	shared := newTestSharedTLSListener(t, raw, &takedownAuthority{}, registry, func(string) bool { return false }, "")
 	shared.ServeUnknownNamesWithPage(serverTLS)
 	dir := &startingDir{seed: make(chan struct{})}
 	shared.SetForwarding(ForwardHooks{Forwarder: dir})

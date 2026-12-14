@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 // tunnelledConn is one end of a carrier tunnel as the edge's HTTPS handler hands it over: its RemoteAddr is the
@@ -55,7 +57,7 @@ func TestHTTPServiceServesTunnelledCarrier(t *testing.T) {
 	})
 	body, writer := io.Pipe()
 	defer writer.Close()
-	request, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://carrier.example.test"+httpCarrierPath, body)
+	request, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://carrier.example.test"+connectorprotocol.CarrierHTTPPath, body)
 	if err != nil {
 		t.Fatal(err)
 	}

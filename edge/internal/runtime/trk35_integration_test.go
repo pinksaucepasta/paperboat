@@ -412,7 +412,7 @@ var _ RouteCarrier = (*trk35IntegrationCarrier)(nil)
 
 type trk35IntegrationCarrierPair struct {
 	server  *datacarrier.Server
-	client  *datacarrier.Client
+	client  *testCarrierClient
 	local   net.Conn
 	remote  net.Conn
 	cancel  context.CancelFunc
@@ -421,11 +421,11 @@ type trk35IntegrationCarrierPair struct {
 	probes  atomic.Int32
 	once    sync.Once
 	mu      sync.Mutex
-	streams []*datacarrier.Stream
+	streams []*testCarrierStream
 }
 
 type trk35IntegrationHeldStream struct {
-	stream *datacarrier.Stream
+	stream *testCarrierStream
 	open   datacarrier.StreamOpen
 }
 
@@ -452,7 +452,7 @@ func newTRK35IntegrationCarrierPair(assignment control.RouteAssignment, admissio
 		_ = remote.Close()
 		return nil, err
 	}
-	client, err := datacarrier.NewClient(context.Background(), local, clientConfig)
+	client, err := newTestCarrierClient(context.Background(), local, clientConfig)
 	if err != nil {
 		_ = server.Close()
 		_ = local.Close()
@@ -491,7 +491,7 @@ func (p *trk35IntegrationCarrierPair) acceptHostStreams(ctx context.Context) {
 	}
 }
 
-func (p *trk35IntegrationCarrierPair) serveHostStream(ctx context.Context, stream *datacarrier.Stream, open connectorprotocol.StreamOpen) {
+func (p *trk35IntegrationCarrierPair) serveHostStream(ctx context.Context, stream *testCarrierStream, open connectorprotocol.StreamOpen) {
 	defer stream.Close()
 	reader := bufio.NewReader(stream)
 	request, err := http.ReadRequest(reader)
@@ -518,7 +518,7 @@ func (p *trk35IntegrationCarrierPair) serveHostStream(ctx context.Context, strea
 	_, _ = io.Copy(io.Discard, reader)
 }
 
-func (p *trk35IntegrationCarrierPair) waitHeld(ctx context.Context, requestID string) (*datacarrier.Stream, error) {
+func (p *trk35IntegrationCarrierPair) waitHeld(ctx context.Context, requestID string) (*testCarrierStream, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -543,7 +543,7 @@ func (p *trk35IntegrationCarrierPair) Close() error {
 	p.once.Do(func() {
 		p.cancel()
 		p.mu.Lock()
-		streams := append([]*datacarrier.Stream(nil), p.streams...)
+		streams := append([]*testCarrierStream(nil), p.streams...)
 		p.mu.Unlock()
 		for _, stream := range streams {
 			_ = stream.Close()

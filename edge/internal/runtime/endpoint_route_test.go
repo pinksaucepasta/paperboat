@@ -43,7 +43,7 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	runtimeRoute := runtimeAdmission(t)
 	endpoint := endpointAdmission(runtimeRoute, "team")
 	epoch := runtimeRoute.Binding.EdgeProcessEpoch
-	ea, err := control.ExpectedRuntimeAdmission(endpoint, runtimeRoute.Binding.EdgeNodeID, epoch, time.Now())
+	ea, err := control.ExpectedRuntimeAdmissionOnNode(endpoint, runtimeRoute.Binding.EdgeNodeID, epoch, "", time.Now())
 	if err != nil {
 		t.Fatalf("endpoint admission rejected: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	} {
 		value := endpoint
 		bad(&value)
-		if _, err := control.ExpectedRuntimeAdmission(value, runtimeRoute.Binding.EdgeNodeID, epoch, time.Now()); err == nil {
+		if _, err := control.ExpectedRuntimeAdmissionOnNode(value, runtimeRoute.Binding.EdgeNodeID, epoch, "", time.Now()); err == nil {
 			t.Fatalf("inconsistent endpoint admission accepted: %+v", value)
 		}
 	}
@@ -144,7 +144,7 @@ func TestEndpointRouteIsAdmittedByTheFastPullBetweenFullPulls(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = w.Shutdown(context.Background()) }()
-	ea, err := control.ExpectedRuntimeAdmission(runtimeRoute, runtimeRoute.Binding.EdgeNodeID, epoch, time.Now())
+	ea, err := control.ExpectedRuntimeAdmissionOnNode(runtimeRoute, runtimeRoute.Binding.EdgeNodeID, epoch, "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

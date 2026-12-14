@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
@@ -33,7 +34,7 @@ func TestConfigurationFailureReportsSafeLocalFaultOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	privatePath := filepath.Join(t.TempDir(), "private-deployment.json")
-	if code := execute(reporter, []string{"--node-id", "edge-a", "--deployment-config", privatePath}); code != 1 {
+	if code := executeContext(context.Background(), reporter, []string{"--node-id", "edge-a", "--deployment-config", privatePath}); code != 1 {
 		t.Fatalf("execute exit code = %d", code)
 	}
 	reporter.Close()

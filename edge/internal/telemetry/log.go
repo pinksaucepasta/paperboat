@@ -2,24 +2,17 @@ package telemetry
 
 import (
 	"context"
-	"github.com/pinksaucepasta/paperboat/shared/logging"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"io"
 	"log/slog"
 	"os"
 	"runtime"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/logging"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 )
 
 var eventLog = logging.JSON(os.Stderr)
-
-// CaptureLog sends event lines to w instead of stderr and returns the restore function. For tests that assert on what
-// the edge logged; not safe to call concurrently with Log.
-func CaptureLog(w io.Writer) (restore func()) {
-	previous := eventLog
-	eventLog = logging.JSON(w)
-	return func() { eventLog = previous }
-}
 
 // Log writes one edge event line to stderr in the edge_event schema, the form of every line the
 // edge process prints (route_lifecycle uses the same fields). Callers pass only fixed codes and
@@ -49,4 +42,12 @@ func Log(ctx context.Context, severity sharedtelemetry.EventSeverity, name strin
 	record := slog.NewRecord(time.Now(), level, name, caller[0])
 	record.Add(args...)
 	_ = handler.Handle(ctx, record)
+}
+
+// CaptureLog sends event lines to w instead of stderr and returns the restore function. For tests that assert on what
+// the edge logged; not safe to call concurrently with Log.
+func CaptureLog(w io.Writer) (restore func()) {
+	previous := eventLog
+	eventLog = logging.JSON(w)
+	return func() { eventLog = previous }
 }

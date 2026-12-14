@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/quicend"
 	quic "github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
@@ -20,7 +21,7 @@ import (
 // waited forever for the stalled carrier write, so the yamux session never reset its streams and the
 // visitor's read hung after Done.
 func TestStreamEndsWithItsCarrier(t *testing.T) {
-	for _, kind := range []string{"quic", "h2", "h3"} {
+	for _, kind := range []string{"h2", "h3"} {
 		t.Run(kind, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
@@ -56,7 +57,7 @@ func TestStreamEndsWithItsCarrier(t *testing.T) {
 }
 
 // testStalledCarrier attaches a real carrier of kind with small machine-side receive windows. The HTTP kinds' machine
-// stops reading after one ping, as a frozen machine does; the native QUIC machine never accepts the stream.
+// stops reading after one ping, as a frozen machine does.
 func testStalledCarrier(t *testing.T, ctx context.Context, kind string) *Server {
 	t.Helper()
 	clientTLS, serverTLS, _ := testEndpointCertificates(t)
@@ -65,23 +66,6 @@ func testStalledCarrier(t *testing.T, ctx context.Context, kind string) *Server 
 	config.ConnectionWriteLimit = 30 * time.Second
 	endpoint := EndpointConfig{Address: "127.0.0.1:0", TLS: serverTLS, PeerBinding: func(tls.ConnectionState) (Identity, error) { return config.Identity, nil }}
 	small := uint64(64 << 10)
-	if kind == "quic" {
-		listener, err := ListenQUIC(ctx, endpoint, config)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = listener.Close() })
-		client, err := quic.DialAddr(ctx, listener.Addr().String(), clientTLS, &quic.Config{InitialStreamReceiveWindow: small, MaxStreamReceiveWindow: small})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = client.CloseWithError(0, "test finished") })
-		carrier, err := listener.Accept(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return carrier
-	}
 	service := ServiceConfig{Carrier: config}
 	var roundTripper http.RoundTripper
 	var address string
@@ -111,7 +95,7 @@ func testStalledCarrier(t *testing.T, ctx context.Context, kind string) *Server 
 	}
 	bodyReader, bodyWriter := io.Pipe()
 	t.Cleanup(func() { _ = bodyWriter.Close() })
-	request, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+address+httpCarrierPath, bodyReader)
+	request, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+address+connectorprotocol.CarrierHTTPPath, bodyReader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +105,7 @@ func testStalledCarrier(t *testing.T, ctx context.Context, kind string) *Server 
 	}
 	t.Cleanup(func() { _ = response.Body.Close() })
 	frozen := &freezableReader{reader: response.Body, thaw: make(chan struct{})}
-	client, err := NewClient(ctx, &testHTTPLink{Reader: frozen, Writer: bodyWriter}, config)
+	client, err := newTestClient(ctx, &testHTTPLink{Reader: frozen, Writer: bodyWriter}, config)
 	if err != nil {
 		t.Fatalf("new yamux client: %v", err)
 	}

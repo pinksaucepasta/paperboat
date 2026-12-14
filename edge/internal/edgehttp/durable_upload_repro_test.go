@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 )
 
@@ -60,7 +59,7 @@ func TestDurableTunnelCarriesALargeSlowUpload(t *testing.T) {
 		if acceptErr != nil {
 			return
 		}
-		_ = datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_ = serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			buffer := make([]byte, 64<<10)
 			var received int
 			for {

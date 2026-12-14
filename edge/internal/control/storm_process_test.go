@@ -58,7 +58,7 @@ func TestControlStormParticipant(t *testing.T) {
 				errors <- err
 				return
 			}
-			trust, trustErr := NewProcessCarrierServerTrust(nodeID, "tunnel_client_epoch", "edge.example.test", time.Now().UTC(), time.Hour)
+			trust, trustErr := newTestProcessCarrierServerTrust(nodeID, "tunnel_client_epoch", "edge.example.test", time.Now().UTC(), time.Hour)
 			if trustErr != nil {
 				errors <- trustErr
 				return

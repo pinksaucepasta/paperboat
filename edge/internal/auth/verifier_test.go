@@ -7,15 +7,26 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/edge/internal/edgeerrors"
 	"os"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/edge/internal/edgeerrors"
+
 	"github.com/pinksaucepasta/paperboat/edge/internal/admission"
 )
+
+// edgeErrorCode reads the code of the first *edgeerrors.Error in err's chain
+// (the deleted edgeerrors.CodeOf's job, kept test-local).
+func edgeErrorCode(err error) (edgeerrors.Code, bool) {
+	var coded *edgeerrors.Error
+	if errors.As(err, &coded) {
+		return coded.Code, true
+	}
+	return "", false
+}
 
 func tokenFor(t testing.TB, private ed25519.PrivateKey, keyID string, mutate func(map[string]any)) string {
 	t.Helper()
@@ -220,7 +231,7 @@ func TestVerifierRejectsRetiredHelperCredentials(t *testing.T) {
 			claims["session_id"] = "ret_1"
 		})
 		_, err := verifier.VerifyHelperAccess(context.Background(), token)
-		if code, _ := edgeerrors.CodeOf(err); code != edgeerrors.CodeCredentialInvalid {
+		if code, _ := edgeErrorCode(err); code != edgeerrors.CodeCredentialInvalid {
 			t.Fatalf("retired class %s accepted: %v", class, err)
 		}
 	}
@@ -429,7 +440,7 @@ func TestVerifierPreservesUnavailableSourceCausesAndRecovers(t *testing.T) {
 				}
 				_, err := verify.call(context.Background(), verify.token)
 				var original *os.PathError
-				actual, ok := edgeerrors.CodeOf(err)
+				actual, ok := edgeErrorCode(err)
 				if actual != code || !ok || !errors.Is(err, syscall.EACCES) || !errors.As(err, &original) || original != cause || strings.Contains(err.Error(), "PRIVATE_") {
 					t.Fatalf("source cause/code lost: code=%q err=%T", actual, err)
 				}

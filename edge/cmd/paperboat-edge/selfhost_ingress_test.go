@@ -13,8 +13,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
-	"github.com/pinksaucepasta/paperboat/edge/internal/config"
-	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"math/big"
 	"net"
 	"net/http"
@@ -24,6 +22,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/edge/internal/config"
 )
 
 func TestInstallationChallengeBindsNodeAndNonce(t *testing.T) {
@@ -130,7 +130,7 @@ func TestInfrastructureTLSNoSNIAndNamedRouteSelection(t *testing.T) {
 
 func TestSelfhostCarrierUsesClaimedInfrastructureIdentity(t *testing.T) {
 	now := time.Now().UTC()
-	infrastructure, err := control.NewProcessCarrierServerTrust("node", "installation", "127.0.0.1", now, time.Hour)
+	infrastructure, err := newTestProcessCarrierServerTrust("node", "installation", "127.0.0.1", now, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

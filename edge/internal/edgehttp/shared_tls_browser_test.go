@@ -57,10 +57,7 @@ func TestSharedTLSBrowserAuthorization(t *testing.T) {
 			ingress := &tlsAuthorityFixture{}
 			ingress.set(decision)
 			// The logical route matcher does not know this customer alias.
-			shared, err := NewSharedTLSListener(raw, ingress, registry, func(string) bool { return false }, "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			shared := newTestSharedTLSListener(t, raw, ingress, registry, func(string) bool { return false }, "")
 			server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, finish, ok := browser.authorize(w, r, match)
 				defer finish()
@@ -576,10 +573,7 @@ func TestSharedTLSTakenDownRouteCompletesTLSAndUnknownNameDoesNot(t *testing.T) 
 	defer registry.Close()
 	authority := &takedownAuthority{denied: map[string]bool{match.Host: true}}
 	// The route matcher knows the managed hostname; the snapshot has no decision for it.
-	shared, err := NewSharedTLSListener(raw, authority, registry, func(host string) bool { return host == match.Host }, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	shared := newTestSharedTLSListener(t, raw, authority, registry, func(host string) bool { return host == match.Host }, "")
 	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 	})}
@@ -623,10 +617,7 @@ func TestSharedTLSOwnerOfflinePreviewWithNoCarrierReachesTheHTTPSHandler(t *test
 	defer registry.Close()
 	authority := &ownerOfflineAuthority{host: match.Host}
 	authority.asleep.Store(true)
-	shared, err := NewSharedTLSListener(raw, authority, registry, func(string) bool { return false }, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	shared := newTestSharedTLSListener(t, raw, authority, registry, func(string) bool { return false }, "")
 	shared.ServeUnknownNamesWithPage(serverTLS)
 	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -666,10 +657,7 @@ func TestSharedTLSUnknownNameCompletesTLSWithNotFoundPageOnly(t *testing.T) {
 	}
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
-	shared, err := NewSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	shared := newTestSharedTLSListener(t, raw, &takedownAuthority{}, registry, func(string) bool { return false }, "")
 	shared.ServeUnknownNamesWithPage(serverTLS)
 	reached := make(chan struct{}, 1)
 	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached <- struct{}{} })}
@@ -706,10 +694,7 @@ func TestSharedTLSUnknownNameIsTheDeniedPage(t *testing.T) {
 	}
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
-	shared, err := NewSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	shared := newTestSharedTLSListener(t, raw, &takedownAuthority{}, registry, func(string) bool { return false }, "")
 	shared.ServeUnknownNamesWithPage(serverTLS)
 	shared.browser = &BrowserAccess{Authority: &browserAuthorityTest{}}
 	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("an unknown name reached the HTTPS handler") })}

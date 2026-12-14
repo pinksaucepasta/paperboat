@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+
 	"github.com/quic-go/quic-go/http3"
 )
 
@@ -51,7 +53,7 @@ func TestHTTPServiceAcceptsRealHTTP2AndHTTP3CONNECT(t *testing.T) {
 			defer closeTransport()
 			bodyReader, bodyWriter := io.Pipe()
 			defer bodyWriter.Close()
-			req, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+address+httpCarrierPath, bodyReader)
+			req, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+address+connectorprotocol.CarrierHTTPPath, bodyReader)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -67,7 +69,7 @@ func TestHTTPServiceAcceptsRealHTTP2AndHTTP3CONNECT(t *testing.T) {
 			if err != nil {
 				t.Fatalf("accept: %v", err)
 			}
-			client, err := NewClient(ctx, &testHTTPLink{Reader: response.Body, Writer: bodyWriter}, config.Carrier)
+			client, err := newTestClient(ctx, &testHTTPLink{Reader: response.Body, Writer: bodyWriter}, config.Carrier)
 			if err != nil {
 				t.Fatalf("new yamux client: %v", err)
 			}
@@ -124,7 +126,7 @@ func TestHTTPServiceRejectsPeerBinding(t *testing.T) {
 	defer transport.CloseIdleConnections()
 	reader, writer := io.Pipe()
 	defer writer.Close()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+service.TCPAddr().String()+httpCarrierPath, reader)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+service.TCPAddr().String()+connectorprotocol.CarrierHTTPPath, reader)
 	response, err := transport.RoundTrip(req)
 	if err != nil {
 		t.Fatalf("CONNECT: %v", err)
@@ -193,7 +195,7 @@ func TestHTTPServicePanicAbortPrivacyAndRecovery(t *testing.T) {
 	defer stop()
 	request := func() (*http.Response, *io.PipeWriter, error) {
 		reader, writer := io.Pipe()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+service.TCPAddr().String()+httpCarrierPath, reader)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+service.TCPAddr().String()+connectorprotocol.CarrierHTTPPath, reader)
 		response, err := transport.RoundTrip(req)
 		return response, writer, err
 	}
@@ -281,7 +283,7 @@ func TestHTTPServiceHoldsMoreCarriersThanItsQueueDepth(t *testing.T) {
 		t.Cleanup(transport.CloseIdleConnections)
 		body, writer := io.Pipe()
 		t.Cleanup(func() { _ = writer.Close() })
-		request, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+service.TCPAddr().String()+httpCarrierPath, body)
+		request, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+service.TCPAddr().String()+connectorprotocol.CarrierHTTPPath, body)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -323,7 +325,7 @@ func TestHTTPServiceClosesACarrierWhoseMachineKeyIsNoLongerAdmitted(t *testing.T
 	defer transport.CloseIdleConnections()
 	reader, writer := io.Pipe()
 	defer writer.Close()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+service.TCPAddr().String()+httpCarrierPath, reader)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+service.TCPAddr().String()+connectorprotocol.CarrierHTTPPath, reader)
 	response, err := transport.RoundTrip(req)
 	if err != nil || response.StatusCode != http.StatusOK {
 		t.Fatalf("CONNECT: %v", err)
@@ -333,7 +335,7 @@ func TestHTTPServiceClosesACarrierWhoseMachineKeyIsNoLongerAdmitted(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := NewClient(ctx, &testHTTPLink{Reader: response.Body, Writer: writer}, testCarrierConfig(1))
+	client, err := newTestClient(ctx, &testHTTPLink{Reader: response.Body, Writer: writer}, testCarrierConfig(1))
 	if err != nil {
 		t.Fatal(err)
 	}

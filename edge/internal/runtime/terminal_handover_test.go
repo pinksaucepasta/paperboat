@@ -49,7 +49,7 @@ func TestHeldRuntimeStreamCrossesAWorkerHandover(t *testing.T) {
 			}
 			defer func() { _ = w.Shutdown(context.Background()) }()
 			identity := func(a runtimewire.Admission) datacarrier.Identity {
-				ea, err := control.ExpectedRuntimeAdmission(a, node, epoch, time.Now())
+				ea, err := control.ExpectedRuntimeAdmissionOnNode(a, node, epoch, "", time.Now())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -162,7 +162,7 @@ func TestHeldRuntimeStreamCrossesAWorkerHandover(t *testing.T) {
 
 // streamingCarrier is one worker's runtime carrier whose host answers /stream with "name n" lines
 // every 10 ms until the request ends, and anything else with name.
-func streamingCarrier(t *testing.T, identity datacarrier.Identity, expected *datacarrier.ExpectedAdmissionRegistry, name string) (*datacarrier.Server, *datacarrier.Client) {
+func streamingCarrier(t *testing.T, identity datacarrier.Identity, expected *datacarrier.ExpectedAdmissionRegistry, name string) (*datacarrier.Server, *testCarrierClient) {
 	t.Helper()
 	local, remote := net.Pipe()
 	config := datacarrier.DefaultConfig()
@@ -172,7 +172,7 @@ func streamingCarrier(t *testing.T, identity datacarrier.Identity, expected *dat
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := datacarrier.NewClient(context.Background(), local, config)
+	client, err := newTestCarrierClient(context.Background(), local, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func streamingCarrier(t *testing.T, identity datacarrier.Identity, expected *dat
 			if err != nil {
 				return
 			}
-			go func() { _ = datacarrier.ServeHTTPStream(context.Background(), stream, handler, 4096, time.Minute) }()
+			go func() { _ = serveTestHTTPStream(context.Background(), stream, handler, 4096, time.Minute) }()
 		}
 	}()
 	return server, client

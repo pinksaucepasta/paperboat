@@ -149,7 +149,7 @@ func TestHTTPClientRequestsSurviveRolloutCut(t *testing.T) {
 			return err
 		}, true, 0, terminal},
 		{"register", "/v1/nodes/register", ``, func(ctx context.Context, c *HTTPClient) error {
-			trust, err := NewProcessCarrierServerTrust("edge", "epoch", "edge.example.test", time.Now().UTC(), time.Hour)
+			trust, err := newTestProcessCarrierServerTrust("edge", "epoch", "edge.example.test", time.Now().UTC(), time.Hour)
 			if err != nil {
 				return err
 			}

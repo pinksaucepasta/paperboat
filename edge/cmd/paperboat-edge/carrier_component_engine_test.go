@@ -107,9 +107,6 @@ func TestRuntimeCarrierBecomesTheReplicaOfItsEngineTunnelRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clientConfig := datacarrier.DefaultConfig()
-	clientConfig.Identity = identity
-	clientConfig.Authorize = datacarrier.AuthorizerFunc(func(context.Context, datacarrier.Identity, datacarrier.StreamOpen) error { return nil })
 	transport := h2OnlyTransport(&tls.Config{
 		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{carrierCertificate},
 		InsecureSkipVerify: true, // This fixture's server certificate is self-signed.
@@ -125,7 +122,7 @@ func TestRuntimeCarrierBecomesTheReplicaOfItsEngineTunnelRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dial HTTP2 carrier: %v", err)
 	}
-	client, err := datacarrier.NewClient(ctx, dynamicHTTPLink{ReadCloser: response.Body, writer: writer}, clientConfig)
+	client, err := newTestCarrierClient(dynamicHTTPLink{ReadCloser: response.Body, writer: writer})
 	if err != nil {
 		t.Fatalf("create carrier client: %v", err)
 	}
@@ -250,9 +247,6 @@ func TestRuntimeRouteAttachesWhenItsAdmissionArrivesAfterTheEngineCarrierConnect
 	if err != nil {
 		t.Fatal(err)
 	}
-	clientConfig := datacarrier.DefaultConfig()
-	clientConfig.Identity = identity
-	clientConfig.Authorize = datacarrier.AuthorizerFunc(func(context.Context, datacarrier.Identity, datacarrier.StreamOpen) error { return nil })
 	transport := h2OnlyTransport(&tls.Config{
 		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{carrierCertificate},
 		InsecureSkipVerify: true, // This fixture's server certificate is self-signed.
@@ -268,7 +262,7 @@ func TestRuntimeRouteAttachesWhenItsAdmissionArrivesAfterTheEngineCarrierConnect
 	if err != nil {
 		t.Fatalf("dial HTTP2 carrier: %v", err)
 	}
-	client, err := datacarrier.NewClient(ctx, dynamicHTTPLink{ReadCloser: response.Body, writer: writer}, clientConfig)
+	client, err := newTestCarrierClient(dynamicHTTPLink{ReadCloser: response.Body, writer: writer})
 	if err != nil {
 		t.Fatalf("create carrier client: %v", err)
 	}

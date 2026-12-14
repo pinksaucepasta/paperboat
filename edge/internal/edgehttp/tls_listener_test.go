@@ -102,12 +102,9 @@ func TestTLSListenerTwoOriginsCertificatesAndRemoval(t *testing.T) {
 	httpsClient.ServerName = "web.customer.test"
 	httpsServer.ClientAuth = tls.NoClientCert
 	var httpsConflict atomic.Bool
-	manager, err := NewSharedTLSListener(probe, authority, registry, func(host string) bool {
+	manager := newTestSharedTLSListener(t, probe, authority, registry, func(host string) bool {
 		return host == "web.customer.test" || host == decisions[0].Binding.Hostname && httpsConflict.Load()
 	}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer manager.Close()
 	web := &http.Server{TLSConfig: httpsServer, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Protocol", r.Proto)
@@ -268,10 +265,7 @@ func TestTLSListenerRejectsConflictingTenantHostname(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		listener, err := NewSharedTLSListener(raw, authority, registry, func(string) bool { return conflictHTTPS }, "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		listener := newTestSharedTLSListener(t, raw, authority, registry, func(string) bool { return conflictHTTPS }, "")
 		client := &tls.Config{ServerName: d.Binding.Hostname, InsecureSkipVerify: true}
 		conn, err := dialTLS(raw.Addr().String(), client)
 		if err == nil {

@@ -250,7 +250,7 @@ func TestGatewayForwardsReadyPreviewToPrivateUpstream(t *testing.T) {
 		_, _ = io.WriteString(w, "data: ready\n\n")
 	}))
 	defer upstream.Close()
-	gateway, err := NewGateway(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Readiness: readinessFunc(func(string) (string, string, bool) { return "ready", "", true })}, strings.TrimPrefix(upstream.URL, "http://"))
+	gateway, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Readiness: readinessFunc(func(string) (string, string, bool) { return "ready", "", true })}, strings.TrimPrefix(upstream.URL, "http://"), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -910,7 +910,7 @@ func TestGatewayClosesUpgradedHelperConnectionWhenRevoked(t *testing.T) {
 		return revoked.Load(), nil
 	})
 	config.RevocationCheckInterval = time.Millisecond
-	gateway, err := NewGateway(config, strings.TrimPrefix(upstream.URL, "http://"))
+	gateway, err := NewGatewayWithTransports(config, strings.TrimPrefix(upstream.URL, "http://"), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1248,7 +1248,7 @@ func TestOwnerIPRulesRefuseBeforeTheOrigin(t *testing.T) {
 // Every code a host can send in X-Paperboat-Origin-Failure has its own page, not the generic one.
 func TestOriginFailurePageForEveryHostCode(t *testing.T) {
 	_, generic := originFailure("not_a_code").page()
-	for _, code := range connectorprotocol.OriginFailureCodes {
+	for _, code := range []string{connectorprotocol.OriginRefused, connectorprotocol.OriginTimeout, connectorprotocol.OriginTLS, connectorprotocol.OriginCertificateChanged, connectorprotocol.OriginUnreachable} {
 		status, page := originFailure(code).page()
 		if status < 500 || page == "" {
 			t.Errorf("code %q: status=%d page=%q", code, status, page)

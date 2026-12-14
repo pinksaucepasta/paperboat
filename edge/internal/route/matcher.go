@@ -188,11 +188,6 @@ type GenerationRegistry struct {
 	telemetryDropped atomic.Uint64
 }
 
-func NewGenerationRegistry() *GenerationRegistry {
-	registry, _ := NewGenerationRegistryWithOptions(GenerationRegistryOptions{})
-	return registry
-}
-
 func NewGenerationRegistryWithOptions(options GenerationRegistryOptions) (*GenerationRegistry, error) {
 	if options.TelemetryClock == nil {
 		options.TelemetryClock = time.Now

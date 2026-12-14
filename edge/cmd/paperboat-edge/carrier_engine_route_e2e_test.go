@@ -232,15 +232,12 @@ func goldenRouteServer(t *testing.T, golden []byte) *control.HTTPClient {
 }
 
 // dialEngineAgent connects the agent's runtime carrier with the machine key's certificate.
-func dialEngineAgent(t *testing.T, ctx context.Context, address string, public ed25519.PublicKey, private ed25519.PrivateKey, identity datacarrier.Identity, epoch string) *datacarrier.Client {
+func dialEngineAgent(t *testing.T, ctx context.Context, address string, public ed25519.PublicKey, private ed25519.PrivateKey, identity datacarrier.Identity, epoch string) *testCarrierClient {
 	t.Helper()
 	certificate, err := dynamicCarrierCertificateWithURI(t, "agent-carrier", public, private, identity, epoch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := datacarrier.DefaultConfig()
-	config.Identity = identity
-	config.Authorize = datacarrier.AuthorizerFunc(func(context.Context, datacarrier.Identity, datacarrier.StreamOpen) error { return nil })
 	transport := h2OnlyTransport(&tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{certificate},
 		InsecureSkipVerify: true, // This fixture's edge certificate is self-signed.
 		NextProtos:         []string{"h2"}})
@@ -254,7 +251,7 @@ func dialEngineAgent(t *testing.T, ctx context.Context, address string, public e
 	if err != nil {
 		t.Fatalf("dial the edge carrier: %v", err)
 	}
-	client, err := datacarrier.NewClient(ctx, dynamicHTTPLink{ReadCloser: response.Body, writer: writer}, config)
+	client, err := newTestCarrierClient(dynamicHTTPLink{ReadCloser: response.Body, writer: writer})
 	if err != nil {
 		t.Fatalf("carrier client: %v", err)
 	}

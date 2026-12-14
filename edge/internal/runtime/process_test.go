@@ -11,6 +11,17 @@ import (
 	"time"
 )
 
+// processRunning reports whether the process's Done channel is still open
+// (the Process.Running method was deleted as dead).
+func processRunning(p *Process) bool {
+	select {
+	case <-p.Done():
+		return false
+	default:
+		return true
+	}
+}
+
 func TestBoundedWriterForwardsOnlyConfiguredLimit(t *testing.T) {
 	var output bytes.Buffer
 	writer := &boundedWriter{destination: &output, limit: 5}
@@ -117,7 +128,7 @@ func TestProcessStartHonorsCancellation(t *testing.T) {
 	if err := process.Start(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("start canceled during the grace = %v", err)
 	}
-	if time.Since(started) > 5*time.Second || process.Running() {
+	if time.Since(started) > 5*time.Second || processRunning(process) {
 		t.Fatalf("child left running after a canceled start (took %v)", time.Since(started))
 	}
 	select {

@@ -297,7 +297,7 @@ func TestDataCarrierPreviewTransportStreamsHTTPAndTrailers(t *testing.T) {
 			_ = stream.Close()
 			return
 		}
-		serveDone <- datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		serveDone <- serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			if request.Host != "app.preview.example.test" || request.URL.Path != "/events" {
 				return
 			}
@@ -412,7 +412,7 @@ func testPreviewRouteReplacementRetry(t *testing.T, duringOpen bool) {
 			newServed <- acceptErr
 			return
 		}
-		newServed <- datacarrier.ServeHTTPStream(context.Background(), stream,
+		newServed <- serveTestHTTPStream(context.Background(), stream,
 			http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				if request.Method != http.MethodGet || request.Host != "app.preview.example.test" || request.URL.Path != "/" {
 					t.Error("retry did not deliver the exact request to the replacement")
@@ -621,7 +621,7 @@ func testEdgePreviewIdentity(generation, processGeneration uint64) datacarrier.I
 	return datacarrier.Identity{AccountID: "account_01", HostID: "host_01", TunnelID: "tunnel_01", ConnectorID: "connector_01", SessionID: "session_01", ProcessGeneration: processGeneration, Generation: generation}
 }
 
-func testEdgePreviewCarrierPair(t *testing.T, identity datacarrier.Identity, authorizers ...datacarrier.Authorizer) (*datacarrier.Server, *datacarrier.Client) {
+func testEdgePreviewCarrierPair(t *testing.T, identity datacarrier.Identity, authorizers ...datacarrier.Authorizer) (*datacarrier.Server, *testCarrierClient) {
 	t.Helper()
 	local, remote := net.Pipe()
 	config := datacarrier.DefaultConfig()
@@ -639,7 +639,7 @@ func testEdgePreviewCarrierPair(t *testing.T, identity datacarrier.Identity, aut
 		_ = remote.Close()
 		t.Fatalf("new edge server: %v", err)
 	}
-	client, err := datacarrier.NewClient(context.Background(), local, config)
+	client, err := newTestCarrierClient(context.Background(), local, config)
 	if err != nil {
 		_ = server.Close()
 		_ = local.Close()
@@ -763,7 +763,7 @@ func TestDataCarrierPreviewTransportHeaderTimeoutStartsAfterUpload(t *testing.T)
 			serveDone <- acceptErr
 			return
 		}
-		serveDone <- datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		serveDone <- serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			received, copyErr := io.Copy(io.Discard, request.Body)
 			if copyErr != nil || received != uploadChunks*chunkSize {
 				t.Errorf("origin received %d bytes err=%v", received, copyErr)
@@ -828,7 +828,7 @@ func TestDataCarrierPreviewTransportBodyOutlivesTheHeaderBudget(t *testing.T) {
 			serveDone <- acceptErr
 			return
 		}
-		serveDone <- datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		serveDone <- serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			writer.WriteHeader(http.StatusOK)
 			flusher := writer.(http.Flusher)
 			for i, part := range []string{"one;", "two;", "three"} {
@@ -880,7 +880,7 @@ func TestDataCarrierPreviewTransportPreservesUpgrade(t *testing.T) {
 		if acceptErr != nil {
 			return
 		}
-		_ = datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_ = serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			connection, buffered, hijackErr := writer.(http.Hijacker).Hijack()
 			if hijackErr != nil {
 				return
@@ -943,7 +943,7 @@ func TestPreviewProxyChainBridgesWebSocketUpgrade(t *testing.T) {
 		if acceptErr != nil {
 			return
 		}
-		_ = datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_ = serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			connection, buffered, hijackErr := writer.(http.Hijacker).Hijack()
 			if hijackErr != nil {
 				return
@@ -1030,7 +1030,7 @@ func TestDataCarrierPreviewTransportSkipsInterimContinueAndReturnsTheFinalRespon
 		if acceptErr != nil {
 			return
 		}
-		_ = datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_ = serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			received, _ := io.Copy(io.Discard, request.Body)
 			body := fmt.Sprintf("received %d bytes", received)
 			writer.Header().Set("Content-Length", fmt.Sprint(len(body)))

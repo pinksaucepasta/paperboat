@@ -76,7 +76,7 @@ func runtimeAdmission(t *testing.T) runtimewire.Admission {
 		publicKey[index] = byte(index + 1)
 	}
 	digest := sha256.Sum256(publicKey)
-	trust, err := control.NewProcessCarrierServerTrust("edge_1", "edge_epoch_1", "edge.example.test", time.Now().UTC(), time.Hour)
+	trust, err := newTestProcessCarrierServerTrust("edge_1", "edge_epoch_1", "edge.example.test", time.Now().UTC(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestRuntimeCarrierReadinessRevocationExpiryAndRecovery(t *testing.T) {
 				}
 			}
 			source.mu.Unlock()
-			ea, err := control.ExpectedRuntimeAdmission(a, a.Binding.EdgeNodeID, a.Binding.EdgeProcessEpoch, time.Now())
+			ea, err := control.ExpectedRuntimeAdmissionOnNode(a, a.Binding.EdgeNodeID, a.Binding.EdgeProcessEpoch, "", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -233,7 +233,7 @@ func TestRuntimeCarrierKeepsOmittedRoutesThroughReconnectGrace(t *testing.T) {
 			}
 			defer func() { _ = w.Shutdown(context.Background()) }()
 			waitRuntime(t, func() bool { return len(expected.Snapshot()) == 1 })
-			ea, err := control.ExpectedRuntimeAdmission(a, a.Binding.EdgeNodeID, a.Binding.EdgeProcessEpoch, time.Now())
+			ea, err := control.ExpectedRuntimeAdmissionOnNode(a, a.Binding.EdgeNodeID, a.Binding.EdgeProcessEpoch, "", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -326,7 +326,7 @@ func TestRuntimeCarrierRoutesStayOnHostGoaway(t *testing.T) {
 	}
 	defer func() { _ = w.Shutdown(context.Background()) }()
 	waitRuntime(t, func() bool { return len(expected.Snapshot()) == 1 })
-	ea, err := control.ExpectedRuntimeAdmission(a, a.Binding.EdgeNodeID, a.Binding.EdgeProcessEpoch, time.Now())
+	ea, err := control.ExpectedRuntimeAdmissionOnNode(a, a.Binding.EdgeNodeID, a.Binding.EdgeProcessEpoch, "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

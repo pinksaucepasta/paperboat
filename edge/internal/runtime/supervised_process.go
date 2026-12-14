@@ -23,16 +23,6 @@ type SupervisedProcess struct {
 	stopping bool
 }
 
-func NewSupervisedProcess(spec ProcessSpec) (*SupervisedProcess, error) {
-	if _, err := NewProcess(spec); err != nil {
-		return nil, err
-	}
-	if spec.RestartLimit > 0 && (spec.RestartBackoff <= 0 || spec.RestartMaxWait < spec.RestartBackoff) {
-		return nil, ErrProcessInvalid
-	}
-	return &SupervisedProcess{spec: spec, done: make(chan struct{}), wake: make(chan struct{})}, nil
-}
-
 func (p *SupervisedProcess) Start(ctx context.Context) error {
 	p.mu.Lock()
 	if p.started || p.stopping {
@@ -58,6 +48,38 @@ func (p *SupervisedProcess) Start(ctx context.Context) error {
 	go p.supervise(ctx)
 	return nil
 }
+
+func (p *SupervisedProcess) Done() <-chan struct{} { return p.done }
+
+func (p *SupervisedProcess) Shutdown(ctx context.Context) error {
+	p.mu.Lock()
+	if !p.started || p.stopping {
+		done := p.done
+		p.mu.Unlock()
+		select {
+		case <-done:
+			return nil
+		default:
+			return nil
+		}
+	}
+	p.stopping = true
+	child := p.current
+	p.mu.Unlock()
+	p.wakeOnce.Do(func() { close(p.wake) })
+	var err error
+	if child != nil {
+		err = child.Shutdown(ctx)
+	}
+	select {
+	case <-p.done:
+		return err
+	case <-ctx.Done():
+		return errors.Join(err, ctx.Err())
+	}
+}
+
+var _ Component = (*SupervisedProcess)(nil)
 
 func (p *SupervisedProcess) supervise(ctx context.Context) {
 	restarts := 0
@@ -136,51 +158,6 @@ func (p *SupervisedProcess) supervise(ctx context.Context) {
 		p.mu.Unlock()
 	}
 }
-
-func (p *SupervisedProcess) Done() <-chan struct{} { return p.done }
-
-func (p *SupervisedProcess) Err() error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.err
-}
-
-func (p *SupervisedProcess) Running() bool {
-	p.mu.Lock()
-	child, stopping := p.current, p.stopping
-	p.mu.Unlock()
-	return !stopping && child != nil && child.Running()
-}
-
-func (p *SupervisedProcess) Shutdown(ctx context.Context) error {
-	p.mu.Lock()
-	if !p.started || p.stopping {
-		done := p.done
-		p.mu.Unlock()
-		select {
-		case <-done:
-			return nil
-		default:
-			return nil
-		}
-	}
-	p.stopping = true
-	child := p.current
-	p.mu.Unlock()
-	p.wakeOnce.Do(func() { close(p.wake) })
-	var err error
-	if child != nil {
-		err = child.Shutdown(ctx)
-	}
-	select {
-	case <-p.done:
-		return err
-	case <-ctx.Done():
-		return errors.Join(err, ctx.Err())
-	}
-}
-
-var _ Component = (*SupervisedProcess)(nil)
 
 // restartDelay is backoff doubled per earlier restart, capped at maximum. It doubles only while
 // below the cap, so a long run of restarts never overflows to zero or a negative delay.

@@ -19,7 +19,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/pinksaucepasta/paperboat/edge/internal/admission"
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
-	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 )
 
 type browserTerminalAdmissionFunc func(context.Context, string, string, string) (control.BrowserTerminalAdmission, error)
@@ -284,7 +283,7 @@ func TestRuntimeCarrierGatewayRequiresHelperAuthAndPreservesRenewedStream(t *tes
 					done <- errors.New("wrong runtime stream binding")
 					return
 				}
-				done <- datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				done <- serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.URL.Path != "/v1/browser-terminal" || r.Header.Get("Authorization") != "Bearer runtime-test-token" {
 						w.WriteHeader(400)
 						return
@@ -433,7 +432,7 @@ func TestRuntimeCarrierDeliversTheOperationHeaderToTheHost(t *testing.T) {
 			seen <- "accept: " + err.Error()
 			return
 		}
-		_ = datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			seen <- r.Header.Get("X-Paperboat-Operation-Id")
 			_, _ = io.WriteString(w, "ok")
 		}), 4096, time.Second)

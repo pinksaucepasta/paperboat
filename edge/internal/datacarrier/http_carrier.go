@@ -4,10 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
-	"github.com/pinksaucepasta/paperboat/shared/quicend"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"log"
 	"log/slog"
@@ -18,6 +14,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/quicend"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
 
@@ -26,8 +26,6 @@ import (
 
 var ErrCarrierHTTPPanic = errors.New("data carrier HTTP handler panicked")
 var errCarrierListener = errors.New("data carrier listener failed")
-
-const httpCarrierPath = connectorprotocol.CarrierHTTPPath
 
 // HTTPService serves authenticated, full-duplex CONNECT carriers over real
 // HTTP/2 and HTTP/3 listeners.

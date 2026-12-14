@@ -22,11 +22,6 @@ var (
 	ErrDurableAdmissionExpired  = errors.New("durable carrier admission is expired")
 )
 
-const (
-	DurableCarrierRouteKind      = "tunnel_http_wss"
-	DurableCarrierPrivateTCPKind = "tunnel_private_tcp"
-)
-
 // DurableAdmission is the public, server-issued binding used to admit a
 // connector carrier. It is deliberately separate from ExpectedAdmission:
 // previews are ephemeral owner leases, while one durable connector identity
