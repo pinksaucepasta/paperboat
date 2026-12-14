@@ -118,6 +118,27 @@ class Wiring(unittest.TestCase):
             self.assertEqual(member.mode, 0o755)
             self.assertEqual(archive.extractfile(member).read(), b'\x7fELF')
 
+    def test_the_helper_build_gets_its_go_from_go_ensure_in_the_archive(self):
+        import pathlib, tempfile
+        from unittest import mock
+        from e2e.fixtures import build
+        host = mock.Mock(alias='linuxpool-7')
+        host.run.return_value = SimpleNamespace(code=1, stdout='', stderr='boom')
+        archive = SimpleNamespace(returncode=0, stdout=b'tar')
+        with mock.patch.object(build, 'claim_builder', return_value=(mock.Mock(), host)), \
+                mock.patch.object(build, 'git', return_value=SimpleNamespace(stdout='a' * 40 + '\n')), \
+                mock.patch.object(smoke_g45.subprocess, 'run', return_value=archive) as run, \
+                mock.patch.object(build, 'CACHE', pathlib.Path(tempfile.mkdtemp())), \
+                self.assertRaises(V.SetupError):
+            smoke_g45.build_helper(FakeDevice(output='Linux x86_64'))
+        self.assertIn('.go-version', run.call_args.args[0])
+        self.assertIn('tools/go-ensure.sh', run.call_args.args[0])
+        script = next(call.args[0] for call in host.run.call_args_list if call.args[0].startswith('set -e; '))
+        ensure = 'gobin=$(./tools/go-ensure.sh) || exit; export PATH=$gobin:$PATH GOTOOLCHAIN=local; '
+        self.assertLess(script.index('tar -x'), script.index(ensure))
+        self.assertLess(script.index(ensure), script.index('go build'))
+        self.assertNotIn('hostedtoolcache', script)
+
     def test_the_helper_is_not_built_for_an_architecture_it_has_no_build_for(self):
         with self.assertRaises(V.SetupError):
             smoke_g45.build_helper(FakeDevice(output='riscv64'))

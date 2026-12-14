@@ -41,8 +41,9 @@ RELEASE_MAX_BYTES = 512 << 20  # as the installer's --max-filesize
 BUILD_HOSTS = ('pbvm2', 'hermes')  # the only names E2E_BUILD_HOST takes
 BUILD_HOST_MINUTES = 40
 BUILD_HOST_FREE_KB = 5 * 1024 * 1024
-GO_PATH = ('for d in "$HOME"/hostedtoolcache/go/1.27.*/*/bin /opt/hostedtoolcache/go/1.27.*/*/bin '
-           '"$HOME"/.local/go1.27*/bin; do [ -d "$d" ] && PATH=$d:$PATH; done; export PATH GOTOOLCHAIN=local; ')
+def go_ensure(root):
+    """Shell that puts the exact Go of `root`/.go-version first on PATH (tools/go-ensure.sh: downloaded once per host, checked)."""
+    return f'gobin=$({root}/tools/go-ensure.sh) || exit; export PATH=$gobin:$PATH GOTOOLCHAIN=local; '
 # On a build host: a Go cache of our own, kept between builds. The shared one there can hold other users' entries.
 OWN_GO_CACHE = 'export GOCACHE="$HOME/.cache/e2e-go-build"; '
 
@@ -442,10 +443,8 @@ def build_in(host, remote, commit, api, sabotage):
         patch = f'python3 -I "$PWD/sabotage.py" "$PWD/src" {commit} {shlex.quote(sabotage)}; '
         revision = '"$(git -C src rev-parse HEAD)"'
     cache = OWN_GO_CACHE if isinstance(host, BuildHost) else ''  # a pool runner keeps its warm one
-    # the exact Go of the clone's .go-version, downloaded once per host and checked (tools/go-ensure.sh)
-    go = 'gobin=$(src/tools/go-ensure.sh) || exit; export PATH=$gobin:$PATH GOTOOLCHAIN=local; '
     script = (f'set -e; cd {remote}; git clone --quiet -b build src.git src; '
-              + go + cache + 'go version; ' + patch +
+              + go_ensure('src') + cache + 'go version; ' + patch +
               f'python3 src/tools/device-smoke/build_devices.py --revision {revision} --server-url {shlex.quote(api)} '
               '--output "$PWD/out" --sentry-dsn-file "$PWD/dsn"; '
               'cd out/dev-*; for f in pb-linux-amd64 pb-linux-arm64 pb-darwin-arm64 pb-windows-amd64.exe; do gzip -c -6 "$f" > "$f.gz"; done')
