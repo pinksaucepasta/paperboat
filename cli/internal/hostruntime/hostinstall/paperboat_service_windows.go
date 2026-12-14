@@ -579,16 +579,33 @@ func commitWindowsBinary(staged, target string) error {
 func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 	config := windowsServiceConfig(executable)
 	current, err := manager.OpenService(name)
-	if err != nil {
+	if err == nil {
+		existing, err := current.Config()
+		if err != nil {
+			current.Close()
+			return fmt.Errorf("reading the existing %s service: %w", name, err)
+		}
+		if !ownsWindowsService(existing, executable) {
+			current.Close()
+			return fmt.Errorf("a service named %s that is not Paperboat's already exists (it runs %s); remove it, then install again", name, existing.BinaryPathName)
+		}
+	} else if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		current, err = manager.CreateService(name, executable, config, "daemon")
 		if err != nil {
 			return fmt.Errorf("registering the Paperboat service: %w", err)
 		}
+	} else {
+		return fmt.Errorf("opening the %s service: %w", name, err)
 	}
 	defer current.Close()
 	// CreateService quotes only paths with spaces; set the exact, always-quoted command line (and the SID type).
 	if err := current.UpdateConfig(config); err != nil {
 		return fmt.Errorf("configuring the Paperboat service: %w", err)
+	}
+	// Read back: SCM may accept an incomplete update.
+	if got, err := current.Config(); err != nil || got.BinaryPathName != config.BinaryPathName || got.StartType != mgr.StartAutomatic ||
+		!strings.EqualFold(got.ServiceStartName, "LocalSystem") || got.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
+		return fmt.Errorf("the Paperboat service did not keep its configuration (%+v): %w", got, err)
 	}
 	// A short reset period restarts the ladder after a minute of uptime (tailscaled resetPeriodSecs = 60): a day-long
 	// window let crashes spread over a day exhaust it.
@@ -599,6 +616,15 @@ func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 		return fmt.Errorf("setting the Paperboat service's recovery: %w", err)
 	}
 	return setWindowsServiceDACL(current.Handle, windowsServiceSDDL)
+}
+
+// ownsWindowsService: an existing registration is Paperboat's only when it runs this executable's daemon as
+// LocalSystem. Only administrators write that executable's folder; a same-name service running anything else is
+// refused, not taken over (the pre-L9 Enable did the same).
+func ownsWindowsService(config mgr.Config, executable string) bool {
+	arguments, err := windows.DecomposeCommandLine(config.BinaryPathName)
+	return err == nil && len(arguments) == 2 && arguments[1] == "daemon" &&
+		strings.EqualFold(filepath.Clean(arguments[0]), filepath.Clean(executable)) && strings.EqualFold(config.ServiceStartName, "LocalSystem")
 }
 
 func setWindowsServiceDACL(handle windows.Handle, sddl string) error {
