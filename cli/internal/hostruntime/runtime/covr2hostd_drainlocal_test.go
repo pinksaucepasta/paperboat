@@ -19,7 +19,7 @@ import (
 
 var errCovR2HostdTerminalsDrained = errors.New("covr2hostd terminal drain sentinel")
 
-// covR2HostdBlockingTerminals is a DrainCarriers fake that blocks
+// covR2HostdBlockingTerminals is a DrainBrowserTerminals fake that blocks
 // until released (or, with waitCtx, until the drain context ends) and reports
 // whether DrainLocal started it.
 type covR2HostdBlockingTerminals struct {
@@ -40,7 +40,7 @@ func newCovR2HostdBlockingTerminals(drainErr error, waitCtx bool) *covR2HostdBlo
 	}
 }
 
-func (f *covR2HostdBlockingTerminals) DrainCarriers(ctx context.Context) error {
+func (f *covR2HostdBlockingTerminals) DrainBrowserTerminals(ctx context.Context) error {
 	f.enteredOnce.Do(func() { close(f.entered) })
 	if f.waitCtx {
 		<-ctx.Done()

@@ -24,9 +24,9 @@ func TestRetiringWorkerKeepsAnOpenPreviewWebsocket(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			if end == "drain limit" {
-				previous := drainLimit
-				drainLimit = handoverQuiet + 2*time.Second
-				t.Cleanup(func() { drainLimit = previous })
+				previous := terminalDrainLimit
+				terminalDrainLimit = handoverQuiet + 2*time.Second
+				t.Cleanup(func() { terminalDrainLimit = previous })
 			}
 			h := startRuntimeCarrier(t, ctx, runtimeCarrierOptions{expiry: time.Now().Add(time.Hour), status: func() int { return http.StatusOK }, listen: startEchoWebsocketOrigin(t)})
 			var edge *connector.DataCarrier
@@ -54,7 +54,7 @@ func TestRetiringWorkerKeepsAnOpenPreviewWebsocket(t *testing.T) {
 			started := time.Now()
 			drained, closed := make(chan error, 1), make(chan error, 1)
 			go func() {
-				drained <- service.DrainCarriers(ctx)
+				drained <- service.DrainBrowserTerminals(ctx)
 				closed <- service.Shutdown(ctx)
 			}()
 			for {
@@ -90,10 +90,10 @@ func TestRetiringWorkerKeepsAnOpenPreviewWebsocket(t *testing.T) {
 			} else {
 				select {
 				case err := <-drained:
-					if err != nil || time.Since(started) < drainLimit-100*time.Millisecond {
-						t.Fatalf("drain ended after %v (%v), want the limit %v", time.Since(started), err, drainLimit)
+					if err != nil || time.Since(started) < terminalDrainLimit-100*time.Millisecond {
+						t.Fatalf("drain ended after %v (%v), want the limit %v", time.Since(started), err, terminalDrainLimit)
 					}
-				case <-time.After(drainLimit + 3*time.Second):
+				case <-time.After(terminalDrainLimit + 3*time.Second):
 					t.Fatal("the drain outlived its limit")
 				}
 			}

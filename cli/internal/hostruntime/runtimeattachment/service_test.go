@@ -918,7 +918,7 @@ func TestGoawayCarrierServesUntilTheEdgeStopsOpeningStreams(t *testing.T) {
 }
 
 // pb update: after the handover the retiring worker keeps its carrier while it serves browser
-// terminals, and only until the last one leaves or drainLimit; Shutdown then closes at once.
+// terminals, and only until the last one leaves or terminalDrainLimit; Shutdown then closes at once.
 func TestRetiringWorkerKeepsItsCarrierForHeldBrowserTerminals(t *testing.T) {
 	for _, end := range []string{"last terminal leaves", "drain limit"} {
 		t.Run(end, func(t *testing.T) {
@@ -937,13 +937,13 @@ func TestRetiringWorkerKeepsItsCarrierForHeldBrowserTerminals(t *testing.T) {
 			attached.Store(1)
 			service.attached = func() int { return int(attached.Load()) }
 			if end == "drain limit" {
-				previous := drainLimit
-				drainLimit = time.Second
-				t.Cleanup(func() { drainLimit = previous })
+				previous := terminalDrainLimit
+				terminalDrainLimit = time.Second
+				t.Cleanup(func() { terminalDrainLimit = previous })
 			}
 			started := time.Now()
 			drained := make(chan error, 1)
-			go func() { drained <- service.DrainCarriers(ctx) }()
+			go func() { drained <- service.DrainBrowserTerminals(ctx) }()
 			var request connector.StreamOpen
 			for {
 				stream, open, err := edge.AcceptStream(ctx)
@@ -1022,7 +1022,7 @@ func TestShutdownAfterTheHandoverServesWhileTheEdgeStillSendsRequests(t *testing
 	}
 	service.attached = func() int { return 0 }
 	drained := make(chan error, 1)
-	go func() { drained <- service.DrainCarriers(ctx) }()
+	go func() { drained <- service.DrainBrowserTerminals(ctx) }()
 	var request connector.StreamOpen
 	for {
 		stream, open, err := edge.AcceptStream(ctx)
@@ -1103,7 +1103,7 @@ func TestDrainEndsTheBrowserTerminalsItHoldsAfterTheHandover(t *testing.T) {
 		held.Store(0)
 	})
 	drained := make(chan error, 1)
-	go func() { drained <- service.DrainCarriers(ctx) }()
+	go func() { drained <- service.DrainBrowserTerminals(ctx) }()
 	for {
 		stream, open, err := edge.AcceptStream(ctx)
 		if err != nil {

@@ -146,7 +146,7 @@ type Host struct {
 	health              *runtimeHealthSource
 	cleanupUnstarted    func() error
 	updateGate          hostdproto.UpdateGateHandler
-	terminals           interface{ DrainCarriers(context.Context) error }
+	terminals           interface{ DrainBrowserTerminals(context.Context) error }
 }
 
 func (h *Host) UpdateGate() hostdproto.UpdateGateHandler {
@@ -701,7 +701,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		return errors.Join(dispatchErr, durable.Close(), usageService.Shutdown(context.Background()))
 	}}
 	host.managedSSHSelection, _ = dependencies.ManagedSSHService.(interface{ Disable(context.Context) error })
-	host.terminals, _ = dependencies.RuntimeAttachmentService.(interface{ DrainCarriers(context.Context) error })
+	host.terminals, _ = dependencies.RuntimeAttachmentService.(interface{ DrainBrowserTerminals(context.Context) error })
 	host.updateGate, err = newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: config.MachineID, StatePath: filepath.Join(config.Runtime.StateRoot, "updates", "standalone-deployment-gate.json"), Health: mux, BeginUpdate: host.beginTransferUpdate, EndUpdate: host.endTransferUpdate})
 	if err != nil {
 		return nil, errors.Join(ErrHostInvalid, err)
@@ -963,7 +963,7 @@ func (h *Host) DrainLocal(ctx context.Context) error {
 			terminals <- nil
 			return
 		}
-		terminals <- h.terminals.DrainCarriers(ctx)
+		terminals <- h.terminals.DrainBrowserTerminals(ctx)
 	}()
 	return errors.Join(h.http.Shutdown(ctx), <-transfers, <-terminals)
 }

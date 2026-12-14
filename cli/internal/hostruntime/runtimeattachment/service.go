@@ -303,7 +303,7 @@ func (s *Service) handOver(ctx context.Context) {
 	})
 }
 
-// DrainCarriers is a retiring worker's drain (pb update), as nginx's graceful shutdown keeps an old
+// DrainBrowserTerminals is a retiring worker's drain (pb update), as nginx's graceful shutdown keeps an old
 // worker's open connections (ngx_process_cycle.c) and cloudflared serves in-flight streams after it
 // unregisters (connection/control.go:124 waitForUnregister): after the handover the edges send new
 // requests and terminals to the next worker, and this one keeps its carriers for what it already
@@ -311,8 +311,8 @@ func (s *Service) handOver(ctx context.Context) {
 // until the last one ends, runtimewire.DrainLimit, or ctx. Shutdown then closes the carriers; it
 // cancelled the route forwarders and closed the pools at once, which cut a preview websocket on
 // every worker replacement (websocket close 1006, prod canary 12-05..12-11). A revocation ends a
-// drained terminal at the edge at once.
-func (s *Service) DrainCarriers(ctx context.Context) error {
+// drained terminal at the edge at once. The name stays: Host finds it by interface assertion.
+func (s *Service) DrainBrowserTerminals(ctx context.Context) error {
 	s.handOver(ctx)
 	// The edges now send to the successor. A browser still on this worker is not served any more by a retiring
 	// generation: end it, and the edge moves it at once instead of leaving it attached to silence.
@@ -330,7 +330,7 @@ func (s *Service) DrainCarriers(ctx context.Context) error {
 	if attached == nil {
 		attached = func() int { return 0 }
 	}
-	limit := time.NewTimer(drainLimit)
+	limit := time.NewTimer(terminalDrainLimit)
 	defer limit.Stop()
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
@@ -931,8 +931,8 @@ func (s *Service) sendGoaways() {
 // to the next worker's carrier within it) and how long its open streams may then finish.
 const carrierDrainGrace = 10 * time.Second
 
-// drainLimit is runtimewire.DrainLimit; a variable for tests.
-var drainLimit = runtimewire.DrainLimit
+// terminalDrainLimit is runtimewire.DrainLimit; a variable for tests.
+var terminalDrainLimit = runtimewire.DrainLimit
 
 // handoverQuiet: once the edges have opened no stream on this worker's carriers for this long
 // after the goaway, they have moved to the next worker's carriers (an edge pulls a changed

@@ -114,7 +114,7 @@ func TestBrowserTerminalDrainMachine(t *testing.T) {
 	m.start(t, ctx, 2)
 	capCtx, capReached := context.WithCancel(ctx)
 	drained := make(chan error, 1)
-	go func() { drained <- m.gens[1].attachment.DrainCarriers(capCtx) }()
+	go func() { drained <- m.gens[1].attachment.DrainBrowserTerminals(capCtx) }()
 	// The handover (goaway, then the edge's streams going quiet) is over once generation 1 ends its terminals; it keeps
 	// the browser for the drain (nothing ends it here), so generation 3 starts on a settled route.
 	select {
@@ -124,7 +124,7 @@ func TestBrowserTerminalDrainMachine(t *testing.T) {
 	}
 
 	m.start(t, ctx, 3)
-	if err := m.gens[2].attachment.DrainCarriers(ctx); err != nil {
+	if err := m.gens[2].attachment.DrainBrowserTerminals(ctx); err != nil {
 		t.Fatalf("generation 2 (holding no terminal) did not finish its drain: %v", err)
 	}
 	m.stop(t, 2)
