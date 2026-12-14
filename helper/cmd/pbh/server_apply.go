@@ -223,7 +223,7 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 				roots = nil
 			}
 		}
-		if last == nil {
+		if c.TLS != containers.TLSInternal || roots != nil { // the CA is in hand: probe again on every pass
 			if last = serverProbe(wait, c.APIHost(), roots); last == nil {
 				last = serverProbe(wait, c.DownloadHost(), roots)
 			}
