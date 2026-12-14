@@ -33,12 +33,12 @@ const (
 
 type rideOutKey struct{}
 
-// errCommitUnknown marks a COMMIT whose outcome is unknown: the connection broke after it was sent, so the server
-// may have committed. Such a transaction is never replayed.
 // ErrConnectionLost is in every error a call returns after the database connection was lost or could not be made
 // and the ride-out did not recover it: the API answers it 503 database_busy with Retry-After.
 var ErrConnectionLost = errors.New("database connection lost")
 
+// errCommitUnknown marks a COMMIT whose outcome is unknown: the connection broke after it was sent, so the server
+// may have committed. Such a transaction is never replayed.
 var errCommitUnknown = fmt.Errorf("the commit may have reached the database: %w", ErrConnectionLost)
 
 // errConnectionOpen marks a network-looking failure inside a transaction whose connection is still open (see
