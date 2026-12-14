@@ -278,6 +278,12 @@ func (h *unixHost) ExitCode() int {
 	}
 }
 
+// Retire writes "retire" on the pipe; the child hands over once the pipe closes, when this paperboatd exits or execs.
+func (h *unixHost) Retire() error {
+	_, err := h.channel.Write([]byte("retire\n"))
+	return err
+}
+
 // Stop closes the pipe (the child exits on EOF) and sends SIGTERM; the child is killed after hostStopLimit or
 // when ctx ends.
 func (h *unixHost) Stop(ctx context.Context) error {

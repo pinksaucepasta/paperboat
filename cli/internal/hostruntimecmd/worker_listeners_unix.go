@@ -178,9 +178,6 @@ func (l *hostdListeners) close() error {
 	return errors.Join(result, closeHandoverFiles(l.committed))
 }
 
-// successorPoll is how often a draining generation checks that the one that took over still serves.
-var successorPoll = 2 * time.Second
-
 // watchSuccessor calls gone once nobody answers on the handover socket the next generation took over: paperboatd
 // stopped that generation on purpose, and a draining one it cannot see must not keep serving or holding files.
 func watchSuccessor(ctx context.Context, path string, gone func()) {

@@ -40,10 +40,6 @@ type hostdBridge interface {
 	StartBridge(context.Context) error
 }
 
-// hostdTakeoverLimit bounds how long a generation whose paperboatd is gone serves on, waiting for the restarted
-// paperboatd's host child to take over (a variable for tests).
-var hostdTakeoverLimit = 2 * time.Minute
-
 type hostdHostFactory func(context.Context, string, func(string) string) (hostdHost, error)
 type hostdWorkerFactory func(context.Context, workerStartRequest) (workerProcess, error)
 

@@ -1,6 +1,7 @@
 package daemoncmd
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -264,8 +265,9 @@ func runHostChild(command *cobra.Command) error {
 			return work.FileTransfers(ctx)
 		}
 	}
-	// retire closes when paperboatd is gone (an update or reinstall restarts it): the work socket and config sync stop
-	// so the next host child can start them, and hostd serves on until that child's hostd takes its listeners over.
+	// retire closes when paperboatd said "retire" and then exited (an update or reinstall restarts it): the work socket
+	// and config sync stop so the next host child can start them, and hostd serves on until that child's hostd takes
+	// its listeners over.
 	retire := make(chan struct{})
 	components := []hostComponent{
 		{name: "local daemon", run: func(ctx context.Context) error {
@@ -296,11 +298,11 @@ func runHostChild(command *cobra.Command) error {
 		}},
 	}
 	// The supervisor pipe (contract A1): "ready" once the work socket listens, and the whole child ends when
-	// paperboatd is gone (EOF). Run by hand (no pipe) the child just runs.
+	// paperboatd is gone (EOF), except hostd after paperboatd said "retire". Run by hand (no pipe) the child just runs.
 	if pipe != nil {
 		components = append(components, hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
 			err := runSupervisorPipe(ctx, pipe, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) })
-			if errors.Is(err, errSupervisorGone) {
+			if errors.Is(err, errSupervisorRetire) {
 				close(retire) // before returning: runHostComponents then leaves hostd running
 			}
 			return err
@@ -329,8 +331,13 @@ func afterPreviousHostChild(ctx context.Context, limit time.Duration, run func(c
 // errSupervisorGone ends the host child when paperboatd closed its end of the supervisor pipe.
 var errSupervisorGone = errors.New("paperboatd closed the supervisor pipe")
 
-// runSupervisorPipe writes "ready\n" once listening returns, then waits for EOF on the pipe; it returns
-// errSupervisorGone at EOF, or ctx's error when the host child stops for another reason.
+// errSupervisorRetire is EOF after paperboatd's "retire" line: it restarts for an update or reinstall, and this host
+// child's hostd serves until the next host child takes over (L15).
+var errSupervisorRetire = fmt.Errorf("paperboatd restarts and hands this host child over: %w", errSupervisorGone)
+
+// runSupervisorPipe writes "ready\n" once listening returns, then reads the pipe until EOF; it returns
+// errSupervisorRetire at EOF after a "retire" line, errSupervisorGone at a plain EOF, or ctx's error when the host
+// child stops for another reason.
 func runSupervisorPipe(ctx context.Context, pipe io.ReadWriteCloser, listening func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -353,13 +360,21 @@ func runSupervisorPipe(ctx context.Context, pipe io.ReadWriteCloser, listening f
 		_, err := io.WriteString(pipe, "ready\n")
 		readyErr <- err
 	}()
-	_, readErr := io.Copy(io.Discard, pipe)
+	retiring := false
+	lines := bufio.NewScanner(pipe) // paperboatd's lines are short; a longer one is a read failure
+	for lines.Scan() {
+		retiring = retiring || lines.Text() == "retire"
+	}
+	readErr := lines.Err()
 	close(closed)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if readErr != nil && !errors.Is(readErr, os.ErrClosed) {
 		return fmt.Errorf("reading the supervisor pipe failed: %w", readErr)
+	}
+	if retiring {
+		return errSupervisorRetire
 	}
 	return errSupervisorGone
 }
@@ -526,7 +541,7 @@ func (e *hostComponentError) Unwrap() error { return e.err }
 // runHostComponents runs every part until ctx ends or the first part returns; then it stops the others and waits
 // for them, at most stopLimit. A stop by ctx returns nil (a clean stop); a part that ended by itself returns its
 // error (or a hostComponentError for a part that returned nil), so the host child exits non-zero and paperboatd
-// restarts it. When paperboatd is gone (supervisor pipe EOF), parts marked outlivesSupervisor are not stopped: they
+// restarts it. When paperboatd retires the child (errSupervisorRetire), parts marked outlivesSupervisor are not stopped: they
 // end by themselves within their own bound, or stopLimit after a stop signal (ctx).
 func runHostComponents(ctx context.Context, stopLimit time.Duration, components []hostComponent) error {
 	if len(components) == 0 {
@@ -562,8 +577,8 @@ func runHostComponents(ctx context.Context, stopLimit time.Duration, components 
 	select {
 	case r := <-results:
 		running[r.index] = false
-		retiring = ctx.Err() == nil && errors.Is(r.err, errSupervisorGone)
-		stopped = ctx.Err() != nil || retiring
+		retiring = ctx.Err() == nil && errors.Is(r.err, errSupervisorRetire)
+		stopped = ctx.Err() != nil || errors.Is(r.err, errSupervisorGone)
 		if !stopped {
 			first = &hostComponentError{name: components[r.index].name, err: r.err}
 		}

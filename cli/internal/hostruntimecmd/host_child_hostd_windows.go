@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/sys/windows"
 )
@@ -65,10 +67,12 @@ func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHo
 	})
 	var stopServer context.CancelFunc
 	var serverDone chan error
+	handedOff := false
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 		defer cancel()
-		if ctx.Err() != nil {
+		if ctx.Err() != nil && !handedOff {
+			// The goodbye file is shared with the generation that took over: a retiring one never writes it.
 			_ = hostdproto.WriteGoodbye(goodbyePath)
 		}
 		workerErr := owned.shutdown(shutdownCtx)
@@ -100,6 +104,23 @@ func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHo
 	if err := waitForWindowsHostdPipe(ctx, socket, sid, token, serverDone); err != nil {
 		return err
 	}
+	// The generation this one replaces (after paperboatd restarted for an update or reinstall) still serves the
+	// worker's loopback address; it gives it up only once this generation's worker is ready to take it (hostdproto
+	// handover_windows.go). Without one, start fresh. Ported from 5de27f71b6 worker_windows.go.
+	var handover *hostdproto.Handover
+	if previous, secret, readErr := readWindowsHandover(stateDir); readErr == nil {
+		handover, err = hostdproto.DialHandover(ctx, previous, secret)
+		if errors.Is(err, hostdproto.ErrNoHandover) {
+			handover, err = nil, nil
+		}
+		if err != nil {
+			return runtimeFailure("hostd could not take over from the running generation", err)
+		}
+		if handover != nil {
+			// Closing before the commit leaves the old generation serving.
+			defer handover.Close()
+		}
+	}
 	_, err = owned.HandleWorkerControl(ctx, hostdproto.WorkerControlRequest{Operation: "start", WorkerID: template.WorkerID, Executable: executable, Version: template.Version, APIMin: 1, APIMax: 1})
 	if err == nil {
 		_, err = owned.HandleWorkerControl(ctx, hostdproto.WorkerControlRequest{Operation: "ready", WorkerID: template.WorkerID})
@@ -107,20 +128,66 @@ func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHo
 	if err == nil {
 		_, err = owned.HandleWorkerControl(ctx, hostdproto.WorkerControlRequest{Operation: "activate", WorkerID: template.WorkerID})
 	}
-	if err == nil {
+	// The worker starts every component before the previous generation gives its address up; only the bind comes
+	// after it, so the address is dark for milliseconds.
+	if err == nil && handover != nil {
+		err = handover.Commit(func() error { return owned.bindControlPlane(ctx) })
+	} else if err == nil {
 		err = owned.bindControlPlane(ctx)
 	}
+	if err != nil {
+		return err
+	}
+	handoverPipe := hostdproto.HandoverPath(socket)
+	handoverListener, err := server.Listen(handoverPipe)
+	if err != nil {
+		return err
+	}
+	defer handoverListener.Close()
+	handoverSecret, err := writeWindowsHandover(stateDir, handoverPipe)
 	if err != nil {
 		return err
 	}
 	if _, err := fmt.Fprintln(output, "pb daemon hostd ready"); err != nil {
 		return runtimeFailure("hostd readiness could not be written", err)
 	}
+	handedOver := make(chan error, 1)
+	go func() {
+		defer safego.Report()
+		handedOver <- hostdproto.ServeHandover(serverCtx, hostdproto.HandoverConfig{Token: handoverSecret, Listener: func() net.Listener { return handoverListener }, StopAccepting: owned.stopAccepting, Resume: owned.resumeAccepting})
+	}()
+	// retire closes when paperboatd said "retire" and exited; the next host child then takes over within
+	// hostdTakeoverLimit, or this generation stops.
+	retire := config.Retire
+	var takeover <-chan time.Time
 	livenessTicker := time.NewTicker(workerLivenessInterval)
 	defer livenessTicker.Stop()
 	var liveness workerLiveness
 	for {
 		select {
+		case err := <-handedOver:
+			if err == nil {
+				// The next generation serves the worker address and records its own handover pipe.
+				_ = handoverListener.Close()
+				handedOff = true
+			}
+			if ctx.Err() != nil {
+				return runtimeShutdownCause(ctx)
+			}
+			if err != nil {
+				return runtimeFailure("hostd handover listener stopped", err)
+			}
+			// This generation finishes its accepted work (its SSH bridges included), bounded like Unix, and exits. A
+			// stop signal, or paperboatd stopping the generation that took over, ends the drain.
+			drainCtx, cancel := context.WithTimeout(ctx, runtimewire.DrainLimit)
+			defer cancel()
+			go watchWindowsSuccessor(drainCtx, stateDir, handoverPipe, cancel)
+			return owned.drain(drainCtx)
+		case <-retire:
+			retire = nil
+			takeover = time.After(hostdTakeoverLimit)
+		case <-takeover:
+			return runtimeFailure("hostd stopped: no new host child took over after paperboatd restarted", errHostdStoppedServing)
 		case <-ctx.Done():
 			return runtimeShutdownCause(ctx)
 		case serverErr := <-serverDone:

@@ -1,6 +1,9 @@
 package hostruntimecmd
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // HostChildHostd is hostd inside pb daemon __host: its private lifecycle socket and state under the login user's
 // runtime directory, the executable the worker runs, and the capability token the host child made in memory for
@@ -12,7 +15,7 @@ type HostChildHostd struct {
 	// worker's open SSH connections and file transfers (GET /v1/local/busy).
 	Owner func(HostChildWork)
 	// Retire, closed when paperboatd is gone, makes hostd wait for the next host child to take its listeners over
-	// (bounded) instead of stopping. Windows ignores it: its host child dies with paperboatd's job.
+	// (bounded) instead of stopping.
 	Retire <-chan struct{}
 }
 
@@ -21,3 +24,10 @@ type HostChildWork interface {
 	OpenSSHStreams(context.Context) (int, error)
 	FileTransfers(context.Context) (int, error)
 }
+
+// hostdTakeoverLimit bounds how long a retired generation serves on, waiting for the restarted paperboatd's host child
+// to take over (a variable for tests).
+var hostdTakeoverLimit = 2 * time.Minute
+
+// successorPoll is how often a draining generation checks that the one that took over still serves.
+var successorPoll = 2 * time.Second

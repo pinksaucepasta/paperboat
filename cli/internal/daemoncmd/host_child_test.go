@@ -104,6 +104,29 @@ func TestHostChildSupervisorEOFIsACleanStop(t *testing.T) {
 	}
 }
 
+// A plain EOF is a stop: hostd too ends at once.
+func TestHostChildSupervisorEOFStopsHostdToo(t *testing.T) {
+	hostdStopped := make(chan error, 1)
+	hostd := func(ctx context.Context) error { <-ctx.Done(); hostdStopped <- ctx.Err(); return ctx.Err() }
+	pipe := hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
+		return runSupervisorPipe(ctx, linesPipe{strings.NewReader("")}, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+	}}
+	if err := runHostComponents(t.Context(), time.Second, []hostComponent{{name: "hostd", run: hostd, outlivesSupervisor: true}, pipe}); err != nil {
+		t.Fatalf("EOF: err = %v, want a clean stop", err)
+	}
+	select {
+	case <-hostdStopped:
+	default:
+		t.Fatal("a plain EOF left hostd running")
+	}
+}
+
+// linesPipe is a supervisor pipe that yields what paperboatd wrote, then EOF.
+type linesPipe struct{ io.Reader }
+
+func (linesPipe) Write(b []byte) (int, error) { return len(b), nil }
+func (linesPipe) Close() error                { return nil }
+
 type readFailingPipe struct{ err error }
 
 func (p readFailingPipe) Read([]byte) (int, error)  { return 0, p.err }
@@ -251,10 +274,11 @@ func TestEnrollmentOfferEnrollsOnceAndRefusesAnotherMachinesState(t *testing.T) 
 	}
 }
 
-// L15: paperboatd restarting for an update closes the supervisor pipe. hostd (outlivesSupervisor) keeps serving
-// until the next host child takes over and it ends by itself; the work socket and config sync stop at once so the
-// next host child can start theirs. A stop signal still ends hostd within the stop limit.
-func TestHostChildSupervisorEOFLeavesHostdServing(t *testing.T) {
+// L15: paperboatd restarting for an update or reinstall writes "retire", then its exit closes the supervisor pipe.
+// hostd (outlivesSupervisor) keeps serving until the next host child takes over and it ends by itself; the work
+// socket and config sync stop at once so the next host child can start theirs. A stop signal still ends hostd within
+// the stop limit, and a plain EOF (paperboatd stopping the child, or gone) still stops every part.
+func TestHostChildSupervisorRetireLeavesHostdServing(t *testing.T) {
 	var othersStopped atomic.Int32
 	other := func(ctx context.Context) error { <-ctx.Done(); othersStopped.Add(1); return ctx.Err() }
 	release := make(chan struct{})
@@ -269,14 +293,16 @@ func TestHostChildSupervisorEOFLeavesHostdServing(t *testing.T) {
 			return ctx.Err()
 		}
 	}
-	pipe := hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
-		return runSupervisorPipe(ctx, readFailingPipe{io.EOF}, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
-	}}
-	parts := func() []hostComponent {
-		return []hostComponent{{name: "local daemon", run: other}, {name: "hostd", run: hostd, outlivesSupervisor: true}, {name: "config sync", run: other}, pipe}
+	pipe := func(said string) hostComponent {
+		return hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
+			return runSupervisorPipe(ctx, linesPipe{strings.NewReader(said)}, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+		}}
+	}
+	parts := func(said string) []hostComponent {
+		return []hostComponent{{name: "local daemon", run: other}, {name: "hostd", run: hostd, outlivesSupervisor: true}, {name: "config sync", run: other}, pipe(said)}
 	}
 	done := make(chan error, 1)
-	go func() { done <- runHostComponents(t.Context(), time.Second, parts()) }()
+	go func() { done <- runHostComponents(t.Context(), time.Second, parts("retire\n")) }()
 	for deadline := time.Now().Add(2 * time.Second); othersStopped.Load() < 2; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("stopped %d of the 2 other parts", othersStopped.Load())
@@ -297,7 +323,7 @@ func TestHostChildSupervisorEOFLeavesHostdServing(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	release = make(chan struct{})
-	go func() { done <- runHostComponents(ctx, time.Second, parts()) }()
+	go func() { done <- runHostComponents(ctx, time.Second, parts("retire\n")) }()
 	time.Sleep(100 * time.Millisecond)
 	cancel()
 	select {

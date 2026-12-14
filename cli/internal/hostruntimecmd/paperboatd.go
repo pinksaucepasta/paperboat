@@ -213,6 +213,9 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 					if restartingForInstall(d.now()) {
 						// The pipe closes when this process exits: the host child's hostd serves until the next
 						// paperboatd's host child takes its listeners over (L15).
+						if err := host.Retire(); err != nil {
+							fmt.Fprintln(d.stderr, "paperboatd: telling the host child to hand over failed:", err)
+						}
 						return
 					}
 					if err := d.stopHost(context.WithoutCancel(ctx)); err != nil {
@@ -813,6 +816,15 @@ func (d *paperboatd) machineProof(ctx context.Context, digest []byte) ([]byte, e
 func (d *paperboatd) restartSerialized(ctx context.Context) error {
 	d.opMu.Lock()
 	defer d.opMu.Unlock()
+	// The host child hands over to the next paperboatd's once this one is gone, instead of stopping (L15).
+	d.mu.Lock()
+	host := d.host
+	d.mu.Unlock()
+	if host != nil {
+		if err := host.Retire(); err != nil {
+			fmt.Fprintln(d.stderr, "paperboatd: telling the host child to hand over failed:", err)
+		}
+	}
 	return d.platform.Restart(ctx)
 }
 

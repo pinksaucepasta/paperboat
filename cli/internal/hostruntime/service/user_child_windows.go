@@ -47,6 +47,10 @@ type UserChildSpec struct {
 	// survives a restart of the service: the sessions child. Without it the child is in a kill-on-close job that dies
 	// with paperboatd.
 	Breakaway bool
+	// OwnJob starts the child outside paperboatd's job in a kill-on-close job of its own that the child holds too (a
+	// handle duplicated into it): its children (the runtime worker) still end with it, and it outlives paperboatd, so
+	// after "retire" it hands over to the next host child (L15). paperboatd keeps its handle to end the job on Stop.
+	OwnJob bool
 }
 
 // UserChild is a running child process.
@@ -62,6 +66,7 @@ type UserChild struct {
 	code      uint32
 	waitErr   error
 	pipe      windows.Handle // paperboatd's end of the supervisor pipe
+	ownJob    bool           // the child holds its job too (OwnJob): Release leaves it running
 	output    []byte
 	outputErr error
 	outputEnd chan struct{}
@@ -83,7 +88,7 @@ func validUserChildSpec(spec UserChildSpec) error {
 	if !filepath.IsAbs(spec.Executable) || !strings.EqualFold(filepath.Ext(spec.Executable), ".exe") || !validServiceSID(spec.UserSID) || len(spec.Arguments) > 32 || spec.CaptureStdout < 0 || spec.CaptureStdout > 4<<20 || len(spec.Stdin) > 1<<20 {
 		return ErrWindowsServiceEntry
 	}
-	if spec.Breakaway && (spec.SupervisorPipe || spec.CaptureStdout > 0) {
+	if spec.Breakaway && (spec.SupervisorPipe || spec.CaptureStdout > 0 || spec.OwnJob) {
 		return ErrWindowsServiceEntry
 	}
 	for _, argument := range spec.Arguments {
@@ -329,9 +334,9 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 	startup.ProcThreadAttributeList = cio.attributes.List()
 	var info windows.ProcessInformation
 	// hidden: userChildCreationFlags sets CREATE_NO_WINDOW.
-	if err := windows.CreateProcessAsUser(primary, nil, &command[0], nil, nil, true, userChildCreationFlags(spec.Breakaway), &block[0], workDir, &startup.StartupInfo, &info); err != nil {
-		if spec.Breakaway && errors.Is(err, windows.ERROR_ACCESS_DENIED) {
-			return nil, errors.Join(errors.New("the Paperboat service runs in a job that does not allow the sessions process to break away"), err)
+	if err := windows.CreateProcessAsUser(primary, nil, &command[0], nil, nil, true, userChildCreationFlags(spec.Breakaway || spec.OwnJob), &block[0], workDir, &startup.StartupInfo, &info); err != nil {
+		if (spec.Breakaway || spec.OwnJob) && errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			return nil, errors.Join(errors.New("the Paperboat service runs in a job that does not allow its child process to break away"), err)
 		}
 		return nil, err
 	}
@@ -344,12 +349,17 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 		if err := windows.AssignProcessToJobObject(job, info.Process); err != nil {
 			return nil, errors.Join(err, cleanFailedEnrolledLaunch(info, job))
 		}
+		if spec.OwnJob {
+			if err := holdJobInProcess(job, info.Process); err != nil {
+				return nil, errors.Join(err, cleanFailedEnrolledLaunch(info, job))
+			}
+		}
 	}
 	if _, err := windows.ResumeThread(info.Thread); err != nil {
 		return nil, errors.Join(err, cleanFailedEnrolledLaunch(info, job))
 	}
 	_ = windows.Close(info.Thread)
-	child := &UserChild{process: info.Process, job: job, pid: info.ProcessId, done: make(chan struct{}), ready: make(chan struct{}), pipe: cio.pipeServer}
+	child := &UserChild{process: info.Process, job: job, pid: info.ProcessId, done: make(chan struct{}), ready: make(chan struct{}), pipe: cio.pipeServer, ownJob: spec.OwnJob}
 	cio.pipeServer = 0 // the child owns it now; the failure cleanup must not close it under readSupervisor
 	if spec.Breakaway {
 		// shortcut: a broken-away child (sessions) outlives paperboatd, so its loaded profile (S4U case) is never
@@ -574,10 +584,33 @@ func (c *UserChild) closeHandles() error {
 	return result
 }
 
-// Release closes paperboatd's handles without ending a broken-away child (the sessions child).
+// holdJobInProcess duplicates job into process, which never uses the handle: it keeps the job (and its kill-on-close)
+// alive exactly as long as that process runs, whoever else closes theirs.
+func holdJobInProcess(job, process windows.Handle) error {
+	var held windows.Handle
+	return windows.DuplicateHandle(windows.CurrentProcess(), job, process, &held, 0, false, windows.DUPLICATE_SAME_ACCESS)
+}
+
+// Retire writes "retire" on the supervisor pipe: paperboatd restarts and exits without stopping the child (OwnJob),
+// which hands over to the next host child once the pipe closes with paperboatd (L15).
+func (c *UserChild) Retire() error {
+	c.mu.Lock()
+	pipe := c.pipe
+	c.mu.Unlock()
+	if pipe == 0 {
+		return windows.ERROR_INVALID_HANDLE
+	}
+	// The server end is synchronous: the write would queue behind readSupervisor's pending ReadFile (closePipe).
+	_ = windows.CancelIoEx(pipe, nil)
+	var written uint32
+	return windows.WriteFile(pipe, []byte("retire\n"), &written, nil)
+}
+
+// Release closes paperboatd's handles without ending a broken-away child (the sessions child) or one that holds its
+// own job (OwnJob).
 func (c *UserChild) Release() error {
 	c.mu.Lock()
-	inJob := c.job != 0
+	inJob := c.job != 0 && !c.ownJob
 	c.mu.Unlock()
 	if inJob {
 		return errors.New("a child in a kill-on-close job cannot be released")

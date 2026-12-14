@@ -246,7 +246,9 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	}
 	changes = append(changes, installChange{"the staged pb.exe", func(context.Context) error { return removeStaged(staged) }})
 	// Replacing the binary of a running service (an install over an install): stopped only once the new one is
-	// staged and verified, so a failed copy leaves it running.
+	// staged and verified, so a failed copy leaves it running. The marker first: the stopping paperboatd then tells
+	// its host child to hand over to the next one's instead of stopping it (L15); the next paperboatd removes it.
+	_ = statedir.WriteRootFile(statedir.RestartingFile(), nil)
 	stopped, err := stopWindowsServiceIfRunning(ctx, manager, name)
 	if stopped {
 		// Undone last, once pb.exe, the record and the registration are back: the previous installation runs again.

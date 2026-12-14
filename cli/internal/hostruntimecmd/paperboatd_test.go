@@ -31,6 +31,7 @@ type fakeHost struct {
 	ready, done chan struct{}
 	once        sync.Once
 	stops       int
+	retires     int
 	stopErr     error // Stop's answer (the child still exits)
 	mu          sync.Mutex
 }
@@ -41,6 +42,12 @@ func (h *fakeHost) Ready() <-chan struct{} { return h.ready }
 func (h *fakeHost) Done() <-chan struct{}  { return h.done }
 func (h *fakeHost) ExitCode() int          { return 1 }
 func (h *fakeHost) exit()                  { h.once.Do(func() { close(h.done) }) }
+func (h *fakeHost) Retire() error {
+	h.mu.Lock()
+	h.retires++
+	h.mu.Unlock()
+	return nil
+}
 func (h *fakeHost) Stop(context.Context) error {
 	h.mu.Lock()
 	h.stops++
@@ -712,8 +719,8 @@ func TestPaperboatdInstallRestartLeavesTheHostChildToHandOver(t *testing.T) {
 			}
 			stop()
 			_, hosts, _ := platform.snapshot()
-			if hosts[0].stops != tc.wantStops {
-				t.Fatalf("host child stops = %d, want %d", hosts[0].stops, tc.wantStops)
+			if hosts[0].stops != tc.wantStops || hosts[0].retires != 1-tc.wantStops {
+				t.Fatalf("host child stops = %d, retires = %d; want %d stops", hosts[0].stops, hosts[0].retires, tc.wantStops)
 			}
 		})
 	}
@@ -742,4 +749,24 @@ func TestPaperboatdLogsAHostChildThatNeverReportsReady(t *testing.T) {
 	waitFor(t, "the not-ready line", func() bool {
 		return strings.Contains(logged.String(), "the host child is running but has not reported ready after 20ms")
 	})
+}
+
+// L15: the updater's restart (exec in place, or exit for the service manager) tells the running host child to hand
+// over first, so the next paperboatd's host child takes its listeners over instead of the machine going dark.
+func TestPaperboatdUpdaterRestartRetiresTheHostChild(t *testing.T) {
+	platform := &fakePlatform{root: true}
+	d := testPaperboatd(t, platform)
+	stop := supervise(t, d)
+	defer stop()
+	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	if err := d.restartSerialized(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	calls, hosts, _ := platform.snapshot()
+	hosts[0].mu.Lock()
+	retires, stops := hosts[0].retires, hosts[0].stops
+	hosts[0].mu.Unlock()
+	if retires != 1 || stops != 0 || calls[len(calls)-1] != "restart" {
+		t.Fatalf("retires=%d stops=%d calls=%q; want the host child retired, not stopped, before the restart", retires, stops, calls)
+	}
 }
