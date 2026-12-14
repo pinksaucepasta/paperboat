@@ -5,6 +5,7 @@ package hostruntimecmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -77,5 +78,38 @@ func TestRestartEnrolledHostServerNeverSeesOnline(t *testing.T) {
 	}
 	if elapsed := time.Since(started); elapsed > 5*time.Second {
 		t.Fatalf("pair waited %s past its bound", elapsed)
+	}
+}
+
+// A pairing timeout names the readiness probe still pending and tags the error report with it (old
+// checkBootstrapWorkerReadyNamed, 5de27f71b6 bootstrap_unix.go:405); the first failure is kept beside the last.
+func TestRestartEnrolledHostTimeoutNamesThePendingProbe(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ready bool
+		probe string
+		key   string
+	}{
+		"host never ready":         {false, probeHelperHealth, "helper_health"},
+		"server never sees online": {true, probeServerHeartbeat, "server_heartbeat"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			firstRefusal := errors.New("first status refused")
+			fakeHostAdmin(t, func(n int) (adminapi.Status, error) {
+				if n == 1 {
+					return adminapi.Status{}, firstRefusal
+				}
+				return adminapi.Status{HostReady: tc.ready, Online: true}, nil
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 800*time.Millisecond)
+			defer cancel()
+			err := restartEnrolledHost(ctx, t.TempDir())
+			var probe *readinessProbeError
+			if !errors.As(err, &probe) || probe.Probe != tc.probe || probe.DiagnosticReadinessProbe() != tc.key {
+				t.Fatalf("err = %v, want the pending probe %q", err, tc.probe)
+			}
+			if !strings.Contains(err.Error(), tc.probe) || !errors.Is(err, firstRefusal) {
+				t.Fatalf("err = %v: it must name the probe and keep the first failure", err)
+			}
+		})
 	}
 }

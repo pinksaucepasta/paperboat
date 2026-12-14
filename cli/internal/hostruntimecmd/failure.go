@@ -484,7 +484,7 @@ func readinessFailures(first, last error, failedProbes int) error {
 
 // Readiness probes a pairing waits on, in order; the name of the one still pending is shown on timeout.
 const (
-	probeHelperHealth       = "the runtime helper health check"
+	probeHelperHealth       = "the Paperboat host process"
 	probeWorkerGeneration   = "the runtime worker generation"
 	probeServerHeartbeat    = "the runtime's server heartbeat"
 	probeSystemServiceScope = "the system service registration (launchd/systemd)"
