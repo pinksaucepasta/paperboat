@@ -32,6 +32,7 @@ import (
 
 type fakeHost struct {
 	ready, done chan struct{}
+	sessions    chan struct{}
 	once        sync.Once
 	stops       int
 	retires     int
@@ -39,12 +40,15 @@ type fakeHost struct {
 	mu          sync.Mutex
 }
 
-func newFakeHost() *fakeHost { return &fakeHost{ready: make(chan struct{}), done: make(chan struct{})} }
+func newFakeHost() *fakeHost {
+	return &fakeHost{ready: make(chan struct{}), done: make(chan struct{}), sessions: make(chan struct{}, 1)}
+}
 
-func (h *fakeHost) Ready() <-chan struct{} { return h.ready }
-func (h *fakeHost) Done() <-chan struct{}  { return h.done }
-func (h *fakeHost) ExitCode() int          { return 1 }
-func (h *fakeHost) exit()                  { h.once.Do(func() { close(h.done) }) }
+func (h *fakeHost) Ready() <-chan struct{}    { return h.ready }
+func (h *fakeHost) Sessions() <-chan struct{} { return h.sessions }
+func (h *fakeHost) Done() <-chan struct{}     { return h.done }
+func (h *fakeHost) ExitCode() int             { return 1 }
+func (h *fakeHost) exit()                     { h.once.Do(func() { close(h.done) }) }
 func (h *fakeHost) Retire() error {
 	h.mu.Lock()
 	h.retires++
@@ -181,6 +185,47 @@ func waitFor(t *testing.T, what string, condition func() bool) {
 		}
 	}
 	t.Fatalf("timed out waiting for %s", what)
+}
+
+// A host child that asks for the sessions process gets paperboatd's own start (StartSessions, which logs where the
+// boot start does), before and after it reported ready; a request within a second of the last start runs when the
+// second is over (not lost), and requests in between are one start.
+func TestPaperboatdStartsTheSessionsProcessTheHostChildAsksFor(t *testing.T) {
+	platform := &fakePlatform{}
+	d := testPaperboatd(t, platform)
+	stop := supervise(t, d)
+	defer stop()
+	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	_, hosts, _ := platform.snapshot()
+	sessionStarts := func() int {
+		calls, _, _ := platform.snapshot()
+		n := 0
+		for _, call := range calls {
+			if call == "start-sessions" {
+				n++
+			}
+		}
+		return n
+	}
+	hosts[0].sessions <- struct{}{}
+	waitFor(t, "the requested sessions start", func() bool { return sessionStarts() == 1 })
+	close(hosts[0].ready)
+	asked := time.Now()
+	hosts[0].sessions <- struct{}{}
+	time.Sleep(200 * time.Millisecond)
+	hosts[0].sessions <- struct{}{}
+	time.Sleep(200 * time.Millisecond)
+	if n := sessionStarts(); n != 1 {
+		t.Fatalf("a request within a second started the sessions process at once (%d starts)", n)
+	}
+	waitFor(t, "the deferred sessions start", func() bool { return sessionStarts() == 2 })
+	if waited := time.Since(asked); waited < 500*time.Millisecond {
+		t.Fatalf("the deferred start came after %s; want the rest of the second", waited)
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if n := sessionStarts(); n != 2 {
+		t.Fatalf("the requests within one second gave %d starts; want 2 in all", n)
+	}
 }
 
 // A host child that keeps crashing is started again after 20, 40, 80, 80 ms (doubling, capped), not in a loop.

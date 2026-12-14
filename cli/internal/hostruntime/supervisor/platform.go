@@ -16,6 +16,9 @@ import (
 // signed in / enrolled / online) and exits when it reads EOF (paperboatd died). Ready() reports that line.
 type HostChild interface {
 	Ready() <-chan struct{}
+	// Sessions delivers the host child's "sessions" requests (contract A1): paperboatd starts the sessions process
+	// for it with StartSessions, so every start goes through paperboatd and logs where its own does.
+	Sessions() <-chan struct{}
 	Done() <-chan struct{} // closed when the process exited
 	ExitCode() int
 	Stop(ctx context.Context) error // close the pipe, then terminate after the stop limit

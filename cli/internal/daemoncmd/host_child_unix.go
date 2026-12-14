@@ -6,7 +6,6 @@ import (
 	"context"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"syscall"
 
@@ -40,26 +39,7 @@ func dialWorkSocket(ctx context.Context, address string) (net.Conn, error) {
 	return dialer.DialContext(ctx, "unix", address)
 }
 
-// startSessionsDetached runs `pb daemon __sessions` in its own session, so it outlives the host child; it returns
-// once started (exit 3 later means one already runs).
-func startSessionsDetached(_ context.Context, executable string) error {
-	command := exec.Command(executable, "daemon", "__sessions")
-	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	devnull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
-	if err != nil {
-		return err
-	}
-	defer devnull.Close()
-	command.Stdin, command.Stdout, command.Stderr = devnull, devnull, devnull
-	if err := command.Start(); err != nil {
-		return err
-	}
-	go func() { _ = command.Wait() }()
-	return nil
-}
-
-// hostChildHostdSocket is the fixed hostd socket path inside the host child's runtime directory: each generation
-// serves its own hostdEndpoint next to it, and its .handover socket passes listeners to the next generation.
+// hostChildHostdSocket is hostd's private lifecycle socket inside the host child's own runtime directory.
 func hostChildHostdSocket(hostdDir string) (string, error) {
 	return filepath.Join(hostdDir, "hostd.sock"), nil
 }
