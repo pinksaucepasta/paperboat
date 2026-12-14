@@ -16,7 +16,7 @@ import (
 // install, remove or replace Paperboat itself, and never touch user/. `daemon` holds the service entry points the
 // service manager starts as root; `service` starts and stops the unit itself.
 var adminCommands = map[string]bool{
-	"install": true, "uninstall": true, "update": true, "daemon": true, "service": true,
+	"install": true, "uninstall": true, "update": true, "daemon": true, "service": true, "trust": true,
 }
 
 // rootBeforeInstall lists the top-level commands besides the admin ones that `sudo pb` may run before Paperboat is

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
@@ -33,6 +34,32 @@ func TestAdminCommandsStayRoot(t *testing.T) {
 	t.Setenv("PB_RECIPE", "pbr_abc")
 	if !staysRoot([]string{"pair"}) {
 		t.Error("pair with PB_RECIPE=pbr_… does not stay root")
+	}
+}
+
+// Every administrator op is sent by a command that stays root under sudo. `sudo pb trust` became the login user, the
+// service refused it as needing an administrator and printed "Run: sudo … pb trust" again, so it never worked.
+func TestEveryAdministratorOpsCommandStaysRoot(t *testing.T) {
+	t.Setenv("PB_RECIPE", "")
+	commands := map[adminapi.Op][]string{
+		adminapi.OpTrust:      {"trust"},
+		adminapi.OpUninstall:  {"uninstall"},
+		adminapi.OpUpdateFrom: {"update", "--from", "/tmp/pb"},
+		adminapi.OpSetUser:    {"set", "--user", "alice"},
+		adminapi.OpRecipeBind: {"pair", "pbr_abc"},
+	}
+	for op, role := range adminapi.Required {
+		if role != adminapi.RoleAdmin {
+			continue
+		}
+		args, ok := commands[op]
+		if !ok {
+			t.Errorf("administrator op %q has no command here: add the command that sends it", op)
+			continue
+		}
+		if !staysRoot(args) {
+			t.Errorf("staysRoot(%q) = false: `sudo pb %s` would run as the login user and be refused", args, strings.Join(args, " "))
+		}
 	}
 }
 
