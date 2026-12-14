@@ -63,7 +63,19 @@ func TestServerConfigTLSInternalNeedsNoDNSAndUsesItsOwnCA(t *testing.T) {
 	if strings.Contains(caddyfile(testServerConfig()), "local_certs") {
 		t.Error("an ACME install uses the internal CA")
 	}
+	c.DiagnosticsBucket, c.DiagnosticsRegion = "", ""
+	if err := c.Validate(); err != nil {
+		t.Fatalf("diagnostics storage is optional: %v", err)
+	}
+	c.DiagnosticsRegion = "us-east-1"
+	if c.Validate() == nil {
+		t.Error("a diagnostics region without a bucket accepted")
+	}
+	c.DiagnosticsRegion = ""
 	env := strings.Join(serverEnvironment(t.TempDir(), c), " ")
+	if strings.Contains(env, "DIAGNOSTICS") {
+		t.Errorf("external diagnostics storage configured without a bucket: %s", env)
+	}
 	if strings.Contains(env, "DNS") {
 		t.Errorf("DNS-01 configured without a zone: %s", env)
 	}

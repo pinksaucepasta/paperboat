@@ -51,11 +51,11 @@ type ServerConfig struct {
 	DNSProvider string `json:"dns_provider,omitempty"` // with DNSZone: the zone edge wildcard certificates use
 	DNSZone     string `json:"dns_zone,omitempty"`
 	MailFrom    string `json:"mail_from,omitempty"`
-	// The object store support diagnostics are uploaded to (the server requires one in production). Its keys are
+	// An external object store for support diagnostics; without a bucket the server keeps them on its local disk. Its keys are
 	// secrets. An empty endpoint is AWS S3; any other S3-compatible store (MinIO, R2) gives its endpoint.
 	DiagnosticsEndpoint string       `json:"diagnostics_endpoint,omitempty"`
-	DiagnosticsRegion   string       `json:"diagnostics_region"`
-	DiagnosticsBucket   string       `json:"diagnostics_bucket"`
+	DiagnosticsRegion   string       `json:"diagnostics_region,omitempty"`
+	DiagnosticsBucket   string       `json:"diagnostics_bucket,omitempty"`
 	Images              ServerImages `json:"images"`
 }
 
@@ -140,8 +140,11 @@ func (c ServerConfig) Validate() error {
 	if c.DNSZone != "" && (c.DNSProvider != "cloudflare" || !dnsZonePattern.MatchString(c.DNSZone)) {
 		return errors.New("the DNS provider must be cloudflare and the zone ID one word")
 	}
-	if !bucketPattern.MatchString(c.DiagnosticsBucket) || !regionPattern.MatchString(c.DiagnosticsRegion) {
-		return errors.New("the diagnostics bucket (3-63 lowercase letters, digits, dots, hyphens) and region are required")
+	if c.DiagnosticsBucket == "" && (c.DiagnosticsEndpoint != "" || c.DiagnosticsRegion != "") {
+		return errors.New("--diagnostics-endpoint and --diagnostics-region need --diagnostics-bucket")
+	}
+	if c.DiagnosticsBucket != "" && (!bucketPattern.MatchString(c.DiagnosticsBucket) || !regionPattern.MatchString(c.DiagnosticsRegion)) {
+		return errors.New("the diagnostics bucket (3-63 lowercase letters, digits, dots, hyphens) and region are invalid")
 	}
 	if c.DiagnosticsEndpoint != "" && !endpointPattern.MatchString(c.DiagnosticsEndpoint) {
 		return errors.New("the diagnostics endpoint must be an http(s) URL of a host, such as https://s3.example.com")
@@ -274,10 +277,10 @@ func serverEnvironment(dir string, c ServerConfig) []string {
 		"PAPERBOAT_WORKOS_API_KEY_FILE=" + secret(SecretWorkOSAPIKey),
 		"PAPERBOAT_CERTIFICATES_ACCOUNT_EMAIL=" + c.Email,
 		"PAPERBOAT_OPERATOR_EMAIL=" + c.Email,
-		"PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=" + c.DiagnosticsRegion,
-		"PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=" + c.DiagnosticsBucket,
-		"PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=" + secret(SecretDiagAccessKey),
-		"PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=" + secret(SecretDiagSecretKey),
+	}
+	if c.DiagnosticsBucket != "" {
+		env = append(env, "PAPERBOAT_DIAGNOSTICS_OBJECT_REGION="+c.DiagnosticsRegion, "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET="+c.DiagnosticsBucket,
+			"PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE="+secret(SecretDiagAccessKey), "PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE="+secret(SecretDiagSecretKey))
 	}
 	if c.DiagnosticsEndpoint != "" { // a self-hosted store (MinIO) is addressed by path, not by bucket host name
 		env = append(env, "PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT="+c.DiagnosticsEndpoint, "PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true")

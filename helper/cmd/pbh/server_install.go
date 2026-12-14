@@ -33,8 +33,8 @@ var serverSecretInputs = []serverSecretInput{
 	{"workos-api-key", containers.SecretWorkOSAPIKey, "WorkOS API key", true, false},
 	{"dns-token", containers.SecretDNSToken, "Cloudflare API token with Zone DNS edit on --dns-zone", false, false},
 	{"database-url", containers.SecretDatabaseURL, "PostgreSQL URL of the server's database", true, false},
-	{"diagnostics-access-key", containers.SecretDiagAccessKey, "object store access key for support diagnostics", true, false},
-	{"diagnostics-secret-key", containers.SecretDiagSecretKey, "object store secret key for support diagnostics", true, false},
+	{"diagnostics-access-key", containers.SecretDiagAccessKey, "object store access key for support diagnostics", false, false},
+	{"diagnostics-secret-key", containers.SecretDiagSecretKey, "object store secret key for support diagnostics", false, false},
 	{"stripe-api-key", containers.SecretStripeAPIKey, "Stripe secret API key (optional billing)", false, false},
 	{"stripe-webhook-secret", containers.SecretStripeWebhook, "Stripe webhook signing secret", false, false},
 	{"resend-api-key", containers.SecretResendAPIKey, "Resend API key (optional email sending)", false, false},
@@ -48,7 +48,7 @@ var serverSettings = []struct{ flag, help string }{
 	{"tls", "acme: Let's Encrypt certificates (api.<domain> and get.<domain> must resolve here, ports 80 and 443 open to the internet); internal: the proxy's own CA, for private or LAN installs (default acme)"},
 	{"dns-provider", "DNS provider of --dns-zone (cloudflare)"},
 	{"dns-zone", "DNS zone ID the server issues edge wildcard certificates in with DNS-01 (with --dns-token-file)"},
-	{"diagnostics-bucket", "bucket for support diagnostics in an S3-compatible object store (required)"},
+	{"diagnostics-bucket", "bucket for support diagnostics in an S3-compatible object store (optional; without it diagnostics stay on this host's disk)"},
 	{"diagnostics-region", "region of that bucket (default us-east-1)"},
 	{"diagnostics-endpoint", "endpoint URL of that store when it is not AWS S3, such as http://minio.internal:9000"},
 	{"mail-from", "sender address for email (with --resend-api-key)"},
@@ -86,6 +86,7 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 		}
 		fs.String(s.flag+"-file", "", "file holding the "+s.label)
 	}
+	addSentryFlags(fs)
 	dir := fs.String("state-dir", defaultState, "protected installation directory")
 	noService := fs.Bool("no-service", false, "write the configuration without starting anything (isolated testing)")
 	images := containers.ServerImages{}
@@ -118,6 +119,10 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	sentry, err := sentryFromFlags(fs)
+	if err != nil {
+		return err
+	}
 	previous, existing, err := existingServerConfig(*dir, fs)
 	if err != nil {
 		return err
@@ -128,7 +133,7 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 	}
-	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, secrets: secrets}, *noService, out)
+	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, secrets: secrets, sentry: sentry}, *noService, out)
 }
 
 // serverSecretsFromFlags reads every secret given as --NAME-file (--NAME for the one that is no secret; both is refused).
@@ -192,7 +197,7 @@ func serverConfigFromFlags(fs *flag.FlagSet, c containers.ServerConfig, existing
 	if c.TLS == "" {
 		c.TLS = containers.TLSACME
 	}
-	if c.DiagnosticsRegion == "" {
+	if c.DiagnosticsBucket != "" && c.DiagnosticsRegion == "" {
 		c.DiagnosticsRegion = "us-east-1"
 	}
 	if c.DNSProvider == "" && c.DNSZone != "" {
@@ -221,8 +226,7 @@ func promptServerInputs(dir string, c *containers.ServerConfig, secrets map[stri
 	for _, field := range []struct {
 		flag, label string
 		target      *string
-	}{{"domain", "Base domain (the server answers on api.<domain>)", &c.Domain}, {"email", "Email for certificates and the first operator", &c.Email},
-		{"diagnostics-bucket", "Object store bucket for support diagnostics", &c.DiagnosticsBucket}} {
+	}{{"domain", "Base domain (the server answers on api.<domain>)", &c.Domain}, {"email", "Email for certificates and the first operator", &c.Email}} {
 		if *field.target == "" && terminal {
 			*field.target = ask(field.label, false)
 		}
@@ -269,6 +273,9 @@ func checkServerSecrets(dir string, c containers.ServerConfig, secrets map[strin
 	}
 	if (c.DNSZone != "") != have(containers.SecretDNSToken) {
 		return usage("edge wildcard certificates need both --dns-zone and --dns-token-file (or neither)")
+	}
+	if (c.DiagnosticsBucket != "") != have(containers.SecretDiagAccessKey) || have(containers.SecretDiagAccessKey) != have(containers.SecretDiagSecretKey) {
+		return usage("an external diagnostics store needs --diagnostics-bucket, --diagnostics-access-key-file and --diagnostics-secret-key-file together (or none of them)")
 	}
 	if have(containers.SecretStripeAPIKey) != have(containers.SecretStripeWebhook) {
 		return usage("Stripe billing needs both --stripe-api-key-file and --stripe-webhook-secret-file")

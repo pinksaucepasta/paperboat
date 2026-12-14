@@ -25,6 +25,7 @@ type serverInstall struct {
 	previous containers.ServerConfig
 	existing bool
 	secrets  map[string]string
+	sentry   sentryChange
 }
 
 // Install waits this long for the service to report the new server ready (a first migration, image start), and
@@ -71,6 +72,9 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		if err := writeServerSecrets(in.dir, in.secrets); err != nil {
 			return err
 		}
+		if err := in.sentry.apply(in.dir); err != nil {
+			return err
+		}
 		return containers.SaveServerConfig(in.dir, *c)
 	}
 	if err := ensureServerImages(ctx, *c, out); err != nil {
@@ -101,6 +105,9 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		err = errors.Join(err, rollbackServerInstall(recovery, in, snapshot, out))
 	}()
 	if err := writeServerSecrets(in.dir, in.secrets); err != nil {
+		return err
+	}
+	if err := in.sentry.apply(in.dir); err != nil {
 		return err
 	}
 	if err := containers.SaveServerConfig(in.dir, *c); err != nil {
