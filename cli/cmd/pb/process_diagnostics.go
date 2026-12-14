@@ -354,7 +354,13 @@ func notInstalled() bool {
 }
 
 func rootDiagnosticsDirectory(ctx context.Context) (directory string, root bool, err error) {
-	if runtime.GOOS == "windows" || hostDependenciesOf(ctx).euid() != 0 || usermode.Enabled() {
+	privileged := hostDependenciesOf(ctx).euid() == 0
+	if runtime.GOOS == "windows" {
+		// paperboatd (LocalSystem) and an elevated pb: their user\runtime\daemon\diagnostics left the login user's
+		// runtime\ owned by SYSTEM (fresh Windows installs 2026-12-14: sessions custody refused, diagnostics unsaved).
+		privileged = statedir.Privileged()
+	}
+	if !privileged || usermode.Enabled() {
 		return "", false, nil
 	}
 	info, err := os.Lstat(statedir.RootDir())
