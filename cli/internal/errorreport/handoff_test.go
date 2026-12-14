@@ -80,7 +80,7 @@ func processReporter(e *exporter) *Reporter {
 // processReports is what every `pb` has queued at exit: the started operation, an error event and its metrics.
 func processReports(r *Reporter) {
 	ctx, finish := r.Start(context.Background(), "pb", "connect")
-	r.CaptureFailure(ctx, "pb", "connect", "peer_connect", "transport_failed", syscall.ECONNREFUSED)
+	r.CaptureFailure(ctx, "pb", "connect", "peer_connect", "transport_failed", syscall.EIO)
 	r.Observe(ctx, "pb", "connect", "success", time.Millisecond)
 	finish("success")
 }

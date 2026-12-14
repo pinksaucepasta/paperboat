@@ -110,7 +110,7 @@ func TestFaultLocalEvidenceSurvivesDisabledExportAndQuota(t *testing.T) {
 	restore := InstallFaultObserver(func(_ context.Context, f Fault) { observed = append(observed, f); f.ErrorChain[0] = "changed" })
 	defer restore()
 	var disabled *Reporter
-	f := disabled.CaptureFailure(context.Background(), "pb", "connect", "peer_connect", "transport_failed", syscall.ECONNREFUSED)
+	f := disabled.CaptureFailure(context.Background(), "pb", "connect", "peer_connect", "transport_failed", syscall.EIO)
 	if len(observed) != 1 || f.ErrorChain[0] == "changed" {
 		t.Fatal("local fault missing or shared mutable chain")
 	}
@@ -119,13 +119,13 @@ func TestFaultLocalEvidenceSurvivesDisabledExportAndQuota(t *testing.T) {
 	defer r.Flush(context.Background())
 	ctx := supportref.WithContext(context.Background(), f.SupportReference)
 	for range maximumPerMinute + 2 {
-		r.CaptureFailure(ctx, "pb", "connect", "peer_connect", "transport_failed", syscall.ECONNREFUSED)
+		r.CaptureFailure(ctx, "pb", "connect", "peer_connect", "transport_failed", syscall.EIO)
 	}
 	if len(observed) != maximumPerMinute+3 || len(transport.events) != maximumPerMinute {
 		t.Fatal("Sentry quota affected independent local evidence")
 	}
 	for _, event := range transport.events {
-		if event.Tags["cause"] != "connection_refused" || event.Tags["support_reference"] != f.SupportReference || event.Tags["errno"] == "" || event.Tags["error_chain"] == "" || event.Exception[0].Value != "connection_refused" {
+		if event.Tags["cause"] != "system_error" || event.Tags["support_reference"] != f.SupportReference || event.Tags["errno"] == "" || event.Tags["error_chain"] == "" || event.Exception[0].Value != "system_error" {
 			t.Fatalf("fault metadata missing: %+v", event)
 		}
 		if event.Tags["source_file"] != "fault_test.go" || !strings.HasSuffix(event.Tags["source_function"], ".TestFaultLocalEvidenceSurvivesDisabledExportAndQuota") || event.Tags["source_line"] == "" {
@@ -145,11 +145,11 @@ func TestFaultCancellationIsLocalInfoAndLifecycleCapturesOnce(t *testing.T) {
 	if len(transport.events) != 0 || observed[0].Severity != "info" || observed[0].Outcome != "canceled" {
 		t.Fatal("expected cancellation captured as exception")
 	}
-	r.ServiceLifecycle(context.Background(), "peer_transport", "component_start", syscall.ECONNREFUSED)
-	if len(transport.events) != 1 || len(observed) != 2 || observed[1].Cause != "connection_refused" {
+	r.ServiceLifecycle(context.Background(), "peer_transport", "component_start", syscall.EIO)
+	if len(transport.events) != 1 || len(observed) != 2 || observed[1].Cause != "system_error" {
 		t.Fatal("service fault duplicated or cause discarded")
 	}
-	(&Reporter{}).ServiceLifecycle(context.Background(), "peer_transport", "component_start", syscall.ECONNREFUSED)
+	(&Reporter{}).ServiceLifecycle(context.Background(), "peer_transport", "component_start", syscall.EIO)
 	if len(observed) != 3 {
 		t.Fatal("disabled Sentry suppressed lifecycle local evidence")
 	}
@@ -200,7 +200,7 @@ func TestFaultLocalEvidenceSurvivesBlockedSentryQueue(t *testing.T) {
 	var local atomic.Uint64
 	restore := InstallFaultObserver(func(context.Context, Fault) { local.Add(1) })
 	defer restore()
-	r.CaptureFailure(context.Background(), "pb", "connect", "peer_connect", "transport_failed", syscall.ECONNREFUSED)
+	r.CaptureFailure(context.Background(), "pb", "connect", "peer_connect", "transport_failed", syscall.EIO)
 	select {
 	case <-entered:
 	case <-time.After(time.Second):
@@ -208,7 +208,7 @@ func TestFaultLocalEvidenceSurvivesBlockedSentryQueue(t *testing.T) {
 	}
 	started := time.Now()
 	for range 20 {
-		r.CaptureFailure(context.Background(), "pb", "connect", "peer_connect", "transport_failed", syscall.ECONNREFUSED)
+		r.CaptureFailure(context.Background(), "pb", "connect", "peer_connect", "transport_failed", syscall.EIO)
 	}
 	if local.Load() != 21 || time.Since(started) > time.Second {
 		t.Fatal("blocked export suppressed or blocked local fault capture")
@@ -364,6 +364,9 @@ func TestFaultRejectionCannotHideOperationalBranches(t *testing.T) {
 		{"nil cause status", rejectionWrapper{}, "rejected", "permission_denied", 0},
 		{"transparent status", rejectionWrapper{observedHTTPFailure{cause: statusFault(401), observed: true}}, "rejected", "permission_denied", 0},
 		{"ordinary canceled cleanup", errors.Join(statusFault(401), context.Canceled), "rejected", "permission_denied", 0},
+		{"unclassified leaves under the status", rejectionWrapper{errors.Join(errors.New("PRIVATE"), errors.New("OTHER"))}, "rejected", "permission_denied", 0},
+		{"single unclassified cause under the status", rejectionWrapper{errors.New("PRIVATE")}, "failed", "internal", 0},
+		{"storage under the status", rejectionWrapper{errors.Join(errors.New("PRIVATE"), syscall.EIO)}, "failed", "system_error", int(syscall.EIO)},
 		{"storage", errors.Join(statusFault(401), syscall.EIO), "failed", "system_error", int(syscall.EIO)},
 		{"unknown", errors.Join(statusFault(401), errors.New("PRIVATE")), "failed", "internal", 0},
 		{"deadline", errors.Join(statusFault(401), context.DeadlineExceeded), "failed", "deadline_exceeded", 0},

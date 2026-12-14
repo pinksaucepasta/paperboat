@@ -37,7 +37,7 @@ func TestProductionTransportShutdownDrainsHealthySignals(t *testing.T) {
 		t.Fatal("production constructor did not pin bounded legacy batch path")
 	}
 	ctx, finish := r.Start(context.Background(), "pb", "connect")
-	r.CaptureFailure(ctx, "pb", "connect", "peer_connect", "transport_failed", syscall.ECONNREFUSED)
+	r.CaptureFailure(ctx, "pb", "connect", "peer_connect", "transport_failed", syscall.EIO)
 	r.Observe(ctx, "pb", "connect", "success", time.Millisecond)
 	finish("success")
 	r.RegisterMetrics(func() []MetricSample {
@@ -206,7 +206,7 @@ func TestPausedFaultAndDelayedSpanCannotPublishAfterShutdown(t *testing.T) {
 	defer restore()
 	go func() {
 		defer close(returned)
-		r.CaptureFailure(ctx, "pb", "connect", "peer_connect", "transport_failed", syscall.ECONNREFUSED)
+		r.CaptureFailure(ctx, "pb", "connect", "peer_connect", "transport_failed", syscall.EIO)
 	}()
 	<-entered
 	r.Flush(context.Background())
@@ -282,7 +282,7 @@ func TestProductionTransportOutageHasBoundedShutdownStatus(t *testing.T) {
 	transport.BufferSize = queueCapacity
 	transport.Timeout = 100 * time.Millisecond
 	r := newSignalReporter(strings.Replace(server.URL, "http://", "http://public@", 1)+"/1", "test", transport, true, false, 0)
-	r.CaptureFailure(context.Background(), "pb", "connect", "peer_connect", "transport_failed", syscall.ECONNREFUSED)
+	r.CaptureFailure(context.Background(), "pb", "connect", "peer_connect", "transport_failed", syscall.EIO)
 	select {
 	case <-entered:
 	case <-time.After(time.Second):

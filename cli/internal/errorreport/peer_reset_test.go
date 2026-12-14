@@ -47,14 +47,14 @@ func TestPeerResetsAreObservedNotExceptions(t *testing.T) {
 		{"private access broken pipe", "connect", "peer_connect", PrivateAccessCode("dial", pipe), "broken_pipe", pipe, 0},
 		{"peer stream reset", "peer_stream", "delivery", "terminal_session_failed", "connection_reset", reset, 0},
 		{"native private accept reset", "connect", "peer_connect", "native_private_failed", "broken_pipe", pipe, 0},
-		// Guards: other causes on the same codes, and a reset that is not a peer stream, are still exceptions.
-		{"private access timeout", "local_gateway", "delivery", "private_access_copy_failed", "network_timeout", syscall.ETIMEDOUT, 1},
+		// Whatever the code, a network cause alone is observed; a cause of ours (internal) and a bug joined with one are not.
+		{"private access timeout", "local_gateway", "delivery", "private_access_copy_failed", "network_timeout", syscall.ETIMEDOUT, 0},
 		{"peer stream internal", "peer_stream", "delivery", "terminal_session_failed", "internal", errors.New("boom"), 1},
-		{"control request reset", "control_request", "control_request", "control_request_failed", "connection_reset", reset, 1},
+		{"control request reset", "control_request", "control_request", "control_request_failed", "connection_reset", reset, 0},
 		// Our own failure joined with a reset is not the network's doing: still an exception.
 		{"framing bug joined with a reset", "local_gateway", "delivery", "private_access_reset", "connection_reset", errors.Join(errors.New("frame decode"), reset), 1},
 		{"reset joined with an orderly close", "local_gateway", "delivery", "private_access_reset", "connection_closed", errors.Join(net.ErrClosed, reset), 0},
-		{"peer refusal carrying a reset", "connect", "listener_accept", "private_access_peer_lookup_failed", "connection_reset", reset, 1},
+		{"peer refusal carrying a reset", "connect", "listener_accept", "private_access_peer_lookup_failed", "connection_reset", reset, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			exceptions, logs, tally, local := reportThroughReporter(t, "pb", test.operation, test.stage, test.code, test.err)

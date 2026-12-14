@@ -22,7 +22,7 @@ const idsTestUUID = "4f1c2a9e-0b7d-4a53-9d0e-2f6b8a1c7e55"
 var addressesAndIDs = []string{"10.1.2.3", "10.1.2.3:443", "2001:db8::7", "192.0.2.9", "fe80::1", "machine_" + idsTestUUID, "tunnel_" + idsTestUUID, idsTestUUID}
 
 func idsTestError() error {
-	return fmt.Errorf("dial tcp 10.1.2.3:443 via [2001:db8::7]:22 from 192.0.2.9 and [fe80::1%%eth0]:53 for machine_%s on tunnel_%s: %w", idsTestUUID, idsTestUUID, syscall.ECONNREFUSED)
+	return fmt.Errorf("dial tcp 10.1.2.3:443 via [2001:db8::7]:22 from 192.0.2.9 and [fe80::1%%eth0]:53 for machine_%s on tunnel_%s: %w", idsTestUUID, idsTestUUID, syscall.EIO)
 }
 
 // A failure reaches the tracker as an event and as a log attribute; both carry placeholders, while the fault the local

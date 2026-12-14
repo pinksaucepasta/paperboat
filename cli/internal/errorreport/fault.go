@@ -31,6 +31,8 @@ type Fault struct {
 	ErrorMessage                                                          string
 	// PeerResetOnly: every terminal branch of the error is a peer reset or an orderly end of the stream.
 	PeerResetOnly bool
+	// ExpectedOnly: every terminal branch has an expected cause (reporting.ExpectedCause).
+	ExpectedOnly bool
 	// ReadinessProbe names the pairing readiness probe that never came up (ReadinessProbe vocabulary), or "".
 	ReadinessProbe string
 }
@@ -101,7 +103,7 @@ func ProjectFault(ctx context.Context, component, operation, stage, code string,
 	}})
 	f.Cause, f.ErrorType, f.ErrorChain, f.Errno, f.HTTPStatus = p.Cause, p.ErrorType, p.ErrorChain, p.Errno, p.HTTPStatus
 	f.ErrorMessage = reporting.ErrorMessage(err)
-	f.PeerResetOnly = p.PeerResetOnly
+	f.PeerResetOnly, f.ExpectedOnly = p.PeerResetOnly, p.ExpectedOnly
 	if p.Rejected {
 		f.Outcome, f.Severity = "rejected", "warning"
 	}
@@ -154,7 +156,7 @@ func (r *Reporter) CaptureFailure(ctx context.Context, component, operation, sta
 			ctx = supportref.WithContext(ctx, *reference)
 		}
 	}
-	return r.captureFault(ctx, ProjectFault(ctx, component, operation, stage, code, err), true)
+	return r.captureFault(ctx, ProjectFault(ctx, component, operation, stage, code, err), true, false)
 }
 
 // CaptureSetupFailure is CaptureFailure for the terminal failure of an install, sign-in or pairing command: it is
@@ -173,7 +175,7 @@ func (r *Reporter) CaptureSetupFailure(ctx context.Context, component, operation
 	if fault.Outcome == "rejected" {
 		fault.Outcome, fault.Severity = "failed", "error"
 	}
-	return r.captureFault(ctx, fault, true)
+	return r.captureFault(ctx, fault, true, true)
 }
 
 // ObserveFailure records an attempt without creating an exception. The final
@@ -194,10 +196,10 @@ func (r *Reporter) ObserveFailure(ctx context.Context, component, operation, sta
 	if diagnosticlog.QuietFailure(err) {
 		return fault
 	}
-	return r.captureFault(ctx, fault, false)
+	return r.captureFault(ctx, fault, false, false)
 }
 
-func (r *Reporter) captureFault(ctx context.Context, f Fault, capture bool) Fault {
+func (r *Reporter) captureFault(ctx context.Context, f Fault, capture, setup bool) Fault {
 	if f.Code == "" {
 		return f
 	}
@@ -262,7 +264,7 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture bool) Faul
 			meter.Distribution("paperboat.operation.duration", time.Duration(duration).Seconds(), sentry.WithUnit(sentry.UnitSecond))
 		}
 	}
-	if !capture || f.Outcome == "canceled" || f.Outcome == "rejected" || ObservedOnlyPeerReset(f) {
+	if !capture || f.Outcome == "canceled" || f.Outcome == "rejected" || ObservedOnlyPeerReset(f) || expectedFault(f, setup) {
 		return f
 	}
 	admitted, suppressed := r.flood.Admit(f.Component + "/" + f.Stage + "/" + f.Code + "/" + f.Cause)
@@ -312,6 +314,13 @@ func ObservedOnlyPeerReset(f Fault) bool {
 		return false
 	}
 	return f.Code == "private_access_reset" || f.Code == "native_private_failed" || f.Operation == "peer_stream"
+}
+
+// expectedFault reports whether f is an expected condition (reporting.ExpectedCause: a reset, a timeout, a failed
+// lookup, a canceled request): logged and counted, never an exception. A setup failure (install, sign-in, pairing)
+// is the user's to share and stays one whatever its cause.
+func expectedFault(f Fault, setup bool) bool {
+	return !setup && f.ExpectedOnly && reporting.ExpectedCause(f.Cause)
 }
 
 func faultStage(value string) string {
