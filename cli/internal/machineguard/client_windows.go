@@ -27,7 +27,7 @@ type Client struct {
 
 func Connect(ctx context.Context, path string) (*Client, error) {
 	if path == "" {
-		path = DefaultSocket
+		path = DefaultSocket()
 	}
 	conn, err := winio.DialPipeAccessImpLevel(ctx, path, pipeClientAccess, winio.PipeImpLevelImpersonation)
 	if err != nil {

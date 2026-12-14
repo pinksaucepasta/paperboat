@@ -38,7 +38,7 @@ func (e peerIdentityError) Unwrap() error { return e.cause }
 
 func Connect(ctx context.Context, path string) (*Client, error) {
 	if path == "" {
-		path = DefaultSocket
+		path = DefaultSocket()
 	}
 	connection, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
 	if err != nil {

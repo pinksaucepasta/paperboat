@@ -44,7 +44,7 @@ func TestWindowsMalformedPrefacesDoNotStopGuard(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	malformed, err := winio.DialPipeAccessImpLevel(ctx, DefaultSocket, pipeClientAccess, winio.PipeImpLevelImpersonation)
+	malformed, err := winio.DialPipeAccessImpLevel(ctx, DefaultSocket(), pipeClientAccess, winio.PipeImpLevelImpersonation)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestWindowsMalformedPrefacesDoNotStopGuard(t *testing.T) {
 	}
 	_, _ = malformed.Write(bytes.Repeat([]byte{'x'}, len(pipeClientPreface)))
 	malformed.Close()
-	client, err := Connect(ctx, DefaultSocket)
+	client, err := Connect(ctx, DefaultSocket())
 	if err != nil {
 		t.Fatal("valid control client after malformed preface", err)
 	}
@@ -103,7 +103,7 @@ func TestWindowsProtectedGuardAcceptance(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	client, err := Connect(ctx, DefaultSocket)
+	client, err := Connect(ctx, DefaultSocket())
 	if err != nil {
 		t.Fatal(err)
 	}

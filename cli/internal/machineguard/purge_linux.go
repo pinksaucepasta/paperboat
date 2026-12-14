@@ -24,7 +24,7 @@ func Purge(ctx context.Context) error {
 	}
 	return purgeLinux(ctx, linuxPurge{
 		StateDir:   DefaultStateDir,
-		RuntimeDir: filepath.Dir(DefaultSocket),
+		RuntimeDir: filepath.Dir(DefaultSocket()),
 		TrustDir:   "/usr/local/share/ca-certificates",
 		SweepDirs:  []string{"/usr/local/share/ca-certificates", "/etc/ssl/certs"},
 		Run:        runGuardPurgeCommand,

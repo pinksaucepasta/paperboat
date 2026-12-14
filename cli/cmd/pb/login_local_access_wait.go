@@ -21,7 +21,7 @@ var containerGuardStarting = func() bool {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 || !hostruntimecmd.InContainerMode() {
 		return false
 	}
-	_, err := os.Lstat(machineguard.DefaultSocket)
+	_, err := os.Lstat(machineguard.DefaultSocket())
 	return err != nil
 }
 

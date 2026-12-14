@@ -30,7 +30,7 @@ func Purge(ctx context.Context) error {
 	return purgeDarwin(ctx, darwinPurge{
 		Paths: darwinPurgePaths{
 			StateDir:  DefaultStateDir,
-			SocketDir: filepath.Dir(DefaultSocket),
+			SocketDir: filepath.Dir(DefaultSocket()),
 			Anchor:    darwinAnchor,
 		},
 		Run:          runDarwinTrustRemoval,

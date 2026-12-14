@@ -16,6 +16,8 @@
 package statedir
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -118,7 +120,15 @@ func AdminSocket() string { return filepath.Join(RunDir(), "admin.sock") }
 // WorkSocket is the host child's local API socket (Unix). Windows uses WorkPipe.
 func WorkSocket() string { return filepath.Join(RunDir(), "user", "pb.sock") }
 
-const AdminPipe = `\\.\pipe\paperboat-admin`
+// AdminPipe is paperboatd's pipe (Windows). A test binary with a test root (localtestroot, as localapi's work pipe)
+// gets its own name, so no test dials an installed paperboatd.
+func AdminPipe() string {
+	if root := localtestroot.Root(); root != "" {
+		digest := sha256.Sum256([]byte(root))
+		return `\\.\pipe\paperboat-admin-test-` + hex.EncodeToString(digest[:12])
+	}
+	return `\\.\pipe\paperboat-admin`
+}
 
 // WorkPipe is the host child's work pipe for the login user ownerSID (Windows), one name per account like the
 // daemon's pipe (daemonrpc), so a pipe another account created first never holds the login user's name.

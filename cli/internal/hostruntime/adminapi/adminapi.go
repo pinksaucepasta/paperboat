@@ -1,5 +1,5 @@
 // Package adminapi is paperboatd's admin socket (ARCH-SIMPLIFY 1.5): one JSON request and one JSON response per
-// connection, over statedir.AdminSocket() (Unix, mode 0666 in a root-owned 0755 directory) or statedir.AdminPipe
+// connection, over statedir.AdminSocket() (Unix, mode 0666 in a root-owned 0755 directory) or statedir.AdminPipe()
 // (Windows, pipe ACL: SYSTEM and Administrators full, Authenticated Users connect only; the server checks the
 // client token). Clients verify the server before sending anything: Unix, the peer is root (or, in user mode, the
 // client's own account) and RunDir is root-owned; Windows, the pipe was created by SYSTEM/Administrators with an

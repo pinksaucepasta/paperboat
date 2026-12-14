@@ -33,7 +33,7 @@ func clearStartFailure(socket string) {
 }
 
 // StartFailure is why the machine guard last stopped before serving, or "" when it did not record one.
-func StartFailure() string { return readStartFailure(DefaultSocket) }
+func StartFailure() string { return readStartFailure(DefaultSocket()) }
 
 func readStartFailure(socket string) string {
 	if runtime.GOOS == "windows" || socket == "" {

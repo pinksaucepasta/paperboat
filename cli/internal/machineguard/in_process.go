@@ -17,7 +17,7 @@ import (
 // imports this package). A Serve failure is returned; paperboatd logs it and restarts the guard with its backoff.
 func RunInProcess(ctx context.Context, cfg Config) error {
 	if cfg.Socket == "" {
-		cfg.Socket = DefaultSocket
+		cfg.Socket = DefaultSocket()
 	}
 	if cfg.StateDir == "" {
 		cfg.StateDir = DefaultStateDir

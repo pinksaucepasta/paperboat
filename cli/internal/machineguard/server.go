@@ -112,7 +112,7 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 		return err
 	}
 	if cfg.Socket == "" {
-		cfg.Socket = DefaultSocket
+		cfg.Socket = DefaultSocket()
 	}
 	if err := protectedDirectory(cfg.StateDir, 0700); err != nil {
 		return err

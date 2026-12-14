@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
 type fakeWatchdog struct {
@@ -24,6 +26,8 @@ func TestPaperboatdPingsTheWatchdogAfterReady(t *testing.T) {
 	d.newWatchdog = func() (watchdogNotifier, error) { return fake, nil }
 	d.failClosed = func(context.Context) error { return nil }
 	d.notifyReady = func() error { return nil }
+	// The real guard would change this machine's firewall and trust store.
+	d.runGuard = func(ctx context.Context, _ machineguard.Config) error { <-ctx.Done(); return nil }
 	ctx, cancel := context.WithCancel(t.Context())
 	var background sync.WaitGroup
 	start := func(_ string, fn func(context.Context) error) {

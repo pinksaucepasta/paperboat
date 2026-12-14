@@ -2,7 +2,6 @@ package hostruntimecmd
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
@@ -14,20 +13,13 @@ import (
 // administrator may create (installlock's own tests cover the machine lock).
 func TestMain(m *testing.M) {
 	runWorkerStopHelper()
-	dir, err := os.MkdirTemp("", "pb-local-root-")
+	cleanup, err := localtestroot.Isolate()
 	if err != nil {
 		panic(err)
 	}
-	if dir, err = filepath.Abs(dir); err != nil {
-		panic(err)
-	}
-	dir = filepath.Clean(dir)
-	if err := os.Setenv(localtestroot.EnvName, dir); err != nil {
-		panic(err)
-	}
-	restoreLock := installlock.SetForTest(dir)
+	restoreLock := installlock.SetForTest(localtestroot.Root())
 	code := m.Run()
 	restoreLock()
-	_ = os.RemoveAll(dir)
+	cleanup()
 	os.Exit(code)
 }

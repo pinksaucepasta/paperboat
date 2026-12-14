@@ -65,7 +65,7 @@ func doctorDependenciesOf(ctx context.Context) doctorDependencies {
 }
 
 func readRunningMachineGuardStatus(ctx context.Context) (machineguard.RuntimeStatus, error) {
-	client, err := machineguard.Connect(ctx, machineguard.DefaultSocket)
+	client, err := machineguard.Connect(ctx, machineguard.DefaultSocket())
 	if err != nil {
 		return machineguard.RuntimeStatus{}, err
 	}

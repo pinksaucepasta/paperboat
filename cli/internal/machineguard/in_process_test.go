@@ -32,7 +32,7 @@ func TestRunInProcessStartsAndStops(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the guard did not start")
 	}
-	if cfg.Socket != DefaultSocket || cfg.StateDir != DefaultStateDir || cfg.LoopbackCIDR != machineloopback.DefaultCIDR {
+	if cfg.Socket != DefaultSocket() || cfg.StateDir != DefaultStateDir || cfg.LoopbackCIDR != machineloopback.DefaultCIDR {
 		t.Fatalf("config = %+v", cfg)
 	}
 	cancel()

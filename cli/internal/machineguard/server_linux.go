@@ -19,7 +19,7 @@ import (
 	"syscall"
 )
 
-const DefaultSocket = "/run/paperboat-machineguard/control.sock"
+const defaultSocket = "/run/paperboat-machineguard/control.sock"
 const DefaultStateDir = "/var/lib/paperboat-machineguard"
 const guardMark = 0x5042
 const guardTable = "paperboat_machineguard"
