@@ -37,8 +37,12 @@ func disconnectOwnMachine(c *command.Context) error {
 }
 
 // removeOwnServerRecord runs before any local removal. A failure never stops the uninstall: it returns the
-// sentence telling the user how to remove the record themselves, "" when the record is gone.
+// sentence telling the user how to remove the record themselves, "" when the record is gone. Root on Linux and macOS
+// has no sign-in of its own: the login user's pb removes the record (serverRecordLoginUser).
 func removeOwnServerRecord(c *command.Context) string {
+	if account, ok := serverRecordLoginUser(); ok {
+		return removeServerRecordAs(c, account)
+	}
 	err := installDependenciesOf(c.Context).disconnectMachine(c)
 	if err == nil {
 		return ""

@@ -242,6 +242,15 @@ func uninstallCommand() *cobra.Command {
 	command.Flags().String("state-root", "", "additional Paperboat runtime state directory to remove")
 	addYesFlags(command, "remove without asking")
 	command.Flags().Bool("json", false, "print JSON")
+	command.AddCommand(&cobra.Command{
+		// Root's pb uninstall runs this as the login user (serverRecordLoginUser): it prints the kept-record notice, or
+		// nothing once the record is gone, and never fails the uninstall.
+		Use: serverRecordCommandName, Hidden: true, Args: commandArgs(cobra.NoArgs), SilenceUsage: true, SilenceErrors: true,
+		RunE: func(command *cobra.Command, _ []string) error {
+			fmt.Fprint(command.OutOrStdout(), removeOwnServerRecord(actionContext(command, nil)))
+			return nil
+		},
+	})
 	return command
 }
 
