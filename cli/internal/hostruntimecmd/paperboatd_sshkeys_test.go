@@ -375,7 +375,7 @@ func TestPaperboatdChecksThePairingOwnerBeforeTheHostChildGetsTheToken(t *testin
 	previous, retry := paperboatdPairingOwner, paperboatdOwnerRetry
 	t.Cleanup(func() { paperboatdPairingOwner, paperboatdOwnerRetry = previous, retry })
 	paperboatdOwnerRetry = time.Millisecond
-	pairing := []byte(`{"enrollment_credential":"pbe_token","machine_id":"m1","owner_account_id":"owner","owner_email":"owner@example.test"}`)
+	pairing := []byte(`{"enrollment_credential":"pbe_token","machine_id":"m1","name":"build-box","owner_account_id":"owner","owner_email":"owner@example.test"}`)
 	statement := func(account, email string, err error) *int {
 		calls := new(int)
 		paperboatdPairingOwner = func(_ context.Context, controlURL, token string) (wire.PairingOwnerClaims, error) {
@@ -424,7 +424,7 @@ func TestPaperboatdChecksThePairingOwnerBeforeTheHostChildGetsTheToken(t *testin
 	d := start(t)
 	statement("owner", "owner@example.test", nil)
 	d.acceptEnrollment(t.Context())
-	if string(d.enrollment) != `{"enrollment_credential":"pbe_token","machine_id":"m1"}` {
+	if string(d.enrollment) != `{"enrollment_credential":"pbe_token","machine_id":"m1","name":"build-box"}` { // pb pair --name too
 		t.Fatalf("the host child gets %s", d.enrollment)
 	}
 	if pin := caSetPin(t); pin.OwnerAccountID != "owner" {

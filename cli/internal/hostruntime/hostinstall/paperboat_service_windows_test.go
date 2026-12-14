@@ -174,7 +174,7 @@ func TestInstallRecordNamesTheElevatingUser(t *testing.T) {
 }
 
 func TestInstallRequestValidation(t *testing.T) {
-	good := InstallRequest{User: "ana", UserSID: testSID, Home: `C:\Users\ana`, ControlURL: "https://control.example"}
+	good := InstallRequest{User: "ana", UserSID: testSID, Home: `C:\Users\ana`, ControlURL: "https://control.example", MachineName: "build-box"}
 	if err := validateInstallRequest(good); err != nil {
 		t.Fatalf("good request refused: %v", err)
 	}
@@ -188,6 +188,8 @@ func TestInstallRequestValidation(t *testing.T) {
 		"local service":         func(r *InstallRequest) { r.UserSID = "S-1-5-19" },
 		"admins group":          func(r *InstallRequest) { r.UserSID = "S-1-5-32-544" },
 		"digest without length": func(r *InstallRequest) { r.SourceSHA256 = strings.Repeat("a", 64) },
+		"flag as machine name":  func(r *InstallRequest) { r.MachineName = "--state-root" },
+		"machine name with dot": func(r *InstallRequest) { r.MachineName = "box.example" },
 	} {
 		request := good
 		mutate(&request)
@@ -255,11 +257,12 @@ func TestWindowsEnrollmentRoundTrip(t *testing.T) {
 	if data, err := ReadWindowsEnrollment(); err != nil || data != nil {
 		t.Fatalf("no enrollment: %q %v", data, err)
 	}
-	if err := writeWindowsEnrollment("pbe_token", "m-1", "user_1", "ana@example.test"); err != nil {
+	if err := writeWindowsEnrollment(windowsEnrollment{Credential: "pbe_token", MachineID: "m-1", Name: "build-box", OwnerAccountID: "user_1", OwnerEmail: "ana@example.test"}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := ReadWindowsEnrollment()
-	if err != nil || !strings.Contains(string(data), `"enrollment_credential":"pbe_token"`) || !strings.Contains(string(data), `"machine_id":"m-1"`) {
+	if err != nil || !strings.Contains(string(data), `"enrollment_credential":"pbe_token"`) || !strings.Contains(string(data), `"machine_id":"m-1"`) ||
+		!strings.Contains(string(data), `"name":"build-box"`) {
 		t.Fatalf("enrollment = %q, %v", data, err)
 	}
 	// win-diff-1 W3: the first paperboatd start used to delete it, so an enrollment that failed once was gone for good.

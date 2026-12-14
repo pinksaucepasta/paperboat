@@ -31,6 +31,8 @@ type windowsPairRequest struct {
 	ServerURL string
 	Token     string
 	TokenFile string
+	// Name is the machine name pb pair --name typed; empty: the host child takes the computer's name.
+	Name string
 	// Confirm is the administrator's approval of the account managed SSH will trust (pb pair --yes --account).
 	Confirm OwnerConfirmation
 }
@@ -77,7 +79,7 @@ func windowsInstallRequestFor(request windowsPairRequest, account, sid, home str
 	if controlURL == "" {
 		return hostinstall.InstallRequest{}, errors.New("pairing needs the Paperboat server URL (--server)")
 	}
-	return hostinstall.InstallRequest{User: account, UserSID: sid, Home: home, ControlURL: strings.TrimRight(controlURL, "/"), EnrollmentCredential: request.Token}, nil
+	return hostinstall.InstallRequest{User: account, UserSID: sid, Home: home, ControlURL: strings.TrimRight(controlURL, "/"), EnrollmentCredential: request.Token, MachineName: request.Name}, nil
 }
 
 func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdout, stderr io.Writer) error {

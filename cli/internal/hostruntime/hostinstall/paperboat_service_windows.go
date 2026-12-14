@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
+	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -130,6 +131,8 @@ type InstallRequest struct {
 	EnrollmentCredential string
 	// MachineID, when set, makes the host child refuse a state enrolled as another machine.
 	MachineID string
+	// MachineName is the name pb pair --name chose; the host child enrolls with it. Empty: the computer's name.
+	MachineName string
 	// OwnerAccountID is the account the administrator confirmed the token enrols into. paperboatd hands the token
 	// to the host child only after the server's signed statement for it, fetched by paperboatd, names this account.
 	OwnerAccountID string
@@ -153,6 +156,9 @@ func validateInstallRequest(request InstallRequest) error {
 		request.EnrollmentCredential != "" && (!wire.ValidAccountID(request.OwnerAccountID) || request.OwnerEmail == "" ||
 			len(request.OwnerEmail) > 320 || strings.ContainsAny(request.OwnerEmail, "\x00\r\n")) {
 		return fmt.Errorf("%w: the enrollment token is invalid", ErrInvalidRequest)
+	}
+	if request.MachineName != "" && machinename.Validate(request.MachineName) != nil {
+		return fmt.Errorf("%w: the machine name is invalid", ErrInvalidRequest)
 	}
 	if request.SourceSHA256 != "" && (request.SourceLength < 1 || len(request.SourceSHA256) != 64) {
 		return fmt.Errorf("%w: the executable to install has no verified digest", ErrInvalidRequest)
@@ -276,7 +282,8 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	}
 	if request.EnrollmentCredential != "" {
 		if err := replaceWindowsFile(&changes, WindowsEnrollmentFile(), func() error {
-			return writeWindowsEnrollment(request.EnrollmentCredential, request.MachineID, request.OwnerAccountID, request.OwnerEmail)
+			return writeWindowsEnrollment(windowsEnrollment{Credential: request.EnrollmentCredential, MachineID: request.MachineID, Name: request.MachineName,
+				OwnerAccountID: request.OwnerAccountID, OwnerEmail: request.OwnerEmail})
 		}); err != nil {
 			return fmt.Errorf("handing the enrollment to the Paperboat service: %w", err)
 		}

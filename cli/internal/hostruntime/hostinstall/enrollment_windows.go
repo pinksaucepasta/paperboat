@@ -22,6 +22,7 @@ const maxWindowsEnrollment = 2 << 10
 type windowsEnrollment struct {
 	Credential     string `json:"enrollment_credential"`
 	MachineID      string `json:"machine_id,omitempty"`
+	Name           string `json:"name,omitempty"`
 	OwnerAccountID string `json:"owner_account_id"`
 	OwnerEmail     string `json:"owner_email"`
 }
@@ -30,8 +31,8 @@ type windowsEnrollment struct {
 // so only the elevated installer writes it and only paperboatd reads it.
 func WindowsEnrollmentFile() string { return filepath.Join(statedir.RootDir(), "enrollment.json") }
 
-func writeWindowsEnrollment(credential, machineID, owner, email string) error {
-	data, err := json.Marshal(windowsEnrollment{Credential: credential, MachineID: machineID, OwnerAccountID: owner, OwnerEmail: email})
+func writeWindowsEnrollment(record windowsEnrollment) error {
+	data, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}
