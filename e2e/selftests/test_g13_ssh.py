@@ -1,7 +1,7 @@
 """G-13 reads the account for plain `ssh <user>@<alias>` from pb's managed OpenSSH config. No device is used."""
 import unittest
 
-from e2e.suites.golden.g13_ssh import managed_login
+from e2e.suites.golden.g13_ssh import PENDING, managed_login
 
 
 def fragment(*targets):
@@ -37,6 +37,20 @@ class ManagedLogin(unittest.TestCase):
                        'Match host peer-1.example.test user "runner"\n',
                        '# Match host peer-1.example.test user "runner" exec "x"\n'):
             self.assertIsNone(managed_login(broken, 'peer-1'), broken)
+
+    def test_the_unix_line_with_its_certificate_guard(self):
+        line = ('Match host peer-1.example.test user "runner" !exec "printenv PAPERBOAT_SSH_CERTIFICATE_READY_peer_1" '
+                'exec "\'/usr/local/bin/pb\' __ssh-certificate --host peer-1.example.test"\n')
+        self.assertEqual(managed_login(line, 'peer-1'), ('runner', 'peer-1.example.test'))
+
+
+class PendingHostIdentity(unittest.TestCase):
+    def test_the_trust_command_as_each_platform_prints_it(self):
+        for text in ("If you expected the change, trust it with `pb ssh trust-host peer-1 --fingerprint SHA256:abc+/9`.",
+                     "trust it with `'C:\\Program Files\\Paperboat\\bin\\pb.exe' ssh trust-host peer-1 --fingerprint SHA256:abc+/9`."):
+            found = PENDING.search(text)
+            self.assertEqual((found[1], found[2]) if found else None, ('peer-1', 'SHA256:abc+/9'), text)
+        self.assertIsNone(PENDING.search('ssh trust-host peer-1 --fingerprint SHA256:abc'))
 
 
 if __name__ == '__main__':

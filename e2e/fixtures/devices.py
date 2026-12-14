@@ -376,10 +376,13 @@ def find_machine(account, name):
 
 def wait_online(t, account, name, timeout=ONLINE_TIMEOUT, error=V.CheckFailed):
     def probe():
-        item = find_machine(account, name)
+        machines = account.machines()
+        item = next((m for m in machines if name in (m.get('alias'), m.get('name'))), None)
         if item and item.get('online') is True:
             return item
-        raise AssertionError(f'{name}: ' + ('not in the machine list' if not item else
+        # A miss names what the list holds (alias, name, id), so a server or listing bug shows in the transcript.
+        listed = [(m.get('alias'), m.get('name'), m.get('id')) for m in machines]
+        raise AssertionError(f'{name}: ' + (f'not in the machine list {listed}' if not item else
                                              f'online={item.get("online")} state={item.get("state")}'))
     return t.wait_until(probe, timeout, f'machine {name} Online', interval=3.0, error=error)
 

@@ -31,6 +31,7 @@ import secrets
 import shlex
 import threading
 import time
+from urllib.parse import urlencode
 
 from e2e.core import config, verdict as V
 from e2e.fixtures import browser
@@ -219,15 +220,25 @@ class Account:
             raise V.CheckFailed('POST /api/v1/machine-enrollments answered without a bootstrap_token')
         return self.t.secret(token)
 
-    def machines(self, source=None):
-        """The account's machines; source 'recipe' or 'direct' lists only those paired from a recipe, or not."""
-        data = self.data('GET', '/machines' + (f'?source={source}' if source else ''))
-        if isinstance(data, list):
-            return data
-        for key in ('items', 'machines'):
-            if isinstance((data or {}).get(key), list):
-                return data[key]
-        raise V.CheckFailed(f'GET /api/v1/machines answered an unexpected shape: {sorted(data or {})}')
+    def machines(self, source=None, max_pages=50):
+        """Every machine of the account, following next_cursor through all pages; source 'recipe' or 'direct' lists
+        only those paired from a recipe, or not."""
+        items, cursor = [], None
+        for _ in range(max_pages):
+            query = {key: value for key, value in (('source', source), ('cursor', cursor)) if value}
+            data = self.data('GET', '/machines' + (f'?{urlencode(query)}' if query else ''))
+            if isinstance(data, list):
+                return items + data
+            for key in ('items', 'machines'):
+                if isinstance((data or {}).get(key), list):
+                    break
+            else:
+                raise V.CheckFailed(f'GET /api/v1/machines answered an unexpected shape: {sorted(data or {})}')
+            items += data[key]
+            cursor = data.get('next_cursor')
+            if not cursor:
+                return items
+        raise V.CheckFailed(f'GET /api/v1/machines has more than {max_pages} pages of machines')
 
     def approve_cli_login(self, url, timeout=240):
         """Approve a pb login/setup link as this account, in its browser."""

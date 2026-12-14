@@ -299,7 +299,7 @@ class WindowsDevice(Device):
             self.installed()
         return result
 
-    def pair(self, name, token, timeout=600, env=None):
+    def pair(self, name, token, timeout=600, env=None, extra=()):
         """The token file pb accepts on Windows: owned by this account, only it and SYSTEM, full control, not inherited."""
         if not NAME.fullmatch(name):
             raise ValueError(f'bad machine name {name!r}')
@@ -312,9 +312,15 @@ class WindowsDevice(Device):
                        '$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, "FullControl", "Allow")) }; '
                        '[IO.File]::SetAccessControl($f, $acl); $f', timeout=90, input=token).ok().stdout.strip()
         try:
-            done = self.pb('pair', '--enrollment-token-file', path, '--name', name, '--json', timeout=timeout, env=env)
+            done = self.pb('pair', '--enrollment-token-file', path, '--name', name, '--json', *extra, timeout=timeout, env=env)
         finally:
             self.sh(f'Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath {ps_quote(path)}')
+        # Outside a terminal the elevated pb pair asks an administrator to confirm the account managed SSH trusts and
+        # names it ("pass --yes --account user_..."): answer once with that account, as the administrator at the
+        # console would.
+        asked = re.search(r'--yes --account (user_[0-9a-f-]{36})', done.output)
+        if done.code != 0 and asked and not extra:
+            return self.pair(name, token, timeout, env, ('--yes', '--account', asked[1]))
         if done.code == 0:
             self.name = name
             ids = MACHINE_ID.findall(done.output)

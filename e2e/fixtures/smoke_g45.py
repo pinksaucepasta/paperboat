@@ -73,11 +73,12 @@ def build_helper(device):
     claim, host = build.claim_builder(commit, f'e2e {HELPER} build {commit[:12]}')
     remote = f'e2e-{HELPER}-{os.getpid()}'
     try:
-        source = subprocess.run(['git', '-C', str(config.REPO), 'archive', commit, 'cli', 'shared', 'relay'], capture_output=True, timeout=300)
+        source = subprocess.run(['git', '-C', str(config.REPO), 'archive', commit, 'cli', 'shared', 'relay', '.go-version',
+                                 'tools/go-ensure.sh'], capture_output=True, timeout=300)
         if source.returncode:
             raise V.SetupError(f'cannot export {commit[:12]}: {source.stderr[-300:]}')
         host.run(f'rm -rf {remote} && mkdir -p {remote}', timeout=90)
-        script = (f'set -e; cd {remote}; tar -x; ' + build.GO_PATH + build.OWN_GO_CACHE + 'cd cli; '
+        script = (f'set -e; cd {remote}; tar -x; ' + build.go_ensure('.') + build.OWN_GO_CACHE + 'cd cli; '
                   f'GOWORK=off CGO_ENABLED=0 GOOS={goos} GOARCH={goarch} go build -trimpath -o ../{HELPER} ./tools/{HELPER}')
         done = host.run(script, input=source.stdout, timeout=build.BUILD_SECONDS)
         if done.code:
