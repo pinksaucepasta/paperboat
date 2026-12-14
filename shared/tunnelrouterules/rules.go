@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
 	"net/http"
 	"net/textproto"
 	"net/url"
@@ -23,13 +22,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
+
 	"golang.org/x/net/http/httpguts"
 )
 
 // Bounds, one place: a route carries at most these many rules, in at most MaximumBytes of canonical JSON.
 const (
-	MaximumHeaderRules     = 8 // each of request and response
-	MaximumRedirects       = 4
 	MaximumHeaderValue     = 4096
 	MaximumHeaderName      = 64
 	MaximumPath            = 512

@@ -15,7 +15,7 @@ import (
 // publisher output and passes its absolute path through the environment.
 //
 // TUF authenticity is enforced before this health check by the publisher's
-// verify-published step and by the SHA-256 authenticated bundle handoff. Ready
+// verify-published step and by the SHA-256 authenticated bundle handoff. ReadCurrent
 // intentionally remains a shape/integrity gate for the origin; release clients
 // are the trust boundary that verify TUF signatures before consuming targets.
 func TestTRK35ExternalBundleReady(t *testing.T) {
@@ -38,10 +38,6 @@ func TestTRK35ExternalBundleReady(t *testing.T) {
 	if expected := strings.TrimSpace(os.Getenv("PAPERBOAT_TRK35_RELEASE_VERSION")); expected != "" && current.Version != expected {
 		t.Fatalf("bundle version=%q, want %q", current.Version, expected)
 	}
-	if err := Ready(directory); err != nil {
-		t.Fatalf("server Ready rejected publisher-generated bundle: %v", err)
-	}
-
 	// Keep the assertion tied to the public contract rather than merely
 	// accepting a future fixture with an arbitrary number of assets.
 	if len(current.Assets) != len(supportedPlatformArchitectures) {

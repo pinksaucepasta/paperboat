@@ -48,15 +48,6 @@ func start() {
 	})
 }
 
-// SimulateStall records a stall of length d that just ended, as the monitor does after a process resumes. Tests only.
-func SimulateStall(d time.Duration) {
-	start()
-	mu.Lock()
-	lastTick = time.Now().Add(-d)
-	mu.Unlock()
-	observe()
-}
-
 // Stalled reports whether this process did not run for longer than limit at some point since `since`.
 func Stalled(since time.Time, limit time.Duration) bool {
 	start()
@@ -156,4 +147,13 @@ func Retry(ctx context.Context, limit time.Duration, call func() error) error {
 		return call()
 	}
 	return err
+}
+
+// SimulateStall records a stall of length d that just ended, as the monitor does after a process resumes. Tests only.
+func SimulateStall(d time.Duration) {
+	start()
+	mu.Lock()
+	lastTick = time.Now().Add(-d)
+	mu.Unlock()
+	observe()
 }

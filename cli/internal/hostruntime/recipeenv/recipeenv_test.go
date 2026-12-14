@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
@@ -79,9 +80,7 @@ const testMachineID = "mach_recipe_test_1"
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	t.Setenv(usermode.Env, "1") // the test runs unprivileged: root/ files are owned by this uid
-	base := t.TempDir()
-	restore := statedir.SetBaseForTest(base, filepath.Join(base, "run"))
-	t.Cleanup(restore)
+	t.Setenv(localtestroot.EnvName, filepath.Clean(t.TempDir()))
 	id, err := recipe.NewID()
 	if err != nil {
 		t.Fatal(err)

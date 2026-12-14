@@ -7,13 +7,11 @@ import (
 type Transport string
 
 const (
-	Auto         Transport = "auto"
-	QUIC         Transport = "quic"
-	TCPDedicated Transport = "tcp_dedicated"
-	TCPMux       Transport = "tcp_mux"
-	HTTP3        Transport = "http3"
-	HTTP2        Transport = "http2"
-	TCPTLS       Transport = TCPMux
+	Auto   Transport = "auto"
+	QUIC   Transport = "quic"
+	TCPMux Transport = "tcp_mux"
+	HTTP3  Transport = "http3"
+	HTTP2  Transport = "http2"
 )
 
 var (

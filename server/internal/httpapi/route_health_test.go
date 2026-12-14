@@ -273,7 +273,7 @@ func TestHungUpRequestWithNoAnswerIsNotLoggedAs200(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	ctx, cancel := context.WithCancel(context.Background())
 	released := make(chan struct{})
-	handler := accessLog(logger, nil, timeout(time.Minute, logger, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	handler := accessLogWithHealth(logger, nil, nil, timeout(time.Minute, logger, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		cancel()
 		<-r.Context().Done()
 		close(released)

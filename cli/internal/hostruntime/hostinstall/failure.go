@@ -68,61 +68,6 @@ func hostInstallFailure(message string, causes ...error) error {
 	return &installFailure{message: message, causes: retained}
 }
 
-// A missing object authorizes recovery only when the complete bounded cause
-// tree proves absence. Cleanup or native probe failures must fail closed.
-func installNotExistOnly(err error) bool {
-	if err == nil {
-		return false
-	}
-	pending := []error{err}
-	nodes := 0
-	leaves := 0
-	for len(pending) > 0 {
-		node := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		nodes++
-		if nodes > 32 || node == nil {
-			return false
-		}
-		value := reflect.ValueOf(node)
-		switch value.Kind() {
-		case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-			if value.IsNil() {
-				return false
-			}
-		}
-		if many, ok := node.(interface{ Unwrap() []error }); ok {
-			children := many.Unwrap()
-			if len(children) == 0 {
-				return false
-			}
-			pending = append(pending, children...)
-			continue
-		}
-		if one, ok := node.(interface{ Unwrap() error }); ok {
-			child := one.Unwrap()
-			if child == nil {
-				return false
-			}
-			pending = append(pending, child)
-			continue
-		}
-		if !os.IsNotExist(node) && node != os.ErrNotExist {
-			return false
-		}
-		leaves++
-	}
-	return leaves > 0
-}
-
-func removeInstallFile(path string) error {
-	err := os.Remove(path)
-	if installNotExistOnly(err) {
-		return nil
-	}
-	return err
-}
-
 // FailureMessage returns the curated installation failure message. It never
 // contains paths, process output or identities, so callers may present it.
 func FailureMessage(err error) (string, bool) {

@@ -55,7 +55,7 @@ func TestPreviewTunnelOperationHandlerPropagatesIdentity(t *testing.T) {
 	req.SetPathValue("operation_id", "op_1")
 	client := auth.ClientPrincipal{SessionID: "machine_1", Scopes: []string{"operations:read"}}
 	ctx := context.WithValue(req.Context(), authContextKey{}, principal{
-		User: auth.User{ID: "acct_1", Role: auth.RoleUser}, Client: &client,
+		User: auth.User{ID: "acct_1", Role: auth.Role("user")}, Client: &client,
 	})
 	ctx = serverdiagnostics.WithRequestID(ctx, "req_1")
 	ctx = serverdiagnostics.WithCorrelationID(ctx, "corr_1")
@@ -73,7 +73,7 @@ func TestPreviewTunnelOperationHandlerReturnsTypedConflict(t *testing.T) {
 	service := &fakePreviewTunnelAPI{err: previewtunnelapi.ErrOperationNotCancellable}
 	req := httptest.NewRequest(http.MethodDelete, "/v1/operations/op_1", nil)
 	req.SetPathValue("operation_id", "op_1")
-	ctx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.RoleUser}})
+	ctx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.Role("user")}})
 	ctx = serverdiagnostics.WithRequestID(ctx, "req_1")
 	ctx = serverdiagnostics.WithCorrelationID(ctx, "corr_1")
 	rec := httptest.NewRecorder()
@@ -128,7 +128,7 @@ func TestPreviewTunnelServiceErrorPreservesPureExpectedStatuses(t *testing.T) {
 func TestPreviewTunnelMixedCancellationFailureUsesOneSafeFinalOwner(t *testing.T) {
 	req, logs, reference := diagnosticRequest("/v1/operations/op_1")
 	req.SetPathValue("operation_id", "op_1")
-	ctx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.RoleUser}})
+	ctx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.Role("user")}})
 	req = req.WithContext(ctx)
 	private := errors.New("PREVIEW_TUNNEL_PRIVATE_ROLLBACK")
 	service := &fakePreviewTunnelAPI{err: errors.Join(previewtunnelapi.ErrOperationNotCancellable, syscall.EIO, private)}
@@ -296,7 +296,7 @@ func TestPreviewTunnelEventsReturnsJSONPage(t *testing.T) {
 	}}}}
 	req := httptest.NewRequest(http.MethodGet, "/v1/previews/prv_1/events?limit=10", nil)
 	req.SetPathValue("preview_id", "prv_1")
-	ctx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.RoleUser}})
+	ctx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.Role("user")}})
 	rec := httptest.NewRecorder()
 	previewTunnelEvents(service, "preview_lease", "preview_id").ServeHTTP(rec, req.WithContext(ctx))
 	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"event_type":"preview.created"`)) {
@@ -317,7 +317,7 @@ func TestPreviewTunnelEventsStreamsAndResumes(t *testing.T) {
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("Last-Event-ID", "cur_1")
 	req.SetPathValue("tunnel_id", "tun_1")
-	authCtx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.RoleUser}})
+	authCtx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.Role("user")}})
 	rec := httptest.NewRecorder()
 	previewTunnelEvents(service, "tunnel", "tunnel_id").ServeHTTP(rec, req.WithContext(authCtx))
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/event-stream; charset=utf-8" || !rec.Flushed {
@@ -337,7 +337,7 @@ func TestPreviewTunnelEventStreamEndsAtItsLifetimeBound(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v1/tunnels/tun_1/events", nil)
 	req.Header.Set("Accept", "text/event-stream")
 	req.SetPathValue("tunnel_id", "tun_1")
-	ctx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.RoleUser}})
+	ctx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.Role("user")}})
 	rec := httptest.NewRecorder()
 	done := make(chan struct{})
 	go func() {
@@ -360,7 +360,7 @@ func TestPreviewTunnelEventsRejectsConflictingResumeCursors(t *testing.T) {
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("Last-Event-ID", "cur_other")
 	req.SetPathValue("tunnel_id", "tun_1")
-	ctx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.RoleUser}})
+	ctx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.Role("user")}})
 	rec := httptest.NewRecorder()
 	previewTunnelEvents(service, "tunnel", "tunnel_id").ServeHTTP(rec, req.WithContext(ctx))
 	if rec.Code != http.StatusBadRequest || !bytes.Contains(rec.Body.Bytes(), []byte(`"code":"invalid_cursor"`)) {

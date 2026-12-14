@@ -25,7 +25,7 @@ func TestHelperFinalSequenceWaitsForUnreadOutput(t *testing.T) {
 				consumed, final = 41, 49
 			}
 			for _, frame := range frames {
-				encoded, err := protocol.EncodeTerminalOutputAdaptive(frame, nil)
+				encoded, err := protocol.EncodeTerminalOutputGated(frame, nil, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -77,7 +77,7 @@ func TestHelperScreenCheckpointRejectsInvalidWireSequences(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c := &helperTerminalConn{streamID: 1}
 			send := func(channel byte, boundary uint64, data []byte) error {
-				encoded, err := protocol.EncodeTerminalOutputAdaptive(protocol.TerminalOutputFrame{Channel: channel, StreamID: 1, StartSequence: boundary, Data: data}, nil)
+				encoded, err := protocol.EncodeTerminalOutputGated(protocol.TerminalOutputFrame{Channel: channel, StreamID: 1, StartSequence: boundary, Data: data}, nil, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

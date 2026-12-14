@@ -21,6 +21,26 @@ import (
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 )
 
+// sealVaultForTest inlines the deleted env.SealPasswordVault: parse the payload keys, build the protection for
+// this head (the credential binds issuer/account/generation), and seal.
+func sealVaultForTest(t *testing.T, head env.VaultHead, previous env.DocumentID, password, payload []byte) ([]byte, env.VaultHead) {
+	t.Helper()
+	keys, err := env.ParseVaultKeys(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer keys.Clear()
+	protection, err := env.NewVaultProtection(context.Background(), head, password, nil, keys.WriterSeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, head, err := env.SealProtectedVault(context.Background(), head, previous, protection, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sealed, head
+}
+
 func vaultCustodyFixture(t *testing.T) (string, []byte) {
 	t.Helper()
 	keys, err := env.NewVaultKeys()
@@ -34,14 +54,8 @@ func vaultCustodyFixture(t *testing.T) (string, []byte) {
 	}
 	defer clear(payload)
 	head := env.VaultHead{Issuer: "https://api.example.test", AccountID: "account_1", Generation: 1}
-	raw, head, err := env.SealPasswordVault(context.Background(), head, env.DocumentID{}, []byte("test-password"), payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	next, nextHead, err := env.SealPasswordVault(context.Background(), env.VaultHead{Issuer: head.Issuer, AccountID: head.AccountID, Generation: 2}, head.ID, []byte("test-password"), payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw, head := sealVaultForTest(t, head, env.DocumentID{}, []byte("test-password"), payload)
+	next, nextHead := sealVaultForTest(t, env.VaultHead{Issuer: head.Issuer, AccountID: head.AccountID, Generation: 2}, head.ID, []byte("test-password"), payload)
 	record := config.PasswordVaultRecord{Head: head, Envelope: raw, Payload: payload, Pending: &config.PasswordVaultPending{Head: nextHead, Envelope: next, Payload: payload}, Operation: &config.VaultOperation{WorkspaceID: "personal", Kind: "scope-put", OwnerKind: "personal", OwnerID: head.AccountID, Request: json.RawMessage(`{"encrypted":"opaque-fixture"}`)}}
 	encoded, err := json.Marshal(struct {
 		Version int `json:"version"`

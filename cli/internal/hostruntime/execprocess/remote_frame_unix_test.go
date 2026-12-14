@@ -17,7 +17,7 @@ import (
 // a small header), not base64 inside a JSON string, and they arrive intact through the reader with its per-event ack.
 func TestReaderOutputCrossesBothHopsAsRawFrames(t *testing.T) {
 	root := t.TempDir()
-	owner, err := New(Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 4, MaximumOperations: 16, ReplayBytes: 4 << 20, ChunkBytes: 128 << 10})
+	owner, err := NewPersistent(context.Background(), Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 4, MaximumOperations: 16, ReplayBytes: 4 << 20, ChunkBytes: 128 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}

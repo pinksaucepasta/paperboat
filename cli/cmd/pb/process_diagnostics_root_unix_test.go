@@ -14,13 +14,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // A root pb process (paperboatd, `sudo pb install`) keeps its diagnostics in root/, never under user/: a root-made
 // user/runtime/daemon/diagnostics left the login user unable to create its own state (fresh install 11/11 red).
 func TestRootProcessDiagnosticsStayOutOfUserDir(t *testing.T) {
 	t.Setenv(usermode.Env, "")
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	ctx := withHostDependencies(context.Background(), func(d *hostDependencies) {
 		d.euid = func() int { return 0 }
 		d.daemonPaths = func() (localapi.Paths, error) {
@@ -54,7 +55,7 @@ func TestDiagnosticsStayInMemoryBeforeInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(system, 0o700) })
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(system, "paperboat"), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, system)
 	var stderr bytes.Buffer
 	_, closeDiagnostics := openProcessDiagnostics(context.Background(), []string{"--no-customization", "version"}, &errorreport.Reporter{}, &stderr)
 	closeDiagnostics()

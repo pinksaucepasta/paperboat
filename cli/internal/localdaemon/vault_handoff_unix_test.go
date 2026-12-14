@@ -19,6 +19,26 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
+// sealVaultForTest inlines the deleted env.SealPasswordVault: parse the payload keys, build the protection for
+// this head, and seal.
+func sealVaultForTest(t *testing.T, head env.VaultHead, previous env.DocumentID, password, payload []byte) ([]byte, env.VaultHead) {
+	t.Helper()
+	keys, err := env.ParseVaultKeys(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer keys.Clear()
+	protection, err := env.NewVaultProtection(context.Background(), head, password, nil, keys.WriterSeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, head, err := env.SealProtectedVault(context.Background(), head, previous, protection, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sealed, head
+}
+
 func unlockedVaultRecord(t *testing.T) (string, []byte) {
 	t.Helper()
 	keys, err := env.NewVaultKeys()
@@ -31,10 +51,7 @@ func unlockedVaultRecord(t *testing.T) (string, []byte) {
 		t.Fatal(err)
 	}
 	head := env.VaultHead{Issuer: "https://api.example.test", AccountID: "account_1", Generation: 1}
-	sealed, head, err := env.SealPasswordVault(context.Background(), head, env.DocumentID{}, []byte("test-password"), payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	sealed, head := sealVaultForTest(t, head, env.DocumentID{}, []byte("test-password"), payload)
 	raw, err := json.Marshal(struct {
 		Version int `json:"version"`
 		config.PasswordVaultRecord

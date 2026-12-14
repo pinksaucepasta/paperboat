@@ -43,17 +43,15 @@ func TestOriginStreamForwarderBindsRouteAndStreamsHTTP(t *testing.T) {
 	config.FailureDomains = []string{"edge-a"}
 	config.Session = identity
 	var edge *connector.DataCarrier
-	prepared, err := connector.PrepareDataCarrier(ctx, identity, config, func(_ context.Context, request connector.DataCarrierDialRequest) (connector.DataCarrierDialResult, error) {
+	prepared, err := connector.PrepareDataCarrierRequest(ctx, connector.DataCarrierPrepareRequest{Identity: identity, Config: config, Dialer: func(_ context.Context, request connector.DataCarrierDialRequest) (connector.DataCarrierDialResult, error) {
 		local, remote := net.Pipe()
 		var createErr error
-		edge, createErr = connector.NewDataCarrierServer(ctx, remote, config.Carrier, connector.DataCarrierAdmission{Identity: identity, Authorize: func(_ context.Context, open connector.StreamOpen) error {
-			return open.Validate()
-		}})
+		edge, createErr = newFakeEdgeCarrier(ctx, remote, config.Carrier, identity)
 		if createErr != nil {
 			return connector.DataCarrierDialResult{}, createErr
 		}
 		return connector.DataCarrierDialResult{Link: local, PeerIdentity: identity, Transport: request.Transport, EdgeID: request.EdgeID, FailureDomain: request.FailureDomain}, nil
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}

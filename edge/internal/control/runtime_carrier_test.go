@@ -22,7 +22,7 @@ func TestRuntimeCarrierControlRequiresCompleteBoundSnapshot(t *testing.T) {
 		publicKey[index] = byte(index + 1)
 	}
 	digest := sha256.Sum256(publicKey)
-	trust, err := NewProcessCarrierServerTrust("edge_1", "edge_epoch_1", "edge.example.test", time.Now().UTC(), time.Hour)
+	trust, err := newTestProcessCarrierServerTrust("edge_1", "edge_epoch_1", "edge.example.test", time.Now().UTC(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

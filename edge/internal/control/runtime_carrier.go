@@ -3,10 +3,11 @@ package control
 import (
 	"context"
 	"encoding/json"
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"net/url"
 	"strconv"
 	"time"
+
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
@@ -15,11 +16,6 @@ import (
 
 // endpointPagesMaximumBytes bounds the summed size of all pages of one endpoint answer; a var so tests can shrink it.
 var endpointPagesMaximumBytes = connectorprotocol.MaximumSnapshotBytes
-
-// ExpectedRuntimeAdmission is ExpectedRuntimeAdmissionOnNode for a node that serves no carrier tunnel.
-func ExpectedRuntimeAdmission(a runtimewire.Admission, nodeID, epoch string, now time.Time) (datacarrier.ExpectedAdmission, error) {
-	return ExpectedRuntimeAdmissionOnNode(a, nodeID, epoch, "", now)
-}
 
 // ExpectedRuntimeAdmissionOnNode checks a runtime or endpoint admission for this node. Its edge endpoints are h2 and
 // h3 (each host verified against the pinned carrier chain), optionally followed by this node's HTTPS carrier tunnel

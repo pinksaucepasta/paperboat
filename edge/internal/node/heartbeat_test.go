@@ -13,7 +13,7 @@ func TestRegisterAndHeartbeatReportsDrainObservation(t *testing.T) {
 	manager := readyManager(t)
 	fake := testedge.New()
 	at := time.Unix(100, 0).UTC()
-	trust, err := control.NewProcessCarrierServerTrust("edge_test_01", "epoch", "edge.example.test", time.Now().UTC(), time.Hour)
+	trust, err := newTestProcessCarrierServerTrust("edge_test_01", "epoch", "edge.example.test", time.Now().UTC(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

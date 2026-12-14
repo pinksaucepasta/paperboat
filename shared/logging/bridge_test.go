@@ -85,9 +85,9 @@ func TestWarnIsReportedOnlyWithTheExplicitAttribute(t *testing.T) {
 	sink := &fakeSink{}
 	bridge, logger := newBridge(t, sink)
 	logger.Warn("plain warning")
-	logger.Warn("opted in on the record", logging.Report())
-	logger.With(logging.Report()).Warn("opted in on the logger")
-	logger.Info("info never reports", logging.Report())
+	logger.Warn("opted in on the record", slog.Bool("report_error", true))
+	logger.With(slog.Bool("report_error", true)).Warn("opted in on the logger")
+	logger.Info("info never reports", slog.Bool("report_error", true))
 	flush(t, bridge)
 	events := sink.all()
 	if len(events) != 2 || !events[0].Warning || !events[1].Warning || events[0].SourceLine == events[1].SourceLine {

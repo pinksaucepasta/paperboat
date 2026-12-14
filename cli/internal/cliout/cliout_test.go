@@ -9,8 +9,7 @@ import (
 func TestPlainOutputHasNoEscapeCodesOffATerminal(t *testing.T) {
 	var out bytes.Buffer
 	Warning(&out, "disk is nearly full")
-	KeyValues(&out, KV{"CLI", "1.2.3"}, KV{"Automatic updates", "on"})
-	want := "Warning: disk is nearly full\nCLI:                1.2.3\nAutomatic updates:  on\n"
+	want := "Warning: disk is nearly full\n"
 	if out.String() != want {
 		t.Fatalf("output = %q, want %q", out.String(), want)
 	}

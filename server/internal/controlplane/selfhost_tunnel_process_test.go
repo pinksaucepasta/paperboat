@@ -75,7 +75,11 @@ func TestSelfhostTunnelOperatorProcessOnPostgres(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	distribution, e := tunnelcert.NewDistributionHub(tunnelcert.DistributionHubConfig{Store: tunnelcert.NewMemoryDistributionActionStore(), Keys: selfhostTestKeys{}, KeyReference: "distribution-test", Credential: []byte(managed), NodeCredentials: s, Identity: identity})
+	distributionStore, e := tunnelcert.NewSQLDistributionActionStore(database)
+	if e != nil {
+		t.Fatal(e)
+	}
+	distribution, e := tunnelcert.NewDistributionHub(tunnelcert.DistributionHubConfig{Store: distributionStore, Keys: selfhostTestKeys{}, KeyReference: "distribution-test", Credential: []byte(managed), NodeCredentials: s, Identity: identity})
 	if e != nil {
 		t.Fatal(e)
 	}

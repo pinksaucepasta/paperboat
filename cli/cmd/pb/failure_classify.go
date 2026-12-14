@@ -486,15 +486,6 @@ func missingEndpoint(err error) bool {
 	return false
 }
 
-func unexpectedCLIError(err error) bool { return classifyCommandFailure(err).kind == commandUnexpected }
-
-func nativeExitFailure(err error) bool { return classifyCommandFailure(err).kind == commandNativeExit }
-
-func operationalCLIError(err error) bool {
-	kind := classifyCommandFailure(err).kind
-	return kind == commandOperational || kind == commandDeadline
-}
-
 func userFacingError(err error) string {
 	failure := classifyCommandFailure(err)
 	if owner, ok := failure.owner.(commandRejection); ok && failure.kind == commandRejected && owner.valid() {

@@ -256,14 +256,14 @@ func TestMeshNeedGrantAuthorizesRemoteSender(t *testing.T) {
 	ka, kb, ca, cb := pairedClients(t, a, b)
 	eventually(t, func() bool { return a.mesh.holder(kb) != nil })
 	b.mesh.mu.Lock()
-	early := b.mesh.remote.len()
+	early := b.mesh.remote.list.Len()
 	b.mesh.mu.Unlock()
 	if early != 0 {
 		t.Fatal("grant cached before any packet")
 	}
 	deliverEventually(t, ca, kb, cb, ka, payloadOf(500))
 	b.mesh.mu.Lock()
-	cached := b.mesh.remote.len()
+	cached := b.mesh.remote.list.Len()
 	b.mesh.mu.Unlock()
 	if cached != 1 || b.mesh.drops[dropNoGrant].Load() == 0 {
 		t.Fatalf("the first packet of a flow is dropped while the grant is fetched: cached %d, no-grant drops %d", cached, b.mesh.drops[dropNoGrant].Load())
@@ -445,8 +445,8 @@ func TestMeshHolderMapBounded(t *testing.T) {
 	for range peers {
 		cache.put(&remoteSource{route: randomPublic()})
 	}
-	if cache.len() != 100 || len(cache.index) != 100 {
-		t.Fatalf("remote grant cache holds %d entries", cache.len())
+	if cache.list.Len() != 100 || len(cache.index) != 100 {
+		t.Fatalf("remote grant cache holds %d entries", cache.list.Len())
 	}
 }
 

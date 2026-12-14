@@ -4,15 +4,11 @@ package enrollment
 
 import (
 	"errors"
+	"os"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
-	"os"
 )
-
-func secureIdentityFile(path string, info os.FileInfo, maximum int64) bool {
-	matches, err := checkIdentityFile(path, info, maximum)
-	return err == nil && matches
-}
 
 func checkIdentityFile(path string, info os.FileInfo, maximum int64) (matches bool, resultErr error) {
 	if info == nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > maximum {
@@ -55,11 +51,6 @@ func checkIdentityFile(path string, info os.FileInfo, maximum int64) (matches bo
 		descriptor += "(A;;FA;;;" + user.User.Sid.String() + ")"
 	}
 	return windowssecurity.CheckProtectedDACLMatches(path, descriptor)
-}
-
-func windowsHasSingleLink(path string) bool {
-	matches, err := checkWindowsSingleLink(path)
-	return err == nil && matches
 }
 
 func checkWindowsSingleLink(path string) (matches bool, resultErr error) {

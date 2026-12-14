@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// simulateStall records a stall of length d that just ended, as the monitor does after a process resumes.
+func simulateStall(d time.Duration) {
+	start()
+	mu.Lock()
+	lastTick = time.Now().Add(-d)
+	mu.Unlock()
+	observe()
+}
+
 func TestGapStalledTable(t *testing.T) {
 	base := time.Now()
 	for _, c := range []struct {
@@ -50,7 +59,7 @@ func TestWithTimeoutIgnoresAFreezeButFiresOnAStuckPeer(t *testing.T) {
 	ctx2, cancel2 := WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel2()
 	time.Sleep(20 * time.Millisecond)
-	SimulateStall(10 * time.Second)
+	simulateStall(10 * time.Second)
 	select {
 	case <-ctx2.Done():
 		if time.Since(begin) < 150*time.Millisecond {
@@ -72,7 +81,7 @@ func TestRetryRetriesOnlyAfterAFreeze(t *testing.T) {
 	err = Retry(context.Background(), time.Second, func() error {
 		calls++
 		if calls == 1 {
-			SimulateStall(30 * time.Second)
+			simulateStall(30 * time.Second)
 			return fail
 		}
 		return nil
@@ -85,7 +94,7 @@ func TestRetryRetriesOnlyAfterAFreeze(t *testing.T) {
 // Windows' clock advances in ~15 ms steps, so a stall that just ended can carry the same reading as the
 // window's start (CI: Retry called once, health worker ended); that is still a stall inside the window.
 func TestStalledCountsAStallEndingAtTheWindowStart(t *testing.T) {
-	SimulateStall(30 * time.Second)
+	simulateStall(30 * time.Second)
 	mu.Lock()
 	since := stallEnd
 	mu.Unlock()

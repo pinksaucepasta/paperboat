@@ -3,14 +3,14 @@ package api
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"net/http"
 	"net/url"
+
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"github.com/pinksaucepasta/paperboat/shared/inspector"
 )
 
-type InspectorCarrier = inspector.Carrier
 type InspectorAccess = inspector.Access
 
 func (c *Client) ResolveInspectorAccess(ctx context.Context, token, kind, resource, route, action, transport string) (InspectorAccess, error) {

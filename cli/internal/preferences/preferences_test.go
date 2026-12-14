@@ -3,17 +3,22 @@ package preferences
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
 )
 
 func TestLoadSaveStrictAndPreservesExplicitEmptyPanels(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "prefs.json")
 	doc := Default()
 	doc.TUI.PreviewPanels = []string{}
-	if err := Save(path, doc); err != nil {
+	revision, err := Revision(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveIfUnchanged(path, doc, revision); err != nil {
 		t.Fatal(err)
 	}
 	atomicfiletest.RequireOwnerOnly(t, path, 0600)
@@ -58,7 +63,11 @@ func TestSaveIfUnchangedAndSymlinkProtection(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Skip(err)
 	}
-	if err := Save(link, Default()); err == nil {
+	targetRevision, err := Revision(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveIfUnchanged(link, Default(), targetRevision); err == nil {
 		t.Fatal("symlink accepted")
 	}
 }
@@ -131,12 +140,17 @@ func TestCustomizationCatalogsAndDuplicates(t *testing.T) {
 	if err := Validate(doc); err == nil {
 		t.Fatal("invented home id accepted")
 	}
-	if len(HomeIDs()) == 0 || len(ColumnIDs("machines")) == 0 || len(PreviewPanelIDs()) == 0 {
+	if len(ColumnIDs("machines")) == 0 || len(PreviewPanelIDs()) == 0 {
 		t.Fatal("catalog API returned empty values")
 	}
-	copyIDs := HomeIDs()
+	copyIDs := ColumnIDs("machines")
 	copyIDs[0] = "changed"
-	if HomeIDs()[0] == "changed" {
+	if ColumnIDs("machines")[0] == "changed" {
+		t.Fatal("catalog API exposed mutable storage")
+	}
+	copyPanels := PreviewPanelIDs()
+	copyPanels[0] = "changed"
+	if PreviewPanelIDs()[0] == "changed" {
 		t.Fatal("catalog API exposed mutable storage")
 	}
 }

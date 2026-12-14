@@ -20,7 +20,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
@@ -57,8 +57,9 @@ func TestCovDaemonCmdProductionRecipeEnrollStepsSignInAndUndoRestoreTheConfig(t 
 	defer server.Close()
 
 	stateRoot := t.TempDir()
-	restore := statedir.SetBaseForTest(filepath.Join(stateRoot, "base"), filepath.Join(stateRoot, "run"))
-	t.Cleanup(restore)
+	// statedir.SetBaseForTest was deleted; the live test seam is
+	// localtestroot.Root(), which statedir.Base()/RunDir() honour in test binaries.
+	t.Setenv(localtestroot.EnvName, stateRoot)
 
 	unusedLoader := func() (*config.Config, error) { return nil, errors.New("loadConfig is not used here") }
 	steps := productionRecipeEnrollSteps(unusedLoader, "unused", stateRoot, io.Discard)

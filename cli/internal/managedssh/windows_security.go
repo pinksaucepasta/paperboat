@@ -30,10 +30,6 @@ func managedSSHSDDL(sid string) string {
 	return "O:" + sid + "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;" + sid + ")"
 }
 
-func managedSSHPipeSDDL(sid string) string {
-	return "D:P(A;;GA;;;SY)(A;;GA;;;" + sid + ")"
-}
-
 // withManagedSSHOwner keeps same-directory staging files from inheriting an
 // elevated token's Administrators default owner. A normal user token already
 // has the enrolled user as its default owner and needs no privilege change.
@@ -308,4 +304,8 @@ func verifyCurrentUserProfileRoot(path, sid string) error {
 
 func validWindowsProfileRootState(mode os.FileMode, reparse bool, owner, sid string) bool {
 	return mode.IsDir() && mode&os.ModeSymlink == 0 && !reparse && (owner == sid || owner == windowsSystemSID || owner == windowsAdministratorsSID)
+}
+
+func managedSSHPipeSDDL(sid string) string {
+	return "D:P(A;;GA;;;SY)(A;;GA;;;" + sid + ")"
 }

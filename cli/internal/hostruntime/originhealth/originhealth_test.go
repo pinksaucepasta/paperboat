@@ -98,7 +98,13 @@ func TestProbeFindsAStoppedListenerAndItsReturn(t *testing.T) {
 	tracker := New(func(e Event) { changes <- e }, 0, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	go tracker.Probe(ctx, "route", 20*time.Millisecond, func(ctx context.Context) error { return ProbeTCP(ctx, "tcp", address, time.Second) })
+	go tracker.Probe(ctx, "route", 20*time.Millisecond, func(ctx context.Context) error {
+		conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", address)
+		if err != nil {
+			return err
+		}
+		return conn.Close()
+	})
 	expect := func(state State) {
 		t.Helper()
 		select {

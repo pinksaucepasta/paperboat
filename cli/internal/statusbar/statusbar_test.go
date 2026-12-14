@@ -258,7 +258,7 @@ func TestFullscreenHideReleasesAndReacquiresRemoteRow(t *testing.T) {
 
 func TestFullscreenShowKeepsReservedRow(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 80, 24, true, time.Second)
-	bar.fullscreen = FullscreenShow
+	bar.fullscreen = "show"
 	_, _ = bar.Write([]byte("\x1b[?1049h"))
 	if _, rows := bar.RemoteSize(); rows != 23 || bar.suspended {
 		t.Fatalf("rows = %d suspended=%t", rows, bar.suspended)
@@ -273,7 +273,7 @@ func TestThemePrivacyAndSemanticColors(t *testing.T) {
 	defer reader.Close()
 	defer output.Close()
 	bar := New(Options{
-		Mode: ModeAuto, Theme: ThemeDark, Privacy: true, Colors: Colors{Accent: "#00ff88"}, Term: "xterm", Input: input, Output: output,
+		Mode: ModeAuto, Theme: "dark", Privacy: true, Colors: Colors{Accent: "#00ff88"}, Term: "xterm", Input: input, Output: output,
 		IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 80, 24, nil },
 	})
 	bar.SetIdentity("secret-project", "secret-session")
@@ -740,7 +740,7 @@ func BenchmarkWritePlainRemoteOutput(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer input.Close()
-	bar := New(Options{Mode: ModeOn, Term: "xterm-256color", Input: input, Output: output, IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 120, 40, nil }})
+	bar := New(Options{Mode: "on", Term: "xterm-256color", Input: input, Output: output, IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 120, 40, nil }})
 	defer bar.Close()
 	payload := []byte("terminal output without control sequences\r\n")
 	b.ReportAllocs()
@@ -764,7 +764,7 @@ func BenchmarkWriteANSIRemoteOutput(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer input.Close()
-	bar := New(Options{Mode: ModeOn, Term: "xterm-256color", Input: input, Output: output, IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 120, 40, nil }})
+	bar := New(Options{Mode: "on", Term: "xterm-256color", Input: input, Output: output, IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 120, 40, nil }})
 	defer bar.Close()
 	payload := []byte("\x1b[38;5;42mcolored terminal output\x1b[0m\r\n")
 	b.ReportAllocs()
@@ -953,7 +953,7 @@ func TestBarStartsFromDefaultColoursAndRestoresTheApplications(t *testing.T) {
 func TestBarRowLeavesTheMainScreenBeforeTheAlternateScreenIsEntered(t *testing.T) {
 	for name, configure := range map[string]func(*Bar){
 		"hide":      func(b *Bar) { b.fullscreen = FullscreenHide },
-		"show":      func(b *Bar) { b.fullscreen = FullscreenShow },
+		"show":      func(b *Bar) { b.fullscreen = "show" },
 		"recording": func(b *Bar) { b.fullscreen = FullscreenHide; b.SetRecording(true) },
 	} {
 		t.Run(name, func(t *testing.T) {

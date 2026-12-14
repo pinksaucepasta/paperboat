@@ -13,7 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // TestCovHostCmdValidateBootstrapFinalizationRequiresExactCurrentEnrollment drives the real
@@ -61,7 +61,7 @@ func covHostCmdFinalizationFixture(t *testing.T, scenario string) (*identity.Sto
 	const serverURL = "https://control.example.test"
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv(config.EnvConfigPath, "")
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	cfg, err := config.Load("")
 	if err != nil {
 		t.Fatal(err)

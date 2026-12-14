@@ -11,16 +11,16 @@ import (
 
 func TestMetricsAreFixedCardinalityDeterministicAndExactJSON(t *testing.T) {
 	metrics := NewMetrics()
-	if err := metrics.AddCounter(MetricEdgeRequests, sharedmetrics.Labels{"protocol": "https", "outcome": "success"}, 3); err != nil {
+	if err := metrics.AddCounter(sharedmetrics.EdgeRequests, sharedmetrics.Labels{"protocol": "https", "outcome": "success"}, 3); err != nil {
 		t.Fatal(err)
 	}
-	if err := metrics.AddCounter(MetricAccessDecisions, sharedmetrics.Labels{"decision": "denied"}, 2); err != nil {
+	if err := metrics.AddCounter(sharedmetrics.AccessDecisions, sharedmetrics.Labels{"decision": "denied"}, 2); err != nil {
 		t.Fatal(err)
 	}
 	if err := metrics.SetGauge(MetricHealthDimension, sharedmetrics.Labels{"dimension": "route", "status": "degraded"}, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := metrics.ObserveHistogram(MetricOperationLatency, sharedmetrics.Labels{"operation": "reconcile"}, 0.2); err != nil {
+	if err := metrics.ObserveHistogram(sharedmetrics.OperationLatency, sharedmetrics.Labels{"operation": "reconcile"}, 0.2); err != nil {
 		t.Fatal(err)
 	}
 	body, err := metrics.JSON()
@@ -59,27 +59,27 @@ func TestMetricsRejectUnknownAndHighCardinalityLabels(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if err := metrics.AddCounter(MetricEdgeRequests, test.labels, 1); safe.ErrorCodeOf(err) != test.code {
+			if err := metrics.AddCounter(sharedmetrics.EdgeRequests, test.labels, 1); errorCodeOf(err) != test.code {
 				t.Fatalf("error = %v", err)
 			}
 		})
 	}
-	if err := metrics.SetGauge(MetricEdgeRequests, base, 1); safe.ErrorCodeOf(err) != safe.ErrorMetricKindMismatch {
+	if err := metrics.SetGauge(sharedmetrics.EdgeRequests, base, 1); errorCodeOf(err) != safe.ErrorMetricKindMismatch {
 		t.Fatalf("kind mismatch = %v", err)
 	}
-	if err := metrics.AddCounter("paperboat_edge_unknown_total", base, 1); safe.ErrorCodeOf(err) != safe.ErrorUnknownMetric {
+	if err := metrics.AddCounter("paperboat_edge_unknown_total", base, 1); errorCodeOf(err) != safe.ErrorUnknownMetric {
 		t.Fatalf("unknown metric = %v", err)
 	}
-	if err := metrics.AddCounter(MetricEdgeRequests, base, math.MaxUint64); err != nil {
+	if err := metrics.AddCounter(sharedmetrics.EdgeRequests, base, math.MaxUint64); err != nil {
 		t.Fatal(err)
 	}
-	if err := metrics.AddCounter(MetricEdgeRequests, base, 1); safe.ErrorCodeOf(err) != safe.ErrorMetricOverflow {
+	if err := metrics.AddCounter(sharedmetrics.EdgeRequests, base, 1); errorCodeOf(err) != safe.ErrorMetricOverflow {
 		t.Fatalf("overflow = %v", err)
 	}
-	if err := metrics.AddCounter(MetricAccessDecisions, sharedmetrics.Labels{"decision": "allowed"}, 1); safe.ErrorCodeOf(err) != safe.ErrorMetricCardinality {
+	if err := metrics.AddCounter(sharedmetrics.AccessDecisions, sharedmetrics.Labels{"decision": "allowed"}, 1); errorCodeOf(err) != safe.ErrorMetricCardinality {
 		t.Fatalf("cardinality = %v", err)
 	}
-	if err := metrics.ObserveHistogram(MetricOperationLatency, sharedmetrics.Labels{"operation": "reconcile"}, math.NaN()); safe.ErrorCodeOf(err) != safe.ErrorInvalidObservation {
+	if err := metrics.ObserveHistogram(sharedmetrics.OperationLatency, sharedmetrics.Labels{"operation": "reconcile"}, math.NaN()); errorCodeOf(err) != safe.ErrorInvalidObservation {
 		t.Fatalf("nan = %v", err)
 	}
 }
@@ -93,7 +93,7 @@ func TestMetricsConcurrentUse(t *testing.T) {
 		go func() {
 			defer group.Done()
 			for iteration := 0; iteration < 100; iteration++ {
-				if err := metrics.AddCounter(MetricEdgeRequests, labels, 1); err != nil {
+				if err := metrics.AddCounter(sharedmetrics.EdgeRequests, labels, 1); err != nil {
 					t.Errorf("AddCounter: %v", err)
 					return
 				}

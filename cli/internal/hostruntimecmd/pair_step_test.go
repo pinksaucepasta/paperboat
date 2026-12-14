@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 )
 
 func TestPairStepOffATerminalPrintsPlainLinesAndStillWaiting(t *testing.T) {
@@ -28,7 +30,7 @@ func TestPairStepOnATerminalSpinsThenLeavesOneFinishedLine(t *testing.T) {
 	for _, ok := range []bool{true, false} {
 		var out bytes.Buffer
 		step := newPairStepFor(&out, "Connecting to Paperboat...", true)
-		step.frames = asciiFrames
+		step.frames = selector.ASCIIFrames
 		if out.Len() != 0 {
 			t.Fatalf("printed before spin: %q", out.String())
 		}
@@ -53,7 +55,7 @@ func TestPairStepOnATerminalSpinsThenLeavesOneFinishedLine(t *testing.T) {
 func TestPairStepKeepsSpinningAroundHelperOutput(t *testing.T) {
 	var out bytes.Buffer
 	step := newPairStepFor(&out, "Starting the machine services...", true)
-	step.frames = asciiFrames
+	step.frames = selector.ASCIIFrames
 	step.spin()
 	time.Sleep(150 * time.Millisecond)
 	if _, err := step.stopOnWrite(&out).Write([]byte("helper says hi\n")); err != nil {
@@ -107,7 +109,7 @@ func TestSpinnerFramesFollowTheLocale(t *testing.T) {
 		{map[string]string{"LANG": "de_DE.utf8"}, true},
 		{map[string]string{}, false},
 	} {
-		if got := utf8Locale(env(c.values)); got != c.braille {
+		if got := selector.UTF8Locale(env(c.values)); got != c.braille {
 			t.Fatalf("%v: utf8 = %v", c.values, got)
 		}
 	}

@@ -4,14 +4,11 @@ package selfhost
 import (
 	"crypto/ed25519"
 	"crypto/sha256"
-	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net/http"
-	"strings"
 	"time"
 )
 
@@ -74,70 +71,7 @@ func sign(key ed25519.PrivateKey, value any) string {
 	b, _ := json.Marshal(value)
 	return encoding.EncodeToString(ed25519.Sign(key, b))
 }
-func VerifyInspection(v Inspection) error {
-	sig, err := encoding.DecodeString(v.Signature)
-	if err != nil {
-		return errors.New("invalid installation signature")
-	}
-	v.Signature = ""
-	return verify(v.InstallationKey, v, sig)
-}
-func VerifyReceipt(v Receipt) error {
-	sig, err := encoding.DecodeString(v.Signature)
-	if err != nil {
-		return errors.New("invalid installation signature")
-	}
-	v.Signature = ""
-	return verify(v.InstallationKey, v, sig)
-}
-func verify(pub string, v any, sig []byte) error {
-	key, err := encoding.DecodeString(pub)
-	b, _ := json.Marshal(v)
-	if err != nil || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, b, sig) {
-		return errors.New("invalid installation signature")
-	}
-	return nil
-}
 
-// ParseCode returns the SPKI pin and bearer. Neither contains an account identity.
-func ParseCode(code string) (pin, secret []byte, err error) {
-	parts := strings.Split(strings.TrimSpace(code), ".")
-	if len(parts) != 3 || parts[0] != "pbh1" {
-		return nil, nil, errors.New("invalid self-host code")
-	}
-	pin, err = encoding.DecodeString(parts[1])
-	if err != nil || len(pin) != 32 {
-		return nil, nil, errors.New("invalid self-host code")
-	}
-	secret, err = encoding.DecodeString(parts[2])
-	if err != nil || len(secret) != 32 {
-		return nil, nil, errors.New("invalid self-host code")
-	}
-	return
-}
-
-// PinnedClient trusts only the bootstrap public key carried in the local code.
-func PinnedClient(pin []byte) (*http.Client, error) {
-	if len(pin) != 32 {
-		return nil, errors.New("invalid TLS public-key pin")
-	}
-	expected := append([]byte(nil), pin...)
-	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true, VerifyConnection: func(cs tls.ConnectionState) error {
-		if len(cs.PeerCertificates) != 1 {
-			return errors.New("unexpected bootstrap certificate chain")
-		}
-		cert := cs.PeerCertificates[0]
-		sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
-		if subtle.ConstantTimeCompare(sum[:], expected) != 1 {
-			return errors.New("self-host TLS public-key pin mismatch")
-		}
-		if time.Now().Before(cert.NotBefore) || time.Now().After(cert.NotAfter) {
-			return errors.New("bootstrap certificate expired")
-		}
-		return nil
-	}}, MaxIdleConns: 2, IdleConnTimeout: 30 * time.Second, ResponseHeaderTimeout: 10 * time.Second, DisableKeepAlives: true}
-	return &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
-}
 func CertificatePin(cert tls.Certificate) ([]byte, error) {
 	if len(cert.Certificate) == 0 {
 		return nil, errors.New("missing bootstrap certificate")

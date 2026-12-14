@@ -8,10 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
-	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"log/slog"
 	"maps"
 	"net"
@@ -25,6 +21,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 type controlConn interface {
@@ -415,26 +416,6 @@ func (g *guardServer) awaitDeparture(ctx context.Context, owner controlConn) boo
 	}
 }
 
-// cacheIdentity keeps lookup's first success: the guard account does not change while the guard runs, and each
-// lookup (two /usr/bin/id runs on macOS) woke opendirectoryd on every new listener and PF apply.
-func cacheIdentity(lookup func(context.Context) (uint32, uint32, error)) func(context.Context) (uint32, uint32, error) {
-	var mu sync.Mutex
-	var uid, gid uint32
-	found := false
-	return func(ctx context.Context) (uint32, uint32, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if !found {
-			u, g, err := lookup(ctx)
-			if err != nil {
-				return 0, 0, err
-			}
-			uid, gid, found = u, g, true
-		}
-		return uid, gid, nil
-	}
-}
-
 // operationTimeout is below the client's exchangeTimeout, so a slow pfctl/ifconfig/nft run still answers in time.
 const operationTimeout = 9 * time.Second
 
@@ -501,8 +482,6 @@ func validSubdomainName(host, domain string) bool {
 	number, err := strconv.Atoi(port)
 	return ok && err == nil && number > 0 && number <= 65535 && port == strconv.Itoa(number) && validName(machine, domain)
 }
-
-func validAddress(ip string) bool { return validAddressInCIDR(ip, machineloopback.DefaultCIDR) }
 
 func validProtectedBindAddress(address, cidr string) bool {
 	host, port, err := net.SplitHostPort(address)

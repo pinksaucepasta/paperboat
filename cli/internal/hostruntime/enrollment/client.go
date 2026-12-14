@@ -9,9 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
-	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 	"io"
 	"net/http"
 	"net/url"
@@ -19,6 +16,10 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -146,35 +147,6 @@ func NewClient(transport http.RoundTripper, timeout time.Duration) (*Client, err
 		return nil, ErrInvalid
 	}
 	return &Client{transport: transport, timeout: timeout}, nil
-}
-
-func LoadConfig(path string) (Config, error) {
-	if !filepath.IsAbs(path) {
-		return Config{}, ErrInvalid
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return Config{}, unavailableEnrollment(err)
-	}
-	secure, err := checkEnrollmentConfigFile(path, info, 32<<10)
-	if err != nil {
-		return Config{}, unavailableEnrollment(err)
-	}
-	if !secure {
-		return Config{}, ErrInvalid
-	}
-	body, err := os.ReadFile(path)
-	if err != nil {
-		return Config{}, unavailableEnrollment(err)
-	}
-	var config Config
-	if err := decodeResponseJSON(body, &config); err != nil {
-		return Config{}, unavailableEnrollment(err)
-	}
-	if !filepath.IsAbs(config.StateRoot) || config.ControlCAFile != "" && !filepath.IsAbs(config.ControlCAFile) || len(config.EnrollmentCredential) < 32 || len(config.EnrollmentCredential) > 16<<10 {
-		return Config{}, ErrInvalid
-	}
-	return config, nil
 }
 
 func (c *Client) Enroll(ctx context.Context, config Config) (RuntimeIdentity, error) {

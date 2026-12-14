@@ -5,8 +5,6 @@ package machineguard
 import (
 	"context"
 	"errors"
-	"net"
-	"net/netip"
 	"time"
 )
 
@@ -145,14 +143,6 @@ const FeatureAddressClaims = "address_claims"
 // FeatureGatewayRouting means the guard owns the browser gateway ports for every OS user and routes each connection
 // to its uid's daemon; a gateway acquire must set Handoff.
 const FeatureGatewayRouting = "gateway_routing"
-
-type NamePublisher interface {
-	ReplaceNames(context.Context, map[string]netip.Addr) error
-	Close() error
-}
-type ListenerOwner interface {
-	Acquire(context.Context, string, netip.Addr, int) (net.Listener, error)
-}
 
 // CertificateBundle contains only a leaf private key; the privileged CA key is never returned.
 type CertificateBundle struct {

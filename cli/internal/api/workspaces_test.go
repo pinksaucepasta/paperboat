@@ -30,7 +30,7 @@ func TestWorkspaceListIsUnscopedAndMachineListIsScoped(t *testing.T) {
 			if got := r.URL.Query().Get("workspace"); got != "team-a" {
 				t.Fatalf("machine workspace = %q, want team-a", got)
 			}
-			writeData(w, http.StatusOK, UserMachinePage{Items: []UserMachine{}, Pagination: Pagination{Limit: 200, Offset: 0, Total: 0}})
+			writeData(w, http.StatusOK, userMachinePage{Items: []UserMachine{}, Pagination: Pagination{Limit: 200, Offset: 0, Total: 0}})
 		default:
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.RequestURI())
 		}

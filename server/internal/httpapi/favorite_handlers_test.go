@@ -33,7 +33,7 @@ func TestFavoriteSetRejectsIncompleteOrNonSchemaJSON(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodPut, "/v1/favorites", strings.NewReader(test.body))
-			ctx := context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "usr_favorite_test", Role: auth.RoleUser}})
+			ctx := context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "usr_favorite_test", Role: auth.Role("user")}})
 			request = request.WithContext(ctx)
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)

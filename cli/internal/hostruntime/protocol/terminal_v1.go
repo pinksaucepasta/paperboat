@@ -37,15 +37,6 @@ type CompressionMetrics struct {
 
 var terminalCompressionCounters compressionCounters
 
-// ResetTerminalCompressionMetrics zeroes the process-wide compression counters. Metric snapshots
-// include them, so tests that assert an exact set of series start from zero.
-func ResetTerminalCompressionMetrics() {
-	c := &terminalCompressionCounters
-	for _, counter := range []*atomic.Uint64{&c.smallFrames, &c.insufficientFrames, &c.compressedFrames, &c.skippedFrames, &c.rawBytes, &c.encodedBytes, &c.encodeFailures, &c.decodeFailures, &c.encodeNanos, &c.decodeNanos} {
-		counter.Store(0)
-	}
-}
-
 func TerminalCompressionMetrics() CompressionMetrics {
 	return CompressionMetrics{
 		SmallFrames:        terminalCompressionCounters.smallFrames.Load(),
@@ -303,10 +294,6 @@ func DecodeTerminalOutput(message []byte) (TerminalOutputFrame, error) {
 		return TerminalOutputFrame{}, &Error{Code: InvalidFrame}
 	}
 	return frame, nil
-}
-
-func EncodeTerminalOutputAdaptive(frame TerminalOutputFrame, dst []byte) ([]byte, error) {
-	return EncodeTerminalOutputGated(frame, dst, nil)
 }
 
 // CompressionGate backs compression off for a stream whose chunks stop compressing, like ssh and rsync do: after

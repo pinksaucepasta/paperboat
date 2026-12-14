@@ -17,24 +17,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 )
 
-func TestEnrollmentExchangeRejectionClassUsesTypedCredentialCode(t *testing.T) {
-	for code, want := range map[mint.CredentialVerificationCode]string{
-		mint.CredentialMalformed:        "token_malformed",
-		mint.CredentialSignatureInvalid: "token_signature",
-		mint.CredentialExpired:          "token_expired",
-		mint.CredentialClaimsInvalid:    "token_claims",
-	} {
-		err := errors.Join(errEnrollmentToken, mint.CredentialVerificationError{Code: code})
-		if got := EnrollmentExchangeRejectionClass(err); got != want {
-			t.Errorf("code %q classified as %q, want %q", code, got, want)
-		}
-	}
-	textOnly := errors.Join(errEnrollmentToken, errors.New("credential signature is invalid"))
-	if got := EnrollmentExchangeRejectionClass(textOnly); got != "token_binding" {
-		t.Fatalf("message text selected rejection class %q", got)
-	}
-}
-
 func TestHelperEnrollmentExchangeIsSingleUseAndKeyBound(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()

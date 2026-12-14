@@ -12,7 +12,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/quicend"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	quic "github.com/quic-go/quic-go"
 )
 
@@ -132,107 +131,6 @@ type TCPMuxListener struct {
 	closeErr error
 }
 
-func ListenTCPMux(ctx context.Context, endpoint EndpointConfig, config Config) (*TCPMuxListener, error) {
-	if ctx == nil {
-		return nil, ErrInvalidEndpoint
-	}
-	config = config.withDefaults()
-	if err := config.validateListener(); err != nil {
-		return nil, err
-	}
-	if err := endpoint.validateServer(); err != nil {
-		return nil, err
-	}
-	tlsConfig, err := serverTLSConfig(endpoint.TLS)
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(endpoint.Address) == "" {
-		return nil, ErrInvalidEndpoint
-	}
-	listener, err := net.Listen("tcp", endpoint.Address)
-	if err != nil {
-		return nil, carrierFailure{sentinel: ErrInvalidEndpoint, cause: err}
-	}
-	listenerContext, cancel := context.WithCancel(ctx)
-	workerCount := config.QueueDepth
-	if workerCount > maxTCPHandshakeWorkers {
-		workerCount = maxTCPHandshakeWorkers
-	}
-	result := &TCPMuxListener{ctx: listenerContext, cancel: cancel, listener: listener, tls: tlsConfig, endpoint: endpoint, config: config, done: make(chan struct{}), accepted: make(chan *Server, config.QueueDepth), workers: make(chan struct{}, workerCount)}
-	go result.watch()
-	go result.serve()
-	return result, nil
-}
-
-func (l *TCPMuxListener) watch() {
-	defer safego.Report()
-	select {
-	case <-l.ctx.Done():
-		_ = l.Close()
-	case <-l.done:
-	}
-}
-
-func (l *TCPMuxListener) serve() {
-	defer safego.Report()
-	for {
-		select {
-		case l.workers <- struct{}{}:
-		case <-l.done:
-			return
-		}
-		connection, err := l.listener.Accept()
-		if err != nil {
-			<-l.workers
-			if l.closed() {
-				return
-			}
-			if networkErr, ok := err.(net.Error); ok && networkErr.Timeout() {
-				continue
-			}
-			_ = l.Close()
-			return
-		}
-		go l.handshake(connection)
-	}
-}
-
-func (l *TCPMuxListener) handshake(connection net.Conn) {
-	defer safego.Report()
-	defer func() { <-l.workers }()
-	tlsConnection := tls.Server(connection, l.tls)
-	handshakeContext, cancel := context.WithTimeout(l.ctx, l.config.ConnectionWriteLimit)
-	err := tlsConnection.HandshakeContext(handshakeContext)
-	cancel()
-	if err != nil {
-		_ = connection.Close()
-		return
-	}
-	state := tlsConnection.ConnectionState()
-	if state.NegotiatedProtocol != DataCarrierALPN {
-		_ = connection.Close()
-		return
-	}
-	identity, err := bindEndpointPeer(l.endpoint, state)
-	if err != nil || l.config.Identity != (Identity{}) && identity != l.config.Identity {
-		_ = connection.Close()
-		return
-	}
-	serverConfig := l.config
-	serverConfig.Identity = identity
-	server, err := NewServer(l.ctx, tlsConnection, serverConfig)
-	if err != nil {
-		_ = connection.Close()
-		return
-	}
-	select {
-	case l.accepted <- server:
-	case <-l.done:
-		_ = server.Close()
-	}
-}
-
 // Accept waits for one TLS handshake and returns its edge carrier server.
 func (l *TCPMuxListener) Accept(ctx context.Context) (*Server, error) {
 	if l == nil || ctx == nil {
@@ -254,13 +152,6 @@ func (l *TCPMuxListener) Accept(ctx context.Context) (*Server, error) {
 	}
 }
 
-func (l *TCPMuxListener) Addr() net.Addr {
-	if l == nil || l.listener == nil {
-		return nil
-	}
-	return l.listener.Addr()
-}
-
 func (l *TCPMuxListener) Close() error {
 	if l == nil {
 		return nil
@@ -271,18 +162,6 @@ func (l *TCPMuxListener) Close() error {
 		l.closeErr = l.listener.Close()
 	})
 	return l.closeErr
-}
-
-func (l *TCPMuxListener) closed() bool {
-	if l == nil || l.done == nil {
-		return true
-	}
-	select {
-	case <-l.done:
-		return true
-	default:
-		return false
-	}
 }
 
 // QUICListener accepts mutually authenticated QUIC connections. Every QUIC
@@ -300,54 +179,6 @@ type QUICListener struct {
 	done      chan struct{}
 	once      sync.Once
 	closeErr  error
-}
-
-func ListenQUIC(ctx context.Context, endpoint EndpointConfig, config Config) (*QUICListener, error) {
-	if ctx == nil {
-		return nil, ErrInvalidEndpoint
-	}
-	config = config.withDefaults()
-	if err := config.validateListener(); err != nil {
-		return nil, err
-	}
-	if err := endpoint.validateServer(); err != nil {
-		return nil, err
-	}
-	tlsConfig, err := serverTLSConfig(endpoint.TLS)
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(endpoint.Address) == "" {
-		return nil, ErrInvalidEndpoint
-	}
-	udpAddr, err := net.ResolveUDPAddr("udp", endpoint.Address)
-	if err != nil {
-		return nil, carrierFailure{sentinel: ErrInvalidEndpoint, cause: err}
-	}
-	packet, err := net.ListenUDP("udp", udpAddr)
-	if err != nil {
-		return nil, carrierFailure{sentinel: ErrInvalidEndpoint, cause: err}
-	}
-	transport := newQUICTransport(packet)
-	listener, err := transport.Listen(tlsConfig, endpointQUICConfig(config))
-	if err != nil {
-		_ = transport.Close()
-		_ = packet.Close()
-		return nil, carrierFailure{sentinel: ErrInvalidEndpoint, cause: err}
-	}
-	listenerContext, cancel := context.WithCancel(ctx)
-	result := &QUICListener{ctx: listenerContext, cancel: cancel, listener: listener, transport: transport, packet: packet, endpoint: endpoint, config: config, done: make(chan struct{})}
-	go result.watch()
-	return result, nil
-}
-
-func (l *QUICListener) watch() {
-	defer safego.Report()
-	select {
-	case <-l.ctx.Done():
-		_ = l.Close()
-	case <-l.done:
-	}
 }
 
 // Accept waits for one authenticated QUIC connection and creates its edge
@@ -391,13 +222,6 @@ func (l *QUICListener) Accept(ctx context.Context) (*Server, error) {
 	return server, nil
 }
 
-func (l *QUICListener) Addr() net.Addr {
-	if l == nil || l.listener == nil {
-		return nil
-	}
-	return l.listener.Addr()
-}
-
 func (l *QUICListener) Close() error {
 	if l == nil {
 		return nil
@@ -410,18 +234,6 @@ func (l *QUICListener) Close() error {
 		_ = l.packet.Close()
 	})
 	return l.closeErr
-}
-
-func (l *QUICListener) closed() bool {
-	if l == nil || l.done == nil {
-		return true
-	}
-	select {
-	case <-l.done:
-		return true
-	default:
-		return false
-	}
 }
 
 // quic-go keeps one keepalive PING in flight and lets loss recovery (PTO probes) resend it, so a shorter keepalive
@@ -447,15 +259,6 @@ type quicSession struct {
 	doneOnce   sync.Once
 	closeOnce  sync.Once
 	closeErr   error
-}
-
-func newQUICSession(connection *quic.Conn) Session {
-	session := &quicSession{connection: connection, done: make(chan struct{})}
-	go func() {
-		<-connection.Context().Done()
-		session.signalDone()
-	}()
-	return session
 }
 
 func (s *quicSession) OpenStream(ctx context.Context) (StreamLink, error) {
@@ -529,6 +332,44 @@ func (s *quicSession) CloseChan() <-chan struct{} {
 	return s.done
 }
 
+type quicStreamLink struct {
+	*quic.Stream
+}
+
+func (s *quicStreamLink) StreamID() uint32 {
+	if s == nil || s.Stream == nil {
+		return 0
+	}
+	return uint32(s.Stream.StreamID())
+}
+
+// connectionReceiveWindow bounds what one peer may have in flight to this process. Streams beyond
+// the first 256 share that window instead of growing it, so 16384 streams cost no more memory.
+func connectionReceiveWindow(config Config) uint64 {
+	return uint64(config.StreamWindow) * uint64(min(config.MaximumStreams, 256)+config.QueueDepth+1)
+}
+
+func (l *QUICListener) closed() bool {
+	if l == nil || l.done == nil {
+		return true
+	}
+	select {
+	case <-l.done:
+		return true
+	default:
+		return false
+	}
+}
+
+func newQUICSession(connection *quic.Conn) Session {
+	session := &quicSession{connection: connection, done: make(chan struct{})}
+	go func() {
+		<-connection.Context().Done()
+		session.signalDone()
+	}()
+	return session
+}
+
 func (s *quicSession) signalDone() {
 	if s == nil {
 		return
@@ -546,21 +387,4 @@ func (s *quicSession) closed() bool {
 	default:
 		return false
 	}
-}
-
-type quicStreamLink struct {
-	*quic.Stream
-}
-
-func (s *quicStreamLink) StreamID() uint32 {
-	if s == nil || s.Stream == nil {
-		return 0
-	}
-	return uint32(s.Stream.StreamID())
-}
-
-// connectionReceiveWindow bounds what one peer may have in flight to this process. Streams beyond
-// the first 256 share that window instead of growing it, so 16384 streams cost no more memory.
-func connectionReceiveWindow(config Config) uint64 {
-	return uint64(config.StreamWindow) * uint64(min(config.MaximumStreams, 256)+config.QueueDepth+1)
 }

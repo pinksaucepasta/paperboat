@@ -58,3 +58,41 @@ func TestUserSupervisorDefinitionNamesThePairingStateRoot(t *testing.T) {
 		t.Fatalf("unit = %q, want state root %s only", body, custom)
 	}
 }
+
+// Ported from the deleted renderSystemd service test onto the live
+// userSupervisorDefinition writer: a spaced executable and state root must stay
+// one quoted ExecStart word and one quoted Environment value.
+func TestServiceDefinitionsSafelyPreservePathsWithSpaces(t *testing.T) {
+	path, err := userSupervisorDefinition(userSupervisorEnvironment(t),
+		"/home/test/Application Support/Paperboat", "", "/home/test/Application Support")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `ExecStart="/home/test/Application Support/Paperboat"`) ||
+		!strings.Contains(string(body), `Environment="PAPERBOAT_RUNTIME_STATE_ROOT=/home/test/Application Support"`) {
+		t.Fatalf("definition did not quote spaced values: %s", body)
+	}
+}
+
+// Ported from the deleted renderSystemd escaping test onto
+// userSupervisorDefinition: % and $ in the executable and state root are doubled
+// so systemd neither expands specifiers nor environment variables in them.
+func TestSystemdDefinitionEscapesSpecifiersAndEnvironmentExpansion(t *testing.T) {
+	path, err := userSupervisorDefinition(userSupervisorEnvironment(t),
+		"/opt/pb%stable$TOKEN", "", "/home/test/$HOME%h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `ExecStart="/opt/pb%%stable$$TOKEN"`) ||
+		!strings.Contains(string(body), `Environment="PAPERBOAT_RUNTIME_STATE_ROOT=/home/test/$$HOME%%h"`) {
+		t.Fatalf("unsafe systemd escaping:\n%s", body)
+	}
+}

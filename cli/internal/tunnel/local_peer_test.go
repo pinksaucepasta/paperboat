@@ -204,7 +204,7 @@ func TestLocalPeerConnectionsPreserveRuntimeVersion(t *testing.T) {
 	remoteServer, remotePeer := net.Pipe()
 	remote := &localPeerRemote{Conn: remoteServer, runtimeVersion: "2026.08.27.65"}
 	served := make(chan error, 1)
-	go func() { served <- ServeLocalPeerDebugConn(context.Background(), localServer, remote) }()
+	go func() { served <- ServeLocalPeerDebugTerminalConn(context.Background(), localServer, remote, nil) }()
 	connection, err := newLocalPeerDebugConn(localClient, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +226,7 @@ func TestLocalPeerDebugConnPreservesFirstFrameFromDaemonWithoutMetadata(t *testi
 	remoteServer, remotePeer := net.Pipe()
 	served := make(chan error, 1)
 	go func() {
-		served <- ServeLocalPeerConn(context.Background(), localServer, &localPeerRemote{Conn: remoteServer})
+		served <- ServeLocalPeerTerminalConn(context.Background(), localServer, &localPeerRemote{Conn: remoteServer}, nil)
 	}()
 	go func() { _, _ = remotePeer.Write([]byte("banner")) }()
 	connection, err := newLocalPeerDebugConn(localClient, nil, nil)
@@ -257,7 +257,7 @@ func TestLocalPeerConnPreservesDataResizeAndWait(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	served := make(chan error, 1)
-	go func() { served <- ServeLocalPeerConn(ctx, localServer, remote) }()
+	go func() { served <- ServeLocalPeerTerminalConn(ctx, localServer, remote, nil) }()
 	connection, err := NewLocalPeerConn(localClient, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -337,7 +337,7 @@ func TestServeLocalPeerConnWaitDoesNotBlockControlFrames(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	served := make(chan error, 1)
-	go func() { served <- ServeLocalPeerConn(ctx, localServer, remote) }()
+	go func() { served <- ServeLocalPeerTerminalConn(ctx, localServer, remote, nil) }()
 	connection, err := NewLocalPeerConn(localClient, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -397,7 +397,7 @@ func TestLocalExecPeerConnPreservesEventsAndControls(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	served := make(chan error, 1)
-	go func() { served <- ServeLocalPeerConn(ctx, localServer, remote) }()
+	go func() { served <- ServeLocalPeerTerminalConn(ctx, localServer, remote, nil) }()
 	connection, err := NewLocalExecPeerConn(localClient)
 	if err != nil {
 		t.Fatal(err)
@@ -453,7 +453,7 @@ func TestLocalExecPeerConnWaitSurvivesRemoteEOFAfterTerminalEvent(t *testing.T) 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	served := make(chan error, 1)
-	go func() { served <- ServeLocalPeerConn(ctx, localServer, remote) }()
+	go func() { served <- ServeLocalPeerTerminalConn(ctx, localServer, remote, nil) }()
 	connection, err := NewLocalExecPeerConn(localClient)
 	if err != nil {
 		t.Fatal(err)
@@ -495,7 +495,7 @@ func TestLocalExecPeerConnFailsWhenEventsCloseWithoutTerminalOutcome(t *testing.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	served := make(chan error, 1)
-	go func() { served <- ServeLocalPeerConn(ctx, localServer, remote) }()
+	go func() { served <- ServeLocalPeerTerminalConn(ctx, localServer, remote, nil) }()
 	connection, err := NewLocalExecPeerConn(localClient)
 	if err != nil {
 		t.Fatal(err)
@@ -607,7 +607,7 @@ func TestLocalExecAttachmentLossDetachesWithoutRemoteCancel(t *testing.T) {
 	defer remotePeer.Close()
 	remote := &abortExecRemote{localPeerExecRemote: &localPeerExecRemote{localPeerRemote: &localPeerRemote{Conn: remoteServer}, events: make(chan ExecEvent)}}
 	served := make(chan error, 1)
-	go func() { served <- ServeLocalPeerConn(context.Background(), server, remote) }()
+	go func() { served <- ServeLocalPeerTerminalConn(context.Background(), server, remote, nil) }()
 	connection, err := NewLocalExecPeerConn(client)
 	if err != nil {
 		t.Fatal(err)
@@ -650,7 +650,7 @@ func TestLocalExecCancelWaitsForActualRemoteAcknowledgment(t *testing.T) {
 		remoteServer, remotePeer := net.Pipe()
 		remote := &acknowledgedExecRemote{localPeerExecRemote: &localPeerExecRemote{localPeerRemote: &localPeerRemote{Conn: remoteServer}, events: make(chan ExecEvent)}, entered: make(chan struct{}), release: make(chan struct{}), failure: failure}
 		served := make(chan error, 1)
-		go func() { served <- ServeLocalPeerConn(context.Background(), server, remote) }()
+		go func() { served <- ServeLocalPeerTerminalConn(context.Background(), server, remote, nil) }()
 		connection, err := NewLocalExecPeerConn(client)
 		if err != nil {
 			t.Fatal(err)

@@ -5,16 +5,16 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
-	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	"github.com/pinksaucepasta/paperboat/shared/quicdial"
-	"github.com/pinksaucepasta/paperboat/shared/quicend"
 	"io"
 	"net"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
+	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/quicend"
 
 	quic "github.com/quic-go/quic-go"
 )
@@ -144,85 +144,6 @@ func bindPeer(endpoint DataCarrierEndpointConfig, state tls.ConnectionState) (Da
 	return identity, nil
 }
 
-// DialTCPMux establishes a mutually authenticated TLS TCP carrier. The
-// returned link is ready for NewDataCarrierClient and therefore uses one
-// yamux session for independently opened data streams.
-func DialTCPMux(ctx context.Context, endpoint DataCarrierEndpointConfig) (io.ReadWriteCloser, error) {
-	connection, _, err := dialTCPMux(ctx, endpoint)
-	return connection, err
-}
-
-func dialTCPMux(ctx context.Context, endpoint DataCarrierEndpointConfig) (io.ReadWriteCloser, DataCarrierIdentity, error) {
-	if ctx == nil {
-		return nil, DataCarrierIdentity{}, ErrInvalidDataCarrierEndpoint
-	}
-	if err := endpoint.validateClient(); err != nil {
-		return nil, DataCarrierIdentity{}, err
-	}
-	tlsConfig, err := clientTLSConfig(endpoint.TLS, endpoint.Address)
-	if err != nil {
-		return nil, DataCarrierIdentity{}, err
-	}
-	dialer := tls.Dialer{Config: tlsConfig}
-	connection, err := dialer.DialContext(ctx, "tcp", endpoint.Address)
-	if err != nil {
-		return nil, DataCarrierIdentity{}, fmt.Errorf("%w: TCP carrier dial: %w", ErrDataCarrierTLS, err)
-	}
-	tlsConnection, ok := connection.(*tls.Conn)
-	if !ok {
-		_ = connection.Close()
-		return nil, DataCarrierIdentity{}, fmt.Errorf("%w: TCP dial did not return TLS", ErrDataCarrierTLS)
-	}
-	state := tlsConnection.ConnectionState()
-	if state.NegotiatedProtocol != DataCarrierALPN {
-		_ = connection.Close()
-		return nil, DataCarrierIdentity{}, fmt.Errorf("%w: negotiated ALPN %q", ErrDataCarrierTLS, state.NegotiatedProtocol)
-	}
-	identity, err := bindPeer(endpoint, state)
-	if err != nil {
-		_ = connection.Close()
-		return nil, DataCarrierIdentity{}, err
-	}
-	return connection, identity, nil
-}
-
-// DialQUIC establishes a mutually authenticated QUIC connection. Each
-// DataCarrierSession stream operation maps directly to an independent native
-// QUIC bidirectional stream, so unrelated requests do not share a byte-level
-// head-of-line queue.
-func DialQUIC(ctx context.Context, endpoint DataCarrierEndpointConfig) (DataCarrierSession, error) {
-	session, _, err := dialQUIC(ctx, endpoint)
-	return session, err
-}
-
-func dialQUIC(ctx context.Context, endpoint DataCarrierEndpointConfig) (DataCarrierSession, DataCarrierIdentity, error) {
-	if ctx == nil {
-		return nil, DataCarrierIdentity{}, ErrInvalidDataCarrierEndpoint
-	}
-	if err := endpoint.validateClient(); err != nil {
-		return nil, DataCarrierIdentity{}, err
-	}
-	tlsConfig, err := clientTLSConfig(endpoint.TLS, endpoint.Address)
-	if err != nil {
-		return nil, DataCarrierIdentity{}, err
-	}
-	connection, err := quicdial.Dial(ctx, endpoint.Address, tlsConfig, defaultQUICConfig(), false)
-	if err != nil {
-		return nil, DataCarrierIdentity{}, fmt.Errorf("%w: QUIC carrier dial: %w", ErrDataCarrierTLS, err)
-	}
-	state := connection.ConnectionState().TLS
-	if state.NegotiatedProtocol != DataCarrierALPN {
-		_ = connection.CloseWithError(0, "invalid carrier ALPN")
-		return nil, DataCarrierIdentity{}, fmt.Errorf("%w: negotiated ALPN %q", ErrDataCarrierTLS, state.NegotiatedProtocol)
-	}
-	identity, err := bindPeer(endpoint, state)
-	if err != nil {
-		_ = connection.CloseWithError(0, "peer binding rejected")
-		return nil, DataCarrierIdentity{}, err
-	}
-	return newQUICDataCarrierSession(connection), identity, nil
-}
-
 // NetworkDialerConfig configures the two supported pool transports.
 //
 // NewNetworkDialer routes the two supported pool transports to their real
@@ -233,44 +154,6 @@ type NetworkDialerConfig struct {
 	// Tunnel, when its URL is set, carries the HTTP/2 carrier (TCPMux's exact pinned mTLS) through the edge's HTTPS
 	// tunnel after the direct HTTP/2 dial fails: networks that allow only proxied or inspected 443.
 	Tunnel carriertunnel.DialConfig
-}
-
-func NewNetworkDialer(config NetworkDialerConfig) DataCarrierDialer {
-	return func(ctx context.Context, request DataCarrierDialRequest) (DataCarrierDialResult, error) {
-		var (
-			link    io.ReadWriteCloser
-			session DataCarrierSession
-			err     error
-		)
-		switch request.Transport {
-		case TCPMux:
-			var peerIdentity DataCarrierIdentity
-			link, peerIdentity, err = dialTCPMux(ctx, config.TCPMux)
-			if err == nil {
-				if request.Identity != (DataCarrierIdentity{}) && peerIdentity != request.Identity {
-					closeErr := link.Close()
-					return DataCarrierDialResult{}, newTransportDialError(TCPMux, &dataCarrierPeerAuthorityFailure{cause: errors.Join(ErrDataCarrierAdmission, closeErr)})
-				}
-				return DataCarrierDialResult{Link: link, PeerIdentity: peerIdentity, Transport: request.Transport, EdgeID: request.EdgeID, FailureDomain: request.FailureDomain}, nil
-			}
-		case QUIC:
-			var peerIdentity DataCarrierIdentity
-			session, peerIdentity, err = dialQUIC(ctx, config.QUIC)
-			if err == nil {
-				if request.Identity != (DataCarrierIdentity{}) && peerIdentity != request.Identity {
-					closeErr := session.Close()
-					return DataCarrierDialResult{}, newTransportDialError(QUIC, &dataCarrierPeerAuthorityFailure{cause: errors.Join(ErrDataCarrierAdmission, closeErr)})
-				}
-				return DataCarrierDialResult{Session: session, PeerIdentity: peerIdentity, Transport: request.Transport, EdgeID: request.EdgeID, FailureDomain: request.FailureDomain}, nil
-			}
-		default:
-			err = ErrInvalidDataCarrierEndpoint
-		}
-		if err != nil {
-			return DataCarrierDialResult{}, newTransportDialError(request.Transport, err)
-		}
-		return DataCarrierDialResult{}, ErrInvalidDataCarrierEndpoint
-	}
 }
 
 func newTransportDialError(transport Transport, err error) *TransportDialError {
@@ -321,10 +204,6 @@ type quicDataCarrierSession struct {
 	done       chan struct{}
 	once       sync.Once
 	err        error
-}
-
-func newQUICDataCarrierSession(connection *quic.Conn) DataCarrierSession {
-	return &quicDataCarrierSession{connection: connection, done: make(chan struct{})}
 }
 
 func (s *quicDataCarrierSession) OpenStream(ctx context.Context) (DataCarrierStreamLink, error) {

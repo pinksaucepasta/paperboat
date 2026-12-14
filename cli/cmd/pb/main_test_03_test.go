@@ -7,6 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
@@ -19,15 +29,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
-	"io"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
-	"testing"
-	"time"
 )
 
 func (r *execChunkReader) Read(value []byte) (int, error) {
@@ -231,7 +232,7 @@ func TestRetryableInitialConnectError(t *testing.T) {
 	}
 }
 
-func TestSelectTerminalSessionRejectsAmbiguousMachineAlias(t *testing.T) {
+func TestResolveEnvironmentTargetRejectsAmbiguousMachineAlias(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/machines" {
 			t.Fatalf("unexpected route %s", r.URL.Path)
@@ -240,12 +241,15 @@ func TestSelectTerminalSessionRejectsAmbiguousMachineAlias(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, _, _, err := selectTerminalSession(context.Background(), api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client()), "studio", "", "named")
+	_, _, err := resolveEnvironmentTargetWithMachine(context.Background(), api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client()), "studio")
 	if !errors.Is(err, resolver.ErrMachineAmbiguous) {
 		t.Fatalf("err = %v, want machine ambiguity", err)
 	}
 }
 
+// Ported from the deleted selectTerminalSession test onto the live resolve +
+// create path used by connect: resolving the alias "studio" then creating a
+// session with no name/ref creates a fresh session by default.
 func TestSelectTerminalSessionCreatesFreshSessionByDefault(t *testing.T) {
 	created := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -261,7 +265,12 @@ func TestSelectTerminalSessionCreatesFreshSessionByDefault(t *testing.T) {
 	}))
 	defer server.Close()
 
-	got, _, _, err := selectTerminalSession(context.Background(), api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client()), "studio", "", "")
+	client := api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
+	target, _, err := resolveEnvironmentTargetWithMachine(context.Background(), client, "studio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := client.CreateUserMachineTerminalSession(context.Background(), target.id, "", "test-idempotency-key")
 	if err != nil || got.ID != "pts_1" || got.Name != "quiet-harbor" || !created {
 		t.Fatalf("fresh session = %+v, %v; created=%t", got, err, created)
 	}

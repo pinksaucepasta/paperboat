@@ -4,10 +4,10 @@ package telemetry
 
 import (
 	"errors"
+	"os"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
-	"io/fs"
-	"os"
 )
 
 func openTelemetryDescriptor(path string) (*os.File, error) {
@@ -47,12 +47,4 @@ func secureTelemetryFile(path string) error {
 		return err
 	}
 	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
-}
-
-func telemetryFilePrivate(path string, _ fs.FileInfo) bool {
-	want, err := telemetrySecurityDescriptor()
-	if err != nil {
-		return false
-	}
-	return windowssecurity.ProtectedDACLMatches(path, want.String())
 }

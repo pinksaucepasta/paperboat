@@ -19,7 +19,7 @@ import (
 func TestReconcileAuthorizedKeysUsesDedicatedPaperboatFile(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "ssh")
 	key := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testQualificationSigner(t).PublicKey())))
-	changed, err := ReconcileAuthorizedKeys(root, []string{key, key}, "pb:machine_1", []string{"paperboat:user_a:session_a:machine_1"})
+	changed, err := ReconcileAuthorizedKeysContext(context.Background(), root, []string{key, key}, "pb:machine_1", []string{"paperboat:user_a:session_a:machine_1"})
 	if err != nil || !changed {
 		t.Fatalf("initial reconcile changed=%t err=%v", changed, err)
 	}
@@ -36,11 +36,11 @@ func TestReconcileAuthorizedKeysUsesDedicatedPaperboatFile(t *testing.T) {
 	if err != nil || !bytes.HasPrefix(krl, []byte("SSHKRL\n\x00")) || !bytes.Contains(krl, []byte("paperboat:user_a:session_a:machine_1")) {
 		t.Fatalf("revoked keys file=%q err=%v", krl, err)
 	}
-	changed, err = ReconcileAuthorizedKeys(root, []string{key}, "pb:machine_1", nil)
+	changed, err = ReconcileAuthorizedKeysContext(context.Background(), root, []string{key}, "pb:machine_1", nil)
 	if err != nil || changed {
 		t.Fatalf("idempotent reconcile changed=%t err=%v", changed, err)
 	}
-	changed, err = ReconcileAuthorizedKeys(root, nil, "", nil)
+	changed, err = ReconcileAuthorizedKeysContext(context.Background(), root, nil, "", nil)
 	if err != nil || !changed {
 		t.Fatalf("revocation reconcile changed=%t err=%v", changed, err)
 	}
@@ -51,7 +51,7 @@ func TestReconcileAuthorizedKeysUsesDedicatedPaperboatFile(t *testing.T) {
 	if krl, err := os.ReadFile(revokedKeysFile(root)); err != nil || bytes.Contains(krl, []byte("paperboat:")) {
 		t.Fatalf("emptied revoked keys file=%q err=%v", krl, err)
 	}
-	if _, err := ReconcileAuthorizedKeys(root, []string{key}, "pb:machine_1", []string{"not-a-key-id"}); err == nil {
+	if _, err := ReconcileAuthorizedKeysContext(context.Background(), root, []string{key}, "pb:machine_1", []string{"not-a-key-id"}); err == nil {
 		t.Fatal("a revoked key ID the server never issues was written")
 	}
 }
@@ -64,7 +64,7 @@ func TestReconcileAuthorizedKeysAcceptsMoreThan4096RevokedKeyIDs(t *testing.T) {
 		revoked[index] = fmt.Sprintf("paperboat:user_a:session_%05d:machine_1", index)
 	}
 	ca := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testQualificationSigner(t).PublicKey())))
-	if _, err := ReconcileAuthorizedKeys(root, []string{ca}, "pb:machine_1", revoked); err != nil {
+	if _, err := ReconcileAuthorizedKeysContext(context.Background(), root, []string{ca}, "pb:machine_1", revoked); err != nil {
 		t.Fatalf("5000 revoked key IDs: %v", err)
 	}
 	if krl, err := os.ReadFile(revokedKeysFile(root)); err != nil || !bytes.Contains(krl, []byte(revoked[4999])) {
@@ -128,7 +128,7 @@ func TestReconcileAuthorizedKeysRejectsMoreThanMaxUserCAsWithoutChangingFile(t *
 func TestReconcileAuthorizedKeysRejectsInvalidReplacementWithoutChangingFile(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "ssh")
 	key := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testQualificationSigner(t).PublicKey())))
-	if _, err := ReconcileAuthorizedKeys(root, []string{key}, "pb:machine_1", nil); err != nil {
+	if _, err := ReconcileAuthorizedKeysContext(context.Background(), root, []string{key}, "pb:machine_1", nil); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "authorized_keys", "paperboat")
@@ -136,7 +136,7 @@ func TestReconcileAuthorizedKeysRejectsInvalidReplacementWithoutChangingFile(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReconcileAuthorizedKeys(root, []string{"ssh-ed25519 not-a-key"}, "pb:machine_1", nil); err == nil {
+	if _, err := ReconcileAuthorizedKeysContext(context.Background(), root, []string{"ssh-ed25519 not-a-key"}, "pb:machine_1", nil); err == nil {
 		t.Fatal("invalid replacement was accepted")
 	}
 	after, err := os.ReadFile(path)
@@ -159,12 +159,12 @@ func TestReconcileAuthorizedKeysNeverTrustsACAWithoutItsRevocations(t *testing.T
 		}
 		return previous(path, data, withoutServiceSecurity(options))
 	}
-	if _, err := ReconcileAuthorizedKeys(root, []string{key}, "pb:machine_1", []string{"paperboat:user_a:session_a:machine_1"}); err != nil {
+	if _, err := ReconcileAuthorizedKeysContext(context.Background(), root, []string{key}, "pb:machine_1", []string{"paperboat:user_a:session_a:machine_1"}); err != nil {
 		t.Fatal(err)
 	}
 	krl, _ := os.ReadFile(revokedKeysFile(root))
 	failing = true
-	if _, err := ReconcileAuthorizedKeys(root, nil, "", nil); !errors.Is(err, failed) {
+	if _, err := ReconcileAuthorizedKeysContext(context.Background(), root, nil, "", nil); !errors.Is(err, failed) {
 		t.Fatalf("emptying with a failing KRL write: %v", err)
 	}
 	if body, _ := os.ReadFile(filepath.Join(root, "authorized_keys", "paperboat")); len(body) != 0 {
@@ -173,7 +173,7 @@ func TestReconcileAuthorizedKeysNeverTrustsACAWithoutItsRevocations(t *testing.T
 	if now, _ := os.ReadFile(revokedKeysFile(root)); !bytes.Equal(now, krl) {
 		t.Fatal("the KRL changed")
 	}
-	if _, err := ReconcileAuthorizedKeys(root, []string{key}, "pb:machine_1", nil); !errors.Is(err, failed) {
+	if _, err := ReconcileAuthorizedKeysContext(context.Background(), root, []string{key}, "pb:machine_1", nil); !errors.Is(err, failed) {
 		t.Fatalf("adding a CA with a failing KRL write: %v", err)
 	}
 	if body, _ := os.ReadFile(filepath.Join(root, "authorized_keys", "paperboat")); len(body) != 0 {

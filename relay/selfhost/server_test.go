@@ -3,9 +3,13 @@ package selfhost
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -13,10 +17,81 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+// parseCode, pinnedClient and the verify* helpers below are test-only copies of the
+// deleted production helpers ParseCode, PinnedClient, VerifyInspection and
+// VerifyReceipt (relay/selfhost/protocol.go): the live tests use them only as the
+// client/signature oracle for the still-live Handler, CreateCode and signing code.
+func parseCode(code string) (pin, secret []byte, err error) {
+	parts := strings.Split(strings.TrimSpace(code), ".")
+	if len(parts) != 3 || parts[0] != "pbh1" {
+		return nil, nil, errors.New("invalid self-host code")
+	}
+	pin, err = encoding.DecodeString(parts[1])
+	if err != nil || len(pin) != 32 {
+		return nil, nil, errors.New("invalid self-host code")
+	}
+	secret, err = encoding.DecodeString(parts[2])
+	if err != nil || len(secret) != 32 {
+		return nil, nil, errors.New("invalid self-host code")
+	}
+	return
+}
+
+// pinnedClient trusts only the bootstrap public key carried in the local code.
+func pinnedClient(pin []byte) (*http.Client, error) {
+	if len(pin) != 32 {
+		return nil, errors.New("invalid TLS public-key pin")
+	}
+	expected := append([]byte(nil), pin...)
+	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true, VerifyConnection: func(cs tls.ConnectionState) error {
+		if len(cs.PeerCertificates) != 1 {
+			return errors.New("unexpected bootstrap certificate chain")
+		}
+		cert := cs.PeerCertificates[0]
+		sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
+		if subtle.ConstantTimeCompare(sum[:], expected) != 1 {
+			return errors.New("self-host TLS public-key pin mismatch")
+		}
+		if time.Now().Before(cert.NotBefore) || time.Now().After(cert.NotAfter) {
+			return errors.New("bootstrap certificate expired")
+		}
+		return nil
+	}}, MaxIdleConns: 2, IdleConnTimeout: 30 * time.Second, ResponseHeaderTimeout: 10 * time.Second, DisableKeepAlives: true}
+	return &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
+}
+
+func verifyInspection(v Inspection) error {
+	sig, err := encoding.DecodeString(v.Signature)
+	if err != nil {
+		return errors.New("invalid installation signature")
+	}
+	v.Signature = ""
+	return verifySigned(v.InstallationKey, v, sig)
+}
+
+func verifyReceipt(v Receipt) error {
+	sig, err := encoding.DecodeString(v.Signature)
+	if err != nil {
+		return errors.New("invalid installation signature")
+	}
+	v.Signature = ""
+	return verifySigned(v.InstallationKey, v, sig)
+}
+
+func verifySigned(pub string, v any, sig []byte) error {
+	key, err := encoding.DecodeString(pub)
+	b, _ := json.Marshal(v)
+	if err != nil || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, b, sig) {
+		return errors.New("invalid installation signature")
+	}
+	return nil
+}
 
 func testInstallation(t *testing.T, both bool) (string, string, *http.Client, *httptest.Server) {
 	t.Helper()
@@ -35,11 +110,11 @@ func testInstallation(t *testing.T, both bool) (string, string, *http.Client, *h
 	if err != nil {
 		t.Fatal(err)
 	}
-	pin, secret, err := ParseCode(code)
+	pin, secret, err := parseCode(code)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := PinnedClient(pin)
+	client, err := pinnedClient(pin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,14 +168,14 @@ func TestActualTLSClaimSingleUseRestartAndRuntimeFiles(t *testing.T) {
 	if err := json.Unmarshal(body, &inspection); err != nil {
 		t.Fatal(err)
 	}
-	if err := VerifyInspection(inspection); err != nil {
+	if err := verifyInspection(inspection); err != nil {
 		t.Fatal(err)
 	}
 	if len(inspection.Components) != 2 || inspection.Components[1].UsagePublicKey == "" || inspection.InfrastructureTLSCertificate == "" {
 		t.Fatal("inspection omitted identity")
 	}
 	inspection.Name = "tampered"
-	if VerifyInspection(inspection) == nil {
+	if verifyInspection(inspection) == nil {
 		t.Fatal("accepted altered identity")
 	}
 	wrong := make([]byte, 32)
@@ -116,7 +191,7 @@ func TestActualTLSClaimSingleUseRestartAndRuntimeFiles(t *testing.T) {
 	if err := json.Unmarshal(body, &receipt); err != nil {
 		t.Fatal(err)
 	}
-	if err := VerifyReceipt(receipt); err != nil {
+	if err := verifyReceipt(receipt); err != nil {
 		t.Fatal(err)
 	}
 	if len(receipt.Components) != 2 {
@@ -285,20 +360,6 @@ func TestActualTLSConcurrentClaimFencesCompetingScope(t *testing.T) {
 	}
 	if !s.RuntimeReady || s.Claim == nil {
 		t.Fatal("concurrent claim lost durable state")
-	}
-}
-func TestActualTLSPinRejectsWrongInstallation(t *testing.T) {
-	_, secret, _, server := testInstallation(t, false)
-	pin := make([]byte, 32)
-	client, err := PinnedClient(pin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, _ := http.NewRequest(http.MethodPost, server.URL+"/v1/selfhost/inspect", bytes.NewReader([]byte(`{}`)))
-	req.Header.Set("Authorization", "Bearer "+secret)
-	if resp, err := client.Do(req); err == nil {
-		resp.Body.Close()
-		t.Fatal("wrong TLS identity accepted")
 	}
 }
 func TestServeCancellationReleasesListener(t *testing.T) {

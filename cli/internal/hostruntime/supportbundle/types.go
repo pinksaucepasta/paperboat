@@ -207,8 +207,6 @@ func retainCleanup(primary, cleanup error) error {
 	return &Error{Code: ErrorWriteFailed, Operation: "clean up support bundle output", Cause: errors.Join(primary, cleanup)}
 }
 
-func (p Preview) Bytes() []byte { return append([]byte(nil), p.body...) }
-
 func (p Preview) SizeBytes() int64 { return int64(len(p.body)) }
 
 func (p Preview) SHA256() string { return p.digest }

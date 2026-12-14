@@ -60,7 +60,7 @@ func TestLoadExecConcurrencyAndChurn(t *testing.T) {
 	defer durable.Close()
 	resources := config.DefaultResources
 	// Production values (runtime/host.go).
-	manager, err := New(Config{
+	manager, err := NewPersistent(context.Background(), Config{
 		WorkspaceRoot: root, BaseEnvironment: loadBaseEnvironment(),
 		MaximumActive: resources.MaxConcurrentOps, MaximumOperations: resources.MaxConcurrentOps * 32,
 		ReplayBytes: int(config.DefaultLimits.PendingOutputBytes), CancelGrace: 2 * time.Second, Store: durable,

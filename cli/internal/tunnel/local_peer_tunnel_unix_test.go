@@ -68,7 +68,7 @@ func TestLocalPeerTunnelTerminalPreservesFramingAndWaitLifecycle(t *testing.T) {
 			localPeerRemote: &localPeerRemote{Conn: remoteServer, runtimeVersion: "2026.08.27.65"},
 			release:         releaseWait,
 		}
-		go func() { _ = ServeLocalPeerDebugConn(context.Background(), bridge, remote) }()
+		go func() { _ = ServeLocalPeerDebugTerminalConn(context.Background(), bridge, remote, nil) }()
 		return client, nil
 	})
 	server, err := localapi.NewServer(localapi.ServerConfig{

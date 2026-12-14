@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
@@ -141,7 +142,7 @@ func (p *fakePlatform) clearCalls() {
 
 func testPaperboatd(t *testing.T, platform *fakePlatform) *paperboatd {
 	t.Helper()
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +396,7 @@ func TestPaperboatdRunStartsSessionsAndReportsReady(t *testing.T) {
 		t.Fatal("ready before the host child said so")
 	}
 	close(hosts[0].ready)
-	if status := d.Status(ctx); !status.HostReady || !status.HostRunning || !d.waitHostReady(ctx) {
+	if status := d.Status(ctx); !status.HostReady || !status.HostRunning || !d.hostReady(ctx) {
 		t.Fatalf("status after ready = %+v", status)
 	}
 	cancel()

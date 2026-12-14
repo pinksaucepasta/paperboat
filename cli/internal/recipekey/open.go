@@ -12,10 +12,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
-// BindingName is the root-only copy of the key file that the elevated recipe install writes into the
-// installer state (P-06 B, K2). Only root code reads it; the user's recipe-key.json is never read by root.
-const BindingName = "recipe-binding.json"
-
 // Vault is one vault of a recipe answer: the vault key wrapped to the recipe key and the sealed values.
 type Vault struct {
 	Name     string

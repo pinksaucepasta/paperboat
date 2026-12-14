@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"syscall"
 	"testing"
 )
@@ -15,15 +14,6 @@ func TestProjectionPrimitives(t *testing.T) {
 	}
 	if ErrnoCause(syscall.ECONNREFUSED) != "connection_refused" || ErrnoCause(syscall.EEXIST) != "conflict" || ErrnoCause(syscall.Errno(9999)) != "system_error" {
 		t.Fatal("errno causes")
-	}
-	if got := MissingFaultFields(Fault{}); len(got) != 0 {
-		t.Fatalf("shared Fault lacks %v", got)
-	}
-	if got := MissingFaultFields(struct{ Component, HTTPStatus string }{}); len(got) != len(RequiredFaultFields)-2 {
-		t.Fatalf("missing=%v", got)
-	}
-	if TypeName(reflect.TypeOf(&Fault{})) != "Fault" {
-		t.Fatal("type name")
 	}
 }
 

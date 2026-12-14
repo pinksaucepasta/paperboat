@@ -34,7 +34,7 @@ func TestTLSBoundaryRejectsUnpinnedOrUnauthenticatedConfigs(t *testing.T) {
 
 func TestCanonicalQUICConfigDisablesZeroRTTAndDatagrams(t *testing.T) {
 	for _, class := range []Class{ClassInteractive, ClassPreview, ClassTransfer} {
-		config := config(class)
+		config := quicConfig(DevelopmentSessionConfig(class))
 		wantUni := int64(-1)
 		if class == ClassPreview {
 			wantUni = 16
@@ -43,17 +43,14 @@ func TestCanonicalQUICConfigDisablesZeroRTTAndDatagrams(t *testing.T) {
 			t.Fatalf("class=%d config=%+v", class, config)
 		}
 	}
-	probe := probeConfig(2 * time.Minute)
-	if probe.KeepAlivePeriod != 0 || probe.MaxIdleTimeout != 2*time.Minute || probe.MaxIncomingStreams != 3 || probe.Allow0RTT || probe.EnableDatagrams {
-		t.Fatalf("probe config=%+v", probe)
-	}
 }
 
 func TestSessionConfigAcceptsMeasuredKeepaliveAndVerifiedPacketSize(t *testing.T) {
 	config := DevelopmentSessionConfig(ClassInteractive)
 	config.InitialPacketSize = 1380
-	adapted, err := config.WithKeepAlive(30 * time.Second)
-	if err != nil {
+	config.KeepAlivePeriod = 30 * time.Second
+	adapted := config
+	if err := adapted.validate(); err != nil {
 		t.Fatal(err)
 	}
 	quicConfig := quicConfig(adapted)

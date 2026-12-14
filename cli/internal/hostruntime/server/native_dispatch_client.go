@@ -6,17 +6,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"net/http"
+	"sync/atomic"
+	"time"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
-	"io"
-	"net"
-	"net/http"
-	"sync/atomic"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
@@ -29,15 +30,6 @@ type NativeDispatchClientConfig struct {
 	DialTimeout    time.Duration
 }
 type NativeDispatchClient struct{ config NativeDispatchClientConfig }
-
-func NewNativeDispatchClient(config NativeDispatchClientConfig) (*NativeDispatchClient, error) {
-	host, _, err := net.SplitHostPort(config.Address)
-	ip := net.ParseIP(host)
-	if err != nil || ip == nil || !ip.IsLoopback() || len(config.Token) < 32 || len(config.Token) > 128 || config.DialTimeout <= 0 || config.DialTimeout > 30*time.Second {
-		return nil, ErrStreamAuthorization
-	}
-	return &NativeDispatchClient{config: config}, nil
-}
 
 type nativeDispatchConn struct {
 	net.Conn
@@ -338,4 +330,13 @@ func (c *NativeDispatchClient) Current(ctx context.Context, binding nativeprivat
 	})
 	revoked := lease.Context().Done()
 	return response.ValidUntil, revoked, nil
+}
+
+func NewNativeDispatchClient(config NativeDispatchClientConfig) (*NativeDispatchClient, error) {
+	host, _, err := net.SplitHostPort(config.Address)
+	ip := net.ParseIP(host)
+	if err != nil || ip == nil || !ip.IsLoopback() || len(config.Token) < 32 || len(config.Token) > 128 || config.DialTimeout <= 0 || config.DialTimeout > 30*time.Second {
+		return nil, ErrStreamAuthorization
+	}
+	return &NativeDispatchClient{config: config}, nil
 }

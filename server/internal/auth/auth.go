@@ -13,12 +13,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/google/uuid"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"golang.org/x/sync/singleflight"
 
@@ -44,10 +45,8 @@ const (
 type Role string
 
 const (
-	RoleUser       Role = "user"
 	RoleSupport    Role = "support"
 	RoleAdmin      Role = "admin"
-	RoleSystem     Role = "system_worker"
 	RoleBilling    Role = "billing"
 	RoleOperations Role = "operations"
 )

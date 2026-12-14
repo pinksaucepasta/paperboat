@@ -196,7 +196,7 @@ func TestExecCancelAttachmentRetainsAlreadyCompletedNativeResult(t *testing.T) {
 	remote := &execCompletedRemote{events: make(chan tunnel.ExecEvent, 1)}
 	remote.events <- tunnel.ExecEvent{OperationID: "operation", State: "exited", Result: &tunnel.ExecResult{Code: 37}}
 	served := make(chan error, 1)
-	go func() { served <- tunnel.ServeLocalPeerConn(context.Background(), server, remote) }()
+	go func() { served <- tunnel.ServeLocalPeerTerminalConn(context.Background(), server, remote, nil) }()
 	connection, err := tunnel.NewLocalExecPeerConn(client)
 	if err != nil {
 		t.Fatal(err)

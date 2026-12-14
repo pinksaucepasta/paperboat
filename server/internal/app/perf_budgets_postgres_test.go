@@ -71,7 +71,8 @@ func TestPerformanceBudgetsOnSeededPostgres(t *testing.T) {
 		return ctx, func(string) {}
 	})
 	tokens := map[string]string{}
-	for _, actor := range []string{perf.TeamOwner, perf.Solo, perf.TeamMember, perf.OrdinaryMember} {
+	// Seeded actors from perf/seed.sql (the deleted perf.TeamOwner/Solo/TeamMember/OrdinaryMember constants).
+	for _, actor := range []string{"user_perf_0001", "user_perf_0002", "user_perf_0003", "user_perf_0050"} {
 		token := "perf-session-" + actor
 		sum := sha256.Sum256([]byte(token))
 		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at)

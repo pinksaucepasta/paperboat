@@ -8,10 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 
 	"github.com/jackc/pgx/v5"
 	serverconfig "github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -724,11 +725,6 @@ func (s *Service) Complete(ctx context.Context, recipient, requestID, digest str
 		return auditLifecycleTx(ctx, tx, recipient, out, "complete", requestID, "completed")
 	})
 	return out, err
-}
-
-func ManifestDigest(files []File) (string, error) {
-	_, digest, err := canonicalFiles(files, serverconfig.Default().Access.FileTransfer)
-	return digest, err
 }
 
 func (r Request) String() string { return fmt.Sprintf("%s:%s", r.RequestID, r.Status) }

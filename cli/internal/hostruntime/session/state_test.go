@@ -26,19 +26,3 @@ func TestLifecyclePreservesFrozenDistinctions(t *testing.T) {
 		t.Fatalf("generation=%d", generation)
 	}
 }
-
-func TestDetachChangesOnlyAttachment(t *testing.T) {
-	l := NewLifecycle()
-	l.Transition(Running)
-	a := NewAttachment()
-	a.Transition(Attached)
-	if err := a.Transition(Detached); err != nil {
-		t.Fatal(err)
-	}
-	if state, _ := l.Snapshot(); state != Running {
-		t.Fatalf("session state=%s", state)
-	}
-	if err := a.Transition(Evicted); !errors.Is(err, ErrInvalidTransition) {
-		t.Fatalf("terminal attachment err=%v", err)
-	}
-}

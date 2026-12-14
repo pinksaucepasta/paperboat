@@ -372,18 +372,7 @@ func SealProtectedVault(ctx context.Context, head VaultHead, previous DocumentID
 	head.ID = sha256.Sum256(raw)
 	return raw, head, nil
 }
-func SealPasswordVault(ctx context.Context, head VaultHead, previous DocumentID, password, payload []byte) ([]byte, VaultHead, error) {
-	keys, err := ParseVaultKeys(payload)
-	if err != nil {
-		return nil, VaultHead{}, err
-	}
-	defer keys.Clear()
-	p, err := NewVaultProtection(ctx, head, password, nil, keys.WriterSeed)
-	if err != nil {
-		return nil, VaultHead{}, err
-	}
-	return SealProtectedVault(ctx, head, previous, p, payload)
-}
+
 func OpenPasswordVault(ctx context.Context, expected VaultHead, password, raw []byte) ([]byte, error) {
 	return openCredentialVault(ctx, expected, password, raw, 1)
 }
@@ -456,4 +445,17 @@ func openCredentialVault(ctx context.Context, expected VaultHead, secret, raw []
 		return nil, err
 	}
 	return payload, nil
+}
+
+func SealPasswordVault(ctx context.Context, head VaultHead, previous DocumentID, password, payload []byte) ([]byte, VaultHead, error) {
+	keys, err := ParseVaultKeys(payload)
+	if err != nil {
+		return nil, VaultHead{}, err
+	}
+	defer keys.Clear()
+	p, err := NewVaultProtection(ctx, head, password, nil, keys.WriterSeed)
+	if err != nil {
+		return nil, VaultHead{}, err
+	}
+	return SealProtectedVault(ctx, head, previous, p, payload)
 }

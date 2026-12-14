@@ -151,7 +151,7 @@ func TestUserTrustWaitEndsWithItsCaller(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	err := removeLinuxUserTrust(ctx, nil, nil)
+	err := cleanupLinuxUserTrust(ctx, nil)
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(started) > 2*time.Second {
 		t.Fatalf("err=%v after %v; want the wait to end with the caller's deadline", err, time.Since(started))
 	}

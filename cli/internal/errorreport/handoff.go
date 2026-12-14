@@ -67,13 +67,6 @@ type exitHold struct {
 	idle    chan struct{} // closed when sending reaches zero; made by a wait
 }
 
-// begin counts a take that done will end.
-func (h *exitHold) begin() {
-	h.mu.Lock()
-	h.sending++
-	h.mu.Unlock()
-}
-
 // done ends a take.
 func (h *exitHold) done() {
 	h.mu.Lock()

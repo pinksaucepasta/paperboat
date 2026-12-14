@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
 const testVersion = "2026.08.31.1"
@@ -167,7 +169,7 @@ func TestDeferralBoundsAndApproval(t *testing.T) {
 	if _, err := plan.GrantDeferral(DeferralRequest{Version: plan.Version, RequestedSecs: 3600, Reason: "maintenance"}, now); !errors.Is(err, ErrInvalidPlan) {
 		t.Fatalf("missing approval error=%v", err)
 	}
-	if _, err := plan.GrantDeferral(DeferralRequest{Version: plan.Version, RequestedSecs: MaxSecurityDeferralSec + 1, Reason: "maintenance", ApprovedBy: "operator-1"}, now); !errors.Is(err, ErrInvalidPlan) {
+	if _, err := plan.GrantDeferral(DeferralRequest{Version: plan.Version, RequestedSecs: releasepolicy.MaxSecurityDeferralSec + 1, Reason: "maintenance", ApprovedBy: "operator-1"}, now); !errors.Is(err, ErrInvalidPlan) {
 		t.Fatalf("overlong deferral error=%v", err)
 	}
 }

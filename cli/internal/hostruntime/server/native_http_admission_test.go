@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"io"
 	"net"
 	"net/http"
@@ -17,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
@@ -87,7 +88,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 		t.Fatal(err)
 	}
 	defer sessions.Shutdown(context.Background())
-	executions, err := execprocess.New(execprocess.Config{WorkspaceRoot: root, MaximumActive: 1, MaximumOperations: 2, ReplayBytes: 64 << 10})
+	executions, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: root, MaximumActive: 1, MaximumOperations: 2, ReplayBytes: 64 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func TestFileTransferAdmissionEndsAtResponseAndFencesIdleAssociation(t *testing.
 	defer handler.Close(ctx)
 	worker := httptest.NewServer(handler)
 	defer worker.Close()
-	client, err := NewNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
+	client, err := newTestNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

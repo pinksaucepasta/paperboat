@@ -123,7 +123,7 @@ func (i *fanoutIssuer) saw(hostname string) bool {
 // certificate failure code. The coordinator returns lock errors unwrapped, so this is the code-less
 // Ensure error a durable row can produce; issuer errors are always wrapped as classified outages.
 type fanoutLock struct {
-	*tunnelcert.MemoryLock
+	*testMemoryIssuanceLock
 	failingDomain string
 }
 
@@ -131,7 +131,7 @@ func (l fanoutLock) Acquire(ctx context.Context, domainID, owner string, generat
 	if domainID == l.failingDomain {
 		return false, errors.New("issuance lock store rejected the domain")
 	}
-	return l.MemoryLock.Acquire(ctx, domainID, owner, generation, now, until)
+	return l.testMemoryIssuanceLock.Acquire(ctx, domainID, owner, generation, now, until)
 }
 
 // A due domain whose issuance fails without a classified code must not stop the reconciliation: the
@@ -191,7 +191,7 @@ VALUES ($1,$2,$3,$4,$5,'exact',$1,$5,'managed','issuing','ready','clear',$6)`, d
 	if err != nil {
 		t.Fatal(err)
 	}
-	coordinator, err := tunnelcert.NewCoordinator(tunnelcert.Config{Store: store, Locks: fanoutLock{MemoryLock: tunnelcert.NewMemoryLock(), failingDomain: blocked}, Keys: tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/current": make([]byte, 32)}}, Issuer: issuer, WorkspaceCertificates: issuer, CAA: tunnelcert.MemoryCAA{Result: tunnelcert.CAAResult{State: "ready"}}, Distributor: tunnelcert.NewMemoryDistributor(), MasterKeyReference: "master/current", OwnerID: "certificate-fanout-worker"})
+	coordinator, err := tunnelcert.NewCoordinator(tunnelcert.Config{Store: store, Locks: fanoutLock{testMemoryIssuanceLock: newTestMemoryIssuanceLock(), failingDomain: blocked}, Keys: tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/current": make([]byte, 32)}}, Issuer: issuer, WorkspaceCertificates: issuer, CAA: tunnelcert.MemoryCAA{Result: tunnelcert.CAAResult{State: "ready"}}, Distributor: &tunnelcert.MemoryDistributor{Targets: make(map[string]bool), Active: make(map[string]bool)}, MasterKeyReference: "master/current", OwnerID: "certificate-fanout-worker"})
 	if err != nil {
 		t.Fatal(err)
 	}

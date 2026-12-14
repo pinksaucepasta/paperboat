@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/spf13/cobra"
 )
@@ -172,20 +171,4 @@ func localCompletionKinds(command *cobra.Command, kinds map[string]bool, environ
 	}
 	sort.Strings(values)
 	return values, cobra.ShellCompDirectiveNoFileComp
-}
-
-func sessionCompletionValues(items []api.TerminalSession, prefix string) []string {
-	values := make([]string, 0, len(items)*2)
-	seen := make(map[string]bool)
-	for _, item := range items {
-		for _, value := range []string{item.Name, item.ID} {
-			if value == "" || seen[value] || !strings.HasPrefix(strings.ToLower(value), strings.ToLower(prefix)) {
-				continue
-			}
-			seen[value] = true
-			values = append(values, value+"\t"+item.State)
-		}
-	}
-	sort.Strings(values)
-	return values
 }

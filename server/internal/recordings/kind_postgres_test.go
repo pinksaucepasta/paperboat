@@ -67,7 +67,7 @@ func TestPostgresRecordingKinds(t *testing.T) {
 	}
 	e := byID[execID]
 	if e.Kind != recording.KindExec || !bytes.Equal(e.CommandSealed, command) || e.RunAs == nil || *e.RunAs != "deploy" || e.ExitCode == nil || *e.ExitCode != 3 ||
-		e.SessionID != "op_12345678" || e.State != recording.StateEnded || e.KeyGeneration != 1 {
+		e.SessionID != "op_12345678" || e.State != "ended" || e.KeyGeneration != 1 {
 		t.Fatalf("exec = %+v", e)
 	}
 	// The member holds a copy of generation 1: no chain is needed.

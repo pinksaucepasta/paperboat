@@ -521,7 +521,7 @@ func TestRevokedSigningKeyReachesRelayTrustPostgres(t *testing.T) {
 		if w := trustWithdrawn(t, raw); !slices.Equal(w, slices.Sorted(slices.Values(append(slices.Clone(before), "k1")))) {
 			t.Fatalf("%s withdrawn_key_ids = %v, want %v plus k1: %s", name, w, before, raw)
 		}
-		keys, err := jwks.Parse(raw)
+		keys, err := new(jwks.Trust).Apply(raw)
 		if err != nil || len(keys) != 1 || keys["k2"] == nil {
 			t.Fatalf("%s: a client keeps %v (%v), want only k2", name, keys, err)
 		}

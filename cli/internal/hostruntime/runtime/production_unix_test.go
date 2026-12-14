@@ -5,7 +5,6 @@ package runtime
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -94,9 +93,7 @@ type managedSSHTestClient struct {
 }
 
 func (c *managedSSHTestClient) ObserveManagedSSHHostKeys(_ context.Context, machineID, identity, operationID string, generation, observation uint64, keys []string, proof []byte) (clientapi.ManagedSSHHostKeySet, error) {
-	wantFingerprint := sha256.Sum256([]byte("host-set-one"))
-	wantObserveOperation, _ := managedSSHInitialOperationIDs(runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, 7, wantFingerprint)
-	if machineID != "machine_1" || operationID != wantObserveOperation || generation != 4 || observation != 7 || len(keys) != 1 {
+	if machineID != "machine_1" || operationID != "managed-ssh-observe-test" || generation != 4 || observation != 7 || len(keys) != 1 {
 		return clientapi.ManagedSSHHostKeySet{}, errors.New("wrong host-key observation")
 	}
 	c.observedIdentity, c.observedProof = identity, append([]byte(nil), proof...)
@@ -115,9 +112,8 @@ func TestManagedSSHAuthorityUsesCurrentCredentialAndExactProofBodies(t *testing.
 	identity := &managedSSHTestIdentity{tokens: []string{"machine-credential-1", "machine-credential-2"}}
 	client := &managedSSHTestClient{}
 	registration := runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}
-	fingerprint := sha256.Sum256([]byte("host-set-one"))
-	observeOperationID, keyOperationID := managedSSHInitialOperationIDs(registration, 7, fingerprint)
-	keys, active, err := reconcileManagedSSHAuthorityWithFingerprint(t.Context(), client, identity, registration, 7, fingerprint, []string{"ssh-ed25519 AAAA host"})
+	observeOperationID, keyOperationID := "managed-ssh-observe-test", "managed-ssh-keys-test"
+	keys, active, err := reconcileManagedSSHAuthorityWithOperations(t.Context(), client, identity, registration, 7, []string{"ssh-ed25519 AAAA host"}, observeOperationID, keyOperationID)
 	if err != nil || !active || keys.Signed != "signed-ca-set" {
 		t.Fatalf("keys=%#v active=%t err=%v", keys, active, err)
 	}
@@ -136,33 +132,6 @@ func TestManagedSSHAuthorityUsesCurrentCredentialAndExactProofBodies(t *testing.
 	}
 	if string(client.observedProof) != "proof-"+observeOperationID || string(client.keysProof) != "proof-"+keyOperationID {
 		t.Fatalf("proofs=%q,%q", client.observedProof, client.keysProof)
-	}
-}
-
-func TestManagedSSHInitialOperationIDsBindExactHostKeyFingerprint(t *testing.T) {
-	registration := runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}
-	first := sha256.Sum256([]byte("host-set-one"))
-	second := sha256.Sum256([]byte("host-set-two"))
-	observeFirst, keysFirst := managedSSHInitialOperationIDs(registration, 7, first)
-	observeReplay, keysReplay := managedSSHInitialOperationIDs(registration, 7, first)
-	observeSecond, keysSecond := managedSSHInitialOperationIDs(registration, 7, second)
-	observeLater, keysLater := managedSSHInitialOperationIDs(registration, 8, first)
-	if observeFirst != observeReplay || keysFirst != keysReplay {
-		t.Fatalf("same fingerprint did not produce stable operation IDs: %q/%q vs %q/%q", observeFirst, keysFirst, observeReplay, keysReplay)
-	}
-	if observeFirst == observeSecond || keysFirst == keysSecond {
-		t.Fatalf("different fingerprints reused operation IDs: %q/%q vs %q/%q", observeFirst, keysFirst, observeSecond, keysSecond)
-	}
-	if observeFirst == observeLater || keysFirst == keysLater {
-		t.Fatalf("different observation generations reused operation IDs: %q/%q vs %q/%q", observeFirst, keysFirst, observeLater, keysLater)
-	}
-	registration.InstallationGeneration++
-	observeReplacement, keysReplacement := managedSSHInitialOperationIDs(registration, 7, first)
-	if observeReplacement == observeFirst || keysReplacement == keysFirst {
-		t.Fatal("replacement installation reused prior observation identity")
-	}
-	if len(observeFirst) > 128 || len(keysFirst) > 128 {
-		t.Fatalf("operation IDs exceed machine-proof bound: %d/%d", len(observeFirst), len(keysFirst))
 	}
 }
 

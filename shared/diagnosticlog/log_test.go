@@ -54,7 +54,7 @@ func TestQueueDropsAreVisibleAndFlushHasDeadline(t *testing.T) {
 	}
 	before := Dropped()
 	for range queueDepth + 2 {
-		TryError("bounded failure")
+		tryLog(slog.LevelError, "bounded failure")
 	}
 	if Dropped()-before != 2 {
 		t.Fatalf("drops=%d", Dropped()-before)

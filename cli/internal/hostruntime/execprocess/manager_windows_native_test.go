@@ -24,7 +24,7 @@ func nativeWindowsExecManager(t *testing.T, root string) *Manager {
 		"TMP=" + os.Getenv("TMP"),
 		"WINDIR=" + os.Getenv("WINDIR"),
 	}
-	manager, err := New(Config{
+	manager, err := NewPersistent(context.Background(), Config{
 		WorkspaceRoot: root, BaseEnvironment: baseEnvironment, MaximumActive: 4,
 		MaximumOperations: 128, ReplayBytes: 64 << 10, ChunkBytes: 1024,
 		CancelGrace: 100 * time.Millisecond,

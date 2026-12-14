@@ -397,11 +397,6 @@ func applyClaim(ctx context.Context, dir string, s *state) error {
 	return save(dir, *s)
 }
 
-// Serve exposes the bounded local claim API and drains it on cancellation.
-func Serve(ctx context.Context, dir string, onClaim func(), observe func(context.Context, string, error)) error {
-	return serve(ctx, dir, listenTCP, onClaim, observe)
-}
-
 func listenTCP(address string) (net.Listener, error) { return net.Listen("tcp", address) }
 
 // serve binds the claim address through listen, so a test hands over the listener it already holds.

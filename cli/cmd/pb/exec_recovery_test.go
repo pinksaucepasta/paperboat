@@ -180,7 +180,7 @@ func runExecRecoveryHandshake(t *testing.T, transient bool) {
 		started.Add(1)
 		go func() {
 			defer func() { bridges <- struct{}{} }()
-			_ = tunnel.ServeLocalPeerConn(t.Context(), server, remote)
+			_ = tunnel.ServeLocalPeerTerminalConn(t.Context(), server, remote, nil)
 		}()
 		return client, nil
 	})
@@ -300,7 +300,7 @@ func execRecoveryBackend(t *testing.T, machine api.UserMachine, descriptors *ato
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/machines":
-			writeAPIData(t, w, api.UserMachinePage{Items: []api.UserMachine{machine}, Pagination: api.Pagination{Limit: 200, Total: 1}})
+			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{machine}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 		case "/v1/workspaces": // an unknown name is also looked up in the account's team workspaces
 			writeAPIData(t, w, map[string]any{"items": []map[string]string{{"id": "personal", "name": "Personal", "kind": "personal", "role": "owner"}}})
 		case "/v1/machines/machine_target/update-status":

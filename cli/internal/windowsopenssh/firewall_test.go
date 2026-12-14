@@ -42,22 +42,3 @@ func TestFirewallStateRoundTripRejectsUnsafeOwnership(t *testing.T) {
 		t.Fatal("unsafe firewall ownership was accepted")
 	}
 }
-
-func TestPaperboatEndpointFirewallRuleMatchesOnlyEnabledInboundEndpoint(t *testing.T) {
-	base := FirewallRule{Name: "Paperboat", Direction: "Inbound", Action: "Allow", Enabled: true, LocalPort: "22,38222"}
-	if !paperboatEndpointFirewallRule(base, 38222) {
-		t.Fatal("Paperboat endpoint port was not detected")
-	}
-	base.LocalPort = "Any"
-	base.Service = ServiceName
-	if !paperboatEndpointFirewallRule(base, 38222) {
-		t.Fatal("Paperboat service rule was not detected")
-	}
-	for _, mutate := range []func(*FirewallRule){func(r *FirewallRule) { r.Enabled = false }, func(r *FirewallRule) { r.Direction = "Outbound" }, func(r *FirewallRule) { r.Action = "Block" }} {
-		candidate := base
-		mutate(&candidate)
-		if paperboatEndpointFirewallRule(candidate, 38222) {
-			t.Fatalf("non-exposing rule was rejected: %+v", candidate)
-		}
-	}
-}

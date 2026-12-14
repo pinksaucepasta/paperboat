@@ -25,7 +25,7 @@ func TestHTTPObserverRecordsFiniteLabelsAndSafeEvent(t *testing.T) {
 		Metrics: metrics, Events: events, Now: func() time.Time { return now },
 		Identity: func(context.Context) (string, string) { return "req_http_1", "cor_http_1" },
 	}
-	handler := observer.Wrap("public_api", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := observer.WrapFunc(func(*http.Request) string { return "public_api" }, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/private/customer.example/token-secret" {
 			t.Fatalf("path changed: %q", r.URL.Path)
 		}
@@ -67,7 +67,7 @@ func TestHTTPObserverRecordsFiniteLabelsAndSafeEvent(t *testing.T) {
 func TestHTTPObserverPreservesStreamingInterfaces(t *testing.T) {
 	observer := HTTPObserver{Metrics: NewMetrics()}
 	underlying := &interfaceWriter{header: make(http.Header)}
-	handler := observer.Wrap("edge_control", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	handler := observer.WrapFunc(func(*http.Request) string { return "edge_control" }, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if _, ok := w.(http.Flusher); !ok {
 			t.Fatal("flusher was not preserved")
 		}

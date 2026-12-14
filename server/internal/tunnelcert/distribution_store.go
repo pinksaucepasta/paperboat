@@ -185,10 +185,6 @@ type MemoryDistributionActionStore struct {
 	actions map[string]DistributionAction
 }
 
-func NewMemoryDistributionActionStore() *MemoryDistributionActionStore {
-	return &MemoryDistributionActionStore{actions: map[string]DistributionAction{}}
-}
-
 func (m *MemoryDistributionActionStore) Put(_ context.Context, a DistributionAction) (DistributionAction, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

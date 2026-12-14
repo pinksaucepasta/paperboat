@@ -680,7 +680,18 @@ func TestPasswordVaultCancellationAndKDFBounds(t *testing.T) {
 	if _, err := NewVaultProtection(canceled, head, []byte("password"), nil, keys.WriterSeed); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled protection creation returned %v", err)
 	}
-	if _, _, err := SealPasswordVault(canceled, head, DocumentID{}, []byte("password"), payload); !errors.Is(err, context.Canceled) {
+	protection, err := NewVaultProtection(context.Background(), head, []byte("password"), nil, keys.WriterSeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		clear(protection.WriterPublic)
+		clear(protection.Password.Salt)
+		clear(protection.Password.RecipientPublic)
+		clear(protection.Password.SigningPublic)
+		clear(protection.Password.Delegation)
+	}()
+	if _, _, err := SealProtectedVault(canceled, head, DocumentID{}, protection, payload); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled vault seal returned %v", err)
 	}
 	for name, password := range map[string][]byte{

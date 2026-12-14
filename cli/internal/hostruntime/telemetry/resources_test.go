@@ -22,10 +22,7 @@ func TestResourceSamplerRecordsAndStops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sampler, err := NewResourceSampler(ResourceSamplerConfig{Sources: []ResourceSource{resourceSource{"sessions": 2, "attachments": 3}, resourceSource{"connectors": 1, "customer_id": 99}}, Metrics: registry, Interval: time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
+	sampler := &ResourceSampler{config: ResourceSamplerConfig{Sources: []ResourceSource{resourceSource{"sessions": 2, "attachments": 3}, resourceSource{"connectors": 1, "customer_id": 99}}, Metrics: registry, Interval: time.Millisecond}}
 	if err := sampler.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +48,7 @@ func TestResourceSamplerRecordsAndStops(t *testing.T) {
 func TestResourceSamplerOwnsLifetimeAfterStart(t *testing.T) {
 	registry, _ := NewRegistry(DefaultDescriptors())
 	calls := make(notifyingResourceSource, 2)
-	sampler, _ := NewResourceSampler(ResourceSamplerConfig{Sources: []ResourceSource{calls}, Metrics: registry, Interval: time.Millisecond})
+	sampler := &ResourceSampler{config: ResourceSamplerConfig{Sources: []ResourceSource{calls}, Metrics: registry, Interval: time.Millisecond}}
 	startCtx, cancelStart := context.WithCancel(context.Background())
 	if err := sampler.Start(startCtx); err != nil {
 		t.Fatal(err)

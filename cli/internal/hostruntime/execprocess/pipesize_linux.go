@@ -16,12 +16,3 @@ func enlargePipe(reader any, size int) {
 		_, _ = unix.FcntlInt(file.Fd(), unix.F_SETPIPE_SZ, size)
 	}
 }
-
-// pipeSize reports a pipe's capacity (tests).
-func pipeSize(file *os.File) int {
-	size, err := unix.FcntlInt(file.Fd(), unix.F_GETPIPE_SZ, 0)
-	if err != nil {
-		return 0
-	}
-	return size
-}

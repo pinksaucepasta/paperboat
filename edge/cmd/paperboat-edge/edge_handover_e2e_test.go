@@ -30,7 +30,6 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/config"
-	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
 	"github.com/pinksaucepasta/paperboat/edge/internal/handover"
@@ -88,7 +87,7 @@ var handoverIdentity = datacarrier.Identity{AccountID: "account_h", HostID: "hos
 
 func handoverAdmission(t *testing.T, machinePublic ed25519.PublicKey) runtimewire.Admission {
 	digest := sha256.Sum256(machinePublic)
-	trust, err := control.NewProcessCarrierServerTrust(handoverNode, handoverEpoch, "127.0.0.1", time.Now().UTC(), time.Hour)
+	trust, err := newTestProcessCarrierServerTrust(handoverNode, handoverEpoch, "127.0.0.1", time.Now().UTC(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +283,7 @@ func TestEdgeHandoverKeepsThePreviewAndTheHostCarrierUp(t *testing.T) {
 	var dials atomic.Int32
 	var everOffline atomic.Bool
 	var dial func()
-	serve := func(client *datacarrier.Client) {
+	serve := func(client *testCarrierClient) {
 		defer func() {
 			if live.Add(-1) == 0 {
 				everOffline.Store(true)
@@ -326,10 +325,7 @@ func TestEdgeHandoverKeepsThePreviewAndTheHostCarrierUp(t *testing.T) {
 			t.Errorf("host carrier dial %d: %v", dials.Load()+1, err)
 			return
 		}
-		config := datacarrier.DefaultConfig()
-		config.Identity = handoverIdentity
-		config.Authorize = datacarrier.AuthorizerFunc(func(context.Context, datacarrier.Identity, datacarrier.StreamOpen) error { return nil })
-		client, err := datacarrier.NewClient(ctx, dynamicHTTPLink{ReadCloser: response.Body, writer: writer}, config)
+		client, err := newTestCarrierClient(dynamicHTTPLink{ReadCloser: response.Body, writer: writer})
 		if err != nil {
 			t.Errorf("host carrier client: %v", err)
 			return

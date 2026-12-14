@@ -42,7 +42,7 @@ func (s *supportTestStore) Lookup(_ context.Context, actor, owner, ref string, o
 func (s *supportTestStore) Cleanup(context.Context) error { return nil }
 func TestSupportLookupAuthorityAndDisclosure(t *testing.T) {
 	ref := supportreport.NewReference()
-	for _, role := range []auth.Role{auth.RoleUser, auth.RoleSupport, auth.RoleAdmin} {
+	for _, role := range []auth.Role{auth.Role("user"), auth.RoleSupport, auth.RoleAdmin} {
 		store := &supportTestStore{}
 		service, _ := supportreport.New(store, supportreport.Config{})
 		req := httptest.NewRequest("GET", "/v1/admin/support/"+ref+"?owner_id=usr_target", nil)
@@ -51,7 +51,7 @@ func TestSupportLookupAuthorityAndDisclosure(t *testing.T) {
 		req = req.WithContext(context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "usr_operator", Role: role}, Session: auth.Session{OperatorAuthenticatedAt: time.Now()}}))
 		rr := httptest.NewRecorder()
 		operatorGuard(&operatorAuditFake{}, supportLookup(service, nil, true, "https://sentry.example/issues/")).ServeHTTP(rr, req)
-		if role == auth.RoleUser {
+		if role == auth.Role("user") {
 			if rr.Code != 403 || store.looked {
 				t.Fatal("nonoperator accessed evidence")
 			}

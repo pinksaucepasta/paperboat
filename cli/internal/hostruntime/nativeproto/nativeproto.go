@@ -63,21 +63,6 @@ func ReadPreface(r io.Reader) (Preface, error) {
 	return p, nil
 }
 
-func WritePreface(w io.Writer, p Preface) error {
-	if zeroID(p.ConnectionID) || len(p.Token) > MaxTokenSize || !validLengths(p.Role, len(p.Binding), len(p.Token)) {
-		return ErrPreface
-	}
-	buffer := make([]byte, 26+len(p.Binding)+len(p.Token))
-	copy(buffer[:4], Magic[:])
-	buffer[4], buffer[5] = Version, p.Role
-	copy(buffer[6:22], p.ConnectionID[:])
-	binary.BigEndian.PutUint16(buffer[22:24], uint16(len(p.Binding)))
-	binary.BigEndian.PutUint16(buffer[24:26], uint16(len(p.Token)))
-	copy(buffer[26:], p.Binding)
-	copy(buffer[26+len(p.Binding):], p.Token)
-	return writeFull(w, buffer)
-}
-
 func ReadRecord(r io.Reader, typed bool) (byte, []byte, error) {
 	headerSize := 4
 	if typed {

@@ -12,6 +12,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
+// decodeTolerant reads an index tolerantly, as the removed Decode did.
+func decodeTolerant(reader io.Reader, now time.Time) (Index, error) {
+	return decode(reader, now, false)
+}
+
 func fixture() Index {
 	manifest := strings.Repeat("b", 64)
 	plan, err := releasepolicy.Default("2026.08.18.7", manifest, 1, "routine", "seed", []releasepolicy.PlatformTarget{{Platform: "linux", Architecture: "amd64"}})
@@ -29,7 +34,7 @@ func TestDecodeAndEligibility(t *testing.T) {
 	i := fixture()
 	body, _ := json.Marshal(i)
 	now := time.Now().UTC()
-	got, err := Decode(strings.NewReader(string(body)), now)
+	got, err := decodeTolerant(strings.NewReader(string(body)), now)
 	if err != nil || !got.EligibleFor(EligibilityInput{MachineID: "machine", Platform: "linux", Architecture: "amd64", FailureDomain: "iad-1", Now: now}) {
 		t.Fatalf("got=%+v err=%v", got, err)
 	}
@@ -67,7 +72,7 @@ func TestSignedDarwinTargetIsTheDirectMachOProduct(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		decoded, err := Decode(strings.NewReader(string(body)), time.Now().UTC())
+		decoded, err := decodeTolerant(strings.NewReader(string(body)), time.Now().UTC())
 		if invalid {
 			if !errors.Is(err, ErrInvalid) {
 				t.Fatal("obsolete package metadata was accepted")
@@ -120,7 +125,7 @@ func TestRejectsMissingAndDuplicateButReadsNewerFields(t *testing.T) {
 	body, _ := json.Marshal(fixture())
 	body = append(body[:len(body)-1], []byte(`,"unknown":true}`)...)
 	// A later publication's field is ignored, so a released updater can still update.
-	if _, err := Decode(strings.NewReader(string(body)), time.Now()); err != nil {
+	if _, err := decodeTolerant(strings.NewReader(string(body)), time.Now()); err != nil {
 		t.Fatalf("index with a newer field refused: %v", err)
 	}
 	if _, err := DecodePublished(strings.NewReader(string(body)), time.Now()); err == nil {
@@ -310,7 +315,7 @@ func TestDecodeRetainsPrivateTypedCausesBoundsAndRecovery(t *testing.T) {
 	}
 	spy := &privateIndexError{}
 	for _, reader := range []io.Reader{closed, indexErrorReader{spy}} {
-		_, err := Decode(reader, now)
+		_, err := decodeTolerant(reader, now)
 		if !errors.Is(err, ErrInvalid) {
 			t.Fatal("invalid index contract lost")
 		}
@@ -325,7 +330,7 @@ func TestDecodeRetainsPrivateTypedCausesBoundsAndRecovery(t *testing.T) {
 		}
 	}
 	for _, input := range []string{`{"schema":`, `{"targets":[{"length":"PRIVATE_INDEX_VALUE"}]}`} {
-		_, err := Decode(strings.NewReader(input), now)
+		_, err := decodeTolerant(strings.NewReader(input), now)
 		var syntax *json.SyntaxError
 		var fieldType *json.UnmarshalTypeError
 		if !errors.Is(err, ErrInvalid) || !(errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &syntax) || errors.As(err, &fieldType)) {
@@ -336,15 +341,15 @@ func TestDecodeRetainsPrivateTypedCausesBoundsAndRecovery(t *testing.T) {
 		}
 	}
 	oversized := string(body) + strings.Repeat(" ", 64<<10) + `{"private":"PRIVATE_TRAILER"}`
-	if _, err := Decode(strings.NewReader(oversized), now); !errors.Is(err, ErrInvalid) {
+	if _, err := decodeTolerant(strings.NewReader(oversized), now); !errors.Is(err, ErrInvalid) {
 		t.Fatal("oversized hidden trailer accepted")
 	}
 	// The exact byte limit is accepted without weakening trailer rejection.
 	exact := string(body) + strings.Repeat(" ", (64<<10)-len(body))
-	if _, err := Decode(strings.NewReader(exact), now); err != nil {
+	if _, err := decodeTolerant(strings.NewReader(exact), now); err != nil {
 		t.Fatal("exact bounded valid index rejected")
 	}
-	if _, err := Decode(strings.NewReader(string(body)), now); err != nil {
+	if _, err := decodeTolerant(strings.NewReader(string(body)), now); err != nil {
 		t.Fatal("fresh valid index did not recover")
 	}
 }
@@ -412,7 +417,7 @@ func TestAuthenticodeMarkIsOnlyValidOnAWindowsTarget(t *testing.T) {
 	windows := windowsFixture(t, "amd64")
 	decode := func(index Index) (Index, error) {
 		body, _ := json.Marshal(index)
-		return Decode(strings.NewReader(string(body)), time.Now().UTC())
+		return decodeTolerant(strings.NewReader(string(body)), time.Now().UTC())
 	}
 	for _, marked := range []bool{false, true} {
 		windows.Targets[0].AuthenticodeSigned = marked

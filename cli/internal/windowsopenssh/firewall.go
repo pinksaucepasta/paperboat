@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -202,51 +201,6 @@ func RepairFirewallOwnership(ctx context.Context, config Config) error {
 		}
 	}
 	return nil
-}
-
-func CheckFirewallOwnership(ctx context.Context, config Config) error {
-	state, exists, err := readFirewallState(config)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return ErrFirewallOwnership
-	}
-	current, err := snapshotFirewall(ctx, config)
-	if err != nil {
-		return errors.Join(ErrFirewallSnapshot, err)
-	}
-	byName := make(map[string]FirewallRule, len(current.OpenSSHInbound))
-	for _, rule := range current.OpenSSHInbound {
-		byName[strings.ToLower(rule.Name)] = rule
-		if paperboatEndpointFirewallRule(rule, config.Port) {
-			return ErrFirewallOwnership
-		}
-	}
-	for _, owned := range state.Owned {
-		rule, found := byName[strings.ToLower(owned.Rule.Name)]
-		if found && (!sameFirewallRule(rule, owned.Rule) || !isOpenSSHInboundIdentity(rule) || rule.Enabled) {
-			return ErrFirewallOwnership
-		}
-	}
-	return nil
-}
-
-func paperboatEndpointFirewallRule(rule FirewallRule, port uint16) bool {
-	if !rule.Enabled || !strings.EqualFold(rule.Direction, "Inbound") || !strings.EqualFold(rule.Action, "Allow") {
-		return false
-	}
-	return strings.EqualFold(strings.TrimSpace(rule.Service), ServiceName) || firewallPortContains(rule.LocalPort, port)
-}
-
-func firewallPortContains(value string, port uint16) bool {
-	want := strconv.Itoa(int(port))
-	for _, candidate := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' }) {
-		if strings.TrimSpace(candidate) == want {
-			return true
-		}
-	}
-	return false
 }
 
 // RemovePaperboatState removes only Paperboat's service, SSH state, and

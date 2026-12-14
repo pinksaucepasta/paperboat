@@ -52,7 +52,7 @@ func TestEndpointRouteMovesToTheNextWorkerWithoutAFailedRequest(t *testing.T) {
 	waitRuntime(t, func() bool { return len(expected.Snapshot()) == 2 })
 
 	identity := func(a runtimewire.Admission) datacarrier.Identity {
-		ea, err := control.ExpectedRuntimeAdmission(a, node, epoch, time.Now())
+		ea, err := control.ExpectedRuntimeAdmissionOnNode(a, node, epoch, "", time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -140,7 +140,7 @@ func errText(err error) string {
 
 // handoverCarrier is one worker's carrier to the edge, authorized by the edge's expected
 // admissions, whose host answers every request with name.
-func handoverCarrier(t *testing.T, identity datacarrier.Identity, expected *datacarrier.ExpectedAdmissionRegistry, name string) (*datacarrier.Server, *datacarrier.Client) {
+func handoverCarrier(t *testing.T, identity datacarrier.Identity, expected *datacarrier.ExpectedAdmissionRegistry, name string) (*datacarrier.Server, *testCarrierClient) {
 	t.Helper()
 	local, remote := net.Pipe()
 	config := datacarrier.DefaultConfig()
@@ -150,7 +150,7 @@ func handoverCarrier(t *testing.T, identity datacarrier.Identity, expected *data
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := datacarrier.NewClient(context.Background(), local, config)
+	client, err := newTestCarrierClient(context.Background(), local, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func handoverCarrier(t *testing.T, identity datacarrier.Identity, expected *data
 				return
 			}
 			go func() {
-				_ = datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_ = serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					_, _ = io.WriteString(w, name)
 				}), 4096, time.Second)
 			}()
@@ -171,7 +171,7 @@ func handoverCarrier(t *testing.T, identity datacarrier.Identity, expected *data
 	return server, client
 }
 
-func sendHostGoaway(t *testing.T, client *datacarrier.Client, id datacarrier.Identity, routeID string) {
+func sendHostGoaway(t *testing.T, client *testCarrierClient, id datacarrier.Identity, routeID string) {
 	t.Helper()
 	stream, err := client.OpenStream(context.Background(), connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: id.AccountID, TunnelID: id.TunnelID, ConnectorID: id.ConnectorID, SessionID: id.SessionID, ProcessGeneration: id.ProcessGeneration, Generation: id.Generation, RouteID: routeID, RequestID: "request_goaway", Kind: connectorprotocol.Goaway})
 	if err != nil {

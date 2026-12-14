@@ -3,12 +3,13 @@ package browseraccess
 import (
 	"context"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"os"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 func TestConfiguredResourceSessionPostgres(t *testing.T) {

@@ -48,17 +48,6 @@ func (app *testApp) Run(args []string) error {
 	return root.ExecuteContext(context.Background())
 }
 
-func TestDeliveredTransferKeyCleanupWarningIsBoundedAndPreservesSuccess(t *testing.T) {
-	var stderr bytes.Buffer
-	writeDeliveredTransferKeyCleanupWarning(&stderr)
-	if got := stderr.String(); got != deliveredTransferKeyCleanupWarning {
-		t.Fatalf("warning=%q", got)
-	}
-	if stderr.Len() > 160 || !strings.Contains(stderr.String(), "File delivery completed") || strings.Contains(strings.ToLower(stderr.String()), "transfer failed") {
-		t.Fatalf("warning does not preserve delivered state: %q", stderr.String())
-	}
-}
-
 func TestOpenSSHArgumentsPlacesRemoteCommandAfterDestination(t *testing.T) {
 	destination := managedssh.Destination{User: "root", Host: "machine.local.example.test", Port: 2222, Managed: true}
 	got := openSSHArguments(destination, []string{"printf ssh-ok"}, true)
@@ -288,7 +277,7 @@ func TestDoctorCommandAndOutputContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	var output bytes.Buffer
-	writeDoctorReport(&output, report)
+	renderDoctorReport(&output, report, doctorRenderOptions{})
 	for _, expected := range []string{"! 1 problem needs your attention", "! Machines       The active Paperboat path uses a regional relay.", "→ Direct connectivity is retried automatically."} {
 		if !strings.Contains(output.String(), expected) {
 			t.Fatalf("doctor output %q does not contain %q", output.String(), expected)

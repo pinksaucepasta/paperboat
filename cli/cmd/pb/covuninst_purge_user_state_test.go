@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/adrg/xdg"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/spf13/cobra"
 )
 
@@ -50,7 +50,7 @@ func covUninstIsolatePurgeHome(t *testing.T) string {
 	t.Setenv("PAPERBOAT_CONFIG", "")
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", "")
 	xdg.Reload()
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(home, "pb-base"), filepath.Join(home, "pb-run")))
+	t.Setenv(localtestroot.EnvName, home)
 	return home
 }
 

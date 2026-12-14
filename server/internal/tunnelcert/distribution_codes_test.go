@@ -23,7 +23,7 @@ func (pendingFailureStore) Pending(context.Context, string, string, string, int,
 // Every distribution refusal and failure names itself for the end line and the 5xx report, while edges keep reading the
 // one body code.
 func TestDistributionErrorsCarryACode(t *testing.T) {
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: pendingFailureStore{NewMemoryDistributionActionStore()}, Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: pendingFailureStore{newMemoryDistributionActionStore()}, Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
 		Credential: []byte("distribution-credential-012345678901234567890123456789"),
 		Identity: DistributionNodeIdentityResolverFunc(func(context.Context, *http.Request) (DistributionNodeIdentity, error) {
 			return DistributionNodeIdentity{NodeID: "edge_01", ProcessEpoch: "epoch_0001"}, nil

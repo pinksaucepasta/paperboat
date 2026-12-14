@@ -34,13 +34,6 @@ import (
 // state below that root.
 var baseOverride, runOverride string
 
-// SetBaseForTest points Base() and RunDir() at temporary directories and returns a restore function.
-func SetBaseForTest(base, run string) (restore func()) {
-	oldBase, oldRun := baseOverride, runOverride
-	baseOverride, runOverride = base, run
-	return func() { baseOverride, runOverride = oldBase, oldRun }
-}
-
 // Base is the machine state directory: /var/lib/paperboat, /Library/Application Support/Paperboat,
 // %ProgramData%\Paperboat; in user mode the user's own state home + /paperboat (userBase).
 func Base() string {
@@ -211,4 +204,11 @@ func WriteInstall(record Install) error {
 		return err
 	}
 	return writeTrusted(InstallFile(), data)
+}
+
+// SetBaseForTest points Base() and RunDir() at temporary directories and returns a restore function.
+func SetBaseForTest(base, run string) (restore func()) {
+	oldBase, oldRun := baseOverride, runOverride
+	baseOverride, runOverride = base, run
+	return func() { baseOverride, runOverride = oldBase, oldRun }
 }

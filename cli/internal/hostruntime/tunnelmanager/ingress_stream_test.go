@@ -57,12 +57,12 @@ func testIngressForwarderAuthority(t *testing.T, lifetime time.Duration, revoke 
 	config.FailureDomains = []string{"edge-1"}
 	config.Targets = []connector.DataCarrierTarget{{EdgeID: "edge-1", ProcessEpoch: "epoch-1234567890123456789012345678", FailureDomain: "edge-1"}}
 	var edge *connector.DataCarrier
-	prepared, err := connector.PrepareDataCarrier(ctx, identity, config, func(_ context.Context, r connector.DataCarrierDialRequest) (connector.DataCarrierDialResult, error) {
+	prepared, err := connector.PrepareDataCarrierRequest(ctx, connector.DataCarrierPrepareRequest{Identity: identity, Config: config, Dialer: func(_ context.Context, r connector.DataCarrierDialRequest) (connector.DataCarrierDialResult, error) {
 		a, b := net.Pipe()
 		var err error
-		edge, err = connector.NewDataCarrierServer(ctx, b, config.Carrier, connector.DataCarrierAdmission{Identity: identity, Authorize: func(context.Context, connector.StreamOpen) error { return nil }})
+		edge, err = newFakeEdgeCarrier(ctx, b, config.Carrier, identity)
 		return connector.DataCarrierDialResult{Link: a, PeerIdentity: identity, Transport: r.Transport, EdgeID: r.EdgeID, FailureDomain: r.FailureDomain}, err
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}

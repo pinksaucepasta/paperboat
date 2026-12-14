@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // The machine lock is a file beside the run directory, so it needs neither the state root (a first install takes the
@@ -16,7 +16,7 @@ import (
 // Mutation that fails it: the lock file inside statedir.Base() or RunDir() (opening it fails: they do not exist).
 func TestTheMachineLockSitsBesideTheRunDirectory(t *testing.T) {
 	root := t.TempDir()
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
+	t.Setenv(localtestroot.EnvName, root)
 	release, err := Try()
 	if err != nil {
 		t.Fatal(err)

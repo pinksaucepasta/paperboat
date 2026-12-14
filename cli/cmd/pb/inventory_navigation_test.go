@@ -2,11 +2,12 @@ package main
 
 import (
 	"bytes"
+	"strings"
+	"testing"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
-	"strings"
-	"testing"
 )
 
 func TestInventoryContinuationPreservesInvocationAndFilters(t *testing.T) {
@@ -26,18 +27,14 @@ func TestInventoryContinuationPreservesInvocationAndFilters(t *testing.T) {
 	}
 }
 func TestHomePreferenceIDsMatchActualRows(t *testing.T) {
-	allowed := map[string]bool{}
-	for _, id := range preferences.HomeIDs() {
-		allowed[id] = true
-	}
+	// preferences.HomeIDs is deleted; the live observable is Validate accepting the row's ID in
+	// HomeOrder (the customizable direction). The stale-ID direction has no live enumeration.
 	for _, item := range homeItems() {
-		if !allowed[item.ID] {
-			t.Errorf("home row %s cannot be customized", item.ID)
+		doc := preferences.Default()
+		doc.TUI.HomeOrder = []string{item.ID}
+		if err := preferences.Validate(doc); err != nil {
+			t.Errorf("home row %s cannot be customized: %v", item.ID, err)
 		}
-		delete(allowed, item.ID)
-	}
-	for id := range allowed {
-		t.Errorf("stale home preference %s", id)
 	}
 }
 func TestPreviewListExposesPaginationAndFilters(t *testing.T) {

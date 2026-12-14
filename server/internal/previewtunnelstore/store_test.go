@@ -26,11 +26,11 @@ func TestValidateSafeJSONRejectsCredentialAndPayloadFieldsAtAnyDepth(t *testing.
 		`{"endpoint":"https://example.test?client_secret=value"}`,
 		`{"routes":[],"routes":["duplicate"]}`,
 	} {
-		if err := validateSafeJSON([]byte(raw)); !errors.Is(err, ErrInvalidInput) {
-			t.Errorf("validateSafeJSON(%s) error = %v, want ErrInvalidInput", raw, err)
+		if _, err := canonicalSafeJSON([]byte(raw)); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("canonicalSafeJSON(%s) error = %v, want ErrInvalidInput", raw, err)
 		}
 	}
-	if err := validateSafeJSON([]byte(`{"credential_reference":"keychain://connector/1","routes":[]}`)); err != nil {
+	if _, err := canonicalSafeJSON([]byte(`{"credential_reference":"keychain://connector/1","routes":[]}`)); err != nil {
 		t.Fatalf("safe reference rejected: %v", err)
 	}
 }

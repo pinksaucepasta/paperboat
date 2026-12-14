@@ -38,7 +38,7 @@ func TestDistributionQueueIsScopedToTheCallersOwnCredential(t *testing.T) {
 	const shared = "distribution-credential-012345678901234567890123456789"
 	const edge02Bearer = "edge-02-runtime-credential-0123456789012345678901"
 	now := time.Date(2026, time.August, 31, 12, 0, 0, 0, time.UTC)
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test",
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test",
 		NodeCredentials: testNodeBearers{edge01Bearer: "edge_01", edge02Bearer: "edge_02"},
 		Credential:      []byte(shared), Now: func() time.Time { return now },
 		// The identity proof is trusted here so only the credential binding decides.

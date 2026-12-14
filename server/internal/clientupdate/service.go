@@ -50,9 +50,6 @@ type Input struct {
 	EnforceAt        *time.Time `json:"enforce_at"`
 }
 
-// Components are the binaries an update floor covers: pb and the node components.
-var Components = []string{"pb", "pbh", "edge", "relay"}
-
 type Service struct {
 	component  string
 	db         *db.DB

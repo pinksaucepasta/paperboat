@@ -9,8 +9,6 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 )
 
 // TestGatewayRoutesAttachedPreviewToCarrierTransport proves the complete live
@@ -53,7 +51,7 @@ func TestGatewayRoutesAttachedPreviewToCarrierTransport(t *testing.T) {
 			serveDone <- errors.New("unexpected preview carrier stream metadata")
 			return
 		}
-		serveDone <- datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		serveDone <- serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			originSaw = request.Header.Clone()
 			if request.Host != "app.preview.example.test" || request.URL.Path != "/" {
 				writer.WriteHeader(http.StatusBadRequest)
@@ -135,7 +133,7 @@ func TestGatewayCarriesGRPCTEHeaderAndTrailersOverHTTP2(t *testing.T) {
 			serveDone <- acceptErr
 			return
 		}
-		serveDone <- datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		serveDone <- serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			if request.Header.Get("Te") != "trailers" || request.Header.Get("Content-Type") != "application/grpc" {
 				writer.WriteHeader(http.StatusBadRequest) // what a strict gRPC server answers without TE: trailers
 				return

@@ -171,8 +171,7 @@ const RelayInventorySchemaV1 = "paperboat.relay-inventory/v1"
 // outlast the worker query: a slow but alive worker would otherwise be counted as zero and the update would end its
 // sessions.
 const (
-	WorkerOpenSSHTimeout   = 5 * time.Second
-	OpenConnectionsTimeout = WorkerOpenSSHTimeout + 3*time.Second
+	WorkerOpenSSHTimeout = 5 * time.Second
 )
 
 // OpenConnectionsSchemaV1 versions the answer to GET /v1/connections.
@@ -219,10 +218,6 @@ func (v RelayInventory) Validate() error {
 
 func validNativeProbePath(path string) bool {
 	return oneOf(path, "direct", "peer_relay", "regional_relay", "unknown")
-}
-
-type PeerPreviewPayload struct {
-	Port uint16 `json:"port"`
 }
 
 func NewPeerStreamRequest(machineID, environmentID string, machineGeneration uint64, consumer, operationID, credential string, deadline time.Time, maximumBytes uint64, payload json.RawMessage) (PeerStreamRequest, error) {

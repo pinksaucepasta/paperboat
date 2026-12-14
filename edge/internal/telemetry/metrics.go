@@ -5,16 +5,11 @@ import (
 )
 
 const (
-	MetricAccessDecisions   = sharedmetrics.AccessDecisions
-	MetricCertificateOps    = sharedmetrics.CertificateOps
-	MetricHealthDimension   = sharedmetrics.HealthDimension
-	MetricHealthTransitions = sharedmetrics.HealthTransitions
-	MetricOriginConnections = sharedmetrics.OriginConnections
-	MetricEdgeRequests      = sharedmetrics.EdgeRequests
-	MetricRouteRequests     = sharedmetrics.RouteRequests
-	MetricUpdateOperations  = sharedmetrics.UpdateOperations
-	MetricOperationLatency  = sharedmetrics.OperationLatency
-
+	MetricHealthDimension           = sharedmetrics.HealthDimension
+	MetricHealthTransitions         = sharedmetrics.HealthTransitions
+	MetricOriginConnections         = sharedmetrics.OriginConnections
+	MetricEdgeRequests              = sharedmetrics.EdgeRequests
+	MetricRouteRequests             = sharedmetrics.RouteRequests
 	MetricConnectorSessions         = "paperboat_edge_connector_sessions"
 	MetricConnectorConnections      = "paperboat_edge_connector_connections_total"
 	MetricConnectorReconnects       = "paperboat_edge_connector_reconnects_total"

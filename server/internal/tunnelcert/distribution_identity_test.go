@@ -154,7 +154,7 @@ func TestDistributionHubUsesSignedNodeIdentityNotHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"}, Credential: []byte("distribution-credential-012345678901234567890123456789"), Now: func() time.Time { return now }, Identity: resolver})
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"}, Credential: []byte("distribution-credential-012345678901234567890123456789"), Now: func() time.Time { return now }, Identity: resolver})
 	if err != nil {
 		t.Fatal(err)
 	}

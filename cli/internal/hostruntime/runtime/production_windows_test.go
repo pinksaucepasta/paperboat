@@ -14,15 +14,3 @@ func TestWindowsProductionHostRejectsIncompleteConfiguration(t *testing.T) {
 		t.Fatalf("error = %v, want production configuration rejection", err)
 	}
 }
-
-func TestWindowsWorkspaceRejectsRelativePath(t *testing.T) {
-	_, err := windowsWorkspace(func(key string) string {
-		if key == "PAPERBOAT_WORKSPACE_ROOT" {
-			return "relative"
-		}
-		return ""
-	})
-	if err == nil {
-		t.Fatal("relative Windows workspace was accepted")
-	}
-}

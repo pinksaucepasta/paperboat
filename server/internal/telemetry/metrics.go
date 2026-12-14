@@ -5,16 +5,9 @@ import (
 )
 
 const (
-	MetricAccessDecisions   = sharedmetrics.AccessDecisions
 	MetricCertificateOps    = sharedmetrics.CertificateOps
 	MetricHealthDimension   = sharedmetrics.HealthDimension
 	MetricHealthTransitions = sharedmetrics.HealthTransitions
-	MetricOriginConnections = sharedmetrics.OriginConnections
-	MetricEdgeRequests      = sharedmetrics.EdgeRequests
-	MetricRouteRequests     = sharedmetrics.RouteRequests
-	MetricUpdateOperations  = sharedmetrics.UpdateOperations
-	MetricOperationLatency  = sharedmetrics.OperationLatency
-
 	// Server-owned diagnostics names. Labels below are finite enums only;
 	// account, tunnel, route, hostname, URL, request, and credential values are
 	// deliberately not representable in this registry.

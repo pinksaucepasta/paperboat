@@ -65,7 +65,7 @@ func TestMappedSnapshotExclusionsApplyPhysicalAndLogicalPaths(t *testing.T) {
 	repository := resolvedTempDir(t)
 	writeTestFile(t, filepath.Join(home, ".env"), "never")
 	writeTestFile(t, filepath.Join(repository, "innocent"), "never")
-	manifest, err := ParseManifest([]byte("innocent\n"), nil, DefaultManifestLimits())
+	manifest, err := ParseManifest([]byte("innocent\n"), nil, testManifestLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestMappingRuntimeStateExclusionCannotBeRenamedAway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := ParseManifest([]byte("innocent\n"), nil, DefaultManifestLimits())
+	manifest, err := ParseManifest([]byte("innocent\n"), nil, testManifestLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +363,7 @@ func TestMappedSnapshotBoundsZeroByteEntriesAndHonorsCancellation(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := ParseManifest([]byte("configs/\n"), nil, DefaultManifestLimits())
+	manifest, err := ParseManifest([]byte("configs/\n"), nil, testManifestLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +392,7 @@ func TestMappedSnapshotSkipsFilesOverTheBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := ParseManifest([]byte("configs/\n"), nil, DefaultManifestLimits())
+	manifest, err := ParseManifest([]byte("configs/\n"), nil, testManifestLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +440,7 @@ func TestMappedWatchScopeExcludesRuntimeAndUserExcludedDirectories(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := ParseManifest([]byte("configs/\n"), nil, DefaultManifestLimits())
+	manifest, err := ParseManifest([]byte("configs/\n"), nil, testManifestLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +493,7 @@ func TestMappedSecretExclusionCannotBeBypassedByCaseAlias(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := ParseManifest([]byte("settings\n"), nil, DefaultManifestLimits())
+	manifest, err := ParseManifest([]byte("settings\n"), nil, testManifestLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -527,7 +527,7 @@ func TestMappedSnapshotSkipsFilesItCannotCarryInsteadOfFailing(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "same.txt"), "lower")
 	entries, _ := os.ReadDir(dir)
 	caseSensitive := len(entries) == 5 // a case-insensitive volume holds one of Same.txt and same.txt
-	manifest, err := ParseManifest([]byte("app/\n"), nil, DefaultManifestLimits())
+	manifest, err := ParseManifest([]byte("app/\n"), nil, testManifestLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -626,7 +626,7 @@ func TestTreeCaseCollisionsNamesBothSpellingsInTheMappedRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := ParseManifest([]byte("app/\n"), nil, DefaultManifestLimits())
+	manifest, err := ParseManifest([]byte("app/\n"), nil, testManifestLimits())
 	if err != nil {
 		t.Fatal(err)
 	}

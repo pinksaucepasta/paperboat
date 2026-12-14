@@ -11,13 +11,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // An unelevated pb install or pb pair asks for administrator rights only through adminclient's escalation, which
 // refuses at once where no approval prompt can appear (TestInstallWithoutAnApprovalPromptRefusesWithTheAuthoredMessage
 // in adminclient), and installs nothing itself.
 func TestWindowsInstallAndPairEscalateThroughAdminclient(t *testing.T) {
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	elevated, requireAdmin, readInstall, installService := windowsProcessElevated, windowsRequireAdmin, windowsReadInstall, windowsInstallService
 	t.Cleanup(func() {
 		windowsProcessElevated, windowsRequireAdmin, windowsReadInstall, windowsInstallService = elevated, requireAdmin, readInstall, installService

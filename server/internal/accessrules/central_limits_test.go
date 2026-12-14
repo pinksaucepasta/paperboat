@@ -2,17 +2,25 @@ package accessrules
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 func TestEntriesFollowCentralLimit(t *testing.T) {
-	limits.SetForTest(t, limits.Team, func(l *limits.Limits) { l.IPRuleEntries = 2 })
-	if _, err := Normalize(Rules{Allow: []string{"10.0.0.1", "10.0.0.2"}}); err != nil {
-		t.Fatalf("2 entries with a limit of 2: %v", err)
+	limit := limits.Teams().IPRuleEntries
+	entries := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("10.0.%d.%d", i/256, i%256)
+		}
+		return out
 	}
-	if _, err := Normalize(Rules{Deny: []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("3 entries with a limit of 2: %v, want ErrInvalid", err)
+	if _, err := Normalize(Rules{Allow: entries(limit)}); err != nil {
+		t.Fatalf("%d entries with a limit of %d: %v", limit, limit, err)
+	}
+	if _, err := Normalize(Rules{Deny: entries(limit + 1)}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("%d entries with a limit of %d: %v, want ErrInvalid", limit+1, limit, err)
 	}
 }

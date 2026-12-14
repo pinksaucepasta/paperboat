@@ -114,7 +114,7 @@ func TestLocalPeerNativeTransportRecoveryPreservesRetryabilityWithoutInputReplay
 					return nil, test.failure
 				}
 				client, server := net.Pipe()
-				go func() { _ = ServeLocalPeerConn(ctx, server, recovered) }()
+				go func() { _ = ServeLocalPeerTerminalConn(ctx, server, recovered, nil) }()
 				return client, nil
 			})
 			server, err := localapi.NewServer(localapi.ServerConfig{SocketPath: socket, OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(), Source: localPeerTunnelSnapshotSource{}, PeerStreams: broker})

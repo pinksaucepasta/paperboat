@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"io"
 	"log"
 	"log/slog"
@@ -18,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/edge/internal/admission"
@@ -160,17 +161,6 @@ func New(config Config, next http.Handler) (*Policy, error) {
 		return nil, err
 	}
 	return &Policy{config: config, next: next, clientStrategy: strategy, routeHolds: newHoldSet(routeHoldMax, routeHoldPerName, 0), previewWaits: newHoldSet(previewWaitMax, previewWaitPerName, 0), addresses: addrlimit.New(addressRequestRate, addressUpgradeRate, addrlimit.Streams)}, nil
-}
-
-// NewGateway builds the live public-preview gate. The target is the private
-// public virtual host; this handler never contacts the control plane or carries policy
-// data outside the edge process.
-func NewGateway(config Config, privateUpstream string) (*Policy, error) {
-	return NewGatewayWithTransport(config, privateUpstream, nil)
-}
-
-func NewGatewayWithTransport(config Config, privateUpstream string, previewTransport http.RoundTripper) (*Policy, error) {
-	return NewGatewayWithTransports(config, privateUpstream, previewTransport, nil)
 }
 
 // NewGatewayWithTransports installs the route-kind-specific forwarding

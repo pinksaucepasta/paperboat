@@ -1,6 +1,7 @@
 package windowsopenssh
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"os"
@@ -56,7 +57,7 @@ func caLine(ca ssh.Signer) string {
 
 func reconcileOrFail(t *testing.T, root string, keys []string, revoked []string) {
 	t.Helper()
-	if _, err := ReconcileAuthorizedKeys(root, keys, "pb:machine_1", revoked); err != nil {
+	if _, err := ReconcileAuthorizedKeysContext(context.Background(), root, keys, "pb:machine_1", revoked); err != nil {
 		var failure *atomicfile.Error
 		if errors.As(err, &failure) {
 			t.Fatalf("%v at %s of %s: %v", err, failure.Stage, failure.Path, failure.Err)
@@ -104,7 +105,7 @@ func TestRevocationCoversTheRetiringCAWhileItIsTrusted(t *testing.T) {
 		}
 		return original(path, data, options)
 	}
-	_, err := ReconcileAuthorizedKeys(root, []string{caLine(next)}, "pb:machine_1", []string{revoked})
+	_, err := ReconcileAuthorizedKeysContext(context.Background(), root, []string{caLine(next)}, "pb:machine_1", []string{revoked})
 	writeManagedFile = original
 	if !errors.Is(err, failure) {
 		t.Fatalf("reconcile with a failing key file write: %v", err)

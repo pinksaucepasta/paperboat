@@ -6,12 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
-	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
-	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"net"
 	"net/url"
 	"os"
@@ -19,6 +13,13 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 type commandPrivateError struct{ calls *int }
@@ -45,7 +46,7 @@ func TestCommandMixedFailuresNeverHideIndependentOperationalCause(t *testing.T) 
 	}
 	for _, err := range cases {
 		classified := classifyCommandFailure(err)
-		if classified.kind != commandUnexpected || !unexpectedCLIError(err) || nativeExitFailure(err) {
+		if classified.kind != commandUnexpected || classifyCommandFailure(err).kind != commandUnexpected || classifyCommandFailure(err).kind == commandNativeExit {
 			t.Fatalf("mixed failure suppressed: kind=%d", classified.kind)
 		}
 		value := classifyCLIJSONError(err)

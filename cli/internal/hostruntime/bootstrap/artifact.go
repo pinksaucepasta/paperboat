@@ -24,8 +24,6 @@ import (
 	"github.com/theupdateframework/go-tuf/v2/metadata/updater"
 )
 
-const ReleaseIndexTargetSchemaV1 = "paperboat.tuf-release-index/v1"
-
 const (
 	ArtifactTargetSchemaV1 = "paperboat.tuf-target/v1"
 	ArtifactKindPB         = "pb"
@@ -219,80 +217,6 @@ func supportedReleasePlatform(platform, architecture string) bool {
 	return platform == "linux" && (architecture == "amd64" || architecture == "arm64") ||
 		platform == "darwin" && architecture == "arm64" ||
 		platform == "windows" && (architecture == "amd64" || architecture == "arm64")
-}
-
-func VerifyArtifactTarget(target ArtifactTarget) error {
-	return verifyArtifactTarget(target, runtime.GOOS, runtime.GOARCH)
-}
-
-func verifyArtifactTarget(target ArtifactTarget, platform, architecture string) error {
-	parsed, err := url.Parse(target.RepositoryURL)
-	wantPath := releaseindex.AssetName(target.Platform, target.Architecture)
-	if !supportedReleasePlatform(platform, architecture) || err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Hostname() == "" || parsed.RawQuery != "" || parsed.Fragment != "" ||
-		target.Schema != ArtifactTargetSchemaV1 || target.Kind != ArtifactKindPB || target.Version == "" || target.Platform != platform ||
-		target.Architecture != architecture || target.TargetPath != wantPath || strings.Contains(target.TargetPath, "/") {
-		return ErrArtifactTarget
-	}
-	return nil
-}
-
-func FetchVerifiedArtifact(ctx context.Context, target ArtifactTarget, stateDirectory string, httpClient *http.Client) (string, error) {
-	return fetchVerifiedArtifact(ctx, target, stateDirectory, httpClient, tufroot.TrustedRoot, runtime.GOOS, runtime.GOARCH)
-}
-
-func fetchVerifiedArtifact(ctx context.Context, target ArtifactTarget, stateDirectory string, httpClient *http.Client, root []byte, platform, architecture string) (string, error) {
-	if err := verifyArtifactTarget(target, platform, architecture); err != nil {
-		return "", err
-	}
-	if !filepath.IsAbs(stateDirectory) || filepath.Clean(stateDirectory) != stateDirectory {
-		return "", ErrArtifactTarget
-	}
-	if err := secureDirectory(stateDirectory); err != nil {
-		return "", err
-	}
-	unlock, err := lockArtifactState(ctx, stateDirectory)
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
-	client, err := newArtifactVerifier(ctx, target.RepositoryURL, stateDirectory, root, httpClient, nil)
-	if err != nil {
-		return "", err
-	}
-	if err := refreshArtifactVerifier(client, stateDirectory); err != nil {
-		return "", err
-	}
-	info, err := client.GetTargetInfo(target.TargetPath)
-	if err != nil || info == nil {
-		return "", ErrArtifactMismatch
-	}
-	if info.Length < 1 || info.Length > 512<<20 || info.Custom == nil {
-		return "", ErrArtifactMismatch
-	}
-	custom, ok := decodeTUFAssetCustom(*info.Custom)
-	if !ok || custom.ReleaseIndex.Validate(time.Now().UTC()) != nil || custom.ReleaseIndex.Version != target.Version || custom.ReleaseIndex.Platform != target.Platform || custom.ReleaseIndex.Architecture != target.Architecture {
-		return "", ErrArtifactMismatch
-	}
-	signedTarget, ok := custom.ReleaseIndex.Component("pb")
-	if !ok || signedTarget.TargetPath != target.TargetPath {
-		return "", ErrArtifactMismatch
-	}
-	digest, hasDigest := info.Hashes["sha256"]
-	if !validTUFAssetCustom(custom, custom.ReleaseIndex, signedTarget, info.Length, digest, hasDigest) {
-		return "", ErrArtifactMismatch
-	}
-	unlock()
-	path, err := downloadVerifiedGitHubAsset(ctx, secureArtifactHTTPClient(httpClient, parsedOrigin(target.RepositoryURL)), custom.URL, filepath.Join(stateDirectory, "targets"), signedTarget.AssetName, info.Length, digest)
-	if err != nil {
-		return "", err
-	}
-	if err := os.Chmod(path, 0o700); err != nil {
-		return "", err
-	}
-	if err := secureArtifactFile(path); err != nil {
-		return "", err
-	}
-	return path, nil
 }
 
 func downloadVerifiedGitHubAsset(ctx context.Context, base *http.Client, rawURL, directory, name string, expectedLength int64, expectedDigest []byte) (string, error) {

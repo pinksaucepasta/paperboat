@@ -38,13 +38,6 @@ type Process struct {
 	closed  bool
 }
 
-func NewProcess(spec ProcessSpec) (*Process, error) {
-	if strings.TrimSpace(spec.Name) == "" || spec.Path == "" || spec.MaxOutputBytes < 0 || spec.RestartLimit < 0 || spec.RestartBackoff < 0 || spec.RestartMaxWait < 0 {
-		return nil, ErrProcessInvalid
-	}
-	return &Process{spec: spec}, nil
-}
-
 func (p *Process) Start(ctx context.Context) error {
 	if ctx == nil {
 		return ErrProcessInvalid
@@ -109,28 +102,6 @@ func (p *Process) Done() <-chan struct{} {
 	return p.done
 }
 
-func (p *Process) Err() error { return p.waitError() }
-
-func (p *Process) waitError() error {
-	p.errMu.Lock()
-	defer p.errMu.Unlock()
-	return p.waitErr
-}
-
-func (p *Process) Running() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if !p.started || p.done == nil || p.closed {
-		return false
-	}
-	select {
-	case <-p.done:
-		return false
-	default:
-		return true
-	}
-}
-
 func (p *Process) Shutdown(ctx context.Context) error {
 	p.mu.Lock()
 	if !p.started || p.closed {
@@ -160,14 +131,6 @@ func (p *Process) Shutdown(ctx context.Context) error {
 		}
 		return ctx.Err()
 	}
-}
-
-func normalizeWaitError(err error) error {
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return nil
-	}
-	return err
 }
 
 type boundedWriter struct {
@@ -205,3 +168,26 @@ func closedErrorChannel(err error) <-chan error {
 }
 
 var _ io.Writer = (*boundedWriter)(nil)
+
+func NewProcess(spec ProcessSpec) (*Process, error) {
+	if strings.TrimSpace(spec.Name) == "" || spec.Path == "" || spec.MaxOutputBytes < 0 || spec.RestartLimit < 0 || spec.RestartBackoff < 0 || spec.RestartMaxWait < 0 {
+		return nil, ErrProcessInvalid
+	}
+	return &Process{spec: spec}, nil
+}
+
+func (p *Process) waitError() error {
+	p.errMu.Lock()
+	defer p.errMu.Unlock()
+	return p.waitErr
+}
+
+func normalizeWaitError(err error) error {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return nil
+	}
+	return err
+}
+
+func (p *Process) Err() error { return p.waitError() }

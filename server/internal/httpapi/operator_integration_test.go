@@ -321,7 +321,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if r := request("POST", "/v1/operator/mfa/enroll/confirm", `{"code":"000000"}`, true); r.Code != 401 || !strings.Contains(r.Body.String(), "invalid_code") {
 		t.Fatalf("a wrong enrolment code: %d %s", r.Code, r.Body.String())
 	}
-	code, err := operatorauth.TOTPCode(enrolment.Data.Secret, time.Now())
+	code, err := totpCodeForTest(enrolment.Data.Secret, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,7 +481,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if r := request("GET", path, "", false); r.Code != 403 {
 		t.Fatalf("a password-only login read admin data: %d", r.Code)
 	}
-	next, err := operatorauth.TOTPCode(enrolment.Data.Secret, time.Now().Add(30*time.Second))
+	next, err := totpCodeForTest(enrolment.Data.Secret, time.Now().Add(30*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}

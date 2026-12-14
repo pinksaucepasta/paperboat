@@ -83,7 +83,7 @@ func TestCISigningPublishesCompleteSupportedRelease(t *testing.T) {
 		}
 		evidencePaths[architecture] = evidencePath
 	}
-	if err := publish(repository, version, artifacts, evidencePaths, 1, "routine", false); err != nil {
+	if err := publishWithPolicy(repository, version, artifacts, evidencePaths, 1, "routine", false, false, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := verifyPublished(repository); err != nil {
@@ -297,7 +297,7 @@ func newPublishedTestRepository(t *testing.T, version string) string {
 		}
 		evidencePaths[architecture] = evidencePath
 	}
-	if err := publish(repository, version, artifacts, evidencePaths, 1, "routine", false); err != nil {
+	if err := publishWithPolicy(repository, version, artifacts, evidencePaths, 1, "routine", false, false, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	return repository
@@ -358,7 +358,7 @@ func TestVerifyPublishedRejectsTamperedSignedDeploymentPolicy(t *testing.T) {
 		}
 		evidencePaths[architecture] = path
 	}
-	if err := publish(repository, version, artifacts, evidencePaths, 3, "routine", false); err != nil {
+	if err := publishWithPolicy(repository, version, artifacts, evidencePaths, 3, "routine", false, false, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	targetsPath := filepath.Join(repository, "metadata", "targets.json")
@@ -589,7 +589,7 @@ func TestPublishedReleaseIndexMatchesRuntimeContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := releaseindex.Decode(bytes.NewReader(body), time.Now().UTC())
+	decoded, err := releaseindex.DecodePublished(bytes.NewReader(body), time.Now().UTC())
 	if err != nil || decoded.Version != "2026.08.18.8" || len(decoded.Targets) != 1 || decoded.Targets[0].Component != "pb" {
 		t.Fatalf("decoded=%+v err=%v", decoded, err)
 	}
@@ -656,7 +656,7 @@ func TestQualifiedSubsetPublicationRetainsOtherPlatformTargets(t *testing.T) {
 	}
 	first := "2026.09.29.1"
 	dir, evidence := makeAssets(first, supportedReleaseTargets())
-	if err := publish(repository, first, dir, evidence, 1, "routine", false); err != nil {
+	if err := publishWithPolicy(repository, first, dir, evidence, 1, "routine", false, false, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	_, before, _, _, err := loadSet(repository)
@@ -673,14 +673,14 @@ func TestQualifiedSubsetPublicationRetainsOtherPlatformTargets(t *testing.T) {
 	selected := []releaseTargetPlatform{{"darwin", "arm64"}, {"linux", "amd64"}, {"windows", "amd64"}}
 	next := "2026.09.30.1"
 	dir, evidence = makeAssets(next, selected)
-	if err = publish(repository, next, dir, nil, 2, "routine", false); err == nil {
+	if err = publishWithPolicy(repository, next, dir, nil, 2, "routine", false, false, "", ""); err == nil {
 		t.Fatal("selected Windows target published without native evidence")
 	}
 	_, unchanged, _, _, err := loadSet(repository)
 	if err != nil || unchanged.Signed.Version != before.Signed.Version {
 		t.Fatal("failed qualification changed signed repository")
 	}
-	if err = publish(repository, next, dir, evidence, 2, "routine", false); err != nil {
+	if err = publishWithPolicy(repository, next, dir, evidence, 2, "routine", false, false, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err = verifyPublished(repository); err != nil {
@@ -720,7 +720,7 @@ func TestQualifiedSubsetPublicationRetainsOtherPlatformTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	latestDir, latestEvidence := makeAssets("2026.10.01.1", selected)
-	if err = publish(repository, "2026.10.01.1", latestDir, latestEvidence, 4, "routine", false); err == nil {
+	if err = publishWithPolicy(repository, "2026.10.01.1", latestDir, latestEvidence, 4, "routine", false, false, "", ""); err == nil {
 		t.Fatal("tampered retained target was re-signed")
 	}
 }

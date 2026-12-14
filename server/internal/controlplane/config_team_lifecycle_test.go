@@ -265,11 +265,11 @@ func TestTeamConfigPublicationAuditUsesAuthoritativeAdoptionAndCommitsAtomically
 	if err := record("publish-status-01"); err != nil {
 		t.Fatal(err)
 	}
-	teamStatus, err := statuses.Account(workspace.WithContext(ctx, workspace.Scope{ID: teamID, TeamID: teamID}), member)
+	teamStatus, err := statuses.account(workspace.WithContext(ctx, workspace.Scope{ID: teamID, TeamID: teamID}), member, nil)
 	if err != nil || len(teamStatus.Environments) != 1 || teamStatus.Environments[0].AdoptedTeamID != teamID {
 		t.Fatalf("selected team config status = %+v, error = %v", teamStatus.Environments, err)
 	}
-	personalStatus, err := statuses.Account(workspace.WithContext(ctx, workspace.Scope{ID: "personal"}), member)
+	personalStatus, err := statuses.account(workspace.WithContext(ctx, workspace.Scope{ID: "personal"}), member, nil)
 	if err != nil || len(personalStatus.Environments) != 0 {
 		t.Fatalf("Personal config status included team adoption: %+v, error = %v", personalStatus.Environments, err)
 	}

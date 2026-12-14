@@ -143,7 +143,7 @@ func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, 
 		defer tick.Stop()
 		var last controlplane.ConfigAccountEnvironment
 		for {
-			account, err := statuses.Account(deadline, member)
+			account, err := statuses.AccountInventory(deadline, member, controlplane.ConfigStatusInventoryOptions{Limit: 200, MachineID: machine})
 			if err != nil {
 				if deadline.Err() != nil {
 					t.Fatalf("config %s not observed: state=%s mode=%s reviewed=%d applied=%t published=%t", label, last.State, last.Mode, len(last.Review), last.LastAppliedRevision != "", last.LastPublishedRevision != "")

@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	yamux "github.com/libp2p/go-yamux/v5"
-	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"log/slog"
 	"net"
@@ -14,6 +11,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	yamux "github.com/libp2p/go-yamux/v5"
+	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
@@ -30,8 +31,6 @@ type PrivateAccessTarget interface {
 type privateAccessTargetWithLifetime interface {
 	OpenPrivateAccessTargetWithLifetime(context.Context, context.Context, connectorprotocol.PrivateAccessRequest) (io.ReadWriteCloser, error)
 }
-
-type PrivateAccessTargetFunc func(context.Context, connectorprotocol.PrivateAccessRequest) (io.ReadWriteCloser, error)
 
 func (f PrivateAccessTargetFunc) OpenPrivateAccessTarget(ctx context.Context, request connectorprotocol.PrivateAccessRequest) (io.ReadWriteCloser, error) {
 	if f == nil {
@@ -460,3 +459,5 @@ func (b *PrivateAccessStreamBridge) observe(ctx context.Context, phase string, e
 	slog.Warn("private_access_stream_failed", "phase", phase, "error", err.Error())
 	b.onFailure(ctx, phase, err)
 }
+
+type PrivateAccessTargetFunc func(context.Context, connectorprotocol.PrivateAccessRequest) (io.ReadWriteCloser, error)

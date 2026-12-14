@@ -11,7 +11,7 @@ import (
 )
 
 func TestClientCapsRefreshCachesServerValuesAndFallsBack(t *testing.T) {
-	t.Cleanup(clientcaps.Reset)
+	t.Cleanup(func() { clientcaps.Set(clientcaps.Default()) })
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != clientcaps.Path {
 			http.NotFound(w, r)

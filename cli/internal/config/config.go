@@ -165,16 +165,15 @@ type ConnectConfig struct {
 }
 
 const (
-	DefaultReadyTimeoutSeconds             = 180
-	DefaultPollIntervalSeconds             = 3
-	DefaultDialRetries                     = 6
-	DefaultDialRetrySeconds                = 2
-	DefaultTelemetryMaxBytes               = 5 * 1024 * 1024
-	DefaultTerminalOutputQueueChunks       = 2
-	DefaultTerminalOutputBatchMilliseconds = 0
-	DefaultTerminalOutputBufferBytes       = 128 * 1024
-	DefaultInputPartialFlushMilliseconds   = 1
-	PeerConnectTimeoutMilliseconds         = 20000
+	DefaultReadyTimeoutSeconds           = 180
+	DefaultPollIntervalSeconds           = 3
+	DefaultDialRetries                   = 6
+	DefaultDialRetrySeconds              = 2
+	DefaultTelemetryMaxBytes             = 5 * 1024 * 1024
+	DefaultTerminalOutputQueueChunks     = 2
+	DefaultTerminalOutputBufferBytes     = 128 * 1024
+	DefaultInputPartialFlushMilliseconds = 1
+	PeerConnectTimeoutMilliseconds       = 20000
 	// PeerReachWindowMinutes is how long pb doctor accepts a peer's last successful connection as proof that peers are reachable.
 	PeerReachWindowMinutes        = 10
 	DefaultStatusBarMode          = "auto"

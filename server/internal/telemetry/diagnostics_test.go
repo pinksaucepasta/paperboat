@@ -120,8 +120,8 @@ func TestDiagnosticsRejectsUnsafeIdentityAndOversizedConfiguration(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewDiagnostics(DiagnosticsConfig{Health: healthTracker, MaximumBytes: 17 << 20}); safe.ErrorCodeOf(err) != safe.ErrorInvalidCapacity {
-		t.Fatalf("oversized config error=%v code=%v", err, safe.ErrorCodeOf(err))
+	if _, err := NewDiagnostics(DiagnosticsConfig{Health: healthTracker, MaximumBytes: 17 << 20}); errorCodeOf(err) != safe.ErrorInvalidCapacity {
+		t.Fatalf("oversized config error=%v code=%v", err, errorCodeOf(err))
 	}
 	diagnostics, err := NewDiagnostics(DiagnosticsConfig{Health: healthTracker, Now: func() time.Time { return at }})
 	if err != nil {
@@ -129,8 +129,8 @@ func TestDiagnosticsRejectsUnsafeIdentityAndOversizedConfiguration(t *testing.T)
 	}
 	snapshot := diagnostics.SnapshotWithIdentity("req_diag", "corr_diag")
 	snapshot.RequestID = "request/unsafe"
-	if _, err := snapshot.JSON(); safe.ErrorCodeOf(err) != safe.ErrorInvalidObservation {
-		t.Fatalf("unsafe identity error=%v code=%v", err, safe.ErrorCodeOf(err))
+	if _, err := snapshot.JSON(); errorCodeOf(err) != safe.ErrorInvalidObservation {
+		t.Fatalf("unsafe identity error=%v code=%v", err, errorCodeOf(err))
 	}
 	if _, err := diagnostics.JSONWithIdentity("req_diag", "corr_diag"); err != nil {
 		t.Fatal(err)

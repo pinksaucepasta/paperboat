@@ -22,7 +22,7 @@ import (
 // F21-52: a certificate action staged on one server instance is pulled and acknowledged by the edge on another,
 // and the staging instance sees the result. Before the shared store each instance kept its own pending map.
 func TestDistributionActionStagedOnOneInstanceIsPulledAndAckedOnAnother(t *testing.T) {
-	stagedOnOneInstanceAckedOnAnother(t, NewMemoryDistributionActionStore(), "epoch_multi_001")
+	stagedOnOneInstanceAckedOnAnother(t, newMemoryDistributionActionStore(), "epoch_multi_001")
 }
 
 func TestDistributionActionStagedOnOneInstanceIsPulledAndAckedOnAnotherOnPostgres(t *testing.T) {

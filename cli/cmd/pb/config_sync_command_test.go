@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 
 	"github.com/adrg/xdg"
 	git "github.com/go-git/go-git/v5"
@@ -239,7 +240,7 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 			}
 			writeAPIData(t, w, map[string]any{"id": "assignment", "version": version + 1, "consent_state": "pending"})
 		case "GET /v1/machines":
-			writeAPIData(t, w, api.UserMachinePage{Items: []api.UserMachine{{ID: "machine", Alias: "machine", Platform: "linux"}}, Pagination: api.Pagination{Limit: 200, Total: 1}})
+			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{{ID: "machine", Alias: "machine", Platform: "linux"}}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 		case "GET /v1/machines/machine/config-assignment/warning":
 			writeAPIData(t, w, map[string]any{"revision": "warning-exact", "repository_visibility": "ordinary plaintext", "history_retention": "Git history retains old values", "access_consequence": "collaborators can read content"})
 		case "POST /v1/machines/machine/config-assignment/consent":

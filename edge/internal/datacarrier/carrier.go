@@ -10,14 +10,12 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	yamux "github.com/libp2p/go-yamux/v5"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -266,22 +264,6 @@ func NewServer(ctx context.Context, link io.ReadWriteCloser, config Config) (*Se
 	session, err := newYamuxSession(link, config, false)
 	if err != nil {
 		_ = link.Close()
-		return nil, err
-	}
-	serverContext, cancel := context.WithCancel(ctx)
-	server := &Server{started: time.Now(), ctx: serverContext, cancel: cancel, session: session, config: config, permits: make(chan struct{}, config.MaximumStreams), openings: make(chan struct{}, config.QueueDepth), done: make(chan struct{}), dataAccess: make(chan acceptResult, config.QueueDepth), dataTerminal: make(chan acceptResult, config.QueueDepth), draining: make(chan struct{})}
-	go server.watch()
-	return server, nil
-}
-
-// NewServerWithSession constructs an edge server over a transport-native
-// session, such as a QUIC connection.
-func NewServerWithSession(ctx context.Context, session Session, config Config) (*Server, error) {
-	if ctx == nil || session == nil {
-		return nil, ErrInvalidConfig
-	}
-	config = config.withDefaults()
-	if err := config.Validate(); err != nil {
 		return nil, err
 	}
 	serverContext, cancel := context.WithCancel(ctx)
@@ -792,140 +774,6 @@ type Client struct {
 	requests  map[string]struct{}
 }
 
-func NewClient(ctx context.Context, link io.ReadWriteCloser, config Config) (*Client, error) {
-	if ctx == nil || link == nil {
-		return nil, ErrInvalidConfig
-	}
-	config = config.withDefaults()
-	if err := config.Validate(); err != nil {
-		return nil, err
-	}
-	session, err := newYamuxSession(link, config, true)
-	if err != nil {
-		_ = link.Close()
-		return nil, err
-	}
-	clientContext, cancel := context.WithCancel(ctx)
-	client := &Client{ctx: clientContext, cancel: cancel, session: session, config: config, permits: make(chan struct{}, config.MaximumStreams), openings: make(chan struct{}, config.QueueDepth), accepted: make(chan acceptResult, config.QueueDepth), done: make(chan struct{}), requests: make(map[string]struct{})}
-	go client.watch()
-	go client.acceptLoop()
-	return client, nil
-}
-
-// NewClientWithSession constructs a host-facing client over a
-// transport-native session, such as a QUIC connection.
-func NewClientWithSession(ctx context.Context, session Session, config Config) (*Client, error) {
-	if ctx == nil || session == nil {
-		return nil, ErrInvalidConfig
-	}
-	config = config.withDefaults()
-	if err := config.Validate(); err != nil {
-		return nil, err
-	}
-	clientContext, cancel := context.WithCancel(ctx)
-	client := &Client{ctx: clientContext, cancel: cancel, session: session, config: config, permits: make(chan struct{}, config.MaximumStreams), openings: make(chan struct{}, config.QueueDepth), accepted: make(chan acceptResult, config.QueueDepth), done: make(chan struct{}), requests: make(map[string]struct{})}
-	go client.watch()
-	go client.acceptLoop()
-	return client, nil
-}
-
-func (c *Client) watch() {
-	defer safego.Report()
-	select {
-	case <-c.ctx.Done():
-		c.shutdown(c.ctx.Err())
-	case <-c.session.CloseChan():
-		c.shutdown(ErrCarrierClosed)
-	}
-}
-
-func (c *Client) acceptLoop() {
-	defer safego.Report()
-	defer close(c.accepted)
-	for {
-		raw, err := c.session.AcceptStream(c.ctx)
-		if err != nil {
-			if !c.closed() {
-				c.shutdown(err)
-			}
-			return
-		}
-		select {
-		case c.permits <- struct{}{}:
-			c.active.Add(1)
-		default:
-			_ = raw.Close()
-			c.publish(acceptResult{err: ErrCarrierOverloaded})
-			continue
-		}
-		admissionContext, cancel := context.WithTimeout(c.ctx, c.config.StreamOpenLimit)
-		deadline := time.Now().Add(c.config.StreamOpenLimit)
-		if err := raw.SetReadDeadline(deadline); err != nil {
-			cancel()
-			_ = raw.Close()
-			c.releasePermit()
-			c.publish(acceptResult{err: carrierFailure{sentinel: ErrInvalidPreface, cause: err}})
-			continue
-		}
-		open, err := connectorprotocol.ReadStreamOpen(raw)
-		_ = raw.SetReadDeadline(time.Time{})
-		if err == nil && !c.config.Identity.matches(open) {
-			err = ErrIdentityMismatch
-		}
-		if err == nil {
-			err = c.config.Authorize.AuthorizeStream(admissionContext, c.config.Identity, open)
-			if err != nil {
-				err = carrierFailure{sentinel: ErrRouteDenied, cause: err}
-			}
-		}
-		cancel()
-		if err != nil {
-			_ = raw.Close()
-			c.releasePermit()
-			c.publish(acceptResult{err: err})
-			continue
-		}
-		key := open.SessionID + "\x00" + open.RequestID
-		if !c.reserveRequest(key) {
-			_ = raw.Close()
-			c.releasePermit()
-			c.publish(acceptResult{err: ErrRequestInUse})
-			continue
-		}
-		stream := wrapStream(raw, context.Background(), func() {
-			c.releaseRequest(key)
-			c.releasePermit()
-		}, open)
-		c.publish(acceptResult{stream: stream, open: open})
-	}
-}
-
-func (c *Client) publish(result acceptResult) {
-	select {
-	case c.accepted <- result:
-	case <-c.done:
-		if result.stream != nil {
-			_ = result.stream.Close()
-		}
-	}
-}
-
-func (c *Client) reserveRequest(key string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, exists := c.requests[key]; exists {
-		return false
-	}
-	c.requests[key] = struct{}{}
-	return true
-}
-
-func (c *Client) releaseRequest(key string) {
-	c.mu.Lock()
-	delete(c.requests, key)
-	c.mu.Unlock()
-}
-
 func (c *Client) AcceptStream(ctx context.Context) (*Stream, StreamOpen, error) {
 	if c == nil || ctx == nil {
 		return nil, StreamOpen{}, ErrInvalidConfig
@@ -946,95 +794,6 @@ func (c *Client) AcceptStream(ctx context.Context) (*Stream, StreamOpen, error) 
 	}
 }
 
-func (c *Client) OpenStream(ctx context.Context, open StreamOpen) (*Stream, error) {
-	if c == nil || ctx == nil {
-		return nil, ErrInvalidConfig
-	}
-	if err := open.Validate(); err != nil {
-		return nil, carrierFailure{sentinel: ErrInvalidPreface, cause: err}
-	}
-	if !c.config.Identity.matches(open) {
-		return nil, ErrIdentityMismatch
-	}
-	if err := c.config.Authorize.AuthorizeStream(ctx, c.config.Identity, open); err != nil {
-		return nil, carrierFailure{sentinel: ErrRouteDenied, cause: err}
-	}
-	raw, err := c.openRaw(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := writeStreamOpen(ctx, raw, open, c.config.StreamOpenLimit); err != nil {
-		_ = raw.Close()
-		c.releasePermit()
-		return nil, err
-	}
-	stream := wrapStream(raw, ctx, c.releasePermit, open)
-	return stream, nil
-}
-
-func (c *Client) openRaw(ctx context.Context) (StreamLink, error) {
-	if c.closed() {
-		return nil, ErrCarrierClosed
-	}
-	select {
-	case c.permits <- struct{}{}:
-		c.active.Add(1)
-	case <-c.done:
-		return nil, ErrCarrierClosed
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	default:
-		return nil, ErrStreamLimit
-	}
-	select {
-	case c.openings <- struct{}{}:
-	case <-c.done:
-		c.releasePermit()
-		return nil, ErrCarrierClosed
-	case <-ctx.Done():
-		c.releasePermit()
-		return nil, ctx.Err()
-	}
-	result := make(chan openResult, 1)
-	go func() {
-		raw, err := c.session.OpenStream(ctx)
-		result <- openResult{stream: raw, err: err}
-	}()
-	opened, err := awaitOpen(ctx, c.done, result)
-	if err != nil {
-		go c.finishCanceledOpen(result)
-		return nil, err
-	}
-	<-c.openings
-	if opened.err != nil {
-		c.releasePermit()
-		if c.closed() {
-			return nil, ErrCarrierClosed
-		}
-		return nil, opened.err
-	}
-	if err := ctx.Err(); err != nil {
-		_ = opened.stream.Close()
-		c.releasePermit()
-		return nil, err
-	}
-	if c.closed() {
-		_ = opened.stream.Close()
-		c.releasePermit()
-		return nil, ErrCarrierClosed
-	}
-	return opened.stream, nil
-}
-
-func (c *Client) finishCanceledOpen(result <-chan openResult) {
-	opened := <-result
-	<-c.openings
-	if opened.stream != nil {
-		_ = opened.stream.Close()
-	}
-	c.releasePermit()
-}
-
 func (c *Client) Ping(ctx context.Context) error {
 	if c == nil || c.session == nil || ctx == nil {
 		return ErrInvalidConfig
@@ -1049,54 +808,12 @@ func (c *Client) Ping(ctx context.Context) error {
 	return err
 }
 
-func (c *Client) ActiveStreams() int {
-	if c == nil || c.closed() {
-		return 0
-	}
-	active := c.active.Load()
-	if active <= 0 {
-		return 0
-	}
-	return int(active)
-}
-
-func (c *Client) releasePermit() {
-	if !c.closed() {
-		c.active.Add(-1)
-	}
-	select {
-	case <-c.permits:
-	default:
-	}
-}
-
-func (c *Client) shutdown(err error) {
-	c.closeOnce.Do(func() {
-		c.closeErr = err
-		close(c.done)
-		c.cancel()
-		_ = c.session.Close()
-	})
-}
-
 func (c *Client) Close() error {
 	if c == nil {
 		return nil
 	}
 	c.shutdown(nil)
 	return c.closeErr
-}
-
-func (c *Client) closed() bool {
-	if c == nil || c.done == nil {
-		return true
-	}
-	select {
-	case <-c.done:
-		return true
-	default:
-		return false
-	}
 }
 
 func newYamuxSession(link io.ReadWriteCloser, config Config, client bool) (Session, error) {
@@ -1388,56 +1105,6 @@ func (s *Stream) SetWriteDeadline(deadline time.Time) error {
 	return s.raw.SetWriteDeadline(deadline)
 }
 
-// ServeHTTPStream runs HTTP/1.1 and cleartext HTTP/2 directly on one admitted
-// stream. net/http keeps body, SSE, WebSocket, gRPC, chunk, trailer, and
-// cancellation semantics on the stream without a global body-size buffer.
-func ServeHTTPStream(ctx context.Context, stream io.ReadWriteCloser, handler http.Handler, maxHeaderBytes int, readHeaderTimeout time.Duration) error {
-	if ctx == nil || stream == nil || handler == nil || maxHeaderBytes < 1024 || maxHeaderBytes > 16<<20 || readHeaderTimeout <= 0 || readHeaderTimeout > maxOperationTimeout {
-		return ErrInvalidConfig
-	}
-	connection := &streamConn{ReadWriteCloser: stream}
-	listener := newSingleConnListener(connection)
-	bridgeContext, cancel := context.WithCancel(ctx)
-	defer cancel()
-	protocols := new(http.Protocols)
-	protocols.SetHTTP1(true)
-	protocols.SetUnencryptedHTTP2(true)
-	handler = httpaccess.Wrap(httpaccess.Options{Server: "carrier_stream", HashHost: true}, handler)
-	server := &http.Server{Handler: handlerWithContext(bridgeContext, handler), MaxHeaderBytes: maxHeaderBytes, ReadHeaderTimeout: readHeaderTimeout, Protocols: protocols, ConnState: func(_ net.Conn, state http.ConnState) {
-		if state == http.StateClosed {
-			listener.Close()
-		}
-	}}
-	go func() {
-		<-bridgeContext.Done()
-		listener.Close()
-		_ = server.Close()
-	}()
-	err := server.Serve(listener)
-	if errors.Is(err, http.ErrServerClosed) || errors.Is(err, io.EOF) {
-		return nil
-	}
-	return err
-}
-
-func handlerWithContext(ctx context.Context, handler http.Handler) http.Handler {
-	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		requestContext, cancel := context.WithCancel(ctx)
-		requestDone := make(chan struct{})
-		go func() {
-			select {
-			case <-request.Context().Done():
-				cancel()
-			case <-requestContext.Done():
-			case <-requestDone:
-			}
-		}()
-		handler.ServeHTTP(writer, request.WithContext(requestContext))
-		close(requestDone)
-		cancel()
-	})
-}
-
 type streamConn struct{ io.ReadWriteCloser }
 
 func (c *streamConn) LocalAddr() net.Addr  { return carrierAddr("connector") }
@@ -1474,10 +1141,6 @@ type singleConnListener struct {
 	closeOnce sync.Once
 }
 
-func newSingleConnListener(conn net.Conn) *singleConnListener {
-	return &singleConnListener{conn: conn, closed: make(chan struct{})}
-}
-
 func (l *singleConnListener) Accept() (net.Conn, error) {
 	l.mu.Lock()
 	if !l.accepted {
@@ -1495,10 +1158,45 @@ func (l *singleConnListener) Close() error {
 	return l.conn.Close()
 }
 
-func (l *singleConnListener) Addr() net.Addr { return carrierAddr("single") }
-
 func closedChannel() <-chan struct{} {
 	channel := make(chan struct{})
 	close(channel)
 	return channel
+}
+
+// NewServerWithSession constructs an edge server over a transport-native
+// session, such as a QUIC connection.
+func NewServerWithSession(ctx context.Context, session Session, config Config) (*Server, error) {
+	if ctx == nil || session == nil {
+		return nil, ErrInvalidConfig
+	}
+	config = config.withDefaults()
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
+	serverContext, cancel := context.WithCancel(ctx)
+	server := &Server{started: time.Now(), ctx: serverContext, cancel: cancel, session: session, config: config, permits: make(chan struct{}, config.MaximumStreams), openings: make(chan struct{}, config.QueueDepth), done: make(chan struct{}), dataAccess: make(chan acceptResult, config.QueueDepth), dataTerminal: make(chan acceptResult, config.QueueDepth), draining: make(chan struct{})}
+	go server.watch()
+	return server, nil
+}
+
+func (c *Client) shutdown(err error) {
+	c.closeOnce.Do(func() {
+		c.closeErr = err
+		close(c.done)
+		c.cancel()
+		_ = c.session.Close()
+	})
+}
+
+func (c *Client) closed() bool {
+	if c == nil || c.done == nil {
+		return true
+	}
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
 }

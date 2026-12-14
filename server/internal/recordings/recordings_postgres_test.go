@@ -266,7 +266,7 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 		t.Fatalf("admin list = %+v, %v", list, err)
 	}
 	r := list.Recordings[0]
-	if r.State != recording.StateEnded || r.Bytes != 4096 || r.Segments != 2 || r.MachineName != "prod" || !slices.Equal(r.Accounts, sorted([]string{f.admin, f.member})) {
+	if r.State != "ended" || r.Bytes != 4096 || r.Segments != 2 || r.MachineName != "prod" || !slices.Equal(r.Accounts, sorted([]string{f.admin, f.member})) {
 		t.Fatalf("recording = %+v (another machine's stop must not apply)", r)
 	}
 	if l, err := f.s.List(f.ctx, f.bo, f.team, Filter{}); err != nil || l.Total != 0 {

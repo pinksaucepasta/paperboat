@@ -271,10 +271,6 @@ func doctorRows(report doctorpkg.Report) []doctorRow {
 	return rows
 }
 
-func writeDoctorReport(output io.Writer, report doctorpkg.Report) {
-	renderDoctorReport(output, report, doctorRenderOptions{})
-}
-
 func renderDoctorReport(output io.Writer, report doctorpkg.Report, options doctorRenderOptions) {
 	if report.StartedService {
 		fmt.Fprintln(output, "Started the Paperboat background service (it was not running).")

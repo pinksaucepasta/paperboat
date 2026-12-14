@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // The work socket and the local API state come from the one state layout, not from HOME or XDG variables.
@@ -16,7 +17,7 @@ func TestResolvePathsUsesTheStateLayout(t *testing.T) {
 		t.Skip("checks a login user's resolution")
 	}
 	dir := localAPITestDir(t)
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(dir, "state"), filepath.Join(dir, "run")))
+	t.Setenv(localtestroot.EnvName, dir)
 	t.Setenv("HOME", filepath.Join(dir, "home"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "xdg"))
 	paths, err := ResolvePaths(func(string) string { return "" }, "/ignored", os.Geteuid())

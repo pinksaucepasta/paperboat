@@ -64,7 +64,7 @@ func TestAnotherAccountGetsNothingFromTheInstallation(t *testing.T) {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(SetBaseForTest(filepath.Join(dir, "state"), filepath.Join(dir, "run")))
+	t.Cleanup(setBaseForTest(filepath.Join(dir, "state"), filepath.Join(dir, "run")))
 	record := Install{LoginUser: "someone", UID: 4242, GID: 4243}
 	if err := Ensure(record); err != nil {
 		t.Fatal(err)

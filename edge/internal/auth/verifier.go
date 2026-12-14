@@ -247,8 +247,6 @@ func invalid() error {
 	return edgeerrors.New(edgeerrors.CodeCredentialInvalid, "credential is invalid", "request a fresh admission")
 }
 
-type StaticKeys map[string]ed25519.PublicKey
-
 func (keys StaticKeys) Key(_ context.Context, keyID string) (ed25519.PublicKey, error) {
 	key, ok := keys[keyID]
 	if !ok {
@@ -256,3 +254,5 @@ func (keys StaticKeys) Key(_ context.Context, keyID string) (ed25519.PublicKey, 
 	}
 	return append(ed25519.PublicKey(nil), key...), nil
 }
+
+type StaticKeys map[string]ed25519.PublicKey

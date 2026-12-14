@@ -38,7 +38,7 @@ func TestAcceptedFeatureAdmissionHoldsNativeMaintenanceUntilReleased(t *testing.
 		t.Fatal(err)
 	}
 	defer sessions.Shutdown(context.Background())
-	executions, err := execprocess.New(execprocess.Config{WorkspaceRoot: root, MaximumActive: 1, MaximumOperations: 2, ReplayBytes: 64 << 10})
+	executions, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: root, MaximumActive: 1, MaximumOperations: 2, ReplayBytes: 64 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}

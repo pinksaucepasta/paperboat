@@ -77,9 +77,6 @@ type indexDecodeFailure struct{ cause error }
 func (indexDecodeFailure) Error() string     { return "signed release index is invalid" }
 func (e indexDecodeFailure) Unwrap() []error { return []error{ErrInvalid, e.cause} }
 
-// Decode reads an index as an updater does: fields a later publication adds are ignored.
-func Decode(reader io.Reader, now time.Time) (Index, error) { return decode(reader, now, false) }
-
 // DecodePublished reads an index as its publisher and the server check it: strictly, because
 // released updaters before the tolerant Decode (2026.11.16.2 and older) refuse unknown fields.
 func DecodePublished(reader io.Reader, now time.Time) (Index, error) {

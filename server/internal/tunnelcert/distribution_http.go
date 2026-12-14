@@ -10,8 +10,6 @@ package tunnelcert
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -114,8 +112,6 @@ type DistributionNodeIdentity struct {
 type DistributionNodeIdentityResolver interface {
 	ResolveDistributionNode(context.Context, *http.Request) (DistributionNodeIdentity, error)
 }
-
-type DistributionNodeIdentityResolverFunc func(context.Context, *http.Request) (DistributionNodeIdentity, error)
 
 func (f DistributionNodeIdentityResolverFunc) ResolveDistributionNode(ctx context.Context, r *http.Request) (DistributionNodeIdentity, error) {
 	return f(ctx, r)
@@ -702,22 +698,6 @@ func (h *DistributionHub) sign(ctx context.Context, message DistributionMessage)
 	return base64.RawURLEncoding.EncodeToString(mac), nil
 }
 
-func VerifyDistributionMessageProof(message DistributionMessage, credential []byte) error {
-	if len(credential) < 32 || message.Proof == "" {
-		return ErrDistributionTransportAuth
-	}
-	proof, err := base64url.Decode(message.Proof)
-	if err != nil || len(proof) != sha256.Size {
-		return ErrDistributionTransportAuth
-	}
-	defer clear(proof)
-	expected, err := tlscertwire.ProofMAC(message, credential)
-	if err != nil || !hmac.Equal(proof, expected) {
-		return ErrDistributionTransportAuth
-	}
-	return nil
-}
-
 func validDistributionCredential(credential []byte) bool {
 	return len(credential) >= 32 && bytes.Equal(bytes.TrimSpace(credential), credential) && bytes.IndexByte(credential, '\r') < 0 && bytes.IndexByte(credential, '\n') < 0 && bytes.IndexByte(credential, 0) < 0
 }
@@ -993,3 +973,5 @@ func (h *DistributionHub) awaitOnDemand(parent context.Context, identity Distrib
 		delay = min(2*delay, 2*time.Second)
 	}
 }
+
+type DistributionNodeIdentityResolverFunc func(context.Context, *http.Request) (DistributionNodeIdentity, error)

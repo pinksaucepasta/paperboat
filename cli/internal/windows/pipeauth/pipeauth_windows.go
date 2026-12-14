@@ -94,22 +94,6 @@ func DialOwnedBy(ctx context.Context, path, ownerSID string) (net.Conn, error) {
 	})
 }
 
-// DialSystemOwner permits only LocalSystem to probe a specifically bound user
-// pipe. It still authenticates the connected object before exchanging bytes.
-func DialSystemOwner(ctx context.Context, path, ownerSID string) (net.Conn, error) {
-	caller, err := currentOwner()
-	if err != nil {
-		return nil, err
-	}
-	owner, sidErr := windows.StringToSid(ownerSID)
-	if caller != systemSID || sidErr != nil || owner == nil || !owner.IsValid() {
-		return nil, pipeAuthFailure{message: "owner-specific named pipe probe requires LocalSystem and a valid owner", cause: sidErr}
-	}
-	return dialChecked(ctx, path, func(descriptor *windows.SECURITY_DESCRIPTOR) error {
-		return CheckOwnedBy(descriptor, owner.String())
-	})
-}
-
 // DialServedBy is DialOwnedBy plus a check of the serving process: its token user must be ownerSID too. paperboatd
 // (LocalSystem) uses it for the login user's work pipe with ownerSID from the root-only install record, so only the
 // host child it started as that user receives its requests. LocalSystem may query any process; an administrator

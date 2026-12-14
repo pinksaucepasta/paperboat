@@ -7,22 +7,25 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 )
 
-// isolateCompressionMetrics gives a test its own zeroed view of the process-wide compression counters
-// that every registry snapshot includes.
-func isolateCompressionMetrics(t *testing.T) {
-	t.Helper()
-	protocol.ResetTerminalCompressionMetrics()
-	t.Cleanup(protocol.ResetTerminalCompressionMetrics)
+// excludeCompressionSeries drops the process-wide terminal-compression projection from a snapshot.
+// The deleted protocol.ResetTerminalCompressionMetrics used to zero those counters per test; with no
+// live reset, tests that assert an exact recorded series set filter the projection out (its own
+// coverage is TestTerminalCompressionMetricsUseOnlyBoundedLabels).
+func excludeCompressionSeries(series []Series) []Series {
+	kept := make([]Series, 0, len(series))
+	for _, sample := range series {
+		if !strings.HasPrefix(sample.Name, "paperboat_runtime_terminal_compression_") {
+			kept = append(kept, sample)
+		}
+	}
+	return kept
 }
 
 func TestMetricsHandlerRendersDeterministicPrometheusText(t *testing.T) {
-	isolateCompressionMetrics(t)
 	registry, err := NewRegistry(DefaultDescriptors())
 	if err != nil {
 		t.Fatal(err)
@@ -39,13 +42,18 @@ func TestMetricsHandlerRendersDeterministicPrometheusText(t *testing.T) {
 		t.Fatalf("status=%d headers=%v", recorder.Code, recorder.Header())
 	}
 	want := "paperboat_runtime_connector_retries_total{result=\"failed\",transport=\"none\"} 1\npaperboat_runtime_restart_total 4\n"
-	if body := recorder.Body.String(); body != want || !strings.Contains(recorder.Header().Get("Content-Type"), "text/plain") {
+	var recorded []string
+	for _, line := range strings.Split(strings.TrimSuffix(recorder.Body.String(), "\n"), "\n") {
+		if !strings.HasPrefix(line, "paperboat_runtime_terminal_compression_") {
+			recorded = append(recorded, line)
+		}
+	}
+	if body := strings.Join(recorded, "\n") + "\n"; body != want || !strings.Contains(recorder.Header().Get("Content-Type"), "text/plain") {
 		t.Fatalf("body=%q content-type=%q", body, recorder.Header().Get("Content-Type"))
 	}
 }
 
 func TestMetricsRejectUnknownLabelsAndBoundSeries(t *testing.T) {
-	isolateCompressionMetrics(t)
 	registry, err := NewRegistry(DefaultDescriptors())
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +65,7 @@ func TestMetricsRejectUnknownLabelsAndBoundSeries(t *testing.T) {
 	if err := registry.Record("paperboat_runtime_operations_total", 2, labels); err != nil {
 		t.Fatal(err)
 	}
-	if got := registry.Snapshot(); len(got) != 1 || got[0].Value != 3 {
+	if got := excludeCompressionSeries(registry.Snapshot()); len(got) != 1 || got[0].Value != 3 {
 		t.Fatalf("series=%#v", got)
 	}
 	if err := registry.Record("paperboat_runtime_operations_total", 1, map[string]string{"component": "session", "result": "customer_id"}); !errors.Is(err, ErrInvalidLabels) {
@@ -69,7 +77,6 @@ func TestMetricsRejectUnknownLabelsAndBoundSeries(t *testing.T) {
 }
 
 func TestDefaultMetricVocabularyHasFixedCardinality(t *testing.T) {
-	isolateCompressionMetrics(t)
 	registry, err := NewRegistry(DefaultDescriptors())
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +101,7 @@ func TestDefaultMetricVocabularyHasFixedCardinality(t *testing.T) {
 			t.Fatalf("metric=%s err=%v", metric.name, err)
 		}
 	}
-	if len(registry.Snapshot()) != len(valid) {
+	if len(excludeCompressionSeries(registry.Snapshot())) != len(valid) {
 		t.Fatalf("series=%#v", registry.Snapshot())
 	}
 	if err := registry.Record("paperboat_runtime_delivery_total", 1, map[string]string{"kind": "customer_123", "result": "failed"}); !errors.Is(err, ErrInvalidLabels) {
@@ -128,9 +135,8 @@ func TestServeLatencyIsPrometheusHistogram(t *testing.T) {
 }
 
 func TestTerminalCompressionMetricsUseOnlyBoundedLabels(t *testing.T) {
-	isolateCompressionMetrics(t)
-	_, _ = protocol.EncodeTerminalOutputAdaptive(protocol.TerminalOutputFrame{Channel: protocol.TerminalStdout, StreamID: 1, Data: []byte("ok")}, nil)
-	_, _ = protocol.EncodeTerminalOutputAdaptive(protocol.TerminalOutputFrame{Channel: protocol.TerminalStdout, StreamID: 1, Data: bytes.Repeat([]byte("agent output\r\n"), 200)}, nil)
+	_, _ = protocol.EncodeTerminalOutputGated(protocol.TerminalOutputFrame{Channel: protocol.TerminalStdout, StreamID: 1, Data: []byte("ok")}, nil, nil)
+	_, _ = protocol.EncodeTerminalOutputGated(protocol.TerminalOutputFrame{Channel: protocol.TerminalStdout, StreamID: 1, Data: bytes.Repeat([]byte("agent output\r\n"), 200)}, nil, nil)
 	registry, err := NewRegistry(DefaultDescriptors())
 	if err != nil {
 		t.Fatal(err)
@@ -150,23 +156,5 @@ func TestTerminalCompressionMetricsUseOnlyBoundedLabels(t *testing.T) {
 	}
 	if !foundRaw || !foundZstd || !foundBytes {
 		t.Fatalf("raw=%v zstd=%v bytes=%v", foundRaw, foundZstd, foundBytes)
-	}
-}
-
-func TestDiagnosticsAreBoundedAndRejectPrivateFields(t *testing.T) {
-	checked := time.Now().UTC()
-	snapshot := health.Snapshot{Live: true, Version: "1.0.0", CheckedAt: checked, Capabilities: map[string]health.Capability{"terminal.v1": {State: health.Ready}}}
-	encoded, err := BuildDiagnostics("1.0.0", snapshot, map[string]uint64{"attachment_bytes": 2}, []string{"req_1"}, 4096)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(encoded), "/Users/") || strings.Contains(string(encoded), `"profile"`) {
-		t.Fatalf("diagnostics=%s", encoded)
-	}
-	if _, err := BuildDiagnostics("1.0.0", snapshot, map[string]uint64{"private_path": 1}, nil, 4096); !errors.Is(err, ErrUnsafeValue) {
-		t.Fatalf("err=%v", err)
-	}
-	if _, err := BuildDiagnostics("1.0.0", snapshot, nil, nil, 8); !errors.Is(err, ErrDiagnosticLimit) {
-		t.Fatalf("err=%v", err)
 	}
 }

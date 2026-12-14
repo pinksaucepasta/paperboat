@@ -5,16 +5,41 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"net"
 	"net/url"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
+func checkNow(scheduler *Scheduler) (Result, error) {
+	return scheduler.runCheck(context.Background(), scheduler.config.Check, false)
+}
+
+func observeCheck(scheduler *Scheduler, check Check) (Result, error) {
+	if check == nil {
+		return Result{}, ErrInvalidConfig
+	}
+	return scheduler.runCheck(context.Background(), check, true)
+}
+
+func seedBlockedActiveTerminalSessions(scheduler *Scheduler, requiredVersion string, nextCheckAt time.Time) error {
+	if requiredVersion == "" || nextCheckAt.IsZero() {
+		return ErrInvalidConfig
+	}
+	scheduler.mu.Lock()
+	defer scheduler.mu.Unlock()
+	scheduler.state.BlockedReason = BlockedActiveTerminalSessions
+	scheduler.state.RequiredVersion = requiredVersion
+	scheduler.state.NextCheckAt = nextCheckAt.UTC()
+	scheduler.state.Failure = ""
+	scheduler.state.Failures = 0
+	return nil
+}
 func TestSchedulerChecksImmediatelyAndUsesBoundedJitter(t *testing.T) {
 	now := time.Date(2026, 8, 18, 12, 0, 0, 0, time.UTC)
 	var randomErr error
@@ -25,7 +50,7 @@ func TestSchedulerChecksImmediatelyAndUsesBoundedJitter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := scheduler.CheckNow(context.Background())
+	result, err := checkNow(scheduler)
 	state := scheduler.Snapshot()
 	if err != nil || !result.Updated || result.Version != "2026.08.18.1" {
 		t.Fatalf("result=%+v err=%v", result, err)
@@ -39,7 +64,7 @@ func TestSchedulerChecksImmediatelyAndUsesBoundedJitter(t *testing.T) {
 	restore := errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })
 	defer restore()
 	randomErr = syscall.EIO
-	if _, err := scheduler.CheckNow(context.Background()); err != nil {
+	if _, err := checkNow(scheduler); err != nil {
 		t.Fatal("jitter fallback failed successful update check")
 	}
 	if state = scheduler.Snapshot(); state.NextCheckAt != now.Add(DefaultInterval) || len(faults) != 1 || faults[0].Errno != int(syscall.EIO) {
@@ -93,14 +118,14 @@ func TestSchedulerCalendarWindowOnlyBringsCheckForward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := scheduler.CheckNow(context.Background()); err != nil {
+	if _, err := checkNow(scheduler); err != nil {
 		t.Fatal(err)
 	}
 	if got := scheduler.Snapshot().NextCheckAt; !got.Equal(wanted) {
 		t.Fatalf("calendar check=%v want=%v", got, wanted)
 	}
 	wanted = now.Add(24 * time.Hour)
-	if _, err := scheduler.CheckNow(context.Background()); err != nil {
+	if _, err := checkNow(scheduler); err != nil {
 		t.Fatal(err)
 	}
 	if got := scheduler.Snapshot().NextCheckAt; !got.Equal(now.Add(3 * time.Hour)) {
@@ -125,14 +150,14 @@ func TestSchedulerBackoffIsBoundedAndSuccessResetsFailures(t *testing.T) {
 	}
 	wants := []time.Duration{5 * time.Minute, 10 * time.Minute, 20 * time.Minute}
 	for _, want := range wants {
-		if _, err := scheduler.CheckNow(context.Background()); err == nil {
+		if _, err := checkNow(scheduler); err == nil {
 			t.Fatal("failure was not returned")
 		}
 		if got := scheduler.Snapshot().NextCheckAt.Sub(now); got < want/2 || got >= want/2*3 {
 			t.Fatalf("delay=%v want %v jittered over [%v, %v)", got, want, want/2, want/2*3)
 		}
 	}
-	if _, err := scheduler.CheckNow(context.Background()); err != nil {
+	if _, err := checkNow(scheduler); err != nil {
 		t.Fatal(err)
 	}
 	state := scheduler.Snapshot()
@@ -155,12 +180,12 @@ func TestObserveCheckRecordsReadOnlySuccessWithoutCallingConfiguredCheck(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := scheduler.ObserveCheck(context.Background(), func(context.Context) (Result, error) {
+	if _, err := observeCheck(scheduler, func(context.Context) (Result, error) {
 		return Result{}, errors.New("offline")
 	}); err == nil {
 		t.Fatal("read-only failure was not returned")
 	}
-	result, err := scheduler.ObserveCheck(context.Background(), func(context.Context) (Result, error) {
+	result, err := observeCheck(scheduler, func(context.Context) (Result, error) {
 		return Result{Version: "2026.09.02.6"}, nil
 	})
 	if err != nil || result.Version != "2026.09.02.6" || result.Updated {
@@ -225,7 +250,7 @@ func TestSchedulerReportsBusyAndRetriesWithoutFailureBackoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err = scheduler.CheckNow(context.Background()); err == nil {
+		if _, err = checkNow(scheduler); err == nil {
 			t.Fatal("busy omitted")
 		}
 		state := scheduler.Snapshot()
@@ -234,7 +259,7 @@ func TestSchedulerReportsBusyAndRetriesWithoutFailureBackoff(t *testing.T) {
 		}
 	}
 	busy = false
-	if _, err = scheduler.CheckNow(context.Background()); err != nil {
+	if _, err = checkNow(scheduler); err != nil {
 		t.Fatal(err)
 	}
 	state := scheduler.Snapshot()
@@ -249,7 +274,7 @@ func TestSchedulerRunHonorsRestoredBusyDeadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = scheduler.SeedBlockedActiveTerminalSessions("2026.09.07.1", time.Now().Add(time.Minute)); err != nil {
+	if err = seedBlockedActiveTerminalSessions(scheduler, "2026.09.07.1", time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
@@ -268,10 +293,10 @@ func TestSchedulerRetainsDeferredIntentWhenCheckMakesNoProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = scheduler.SeedBlockedActiveTerminalSessions("15", now); err != nil {
+	if err = seedBlockedActiveTerminalSessions(scheduler, "15", now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = scheduler.CheckNow(context.Background()); err != nil {
+	if _, err = checkNow(scheduler); err != nil {
 		t.Fatal(err)
 	}
 	state := scheduler.Snapshot()
@@ -294,10 +319,10 @@ func TestSchedulerClearsDeferredIntentOnlyAfterSuccessfulActivation(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = scheduler.SeedBlockedActiveTerminalSessions("15", time.Now()); err != nil {
+			if err = seedBlockedActiveTerminalSessions(scheduler, "15", time.Now()); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = scheduler.CheckNow(context.Background()); err != nil {
+			if _, err = checkNow(scheduler); err != nil {
 				t.Fatal(err)
 			}
 			if pending := scheduler.Snapshot().RequiredVersion != ""; pending != tc.wantPending {
@@ -314,7 +339,7 @@ func TestSchedulerMixedMaintenanceFailureUsesBackoffAndRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = scheduler.CheckNow(context.Background()); !errors.Is(err, syscall.EIO) {
+	if _, err = checkNow(scheduler); !errors.Is(err, syscall.EIO) {
 		t.Fatal("original cause missing")
 	}
 	state := scheduler.Snapshot()
@@ -322,7 +347,7 @@ func TestSchedulerMixedMaintenanceFailureUsesBackoffAndRecovers(t *testing.T) {
 		t.Fatal("independent failure was hidden as expected maintenance")
 	}
 	failure = nil
-	if _, err = scheduler.CheckNow(context.Background()); err != nil {
+	if _, err = checkNow(scheduler); err != nil {
 		t.Fatal(err)
 	}
 	if state = scheduler.Snapshot(); state.Failures != 0 || state.Failure != "" {
@@ -330,7 +355,7 @@ func TestSchedulerMixedMaintenanceFailureUsesBackoffAndRecovers(t *testing.T) {
 	}
 	// Ordinary wrapped ownership remains an expected blocker.
 	failure = fmt.Errorf("wrapper: %w", &ActiveTerminalSessionsError{RequiredVersion: "2026.10.08.1"})
-	if _, err = scheduler.CheckNow(context.Background()); err == nil {
+	if _, err = checkNow(scheduler); err == nil {
 		t.Fatal("blocker not returned")
 	}
 	if state = scheduler.Snapshot(); state.BlockedReason != BlockedActiveTerminalSessions || state.Failures != 0 {
@@ -350,7 +375,7 @@ func TestSchedulerAutomaticFailureEpisodesRemainCorrelatedAndManualChecksStayOwn
 	}
 	// The manual owner receives the error and gets no duplicate local publication.
 	results <- syscall.EIO
-	if _, err = scheduler.CheckNow(context.Background()); !errors.Is(err, syscall.EIO) {
+	if _, err = checkNow(scheduler); !errors.Is(err, syscall.EIO) {
 		t.Fatal("manual cause lost")
 	}
 	<-observed
@@ -428,7 +453,7 @@ func TestSchedulerFailureRetriesAreJitteredAndCapped(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = scheduler.CheckNow(context.Background())
+		_, _ = checkNow(scheduler)
 		delay := scheduler.Snapshot().NextCheckAt.Sub(now)
 		if delay < DefaultRetryFloor/2 || delay >= DefaultRetryFloor/2*3 {
 			t.Fatalf("first retry %v outside [%v, %v)", delay, DefaultRetryFloor/2, DefaultRetryFloor/2*3)
@@ -443,7 +468,7 @@ func TestSchedulerFailureRetriesAreJitteredAndCapped(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 60 {
-		_, _ = scheduler.CheckNow(context.Background())
+		_, _ = checkNow(scheduler)
 		if delay := scheduler.Snapshot().NextCheckAt.Sub(now); delay <= 0 || delay > DefaultRetryLimit {
 			t.Fatalf("retry after %d failures is %v, want within (0, %v]", scheduler.Snapshot().Failures, delay, DefaultRetryLimit)
 		}
@@ -463,14 +488,14 @@ func TestSchedulerOfflineCheckIsNoFailureAndRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = scheduler.CheckNow(context.Background()); err == nil {
+	if _, err = checkNow(scheduler); err == nil {
 		t.Fatal("the offline check reported success")
 	}
 	if state := scheduler.Snapshot(); state.Failure != "" || state.Failures != 1 || !state.NextCheckAt.After(now) {
 		t.Fatalf("offline check state = %+v, want no failure and a backoff", state)
 	}
 	result = nil
-	if _, err = scheduler.CheckNow(context.Background()); err != nil {
+	if _, err = checkNow(scheduler); err != nil {
 		t.Fatal(err)
 	}
 	if state := scheduler.Snapshot(); state.Failure != "" || state.Failures != 0 || !state.Updated {
@@ -488,7 +513,7 @@ func TestSchedulerTLSFailureIsAFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = scheduler.CheckNow(context.Background())
+	_, _ = checkNow(scheduler)
 	if state := scheduler.Snapshot(); state.Failure != "check_failed" {
 		t.Fatalf("TLS failure state = %+v, want check_failed", state)
 	}
@@ -506,7 +531,7 @@ func TestSchedulerDeferredCheckRetriesSoonWithoutFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := scheduler.CheckNow(context.Background()); err != nil {
+	if _, err := checkNow(scheduler); err != nil {
 		t.Fatal(err)
 	}
 	if state := scheduler.Snapshot(); state.Failure != "" || state.Failures != 0 || !state.NextCheckAt.Equal(now.Add(DefaultRetryFloor)) {
@@ -523,12 +548,12 @@ func TestSchedulerObservedCheckKeepsTheDeferredRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := scheduler.CheckNow(context.Background()); err != nil {
+	if _, err := checkNow(scheduler); err != nil {
 		t.Fatal(err)
 	}
 	retry := scheduler.Snapshot().NextCheckAt
 	now = now.Add(time.Minute)
-	if _, err := scheduler.ObserveCheck(context.Background(), func(context.Context) (Result, error) { return Result{Version: "2026.10.08.2"}, nil }); err != nil {
+	if _, err := observeCheck(scheduler, func(context.Context) (Result, error) { return Result{Version: "2026.10.08.2"}, nil }); err != nil {
 		t.Fatal(err)
 	}
 	if state := scheduler.Snapshot(); !state.NextCheckAt.Equal(retry) {
@@ -544,11 +569,11 @@ func TestSchedulerObservedCheckKeepsADueDeferredRetryDue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := scheduler.CheckNow(context.Background()); err != nil {
+	if _, err := checkNow(scheduler); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(2 * DefaultRetryFloor)
-	if _, err := scheduler.ObserveCheck(context.Background(), func(context.Context) (Result, error) { return Result{Version: "2026.10.08.2"}, nil }); err != nil {
+	if _, err := observeCheck(scheduler, func(context.Context) (Result, error) { return Result{Version: "2026.10.08.2"}, nil }); err != nil {
 		t.Fatal(err)
 	}
 	if state := scheduler.Snapshot(); state.NextCheckAt.After(now) {

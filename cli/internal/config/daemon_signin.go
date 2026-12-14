@@ -9,10 +9,6 @@ import (
 	"golang.org/x/term"
 )
 
-// DaemonSignInHelp says what to do when the daemon cannot read its sign-in from a locked login keychain.
-const DaemonSignInHelp = "reading this Mac's Paperboat sign-in from the login keychain failed, so the daemon could not start; " +
-	"unlock it with `security unlock-keychain ~/Library/Keychains/login.keychain-db` (or sign in on the Mac's screen) and run the command again"
-
 // CheckDaemonSignIn reads the sign-in the user daemon reads before it reports ready. On macOS that is the
 // login keychain: locked, the daemon could not start and install rolled back with only "context deadline
 // exceeded" (apple, dev-025cef983). It returns an ErrCredentialStoreUnavailable error only; a signed-out or

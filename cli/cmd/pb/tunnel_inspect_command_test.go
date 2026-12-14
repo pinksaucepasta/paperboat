@@ -80,6 +80,10 @@ func inspectorTestDaemon(t *testing.T, handler http.HandlerFunc) inspectorTestCa
 
 // Command contract tests substitute only the native exchange, keeping the
 // command's real credential issuance, scope, output and recovery behavior.
+// inspectorDaemonMaxBytes bounds every daemon-local inspector response read by inspectorTestCaller.do.
+// Test-only copy of the deleted production bound (pages are already bounded server-side).
+const inspectorDaemonMaxBytes = 2 << 20
+
 type inspectorTestCaller struct {
 	base   string
 	client *http.Client

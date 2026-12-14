@@ -5,18 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/recording"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 )
-
-func (s *Server) handleTerminalData(ctx context.Context, message []byte, state *terminalConnectionState) error {
-	return s.handleTerminalDataWithWriter(ctx, message, state, nil)
-}
 
 func (s *Server) handleTerminalDataWithWriter(ctx context.Context, message []byte, state *terminalConnectionState, writer *lockedWriter) error {
 	opcode, err := protocol.TerminalOpcode(message)

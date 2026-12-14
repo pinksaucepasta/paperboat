@@ -54,10 +54,6 @@ type WelcomeAugmenter interface {
 	AugmentWelcome(map[string]any)
 }
 
-type AuthorizationObserver interface {
-	AuthorizationSucceeded()
-}
-
 // Authorizer must validate the operation credential and all applicable bindings.
 // It runs before Handler, including for requests that name nonexistent resources.
 type Authorizer interface {

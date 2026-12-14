@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 )
 
@@ -130,7 +129,7 @@ func TestStalledUploadThroughDurableTunnelGets408(t *testing.T) {
 		if acceptErr != nil {
 			return
 		}
-		_ = datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if _, err := io.Copy(io.Discard, r.Body); err != nil {
 				// An app whose upload stalled has no answer to give: returning here sent an implicit 200 that raced the gateway's
 				// 408 (11 of 150 runs under -race, 2026-11-20). It waits until the gateway has ended the request.

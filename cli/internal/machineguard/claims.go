@@ -3,7 +3,6 @@ package machineguard
 import (
 	"errors"
 	"net/netip"
-	"sort"
 	"strings"
 	"time"
 
@@ -47,8 +46,6 @@ type claimBook struct {
 	// bound reports whether a listener is bound at an address (registry lock held); nil: assume it is.
 	bound func(ip string) bool `json:"-"`
 }
-
-func newClaimBook() *claimBook { return &claimBook{Claims: map[string]claim{}} }
 
 func (b *claimBook) isBound(ip string) bool { return b.bound == nil || b.bound(ip) }
 
@@ -146,18 +143,6 @@ func (b *claimBook) expire(now time.Time) {
 			delete(b.Claims, name)
 		}
 	}
-}
-
-// addresses lists the claimed addresses of uid, sorted, for status and tests.
-func (b *claimBook) addresses(uid string) []string {
-	var out []string
-	for name, value := range b.Claims {
-		if key, ok := parseClaimKey(name); ok && key.UID == uid {
-			out = append(out, value.IP)
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 func validClaimAddress(address netip.Addr) bool {

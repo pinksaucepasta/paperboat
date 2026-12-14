@@ -88,13 +88,6 @@ func (c *LocalOwnerSessionClient) AcquireBackground(ctx context.Context, ownerSe
 	return c.acquireWithKey(ctx, OwnerSessionLeaseRequest{OwnerSessionID: ownerSessionID, Target: target, Background: true, ExpiresAt: &expiresAt}, key)
 }
 
-// AcquireWithKey is the retry-safe form of Acquire. Callers that observe an
-// uncertain POST can replay the exact idempotency key and body; hostd will
-// return the original lease rather than minting another owner session.
-func (c *LocalOwnerSessionClient) AcquireWithKey(ctx context.Context, ownerSessionID string, target LeaseTarget, key string) (OwnerSessionLease, error) {
-	return c.acquireWithKey(ctx, OwnerSessionLeaseRequest{OwnerSessionID: ownerSessionID, Target: target}, key)
-}
-
 func (c *LocalOwnerSessionClient) acquireWithKey(ctx context.Context, request OwnerSessionLeaseRequest, key string) (OwnerSessionLease, error) {
 	if c == nil || ctx == nil || !validLocalTrace(key) {
 		return OwnerSessionLease{}, ErrOwnerSessionLeaseInvalid

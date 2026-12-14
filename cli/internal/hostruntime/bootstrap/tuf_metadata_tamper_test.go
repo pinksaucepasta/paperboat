@@ -45,7 +45,7 @@ func TestFetchVerifiedArtifactRejectsTamperedMetadata(t *testing.T) {
 			repository.files[document] = altered
 			server := repository.server(t)
 			defer server.Close()
-			if _, err := fetchVerifiedArtifact(context.Background(), descriptor(server.URL, "2026.08.07.1"), filepath.Join(t.TempDir(), "tuf"), server.Client(), repository.root, runtime.GOOS, runtime.GOARCH); err == nil {
+			if _, err := fetchVerifiedTestComponent(t, context.Background(), repository, server.URL, filepath.Join(t.TempDir(), "tuf"), server.Client(), repository.root); err == nil {
 				t.Fatalf("metadata %s with an altered signature was accepted", document)
 			}
 		})
@@ -58,7 +58,7 @@ func TestFetchVerifiedArtifactRejectsMetadataSignedByAnotherRoot(t *testing.T) {
 	attacker := newTestTUFRepository(t, []byte("pb"), "2026.08.07.1", time.Now().UTC().Add(time.Hour))
 	server := attacker.server(t)
 	defer server.Close()
-	if _, err := fetchVerifiedArtifact(context.Background(), descriptor(server.URL, "2026.08.07.1"), filepath.Join(t.TempDir(), "tuf"), server.Client(), trusted.root, runtime.GOOS, runtime.GOARCH); err == nil {
+	if _, err := fetchVerifiedTestComponent(t, context.Background(), attacker, server.URL, filepath.Join(t.TempDir(), "tuf"), server.Client(), trusted.root); err == nil {
 		t.Fatal("metadata signed by keys outside the pinned root was accepted")
 	}
 }
@@ -69,7 +69,7 @@ func TestFetchVerifiedArtifactRejectsRolledBackMetadata(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "tuf")
 	newer := newTestTUFRepositoryForMetadataVersion(t, []byte("pb"), "2026.08.07.1", time.Now().UTC().Add(time.Hour), runtime.GOOS, runtime.GOARCH, keys, 3)
 	server := newer.server(t)
-	if _, err := fetchVerifiedArtifact(context.Background(), descriptor(server.URL, "2026.08.07.1"), state, server.Client(), newer.root, runtime.GOOS, runtime.GOARCH); err != nil {
+	if _, err := fetchVerifiedTestComponent(t, context.Background(), newer, server.URL, state, server.Client(), newer.root); err != nil {
 		server.Close()
 		t.Fatalf("the current metadata was refused: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestFetchVerifiedArtifactRejectsRolledBackMetadata(t *testing.T) {
 	older := newTestTUFRepositoryForMetadataVersion(t, []byte("pb"), "2026.08.07.1", time.Now().UTC().Add(time.Hour), runtime.GOOS, runtime.GOARCH, keys, 1)
 	server = older.server(t)
 	defer server.Close()
-	if _, err := fetchVerifiedArtifact(context.Background(), descriptor(server.URL, "2026.08.07.1"), state, server.Client(), newer.root, runtime.GOOS, runtime.GOARCH); err == nil {
+	if _, err := fetchVerifiedTestComponent(t, context.Background(), older, server.URL, state, server.Client(), newer.root); err == nil {
 		t.Fatal("a rollback to older signed metadata was accepted")
 	}
 }

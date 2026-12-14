@@ -20,7 +20,7 @@ func TestRefusalsLogTheirCode(t *testing.T) {
 	mux.HandleFunc("POST /v1/machines/{machine_id}/exec-descriptor", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusConflict, "machine_not_ready", "Machine is not ready for execution.")
 	})
-	handler := supportMiddleware(nil, logger, accessLog(logger, mux, matchedRoute(mux)))
+	handler := supportMiddleware(nil, logger, accessLogWithHealth(logger, mux, nil, matchedRoute(mux)))
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/machines/machine_x/exec-descriptor", nil))
 	line := buf.String()
 	for _, want := range []string{"msg=http_request", "status=409", "code=machine_not_ready", "path=/v1/machines/{machine_id}/exec-descriptor", "support_reference=support_", "duration_ms="} {

@@ -8,12 +8,6 @@ import (
 
 var ErrReadinessTimeout = errors.New("dependency readiness timed out")
 
-type Readiness struct {
-	Probe    func() error
-	Timeout  time.Duration
-	Interval time.Duration
-}
-
 func (r Readiness) Start(ctx context.Context) error {
 	if ctx == nil || r.Probe == nil || r.Timeout <= 0 || r.Interval <= 0 {
 		return ErrProcessInvalid
@@ -40,4 +34,10 @@ func (r Readiness) Start(ctx context.Context) error {
 		case <-timer.C:
 		}
 	}
+}
+
+type Readiness struct {
+	Probe    func() error
+	Timeout  time.Duration
+	Interval time.Duration
 }

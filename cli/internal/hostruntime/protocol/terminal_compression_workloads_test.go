@@ -24,12 +24,12 @@ func BenchmarkTerminalOutputCodecSizes(b *testing.B) {
 			b.SetBytes(int64(size))
 			b.ReportAllocs()
 			for range b.N {
-				if _, err := EncodeTerminalOutputAdaptive(frame, nil); err != nil {
+				if _, err := EncodeTerminalOutputGated(frame, nil, nil); err != nil {
 					b.Fatal(err)
 				}
 			}
 		})
-		wire, err := EncodeTerminalOutputAdaptive(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 1, Data: data}, nil)
+		wire, err := EncodeTerminalOutputGated(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 1, Data: data}, nil, nil)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -57,7 +57,7 @@ func BenchmarkTerminalOutputParallelAttachments(b *testing.B) {
 				for streamID := 1; streamID <= attachments; streamID++ {
 					go func(streamID int) {
 						defer group.Done()
-						if _, err := EncodeTerminalOutputAdaptive(TerminalOutputFrame{Channel: TerminalStdout, StreamID: uint32(streamID), Data: data}, nil); err != nil {
+						if _, err := EncodeTerminalOutputGated(TerminalOutputFrame{Channel: TerminalStdout, StreamID: uint32(streamID), Data: data}, nil, nil); err != nil {
 							b.Error(err)
 						}
 					}(streamID)
@@ -122,7 +122,7 @@ func repeatToSize(pattern []byte, size int) []byte {
 func TestTerminalCompressionWorkloadMatrix(t *testing.T) {
 	for _, workload := range terminalCompressionWorkloads() {
 		t.Run(workload.name, func(t *testing.T) {
-			wire, err := EncodeTerminalOutputAdaptive(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 1, Data: workload.data}, nil)
+			wire, err := EncodeTerminalOutputGated(TerminalOutputFrame{Channel: TerminalStdout, StreamID: 1, Data: workload.data}, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -166,7 +166,7 @@ func BenchmarkTerminalCompressionWorkloadMatrix(b *testing.B) {
 			b.SetBytes(int64(len(workload.data)))
 			b.ReportAllocs()
 			for range b.N {
-				if _, err := EncodeTerminalOutputAdaptive(frame, nil); err != nil {
+				if _, err := EncodeTerminalOutputGated(frame, nil, nil); err != nil {
 					b.Fatal(err)
 				}
 			}

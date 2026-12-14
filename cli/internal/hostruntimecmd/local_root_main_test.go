@@ -2,28 +2,28 @@ package hostruntimecmd
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
-// TestMain keeps every test (and re-executed helper) off an installed Paperboat's state and pipes.
+// TestMain keeps every test (and re-executed helper) off an installed Paperboat's state and pipes: the test local
+// root also puts the install lock file (beside statedir's run dir) inside the test root on Unix.
 func TestMain(m *testing.M) {
 	runWorkerStopHelper()
-	cleanup, err := localtestroot.Isolate()
+	dir, err := os.MkdirTemp("", "pb-local-root-")
 	if err != nil {
 		panic(err)
 	}
-	// The install lock in a file of this binary's own: no test reaches /run or, on Windows, a Global object.
-	lockDir, err := os.MkdirTemp("", "pb-install-lock-")
-	if err != nil {
+	if dir, err = filepath.Abs(dir); err != nil {
 		panic(err)
 	}
-	restoreLock := installlock.SetForTest(lockDir)
+	dir = filepath.Clean(dir)
+	if err := os.Setenv(localtestroot.EnvName, dir); err != nil {
+		panic(err)
+	}
 	code := m.Run()
-	restoreLock()
-	_ = os.RemoveAll(lockDir)
-	cleanup()
+	_ = os.RemoveAll(dir)
 	os.Exit(code)
 }

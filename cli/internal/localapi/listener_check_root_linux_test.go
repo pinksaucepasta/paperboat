@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // Run as root (paperboatd, rootupdate's busy check), CheckListener expects the login user named in root/install.json:
@@ -34,7 +35,7 @@ func TestRootCheckListenerExpectsTheRecordedLoginUser(t *testing.T) {
 	}
 	uid, _ := strconv.Atoi(account.Uid)
 	gid, _ := strconv.Atoi(account.Gid)
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	dir, err := os.MkdirTemp("", "pb-listener-") // directly in /tmp: nobody cannot enter t.TempDir()'s 0700 parent
 	if err != nil {
 		t.Fatal(err)

@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
@@ -24,7 +25,7 @@ import (
 // the token (root\enrollment.json), which checks it against its own fetch. A swapped token shows, and is refused as,
 // the other account.
 func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T) {
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	elevated, install, load, owner := windowsProcessElevated, windowsInstallService, windowsLoadIdentity, windowsPairingOwner
 	parent, readInstall, server := windowsParentElevated, windowsReadInstall, buildinfo.DefaultServerURL
 	t.Cleanup(func() {

@@ -48,7 +48,9 @@ func TestTunnelsMoveOntoTheEngineOnlyWhenAgentAndEdgesServeThemOnPostgres(t *tes
 VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('routes',json_build_array(json_build_object('id',$2::text)))::text,'UTF8'),'pending',$3,now()+interval '1 day')`, tunnel, route, f.account)
 	sync := func() {
 		t.Helper()
-		if err := endpoints.SyncTunnelAgents(f.ctx, f.database, 100); err != nil {
+		if err := f.database.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+			return endpoints.SyncAgentTunnelsTx(ctx, tx, f.machine)
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}

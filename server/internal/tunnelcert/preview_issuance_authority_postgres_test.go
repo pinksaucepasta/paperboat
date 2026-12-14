@@ -5,11 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/google/uuid"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -136,7 +137,7 @@ func TestPreviewCertificateIssuanceRenewalFencesOnPostgres(t *testing.T) {
 				}
 				return err
 			}}
-			distributor := &previewRenewalDistributor{MemoryDistributor: tunnelcert.NewMemoryDistributor()}
+			distributor := &previewRenewalDistributor{MemoryDistributor: &tunnelcert.MemoryDistributor{Targets: map[string]bool{}, Active: map[string]bool{}}}
 			if kind == "distribution_renewal" {
 				distributor.wait = func(ctx context.Context) error {
 					if err := renew(ctx); err != nil {
@@ -145,7 +146,11 @@ func TestPreviewCertificateIssuanceRenewalFencesOnPostgres(t *testing.T) {
 					return tunnelcert.ErrGenerationConflict
 				}
 			}
-			coordinator, err := tunnelcert.NewCoordinator(tunnelcert.Config{Store: store, Locks: tunnelcert.NewMemoryLock(), Keys: tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/current": bytes.Repeat([]byte{0x42}, 32)}}, Issuer: issuer, CAA: tunnelcert.MemoryCAA{Result: tunnelcert.CAAResult{State: "ready"}}, Delegated: tunnelcert.MemoryDelegator{Challenge: tunnelcert.DNSChallenge{Name: "_acme-challenge." + f.previewHostname, Type: "TXT", Value: "bounded-test-challenge", TTL: time.Minute}}, Distributor: distributor, MasterKeyReference: "master/current", OwnerID: "preview-renewal-worker", Now: func() time.Time { return now }})
+			locks, err := tunnelcert.NewSQLIssuanceLock(database)
+			if err != nil {
+				t.Fatal(err)
+			}
+			coordinator, err := tunnelcert.NewCoordinator(tunnelcert.Config{Store: store, Locks: locks, Keys: tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/current": bytes.Repeat([]byte{0x42}, 32)}}, Issuer: issuer, CAA: tunnelcert.MemoryCAA{Result: tunnelcert.CAAResult{State: "ready"}}, Delegated: tunnelcert.MemoryDelegator{Challenge: tunnelcert.DNSChallenge{Name: "_acme-challenge." + f.previewHostname, Type: "TXT", Value: "bounded-test-challenge", TTL: time.Minute}}, Distributor: distributor, MasterKeyReference: "master/current", OwnerID: "preview-renewal-worker", Now: func() time.Time { return now }})
 			if err != nil {
 				t.Fatal(err)
 			}

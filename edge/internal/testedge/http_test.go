@@ -31,7 +31,7 @@ func TestHTTPHandlerMatchesControlClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	trust, trustErr := control.NewProcessCarrierServerTrust("edge", "process", "edge.example.test", time.Now().UTC(), time.Hour)
+	trust, trustErr := newTestProcessCarrierServerTrust("edge", "process", "edge.example.test", time.Now().UTC(), time.Hour)
 	if trustErr != nil {
 		t.Fatal(trustErr)
 	}

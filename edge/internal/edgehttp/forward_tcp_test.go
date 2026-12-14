@@ -173,7 +173,7 @@ func (d *directory) Forward(_ context.Context, conn net.Conn, key string) error 
 }
 
 // tcpHolder attaches a carrier for the decision's tunnel and returns the connector side and the decision.
-func tcpHolder(t *testing.T, n *tcpNode, port uint16) (*datacarrier.Client, connectorprotocol.IngressDecision) {
+func tcpHolder(t *testing.T, n *tcpNode, port uint16) (*testCarrierClient, connectorprotocol.IngressDecision) {
 	t.Helper()
 	carrier, connector := testEdgePreviewCarrierPair(t, replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3))
 	if err := n.routes.Attach(carrier); err != nil {
@@ -195,7 +195,7 @@ func freePublicPort(t *testing.T) uint16 {
 }
 
 // startForwarder attaches a holder's carrier for a free public port and starts a real forwarder that must bind it.
-func startForwarder(t *testing.T, allowed func(host, address string) bool) (port uint16, connector *datacarrier.Client) {
+func startForwarder(t *testing.T, allowed func(host, address string) bool) (port uint16, connector *testCarrierClient) {
 	t.Helper()
 	retryOnPortInUse(t, 1, func(ports []uint16) error {
 		port = ports[0]
@@ -208,7 +208,7 @@ func startForwarder(t *testing.T, allowed func(host, address string) bool) (port
 	return port, connector
 }
 
-func readStreamOpen(t *testing.T, connector *datacarrier.Client) (*datacarrier.Stream, datacarrier.StreamOpen) {
+func readStreamOpen(t *testing.T, connector *testCarrierClient) (*testCarrierStream, datacarrier.StreamOpen) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -342,7 +342,7 @@ func TestForwardTCPMeteredOnHolderOnly(t *testing.T) {
 
 func TestForwardTCPNotHolderTriesNextHolder(t *testing.T) {
 	var port uint16
-	var connector *datacarrier.Client
+	var connector *testCarrierClient
 	var dir *directory
 	retryOnPortInUse(t, 1, func(ports []uint16) error {
 		port = ports[0]

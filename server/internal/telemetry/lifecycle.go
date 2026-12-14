@@ -3,12 +3,13 @@ package telemetry
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/pinksaucepasta/paperboat/shared/health"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
-	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/health"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
+	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 )
 
 // LifecycleSchemaV1 identifies the version used by lifecycle records. Lifecycle records use the same versioned resource envelope as the rest of
@@ -103,9 +104,6 @@ type LifecycleEvent struct {
 	Metadata      map[string]any                  `json:"metadata"`
 }
 
-// LifecycleEventRecord is a descriptive alias used by persistence adapters.
-type LifecycleEventRecord = LifecycleEvent
-
 // NewLifecycleEvent constructs and validates one lifecycle event. It resolves
 // the old Name/At aliases for callers that share input structs with Event.
 func NewLifecycleEvent(input LifecycleEventInput) (LifecycleEvent, error) {
@@ -160,13 +158,6 @@ func (e LifecycleEvent) Validate() error {
 	return nil
 }
 
-func (e LifecycleEvent) JSON() ([]byte, error) {
-	if err := e.Validate(); err != nil {
-		return nil, err
-	}
-	return json.Marshal(e)
-}
-
 // LogRecord is the structured diagnostic counterpart to LifecycleEvent.
 // It carries the same required identities so an operator can correlate logs,
 // events, and API requests without searching unstructured text.
@@ -189,9 +180,6 @@ type LogRecord struct {
 	NextRetryAt   *time.Time                    `json:"next_retry_at,omitempty"`
 	Metadata      map[string]any                `json:"metadata"`
 }
-
-type LifecycleLogRecord = LogRecord
-type StructuredLogRecord = LogRecord
 
 type LogRecordInput struct {
 	ID     string
@@ -220,38 +208,6 @@ type LogRecordInput struct {
 	Metadata    map[string]any
 }
 
-type LifecycleLogInput = LogRecordInput
-
-func NewLogRecord(input LogRecordInput) (LogRecord, error) {
-	normalized, err := normalizeLogInput(input)
-	if err != nil {
-		return LogRecord{}, err
-	}
-	record := LogRecord{
-		Schema:        LifecycleSchemaV1,
-		Kind:          sharedtelemetry.KindLifecycleLog,
-		ID:            normalized.id,
-		Cursor:        normalized.cursor,
-		OccurredAt:    normalized.at,
-		Level:         normalized.level,
-		Component:     normalized.component,
-		Code:          normalized.code,
-		Message:       normalized.message,
-		RequestID:     normalized.requestID,
-		CorrelationID: normalized.correlationID,
-		Resource:      normalized.resource,
-		Operation:     normalized.operation,
-		Generations:   normalized.generations,
-		Retry:         normalized.retry,
-		Metadata:      normalized.metadata,
-	}
-	if !normalized.nextRetryAt.IsZero() {
-		next := normalized.nextRetryAt
-		record.NextRetryAt = &next
-	}
-	return record, record.Validate()
-}
-
 func (r LogRecord) Validate() error {
 	if r.Schema != LifecycleSchemaV1 || r.Kind != sharedtelemetry.KindLifecycleLog || !validOptionalOpaqueID(r.ID) || !validOptionalOpaqueID(r.Cursor) || r.OccurredAt.IsZero() || !sharedtelemetry.ValidEventSeverity(r.Level) || !health.ValidDimension(r.Component) || !safe.StableCode(r.Code) || !safe.StoredText(r.Message, safe.MaximumMessageBytes) || !sharedtelemetry.ValidOptionalLogIdentity(r.RequestID, "request_", "req_") || !safe.CorrelationID(r.CorrelationID) || !sharedtelemetry.ValidEventResourceKind(r.Resource.Kind) || !sharedtelemetry.ValidOpaqueID(r.Resource.ID) || !sharedtelemetry.ValidOptionalLogIdentity(r.Operation.ID, "operation_", "op_") || r.Operation.ID == "" || (r.Operation.Kind != "" && !safe.StableCode(r.Operation.Kind)) || !health.ValidRetry(r.Retry, safe.TimeValue(r.NextRetryAt)) {
 		return safe.NewError(safe.ErrorInvalidEvent, "validate lifecycle log")
@@ -263,13 +219,6 @@ func (r LogRecord) Validate() error {
 		return safe.NewError(safe.ErrorUnsafeField, "validate lifecycle log")
 	}
 	return nil
-}
-
-func (r LogRecord) JSON() ([]byte, error) {
-	if err := r.Validate(); err != nil {
-		return nil, err
-	}
-	return json.Marshal(r)
 }
 
 type lifecycleNormalized struct {
@@ -355,44 +304,6 @@ func normalizeLifecycleInput(input LifecycleEventInput) (lifecycleNormalized, er
 	return lifecycleNormalized{id: input.ID, cursor: input.Cursor, eventType: eventType, at: at, severity: severity, component: input.Component, code: input.Code, outcome: input.Outcome, message: message, requestID: requestID, correlationID: correlationID, resource: resource, operation: operation, actor: actor, generations: input.Generations, retry: retry, nextRetryAt: safe.NormalizeTime(input.NextRetryAt), metadata: metadata}, nil
 }
 
-func normalizeLogInput(input LogRecordInput) (logNormalized, error) {
-	at := input.OccurredAt
-	if at.IsZero() {
-		at = input.At
-	}
-	at = safe.NormalizeTime(at)
-	if at.IsZero() {
-		return logNormalized{}, safe.NewError(safe.ErrorInvalidTime, "construct lifecycle log")
-	}
-	level := input.Level
-	if level == "" {
-		level = input.Severity
-	}
-	if !sharedtelemetry.ValidEventSeverity(level) || !health.ValidDimension(input.Component) || !safe.StableCode(input.Code) {
-		return logNormalized{}, safe.NewError(safe.ErrorInvalidEvent, "construct lifecycle log")
-	}
-	requestID, correlationID, resource, operation, err := normalizeIdentities(input.RequestID, input.CorrelationID, input.ResourceKind, input.ResourceID, input.Resource, input.OperationID, input.OperationKind, input.Operation)
-	if err != nil {
-		return logNormalized{}, err
-	}
-	message, err := safe.BoundedString(input.Message, safe.MaximumMessageBytes, true)
-	if err != nil {
-		return logNormalized{}, err
-	}
-	metadata, err := sharedtelemetry.SafeMetadata(input.Metadata)
-	if err != nil {
-		return logNormalized{}, err
-	}
-	retry := input.Retry
-	if retry == "" {
-		retry = health.RetryNone
-	}
-	if !health.ValidRetry(retry, input.NextRetryAt) {
-		return logNormalized{}, safe.NewError(safe.ErrorInvalidRetry, "construct lifecycle log")
-	}
-	return logNormalized{id: input.ID, cursor: input.Cursor, at: at, level: level, component: input.Component, code: input.Code, message: message, requestID: requestID, correlationID: correlationID, resource: resource, operation: operation, generations: input.Generations, retry: retry, nextRetryAt: safe.NormalizeTime(input.NextRetryAt), metadata: metadata}, nil
-}
-
 func normalizeIdentities(requestID, correlationID, resourceKind, resourceID string, resource ResourceIdentity, operationID, operationKind string, operation OperationIdentity) (string, string, ResourceIdentity, OperationIdentity, error) {
 	if resource.Kind != "" || resource.ID != "" {
 		if resourceKind != "" && resourceKind != resource.Kind || resourceID != "" && resourceID != resource.ID {
@@ -473,13 +384,6 @@ type LifecycleEventLog struct {
 	closed   atomic.Bool
 }
 
-func NewLifecycleEventLog(capacity int) (*LifecycleEventLog, error) {
-	if capacity <= 0 || capacity > maximumLifecycleLogSize {
-		return nil, safe.NewError(safe.ErrorInvalidCapacity, "construct lifecycle event log")
-	}
-	return &LifecycleEventLog{capacity: capacity, events: make([]LifecycleEvent, 0, capacity)}, nil
-}
-
 func (l *LifecycleEventLog) Record(input LifecycleEventInput) (LifecycleEvent, error) {
 	event, err := NewLifecycleEvent(input)
 	if err != nil {
@@ -520,13 +424,6 @@ func (l *LifecycleEventLog) Snapshot() []LifecycleEvent {
 	return result
 }
 
-func (l *LifecycleEventLog) Dropped() uint64 {
-	if l == nil {
-		return 0
-	}
-	return l.dropped.Load()
-}
-
 func (l *LifecycleEventLog) Close() error {
 	if l != nil {
 		l.mu.Lock()
@@ -542,13 +439,6 @@ type LifecycleLog struct {
 	entries  []LogRecord
 	dropped  atomic.Uint64
 	closed   atomic.Bool
-}
-
-func NewLifecycleLog(capacity int) (*LifecycleLog, error) {
-	if capacity <= 0 || capacity > maximumLifecycleLogSize {
-		return nil, safe.NewError(safe.ErrorInvalidCapacity, "construct lifecycle log")
-	}
-	return &LifecycleLog{capacity: capacity, entries: make([]LogRecord, 0, capacity)}, nil
 }
 
 func (l *LifecycleLog) Record(input LogRecordInput) (LogRecord, error) {
@@ -591,13 +481,6 @@ func (l *LifecycleLog) Snapshot() []LogRecord {
 	return result
 }
 
-func (l *LifecycleLog) Dropped() uint64 {
-	if l == nil {
-		return 0
-	}
-	return l.dropped.Load()
-}
-
 func (l *LifecycleLog) Close() error {
 	if l != nil {
 		l.mu.Lock()
@@ -619,10 +502,85 @@ func cloneLifecycleEvent(event LifecycleEvent) LifecycleEvent {
 	return event
 }
 
+func NewLogRecord(input LogRecordInput) (LogRecord, error) {
+	normalized, err := normalizeLogInput(input)
+	if err != nil {
+		return LogRecord{}, err
+	}
+	record := LogRecord{
+		Schema:        LifecycleSchemaV1,
+		Kind:          sharedtelemetry.KindLifecycleLog,
+		ID:            normalized.id,
+		Cursor:        normalized.cursor,
+		OccurredAt:    normalized.at,
+		Level:         normalized.level,
+		Component:     normalized.component,
+		Code:          normalized.code,
+		Message:       normalized.message,
+		RequestID:     normalized.requestID,
+		CorrelationID: normalized.correlationID,
+		Resource:      normalized.resource,
+		Operation:     normalized.operation,
+		Generations:   normalized.generations,
+		Retry:         normalized.retry,
+		Metadata:      normalized.metadata,
+	}
+	if !normalized.nextRetryAt.IsZero() {
+		next := normalized.nextRetryAt
+		record.NextRetryAt = &next
+	}
+	return record, record.Validate()
+}
+
+func normalizeLogInput(input LogRecordInput) (logNormalized, error) {
+	at := input.OccurredAt
+	if at.IsZero() {
+		at = input.At
+	}
+	at = safe.NormalizeTime(at)
+	if at.IsZero() {
+		return logNormalized{}, safe.NewError(safe.ErrorInvalidTime, "construct lifecycle log")
+	}
+	level := input.Level
+	if level == "" {
+		level = input.Severity
+	}
+	if !sharedtelemetry.ValidEventSeverity(level) || !health.ValidDimension(input.Component) || !safe.StableCode(input.Code) {
+		return logNormalized{}, safe.NewError(safe.ErrorInvalidEvent, "construct lifecycle log")
+	}
+	requestID, correlationID, resource, operation, err := normalizeIdentities(input.RequestID, input.CorrelationID, input.ResourceKind, input.ResourceID, input.Resource, input.OperationID, input.OperationKind, input.Operation)
+	if err != nil {
+		return logNormalized{}, err
+	}
+	message, err := safe.BoundedString(input.Message, safe.MaximumMessageBytes, true)
+	if err != nil {
+		return logNormalized{}, err
+	}
+	metadata, err := sharedtelemetry.SafeMetadata(input.Metadata)
+	if err != nil {
+		return logNormalized{}, err
+	}
+	retry := input.Retry
+	if retry == "" {
+		retry = health.RetryNone
+	}
+	if !health.ValidRetry(retry, input.NextRetryAt) {
+		return logNormalized{}, safe.NewError(safe.ErrorInvalidRetry, "construct lifecycle log")
+	}
+	return logNormalized{id: input.ID, cursor: input.Cursor, at: at, level: level, component: input.Component, code: input.Code, message: message, requestID: requestID, correlationID: correlationID, resource: resource, operation: operation, generations: input.Generations, retry: retry, nextRetryAt: safe.NormalizeTime(input.NextRetryAt), metadata: metadata}, nil
+}
+
 func cloneLogRecord(record LogRecord) LogRecord {
 	if record.NextRetryAt != nil {
 		record.NextRetryAt = safe.CloneTime(record.NextRetryAt)
 	}
 	record.Metadata, _ = sharedtelemetry.SafeMetadata(record.Metadata)
 	return record
+}
+
+func (e LifecycleEvent) JSON() ([]byte, error) {
+	if err := e.Validate(); err != nil {
+		return nil, err
+	}
+	return json.Marshal(e)
 }

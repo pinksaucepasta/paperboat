@@ -5,6 +5,8 @@ import (
 	"io"
 	"sync"
 	"testing"
+
+	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 )
 
 type countingWriter struct {
@@ -36,7 +38,7 @@ func (w *countingWriter) Write(p []byte) (int, error) {
 }
 
 func TestInputDuplicateWritesExactlyOnce(t *testing.T) {
-	j := NewInputJournal(1)
+	j := NewBoundedInputJournal(1, helperconfig.DefaultResources.MaxInputDecisions)
 	w := &countingWriter{n: -1}
 	key := InputKey{ClientID: "cli", AttachmentID: "att", Generation: 1, InputID: "inp"}
 	first, err := j.Write(key, []byte("ls\n"), w)
@@ -53,7 +55,7 @@ func TestInputDuplicateWritesExactlyOnce(t *testing.T) {
 }
 
 func TestInputGenerationAndUncertainWrite(t *testing.T) {
-	j := NewInputJournal(2)
+	j := NewBoundedInputJournal(2, helperconfig.DefaultResources.MaxInputDecisions)
 	stale := InputKey{ClientID: "cli", AttachmentID: "att", Generation: 1, InputID: "old"}
 	if _, err := j.Write(stale, []byte("x"), &countingWriter{n: -1}); !errors.Is(err, ErrStaleGeneration) {
 		t.Fatalf("stale err=%v", err)
@@ -70,7 +72,7 @@ func TestInputGenerationAndUncertainWrite(t *testing.T) {
 }
 
 func TestConcurrentDuplicateInputWritesOnce(t *testing.T) {
-	j := NewInputJournal(1)
+	j := NewBoundedInputJournal(1, helperconfig.DefaultResources.MaxInputDecisions)
 	w := &countingWriter{n: -1}
 	key := InputKey{ClientID: "cli", AttachmentID: "att", Generation: 1, InputID: "same"}
 	var wg sync.WaitGroup
@@ -109,7 +111,7 @@ func TestBoundedInputJournalRejectsNewIdentityButPreservesDuplicate(t *testing.T
 }
 
 func TestInputSequenceReservesBeforePTYWriteAndRejectsUncertainSuccessor(t *testing.T) {
-	journal := NewInputJournal(1)
+	journal := NewBoundedInputJournal(1, helperconfig.DefaultResources.MaxInputDecisions)
 	writer := &blockingWriter{started: make(chan struct{}), release: make(chan struct{})}
 	key := InputKey{ClientID: "cli", AttachmentID: "att", Generation: 1, InputSequence: 1}
 	decision := make(chan InputDecision, 1)
@@ -135,7 +137,7 @@ func TestInputSequenceReservesBeforePTYWriteAndRejectsUncertainSuccessor(t *test
 }
 
 func TestInputSequenceDuplicateReturnsOriginalDecision(t *testing.T) {
-	journal := NewInputJournal(1)
+	journal := NewBoundedInputJournal(1, helperconfig.DefaultResources.MaxInputDecisions)
 	writer := &countingWriter{n: -1}
 	key := InputKey{ClientID: "cli", AttachmentID: "att", Generation: 1, InputSequence: 1}
 	first, err := journal.Write(key, []byte("x"), writer)

@@ -72,7 +72,7 @@ func TestPreviewRedactsSecretsFromManifestAndBundle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal manifest: %v", err)
 	}
-	allBytes := append(preview.Bytes(), manifestBytes...)
+	allBytes := append(previewBytes(preview), manifestBytes...)
 	for _, secret := range append(secrets, "metadata-secret-value", "collector-error-secret", "/Users/alice/private/customer.log", "host.customer.example") {
 		if bytes.Contains(allBytes, []byte(secret)) {
 			t.Fatalf("secret %q present in bundle or manifest", secret)
@@ -91,7 +91,7 @@ func TestPreviewRedactsSecretsFromManifestAndBundle(t *testing.T) {
 	}
 
 	var document bundleDocument
-	if err := json.Unmarshal(preview.Bytes(), &document); err != nil {
+	if err := json.Unmarshal(previewBytes(preview), &document); err != nil {
 		t.Fatalf("Unmarshal bundle: %v", err)
 	}
 	if document.SchemaVersion != SchemaVersion || document.Manifest.Format != FormatVersion {
@@ -136,7 +136,7 @@ func TestPreviewIsDeterministicAndHashesRedactedContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Preview: %v", err)
 	}
-	if !bytes.Equal(first.Bytes(), second.Bytes()) || first.SHA256() != second.SHA256() {
+	if !bytes.Equal(previewBytes(first), previewBytes(second)) || first.SHA256() != second.SHA256() {
 		t.Fatal("equivalent inputs produced different bundle bytes or hashes")
 	}
 	want := sha256.Sum256([]byte("token=" + RedactedValue + "\n"))
@@ -364,7 +364,7 @@ func TestCollectorFailuresAndPanicsAreTypedEntries(t *testing.T) {
 	if got := preview.Manifest.Collectors[1]; got.ErrorCode != ErrorCollectorPanicked || got.ErrorMessage != "collector panicked" {
 		t.Fatalf("panic result = %#v", got)
 	}
-	if bytes.Contains(preview.Bytes(), []byte("panic-secret")) {
+	if bytes.Contains(previewBytes(preview), []byte("panic-secret")) {
 		t.Fatal("panic value leaked into bundle")
 	}
 }
@@ -392,7 +392,7 @@ func TestPreviewDoesNotWriteAndWriteIsAtomicPrivateAndExact(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)
 	}
-	if !bytes.Equal(written, preview.Bytes()) || result.SHA256 != preview.SHA256() || result.SizeBytes != preview.SizeBytes() {
+	if !bytes.Equal(written, previewBytes(preview)) || result.SHA256 != preview.SHA256() || result.SizeBytes != preview.SizeBytes() {
 		t.Fatal("written result differs from preview")
 	}
 	info, err := os.Stat(output)
@@ -604,6 +604,20 @@ func TestWriteRejectsTamperedPreviewAndCancellation(t *testing.T) {
 		t.Fatalf("canceled write error = %v", err)
 	}
 }
+
+// errorCode extracts the typed code of a bundle error for assertions. It is the deleted
+// production helper, kept test-only: these are the only remaining callers.
+func errorCode(err error) ErrorCode {
+	var typed *Error
+	if errors.As(err, &typed) {
+		return typed.Code
+	}
+	return ""
+}
+
+// previewBytes returns a copy of a preview's exact bytes for assertions, the deleted
+// Preview.Bytes accessor kept test-only.
+func previewBytes(preview Preview) []byte { return append([]byte(nil), preview.body...) }
 
 func mustBuilder(t *testing.T, collectors ...Collector) *Builder {
 	t.Helper()

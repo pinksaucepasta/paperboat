@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -93,13 +92,6 @@ func VerifyWithTrustedKey(raw []byte, keyID string, keys []TrustedKey, expected 
 		return Certificate{}, err
 	}
 	return certificate, nil
-}
-
-func TrustedKeyFingerprint(key TrustedKey) string {
-	if key.Fingerprint == ([sha256.Size]byte{}) {
-		return ""
-	}
-	return hex.EncodeToString(key.Fingerprint[:])
 }
 
 func TrustedKeyMatchesPublic(key TrustedKey, public ed25519.PublicKey) bool {

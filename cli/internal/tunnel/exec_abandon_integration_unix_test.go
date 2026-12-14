@@ -23,7 +23,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
-	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
@@ -38,7 +37,7 @@ import (
 func TestKilledExecClientEndsOwnerProcessAndOwnerRetires(t *testing.T) {
 	root := shorttemp.Dir(t)
 	const linger = 300 * time.Millisecond
-	owned, err := execprocess.New(execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 2, ReplayBytes: 64 << 10, DetachedLinger: linger, CancelGrace: 200 * time.Millisecond})
+	owned, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 2, ReplayBytes: 64 << 10, DetachedLinger: linger, CancelGrace: 200 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,10 +94,7 @@ func TestKilledExecClientEndsOwnerProcessAndOwnerRetires(t *testing.T) {
 		IssuedAt: now.Add(-time.Second).Unix(), ExpiresAt: now.Add(2 * time.Minute).Unix(), Scope: []string{"exec:operate"}, CredentialClass: "exec_operation",
 		EnvironmentID: "env_abandon", UserID: "user_abandon", CLIClientSessionID: "cli_abandon", HelperID: "helper_abandon", MachineID: "machine_abandon", OperationID: operationID,
 	}
-	authorizers, err := hostruntime.NewStaticAuthorizer(hostruntime.StaticAuthConfig{Issuer: claims.Issuer, EnvironmentID: claims.EnvironmentID, MachineID: claims.MachineID, HelperID: claims.HelperID, Keys: map[string]ed25519.PublicKey{"key_abandon": public}, Clock: execCanaryClock{now}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authorizers := newTestAuthorizerFactory(t, claims.Issuer, claims.EnvironmentID, claims.MachineID, claims.HelperID, map[string]ed25519.PublicKey{"key_abandon": public}, execCanaryClock{now})
 	authorizer, err := authorizers(signExecCanaryCredential(t, "key_abandon", private, claims))
 	if err != nil {
 		t.Fatal(err)

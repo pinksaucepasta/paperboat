@@ -100,7 +100,7 @@ func previewLeaseHandlerRequest(method, target, body string) *http.Request {
 	request := httptest.NewRequest(method, target, strings.NewReader(body))
 	request.SetPathValue("preview_id", "prv_1")
 	ctx := context.WithValue(request.Context(), authContextKey{}, principal{
-		User:   auth.User{ID: "acct_1", Role: auth.RoleUser},
+		User:   auth.User{ID: "acct_1", Role: auth.Role("user")},
 		Client: &auth.ClientPrincipal{SessionID: "machine_1", Scopes: []string{"previews:read", "previews:write"}},
 	})
 	ctx = serverdiagnostics.WithRequestID(ctx, "req_1")

@@ -11,12 +11,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/edgeports"
-	"github.com/pinksaucepasta/paperboat/shared/health"
-	"github.com/pinksaucepasta/paperboat/shared/logging"
-	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"io"
 	"log/slog"
 	"net"
@@ -29,6 +23,13 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
+	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/edge/internal/auth"
@@ -97,10 +98,6 @@ type serviceFailure struct {
 
 func (e serviceFailure) Error() string { return "edge service failed" }
 func (e serviceFailure) Unwrap() error { return e.error }
-
-func execute(reporter *reporting.Reporter, args []string) int {
-	return executeContext(reporting.WithSupportReference(context.Background(), reporting.Reference()), reporter, args)
-}
 
 func executeContext(ctx context.Context, reporter *reporting.Reporter, args []string) (code int) {
 	defer func() {

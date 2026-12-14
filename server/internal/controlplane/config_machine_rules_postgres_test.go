@@ -250,7 +250,7 @@ func TestConfigCustomRepositoryRulesAccessAndRevocation(t *testing.T) {
 	statusService := NewConfigStatusService(store, nil, 10)
 	conflictsOf := func() int {
 		t.Helper()
-		account, statusErr := statusService.Account(ctx, user)
+		account, statusErr := statusService.account(ctx, user, nil)
 		if statusErr != nil {
 			t.Fatal(statusErr)
 		}

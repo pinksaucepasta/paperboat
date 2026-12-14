@@ -389,14 +389,6 @@ func contextError(operation string, err error) error {
 	return &Error{Code: code, Operation: operation, Cause: err}
 }
 
-func errorCode(err error) ErrorCode {
-	var typed *Error
-	if errors.As(err, &typed) {
-		return typed.Code
-	}
-	return ""
-}
-
 // Only a complete bounded tree of context leaves can claim normal collector
 // cancellation. Independent I/O, unresolved children and cycles stay failures.
 func collectorContextCode(err error) ErrorCode {

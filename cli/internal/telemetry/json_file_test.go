@@ -14,7 +14,7 @@ import (
 
 func TestJSONFileSinkWritesValidatedMetadataWithPrivateMode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "telemetry.jsonl")
-	sink, err := NewJSONFileSink(path)
+	sink, err := NewJSONFileSinkWithOptions(path, JSONFileSinkOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestJSONFileSinkWritesValidatedMetadataWithPrivateMode(t *testing.T) {
 
 func TestJSONFileSinkDropsInvalidContent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "telemetry.jsonl")
-	sink, err := NewJSONFileSink(path)
+	sink, err := NewJSONFileSinkWithOptions(path, JSONFileSinkOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestJSONFileSinkRejectsSymlinkWithoutChangingTarget(t *testing.T) {
 	if err := os.Symlink(target, path); err != nil {
 		t.Skipf("symbolic-link creation unavailable: %v", err)
 	}
-	if sink, err := NewJSONFileSink(path); !errors.Is(err, ErrJSONFileSinkOpen) {
+	if sink, err := NewJSONFileSinkWithOptions(path, JSONFileSinkOptions{}); !errors.Is(err, ErrJSONFileSinkOpen) {
 		if sink != nil {
 			_ = sink.Close()
 		}
@@ -93,7 +93,7 @@ func TestJSONFileSinkRejectsSymlinkWithoutChangingTarget(t *testing.T) {
 
 func TestJSONFileSinkRecordAndCloseConcurrently(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "telemetry.jsonl")
-	sink, err := NewJSONFileSink(path)
+	sink, err := NewJSONFileSinkWithOptions(path, JSONFileSinkOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestJSONFileSinkBoundsFileSize(t *testing.T) {
 
 func TestJSONFileSinkQueueSaturationIsNonblockingAndObservable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "telemetry.jsonl")
-	sink, err := NewJSONFileSinkWithQueueLimit(path, 4096, 1)
+	sink, err := NewJSONFileSinkWithOptions(path, JSONFileSinkOptions{MaxBytes: 4096, QueueCapacity: 1, MaxBackups: defaultTelemetryMaxBackups})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestJSONFileSinkQueueSaturationIsNonblockingAndObservable(t *testing.T) {
 
 func TestJSONFileSinkFlushAndCloseSurfaceStableWriteFailure(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "telemetry.jsonl")
-	sink, err := NewJSONFileSink(path)
+	sink, err := NewJSONFileSinkWithOptions(path, JSONFileSinkOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func errString(err error) string {
 }
 
 func TestJSONFileSinkFinalizeRetainsSyncCauseWithoutPanic(t *testing.T) {
-	sink, err := NewJSONFileSink(filepath.Join(t.TempDir(), "events.jsonl"))
+	sink, err := NewJSONFileSinkWithOptions(filepath.Join(t.TempDir(), "events.jsonl"), JSONFileSinkOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestJSONFileSinkFinalizeRetainsSyncCauseWithoutPanic(t *testing.T) {
 }
 
 func TestJSONFileSinkCloseAndFlushRespectDeadlineAndFinishCleanup(t *testing.T) {
-	sink, err := NewJSONFileSink(filepath.Join(t.TempDir(), "events.jsonl"))
+	sink, err := NewJSONFileSinkWithOptions(filepath.Join(t.TempDir(), "events.jsonl"), JSONFileSinkOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestJSONFileSinkCloseAndFlushRespectDeadlineAndFinishCleanup(t *testing.T) 
 }
 
 func TestSaturatedJSONFlushDoesNotBlockProducersOrShutdown(t *testing.T) {
-	sink, err := NewJSONFileSinkWithQueueLimit(filepath.Join(t.TempDir(), "events.jsonl"), 4096, 1)
+	sink, err := NewJSONFileSinkWithOptions(filepath.Join(t.TempDir(), "events.jsonl"), JSONFileSinkOptions{MaxBytes: 4096, QueueCapacity: 1, MaxBackups: defaultTelemetryMaxBackups})
 	if err != nil {
 		t.Fatal(err)
 	}

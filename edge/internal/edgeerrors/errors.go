@@ -5,7 +5,6 @@ package edgeerrors
 
 import (
 	"fmt"
-	"reflect"
 )
 
 type Code string
@@ -66,42 +65,6 @@ func (c Code) Valid() bool {
 	default:
 		return false
 	}
-}
-
-func CodeOf(err error) (Code, bool) {
-	pending := []error{err}
-	seen := make(map[error]bool)
-	for count := 0; len(pending) > 0 && count < 16; count++ {
-		current := pending[0]
-		pending = pending[1:]
-		if current == nil {
-			continue
-		}
-		value := reflect.ValueOf(current)
-		if value.Kind() == reflect.Pointer && value.IsNil() {
-			continue
-		}
-		if value.Type().Comparable() {
-			if seen[current] {
-				continue
-			}
-			seen[current] = true
-		}
-		if typed, ok := current.(*Error); ok && typed.Code.Valid() {
-			return typed.Code, true
-		}
-		switch wrapped := current.(type) {
-		case interface{ Unwrap() []error }:
-			children := wrapped.Unwrap()
-			if len(children) > 16-len(pending) {
-				children = children[:16-len(pending)]
-			}
-			pending = append(pending, children...)
-		case interface{ Unwrap() error }:
-			pending = append(pending, wrapped.Unwrap())
-		}
-	}
-	return "", false
 }
 
 func (e *Error) Format(s fmt.State, verb rune) { fmt.Fprint(s, e.Error()) }

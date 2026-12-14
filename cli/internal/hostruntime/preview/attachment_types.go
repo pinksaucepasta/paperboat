@@ -16,10 +16,6 @@ import (
 
 const (
 	PreviewCarrierAttachmentKind = "preview_carrier_attachment"
-	attachmentRequestMaxBytes    = 64 << 10
-	attachmentResponseMaxBytes   = 64 << 10
-	attachmentProofMaxBytes      = 16 << 10
-	attachmentIdentityMaxBytes   = 16 << 10
 )
 
 var (

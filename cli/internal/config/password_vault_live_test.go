@@ -54,7 +54,7 @@ func TestPasswordVaultProductionSecureCustody(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer clear(payload)
-	raw, head, err := environmente2ee.SealPasswordVault(context.Background(), environmente2ee.VaultHead{Issuer: issuer, AccountID: account, Generation: 1}, environmente2ee.DocumentID{}, []byte("native custody test password"), payload)
+	raw, head, err := sealPasswordVaultForTest(context.Background(), environmente2ee.VaultHead{Issuer: issuer, AccountID: account, Generation: 1}, environmente2ee.DocumentID{}, []byte("native custody test password"), payload)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -61,7 +61,7 @@ func failoverPair(t *testing.T) (*DataCarrierPreviewTransport, <-chan string) {
 				return
 			}
 			go func() {
-				_ = datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					oldServed <- r.Method
 					_, _ = io.WriteString(w, "old")
 				}), 4096, time.Second)

@@ -48,7 +48,6 @@ const (
 	MachineEventsType = "paperboat-machine-events+jwt"
 	// MachineEventsAnswerLifetime bounds one answer; a client checks it on the answer it just received.
 	MachineEventsAnswerLifetime = time.Minute
-	RelayGrantType              = peernetwork.RelayGrantType
 	// VisitorAssertionType is the typ of the signed visitor identity an app behind a gated (team or
 	// private) route receives in Paperboat-Visitor-Assertion (see SignVisitorAssertion).
 	VisitorAssertionType = "paperboat-visitor+jwt"

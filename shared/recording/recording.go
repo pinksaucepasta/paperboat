@@ -69,7 +69,6 @@ const (
 // Index states of a recording.
 const (
 	StateRecording = "recording"
-	StateEnded     = "ended"
 	StateDeleted   = "deleted" // removed from the machine; the row stays until server retention
 )
 

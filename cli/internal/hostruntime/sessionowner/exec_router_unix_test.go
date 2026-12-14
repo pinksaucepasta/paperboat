@@ -22,7 +22,7 @@ import (
 // execOwnerBridge serves one owner's executions on a real bridge socket and returns the manager behind it and a client.
 func execOwnerBridge(t *testing.T, ctx context.Context, root, generation string) (*execprocess.Manager, *workloadbridge.Client) {
 	t.Helper()
-	manager, err := execprocess.New(execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 4, MaximumOperations: 16})
+	manager, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 4, MaximumOperations: 16})
 	if err != nil {
 		t.Fatal(err)
 	}

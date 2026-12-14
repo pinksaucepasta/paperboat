@@ -60,7 +60,7 @@ func startPredPoolLoad(t *testing.T, store *db.DB, owner, stamp string) (stop fu
 	go func() {
 		defer load.Done()
 		for loadCtx.Err() == nil {
-			_, _ = edgeset.ReconcileAll(loadCtx, store, time.Now())
+			_, _ = edgeset.Sweep(loadCtx, store, time.Now(), true)
 		}
 	}()
 	go func() {

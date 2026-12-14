@@ -81,20 +81,6 @@ func TestDialCurrentUserAcceptsOnlyAnExclusivePipeOfTheUser(t *testing.T) {
 	}
 }
 
-func TestDialSystemOwnerRequiresLocalSystemAndTheOwnersPipe(t *testing.T) {
-	pipe := stubDial(t, "O:"+testUser+"D:P(A;;GA;;;SY)(A;;GA;;;"+testUser+")", nil)
-	if _, err := DialSystemOwner(context.Background(), `\\.\pipe\test`, testUser); err == nil {
-		t.Fatal("a non-SYSTEM caller probed an owner pipe")
-	}
-	currentOwner = func() (string, error) { return systemSID, nil }
-	if _, err := DialSystemOwner(context.Background(), `\\.\pipe\test`, testUser); err != nil || pipe.closed {
-		t.Fatalf("SYSTEM probe of the owner's pipe: err=%v closed=%v", err, pipe.closed)
-	}
-	if _, err := DialSystemOwner(context.Background(), `\\.\pipe\test`, testOther); err == nil || !pipe.closed {
-		t.Fatalf("SYSTEM accepted another user's pipe: err=%v closed=%v", err, pipe.closed)
-	}
-}
-
 func TestCheckServiceRefusesPipesAnotherAccountCouldServe(t *testing.T) {
 	for _, test := range []struct {
 		name, sddl, self, owner string

@@ -217,7 +217,9 @@ func TestInTxAndSessionLockedTxReplayInjectedSerializationFailures(t *testing.T)
 			return store.InTxUnderSessionLock(ctx, "f21-157-session-lock", 1, fn)
 		},
 	} {
-		pending, restore := InjectSerializationFailures(2)
+		serializationFaults.Store(2)
+		pending := func() int { return int(serializationFaults.Load()) }
+		restore := func() { serializationFaults.Store(0) }
 		calls := 0
 		err := run(func(context.Context, *Tx) error { calls++; return nil })
 		restore()

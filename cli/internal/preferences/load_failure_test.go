@@ -57,7 +57,11 @@ func TestPreferenceFilesystemFailureKeepsOriginalCauseAndRecovers(t *testing.T) 
 	if err := os.Mkdir(parent, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := Save(path, Default()); err != nil {
+	revision, err := Revision(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveIfUnchanged(path, Default(), revision); err != nil {
 		t.Fatal(err)
 	}
 	doc, err := Load(path)

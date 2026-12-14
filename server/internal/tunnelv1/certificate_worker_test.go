@@ -143,7 +143,7 @@ func TestCertificateWorkerRetriesPreviewPlacementWithoutExitingOnPostgres(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	coordinator, err := tunnelcert.NewCoordinator(tunnelcert.Config{Store: store, Locks: tunnelcert.NewMemoryLock(), Keys: tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/current": make([]byte, 32)}}, Issuer: issuer, CAA: tunnelcert.MemoryCAA{Result: tunnelcert.CAAResult{State: "ready"}}, Distributor: tunnelcert.NewMemoryDistributor(), MasterKeyReference: "master/current", OwnerID: "certificate-placement-worker"})
+	coordinator, err := tunnelcert.NewCoordinator(tunnelcert.Config{Store: store, Locks: newTestMemoryIssuanceLock(), Keys: tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/current": make([]byte, 32)}}, Issuer: issuer, CAA: tunnelcert.MemoryCAA{Result: tunnelcert.CAAResult{State: "ready"}}, Distributor: &tunnelcert.MemoryDistributor{Targets: make(map[string]bool), Active: make(map[string]bool)}, MasterKeyReference: "master/current", OwnerID: "certificate-placement-worker"})
 	if err != nil {
 		t.Fatal(err)
 	}

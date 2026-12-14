@@ -5,13 +5,14 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
-	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // ownedWorkers retains every initial/candidate/committed feature process in
@@ -142,26 +143,6 @@ func (o *ownedWorkers) shutdown(ctx context.Context) error {
 	var result error
 	for id := range o.workers {
 		result = errors.Join(result, o.stopLocked(ctx, id))
-	}
-	return result
-}
-
-// drain retires this generation's workers after a handover: the active one
-// finishes in-flight requests (bounded by ctx), any candidate just stops.
-func (o *ownedWorkers) drain(ctx context.Context) error {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	var result error
-	for id, worker := range o.workers {
-		drainable, ok := worker.process.(drainer)
-		if !ok || id != o.active {
-			result = errors.Join(result, o.stopLocked(ctx, id))
-			continue
-		}
-		worker.stopping = true
-		result = errors.Join(result, drainable.Drain(ctx))
-		delete(o.workers, id)
-		o.active = ""
 	}
 	return result
 }

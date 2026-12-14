@@ -8,8 +8,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/google/uuid"
 	"sort"
+
+	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -140,15 +141,6 @@ func clearVaultValues(values map[string][]byte) {
 	for _, value := range values {
 		clear(value)
 	}
-}
-
-// MutateScope preserves write-only CLI input: plaintext exists only inside this
-// callback and local encryption, never in the API request or output metadata.
-func (v PasswordVault) MutateScope(ctx context.Context, kind, owner, machine string, mutate func(map[string][]byte) error) error {
-	if mutate == nil {
-		return environmente2ee.ErrInvalid
-	}
-	return v.mutateScopeRecords(ctx, kind, owner, machine, mutate)
 }
 
 func (v PasswordVault) stageOperation(ctx context.Context, local *config.PasswordVaultRecord, kind, ownerKind, owner, machine string, request any) error {

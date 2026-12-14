@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
@@ -56,34 +55,6 @@ func newCredentialAuthorizer(config CredentialAuthConfig, browserTerminalOnly bo
 			return nil, ErrStaticAuthInvalid
 		}
 		return &server.CredentialAuthorizer{Verifier: config.Verifier, Resolver: resolver, Token: token, Revocations: config.Revocations}, nil
-	}, nil
-}
-
-func NewStaticAuthorizer(config StaticAuthConfig) (server.AuthorizerFactory, error) {
-	if config.Issuer == "" || config.EnvironmentID == "" || config.MachineID == "" || config.Clock == nil || len(config.Keys) == 0 {
-		return nil, ErrStaticAuthInvalid
-	}
-	keys := make(map[string]ed25519.PublicKey, len(config.Keys))
-	for keyID, key := range config.Keys {
-		if keyID == "" || len(key) != ed25519.PublicKeySize {
-			return nil, ErrStaticAuthInvalid
-		}
-		keys[keyID] = append(ed25519.PublicKey(nil), key...)
-	}
-	revoked := make(map[string]bool, len(config.RevokedJTIs))
-	for _, jti := range config.RevokedJTIs {
-		if jti == "" || revoked[jti] {
-			return nil, ErrStaticAuthInvalid
-		}
-		revoked[jti] = true
-	}
-	verifier := auth.Verifier{Keys: staticKeys{keys: keys}, Clock: config.Clock, Revocations: staticRevocations(revoked), ClockSkew: time.Minute}
-	resolver := staticPolicyResolver{issuer: config.Issuer, environmentID: config.EnvironmentID, machineID: config.MachineID, helperID: config.HelperID}
-	return func(token string) (server.Authorizer, error) {
-		if token == "" || len(token) > 16<<10 {
-			return nil, ErrStaticAuthInvalid
-		}
-		return &server.CredentialAuthorizer{Verifier: verifier, Resolver: resolver, Token: token}, nil
 	}, nil
 }
 

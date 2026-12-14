@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"io"
 	"io/fs"
 	"os"
@@ -17,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 
 	"github.com/spf13/cobra"
 
@@ -274,13 +275,6 @@ func uninstallStepLabel(name string) string {
 		}
 	}
 	return strings.TrimSpace(verb+" "+rest) + "..."
-}
-
-// performUninstallCleanup deliberately runs every step. Complete uninstall is
-// a local recovery boundary: a stopped service, unavailable broker, or failed
-// network-shaped cleanup must never strand later-owned files or service state.
-func performUninstallCleanup(steps []uninstallCleanupStep) error {
-	return performUninstallCleanupShowing(context.Background(), nil, nil, steps)
 }
 
 // stepOutput routes a step's own output through the live step: on a terminal each write clears the spinner line

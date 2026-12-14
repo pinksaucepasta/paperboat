@@ -154,10 +154,10 @@ func testBundle(t *testing.T, names []string, now time.Time, lifetime time.Durat
 func coordinatorForTest(t *testing.T, issuer Issuer) (*Coordinator, *MemoryStore, *MemoryDistributor, *MemoryOperations) {
 	t.Helper()
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
-	store := NewMemoryStore()
-	distributor := NewMemoryDistributor()
+	store := newMemoryStore()
+	distributor := newMemoryDistributor()
 	operations := &MemoryOperations{}
-	coordinator, err := NewCoordinator(Config{Store: store, Locks: NewMemoryLock(), Keys: ReferenceKeySource{Keys: map[string][]byte{"master/current": bytes32()}}, Issuer: issuer, CAA: MemoryCAA{Result: CAAResult{State: "ready"}}, Delegated: MemoryDelegator{Challenge: DNSChallenge{Name: "_acme-challenge.app.example.test", Type: "TXT", Value: "bounded-token", TTL: 5 * time.Minute}}, Distributor: distributor, Operations: operations, MasterKeyReference: "master/current", OwnerID: "server-a", Now: func() time.Time { return now }})
+	coordinator, err := NewCoordinator(Config{Store: store, Locks: newMemoryLock(), Keys: ReferenceKeySource{Keys: map[string][]byte{"master/current": bytes32()}}, Issuer: issuer, CAA: MemoryCAA{Result: CAAResult{State: "ready"}}, Delegated: MemoryDelegator{Challenge: DNSChallenge{Name: "_acme-challenge.app.example.test", Type: "TXT", Value: "bounded-token", TTL: 5 * time.Minute}}, Distributor: distributor, Operations: operations, MasterKeyReference: "master/current", OwnerID: "server-a", Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,36 +178,37 @@ func testDomain(hostname string, strategy Strategy) Domain {
 	return Domain{ID: "dom_001", AccountID: "acct_001", TunnelID: "tun_001", Hostname: hostname, Generation: 4, Strategy: strategy, CAAState: "ready", EdgeTargets: []EdgeTarget{{NodeID: "edge_b", ProcessEpoch: "epoch-0002", Generation: 9}, {NodeID: "edge_a", ProcessEpoch: "epoch-0001", Generation: 7}}}
 }
 
-func TestSealOpenNeverStoresPlaintextAndRejectsTampering(t *testing.T) {
+func TestSealPartsOpenPartsNeverStoresPlaintextAndRejectsTampering(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	bundle := testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)
 	source := ReferenceKeySource{Keys: map[string][]byte{"ref/current": bytes32()}}
-	ciphertext, err := Seal(context.Background(), source, "ref/current", bundle)
+	certificateCiphertext, privateKeyCiphertext, err := SealParts(context.Background(), source, "ref/current", bundle)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(ciphertext), "PRIVATE KEY") || strings.Contains(string(ciphertext), "CERTIFICATE") {
+	if strings.Contains(string(certificateCiphertext), "PRIVATE KEY") || strings.Contains(string(privateKeyCiphertext), "PRIVATE KEY") ||
+		strings.Contains(string(certificateCiphertext), "CERTIFICATE") || strings.Contains(string(privateKeyCiphertext), "CERTIFICATE") {
 		t.Fatal("ciphertext contains PEM marker")
 	}
-	opened, err := Open(context.Background(), source, "ref/current", ciphertext)
+	opened, err := OpenParts(context.Background(), source, "ref/current", certificateCiphertext, privateKeyCiphertext)
 	if err != nil || string(opened.PrivateKeyPEM) != string(bundle.PrivateKeyPEM) || string(opened.CertificatePEM) != string(bundle.CertificatePEM) {
 		t.Fatalf("opened bundle mismatch: %v", err)
 	}
-	ciphertext[0] ^= 1
-	if _, err := Open(context.Background(), source, "ref/current", ciphertext); !errors.Is(err, ErrMasterKeyUnavailable) {
+	certificateCiphertext[0] ^= 1
+	if _, err := OpenParts(context.Background(), source, "ref/current", certificateCiphertext, privateKeyCiphertext); !errors.Is(err, ErrMasterKeyUnavailable) {
 		t.Fatalf("tampered envelope error = %v", err)
 	}
-	if _, err := Open(context.Background(), ReferenceKeySource{Keys: map[string][]byte{"ref/current": bytesOf(32)}}, "ref/missing", ciphertext); !errors.Is(err, ErrMasterKeyUnavailable) {
+	if _, err := OpenParts(context.Background(), ReferenceKeySource{Keys: map[string][]byte{"ref/current": bytesOf(32)}}, "ref/missing", certificateCiphertext, privateKeyCiphertext); !errors.Is(err, ErrMasterKeyUnavailable) {
 		t.Fatalf("missing reference error = %v", err)
 	}
 }
 
 func TestCertificateMasterKeyRequiresReferenceNotMaterial(t *testing.T) {
 	bundle := testBundle(t, []string{"app.example.test"}, time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC), 24*time.Hour)
-	if _, err := Seal(context.Background(), ReferenceKeySource{Keys: map[string][]byte{"ref/current": bytes32()}}, "-----BEGIN PRIVATE KEY-----", bundle); !errors.Is(err, ErrMasterKeyUnavailable) {
+	if _, _, err := SealParts(context.Background(), ReferenceKeySource{Keys: map[string][]byte{"ref/current": bytes32()}}, "-----BEGIN PRIVATE KEY-----", bundle); !errors.Is(err, ErrMasterKeyUnavailable) {
 		t.Fatalf("raw master key error = %v", err)
 	}
-	if _, err := NewCoordinator(Config{Store: NewMemoryStore(), Locks: NewMemoryLock(), Keys: ReferenceKeySource{Keys: map[string][]byte{"ref/current": bytes32()}}, Issuer: &testIssuer{}, CAA: MemoryCAA{Result: CAAResult{State: "ready"}}, Distributor: NewMemoryDistributor(), MasterKeyReference: string(bytesOf(32)), OwnerID: "server-a"}); !errors.Is(err, ErrInvalid) {
+	if _, err := NewCoordinator(Config{Store: newMemoryStore(), Locks: newMemoryLock(), Keys: ReferenceKeySource{Keys: map[string][]byte{"ref/current": bytes32()}}, Issuer: &testIssuer{}, CAA: MemoryCAA{Result: CAAResult{State: "ready"}}, Distributor: newMemoryDistributor(), MasterKeyReference: string(bytesOf(32)), OwnerID: "server-a"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("raw coordinator key error = %v", err)
 	}
 }
@@ -471,13 +472,13 @@ func TestCoordinatorRedistributesActiveCertificateToLateEdgeWithoutIssuance(t *t
 func TestCoordinatorCAAAndLockDiagnosticsAreTyped(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)}
-	store := NewMemoryStore()
-	locks := NewMemoryLock()
+	store := newMemoryStore()
+	locks := newMemoryLock()
 	lockHeld, err := locks.Acquire(context.Background(), "dom_001", "other", 4, now, now.Add(time.Minute))
 	if err != nil || !lockHeld {
 		t.Fatal(err)
 	}
-	coordinator, err := NewCoordinator(Config{Store: store, Locks: locks, Keys: ReferenceKeySource{Keys: map[string][]byte{"master/current": bytes32()}}, Issuer: issuer, CAA: MemoryCAA{Result: CAAResult{State: "blocked", FailureCode: "caa_forbidden"}}, Distributor: NewMemoryDistributor(), MasterKeyReference: "master/current", OwnerID: "server-a", Now: func() time.Time { return now }})
+	coordinator, err := NewCoordinator(Config{Store: store, Locks: locks, Keys: ReferenceKeySource{Keys: map[string][]byte{"master/current": bytes32()}}, Issuer: issuer, CAA: MemoryCAA{Result: CAAResult{State: "blocked", FailureCode: "caa_forbidden"}}, Distributor: newMemoryDistributor(), MasterKeyReference: "master/current", OwnerID: "server-a", Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +494,7 @@ func TestCoordinatorCAAAndLockDiagnosticsAreTyped(t *testing.T) {
 
 func TestMemoryIssuanceLockFencesOlderGenerationsAfterExpiry(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
-	lock := NewMemoryLock()
+	lock := newMemoryLock()
 	if ok, err := lock.Acquire(context.Background(), "dom_001", "issuer-a", 4, now, now.Add(time.Minute)); err != nil || !ok {
 		t.Fatalf("initial lock = %v, %v", ok, err)
 	}

@@ -36,7 +36,7 @@ func TestMachineAttachmentAdmissionUsesServerClock(t *testing.T) {
 		calls++
 		mu.Unlock()
 		local, remote := net.Pipe()
-		edge, err := connector.NewDataCarrierServer(ctx, remote, config.Carrier, connector.DataCarrierAdmission{Identity: got, Authorize: func(context.Context, connector.StreamOpen) error { return nil }})
+		edge, err := newPreviewEdgeCarrier(ctx, remote, config.Carrier, got)
 		if err != nil {
 			_ = local.Close()
 			_ = remote.Close()

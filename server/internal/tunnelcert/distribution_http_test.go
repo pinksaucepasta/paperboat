@@ -55,7 +55,7 @@ func (distributionFaultStore) Lookup(context.Context, string, string, string, bo
 func (distributionFaultStore) Cleanup(context.Context) error { return nil }
 
 func TestDistributionHubWaitExpiresWithoutAnotherEdgeRequest(t *testing.T) {
-	store := NewMemoryDistributionActionStore()
+	store := newMemoryDistributionActionStore()
 	_, _ = store.Put(context.Background(), DistributionAction{Key: distributionStoreKey("stale-process"), Message: DistributionMessage{ExpiresAt: time.Now().UTC().Add(25 * time.Millisecond)}})
 	hub := &DistributionHub{now: func() time.Time { return time.Now().UTC() }, store: store}
 	done := make(chan error, 1)
@@ -84,7 +84,7 @@ func TestDistributionIdentityOutageIsCapturedAndPureRejectionRemainsUnauthorized
 	defer func() { cancel(); <-done }()
 
 	identityFailure := errors.Join(ErrDistributionIdentityInvalid, syscall.ECONNRESET)
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
 		Credential: []byte("distribution-credential-012345678901234567890123456789"),
 		Identity: DistributionNodeIdentityResolverFunc(func(context.Context, *http.Request) (DistributionNodeIdentity, error) {
 			return DistributionNodeIdentity{}, identityFailure
@@ -153,7 +153,7 @@ func TestSignedDistributionBodyIOFailurePreservesReadAndCloseCauses(t *testing.T
 		t.Fatal(err)
 	}
 	const credential = "distribution-credential-012345678901234567890123456789"
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"}, Credential: []byte(credential), Now: func() time.Time { return now }, Identity: resolver})
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"}, Credential: []byte(credential), Now: func() time.Time { return now }, Identity: resolver})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestSignedDistributionBodyIOFailurePreservesReadAndCloseCauses(t *testing.T
 
 func TestDistributionHubBindsPullToAuthenticatedNode(t *testing.T) {
 	now := time.Date(2026, time.August, 31, 12, 0, 0, 0, time.UTC)
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
 		Credential: []byte("distribution-credential-012345678901234567890123456789"),
 		Now:        func() time.Time { return now },
 		Identity: DistributionNodeIdentityResolverFunc(func(_ context.Context, request *http.Request) (DistributionNodeIdentity, error) {
@@ -252,7 +252,7 @@ func TestDistributionHubRequestsExactLeafThroughAuthenticatedNode(t *testing.T) 
 	credential := "distribution-credential-012345678901234567890123456789"
 	var got DistributionNodeIdentity
 	var gotHostname string
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
 		Credential: []byte(credential),
 		Identity: DistributionNodeIdentityResolverFunc(func(_ context.Context, request *http.Request) (DistributionNodeIdentity, error) {
 			return DistributionNodeIdentity{NodeID: request.Header.Get("X-Paperboat-Edge-Node-ID"), ProcessEpoch: request.Header.Get("X-Paperboat-Edge-Process-Epoch")}, nil
@@ -312,7 +312,7 @@ func TestDistributionHubOnDemandMixedFailureIsReportedOnceAsUnavailable(t *testi
 
 	const credential = "distribution-credential-012345678901234567890123456789"
 	callbackErr := error(ErrGenerationConflict)
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
 		Credential: []byte(credential),
 		Identity: DistributionNodeIdentityResolverFunc(func(_ context.Context, request *http.Request) (DistributionNodeIdentity, error) {
 			return DistributionNodeIdentity{NodeID: request.Header.Get("X-Paperboat-Edge-Node-ID"), ProcessEpoch: request.Header.Get("X-Paperboat-Edge-Process-Epoch")}, nil
@@ -373,7 +373,7 @@ func TestDistributionHubOnDemandMixedFailureIsReportedOnceAsUnavailable(t *testi
 
 func TestDistributionMessageTTLIsIndependentFromCertificateExpiry(t *testing.T) {
 	now := time.Date(2026, time.August, 31, 12, 0, 0, 0, time.UTC)
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
 		Credential: []byte("distribution-credential-012345678901234567890123456789"),
 		Now:        func() time.Time { return now },
 		Identity: DistributionNodeIdentityResolverFunc(func(_ context.Context, _ *http.Request) (DistributionNodeIdentity, error) {
@@ -416,7 +416,7 @@ func TestDistributionMessageTTLIsIndependentFromCertificateExpiry(t *testing.T) 
 
 func TestDistributionHubExpiresAndWipesPendingActions(t *testing.T) {
 	now := time.Date(2026, time.August, 31, 12, 0, 0, 0, time.UTC)
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
 		Credential: []byte("distribution-credential-012345678901234567890123456789"),
 		Now:        func() time.Time { return now },
 		Identity: DistributionNodeIdentityResolverFunc(func(context.Context, *http.Request) (DistributionNodeIdentity, error) {
@@ -453,7 +453,7 @@ func TestDistributionHubExpiresAndWipesPendingActions(t *testing.T) {
 // The hub has no fleet-wide cap. Every node has its own pending budget.
 func TestDistributionHubAcceptsMoreThan4096PendingActions(t *testing.T) {
 	now := time.Now().UTC()
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
 		Credential: []byte("distribution-credential-012345678901234567890123456789"),
 		Now:        func() time.Time { return now },
 		Identity: DistributionNodeIdentityResolverFunc(func(context.Context, *http.Request) (DistributionNodeIdentity, error) {
@@ -485,7 +485,7 @@ func allZeroBytes(value []byte) bool {
 
 func TestDistributionHubPagesPendingMessagesWithStableCursor(t *testing.T) {
 	now := time.Now().UTC()
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
 		Credential: []byte("distribution-credential-012345678901234567890123456789"),
 		Now:        func() time.Time { return now },
 		Identity: DistributionNodeIdentityResolverFunc(func(context.Context, *http.Request) (DistributionNodeIdentity, error) {
@@ -542,7 +542,7 @@ func TestDistributionHubPagesPendingMessagesWithStableCursor(t *testing.T) {
 
 func TestDistributionHubRejectsActionsWithoutExactStageAndCloseWakesWaiters(t *testing.T) {
 	now := time.Date(2026, time.August, 31, 12, 0, 0, 0, time.UTC)
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
 		Credential: []byte("distribution-credential-012345678901234567890123456789"),
 		Now:        func() time.Time { return now },
 		Identity: DistributionNodeIdentityResolverFunc(func(context.Context, *http.Request) (DistributionNodeIdentity, error) {
@@ -587,14 +587,14 @@ func TestDistributionHubRejectsActionsWithoutExactStageAndCloseWakesWaiters(t *t
 }
 
 func TestDistributionHubRequiresAuthenticatedNodeResolver(t *testing.T) {
-	if _, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"}, Credential: []byte("distribution-credential-012345678901234567890123456789")}); err == nil {
+	if _, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"}, Credential: []byte("distribution-credential-012345678901234567890123456789")}); err == nil {
 		t.Fatal("hub accepted body-only node identity")
 	}
 }
 
 func TestDistributionHubCloseWipesOwnedCredential(t *testing.T) {
 	credential := []byte("distribution-credential-012345678901234567890123456789")
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{edge01Bearer: "edge_01"},
 		Credential: credential,
 		Identity: DistributionNodeIdentityResolverFunc(func(context.Context, *http.Request) (DistributionNodeIdentity, error) {
 			return DistributionNodeIdentity{NodeID: "edge_01", ProcessEpoch: "epoch_0001"}, nil
@@ -655,7 +655,7 @@ func TestDistributionRequestCancelledByTheEdgeIsNotAControlPlaneFailure(t *testi
 		t.Fatal(err)
 	}
 	send := func(outage error, cancelled bool) (code int, reference string) {
-		hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test",
+		hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test",
 			Credential: []byte(credential), NodeCredentials: cancelAwareCredentials{outage: outage}, Identity: identity})
 		if err != nil {
 			t.Fatal(err)
@@ -713,7 +713,7 @@ func TestDistributionOnDemandWaitsForTheLeafAlreadyBeingIssued(t *testing.T) {
 
 	const credential = "distribution-credential-012345678901234567890123456789"
 	newHub := func(onDemand func(context.Context, DistributionNodeIdentity, string) error) *DistributionHub {
-		hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{"edge_01-runtime-credential": "edge_01", "edge_02-runtime-credential": "edge_02"},
+		hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test", NodeCredentials: testNodeBearers{"edge_01-runtime-credential": "edge_01", "edge_02-runtime-credential": "edge_02"},
 			Credential: []byte(credential),
 			Identity: DistributionNodeIdentityResolverFunc(func(_ context.Context, request *http.Request) (DistributionNodeIdentity, error) {
 				return DistributionNodeIdentity{NodeID: request.Header.Get("X-Paperboat-Edge-Node-ID"), ProcessEpoch: "epoch_0001"}, nil

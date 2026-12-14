@@ -92,14 +92,6 @@ func selectSession(ctx context.Context, client *api.Client, target environmentTa
 	return byID[selected.ID], err
 }
 
-func defaultEnvironment(ctx context.Context, client *api.Client, rememberedID, workspace string) (string, error) {
-	machines, err := client.ListUserMachines(ctx)
-	if err != nil {
-		return "", friendlyCommandError(err)
-	}
-	return defaultEnvironmentFrom(machines, rememberedID, workspace)
-}
-
 // defaultEnvironmentFrom chooses the terminal machine to use when none was named, from machines
 // the caller already fetched.
 func defaultEnvironmentFrom(machines []api.UserMachine, rememberedID, workspace string) (string, error) {
@@ -234,11 +226,6 @@ func listStoredTerminalSessionsForTarget(ctx context.Context, client *api.Client
 	return sessions, api.ForMachine(err, target.name)
 }
 
-func createTerminalSessionForTarget(ctx context.Context, client *api.Client, target environmentTarget, name, idempotencyKey string) (api.TerminalSession, error) {
-	session, err := client.CreateUserMachineTerminalSession(ctx, target.id, name, idempotencyKey)
-	return session, api.ForMachine(err, target.name)
-}
-
 func renameTerminalSessionForTarget(ctx context.Context, client *api.Client, target environmentTarget, sessionID, name string) (api.TerminalSession, error) {
 	session, err := client.RenameUserMachineTerminalSession(ctx, target.id, sessionID, name)
 	return session, api.ForMachine(err, target.name)
@@ -251,31 +238,6 @@ func closeTerminalSessionForTarget(ctx context.Context, client *api.Client, targ
 
 func deleteTerminalSessionForTarget(ctx context.Context, client *api.Client, target environmentTarget, sessionID string) error {
 	return api.ForMachine(client.DeleteUserMachineTerminalSession(ctx, target.id, sessionID), target.name)
-}
-
-func selectTerminalSession(ctx context.Context, client *api.Client, projectRef, name, ref string) (api.TerminalSession, environmentTarget, api.UserMachine, error) {
-	target, machine, err := resolveEnvironmentTargetWithMachine(ctx, client, projectRef)
-	if err != nil {
-		return api.TerminalSession{}, environmentTarget{}, api.UserMachine{}, err
-	}
-	if strings.TrimSpace(ref) == "" {
-		if err := validateSessionNameOptional(name); err != nil {
-			return api.TerminalSession{}, environmentTarget{}, api.UserMachine{}, err
-		}
-		session, err := createTerminalSessionForTarget(ctx, client, target, name, newIdempotencyKey())
-		if err != nil {
-			return api.TerminalSession{}, environmentTarget{}, api.UserMachine{}, friendlyCommandError(err)
-		}
-		if session.EvictedSession != nil {
-			fmt.Fprintf(os.Stderr, "Session limit reached; removed least-recent session %q (%s).\n", session.EvictedSession.Name, session.EvictedSession.State)
-		}
-		return session, target, machine, nil
-	}
-	session, err := resolveTerminalSession(ctx, client, target, ref)
-	if err != nil {
-		return api.TerminalSession{}, environmentTarget{}, api.UserMachine{}, friendlyCommandError(err)
-	}
-	return session, target, machine, nil
 }
 
 // resolveEnvironmentTargetWithMachine resolves like resolveEnvironmentTarget but

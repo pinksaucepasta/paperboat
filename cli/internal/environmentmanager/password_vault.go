@@ -96,10 +96,6 @@ func (v PasswordVault) current(ctx context.Context) (environmente2ee.VaultHead, 
 	return head, raw, nil
 }
 
-func (v PasswordVault) Initialize(ctx context.Context, password []byte) error {
-	return v.InitializeWithRecovery(ctx, password, nil)
-}
-
 // InitializeWithRecovery accepts a code already displayed/saved by the caller.
 func (v PasswordVault) InitializeWithRecovery(ctx context.Context, password, recoveryCode []byte) (resultErr error) {
 	unlock, err := v.lock()
@@ -396,54 +392,6 @@ func (v PasswordVault) Recover(ctx context.Context, code, password, replacementC
 	return v.stageVault(ctx, &local, protection, payload)
 }
 
-// UpdateKeys keeps both recovery and password access current without re-entering
-// either credential. Authorization of the actual team/scope mutation is separate.
-func (v PasswordVault) UpdateKeys(ctx context.Context, mutate func(*environmente2ee.VaultKeys) error) (resultErr error) {
-	if mutate == nil {
-		return environmente2ee.ErrInvalid
-	}
-	unlock, err := v.lock()
-	if err != nil {
-		return err
-	}
-	defer func() { resultErr = joinUnlockError(resultErr, unlock) }()
-	local, err := v.Store.LoadPasswordVault(v.Issuer, v.AccountID)
-	if err != nil {
-		return err
-	}
-	defer local.Clear()
-	if local.Pending != nil || local.Operation != nil {
-		return ErrVaultPending
-	}
-	if len(local.Payload) == 0 {
-		return ErrVaultLocked
-	}
-	head, _, err := v.current(ctx)
-	if err != nil {
-		return err
-	}
-	if head != local.Head {
-		return ErrVaultChanged
-	}
-	keys, err := environmente2ee.ParseVaultKeys(local.Payload)
-	if err != nil {
-		return ErrIntegrity
-	}
-	defer keys.Clear()
-	if err := mutate(&keys); err != nil {
-		return err
-	}
-	payload, err := keys.MarshalBinary()
-	if err != nil {
-		return err
-	}
-	defer clear(payload)
-	protection, err := environmente2ee.PasswordVaultProtection(local.Envelope)
-	if err != nil {
-		return ErrIntegrity
-	}
-	return v.stageVault(ctx, &local, protection, payload)
-}
 func (v PasswordVault) stageVault(ctx context.Context, local *config.PasswordVaultRecord, protection environmente2ee.VaultProtection, payload []byte) error {
 	head := local.Head
 	raw, next, err := environmente2ee.SealProtectedVault(ctx, environmente2ee.VaultHead{Issuer: v.Issuer, AccountID: v.AccountID, Generation: head.Generation + 1}, head.ID, protection, payload)

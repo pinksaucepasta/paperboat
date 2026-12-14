@@ -3,12 +3,13 @@ package telemetry
 import (
 	"context"
 	"encoding/json"
-	"github.com/pinksaucepasta/paperboat/shared/health"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
-	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/health"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
+	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 )
 
 func TestProducerRecordsTypedSignalsWithSafeIdentity(t *testing.T) {
@@ -18,45 +19,27 @@ func TestProducerRecordsTypedSignalsWithSafeIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer events.Close()
-	lifecycle, err := NewLifecycleEventLog(32)
-	if err != nil {
-		t.Fatal(err)
-	}
+	lifecycle := &LifecycleEventLog{capacity: 32, events: make([]LifecycleEvent, 0, 32)}
 	defer lifecycle.Close()
 	healthTracker, err := NewHealthTracker(func() time.Time { return at })
 	if err != nil {
 		t.Fatal(err)
 	}
-	producer := NewProducer(ProducerOptions{
+	producer := &Producer{
 		Metrics:         NewMetrics(),
 		Events:          events,
 		Health:          healthTracker,
 		LifecycleEvents: lifecycle,
 		Now:             func() time.Time { return at },
-	})
+	}
 
 	identity := ProducerIdentity{
 		RequestID: "req_01", CorrelationID: "cor_01", ResourceKind: "route", ResourceID: "route_01",
 		OperationKind: "verify", OperationID: "op_01", ActorType: "system", ActorID: "actor_01",
 		IDs: sharedtelemetry.SafeIDs{DomainID: "domain_01", RouteID: "route_01"},
 	}
-	if err := producer.RecordDNSVerification(DNSVerificationInput{
-		Outcome: DNSVerificationSucceeded, Duration: 2 * time.Second, Identity: identity,
-	}); err != nil {
-		t.Fatal(err)
-	}
 	if err := producer.RecordCertificateLifecycle(CertificateLifecycleInput{
 		Operation: CertificateRenew, Outcome: CertificateSucceeded, Identity: identity,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := producer.RecordCertificateExpiry(CertificateExpiryInput{
-		Horizon: CertificateUnder7D, Identity: identity,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := producer.RecordPreviewAllocation(PreviewAllocationInput{
-		Outcome: PreviewAllocationSucceeded, Identity: identity,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -65,50 +48,15 @@ func TestProducerRecordsTypedSignalsWithSafeIdentity(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := producer.RecordConfigApply(ConfigApplyInput{
-		State: ConfigGenerationApplied, Generation: 4, Identity: identity,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := producer.RecordRouteError(RouteErrorInput{
-		Class: RouteErrorOrigin, Identity: identity,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := producer.RecordRouteLatency(RouteLatencyInput{
-		Protocol: RouteProtocolHTTPS, Duration: 25 * time.Millisecond, Identity: identity,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := producer.RecordServiceLifecycle(ServiceLifecycleInput{
-		State: ServiceRunning, Identity: identity,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := producer.RecordServiceRestart(ServiceRestartInput{
-		Outcome: ServiceRestartSucceeded, Identity: identity,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := producer.RecordWatchdog(WatchdogInput{
-		Outcome: WatchdogHealthy, Identity: identity,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := producer.RecordCrashLoop(CrashLoopInput{
-		State: CrashLoopClear, Identity: identity,
-	}); err != nil {
-		t.Fatal(err)
-	}
 	if err := events.Flush(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := len(events.Snapshot()); got != 12 {
-		t.Fatalf("event count = %d, want 12", got)
+	if got := len(events.Snapshot()); got != 2 {
+		t.Fatalf("event count = %d, want 2", got)
 	}
-	if got := len(lifecycle.Snapshot()); got != 12 {
-		t.Fatalf("lifecycle count = %d, want 12", got)
+	if got := len(lifecycle.Snapshot()); got != 2 {
+		t.Fatalf("lifecycle count = %d, want 2", got)
 	}
 	for _, event := range events.Snapshot() {
 		if event.RequestID != "req_01" || event.CorrelationID != "cor_01" {
@@ -129,9 +77,6 @@ func TestProducerRecordsTypedSignalsWithSafeIdentity(t *testing.T) {
 
 	if got := healthTracker.Snapshot().Dimensions.Route.Status; got != health.StatusReady {
 		t.Fatalf("route status after recovery = %s, want %s", got, health.StatusReady)
-	}
-	if got := healthTracker.Snapshot().Dimensions.Service.Status; got != health.StatusReady {
-		t.Fatalf("service status = %s, want %s", got, health.StatusReady)
 	}
 	body, err := producer.Metrics.JSON()
 	if err != nil || !json.Valid(body) {
@@ -160,13 +105,10 @@ func TestProducerFailuresRecoverAndNeverRecordRawInput(t *testing.T) {
 		ResourceKind: "route", ResourceID: "customer.example.test", OperationID: "Bearer-secret",
 		IDs: sharedtelemetry.SafeIDs{RouteID: "customer.example.test", RequestID: "token=never"},
 	}
-	if err := producer.RecordDNSVerification(DNSVerificationInput{
-		Outcome: DNSVerificationFailed, FailureClass: DNSFailureTimeout, Duration: time.Second,
+	if err := producer.RecordPreviewCleanup(PreviewCleanupInput{
+		Outcome:  PreviewCleanupFailed,
 		Identity: unsafe,
 	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := producer.RecordRouteError(RouteErrorInput{Class: RouteErrorInternal, Identity: unsafe}); err != nil {
 		t.Fatal(err)
 	}
 	if err := events.Flush(context.Background()); err != nil {
@@ -189,24 +131,21 @@ func TestProducerFailuresRecoverAndNeverRecordRawInput(t *testing.T) {
 	if got := healthTracker.Snapshot().Dimensions.Route.Status; got != health.StatusDegraded {
 		t.Fatalf("route failure status = %s, want %s", got, health.StatusDegraded)
 	}
-	if got := healthTracker.Snapshot().Dimensions.DNS.Status; got != health.StatusDegraded {
-		t.Fatalf("dns failure status = %s, want %s", got, health.StatusDegraded)
-	}
 }
 
 func TestProducerUsesOnlyFiniteMetricLabels(t *testing.T) {
 	metrics := NewMetricsWithLimit(1)
 	producer := &Producer{Metrics: metrics, Now: func() time.Time { return time.Unix(1, 0).UTC() }}
-	if err := producer.RecordDNSVerification(DNSVerificationInput{
-		Outcome: DNSVerificationSucceeded, Duration: time.Second,
+	if err := producer.RecordCertificateLifecycle(CertificateLifecycleInput{
+		Operation: CertificateIssue, Outcome: CertificateSucceeded,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	// A second descriptor series is rejected by the core cardinality guard. No
 	// caller value is ever used as a label, even when the safe enum is invalid.
-	if err := producer.RecordDNSVerification(DNSVerificationInput{
-		Outcome: DNSVerificationFailed, FailureClass: DNSFailureProvider, Duration: time.Second,
-	}); safe.ErrorCodeOf(err) != safe.ErrorMetricCardinality {
+	if err := producer.RecordCertificateLifecycle(CertificateLifecycleInput{
+		Operation: CertificateRenew, Outcome: CertificateFailed,
+	}); errorCodeOf(err) != safe.ErrorMetricCardinality {
 		t.Fatalf("cardinality error = %v, want %s", err, safe.ErrorMetricCardinality)
 	}
 	for _, descriptor := range MetricDescriptors() {
@@ -216,100 +155,6 @@ func TestProducerUsesOnlyFiniteMetricLabels(t *testing.T) {
 					t.Fatalf("unsafe finite label %q on %s", value, descriptor.Name)
 				}
 			}
-		}
-	}
-}
-
-func TestProducerServiceUptimeIsDurationNotBoolean(t *testing.T) {
-	producer := &Producer{Metrics: NewMetrics(), Now: func() time.Time { return time.Unix(1, 0).UTC() }}
-	if err := producer.RecordServiceLifecycle(ServiceLifecycleInput{State: ServiceRunning, Uptime: 90 * time.Second}); err != nil {
-		t.Fatal(err)
-	}
-	values := map[string]uint64{}
-	for _, sample := range producer.Metrics.Snapshot() {
-		if sample.Name != MetricServiceUptime {
-			continue
-		}
-		state := ""
-		for _, label := range sample.Labels {
-			if label.Name == "state" {
-				state = label.Value
-			}
-		}
-		values[state] = sample.Value
-	}
-	if values["running"] != 90 || values["degraded"] != 0 || values["stopped"] != 0 {
-		t.Fatalf("uptime values=%v", values)
-	}
-	if err := producer.RecordServiceLifecycle(ServiceLifecycleInput{State: ServiceStopped, Uptime: -time.Second}); safe.ErrorCodeOf(err) != safe.ErrorInvalidObservation {
-		t.Fatalf("negative uptime error=%v", err)
-	}
-}
-
-func TestProducerValidatesServiceUptimeWithoutMetricsSink(t *testing.T) {
-	healthTracker, err := NewHealthTracker(func() time.Time { return time.Unix(1, 0).UTC() })
-	if err != nil {
-		t.Fatal(err)
-	}
-	producer := &Producer{Health: healthTracker}
-	if err := producer.RecordServiceLifecycle(ServiceLifecycleInput{State: ServiceDegraded, Uptime: -time.Second}); safe.ErrorCodeOf(err) != safe.ErrorInvalidObservation {
-		t.Fatalf("negative uptime without metrics error=%v", err)
-	}
-	if got := producer.Health.Snapshot().Dimensions.Service.Status; got != health.StatusUnknown {
-		t.Fatalf("invalid observation changed health to %s", got)
-	}
-}
-
-func TestProducerRejectsUnboundedDurationsWithoutRecording(t *testing.T) {
-	metrics := NewMetrics()
-	producer := &Producer{Metrics: metrics, Now: time.Now}
-	if err := producer.RecordRouteLatency(RouteLatencyInput{
-		Duration: 25 * time.Hour,
-	}); safe.ErrorCodeOf(err) != safe.ErrorInvalidObservation {
-		t.Fatalf("duration error = %v, want %s", err, safe.ErrorInvalidObservation)
-	}
-	if len(metrics.Snapshot()) != 0 {
-		t.Fatal("invalid duration recorded a metric")
-	}
-}
-
-func TestProducerRouteErrorsPreserveFiniteClassAndExpectedRejections(t *testing.T) {
-	events, err := sharedtelemetry.NewEventLog(8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer events.Close()
-	producer := &Producer{Events: events, Now: func() time.Time { return time.Unix(1, 0).UTC() }}
-	cases := []struct {
-		class    RouteErrorClass
-		code     string
-		outcome  sharedtelemetry.EventOutcome
-		severity sharedtelemetry.EventSeverity
-	}{
-		{RouteErrorNotFound, "route_not_found", sharedtelemetry.OutcomeRejected, sharedtelemetry.SeverityWarn},
-		{RouteErrorConflict, "route_conflict", sharedtelemetry.OutcomeRejected, sharedtelemetry.SeverityWarn},
-		{RouteErrorPaused, "route_paused", sharedtelemetry.OutcomeRejected, sharedtelemetry.SeverityWarn},
-		{RouteErrorUnauthorized, "route_unauthorized", sharedtelemetry.OutcomeRejected, sharedtelemetry.SeverityWarn},
-		{RouteErrorOrigin, "route_origin_failure", sharedtelemetry.OutcomeFailed, sharedtelemetry.SeverityError},
-		{RouteErrorEdge, "route_edge_failure", sharedtelemetry.OutcomeFailed, sharedtelemetry.SeverityError},
-		{RouteErrorInternal, "route_internal_failure", sharedtelemetry.OutcomeFailed, sharedtelemetry.SeverityError},
-	}
-	for _, test := range cases {
-		if err := producer.RecordRouteError(RouteErrorInput{Class: test.class, Identity: ProducerIdentity{CorrelationID: "cor_route_error"}}); err != nil {
-			t.Fatalf("RecordRouteError(%s): %v", test.class, err)
-		}
-	}
-	if err := events.Flush(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	got := events.Snapshot()
-	if len(got) != len(cases) {
-		t.Fatalf("recorded %d route errors, want %d", len(got), len(cases))
-	}
-	for index, want := range cases {
-		event := got[index]
-		if event.Code != want.code || event.Outcome != want.outcome || event.Severity != want.severity {
-			t.Errorf("%s projection = code:%s outcome:%s severity:%s", want.class, event.Code, event.Outcome, event.Severity)
 		}
 	}
 }

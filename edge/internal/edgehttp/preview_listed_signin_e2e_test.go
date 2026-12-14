@@ -9,8 +9,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 )
 
 type countingRoundTripper struct {
@@ -46,7 +44,7 @@ func TestListedPublicPreviewAnonymousVisitorGetsSignInNotOrigin(t *testing.T) {
 				if err != nil {
 					return
 				}
-				go datacarrier.ServeHTTPStream(ctx, stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				go serveTestHTTPStream(ctx, stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					originHits.Add(1)
 					io.WriteString(w, "origin")
 				}), 4096, time.Second)

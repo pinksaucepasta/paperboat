@@ -23,7 +23,11 @@ func TestCustomizationImportShowAndInvalidRecovery(t *testing.T) {
 	doc.Shortcuts = map[string]preferences.Shortcut{"where": {Command: []string{"config", "path"}, Args: []string{"{args}"}}}
 	doc.TUI.Theme = "mono"
 	source := filepath.Join(directory, "incoming.json")
-	if err := preferences.Save(source, doc); err != nil {
+	rev, revErr := preferences.Revision(source)
+	if revErr != nil {
+		t.Fatal(revErr)
+	}
+	if err := preferences.SaveIfUnchanged(source, doc, rev); err != nil {
 		t.Fatal(err)
 	}
 	invoke := func(args ...string) (int, string, string) {
@@ -85,7 +89,11 @@ func TestCustomizationInvalidImportPreservesSavedFile(t *testing.T) {
 	path, _ := preferences.Path(configPath)
 	doc := preferences.Default()
 	doc.TUI.Theme = "light"
-	if err := preferences.Save(path, doc); err != nil {
+	rev, revErr := preferences.Revision(path)
+	if revErr != nil {
+		t.Fatal(revErr)
+	}
+	if err := preferences.SaveIfUnchanged(path, doc, rev); err != nil {
 		t.Fatal(err)
 	}
 	source := filepath.Join(dir, "bad.json")
@@ -143,7 +151,11 @@ func TestCustomizationExplainNeverExecutes(t *testing.T) {
 	path, _ := preferences.Path(configPath)
 	doc := preferences.Default()
 	doc.Shortcuts = map[string]preferences.Shortcut{"mac": {Command: []string{"ssh"}, Args: []string{"mac", "{args}"}}}
-	if err := preferences.Save(path, doc); err != nil {
+	rev, revErr := preferences.Revision(path)
+	if revErr != nil {
+		t.Fatal(revErr)
+	}
+	if err := preferences.SaveIfUnchanged(path, doc, rev); err != nil {
 		t.Fatal(err)
 	}
 	var out, stderr bytes.Buffer
@@ -305,7 +317,11 @@ func TestCustomizationExplainHonoursNoCustomization(t *testing.T) {
 	path, _ := preferences.Path(configPath)
 	doc := preferences.Default()
 	doc.Shortcuts = map[string]preferences.Shortcut{"smokeuptime": {Command: []string{"exec"}, Args: []string{"{1}", "--", "uptime"}}}
-	if err := preferences.Save(path, doc); err != nil {
+	rev, revErr := preferences.Revision(path)
+	if revErr != nil {
+		t.Fatal(revErr)
+	}
+	if err := preferences.SaveIfUnchanged(path, doc, rev); err != nil {
 		t.Fatal(err)
 	}
 	explain := func(extra ...string) []string {

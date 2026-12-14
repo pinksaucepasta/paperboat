@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	peerpreview "github.com/pinksaucepasta/paperboat/cli/internal/peertransport/privatepreview"
 )
 
 func TestProxyPreflightsAndForwardsFreshTCPConnections(t *testing.T) {
@@ -128,13 +128,7 @@ func TestProxyCarriesWebSocketThroughHostLoopbackProtocol(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	proxy, err := Start(ctx, Config{Dial: func(ctx context.Context) (io.ReadWriteCloser, error) {
-		client, host := net.Pipe()
-		go peerpreview.Serve(ctx, host, (&net.Dialer{}).DialContext)
-		if openErr := peerpreview.Open(ctx, client, targetPort); openErr != nil {
-			_ = client.Close()
-			return nil, openErr
-		}
-		return client, nil
+		return (&net.Dialer{}).DialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(targetPort))))
 	}})
 	if err != nil {
 		t.Fatal(err)

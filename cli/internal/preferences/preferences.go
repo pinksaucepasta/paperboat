@@ -60,7 +60,6 @@ var homeIDs = []string{"machines", "sessions", "previews", "environment-variable
 var columnIDs = map[string][]string{"machines": {"status", "platform", "id"}, "sessions": {"machine", "state", "id"}, "previews": {"state", "access", "id"}, "tunnels": {"state", "access", "endpoint"}}
 var previewPanelIDs = []string{"target", "access", "expiry", "domains"}
 
-func HomeIDs() []string                  { return slices.Clone(homeIDs) }
 func ColumnIDs(resource string) []string { return slices.Clone(columnIDs[resource]) }
 func PreviewPanelIDs() []string          { return slices.Clone(previewPanelIDs) }
 
@@ -179,19 +178,6 @@ func Load(path string) (document Document, resultErr error) {
 		return Document{}, &InvalidError{cause: err}
 	}
 	return Effective(doc), nil
-}
-
-func Save(path string, doc Document) error {
-	data, err := encoded(doc)
-	if err != nil {
-		return err
-	}
-	path, unlock, err := lockPreferences(path)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	return write(path, data)
 }
 
 func encoded(doc Document) ([]byte, error) {

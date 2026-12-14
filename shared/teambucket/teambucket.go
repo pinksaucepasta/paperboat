@@ -151,14 +151,6 @@ func RecordingSegmentKey(prefix, recordingID string, index int) (string, error) 
 	return join(prefix, fmt.Sprintf("%s/%s/%06d.seg", recordingsDir, recordingID, index)), nil
 }
 
-// RecordingPrefixKey is the folder of one recording's segments.
-func RecordingPrefixKey(prefix, recordingID string) (string, error) {
-	if !idPattern.MatchString(recordingID) {
-		return "", ErrInvalid
-	}
-	return join(prefix, recordingsDir+"/"+recordingID+"/"), nil
-}
-
 // VerifyKey is the probe object a save writes, reads and deletes.
 func VerifyKey(prefix, nonce string) string { return join(prefix, verifyDir+"/"+nonce) }
 

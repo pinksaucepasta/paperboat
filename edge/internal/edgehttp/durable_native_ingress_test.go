@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
-	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
@@ -101,7 +100,7 @@ func testPrivateDurableGrantReachesTLSHTTPIngress(t *testing.T, afterExpiry bool
 			originDone <- fmt.Errorf("missing exact native ingress authority: %v", err)
 			return
 		}
-		originDone <- datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "private origin reached") }), 4096, time.Second)
+		originDone <- serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "private origin reached") }), 4096, time.Second)
 	}()
 	registry := NewPrivateAccessConnectionRegistry()
 	var revalidations atomic.Int32

@@ -78,7 +78,7 @@ func TestNativeThreeStreamAssociationAuthenticatesOnce(t *testing.T) {
 	defer controlClient.Close()
 	controlDone := make(chan error, 1)
 	go func() { controlDone <- manager.Serve(controlServer) }()
-	if err := nativeproto.WritePreface(controlClient, nativeproto.Preface{Role: nativeproto.RoleControl, ConnectionID: id, Token: "signed-token"}); err != nil {
+	if err := testWritePreface(controlClient, nativeproto.Preface{Role: nativeproto.RoleControl, ConnectionID: id, Token: "signed-token"}); err != nil {
 		t.Fatal(err)
 	}
 	hello := protocol.Frame{Type: "hello", RequestID: "req_hello", Version: protocol.ProtocolVersion, Payload: json.RawMessage(`{"min_version":"1.0","max_version":"1.0","capabilities":["terminal.v1","health.v1"]}`)}
@@ -104,7 +104,7 @@ func TestNativeThreeStreamAssociationAuthenticatesOnce(t *testing.T) {
 		serverSide, clientSide := net.Pipe()
 		done := make(chan error, 1)
 		go func() { done <- manager.Serve(serverSide) }()
-		if err := nativeproto.WritePreface(clientSide, nativeproto.Preface{Role: role, ConnectionID: id, Binding: fields.Binding}); err != nil {
+		if err := testWritePreface(clientSide, nativeproto.Preface{Role: role, ConnectionID: id, Binding: fields.Binding}); err != nil {
 			t.Fatal(err)
 		}
 		return clientSide, done

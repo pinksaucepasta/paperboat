@@ -7,7 +7,17 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"golang.org/x/sys/unix"
 )
+
+// pipeSize reports a pipe's capacity; it was a production helper only these tests used.
+func pipeSize(file *os.File) int {
+	size, err := unix.FcntlInt(file.Fd(), unix.F_GETPIPE_SZ, 0)
+	if err != nil {
+		return 0
+	}
+	return size
+}
 
 // Exec output is read in chunks of the largest terminal frame, which needs a pipe that can hold one.
 func TestEnlargedPipeHoldsAWholeChunk(t *testing.T) {

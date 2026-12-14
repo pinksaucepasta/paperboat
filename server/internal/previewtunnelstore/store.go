@@ -493,11 +493,6 @@ func validateManagedEndpoint(endpoint string) error {
 	return nil
 }
 
-func validateSafeJSON(raw []byte) error {
-	_, err := canonicalSafeJSON(raw)
-	return err
-}
-
 func canonicalSafeJSON(raw []byte) ([]byte, error) {
 	if err := canonicaljson.RejectDuplicateFields(raw); err != nil {
 		return nil, fmt.Errorf("%w: invalid or duplicate-field JSON", ErrInvalidInput)

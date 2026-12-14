@@ -2,14 +2,15 @@ package telemetry
 
 import (
 	"encoding/json"
-	"github.com/pinksaucepasta/paperboat/shared/health"
-	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 	"math"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 )
 
 // ContractSchemaV1 is the language-neutral resource schema shared by the
@@ -102,90 +103,11 @@ type HealthResourceBinding struct {
 	CorrelationID string
 }
 
-// ProjectHealthResource projects one tracker snapshot onto binding's resource.
-func ProjectHealthResource(snapshot health.HealthSnapshot, binding HealthResourceBinding) (HealthResource, error) {
-	if snapshot.Schema != health.HealthSchemaV1 {
-		return HealthResource{}, safe.NewError(safe.ErrorInvalidObservation, "project health resource")
-	}
-	return NewHealthResource(HealthResourceInput{ResourceKind: binding.ResourceKind, ResourceID: binding.ResourceID, Snapshot: snapshot, CorrelationID: binding.CorrelationID})
-}
-
 type HealthResourceInput struct {
 	ResourceKind  string
 	ResourceID    string
 	Snapshot      health.HealthSnapshot
 	CorrelationID string
-}
-
-func NewHealthResource(input HealthResourceInput) (HealthResource, error) {
-	if !validHealthResourceKind(input.ResourceKind) || !ValidOpaqueID(input.ResourceID) {
-		return HealthResource{}, safe.NewError(safe.ErrorInvalidID, "construct health resource")
-	}
-	snapshot := input.Snapshot
-	if snapshot.Schema != "" && snapshot.Schema != health.HealthSchemaV1 {
-		return HealthResource{}, safe.NewError(safe.ErrorInvalidObservation, "construct health resource")
-	}
-	if safe.NormalizeTime(snapshot.UpdatedAt).IsZero() || safe.NormalizeTime(snapshot.Overall.Since).IsZero() || !safe.StableCode(snapshot.Overall.Code) {
-		return HealthResource{}, safe.NewError(safe.ErrorInvalidObservation, "construct health resource")
-	}
-	correlationID := input.CorrelationID
-	if correlationID == "" {
-		correlationID = snapshot.Overall.CorrelationID
-	}
-	if input.CorrelationID != "" && snapshot.Overall.CorrelationID != "" && input.CorrelationID != snapshot.Overall.CorrelationID {
-		return HealthResource{}, safe.NewError(safe.ErrorInvalidID, "construct health resource")
-	}
-	if !safe.CorrelationID(correlationID) {
-		return HealthResource{}, safe.NewError(safe.ErrorInvalidID, "construct health resource")
-	}
-	summary, err := safe.BoundedString(snapshot.Overall.Summary, safe.MaximumSummaryBytes, true)
-	if err != nil {
-		return HealthResource{}, err
-	}
-	repairAction, err := safe.BoundedString(snapshot.Overall.RepairAction, safe.MaximumRepairBytes, true)
-	if err != nil {
-		return HealthResource{}, err
-	}
-	var nextRetryAt *time.Time
-	if snapshot.Overall.NextRetryAt != nil {
-		value := safe.NormalizeTime(*snapshot.Overall.NextRetryAt)
-		if value.IsZero() {
-			return HealthResource{}, safe.NewError(safe.ErrorInvalidRetry, "construct health resource")
-		}
-		nextRetryAt = &value
-	}
-	resource := HealthResource{Schema: ContractSchemaV1, Kind: KindHealth, ResourceKind: input.ResourceKind, ResourceID: input.ResourceID, OverallCode: snapshot.Overall.Code, Summary: summary, Since: safe.NormalizeTime(snapshot.Overall.Since), Retrying: snapshot.Overall.Retry == health.RetryScheduled, NextRetryAt: nextRetryAt, RepairAction: repairAction, CorrelationID: correlationID}
-	for _, dimension := range health.Dimensions() {
-		state := snapshot.Dimensions.Get(dimension)
-		resource.Dimensions.set(dimension, CanonicalHealthDimension{Status: state.Status, Code: state.Code})
-	}
-	if err := resource.Validate(); err != nil {
-		return HealthResource{}, err
-	}
-	return resource, nil
-}
-
-func (d *CanonicalHealthDimensions) set(dimension health.Dimension, value CanonicalHealthDimension) {
-	switch dimension {
-	case health.DimensionService:
-		d.Service = value
-	case health.DimensionEdge:
-		d.Edge = value
-	case health.DimensionConfig:
-		d.Config = value
-	case health.DimensionRoute:
-		d.Route = value
-	case health.DimensionOrigin:
-		d.Origin = value
-	case health.DimensionDNS:
-		d.DNS = value
-	case health.DimensionCertificate:
-		d.Certificate = value
-	case health.DimensionAccess:
-		d.Access = value
-	case health.DimensionUpdate:
-		d.Update = value
-	}
 }
 
 func (r HealthResource) Validate() error {
@@ -199,13 +121,6 @@ func (r HealthResource) Validate() error {
 		}
 	}
 	return nil
-}
-
-func (r HealthResource) JSON() ([]byte, error) {
-	if err := r.Validate(); err != nil {
-		return nil, err
-	}
-	return json.Marshal(r)
 }
 
 type CanonicalActor struct {
@@ -242,18 +157,6 @@ type CanonicalEventInput struct {
 	SafeMetadata  map[string]any
 }
 
-func NewCanonicalEvent(input CanonicalEventInput) (CanonicalEventResource, error) {
-	if !ValidOpaqueID(input.ID) || !ValidOpaqueID(input.Cursor) || !canonicalEventTypePattern.MatchString(input.EventType) || !ValidEventResourceKind(input.ResourceKind) || !ValidOpaqueID(input.ResourceID) || safe.NormalizeTime(input.OccurredAt).IsZero() || !ValidActorType(input.ActorType) || !ValidOpaqueID(input.ActorID) || !safe.CorrelationID(input.CorrelationID) {
-		return CanonicalEventResource{}, safe.NewError(safe.ErrorInvalidEvent, "construct canonical event")
-	}
-	metadata, err := SafeMetadata(input.SafeMetadata)
-	if err != nil {
-		return CanonicalEventResource{}, err
-	}
-	event := CanonicalEventResource{Schema: ContractSchemaV1, Kind: KindEvent, ID: input.ID, Cursor: input.Cursor, EventType: input.EventType, ResourceKind: input.ResourceKind, ResourceID: input.ResourceID, OccurredAt: safe.NormalizeTime(input.OccurredAt), Actor: CanonicalActor{Type: input.ActorType, ID: input.ActorID}, CorrelationID: input.CorrelationID, SafeMetadata: metadata}
-	return event, event.Validate()
-}
-
 func (e CanonicalEventResource) Validate() error {
 	if e.Schema != ContractSchemaV1 || e.Kind != KindEvent || !ValidOpaqueID(e.ID) || !ValidOpaqueID(e.Cursor) || !canonicalEventTypePattern.MatchString(e.EventType) || !ValidEventResourceKind(e.ResourceKind) || !ValidOpaqueID(e.ResourceID) || e.OccurredAt.IsZero() || !ValidActorType(e.Actor.Type) || !ValidOpaqueID(e.Actor.ID) || !safe.CorrelationID(e.CorrelationID) {
 		return safe.NewError(safe.ErrorInvalidEvent, "validate canonical event")
@@ -262,20 +165,9 @@ func (e CanonicalEventResource) Validate() error {
 	return err
 }
 
-func (e CanonicalEventResource) JSON() ([]byte, error) {
-	if err := e.Validate(); err != nil {
-		return nil, err
-	}
-	return json.Marshal(e)
-}
-
 // EventResource is an alias-friendly name for consumers that do not want the
 // longer canonical type name.
 type EventResource = CanonicalEventResource
-
-func NewEventResource(input CanonicalEventInput) (EventResource, error) {
-	return NewCanonicalEvent(input)
-}
 
 type LogEntry struct {
 	Schema        string         `json:"schema"`
@@ -307,22 +199,6 @@ type LogEntryInput struct {
 	Component, Code, Message, CorrelationID, Cursor          string
 	Metadata                                                 map[string]any
 	OccurredAt                                               time.Time
-}
-
-func NewLogEntry(input LogEntryInput) (LogEntry, error) {
-	if !ValidOpaqueID(input.ID) || !ValidEventSeverity(input.Level) || !componentPattern.MatchString(input.Component) || !canonicalEventTypePattern.MatchString(input.Code) || !safe.CorrelationID(input.CorrelationID) || !ValidOpaqueID(input.Cursor) || safe.NormalizeTime(input.OccurredAt).IsZero() || !ValidOptionalLogIdentity(input.RequestID, "request_", "req_") || !ValidOptionalLogIdentity(input.OperationID, "operation_", "op_") || (input.ResourceKind != "" && !ValidEventResourceKind(input.ResourceKind)) || (input.ResourceID != "" && !ValidOpaqueID(input.ResourceID)) {
-		return LogEntry{}, safe.NewError(safe.ErrorInvalidEvent, "construct log entry")
-	}
-	message, err := safe.BoundedString(input.Message, 1000, true)
-	if err != nil {
-		return LogEntry{}, err
-	}
-	metadata, err := SafeMetadata(input.Metadata)
-	if err != nil {
-		return LogEntry{}, err
-	}
-	entry := LogEntry{Schema: ContractSchemaV1, Kind: KindLog, ID: input.ID, TunnelID: input.TunnelID, PreviewID: input.PreviewID, RouteID: input.RouteID, ConnectorID: input.ConnectorID, SessionID: input.SessionID, RequestID: input.RequestID, OperationID: input.OperationID, ResourceKind: input.ResourceKind, ResourceID: input.ResourceID, Level: input.Level, Component: input.Component, Code: input.Code, Message: message, Metadata: metadata, CorrelationID: input.CorrelationID, OccurredAt: safe.NormalizeTime(input.OccurredAt), Cursor: input.Cursor}
-	return entry, entry.Validate()
 }
 
 func (e LogEntry) Validate() error {
@@ -364,29 +240,6 @@ type ErrorResourceInput struct {
 	CorrelationID string
 }
 
-func NewErrorResource(input ErrorResourceInput) (ErrorResource, error) {
-	message, err := safe.BoundedString(input.Message, 1000, true)
-	if err != nil {
-		return ErrorResource{}, err
-	}
-	repair, err := safe.BoundedString(input.RepairAction, 1000, true)
-	if err != nil {
-		return ErrorResource{}, err
-	}
-	if !safe.StableCode(input.Code) || !validErrorComponent(input.Component) || (input.Outcome != "unchanged" && input.Outcome != "changed" && input.Outcome != "uncertain") || !ValidOptionalLogIdentity(input.RequestID, "request_", "req_") || !ValidOptionalLogIdentity(input.CorrelationID, "cor_", "corr_", "correlation_", "request_", "support_") || input.RequestID == "" || input.CorrelationID == "" {
-		return ErrorResource{}, safe.NewError(safe.ErrorInvalidEvent, "construct error resource")
-	}
-	if input.Retryable != !input.RetryAt.IsZero() {
-		return ErrorResource{}, safe.NewError(safe.ErrorInvalidRetry, "construct error resource")
-	}
-	result := ErrorResource{Schema: ContractSchemaV1, Kind: KindError, Code: input.Code, Component: input.Component, Message: message, Outcome: input.Outcome, Retryable: input.Retryable, RepairAction: repair, RequestID: input.RequestID, CorrelationID: input.CorrelationID}
-	if !input.RetryAt.IsZero() {
-		retryAt := safe.NormalizeTime(input.RetryAt)
-		result.RetryAt = &retryAt
-	}
-	return result, result.Validate()
-}
-
 func (e ErrorResource) Validate() error {
 	if e.Schema != ContractSchemaV1 || e.Kind != KindError || !safe.StableCode(e.Code) || !validErrorComponent(e.Component) || (e.Outcome != "unchanged" && e.Outcome != "changed" && e.Outcome != "uncertain") || e.Message == "" || e.RepairAction == "" || !ValidOptionalLogIdentity(e.RequestID, "request_", "req_") || !ValidOptionalLogIdentity(e.CorrelationID, "cor_", "corr_", "correlation_", "request_", "support_") || e.RequestID == "" || e.CorrelationID == "" || e.Retryable != (e.RetryAt != nil) {
 		return safe.NewError(safe.ErrorInvalidEvent, "validate error resource")
@@ -401,10 +254,6 @@ func validHealthResourceKind(value string) bool {
 
 func ValidEventResourceKind(value string) bool {
 	return validHealthResourceKind(value) || value == "config_generation" || value == "operation"
-}
-
-func validErrorComponent(value health.Dimension) bool {
-	return health.ValidDimension(value) || value == DimensionControl
 }
 
 func ValidActorType(value string) bool {
@@ -580,9 +429,6 @@ func sanitizeMetadataValue(value any, depth int, key string) (any, error) {
 // ValidEventType reports whether value is a canonical lifecycle event type.
 func ValidEventType(value string) bool { return canonicalEventTypePattern.MatchString(value) }
 
-// ValidResourceID reports whether value has the shared resource-ID syntax.
-func ValidResourceID(value string) bool { return resourceIDPattern.MatchString(value) }
-
 // EventResourceBinding names the durable resource, cursor and actor an event is projected onto.
 type EventResourceBinding struct {
 	ID           string
@@ -592,81 +438,6 @@ type EventResourceBinding struct {
 	Actor        EventActor
 }
 
-// ProjectEventResource projects one event onto binding as an event resource.
-func ProjectEventResource(event Event, binding EventResourceBinding) (EventResource, error) {
-	if event.Schema != EventSchemaV1 || !safe.StableCode(event.Name) || !validWireValue(event.CorrelationID, 3, 128) || event.At.IsZero() {
-		return EventResource{}, safe.NewError(safe.ErrorInvalidEvent, "project event resource")
-	}
-	if !ValidEventResourceKind(binding.ResourceKind) || !validWireValue(binding.ID, 3, 128) || !validWireValue(binding.Cursor, 1, 1000) || !validWireValue(binding.ResourceID, 3, 128) || !ValidActorType(binding.Actor.Type) || !validWireValue(binding.Actor.ID, 3, 128) {
-		return EventResource{}, safe.NewError(safe.ErrorInvalidID, "project event resource")
-	}
-	metadata := make(map[string]any, 14)
-	addSafeMetadata(metadata, "account_id", event.IDs.AccountID)
-	addSafeMetadata(metadata, "actor_id", event.IDs.ActorID)
-	addSafeMetadata(metadata, "tunnel_id", event.IDs.TunnelID)
-	addSafeMetadata(metadata, "route_id", event.IDs.RouteID)
-	addSafeMetadata(metadata, "connector_id", event.IDs.ConnectorID)
-	addSafeMetadata(metadata, "domain_id", event.IDs.DomainID)
-	addSafeMetadata(metadata, "session_id", event.IDs.SessionID)
-	addSafeMetadata(metadata, "operation_id", event.IDs.OperationID)
-	addSafeMetadata(metadata, "request_id", event.IDs.RequestID)
-	addSafeMetadata(metadata, "edge_node_id", event.IDs.EdgeNodeID)
-	addSafeMetadata(metadata, "certificate_id", event.IDs.CertificateID)
-	addSafeMetadata(metadata, "assignment_id", event.IDs.AssignmentID)
-	addSafeMetadata(metadata, "host_id", event.IDs.HostID)
-	addSafeMetadata(metadata, "machine_id", event.IDs.MachineID)
-	addGenerationMetadata(metadata, "config_generation", event.Generations.Config)
-	addGenerationMetadata(metadata, "route_generation", event.Generations.Route)
-	addGenerationMetadata(metadata, "assignment_generation", event.Generations.Assignment)
-	addGenerationMetadata(metadata, "connector_generation", event.Generations.Connector)
-	addGenerationMetadata(metadata, "process_generation", event.Generations.Process)
-	addGenerationMetadata(metadata, "session_generation", event.Generations.Session)
-	metadata, err := SafeMetadata(metadata)
-	if err != nil {
-		return EventResource{}, err
-	}
-	// Structured opaque IDs are explicitly safe and remain useful to callers.
-	// The free-form redaction policy still applies to every other metadata
-	// value, including text that happens to contain an ID-looking token.
-	restoreSafeIDMetadata(metadata, event.IDs)
-	result := EventResource{
-		Schema: ContractSchemaV1, Kind: KindEvent, ID: binding.ID, Cursor: binding.Cursor,
-		EventType: event.Name, ResourceKind: binding.ResourceKind, ResourceID: binding.ResourceID,
-		OccurredAt: safe.NormalizeTime(event.At), Actor: binding.Actor, CorrelationID: event.CorrelationID,
-		SafeMetadata: metadata,
-	}
-	return result, result.Validate()
-}
-
-func restoreSafeIDMetadata(metadata map[string]any, ids SafeIDs) {
-	for name, value := range map[string]string{
-		"account_id": ids.AccountID, "actor_id": ids.ActorID, "tunnel_id": ids.TunnelID,
-		"route_id": ids.RouteID, "connector_id": ids.ConnectorID, "domain_id": ids.DomainID,
-		"certificate_id": ids.CertificateID, "assignment_id": ids.AssignmentID, "host_id": ids.HostID,
-		"machine_id": ids.MachineID, "session_id": ids.SessionID, "operation_id": ids.OperationID,
-		"request_id": ids.RequestID, "edge_node_id": ids.EdgeNodeID,
-	} {
-		if value != "" {
-			metadata[name] = value
-		}
-	}
-}
-
-func addSafeMetadata(metadata map[string]any, name, value string) {
-	if value != "" {
-		metadata[name] = value
-	}
-}
-
-func addGenerationMetadata(metadata map[string]any, name string, value uint64) {
-	if value != 0 {
-		metadata[name] = value
-	}
-}
-
-func validWireValue(value string, minimum, maximum int) bool {
-	if !utf8.ValidString(value) || len(value) < minimum || len(value) > maximum || strings.TrimSpace(value) != value {
-		return false
-	}
-	return !strings.ContainsAny(value, "\x00\r\n")
+func validErrorComponent(value health.Dimension) bool {
+	return health.ValidDimension(value) || value == DimensionControl
 }

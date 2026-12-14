@@ -20,21 +20,18 @@ func TestCurrentExecutableIsUsedWithoutPATHFallback(t *testing.T) {
 	if err := os.WriteFile(cli, nil, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Daemon(cli); err != nil || got != cli {
-		t.Fatalf("daemon = %q, %v", got, err)
-	}
 	if got, err := CLI(cli); err != nil || got != cli {
 		t.Fatalf("CLI = %q, %v", got, err)
 	}
-	if _, err := Daemon("pb"); err == nil {
+	if _, err := CLI("pb"); err == nil {
 		t.Fatal("relative executable accepted")
 	}
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(cli, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Daemon(cli); err == nil {
-			t.Fatal("non-executable daemon accepted")
+		if _, err := CLI(cli); err == nil {
+			t.Fatal("non-executable CLI accepted")
 		}
 	}
 }
@@ -61,7 +58,7 @@ func TestDaemonRemovalPathDoesNotRequireDaemonArtifact(t *testing.T) {
 func TestMissingExecutableRetainsNativeCauseWithoutPrivatePathAndRecovers(t *testing.T) {
 	root := shorttemp.Dir(t)
 	path := filepath.Join(root, "PRIVATE_EXECUTABLE_PATH")
-	for _, resolve := range []func(string) (string, error){CLI, Daemon, DaemonPathForRemoval} {
+	for _, resolve := range []func(string) (string, error){CLI, DaemonPathForRemoval} {
 		value, err := resolve(path)
 		var native *os.PathError
 		if value != "" || !errors.Is(err, os.ErrNotExist) || !errors.As(err, &native) {

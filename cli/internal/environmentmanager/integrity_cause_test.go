@@ -30,7 +30,12 @@ func TestENVDecodeIntegrityRetainsParserCauseAndRecovers(t *testing.T) {
 		t.Fatal("payload fixture failed")
 	}
 	defer clear(payload)
-	raw, head, err := environmente2ee.SealPasswordVault(t.Context(), environmente2ee.VaultHead{Issuer: "https://control.example", AccountID: "account_1", Generation: 1}, environmente2ee.DocumentID{}, []byte("fixture password"), payload)
+	fixtureHead := environmente2ee.VaultHead{Issuer: "https://control.example", AccountID: "account_1", Generation: 1}
+	protection, err := environmente2ee.NewVaultProtection(t.Context(), fixtureHead, []byte("fixture password"), nil, keys.WriterSeed)
+	if err != nil {
+		t.Fatal("vault fixture protection failed")
+	}
+	raw, head, err := environmente2ee.SealProtectedVault(t.Context(), fixtureHead, environmente2ee.DocumentID{}, protection, payload)
 	if err != nil {
 		t.Fatal("vault fixture sealing failed")
 	}

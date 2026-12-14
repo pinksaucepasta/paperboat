@@ -110,7 +110,7 @@ func TestRunOpenSSHProbeHonorsContextDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	started := time.Now()
-	_, err = runOpenSSHProbe(ctx, executable, "-test.run=^TestOpenSSHProbeProcessHelper$", "-test.count=1")
+	_, err = runOpenSSHProbeEnv(ctx, nil, executable, "-test.run=^TestOpenSSHProbeProcessHelper$", "-test.count=1")
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("probe error=%v, want context deadline exceeded", err)
 	}

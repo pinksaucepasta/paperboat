@@ -19,7 +19,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
-	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
@@ -150,11 +149,8 @@ func terminalReplayHost(t *testing.T) (*server.Server, server.Authorizer, *sessi
 	if err != nil {
 		t.Fatal(err)
 	}
-	claims := auth.Claims{Issuer: "https://control.example.test", Audience: "paperboat-machine", Subject: "owner", JTI: "jti_replay", IssuedAt: now.Add(-time.Second).Unix(), ExpiresAt: now.Add(time.Minute).Unix(), Scope: []string{"terminal:operate"}, CredentialClass: "terminal_operation", EnvironmentID: "environment_replay", MachineID: "machine_replay", UserID: "owner", CLIClientSessionID: "cli_replay", SessionID: "ses_replay"}
-	factory, err := hostruntime.NewStaticAuthorizer(hostruntime.StaticAuthConfig{Issuer: claims.Issuer, EnvironmentID: claims.EnvironmentID, MachineID: claims.MachineID, Keys: map[string]ed25519.PublicKey{"key_replay": public}, Clock: execCanaryClock{now}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	claims := auth.Claims{Issuer: "https://control.example.test", Audience: "paperboat-machine", Subject: "owner", JTI: "jti_replay", IssuedAt: now.Add(-time.Second).Unix(), ExpiresAt: now.Add(time.Minute).Unix(), Scope: []string{"terminal:operate"}, CredentialClass: "terminal_operation", EnvironmentID: "environment_replay", MachineID: "machine_replay", HelperID: "helper_replay", UserID: "owner", CLIClientSessionID: "cli_replay", SessionID: "ses_replay"}
+	factory := newTestAuthorizerFactory(t, claims.Issuer, claims.EnvironmentID, claims.MachineID, claims.HelperID, map[string]ed25519.PublicKey{"key_replay": public}, execCanaryClock{now})
 	token := signExecCanaryCredential(t, "key_replay", private, claims)
 	authorizer, err := factory(token)
 	if err != nil {

@@ -94,16 +94,3 @@ func liveIn(live map[liveGrantKey]struct{}, g Grant) bool {
 	_, ok := live[liveGrantKey{k, grantID(g)}]
 	return ok
 }
-
-func (s *Server) liveGrantLocked(g Grant) *peerConn {
-	k, err := ParseKey(g.WireGuardPublicKey)
-	if err != nil {
-		return nil
-	}
-	for _, peer := range s.peers {
-		if peer.key == k && grantID(peer.grant) == grantID(g) {
-			return peer
-		}
-	}
-	return nil
-}

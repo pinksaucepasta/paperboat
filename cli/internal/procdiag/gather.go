@@ -8,10 +8,6 @@ import (
 // Peer asks another service on this machine (ProcessHostd or ProcessWorker) for one item.
 type Peer func(ctx context.Context, process, item string) (Answer, error)
 
-// Unavailable is the one reason given for a missing profile: the process is not running, is an older version, or did
-// not answer in time.
-const Unavailable = "unavailable"
-
 // Collected is one profile of one process, or the note that it is missing.
 type Collected struct {
 	Process string

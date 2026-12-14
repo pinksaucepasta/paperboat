@@ -32,7 +32,7 @@ func TestARefusedDialOnWindowsIsOperational(t *testing.T) {
 		"other winsock errno": syscall.Errno(10055),
 		"refused and a fault": errors.Join(err, errors.New("bug")),
 	} {
-		if !unexpectedCLIError(other) {
+		if classifyCommandFailure(other).kind != commandUnexpected {
 			t.Fatalf("%s: no longer reported", name)
 		}
 	}

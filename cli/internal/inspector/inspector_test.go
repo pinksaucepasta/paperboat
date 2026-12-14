@@ -192,7 +192,7 @@ func TestViewerLacksInspectionAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	viewer := testCredential("tunnel_01", "user_01", ActionView, now)
+	viewer := testCredential("tunnel_01", "user_01", Action("view"), now) // any action but inspect/replay is forbidden
 	if _, err := store.List(ctx, viewer, "", 10); err != ErrForbidden {
 		t.Fatalf("viewer list must be forbidden, got %v", err)
 	}

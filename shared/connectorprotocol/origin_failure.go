@@ -13,7 +13,3 @@ const (
 	OriginCertificateChanged = "certificate_changed"
 	OriginUnreachable        = "unreachable"
 )
-
-// OriginFailureCodes lists every code a host can send, so the edge's page table can be checked
-// against the producer.
-var OriginFailureCodes = []string{OriginRefused, OriginTimeout, OriginTLS, OriginCertificateChanged, OriginUnreachable}

@@ -128,7 +128,7 @@ func TestWindowsOpenSSHConfigSavedWithCRLFIsRepairedAndUninstalled(t *testing.T)
 	if _, err := InstallOpenSSHConfig(config); err != nil {
 		t.Fatalf("install over a CRLF config: %v", err)
 	}
-	if err := ValidateOpenSSHConfig(config); err != nil {
+	if err := ValidateInstalledOpenSSHConfig(home, 0, config.AgentSocket, config.AliasDomain); err != nil {
 		t.Fatal(err)
 	}
 	saveCRLF()

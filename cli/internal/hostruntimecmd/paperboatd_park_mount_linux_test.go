@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // A login user's mount is never crossed: a mounted user/ is not moved (set-user says to unmount it first and the
@@ -21,7 +22,7 @@ func TestParkingNeverCrossesAMount(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root to mount")
 	}
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	platform := &unixPlatform{root: true, stderr: io.Discard}
 	alice := statedir.Install{LoginUser: "alice", UID: 4242, GID: 4242, Home: "/home/alice"}
 	if err := platform.PrepareDirs(alice); err != nil {

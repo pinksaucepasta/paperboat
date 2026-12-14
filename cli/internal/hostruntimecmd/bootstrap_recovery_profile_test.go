@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -12,12 +11,14 @@ import (
 	"testing"
 	"time"
 
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+
 	"github.com/adrg/xdg"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 func TestBootstrapRecoveryRequiresCurrentEnrolledProfile(t *testing.T) {
@@ -120,7 +121,7 @@ func bootstrapRecoveryProfileFixture(t *testing.T, serverURL, scenario string) (
 	// validateBootstrapRecovery loads the machine's config (config.Load("")), and root ignores PAPERBOAT_CONFIG
 	// (statedir.UserOverride): the fixture writes statedir's own config under a test base, the same for root.
 	t.Setenv(config.EnvConfigPath, "")
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	cfg, err := config.Load("")
 	if err != nil {
 		t.Fatal(err)

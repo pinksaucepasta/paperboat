@@ -113,10 +113,6 @@ func ParseAliasHost(host, domain string) (string, error) {
 	return alias, nil
 }
 
-func ResolveUsername(requested, openSSH, registered, local string, hasRegistered bool) (string, error) {
-	return ResolveUsernameForPlatform(requested, openSSH, registered, local, hasRegistered, "")
-}
-
 func ResolveUsernameForPlatform(requested, openSSH, registered, local string, hasRegistered bool, platform string) (string, error) {
 	requested = strings.TrimSpace(requested)
 	openSSH = strings.TrimSpace(openSSH)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // useForegroundLayout gives a container layout under a temporary root: the statedir base and run directory with a
@@ -15,7 +16,7 @@ import (
 func useForegroundLayout(t *testing.T) {
 	t.Helper()
 	root := t.TempDir()
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "base"), filepath.Join(root, "run")))
+	t.Setenv(localtestroot.EnvName, root)
 	t.Setenv("TMPDIR", filepath.Join(root, "tmp"))
 	savedBinary, savedRoot, savedNoSystemd := foregroundBinary, foregroundPurgeAsRoot, NoSystemd
 	t.Cleanup(func() { foregroundBinary, foregroundPurgeAsRoot, NoSystemd = savedBinary, savedRoot, savedNoSystemd })

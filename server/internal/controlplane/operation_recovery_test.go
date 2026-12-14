@@ -129,6 +129,18 @@ func seedRecoveryUser(t *testing.T, store *db.DB, actorID, suffix string) {
 	}
 }
 
+func seedControlOperation(t *testing.T, store *db.DB, operationID, operationKey string) {
+	t.Helper()
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_operations WHERE id=$1`, operationID)
+	})
+	if _, err := store.SQL().ExecContext(context.Background(), `
+		INSERT INTO paperboat.control_operations (id, operation_key, operation_type, request_hash)
+		VALUES ($1, $2, 'worker_test', $3)`, operationID, operationKey, []byte("request-hash")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Operator permissions live in operator_accounts, separate from customer users;
 // a customer role grants nothing. "user" means no operator account.
 func setOperatorRole(t *testing.T, store *db.DB, actorID, role string) {

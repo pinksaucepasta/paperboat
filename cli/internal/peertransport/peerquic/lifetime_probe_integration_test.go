@@ -12,13 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/fixedpacket"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic"
 )
 
 func TestProbeOnlyQUICCarriesAuthenticatedLifetimeExchange(t *testing.T) {
 	clientTLS, serverTLS := probeTLSConfigs(t)
 	clientConn, serverConn := net.Pipe()
-	listener, err := peerquic.ListenProbe(serverConn, serverTLS, 2*time.Second)
+	listener, err := peerquic.ListenPacket(pipeSocket(t, serverConn), serverTLS, probeSessionConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +36,7 @@ func TestProbeOnlyQUICCarriesAuthenticatedLifetimeExchange(t *testing.T) {
 		}
 		accepted <- session
 	}()
-	client, err := peerquic.DialProbe(ctx, clientConn, clientTLS, 2*time.Second)
+	client, err := peerquic.DialPacket(ctx, pipeSocket(t, clientConn), clientTLS, probeSessionConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func TestProbeOnlyQUICCarriesAuthenticatedLifetimeExchange(t *testing.T) {
 func TestProbeOnlyQUICProducesAuthenticatedHealthEvidence(t *testing.T) {
 	clientTLS, serverTLS := probeTLSConfigs(t)
 	clientConn, serverConn := net.Pipe()
-	listener, err := peerquic.ListenProbe(serverConn, serverTLS, 2*time.Second)
+	listener, err := peerquic.ListenPacket(pipeSocket(t, serverConn), serverTLS, probeSessionConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestProbeOnlyQUICProducesAuthenticatedHealthEvidence(t *testing.T) {
 		}
 		accepted <- session
 	}()
-	client, err := peerquic.DialProbe(ctx, clientConn, clientTLS, 2*time.Second)
+	client, err := peerquic.DialPacket(ctx, pipeSocket(t, clientConn), clientTLS, probeSessionConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +130,7 @@ func TestProbeOnlyQUICProducesAuthenticatedHealthEvidence(t *testing.T) {
 func TestOrdinaryHealthDoesNotPublishLifetimeEvidence(t *testing.T) {
 	clientTLS, serverTLS := probeTLSConfigs(t)
 	clientConn, serverConn := net.Pipe()
-	listener, err := peerquic.ListenProbe(serverConn, serverTLS, 2*time.Second)
+	listener, err := peerquic.ListenPacket(pipeSocket(t, serverConn), serverTLS, probeSessionConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +144,7 @@ func TestOrdinaryHealthDoesNotPublishLifetimeEvidence(t *testing.T) {
 			accepted <- session
 		}
 	}()
-	client, err := peerquic.DialProbe(ctx, clientConn, clientTLS, 2*time.Second)
+	client, err := peerquic.DialPacket(ctx, pipeSocket(t, clientConn), clientTLS, probeSessionConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,6 +164,30 @@ func TestOrdinaryHealthDoesNotPublishLifetimeEvidence(t *testing.T) {
 	if idle, err := router.WaitLifetimeProbe(waitCtx); err == nil || idle != 0 {
 		t.Fatalf("ordinary health published lifetime idle=%s err=%v", idle, err)
 	}
+}
+
+// pipePacketSocket adapts a net.Pipe end to the PacketSocket the live
+// DialPacket/ListenPacket take; the deleted Dial/Listen adapters did this inside peerquic.
+type pipePacketSocket struct{ *fixedpacket.Conn }
+
+func (pipePacketSocket) MaxPayload() uint16 { return 1400 }
+
+func pipeSocket(t *testing.T, conn net.Conn) peerquic.PacketSocket {
+	t.Helper()
+	socket, err := fixedpacket.New(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pipePacketSocket{socket}
+}
+
+// probeSessionConfig is the live-API stand-in for the deleted probeConfig(2s):
+// a 2s idle bound, with the smallest keepalive validate() accepts under it.
+func probeSessionConfig() peerquic.SessionConfig {
+	config := peerquic.DevelopmentSessionConfig(peerquic.ClassInteractive)
+	config.MaxIdleTimeout = 2 * time.Second
+	config.KeepAlivePeriod = 500 * time.Millisecond
+	return config
 }
 
 func probeTLSConfigs(t *testing.T) (*tls.Config, *tls.Config) {

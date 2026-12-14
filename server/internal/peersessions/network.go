@@ -953,15 +953,6 @@ func relayGrantMemberships(self networkBinding, peers []networkPeer, grantExpiry
 	return peernetwork.RelayGrantMemberships(self.AccountID, relayable, grantExpiry)
 }
 
-// relayGrantScopes is the part of a peer's document scopes a relay grant carries; peernetwork.RelayGrantKeepsStanding
-// decides which until-revoked scopes (expires_at 0) it keeps and stamps with the grant expiry. An account's own CLI
-// peers pair by machine_network and leave their session rights out (P0 2026-10-26: 64 CLI peers x 4 session rights
-// went past the relay's 128-scope bound); a team peer of another account has no machine_network scope, so its standing
-// machine_access scopes are the pair. The CLI builds the same set to compare a grant with its configuration.
-func relayGrantScopes(scopes []networkScope, grantExpiry int64) []networkScope {
-	return peernetwork.RelayGrantScopes(scopes, grantExpiry)
-}
-
 func peersHaveDiscoKeys(peers []networkPeer) bool {
 	for _, peer := range peers {
 		if peer.Identity.DiscoPublicKey == "" {

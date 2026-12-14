@@ -172,8 +172,6 @@ func (c *remoteCache) removeVia(l *meshLink) {
 	}
 }
 
-func (c *remoteCache) len() int { return c.list.Len() }
-
 // namespaceHex and parseNamespace carry a carrier namespace in a grant frame.
 func namespaceHex(n [32]byte) string { return hex.EncodeToString(n[:]) }
 

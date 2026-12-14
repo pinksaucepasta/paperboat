@@ -79,7 +79,7 @@ func TestSentryGetsPlaceholdersForAddressesAndOwnIDsAndLocalDiagnosticsKeepThem(
 // A logged error reaches the tracker through the log sink, which reduces its text the same way.
 func TestSentryLogEventGetsPlaceholdersForAddressesAndOwnIDs(t *testing.T) {
 	transport := &recordingTransport{}
-	reporter := newReporter("https://public@example.invalid/1", "paperboat-test", transport)
+	reporter := newSignalReporter("https://public@example.invalid/1", "paperboat-test", transport, false, false, 0)
 	bridge := logging.New(reporter.LogSink("paperboatd", supportref.New()), logging.Options{})
 	defer bridge.Close()
 	logger := slog.New(bridge.Handler(slog.NewTextHandler(io.Discard, nil)))

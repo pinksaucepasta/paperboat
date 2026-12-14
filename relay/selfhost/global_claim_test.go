@@ -64,12 +64,12 @@ func TestActualTLSGlobalClaimExportsManagedRuntimeAndReappliesOnRestart(t *testi
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := Serve(ctx, dir, cancel, nil); err != nil {
+	if err := serve(ctx, dir, listenTCP, cancel, nil); err != nil {
 		t.Fatal(err)
 	}
 	check()
 	updated, err := load(dir)
-	if err != nil || updated.Receipt == nil || VerifyReceipt(*updated.Receipt) != nil || updated.Receipt.ScopeType != "global" || updated.PrivateKey != state.PrivateKey {
+	if err != nil || updated.Receipt == nil || verifyReceipt(*updated.Receipt) != nil || updated.Receipt.ScopeType != "global" || updated.PrivateKey != state.PrivateKey {
 		t.Fatal("restart replaced or lost authenticated global ownership")
 	}
 }

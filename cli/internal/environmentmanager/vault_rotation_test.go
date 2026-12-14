@@ -129,7 +129,7 @@ func TestPersonalRotationResumesBoundedUploadsAfterLockAndLostCommit(t *testing.
 	control := &personalRotationControl{vaultScopesControl: base, stages: map[string]api.VaultPersonalScopeStage{}, epoch: 1, failStage: true, failFinal: true, records: map[string]api.VaultRecordsResult{}}
 	v.Client = control
 	for _, machine := range []string{"", "machine_1"} {
-		if err := v.MutateScope(ctx, "personal", v.AccountID, machine, func(values map[string][]byte) error { values["PRESERVED"] = []byte("rotation-test-value"); return nil }); err != nil {
+		if err := v.SetScopeVariable(ctx, "personal", v.AccountID, machine, "PRESERVED", []byte("rotation-test-value")); err != nil {
 			t.Fatal(err)
 		}
 		if err := v.SetScopeVariable(ctx, "personal", v.AccountID, machine, "REMOVED", []byte("discarded-value")); err != nil {

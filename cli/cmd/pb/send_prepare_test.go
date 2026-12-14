@@ -45,7 +45,7 @@ func TestSendPrepareOfflineWaitsOutTheGraceAndRefuses(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		reached = append(reached, request.Method+" "+request.URL.Path)
 		if request.Method == http.MethodGet && request.URL.Path == "/v1/machines" {
-			writeAPIData(t, writer, api.UserMachinePage{Items: []api.UserMachine{{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "offline-host", State: "ready", Online: true, Platform: "linux", InstallationGeneration: 1, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}}}}, Pagination: api.Pagination{Limit: 200, Total: 1}})
+			writeAPIData(t, writer, map[string]any{"items": []api.UserMachine{{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "offline-host", State: "ready", Online: true, Platform: "linux", InstallationGeneration: 1, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}}}}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 			return
 		}
 		if request.Method == http.MethodGet && request.URL.Path == "/v1/team-inbox/send-mode" {
@@ -114,7 +114,7 @@ func TestSendPreparePendingPollsThenFetchesTheDescriptor(t *testing.T) {
 		reached = append(reached, request.Method+" "+request.URL.Path)
 		switch request.Method + " " + request.URL.Path {
 		case "GET /v1/machines":
-			writeAPIData(t, writer, api.UserMachinePage{Items: []api.UserMachine{{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", State: "ready", Online: true, Platform: "linux", InstallationGeneration: 1, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}}}}, Pagination: api.Pagination{Limit: 200, Total: 1}})
+			writeAPIData(t, writer, map[string]any{"items": []api.UserMachine{{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", State: "ready", Online: true, Platform: "linux", InstallationGeneration: 1, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}}}}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 		case "GET /v1/team-inbox/send-mode":
 			writeAPIData(t, writer, map[string]bool{"stored": false})
 		case "POST /v1/sends/prepare":

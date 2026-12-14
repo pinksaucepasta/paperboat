@@ -12,6 +12,18 @@ import (
 	"time"
 )
 
+// inspectTLSClientHello and inspectTLSInfrastructureClientHello were deleted
+// as dead wrappers; these test-local forms call the live inspectClientHello.
+func inspectTLSClientHello(ctx context.Context, connection net.Conn) (net.Conn, string, error) {
+	replay, info, err := inspectClientHello(ctx, connection, "", false)
+	return replay, info.host, err
+}
+
+func inspectTLSInfrastructureClientHello(ctx context.Context, connection net.Conn, infrastructureHost string) (net.Conn, string, error) {
+	replay, info, err := inspectClientHello(ctx, connection, infrastructureHost, false)
+	return replay, info.host, err
+}
+
 type helloTestConn struct {
 	input  *bytes.Reader
 	output bytes.Buffer

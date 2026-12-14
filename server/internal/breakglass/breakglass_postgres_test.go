@@ -495,10 +495,10 @@ func TestResealStageMovesEverySealedValueToTheNewestKeyAndReportsUnreadableRows(
 	if err := w.store.SQL().QueryRowContext(context.Background(), `SELECT secret_cipher FROM paperboat.operator_totp WHERE operator_id=$1`, legacyOwner).Scan(&legacy); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := secrets.Decrypt(newKey, legacy); secrets.NeedsReseal(ring, legacy) || err != nil || got != "JBSWY3DPEHPK3PXP" {
+	if got, err := secrets.Decrypt(newKey, legacy); !bytes.HasPrefix(legacy, secrets.Stamp(ring)) || err != nil || got != "JBSWY3DPEHPK3PXP" {
 		t.Fatalf("a value in main's layout must be re-sealed to the newest key: %q %v", got, err)
 	}
-	if secrets.NeedsReseal(ring, cipher) {
+	if !bytes.HasPrefix(cipher, secrets.Stamp(ring)) {
 		t.Fatal("the TOTP secret is still under the old key")
 	}
 	if got, err := secrets.Decrypt(newKey, cipher); err != nil || got != "JBSWY3DPEHPK3PXP" {

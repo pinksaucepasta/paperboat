@@ -120,6 +120,24 @@ func Teams() Limits { return ForPlan(Team) }
 // Default returns the built-in limits of plan, ignoring any test override.
 func Default(p Plan) Limits { return defaults(p) }
 
+// Client-enforced caps (phase B): the server owns them here and sends them to clients at
+// clientcaps.Path; edge pacing goes to every edge in the heartbeat answer (EdgeIngress).
+var (
+	clientMu sync.RWMutex
+	client   = clientcaps.Default()
+)
+
+// Client returns the caps clients enforce locally (host runtime, recipe, tunnel route, list paging).
+func Client() clientcaps.Caps {
+	clientMu.RLock()
+	defer clientMu.RUnlock()
+	return client
+}
+
+// EdgeIngress is the free-tier edge pacing (request and byte rates) every Paperboat edge is sent;
+// config.EdgeIngressLimits remains the self-hosted override layer.
+func EdgeIngress() edgelimits.IngressLimits { return edgelimits.Default() }
+
 // SetForTest changes plan's limits for the rest of t and restores them on cleanup. Tests that call it
 // must not run in parallel with other tests that read the same limit.
 func SetForTest(t TB, p Plan, change func(*Limits)) {
@@ -137,20 +155,6 @@ func SetForTest(t TB, p Plan, change func(*Limits)) {
 	})
 }
 
-// Client-enforced caps (phase B): the server owns them here and sends them to clients at
-// clientcaps.Path; edge pacing goes to every edge in the heartbeat answer (EdgeIngress).
-var (
-	clientMu sync.RWMutex
-	client   = clientcaps.Default()
-)
-
-// Client returns the caps clients enforce locally (host runtime, recipe, tunnel route, list paging).
-func Client() clientcaps.Caps {
-	clientMu.RLock()
-	defer clientMu.RUnlock()
-	return client
-}
-
 // SetClientForTest changes the client caps for the rest of t.
 func SetClientForTest(t TB, change func(*clientcaps.Caps)) {
 	t.Helper()
@@ -164,7 +168,3 @@ func SetClientForTest(t TB, change func(*clientcaps.Caps)) {
 		clientMu.Unlock()
 	})
 }
-
-// EdgeIngress is the free-tier edge pacing (request and byte rates) every Paperboat edge is sent;
-// config.EdgeIngressLimits remains the self-hosted override layer.
-func EdgeIngress() edgelimits.IngressLimits { return edgelimits.Default() }

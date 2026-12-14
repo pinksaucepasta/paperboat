@@ -9,10 +9,17 @@ import (
 	"testing"
 )
 
+func resetGatewayReportsForTest() {
+	gatewayMu.Lock()
+	defer gatewayMu.Unlock()
+	clear(gatewaySeen)
+	clear(gatewayAt)
+}
+
 func TestCaptureGatewayKeepsItsStageAndCodeOncePerKind(t *testing.T) {
 	// The once-per-kind memory is process-global; a repeat under -count would find the kind already recorded.
-	ResetGatewayReports()
-	t.Cleanup(ResetGatewayReports)
+	resetGatewayReportsForTest()
+	t.Cleanup(resetGatewayReportsForTest)
 	var seen []Fault
 	restore := InstallFaultObserver(func(_ context.Context, f Fault) { seen = append(seen, f) })
 	defer restore()

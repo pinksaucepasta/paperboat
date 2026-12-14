@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/privatepreview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
 )
 
@@ -64,37 +63,4 @@ func (r *MachinePreviewRuntime) StartPrivateTCPAccess(ctx context.Context, reque
 			return stream, nil
 		},
 	})
-}
-
-// StartPrivateTCPProxy starts a bounded loopback listener whose each accepted
-// connection uses a fresh authorized carrier stream. privatepreview.Open
-// performs the literal loopback target handshake before the proxy exposes the
-// stream to the local client. The first authorized stream is preflighted by
-// privatepreviewproxy.Start and then consumed by the first local connection.
-func StartPrivateTCPProxy(ctx context.Context, config PrivateTCPProxyConfig) (*privatepreviewproxy.Proxy, error) {
-	if ctx == nil || config.TargetPort == 0 || config.OpenStream == nil {
-		return nil, ErrPrivateTCPClientInvalid
-	}
-	proxy, err := privatepreviewproxy.Start(ctx, privatepreviewproxy.Config{
-		ListenPort:         config.ListenPort,
-		MaximumConnections: config.MaximumConnections,
-		Dial: func(dialContext context.Context) (io.ReadWriteCloser, error) {
-			stream, err := config.OpenStream(dialContext)
-			if err != nil {
-				return nil, errors.Join(ErrPrivateTCPClientUnavailable, err)
-			}
-			if stream == nil {
-				return nil, ErrPrivateTCPClientUnavailable
-			}
-			if err := privatepreview.Open(dialContext, stream, config.TargetPort); err != nil {
-				_ = stream.Close()
-				return nil, errors.Join(ErrPrivateTCPClientUnavailable, err)
-			}
-			return stream, nil
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return proxy, nil
 }

@@ -98,7 +98,7 @@ func TestAccessorAdmissionCarriesAuthoritativeAssignment(t *testing.T) {
 
 func TestAccessorAdmissionRejectsMalformedWireFields(t *testing.T) {
 	now := time.Now().UTC()
-	trust, err := NewProcessCarrierServerTrust("edge_1", "epoch_1", "edge.example.test", now, time.Hour)
+	trust, err := newTestProcessCarrierServerTrust("edge_1", "epoch_1", "edge.example.test", now, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestAccessorAdmissionRejectsMalformedWireFields(t *testing.T) {
 	}
 	// The optional third entry is the edge's HTTPS carrier tunnel (accessors behind TLS-inspecting firewalls). The
 	// carrier chain is checked for the h2 carrier host only: the tunnel host names the outer leg, not the carrier.
-	tunnelTrust, err := NewProcessCarrierServerTrust("edge_1", "epoch_0001", "edge.example.test", now, time.Hour)
+	tunnelTrust, err := newTestProcessCarrierServerTrust("edge_1", "epoch_0001", "edge.example.test", now, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

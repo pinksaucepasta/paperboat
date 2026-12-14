@@ -7,18 +7,18 @@ package diagnostics
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/health"
-	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
-	"github.com/pinksaucepasta/paperboat/shared/metrics/schema"
-	"github.com/pinksaucepasta/paperboat/shared/reporting"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/edgeerrors"
+	"github.com/pinksaucepasta/paperboat/shared/health"
+	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	"github.com/pinksaucepasta/paperboat/shared/metrics/schema"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
+
 	"github.com/pinksaucepasta/paperboat/edge/internal/node"
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
@@ -27,59 +27,9 @@ import (
 type Kind string
 type Result string
 
-const (
-	Admission Kind = "admission"
-	Route     Kind = "route"
-	Stream    Kind = "stream"
-	Usage     Kind = "usage"
-	Node      Kind = "node"
-	Cleanup   Kind = "cleanup"
-
-	Success  Result = "success"
-	Rejected Result = "rejected"
-	Failed   Result = "failed"
-	Canceled Result = "canceled"
-)
-
-type Event struct {
-	At                  time.Time `json:"at"`
-	Kind                Kind      `json:"kind"`
-	Result              Result    `json:"result"`
-	NodeState           string    `json:"node_state,omitempty"`
-	RouteKind           string    `json:"route_kind,omitempty"`
-	Direction           string    `json:"direction,omitempty"`
-	RejectionCode       string    `json:"rejection_code,omitempty"`
-	ConnectorGeneration uint64    `json:"connector_generation,omitempty"`
-	RouteRevision       uint64    `json:"route_revision,omitempty"`
-	Bytes               uint64    `json:"bytes,omitempty"`
-	Streams             uint32    `json:"streams,omitempty"`
-}
-
-func (e Event) JSON() ([]byte, error) { return json.Marshal(e) }
-
 type SafeError struct {
 	Code     string `json:"code"`
 	Recovery string `json:"recovery,omitempty"`
-}
-
-func Error(err error) SafeError {
-	if code, ok := edgeerrors.CodeOf(err); ok {
-		recovery := "retry or inspect private diagnostics"
-		switch code {
-		case edgeerrors.CodeCredentialReplayed, edgeerrors.CodeCredentialInvalid, edgeerrors.CodeCredentialMalformed, edgeerrors.CodeCredentialSignatureInvalid, edgeerrors.CodeCredentialExpired, edgeerrors.CodeCredentialNotYetValid, edgeerrors.CodeBindingInvalid, edgeerrors.CodeGenerationStale, edgeerrors.CodeRevoked, edgeerrors.CodeRunIDInvalid, edgeerrors.CodeRunIDMismatch, edgeerrors.CodeRunIDExpired, edgeerrors.CodeRunIDRevoked:
-			recovery = "request a fresh admission"
-		case edgeerrors.CodeCredentialKeyUnavailable, edgeerrors.CodeCredentialRevocationUnavailable, edgeerrors.CodeServiceUnavailable:
-			recovery = "retry after control state recovers"
-		case edgeerrors.CodeStoreCapacity:
-			recovery = "restore journal capacity before retrying"
-		case edgeerrors.CodeConfigInvalid, edgeerrors.CodeRouteInvalid:
-			recovery = "correct the configuration and retry"
-		case edgeerrors.CodeOperationConflict, edgeerrors.CodeRouteConflict, edgeerrors.CodeRouteRevisionStale:
-			recovery = "refresh current state and retry"
-		}
-		return SafeError{Code: string(code), Recovery: recovery}
-	}
-	return SafeError{Code: "internal_error", Recovery: "retry or inspect private diagnostics"}
 }
 
 // MetricDescriptors returns every metric the edge exposes: the process gauges
@@ -112,13 +62,6 @@ const (
 	Degraded    Status = "degraded"
 	Unavailable Status = "unavailable"
 )
-
-type Diagnostics struct {
-	Control Status `json:"control"`
-	Store   Status `json:"store"`
-	Carrier Status `json:"carrier"`
-	Usage   Status `json:"usage"`
-}
 
 func (d Diagnostics) Ready() bool {
 	return d.Control == Healthy && d.Store == Healthy && d.Carrier == Healthy && d.Usage != Unavailable
@@ -333,4 +276,11 @@ func booleanMetric(value bool) string {
 		return "1"
 	}
 	return "0"
+}
+
+type Diagnostics struct {
+	Control Status `json:"control"`
+	Store   Status `json:"store"`
+	Carrier Status `json:"carrier"`
+	Usage   Status `json:"usage"`
 }

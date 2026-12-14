@@ -495,15 +495,6 @@ func (e *installationStageError) Unwrap() error {
 	return e.Cause
 }
 
-// readinessFailures names what a timed-out readiness poll saw first and last: the last failure alone hides a different
-// cause that the later retries buried. One failed probe is reported once.
-func readinessFailures(first, last error, failedProbes int) error {
-	if failedProbes < 2 || first == nil {
-		return last
-	}
-	return errors.Join(runtimeFailure("first readiness failure", first), runtimeFailure("last readiness failure", last))
-}
-
 // Readiness probes a pairing waits on, in order; the name of the one still pending is shown on timeout.
 const (
 	probeHelperHealth       = "the runtime helper health check"

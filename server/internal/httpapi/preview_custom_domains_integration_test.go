@@ -291,7 +291,7 @@ func previewCustomDomainHTTPRequest(method, path, body, account string, scopes [
 	ctx := serverdiagnostics.WithRequestID(request.Context(), "req_preview_custom_domains")
 	ctx = serverdiagnostics.WithCorrelationID(ctx, "cor_preview_custom_domains")
 	if account != "" {
-		user := auth.User{ID: account, Role: auth.RoleUser, Status: "active"}
+		user := auth.User{ID: account, Role: auth.Role("user"), Status: "active"}
 		var client *auth.ClientPrincipal
 		if scopes != nil {
 			client = &auth.ClientPrincipal{SessionID: "machine_preview_http", User: user, Scopes: append([]string(nil), scopes...)}

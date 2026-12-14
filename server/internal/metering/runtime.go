@@ -51,10 +51,6 @@ const machineWaitPresenceGate = 25 * time.Second
 // (TestBatchedPresenceNeverApproachesTheOfflineCutoff).
 const PresenceFlushEvery = time.Second
 
-// presenceReconnectBudget is the longest first retry of a daemon's wait after the server dropped it: cli/internal/
-// hostruntime/machineevents minBackoff (1 s) plus reconnectSpread (5 s).
-const presenceReconnectBudget = 6 * time.Second
-
 // TouchMachinePresence records that machineID's machine-events wait is alive: it queues the machine for the next
 // FlushPresence (see TouchUserMachinesPresence for what the write does). A crash loses at most PresenceFlushEvery of
 // touches; the machines' next waits repeat them.

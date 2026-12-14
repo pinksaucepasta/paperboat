@@ -1,7 +1,6 @@
 package datacarrier
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -10,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -115,7 +113,7 @@ func TestDataCarrierEdgeOpenConnectorAcceptStreamingBody(t *testing.T) {
 }
 
 func TestDataCarrierRejectsWrongSessionGenerationAndRoute(t *testing.T) {
-	edge, connector := dataCarrierPair(t, testCarrierConfig(4))
+	edge, _ := dataCarrierPair(t, testCarrierConfig(4))
 	wrongSession := testStreamOpen("route-a", "request-session")
 	wrongSession.SessionID = "session-other"
 	if _, err := edge.OpenStream(context.Background(), wrongSession); !errors.Is(err, ErrIdentityMismatch) {
@@ -129,34 +127,6 @@ func TestDataCarrierRejectsWrongSessionGenerationAndRoute(t *testing.T) {
 	wrongRoute := testStreamOpen("route-other", "request-route")
 	if _, err := edge.OpenStream(context.Background(), wrongRoute); !errors.Is(err, ErrRouteDenied) {
 		t.Fatalf("wrong route error = %v, want route denied", err)
-	}
-
-	// Exercise connector-side admission independently of the edge helper. A
-	// compromised or stale edge cannot bypass exact identity and route checks
-	// by writing directly to the authenticated yamux session.
-	for _, candidate := range []struct {
-		name string
-		open StreamOpen
-		want error
-	}{
-		{name: "session", open: wrongSession, want: ErrIdentityMismatch},
-		{name: "generation", open: wrongGeneration, want: ErrIdentityMismatch},
-		{name: "route", open: wrongRoute, want: ErrRouteDenied},
-	} {
-		t.Run(candidate.name, func(t *testing.T) {
-			raw, err := edge.session.OpenStream(context.Background())
-			if err != nil {
-				t.Fatalf("open raw stream: %v", err)
-			}
-			if err := connectorprotocol.WriteStreamOpen(raw, candidate.open); err != nil {
-				t.Fatalf("write stream preface: %v", err)
-			}
-			_, _, err = connector.AcceptStream(context.Background())
-			if !errors.Is(err, candidate.want) {
-				t.Fatalf("accept error = %v, want %v", err, candidate.want)
-			}
-			_ = raw.Close()
-		})
 	}
 }
 
@@ -264,175 +234,7 @@ func TestDataCarrierAcceptCancellationLeavesCarrierUsable(t *testing.T) {
 	_ = connectorStream.Close()
 }
 
-func TestServeHTTPStreamPreservesLargeBodySSEAndTrailers(t *testing.T) {
-	edge, connector := dataCarrierPair(t, testCarrierConfig(4))
-	open := testStreamOpen("route-a", "request-http")
-	edgeStream, err := edge.OpenStream(context.Background(), open)
-	if err != nil {
-		t.Fatalf("edge open stream: %v", err)
-	}
-	connectorStream, metadata, err := connector.AcceptStream(context.Background())
-	if err != nil {
-		t.Fatalf("connector accept stream: %v", err)
-	}
-	if metadata.Kind != "http" {
-		t.Fatalf("stream kind = %q, want http", metadata.Kind)
-	}
-	firstWritten := make(chan struct{})
-	releaseSecond := make(chan struct{})
-	const bodySize = 2 << 20
-	handler := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.Method != http.MethodPost {
-			t.Errorf("method = %s, want POST", request.Method)
-		}
-		count, err := io.Copy(io.Discard, request.Body)
-		if err != nil {
-			t.Errorf("read request body: %v", err)
-		}
-		if count != bodySize {
-			t.Errorf("request body bytes = %d, want %d", count, bodySize)
-		}
-		writer.Header().Set("Content-Type", "text/event-stream")
-		writer.Header().Set("Trailer", "X-Paperboat-Trailer")
-		writer.WriteHeader(http.StatusAccepted)
-		flusher, ok := writer.(http.Flusher)
-		if !ok {
-			t.Error("response writer is not flushable")
-			return
-		}
-		_, _ = writer.Write([]byte("event: first\n\n"))
-		flusher.Flush()
-		close(firstWritten)
-		select {
-		case <-releaseSecond:
-		case <-request.Context().Done():
-			return
-		}
-		_, _ = writer.Write([]byte("event: second\n\n"))
-		writer.Header().Set("X-Paperboat-Trailer", "complete")
-	})
-	serveDone := make(chan error, 1)
-	go func() {
-		serveDone <- ServeHTTPStream(context.Background(), connectorStream, handler, 1<<20, time.Second)
-	}()
-	payload := bytes.Repeat([]byte("body-"), bodySize/len("body-"))
-	if len(payload) < bodySize {
-		payload = append(payload, bytes.Repeat([]byte("x"), bodySize-len(payload))...)
-	}
-	requestHeader := "POST /upload HTTP/1.1\r\nHost: carrier.test\r\nContent-Length: " + itoa(len(payload)) + "\r\nConnection: close\r\n\r\n"
-	if err := writeAll(edgeStream, []byte(requestHeader)); err != nil {
-		t.Fatalf("write request header: %v", err)
-	}
-	if err := writeAll(edgeStream, payload); err != nil {
-		t.Fatalf("write request body: %v", err)
-	}
-	responseReader := bufio.NewReader(edgeStream)
-	response, err := http.ReadResponse(responseReader, &http.Request{Method: http.MethodPost})
-	if err != nil {
-		t.Fatalf("read response: %v", err)
-	}
-	firstChunk := make([]byte, len("event: first\n\n"))
-	if _, err := io.ReadFull(response.Body, firstChunk); err != nil {
-		t.Fatalf("read first streamed chunk: %v", err)
-	}
-	select {
-	case <-firstWritten:
-	case <-time.After(time.Second):
-		t.Fatal("handler did not flush first SSE chunk")
-	}
-	if string(firstChunk) != "event: first\n\n" {
-		t.Fatalf("first response chunk = %q", firstChunk)
-	}
-	close(releaseSecond)
-	remaining, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatalf("read remaining response: %v", err)
-	}
-	_ = response.Body.Close()
-	if string(remaining) != "event: second\n\n" {
-		t.Fatalf("remaining response body = %q", remaining)
-	}
-	if response.StatusCode != http.StatusAccepted || response.Trailer.Get("X-Paperboat-Trailer") != "complete" {
-		t.Fatalf("response status/trailer = %d/%q", response.StatusCode, response.Trailer.Get("X-Paperboat-Trailer"))
-	}
-	select {
-	case err := <-serveDone:
-		if err != nil {
-			t.Fatalf("serve HTTP stream: %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("HTTP stream server did not stop")
-	}
-	_ = edgeStream.Close()
-}
-
-func TestServeHTTPStreamH2CGRPC(t *testing.T) {
-	local, remote := net.Pipe()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	handler := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.ProtoMajor != 2 {
-			t.Errorf("protocol = %s, want HTTP/2", request.Proto)
-		}
-		if request.Header.Get("Content-Type") != "application/grpc" {
-			t.Errorf("content type = %q", request.Header.Get("Content-Type"))
-		}
-		body, err := io.ReadAll(request.Body)
-		if err != nil {
-			t.Errorf("read grpc body: %v", err)
-		}
-		if string(body) != "grpc-request" {
-			t.Errorf("grpc body = %q", body)
-		}
-		writer.Header().Set("Content-Type", "application/grpc")
-		writer.Header().Set("Trailer", "grpc-status")
-		writer.WriteHeader(http.StatusOK)
-		_, _ = writer.Write([]byte("grpc-response"))
-		writer.Header().Set("grpc-status", "0")
-	})
-	serveDone := make(chan error, 1)
-	go func() {
-		serveDone <- ServeHTTPStream(ctx, remote, handler, 1<<20, time.Second)
-	}()
-	protocols := new(http.Protocols)
-	protocols.SetUnencryptedHTTP2(true)
-	transport := &http.Transport{
-		Protocols: protocols,
-		DialContext: func(context.Context, string, string) (net.Conn, error) {
-			return local, nil
-		},
-	}
-	client := &http.Client{Transport: transport}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://carrier.test/grpc.Service/Call", bytes.NewReader([]byte("grpc-request")))
-	if err != nil {
-		t.Fatalf("new grpc request: %v", err)
-	}
-	request.Header.Set("Content-Type", "application/grpc")
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatalf("grpc h2c request: %v", err)
-	}
-	responseBody, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatalf("read grpc response: %v", err)
-	}
-	_ = response.Body.Close()
-	if response.ProtoMajor != 2 || string(responseBody) != "grpc-response" || response.Trailer.Get("grpc-status") != "0" {
-		t.Fatalf("grpc response = proto %d body %q trailer %q", response.ProtoMajor, responseBody, response.Trailer.Get("grpc-status"))
-	}
-	transport.CloseIdleConnections()
-	cancel()
-	select {
-	case err := <-serveDone:
-		if err != nil {
-			t.Fatalf("serve h2c stream: %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("h2c stream server did not stop")
-	}
-}
-
-func dataCarrierPair(t *testing.T, config Config) (*Server, *Client) {
+func dataCarrierPair(t *testing.T, config Config) (*Server, *testClient) {
 	t.Helper()
 	local, remote := net.Pipe()
 	edge, err := NewServer(context.Background(), remote, config)
@@ -441,7 +243,7 @@ func dataCarrierPair(t *testing.T, config Config) (*Server, *Client) {
 		_ = remote.Close()
 		t.Fatalf("new edge server: %v", err)
 	}
-	connector, err := NewClient(context.Background(), local, config)
+	connector, err := newTestClient(context.Background(), local, config)
 	if err != nil {
 		_ = edge.Close()
 		_ = local.Close()
@@ -466,20 +268,6 @@ func writeAll(writer io.Writer, payload []byte) error {
 		payload = payload[written:]
 	}
 	return nil
-}
-
-func itoa(value int) string {
-	if value == 0 {
-		return "0"
-	}
-	var digits [20]byte
-	index := len(digits)
-	for value > 0 {
-		index--
-		digits[index] = byte('0' + value%10)
-		value /= 10
-	}
-	return string(digits[index:])
 }
 
 // waitForCarrier returns the moment predicate holds; its bound only has to outlast a loaded CI runner.

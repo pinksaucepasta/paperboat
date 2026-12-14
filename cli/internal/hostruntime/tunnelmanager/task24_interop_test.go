@@ -237,7 +237,7 @@ func TestTask24CrossRepositoryDaemon(t *testing.T) {
 			return connector.NewHTTPNetworkDialer(connector.NetworkDialerConfig{TCPMux: e, QUIC: e})(ctx, r)
 		}
 	}
-	prepared, err := connector.PrepareDataCarrier(ctx, identity, poolConfig, dialer)
+	prepared, err := connector.PrepareDataCarrierRequest(ctx, connector.DataCarrierPrepareRequest{Identity: identity, Config: poolConfig, Dialer: dialer})
 	if err != nil {
 		t.Fatal(err)
 	}

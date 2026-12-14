@@ -1,6 +1,7 @@
 package runtimeattachment
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 )
 
@@ -40,7 +42,9 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	if err != nil || !full.Complete || full.TunnelsChangedAt != "" {
 		t.Fatalf("full pull = %+v, %v", full, err)
 	}
-	if err := endpoints.SyncTunnelAgents(f.ctx, f.database, 100); err != nil {
+	if err := f.database.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+		return endpoints.SyncAgentTunnelsTx(ctx, tx, f.machine)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	delta, err := f.service.PullEndpoints(f.ctx, f.edge, both, full.Cursor, "", 0)

@@ -17,7 +17,7 @@ func TestEntry(t *testing.T) {
 		"person@bücher.example":   "person@xn--bcher-kva.example",
 		"*@XN--BCHER-KVA.Example": "*@xn--bcher-kva.example",
 	} {
-		if got, ok := Entry(raw); !ok || got != want {
+		if got, ok := Viewer.Entry(raw); !ok || got != want {
 			t.Errorf("Entry(%q) = %q, %v; want %q", raw, got, ok, want)
 		}
 	}
@@ -37,7 +37,7 @@ func TestEntryRefuses(t *testing.T) {
 		"\"a@b\"@company.com", "pérson@company.com", "person@company", "a?b@company.com",
 		"*@" + long + long + long + long + "example",
 	} {
-		if got, ok := Entry(raw); ok {
+		if got, ok := Viewer.Entry(raw); ok {
 			t.Errorf("Entry(%q) = %q, want refusal", raw, got)
 		}
 	}
@@ -114,7 +114,7 @@ func TestTerminalRules(t *testing.T) {
 		if got, ok := Terminal.Entry(raw); !ok || got != want {
 			t.Errorf("Terminal.Entry(%q) = %q, %v; want %q", raw, got, ok, want)
 		}
-		if _, ok := Entry(raw); ok {
+		if _, ok := Viewer.Entry(raw); ok {
 			t.Errorf("Entry(%q) admitted a terminal-only form", raw)
 		}
 	}

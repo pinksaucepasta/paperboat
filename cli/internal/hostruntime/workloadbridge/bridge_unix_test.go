@@ -36,7 +36,7 @@ func TestOwnerBridgePreservesRealShellChildReplayAndInputAcrossWorkerReplacement
 	if err != nil {
 		t.Fatal(err)
 	}
-	executions, err := execprocess.New(execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 2, MaximumOperations: 4, ReplayBytes: 64 << 10, CancelGrace: 100 * time.Millisecond})
+	executions, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 2, MaximumOperations: 4, ReplayBytes: 64 << 10, CancelGrace: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestOwnerBridgeDoesNotHideOperationalFailureBehindWireRejection(t *testing.
 		t.Fatal(err)
 	}
 	defer manager.Shutdown(context.Background())
-	executions, err := execprocess.New(execprocess.Config{WorkspaceRoot: shorttemp.Dir(t), BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 2, MaximumOperations: 4, ReplayBytes: 64 << 10, CancelGrace: 100 * time.Millisecond})
+	executions, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: shorttemp.Dir(t), BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 2, MaximumOperations: 4, ReplayBytes: 64 << 10, CancelGrace: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

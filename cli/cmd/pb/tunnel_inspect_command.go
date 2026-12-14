@@ -18,10 +18,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// inspectorDaemonMaxBytes bounds every daemon-local inspector response. Pages
-// are already bounded server-side (100 records/1 MiB); this is a final guard.
-const inspectorDaemonMaxBytes = 2 << 20
-
 var errInspectorDaemonUnavailable = errors.New("remote inspector unavailable: check the owner daemon and your native connection")
 
 // inspectorGrantError reports a denied grant without exposing token material.

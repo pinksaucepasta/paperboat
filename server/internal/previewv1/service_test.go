@@ -757,13 +757,13 @@ func TestCreateRejectsNonLoopbackAndNonCanonicalTargets(t *testing.T) {
 	}
 	for _, address := range cases {
 		t.Run(address, func(t *testing.T) {
-			if validLocalTarget(address) {
+			if previewtunnelstore.ValidPreviewTargetV1("http", address, "public") {
 				t.Fatalf("accepted invalid target %q", address)
 			}
 		})
 	}
 	for _, address := range []string{"127.0.0.1:3000", "[::1]:8443", "localhost:3000"} {
-		if !validLocalTarget(address) {
+		if !previewtunnelstore.ValidPreviewTargetV1("http", address, "public") {
 			t.Fatalf("rejected local target %q", address)
 		}
 	}
@@ -1049,7 +1049,7 @@ func TestSharedManagerReadsAndStopsExistingPreviewWithoutRenewing(t *testing.T) 
 		t.Fatalf("manager stop account=%q err=%v", stopped.Preview.AccountID, err)
 	}
 	fake.shared["member:machine_1"] = false
-	if _, err := service.Stop(context.Background(), manager, created.Preview.ID, mutation); !errors.Is(err, ErrNotFound) {
+	if _, err := service.Stop(context.Background(), manager, created.Preview.ID, mutation); !errors.Is(err, previewtunnelstore.ErrNotFound) {
 		t.Fatalf("withdrawn manager replay: %v", err)
 	}
 }

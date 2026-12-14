@@ -228,22 +228,6 @@ func installLinuxUserTrustDatabases(ctx context.Context, home string, uid uint32
 	return nil
 }
 
-func removeLinuxUserTrust(ctx context.Context, certificatePEM []byte, run nssCommand) error {
-	if err := lockLinuxUserTrust(ctx); err != nil {
-		return err
-	}
-	defer unlockLinuxUserTrust()
-	certificate, err := parseLocalTrustRoot(certificatePEM)
-	if err != nil {
-		return err
-	}
-	err = removeLinuxUserTrustReceipt(ctx, certificate, run)
-	if err == nil {
-		clearLinuxUserTrustCache()
-	}
-	return err
-}
-
 func cleanupLinuxUserTrust(ctx context.Context, run nssCommand) error {
 	if err := lockLinuxUserTrust(ctx); err != nil {
 		return err

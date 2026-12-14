@@ -19,7 +19,7 @@ import (
 // (machine_access, inspector) host rules the client did not know (every such host rejected its renewal until the
 // rollback, 2026-10-27); server .7 put (recording, recording) in relay grants the relay did not know (every relayed
 // pair of those accounts died, 2026-11-11). The relay's validator is peernetwork.ValidGrantScope (derpquic
-// validScope), so this checks the exact rule relays apply to the grant scopes relayGrantScopes builds.
+// validScope), so this checks the exact rule relays apply to the grant scopes peernetwork.RelayGrantScopes builds.
 func TestEveryEmittedScopeIsAcceptedByTheClientAndTheRelay(t *testing.T) {
 	const expiry, grantExpiry = 1_700_000_300, 1_700_000_600
 	timed := func(kind, capability, direction string) networkScope {
@@ -54,7 +54,7 @@ func TestEveryEmittedScopeIsAcceptedByTheClientAndTheRelay(t *testing.T) {
 		if !mesh {
 			scopes = scopes[:len(scopes)-2]
 		}
-		granted := relayGrantScopes(scopes, grantExpiry)
+		granted := peernetwork.RelayGrantScopes(scopes, grantExpiry)
 		if len(granted) == 0 {
 			t.Fatal("no scopes reached the relay grant")
 		}
@@ -156,7 +156,7 @@ func TestEveryRelayGrantTheServerBuildsIsAcceptedByRelaysAndClients(t *testing.T
 			kinds[m.ResourceKind] = true
 		}
 		for _, p := range peers {
-			for _, s := range relayGrantScopes(p.Scopes, expires.Unix()) {
+			for _, s := range peernetwork.RelayGrantScopes(p.Scopes, expires.Unix()) {
 				if !kinds[s.ResourceKind] {
 					t.Fatalf("relay scope kind %s of peer %s is not in the grant", s.ResourceKind, p.Identity.EndpointID)
 				}

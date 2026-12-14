@@ -58,7 +58,7 @@ func TestFakeAssignmentAndNodeLifecycle(t *testing.T) {
 	if current, err := fake.Current(context.Background(), "env", "machine", "runtime"); err != nil || current.Generation != 3 {
 		t.Fatalf("current = %+v, %v", current, err)
 	}
-	trust, trustErr := control.NewProcessCarrierServerTrust("n", "p", "edge.example.test", time.Now().UTC(), time.Hour)
+	trust, trustErr := newTestProcessCarrierServerTrust("n", "p", "edge.example.test", time.Now().UTC(), time.Hour)
 	if trustErr != nil {
 		t.Fatal(trustErr)
 	}

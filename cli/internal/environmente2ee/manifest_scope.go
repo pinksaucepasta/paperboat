@@ -2,8 +2,6 @@ package environmente2ee
 
 import (
 	"bytes"
-	"encoding/binary"
-	"io"
 	"sort"
 	"unicode/utf8"
 )
@@ -69,44 +67,3 @@ func decodeScope(raw []byte) (map[string][]byte, []string, error) {
 }
 
 var paddingBuckets = []int{1 << 10, 4 << 10, 16 << 10, 64 << 10, 256 << 10, 512 << 10}
-
-func padPlaintext(random io.Reader, plain []byte) ([]byte, error) {
-	needed := 4 + len(plain)
-	bucket := 0
-	for _, size := range paddingBuckets {
-		if needed <= size {
-			bucket = size
-			break
-		}
-	}
-	if bucket == 0 {
-		return nil, ErrInvalid
-	}
-	out := make([]byte, bucket)
-	binary.BigEndian.PutUint32(out, uint32(len(plain)))
-	copy(out[4:], plain)
-	if _, err := io.ReadFull(random, out[4+len(plain):]); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func unpadPlaintext(padded []byte) ([]byte, error) {
-	if !containsInt(paddingBuckets, len(padded)) || len(padded) < 4 {
-		return nil, ErrInvalid
-	}
-	length := int(binary.BigEndian.Uint32(padded))
-	if length <= 0 || length > len(padded)-4 || length > MaximumScopeBytes {
-		return nil, ErrInvalid
-	}
-	return cloneBytes(padded[4 : 4+length]), nil
-}
-
-func validCiphertextLength(n int) bool {
-	for _, b := range paddingBuckets {
-		if n == b+16 {
-			return true
-		}
-	}
-	return false
-}

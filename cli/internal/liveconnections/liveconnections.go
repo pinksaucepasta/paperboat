@@ -4,10 +4,7 @@
 package liveconnections
 
 import (
-	"errors"
 	"sync/atomic"
-
-	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
 // Counts is the number of connections open right now.
@@ -15,9 +12,6 @@ type Counts struct {
 	SSH      int `json:"ssh"`
 	Forwards int `json:"forwards"`
 }
-
-// Total is every open connection.
-func (c Counts) Total() int { return c.SSH + c.Forwards }
 
 var ssh, forwards atomic.Int64
 
@@ -40,12 +34,3 @@ func track(counter *atomic.Int64) func() {
 
 // Current returns the connections open now.
 func Current() Counts { return Counts{SSH: int(ssh.Load()), Forwards: int(forwards.Load())} }
-
-// RecordUnconfirmed leaves a diagnostic record when the daemon could not say how many connections are open. The
-// update proceeds anyway (the updater must work when the app is broken), but a session it cuts can then be explained.
-func RecordUnconfirmed(source string, err error) {
-	if err == nil {
-		err = errors.New("no reason given")
-	}
-	diagnosticlog.TryWarn("open connections could not be confirmed; the update proceeds", "source", source, "error", err.Error())
-}

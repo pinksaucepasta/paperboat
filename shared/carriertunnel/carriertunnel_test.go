@@ -199,8 +199,8 @@ func TestTunnelThroughProxyCarriesBytes(t *testing.T) {
 	if !remote.IP.IsLoopback() || remote.Port == 0 {
 		t.Fatalf("target saw remote %v, want the outer socket peer", remote)
 	}
-	if f.handler.Active() != 1 {
-		t.Fatalf("active = %d", f.handler.Active())
+	if f.handler.active.Load() != 1 {
+		t.Fatalf("active = %d", f.handler.active.Load())
 	}
 }
 

@@ -56,8 +56,9 @@ func TestEnrollBindsKeyAndPersistsPrivateIdentity(t *testing.T) {
 	}
 	path := filepath.Join(stateRoot, "runtime-identity.json")
 	info, err := os.Stat(path)
-	if err != nil || !secureIdentityFile(path, info, 32<<10) {
-		t.Fatalf("identity file: %v %v", info, err)
+	secure, checkErr := checkIdentityFile(path, info, 32<<10)
+	if err != nil || checkErr != nil || !secure {
+		t.Fatalf("identity file: %v %v %v", info, err, checkErr)
 	}
 	body, _ := os.ReadFile(path)
 	if !strings.Contains(string(body), `"helper_id":"helper_1"`) || !strings.Contains(string(body), `"key_id":"`+result.KeyID+`"`) {
@@ -215,37 +216,6 @@ func (f enrollmentRoundTripFunc) RoundTrip(request *http.Request) (*http.Respons
 	return f(request)
 }
 
-func TestLoadConfigRequiresPrivateRegularFile(t *testing.T) {
-	root := t.TempDir()
-	path := filepath.Join(root, "enroll.json")
-	body := `{"control_url":"https://api.test","state_root":"` + filepath.ToSlash(filepath.Join(root, "state")) + `","enrollment_credential":"` + strings.Repeat("x", 32) + `"}`
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadConfig(path); err == nil {
-		t.Fatal("public enrollment config accepted")
-	}
-	if err := makeEnrollmentConfigPrivate(path); err != nil {
-		t.Fatal(err)
-	}
-	config, err := LoadConfig(path)
-	if err != nil || config.ControlURL != "https://api.test" {
-		t.Fatalf("config=%#v err=%v", config, err)
-	}
-}
-
-func TestLoadConfigRejectsDuplicateKeys(t *testing.T) {
-	root := t.TempDir()
-	path := filepath.Join(root, "enroll.json")
-	body := `{"control_url":"https://api.test","control_url":"https://attacker.test","state_root":"` + filepath.Join(root, "state") + `","enrollment_credential":"` + strings.Repeat("x", 32) + `"}`
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadConfig(path); err == nil {
-		t.Fatal("duplicate config key accepted")
-	}
-}
-
 func TestEnrollRejectsHTTPAndOversizedResponse(t *testing.T) {
 	client, _ := NewClient(http.DefaultTransport, time.Second)
 	if _, err := client.Enroll(context.Background(), Config{ControlURL: "http://api.test", StateRoot: filepath.Join(t.TempDir(), "state"), EnrollmentCredential: strings.Repeat("x", 32)}); err == nil {
@@ -280,5 +250,18 @@ func TestRuntimeIdentityRejectsExpiredAndMismatchedKey(t *testing.T) {
 	}
 	if _, err := LoadRuntimeIdentity(stateRoot, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err == nil {
 		t.Fatal("runtime identity for another key accepted")
+	}
+}
+
+// Ported from the deleted LoadConfig test onto the live
+// decodeResponseJSON/rejectDuplicateJSON path (enroll response, identity load,
+// renewal): a duplicate control_url key must be rejected, not last-one-wins.
+func TestLoadConfigRejectsDuplicateKeys(t *testing.T) {
+	body := `{"control_url":"https://api.test","control_url":"https://attacker.test","state_root":"/tmp/state","enrollment_credential":"` + strings.Repeat("x", 32) + `"}`
+	var target struct {
+		ControlURL string `json:"control_url"`
+	}
+	if err := decodeResponseJSON([]byte(body), &target); err == nil {
+		t.Fatal("duplicate config key accepted")
 	}
 }

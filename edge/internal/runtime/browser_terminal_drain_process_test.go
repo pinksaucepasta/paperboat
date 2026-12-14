@@ -42,7 +42,7 @@ func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 	defer cancel()
 	const node, epoch, runtimeHost = "edge_drain", "edge_epoch_drain_1", "machine.runtime.example.test"
 	dir := t.TempDir()
-	trust, err := control.NewProcessCarrierServerTrust(node, epoch, "127.0.0.1", time.Now(), time.Hour)
+	trust, err := newTestProcessCarrierServerTrust(node, epoch, "127.0.0.1", time.Now(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

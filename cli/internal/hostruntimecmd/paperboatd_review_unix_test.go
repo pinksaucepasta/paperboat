@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // Stop ends the host child's whole process group: a sub-process it started (a worker) must not outlive it and
@@ -58,7 +59,7 @@ func TestRunPaperboatdExitsWithoutTheAdminSocket(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Setenv(usermode.Env, "1")
 	}
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	uid, gid := os.Getuid(), os.Getgid()
 	if uid == 0 {
 		uid, gid = 4242, 4242 // a record naming root is refused earlier, for another reason
@@ -89,7 +90,7 @@ func TestParkUserDirLeavesTheOldTreeUnreachable(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root: parked trees live in root-only directories")
 	}
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	platform := &unixPlatform{root: true, stderr: io.Discard}
 	alice := statedir.Install{LoginUser: "alice", UID: 4242, GID: 4242, Home: "/home/alice"}
 	bob := statedir.Install{LoginUser: "bob", UID: 4343, GID: 4343, Home: "/home/bob"}

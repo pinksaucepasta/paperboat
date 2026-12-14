@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 func currentAccountName() (string, error) {
@@ -276,7 +277,7 @@ func TestReadOrCreateInstall(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Setenv(usermode.Env, "1") // declared first: statedir resolves user mode only once it is set (P1)
 	}
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	environ := func(values map[string]string) func(string) string {
 		return func(key string) string { return values[key] }
 	}
@@ -321,8 +322,7 @@ func TestEnrollmentFromEnvironment(t *testing.T) {
 // PrepareDirs makes the root side and the user side as plain directories and refuses a link planted in place of
 // user/ instead of following it.
 func TestPrepareDirsRefusesALinkedUserDir(t *testing.T) {
-	base, run := t.TempDir(), t.TempDir()
-	t.Cleanup(statedir.SetBaseForTest(base, run))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	platform := &unixPlatform{root: false}
 	record := statedir.Install{LoginUser: "me", UID: os.Geteuid(), GID: os.Getegid()}
 	if err := platform.PrepareDirs(record); err != nil {
@@ -404,11 +404,13 @@ func TestPaperboatdSetUserOrder(t *testing.T) {
 // root/ is never adopted: a link in its place, or (as root) a directory another account created, is refused before
 // anything in it (a pending update, pb.previous, the install record) is read.
 func TestPrepareRootSideRefusesAForeignStateDir(t *testing.T) {
-	base, run := t.TempDir(), t.TempDir()
-	t.Cleanup(statedir.SetBaseForTest(base, run))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	platform := &unixPlatform{root: os.Geteuid() == 0}
 	if !platform.root {
 		t.Setenv(usermode.Env, "1")
+	}
+	if err := os.MkdirAll(statedir.Base(), 0o700); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Symlink(t.TempDir(), statedir.RootDir()); err != nil {
 		t.Fatal(err)

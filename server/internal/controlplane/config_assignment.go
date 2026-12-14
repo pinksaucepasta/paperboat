@@ -58,8 +58,6 @@ type ConfigRepositoryCatalog interface {
 	ListConfigRepositoryCandidates(context.Context, string) ([]ConfigRepositoryCandidate, error)
 }
 
-type ConfigRepositoryCatalogFunc func(context.Context, string) ([]ConfigRepositoryCandidate, error)
-
 func (f ConfigRepositoryCatalogFunc) ListConfigRepositoryCandidates(ctx context.Context, userID string) ([]ConfigRepositoryCandidate, error) {
 	return f(ctx, userID)
 }
@@ -690,3 +688,5 @@ func workspaceTeamAllowedTx(ctx context.Context, tx *db.Tx, userID, teamID strin
 	}
 	return err == nil, err
 }
+
+type ConfigRepositoryCatalogFunc func(context.Context, string) ([]ConfigRepositoryCandidate, error)

@@ -14,22 +14,3 @@ type WriteSyncer interface {
 	io.Writer
 	Sync() error
 }
-
-// SyncedCopy copies src to dst, syncing every SyncBytes so writeback stays
-// short. The caller still syncs the tail.
-func SyncedCopy(dst WriteSyncer, src io.Reader) (int64, error) {
-	var written int64
-	for {
-		n, err := io.CopyN(dst, src, SyncBytes)
-		written += n
-		if err == io.EOF {
-			return written, nil
-		}
-		if err != nil {
-			return written, err
-		}
-		if err := dst.Sync(); err != nil {
-			return written, err
-		}
-	}
-}

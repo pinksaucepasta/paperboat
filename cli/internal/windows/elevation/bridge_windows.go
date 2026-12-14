@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unsafe"
@@ -1145,10 +1144,6 @@ func applyProtectedACLHandle(handle windows.Handle, ownerSID string, directory b
 	return windows.SetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 }
 
-func verifyProtectedDirectory(path, ownerSID string) error {
-	return verifyProtectedACL(path, ownerSID, true)
-}
-
 func verifyProtectedFile(path, ownerSID string, mustExist bool) error {
 	if !mustExist {
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
@@ -1283,14 +1278,6 @@ func writeCancellation(paths bridgePaths, ownerSID string) error {
 	return writeHandleBytes(handles.cancel, []byte("cancelled\n"))
 }
 
-func readProtectedRequest(path string) (Request, error) {
-	var request Request
-	if err := readBoundedJSON(path, MaxRequestBytes, &request); err != nil {
-		return Request{}, err
-	}
-	return request, nil
-}
-
 func readProtectedResult(paths bridgePaths, ownerSID, requestID string) (Result, error) {
 	handles, err := openBridgeHandles(paths)
 	if err != nil {
@@ -1311,15 +1298,6 @@ func readProtectedResult(paths bridgePaths, ownerSID, requestID string) (Result,
 		return Result{}, ErrElevationProtocol
 	}
 	return result, nil
-}
-
-func readBoundedJSON(path string, limit int64, target any) error {
-	file, err := openBridgeFile(path, windows.FILE_GENERIC_READ)
-	if err != nil {
-		return err
-	}
-	defer windows.CloseHandle(file)
-	return readBoundedJSONHandle(file, limit, target)
 }
 
 func bridgeHandleSize(handle windows.Handle) (uint64, error) {
@@ -1597,10 +1575,6 @@ func sanitizeMessage(value string, limit int) string {
 	}
 	return builder.String()
 }
-
-// Keep the package's test seams scoped to Windows. They are reset by tests and
-// are deliberately not exposed to production callers.
-var bridgeTestMutex sync.Mutex
 
 // launchDeniedError labels an access-denied launch that asked to leave the caller's job as a restricted job, but
 // only when this process is in a job; otherwise the denial has another cause (an ACL, AppLocker) and stays as is.

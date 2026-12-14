@@ -32,7 +32,7 @@ func TestWriteParentSyncFailureRetainsPublishedOutputAndCleansTemporary(t *testi
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)
 	}
-	if string(written) != string(preview.Bytes()) {
+	if string(written) != string(previewBytes(preview)) {
 		t.Fatal("published output changed after directory sync failure")
 	}
 	assertNoTemporaryFiles(t, directory)
@@ -71,7 +71,7 @@ func TestWritePinsVerifiedParentAcrossAdversarialSwap(t *testing.T) {
 		t.Fatalf("bundle published through swapped parent: %v", err)
 	}
 	written, err := os.ReadFile(filepath.Join(movedParent, "support-bundle.json"))
-	if err != nil || string(written) != string(preview.Bytes()) {
+	if err != nil || string(written) != string(previewBytes(preview)) {
 		t.Fatalf("pinned-parent output = %q, %v", written, err)
 	}
 	assertNoTemporaryFiles(t, movedParent)

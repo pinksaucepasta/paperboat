@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 
 	"github.com/spf13/cobra"
@@ -27,7 +28,7 @@ func TestUninstallRemovesTheDaemonRuntimeRoot(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", "")
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(home, "base"), filepath.Join(home, "run")))
+	t.Setenv(localtestroot.EnvName, home)
 	command := &cobra.Command{}
 	command.Flags().String("config", "", "")
 	command.Flags().String("state-root", "", "")

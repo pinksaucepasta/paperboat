@@ -8,13 +8,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/boundedread"
@@ -98,8 +99,6 @@ type Lease struct {
 	BaseRevision  string    `json:"base_remote_revision"`
 	ExpiresAt     time.Time `json:"expires_at"`
 }
-
-type RepositoryBinding = configsync.RepositoryBinding
 
 type RepositoryAccess = configsync.RepositoryAccess
 

@@ -1,6 +1,7 @@
 package safe
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -14,10 +15,10 @@ func TestBoundedStringRedactsBoundsAndRejectsEmpty(t *testing.T) {
 	if len(long) > 10 || strings.ContainsRune(long, '�') {
 		t.Fatalf("not truncated on a rune boundary: %q", long)
 	}
-	if _, err := BoundedString("  \n", 10, true); ErrorCodeOf(err) != ErrorInvalidString {
+	if _, err := BoundedString("  \n", 10, true); errorCodeOf(err) != ErrorInvalidString {
 		t.Fatalf("empty required string error = %v", err)
 	}
-	if _, err := BoundedString("x", 0, false); ErrorCodeOf(err) != ErrorInvalidString {
+	if _, err := BoundedString("x", 0, false); errorCodeOf(err) != ErrorInvalidString {
 		t.Fatalf("zero bound error = %v", err)
 	}
 }
@@ -32,13 +33,6 @@ func TestOpaqueIDAcceptsMintedIDsAndRejectsSecretsAndHostnames(t *testing.T) {
 		if OpaqueID(bad) {
 			t.Errorf("%q accepted", bad)
 		}
-	}
-}
-
-func TestErrorCodeOfUnwrapsTypedErrors(t *testing.T) {
-	err := NewError(ErrorInvalidID, "op")
-	if ErrorCodeOf(err) != ErrorInvalidID || ErrorCodeOf(nil) != "" || err.Error() != "op: invalid_id" {
-		t.Fatalf("ErrorCodeOf/Error = %q %q", ErrorCodeOf(err), err)
 	}
 }
 
@@ -102,4 +96,14 @@ func TestRulesBeforeFirstTokenRuleNeedCharactersOutsideTheAlphabet(t *testing.T)
 			}
 		}
 	}
+}
+
+// errorCodeOf returns the typed error code carried by err, or "" for other errors
+// (ErrorCodeOf before its removal).
+func errorCodeOf(err error) ErrorCode {
+	var typed *Error
+	if errors.As(err, &typed) && typed != nil {
+		return typed.Code
+	}
+	return ""
 }

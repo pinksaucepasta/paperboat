@@ -12,11 +12,6 @@ import (
 	"github.com/tailscale/hujson"
 )
 
-// schema.json is generated from the Go types (go test . -run TestSchemaIsGenerated -update).
-func TestSchemaIsGenerated(t *testing.T) {
-	schematest.Generated(t, "schema.json", Recipe{}, SchemaOptions())
-}
-
 func TestSchemaIsDocumented(t *testing.T) {
 	schematest.Documented(t, Schema)
 	schematest.House(t, Schema)
@@ -24,8 +19,16 @@ func TestSchemaIsDocumented(t *testing.T) {
 
 // A duration pattern accepts exactly the durations ParseDuration accepts within its limits.
 func TestDurationPatternMatchesTheParser(t *testing.T) {
-	for _, c := range []struct{ from, to time.Duration }{{time.Minute, MaxExpires}, {MinOffline, MaxOffline}, {MinLifetime, MaxLifetime}, {time.Minute, MaxTTL}} {
-		pattern := regexp.MustCompile(DurationPattern(c.from, c.to))
+	for _, c := range []struct {
+		def      string
+		from, to time.Duration
+	}{
+		{"durationExpires", time.Minute, MaxExpires},
+		{"durationOffline", MinOffline, MaxOffline},
+		{"durationLifetime", MinLifetime, MaxLifetime},
+		{"durationTTL", time.Minute, MaxTTL},
+	} {
+		pattern := regexp.MustCompile(schemaDurationPattern(t, c.def))
 		for _, unit := range []string{"m", "h", "d"} {
 			for n := 0; n <= 100000; n++ {
 				text := strconv.Itoa(n) + unit
@@ -115,4 +118,22 @@ func checkAgainstSchema(t *testing.T, doc string) []string {
 		t.Fatal(err)
 	}
 	return schematest.Validate(t, Schema, standard)
+}
+
+// schemaDurationPattern returns the pattern the generated schema carries for a duration def.
+func schemaDurationPattern(t *testing.T, def string) string {
+	t.Helper()
+	var s struct {
+		Defs map[string]struct {
+			Pattern string `json:"pattern"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(Schema, &s); err != nil {
+		t.Fatal(err)
+	}
+	pattern := s.Defs[def].Pattern
+	if pattern == "" {
+		t.Fatalf("schema has no duration pattern for %s", def)
+	}
+	return pattern
 }

@@ -83,13 +83,6 @@ func defaultCommandTimings() commandTimings {
 
 type commandTimingsKey struct{}
 
-// withTimings returns ctx with the production timings changed by shorten.
-func withTimings(ctx context.Context, shorten func(*commandTimings)) context.Context {
-	timings := timingsOf(ctx)
-	shorten(&timings)
-	return context.WithValue(ctx, commandTimingsKey{}, timings)
-}
-
 func timingsOf(ctx context.Context) commandTimings {
 	if timings, ok := ctx.Value(commandTimingsKey{}).(commandTimings); ok {
 		return timings

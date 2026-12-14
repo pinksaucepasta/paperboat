@@ -9,8 +9,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -119,154 +120,6 @@ func EnrollCLI(ctx context.Context, request CLIRequest) (Result, error) {
 	})
 }
 
-// EnrollExistingRoot performs the second-machine CLI enrollment handshake. It
-// creates endpoint-only transport keys, asks the paired daemon to sign them,
-// then verifies and persists the returned certificate and root public key.
-// No root private key is loaded or generated in this path.
-func EnrollExistingRoot(ctx context.Context, request ExistingRootRequest) (Result, error) {
-	if ctx == nil || request.Client == nil || request.Store.Path == "" || request.Store.Secrets == nil || !boundedID(request.AccountID) || !boundedID(request.CLIClientSessionID) {
-		return Result{}, ErrInvalid
-	}
-	now := serverclock.Now().UTC()
-	if request.Now != nil {
-		now = request.Now().UTC()
-	}
-	now = now.Truncate(time.Second)
-	root, err := request.Client.E2EERoot(ctx)
-	if err != nil {
-		return Result{}, err
-	}
-	trusted, err := validateRemoteRoot(root)
-	if err != nil {
-		return Result{}, err
-	}
-	defer trustedkeys.Clear(trusted)
-	storedRoot, storedErr := request.Store.LoadPeerAccountRootPublic(request.Issuer, request.AccountID)
-	if storedErr == nil {
-		if _, ok := trustedkeys.ByPublic(trusted, storedRoot); !ok {
-			clear(storedRoot)
-			return Result{}, ErrInvalid
-		}
-	} else if !errors.Is(storedErr, config.ErrSecretNotFound) {
-		return Result{}, storedErr
-	}
-	keys, err := request.Store.PeerEndpointKeys(request.Issuer, request.AccountID, request.CLIClientSessionID)
-	if err != nil {
-		return Result{}, err
-	}
-	defer clearKeys(&keys)
-	quicPublic, ok := keys.QUICPrivate.Public().(ed25519.PublicKey)
-	if !ok || len(quicPublic) != ed25519.PublicKeySize {
-		return Result{}, ErrInvalid
-	}
-	localKey, ok := trustedkeys.ByPublic(trusted, storedRoot)
-	clear(storedRoot)
-	if storedErr == nil && !ok {
-		return Result{}, ErrInvalid
-	}
-	// A valid locally persisted certificate is the completed enrollment. In
-	// particular, the first call may have bootstrapped the account root; a
-	// later auth/login replay must not switch ceremonies and ask the server to
-	// issue a second certificate for the same endpoint.
-	local, localErr := request.Store.LoadPeerCertificate(request.Issuer, request.CLIClientSessionID)
-	if localErr == nil {
-		var certificate endpointidentity.Certificate
-		var verifyErr error
-		if !ok {
-			for _, candidate := range trusted {
-				certificate, verifyErr = endpointidentity.Verify(local.Raw, candidate.PublicKey, endpointidentity.Expected{AccountID: request.AccountID, Role: endpointidentity.RoleCLI, EndpointID: request.CLIClientSessionID, Generation: 1}, now)
-				if verifyErr == nil {
-					localKey, ok = candidate, true
-					break
-				}
-			}
-		} else {
-			certificate, verifyErr = endpointidentity.Verify(local.Raw, localKey.PublicKey, endpointidentity.Expected{AccountID: request.AccountID, Role: endpointidentity.RoleCLI, EndpointID: request.CLIClientSessionID, Generation: 1}, now)
-		}
-		certificateFingerprint := sha256.Sum256(local.Raw)
-		matchesKeys := verifyErr == nil && bytes.Equal(certificate.Claims.QUICPublicKey, quicPublic)
-		clear(local.Raw)
-		if !matchesKeys {
-			return Result{}, ErrInvalid
-		}
-		return Result{RootFingerprint: trustedkeys.FingerprintString(localKey), CertificateFingerprint: hex.EncodeToString(certificateFingerprint[:]), Certificate: certificate}, nil
-	}
-	if !errors.Is(localErr, config.ErrSecretNotFound) {
-		return Result{}, localErr
-	}
-	operationID := existingEnrollmentOperationID(request.AccountID, request.CLIClientSessionID, quicPublic)
-	pending, err := request.Client.RequestCLIEndpoint(ctx, api.CLIEndpointRequestInput{OperationID: operationID, EndpointID: request.CLIClientSessionID, Generation: 1, QUICPublicKey: base64.RawURLEncoding.EncodeToString(quicPublic)})
-	if err != nil {
-		return Result{}, err
-	}
-	if err := validatePendingCLIEnrollment(pending, request.CLIClientSessionID, quicPublic, now); err != nil {
-		return Result{}, err
-	}
-	interval := request.PollInterval
-	if interval <= 0 {
-		interval = 500 * time.Millisecond
-	}
-	timeout := request.Timeout
-	if timeout <= 0 {
-		timeout = 6 * time.Minute
-	}
-	pollCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		document, certErr := request.Client.EndpointCertificate(pollCtx, request.CLIClientSessionID, 1)
-		if certErr == nil {
-			current := serverclock.Now().UTC()
-			if request.Now != nil {
-				current = request.Now().UTC()
-			}
-			current = current.Truncate(time.Second)
-			remoteRoot, rootErr := request.Client.E2EERoot(pollCtx)
-			if rootErr != nil {
-				return Result{}, rootErr
-			}
-			remoteTrusted, err := validateRemoteRoot(remoteRoot)
-			if err != nil || !equalTrustedKeys(trusted, remoteTrusted) {
-				trustedkeys.Clear(remoteTrusted)
-				return Result{}, ErrInvalid
-			}
-			trustedkeys.Clear(remoteTrusted)
-			verified, err := verifyEnrolledCLI(document, trusted, request.AccountID, request.CLIClientSessionID, keys, current)
-			if err != nil {
-				return Result{}, err
-			}
-			if !ok {
-				localKey, ok = endpointidentity.TrustedKeyFor(trusted, verified.keyID)
-			}
-			if !ok {
-				clear(verified.raw)
-				return Result{}, ErrInvalid
-			}
-			if err := request.Store.SavePeerAccountRootPublic(request.Issuer, request.AccountID, localKey.PublicKey); err != nil {
-				return Result{}, err
-			}
-			if _, err := request.Store.SavePeerCertificate(request.Issuer, request.CLIClientSessionID, verified.raw); err != nil {
-				clear(verified.raw)
-				return Result{}, err
-			}
-			clear(verified.raw)
-			return Result{RootFingerprint: verified.keyFingerprint, CertificateFingerprint: verified.certificateFingerprint, Certificate: verified.certificate}, nil
-		}
-		if !api.IsNotFound(certErr) {
-			return Result{}, certErr
-		}
-		select {
-		case <-pollCtx.Done():
-			if errors.Is(pollCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-				return Result{}, ErrEnrollmentExpired
-			}
-			return Result{}, pollCtx.Err()
-		case <-ticker.C:
-		}
-	}
-}
-
 type verifiedEnrollment struct {
 	certificate            endpointidentity.Certificate
 	raw                    []byte
@@ -281,37 +134,6 @@ func validateRemoteRoot(root api.E2EERoot) ([]endpointidentity.TrustedKey, error
 		return nil, ErrInvalid
 	}
 	return keys, nil
-}
-
-func equalTrustedKeys(left, right []endpointidentity.TrustedKey) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for _, key := range left {
-		other, ok := endpointidentity.TrustedKeyFor(right, key.KeyID)
-		if !ok || key.Generation != other.Generation || key.Fingerprint != other.Fingerprint || !bytes.Equal(key.PublicKey, other.PublicKey) {
-			return false
-		}
-	}
-	return true
-}
-
-func validatePendingCLIEnrollment(pending api.PendingEndpointIdentity, endpointID string, quic ed25519.PublicKey, now time.Time) error {
-	if !boundedID(pending.RequestID) || pending.EndpointID != endpointID || pending.Role != "cli" || (pending.State != "pending" && pending.State != "fulfilled") || pending.Generation != 1 || pending.CreatedAt.After(now.Add(time.Minute)) {
-		return ErrInvalid
-	}
-	// A fulfilled enrollment is deliberately replayable with the same bound
-	// operation and public keys, even after its approval window has elapsed:
-	// the caller must be able to recover an already-issued certificate after a
-	// local persistence failure. A pending request still has a strict expiry.
-	if pending.State == "pending" && !pending.ExpiresAt.After(now) {
-		return ErrInvalid
-	}
-	expectedQUIC := base64.RawURLEncoding.EncodeToString(quic)
-	if pending.QUICPublicKey != expectedQUIC || pending.QUICPublicKey == "" {
-		return ErrInvalid
-	}
-	return nil
 }
 
 func verifyEnrolledCLI(document api.EndpointCertificateDocument, trusted []endpointidentity.TrustedKey, accountID, endpointID string, keys config.PeerIdentityKeys, now time.Time) (verifiedEnrollment, error) {
@@ -332,17 +154,6 @@ func verifyEnrolledCLI(document api.EndpointCertificateDocument, trusted []endpo
 		return verifiedEnrollment{}, ErrInvalid
 	}
 	return verifiedEnrollment{certificate: certificate, raw: raw, keyID: key.KeyID, keyFingerprint: trustedkeys.FingerprintString(key), certificateFingerprint: document.CertificateFingerprint}, nil
-}
-
-func existingEnrollmentOperationID(accountID, endpointID string, quic ed25519.PublicKey) string {
-	hash := sha256.New()
-	hash.Write([]byte("paperboat-cli-endpoint-v1\x00"))
-	hash.Write([]byte(accountID))
-	hash.Write([]byte("\x00"))
-	hash.Write([]byte(endpointID))
-	hash.Write([]byte("\x00"))
-	hash.Write(quic)
-	return "op_peer_cli_enroll_" + hex.EncodeToString(hash.Sum(nil)[:16])
 }
 
 func Bootstrap(ctx context.Context, request Request) (Result, error) {

@@ -4,9 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
-	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
 	"os"
 	"strings"
 	"testing"
@@ -46,7 +47,8 @@ func TestPostgresOpaqueCanaryNeverAppearsInServerSurfaces(t *testing.T) {
 	rootRaw, _ := base64.RawURLEncoding.DecodeString(vector.RootPublic)
 	authorityRaw, _ := base64.RawURLEncoding.DecodeString(vector.Authority)
 	manifestRaw, _ := base64.RawURLEncoding.DecodeString(vector.SetManifest)
-	rootID, _ := wire.RootFingerprint(ed25519.PublicKey(rootRaw))
+	rootDigest := sha256.Sum256(rootRaw)
+	rootID := hex.EncodeToString(rootDigest[:])
 	authorityDocument, err := ParseAuthority(authorityRaw, peeridentity.AccountRoot{Keys: []peeridentity.AccountKey{{KeyID: "aek_" + rootID, PublicKey: ed25519.PublicKey(rootRaw)}}})
 	if err != nil {
 		t.Fatal(err)

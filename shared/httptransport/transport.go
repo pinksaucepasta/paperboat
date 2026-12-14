@@ -321,23 +321,6 @@ func proxyFunction(snapshot ProxySnapshot) (func(*http.Request) (*url.URL, error
 	return proxy, key, nil
 }
 
-func ResolveProxy(ctx context.Context, source ProxySource, target *url.URL) (ProxySnapshot, *url.URL, error) {
-	if source == nil || target == nil || target.Hostname() == "" {
-		return ProxySnapshot{}, nil, errors.New("invalid HTTP proxy resolution")
-	}
-	snapshot, err := source.Snapshot(ctx)
-	if err != nil {
-		return ProxySnapshot{}, nil, err
-	}
-	proxy, _, err := proxyFunction(snapshot)
-	if err != nil {
-		return ProxySnapshot{}, nil, err
-	}
-	request := &http.Request{URL: target}
-	value, err := proxy(request)
-	return snapshot, value, err
-}
-
 // ProxyFunc is source's proxy choice as an http.Transport Proxy function, for a connection that cannot go through
 // Transport (the relay's WebSocket fallback, crash reports): the same administrator > environment > OS order and PAC.
 func ProxyFunc(source ProxySource) func(*http.Request) (*url.URL, error) {

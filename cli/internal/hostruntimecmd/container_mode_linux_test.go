@@ -10,13 +10,14 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // docker exec pb login has no supervisor environment: container mode comes from a running paperboatd's admin
 // socket, probed without creating anything.
 func TestContainerModeFollowsTheAdminSocket(t *testing.T) {
 	t.Setenv(usermode.Env, "")
-	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	t.Setenv(localtestroot.EnvName, t.TempDir())
 	oldNoSystemd := NoSystemd
 	t.Cleanup(func() { NoSystemd = oldNoSystemd })
 	NoSystemd = func() bool { return true }

@@ -223,7 +223,9 @@ func TestObservePreviewDomainsDoesNotReportReadyBeforeCertificate(t *testing.T) 
 	writer := &previewDomainTestWriter{first: make(chan struct{})}
 	done := make(chan struct{})
 	go func() {
-		observePreviewDomains(context.Background(), client, "prv_domains", []string{"app.example.com"}, writer)
+		observePreviewDomainChanges(context.Background(), client, "prv_domains", []string{"app.example.com"}, func(domain api.PreviewDomainSummary) error {
+			return writePreviewDomainStatus(writer, domain)
+		})
 		close(done)
 	}()
 	select {

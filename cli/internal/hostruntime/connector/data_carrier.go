@@ -41,33 +41,6 @@ func NewDataCarrierClientWithSession(ctx context.Context, session DataCarrierSes
 	return newDataCarrierWithSession(ctx, session, config, bound, nil)
 }
 
-func NewDataCarrierServer(ctx context.Context, link io.ReadWriteCloser, config DataCarrierConfig, admission ...DataCarrierAdmission) (*DataCarrier, error) {
-	if len(admission) != 1 {
-		return nil, ErrInvalidDataCarrierConfig
-	}
-	var bound *DataCarrierAdmission
-	if len(admission) == 1 {
-		if err := admission[0].validate(); err != nil {
-			return nil, err
-		}
-		bound = &admission[0]
-	}
-	return newDataCarrier(ctx, link, config, false, DataCarrierIdentity{}, bound)
-}
-
-// NewDataCarrierServerWithSession constructs a server on a transport-native
-// session. Admission remains mandatory so an authenticated control-session
-// identity and route owner are always present before bytes are exposed.
-func NewDataCarrierServerWithSession(ctx context.Context, session DataCarrierSession, config DataCarrierConfig, admission ...DataCarrierAdmission) (*DataCarrier, error) {
-	if len(admission) != 1 || session == nil {
-		return nil, ErrInvalidDataCarrierConfig
-	}
-	if err := admission[0].validate(); err != nil {
-		return nil, err
-	}
-	return newDataCarrierWithSession(ctx, session, config, DataCarrierIdentity{}, &admission[0])
-}
-
 func newDataCarrier(ctx context.Context, link io.ReadWriteCloser, config DataCarrierConfig, client bool, identity DataCarrierIdentity, admission *DataCarrierAdmission) (*DataCarrier, error) {
 	if ctx == nil || link == nil {
 		return nil, ErrInvalidDataCarrierConfig
@@ -493,4 +466,18 @@ func closedDataCarrierChannel() <-chan struct{} {
 	ch := make(chan struct{})
 	close(ch)
 	return ch
+}
+
+func NewDataCarrierServer(ctx context.Context, link io.ReadWriteCloser, config DataCarrierConfig, admission ...DataCarrierAdmission) (*DataCarrier, error) {
+	if len(admission) != 1 {
+		return nil, ErrInvalidDataCarrierConfig
+	}
+	var bound *DataCarrierAdmission
+	if len(admission) == 1 {
+		if err := admission[0].validate(); err != nil {
+			return nil, err
+		}
+		bound = &admission[0]
+	}
+	return newDataCarrier(ctx, link, config, false, DataCarrierIdentity{}, bound)
 }

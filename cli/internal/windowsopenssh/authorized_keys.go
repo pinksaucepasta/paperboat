@@ -15,14 +15,6 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// ReconcileAuthorizedKeys atomically replaces only PaperboatSshd's dedicated authorization file, read for the setup
-// account only (sshd_config Match User): that account trusts exactly caKeys, for certificates carrying the machine's
-// principal, only from the host's loopback bridge (wire.CATrustOptions). It also replaces the KRL PaperboatSshd reads
-// (RevokedKeys, revokedKeysFile) so it refuses the revoked certificates' key IDs. It never touches a user's .ssh.
-func ReconcileAuthorizedKeys(stateRoot string, caKeys []string, principal string, revoked []string) (bool, error) {
-	return ReconcileAuthorizedKeysContext(context.Background(), stateRoot, caKeys, principal, revoked)
-}
-
 // revokedKeysFile is the KRL PaperboatSshd's RevokedKeys names. It must always exist: sshd refuses every key of
 // every account when it is missing, so setup creates it empty (protectManagedKeys) before sshd reads its config.
 func revokedKeysFile(stateRoot string) string {

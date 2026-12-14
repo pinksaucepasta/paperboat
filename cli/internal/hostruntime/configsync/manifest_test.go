@@ -2,22 +2,19 @@ package configsync
 
 import (
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
 
-func manifestTestRuntimePolicy() RuntimePolicy {
-	return RuntimePolicy{MaxFileBytes: 1 << 20, MaxBatchBytes: 2 << 20, SummaryLimit: 100}
+func testManifestLimits() ManifestLimits {
+	return ManifestLimits{MaxBytes: DefaultManifestMaxBytes, MaxLines: DefaultManifestMaxLines, MaxPatternBytes: DefaultManifestMaxPatternBytes}
 }
 
 func TestParseManifestNormalizesRootsAndMatchesIgnores(t *testing.T) {
 	manifest, err := ParseManifest(
 		[]byte("# explicit roots\r\n.config/tool/\r\n.config/tool/settings.json\r\n.gitconfig\r\n.gitconfig\r\n"),
 		[]byte("*.tmp\n**/cache/\n!**/cache/keep.txt\n"),
-		DefaultManifestLimits(),
+		testManifestLimits(),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +43,7 @@ func TestParseManifestNormalizesRootsAndMatchesIgnores(t *testing.T) {
 }
 
 func TestParseManifestEmptyIsHealthy(t *testing.T) {
-	manifest, err := ParseManifest(nil, nil, DefaultManifestLimits())
+	manifest, err := ParseManifest(nil, nil, testManifestLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,12 +58,12 @@ func TestParseManifestRejectsUnsafeAndInvalidInput(t *testing.T) {
 		[]byte(".config/*\n"), []byte(".ssh/config\n"), []byte(".env\n"),
 		[]byte(".config/tool/cache.sqlite\n"), []byte("bad\x00path\n"),
 	} {
-		_, err := ParseManifest(value, nil, DefaultManifestLimits())
+		_, err := ParseManifest(value, nil, testManifestLimits())
 		if !errors.Is(err, ErrManifestUnsafePath) && !errors.Is(err, ErrManifestInvalid) {
 			t.Errorf("ParseManifest(%q) error = %v", value, err)
 		}
 	}
-	limits := DefaultManifestLimits()
+	limits := testManifestLimits()
 	limits.MaxPatternBytes = 3
 	if _, err := ParseManifest([]byte("long\n"), nil, limits); !errors.Is(err, ErrManifestInvalid) {
 		t.Fatalf("oversized line error = %v", err)
@@ -74,7 +71,7 @@ func TestParseManifestRejectsUnsafeAndInvalidInput(t *testing.T) {
 }
 
 func TestManifestCannotNegateBeyondAllowlistOrHardExclusions(t *testing.T) {
-	manifest, err := ParseManifest([]byte(".config/tool/\n"), []byte("*\n!**\n"), DefaultManifestLimits())
+	manifest, err := ParseManifest([]byte(".config/tool/\n"), []byte("*\n!**\n"), testManifestLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,105 +83,15 @@ func TestManifestCannotNegateBeyondAllowlistOrHardExclusions(t *testing.T) {
 	}
 }
 
-func TestTakeManifestSnapshotSelectsRootsAndNewDescendants(t *testing.T) {
-	root := shorttemp.Dir(t)
-	root, err := filepath.EvalSymlinks(root)
+func TestManifestExplicitFileDoesNotExpandDescendants(t *testing.T) {
+	manifest, err := ParseManifest([]byte(".config/tool/settings.json\n"), nil, testManifestLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, ".config", "tool", "cache"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for name, value := range map[string]string{
-		".config/tool/config": "config", ".config/tool/cache/ignored": "ignored", ".outside": "outside",
-	} {
-		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(name)), []byte(value), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	manifest, err := ParseManifest([]byte(".config/tool/\n"), []byte("**/cache/\n"), DefaultManifestLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy := manifestTestRuntimePolicy()
-	snapshot, err := TakeManifestSnapshot(root, policy, manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := snapshot.Files[".config/tool/config"]; !ok || len(snapshot.Files) != 1 {
-		t.Fatalf("snapshot files = %#v", snapshot.Files)
-	}
-}
-
-func TestTakeManifestSnapshotEmptyDoesNotTraverseHome(t *testing.T) {
-	root := shorttemp.Dir(t)
-	root, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(root, "unreadable"), 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "unreadable"), 0o700) })
-	manifest, err := ParseManifest(nil, nil, DefaultManifestLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := TakeManifestSnapshot(root, manifestTestRuntimePolicy(), manifest)
-	if err != nil || len(snapshot.Files) != 0 {
-		t.Fatalf("empty snapshot = %#v, %v", snapshot, err)
-	}
-}
-
-func TestTakeManifestSnapshotRejectsSymlinkedAncestor(t *testing.T) {
-	root := shorttemp.Dir(t)
-	root, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := shorttemp.Dir(t)
-	if err := os.Symlink(target, filepath.Join(root, "linked")); err != nil {
-		t.Fatal(err)
-	}
-	manifest, err := ParseManifest([]byte("linked/config\n"), nil, DefaultManifestLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := TakeManifestSnapshot(root, manifestTestRuntimePolicy(), manifest); !errors.Is(err, ErrManifestUnsafePath) {
-		t.Fatalf("symlinked ancestor error = %v", err)
-	}
-}
-
-func TestTakeManifestSnapshotTraversesParentsOfExplicitFile(t *testing.T) {
-	root := shorttemp.Dir(t)
-	directory := filepath.Join(root, ".config", "tool")
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		t.Fatal(err)
-	}
-	for name, body := range map[string]string{"settings.json": "selected", "other.json": "not selected"} {
-		if err := os.WriteFile(filepath.Join(directory, name), []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	manifest, err := ParseManifest([]byte(".config/tool/settings.json\n"), nil, DefaultManifestLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := TakeManifestSnapshot(root, manifestTestRuntimePolicy(), manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(snapshot.Files) != 1 || snapshot.Files[".config/tool/settings.json"].Hash == "" {
-		t.Fatalf("explicit file snapshot=%v", snapshot.Files)
+	if !manifest.MayManageDescendant(".config/tool") {
+		t.Fatal("parent of an explicit file must stay traversable")
 	}
 	if manifest.MayManageDescendant(".config/other") || manifest.MayManageDescendant(".config/tool/settings.json/child") {
 		t.Fatal("explicit file expanded subtree selection")
-	}
-	if err := os.Remove(filepath.Join(directory, "settings.json")); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err = TakeManifestSnapshot(root, manifestTestRuntimePolicy(), manifest)
-	if err != nil || len(snapshot.Files) != 0 {
-		t.Fatal("removed selected file was not observed")
 	}
 }

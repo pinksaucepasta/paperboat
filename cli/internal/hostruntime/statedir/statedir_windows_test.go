@@ -10,11 +10,14 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowstest"
 )
 
-// windowsLayout points statedir at a fresh directory and runs Ensure for the current account (needs elevation:
-// root\ is SYSTEM + Administrators only).
+// windowsLayout points statedir at a fresh directory laid out for the current account (needs elevation:
+// root\ is SYSTEM + Administrators only). The deleted statedir.Ensure made these directories with these DACLs;
+// production now makes them in hostinstall.PrepareWindowsStateDirs, which this package cannot import, so the
+// test builds the same layout with its own DACL helper.
 func windowsLayout(t *testing.T) {
 	t.Helper()
 	if !windows.GetCurrentProcessToken().IsElevated() {
@@ -22,13 +25,22 @@ func windowsLayout(t *testing.T) {
 	}
 	windowstest.OwnNewObjectsAsAdministrators(t)
 	dir := t.TempDir()
-	t.Cleanup(SetBaseForTest(filepath.Join(dir, "state"), filepath.Join(dir, "run")))
+	t.Cleanup(setBaseForTest(filepath.Join(dir, "state"), filepath.Join(dir, "run")))
 	account, err := user.Current()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Ensure(Install{LoginUser: account.Username, UID: -1, GID: -1, SID: account.Uid}); err != nil {
-		t.Fatal(err)
+	for _, step := range []struct {
+		path, dacl string
+	}{
+		{Base(), "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;" + account.Uid + ")"},
+		{RootDir(), rootDACL},
+		{UserDir(), windowssecurity.OwnerFullControlDirectoryDACL(account.Uid)},
+	} {
+		if err := os.Mkdir(step.path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		setDACL(t, step.path, step.dacl)
 	}
 }
 

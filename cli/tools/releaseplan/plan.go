@@ -24,18 +24,12 @@ import (
 
 const (
 	ManifestSchema = "paperboat.release-artifacts/v1"
-	PlanSchema     = releasepolicy.PlanSchema
 	StateSchema    = "paperboat.release-deployment-state/v1"
 
-	MaxArtifactBytes       int64  = 512 << 20
-	MaxManifestBytes       int64  = 1 << 20
-	MaxPlanBytes           int64  = 1 << 20
-	MaxStateBytes          int64  = 256 << 10
-	MaxCohortDelaySeconds  uint32 = releasepolicy.MaxCohortDelaySeconds
-	MaxRoutineDeferralSec  uint32 = releasepolicy.MaxRoutineDeferralSec
-	MaxSecurityDeferralSec uint32 = releasepolicy.MaxSecurityDeferralSec
-	MaxCriticalDeferralSec uint32 = releasepolicy.MaxCriticalDeferralSec
-	DeferralSchema         string = releasepolicy.DeferralSchema
+	MaxArtifactBytes int64 = 512 << 20
+	MaxManifestBytes int64 = 1 << 20
+	MaxPlanBytes     int64 = 1 << 20
+	MaxStateBytes    int64 = 256 << 10
 )
 
 var (
@@ -273,14 +267,8 @@ func LoadManifest(path string) (Manifest, error) {
 	return manifest, nil
 }
 
-type Cohort = releasepolicy.Cohort
-type CanaryPolicy = releasepolicy.CanaryPolicy
-type ActivationPolicy = releasepolicy.ActivationPolicy
-type SecurityDeferral = releasepolicy.SecurityDeferral
-type RollbackPolicy = releasepolicy.RollbackPolicy
 type Plan = releasepolicy.Plan
 type DeferralRequest = releasepolicy.DeferralRequest
-type Deferral = releasepolicy.Deferral
 
 // ValidatePlanAgainstManifest verifies both the signed policy identity and
 // exact platform coverage of the selected native artifact set.

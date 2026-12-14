@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -23,10 +22,7 @@ import (
 )
 
 const (
-	windowsManagedSSHMarker      = "paperboat-managed-ssh-v1"
-	windowsManagedSSHBeginMarker = "# BEGIN paperboat-managed-ssh-v1"
-	windowsManagedSSHEndMarker   = "# END paperboat-managed-ssh-v1"
-	windowsManagedSSHMaxConfig   = 1 << 20
+	windowsManagedSSHMaxConfig = 1 << 20
 )
 
 type ManagedSSHRuntime struct {
@@ -240,43 +236,6 @@ func windowsShortPath(path string) (string, error) {
 		return "", fmt.Errorf("the short path of %s still has a space; enable 8.3 names on its drive or install pb in a path without spaces", path)
 	}
 	return short, nil
-}
-
-func ensureWindowsSSHDirectory(path string) error {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return ErrInvalidInventoryConfig
-	}
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		return err
-	}
-	info, err := os.Lstat(path)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return managedssh.ErrOpenSSHConfigConflict
-	}
-	attributes, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(path))
-	if err != nil || attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		return managedssh.ErrOpenSSHConfigConflict
-	}
-	return nil
-}
-
-func readWindowsSSHConfig(path string) (string, error) {
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return "", managedssh.ErrOpenSSHConfigConflict
-	}
-	attributes, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(path))
-	if err != nil || attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.Size() > windowsManagedSSHMaxConfig {
-		return "", managedssh.ErrOpenSSHConfigConflict
-	}
-	body, err := os.ReadFile(path)
-	if err != nil || len(body) > windowsManagedSSHMaxConfig || strings.ContainsRune(string(body), 0) {
-		return "", managedssh.ErrOpenSSHConfigConflict
-	}
-	return string(body), nil
 }
 
 func quoteWindowsOpenSSH(value string) string {

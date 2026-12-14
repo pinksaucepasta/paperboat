@@ -27,6 +27,13 @@ func writeData(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 }
 
+// userMachinePage is the fake-server shape ListUserMachines decodes (the
+// production UserMachinePage type was deleted as dead; the wire shape lives).
+type userMachinePage struct {
+	Items      []UserMachine `json:"items"`
+	Pagination Pagination    `json:"pagination"`
+}
+
 func TestConfigSyncStatusPreservesFileRecovery(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/config-sync/status" || r.Header.Get("Authorization") != "Bearer native" {
@@ -350,7 +357,7 @@ func TestUserMachineRequestsUseScopedRoutes(t *testing.T) {
 		paths = append(paths, r.Method+" "+r.URL.RequestURI())
 		switch r.URL.Path {
 		case "/v1/machines":
-			writeData(w, http.StatusOK, UserMachinePage{Items: []UserMachine{{ID: "um_1", Alias: "studio-mac", Online: true}}, Pagination: Pagination{Limit: 200, Total: 1}})
+			writeData(w, http.StatusOK, userMachinePage{Items: []UserMachine{{ID: "um_1", Alias: "studio-mac", Online: true}}, Pagination: Pagination{Limit: 200, Total: 1}})
 		case "/v1/machines/um_1/connection-descriptor":
 			body, _ := io.ReadAll(r.Body)
 			connectBodies = append(connectBodies, string(body))
@@ -400,7 +407,7 @@ func TestUserMachineCapabilitiesDecodeEnvironmentInjection(t *testing.T) {
 		if r.URL.Path != "/v1/machines" {
 			t.Fatalf("request path=%q", r.URL.Path)
 		}
-		writeData(w, http.StatusOK, UserMachinePage{
+		writeData(w, http.StatusOK, userMachinePage{
 			Items: []UserMachine{{ID: "um_env", Capabilities: MachineCapabilities{
 				EnvironmentInjection: MachineCapability{Configured: true, Observed: true},
 			}}},

@@ -31,27 +31,6 @@ type AuthorizedRuntime struct {
 	started bool
 }
 
-func NewAuthorizedRuntime(ctx context.Context, credentials CredentialSource, factory RuntimeFactory) (*AuthorizedRuntime, error) {
-	if credentials == nil || factory == nil {
-		return nil, ErrActivationInvalid
-	}
-	credential, err := credentials.Credential(ctx)
-	if err != nil {
-		return nil, errors.Join(ErrAuthorization, err)
-	}
-	if credential.Value == "" || credential.EnvironmentID == "" || credential.MachineID == "" ||
-		credential.AssignmentID == "" || credential.WarningRevision == "" || credential.ExpiresAt.IsZero() {
-		credentials.InvalidateCredential()
-		return nil, ErrAuthorization
-	}
-	runtime, err := factory(ctx, credential)
-	if err != nil || runtime == nil {
-		credentials.InvalidateCredential()
-		return nil, errors.Join(ErrActivationInvalid, err)
-	}
-	return &AuthorizedRuntime{credentials: credentials, runtime: runtime}, nil
-}
-
 func (r *AuthorizedRuntime) Start(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

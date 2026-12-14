@@ -26,7 +26,6 @@ const (
 	StageWrite    Stage = "write"
 	StageOwner    Stage = "owner"
 	StageReplace  Stage = "replace"
-	StageSyncDir  Stage = "sync_parent"
 )
 
 type Error struct {

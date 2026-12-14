@@ -31,9 +31,14 @@ func TestThemeAndKeysStayIsolatedPerContext(t *testing.T) {
 		TUI:     preferences.TUI{Theme: "mono", Keys: map[string]string{"down": "ctrl+d"}},
 	})
 
-	darkKeys := HelpKeys(dark)
-	if darkKeys["up"] != "↑/Ctrl+K/Ctrl+U" || darkKeys["select"] != "Enter/Ctrl+J" || darkKeys["back"] != "Esc/Alt+←" {
-		t.Fatalf("dark effective keys=%v", darkKeys)
+	if got := Binding(dark, "up", "").Help().Key; got != "↑/Ctrl+K/Ctrl+U" {
+		t.Fatalf("dark up key=%q", got)
+	}
+	if got := Binding(dark, "select", "").Help().Key; got != "Enter/Ctrl+J" {
+		t.Fatalf("dark select key=%q", got)
+	}
+	if got := Binding(dark, "back", "").Help().Key; got != "Esc/Alt+←" {
+		t.Fatalf("dark back key=%q", got)
 	}
 	if !KeyMatches(dark, "up", "ctrl+u") || !KeyMatches(dark, "select", "ctrl+j") || !KeyMatches(dark, "back", "esc") {
 		t.Fatal("configured or fixed key was not recognized")
@@ -41,13 +46,8 @@ func TestThemeAndKeysStayIsolatedPerContext(t *testing.T) {
 	if KeyMatches(dark, "interrupt", "esc") || !KeyMatches(dark, "interrupt", "ctrl+c") {
 		t.Fatal("interrupt safety key handling changed")
 	}
-	if got := HelpKeys(mono); got["down"] != "↓/Ctrl+N/Ctrl+D" {
+	if got := Binding(mono, "down", "").Help().Key; got != "↓/Ctrl+N/Ctrl+D" {
 		t.Fatalf("mono effective keys=%v", got)
-	}
-	monoKeys := HelpKeys(mono)
-	monoKeys["down"] = "mutated"
-	if HelpKeys(mono)["down"] == "mutated" {
-		t.Fatal("help key result aliases context state")
 	}
 	if reflect.DeepEqual(TitleStyle(dark).GetForeground(), TitleStyle(mono).GetForeground()) {
 		t.Fatalf("contexts share title foreground: dark=%#v mono=%#v", TitleStyle(dark).GetForeground(), TitleStyle(mono).GetForeground())

@@ -101,35 +101,6 @@ func (*newRootReplayClient) EndpointCertificate(context.Context, string, uint64)
 	return api.EndpointCertificateDocument{}, errors.New("completed first-root enrollment must not poll another certificate")
 }
 
-type existingEnrollmentClient struct {
-	root        api.E2EERoot
-	pending     api.PendingEndpointIdentity
-	certificate api.EndpointCertificateDocument
-	requests    int
-	certReads   int
-}
-
-func (c *existingEnrollmentClient) E2EERoot(context.Context) (api.E2EERoot, error) {
-	return c.root, nil
-}
-func (*existingEnrollmentClient) BootstrapE2EE(context.Context, string, api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
-	return api.E2EEBootstrapResult{}, errors.New("first-root bootstrap must not run")
-}
-func (c *existingEnrollmentClient) RequestCLIEndpoint(_ context.Context, input api.CLIEndpointRequestInput) (api.PendingEndpointIdentity, error) {
-	c.requests++
-	if input.EndpointID != c.pending.EndpointID || input.Generation != c.pending.Generation || input.QUICPublicKey != c.pending.QUICPublicKey {
-		return api.PendingEndpointIdentity{}, errors.New("request key mismatch")
-	}
-	return c.pending, nil
-}
-func (c *existingEnrollmentClient) EndpointCertificate(context.Context, string, uint64) (api.EndpointCertificateDocument, error) {
-	c.certReads++
-	if c.certificate.Certificate == "" {
-		return api.EndpointCertificateDocument{}, &api.APIError{Status: http.StatusNotFound, Code: "not_found"}
-	}
-	return c.certificate, nil
-}
-
 func TestEnrollCLIExistingAccountCreatesIndependentMachineIdentity(t *testing.T) {
 	now := time.Date(2026, 8, 3, 12, 0, 0, 0, time.UTC)
 	rootPublic, _, _ := ed25519.GenerateKey(nil)
@@ -159,57 +130,6 @@ func TestEnrollCLIExistingAccountCreatesIndependentMachineIdentity(t *testing.T)
 	}
 	if _, err := store.LoadPeerCertificate(request.Issuer, request.CLIClientSessionID); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestEnrollExistingRootRecoversAlreadyFulfilledEnrollmentAfterLocalPersistenceFailure(t *testing.T) {
-	now := time.Date(2026, 8, 3, 12, 0, 0, 0, time.UTC)
-	rootPublic, rootPrivate, _ := ed25519.GenerateKey(nil)
-	rootDir := shorttemp.Dir(t)
-	store := config.ProfileStore{Path: rootDir, Secrets: config.FileSecretStore{Dir: filepath.Join(rootDir, "secrets")}}
-	keys, err := store.PeerEndpointKeys("https://api.example.test", "account_1", "cli_1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	quicPublic := keys.QUICPrivate.Public().(ed25519.PublicKey)
-	certificate, err := endpointidentity.Sign(rootPrivate, endpointidentity.Claims{AccountID: "account_1", Role: endpointidentity.RoleCLI, EndpointID: "cli_1", QUICPublicKey: quicPublic, Generation: 1, Serial: 1, IssuedAt: now.Add(-10 * time.Minute), ExpiresAt: now.Add(time.Hour)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := certificate.MarshalBinary()
-	if err != nil {
-		t.Fatal(err)
-	}
-	certificateFingerprint := sha256.Sum256(raw)
-	client := &existingEnrollmentClient{
-		root:        rootDocument(rootPublic),
-		pending:     api.PendingEndpointIdentity{RequestID: "per_0123456789abcdef", EndpointID: "cli_1", Role: "cli", State: "fulfilled", Generation: 1, QUICPublicKey: base64.RawURLEncoding.EncodeToString(quicPublic), CreatedAt: now.Add(-10 * time.Minute), ExpiresAt: now.Add(-5 * time.Minute), SafetyCode: "abcde-fghij"},
-		certificate: api.EndpointCertificateDocument{Version: 1, AccountID: "account_1", KeyID: rootKeyID(rootPublic), EndpointID: "cli_1", Role: "cli", Generation: 1, Serial: 1, IssuedAt: certificate.Claims.IssuedAt.Format(time.RFC3339), ExpiresAt: certificate.Claims.ExpiresAt.Format(time.RFC3339), Certificate: base64.RawURLEncoding.EncodeToString(raw), CertificateFingerprint: hex.EncodeToString(certificateFingerprint[:])},
-	}
-	result, err := EnrollExistingRoot(context.Background(), ExistingRootRequest{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_1", Now: func() time.Time { return now }, PollInterval: time.Millisecond, Timeout: time.Second})
-	if err != nil || result.CertificateFingerprint != hex.EncodeToString(certificateFingerprint[:]) || client.certReads != 1 {
-		t.Fatalf("result=%+v certificate reads=%d err=%v", result, client.certReads, err)
-	}
-	if _, err := store.LoadPeerCertificate("https://api.example.test", "cli_1"); err != nil {
-		t.Fatalf("issued certificate was not recovered: %v", err)
-	}
-}
-
-func TestEnrollExistingRootExpiresWhileApprovalIsPending(t *testing.T) {
-	now := time.Date(2026, 8, 3, 12, 0, 0, 0, time.UTC)
-	rootPublic, _, _ := ed25519.GenerateKey(nil)
-	rootDir := shorttemp.Dir(t)
-	store := config.ProfileStore{Path: rootDir, Secrets: config.FileSecretStore{Dir: filepath.Join(rootDir, "secrets")}}
-	keys, err := store.PeerEndpointKeys("https://api.example.test", "account_1", "cli_1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	quicPublic := keys.QUICPrivate.Public().(ed25519.PublicKey)
-	client := &existingEnrollmentClient{root: rootDocument(rootPublic), pending: api.PendingEndpointIdentity{RequestID: "per_0123456789abcdef", EndpointID: "cli_1", Role: "cli", State: "pending", Generation: 1, QUICPublicKey: base64.RawURLEncoding.EncodeToString(quicPublic), CreatedAt: now, ExpiresAt: now.Add(time.Minute), SafetyCode: "abcde-fghij"}}
-	err = nil
-	_, err = EnrollExistingRoot(context.Background(), ExistingRootRequest{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_1", Now: func() time.Time { return now }, PollInterval: time.Millisecond, Timeout: 10 * time.Millisecond})
-	if !errors.Is(err, ErrEnrollmentExpired) {
-		t.Fatalf("err=%v", err)
 	}
 }
 

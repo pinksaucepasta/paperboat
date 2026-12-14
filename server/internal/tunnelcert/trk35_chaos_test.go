@@ -76,7 +76,7 @@ type trk35CleanupDistributor struct {
 }
 
 func newTRK35CleanupDistributor() *trk35CleanupDistributor {
-	return &trk35CleanupDistributor{MemoryDistributor: NewMemoryDistributor(), pending: make(map[string]StoredCertificate)}
+	return &trk35CleanupDistributor{MemoryDistributor: newMemoryDistributor(), pending: make(map[string]StoredCertificate)}
 }
 
 func (d *trk35CleanupDistributor) RetireCertificate(_ context.Context, certificate StoredCertificate) error {
@@ -204,7 +204,7 @@ func TestTRK35CertificateRevocationEdgeFailureLeavesDurableRetryMarker(t *testin
 func TestTRK35DistributionHubReplayStateStaysIdempotent(t *testing.T) {
 	now := time.Date(2026, 8, 31, 15, 0, 0, 0, time.UTC)
 	identity := DistributionNodeIdentity{NodeID: "edge_trk35", ProcessEpoch: "epoch_trk35_001"}
-	hub, err := NewDistributionHub(DistributionHubConfig{Store: NewMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test",
+	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test",
 		Credential: []byte("distribution-credential-trk35-012345678901234567890123456789"),
 		Now:        func() time.Time { return now },
 		Identity: DistributionNodeIdentityResolverFunc(func(context.Context, *http.Request) (DistributionNodeIdentity, error) {

@@ -219,22 +219,6 @@ func actionKeys(ctx context.Context, action string) []string {
 	return defaults
 }
 
-// HelpKeys returns display-ready effective key labels keyed by the preference
-// action names. It includes the fixed controls so footers stay truthful when a
-// user adds a custom binding.
-func HelpKeys(ctx context.Context) map[string]string {
-	keys := make(map[string]string, 8)
-	for _, action := range []string{"up", "down", "select", "back", "interrupt"} {
-		keys[action] = Binding(ctx, action, "").Help().Key
-	}
-	for action := range preferences.FromContext(ctx).TUI.Keys {
-		if _, ok := keys[action]; !ok {
-			keys[action] = keyLabel(preferences.FromContext(ctx).TUI.Keys[action])
-		}
-	}
-	return keys
-}
-
 func joinKeyLabels(keys []string) string {
 	labels := make([]string, 0, len(keys))
 	for _, key := range keys {

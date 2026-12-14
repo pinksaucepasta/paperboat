@@ -16,12 +16,12 @@ func TestMergeFallsBackAndOnlyLowers(t *testing.T) {
 }
 
 func TestSetCurrentReset(t *testing.T) {
-	t.Cleanup(Reset)
+	t.Cleanup(func() { current.Store(nil) })
 	Set(Caps{RecipeTunnels: 3})
 	if Current().RecipeTunnels != 3 || Current().RecipeVaults != 16 {
 		t.Fatalf("current = %+v", Current())
 	}
-	Reset()
+	current.Store(nil)
 	if Current() != Default() {
 		t.Fatal("reset")
 	}

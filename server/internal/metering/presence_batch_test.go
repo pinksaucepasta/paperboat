@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
@@ -14,7 +15,7 @@ import (
 // held wait, plus the flush delay, plus a daemon's first reconnect after a server crash; that must stay under the
 // offline cutoff or machines flap offline and back.
 func TestBatchedPresenceNeverApproachesTheOfflineCutoff(t *testing.T) {
-	worst := machineWaitPresenceGate + machineevents.MaxWait + PresenceFlushEvery + presenceReconnectBudget
+	worst := machineWaitPresenceGate + machineevents.MaxWait + PresenceFlushEvery + 6*time.Second // a daemon's first reconnect after a drop: cli machineevents minBackoff (1s) + reconnectSpread (5s)
 	cutoff := config.Default().UserMachines.OfflineAfter
 	if worst >= cutoff {
 		t.Fatalf("a healthy machine's last_seen_at can reach %v before its write; the offline cutoff is %v", worst, cutoff)

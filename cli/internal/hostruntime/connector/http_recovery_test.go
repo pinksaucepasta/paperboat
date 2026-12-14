@@ -27,7 +27,7 @@ func TestHTTPPoolUDPBlackholeFallbackAndPreferredRecovery(t *testing.T) {
 		w.WriteHeader(200)
 		w.(http.Flusher).Flush()
 		link := &recoveryHTTPLink{Reader: r.Body, w: w}
-		carrier, err := NewDataCarrierServer(r.Context(), link, testDataCarrierConfig(), DataCarrierAdmission{Identity: identity, Authorize: func(context.Context, StreamOpen) error { return nil }})
+		carrier, err := newTestDataCarrierServer(r.Context(), link, testDataCarrierConfig(), DataCarrierAdmission{Identity: identity, Authorize: func(context.Context, StreamOpen) error { return nil }})
 		if err != nil {
 			return
 		}

@@ -28,8 +28,8 @@ func startShellUnitAfter(t *testing.T, before, script string) (DetachedControlle
 		t.Fatal(err)
 	}
 	definition := filepath.Join(directory, "paperboatd.service")
-	body := "[Service]\nExecStart=" + systemdEscape(shell) + " " + systemdEscape("-c") + " " +
-		systemdEscape(before+"sleep 300 & echo $! > "+childFile+"; "+script) + "\n"
+	body := "[Service]\nExecStart=" + quotedSystemdWord(shell) + " " + quotedSystemdWord("-c") + " " +
+		quotedSystemdWord(before+"sleep 300 & echo $! > "+childFile+"; "+script) + "\n"
 	if err := os.WriteFile(definition, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}

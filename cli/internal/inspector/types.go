@@ -49,14 +49,12 @@ const (
 	StateTruncated   CaptureState = "truncated"
 	StateDropped     CaptureState = "dropped"
 	StateUnsupported CaptureState = "unsupported"
-	StateExpired     CaptureState = "expired"
 )
 
 // Action separates ordinary viewing from inspection and replay.
 type Action string
 
 const (
-	ActionView    Action = "view"
 	ActionInspect Action = "inspect"
 	ActionReplay  Action = "replay"
 )

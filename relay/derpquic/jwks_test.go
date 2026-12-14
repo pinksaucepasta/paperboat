@@ -58,7 +58,7 @@ func TestServerKeysRotateOverlapAndWithdraw(t *testing.T) {
 		t.Fatalf("a key the relay was never given verified: %v", err)
 	}
 	// Overlap: the control plane lists the new key before it withdraws the old one.
-	keys, err := jwks.Parse(jwksDocument(t, nil, map[string]ed25519.PublicKey{"test": oldPub, "new": newPub}))
+	keys, err := new(jwks.Trust).Apply(jwksDocument(t, nil, map[string]ed25519.PublicKey{"test": oldPub, "new": newPub}))
 	if err != nil || server.SetKeys(keys) != nil {
 		t.Fatal("overlap keys refused", err)
 	}
@@ -67,7 +67,7 @@ func TestServerKeysRotateOverlapAndWithdraw(t *testing.T) {
 			t.Fatalf("%s key refused during the overlap: %v", name, err)
 		}
 	}
-	keys, err = jwks.Parse(jwksDocument(t, []string{"test"}, map[string]ed25519.PublicKey{"test": oldPub, "new": newPub}))
+	keys, err = new(jwks.Trust).Apply(jwksDocument(t, []string{"test"}, map[string]ed25519.PublicKey{"test": oldPub, "new": newPub}))
 	if err != nil || server.SetKeys(keys) != nil || !slices.Equal(server.KeyIDs(), []string{"new"}) {
 		t.Fatalf("withdrawal not applied: %v %v", server.KeyIDs(), err)
 	}

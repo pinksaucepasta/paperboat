@@ -3,16 +3,17 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/health"
-	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
-	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
-	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
-	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"log/slog"
 	"net"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
@@ -1156,11 +1157,6 @@ func routePattern(r *http.Request, routes *http.ServeMux) string {
 		return "unmatched"
 	}
 	return pattern
-}
-
-// accessLog writes the one end line of every request the server answers.
-func accessLog(logger *slog.Logger, routes *http.ServeMux, next http.Handler) http.Handler {
-	return accessLogWithHealth(logger, routes, nil, next)
 }
 
 // accessLogWithHealth is accessLog that also counts each request towards its route's health.

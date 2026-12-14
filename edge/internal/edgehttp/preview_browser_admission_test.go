@@ -82,7 +82,7 @@ func testPreviewMeteredAdmission(t *testing.T, accessMode string) {
 	// The receiving test peer has the same independently selected exact grant;
 	// it still validates the ingress decision carried on the stream below.
 	receiverCtx := datacarrier.WithPrivateAccessDecision(ctx, datacarrier.PrivateAccessDecision{Allowed: true, ExpiresAt: decision.ExpiresAt, ResourceID: admission.PreviewID, RouteID: admission.RouteID, OperationID: admission.OperationID, CarrierSessionID: identity.SessionID, RouteGeneration: admission.RouteRevision, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, Protocol: "http"})
-	client, e := datacarrier.NewClient(receiverCtx, local, cfg)
+	client, e := newTestCarrierClient(receiverCtx, local, cfg)
 	if e != nil {
 		t.Fatal(e)
 	}

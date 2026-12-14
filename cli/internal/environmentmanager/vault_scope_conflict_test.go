@@ -192,10 +192,7 @@ func TestVaultScopeMissingStatusCannotHideOperationalCause(t *testing.T) {
 					t.Fatal("scope outage was presented as an empty list")
 				}
 			} else {
-				err = vault.MutateScope(context.Background(), "personal", vault.AccountID, "", func(values map[string][]byte) error {
-					values["NAME"] = []byte("value")
-					return nil
-				})
+				err = vault.SetScopeVariable(context.Background(), "personal", vault.AccountID, "", "NAME", []byte("value"))
 			}
 			if !errors.Is(err, syscall.EIO) {
 				t.Fatalf("operational read cause was lost: %v", err)

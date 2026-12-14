@@ -6,6 +6,7 @@ package github
 
 import (
 	"context"
+
 	"github.com/google/uuid"
 
 	"database/sql"
@@ -148,9 +149,6 @@ type Service struct {
 	// scoper narrows the user token for machines; nil uses the HTTP client's endpoint.
 	scoper RepositoryTokenScoper
 }
-
-// SetRepositoryTokenScoper replaces how machine repository credentials are narrowed (tests).
-func (s *Service) SetRepositoryTokenScoper(scoper RepositoryTokenScoper) { s.scoper = scoper }
 
 func (s *Service) repositoryTokenScoper() RepositoryTokenScoper {
 	if s.scoper != nil {
@@ -995,20 +993,6 @@ func (c HTTPClient) httpClient() *http.Client {
 	return serverdiagnostics.DefaultProviderClient("github")
 }
 
-type FakeClient struct {
-	Token       OAuthToken
-	User        GitHubUser
-	Repos       map[string]Repo
-	Created     int
-	PutFiles    []string
-	ExchangeErr error
-	CreateErr   error
-	// NotInstalled: the App is missing from the account.
-	NotInstalled bool
-	// InstalledErr is what GitHub answers the installation check with (e.g. 403 for a suspended account).
-	InstalledErr error
-}
-
 func (f *FakeClient) AppInstalled(context.Context, string, string) (bool, error) {
 	if f.InstalledErr != nil {
 		return false, f.InstalledErr
@@ -1172,4 +1156,18 @@ func (s *Service) Disconnect(ctx context.Context, userID string) (Status, error)
 		return Status{}, err
 	}
 	return s.Status(ctx, userID)
+}
+
+type FakeClient struct {
+	Token       OAuthToken
+	User        GitHubUser
+	Repos       map[string]Repo
+	Created     int
+	PutFiles    []string
+	ExchangeErr error
+	CreateErr   error
+	// NotInstalled: the App is missing from the account.
+	NotInstalled bool
+	// InstalledErr is what GitHub answers the installation check with (e.g. 403 for a suspended account).
+	InstalledErr error
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 	"os"
 	"path/filepath"
@@ -122,14 +123,14 @@ func TestReadCurrentRejectsUnknownFieldsAndSymlink(t *testing.T) {
 	}
 }
 
-func TestReadyRequiresCompletePublicBundle(t *testing.T) {
+func TestReadCurrentRejectsMissingBundle(t *testing.T) {
 	directory := t.TempDir()
-	if err := Ready(directory); err == nil {
+	if _, err := ReadCurrent(directory); err == nil {
 		t.Fatal("expected incomplete bundle rejection")
 	}
 }
 
-func TestReadyRejectsIncompleteReleaseIndex(t *testing.T) {
+func TestReadCurrentRejectsIncompleteReleaseIndex(t *testing.T) {
 	for _, field := range []string{"manifest_sha256", "deployment_plan_sha256", "deployment_plan"} {
 		t.Run(field, func(t *testing.T) {
 			directory := t.TempDir()
@@ -171,8 +172,8 @@ func TestReadyRejectsIncompleteReleaseIndex(t *testing.T) {
 			if err := os.WriteFile(path, body, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if err := Ready(directory); err == nil {
-				t.Fatalf("release origin accepted release index missing %s", field)
+			if _, err := ReadCurrent(directory); err == nil {
+				t.Fatalf("release reader accepted release index missing %s", field)
 			}
 			index[field] = nil
 			body, err = json.Marshal(document)
@@ -182,14 +183,14 @@ func TestReadyRejectsIncompleteReleaseIndex(t *testing.T) {
 			if err := os.WriteFile(path, body, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if err := Ready(directory); err == nil {
-				t.Fatalf("release origin accepted release index with null %s", field)
+			if _, err := ReadCurrent(directory); err == nil {
+				t.Fatalf("release reader accepted release index with null %s", field)
 			}
 		})
 	}
 }
 
-func TestReadyRejectsDeploymentPlanDigestMismatch(t *testing.T) {
+func TestReadCurrentRejectsDeploymentPlanDigestMismatch(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		edit func(map[string]any)
@@ -227,43 +228,32 @@ func TestReadyRejectsDeploymentPlanDigestMismatch(t *testing.T) {
 			if err := os.WriteFile(path, body, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if err := Ready(directory); err == nil {
-				t.Fatalf("release origin accepted deployment plan %s mismatch", test.name)
+			if _, err := ReadCurrent(directory); err == nil {
+				t.Fatalf("release reader accepted deployment plan %s mismatch", test.name)
 			}
 		})
 	}
 }
 
-func TestReadyRejectsDarwinAMD64Target(t *testing.T) {
+func TestReadCurrentRejectsDarwinAMD64Target(t *testing.T) {
 	directory := t.TempDir()
 	writeReadyBundle(t, directory, false)
-	if err := Ready(directory); err != nil {
+	if _, err := ReadCurrent(directory); err != nil {
 		t.Fatalf("supported release bundle was rejected: %v", err)
 	}
 	editTargets(t, directory, func(targets map[string]any) { targets["pb-darwin-amd64"] = targets["pb-darwin-arm64"] })
-	if err := Ready(directory); err == nil {
+	if _, err := ReadCurrent(directory); err == nil {
 		t.Fatal("release bundle containing darwin amd64 was accepted")
 	}
 }
 
-func TestReadyRejectsLocalTargetBlobs(t *testing.T) {
-	directory := t.TempDir()
-	writeReadyBundle(t, directory, false)
-	if err := os.WriteFile(filepath.Join(directory, "tuf", "targets", "unexpected"), []byte("binary"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := Ready(directory); err == nil {
-		t.Fatal("release bundle with local target bytes was accepted")
-	}
-}
-
-func TestReadyRequiresEveryLaunchAsset(t *testing.T) {
+func TestReadCurrentRequiresEveryLaunchAsset(t *testing.T) {
 	for _, name := range []string{"pb-linux-amd64", "pb-linux-arm64", "pb-darwin-arm64"} {
 		t.Run(name, func(t *testing.T) {
 			directory := t.TempDir()
 			writeReadyBundle(t, directory, false)
 			editTargets(t, directory, func(targets map[string]any) { delete(targets, name) })
-			if err := Ready(directory); err == nil {
+			if _, err := ReadCurrent(directory); err == nil {
 				t.Fatal("release missing a launch asset was accepted")
 			}
 		})
@@ -272,7 +262,7 @@ func TestReadyRequiresEveryLaunchAsset(t *testing.T) {
 		directory := t.TempDir()
 		writeReadyBundle(t, directory, false)
 		editTargets(t, directory, func(targets map[string]any) { targets["pb-freebsd-amd64"] = targets["pb-linux-amd64"] })
-		if err := Ready(directory); err == nil {
+		if _, err := ReadCurrent(directory); err == nil {
 			t.Fatal("release with an unsupported asset was accepted")
 		}
 	})
@@ -355,7 +345,7 @@ func testPublishedReleaseIndex(asset Asset, now time.Time) publishedReleaseIndex
 	index := publishedReleaseIndex{
 		Schema: "paperboat.release-index/v1", ReleaseID: "rel_" + testVersion, Version: testVersion, Channel: "stable", Severity: "routine", CreatedAt: now.Add(-time.Minute),
 		Platform: asset.Platform, Architecture: asset.Architecture, BinaryFormat: asset.Format,
-		Targets:     []publishedReleaseTarget{{Component: "pb", TargetPath: testAssetName(asset), AssetName: testAssetName(asset), Repository: testRepository, DownloadURL: asset.URL, SHA256: asset.SHA256, Length: asset.Length, Platform: asset.Platform, Architecture: asset.Architecture, BinaryFormat: asset.Format}},
+		Targets:     []releaseindex.Target{{Component: "pb", TargetPath: testAssetName(asset), AssetName: testAssetName(asset), Repository: testRepository, DownloadURL: asset.URL, SHA256: asset.SHA256, Length: asset.Length, Platform: asset.Platform, Architecture: asset.Architecture, BinaryFormat: asset.Format}},
 		HostdAPIMin: 1, HostdAPIMax: 2, RuntimeAPIMin: 1, RuntimeAPIMax: 2, RolloutPolicyRevision: 1, ManifestSHA256: manifest,
 		DeploymentPlanSHA256: planDigest, DeploymentPlan: &plan,
 	}

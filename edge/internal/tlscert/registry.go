@@ -69,10 +69,6 @@ const (
 	TargetDurableRoute     = tlscertwire.TargetDurableRoute
 	TargetPreviewLease     = tlscertwire.TargetPreviewLease
 	TargetPlatformWildcard = tlscertwire.TargetPlatformWildcard
-
-	TargetKindDurableRoute     = TargetDurableRoute
-	TargetKindPreviewLease     = TargetPreviewLease
-	TargetKindPlatformWildcard = TargetPlatformWildcard
 )
 
 type CertificateTarget = tlscertwire.CertificateTarget

@@ -98,8 +98,8 @@ func TestLifetimeProbeRejectsInvalidIdleBounds(t *testing.T) {
 
 func TestLifetimeProbeRejectsWrongNonceAndFrameType(t *testing.T) {
 	for name, response := range map[string][lifetimeProbeSize]byte{
-		"nonce": lifetimeFrame(lifetimeProbeResponse, [16]byte{9}),
-		"type":  lifetimeFrame(lifetimeProbeRequest, [16]byte{1}),
+		"nonce": lifetimeFrameWithIdle(lifetimeProbeResponse, [16]byte{9}, 0),
+		"type":  lifetimeFrameWithIdle(lifetimeProbeRequest, [16]byte{1}, 0),
 	} {
 		t.Run(name, func(t *testing.T) {
 			clientConn, serverConn := net.Pipe()
@@ -134,7 +134,7 @@ func TestLifetimeProbeServerRejectsMalformedRequest(t *testing.T) {
 	defer server.Close()
 	done := make(chan error, 1)
 	go func() { done <- serveLifetimeProbe(context.Background(), server) }()
-	invalid := lifetimeFrame(lifetimeProbeResponse, [16]byte{1})
+	invalid := lifetimeFrameWithIdle(lifetimeProbeResponse, [16]byte{1}, 0)
 	if err := writeFull(client, invalid[:]); err != nil {
 		t.Fatal(err)
 	}

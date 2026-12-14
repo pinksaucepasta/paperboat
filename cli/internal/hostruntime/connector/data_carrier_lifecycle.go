@@ -47,14 +47,6 @@ type ActiveDataCarrier struct {
 	prepared *PreparedDataCarrier
 }
 
-// PrepareDataCarrier stages and authenticates one bounded multi-carrier pool.
-// The identity argument is authoritative. A non-zero Config.Session must
-// match it exactly, preventing a caller from accidentally opening a carrier
-// under another session or generation.
-func PrepareDataCarrier(ctx context.Context, identity DataCarrierIdentity, config DataCarrierPoolConfig, dialer DataCarrierDialer) (*PreparedDataCarrier, error) {
-	return PrepareDataCarrierRequest(ctx, DataCarrierPrepareRequest{Identity: identity, Config: config, Dialer: dialer})
-}
-
 // PrepareDataCarrierRequest is the request-shaped form of PrepareDataCarrier
 // for adapters that already carry an explicit dial request boundary.
 func PrepareDataCarrierRequest(ctx context.Context, request DataCarrierPrepareRequest) (*PreparedDataCarrier, error) {

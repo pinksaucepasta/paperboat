@@ -7,12 +7,13 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
-	"github.com/jackc/pgx/v5"
-	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -21,7 +22,6 @@ import (
 )
 
 const TerminalCodeAttemptsPerMinute = 120
-const TerminalCodeMaximumLifetime = 24 * time.Hour
 
 var ErrTerminalCodeInvalid = errors.New("terminal code is invalid or unavailable")
 var ErrTerminalCodeRateLimited = errors.New("terminal code join rate exceeded")

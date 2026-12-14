@@ -3,12 +3,13 @@ package browseraccess
 import (
 	"context"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"os"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 // Rehearsal 2026-12-07 22:40Z: once an account held 128 live browser sessions (24 h idle lifetime, a canary signing in

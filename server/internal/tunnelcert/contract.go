@@ -63,7 +63,6 @@ const (
 	StateActive     State = "active"
 	StateSuperseded State = "superseded"
 	StateRevoked    State = "revoked"
-	StateExpired    State = "expired"
 	StateFailed     State = "failed"
 )
 
@@ -74,12 +73,6 @@ const (
 	TargetPreviewLease     = tlscertwire.TargetPreviewLease
 	TargetPlatformWildcard = tlscertwire.TargetPlatformWildcard
 	TargetWorkspaceDomain  = tlscertwire.TargetWorkspaceDomain
-
-	// These aliases keep the meaning obvious at call sites that refer to the
-	// field rather than the target value.
-	TargetKindDurableRoute     = TargetDurableRoute
-	TargetKindPreviewLease     = TargetPreviewLease
-	TargetKindPlatformWildcard = TargetPlatformWildcard
 )
 
 // CertificateTarget is the immutable target identity shared by issuance, persistence, distribution, and

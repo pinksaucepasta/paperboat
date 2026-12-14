@@ -195,18 +195,13 @@ func TestResolveSSHCommandTargetWarmAsksTheServerNothing(t *testing.T) {
 	}
 }
 
-func TestSelectTerminalSessionPrefersWarmMachineSnapshot(t *testing.T) {
+func TestResolveEnvironmentTargetPrefersWarmMachineSnapshot(t *testing.T) {
 	var catalogCalls int32
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/v1/machines":
+		if r.URL.Path == "/v1/machines" {
 			atomic.AddInt32(&catalogCalls, 1)
-			http.NotFound(w, r)
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/machines/mch_1/terminal-sessions":
-			writeAPIData(t, w, map[string]any{"id": "umts_1", "name": "quiet-harbor", "state": "open", "created_at": time.Now(), "updated_at": time.Now()})
-		default:
-			http.NotFound(w, r)
 		}
+		http.NotFound(w, r)
 	}))
 	defer backend.Close()
 
@@ -217,12 +212,12 @@ func TestSelectTerminalSessionPrefersWarmMachineSnapshot(t *testing.T) {
 	}
 	ctx := withDaemonSnapshot(t, snapshot)
 
-	session, target, machine, err := selectTerminalSession(ctx, api.New(backend.URL, config.Credential{AccessToken: "token"}, backend.Client()), "machine-ready", "", "")
+	target, machine, err := resolveEnvironmentTargetWithMachine(ctx, api.New(backend.URL, config.Credential{AccessToken: "token"}, backend.Client()), "machine-ready")
 	if err != nil {
-		t.Fatalf("selectTerminalSession: %v", err)
+		t.Fatalf("resolveEnvironmentTargetWithMachine: %v", err)
 	}
-	if session.ID != "umts_1" || target.kind != environmentUserMachine || target.id != "mch_1" || machine.ID != "mch_1" {
-		t.Fatalf("session=%+v target=%+v machine=%+v", session, target, machine)
+	if target.kind != environmentUserMachine || target.id != "mch_1" || machine.ID != "mch_1" {
+		t.Fatalf("target=%+v machine=%+v", target, machine)
 	}
 	if got := atomic.LoadInt32(&catalogCalls); got != 0 {
 		t.Fatalf("warm machine resolution consulted the catalog %d times", got)

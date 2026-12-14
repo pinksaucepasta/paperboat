@@ -87,7 +87,7 @@ func newTransferGeneration(t *testing.T, durable *store.Store, root string, revo
 	worker := httptest.NewServer(generation.dispatch)
 	t.Cleanup(worker.Close)
 	t.Cleanup(func() { _ = generation.dispatch.Close(context.Background()) })
-	generation.client, err = NewNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
+	generation.client, err = newTestNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

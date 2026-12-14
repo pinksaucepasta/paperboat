@@ -95,14 +95,6 @@ func Verify(raw []byte, rootPublic ed25519.PublicKey, expected Expected, now tim
 	return certificate, nil
 }
 
-func RootFingerprint(rootPublic ed25519.PublicKey) (string, error) {
-	if len(rootPublic) != ed25519.PublicKeySize {
-		return "", ErrInvalid
-	}
-	digest := sha256.Sum256(rootPublic)
-	return hex.EncodeToString(digest[:]), nil
-}
-
 func parse(raw []byte) (Certificate, []byte, []byte, error) {
 	if len(raw) < minimumBytes || len(raw) > maximumBytes {
 		return Certificate{}, nil, nil, ErrInvalid
@@ -182,30 +174,6 @@ func ValidIdentifier(value string) bool { return identifierExpr.MatchString(valu
 
 // Parse decodes canonical certificate bytes without granting signature or time authority.
 func Parse(raw []byte) (Certificate, error) { value, _, _, err := parse(raw); return value, err }
-
-// Sign encodes exactly one canonical endpoint identity and signs it with its account key.
-func Sign(private ed25519.PrivateKey, value Certificate) (Certificate, error) {
-	if len(private) != ed25519.PrivateKeySize {
-		return Certificate{}, ErrInvalid
-	}
-	value.IssuedAt = value.IssuedAt.UTC().Truncate(time.Second)
-	value.ExpiresAt = value.ExpiresAt.UTC().Truncate(time.Second)
-	if !validCertificate(value) {
-		return Certificate{}, ErrInvalid
-	}
-	payload := []byte{'P', 'B', 'E', 'C', ProtocolVersion}
-	payload = binary.BigEndian.AppendUint16(payload, uint16(len(value.AccountID)))
-	payload = append(payload, value.AccountID...)
-	payload = append(payload, byte(value.Role))
-	payload = binary.BigEndian.AppendUint16(payload, uint16(len(value.EndpointID)))
-	payload = append(payload, value.EndpointID...)
-	payload = append(payload, value.QUICPublicKey[:]...)
-	payload = binary.BigEndian.AppendUint64(payload, value.Generation)
-	payload = binary.BigEndian.AppendUint64(payload, value.Serial)
-	payload = binary.BigEndian.AppendUint64(payload, uint64(value.IssuedAt.Unix()))
-	payload = binary.BigEndian.AppendUint64(payload, uint64(value.ExpiresAt.Unix()))
-	return Parse(append(payload, ed25519.Sign(private, payload)...))
-}
 
 func (c Certificate) MarshalBinary() ([]byte, error) {
 	if len(c.Raw) == 0 {

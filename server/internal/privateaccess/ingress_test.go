@@ -34,7 +34,7 @@ func TestNativePreviewIngressRechecksAccessorAndPublisher(t *testing.T) { testNa
 func testNativeIngress(t *testing.T, preview bool) {
 	now := testClock()
 	q := testRequest(now)
-	q.ResourceKind, q.ResourceID, q.ConnectorID, q.Audience = ResourceTunnel, "tunnel_1", "connector_1", AudienceTunnelHTTP
+	q.ResourceKind, q.ResourceID, q.ConnectorID, q.Audience = ResourceTunnel, "tunnel_1", "connector_1", "paperboat-tunnel-http"
 	q.EdgeProcessEpoch = "epoch_12345678901234567890"
 	b := testBinding(now)
 	b.ResourceKind, b.ResourceID, b.ConnectorID, b.OwnerMachineID, b.EdgeProcessEpoch = ResourceTunnel, q.ResourceID, q.ConnectorID, "publisher_1", q.EdgeProcessEpoch
@@ -43,7 +43,7 @@ func testNativeIngress(t *testing.T, preview bool) {
 		q.ResourceKind = ResourcePreview
 		q.ResourceID = "preview_1"
 		q.ConnectorID = ""
-		q.Audience = AudiencePreviewHTTP
+		q.Audience = "paperboat-preview-http"
 		b.ResourceKind = ResourcePreview
 		b.ResourceID = q.ResourceID
 		b.ConnectorID = ""
@@ -149,7 +149,7 @@ func newNativeIngressErrorFixture(t *testing.T, sourceErr error) nativeIngressEr
 	t.Helper()
 	now := testClock()
 	q := testRequest(now)
-	q.ResourceKind, q.ResourceID, q.ConnectorID, q.Audience = ResourceTunnel, "tunnel_1", "connector_1", AudienceTunnelHTTP
+	q.ResourceKind, q.ResourceID, q.ConnectorID, q.Audience = ResourceTunnel, "tunnel_1", "connector_1", "paperboat-tunnel-http"
 	q.EdgeProcessEpoch = "epoch_12345678901234567890"
 	b := testBinding(now)
 	b.ResourceKind, b.ResourceID, b.ConnectorID, b.OwnerMachineID, b.EdgeProcessEpoch = ResourceTunnel, q.ResourceID, q.ConnectorID, "publisher_1", q.EdgeProcessEpoch

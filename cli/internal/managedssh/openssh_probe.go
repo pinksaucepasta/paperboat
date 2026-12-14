@@ -105,10 +105,6 @@ func ProbeOpenSSH(ctx context.Context, executable string, timeout time.Duration)
 	return capabilities, nil
 }
 
-func runOpenSSHProbe(ctx context.Context, executable string, arguments ...string) (string, error) {
-	return runOpenSSHProbeEnv(ctx, nil, executable, arguments...)
-}
-
 func runOpenSSHProbeEnv(ctx context.Context, environment []string, executable string, arguments ...string) (string, error) {
 	// hidden: runOpenSSHProbeCommand configures it on Windows.
 	command := exec.CommandContext(ctx, executable, arguments...)

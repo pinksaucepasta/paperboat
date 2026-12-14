@@ -5,8 +5,6 @@ package errorreport
 
 import (
 	"context"
-	"github.com/pinksaucepasta/paperboat/shared/redact"
-	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"math"
 	"net/http"
 	"net/url"
@@ -18,6 +16,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/redact"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
@@ -148,10 +149,6 @@ func FromEnvironment() *Reporter {
 	r.disabled.Store(!enabled)
 	r.sampling.every = every
 	return r
-}
-
-func newReporter(dsn, release string, transport sentry.Transport) *Reporter {
-	return newSignalReporter(dsn, release, transport, false, false, 0)
 }
 
 func newSignalReporter(dsn, release string, transport sentry.Transport, logs, metrics bool, rate float64) *Reporter {

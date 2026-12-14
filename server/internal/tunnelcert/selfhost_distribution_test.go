@@ -2,12 +2,33 @@ package tunnelcert
 
 import (
 	"context"
+	"crypto/hmac"
+	"encoding/base64"
 	"errors"
 	"syscall"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
+	"github.com/pinksaucepasta/paperboat/shared/tlscertwire"
 )
+
+// verifyDistributionMessageProof mirrors the deleted exported helper: the
+// proof must be the HMAC-SHA256 (tlscertwire.ProofMAC) of the message under
+// credential, base64url-encoded.
+func verifyDistributionMessageProof(message DistributionMessage, credential []byte) error {
+	if len(credential) < 32 || message.Proof == "" {
+		return ErrDistributionTransportAuth
+	}
+	proof, err := base64.RawURLEncoding.DecodeString(message.Proof)
+	if err != nil || len(proof) != 32 {
+		return ErrDistributionTransportAuth
+	}
+	expected, err := tlscertwire.ProofMAC(message, credential)
+	if err != nil || !hmac.Equal(proof, expected) {
+		return ErrDistributionTransportAuth
+	}
+	return nil
+}
 
 type installationCredentials struct{ unavailable bool }
 
@@ -36,10 +57,10 @@ func TestSelfhostDistributionUsesExactNodeCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if VerifyDistributionMessageProof(message, []byte("private-runtime-credential-0123456789")) != nil {
+	if verifyDistributionMessageProof(message, []byte("private-runtime-credential-0123456789")) != nil {
 		t.Fatal("private node cannot verify own envelope")
 	}
-	if VerifyDistributionMessageProof(message, managed) == nil {
+	if verifyDistributionMessageProof(message, managed) == nil {
 		t.Fatal("private envelope uses managed credential")
 	}
 	hub.nodeCredentials = installationCredentials{unavailable: true}
@@ -66,10 +87,10 @@ func TestHostedDistributionUsesScopedNodeCredential(t *testing.T) {
 	message := DistributionMessage{EdgeNodeID: "hosted_node", Version: 1}
 	var err error
 	message.Proof, err = hub.sign(context.Background(), message)
-	if err != nil || VerifyDistributionMessageProof(message, []byte("hosted-scoped-credential-0123456789012345")) != nil {
+	if err != nil || verifyDistributionMessageProof(message, []byte("hosted-scoped-credential-0123456789012345")) != nil {
 		t.Fatal("hosted node cannot verify its scoped envelope", err)
 	}
-	if VerifyDistributionMessageProof(message, fleet) == nil {
+	if verifyDistributionMessageProof(message, fleet) == nil {
 		t.Fatal("scoped hosted envelope signed with fleet secret")
 	}
 	hub.nodeCredentials = hostedNodeCredentials{unavailable: true}

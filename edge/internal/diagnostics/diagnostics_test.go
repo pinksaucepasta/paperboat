@@ -1,44 +1,22 @@
 package diagnostics
 
 import (
-	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/health"
-	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
-	"github.com/pinksaucepasta/paperboat/shared/metrics/schema"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/edgeerrors"
+	"github.com/pinksaucepasta/paperboat/shared/health"
+	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	"github.com/pinksaucepasta/paperboat/shared/metrics/schema"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
+
 	"github.com/pinksaucepasta/paperboat/edge/internal/node"
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
 )
-
-func TestEventAndErrorCannotLeakApplicationContent(t *testing.T) {
-	event := Event{At: time.Unix(100, 0), Kind: Admission, Result: Rejected, RejectionCode: "credential_replayed", ConnectorGeneration: 3}
-	encoded, err := event.JSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, forbidden := range []string{"authorization", "cookie", "token", "body", "query", "public_host", "target"} {
-		if strings.Contains(strings.ToLower(string(encoded)), forbidden) {
-			t.Fatalf("event contains %q: %s", forbidden, encoded)
-		}
-	}
-	secret := errors.New("Authorization: Bearer secret-token body=private")
-	safe := Error(edgeerrors.Wrap(edgeerrors.CodeCredentialInvalid, "credential failed", "request a fresh admission", secret))
-	if strings.Contains(safe.Code+safe.Recovery, "secret") || safe.Code != "credential_invalid" {
-		t.Fatalf("safe error = %+v", safe)
-	}
-	if got := Error(secret); got.Code != "internal_error" || strings.Contains(got.Recovery, secret.Error()) {
-		t.Fatalf("unknown error = %+v", got)
-	}
-}
 
 func TestPrivateHandlerReportsBoundedDiagnosticsAndMetrics(t *testing.T) {
 	state := node.New("edge_test")
@@ -173,22 +151,6 @@ func TestMetricDescriptorsFollowTypedTelemetryCatalog(t *testing.T) {
 	}
 	if _, ok := byName["paperboat_tunnel_events_total"]; ok {
 		t.Fatal("unused event counter remains documented")
-	}
-}
-
-func TestErrorProjectionUsesOwnedCodesAndRecovery(t *testing.T) {
-	for _, err := range []error{edgeerrors.New(edgeerrors.Code("PRIVATE_CODE"), "PRIVATE_MESSAGE", "PRIVATE_RECOVERY"), edgeerrors.New(edgeerrors.CodeCredentialInvalid, "PRIVATE_MESSAGE", "PRIVATE_RECOVERY"), errors.Join(errors.New("PRIVATE_CAUSE"), edgeerrors.New(edgeerrors.CodeRevoked, "PRIVATE_MESSAGE", "PRIVATE_RECOVERY"))} {
-		encoded, _ := json.Marshal(Error(err))
-		if strings.Contains(string(encoded), "PRIVATE_") {
-			t.Fatal("private typed error fields exported")
-		}
-	}
-	if actual := Error(edgeerrors.New(edgeerrors.CodeCredentialInvalid, "private", "private")); actual.Code != "credential_invalid" || actual.Recovery != "request a fresh admission" {
-		t.Fatalf("owned recovery lost: %+v", actual)
-	}
-	var nilError *edgeerrors.Error
-	if actual := Error(nilError); actual.Code != "internal_error" {
-		t.Fatal("typed nil accepted")
 	}
 }
 

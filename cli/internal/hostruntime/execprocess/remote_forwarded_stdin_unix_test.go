@@ -17,7 +17,7 @@ import (
 // output bytes out, through EOF, for small and large input.
 func TestForwardedExecutionDeliversStdinThroughBothHops(t *testing.T) {
 	root := t.TempDir()
-	owner, err := New(Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 4, MaximumOperations: 16, ReplayBytes: 4 << 20, ChunkBytes: 32 << 10})
+	owner, err := NewPersistent(context.Background(), Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin"}, MaximumActive: 4, MaximumOperations: 16, ReplayBytes: 4 << 20, ChunkBytes: 32 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}

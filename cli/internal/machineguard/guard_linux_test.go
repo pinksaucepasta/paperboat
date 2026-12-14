@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"golang.org/x/sys/unix"
 	"io"
 	"net"
 	"net/netip"
@@ -19,6 +18,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
@@ -35,7 +36,7 @@ func TestMachineGuardValidation(t *testing.T) {
 		}
 	}
 	for _, address := range []string{"127.100.0.1", "127.0.0.1", "127.100.0.0", "127.100.2.255", "::1", "192.0.2.1"} {
-		if validAddress(address) {
+		if validAddressInCIDR(address, "127.100.0.0/16") {
 			t.Fatalf("unsafe address accepted: %s", address)
 		}
 	}

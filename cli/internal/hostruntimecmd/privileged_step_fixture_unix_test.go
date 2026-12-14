@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
@@ -26,7 +26,7 @@ func privilegedStepFixture(t *testing.T) (executable string, source installsourc
 	home := shorttemp.Dir(t)
 	t.Setenv("HOME", home)
 	t.Setenv("TERM", "dumb") // a plain step: no sudo probe on the developer's terminal
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(home, "base"), filepath.Join(home, "run")))
+	t.Setenv(localtestroot.EnvName, home)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

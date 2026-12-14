@@ -61,11 +61,8 @@ func TestForegroundRejectsNilSessionStarterResult(t *testing.T) {
 	if err := os.WriteFile(file, []byte("ready"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	source, err := ResolveSource(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = StartForeground(context.Background(), ForegroundConfig{
+	source := mustResolveSource(t, file)
+	_, err := StartForeground(context.Background(), ForegroundConfig{
 		Source: source, Name: "docs", Session: func(context.Context, uint16) (PreviewSession, error) {
 			return nil, nil
 		}, DrainTimeout: time.Second,
@@ -114,10 +111,7 @@ func TestForegroundUsesSessionReadyBoundaryAndStopsLease(t *testing.T) {
 	if err := os.WriteFile(file, []byte("ready"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	source, err := ResolveSource(file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := mustResolveSource(t, file)
 	session := readyForegroundSession(nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -160,10 +154,7 @@ func TestForegroundWaitPreservesMixedParentCancellationCause(t *testing.T) {
 	if err := os.WriteFile(file, []byte("ready"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	source, err := ResolveSource(file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := mustResolveSource(t, file)
 	session := readyForegroundSession(nil)
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
@@ -185,10 +176,7 @@ func TestForegroundWaitReturnsTheSameFailureToConcurrentWaiters(t *testing.T) {
 	if err := os.WriteFile(file, []byte("ready"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	source, err := ResolveSource(file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := mustResolveSource(t, file)
 	waitFailure := errors.New("preview session ended unexpectedly")
 	waitGate := make(chan struct{})
 	session := readyForegroundSession(waitFailure)
@@ -218,10 +206,7 @@ func TestForegroundComposesCanonicalSessionAfterActualListenerPort(t *testing.T)
 	if err := os.WriteFile(file, []byte("ready"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	source, err := ResolveSource(file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := mustResolveSource(t, file)
 	now := time.Now().UTC()
 	client := &composedLeaseClient{lease: preview.Lease{
 		Schema: preview.PreviewTunnelSchemaV1, Kind: preview.PreviewLeaseKind, ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1",
@@ -258,14 +243,11 @@ func TestForegroundPropagatesReadinessFailureAndCleansUp(t *testing.T) {
 	if err := os.WriteFile(file, []byte("ready"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	source, err := ResolveSource(file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := mustResolveSource(t, file)
 	failure := errors.New("readiness rejected")
 	session := &foregroundSession{readyDone: make(chan struct{}), stopDone: make(chan struct{}), readyErr: failure}
 	close(session.readyDone)
-	_, err = StartForeground(context.Background(), ForegroundConfig{Source: source, Name: "app", ReadyTimeout: time.Second, DrainTimeout: time.Second, Session: func(context.Context, uint16) (PreviewSession, error) { return session, nil }})
+	_, err := StartForeground(context.Background(), ForegroundConfig{Source: source, Name: "app", ReadyTimeout: time.Second, DrainTimeout: time.Second, Session: func(context.Context, uint16) (PreviewSession, error) { return session, nil }})
 	if !errors.Is(err, failure) || errors.Is(err, ErrPreviewReadinessTimeout) {
 		t.Fatalf("readiness error = %v", err)
 	}

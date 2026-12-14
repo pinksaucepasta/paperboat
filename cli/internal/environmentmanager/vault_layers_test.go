@@ -80,11 +80,10 @@ func (c *layerControl) PutVaultLayer(ctx context.Context, workspace, machine str
 func TestVaultLayerFanoutAutomaticGlobalAndExactResume(t *testing.T) {
 	v, control, store := newVaultScopesFixture(t)
 	ctx := context.Background()
-	if err := v.MutateScope(ctx, "personal", v.AccountID, "", func(values map[string][]byte) error {
-		values["FIRST"] = []byte("one")
-		values["SECOND"] = []byte("two")
-		return nil
-	}); err != nil {
+	if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "FIRST", []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "SECOND", []byte("two")); err != nil {
 		t.Fatal(err)
 	}
 	host, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -111,7 +110,7 @@ func TestVaultLayerFanoutAutomaticGlobalAndExactResume(t *testing.T) {
 		}
 		clearVaultValues(values)
 	}
-	if err := v.MutateScope(ctx, "personal", v.AccountID, "", func(values map[string][]byte) error { clear(values["FIRST"]); delete(values, "FIRST"); return nil }); err != nil {
+	if err := v.RemoveScopeVariable(ctx, "personal", v.AccountID, "", "FIRST"); err != nil {
 		t.Fatal(err)
 	}
 	c.fail = "lost"
@@ -149,7 +148,7 @@ func TestVaultLayerRejectedDeliveryReleasesOnlyProvenLayerJournal(t *testing.T) 
 		t.Run(mode, func(t *testing.T) {
 			v, control, store := newVaultScopesFixture(t)
 			ctx := context.Background()
-			if err := v.MutateScope(ctx, "personal", v.AccountID, "", func(values map[string][]byte) error { values["VALUE"] = []byte("saved"); return nil }); err != nil {
+			if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "VALUE", []byte("saved")); err != nil {
 				t.Fatal(err)
 			}
 			host, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -236,10 +235,7 @@ func TestVaultLayerReconcileAcceptsAndReusesAcknowledgedTeamGrant(t *testing.T) 
 		t.Fatal("grant not durably acknowledged")
 	}
 	v.WorkspaceID = "team_sync"
-	if err := v.MutateScope(ctx, "team", "team_sync", "", func(values map[string][]byte) error {
-		values["TEAM_GLOBAL"] = []byte("test-global")
-		return nil
-	}); err != nil {
+	if err := v.SetScopeVariable(ctx, "team", "team_sync", "", "TEAM_GLOBAL", []byte("test-global")); err != nil {
 		t.Fatal(err)
 	}
 	v.WorkspaceID = "personal"
@@ -308,10 +304,7 @@ func openLayerRecordValues(ctx context.Context, c *layerControl, delivery api.Va
 func TestVaultLayerRefreshSkipsRecipientsOutsideTheSourceAuthority(t *testing.T) {
 	v, control, _ := newVaultScopesFixture(t)
 	ctx := context.Background()
-	if err := v.MutateScope(ctx, "personal", v.AccountID, "", func(values map[string][]byte) error {
-		values["FIRST"] = []byte("one")
-		return nil
-	}); err != nil {
+	if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "FIRST", []byte("one")); err != nil {
 		t.Fatal(err)
 	}
 	host, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -344,10 +337,7 @@ func TestVaultLayerRefreshSealsTeamKeysOnlyToActiveReaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.WorkspaceID = "team_sync"
-	if err := v.MutateScope(ctx, "team", "team_sync", "", func(values map[string][]byte) error {
-		values["TEAM_GLOBAL"] = []byte("test-global")
-		return nil
-	}); err != nil {
+	if err := v.SetScopeVariable(ctx, "team", "team_sync", "", "TEAM_GLOBAL", []byte("test-global")); err != nil {
 		t.Fatal(err)
 	}
 	host, err := ecdh.X25519().GenerateKey(rand.Reader)

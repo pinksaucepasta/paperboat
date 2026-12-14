@@ -217,9 +217,8 @@ func validDataCarrierTimeout(timeout time.Duration) bool {
 type DataCarrierState string
 
 const (
-	DataCarrierReady   DataCarrierState = "ready"
-	DataCarrierClosed  DataCarrierState = "closed"
-	DataCarrierUnknown DataCarrierState = "unknown"
+	DataCarrierReady  DataCarrierState = "ready"
+	DataCarrierClosed DataCarrierState = "closed"
 )
 
 // DataCarrierStreamLink is the bounded byte stream exposed by one carrier

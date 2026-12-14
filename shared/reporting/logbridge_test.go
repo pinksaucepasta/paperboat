@@ -104,7 +104,7 @@ func TestErrorLogReachesTheReporterAsOneFilteredEvent(t *testing.T) {
 func TestOptedInWarningIsAWarningEvent(t *testing.T) {
 	transport := &bridgeTransport{}
 	_, bridge, logger := bridged(t, transport)
-	logger.Warn("certificate renewal is late", logging.Report())
+	logger.Warn("certificate renewal is late", slog.Bool("report_error", true))
 	bridge.Flush(context.Background())
 	if events := transport.all(); len(events) != 1 || events[0].Level != sentry.LevelWarning {
 		t.Fatalf("events=%+v", events)

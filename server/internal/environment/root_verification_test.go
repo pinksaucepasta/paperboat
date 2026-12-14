@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
 	"testing"
@@ -26,11 +27,19 @@ func testVerificationRoot(t *testing.T, seedByte byte) (peeridentity.AccountKey,
 	t.Helper()
 	private := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{seedByte}, ed25519.SeedSize))
 	public := private.Public().(ed25519.PublicKey)
-	fingerprint, err := wire.RootFingerprint(public)
-	if err != nil {
-		t.Fatal(err)
-	}
+	digest := sha256.Sum256(public)
+	fingerprint := hex.EncodeToString(digest[:])
 	return peeridentity.AccountKey{KeyID: "aek_" + fingerprint, PublicKey: append(ed25519.PublicKey(nil), public...)}, private
+}
+
+// parseTestBinding is the deleted ParseBinding wrapper over the live
+// endpointVerificationRoots + parseBinding (ParseAuthority's path).
+func parseTestBinding(raw []byte, environmentRoots peeridentity.AccountRoot, endpointRoots ...peeridentity.AccountRoot) (Binding, error) {
+	endpoints, err := endpointVerificationRoots(environmentRoots, endpointRoots)
+	if err != nil {
+		return Binding{}, err
+	}
+	return parseBinding(raw, environmentRoots, endpoints)
 }
 
 func signTestEnvironmentDocument(t *testing.T, contentType, keyID string, private ed25519.PrivateKey) []byte {
@@ -121,7 +130,7 @@ func TestExtraLiveRootCannotVerifyEnvironmentAuthorityOrBinding(t *testing.T) {
 			return err
 		}},
 		{name: "binding", contentType: BindingContentType, parse: func(raw []byte, roots peeridentity.AccountRoot) error {
-			_, err := ParseBinding(raw, roots)
+			_, err := parseTestBinding(raw, roots)
 			return err
 		}},
 	}
@@ -145,12 +154,12 @@ func TestLiveEndpointRootVerifiesEmbeddedCertificateButNotEnvironmentCOSE(t *tes
 	issued := time.Unix(1_700_000_000, 0).UTC()
 	endpointCertificate := signTestEndpointCertificate(t, extraPrivate, "acct_root_separation", "host_root_separation", 1, issued, issued.Add(time.Hour))
 	binding := signTestBinding(t, pinnedPrivate, "acct_root_separation", "host_root_separation", endpointCertificate, bytes.Repeat([]byte{3}, 32), issued, pinned.KeyID)
-	if _, err := ParseBinding(binding, peeridentity.AccountRoot{Keys: []peeridentity.AccountKey{pinned}}, live); err != nil {
+	if _, err := parseTestBinding(binding, peeridentity.AccountRoot{Keys: []peeridentity.AccountKey{pinned}}, live); err != nil {
 		t.Fatalf("endpoint certificate signed by live root was rejected: %v", err)
 	}
 
 	liveBinding := signTestBinding(t, extraPrivate, "acct_root_separation", "host_root_separation", endpointCertificate, bytes.Repeat([]byte{3}, 32), issued, extra.KeyID)
-	if _, err := ParseBinding(liveBinding, peeridentity.AccountRoot{Keys: []peeridentity.AccountKey{pinned}}, live); !errors.Is(err, ErrProtocolSignature) {
+	if _, err := parseTestBinding(liveBinding, peeridentity.AccountRoot{Keys: []peeridentity.AccountKey{pinned}}, live); !errors.Is(err, ErrProtocolSignature) {
 		t.Fatalf("live root binding error = %v, want %v", err, ErrProtocolSignature)
 	}
 	liveAuthority := signTestEnvironmentDocument(t, AuthorityContentType, extra.KeyID, extraPrivate)

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+
 	"github.com/quic-go/quic-go/http3"
 )
 
@@ -50,7 +52,7 @@ func TestHTTP3CONNECTCarrierEndCause(t *testing.T) {
 			defer endRequest()
 			bodyReader, bodyWriter := io.Pipe()
 			defer bodyWriter.Close()
-			request, err := http.NewRequestWithContext(requestContext, http.MethodConnect, "https://"+address+httpCarrierPath, bodyReader)
+			request, err := http.NewRequestWithContext(requestContext, http.MethodConnect, "https://"+address+connectorprotocol.CarrierHTTPPath, bodyReader)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -59,7 +61,7 @@ func TestHTTP3CONNECTCarrierEndCause(t *testing.T) {
 				t.Fatalf("CONNECT: %v", err)
 			}
 			defer response.Body.Close()
-			client, err := NewClient(ctx, &testHTTPLink{Reader: response.Body, Writer: bodyWriter}, config)
+			client, err := newTestClient(ctx, &testHTTPLink{Reader: response.Body, Writer: bodyWriter}, config)
 			if err != nil {
 				t.Fatalf("new yamux client: %v", err)
 			}

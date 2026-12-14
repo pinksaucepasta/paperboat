@@ -8,6 +8,16 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
@@ -21,15 +31,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
-	"io"
-	"net"
-	"os"
-	"path/filepath"
-	"slices"
-	"strconv"
-	"strings"
-	"testing"
-	"time"
 )
 
 type testSessionLauncher struct {
@@ -74,7 +75,7 @@ func execDispatcher(t *testing.T) (*Dispatcher, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	executions, err := execprocess.New(execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin", "LANG=C"}, MaximumActive: 4, ReplayBytes: 64 << 10})
+	executions, err := execprocess.NewPersistent(context.Background(), execprocess.Config{WorkspaceRoot: root, BaseEnvironment: []string{"PATH=/usr/bin:/bin", "LANG=C"}, MaximumActive: 4, ReplayBytes: 64 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,11 +374,11 @@ func TestExecStreamBindingAcceptsBinaryInputAndResizeOnlyForPTY(t *testing.T) {
 	}
 	wire, _ := protocol.EncodeTerminalInput(protocol.TerminalInputFrame{StreamID: streamID, Sequence: 1, Data: []byte("bound\n")}, nil)
 	server := &Server{config: Config{Handler: dispatcher}}
-	if err := server.handleTerminalData(context.Background(), wire, state); err != nil {
+	if err := server.handleTerminalDataWithWriter(context.Background(), wire, state, nil); err != nil {
 		t.Fatal(err)
 	}
 	resize, _ := protocol.EncodeTerminalResize(protocol.TerminalResizeFrame{StreamID: streamID, Sequence: 1, Columns: 100, Rows: 30}, nil)
-	if err := server.handleTerminalData(context.Background(), resize, state); !errors.Is(err, execprocess.ErrInvalid) {
+	if err := server.handleTerminalDataWithWriter(context.Background(), resize, state, nil); !errors.Is(err, execprocess.ErrInvalid) {
 		t.Fatalf("non-PTY resize err=%v", err)
 	}
 }
@@ -580,7 +581,7 @@ func TestTerminalStreamEndFollowsOutputWithExactExit(t *testing.T) {
 			if err := os.WriteFile(ready, nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			output, err := protocol.ReadBinaryFrame(client)
+			output, err := testReadBinaryFrame(client)
 			if err != nil || string(output.Data) != "final-output" {
 				t.Fatalf("output=%q err=%v", output.Data, err)
 			}
@@ -638,7 +639,7 @@ func TestAttachStreamsReplayAndLiveOutputAsBinaryFrames(t *testing.T) {
 	if err := json.Unmarshal(response.Payload, &attached); err != nil || attached.Result.AttachmentID == "" || attached.Result.AttachmentLease == 0 {
 		t.Fatalf("attach payload=%s err=%v", response.Payload, err)
 	}
-	binary, err := protocol.ReadBinaryFrame(client)
+	binary, err := testReadBinaryFrame(client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -683,7 +684,7 @@ func TestAttachLargeReplayUsesBinaryStreamNotStructuredResponse(t *testing.T) {
 	if response.Type != "response" || len(response.Payload) > protocol.MaxStructuredFrame/8 || bytes.Contains(response.Payload, []byte(`"events"`)) {
 		t.Fatalf("attach response=%d bytes payload=%s", len(response.Payload), response.Payload)
 	}
-	frame, err := protocol.ReadBinaryFrame(client)
+	frame, err := testReadBinaryFrame(client)
 	if err != nil || frame.Channel != protocol.Stdout || len(frame.Data) == 0 {
 		t.Fatalf("binary=%#v err=%v", frame, err)
 	}
@@ -872,7 +873,7 @@ func TestExecStreamBindingDeliversCompressedInput(t *testing.T) {
 		t.Fatal("test input was not compressed")
 	}
 	server := &Server{config: Config{Handler: dispatcher}}
-	if err := server.handleTerminalData(context.Background(), wire, state); err != nil {
+	if err := server.handleTerminalDataWithWriter(context.Background(), wire, state, nil); err != nil {
 		t.Fatal(err)
 	}
 	execution, err := dispatcher.config.Exec.Get("operation_zstd_input")

@@ -44,7 +44,7 @@ func TestSupervisorRuntimeLauncherWithoutLocalBinaries(t *testing.T) {
 	}
 	// Reproduce the binary-only prerequisite: enrollment is ready but there are
 	// no installed component binaries. A launcher must be able to own the runtime.
-	err = Run(t.Context(), dir, t.TempDir(), io.Discard, nil)
+	err = RunWithLauncher(t.Context(), dir, binaryLauncher{directory: t.TempDir()}, io.Discard, nil)
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("binary prerequisite: %v", err)
 	}

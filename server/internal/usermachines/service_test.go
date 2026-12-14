@@ -163,16 +163,6 @@ func TestCanonicalWorkspaceRootIsPlatformAware(t *testing.T) {
 	}
 }
 
-func TestEntitlementActiveRejectsExpiredPeriod(t *testing.T) {
-	now := time.Date(2026, 7, 23, 12, 0, 0, 0, time.UTC)
-	if entitlementActive("active", now, now) {
-		t.Fatal("expired active entitlement was accepted")
-	}
-	if !entitlementActive("active", now.Add(time.Second), now) {
-		t.Fatal("current active entitlement was rejected")
-	}
-}
-
 func TestNewDefaultsUserMachineOfflineTimeout(t *testing.T) {
 	service := New(nil, nil, Policy{}, nil)
 	if service.policy.OfflineAfter != 90*time.Second {

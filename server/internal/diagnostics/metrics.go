@@ -36,20 +36,7 @@ func DeviceCompleted(latencyMS int64) {
 	count("device_login_latency_ms_total", latencyMS)
 	raise("device_login_latency_ms_max", latencyMS)
 }
-func ConnectAttempted()                 { count("connect_attempts_total", 1) }
-func ConnectApproved()                  { count("connect_approved_total", 1) }
-func ConnectDenied()                    { count("connect_denied_total", 1) }
-func RouteReady()                       { count("route_ready_total", 1) }
-func CredentialsMinted()                { count("credentials_minted_total", 1) }
-func RevocationPropagated()             { count("revocations_propagated_total", 1) }
-func TerminalSessionCreated()           { count("terminal_sessions_created_total", 1) }
-func TerminalSessionClosed()            { count("terminal_sessions_closed_total", 1) }
-func TerminalSessionDeleted()           { count("terminal_sessions_deleted_total", 1) }
-func TerminalOperationApplied()         { count("terminal_operations_applied_total", 1) }
-func TerminalOperationRetried()         { count("terminal_operation_retries_total", 1) }
-func TerminalOperationAlerted()         { count("terminal_operation_alerts_total", 1) }
-func TerminalSnapshot()                 { count("terminal_snapshots_total", 1) }
-func TerminalSnapshotFailed()           { count("terminal_snapshot_failures_total", 1) }
+
 func ControlRouteObserved(count_ int64) { count("control_route_observations_total", count_) }
 func ControlRouteDetached(count_ int64) { count("control_route_detaches_total", count_) }
 func ControlNodeStale(count_ int64)     { count("control_node_stale_total", count_) }

@@ -35,19 +35,6 @@ func RewriteFunc(src []byte, fn func(string) (string, bool)) (out []byte, change
 	return v.Pack(), true, nil
 }
 
-// Rewrite renames (rename: old → new) and removes (remove) exact references.
-func Rewrite(src []byte, rename map[string]string, remove map[string]bool) ([]byte, bool, error) {
-	return RewriteFunc(src, func(s string) (string, bool) {
-		if remove[s] {
-			return s, false
-		}
-		if to, ok := rename[s]; ok {
-			return to, true
-		}
-		return s, true
-	})
-}
-
 type rewriter struct {
 	fn      func(string) (string, bool)
 	dropped map[*hujson.Object]bool

@@ -43,7 +43,7 @@ func TestPairingOwnerIsSignedForTheTokenHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := provider.JWKSJSON()
-	keys, err := jwks.Parse(raw)
+	keys, err := new(jwks.Trust).Apply(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

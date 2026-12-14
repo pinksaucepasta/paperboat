@@ -16,7 +16,7 @@ import (
 func TestOwnedTransportCloseInterruptsBlockedQUICShutdown(t *testing.T) {
 	clientTLS, serverTLS := probeTLSConfigs(t)
 	clientConn, serverConn := net.Pipe()
-	listener, err := peerquic.Listen(serverConn, serverTLS, peerquic.ClassPreview)
+	listener, err := peerquic.ListenPacket(pipeSocket(t, serverConn), serverTLS, peerquic.DevelopmentSessionConfig(peerquic.ClassPreview))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestOwnedTransportCloseInterruptsBlockedQUICShutdown(t *testing.T) {
 		}
 		accepted <- session
 	}()
-	client, err := peerquic.Dial(ctx, clientConn, clientTLS, peerquic.ClassPreview)
+	client, err := peerquic.DialPacket(ctx, pipeSocket(t, clientConn), clientTLS, peerquic.DevelopmentSessionConfig(peerquic.ClassPreview))
 	if err != nil {
 		_ = listener.Close()
 		t.Fatal(err)
@@ -120,8 +120,9 @@ func testListenerShutdownDeliversRemoteApplicationClose(t *testing.T, sessionFir
 		if time.Since(started) > 50*time.Millisecond {
 			err = errors.New("listener close waited for the closing period")
 		}
-		// The carrier tears its network down only after the closing deadline.
-		time.Sleep(time.Until(listener.ClosingDeadline()))
+		// The carrier tears its network down only after the closing deadline; the queued
+		// close flushes within 20ms on this path, well inside a conservative wait.
+		time.Sleep(300 * time.Millisecond)
 		path.teardown()
 		closed <- err
 	}()

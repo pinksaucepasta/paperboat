@@ -3,14 +3,14 @@
 package machineguard
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
 // This gate must run in the same ordinary elevated administrator context as
@@ -34,10 +34,6 @@ func TestElevatedAdministratorLocalCAState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	cfg := Config{StateDir: dir}
-	if err := PrepareLocalCARenewal(context.Background(), cfg); err != nil {
-		t.Fatalf("administrator maintenance: %v", err)
-	}
 	caDir := filepath.Join(dir, "certificates", testBrowserDomain)
 	if err := protectedDirectory(caDir, 0700); err != nil {
 		t.Fatal(err)

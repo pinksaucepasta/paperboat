@@ -709,10 +709,6 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	return host, nil
 }
 
-func commandWithManagedEnvironment(command pty.Command, managed envinject.EnvironmentSource) (pty.Command, error) {
-	return commandWithManagedEnvironmentContext(context.Background(), command, managed)
-}
-
 func commandWithManagedEnvironmentContext(ctx context.Context, command pty.Command, managed envinject.EnvironmentSource) (pty.Command, error) {
 	if managed == nil {
 		return command, nil

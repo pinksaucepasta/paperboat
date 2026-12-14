@@ -76,7 +76,7 @@ func TestManagedSSHUserCAsReturnsSetSignedByMintKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys, err := jwks.Parse(raw)
+	keys, err := new(jwks.Trust).Apply(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

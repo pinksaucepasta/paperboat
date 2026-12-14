@@ -32,17 +32,7 @@ var compatibility = mustCompatibility()
 var (
 	PackageID       = compatibility.PackageID
 	ApprovedVersion = compatibility.ApprovedVersion
-	ConfigSchema    = compatibility.ConfigurationSchema
 )
-
-func CompatibilityMetadata() Compatibility {
-	result := compatibility
-	result.Architectures = slices.Clone(result.Architectures)
-	result.ExpectedBinaryNames = slices.Clone(result.ExpectedBinaryNames)
-	result.TestedWindowsBuilds = slices.Clone(result.TestedWindowsBuilds)
-	result.MSI = maps.Clone(result.MSI)
-	return result
-}
 
 func mustCompatibility() Compatibility {
 	var value Compatibility
@@ -55,4 +45,13 @@ func mustCompatibility() Compatibility {
 		}
 	}
 	return value
+}
+
+func CompatibilityMetadata() Compatibility {
+	result := compatibility
+	result.Architectures = slices.Clone(result.Architectures)
+	result.ExpectedBinaryNames = slices.Clone(result.ExpectedBinaryNames)
+	result.TestedWindowsBuilds = slices.Clone(result.TestedWindowsBuilds)
+	result.MSI = maps.Clone(result.MSI)
+	return result
 }

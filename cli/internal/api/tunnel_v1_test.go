@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 func tunnelTestClient(t *testing.T, handler http.HandlerFunc) *Client {
@@ -53,7 +54,7 @@ func TestValidateTLSPassthroughRouteUsesTheSharedListener(t *testing.T) {
 
 func validTunnelHealthTestValue() TunnelHealth {
 	dimension := TunnelHealthDimension{Status: "healthy", Code: "ready"}
-	return TunnelHealth{Schema: TunnelV1Schema, Kind: "health", ResourceKind: "tunnel", ResourceID: "tun_1", OverallCode: "ready", Summary: "Tunnel is ready.", Since: time.Unix(1, 0).UTC(), Dimensions: TunnelHealthDimensions{Service: dimension, Edge: dimension, Config: dimension, Route: dimension, Origin: dimension, DNS: dimension, Certificate: dimension, Access: dimension, Update: dimension}}
+	return TunnelHealth{Schema: TunnelV1Schema, Kind: "health", ResourceKind: "tunnel", ResourceID: "tun_1", OverallCode: "ready", Summary: "Tunnel is ready.", Since: time.Unix(1, 0).UTC(), Dimensions: tunnelv1.HealthDimensions{Service: dimension, Edge: dimension, Config: dimension, Route: dimension, Origin: dimension, DNS: dimension, Certificate: dimension, Access: dimension, Update: dimension}}
 }
 
 func TestTunnelStatusV1StrictSchemaAndTypedAuthFailure(t *testing.T) {
@@ -372,7 +373,7 @@ func TestTunnelV1RejectsInvalidInputsBeforeRequest(t *testing.T) {
 }
 
 func TestTunnelV1AcceptsCanonicalServerResourceShapesAndRedactsFailure(t *testing.T) {
-	domain := TunnelDomain{Schema: TunnelV1Schema, Kind: "domain_binding", ID: "domain_1", AccountID: "account_1", TunnelID: "tunnel_1", RouteID: "route_1", Hostname: "app.example.test", MatchType: "exact", State: "tls_error", DNS: TunnelDomainDNS{Target: "edge.example.test", ObservedRecords: []string{"edge.example.test"}}, Certificate: TunnelDomainCertificate{State: "failed", Failure: map[string]any{"authorization_token": "never-return", "code": "caa_denied"}}, Generation: 2, ETag: `"domain:domain_1:2"`}
+	domain := TunnelDomain{Schema: TunnelV1Schema, Kind: "domain_binding", ID: "domain_1", AccountID: "account_1", TunnelID: "tunnel_1", RouteID: "route_1", Hostname: "app.example.test", MatchType: "exact", State: "tls_error", DNS: tunnelv1.DomainDNS{Target: "edge.example.test", ObservedRecords: []string{"edge.example.test"}}, Certificate: tunnelv1.DomainCertificate{State: "failed", Failure: map[string]any{"authorization_token": "never-return", "code": "caa_denied"}}, Generation: 2, ETag: `"domain:domain_1:2"`}
 	client := tunnelTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("ETag", domain.ETag)
 		writeTunnelTestData(t, w, domain)
@@ -472,7 +473,7 @@ func TestTunnelEventsV1WireContractAndRedaction(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/v1/tunnels/tun_1/events" || r.URL.Query().Get("cursor") != "cursor_1" || r.URL.Query().Get("limit") != "10" {
 			t.Fatalf("request = %s %s?%s", r.Method, r.URL.Path, r.URL.RawQuery)
 		}
-		event := TunnelEvent{Schema: TunnelV1Schema, Kind: "event", ID: "event_1", Cursor: "cursor_2", EventType: "connector.ready", ResourceKind: "tunnel", ResourceID: "tun_1", OccurredAt: time.Unix(3, 0).UTC(), Actor: TunnelEventActor{Type: "system", ID: "system_1"}, CorrelationID: "correlation_1", SafeMetadata: map[string]any{"token": "must-not-escape", "safe": "value"}}
+		event := TunnelEvent{Schema: TunnelV1Schema, Kind: "event", ID: "event_1", Cursor: "cursor_2", EventType: "connector.ready", ResourceKind: "tunnel", ResourceID: "tun_1", OccurredAt: time.Unix(3, 0).UTC(), Actor: tunnelv1.EventActor{Type: "system", ID: "system_1"}, CorrelationID: "correlation_1", SafeMetadata: map[string]any{"token": "must-not-escape", "safe": "value"}}
 		writeTunnelTestData(t, w, TunnelEventPage{Items: []TunnelEvent{event}, NextCursor: "cursor_3"})
 	})
 	out, err := client.ListTunnelEventsV1(context.Background(), "tun_1", "cursor_1", 10)
@@ -518,7 +519,7 @@ func TestTunnelV1RejectsDuplicateAndTrailingJSON(t *testing.T) {
 }
 
 func TestTunnelDomainCertificateStrategyV1(t *testing.T) {
-	domain := TunnelDomain{Schema: TunnelV1Schema, Kind: "domain_binding", ID: "domain_1", AccountID: "account_1", TunnelID: "tunnel_1", RouteID: "route_1", Hostname: "app.example.test", MatchType: "exact", CertificateStrategy: "managed", State: "ready", DNS: TunnelDomainDNS{Target: "edge.example.test"}, Certificate: TunnelDomainCertificate{State: "ready"}, Generation: 2, ETag: `"domain:domain_1:2"`}
+	domain := TunnelDomain{Schema: TunnelV1Schema, Kind: "domain_binding", ID: "domain_1", AccountID: "account_1", TunnelID: "tunnel_1", RouteID: "route_1", Hostname: "app.example.test", MatchType: "exact", CertificateStrategy: "managed", State: "ready", DNS: tunnelv1.DomainDNS{Target: "edge.example.test"}, Certificate: tunnelv1.DomainCertificate{State: "ready"}, Generation: 2, ETag: `"domain:domain_1:2"`}
 	client := tunnelTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("ETag", domain.ETag)
 		writeTunnelTestData(t, w, domain)
@@ -581,7 +582,7 @@ func TestTunnelEndpointIdentityIsIndependentOfHostname(t *testing.T) {
 func TestTunnelDomainMutationReadsCanonicalResourceAfterOperation(t *testing.T) {
 	for _, action := range []string{"create"} {
 		t.Run(action, func(t *testing.T) {
-			domain := TunnelDomain{Schema: TunnelV1Schema, Kind: "domain_binding", ID: "domain_1", AccountID: "account_1", TunnelID: "tun_1", RouteID: "route_1", Hostname: "app.example.test", MatchType: "exact", CertificateStrategy: "managed", State: "waiting_dns", DNS: TunnelDomainDNS{Target: "edge.example.test"}, Certificate: TunnelDomainCertificate{State: "not_requested"}, Generation: 2, ETag: `"domain:domain_1:2"`}
+			domain := TunnelDomain{Schema: TunnelV1Schema, Kind: "domain_binding", ID: "domain_1", AccountID: "account_1", TunnelID: "tun_1", RouteID: "route_1", Hostname: "app.example.test", MatchType: "exact", CertificateStrategy: "managed", State: "waiting_dns", DNS: tunnelv1.DomainDNS{Target: "edge.example.test"}, Certificate: tunnelv1.DomainCertificate{State: "not_requested"}, Generation: 2, ETag: `"domain:domain_1:2"`}
 			gets := 0
 			client := tunnelTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "Bearer client-token" || r.Header.Get("X-Paperboat-Machine-Identity") != "" || r.Header.Get("X-Paperboat-Machine-Proof") != "" {

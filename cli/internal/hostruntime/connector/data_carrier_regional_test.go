@@ -36,7 +36,7 @@ func TestRegionalCarriersStandbyRepairAndConcurrentIngress(t *testing.T) {
 			return DataCarrierDialResult{}, errors.New("primary unavailable")
 		}
 		local, remote := net.Pipe()
-		server, err := NewDataCarrierServer(ctx, remote, config.Carrier, DataCarrierAdmission{Identity: config.Session, Authorize: func(context.Context, StreamOpen) error { return nil }})
+		server, err := newTestDataCarrierServer(ctx, remote, config.Carrier, DataCarrierAdmission{Identity: config.Session, Authorize: func(context.Context, StreamOpen) error { return nil }})
 		if err != nil {
 			local.Close()
 			remote.Close()
@@ -321,7 +321,7 @@ func TestSingleEdgePoolStreamsCarryTheEdgeProcessEpoch(t *testing.T) {
 	var mu sync.Mutex
 	dialer := func(_ context.Context, r DataCarrierDialRequest) (DataCarrierDialResult, error) {
 		local, remote := net.Pipe()
-		s, err := NewDataCarrierServer(ctx, remote, config.Carrier, DataCarrierAdmission{Identity: config.Session, Authorize: func(context.Context, StreamOpen) error { return nil }})
+		s, err := newTestDataCarrierServer(ctx, remote, config.Carrier, DataCarrierAdmission{Identity: config.Session, Authorize: func(context.Context, StreamOpen) error { return nil }})
 		if err != nil {
 			local.Close()
 			remote.Close()

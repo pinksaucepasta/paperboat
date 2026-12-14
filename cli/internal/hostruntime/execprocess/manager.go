@@ -199,10 +199,6 @@ var environmentKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 const persistencePrefix = "exec:"
 
-func New(config Config) (*Manager, error) {
-	return NewPersistent(context.Background(), config)
-}
-
 func NewPersistent(ctx context.Context, config Config) (*Manager, error) {
 	if ctx == nil {
 		return nil, ErrInvalid
@@ -1051,4 +1047,8 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		result = errors.Join(result, err)
 	}
 	return result
+}
+
+func New(config Config) (*Manager, error) {
+	return NewPersistent(context.Background(), config)
 }

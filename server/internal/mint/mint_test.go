@@ -1143,7 +1143,7 @@ func TestJWKSJSONRefusesMoreWithdrawnIDsThanClientsAccept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := jwks.Parse(raw); err != nil {
+	if _, err := new(jwks.Trust).Apply(raw); err != nil {
 		t.Fatalf("document at the cap is refused by clients: %v", err)
 	}
 	if _, err := provider.JWKSJSON("revoked-a", "revoked-b"); err == nil {

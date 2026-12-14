@@ -7,18 +7,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 )
 
 type nativeWindowsSessionLauncher struct {
@@ -136,7 +137,7 @@ func TestNativeWindowsAuthenticatedTerminalProtocolOutputAndExit(t *testing.T) {
 			}
 			break
 		}
-		binary, err := protocol.ReadBinaryFrame(reader)
+		binary, err := testReadBinaryFrame(reader)
 		if err != nil || binary.Channel != protocol.Stdout {
 			t.Fatalf("binary=%#v err=%v", binary, err)
 		}

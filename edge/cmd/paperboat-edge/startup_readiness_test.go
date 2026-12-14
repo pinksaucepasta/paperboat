@@ -225,7 +225,7 @@ func startReadinessEdge(t *testing.T) config.Config {
 	fake.mu.Lock()
 	fake.jwks = jwks
 	fake.mu.Unlock()
-	carrierTrust, err := control.NewProcessCarrierServerTrust(nodeID, "installation", "edge.example.test", time.Now().UTC(), time.Hour)
+	carrierTrust, err := newTestProcessCarrierServerTrust(nodeID, "installation", "edge.example.test", time.Now().UTC(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

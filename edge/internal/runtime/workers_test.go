@@ -29,7 +29,7 @@ func (f routeSourceFunc) DesiredRoutes(ctx context.Context, nodeID string) ([]co
 
 func testNodeRegistration(t *testing.T, nodeID, epoch string) control.NodeRegistration {
 	t.Helper()
-	trust, err := control.NewProcessCarrierServerTrust(nodeID, epoch, "edge.example.test", time.Now().UTC(), time.Hour)
+	trust, err := newTestProcessCarrierServerTrust(nodeID, epoch, "edge.example.test", time.Now().UTC(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

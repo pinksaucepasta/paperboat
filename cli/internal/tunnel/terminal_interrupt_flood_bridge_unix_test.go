@@ -33,7 +33,7 @@ func TestCtrlCUnderAFloodStopsThePaintThroughTheLocalStream(t *testing.T) {
 	go func() {
 		local, err := listener.Accept()
 		if err == nil {
-			_ = ServeLocalPeerConn(context.Background(), local, remote)
+			_ = ServeLocalPeerTerminalConn(context.Background(), local, remote, nil)
 		}
 	}()
 	client, err := net.Dial("unix", socket)

@@ -3,6 +3,7 @@ package daemoncmd
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
@@ -12,8 +13,17 @@ import (
 
 // TestMain keeps every test (and re-executed helper) off an installed Paperboat's state and pipes.
 func TestMain(m *testing.M) {
-	cleanup, err := localtestroot.Isolate()
+	// Inline of the deleted localtestroot.Isolate.
+	dir, err := os.MkdirTemp("", "pb-local-root-")
 	if err != nil {
+		panic(err)
+	}
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		panic(err)
+	}
+	dir = filepath.Clean(dir)
+	if err := os.Setenv(localtestroot.EnvName, dir); err != nil {
 		panic(err)
 	}
 	// Tests never reach a real paperboatd on the machine running them: tests that cover it stub these.
@@ -25,6 +35,6 @@ func TestMain(m *testing.M) {
 	// CI runs in containers without systemd; tests choose the container branches themselves.
 	hostruntimecmd.NoSystemd = func() bool { return false }
 	code := m.Run()
-	cleanup()
+	os.RemoveAll(dir)
 	os.Exit(code)
 }

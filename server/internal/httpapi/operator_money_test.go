@@ -45,7 +45,7 @@ func TestMoneyRoutesAreForBillingStaffAndSayWhenNotConfigured(t *testing.T) {
 			t.Errorf("%s must need the billing capability", route)
 		}
 	}
-	for role, want := range map[auth.Role]bool{auth.RoleAdmin: true, auth.RoleBilling: true, auth.RoleSupport: false, auth.RoleOperations: false, auth.RoleUser: false} {
+	for role, want := range map[auth.Role]bool{auth.RoleAdmin: true, auth.RoleBilling: true, auth.RoleSupport: false, auth.RoleOperations: false, auth.Role("user"): false} {
 		if got := operatorAllowed(role, "billing"); got != want {
 			t.Errorf("billing for %s = %v, want %v", role, got, want)
 		}

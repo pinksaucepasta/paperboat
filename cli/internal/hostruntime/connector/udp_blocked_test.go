@@ -60,7 +60,7 @@ func TestDataCarrierPoolPrefersHTTP2WhileUDPIsRefused(t *testing.T) {
 			return DataCarrierDialResult{}, &TransportDialError{Transport: HTTP3, Err: udpRefused(syscall.EPERM), Fallback: http3FailureFallsBack(ctx, udpRefused(syscall.EPERM))}
 		}
 		local, remote := net.Pipe()
-		if _, err := NewDataCarrierServer(context.Background(), remote, config, DataCarrierAdmission{Identity: testDataCarrierIdentity(), Authorize: func(context.Context, StreamOpen) error { return nil }}); err != nil {
+		if _, err := newTestDataCarrierServer(context.Background(), remote, config, DataCarrierAdmission{Identity: testDataCarrierIdentity(), Authorize: func(context.Context, StreamOpen) error { return nil }}); err != nil {
 			return DataCarrierDialResult{}, err
 		}
 		return DataCarrierDialResult{Link: local, PeerIdentity: request.Identity, Transport: request.Transport, EdgeID: request.EdgeID, FailureDomain: request.FailureDomain}, nil

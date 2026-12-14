@@ -13,17 +13,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// Run keeps ownership of runtime subprocesses until cancellation. A runtime
-// crash is retried with bounded backoff; terminating pbh drains all children.
-func Run(ctx context.Context, dir, binaryDir string, output io.Writer, observe func(context.Context, string, error)) error {
-	ticker := time.NewTicker(certificateCheckInterval)
-	defer ticker.Stop()
-	return run(ctx, dir, binaryDir, output, ticker.C, listenTCP, observe)
-}
-func run(ctx context.Context, dir, binaryDir string, output io.Writer, renewals <-chan time.Time, listen func(string) (net.Listener, error), observe func(context.Context, string, error)) error {
-	return runWithLauncher(ctx, dir, binaryLauncher{directory: binaryDir}, output, renewals, listen, observe)
-}
-
 // RuntimeLauncher runs exactly one selected component until it exits or ctx is
 // canceled. Implementations own readiness and bounded cleanup of their runtime
 // (including containers); they must finish cleanup before Run returns. Generated

@@ -44,7 +44,7 @@ func TestPublicationReplacesWithdrawnProducts(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err = publish(repo, "2026.08.22.16", artifacts, nil, 2, "routine", false)
+			err = publishWithPolicy(repo, "2026.08.22.16", artifacts, nil, 2, "routine", false, false, "", "")
 			if damage != "valid" {
 				if verifyErr == nil || err == nil {
 					t.Fatalf("%s prior metadata accepted: verify=%v publish=%v", damage, verifyErr, err)

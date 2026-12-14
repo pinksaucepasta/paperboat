@@ -83,7 +83,7 @@ func carrierAdmittedOnFirstDial(t *testing.T, pullDelay, observeDelay time.Durat
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256(machinePublic)
-	trust, err := control.NewProcessCarrierServerTrust(edgeNode, edgeProcess, "127.0.0.1", time.Now().UTC(), time.Hour)
+	trust, err := newTestProcessCarrierServerTrust(edgeNode, edgeProcess, "127.0.0.1", time.Now().UTC(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,10 +161,7 @@ func carrierAdmittedOnFirstDial(t *testing.T, pullDelay, observeDelay time.Durat
 		t.Fatalf("first carrier dial refused although the server had issued its admission: %v", err)
 	}
 	defer response.Body.Close()
-	clientConfig := datacarrier.DefaultConfig()
-	clientConfig.Identity = identity
-	clientConfig.Authorize = datacarrier.AuthorizerFunc(func(context.Context, datacarrier.Identity, datacarrier.StreamOpen) error { return nil })
-	client, err := datacarrier.NewClient(ctx, dynamicHTTPLink{ReadCloser: response.Body, writer: writer}, clientConfig)
+	client, err := newTestCarrierClient(dynamicHTTPLink{ReadCloser: response.Body, writer: writer})
 	if err != nil {
 		t.Fatalf("create carrier client: %v", err)
 	}

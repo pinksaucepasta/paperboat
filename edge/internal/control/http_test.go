@@ -84,7 +84,7 @@ func TestHTTPClientTypedOperationsAndAuthentication(t *testing.T) {
 	if err != nil || result.Delta != 10 {
 		t.Fatalf("usage = %+v, %v", result, err)
 	}
-	trust, err := NewProcessCarrierServerTrust("edge", "epoch", "edge.example.test", time.Now().UTC(), time.Hour)
+	trust, err := newTestProcessCarrierServerTrust("edge", "epoch", "edge.example.test", time.Now().UTC(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

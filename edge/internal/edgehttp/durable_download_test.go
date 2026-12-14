@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 )
 
@@ -60,7 +59,7 @@ func TestDurableTunnelCarriesALargeDownloadToASlowClient(t *testing.T) {
 		if acceptErr != nil {
 			return
 		}
-		_ = datacarrier.ServeHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_ = serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			chunk := bytes.Repeat([]byte("0123456789abcdef"), 64<<10/16)
 			writer.Header().Set("Content-Length", "25165824")
 			for sent := 0; sent < total; sent += len(chunk) {

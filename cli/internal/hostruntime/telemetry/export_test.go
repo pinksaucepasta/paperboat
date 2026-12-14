@@ -1,9 +1,13 @@
 package telemetry
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+)
 
 func TestExportSnapshotsKeepCumulativeValuesAndFixedDimensions(t *testing.T) {
-	isolateCompressionMetrics(t)
 	r, err := NewRegistry(DefaultDescriptors())
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +43,13 @@ func TestExportSnapshotsKeepCumulativeValuesAndFixedDimensions(t *testing.T) {
 	if err = custom.Record("paperboat_runtime_readiness", 1, map[string]string{"private": "secret"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(custom.exportSamples()) != 0 {
+	customKept := make([]errorreport.MetricSample, 0)
+	for _, sample := range custom.exportSamples() {
+		if !strings.HasPrefix(sample.Name, "paperboat_runtime_terminal_compression_") {
+			customKept = append(customKept, sample)
+		}
+	}
+	if len(customKept) != 0 {
 		t.Fatal("custom private labels escaped built-in schema")
 	}
 }
