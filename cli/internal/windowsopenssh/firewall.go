@@ -38,7 +38,6 @@ type FirewallRule struct {
 
 type FirewallSnapshot struct {
 	CapturedAt     time.Time         `json:"captured_at"`
-	SystemSSHD     bool              `json:"system_sshd"`
 	Profiles       []FirewallProfile `json:"profiles"`
 	OpenSSHInbound []FirewallRule    `json:"openssh_inbound"`
 }
@@ -66,17 +65,18 @@ func firewallStatePath(config Config) string {
 	return filepath.Join(config.StateRoot, "firewall-state.json")
 }
 
+// firewallOwnershipPlan claims every enabled OpenSSH allow rule the package install added, on any profile: the
+// installer's rule names %ProgramFiles%\OpenSSH\sshd.exe, which only Paperboat's loopback sshd runs once keepServices
+// has put back an existing sshd service, and that sshd needs no rule (Windows Firewall does not filter loopback;
+// ref/tailscale/wf/firewall.go permitLoopback). Rules that were there before stay the administrator's.
 func firewallOwnershipPlan(before, after FirewallSnapshot) []OwnedFirewallRule {
-	if before.SystemSSHD {
-		return nil
-	}
 	existing := make(map[string]FirewallRule, len(before.OpenSSHInbound))
 	for _, rule := range before.OpenSSHInbound {
 		existing[strings.ToLower(rule.Name)] = rule
 	}
 	owned := make([]OwnedFirewallRule, 0, len(after.OpenSSHInbound))
 	for _, rule := range after.OpenSSHInbound {
-		if _, found := existing[strings.ToLower(rule.Name)]; found || !isOpenSSHPublicInbound(rule) {
+		if _, found := existing[strings.ToLower(rule.Name)]; found || !isOpenSSHAllowInbound(rule) {
 			continue
 		}
 		owned = append(owned, OwnedFirewallRule{Rule: rule})
@@ -85,8 +85,8 @@ func firewallOwnershipPlan(before, after FirewallSnapshot) []OwnedFirewallRule {
 	return owned
 }
 
-func isOpenSSHPublicInbound(rule FirewallRule) bool {
-	return rule.Enabled && isOpenSSHInboundIdentity(rule) && firewallPublicProfile(rule.Profiles)
+func isOpenSSHAllowInbound(rule FirewallRule) bool {
+	return rule.Enabled && isOpenSSHInboundIdentity(rule)
 }
 
 func isOpenSSHInboundIdentity(rule FirewallRule) bool {
@@ -99,11 +99,6 @@ func isOpenSSHInboundIdentity(rule FirewallRule) bool {
 	}
 	identity := strings.ToLower(rule.Name + " " + rule.DisplayName + " " + rule.Service)
 	return strings.Contains(identity, "openssh") || strings.Contains(identity, "sshd")
-}
-
-func firewallPublicProfile(value string) bool {
-	value = strings.ToLower(strings.TrimSpace(value))
-	return value == "7" || value == "all" || strings.Contains(value, "public")
 }
 
 func sameFirewallRule(left, right FirewallRule) bool {
@@ -150,7 +145,7 @@ func validateFirewallState(state FirewallState) error {
 	}
 	seen := make(map[string]bool, len(state.Owned))
 	for _, owned := range state.Owned {
-		if !isOpenSSHPublicInbound(owned.Rule) || seen[strings.ToLower(owned.Rule.Name)] {
+		if !isOpenSSHAllowInbound(owned.Rule) || seen[strings.ToLower(owned.Rule.Name)] {
 			return ErrFirewallOwnership
 		}
 		seen[strings.ToLower(owned.Rule.Name)] = true

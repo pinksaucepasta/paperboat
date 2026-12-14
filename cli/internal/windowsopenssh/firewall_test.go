@@ -6,23 +6,23 @@ import (
 	"time"
 )
 
-func TestFirewallOwnershipPlanOnlyClaimsNewOpenSSHPublicInboundRule(t *testing.T) {
-	admin := FirewallRule{Name: "Admin-OpenSSH", DisplayName: "OpenSSH SSH Server", Direction: "Inbound", Action: "Allow", Enabled: true, Profiles: "Public", Program: `C:\Windows\System32\OpenSSH\sshd.exe`}
-	created := FirewallRule{Name: "OpenSSH-Server-In-TCP", DisplayName: "OpenSSH SSH Server", Direction: "Inbound", Action: "Allow", Enabled: true, Profiles: "Public", Program: `C:\Program Files\OpenSSH\sshd.exe`}
-	unsafe := FirewallRule{Name: "Other-Server", Direction: "Inbound", Action: "Allow", Enabled: true, Profiles: "Public", Program: `C:\Program Files\Other\server.exe`}
+// The installer's own rule is Private-only (openssh-portable server.wxs Profile="private"); it is claimed like any other
+// profile, while the administrator's rule that was there before and a disabled or foreign rule are not.
+func TestFirewallOwnershipPlanClaimsEveryNewOpenSSHAllowRuleOnAnyProfile(t *testing.T) {
+	admin := FirewallRule{Name: "OpenSSH-Server-In-TCP", DisplayName: "OpenSSH SSH Server (sshd)", Direction: "Inbound", Action: "Allow", Enabled: true, Profiles: "Any", Program: `C:\Windows\System32\OpenSSH\sshd.exe`}
+	private := FirewallRule{Name: "{ABE0DCEE-593C-4174-A11C-3402E66AF8A9}", DisplayName: "OpenSSH SSH Server Preview (sshd)", Direction: "Inbound", Action: "Allow", Enabled: true, Profiles: "Private", Program: `C:\Program Files\OpenSSH\sshd.exe`, Protocol: "TCP", LocalPort: "22"}
+	public := FirewallRule{Name: "OpenSSH-Preview-Public", DisplayName: "OpenSSH SSH Server Preview (sshd)", Direction: "Inbound", Action: "Allow", Enabled: true, Profiles: "Domain, Public", Program: `C:\Program Files\OpenSSH\sshd.exe`}
+	disabled := FirewallRule{Name: "OpenSSH-Disabled", DisplayName: "OpenSSH SSH Server", Direction: "Inbound", Action: "Allow", Enabled: false, Profiles: "Any", Program: `C:\Program Files\OpenSSH\sshd.exe`}
+	foreign := FirewallRule{Name: "Other-Server", Direction: "Inbound", Action: "Allow", Enabled: true, Profiles: "Public", Program: `C:\Program Files\Other\server.exe`}
+	block := FirewallRule{Name: "OpenSSH-Block", DisplayName: "OpenSSH SSH Server", Direction: "Inbound", Action: "Block", Enabled: true, Profiles: "Any", Program: `C:\Program Files\OpenSSH\sshd.exe`}
 	before := FirewallSnapshot{CapturedAt: time.Now().UTC(), OpenSSHInbound: []FirewallRule{admin}}
-	after := FirewallSnapshot{CapturedAt: time.Now().UTC(), OpenSSHInbound: []FirewallRule{admin, created, unsafe}}
+	after := FirewallSnapshot{CapturedAt: time.Now().UTC(), OpenSSHInbound: []FirewallRule{admin, private, public, disabled, foreign, block}}
 	owned := firewallOwnershipPlan(before, after)
-	if len(owned) != 1 || owned[0].Rule.Name != created.Name {
+	if len(owned) != 2 || owned[0].Rule.Name != public.Name || owned[1].Rule.Name != private.Name {
 		t.Fatalf("owned=%+v", owned)
 	}
-}
-
-func TestFirewallOwnershipPlanNeverClaimsRulesWhenSystemSSHDPredatesWinGet(t *testing.T) {
-	rule := FirewallRule{Name: "OpenSSH-Server-In-TCP", DisplayName: "OpenSSH SSH Server", Direction: "Inbound", Action: "Allow", Enabled: true, Profiles: "Public", Program: `C:\Program Files\OpenSSH\sshd.exe`}
-	owned := firewallOwnershipPlan(FirewallSnapshot{CapturedAt: time.Now().UTC(), SystemSSHD: true}, FirewallSnapshot{CapturedAt: time.Now().UTC(), SystemSSHD: true, OpenSSHInbound: []FirewallRule{rule}})
-	if len(owned) != 0 {
-		t.Fatalf("system sshd ownership plan = %+v", owned)
+	if err := validateFirewallState(FirewallState{Schema: firewallStateSchema, Before: before, After: after, Owned: owned}); err != nil {
+		t.Fatalf("a claimed Private-only rule failed validation: %v", err)
 	}
 }
 

@@ -160,7 +160,7 @@ func Provision(ctx context.Context, config Config) (Result, error) {
 	return provision(ctx, config, false)
 }
 
-func provision(ctx context.Context, config Config, force bool) (Result, error) {
+func provision(ctx context.Context, config Config, force bool) (_ Result, resultErr error) {
 	if err := validate(config); err != nil {
 		return Result{}, err
 	}
@@ -171,6 +171,11 @@ func provision(ctx context.Context, config Config, force bool) (Result, error) {
 	if firewallErr != nil {
 		return Result{}, firewallErr
 	}
+	restoreServices, err := keepServices(systemServices)
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, restoreServices(ctx)) }()
 	wingetPath := config.WingetPath
 	useMSI := false
 	if wingetPath == "" {
