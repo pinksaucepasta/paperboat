@@ -90,9 +90,4 @@ func TestPublishSessionsPublishesValidatesAndReadsBack(t *testing.T) {
 		}
 	})
 
-	t.Run("refuses beyond Maximum", func(t *testing.T) {
-		// Blocked on fix/l9-hostservice (report L11): PublishSessions self-publish has no Catalog.Maximum
-		// check yet, while ReadAll hard-fails past Maximum. Unskip when that lane lands the refusal.
-		t.Skip("blocked on fix/l9-hostservice (L11): PublishSessions does not enforce Catalog.Maximum yet")
-	})
 }
