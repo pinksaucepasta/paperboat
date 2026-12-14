@@ -31,14 +31,21 @@ def paths(now):
 
 
 def credential():
-    """The server this machine is signed in to, and its access token, from the CLI's file credential store."""
-    config = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "paperboat")
-    directory = os.path.join(config, "credentials")
-    try:
-        with open(os.path.join(config, "credentials-location.json")) as location:
-            directory = json.load(location)["profile_dir"]
-    except FileNotFoundError:
-        pass
+    """The server this machine is signed in to, and its access token, from the CLI's file credential store.
+    The one-service pb keeps it under the system state's user/config (statedir.ConfigDir) and names the profile
+    directory in credentials-location.json there; no pb command prints that, so the file is read as pb writes it
+    (cli/internal/config/auth.go publishCredentialLocation). User mode keeps it under ~/.config/paperboat."""
+    system = os.environ.get("PROBE_PB_CONFIG_DIR") or "/var/lib/paperboat/user/config"
+    user = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "paperboat")
+    directory = None
+    for config in (system, user):
+        try:
+            with open(os.path.join(config, "credentials-location.json")) as location:
+                directory = json.load(location)["profile_dir"]
+            break
+        except FileNotFoundError:
+            continue
+    directory = directory or os.path.join(user, "credentials")
     profiles = []
     for path in glob.glob(os.path.join(directory, "profiles", "*.json")):
         with open(path) as profile:

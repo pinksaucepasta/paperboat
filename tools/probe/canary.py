@@ -15,7 +15,8 @@ A preview step (preview, edge_<address>, ws_<address>) alerts on its first failu
 fresh preview, or one WebSocket held on it, so a repeat is not needed to believe it. Every other access step alerts
 when it fails in two runs in a row (they drive a second host over ssh, or fetch the standing tunnel, which one dropped
 connection or an edge switch can fail once).
-Either alerts once; the step's first pass afterwards sends one recovery line.
+An alerted step alerts again when its error text changes and sends "STILL RED" every REMIND_EVERY (6 h) while it stays
+red; its first pass afterwards sends one recovery line.
 The browser canary (browser_canary.py) runs on its own host. With BROWSER_CANARY_SSH set (an ssh target), each access
 run collects that host's newest run into this state as group "browser": its steps (browser_*) alert on one failure; no
 run for BROWSER_STALE seconds, or an unreadable one for two collections in a row, alerts as step "browser". Browser
@@ -85,10 +86,47 @@ def trace(step):
     return f" [at={step.get('utc', '?')} ref={' '.join(refs[:3])}]" if refs else ""
 
 
+REMIND_EVERY = 6 * 3600  # a step that stays red says so again this often (seconds)
+
+
+def same_error(a, b):
+    """Errors compared without what changes every run: support references and durations."""
+    clean = lambda text: re.sub(r"support_[0-9a-f-]{36}|\d+(\.\d+)? ?(ms|s)\b", "", text)
+    return clean(a) == clean(b)
+
+
+def red_line(name, step, started, count, was_alerted, detail):
+    """The alert line for a step that is over its threshold in this run, or None. A step alerts when it first goes
+    red, again when its error text changes (the alert then said something else), and with STILL RED every
+    REMIND_EVERY while it stays red. Records what it said in detail."""
+    error = step.get("error", "")[:200]
+    known = detail.get(name)
+    if not was_alerted:
+        detail[name] = {"error": error, "since": started, "last": started}
+        times = "1 run" if count == 1 else f"{count} runs in a row"
+        return f"canary RED: {name} failed {times} (last {started}): {error}{trace(step)}"
+    if known is None:  # alerted before alert_detail existed: start the clock now, say nothing
+        detail[name] = {"error": error, "since": started, "last": started}
+        return None
+    if not same_error(error, known["error"]):
+        detail[name] = {**known, "error": error, "last": started}
+        return f"canary RED: {name} now fails differently, since {known['since']} (last {started}): {error}{trace(step)}"
+    try:
+        stamp = lambda text: datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+        due = (stamp(started) - stamp(known["last"])).total_seconds() >= REMIND_EVERY
+    except ValueError:
+        return None
+    if not due:
+        return None
+    detail[name] = {**known, "last": started}
+    return f"canary STILL RED: {name} since {known['since']} (last {started}): {error}{trace(step)}"
+
+
 def advance(status, run):
     """New status from the previous one and this run, plus the alert lines to send."""
     counts = dict(status.get("consecutive_failures", {}))
     alerted = set(status.get("alerted", []))
+    detail = dict(status.get("alert_detail", {}))  # step -> {"error", "since", "last"}: what its alert said, first and latest time
     lines = []
     group = run.get("group", "access")
     runner = RUNNERS[group]
@@ -102,14 +140,15 @@ def advance(status, run):
             counts.pop(name, None)
             if name in alerted:
                 alerted.discard(name)
+                detail.pop(name, None)
                 lines.append(f"canary RECOVERED: {name} passes again ({run['started']})")
         else:
             counts[name] = counts.get(name, 0) + 1
-            if counts[name] >= alert_after(name) and name not in alerted:
+            if counts[name] >= alert_after(name):
+                line = red_line(name, s, run["started"], counts[name], name in alerted, detail)
                 alerted.add(name)
-                times = "1 run" if counts[name] == 1 else f"{counts[name]} runs in a row"
-                lines.append(f"canary RED: {name} failed {times} "
-                             f"(last {run['started']}): {s.get('error', '')[:200]}{trace(s)}")
+                if line:
+                    lines.append(line)
     # A step this unit no longer runs (a retired edge) would otherwise keep its counter and hold red forever. Only this
     # unit's own steps are dropped; the other units' failures stay until that unit passes. A collection that found no
     # browser run says nothing about the browser steps, so it drops none.
@@ -118,6 +157,7 @@ def advance(status, run):
     for name in [n for n in counts if mine(n) and n not in ran]:
         del counts[name]
     alerted = {n for n in alerted if n in ran or not mine(n)}
+    detail = {n: d for n, d in detail.items() if n in alerted}
     red = any(unit(n) != "browser" for n in counts)
     browser_red = any(unit(n) == "browser" for n in counts)
 
@@ -131,7 +171,7 @@ def advance(status, run):
            "browser_last": run if group == "browser" and not run.get("collector") else status.get("browser_last"),
            "red": red, "red_since": since("red_since", "red", red),
            "browser_red": browser_red, "browser_red_since": since("browser_red_since", "browser_red", browser_red),
-           "consecutive_failures": counts, "alerted": sorted(alerted)}
+           "consecutive_failures": counts, "alerted": sorted(alerted), "alert_detail": detail}
     return new, lines
 
 

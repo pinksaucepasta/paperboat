@@ -74,6 +74,49 @@ class Account(unittest.TestCase):
             self.assertEqual([step['step'] for step in canary.account_steps()], ['signin','account'])
 
 
+class Reminders(unittest.TestCase):
+    def feed(self, status, error, at):
+        step = {"step": "console_reads", "ok": error is None, **({"error": error} if error else {})}
+        return canary.advance(status, {"started": at, "finished": at, "ok": error is None, "steps": [step]})
+
+    def test_changed_error_alerts_again_and_a_stable_one_only_reminds_every_six_hours(self):
+        status = {}
+        status, lines = self.feed(status, "pb: not found", "2026-12-11T06:30:00Z")
+        self.assertEqual(lines, [])
+        status, lines = self.feed(status, "pb: not found", "2026-12-11T06:31:00Z")
+        self.assertTrue(lines[0].startswith("canary RED: console_reads failed 2 runs"))
+        status, lines = self.feed(status, "this machine has no sign-in profile", "2026-12-11T06:32:00Z")
+        self.assertEqual(len(lines), 1)
+        self.assertIn("now fails differently, since 2026-12-11T06:31:00Z", lines[0])
+        self.assertIn("no sign-in profile", lines[0])
+        status, lines = self.feed(status, "this machine has no sign-in profile", "2026-12-11T12:31:59Z")
+        self.assertEqual(lines, [])
+        status, lines = self.feed(status, "this machine has no sign-in profile", "2026-12-11T12:32:00Z")
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("canary STILL RED: console_reads since 2026-12-11T06:31:00Z"))
+        status, lines = self.feed(status, "this machine has no sign-in profile", "2026-12-11T18:32:00Z")
+        self.assertEqual(len(lines), 1)  # the reminder clock restarts at each reminder
+        status, lines = self.feed(status, None, "2026-12-11T18:33:00Z")
+        self.assertEqual(lines, ["canary RECOVERED: console_reads passes again (2026-12-11T18:33:00Z)"])
+        self.assertEqual(status["alert_detail"], {})
+
+    def test_references_and_durations_do_not_count_as_a_changed_error(self):
+        ref = "support_11111111-2222-4333-8444-555555555555"
+        other = "support_aaaaaaaa-2222-4333-8444-555555555555"
+        status, _ = self.feed({}, f"GET /v1/me: timed out after 5 s ref={ref}", "2026-12-11T06:30:00Z")
+        status, _ = self.feed(status, f"GET /v1/me: timed out after 5 s ref={ref}", "2026-12-11T06:31:00Z")
+        status, lines = self.feed(status, f"GET /v1/me: timed out after 5.1 s ref={other}", "2026-12-11T06:32:00Z")
+        self.assertEqual(lines, [])
+        _, lines = self.feed(status, f"GET /v1/me: HTTP 502 ref={other}", "2026-12-11T06:33:00Z")
+        self.assertIn("now fails differently", lines[0])
+
+    def test_a_step_alerted_before_alert_detail_existed_starts_its_clock_without_a_line(self):
+        status = {"alerted": ["console_reads"], "consecutive_failures": {"console_reads": 9}}
+        status, lines = self.feed(status, "no sign-in profile", "2026-12-11T06:32:00Z")
+        self.assertEqual(lines, [])
+        self.assertEqual(status["alert_detail"]["console_reads"]["since"], "2026-12-11T06:32:00Z")
+
+
 class Health(unittest.TestCase):
     def test_payload_keeps_open_failures_and_trims_history_and_errors(self):
         status = {"red": True, "red_since": "t0", "consecutive_failures": {"x": 2}, "alerted": ["x"],

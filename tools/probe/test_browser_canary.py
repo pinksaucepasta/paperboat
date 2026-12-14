@@ -183,6 +183,21 @@ class ConsoleStatus(unittest.TestCase):
             steps = bc.link_status(bc.Config(ENV), TUNNEL, PREVIEW, {})
         self.assertEqual([s["ok"] for s in steps], [False, False])
 
+    def test_a_failed_read_names_its_path_and_support_reference(self):
+        ref, header = "support_11111111-2222-4333-8444-555555555555", "support_aaaaaaaa-2222-4333-8444-555555555555"
+        out, _ = self.api_with([{"/v1/a": {"status": 500, "body": {"error": {"code": "internal_error", "support_reference": ref}}},
+                                 "/v1/b": {"status": 500, "reference": header}}])
+        with self.assertRaises(RuntimeError) as body_ref:
+            bc.items(out["/v1/a"], "/v1/a?limit=100")
+        self.assertIn(f"GET /v1/a: the console API answered 500 ref={ref}", str(body_ref.exception))
+        with self.assertRaises(RuntimeError) as header_ref:  # an HTML or empty 500: only the header traces it
+            bc.items(out["/v1/b"], "/v1/b")
+        self.assertIn(f"GET /v1/b: the console API answered 500 ref={header}", str(header_ref.exception))
+        with patch.object(bc, "api", lambda cfg, paths: {p: out["/v1/b"] for p in paths}):
+            steps = bc.link_status(bc.Config(ENV), TUNNEL, PREVIEW, {})
+        self.assertIn(f"GET /v1/tunnels: the console API answered 500 ref={header}", steps[0]["error"])
+        self.assertIn(f"GET /v1/previews/{PREVIEW['id']}: the console API answered for the fresh preview: 500 ref={header}", steps[1]["error"])
+
     def api_with(self, answers):
         """Each browser job takes the next answer {path: line}; returns (api result, the paths of each job)."""
         jobs = []
@@ -213,7 +228,7 @@ class ConsoleStatus(unittest.TestCase):
         self.assertEqual([out[p][0] for p in ("/v1/a", "/v1/b")], [0, 0])
         self.assertIn("did not answer", out["/v1/b"][1])
         with self.assertRaises(RuntimeError):
-            bc.items(out["/v1/a"])
+            bc.items(out["/v1/a"], "/v1/a")
 
     def test_an_http_answer_is_never_retried(self):
         out, jobs = self.api_with([{"/v1/a": {"status": 503, "body": {"error": "x"}}, "/v1/b": {"status": 500, "body": {}}}])
