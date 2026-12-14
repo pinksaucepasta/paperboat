@@ -127,7 +127,11 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 	if !strings.Contains(proxy, "--cap-add NET_BIND_SERVICE") || !strings.HasSuffix(proxy, "caddy:2") {
 		t.Errorf("proxy args: %s", proxy)
 	}
-	if file := caddyfile(c); !strings.Contains(file, "api.pb.example.test {") || !strings.Contains(file, "email ops@example.test") || !strings.Contains(file, "reverse_proxy "+serverHTTPAddress) {
+	if !strings.Contains(server, "src="+ReleasesRoot+",dst=/srv/paperboat-releases,readonly") || !strings.Contains(proxy, "src="+ReleasesRoot+",dst=/srv/paperboat-releases,readonly") {
+		t.Errorf("the release origin is not mounted read-only: %s %s", server, proxy)
+	}
+	if file := caddyfile(c); !strings.Contains(file, "api.pb.example.test {") || !strings.Contains(file, "get.pb.example.test {") || !strings.Contains(file, "root * /srv/paperboat-releases/current") ||
+		!strings.Contains(file, "email ops@example.test") || strings.Count(file, "reverse_proxy "+serverHTTPAddress) != 2 {
 		t.Errorf("Caddyfile:\n%s", file)
 	}
 }
@@ -154,7 +158,12 @@ exit 0
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	previous := journalSocket
 	journalSocket = filepath.Join(bin, "no-journal")
-	t.Cleanup(func() { journalSocket = previous })
+	releases := ReleasesRoot
+	ReleasesRoot = t.TempDir()
+	if err := os.Mkdir(filepath.Join(ReleasesRoot, "current"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { journalSocket, ReleasesRoot = previous, releases })
 	return log
 }
 

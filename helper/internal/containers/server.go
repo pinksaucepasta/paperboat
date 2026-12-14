@@ -62,8 +62,20 @@ func serverDataDir(dir string) string { return filepath.Join(dir, "server", "dat
 
 func caddyfilePath(dir string) string { return filepath.Join(dir, "server", "Caddyfile") }
 
-// APIHost is the public name of the server's API and console origin under the base domain.
+// APIHost is the public name of the server's API under the base domain (the server derives the same name).
 func (c ServerConfig) APIHost() string { return "api." + c.Domain }
+
+// DownloadHost serves the installer and release metadata (the server's derived release base URL).
+func (c ServerConfig) DownloadHost() string { return "get." + c.Domain }
+
+// ReleasesRoot is the host directory the release workflow publishes the signed TUF origin into
+// (.github/workflows/release.yml, as releases/current, swapped atomically). The server and the proxy mount the parent,
+// so a swap is seen without a restart (deploy/compose.yaml's rule). A variable so tests use their own directory.
+var ReleasesRoot = "/opt/paperboat/releases"
+
+// releasesInContainer is where both containers see ReleasesRoot; the server's production release directory is its
+// current/ (server/internal/config/domain.go).
+const releasesInContainer = "/srv/paperboat-releases"
 
 var (
 	domainLabel    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -257,21 +269,33 @@ func fileExists(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// caddyfile is the proxy's whole configuration: automatic HTTPS for the API host (HTTP-01/TLS-ALPN, so the name must
-// resolve to this host), forwarding to the server on loopback. The stream and keep-alive rules are production's
-// (deploy/Caddyfile): long edge streams outlive a reload, and Caddy drops an idle upstream connection before the
-// server's 60 s idle timeout does.
+// caddyfile is the proxy's whole configuration: automatic HTTPS (HTTP-01/TLS-ALPN, so both names must resolve to this
+// host) for the API, forwarded to the server on loopback, and for the download host, whose signed release targets
+// come straight from the published origin. The rules are production's (deploy/Caddyfile): long edge streams outlive
+// a reload, and Caddy drops an idle upstream connection before the server's 60 s idle timeout does.
 func caddyfile(c ServerConfig) string {
-	return fmt.Sprintf(`{
-	email %s
-}
-%s {
-	reverse_proxy %s {
+	upstream := fmt.Sprintf(`reverse_proxy %s {
 		stream_close_delay 10m
 		transport http {
 			keepalive 50s
 		}
+	}`, serverHTTPAddress)
+	return fmt.Sprintf(`{
+	email %s
+}
+%s {
+	%s
+}
+%s {
+	@targets path /tuf/targets/*
+	handle @targets {
+		root * %s/current
+		header Cache-Control "no-cache"
+		file_server
+	}
+	handle {
+		%s
 	}
 }
-`, c.Email, c.APIHost(), serverHTTPAddress)
+`, c.Email, c.APIHost(), upstream, c.DownloadHost(), releasesInContainer, strings.ReplaceAll(upstream, "\n", "\n\t"))
 }

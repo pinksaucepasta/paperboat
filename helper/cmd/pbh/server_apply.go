@@ -96,6 +96,10 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	if err := containers.SaveServerConfig(in.dir, *c); err != nil {
 		return err
 	}
+	// The release workflow publishes into it; until a release does, the server serves no release metadata.
+	if err := os.MkdirAll(filepath.Join(containers.ReleasesRoot, "current"), 0o755); err != nil {
+		return err
+	}
 	fmt.Fprintln(out, "Starting the Paperboat server (migrations, server, HTTPS proxy).")
 	if err := installService(ctx); err != nil {
 		return err
@@ -139,8 +143,10 @@ func checkServerHost(c containers.ServerConfig) error {
 	}
 	lookup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if addresses, err := net.DefaultResolver.LookupHost(lookup, c.APIHost()); err != nil || len(addresses) == 0 {
-		return commandError(fmt.Sprintf("%s does not resolve: create an A (and AAAA) record for it pointing at this host's public address, then rerun", c.APIHost()))
+	for _, host := range []string{c.APIHost(), c.DownloadHost()} {
+		if addresses, err := net.DefaultResolver.LookupHost(lookup, host); err != nil || len(addresses) == 0 {
+			return commandError(fmt.Sprintf("%s does not resolve: create an A (and AAAA) record for it pointing at this host's public address, then rerun", host))
+		}
 	}
 	return nil
 }

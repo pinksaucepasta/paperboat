@@ -110,10 +110,14 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 	return superviseServer(ctx, owner, c)
 }
 
-// prepareServerFiles writes what the containers read and pbh derives: the Caddyfile and the server's directory.
+// prepareServerFiles writes what the containers read and pbh derives: the Caddyfile and the server's directory. The
+// release origin is created by install (the service may not write outside the state directory).
 func prepareServerFiles(dir string, c ServerConfig) error {
 	if err := os.MkdirAll(serverDataDir(dir), 0o700); err != nil {
 		return err
+	}
+	if info, err := os.Stat(filepath.Join(ReleasesRoot, "current")); err != nil || !info.IsDir() {
+		return errors.New("the release origin " + ReleasesRoot + "/current is missing; rerun pbh install")
 	}
 	return os.WriteFile(caddyfilePath(dir), []byte(caddyfile(c)), 0o644)
 }
@@ -304,6 +308,7 @@ func serverArgs(dir string, c ServerConfig, owner string, journald, migrate bool
 	if dsn := filepath.Join(dir, SentryDSNFile); fileExists(dsn) {
 		args = append(args, "--mount", bindMount(dsn, true))
 	}
+	args = append(args, "--mount", mountBind(ReleasesRoot, releasesInContainer, true))
 	for _, e := range serverEnvironment(dir, c) {
 		args = append(args, "--env", e)
 	}
@@ -324,7 +329,8 @@ func proxyArgs(dir string, c ServerConfig, owner string, journald bool) []string
 		"--network", "host", "--cap-drop", "ALL", "--cap-add", "NET_BIND_SERVICE", "--security-opt", "no-new-privileges",
 		"--read-only", "--tmpfs", "/config:rw,nosuid,nodev,size=16m", "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m",
 		"--mount", "type=volume,src=" + proxyVolume(owner) + ",dst=/data",
-		"--mount", mountBind(caddyfilePath(dir), "/etc/caddy/Caddyfile", true)}
+		"--mount", mountBind(caddyfilePath(dir), "/etc/caddy/Caddyfile", true),
+		"--mount", mountBind(ReleasesRoot, releasesInContainer, true)}
 	args = append(args, ContainerLogging(journald, "proxy").dockerArgs()...)
 	return append(args, c.Images.Proxy)
 }
