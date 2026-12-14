@@ -269,3 +269,14 @@ func TestExitDoesNotHandOverReportsHeldBeforeTelemetryWentOff(t *testing.T) {
 		t.Fatalf("%d envelopes were posted while off", len(got))
 	}
 }
+
+// A reporter's sampler reads its interval when the reporter is built: a later change of samplerInterval (the next
+// test, as TestSamplerTickPicksUpAChangedChoice does while an earlier test's reporter still runs) races with nothing.
+func TestSamplerIntervalIsReadWhenTheReporterIsBuilt(t *testing.T) {
+	reporter := newReporter("https://public@example.invalid/1", "paperboat-test", &recordingTransport{})
+	defer reporter.Flush(context.Background())
+	old := samplerInterval
+	samplerInterval = time.Hour
+	time.Sleep(10 * time.Millisecond) // the sampler goroutine has started
+	samplerInterval = old
+}

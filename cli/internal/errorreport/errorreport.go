@@ -179,7 +179,7 @@ func newSignalReporter(dsn, release string, transport sentry.Transport, logs, me
 	// Always run: its tick also re-reads the telemetry choice, which the daemon's other service processes hear only there.
 	r.samplerStop = make(chan struct{})
 	r.samplerDone = make(chan struct{})
-	go r.runMetrics()
+	go r.runMetrics(samplerInterval) // read here, not in the goroutine: a reporter's interval is fixed when it is built
 	return r
 }
 
