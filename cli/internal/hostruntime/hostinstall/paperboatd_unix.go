@@ -188,9 +188,6 @@ type unixHost struct {
 	drain    func(ctx context.Context, from, to, digest string) (abort func(), err error)
 	signal   func(pid int, sig syscall.Signal) error
 	stopWait time.Duration
-	// launchdGoneWait bounds startUnit's wait for launchd to remove the job bootout stopped (waitLaunchdJobGone);
-	// a variable for tests.
-	launchdGoneWait time.Duration
 	// startReload starts the detached step that reloads the unit (startDetachedReload); a variable for tests.
 	startReload func() error
 }
