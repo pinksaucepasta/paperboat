@@ -180,6 +180,8 @@ type Status struct {
 	Update      string `json:"update,omitempty"` // last update outcome sentence
 	// HostFailure is why the host child last failed to start or ended by itself, until one is ready again.
 	HostFailure string `json:"host_failure,omitempty"`
+	// ControlURL is the server the installation uses (install.json, which only root can read).
+	ControlURL string `json:"control_url,omitempty"`
 }
 
 // Supervisor is what paperboatd (W2 Unix, W3 Windows) gives the admin server. Every method is called only after

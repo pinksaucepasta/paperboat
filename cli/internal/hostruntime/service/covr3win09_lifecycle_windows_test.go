@@ -227,7 +227,7 @@ func TestCovR3Win09ExitCodeBeforeAfterDoneAndOnWaitError(t *testing.T) {
 	if got := open.ExitCode(); got != 7 {
 		t.Fatalf("ExitCode after Done = %d, want 7", got)
 	}
-	failed := &UserChild{done: make(chan struct{}), code: 7, waitErr: covR3win09ErrBoom}
+	failed := &UserChild{done: make(chan struct{}), code: 7, waitErr: errCovR3win09Boom}
 	close(failed.done)
 	if got := failed.ExitCode(); got != -1 {
 		t.Fatalf("ExitCode with waitErr = %d, want -1", got)
@@ -252,14 +252,14 @@ func TestCovR3Win09OutputWithoutCaptureAndAfterEnd(t *testing.T) {
 	}
 	child.mu.Lock()
 	child.output = []byte("captured")
-	child.outputErr = covR3win09ErrBoom
+	child.outputErr = errCovR3win09Boom
 	child.mu.Unlock()
 	close(child.done)
 	close(child.outputEnd)
 	select {
 	case got := <-results:
-		if string(got.data) != "captured" || !errors.Is(got.err, covR3win09ErrBoom) {
-			t.Fatalf("Output = %q, %v; want %q and covR3win09ErrBoom", got.data, got.err, "captured")
+		if string(got.data) != "captured" || !errors.Is(got.err, errCovR3win09Boom) {
+			t.Fatalf("Output = %q, %v; want %q and errCovR3win09Boom", got.data, got.err, "captured")
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Output did not return after Done and outputEnd closed")

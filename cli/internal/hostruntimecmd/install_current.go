@@ -2,8 +2,11 @@ package hostruntimecmd
 
 import (
 	"context"
+	"encoding/json"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 )
 
@@ -18,12 +21,28 @@ func WithCurrentCheck(ctx context.Context, check func(context.Context, installso
 }
 
 // alreadyCurrent: no other server is selected and the caller's check finds source active and healthy.
-func alreadyCurrent(ctx context.Context, source installsource.Source, selected, installed string) bool {
+func alreadyCurrent(ctx context.Context, source installsource.Source, selected string) bool {
 	check, _ := ctx.Value(currentCheckKey{}).(func(context.Context, installsource.Source) bool)
-	if check == nil || !sameServer(selected, installed) {
+	if check == nil || (selected != "" && !sameServer(selected, serviceServer(ctx))) {
 		return false
 	}
 	return check(ctx, source)
+}
+
+// adminCall is adminapi.Call; tests replace it.
+var adminCall = adminapi.Call
+
+// serviceServer is the server the running installation uses, from paperboatd's status: any account may read it,
+// while install.json is root's ("" when the service does not answer).
+func serviceServer(ctx context.Context) string {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	response, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpStatus})
+	var status adminapi.Status
+	if err != nil || !response.OK || json.Unmarshal(response.Result, &status) != nil {
+		return ""
+	}
+	return status.ControlURL
 }
 
 // sameServer: no server was selected, or it is the one the installation already uses.

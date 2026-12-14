@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -190,8 +191,18 @@ func TestPrivateTCPProxyOnIPv6LoopbackServesItsOwnerAndRefusesAnotherUser(t *tes
 // Another user's process on the loopback port is the gate working (counted, logged: ObserveFailure); a Windows gate
 // that cannot read its own SID would call every peer "another user", which is ours to fix and is its own code.
 func TestPeerGateReportsOwnIdentityLoss(t *testing.T) {
+	// The observer is process-wide: another test's goroutine may still report (private_access_copy_failed seen), so
+	// only the peer gate's own codes are recorded, under a lock.
+	var mu sync.Mutex
 	var codes []string
-	defer errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { codes = append(codes, f.Code) })()
+	defer errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) {
+		if !strings.HasPrefix(f.Code, "private_access_peer_") {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		codes = append(codes, f.Code)
+	})()
 	peer, _ := net.Pipe()
 	defer peer.Close()
 	other := &peerGate{ownerSID: func(net.Conn) (string, error) { return "S-1-5-21-2", nil }, sid: "S-1-5-21-1"}
@@ -202,6 +213,8 @@ func TestPeerGateReportsOwnIdentityLoss(t *testing.T) {
 	if blind.allow(peer) || blind.refusals()[refusalLookupFailed] != 1 || blind.refusals()[refusalOtherUser] != 0 {
 		t.Fatalf("a gate without its own identity was not refused as a lookup failure: %v", blind.refusals())
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	if len(codes) != 2 || codes[0] != "private_access_peer_other_user" || codes[1] != "private_access_peer_lookup_failed" {
 		t.Fatalf("fault codes = %v", codes)
 	}

@@ -24,10 +24,10 @@ import (
 )
 
 var (
-	covR2WorkerErrBind     = errors.New("cov bind owner gate failure")
-	covR2WorkerErrStart    = errors.New("cov start feature failure")
-	covR2WorkerErrShutdown = errors.New("cov shutdown feature failure")
-	covR2WorkerErrFactory  = errors.New("cov production feature host failure")
+	errCovR2WorkerBind     = errors.New("cov bind owner gate failure")
+	errCovR2WorkerStart    = errors.New("cov start feature failure")
+	errCovR2WorkerShutdown = errors.New("cov shutdown feature failure")
+	errCovR2WorkerFactory  = errors.New("cov production feature host failure")
 )
 
 type covR2WorkerFakeHost struct {
@@ -214,7 +214,7 @@ func TestCovR2WorkerNewWorkerFeatureRefusesMissingBridge(t *testing.T) {
 
 func TestCovR2WorkerNewWorkerFeatureBindFailureRollsBack(t *testing.T) {
 	bridge := covR2WorkerStartBridge(t)
-	host := &covR2WorkerFakeHost{bindErr: covR2WorkerErrBind, shutdownErr: covR2WorkerErrShutdown, state: hostruntime.Running}
+	host := &covR2WorkerFakeHost{bindErr: errCovR2WorkerBind, shutdownErr: errCovR2WorkerShutdown, state: hostruntime.Running}
 	capture := covR2WorkerInstallFeatureHostFactory(t, host, nil)
 	token := bytes.Repeat([]byte{0x43}, 32)
 	ctx, cancel := covR2WorkerFeatureContext(t)
@@ -223,10 +223,10 @@ func TestCovR2WorkerNewWorkerFeatureBindFailureRollsBack(t *testing.T) {
 	if feature != nil {
 		t.Fatalf("feature = %v, want nil", feature)
 	}
-	if !errors.Is(err, covR2WorkerErrBind) {
+	if !errors.Is(err, errCovR2WorkerBind) {
 		t.Fatalf("err = %v, want the bind failure", err)
 	}
-	if !errors.Is(err, covR2WorkerErrShutdown) {
+	if !errors.Is(err, errCovR2WorkerShutdown) {
 		t.Fatalf("err = %v, want the rollback shutdown failure joined in", err)
 	}
 	covR2WorkerAssertHostOrder(t, host, "bind", "shutdown")
@@ -244,7 +244,7 @@ func TestCovR2WorkerNewWorkerFeatureBindFailureRollsBack(t *testing.T) {
 
 func TestCovR2WorkerNewWorkerFeatureStartFailureRollsBack(t *testing.T) {
 	bridge := covR2WorkerStartBridge(t)
-	host := &covR2WorkerFakeHost{startErr: covR2WorkerErrStart, shutdownErr: covR2WorkerErrShutdown, state: hostruntime.Running}
+	host := &covR2WorkerFakeHost{startErr: errCovR2WorkerStart, shutdownErr: errCovR2WorkerShutdown, state: hostruntime.Running}
 	covR2WorkerInstallFeatureHostFactory(t, host, nil)
 	ctx, cancel := covR2WorkerFeatureContext(t)
 	defer cancel()
@@ -252,10 +252,10 @@ func TestCovR2WorkerNewWorkerFeatureStartFailureRollsBack(t *testing.T) {
 	if feature != nil {
 		t.Fatalf("feature = %v, want nil", feature)
 	}
-	if !errors.Is(err, covR2WorkerErrStart) {
+	if !errors.Is(err, errCovR2WorkerStart) {
 		t.Fatalf("err = %v, want the start failure", err)
 	}
-	if !errors.Is(err, covR2WorkerErrShutdown) {
+	if !errors.Is(err, errCovR2WorkerShutdown) {
 		t.Fatalf("err = %v, want the rollback shutdown failure joined in", err)
 	}
 	covR2WorkerAssertHostOrder(t, host, "bind", "start", "shutdown")
@@ -264,7 +264,7 @@ func TestCovR2WorkerNewWorkerFeatureStartFailureRollsBack(t *testing.T) {
 
 func TestCovR2WorkerNewWorkerFeatureNotRunningRollsBack(t *testing.T) {
 	bridge := covR2WorkerStartBridge(t)
-	host := &covR2WorkerFakeHost{shutdownErr: covR2WorkerErrShutdown, state: hostruntime.New}
+	host := &covR2WorkerFakeHost{shutdownErr: errCovR2WorkerShutdown, state: hostruntime.New}
 	covR2WorkerInstallFeatureHostFactory(t, host, nil)
 	ctx, cancel := covR2WorkerFeatureContext(t)
 	defer cancel()
@@ -275,7 +275,7 @@ func TestCovR2WorkerNewWorkerFeatureNotRunningRollsBack(t *testing.T) {
 	if !errors.Is(err, hostruntime.ErrHostInvalid) {
 		t.Fatalf("err = %v, want hostruntime.ErrHostInvalid", err)
 	}
-	if !errors.Is(err, covR2WorkerErrShutdown) {
+	if !errors.Is(err, errCovR2WorkerShutdown) {
 		t.Fatalf("err = %v, want the rollback shutdown failure joined in", err)
 	}
 	if err.Error() != "runtime feature did not become ready" {
@@ -288,14 +288,14 @@ func TestCovR2WorkerNewWorkerFeatureNotRunningRollsBack(t *testing.T) {
 func TestCovR2WorkerNewWorkerFeatureHostFactoryFailureClosesBridge(t *testing.T) {
 	bridge := covR2WorkerStartBridge(t)
 	host := &covR2WorkerFakeHost{state: hostruntime.Running}
-	capture := covR2WorkerInstallFeatureHostFactory(t, host, covR2WorkerErrFactory)
+	capture := covR2WorkerInstallFeatureHostFactory(t, host, errCovR2WorkerFactory)
 	ctx, cancel := covR2WorkerFeatureContext(t)
 	defer cancel()
 	feature, err := newWorkerFeature(ctx, bridge.socket, bytes.Repeat([]byte{0x43}, 32), "worker-one", 1, "test-version")
 	if feature != nil {
 		t.Fatalf("feature = %v, want nil", feature)
 	}
-	if !errors.Is(err, covR2WorkerErrFactory) {
+	if !errors.Is(err, errCovR2WorkerFactory) {
 		t.Fatalf("err = %v, want the production host factory failure", err)
 	}
 	if capture.calls != 1 {

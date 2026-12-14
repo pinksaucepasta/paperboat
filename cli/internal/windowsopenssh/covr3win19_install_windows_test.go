@@ -15,6 +15,7 @@ func TestCovR3Win19InstallServiceRefusesInvalidConfigBeforeOpeningSCM(t *testing
 	absSSHD := filepath.Join(dir, "sshd.exe")
 	absConfig := filepath.Join(dir, "sshd_config")
 
+	//lint:ignore SA1012 This test verifies that a nil context is refused.
 	if err := InstallService(nil, ServiceName, absExe, absSSHD, absConfig, covR3win19InstalledSID); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("nil ctx: err = %v, want ErrInvalidConfig", err)
 	}

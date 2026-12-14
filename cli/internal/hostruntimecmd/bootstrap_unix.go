@@ -318,10 +318,7 @@ func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 }
 
 // Seams: tests never install or call a real service.
-var (
-	adminCall        = adminapi.Call
-	pairingInstalled = statedir.Installed
-)
+var pairingInstalled = statedir.Installed
 
 // bootstrapUpdaterReady verifies that the newly installed managed updater is
 // actually serving its authenticated control socket before enrollment is

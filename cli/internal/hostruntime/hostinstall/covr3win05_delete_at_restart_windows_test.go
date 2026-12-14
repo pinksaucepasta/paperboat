@@ -12,8 +12,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// covR3win05ErrRegisterAtRestart is the registration failure the sentinel test returns.
-var covR3win05ErrRegisterAtRestart = errors.New("covR3win05: registering the aside file for deletion at restart")
+// errCovR3win05RegisterAtRestart is the registration failure the sentinel test returns.
+var errCovR3win05RegisterAtRestart = errors.New("covR3win05: registering the aside file for deletion at restart")
 
 // A running pb.exe cannot be deleted, but Windows renames it: deleteAtRestart must move it aside so the name is
 // free for a reinstall at once, and register exactly that aside path for deletion at the next restart.
@@ -67,11 +67,11 @@ func TestCovR3Win05DeleteAtRestartPropagatesRegisterError(t *testing.T) {
 	var registered []string
 	deleteWindowsFileAtRestart = func(p *uint16) error {
 		registered = append(registered, windows.UTF16PtrToString(p))
-		return covR3win05ErrRegisterAtRestart
+		return errCovR3win05RegisterAtRestart
 	}
 
 	err := deleteAtRestart(path)
-	if !errors.Is(err, covR3win05ErrRegisterAtRestart) {
+	if !errors.Is(err, errCovR3win05RegisterAtRestart) {
 		t.Fatalf("err = %v, want the registration error propagated", err)
 	}
 	if len(registered) != 1 {

@@ -74,6 +74,7 @@ func TestCovR3Mac04PurgeDarwinRefusesUnsafeStateDir(t *testing.T) {
 		covR3mac04SocketDir, covR3mac04Planted := covR3mac04PlantPurgeSocket(t, covR3mac04Root)
 		covR3mac04StateDir := filepath.Join(covR3mac04Root, "missing-state")
 		covR3mac04Recorder := &covR3mac04PurgeRecorder{}
+		//lint:ignore SA1012 This test verifies that a nil context is refused.
 		covR3mac04Err := covR3mac04Recorder.covR3mac04Purge(nil, covR3mac04StateDir, covR3mac04SocketDir)
 		if covR3mac04Err == nil || covR3mac04Err.Error() != "machine guard purge context is missing" {
 			t.Fatalf("nil context error = %v, want missing-context refusal", covR3mac04Err)

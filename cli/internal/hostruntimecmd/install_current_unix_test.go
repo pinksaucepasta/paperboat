@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
@@ -120,5 +121,30 @@ func TestPrivilegedFailedStepPrefersTheCauseLine(t *testing.T) {
 		if got := privilegedFailedStep(stderr); got != want {
 			t.Fatalf("privilegedFailedStep(%q) = %q, want %q", stderr, got, want)
 		}
+	}
+}
+
+// update-matrix P1 second_upgrade_noop (stack-1, 2026-12-14): `pb install --server S` run again by the login user
+// reinstalled, because the installed server came from root's install.json, which that user cannot read. It comes
+// from paperboatd's status now.
+func TestAlreadyCurrentWithAnInstallRecordTheCallerCannotRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	base := shorttemp.Dir(t)
+	t.Cleanup(statedir.SetBaseForTest(base, filepath.Join(base, "run")))
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statedir.InstallFile(), []byte(`{"control_url":"https://self.example.test"}`), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(statedir.InstallFile()); err == nil {
+		t.Fatal("fixture: the install record is readable")
+	}
+	serviceAnswers(t, "https://self.example.test", nil)
+	ctx := WithCurrentCheck(context.Background(), func(context.Context, installsource.Source) bool { return true })
+	if !alreadyCurrent(ctx, installsource.Source{}, "https://self.example.test") {
+		t.Fatal("the running build with the installation's server is not current for a caller that cannot read install.json")
 	}
 }

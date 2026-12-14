@@ -335,7 +335,7 @@ func (d *paperboatd) LoginUser() string { return d.current().LoginUser }
 func (d *paperboatd) Status(ctx context.Context) adminapi.Status {
 	d.mu.Lock()
 	running := d.host != nil
-	loginUser := d.record.LoginUser
+	loginUser, controlURL := d.record.LoginUser, d.record.ControlURL
 	hostFailure := d.hostFailure
 	d.mu.Unlock()
 	_, bindingErr := os.Lstat(statedir.RecipeBindingFile())
@@ -344,7 +344,7 @@ func (d *paperboatd) Status(ctx context.Context) adminapi.Status {
 	return adminapi.Status{
 		Version: buildinfo.Version, LoginUser: loginUser, Online: !offline(), HostRunning: running,
 		HostReady: d.hostReady(ctx), Root: d.platform.Root(), RecipeBound: bindingErr == nil,
-		Sessions: identityErr == nil && identity.Sessions, HostFailure: hostFailure,
+		Sessions: identityErr == nil && identity.Sessions, HostFailure: hostFailure, ControlURL: controlURL,
 	}
 }
 

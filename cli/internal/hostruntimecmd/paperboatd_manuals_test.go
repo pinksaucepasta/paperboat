@@ -1,7 +1,6 @@
 package hostruntimecmd
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -20,9 +19,9 @@ import (
 func TestPaperboatdRefreshesManualsAtRootStartOnly(t *testing.T) {
 	for _, root := range []bool{true, false} {
 		platform := &fakePlatform{root: root}
-		var stderr bytes.Buffer
+		stderr := &syncWriter{} // the product's goroutines write it too
 		d := testPaperboatd(t, platform)
-		d.stderr = &stderr
+		d.stderr = stderr
 		d.failClosed = func(context.Context) error { return nil }
 		d.notifyReady = func() error { return nil }
 		d.runGuard = func(ctx context.Context, _ machineguard.Config) error { <-ctx.Done(); return nil }
@@ -35,7 +34,7 @@ func TestPaperboatdRefreshesManualsAtRootStartOnly(t *testing.T) {
 			go func() {
 				defer background.Done()
 				if err := fn(ctx); err != nil {
-					fmt.Fprintln(&stderr, "stopped:", err)
+					fmt.Fprintln(stderr, "stopped:", err)
 				}
 			}()
 		}

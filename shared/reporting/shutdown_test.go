@@ -3,6 +3,7 @@ package reporting
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -309,7 +310,8 @@ func TestExportRefusalKeepsStatusAndReason(t *testing.T) {
 	defer server.Close()
 	r := productionFixture(t, server.URL, productionHTTPTransport(), false, false, false)
 	send := func() {
-		r.CaptureFailure(context.Background(), "service_run", syscall.ECONNREFUSED)
+		// A defect of ours: the expected-cause gate keeps it, so it reaches the tracker (a refused connection would not).
+		r.CaptureFailure(context.Background(), "service_run", errors.New("frame decode"))
 		r.CloseContext(context.Background())
 	}
 	send()

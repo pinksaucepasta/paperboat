@@ -28,7 +28,11 @@ import (
 func TestTask39CustomNativeInstalledLifecycle(t *testing.T) {
 	h, _ := testHost(t, runtime.GOOS)
 	h.readExecutable = readSuppliedExecutable
-	account := LoginUser{Name: "alice", UID: os.Getuid(), GID: os.Getgid(), Home: "/home/alice"}
+	uid, gid := os.Getuid(), os.Getgid()
+	if uid == 0 {
+		uid, gid = 1000, 1000 // the record never gives the login user root's id: the next install refuses such a record
+	}
+	account := LoginUser{Name: "alice", UID: uid, GID: gid, Home: "/home/alice"}
 
 	// A custom installation: the bytes and the approved source the caller verified for them.
 	goodPath, goodBytes, goodSource := suppliedCopy(t)

@@ -56,6 +56,7 @@ func TestCovR2SetupProductionPreviewCarrierRefusesUnconfiguredMachine(t *testing
 		root := t.TempDir()
 		t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
 		covR2SetupSeedPreviewRegistration(t, root, machineID, "https://api.example.test")
+		//lint:ignore SA1012 This test verifies that a nil context is refused.
 		carrier, err := newProductionPreviewCarrier(nil, target, machineID, "owner_session_01")
 		covR2SetupAssertPreviewNotConfigured(t, carrier, err)
 	})

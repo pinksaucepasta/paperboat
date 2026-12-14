@@ -85,6 +85,7 @@ func TestCovR3Win18LaunchDetachedRefusesNilContextAndInvalidExecutable(t *testin
 	shellExecuteExForRun = recorder.launch
 	isCurrentProcessElevatedForRun = func() bool { return false }
 
+	//lint:ignore SA1012 This test verifies that a nil context is refused.
 	if err := LaunchDetached(nil, source, []string{"x"}); !errors.Is(err, ErrElevationProtocol) {
 		t.Fatalf("nil context error = %v, want ErrElevationProtocol", err)
 	}
@@ -259,7 +260,7 @@ func TestCovR3Win18ResultContextErrorBareAndAnnotated(t *testing.T) {
 	}
 }
 
-var covR3win18WaitErr = errors.New("covr3win18 wait failed")
+var errCovR3win18Wait = errors.New("covr3win18 wait failed")
 
 type covR3win18StopRecorder struct {
 	terminateCalls  int
@@ -321,8 +322,8 @@ func TestCovR3Win18StopProcessAndWait(t *testing.T) {
 	}
 
 	recorder.terminateCalls, recorder.waitCalls = 0, 0
-	recorder.waitErr = covR3win18WaitErr
-	if err := stopProcessAndWait(fakeHandle); !errors.Is(err, covR3win18WaitErr) {
+	recorder.waitErr = errCovR3win18Wait
+	if err := stopProcessAndWait(fakeHandle); !errors.Is(err, errCovR3win18Wait) {
 		t.Fatalf("failed wait error = %v, want the wait error propagated", err)
 	}
 	if recorder.terminateCalls != 1 || recorder.waitCalls != 1 {

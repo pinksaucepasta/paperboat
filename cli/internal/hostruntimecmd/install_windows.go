@@ -39,7 +39,7 @@ func installWindows(ctx context.Context, executable string, source installsource
 	if err := source.Verify(executable); err != nil {
 		return "", err
 	}
-	if alreadyCurrent(ctx, source, controlURL, recordedServer()) {
+	if alreadyCurrent(ctx, source, controlURL) {
 		return hostinstall.WindowsBinaryPath(), nil // the same build runs and is healthy: nothing changes, nothing restarts
 	}
 	if !windowsProcessElevated() {

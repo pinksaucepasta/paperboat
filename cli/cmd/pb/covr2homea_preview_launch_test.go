@@ -17,9 +17,9 @@ import (
 )
 
 var (
-	covR2HomeAErrValidationRejected = errors.New("covR2HomeA scripted prompt rejected the value")
-	covR2HomeAErrTunnelClient       = errors.New("covR2HomeA tunnel client must not be built")
-	covR2HomeAErrPreviewClient      = errors.New("covR2HomeA preview client must not be built")
+	errCovR2HomeAValidationRejected = errors.New("covR2HomeA scripted prompt rejected the value")
+	errCovR2HomeATunnelClient       = errors.New("covR2HomeA tunnel client must not be built")
+	errCovR2HomeAPreviewClient      = errors.New("covR2HomeA preview client must not be built")
 )
 
 const (
@@ -78,7 +78,7 @@ func (c *covR2HomeAChooser) choose(_ *cobra.Command, title string, items []selec
 
 // covR2HomeATexter answers text prompts by title and, like prompt.Text, runs
 // the prompt's Validate on the value before returning it: a rejected value
-// comes back as covR2HomeAErrValidationRejected instead of the value.
+// comes back as errCovR2HomeAValidationRejected instead of the value.
 type covR2HomeATexter struct {
 	t              *testing.T
 	values         map[string]string
@@ -99,7 +99,7 @@ func (x *covR2HomeATexter) text(opts prompt.TextOptions) (string, error) {
 				x.validationErrs = map[string]error{}
 			}
 			x.validationErrs[opts.Title] = err
-			return "", fmt.Errorf("%w: %v", covR2HomeAErrValidationRejected, err)
+			return "", fmt.Errorf("%w: %v", errCovR2HomeAValidationRejected, err)
 		}
 	}
 	return value, nil
@@ -416,7 +416,7 @@ func TestCovR2HomeAPreviewLaunchRejectsInvalidPromptValues(t *testing.T) {
 			f.texter.values = test.texts
 			f.chooser.steps = test.steps
 			err := actionHomePreviewLaunch(f.command())
-			if !errors.Is(err, covR2HomeAErrValidationRejected) {
+			if !errors.Is(err, errCovR2HomeAValidationRejected) {
 				t.Fatalf("err = %v, want the scripted validation rejection", err)
 			}
 			verr, ok := f.texter.validationErrs[test.wantValidateTitle]
@@ -450,7 +450,7 @@ func TestCovR2HomeAPreviewsDispatchesToPreviewListAndLoopsOnCancel(t *testing.T)
 	tunnelBuilt := 0
 	f.tunnelClient = func(*cobra.Command) (*api.Client, error) {
 		tunnelBuilt++
-		return nil, covR2HomeAErrTunnelClient
+		return nil, errCovR2HomeATunnelClient
 	}
 	f.chooser.steps = []covR2HomeAStep{
 		{pick: "previews"},
@@ -495,11 +495,11 @@ func TestCovR2HomeAPreviewsShowsFailureOnceAndContinues(t *testing.T) {
 	tunnelBuilt, previewBuilt := 0, 0
 	f.tunnelClient = func(*cobra.Command) (*api.Client, error) {
 		tunnelBuilt++
-		return nil, covR2HomeAErrTunnelClient
+		return nil, errCovR2HomeATunnelClient
 	}
 	f.previewClient = func(*cobra.Command) (*api.Client, error) {
 		previewBuilt++
-		return nil, covR2HomeAErrPreviewClient
+		return nil, errCovR2HomeAPreviewClient
 	}
 	f.chooser.steps = []covR2HomeAStep{
 		{pick: "tunnels"},
