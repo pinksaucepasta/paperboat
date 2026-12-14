@@ -1,0 +1,204 @@
+package main
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+)
+
+// serverHarness replaces everything applyServerInstall does to the host: docker (a fake on PATH that knows the image),
+// systemd (a recorder that plays the service: `restart` reports the configured image ready, or failed when its name
+// contains "bad"), journald, the port check and the public HTTPS probe.
+type serverHarness struct {
+	dir   string
+	mu    sync.Mutex
+	calls []string
+}
+
+func newServerHarness(t *testing.T) *serverHarness {
+	t.Helper()
+	h := &serverHarness{dir: filepath.Join(t.TempDir(), "state")}
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncase \"$1 $2\" in\n\"image inspect\") echo '{\"Os\":\"linux\",\"Architecture\":\"" + runtime.GOARCH + "\"}' ;;\nesac\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	releases, unit, journal, check, probe, systemctl := containers.ReleasesRoot, serviceUnitFile, setupJournal, hostCheck, serverProbe, systemctlCommand
+	containers.ReleasesRoot, serviceUnitFile = t.TempDir(), filepath.Join(t.TempDir(), "unit.service")
+	setupJournal = func(context.Context, io.Writer) (bool, error) { return false, nil }
+	hostCheck = func(containers.ServerConfig, bool) error { return nil }
+	serverProbe = func(context.Context, string, *x509.CertPool) error { return nil }
+	systemctlCommand = h.systemctl
+	t.Cleanup(func() {
+		containers.ReleasesRoot, serviceUnitFile, setupJournal, hostCheck, serverProbe, systemctlCommand = releases, unit, journal, check, probe, systemctl
+	})
+	return h
+}
+
+func (h *serverHarness) systemctl(_ context.Context, _ string, args ...string) (string, error) {
+	h.mu.Lock()
+	h.calls = append(h.calls, strings.Join(args, " "))
+	h.mu.Unlock()
+	if len(args) > 0 && args[0] == "restart" {
+		if c, err := containers.LoadServerConfig(h.dir); err == nil {
+			state := "ready"
+			if strings.Contains(c.Images.Server, "bad") {
+				state = "failed"
+			}
+			data, _ := json.Marshal(containers.ServerStatus{State: state, ServerImage: c.Images.Server, Detail: "migration failed", At: time.Now().UTC()})
+			_ = containers.WritePrivateFile(filepath.Join(h.dir, "server", "status.json"), data)
+		}
+	}
+	return "", nil
+}
+
+func (h *serverHarness) count(prefix string) (n int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, call := range h.calls {
+		if strings.HasPrefix(call, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+func (h *serverHarness) install(ctx context.Context, image string, existing bool, previous containers.ServerConfig, secrets map[string]string) error {
+	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics",
+		Images: containers.ServerImages{Server: image, Proxy: "caddy:2"}}
+	return applyServerInstall(ctx, serverInstall{dir: h.dir, config: c, previous: previous, existing: existing, secrets: secrets}, false, io.Discard)
+}
+
+func installSecrets(workos string) map[string]string {
+	return map[string]string{containers.SecretWorkOSClientID: "client_1", containers.SecretWorkOSAPIKey: workos, containers.SecretDatabaseURL: testDatabaseURL,
+		containers.SecretDiagAccessKey: "access", containers.SecretDiagSecretKey: "secret-key"}
+}
+
+func TestServerFirstInstallThatDoesNotServeLeavesNothingAndDisablesTheService(t *testing.T) {
+	h := newServerHarness(t)
+	if err := h.install(t.Context(), "example.test/server:bad", false, containers.ServerConfig{}, installSecrets("sk_1")); err == nil {
+		t.Fatal("a server that reports failed was installed")
+	}
+	if containers.ServerInstalled(h.dir) {
+		t.Fatal("a failed first install left server.json (the next run would be an upgrade)")
+	}
+	if h.count("disable --now") != 1 {
+		t.Fatalf("the service stays enabled across a reboot: %v", h.calls)
+	}
+}
+
+func TestServerUpgradeThatDoesNotServeRestoresThePreviousRelease(t *testing.T) {
+	h := newServerHarness(t)
+	if err := h.install(t.Context(), "example.test/server:1", false, containers.ServerConfig{}, installSecrets("sk_old")); err != nil {
+		t.Fatal(err)
+	}
+	previous, err := containers.LoadServerConfig(h.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.install(t.Context(), "example.test/server:bad", true, previous, installSecrets("sk_new")); err == nil {
+		t.Fatal("a failed upgrade reported success")
+	}
+	if c, _ := containers.LoadServerConfig(h.dir); c.Images.Server != "example.test/server:1" {
+		t.Fatalf("the previous release was not put back: %+v", c)
+	}
+	if v, _ := containers.ReadServerSecret(h.dir, containers.SecretWorkOSAPIKey); v != "sk_old" {
+		t.Fatalf("the replaced secret was not restored: %q", v)
+	}
+	if h.count("restart") != 3 || h.count("disable") != 0 {
+		t.Fatalf("want install, failed upgrade, restore; never disable: %v", h.calls)
+	}
+}
+
+// After ready the post-deploy migration has run: the previous image could not read that schema, so a late HTTPS
+// failure reports the error and leaves the new release serving.
+func TestServerUpgradeThatServedIsNotRolledBackWhenHTTPSIsLate(t *testing.T) {
+	h := newServerHarness(t)
+	if err := h.install(t.Context(), "example.test/server:1", false, containers.ServerConfig{}, installSecrets("sk_1")); err != nil {
+		t.Fatal(err)
+	}
+	previous, _ := containers.LoadServerConfig(h.dir)
+	serverProbe = func(context.Context, string, *x509.CertPool) error { return io.ErrUnexpectedEOF }
+	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+	defer cancel()
+	if err := h.install(ctx, "example.test/server:2", true, previous, nil); err == nil {
+		t.Fatal("an unreachable HTTPS endpoint reported success")
+	}
+	if c, _ := containers.LoadServerConfig(h.dir); c.Images.Server != "example.test/server:2" {
+		t.Fatalf("a release that served was rolled back: %+v", c)
+	}
+	if h.count("restart") != 2 {
+		t.Fatalf("a rollback restarted the service: %v", h.calls)
+	}
+}
+
+func TestServerUninstallRemovesTheInstallationAndKeepsItWhenDataStays(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := containers.WritePrivateFile(filepath.Join(dir, "server.json"), []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if err := containers.TeardownServer(t.Context(), dir, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatal("stopping the containers removed the data")
+	}
+	if err := removeServerLocal(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("--remove-data left the state directory")
+	}
+}
+
+func TestInstallationFeedFollowsTheInstallationKind(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := installationFeed(dir); err == nil {
+		t.Fatal("an unclaimed node has a feed")
+	}
+	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
+		DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
+		t.Fatal(err)
+	}
+	previous := defaultReleaseURL
+	t.Cleanup(func() { defaultReleaseURL = previous })
+	defaultReleaseURL = ""
+	t.Setenv("PAPERBOAT_SELFHOST_RELEASE_URL", "")
+	if _, err := installationFeed(dir); err == nil {
+		t.Fatal("a server without a release feed got one")
+	}
+	defaultReleaseURL = "http://get.example.test/tuf"
+	if _, err := installationFeed(dir); err == nil {
+		t.Fatal("a plain-HTTP feed accepted")
+	}
+	defaultReleaseURL = "https://get.example.test/tuf"
+	if feed, err := installationFeed(dir); err != nil || feed.url != "https://get.example.test/tuf" {
+		t.Fatalf("feed %+v %v", feed, err)
+	}
+	t.Setenv("PAPERBOAT_SELFHOST_RELEASE_URL", "https://other.example.test/tuf")
+	if feed, _ := installationFeed(dir); feed.url != "https://other.example.test/tuf" {
+		t.Fatalf("the environment does not override: %+v", feed)
+	}
+}
+
+func TestInstallReleaseBudgetCoversTheStepsItBounds(t *testing.T) {
+	if min := 2*serverPullTimeout + serverInstallTimeout + serverHTTPSTimeout; installReleaseTimeout <= min {
+		t.Fatalf("budget %v does not cover the steps (%v)", installReleaseTimeout, min)
+	}
+}

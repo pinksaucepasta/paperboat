@@ -85,6 +85,24 @@ there), keeps it current when the node is paired again at another address, and d
 serves its enrolled identity there and the control plane pins it. Check from a
 v6-only host: `getent ahostsv6 <name>` returns a `64:ff9b::` address, `pb ping` shows a path.
 
+## Installing the server with pbh
+
+`pbh install --server` (see [helper/README.md](../helper/README.md#install-the-server) for the flags) runs the
+server and its Caddy proxy as one systemd service, `paperboat-selfhost.service`, on a host of its own. It follows the
+rollout order of `rollout-server.py`: `paperboat-server migrate --pre-deploy` must succeed before the server starts,
+the full `migrate` runs once the server answers `/healthz`, and the proxy starts last. Caddy serves `api.<domain>`
+and `get.<domain>` (signed release targets from `/opt/paperboat/releases/current`, mounted read-only) with the
+rules of `deploy/Caddyfile`. The database is external; edges and relays stay on their own hosts (`pbh install
+--both`). `--tls internal` gives a private install its own CA instead of Let's Encrypt.
+
+Moving production onto it replaces `rollout-server.py` for the server host and happens only on the owner's go:
+
+1. Put the WorkOS API key, the database URL and the S3 keys into files on the server host (owner-only).
+2. `pbh install --server` with the production domain, email, WorkOS client ID, `--database-url-file`, the
+   `--diagnostics-*` flags and, as today, the Stripe, Resend and DNS-01 files.
+3. Stop the old compose stack only after the new service reports ready on a second port or host; point `api.` and
+   `get.` at it; `pbh update` takes over later upgrades.
+
 ## Managed server upgrades
 
 Use `python3 rollout-server.py --directory /opt/paperboat --image <qualified-image> --commit <sha>` (the image must carry that revision label; `--rollback` is exempt)
