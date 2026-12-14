@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -712,4 +713,11 @@ func TestPaperboatdLogsAHostChildThatNeverReportsReady(t *testing.T) {
 	waitFor(t, "the not-ready line", func() bool {
 		return strings.Contains(logged.String(), "the host child is running but has not reported ready after 20ms")
 	})
+}
+
+// win-diff-1 W4: paperboatd's bounded stop of the host child must end before the Windows service manager's limit.
+func TestPaperboatdStopFitsTheServiceManagerLimit(t *testing.T) {
+	if own := hostStopLimit + 10*time.Second; own+5*time.Second > service.PaperboatdStopLimit {
+		t.Fatalf("paperboatd stops in up to %s, but the service ends after %s", own, service.PaperboatdStopLimit)
+	}
 }
