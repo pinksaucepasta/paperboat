@@ -706,7 +706,7 @@ func (c *Client) Busy(ctx context.Context) (LocalBusy, error) {
 	if err := c.getJSON(ctx, "/v1/local/busy", &result); err != nil {
 		return LocalBusy{}, err
 	}
-	if result.Busy != (result.Reason != "") || result.Reason != "" && result.Reason != BusySSHStream && result.Reason != BusyFileTransfer {
+	if result.Busy != (result.Reason != "") || result.Reason != "" && result.Reason != BusySSHStream && result.Reason != BusyForward && result.Reason != BusyFileTransfer {
 		return LocalBusy{}, ErrInvalidResponse
 	}
 	return result, nil
