@@ -961,6 +961,9 @@ func (c Config) Validate() error {
 		if strings.TrimSpace(c.RuntimeBaseDomain) == "" || c.UserMachines.RuntimeListenPort < 1024 {
 			errs = append(errs, fmt.Errorf("the user-machine runtime route is required in production"))
 		}
+		if strings.TrimSpace(c.ReleaseBaseURL) == "" {
+			errs = append(errs, fmt.Errorf("release_base_url (PAPERBOAT_RELEASE_BASE_URL) is required in production: build the image with PAPERBOAT_DEFAULT_RELEASE_BASE_URL or set it"))
+		}
 		if strings.TrimSpace(c.Preview.BaseDomain) == "" || strings.TrimSpace(c.Tunnel.BaseDomain) == "" {
 			errs = append(errs, fmt.Errorf("preview and tunnel base domains are required in production"))
 		}

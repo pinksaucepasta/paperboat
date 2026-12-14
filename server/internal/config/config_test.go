@@ -158,6 +158,7 @@ func validProductionConfig() Config {
 	cfg.Environment = EnvironmentProduction
 	cfg.Domain = "example.test"
 	cfg.HTTP.PublicBaseURL = "https://pb.example.test"
+	cfg.ReleaseBaseURL = "https://get.example.test"
 	cfg.Secrets.SessionKeys = []string{"0123456789abcdef0123456789abcdef"}
 	cfg.Secrets.EncryptionKey = "abcdef0123456789abcdef0123456789"
 	cfg.Secrets.WorkOSAPIKey = "workos-api-key"
@@ -610,5 +611,13 @@ func TestTuningValuesAreNotReadFromEnvironment(t *testing.T) {
 	want, _ := Load(context.Background(), LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }})
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("a removed tuning name still changed the configuration")
+	}
+}
+
+func TestProductionRequiresReleaseBaseURL(t *testing.T) {
+	cfg := validProductionConfig()
+	cfg.ReleaseBaseURL = ""
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "PAPERBOAT_RELEASE_BASE_URL") {
+		t.Fatalf("production without a release URL: %v", err)
 	}
 }

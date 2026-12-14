@@ -15,6 +15,13 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 			*target = v
 		}
 	}
+	// A derived or defaulted name: an empty value (Compose passes unset optional variables that way) means "not set",
+	// never "erase the default".
+	setDerived := func(name string, target *string) {
+		if v, ok := lookup(name); ok && strings.TrimSpace(v) != "" {
+			*target = v
+		}
+	}
 	setSecret := func(name string, target *string) error {
 		if v, ok := lookup(name); ok {
 			*target = v
@@ -32,7 +39,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if err := setSecret("PAPERBOAT_RESEND_API_KEY", &c.Secrets.ResendAPIKey); err != nil {
 		return err
 	}
-	setString("PAPERBOAT_MAIL_FROM", &c.Mail.From)
+	setDerived("PAPERBOAT_MAIL_FROM", &c.Mail.From)
 	setString("PAPERBOAT_MAIL_ABUSE_MAILBOX", &c.Mail.AbuseMailbox)
 	if v, ok := lookup("PAPERBOAT_MAIL_RECORD_ONLY"); ok && strings.TrimSpace(v) != "" {
 		parsed, err := strconv.ParseBool(v)
@@ -112,11 +119,11 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_ENV", (*string)(&c.Environment))
 	setString("PAPERBOAT_HTTP_ADDRESS", &c.HTTP.Address)
 	setString("PAPERBOAT_DOMAIN", &c.Domain)
-	setString("PAPERBOAT_PUBLIC_BASE_URL", &c.HTTP.PublicBaseURL)
-	setString("PAPERBOAT_RUNTIME_BASE_DOMAIN", &c.RuntimeBaseDomain)
-	setString("PAPERBOAT_RELEASE_BASE_URL", &c.ReleaseBaseURL)
+	setDerived("PAPERBOAT_PUBLIC_BASE_URL", &c.HTTP.PublicBaseURL)
+	setDerived("PAPERBOAT_RUNTIME_BASE_DOMAIN", &c.RuntimeBaseDomain)
+	setDerived("PAPERBOAT_RELEASE_BASE_URL", &c.ReleaseBaseURL)
 	setString("PAPERBOAT_STATE_DIRECTORY", &c.StateDirectory)
-	if v, ok := lookup("PAPERBOAT_BROWSER_LOGIN_ORIGIN"); ok {
+	if v, ok := lookup("PAPERBOAT_BROWSER_LOGIN_ORIGIN"); ok && strings.TrimSpace(v) != "" {
 		origins := strings.Split(v, ",")
 		c.HTTP.BrowserLoginOrigin, c.HTTP.BrowserLoginExtraOrigins = strings.TrimSpace(origins[0]), nil
 		for _, o := range origins[1:] {
@@ -142,7 +149,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_REGIONAL_DOMAIN", &c.RegionalDomain)
 	setString("PAPERBOAT_REGIONAL_DNS_ZONE_ID", &c.RegionalDNSZoneID)
 	setString("PAPERBOAT_REGIONAL_HTTPS_ADDRESS", &c.RegionalHTTPSAddress)
-	setString("PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN", &c.LocalAccessBaseDomain)
+	setDerived("PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN", &c.LocalAccessBaseDomain)
 	setString("PAPERBOAT_OPERATOR_EMAIL", &c.OperatorBootstrapEmail)
 	if value, ok := lookup("PAPERBOAT_BILLING_STRIPE_TAX"); ok {
 		on, err := strconv.ParseBool(value)
@@ -199,7 +206,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		}
 		c.Certificates.ManageEdgeWildcards = parsed
 	}
-	if v, ok := lookup("PAPERBOAT_ALLOWED_ORIGINS"); ok {
+	if v, ok := lookup("PAPERBOAT_ALLOWED_ORIGINS"); ok && strings.TrimSpace(v) != "" {
 		c.HTTP.AllowedOrigins = splitCSV(v)
 	}
 	if v, ok := lookup("PAPERBOAT_TRUSTED_PROXY_CIDRS"); ok {
@@ -265,14 +272,14 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		if err != nil {
 			return fmt.Errorf("read PAPERBOAT_MINT_SIGNING_KEYS_FILE: %w", err)
 		}
-		c.Secrets.MintSigningKeys = splitCSV(string(b))
+		c.Secrets.MintSigningKeys = splitCSV(strings.ReplaceAll(string(b), "\n", ","))
 	}
 	if path, ok := lookup("PAPERBOAT_SESSION_KEYS_FILE"); ok {
 		b, err := readFile(path)
 		if err != nil {
 			return fmt.Errorf("read PAPERBOAT_SESSION_KEYS_FILE: %w", err)
 		}
-		c.Secrets.SessionKeys = splitCSV(string(b))
+		c.Secrets.SessionKeys = splitCSV(strings.ReplaceAll(string(b), "\n", ","))
 	}
 	return nil
 }

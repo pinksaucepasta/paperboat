@@ -30,7 +30,8 @@ type generatedSecret struct {
 // directory or be given the keys.
 func (c *Config) loadGeneratedSecrets() error {
 	dir := c.StateDirectory
-	if dir == "" {
+	// Instances sharing a database must share keys; a per-host state directory would give each its own.
+	if dir == "" || c.ServerInstances > 1 {
 		return nil
 	}
 	if !filepath.IsAbs(dir) {
@@ -98,6 +99,8 @@ func readOrCreateStateFile(path string, create func() (string, error)) (string, 
 	if err == nil {
 		if err = os.Link(tmp.Name(), path); errors.Is(err, os.ErrExist) {
 			err = nil
+		} else if err == nil {
+			err = syncDir(filepath.Dir(path)) // a lost link would regenerate a key that sealed data already depends on
 		}
 	}
 	if err != nil {
@@ -126,4 +129,16 @@ func readStateFile(path string) (string, error) {
 		return "", fmt.Errorf("%s is empty: restore it from a backup", path)
 	}
 	return value, nil
+}
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	if closeErr := d.Close(); err == nil {
+		err = closeErr
+	}
+	return err
 }

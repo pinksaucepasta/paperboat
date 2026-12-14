@@ -103,3 +103,31 @@ func TestStateDirectoryConcurrentStartsAgree(t *testing.T) {
 		t.Fatalf("temporary files left: %v", leftovers)
 	}
 }
+
+func TestStateDirectoryIsNotUsedWithSeveralInstances(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	cfg := Default()
+	cfg.StateDirectory, cfg.ServerInstances = dir, 3
+	if err := cfg.loadGeneratedSecrets(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); err == nil || len(cfg.Secrets.MintSigningKeys) != 0 {
+		t.Fatalf("instances sharing a database must be given the keys, not generate their own (%v)", err)
+	}
+}
+
+func TestEmptyEnvironmentValuesKeepDerivedNames(t *testing.T) {
+	env := map[string]string{"PAPERBOAT_DOMAIN": "example.test"}
+	want, err := loadState(t, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"PAPERBOAT_PUBLIC_BASE_URL", "PAPERBOAT_BROWSER_LOGIN_ORIGIN", "PAPERBOAT_ALLOWED_ORIGINS",
+		"PAPERBOAT_RUNTIME_BASE_DOMAIN", "PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN", "PAPERBOAT_MAIL_FROM", "PAPERBOAT_RELEASE_BASE_URL"} {
+		env[name] = ""
+	}
+	got, err := loadState(t, env)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("empty optional variables changed the config (%v)", err)
+	}
+}
