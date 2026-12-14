@@ -81,30 +81,6 @@ type Foreground struct {
 	once    sync.Once
 }
 
-type Local struct {
-	URL    string
-	server *Server
-	done   chan struct{}
-	result error
-	once   sync.Once
-}
-
-type LocalConfig struct {
-	Source       Source
-	SPA          bool
-	ListenPort   uint16
-	Duration     time.Duration
-	Indefinite   bool
-	DrainTimeout time.Duration
-	Ready        func(string) error
-	Observe      func(LifecycleEvent)
-}
-
-func (l *Local) Wait() error {
-	<-l.done
-	return l.result
-}
-
 func cleanupForegroundStartup(server *Server, cancel context.CancelFunc, timeout time.Duration, primary error, observe func(LifecycleEvent)) error {
 	startedAt := time.Now()
 	drainCtx, cancelDrain := context.WithTimeout(context.Background(), timeout)

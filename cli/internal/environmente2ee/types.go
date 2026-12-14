@@ -27,13 +27,6 @@ const (
 	MaximumManifestBytes   = 1 << 20
 )
 
-const (
-	contentKeyBinding = "application/paperboat.environment.key-binding+cbor;v=1"
-	contentAuthority  = "application/paperboat.environment.authority+cbor;v=1"
-	contentManifest   = "application/paperboat.environment.scope-manifest+cbor;v=1"
-	contentAbort      = "application/paperboat.environment.authority-transition-abort+cbor;v=1"
-)
-
 type SubjectKind uint64
 
 const (

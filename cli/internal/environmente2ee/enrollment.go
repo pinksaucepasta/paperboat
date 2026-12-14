@@ -27,5 +27,3 @@ type EnrollmentChallengeContext struct {
 	RecipientKeyID string
 	RequestDigest  [sha256.Size]byte
 }
-
-const recoveryPrefix = "pb-env-recovery-v1-"

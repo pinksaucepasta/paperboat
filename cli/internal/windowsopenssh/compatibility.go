@@ -3,7 +3,6 @@ package windowsopenssh
 import (
 	_ "embed"
 	"encoding/json"
-	"maps"
 	"slices"
 	"strings"
 )
@@ -45,13 +44,4 @@ func mustCompatibility() Compatibility {
 		}
 	}
 	return value
-}
-
-func CompatibilityMetadata() Compatibility {
-	result := compatibility
-	result.Architectures = slices.Clone(result.Architectures)
-	result.ExpectedBinaryNames = slices.Clone(result.ExpectedBinaryNames)
-	result.TestedWindowsBuilds = slices.Clone(result.TestedWindowsBuilds)
-	result.MSI = maps.Clone(result.MSI)
-	return result
 }

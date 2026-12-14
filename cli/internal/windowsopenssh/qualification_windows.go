@@ -18,6 +18,5 @@ type qualificationCleanup struct {
 	temporaryFiles []string
 	remoteFiles    map[string]bool
 	authenticated  bool
-	enrollment     *authorizedKeysEnrollment
 	protocolClient *ssh.Client
 }

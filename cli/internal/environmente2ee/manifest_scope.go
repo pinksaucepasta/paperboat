@@ -65,5 +65,3 @@ func decodeScope(raw []byte) (map[string][]byte, []string, error) {
 	}
 	return values, names, nil
 }
-
-var paddingBuckets = []int{1 << 10, 4 << 10, 16 << 10, 64 << 10, 256 << 10, 512 << 10}

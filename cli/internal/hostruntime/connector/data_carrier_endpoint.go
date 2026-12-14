@@ -8,13 +8,11 @@ import (
 	"io"
 	"net"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	"github.com/pinksaucepasta/paperboat/shared/quicend"
 
 	quic "github.com/quic-go/quic-go"
 )
@@ -197,101 +195,4 @@ var (
 // count (the edge grants its side the same: streams + queue + 1); 16 let only 16 be open at once.
 func defaultQUICConfig() *quic.Config {
 	return &quic.Config{MaxIdleTimeout: quicMaxIdleTimeout, KeepAlivePeriod: quicKeepAlivePeriod, MaxIncomingStreams: int64(defaultDataCarrierStreams + defaultDataCarrierQueue + 1), MaxIncomingUniStreams: 0}
-}
-
-type quicDataCarrierSession struct {
-	connection *quic.Conn
-	done       chan struct{}
-	once       sync.Once
-	err        error
-}
-
-func (s *quicDataCarrierSession) OpenStream(ctx context.Context) (DataCarrierStreamLink, error) {
-	if s == nil || s.connection == nil || ctx == nil {
-		return nil, ErrInvalidDataCarrierEndpoint
-	}
-	stream, err := s.connection.OpenStreamSync(ctx)
-	if err != nil {
-		if s.closed() {
-			return nil, ErrDataCarrierClosed
-		}
-		return nil, err
-	}
-	return stream, nil
-}
-
-func (s *quicDataCarrierSession) AcceptStream(ctx context.Context) (DataCarrierStreamLink, error) {
-	if s == nil || s.connection == nil || ctx == nil {
-		return nil, ErrInvalidDataCarrierEndpoint
-	}
-	stream, err := s.connection.AcceptStream(ctx)
-	if err != nil {
-		if s.closed() {
-			return nil, ErrDataCarrierClosed
-		}
-		return nil, err
-	}
-	return stream, nil
-}
-
-func (s *quicDataCarrierSession) Ping(ctx context.Context) error {
-	if s == nil || s.connection == nil || ctx == nil {
-		return ErrInvalidDataCarrierEndpoint
-	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-s.done:
-		return ErrDataCarrierClosed
-	case <-s.connection.HandshakeComplete():
-		return nil
-	case <-s.connection.Context().Done():
-		return ErrDataCarrierClosed
-	}
-}
-
-func (s *quicDataCarrierSession) RemoteAddr() net.Addr {
-	if s == nil || s.connection == nil {
-		return nil
-	}
-	return s.connection.RemoteAddr()
-}
-
-func (s *quicDataCarrierSession) Close() error {
-	if s == nil {
-		return nil
-	}
-	s.once.Do(func() {
-		close(s.done)
-		if s.connection != nil {
-			s.err = s.connection.CloseWithError(0, "carrier closed")
-		}
-	})
-	return s.err
-}
-
-func (s *quicDataCarrierSession) endCause() string {
-	if s.connection == nil {
-		return ""
-	}
-	return quicend.Cause(context.Cause(s.connection.Context()))
-}
-
-func (s *quicDataCarrierSession) CloseChan() <-chan struct{} {
-	if s == nil {
-		return closedDataCarrierChannel()
-	}
-	return s.done
-}
-
-func (s *quicDataCarrierSession) closed() bool {
-	if s == nil || s.done == nil {
-		return true
-	}
-	select {
-	case <-s.done:
-		return true
-	default:
-		return false
-	}
 }

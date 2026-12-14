@@ -72,15 +72,3 @@ const (
 	Detached  AttachmentState = "detached"
 	Evicted   AttachmentState = "evicted"
 )
-
-var attachmentTransitions = map[AttachmentState]map[AttachmentState]bool{
-	Attaching: {Attached: true, Detached: true, Evicted: true},
-	Attached:  {Detached: true, Evicted: true},
-	Detached:  {},
-	Evicted:   {},
-}
-
-type Attachment struct {
-	mu    sync.RWMutex
-	state AttachmentState
-}

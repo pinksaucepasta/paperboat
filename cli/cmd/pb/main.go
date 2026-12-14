@@ -614,8 +614,6 @@ recovery instructions before retrying an operation that may have created resourc
 	return root
 }
 
-const deliveredTransferKeyCleanupWarning = "Warning: File delivery completed, but local encryption-key cleanup could not be completed.\n"
-
 func addSendManagementCommands(root *cobra.Command) {
 	destination := &cobra.Command{Use: "destination", Short: "Show the default transfer destination", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
 		ctx := actionContext(command, args)

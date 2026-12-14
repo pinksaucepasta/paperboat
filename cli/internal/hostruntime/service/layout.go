@@ -23,12 +23,6 @@ type Layout struct {
 	UpdaterSocket   string
 }
 
-// DaemonLogPath is where launchd writes the macOS daemon's output: the user's Library/Logs (Console.app
-// lists it); /var/log is root's. The daemon keeps it bounded itself (localdaemon.KeepDaemonLogBounded).
-func DaemonLogPath(home string) string {
-	return path.Join(home, "Library", "Logs", "Paperboat", "paperboatd.log") // a macOS path on any build host
-}
-
 // darwinRunRoot holds the daemons' socket directories on macOS. It is not /var/run: boot clears that, launchd cannot
 // recreate directories as systemd's RuntimeDirectory= does, and hostd (the enrolled account) cannot create one there.
 // The installer makes it once, as root, and it survives reboots.

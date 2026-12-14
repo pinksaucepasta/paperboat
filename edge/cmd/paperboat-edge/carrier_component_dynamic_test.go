@@ -241,18 +241,4 @@ func (c *testCarrierClient) AcceptStream(ctx context.Context) (io.ReadWriteClose
 	return stream, datacarrier.StreamOpen(open), nil
 }
 
-func (c *testCarrierClient) Ping(ctx context.Context) error {
-	results := make(chan error, 1)
-	go func() {
-		_, err := c.session.Ping()
-		results <- err
-	}()
-	select {
-	case err := <-results:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
 func (c *testCarrierClient) Close() error { return c.session.Close() }

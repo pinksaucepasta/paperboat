@@ -31,8 +31,7 @@ type Producer struct {
 	Now             func() time.Time
 	Clock           func() time.Time
 
-	healthMu    sync.Mutex
-	ownedEvents bool
+	healthMu sync.Mutex
 }
 
 type ProducerOptions struct {

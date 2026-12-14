@@ -1,22 +1,8 @@
 package windowsopenssh
 
 import (
-	"bytes"
 	"errors"
-	"fmt"
-	"io/fs"
-	"os"
 	"os/exec"
-	"time"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
-)
-
-const (
-	qualificationCommandTimeout = 45 * time.Second
-	qualificationCleanupTimeout = 20 * time.Second
-	qualificationMaximumDetail  = 2048
-	qualificationExpectedExit   = 37
 )
 
 var (
@@ -50,37 +36,6 @@ const (
 	QualificationStageCleanup      QualificationStage = "cleanup"
 )
 
-// QualificationError is deliberately small and safe to return to CLI, logs, and
-// JSON callers. It never includes command arguments, key material, or an
-// unbounded native-process transcript.
-type QualificationError struct {
-	Stage    QualificationStage `json:"stage"`
-	ExitCode int                `json:"exit_code,omitempty"`
-	Detail   string             `json:"detail,omitempty"`
-	Cause    error              `json:"-"`
-}
-
-func (e *QualificationError) Error() string {
-	if e == nil {
-		return ErrQualification.Error()
-	}
-	message := fmt.Sprintf("%s: %s", ErrQualification, e.Stage)
-	if e.ExitCode >= 0 {
-		message += fmt.Sprintf(" (exit code %d)", e.ExitCode)
-	}
-	if e.Detail != "" {
-		message += ": " + e.Detail
-	}
-	return message
-}
-
-func (e *QualificationError) Unwrap() error {
-	if e == nil || e.Cause == nil {
-		return ErrQualification
-	}
-	return errors.Join(ErrQualification, e.Cause)
-}
-
 // QualificationReport is safe to persist as release evidence. It contains no
 // private paths, credentials, host keys, or native command output.
 type QualificationReport struct {
@@ -107,74 +62,4 @@ func qualificationExitCode(err error) int {
 		return exitErr.ExitCode()
 	}
 	return -1
-}
-
-type authorizedKeysEnrollment struct {
-	path             string
-	original         []byte
-	originalExists   bool
-	originalMode     fs.FileMode
-	originalSecurity qualificationSecurity
-	expected         []byte
-	restored         bool
-	unlock           func()
-}
-
-func (e *authorizedKeysEnrollment) Restore() error {
-	if e == nil || e.restored {
-		return nil
-	}
-	defer func() {
-		if e.unlock != nil {
-			e.unlock()
-			e.unlock = nil
-		}
-	}()
-	current, exists, _, err := readQualificationFile(e.path)
-	if err != nil {
-		return errors.Join(ErrQualificationRestore, err)
-	}
-	if !exists || !bytes.Equal(current, e.expected) {
-		return errors.Join(ErrQualificationRestore, ErrQualificationRestoreConflict)
-	}
-	if e.originalExists {
-		mode := e.originalMode.Perm()
-		if mode == 0 {
-			mode = 0o600
-		}
-		if err := atomicfile.Write(e.path, e.original, atomicfile.Options{Mode: mode, OwnerUID: -1, OwnerGID: -1}); err != nil {
-			return errors.Join(ErrQualificationRestore, err)
-		}
-		if err := restoreQualificationSecurity(e.path, e.originalSecurity); err != nil {
-			return errors.Join(ErrQualificationRestore, err)
-		}
-	} else {
-		if err := validateQualificationFile(e.path, false); err != nil {
-			return errors.Join(ErrQualificationRestore, err)
-		}
-		if err := os.Remove(e.path); err != nil {
-			return errors.Join(ErrQualificationRestore, err)
-		}
-	}
-	final, finalExists, _, err := readQualificationFile(e.path)
-	if err != nil || finalExists != e.originalExists || e.originalExists && !bytes.Equal(final, e.original) {
-		return errors.Join(ErrQualificationRestore, err, ErrQualificationRestoreConflict)
-	}
-	e.restored = true
-	return nil
-}
-
-func readQualificationFile(path string) ([]byte, bool, fs.FileMode, error) {
-	if err := validateQualificationFile(path, true); err != nil {
-		return nil, false, 0, err
-	}
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, 0o600, nil
-	}
-	if err != nil {
-		return nil, false, 0, err
-	}
-	value, err := os.ReadFile(path)
-	return value, true, info.Mode(), err
 }

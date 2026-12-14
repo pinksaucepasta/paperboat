@@ -3,6 +3,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -130,4 +132,36 @@ func TestDefaultPathMakesConfigOverrideAbsolute(t *testing.T) {
 	if got, err := DefaultPath(); err != nil || got != want {
 		t.Fatalf("DefaultPath = %q, %v; want %q", got, err, want)
 	}
+}
+
+func checkSignInUnlocking(store ProfileStore, issuer string) error {
+	// Known locked at a terminal: unlock first, since a read would wait on a dialog nobody may see (SSH).
+	if stdinIsTerminal() && keychainLocked() {
+		if unlockErr := unlockKeychain(); unlockErr != nil {
+			return errors.Join(credentialStoreFailure("the macOS login keychain is locked", errKeychainLocked), unlockErr)
+		}
+	}
+	err := checkSignIn(store, issuer)
+	if err == nil || !stdinIsTerminal() {
+		return err
+	}
+	// User decision 2026-11-21: at a terminal, unlock in place. `security` asks for the password on the
+	// terminal itself; pb never sees it.
+	if unlockErr := unlockKeychain(); unlockErr != nil {
+		return errors.Join(err, unlockErr)
+	}
+	return checkSignIn(store, issuer)
+}
+
+var unlockKeychain = func() error {
+	command := exec.Command("/usr/bin/security", "unlock-keychain")
+	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return command.Run()
+}
+
+func checkSignIn(store ProfileStore, issuer string) error {
+	if _, err := store.CredentialFor(issuer); errors.Is(err, ErrCredentialStoreUnavailable) {
+		return err
+	}
+	return nil
 }

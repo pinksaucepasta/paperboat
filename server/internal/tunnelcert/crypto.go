@@ -16,14 +16,6 @@ type MasterKeySource interface {
 	Resolve(context.Context, string) ([]byte, error)
 }
 
-type bundleEnvelope struct {
-	CertificatePEM []byte `json:"certificate_pem"`
-	PrivateKeyPEM  []byte `json:"private_key_pem"`
-	Issuer         string `json:"issuer"`
-	NotBefore      string `json:"not_before"`
-	NotAfter       string `json:"not_after"`
-}
-
 func resolveKey(ctx context.Context, source MasterKeySource, reference string) ([]byte, error) {
 	if source == nil || !validKeyReference(reference) {
 		return nil, fmt.Errorf("%w: key reference is required", ErrMasterKeyUnavailable)

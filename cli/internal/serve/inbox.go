@@ -5,8 +5,6 @@ import (
 	"errors"
 )
 
-const maxInboxNameAttempts = 1000
-
 var ErrInboxCollision = errors.New("no collision-free serve Inbox name available")
 
 type InboxCopy struct {

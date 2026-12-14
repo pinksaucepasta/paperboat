@@ -363,42 +363,6 @@ func (c *testCarrierClient) OpenStream(ctx context.Context, open datacarrier.Str
 	return &testCarrierStream{raw: raw, Open: open, release: c.releasePermit}, nil
 }
 
-func (c *testCarrierClient) Ping(ctx context.Context) error {
-	if c == nil || c.session == nil || ctx == nil {
-		return datacarrier.ErrInvalidConfig
-	}
-	if c.closed() {
-		return datacarrier.ErrCarrierClosed
-	}
-	result := make(chan error, 1)
-	go func() {
-		_, err := c.session.Ping()
-		result <- err
-	}()
-	select {
-	case err := <-result:
-		if err != nil && c.closed() {
-			return datacarrier.ErrCarrierClosed
-		}
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-c.done:
-		return datacarrier.ErrCarrierClosed
-	}
-}
-
-func (c *testCarrierClient) ActiveStreams() int {
-	if c == nil || c.closed() {
-		return 0
-	}
-	active := c.active.Load()
-	if active <= 0 {
-		return 0
-	}
-	return int(active)
-}
-
 func (c *testCarrierClient) Close() error {
 	if c == nil {
 		return nil

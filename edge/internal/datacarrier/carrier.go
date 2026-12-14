@@ -755,67 +755,6 @@ func (s *Server) closed() bool {
 	}
 }
 
-// Client is the host-facing endpoint used by tests and by a connector
-// integration. The host accepts edge-opened streams and validates their
-// canonical preface before returning them.
-type Client struct {
-	ctx       context.Context
-	cancel    context.CancelFunc
-	session   Session
-	config    Config
-	permits   chan struct{}
-	openings  chan struct{}
-	accepted  chan acceptResult
-	done      chan struct{}
-	closeOnce sync.Once
-	closeErr  error
-	active    atomic.Int64
-	mu        sync.Mutex
-	requests  map[string]struct{}
-}
-
-func (c *Client) AcceptStream(ctx context.Context) (*Stream, StreamOpen, error) {
-	if c == nil || ctx == nil {
-		return nil, StreamOpen{}, ErrInvalidConfig
-	}
-	if c.closed() {
-		return nil, StreamOpen{}, ErrCarrierClosed
-	}
-	select {
-	case result, ok := <-c.accepted:
-		if !ok {
-			return nil, StreamOpen{}, ErrCarrierClosed
-		}
-		return result.stream, result.open, result.err
-	case <-c.done:
-		return nil, StreamOpen{}, ErrCarrierClosed
-	case <-ctx.Done():
-		return nil, StreamOpen{}, ctx.Err()
-	}
-}
-
-func (c *Client) Ping(ctx context.Context) error {
-	if c == nil || c.session == nil || ctx == nil {
-		return ErrInvalidConfig
-	}
-	if c.closed() {
-		return ErrCarrierClosed
-	}
-	err := c.session.Ping(ctx)
-	if err != nil && c.closed() {
-		return ErrCarrierClosed
-	}
-	return err
-}
-
-func (c *Client) Close() error {
-	if c == nil {
-		return nil
-	}
-	c.shutdown(nil)
-	return c.closeErr
-}
-
 func newYamuxSession(link io.ReadWriteCloser, config Config, client bool) (Session, error) {
 	yamuxConfig := yamux.DefaultConfig()
 	yamuxConfig.LogOutput = io.Discard
@@ -1105,58 +1044,10 @@ func (s *Stream) SetWriteDeadline(deadline time.Time) error {
 	return s.raw.SetWriteDeadline(deadline)
 }
 
-type streamConn struct{ io.ReadWriteCloser }
-
-func (c *streamConn) LocalAddr() net.Addr  { return carrierAddr("connector") }
-func (c *streamConn) RemoteAddr() net.Addr { return carrierAddr("edge") }
-func (c *streamConn) SetDeadline(deadline time.Time) error {
-	if setter, ok := c.ReadWriteCloser.(interface{ SetDeadline(time.Time) error }); ok {
-		return setter.SetDeadline(deadline)
-	}
-	return nil
-}
-func (c *streamConn) SetReadDeadline(deadline time.Time) error {
-	if setter, ok := c.ReadWriteCloser.(interface{ SetReadDeadline(time.Time) error }); ok {
-		return setter.SetReadDeadline(deadline)
-	}
-	return nil
-}
-func (c *streamConn) SetWriteDeadline(deadline time.Time) error {
-	if setter, ok := c.ReadWriteCloser.(interface{ SetWriteDeadline(time.Time) error }); ok {
-		return setter.SetWriteDeadline(deadline)
-	}
-	return nil
-}
-
 type carrierAddr string
 
 func (a carrierAddr) Network() string { return "paperboat-carrier" }
 func (a carrierAddr) String() string  { return string(a) }
-
-type singleConnListener struct {
-	conn      net.Conn
-	mu        sync.Mutex
-	accepted  bool
-	closed    chan struct{}
-	closeOnce sync.Once
-}
-
-func (l *singleConnListener) Accept() (net.Conn, error) {
-	l.mu.Lock()
-	if !l.accepted {
-		l.accepted = true
-		l.mu.Unlock()
-		return l.conn, nil
-	}
-	l.mu.Unlock()
-	<-l.closed
-	return nil, io.EOF
-}
-
-func (l *singleConnListener) Close() error {
-	l.closeOnce.Do(func() { close(l.closed) })
-	return l.conn.Close()
-}
 
 func closedChannel() <-chan struct{} {
 	channel := make(chan struct{})
@@ -1178,25 +1069,4 @@ func NewServerWithSession(ctx context.Context, session Session, config Config) (
 	server := &Server{started: time.Now(), ctx: serverContext, cancel: cancel, session: session, config: config, permits: make(chan struct{}, config.MaximumStreams), openings: make(chan struct{}, config.QueueDepth), done: make(chan struct{}), dataAccess: make(chan acceptResult, config.QueueDepth), dataTerminal: make(chan acceptResult, config.QueueDepth), draining: make(chan struct{})}
 	go server.watch()
 	return server, nil
-}
-
-func (c *Client) shutdown(err error) {
-	c.closeOnce.Do(func() {
-		c.closeErr = err
-		close(c.done)
-		c.cancel()
-		_ = c.session.Close()
-	})
-}
-
-func (c *Client) closed() bool {
-	if c == nil || c.done == nil {
-		return true
-	}
-	select {
-	case <-c.done:
-		return true
-	default:
-		return false
-	}
 }
