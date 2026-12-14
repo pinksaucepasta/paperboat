@@ -542,7 +542,7 @@ func localPathFailure(err *os.PathError) string {
 	if err.Err == nil || strings.Contains(err.Path, "..") {
 		return ""
 	}
-	for _, root := range []string{"/usr/local/libexec/paperboat", "/var/lib/paperboat", "/run/paperboat", "/Library/PrivilegedHelperTools/Paperboat", "/Library/Application Support/Paperboat"} {
+	for _, root := range []string{"/usr/local/libexec/paperboat", "/var/lib/paperboat", "/run/paperboat", "/Library/Application Support/Paperboat"} {
 		if err.Path == root || strings.HasPrefix(err.Path, root+"/") || strings.HasPrefix(err.Path, root+"-") {
 			return err.Op + " " + err.Path + ": " + err.Err.Error()
 		}
