@@ -28,6 +28,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -826,10 +827,10 @@ func doctorUpdateActivationCheck(ctx context.Context) doctorpkg.Check {
 	}
 	check.Status, check.Summary = doctorpkg.StatusPass, noUpdateSummary
 	if state.Pending != nil {
-		return doctorUpdateActivationPending(state.Pending.To, time.Time{}, time.Now())
+		return doctorUpdateActivationPending(state.Pending.To, state.Pending.Deadline, time.Now())
 	}
 	if state.Last != nil && state.Last.Result == "rolled_back" {
-		return doctorUpdateRolledBack(state.Last.Error, failedUpdate{Version: state.Last.To, RolledBackAt: state.Last.At})
+		return doctorUpdateRolledBack(state.Last.Error, failedUpdate{Version: state.Last.To, RolledBackAt: state.Last.At, Output: state.Last.Output})
 	}
 	return check
 }
@@ -1081,14 +1082,18 @@ func collectLocalDoctor(ctx context.Context) (report localDoctorReport) {
 		report.CredentialState = "invalid_or_expired"
 		report.RecoveryActions = append(report.RecoveryActions, "run pb pair to renew host authority")
 	}
-	report.ConfigService = configSyncState(ctx)
+	report.ConfigService = configSyncState(ctx, registration.MachineID != "")
+	if report.ConfigService == "invalid" {
+		report.RecoveryActions = append(report.RecoveryActions, "run pb doctor --repair: the host process that runs config sync keeps failing")
+	}
 	inspectLocalRuntimeHealth(ctx, &report, stateRoot)
 	return report
 }
 
-// configSyncState is config sync's service state: it runs inside the host child, so it is paperboatd's host state
-// (not_installed, installed_inactive, active or unavailable).
-func configSyncState(ctx context.Context) string {
+// configSyncState is config sync's state. It runs inside the host child (and ends it when it fails), so it is
+// active only while a ready host child serves an enrolled machine (not just a running one: win-diff-3 F5), invalid
+// while the host child keeps failing, inactive while paperboatd is stopped or the host child is not there.
+func configSyncState(ctx context.Context, enrolled bool) string {
 	installed, err := serviceInstalled()
 	if err != nil {
 		return "unavailable"
@@ -1098,10 +1103,23 @@ func configSyncState(ctx context.Context) string {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if status, err := daemoncmd.AdminStatus(ctx); err == nil && status.HostRunning {
+	status, err := daemoncmd.AdminStatus(ctx)
+	return configSyncStateOf(status, err, enrolled)
+}
+
+func configSyncStateOf(status adminapi.Status, err error, enrolled bool) string {
+	switch {
+	case errors.Is(err, adminapi.ErrUnavailable):
+		return "installed_inactive" // paperboatd is not running
+	case err != nil:
+		return "installed_unknown"
+	case status.HostReady && enrolled:
 		return "active"
+	case status.HostFailure != "":
+		return "invalid"
+	default:
+		return "installed_inactive"
 	}
-	return "installed_inactive"
 }
 
 func inspectLocalRuntimeHealth(parent context.Context, report *localDoctorReport, stateRoot string) {

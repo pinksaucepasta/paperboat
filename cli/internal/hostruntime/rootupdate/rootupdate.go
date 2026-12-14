@@ -428,8 +428,25 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 	if still, err := u.windowStillDue(version); err != nil || !still {
 		return autoupdate.Result{Version: version}, err
 	}
-	// Checked again after the download, under settingsLock through the swap (install).
-	outcome, err := u.apply(ctx, source, release, func() (bool, error) { return u.windowStillDue(version) })
+	// Checked again after the download, under settingsLock through the swap (install). The download and verify take
+	// minutes after waitIdle, so the host child is asked once more right before the swap (win-diff-3 F1b).
+	// No drain fence as pre-L9 had: work admitted between this check and the restart (about restartDelay) is not cut,
+	// because paperboatd's restart retires the old host child instead of killing it (L15 handover, fix/l15-handover:
+	// TestPaperboatdUpdaterRestartRetiresTheHostChild), so that work finishes in the old generation.
+	outcome, err := u.apply(ctx, source, release, func() (bool, error) {
+		if busy, reason, err := u.deps.Busy(ctx); err == nil && busy {
+			if reason == "" {
+				reason = "session" // as waitIdle says it
+			}
+			return false, &busyAtSwapError{reason: reason}
+		}
+		return u.windowStillDue(version)
+	})
+	var busyAtSwap *busyAtSwapError
+	if errors.As(err, &busyAtSwap) {
+		u.record(Outcome{Result: "waiting", From: version, To: release.Version, Error: "an open " + busyAtSwap.reason + " began while the update downloaded"})
+		return autoupdate.Result{Version: version, Deferred: true}, nil
+	}
 	if errors.Is(err, ErrInProgress) {
 		return autoupdate.Result{Version: version, Deferred: true}, nil
 	}
@@ -440,6 +457,13 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		return autoupdate.Result{}, err
 	}
 	return autoupdate.Result{Version: outcome.To, Updated: true}, nil
+}
+
+// busyAtSwapError: the host child became busy while the automatic update downloaded; the window stays pending.
+type busyAtSwapError struct{ reason string }
+
+func (e *busyAtSwapError) Error() string {
+	return "the host process became busy (" + e.reason + ") before the swap"
 }
 
 // startWindow reports whether the maintenance window is due for the running version and, when it is, records it
@@ -846,6 +870,10 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 	// Offline by choice: no host child will start, so there is nothing to wait for (the admin socket serves).
 	if _, err := os.Lstat(statedir.OfflineFile()); err == nil {
 		return u.confirm(*pending, "confirmed while offline")
+	}
+	pending.Deadline = u.now().Add(u.deps.ReadyLimit + u.deps.StabilityWindow)
+	if err := writeJSON(pendingName, pending); err != nil {
+		u.deps.Log.Warn("pending update deadline not recorded", "error", err)
 	}
 	reason := "the host process did not become ready within " + u.deps.ReadyLimit.String()
 	if u.waitReady(ctx, ready) {

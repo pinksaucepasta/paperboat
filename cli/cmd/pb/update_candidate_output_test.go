@@ -44,8 +44,15 @@ func TestDoctorUpdateActivationReadsTheServiceUpdateState(t *testing.T) {
 	if check := doctorUpdateActivationCheck(t.Context()); check.Status != doctorpkg.StatusPending || !strings.Contains(check.Summary, "2026.12.10.1") {
 		t.Fatalf("pending: %+v", check)
 	}
-	answer = `{"last":{"result":"rolled_back","to":"2026.12.10.1","at":"2026-12-10T04:00:00Z","error":"the host child stopped within the stability window"}}`
-	if check := doctorUpdateActivationCheck(t.Context()); check.Status != doctorpkg.StatusWarning || !strings.Contains(check.Summary, "2026.12.10.1") || !strings.Contains(check.Summary, "stability window") {
+	// win-diff-3 F4: the recorded deadline, and the rolled-back candidate's last output line, reach doctor.
+	deadline := time.Now().Add(2 * time.Minute)
+	answer = `{"pending":{"from":"2026.12.9.1","to":"2026.12.10.1","deadline":"` + deadline.UTC().Format(time.RFC3339) + `"}}`
+	if check := doctorUpdateActivationCheck(t.Context()); !strings.Contains(check.Summary, "until "+deadline.Local().Format("15:04")) {
+		t.Fatalf("pending with a deadline: %+v", check)
+	}
+	answer = `{"last":{"result":"rolled_back","to":"2026.12.10.1","at":"2026-12-10T04:00:00Z","error":"the host child stopped within the stability window","output":"starting\nfatal: listener refused\n"}}`
+	if check := doctorUpdateActivationCheck(t.Context()); check.Status != doctorpkg.StatusWarning || !strings.Contains(check.Summary, "2026.12.10.1") ||
+		!strings.Contains(check.Summary, "stability window") || !strings.HasSuffix(check.Summary, "Its last output: fatal: listener refused") {
 		t.Fatalf("rolled back: %+v", check)
 	}
 	answerErr = errors.New("no service")

@@ -51,7 +51,7 @@ func diagnosticConfigSync(service string, assignment *api.ConfigAssignment, err 
 	case "unavailable":
 		return prefix + "service status unavailable · access or query failed"
 	case "invalid":
-		return prefix + "service definition invalid"
+		return prefix + "not running · its host process keeps failing"
 	default:
 		return service
 	}

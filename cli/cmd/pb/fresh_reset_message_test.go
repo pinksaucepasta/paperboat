@@ -16,8 +16,8 @@ import (
 // (paperboatd answers state_kept); a reset that fails at a later step must not tell the user their credentials were
 // kept. Either way the message names the step paperboatd reported, never only "incomplete".
 func TestFailedResetSaysCredentialsWereRetainedOnlyWhenServiceTerminationFailed(t *testing.T) {
-	original := adminDo
-	t.Cleanup(func() { adminDo = original })
+	original := resetAdminDo
+	t.Cleanup(func() { resetAdminDo = original })
 	for _, tc := range []struct {
 		name     string
 		answer   *adminapi.Error
@@ -27,7 +27,7 @@ func TestFailedResetSaysCredentialsWereRetainedOnlyWhenServiceTerminationFailed(
 		{"service fails after the wipe", &adminapi.Error{Code: adminapi.CodeFailed, Message: "starting the sessions child failed"}, false},
 	} {
 		// The production path: adminclient's Escalator wraps the service's answer (adminapi.Call's *adminapi.Error).
-		adminDo = adminclient.Escalator{Call: func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		resetAdminDo = adminclient.Escalator{Call: func(context.Context, adminapi.Request) (adminapi.Response, error) {
 			return adminapi.Response{Code: tc.answer.Code, Error: tc.answer.Message}, tc.answer
 		}}.Do
 		command := &cobra.Command{}

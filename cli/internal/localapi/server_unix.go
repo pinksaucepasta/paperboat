@@ -905,7 +905,7 @@ func (s *Server) openConnections(writer http.ResponseWriter, request *http.Reque
 }
 
 // busy answers GET /v1/local/busy for paperboatd's updater: true while a managed SSH stream (this host's own outgoing
-// ones or the incoming ones the worker bridges) or a file transfer is in progress. An update restarts the host
+// ones or the incoming ones the worker bridges), an access forward or a file transfer is in progress. An update restarts the host
 // child and would end them.
 // busy is GET /v1/local/busy: the login user and paperboatd (its updater) may ask, nobody else.
 func (s *Server) busy(writer http.ResponseWriter, request *http.Request, requestID string, peer Peer) {
@@ -1002,6 +1002,10 @@ func (s *Server) Busy(ctx context.Context) LocalBusy {
 	}
 	if ssh > 0 {
 		return LocalBusy{Busy: true, Reason: BusySSHStream}
+	}
+	// An open access forward (pb tunnel, private access) ends with the host child too (win-diff-3 F1a).
+	if liveconnections.Current().Forwards > 0 {
+		return LocalBusy{Busy: true, Reason: BusyForward}
 	}
 	transfers := s.transfers().Load()
 	if transfers == 0 && s.config.HostFileTransfers != nil {

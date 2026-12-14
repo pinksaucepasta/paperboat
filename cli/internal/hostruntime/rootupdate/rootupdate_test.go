@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -216,9 +217,21 @@ func TestConfirmClearsPendingWhenHostReady(t *testing.T) {
 	next := h.deps
 	next.Version = newVersion
 	calls := 0
-	err := New(next).ConfirmOrRollback(context.Background(), func(context.Context) bool { calls++; return calls >= 2 })
+	var deadline time.Time
+	err := New(next).ConfirmOrRollback(context.Background(), func(context.Context) bool {
+		if calls++; calls == 1 {
+			// win-diff-3 F4: while confirming, pending.json names the latest rollback time for pb doctor.
+			if pending, err := readPending(); err == nil && pending != nil {
+				deadline = pending.Deadline
+			}
+		}
+		return calls >= 2
+	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if deadline.IsZero() {
+		t.Fatal("the confirming start recorded no deadline")
 	}
 	if exists(updatePath(pendingName)) {
 		t.Fatal("pending not cleared")
@@ -500,10 +513,38 @@ func TestAutomaticProceedsWhenBusyEnds(t *testing.T) {
 	probes := 0
 	h.deps.Busy = func(context.Context) (bool, string, error) { probes++; return probes < 3, "file transfer", nil }
 	result, err := New(h.deps).automaticCheck(context.Background())
-	if err != nil || !result.Updated || probes != 3 {
+	if err != nil || !result.Updated || probes != 4 { // three while waiting, one right before the swap
 		t.Fatalf("result %+v, %v, probes %d", result, err, probes)
 	}
 	h.waitExit()
+}
+
+// win-diff-3 F1b: work that starts while the automatic update downloads (after the idle check) defers the swap; the
+// installed binary stays and the window stays pending, as the pre-L9 drain kept a transfer from being cut.
+func TestAutomaticDefersWhenWorkStartsDuringTheDownload(t *testing.T) {
+	h := setup(t, oldVersion)
+	automaticReady(t, oldVersion)
+	probes := 0
+	h.deps.Busy = func(context.Context) (bool, string, error) { probes++; return probes > 1, "file transfer", nil }
+	result, err := New(h.deps).automaticCheck(context.Background())
+	if err != nil || result.Updated || !result.Deferred {
+		t.Fatalf("result %+v, %v", result, err)
+	}
+	if h.source.fetches() == 0 || h.read(h.binary) != "old binary" || exists(updatePath(pendingName)) {
+		t.Fatal("swapped in while a transfer had started")
+	}
+	if last, _ := readLast(); last == nil || last.Result != "waiting" || !strings.Contains(last.Error, "file transfer") {
+		t.Fatalf("last = %+v", last)
+	}
+	// A host child that says busy without a reason is named as waitIdle names it.
+	probes = 0
+	h.deps.Busy = func(context.Context) (bool, string, error) { probes++; return probes > 1, "", nil }
+	if result, err := New(h.deps).automaticCheck(context.Background()); err != nil || !result.Deferred {
+		t.Fatalf("no reason: %+v, %v", result, err)
+	}
+	if last, _ := readLast(); last == nil || !strings.Contains(last.Error, "an open session began") {
+		t.Fatalf("last without a reason = %+v", last)
+	}
 }
 
 func TestAutomaticDefersWhenNotEligibleOrSignedOut(t *testing.T) {

@@ -124,3 +124,71 @@ func TestReinstallKeepsTheOwnersWindowsStartType(t *testing.T) {
 		}
 	}
 }
+
+// win-diff-1 W9: only a registration running this executable as LocalSystem is Paperboat's; anything
+// else under the same name is refused instead of reconfigured.
+func TestOnlyPaperboatsOwnServiceRegistrationIsAdopted(t *testing.T) {
+	executable := `C:\Program Files\Paperboat\bin\pb.exe`
+	own := mgr.Config{BinaryPathName: windowsServiceCommandLine(executable), ServiceStartName: "LocalSystem"}
+	if !ownsWindowsService(own, executable) {
+		t.Fatal("Paperboat's own registration refused")
+	}
+	unquoted := own
+	unquoted.BinaryPathName = `"c:\program files\paperboat\bin\PB.EXE" daemon`
+	if !ownsWindowsService(unquoted, executable) {
+		t.Fatal("a case difference refused Paperboat's own registration")
+	}
+	for _, account := range []string{"SYSTEM", `NT AUTHORITY\SYSTEM`, `.\LocalSystem`} {
+		system := own
+		system.ServiceStartName = account
+		if !ownsWindowsService(system, executable) {
+			t.Errorf("LocalSystem reported as %q refused", account)
+		}
+	}
+	for name, config := range map[string]mgr.Config{
+		"another program":         {BinaryPathName: `"C:\Tools\other.exe" daemon`, ServiceStartName: "LocalSystem"},
+		"a program beside pb.exe": {BinaryPathName: `"C:\Program Files\Paperboat\bin\pb.exe.evil" daemon`, ServiceStartName: "LocalSystem"},
+		"another account":         {BinaryPathName: windowsServiceCommandLine(executable), ServiceStartName: `.\someone`},
+		"no command line":         {ServiceStartName: "LocalSystem"},
+		"a blank command line":    {BinaryPathName: "   ", ServiceStartName: "LocalSystem"},
+	} {
+		if ownsWindowsService(config, executable) {
+			t.Errorf("%s adopted", name)
+		}
+	}
+}
+
+// W9 against SCM: a foreign service under the name is left exactly as it was.
+func TestRegisterRefusesAForeignServiceOfTheSameName(t *testing.T) {
+	if allowed, err := checkAdministrator(); err != nil {
+		t.Fatal(err)
+	} else if !allowed {
+		t.Skip("elevated Windows runner required")
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := mgr.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Disconnect()
+	name := fmt.Sprintf("PaperboatForeign%d", os.Getpid())
+	foreign, err := manager.CreateService(name, `C:\Windows\System32\cmd.exe`, mgr.Config{StartType: mgr.StartManual}, "/c", "exit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = foreign.Delete(); _ = foreign.Close() })
+	before, err := foreign.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registerWindowsService(manager, name, executable); err == nil {
+		t.Fatal("a foreign service was adopted")
+	}
+	after, err := foreign.Config()
+	if err != nil || after.BinaryPathName != before.BinaryPathName || after.StartType != before.StartType {
+		t.Fatalf("the foreign service changed: %+v -> %+v (%v)", before, after, err)
+	}
+}

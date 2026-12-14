@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
@@ -168,5 +169,34 @@ func TestStartCommandNamesDaemonStartWithoutSystemd(t *testing.T) {
 	}
 	if got := StartCommand(); got != want {
 		t.Fatalf("no systemd: %q, want %q", got, want)
+	}
+}
+
+// win-diff-1 W5: the elevated re-run drops the admin call's deadline (a person may take a while at the prompt) but a
+// cancel (Ctrl-C, the terminal closing) still reaches it, so it never runs on unattended.
+func TestRerunKeepsTheCallersCancelButNotItsDeadline(t *testing.T) {
+	for name, cancelled := range map[string]bool{"cancelled": true, "deadline": false} {
+		t.Run(name, func(t *testing.T) {
+			escalator := escalatorFor(&adminapi.RoleError{Need: adminapi.RoleAdmin}, true, new([]string))
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+			defer cancel()
+			if cancelled {
+				ctx, cancel = context.WithCancel(context.Background())
+				go func() { time.Sleep(20 * time.Millisecond); cancel() }()
+			}
+			escalator.Rerun = func(rerunCtx context.Context, _ string, _ []string) (int, error) {
+				select {
+				case <-rerunCtx.Done():
+					return -1, rerunCtx.Err()
+				case <-time.After(300 * time.Millisecond):
+					return 0, nil
+				}
+			}
+			_, err := escalator.Do(ctx, adminapi.Request{Op: adminapi.OpUninstall})
+			var exit RerunExit
+			if gotCancelled := !errors.As(err, &exit); gotCancelled != cancelled {
+				t.Fatalf("err = %v", err)
+			}
+		})
 	}
 }

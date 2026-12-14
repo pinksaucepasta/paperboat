@@ -84,3 +84,26 @@ func TestSetUserRefusesOnlySameSID(t *testing.T) {
 		t.Fatalf("recorded SID = %s, want %s", got, account.Uid)
 	}
 }
+
+type closedApplier struct{ closed *bool }
+
+func (a closedApplier) Apply(context.Context, string) error { return nil }
+func (a closedApplier) Close(context.Context) error         { *a.closed = true; return nil }
+
+// win-diff-1 W7: paperboatd's restart after an update (or rollback) starts PaperboatSshd again first, so its service
+// process runs the pb.exe now installed instead of the replaced image for good.
+func TestWindowsRestartStartsPaperboatSshdOnTheInstalledImageFirst(t *testing.T) {
+	var steps []string
+	previousExit, previousSSHD := exitProcess, restartSSHD
+	t.Cleanup(func() { exitProcess, restartSSHD = previousExit, previousSSHD })
+	restartSSHD = func(context.Context) error { steps = append(steps, "sshd"); return nil }
+	exitProcess = func(code int) { steps = append(steps, "exit") }
+	closed := false
+	p := &windowsPlatform{log: &strings.Builder{}, keepAwake: closedApplier{&closed}}
+	if err := p.Restart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(steps, ",") != "sshd,exit" || !closed {
+		t.Fatalf("steps = %v, keep-awake closed = %v", steps, closed)
+	}
+}

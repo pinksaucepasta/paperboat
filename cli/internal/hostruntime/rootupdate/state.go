@@ -42,6 +42,9 @@ type Pending struct {
 	PreviousSHA256 string `json:"previous_sha256"`
 	PreviousLength int64  `json:"previous_length"`
 	Starts         int    `json:"starts,omitempty"` // starts of paperboatd seen while this update was pending
+	// Deadline is when the confirming start rolls back at the latest (ready limit plus stability window from its
+	// start), for pb doctor; zero until the new version's paperboatd starts confirming.
+	Deadline time.Time `json:"deadline,omitzero"`
 }
 
 // Bad lists versions that failed their health check here; the automatic updater never installs them again.

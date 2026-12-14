@@ -39,6 +39,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -74,6 +75,8 @@ func mainExit() (exitCode int) {
 	// cancellation causes elsewhere intact rather than classifying the private
 	// cause attached by os/signal.NotifyContext as an operational failure.
 	ctx, cancel := context.WithCancel(ctx)
+	// A UAC re-run (Windows) stops when the unelevated pb that started it ends: Ctrl-C there, its bound or its crash.
+	elevation.WatchElevatingParent(cancel)
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
 	signalDone := make(chan struct{})

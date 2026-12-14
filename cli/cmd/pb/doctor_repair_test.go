@@ -78,7 +78,30 @@ func TestDoctorRepairAsksTheServiceToRepairThenGoOnline(t *testing.T) {
 		sent = append(sent, request.Op)
 		return adminapi.Response{OK: true}, nil
 	}
-	if err := platformDoctorRepair(t.Context()); err != nil || len(sent) != 2 || sent[0] != adminapi.OpRepair || sent[1] != adminapi.OpOnline {
+	installed := withDoctorDependencies(t.Context(), func(d *doctorDependencies) {
+		d.serviceInstalled = func(context.Context) (bool, error) { return true, nil } // never the test host's own install
+	})
+	if err := platformDoctorRepair(installed); err != nil || len(sent) != 2 || sent[0] != adminapi.OpRepair || sent[1] != adminapi.OpOnline {
 		t.Fatalf("err %v sent %v", err, sent)
+	}
+}
+
+// win-diff-3 F3: on a computer without Paperboat installed (a fresh Windows Sandbox) `pb doctor --repair` printed only
+// "Paperboat is not installed" and no report. Nothing is asked of paperboatd (nothing would start or elevate) and the
+// normal report follows.
+func TestDoctorRepairOnAnUninstalledComputerAsksNothingAndPrintsTheReport(t *testing.T) {
+	original := repairAdminDo
+	t.Cleanup(func() { repairAdminDo = original })
+	calls := 0
+	repairAdminDo = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		calls++
+		return adminapi.Response{}, errors.New("Paperboat is not installed on this computer")
+	}
+	ctx := withDoctorDependencies(t.Context(), func(d *doctorDependencies) {
+		d.serviceInstalled = func(context.Context) (bool, error) { return false, nil }
+	})
+	checkDoctorOwnerSocketJSON(t, ctx, "doctor", "--repair", "--json") // one JSON document: the normal report
+	if calls != 0 {
+		t.Fatalf("paperboatd was asked %d times on a computer without Paperboat", calls)
 	}
 }

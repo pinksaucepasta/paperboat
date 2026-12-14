@@ -587,6 +587,7 @@ type LocalBusy struct {
 // The reasons LocalBusy names.
 const (
 	BusySSHStream    = "ssh stream"
+	BusyForward      = "forward"
 	BusyFileTransfer = "file transfer"
 )
 

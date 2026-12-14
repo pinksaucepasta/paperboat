@@ -253,6 +253,11 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	if err != nil {
 		return fmt.Errorf("reading the Paperboat service's registration: %w", err)
 	}
+	// Refused before anything is stopped or replaced (tailscaled's install refuses an existing service of its name,
+	// cmd/tailscaled/install_windows.go:44).
+	if registered && !ownsWindowsService(previous.config, binary) {
+		return foreignServiceError(name, previous.config)
+	}
 	sshdPrevious, sshdRegistered, err := readWindowsService(manager, sshd.ServiceName)
 	if err != nil {
 		return fmt.Errorf("reading the %s service's registration: %w", sshd.ServiceName, err)
@@ -292,7 +297,20 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	if err != nil {
 		return fmt.Errorf("installing pb.exe: %w", err)
 	}
+	sshdStopped := false
 	if staged != "" {
+		// PaperboatSshd's service runs pb.exe too: stopped before the image changes, setupWindowsSSHD starts it on the
+		// new one (a running healthy one is left as it is, P-08, so it would keep the old image for good). Its undo
+		// runs after pb.exe's, so it starts again on the restored image; a stop still pending finishes first.
+		sshdStopped, err = stopWindowsServiceIfRunning(ctx, manager, sshd.ServiceName)
+		if sshdStopped {
+			changes = append(changes, installChange{"the stopped " + sshd.ServiceName + " service", func(context.Context) error {
+				return restartWindowsService(manager, sshd.ServiceName)
+			}})
+		}
+		if err != nil {
+			return fmt.Errorf("installing pb.exe: %w", err)
+		}
 		if err := replaceWindowsFile(&changes, binary, func() error { return commitWindowsBinary(staged, binary) }); err != nil {
 			return fmt.Errorf("installing pb.exe: %w", err)
 		}
@@ -327,7 +345,7 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	if err := registerWindowsService(manager, name, binary); err != nil {
 		return err
 	}
-	if err := keepSSHDForUndo(&changes, manager, sshd, sshdPrevious, sshdRegistered); err != nil {
+	if err := keepSSHDForUndo(&changes, manager, sshd, sshdPrevious, sshdRegistered, sshdStopped); err != nil {
 		return err
 	}
 	if err := setupWindowsSSHD(ctx, request.UserSID); err != nil {
@@ -356,8 +374,9 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 
 // keepSSHDForUndo records how to undo setupWindowsSSHD: a PaperboatSshd this attempt creates is removed (its host
 // keys and state stay); one that was registered before, which setup repairs in place, gets its sshd_config (bytes and
-// access list, kept by a hard link) back first, then is stopped, registered as it was and, if it ran, started again.
-func keepSSHDForUndo(changes *[]installChange, manager *mgr.Mgr, sshd windowsopenssh.Config, previous windowsServiceState, registered bool) error {
+// access list, kept by a hard link) back first, then is stopped, registered as it was and, if it ran, started again;
+// startedLater (the binary step stopped it) leaves the start to that step's undo, which runs once pb.exe is back.
+func keepSSHDForUndo(changes *[]installChange, manager *mgr.Mgr, sshd windowsopenssh.Config, previous windowsServiceState, registered, startedLater bool) error {
 	if !registered {
 		*changes = append(*changes, installChange{sshd.ServiceName, func(ctx context.Context) error { return removeSSHDService(ctx, sshd) }})
 		return nil
@@ -366,7 +385,7 @@ func keepSSHDForUndo(changes *[]installChange, manager *mgr.Mgr, sshd windowsope
 		if _, err := stopWindowsServiceIfRunning(ctx, manager, sshd.ServiceName); err != nil {
 			return err
 		}
-		if err := previous.restore(manager, sshd.ServiceName); err != nil || !previous.running {
+		if err := previous.restore(manager, sshd.ServiceName); err != nil || !previous.running || startedLater {
 			return err
 		}
 		return startWindowsService(ctx, manager, sshd.ServiceName)
@@ -634,16 +653,34 @@ func commitWindowsBinary(staged, target string) error {
 func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 	config := windowsServiceConfig(executable)
 	current, err := manager.OpenService(name)
-	if err != nil {
+	if err == nil {
+		existing, err := current.Config()
+		if err != nil {
+			current.Close()
+			return fmt.Errorf("reading the existing %s service: %w", name, err)
+		}
+		if !ownsWindowsService(existing, executable) {
+			current.Close()
+			return foreignServiceError(name, existing)
+		}
+	} else if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		current, err = manager.CreateService(name, executable, config, "daemon")
 		if err != nil {
 			return fmt.Errorf("registering the Paperboat service: %w", err)
 		}
+	} else {
+		return fmt.Errorf("opening the %s service: %w", name, err)
 	}
 	defer current.Close()
 	// CreateService quotes only paths with spaces; set the exact, always-quoted command line (and the SID type).
 	if err := current.UpdateConfig(config); err != nil {
 		return fmt.Errorf("configuring the Paperboat service: %w", err)
+	}
+	// Read back: SCM may accept an incomplete update (an empty Dependencies list, for one, leaves the old one).
+	if got, err := current.Config(); err != nil || got.BinaryPathName != config.BinaryPathName || got.StartType != mgr.StartAutomatic ||
+		got.ServiceType != windows.SERVICE_WIN32_OWN_PROCESS || got.ErrorControl != mgr.ErrorNormal || got.DelayedAutoStart ||
+		len(got.Dependencies) != 0 || !isWindowsSystemAccount(got.ServiceStartName) || got.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
+		return fmt.Errorf("the Paperboat service did not keep its configuration (%+v): %w", got, err)
 	}
 	// A short reset period restarts the ladder after a minute of uptime (tailscaled resetPeriodSecs = 60): a day-long
 	// window let crashes spread over a day exhaust it.
@@ -654,6 +691,33 @@ func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 		return fmt.Errorf("setting the Paperboat service's recovery: %w", err)
 	}
 	return setWindowsServiceDACL(current.Handle, windowsServiceSDDL)
+}
+
+// ownsWindowsService: an existing registration is Paperboat's only when it runs this executable as LocalSystem. Only
+// administrators write that executable's folder; a same-name service running anything else is refused, not taken
+// over (the pre-L9 Enable did the same). The arguments are rewritten anyway.
+func ownsWindowsService(config mgr.Config, executable string) bool {
+	if strings.TrimSpace(config.BinaryPathName) == "" {
+		return false // CommandLineToArgvW reads a blank command line as this process's own image
+	}
+	arguments, err := windows.DecomposeCommandLine(config.BinaryPathName)
+	return err == nil && len(arguments) > 0 && strings.EqualFold(filepath.Clean(arguments[0]), filepath.Clean(executable)) &&
+		isWindowsSystemAccount(config.ServiceStartName)
+}
+
+// isWindowsSystemAccount: the names SCM may report for LocalSystem.
+func isWindowsSystemAccount(name string) bool {
+	for _, system := range []string{"LocalSystem", `.\LocalSystem`, "SYSTEM", `NT AUTHORITY\SYSTEM`} {
+		if strings.EqualFold(name, system) {
+			return true
+		}
+	}
+	return false
+}
+
+func foreignServiceError(name string, config mgr.Config) error {
+	return fmt.Errorf("a service named %s that is not Paperboat's already exists (it runs %q as %q); remove it, then install again",
+		name, config.BinaryPathName, config.ServiceStartName)
 }
 
 func setWindowsServiceDACL(handle windows.Handle, sddl string) error {
@@ -712,6 +776,66 @@ func RepairWindowsSSHD(ctx context.Context, userSID string) error {
 		return fmt.Errorf("repairing PaperboatSshd: %w", err)
 	}
 	return nil
+}
+
+// RestartWindowsSSHD starts PaperboatSshd again, so its service process runs the pb.exe installed now (paperboatd's
+// restart after an update or a rollback replaced it). Only Paperboat's own registration is touched; one the owner
+// disabled is left alone; any other is (re)started even when it was down (a failed update may have stopped it). A
+// stop still pending is waited out, and it returns once the service runs.
+func RestartWindowsSSHD(ctx context.Context) error {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer manager.Disconnect()
+	return restartOwnedService(ctx, manager, sshdServiceName, installedBinaryPath())
+}
+
+func restartOwnedService(ctx context.Context, manager *mgr.Mgr, name, executable string) error {
+	current, found, err := readWindowsService(manager, name)
+	if err != nil || !found {
+		return err
+	}
+	if !ownsWindowsService(current.config, executable) {
+		return foreignServiceError(name, current.config)
+	}
+	if current.config.StartType == mgr.StartDisabled {
+		return nil
+	}
+	if err := restartWindowsService(manager, name); err != nil {
+		return err
+	}
+	// Its own bound, as restartWindowsService's: a caller's deadline spent waiting out a pending stop must not leave
+	// the service unconfirmed.
+	waitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return waitWindowsServiceRunning(waitCtx, manager, name)
+}
+
+// waitWindowsServiceRunning waits until the service reports running.
+func waitWindowsServiceRunning(ctx context.Context, manager *mgr.Mgr, name string) error {
+	current, err := manager.OpenService(name)
+	if err != nil {
+		return err
+	}
+	defer current.Close()
+	for {
+		status, err := current.Query()
+		if err != nil {
+			return err
+		}
+		switch status.State {
+		case svc.Running:
+			return nil
+		case svc.Stopped:
+			return fmt.Errorf("the %s service stopped while starting", name)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the %s service did not start: %w", name, ctx.Err())
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
 }
 
 func startWindowsService(ctx context.Context, manager *mgr.Mgr, name string) error {
