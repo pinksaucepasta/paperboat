@@ -75,6 +75,9 @@ func serverMode(args []string) bool {
 func installServer(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError) // the install help paragraph covers --server
 	fs.Bool("server", false, "install the Paperboat server (control plane and its HTTPS proxy) against an existing PostgreSQL")
+	for _, name := range []string{"relay", "edge", "both"} { // defined only to refuse them with a reason
+		fs.Bool(name, false, "not on a server host: run it on a separate host")
+	}
 	for _, s := range serverSettings {
 		fs.String(s.flag, "", s.help)
 	}
@@ -97,6 +100,11 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if fs.NArg() != 0 {
 		return usage("unexpected install arguments")
+	}
+	for _, name := range []string{"relay", "edge", "both"} {
+		if fs.Lookup(name).Value.String() == "true" {
+			return commandError("this host runs the Paperboat server (one systemd service, one state directory, and port 443 with its HTTPS proxy): install --" + name + " on a separate host")
+		}
 	}
 	if err := containers.CheckHost(); err != nil {
 		return fmt.Errorf("%w: %w", commandError("unsupported self-host operating system"), err)

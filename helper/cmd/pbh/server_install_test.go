@@ -231,3 +231,25 @@ func TestServerSecretsAreNeverCommandLineFlags(t *testing.T) {
 		t.Fatalf("a secret as a plain flag: %v", err)
 	}
 }
+
+func TestServerHostRefusesRelayAndEdgeBeforeChangingAnything(t *testing.T) {
+	if err := containers.CheckHost(); err != nil {
+		t.Skip("supported installer host required")
+	}
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := run(context.Background(), serverInstallArgs(t, dir), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(filepath.Join(dir, containers.ServerConfigFile))
+	for _, mode := range []string{"--relay", "--edge", "--both"} {
+		for _, args := range [][]string{{"install", "--no-service", "--state-dir", dir, mode}, {"install", "--server", "--no-service", "--state-dir", dir, mode}} {
+			err := run(context.Background(), args, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), "separate host") {
+				t.Errorf("%v: want a refusal naming a separate host, got %v", args, err)
+			}
+		}
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, containers.ServerConfigFile)); string(after) != string(before) {
+		t.Fatal("a refused install changed the server configuration")
+	}
+}
