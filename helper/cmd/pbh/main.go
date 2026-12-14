@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -298,6 +299,12 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		return commandError("Docker is required; run the self-host installer first")
+	}
+	// Before anything is installed: pbh doctor fails a node without the per-address limits, so install refuses it too.
+	if !*noService && slices.Contains(selected, "tunnel") {
+		if err := requireNft(); err != nil {
+			return err
+		}
 	}
 	if !*noService {
 		if err := ensureRuntimeImages(ctx, images, selected, out); err != nil {

@@ -112,6 +112,14 @@ func applyEdgeGuard(ctx context.Context, run commander, path string) (skipped st
 	return "", nil
 }
 
+// requireNft refuses an edge host without nftables, with the fix doctor names.
+func requireNft() error {
+	if _, err := exec.LookPath("nft"); err != nil {
+		return commandError("per-address connection limits need nftables, which is not installed; install nftables and run pbh install as root")
+	}
+	return nil
+}
+
 func removeEdgeGuard(ctx context.Context, run commander) error {
 	if !edgeGuardPresent(ctx, run) {
 		return nil
