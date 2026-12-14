@@ -39,12 +39,13 @@ func mapPeerSnapshot(peers []*daemonrpc.PeerUpdate, cidr string) ([]*daemonrpc.P
 		if strings.TrimSpace(peer.GetAssignedIp()) != "" {
 			canonical, err := netip.ParseAddr(peer.GetAssignedIp())
 			if err != nil {
-				skipped = append(skipped, coordinatorFailure("machine snapshot contains an invalid assigned address", err))
+				skipped = append(skipped, coordinatorFailure("machine snapshot contains an invalid assigned address", localAccessReason("a machine's address is not an IP address"), err))
 				continue
 			}
 			local, err := machineloopback.MapCanonical(canonical, cidr)
 			if err != nil {
-				skipped = append(skipped, coordinatorFailure("machine snapshot address could not be mapped", err))
+				// A server older than this pb (before migration 565) still leases 127.100.0.x: pb doctor says so.
+				skipped = append(skipped, coordinatorFailure("machine snapshot address could not be mapped", localAccessReason("a machine's address is outside the machine block 127.100.1.1 - 127.100.127.254"), err))
 				continue
 			}
 			copyPeer.AssignedIp = local.String()
@@ -84,7 +85,7 @@ func (c *Coordinator) connectGuardLocked(ctx context.Context) (guardedNameClient
 		return c.nameClient, nil
 	}
 	if c.cfg.ConnectNameClient == nil {
-		return nil, errors.New("protected machine-name service is unavailable")
+		return nil, coordinatorOperationFailure("guard_connect", localAccessReason("protected machine-name service is unavailable"))
 	}
 	connected, err := c.cfg.ConnectNameClient(ctx)
 	if err != nil {
@@ -132,11 +133,12 @@ func (c *Coordinator) stageCtx(timeout time.Duration) (context.Context, context.
 func (c *Coordinator) replaceGuardedRoutes(ctx context.Context, peers []*daemonrpc.PeerUpdate) (err error) {
 	c.mu.Lock()
 	defer func() {
-		err = coordinatorFailure("local machine access reconciliation failed", err, c.completedCleanupLocked())
+		// The step is the failed stage's own, before a finished cleanup's failure joins it.
+		err = coordinatorFailure("local machine access reconciliation failed", localAccessStepped(err), c.completedCleanupLocked())
 		c.mu.Unlock()
 	}()
 	if c.ctx == nil {
-		return errors.New("coordinator is not running")
+		return localAccessReason("local access coordinator is not running")
 	}
 	// Each stage has its own budget (stageCtx), so a slow stage never spends a later one's; the caller's ctx and
 	// Stop end them all.
@@ -212,7 +214,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		case <-cleanup.done:
 		case <-ctx.Done():
 			c.resetNameGenerationLocked(ctx)
-			return errors.Join(ctx.Err(), context.Cause(ctx))
+			return coordinatorOperationFailure("route_cleanup", errors.Join(ctx.Err(), context.Cause(ctx)))
 		}
 	}
 	c.replaceClaimsLocked(ctx, nameClient)
@@ -237,7 +239,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		hostname := strings.ToLower(alias) + "." + c.localDomain()
 		if prior, exists := names[hostname]; exists && prior != ip {
 			c.resetNameGenerationLocked(ctx)
-			return errors.New("control snapshot contains an ambiguous machine alias")
+			return coordinatorOperationFailure("machine_names", localAccessReason("two machines in the snapshot share one name"))
 		}
 		ports := peer.GetExportedPorts()
 		if len(ports) == 0 {
@@ -265,11 +267,11 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 				name, err := splitdns.BrowserHostname(alias, port, c.localDomain())
 				if err != nil {
 					c.resetNameGenerationLocked(ctx)
-					return err
+					return coordinatorOperationFailure("browser_aliases", err)
 				}
 				if _, exists := browserRoutes[name]; exists {
 					c.resetNameGenerationLocked(ctx)
-					return errors.New("ambiguous browser hostname")
+					return coordinatorOperationFailure("browser_aliases", localAccessReason("two browser routes share one name"))
 				}
 				if !aliasSet.add(name, splitdns.BrowserGatewayHostname) {
 					continue
@@ -279,7 +281,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 					pattern, err := splitdns.BrowserWildcardPattern(lower, c.localDomain())
 					if err != nil {
 						c.resetNameGenerationLocked(ctx)
-						return err
+						return coordinatorOperationFailure("browser_aliases", err)
 					}
 					if aliasSet.add(pattern, name) {
 						desk := browserRoutes[name]
@@ -383,6 +385,10 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 			aliases = map[string]string{}
 		case err != nil:
 			c.resetNameGenerationLocked(ctx)
+			var op coordinatorOperationError
+			if !errors.As(err, &op) {
+				err = coordinatorOperationFailure("browser_gateway", err)
+			}
 			return err
 		default:
 			c.browserPending = false
@@ -455,7 +461,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 	case <-cleanup.done:
 	case <-ctx.Done():
 		c.resetNameGenerationLocked(ctx)
-		return errors.Join(ctx.Err(), context.Cause(ctx))
+		return coordinatorOperationFailure("route_cleanup", errors.Join(ctx.Err(), context.Cause(ctx)))
 	}
 
 	c.routes = wanted

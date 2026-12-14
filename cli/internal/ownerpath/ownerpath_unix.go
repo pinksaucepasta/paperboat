@@ -14,8 +14,8 @@ import (
 )
 
 // CheckAncestors reports an error unless every ancestor of dir is a directory owned by uid or root that no other
-// account can write to (a root-owned sticky directory such as /tmp, or group write by the owner's private group, is
-// fine). A symlink owned by uid or root (macOS
+// account can write to (a root-owned sticky directory such as /tmp, group write by the owner's private group, or
+// group write on a root-owned directory whose group is root-only (RootOnlyGroup: macOS /private/var/run) is fine). A symlink owned by uid or root (macOS
 // /var and /tmp) is accepted when its resolved path passes the same check. dir itself is the caller's to check.
 // Prior art: daemonrpc's cleanup walk and machineguard protectedDirectoryPath.
 func CheckAncestors(dir string, uid int) error {
@@ -60,7 +60,7 @@ func trusted(info os.FileInfo, stat *syscall.Stat_t, uid int) bool {
 		return true
 	}
 	perm := info.Mode().Perm()
-	return perm&0o002 == 0 && (perm&0o020 == 0 || privateGroup(stat))
+	return perm&0o002 == 0 && (perm&0o020 == 0 || stat.Uid == 0 && RootOnlyGroup(stat.Gid) || privateGroup(stat))
 }
 
 // privateGroup reports a directory whose group is its owner's own user-private group (named after the owner,

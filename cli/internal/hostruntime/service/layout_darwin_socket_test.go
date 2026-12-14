@@ -23,3 +23,16 @@ func TestDarwinUpdaterSocketIsNotUnderVarRun(t *testing.T) {
 		t.Fatalf("linux updater socket changed: %q, %v", linux.UpdaterSocket, err)
 	}
 }
+
+// One macOS binary path: the layout (what localdaemon checks the launchd declaration against) must name the binary
+// the installer writes and the plist runs. They split once (PrivilegedHelperTools vs Application Support) and a fresh
+// macOS pair refused its own service as not installed.
+func TestDarwinLayoutBinaryIsTheInstalledBinary(t *testing.T) {
+	layout, err := DefaultLayout("darwin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if layout.Binary != PaperboatdDarwinBinary {
+		t.Fatalf("darwin layout binary = %q, the installer and launchd use %q", layout.Binary, PaperboatdDarwinBinary)
+	}
+}

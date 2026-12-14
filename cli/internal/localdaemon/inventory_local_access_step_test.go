@@ -28,6 +28,12 @@ func (e stepCause) Error() string           { return "local access step failed" 
 func (e stepCause) Unwrap() error           { return e.cause }
 func (e stepCause) LocalAccessStep() string { return e.step }
 
+// fixedReason is a failure with a fixed, safe reason, like the coordinator's localAccessReason.
+type fixedReason string
+
+func (r fixedReason) Error() string             { return string(r) }
+func (r fixedReason) LocalAccessReason() string { return string(r) }
+
 // pb doctor names the local access step that fails: a step still being retried while native access works keeps
 // the daemon ready with a warning, and a failed reconciliation names its step in the error title.
 func TestInventoryNamesTheFailingLocalAccessStep(t *testing.T) {
@@ -131,6 +137,10 @@ func TestLocalAccessCauseNamesStepAndClassWithoutText(t *testing.T) {
 	}{
 		"step with server refusal": {fmt.Errorf("%s: %w", secret, stepCause{step: "browser_services", cause: &api.APIError{Status: 403, Code: "forbidden"}}), "the browser services step failed (permission_denied, HTTP 403)"},
 		"no step":                  {errors.New(secret), "a local access step failed (internal, "},
+		// A fresh Mac said only "a local access step failed (internal, errorString)": a fixed reason is the cause.
+		"step with fixed reason": {stepCause{step: "machine_names", cause: fixedReason("two machines share one name")}, "the machine names step failed (two machines share one name)"},
+		// The class is the step's own cause, not a server refusal joined beside it.
+		"step beside another failure": {errors.Join(&api.APIError{Status: 403, Code: "forbidden"}, stepCause{step: "route_cleanup", cause: &api.APIError{Status: 404, Code: "not_found"}}), "the route cleanup step failed (not_found, HTTP 404)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := LocalAccessCause(c.err)

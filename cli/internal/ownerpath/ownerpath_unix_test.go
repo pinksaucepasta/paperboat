@@ -73,3 +73,15 @@ func TestCheckAncestorsAcceptsTheOwnersPrivateGroup(t *testing.T) {
 		t.Fatalf("a parent writable only by the owner's private group was refused: %v", err)
 	}
 }
+
+// The run directory as the OS ships it must pass: macOS's /var/run is /private/var/run, root:daemon 0775, and the
+// sessions child refused it, so a fresh Mac's pb pair never came online.
+func TestCheckAncestorsAcceptsTheSystemRunDirectory(t *testing.T) {
+	run := "/var/run"
+	if _, err := os.Stat(run); err != nil {
+		t.Skipf("no %s here: %v", run, err)
+	}
+	if err := CheckAncestors(filepath.Join(run, "paperboat"), os.Geteuid()); err != nil {
+		t.Fatalf("%s refused: %v", run, err)
+	}
+}

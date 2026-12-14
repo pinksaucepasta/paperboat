@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
 // openTrusted opens path with O_NOFOLLOW (a final symlink fails with ELOOP) and O_NONBLOCK (a FIFO put in its
@@ -158,14 +159,20 @@ func walkSystemDir(path string, create bool) (int, string, error) {
 }
 
 // systemDirCustody is the CustodyError for the opened directory fd when it is not owned by root (or trustedOwner)
-// or is writable by group or others without being root's sticky directory; nil when it passes.
+// or is writable by group or others without being root's sticky directory (or, for group write, root's folder with a
+// root-only group); nil when it passes.
 func systemDirCustody(fd int, path string) error {
 	var stat unix.Stat_t
 	if err := unix.Fstat(fd, &stat); err != nil {
 		return &os.PathError{Op: "stat", Path: path, Err: err}
 	}
 	sticky := stat.Uid == 0 && stat.Mode&unix.S_ISVTX != 0
-	refused := CustodyError{Path: path, Folder: true, WrongOwner: stat.Uid != 0 && !trustedOwner(stat.Uid), OpenToOthers: stat.Mode&0o022 != 0 && !sticky}
+	// Group write is root's own when root owns the folder and only root is in its group (macOS's /private/var/run).
+	writers := uint32(stat.Mode) & 0o022
+	if stat.Uid == 0 && ownerpath.RootOnlyGroup(stat.Gid) {
+		writers &= 0o002
+	}
+	refused := CustodyError{Path: path, Folder: true, WrongOwner: stat.Uid != 0 && !trustedOwner(stat.Uid), OpenToOthers: writers != 0 && !sticky}
 	if refused.WrongOwner || refused.OpenToOthers {
 		return &refused
 	}

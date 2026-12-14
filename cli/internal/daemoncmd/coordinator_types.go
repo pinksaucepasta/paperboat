@@ -91,6 +91,23 @@ func (e coordinatorOperationError) DiagnosticCode() string {
 	return "local_access_" + e.operation + "_failed"
 }
 
+// localAccessReason is a local access failure this package detects itself. Its text is fixed (no peer name, address
+// or guard text), so pb doctor shows it as the step's cause (localdaemon.LocalAccessCause).
+type localAccessReason string
+
+func (r localAccessReason) Error() string             { return string(r) }
+func (r localAccessReason) LocalAccessReason() string { return string(r) }
+
+// localAccessStepped names the step "reconcile" for a failure no step below named, so pb doctor never shows an
+// unnamed step (a fresh Mac said only "a local access step failed (internal, errorString)").
+func localAccessStepped(err error) error {
+	var op coordinatorOperationError
+	if err == nil || errors.As(err, &op) {
+		return err
+	}
+	return coordinatorOperationFailure("reconcile", err)
+}
+
 func coordinatorOperationFailure(operation string, cause error) error {
 	if cause == nil {
 		return nil

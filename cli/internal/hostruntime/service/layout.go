@@ -44,7 +44,7 @@ func DefaultLayout(platform string) (Layout, error) {
 		updateStateRoot = "/var/lib/paperboat-updated"
 		updaterSocketRoot = "/run/paperboat-updated"
 	case "darwin":
-		installRoot = "/Library/PrivilegedHelperTools/Paperboat"
+		installRoot = path.Dir(path.Dir(PaperboatdDarwinBinary)) // the binary the installer writes and launchd runs
 		updateStateRoot = "/Library/Application Support/Paperboat/updated"
 		// Not /var/run: boot clears it, and the enrolled account cannot recreate a socket
 		// directory there. The installer creates this parent once, as root.

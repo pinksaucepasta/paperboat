@@ -217,11 +217,11 @@ func browserGatewayRoutes(routes map[string]splitdns.BrowserRoute, aliases map[s
 	byAddress := make(map[string]string, len(routes))
 	for _, route := range routes {
 		if route.MachineID == "" {
-			return nil, nil, errors.New("browser service has no authenticated machine identity")
+			return nil, nil, localAccessReason("a browser service has no authenticated machine identity")
 		}
 		address := net.JoinHostPort(route.Address.String(), strconv.Itoa(route.Port))
 		if prior, exists := byAddress[address]; exists && prior != route.MachineID {
-			return nil, nil, errors.New("ambiguous browser service address")
+			return nil, nil, localAccessReason("two machines claim one browser service address")
 		}
 		byAddress[address] = route.MachineID
 	}

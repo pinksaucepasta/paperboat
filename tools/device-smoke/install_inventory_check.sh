@@ -11,8 +11,8 @@
 # version is present; exit 1 with "remaining" naming each leftover otherwise.
 set -eu
 case "$(uname -s)" in
-Darwin) pb="/Library/PrivilegedHelperTools/Paperboat/bin/pb" ;;
-*) pb="/usr/local/libexec/paperboat/bin/pb" ;;
+Darwin) pb="/Library/Application Support/Paperboat/bin/pb" ;;
+*) pb="/usr/lib/paperboat/pb" ;;
 esac
 if [ ! -x "$pb" ]; then
 	echo "{\"ok\":false,\"error\":\"no Paperboat installation\"}"
