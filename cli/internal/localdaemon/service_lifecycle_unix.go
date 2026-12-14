@@ -29,6 +29,10 @@ func currentUserLifecycle(executable string) (hostservice.NativeLifecycleControl
 	if !ok {
 		return nil, "", hostservice.ErrUnsupportedPlatform
 	}
+	// Without systemd the daemon is the detached supervisor pb pair/login started from its own unit; nothing installs one.
+	if config.Platform == "linux" && containerRoot(config.Home) != "" {
+		return controller, daemonDeclarationPath(config.Platform, config.Home, "paperboatd.service"), nil
+	}
 	installer, err := hostservice.New(definition)
 	if err != nil {
 		return nil, "", err

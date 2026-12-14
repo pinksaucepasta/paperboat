@@ -30,8 +30,12 @@ func TestUpdateProbeFindsDetachedSupervisor(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The detached controller refuses a group-writable binary, as it would the installed pb.
-	if info, err := os.Stat(executable); err != nil || os.Chmod(executable, info.Mode().Perm()&^0o022) != nil {
-		t.Fatalf("stat/chmod test binary: %v", err)
+	info, err := os.Stat(executable)
+	if err == nil {
+		err = os.Chmod(executable, info.Mode().Perm()&^0o022)
+	}
+	if err != nil {
+		t.Fatalf("make the test binary not group-writable: %v", err)
 	}
 	path, err := userSupervisorDefinition(os.Getenv, executable, "https://api.example.test", filepath.Join(home, "state"))
 	if err != nil {
@@ -43,10 +47,12 @@ func TestUpdateProbeFindsDetachedSupervisor(t *testing.T) {
 	}
 	probe, err := localdaemon.ProbeCurrentUserForUpdate(context.Background())
 	// No local API answers here, so the probe fails reaching it; before the fix it stopped earlier with no error.
-	if err == nil && !probe.Running {
-		t.Fatalf("probe did not see the running supervisor: %+v", probe)
+	if err == nil || !probe.Enabled {
+		t.Fatalf("probe did not reach the running supervisor: %+v, err %v", probe, err)
 	}
-	if !probe.Enabled {
-		t.Fatalf("probe did not find the supervisor's unit: %+v", probe)
+	// pb login restarts the daemon only when this sees it installed (auth_daemon_restart_unix.go).
+	state, err := localdaemon.InspectSystemService(context.Background(), executable)
+	if err != nil || !state.Installed || !state.Running {
+		t.Fatalf("service state %+v, err %v: want the supervisor installed and running", state, err)
 	}
 }
