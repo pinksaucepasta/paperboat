@@ -273,7 +273,7 @@ func stopServerContainers(ctx context.Context, owner string) error {
 }
 
 // TeardownServer stops and removes the server installation's containers. With removeData it also deletes the
-// proxy's certificate volume.
+// proxy's certificate volume and the release directories install created.
 func TeardownServer(ctx context.Context, dir string, removeData bool) error {
 	unlock, err := lockOwner(dir)
 	if err != nil {
@@ -284,7 +284,14 @@ func TeardownServer(ctx context.Context, dir string, removeData bool) error {
 	if err := stopServerContainers(ctx, owner); err != nil || !removeData {
 		return err
 	}
-	volume := proxyVolume(owner)
+	if err := removeProxyVolume(ctx, proxyVolume(owner)); err != nil {
+		return err
+	}
+	removeEmptyReleaseDirs()
+	return nil
+}
+
+func removeProxyVolume(ctx context.Context, volume string) error {
 	list, err := docker(ctx, "volume", "ls", "--quiet", "--filter", "name=^"+volume+"$")
 	if err != nil {
 		return errors.New("list Docker volumes failed; nothing removed")
@@ -296,6 +303,16 @@ func TeardownServer(ctx context.Context, dir string, removeData bool) error {
 		return errors.New("remove Docker volume " + volume + " failed")
 	}
 	return nil
+}
+
+// removeEmptyReleaseDirs takes away what install created for the release origin: releases/current, releases and
+// their parent, each only while empty (os.Remove refuses a directory that holds a published release).
+func removeEmptyReleaseDirs() {
+	for _, dir := range []string{filepath.Join(ReleasesRoot, "current"), ReleasesRoot, filepath.Dir(ReleasesRoot)} {
+		if os.Remove(dir) != nil {
+			return
+		}
+	}
 }
 
 func mountBind(src, dst string, readOnly bool) string {

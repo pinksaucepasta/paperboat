@@ -180,6 +180,43 @@ func TestServerUninstallRemovesTheInstallationAndKeepsItWhenDataStays(t *testing
 	}
 }
 
+// --remove-data leaves nothing under /opt/paperboat that install created, and never a release the workflow published.
+func TestRemoveDataTakesAwayTheReleaseDirectoriesInstallCreated(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	saved := containers.ReleasesRoot
+	t.Cleanup(func() { containers.ReleasesRoot = saved })
+	for _, published := range []bool{false, true} {
+		top := filepath.Join(t.TempDir(), "paperboat")
+		containers.ReleasesRoot = filepath.Join(top, "releases")
+		if err := os.MkdirAll(filepath.Join(containers.ReleasesRoot, "current"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if published {
+			if err := os.WriteFile(filepath.Join(containers.ReleasesRoot, "current", "root.json"), []byte("{}"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		dir := filepath.Join(t.TempDir(), "state")
+		if err := containers.WritePrivateFile(filepath.Join(dir, "server.json"), []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+		if err := containers.TeardownServer(t.Context(), dir, true); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Stat(top)
+		if published && err != nil {
+			t.Fatalf("--remove-data deleted a published release: %v", err)
+		}
+		if !published && !os.IsNotExist(err) {
+			t.Fatalf("--remove-data left %s: %v", top, err)
+		}
+	}
+}
+
 func TestInstallationFeedFollowsTheInstallationKind(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := installationFeed(dir); err == nil {
