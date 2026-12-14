@@ -155,6 +155,9 @@ func TestStateDirectoryDACLs(t *testing.T) {
 	if strings.Contains(base, "OICI;FA;;;"+testSID) || !strings.Contains(base, testSID) {
 		t.Fatalf("base DACL must let the login user traverse, not own: %q", base)
 	}
+	if !strings.HasPrefix(base, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)") { // W2-3: ssh\ inherits them
+		t.Fatalf("base DACL must pass SYSTEM and Administrators on to what is made in it: %q", base)
+	}
 	for _, sddl := range []string{windowsRootDACL(), user, base} {
 		if _, err := windows.SecurityDescriptorFromString(sddl); err != nil {
 			t.Fatalf("%q does not parse: %v", sddl, err)
@@ -171,7 +174,7 @@ func TestInstallRecordNamesTheElevatingUser(t *testing.T) {
 }
 
 func TestInstallRequestValidation(t *testing.T) {
-	good := InstallRequest{User: "ana", UserSID: testSID, Home: `C:\Users\ana`, ControlURL: "https://control.example", SourceLength: 10, SourceSHA256: strings.Repeat("ab", 32)}
+	good := InstallRequest{User: "ana", UserSID: testSID, Home: `C:\Users\ana`, ControlURL: "https://control.example", SourceLength: 10, SourceSHA256: strings.Repeat("ab", 32), MachineName: "build-box"}
 	if err := validateInstallRequest(good); err != nil {
 		t.Fatalf("good request refused: %v", err)
 	}
@@ -203,6 +206,8 @@ func TestInstallRequestValidation(t *testing.T) {
 		"short digest":          func(r *InstallRequest) { r.SourceSHA256 = strings.Repeat("a", 63) },
 		"non-hex digest":        func(r *InstallRequest) { r.SourceSHA256 = strings.Repeat("zz", 32) },
 		"upper-case digest":     func(r *InstallRequest) { r.SourceSHA256 = strings.Repeat("AB", 32) },
+		"flag as machine name":  func(r *InstallRequest) { r.MachineName = "--state-root" },
+		"machine name with dot": func(r *InstallRequest) { r.MachineName = "box.example" },
 	} {
 		request := good
 		mutate(&request)
@@ -267,18 +272,38 @@ func TestWindowsEnrollmentRoundTrip(t *testing.T) {
 	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := TakeWindowsEnrollment(); err != nil || data != nil {
+	if data, err := ReadWindowsEnrollment(); err != nil || data != nil {
 		t.Fatalf("no enrollment: %q %v", data, err)
 	}
-	if err := writeWindowsEnrollment("pbe_token", "m-1", "user_1", "ana@example.test"); err != nil {
+	if err := writeWindowsEnrollment(windowsEnrollment{Credential: "pbe_token", MachineID: "m-1", Name: "build-box", OwnerAccountID: "user_1", OwnerEmail: "ana@example.test"}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := TakeWindowsEnrollment()
-	if err != nil || !strings.Contains(string(data), `"enrollment_credential":"pbe_token"`) || !strings.Contains(string(data), `"machine_id":"m-1"`) {
+	data, err := ReadWindowsEnrollment()
+	if err != nil || !strings.Contains(string(data), `"enrollment_credential":"pbe_token"`) || !strings.Contains(string(data), `"machine_id":"m-1"`) ||
+		!strings.Contains(string(data), `"name":"build-box"`) {
 		t.Fatalf("enrollment = %q, %v", data, err)
 	}
+	// win-diff-1 W3: the first paperboatd start used to delete it, so an enrollment that failed once was gone for good.
+	if again, err := ReadWindowsEnrollment(); err != nil || string(again) != string(data) {
+		t.Fatalf("the enrollment is gone before a host child confirmed it: %q %v", again, err)
+	}
+	if err := RemoveWindowsEnrollment(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Lstat(WindowsEnrollmentFile()); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("the enrollment must be offered once: the file stays")
+		t.Fatal("a confirmed enrollment stays on disk")
+	}
+	if err := RemoveWindowsEnrollment(); err != nil {
+		t.Fatalf("removing no enrollment: %v", err)
+	}
+	if err := os.WriteFile(WindowsEnrollmentFile(), []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadWindowsEnrollment(); err == nil {
+		t.Fatal("an unusable enrollment was accepted")
+	}
+	if _, err := os.Lstat(WindowsEnrollmentFile()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("an unusable enrollment stays to be offered again")
 	}
 }
 
@@ -321,7 +346,7 @@ func TestEnsureWindowsDirectoryOwner(t *testing.T) {
 
 // P-17: a second, standard account must be able to start pb.exe, or Windows answers "Access is denied" before pb can
 // say who set it up. The installed file (and so every file the updater stages beside it) grants Users read and run,
-// and no write.
+// and no write; nor does its folder.
 func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 	if allowed, err := checkAdministrator(); err != nil {
 		t.Fatal(err)
@@ -345,6 +370,12 @@ func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	windowstest.RequireUsersReadRunNoWrite(t, target)
+	// W2-9: Users read and run, but neither pb.exe nor its folder is writable by anyone but SYSTEM or Administrators.
+	for _, path := range []string{target, dir} {
+		if err := statedir.CheckAdminOnly(path); err != nil {
+			t.Fatalf("a non-administrator could change %s: %v", path, err)
+		}
+	}
 }
 
 // pinTestFile pins a file that is not the running image, as pinExecutable does after its identity check.

@@ -12,7 +12,16 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func removePlatformProductInstallation(ctx context.Context, _ *cobra.Command, _ []string, _ io.Writer) (string, error) {
+// platformUninstallHelper exists on Windows only: there the cleanup helper is copied before the product is removed.
+type platformUninstallHelper struct{}
+
+func stagePlatformUninstallHelper(context.Context) *platformUninstallHelper {
+	return &platformUninstallHelper{}
+}
+
+func (*platformUninstallHelper) discardUnlessLaunched() {}
+
+func removePlatformProductInstallation(ctx context.Context, _ *cobra.Command, _ *platformUninstallHelper, _ []string, _ io.Writer) (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
@@ -25,6 +34,9 @@ func platformUninstallSuccessMessage() string {
 }
 
 func platformProductHandoffRequired() bool { return false }
+
+// platformUserRemovalRoots: on Linux and macOS the user's own process removes its state wherever it is.
+func platformUserRemovalRoots(paths []string) []string { return paths }
 
 func platformRequiresConfirmedDaemonStop() bool { return true }
 

@@ -40,7 +40,7 @@ type cliJSONError struct {
 	OutcomeUncertain bool   `json:"outcome_uncertain"`
 	SupportReference string `json:"support_reference,omitempty"`
 	Recovery         string `json:"recovery,omitempty"`
-	// Cause is why an install failed (installCause), beside Message's fixed step and fix.
+	// Cause is why pb install or a service child failed (failureCause), beside Message's public step and fix.
 	Cause string `json:"cause,omitempty"`
 	// FailedStep is the step that stopped a rolled-back update, as it appears in Message.
 	FailedStep string `json:"failed_step,omitempty"`

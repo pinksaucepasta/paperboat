@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -35,6 +36,10 @@ func supervisorPipe() *os.File {
 	_ = windows.SetHandleInformation(handle, windows.HANDLE_FLAG_INHERIT, 0) // the worker never inherits it
 	return os.NewFile(uintptr(handle), "paperboat-supervisor")
 }
+
+// supervisorDisconnected: paperboatd's closePipe disconnects its end, which the child's read sees as
+// ERROR_PIPE_NOT_CONNECTED, not EOF.
+func supervisorDisconnected(err error) bool { return errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED) }
 
 func dialWorkSocket(ctx context.Context, address string) (net.Conn, error) {
 	timeout := time.Second

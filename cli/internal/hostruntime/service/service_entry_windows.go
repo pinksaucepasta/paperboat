@@ -102,23 +102,39 @@ func (s *systemServiceEntry) Execute(_ []string, requests <-chan svc.ChangeReque
 	}
 }
 
-// systemServiceStopLimit bounds a system service's stop; a variable for tests.
-var systemServiceStopLimit = 30 * time.Second
+// systemServiceStopLimit bounds a system service's stop and stopCheckpointEvery paces its StopPending reports;
+// variables for tests.
+var (
+	systemServiceStopLimit = PaperboatdStopLimit
+	stopCheckpointEvery    = 5 * time.Second
+)
 
 // stopSystemWorkload cancels the workload and waits for it to return, at most systemServiceStopLimit: a workload that
 // does not stop, or a second Stop, ends the service anyway instead of leaving SCM in StopPending. That exit is clean:
 // a stop was asked for, and an error exit would make SCM's recovery start the service again (failure actions run on
 // non-crash failures) under the uninstall or binary replacement that stopped it.
-// Prior art: teleport lib/windowsservice/run_windows.go (30 s terminate timeout), cloudflared
-// cmd/cloudflared/windows_service.go (a second stop returns at once).
+// The limit is PaperboatdStopLimit, longer than paperboatd's own bounded stop, so SCM never cuts its drain short.
+// Prior art: teleport lib/windowsservice/run_windows.go (bounded terminate timeout), cloudflared
+// cmd/cloudflared/windows_service.go (a second stop returns at once); StopPending checkpoints as in Go's
+// golang.org/x/sys/windows/svc/example and the SCM docs (SERVICE_STATUS.dwCheckPoint / dwWaitHint).
 func stopSystemWorkload(cancel context.CancelFunc, done <-chan error, requests <-chan svc.ChangeRequest, statuses chan<- svc.Status,
 	accepts svc.Accepted, clean func(error) bool) (bool, uint32) {
-	statuses <- svc.Status{State: svc.StopPending, Accepts: accepts, WaitHint: uint32(systemServiceStopLimit.Milliseconds())}
+	// SCM counts a stop as hung when CheckPoint does not advance within WaitHint: report progress until the limit.
+	checkpoint := uint32(1)
+	pending := func() svc.Status {
+		return svc.Status{State: svc.StopPending, Accepts: accepts, CheckPoint: checkpoint, WaitHint: uint32(2 * stopCheckpointEvery.Milliseconds())}
+	}
+	statuses <- pending()
 	cancel()
 	limit := time.NewTimer(systemServiceStopLimit)
 	defer limit.Stop()
+	progress := time.NewTicker(stopCheckpointEvery)
+	defer progress.Stop()
 	for {
 		select {
+		case <-progress.C:
+			checkpoint++
+			statuses <- pending()
 		case err := <-done:
 			if err != nil && !clean(err) {
 				return true, 1
@@ -129,7 +145,7 @@ func stopSystemWorkload(cancel context.CancelFunc, done <-chan error, requests <
 		case request := <-requests:
 			switch request.Cmd {
 			case svc.Interrogate:
-				statuses <- request.CurrentStatus
+				statuses <- pending()
 			case svc.Stop, svc.Shutdown:
 				return false, 0
 			}

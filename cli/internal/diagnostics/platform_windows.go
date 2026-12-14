@@ -16,9 +16,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// diagnosticOwner is the native Windows SID enforced for diagnostic files.
+// diagnosticOwner is the native Windows SID enforced for diagnostic files; elevated is SYSTEM or an elevated
+// administrator, which share root\diagnostics.
 type diagnosticOwner struct {
-	sid string
+	sid      string
+	elevated bool
 }
 
 func resolveDiagnosticOwner(config DiskConfig) (diagnosticOwner, error) {
@@ -27,6 +29,7 @@ func resolveDiagnosticOwner(config DiskConfig) (diagnosticOwner, error) {
 		return diagnosticOwner{}, invalidDiagnostic(err)
 	}
 	sid := user.User.Sid.String()
+	elevated := windows.GetCurrentThreadEffectiveToken().IsElevated()
 	if config.OwnerSID != "" {
 		supplied, parseErr := windows.StringToSid(config.OwnerSID)
 		if parseErr != nil || !supplied.Equals(user.User.Sid) {
@@ -34,12 +37,13 @@ func resolveDiagnosticOwner(config DiskConfig) (diagnosticOwner, error) {
 		}
 		sid = supplied.String()
 	}
-	return diagnosticOwner{sid: sid}, nil
+	return diagnosticOwner{sid: sid, elevated: elevated}, nil
 }
 
 func diagnosticSDDL(owner diagnosticOwner) string {
-	if owner.sid == "S-1-5-18" {
-		return "D:P(A;;FA;;;SY)"
+	if owner.elevated || owner.sid == "S-1-5-18" {
+		// One access list for root\diagnostics: paperboatd's SYSTEM-only one used to lock every elevated pb out of it.
+		return "D:P(A;;FA;;;SY)(A;;FA;;;BA)"
 	}
 	return "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;" + owner.sid + ")"
 }

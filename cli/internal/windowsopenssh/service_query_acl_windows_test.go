@@ -50,6 +50,7 @@ func TestServiceOwnerQueryACLPreservesExistingRights(t *testing.T) {
 	if err != nil || repeatedString != actual {
 		t.Fatal("service query grant is not idempotent")
 	}
+	installedFor(t, owner.String())
 	if _, err := validatedServiceQueryOwner(ServiceName, owner.String()); err != nil {
 		t.Fatal(err)
 	}
@@ -66,16 +67,21 @@ func TestServiceOwnerQueryACLPreservesExistingRights(t *testing.T) {
 }
 
 // 2026.12.11.0: every fresh Windows install failed openssh_service_ownership_conflict, because the owner check
-// asked a reader that only a deleted init() registered. The check now stands on what the caller passes: the login
-// user on PaperboatSshd is accepted, any other service or a malformed SID is refused.
-func TestServiceQueryOwnerNeedsNoRegisteredReader(t *testing.T) {
+// asked a reader that only a deleted init() registered. The reader is now this package's own (the install record),
+// so the account it names on PaperboatSshd is accepted; another account, an unreadable record, any other service or
+// a malformed SID is refused, so query rights on the service and sshd never reach a second account.
+func TestServiceQueryOwnerIsTheInstalledAccount(t *testing.T) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		t.Fatal(err)
 	}
 	owner := user.User.Sid.String()
+	installedFor(t, owner)
 	if _, err := validatedServiceQueryOwner(ServiceName, owner); err != nil {
 		t.Fatalf("%s refused its own owner %s: %v", ServiceName, owner, err)
+	}
+	if _, err := validatedServiceQueryOwner(ServiceName, "S-1-5-21-1-2-3-1002"); !errors.Is(err, ErrServiceOwnership) {
+		t.Fatalf("an account the install record does not name was accepted: %v", err)
 	}
 	for _, name := range []string{"sshd", "OpenSSHd", ServiceName + "-other", ""} {
 		if _, err := validatedServiceQueryOwner(name, owner); !errors.Is(err, ErrServiceOwnership) {
@@ -86,6 +92,10 @@ func TestServiceQueryOwnerNeedsNoRegisteredReader(t *testing.T) {
 		if _, err := validatedServiceQueryOwner(ServiceName, sid); !errors.Is(err, ErrInvalidConfig) {
 			t.Fatalf("owner %q accepted: %v", sid, err)
 		}
+	}
+	installedOwnerSID = func() (string, error) { return "", errors.New("no install record") }
+	if _, err := validatedServiceQueryOwner(ServiceName, owner); !errors.Is(err, ErrServiceOwnership) {
+		t.Fatalf("an unreadable install record was accepted: %v", err)
 	}
 }
 
@@ -104,6 +114,7 @@ func TestNativeManagedSSHOwnerServiceQueryAccess(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
+	installedFor(t, *nativeQueryOwner)
 	if err := InstallService(ctx, *nativeQueryService, *nativeQueryWrapper, *nativeQueryBinary, *nativeQueryConfig, *nativeQueryOwner); err != nil {
 		t.Fatal(err)
 	}

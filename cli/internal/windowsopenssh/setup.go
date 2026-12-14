@@ -35,6 +35,9 @@ func Setup(ctx context.Context, config Config) (SetupResult, error) {
 		return SetupResult{}, err
 	}
 	if current {
+		if err := restoreStateCustody(ctx, config); err != nil {
+			return SetupResult{}, err
+		}
 		return SetupResult{Result: resultForConfig(config)}, nil
 	}
 	var result Result
@@ -53,6 +56,30 @@ func Setup(ctx context.Context, config Config) (SetupResult, error) {
 		return SetupResult{}, err
 	}
 	return setupFromResult(ctx, config, result)
+}
+
+// restoreStateCustody gives a healthy PaperboatSshd's folders, key files, host keys and sshd_config their owner and DACL
+// again, in place: no content changes and no restart, so P-08 holds, while a widened or deleted key file, KRL or
+// host-key ACL no longer survives pb install or pb setup (a missing KRL makes sshd refuse every key). A variable for
+// the unelevated tests of the healthy path.
+var restoreStateCustody = func(ctx context.Context, config Config) error {
+	serviceConfig, err := managedServiceConfig(config, resultForConfig(config))
+	if err != nil {
+		return err
+	}
+	if err := prepareStateDirectories(config.StateRoot, config.OwnerSID); err != nil {
+		return err
+	}
+	if err := protectManagedKeys(ctx, config.StateRoot); err != nil {
+		return err
+	}
+	if err := setServiceConfigSecurity(filepath.Join(config.StateRoot, "sshd_config"), config.OwnerSID); err != nil {
+		return operationFailure("could not secure the managed sshd_config", ErrInstallFailed, err)
+	}
+	if err := protectHostKeyFiles(serviceConfig.HostKey); err != nil {
+		return err
+	}
+	return protectHostPublicKeyFile(serviceConfig.HostKey+".pub", config.OwnerSID, config.ServiceSID)
 }
 
 // loopbackHealth reads PaperboatSshd's service and listeners; a variable for tests.
@@ -124,6 +151,9 @@ func setupFromResult(ctx context.Context, config Config, result Result) (SetupRe
 func prepareStateFromResult(ctx context.Context, config Config, result Result) (SetupResult, error) {
 	serviceConfig, err := managedServiceConfig(config, result)
 	if err != nil {
+		return SetupResult{}, err
+	}
+	if err := prepareStateDirectories(config.StateRoot, config.OwnerSID); err != nil {
 		return SetupResult{}, err
 	}
 	if err := protectManagedKeys(ctx, config.StateRoot); err != nil {

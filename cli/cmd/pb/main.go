@@ -27,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
 	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/commandhint"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -325,7 +326,7 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 	if executed != nil && executed.Name() == "doctor" && executed.Parent() == root {
 		code = 2
 	}
-	cause, causeShown := installCause(operation, err)
+	cause, causeShown := failureCause(failure.kind, operation, internalCommand(executed), err)
 	if jsonOutput {
 		_ = writeCLIJSONErrorWithReference(stdout, err, diagnosticReference, cause)
 		return code
@@ -964,14 +965,34 @@ func capturesSetupFailure(kind commandFailureKind, operation string, owner error
 	return setupOperation(operation)
 }
 
-// installCause is why pb install failed, beside its fixed message: three different failures read the same until it
-// was shown (2026-12-11 e2e: a macOS host child that could not start, a Windows OpenSSH owner conflict, a Linux binary
-// location). shown: the privileged step already printed it on this terminal.
-func installCause(operation string, err error) (cause string, shown bool) {
-	if operation != "install" {
+// failureCause is why a command failed, beside a public message that does not carry it. Only pb install (three
+// different failures read the same until it was shown, 2026-12-11) and the internal service children get it: a
+// child's stderr is its own protected log (host.log, sessions.log), so the cause survives a diagnostics store that
+// cannot be written (Windows 2026-12-14: host.log said only "hostd initialization failed"). Other commands keep
+// their causes out of terminal and JSON output, which may hold private paths and payloads. shown: the privileged
+// step already printed it on this terminal.
+func failureCause(kind commandFailureKind, operation string, internal bool, err error) (cause string, shown bool) {
+	if operation != "install" && !internal {
 		return "", false
 	}
-	return hostruntimecmd.FailureCause(err)
+	if cause, shown := hostruntimecmd.FailureCause(err); cause != "" {
+		return cause, shown
+	}
+	if internal && kind == commandUnexpected {
+		return causetext.Text(err), false
+	}
+	return "", false
+}
+
+// internalCommand reports a hidden or `__*` command in the chain: an entry point a service or helper runs, never a
+// person at a terminal.
+func internalCommand(command *cobra.Command) bool {
+	for current := command; current != nil && current.HasParent(); current = current.Parent() {
+		if current.Hidden || strings.HasPrefix(current.Name(), "__") {
+			return true
+		}
+	}
+	return false
 }
 
 // withGenericCause adds the failed step and cause class (fixed vocabulary from the fault projection, never error

@@ -14,6 +14,9 @@ import (
 // supervisorPipe is fd 3 when paperboatd passed one (a pipe or socket); nil otherwise.
 func supervisorPipe() *os.File { return supervisorFile(3) }
 
+// supervisorDisconnected: a Unix pipe ends at EOF only.
+func supervisorDisconnected(error) bool { return false }
+
 func supervisorFile(fd int) *os.File {
 	var stat syscall.Stat_t
 	if err := syscall.Fstat(fd, &stat); err != nil {

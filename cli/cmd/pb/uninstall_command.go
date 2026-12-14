@@ -81,6 +81,9 @@ func uninstallCommand() *cobra.Command {
 			if err := refuseForegroundDaemonAsPID1(); err != nil {
 				return err
 			}
+			// Before any step: the system runtime step removes the folder the installed pb.exe runs from (Windows).
+			helper := stagePlatformUninstallHelper(command.Context())
+			defer helper.discardUnlessLaunched()
 			productHandoffReady := !platformProductHandoffRequired()
 			productStatusPath := ""
 			daemonStopConfirmed := false
@@ -166,7 +169,7 @@ func uninstallCommand() *cobra.Command {
 					}
 					productCtx, cancelProduct := context.WithTimeout(context.WithoutCancel(command.Context()), 5*time.Minute)
 					defer cancelProduct()
-					statusPath, err := removePlatformProductInstallation(productCtx, command, preservedInboxes, command.OutOrStdout())
+					statusPath, err := removePlatformProductInstallation(productCtx, command, helper, preservedInboxes, command.OutOrStdout())
 					if err == nil {
 						productStatusPath = statusPath
 						productHandoffReady = true
@@ -669,7 +672,7 @@ func insidePreserved(path string, preserved []string) bool {
 // foreignPathsOf is foreignUserPaths of this command's removal roots.
 func foreignPathsOf(command *cobra.Command, preserved []string) []string {
 	roots, _ := userPaperboatRemovalPaths(command)
-	return foreignUserPaths(roots, preserved)
+	return foreignUserPaths(platformUserRemovalRoots(roots), preserved)
 }
 
 func printForeignPaths(output io.Writer, paths []string) {

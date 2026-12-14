@@ -849,6 +849,9 @@ func (p *unixPlatform) discardFirstStart() {
 	}
 }
 
+// enrollmentConfirmed has nothing to remove: a container's credential is in its environment.
+func (p *unixPlatform) enrollmentConfirmed() {}
+
 // started runs the container's sshd and hands over the container's enrollment credential.
 func (p *unixPlatform) started(ctx context.Context, record statedir.Install) []byte {
 	if isDarwin {

@@ -289,3 +289,44 @@ func TestSystemServiceEntryStopIsBounded(t *testing.T) {
 		close(release)
 	}
 }
+
+// win-diff-1 W4: SCM was told 30 s while paperboatd's own stop allows the host child 60 s of drain plus 10 s, so a
+// slow drain was cut off by the service process ending. The stop now lasts PaperboatdStopLimit and keeps SCM
+// informed with advancing StopPending checkpoints until the workload returns.
+func TestSystemServiceStopReportsProgressUntilTheWorkloadEnds(t *testing.T) {
+	previousLimit, previousEvery := systemServiceStopLimit, stopCheckpointEvery
+	t.Cleanup(func() { systemServiceStopLimit, stopCheckpointEvery = previousLimit, previousEvery })
+	if PaperboatdStopLimit < 75*time.Second {
+		t.Fatalf("PaperboatdStopLimit %s is shorter than paperboatd's own stop", PaperboatdStopLimit)
+	}
+	systemServiceStopLimit, stopCheckpointEvery = time.Hour, 20*time.Millisecond
+	release := make(chan struct{})
+	result := make(chan bool, 1)
+	requests := make(chan svc.ChangeRequest)
+	statuses := make(chan svc.Status, 64)
+	entry := &systemServiceEntry{run: func(context.Context, func() error) error { <-release; return nil }}
+	go func() {
+		failed, code := entry.Execute(nil, requests, statuses)
+		result <- failed || code != 0
+	}()
+	<-statuses // StartPending
+	<-statuses // Running
+	requests <- svc.ChangeRequest{Cmd: svc.Stop}
+	last := uint32(0)
+	for seen := 0; seen < 3; seen++ {
+		status := <-statuses
+		if status.State != svc.StopPending || status.WaitHint == 0 || status.CheckPoint <= last {
+			t.Fatalf("stop report %d = %+v (previous checkpoint %d)", seen, status, last)
+		}
+		last = status.CheckPoint
+	}
+	close(release)
+	select {
+	case failed := <-result:
+		if failed {
+			t.Fatal("a requested stop ended as a failure")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stop did not end when the workload returned")
+	}
+}

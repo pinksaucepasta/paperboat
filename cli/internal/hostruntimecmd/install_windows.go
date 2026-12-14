@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
 
 // windowsReadInstall is a test seam.
@@ -76,24 +77,37 @@ func installWindows(ctx context.Context, executable string, source installsource
 	return hostinstall.WindowsBinaryPath(), nil
 }
 
-// windowsInstallAccount is the account that ran pb: name, SID and home. An installation made for another account
-// is refused, so an administrator's install or pairing never takes over another person's Paperboat.
+// windowsSessionUser is elevation.SessionUser; a test seam.
+var windowsSessionUser = elevation.SessionUser
+
+// windowsInstallAccount is Paperboat's login user: name, SID and home of the account signed in to this Windows
+// session, not the administrator whose credentials elevated pb (over the shoulder, or an elevated terminal run as
+// another account on this desktop). Without a session user (session 0: an SSH logon) it is the account that ran pb.
+// An installation made for another account is refused, so an install or pairing never takes over another person's
+// Paperboat.
 func windowsInstallAccount() (account, sid, home string, err error) {
-	current, err := user.Current()
-	if err != nil || current.Username == "" {
-		return "", "", "", errors.New("could not resolve the Windows account")
+	person, err := windowsLoginAccount()
+	if err != nil || person.Username == "" {
+		return "", "", "", runtimeFailure("could not resolve the Windows account signed in to this session", err)
 	}
-	if sid, err = currentBootstrapSID(); err != nil {
+	if !filepath.IsAbs(person.HomeDir) {
+		return "", "", "", runtimeFailure("could not resolve the Windows home directory of "+person.Username, nil)
+	}
+	if err := checkInstallAccount(person.Uid); err != nil {
 		return "", "", "", err
 	}
-	home, err = os.UserHomeDir()
-	if err != nil || !filepath.IsAbs(home) {
-		return "", "", "", runtimeFailure("could not resolve the Windows home directory", err)
+	return person.Username, person.Uid, person.HomeDir, nil
+}
+
+func windowsLoginAccount() (*user.User, error) {
+	name, err := windowsSessionUser()
+	if err != nil {
+		return nil, err
 	}
-	if err := checkInstallAccount(sid); err != nil {
-		return "", "", "", err
+	if name == "" {
+		return user.Current()
 	}
-	return current.Username, sid, home, nil
+	return user.Lookup(name) // Uid is the SID; HomeDir comes from the account's profile
 }
 
 func checkInstallAccount(sid string) error {
@@ -105,7 +119,7 @@ func checkInstallAccount(sid string) error {
 		return runtimeFailure("reading this computer's Paperboat installation failed", err)
 	}
 	if !strings.EqualFold(record.SID, sid) {
-		return fmt.Errorf("Paperboat on this computer is installed for %s; run this as that account, or run pb uninstall first", record.LoginUser)
+		return fmt.Errorf("Paperboat on this computer is installed for %s; run this signed in to Windows as that account, or run pb uninstall first", record.LoginUser)
 	}
 	return nil
 }

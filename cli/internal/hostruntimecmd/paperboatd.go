@@ -59,6 +59,7 @@ const (
 type HostEnrollment struct {
 	Credential string `json:"enrollment_credential"`
 	MachineID  string `json:"machine_id,omitempty"` // PAPERBOAT_MACHINE_ID: refuse a state enrolled as another machine
+	Name       string `json:"name,omitempty"`       // the name pb pair --name chose (Windows); empty: the host's name
 }
 
 // errUnavailableUserMode answers root-only operations when paperboatd is not root.
@@ -124,6 +125,8 @@ type paperboatd struct {
 	// started is the platform's start step that must wait for the machine guard (platformHooks.started: the
 	// container's sshd and enrollment credential); nil without hooks.
 	started func(context.Context)
+	// enrollmentConfirmed is platformHooks.enrollmentConfirmed (Windows removes root\enrollment.json); nil without hooks.
+	enrollmentConfirmed func()
 	// applySupplied installs an administrator's release file (rootupdate.ApplySupplied; a test seam).
 	applySupplied func(ctx context.Context, path string, force bool) (json.RawMessage, error)
 	// sshKeys serializes OpSSHAuthorizedKeys and owns the server JWKS it verifies CA sets with (paperboatd_sshkeys.go).
@@ -205,13 +208,17 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 		if err != nil {
 			fmt.Fprintln(d.stderr, "paperboatd: starting the host child failed:", err)
 		} else {
-			// The enrollment credential is offered until a host child reports ready, then never again.
+			// The enrollment credential is offered until a host child reports ready, then never again: a child that
+			// was offered one reports ready only once enrolled, so a failed enrollment is offered again.
 			ready := host.Ready()
 			warn := time.NewTimer(d.readyWarnAfter)
 			for waiting := true; waiting; {
 				select {
 				case <-ready:
 					d.mu.Lock()
+					if d.enrollment != nil && d.enrollmentConfirmed != nil {
+						d.enrollmentConfirmed()
+					}
 					d.enrollment = nil
 					d.hostFailure = ""
 					if !d.stopping[host] {
@@ -652,6 +659,9 @@ type platformHooks interface {
 	// started runs once the machine guard's rules are loaded (paperboatd.startInOrder): the container's sshd, and the
 	// enrollment credential the first host child gets.
 	started(ctx context.Context, record statedir.Install) (enrollment []byte)
+	// enrollmentConfirmed runs when a host child that was offered the enrollment reports ready, which it does only
+	// once enrolled (daemoncmd host child): the platform drops what it kept to offer the enrollment again.
+	enrollmentConfirmed()
 	output() (stdout, stderr io.Writer)
 }
 
@@ -754,6 +764,7 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 			d.enrollment = enrollment
 			d.mu.Unlock()
 		}
+		d.enrollmentConfirmed = hooks.enrollmentConfirmed
 	}
 	admin, err := listenAdmin()
 	if err != nil {

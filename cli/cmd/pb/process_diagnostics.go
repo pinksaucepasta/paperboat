@@ -45,13 +45,13 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 	if handsOff {
 		reporter.HoldForHandoff()
 	}
+	var directory string
 	if removesStorage {
 		// These commands remove the diagnostics directory itself. A disk segment
 		// would lock that directory on Windows or fail to save at exit. The
 		// Windows helper's protected completion status retains failure metadata.
 		recorder = diagnostics.NewMemoryRecorder()
 	} else {
-		var directory string
 		if _, root, _ := rootDiagnosticsDirectory(ctx); !root {
 			directory = foregroundDiagnosticsDirectory(command, args)
 		}
@@ -82,7 +82,7 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 	registerDiagnosticMetrics(reporter, recorder)
 	if storageErr != nil {
 		reporter.ObserveFailure(ctx, processComponent(args), "process", "diagnostic_storage", "diagnostic_storage_unavailable", storageErr)
-		fmt.Fprintf(stderr, "pb: Local diagnostics could not be saved. Run `pb doctor` to check storage permissions. Support reference: %s.\n", supportref.FromContext(ctx))
+		fmt.Fprintln(stderr, diagnosticStorageWarning(directory, storageErr, supportref.FromContext(ctx)))
 	}
 	return ctx, func() {
 		// Command-owned producers have stopped before this process cleanup. One
@@ -299,6 +299,15 @@ func sourceIdentifier(value string, maximum int) string {
 	return value
 }
 
+// diagnosticStorageWarning names the directory that could not hold this process's diagnostics and why (it said
+// neither, and on Windows 2026-12-14 every service child printed it while the real failure went unrecorded).
+func diagnosticStorageWarning(directory string, err error, reference string) string {
+	if directory == "" {
+		directory = "the diagnostics directory"
+	}
+	return fmt.Sprintf("pb: Local diagnostics could not be saved in %s: %v. Run `pb doctor` to check storage permissions. Support reference: %s.", directory, err, reference)
+}
+
 // processDiagnosticsDirectory is the user's state directory, except for the
 // root update service and its activation helper, and the root machine guard:
 // they run under the service manager with no HOME and own their own state root,
@@ -358,7 +367,13 @@ func notInstalled() bool {
 }
 
 func rootDiagnosticsDirectory(ctx context.Context) (directory string, root bool, err error) {
-	if runtime.GOOS == "windows" || hostDependenciesOf(ctx).euid() != 0 || usermode.Enabled() {
+	privileged := hostDependenciesOf(ctx).euid() == 0
+	if runtime.GOOS == "windows" {
+		// paperboatd (LocalSystem) and an elevated pb: their user\runtime\daemon\diagnostics left the login user's
+		// runtime\ owned by SYSTEM (fresh Windows installs 2026-12-14: sessions custody refused, diagnostics unsaved).
+		privileged = statedir.Privileged()
+	}
+	if !privileged || usermode.Enabled() {
 		return "", false, nil
 	}
 	info, err := os.Lstat(statedir.RootDir())

@@ -71,13 +71,20 @@ func (p *windowsPlatform) output() (io.Writer, io.Writer)         { return p.log
 
 func (p *windowsPlatform) checkStart(statedir.Install) error { return nil } // the installer prepared everything
 
-// started hands the installer's one-shot enrollment (root\enrollment.json) to the first host child (A4).
+// started hands the installer's enrollment (root\enrollment.json) to the host child (A4); it stays on disk until a
+// host child confirms it (enrollmentConfirmed).
 func (p *windowsPlatform) started(_ context.Context, _ statedir.Install) []byte {
-	enrollment, err := hostinstall.TakeWindowsEnrollment()
+	enrollment, err := hostinstall.ReadWindowsEnrollment()
 	if err != nil {
 		fmt.Fprintln(p.log, "paperboatd: the enrollment handed over by the installer is unusable:", err)
 	}
 	return enrollment
+}
+
+func (p *windowsPlatform) enrollmentConfirmed() {
+	if err := hostinstall.RemoveWindowsEnrollment(); err != nil {
+		fmt.Fprintln(p.log, "paperboatd: removing the used enrollment failed:", err)
+	}
 }
 
 func (p *windowsPlatform) containerMode() bool { return false }

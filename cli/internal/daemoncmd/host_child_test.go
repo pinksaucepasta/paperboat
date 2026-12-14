@@ -224,9 +224,9 @@ func TestEnrollmentCredentialIsReadFromAPipeAndNotWaitedForOnATerminal(t *testin
 // state enrolled as another one.
 func TestEnrollmentOfferEnrollsOnceAndRefusesAnotherMachinesState(t *testing.T) {
 	enrolls := 0
-	enroll := func(_ context.Context, credential string) error {
-		if credential != "pbe_secret" {
-			t.Errorf("credential %q", credential)
+	enroll := func(_ context.Context, offer hostEnrollment) error {
+		if offer.Credential != "pbe_secret" {
+			t.Errorf("credential %q", offer.Credential)
 		}
 		enrolls++
 		return nil
@@ -246,5 +246,39 @@ func TestEnrollmentOfferEnrollsOnceAndRefusesAnotherMachinesState(t *testing.T) 
 	}
 	if err := enrollWithOffer(t.Context(), hostEnrollment{}, none, enroll); err != nil || enrolls != 1 {
 		t.Fatalf("no offer: %v, %d enrolls", err, enrolls)
+	}
+}
+
+// win-diff-1 W3: "ready" used to mean only that the work socket listened, so paperboatd dropped the enrollment
+// before it was used; an enrollment that then failed left the machine signed out for good. Offered an enrollment,
+// the host child is ready only once enrolled; a failed enrollment is never ready (the next child gets the offer).
+func TestHostChildIsReadyOnlyOnceTheOfferedEnrollmentWorked(t *testing.T) {
+	listening := func(context.Context) error { return nil }
+	failed := errors.New("server unreachable")
+	enrolls := 0
+	enrolled := func(context.Context) error { enrolls++; return failed }
+	offer := hostEnrollment{Credential: "pbe_secret"}
+	if err := hostChildReady(t.Context(), offer, listening, enrolled); !errors.Is(err, failed) || enrolls != 1 {
+		t.Fatalf("a failed enrollment reported ready: %v (%d enrolls)", err, enrolls)
+	}
+	if err := hostChildReady(t.Context(), offer, listening, func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("an enrolled child was not ready: %v", err)
+	}
+	if err := hostChildReady(t.Context(), hostEnrollment{}, listening, enrolled); err != nil || enrolls != 1 {
+		t.Fatalf("without an offer the child waited for enrollment: %v (%d enrolls)", err, enrolls)
+	}
+}
+
+// Windows pb pair --name travels with the enrollment (root\enrollment.json, paperboatd's offer on stdin): the host child
+// enrolls with that name, and without one it leaves the name to bootstrap (the computer's name).
+func TestHostChildEnrollsWithTheNamePairChose(t *testing.T) {
+	offer := readEnrollmentCredential(strings.NewReader(`{"enrollment_credential":"pbe_secret","name":"build-box"}`), time.Second)
+	got := strings.Join(enrollArguments("https://control.example.test", "/state", offer), " ")
+	if offer.Name != "build-box" || !strings.HasSuffix(got, "--state-root /state --name build-box") {
+		t.Fatalf("offer %+v enrolled with %q", offer, got)
+	}
+	offer = readEnrollmentCredential(strings.NewReader(`{"enrollment_credential":"pbe_secret"}`), time.Second)
+	if got := strings.Join(enrollArguments("https://control.example.test", "/state", offer), " "); strings.Contains(got, "--name") {
+		t.Fatalf("no chosen name enrolled with %q", got)
 	}
 }

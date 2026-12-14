@@ -236,8 +236,8 @@ func runHostChild(command *cobra.Command) error {
 	enrolled := func(ctx context.Context) error {
 		enrollOnce.Lock()
 		if !enrollDone {
-			if err := enrollWithOffer(ctx, offered, configuredMachineID, func(ctx context.Context, credential string) error {
-				return enrollHostChild(ctx, command, layout.runtime, credential)
+			if err := enrollWithOffer(ctx, offered, configuredMachineID, func(ctx context.Context, offer hostEnrollment) error {
+				return enrollHostChild(ctx, command, layout.runtime, offer)
 			}); err != nil {
 				enrollOnce.Unlock()
 				return err
@@ -281,14 +281,29 @@ func runHostChild(command *cobra.Command) error {
 			return runHostChildConfigSync(ctx, layout.runtime)
 		}},
 	}
-	// The supervisor pipe (contract A1): "ready" once the work socket listens, and the whole child ends when
-	// paperboatd is gone (EOF). Run by hand (no pipe) the child just runs.
+	// The supervisor pipe (contract A1): "ready" once the work socket listens and, when paperboatd offered an
+	// enrollment, once this machine is enrolled: paperboatd keeps offering the credential until ready, so a first
+	// enrollment that fails is retried by the next host child. The whole child ends when paperboatd is gone (EOF).
+	// Run by hand (no pipe) the child just runs.
 	if pipe != nil {
 		components = append(components, hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
-			return runSupervisorPipe(ctx, pipe, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) })
+			return runSupervisorPipe(ctx, pipe, func(ctx context.Context) error {
+				return hostChildReady(ctx, offered, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) }, enrolled)
+			})
 		}})
 	}
 	return runHostComponents(ctx, hostChildStopLimit, components)
+}
+
+// hostChildReady returns once the work socket listens and, when an enrollment was offered, the machine is enrolled.
+func hostChildReady(ctx context.Context, offered hostEnrollment, listening, enrolled func(context.Context) error) error {
+	if err := listening(ctx); err != nil {
+		return err
+	}
+	if offered.Credential == "" {
+		return nil
+	}
+	return enrolled(ctx)
 }
 
 // errSupervisorGone ends the host child when paperboatd closed its end of the supervisor pipe.
@@ -323,7 +338,7 @@ func runSupervisorPipe(ctx context.Context, pipe io.ReadWriteCloser, listening f
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if readErr != nil && !errors.Is(readErr, os.ErrClosed) {
+	if readErr != nil && !errors.Is(readErr, os.ErrClosed) && !supervisorDisconnected(readErr) {
 		return fmt.Errorf("reading the supervisor pipe failed: %w", readErr)
 	}
 	return errSupervisorGone
@@ -358,6 +373,7 @@ const enrollmentReadLimit = 5 * time.Second
 type hostEnrollment struct {
 	Credential string `json:"enrollment_credential"`
 	MachineID  string `json:"machine_id,omitempty"` // refuse a state already enrolled as another machine
+	Name       string `json:"name,omitempty"`       // the machine name pb pair --name chose; empty: the computer's name
 }
 
 // readEnrollmentCredential reads paperboatd's enrollment offer from stdin (at most 4 KiB, until EOF). A terminal
@@ -392,13 +408,13 @@ func readEnrollmentCredential(stdin io.Reader, limit time.Duration) hostEnrollme
 
 // enrollWithOffer enrolls with paperboatd's credential when this state has no machine yet. A state already enrolled
 // as another machine than the offer names is refused: the container was given someone else's state.
-func enrollWithOffer(ctx context.Context, offer hostEnrollment, machineID func() (string, error), enroll func(context.Context, string) error) error {
+func enrollWithOffer(ctx context.Context, offer hostEnrollment, machineID func() (string, error), enroll func(context.Context, hostEnrollment) error) error {
 	if offer.Credential == "" {
 		return nil
 	}
 	current, err := machineID()
 	if errors.Is(err, os.ErrNotExist) {
-		return enroll(ctx, offer.Credential)
+		return enroll(ctx, offer)
 	}
 	if err != nil {
 		return err
@@ -410,16 +426,25 @@ func enrollWithOffer(ctx context.Context, offer hostEnrollment, machineID func()
 }
 
 // enrollHostChild enrolls this machine as the login user with paperboatd's credential (no service install).
-func enrollHostChild(ctx context.Context, command *cobra.Command, runtimeRoot, credential string) error {
+func enrollHostChild(ctx context.Context, command *cobra.Command, runtimeRoot string, offer hostEnrollment) error {
 	controlURL := strings.TrimSpace(os.Getenv("PAPERBOAT_CONTROL_URL"))
 	if controlURL == "" {
 		controlURL = buildinfo.DefaultServerURL
 	}
-	code := hostruntimecmd.Execute(ctx, []string{"bootstrap", "--enroll-only", "--server", controlURL, "--enrollment-token", credential, "--state-root", runtimeRoot}, strings.NewReader(""), command.OutOrStdout(), command.ErrOrStderr())
+	code := hostruntimecmd.Execute(ctx, enrollArguments(controlURL, runtimeRoot, offer), strings.NewReader(""), command.OutOrStdout(), command.ErrOrStderr())
 	if code != 0 {
 		return exitCodeError{code: code} // the enrollment printed and reported its own reason
 	}
 	return nil
+}
+
+// enrollArguments is the enroll-only bootstrap for offer: with the name pb pair --name chose, else the computer's.
+func enrollArguments(controlURL, runtimeRoot string, offer hostEnrollment) []string {
+	arguments := []string{"bootstrap", "--enroll-only", "--server", controlURL, "--enrollment-token", offer.Credential, "--state-root", runtimeRoot}
+	if offer.Name != "" {
+		arguments = append(arguments, "--name", offer.Name)
+	}
+	return arguments
 }
 
 // waitHostChildEnrolled returns once this computer is enrolled (a machine id is recorded). Before that only the local

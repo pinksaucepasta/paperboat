@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -23,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
@@ -131,7 +133,7 @@ func windowsUninstallLocalFailure(reference string, causes ...error) error {
 // the calling executable or its user state can be removed. The helper runs the
 // same unified pb executable with an internal completion argument, so it never
 // depends on a separate installer or cleanup binary.
-func removePlatformProductInstallation(ctx context.Context, command *cobra.Command, inboxPaths []string, output io.Writer) (string, error) {
+func removePlatformProductInstallation(ctx context.Context, command *cobra.Command, helper *platformUninstallHelper, inboxPaths []string, output io.Writer) (string, error) {
 	if ctx == nil || output == nil {
 		return "", errors.New("invalid Windows uninstall handoff")
 	}
@@ -139,7 +141,7 @@ func removePlatformProductInstallation(ctx context.Context, command *cobra.Comma
 	if err != nil {
 		return "", err
 	}
-	statusPath, err := launchWindowsUninstallHelper(ctx, inboxPaths, paths)
+	statusPath, err := launchWindowsUninstallHelper(ctx, helper, inboxPaths, platformUserRemovalRoots(paths))
 	if err != nil {
 		return "", err
 	}
@@ -162,6 +164,13 @@ func platformUninstallSuccessMessage() string {
 }
 
 func platformProductHandoffRequired() bool { return true }
+
+// platformUserRemovalRoots leaves out what is in statedir.Base() (C:\ProgramData\Paperboat, user\ included): the
+// system runtime step (hostinstall.Uninstall) removes all of it. The helper removes only what is in the owner's
+// profile and refuses any other path, so a plan naming one failed the whole uninstall (G-13 12-14).
+func platformUserRemovalRoots(paths []string) []string {
+	return slices.DeleteFunc(paths, func(path string) bool { return pathWithinOrEqual(statedir.Base(), path) })
+}
 
 // keptOpenSSHRecord is where pairing records that it installed Microsoft OpenSSH; a variable so tests can point it
 // elsewhere.
@@ -187,7 +196,54 @@ func unsafeCleanupPathTraversal(path string, info os.FileInfo) (bool, error) {
 	return attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0, nil
 }
 
-func launchWindowsUninstallHelper(ctx context.Context, inboxPaths, userStatePaths []string) (statusPath string, result error) {
+// platformUninstallHelper is the cleanup helper's own copy of this pb.exe, made before any uninstall step: the system
+// runtime step removes C:\Program Files\Paperboat, the folder the installed pb.exe (the usual pb uninstall) runs from.
+type platformUninstallHelper struct {
+	directory, path string
+	err             error // why the copy could not be made; the product step reports it
+	launched        bool  // the helper runs from directory: it stays
+}
+
+func stagePlatformUninstallHelper(ctx context.Context) *platformUninstallHelper {
+	helper := &platformUninstallHelper{}
+	identifierBytes := make([]byte, 16)
+	executable, err := windowsUninstallDependenciesOf(ctx).executable()
+	if err == nil {
+		_, err = io.ReadFull(rand.Reader, identifierBytes)
+	}
+	if err != nil {
+		helper.err = uninstallHelperCopyFailure{err: err}
+		return helper
+	}
+	helper.directory = filepath.Join(windowsUninstallDependenciesOf(ctx).root(), hex.EncodeToString(identifierBytes))
+	helper.path = filepath.Join(helper.directory, "paperboat-uninstall-helper.exe")
+	err = asWindowsUninstallUser(func() error {
+		if err := recoverExpiredWindowsUninstallHelpers(ctx); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(helper.directory, 0o700); err != nil {
+			return err
+		}
+		if err := protectWindowsUninstallPath(helper.directory, true); err != nil {
+			return err
+		}
+		return copyWindowsUninstallHelper(executable, helper.path)
+	})
+	if err != nil {
+		helper.discardUnlessLaunched()
+		helper.err = uninstallHelperCopyFailure{err: err}
+	}
+	return helper
+}
+
+// discardUnlessLaunched removes the staged copy when no helper runs from it (uninstall stopped before the handoff).
+func (helper *platformUninstallHelper) discardUnlessLaunched() {
+	if helper.directory != "" && !helper.launched {
+		_ = asWindowsUninstallUser(func() error { return os.RemoveAll(helper.directory) })
+	}
+}
+
+func launchWindowsUninstallHelper(ctx context.Context, helper *platformUninstallHelper, inboxPaths, userStatePaths []string) (statusPath string, result error) {
 	reference := supportref.FromContext(ctx)
 	if reference == "" {
 		reference = supportref.New()
@@ -200,17 +256,10 @@ func launchWindowsUninstallHelper(ctx context.Context, inboxPaths, userStatePath
 			}
 		}
 	}()
-	edges := windowsUninstallDependenciesOf(ctx)
-	executable, err := edges.executable()
-	if err != nil {
-		return "", err
+	if helper.err != nil {
+		return "", helper.err
 	}
-	identifierBytes := make([]byte, 16)
-	if _, err := io.ReadFull(rand.Reader, identifierBytes); err != nil {
-		return "", err
-	}
-	directory := filepath.Join(edges.root(), hex.EncodeToString(identifierBytes))
-	helperPath := filepath.Join(directory, "paperboat-uninstall-helper.exe")
+	directory, helperPath := helper.directory, helper.path
 	planPath := filepath.Join(directory, "plan.json")
 	processIDs := []uint32{uint32(os.Getpid())}
 	if parent := installedWindowsParentPID(); parent != 0 {
@@ -229,23 +278,12 @@ func launchWindowsUninstallHelper(ctx context.Context, inboxPaths, userStatePath
 	plan := windowsUninstallPlan{Schema: windowsUninstallPlanSchema, SupportReference: reference, ProcessIDs: processIDs, StatusPath: statusPath, InboxPaths: append([]string(nil), inboxPaths...), OwnerSID: user.User.Sid.String(), OwnerProfile: profile, UserStatePaths: userStatePaths, CreatedAt: now, ExpiresAt: now.Add(elevation.PurgeDuration)}
 	keepDirectory := false
 	defer func() {
+		helper.launched = keepDirectory
 		if !keepDirectory {
 			result = errors.Join(result, asWindowsUninstallUser(func() error { return os.RemoveAll(directory) }))
 		}
 	}()
 	if err := asWindowsUninstallUser(func() error {
-		if err := recoverExpiredWindowsUninstallHelpers(ctx); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(directory, 0o700); err != nil {
-			return err
-		}
-		if err := protectWindowsUninstallPath(directory, true); err != nil {
-			return err
-		}
-		if err := copyWindowsUninstallHelper(executable, helperPath); err != nil {
-			return err
-		}
 		if err := writeProtectedWindowsUninstallJSON(planPath, plan); err != nil {
 			return err
 		}
