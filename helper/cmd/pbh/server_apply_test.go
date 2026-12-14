@@ -75,7 +75,7 @@ func (h *serverHarness) count(prefix string) (n int) {
 }
 
 func (h *serverHarness) install(ctx context.Context, image string, existing bool, previous containers.ServerConfig, secrets map[string]string) error {
-	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics",
+	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test",
 		Images: containers.ServerImages{Server: image, Proxy: "caddy:2"}}
 	return applyServerInstall(ctx, serverInstall{dir: h.dir, config: c, previous: previous, existing: existing, secrets: secrets}, false, io.Discard)
 }
@@ -173,7 +173,7 @@ func TestInstallationFeedFollowsTheInstallationKind(t *testing.T) {
 		t.Fatal("an unclaimed node has a feed")
 	}
 	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
-		DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
+		DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test", Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
 		t.Fatal(err)
 	}
 	previous := defaultReleaseURL

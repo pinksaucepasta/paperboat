@@ -51,9 +51,9 @@ type ServerConfig struct {
 	DNSProvider string `json:"dns_provider,omitempty"` // with DNSZone: the zone edge wildcard certificates use
 	DNSZone     string `json:"dns_zone,omitempty"`
 	MailFrom    string `json:"mail_from,omitempty"`
-	// The S3-compatible object store support diagnostics are uploaded to (the server requires one in production). Its keys are
-	// secrets. An empty endpoint is AWS S3; any other S3-compatible store (MinIO, R2) gives its endpoint.
-	DiagnosticsEndpoint string       `json:"diagnostics_endpoint,omitempty"`
+	// The S3-compatible object store support diagnostics are uploaded to (the server requires all three in production,
+	// and refuses an endpoint that is not an https origin). Its keys are secrets.
+	DiagnosticsEndpoint string       `json:"diagnostics_endpoint"`
 	DiagnosticsRegion   string       `json:"diagnostics_region"`
 	DiagnosticsBucket   string       `json:"diagnostics_bucket"`
 	Images              ServerImages `json:"images"`
@@ -101,7 +101,7 @@ const releasesInContainer = "/srv/paperboat-releases"
 var (
 	bucketPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 	regionPattern   = regexp.MustCompile(`^[a-z0-9-]{1,128}$`)
-	endpointPattern = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
+	endpointPattern = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
 	domainLabel     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	dnsZonePattern  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 )
@@ -143,8 +143,8 @@ func (c ServerConfig) Validate() error {
 	if !bucketPattern.MatchString(c.DiagnosticsBucket) || !regionPattern.MatchString(c.DiagnosticsRegion) {
 		return errors.New("the server needs an S3-compatible object store for support diagnostics: give --diagnostics-bucket (3-63 lowercase letters, digits, dots, hyphens), --diagnostics-region and the two key files")
 	}
-	if c.DiagnosticsEndpoint != "" && !endpointPattern.MatchString(c.DiagnosticsEndpoint) {
-		return errors.New("the diagnostics endpoint must be an http(s) URL of a host, such as https://s3.example.com")
+	if !endpointPattern.MatchString(c.DiagnosticsEndpoint) {
+		return errors.New("--diagnostics-endpoint must be the https origin of the object store (no path), such as https://s3.example.com")
 	}
 	if c.MailFrom != "" && !ValidEmail(c.MailFrom) {
 		return errors.New("the mail sender must be a plain address")
@@ -280,9 +280,8 @@ func serverEnvironment(dir string, c ServerConfig) []string {
 		"PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=" + secret(SecretDiagAccessKey),
 		"PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=" + secret(SecretDiagSecretKey),
 	}
-	if c.DiagnosticsEndpoint != "" { // a self-hosted store (MinIO) is addressed by path, not by bucket host name
-		env = append(env, "PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT="+c.DiagnosticsEndpoint, "PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true")
-	}
+	// Path-style addressing works with AWS S3 and with self-hosted stores (MinIO, R2), which have no bucket host names.
+	env = append(env, "PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT="+c.DiagnosticsEndpoint, "PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true")
 	if c.DNSZone != "" {
 		env = append(env, "PAPERBOAT_CERTIFICATES_DNS_PROVIDER="+c.DNSProvider, "PAPERBOAT_CERTIFICATES_DNS_ZONE_ID="+c.DNSZone,
 			"PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE="+secret(SecretDNSToken))

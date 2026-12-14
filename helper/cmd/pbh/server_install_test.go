@@ -19,7 +19,7 @@ func TestServerModeFollowsTheFlagOrTheInstallation(t *testing.T) {
 			t.Errorf("serverMode(%q) = %v", args, got)
 		}
 	}
-	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", TLS: containers.TLSACME, DNSProvider: "cloudflare", DNSZone: "z", Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
+	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test", TLS: containers.TLSACME, DNSProvider: "cloudflare", DNSZone: "z", Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
 		t.Fatal(err)
 	}
 	// A rerun and a self-update run plain `pbh install`.
@@ -38,7 +38,7 @@ func writeInput(t *testing.T, name, value string) string {
 
 func serverInstallArgs(t *testing.T, dir string, extra ...string) []string {
 	args := []string{"install", "--server", "--no-service", "--state-dir", dir, "--domain", "pb.example.test", "--email", "ops@example.test",
-		"--dns-zone", "zone123", "--diagnostics-bucket", "pb-diagnostics",
+		"--dns-zone", "zone123", "--diagnostics-bucket", "pb-diagnostics", "--diagnostics-endpoint", "https://s3.example.test",
 		"--diagnostics-access-key-file", writeInput(t, "dak", "minioadmin"), "--diagnostics-secret-key-file", writeInput(t, "dsk", "minioadmin-secret"), "--workos-client-id", "client_123", "--workos-api-key-file", writeInput(t, "workos", "sk_test_1"),
 		"--dns-token-file", writeInput(t, "dns", "cf_token_1"), "--database-url-file", writeInput(t, "dsn", testDatabaseURL),
 		"--server-image", "example.test/server:1", "--proxy-image", "caddy:2"}
@@ -118,7 +118,7 @@ func TestServerInstallNamesWhatIsMissingWithoutATerminal(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "state")
 	err := run(context.Background(), []string{"install", "--server", "--no-service", "--state-dir", dir, "--domain", "pb.example.test", "--server-image", "s:1", "--proxy-image", "c:2"}, io.Discard)
-	for _, flag := range []string{"--email", "--workos-client-id", "--workos-api-key-file", "--database-url-file", "--diagnostics-bucket", "--diagnostics-access-key-file", "--diagnostics-secret-key-file"} {
+	for _, flag := range []string{"--email", "--workos-client-id", "--workos-api-key-file", "--database-url-file", "--diagnostics-bucket", "--diagnostics-endpoint", "--diagnostics-access-key-file", "--diagnostics-secret-key-file"} {
 		if err == nil || !strings.Contains(err.Error(), flag) {
 			t.Fatalf("error %v does not name %s", err, flag)
 		}
@@ -131,7 +131,7 @@ func TestServerInstallNamesWhatIsMissingWithoutATerminal(t *testing.T) {
 func TestServerInstallPromptsOnATerminal(t *testing.T) {
 	c := containers.ServerConfig{}
 	secrets := map[string]string{}
-	in := strings.NewReader("PB.Example.test.\nops@example.test\npb-diagnostics\nclient_1\nsk_1\npostgres://u:p@db.example.test/pb\nakey123\nskey12345\n")
+	in := strings.NewReader("PB.Example.test.\nops@example.test\npb-diagnostics\nhttps://s3.example.test\nclient_1\nsk_1\npostgres://u:p@db.example.test/pb\nakey123\nskey12345\n")
 	if err := promptServerInputs(t.TempDir(), &c, secrets, in, io.Discard, true); err != nil {
 		t.Fatal(err)
 	}
@@ -204,13 +204,13 @@ func TestServerInstallTLSInternalNeedsNoDNSAndACertificateAuthorityOfItsOwn(t *t
 	dir := filepath.Join(t.TempDir(), "state")
 	args := []string{"install", "--server", "--no-service", "--state-dir", dir, "--domain", "pb.example.test", "--email", "ops@example.test", "--tls", "internal",
 		"--workos-client-id", "client_123", "--workos-api-key-file", writeInput(t, "workos", "sk_test_1"), "--database-url-file", writeInput(t, "dsn", testDatabaseURL),
-		"--diagnostics-bucket", "pb-diagnostics", "--diagnostics-endpoint", "http://minio.example.test:9000",
+		"--diagnostics-bucket", "pb-diagnostics", "--diagnostics-endpoint", "https://minio.example.test:9000",
 		"--diagnostics-access-key-file", writeInput(t, "dak", "minioadmin"), "--diagnostics-secret-key-file", writeInput(t, "dsk", "minioadmin-secret"),
 		"--server-image", "example.test/server:1", "--proxy-image", "caddy:2"}
 	if err := run(context.Background(), args, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := containers.LoadServerConfig(dir); err != nil || c.TLS != containers.TLSInternal || c.DNSZone != "" || c.DiagnosticsEndpoint != "http://minio.example.test:9000" || c.DiagnosticsRegion != "us-east-1" {
+	if c, err := containers.LoadServerConfig(dir); err != nil || c.TLS != containers.TLSInternal || c.DNSZone != "" || c.DiagnosticsEndpoint != "https://minio.example.test:9000" || c.DiagnosticsRegion != "us-east-1" {
 		t.Fatalf("config %+v %v", c, err)
 	}
 	bad := append([]string{}, args...)
