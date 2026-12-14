@@ -31,7 +31,7 @@ func TestDiagnosticConfigSyncPreservesMissingServiceAndUnknownAssignment(t *test
 		{"not_installed", &disabled, nil, "not enabled"},
 		{"not_installed", &enabled, nil, "service missing · configuration sync is assigned"},
 		{"not_installed", nil, errors.New("ambiguous lookup"), "assignment not checked · service not installed"},
-		{"invalid", &disabled, nil, "not enabled · service definition invalid"},
+		{"invalid", &disabled, nil, "not enabled · not running · its host process keeps failing"},
 		{"unavailable", &enabled, nil, "service status unavailable · access or query failed"},
 		{"installed_inactive", &enabled, nil, "installed · not running"},
 	} {
