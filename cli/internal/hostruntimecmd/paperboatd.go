@@ -182,9 +182,22 @@ func (d *paperboatd) mayStartLocked() bool { return !d.retired && d.held == 0 &&
 // superviseHost runs the host child until ctx ends: started again after a crash with a doubling wait (backoffMin up
 // to backoffMax, reset once a child ran hostStableAfter), not started while offline, held or retired, stopped
 // (pipe closed, then terminated after hostStopLimit) when ctx ends.
+// sessionsGapMax caps the gap between sessions starts a host child asks for.
+const sessionsGapMax = 5 * time.Minute
+
+// nextSessionsGap is the gap after a requested sessions start, given the time since the previous one: a start within
+// twice the gap doubles it (to sessionsGapMax), a quiet spell resets it to a second.
+func nextSessionsGap(gap, since time.Duration) time.Duration {
+	if since < 2*gap {
+		return min(2*gap, sessionsGapMax)
+	}
+	return time.Second
+}
+
 func (d *paperboatd) superviseHost(ctx context.Context) {
 	backoff := d.backoffMin
 	var sessionsStarted time.Time
+	sessionsGap := time.Second
 	for ctx.Err() == nil {
 		d.mu.Lock()
 		if !d.mayStartLocked() {
@@ -213,12 +226,15 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 			// was offered one reports ready only once enrolled, so a failed enrollment is offered again.
 			ready := host.Ready()
 			warn := time.NewTimer(d.readyWarnAfter)
-			// The host child's sessions requests start at most once a second: one within a second of the last start
-			// runs when that second is over (sessionsDue), so a host child that keeps asking cannot make paperboatd
-			// start a process each time, and a quick second request is not lost.
+			// The host child's sessions requests start at most one sessions process per sessionsGap: a request within
+			// the gap runs when it is over (sessionsDue), so a quick second request is not lost, and the gap doubles
+			// while requests keep coming (nextSessionsGap), so a host child that keeps asking cannot make paperboatd
+			// start processes (and, in the Windows S4U case, load profiles) without end.
 			var sessionsDue <-chan time.Time
 			startSessions := func() {
-				sessionsStarted, sessionsDue = d.now(), nil
+				now := d.now()
+				sessionsGap = nextSessionsGap(sessionsGap, now.Sub(sessionsStarted))
+				sessionsStarted, sessionsDue = now, nil
 				err := d.platform.StartSessions(ctx, d.current())
 				if err != nil {
 					err = fmt.Errorf("starting the sessions process failed: %w", err)
@@ -244,7 +260,7 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 					ready = nil
 					warn.Stop()
 				case <-host.Sessions():
-					if wait := time.Second - d.now().Sub(sessionsStarted); wait <= 0 {
+					if wait := sessionsGap - d.now().Sub(sessionsStarted); wait <= 0 {
 						startSessions()
 					} else if sessionsDue == nil {
 						sessionsDue = time.After(wait)

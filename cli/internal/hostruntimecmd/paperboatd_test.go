@@ -222,12 +222,34 @@ func TestPaperboatdStartsTheSessionsProcessTheHostChildAsksFor(t *testing.T) {
 		t.Fatalf("a request within a second started the sessions process at once (%d starts)", n)
 	}
 	waitFor(t, "the deferred sessions start", func() bool { return sessionStarts() == 2 })
+	if answer := <-hosts[0].answers; answer != nil {
+		t.Fatalf("the deferred start was answered %v", answer)
+	}
 	if waited := time.Since(asked); waited < 500*time.Millisecond {
 		t.Fatalf("the deferred start came after %s; want the rest of the second", waited)
 	}
 	time.Sleep(1200 * time.Millisecond)
 	if n := sessionStarts(); n != 2 {
 		t.Fatalf("the requests within one second gave %d starts; want 2 in all", n)
+	}
+}
+
+// Requests that keep coming double the gap between the starts they get, to five minutes; a quiet spell resets it.
+func TestSessionsRequestsBackOffWhileTheyKeepComing(t *testing.T) {
+	gap := time.Second
+	for _, want := range []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second} {
+		if gap = nextSessionsGap(gap, gap); gap != want {
+			t.Fatalf("a start right after the gap gave %s; want %s", gap, want)
+		}
+	}
+	for range 20 {
+		gap = nextSessionsGap(gap, gap)
+	}
+	if gap != sessionsGapMax {
+		t.Fatalf("the gap grew to %s; want it capped at %s", gap, sessionsGapMax)
+	}
+	if gap = nextSessionsGap(gap, 2*gap); gap != time.Second {
+		t.Fatalf("a start after a quiet spell gave %s; want a second again", gap)
 	}
 }
 
