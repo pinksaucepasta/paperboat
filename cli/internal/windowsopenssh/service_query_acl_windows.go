@@ -7,11 +7,19 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"golang.org/x/sys/windows"
 )
 
-// validatedServiceQueryOwner admits only PaperboatSshd and a valid owner SID. Every caller passes the login user's SID
-// from the install record (statedir), which the elevated install writes before PaperboatSshd is set up; a foreign
+// installedOwnerSID reads the login user's SID from the protected install record (statedir.ReadInstall: SYSTEM or
+// Administrators own it). The elevated install writes the record before PaperboatSshd is set up.
+var installedOwnerSID = func() (string, error) {
+	record, err := statedir.ReadInstall()
+	return record.SID, err
+}
+
+// validatedServiceQueryOwner admits only PaperboatSshd and the account the install record names: that SID is granted
+// query rights on the service and its sshd process, so a caller can never hand those to another account. A foreign
 // service image is refused separately (ownedServiceImage, refuseForeignService).
 func validatedServiceQueryOwner(serviceName, ownerSID string) (*windows.SID, error) {
 	owner, err := windows.StringToSid(ownerSID)
@@ -20,6 +28,13 @@ func validatedServiceQueryOwner(serviceName, ownerSID string) (*windows.SID, err
 	}
 	if !strings.EqualFold(serviceName, ServiceName) {
 		return nil, ErrServiceOwnership
+	}
+	installed, err := installedOwnerSID()
+	if err != nil {
+		return nil, fmt.Errorf("%w: reading the install record: %w", ErrServiceOwnership, err)
+	}
+	if !strings.EqualFold(installed, owner.String()) {
+		return nil, fmt.Errorf("%w: %s is not the account Paperboat is installed for", ErrServiceOwnership, owner)
 	}
 	return owner, nil
 }
