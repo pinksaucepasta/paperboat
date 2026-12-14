@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -25,5 +26,22 @@ func TestInfrastructureDomainIsTheAPIHostsDomain(t *testing.T) {
 		if names := newNodeNames(nil, cfg, nil); (names != nil) != (want != "") {
 			t.Errorf("%s: names %v", url, names)
 		}
+	}
+}
+
+// A one-domain install (only PAPERBOAT_DOMAIN) names its global nodes beside the API host, under the domain itself:
+// previews and runtimes live under preview.D and runtime.D, so D is free of users' names.
+func TestOneDomainInstallPublishesNodeNamesUnderTheDomain(t *testing.T) {
+	env := map[string]string{"PAPERBOAT_DOMAIN": "example.test", "PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS": "true", "PAPERBOAT_CERTIFICATES_DNS_ZONE_ID": "zone"}
+	cfg, err := config.Load(context.Background(), config.LoadOptions{LookupEnv: func(k string) (string, bool) { v, ok := env[k]; return v, ok }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := infrastructureDomain(cfg); got != "example.test" {
+		t.Fatalf("infrastructure domain %q, want example.test (previews %q, runtime %q)", got, cfg.Preview.BaseDomain, cfg.RuntimeBaseDomain)
+	}
+	names := newNodeNames(nil, cfg, nil)
+	if names == nil || names.Domain != "example.test" {
+		t.Fatalf("node names %+v, want published under example.test", names)
 	}
 }

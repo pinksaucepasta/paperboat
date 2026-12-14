@@ -129,10 +129,10 @@ derives from it (`internal/config/domain.go`, after Pangolin's one base domain):
 of their own), `local.` (local-access names `<port>.<alias>.local.<infra>`, resolved only by pb's
 split DNS on clients, like Tailscale's ts.net, Headscale's `dns.base_domain` and NetBird's DNS
 domain) and `challenges.` (ACME DNS-01 zone). Those labels are reserved tunnel names, and the
-console may sit at the reserved `app.` label of the preview domain. The allowed origins are the
-console origins plus the console's parent (the marketing site) unless that is the preview domain.
-With one domain the server publishes no global node names (`infrastructureDomain` refuses the
-preview domain); move the API (`PAPERBOAT_PUBLIC_BASE_URL`) to another domain to get them. A field
+console sits at `app.` beside the API. The apex is your own site: it is not an allowed origin or the mail
+site unless you set `PAPERBOAT_MAIL_SITE_URL`. Previews and tunnels share `preview.<domain>` (production refuses
+a different tunnel domain). With one domain the server publishes its global node names under the domain
+itself. A field
 set in a config file keeps its value. Add your preview domain to the
 [Public Suffix List](https://publicsuffix.org/submit/): customer previews are subdomains of it, and
 without a listing browsers treat them and the console as one site (shared cookies, no site isolation).
