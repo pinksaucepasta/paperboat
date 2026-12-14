@@ -65,12 +65,20 @@ MODULES = ["shared", "server", "edge", "relay", "helper", "cli"]
 CODE = re.compile(r"\"([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\"")
 EXTRA = {"i/o", "http/1.0", "http/1.1", "http/2", "http/2.0", "http/3", "and/or", "read/write", "tls/ssl",
          "can't", "couldn't", "doesn't", "don't", "isn't", "wasn't", "won't", "aren't", "didn't", "hasn't"}
-# Names that appear as examples in the programs' error strings.
-DENY = {"zoe", "zoe-build"}
+# Names that appear as examples in the programs' error strings, and everyday words that are the placeholder for
+# user-supplied text ("private close detail"): never listed, even if a real error literal uses one later.
+DENY = {"zoe", "zoe-build", "detail", "details"}
+# Go source tokens that hold no error wording or that must be skipped whole: comments are prose (a comment quoting
+# fmt.Errorf("%w: detail") is not an error string), so they are blanked before the literals are read.
+TOKEN = re.compile(r"\"(?:[^\"\\\n]|\\.)*\"|`[^`]*`|'(?:[^'\\\n]|\\.)+'|(//[^\n]*|/\*.*?\*/)", re.S)
 
 CONSTRUCTORS = r"(?:errors\.New|[A-Za-z]*Errorf|[A-Za-z]*[Ee]rror(?:String)?|commandError|safeJobMonitorFailure|usageError)\(\s*"
 LITERAL = r"(\"(?:[^\"\\\n]|\\.)*\"|`[^`]*`)"
 WORD = re.compile(r"[A-Za-z]+(?:[-_][A-Za-z0-9]+)*")
+
+
+def without_comments(source):
+    return TOKEN.sub(lambda m: " " if m.group(1) is not None else m.group(0), source)
 
 
 def words_of(text):
@@ -110,7 +118,7 @@ def generate():
         if re.fullmatch(r"[a-z][a-z0-9]+", base):
             words.add(base)
         with open(name, encoding="utf-8") as source:
-            text = source.read()
+            text = without_comments(source.read())
         for match in call.finditer(text):
             words.update(words_of(match.group(1)[1:-1]))
         words.update(code for code in CODE.findall(text) if len(code) <= 64)

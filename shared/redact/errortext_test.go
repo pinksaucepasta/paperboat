@@ -237,3 +237,12 @@ func withoutGoNames(text string) string {
 	}
 	return strings.Join(out, " ")
 }
+
+// "detail" stands for caller-supplied text in code and tests; it must never be a word an error text keeps.
+func TestErrorTextRedactsPlaceholderWords(t *testing.T) {
+	for _, word := range []string{"detail", "details"} {
+		if got := ErrorText("private close " + word); strings.Contains(got, word) {
+			t.Errorf("ErrorText kept %q: %q", word, got)
+		}
+	}
+}
