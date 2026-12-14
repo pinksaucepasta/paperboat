@@ -568,6 +568,7 @@ func commandLocalAPIServerConfig(path string, source localapi.SnapshotSource) (l
 
 func commandRuntimeTestRoot(t *testing.T) string {
 	t.Helper()
+	shorttemp.LocalRoot(t)
 	root := shorttemp.Dir(t) // owned by the user even under an elevated token, as the credential lock requires
 	t.Setenv("LOCALAPPDATA", root)
 	t.Setenv("APPDATA", root)
@@ -586,6 +587,7 @@ func commandRuntimeTestRoot(t *testing.T) string {
 
 func isolateCommandCredentialLocation(t *testing.T, root string) {
 	t.Helper()
+	shorttemp.LocalRoot(t)
 	previous := xdg.ConfigHome
 	xdg.ConfigHome = root
 	t.Cleanup(func() { xdg.ConfigHome = previous })

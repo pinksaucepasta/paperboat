@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +24,8 @@ import (
 var (
 	s4uOwnerSIDFlag = flag.String("s4u-owner-sid", "", "SID of the throwaway owner that has no session")
 	s4uReportFlag   = flag.String("s4u-report", "", "absolute path the launch report is written to")
+	// The directory the owner prepared with TestNativeS4UPrepareOwner (unelevated, after a password logon) before the launch.
+	s4uFixturesFlag = flag.String("s4u-fixtures", "", "absolute directory of the fixtures the owner prepared")
 )
 
 const (
@@ -32,17 +35,20 @@ const (
 	localSystemSID      = "S-1-5-18"
 )
 
-// s4uChildReport is what the child says about itself, read from its own token and environment.
+// s4uChildReport is what the child says about itself, read from its own token and environment, and what it could do as the owner:
+// Checks maps each check of s4uChildChecks to its failure text ("" = passed).
 type s4uChildReport struct {
-	UserSID             string `json:"user_sid"`
-	Elevated            bool   `json:"elevated"`
-	UserName            string `json:"username"`
-	UserProfile         string `json:"userprofile"`
-	ProfileExists       bool   `json:"profile_exists"`
-	AppData             string `json:"appdata"`
-	LocalAppData        string `json:"localappdata"`
-	Marker              string `json:"marker"`
-	ServiceOnlyVariable string `json:"service_only_variable"`
+	UserSID             string            `json:"user_sid"`
+	Elevated            bool              `json:"elevated"`
+	UserName            string            `json:"username"`
+	UserProfile         string            `json:"userprofile"`
+	ProfileExists       bool              `json:"profile_exists"`
+	AppData             string            `json:"appdata"`
+	LocalAppData        string            `json:"localappdata"`
+	Marker              string            `json:"marker"`
+	ServiceOnlyVariable string            `json:"service_only_variable"`
+	DescendantPID       uint32            `json:"descendant_pid"`
+	Checks              map[string]string `json:"checks"`
 }
 
 type s4uLaunchReport struct {
@@ -62,13 +68,18 @@ type s4uLaunchReport struct {
 // child that runs as that user, with that user's loaded profile and environment, and nothing of LocalSystem's. It is also the child:
 // StartUserChild starts this binary with PAPERBOAT_S4U_CHILD=1, which only reports the child's own identity.
 func TestNativeS4ULaunchWithoutOwnerSession(t *testing.T) {
-	if os.Getenv(s4uChildEnvironment) != "" {
+	switch os.Getenv(s4uChildEnvironment) {
+	case "":
+	case s4uDescendantMarker:
+		time.Sleep(10 * time.Minute) // the child's descendant: only the job's end may stop it
+		return
+	default:
 		reportS4UChild(t)
 		return
 	}
-	owner, reportPath := *s4uOwnerSIDFlag, *s4uReportFlag
-	if !validServiceSID(owner) || !filepath.IsAbs(reportPath) {
-		t.Fatal("-s4u-owner-sid and an absolute -s4u-report are required")
+	owner, reportPath, fixtures := *s4uOwnerSIDFlag, *s4uReportFlag, *s4uFixturesFlag
+	if !validServiceSID(owner) || !filepath.IsAbs(reportPath) || !filepath.IsAbs(fixtures) {
+		t.Fatal("-s4u-owner-sid, an absolute -s4u-report and an absolute -s4u-fixtures are required")
 	}
 	self, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil || self.User.Sid.String() != localSystemSID {
@@ -107,11 +118,27 @@ func TestNativeS4ULaunchWithoutOwnerSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	protectedBinary := publishProtectedS4UServiceBinary(t, executable, filepath.Join(filepath.Dir(reportPath), "protected"))
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("start the network fixture: %v", err)
+	}
+	defer listener.Close()
+	accepted := make(chan error, 1)
+	go func() {
+		connection, acceptErr := listener.Accept()
+		if acceptErr == nil {
+			acceptErr = connection.Close()
+		}
+		accepted <- acceptErr
+	}()
 	child, err := StartUserChild(UserChildSpec{
-		Executable:    executable,
-		Arguments:     []string{"-test.run=^TestNativeS4ULaunchWithoutOwnerSession$", "-test.v", "-test.count=1"},
-		UserSID:       owner,
-		Environment:   map[string]string{s4uChildEnvironment: "1"},
+		Executable: executable,
+		Arguments:  []string{"-test.run=^TestNativeS4ULaunchWithoutOwnerSession$", "-test.v", "-test.count=1"},
+		UserSID:    owner,
+		Environment: map[string]string{
+			s4uChildEnvironment: "1", s4uFixturesEnv: fixtures, s4uNetworkEnv: listener.Addr().String(), s4uProtectedEnv: protectedBinary,
+		},
 		CaptureStdout: 1 << 20,
 	})
 	if err != nil {
@@ -126,21 +153,36 @@ func TestNativeS4ULaunchWithoutOwnerSession(t *testing.T) {
 	}
 	record.ChildExitCode = child.ExitCode()
 	output, outputErr := child.Output()
-	if err := errors.Join(outputErr, child.Stop(context.Background())); err != nil {
-		t.Fatalf("collect and release the S4U child: %v", err)
-	}
-	if record.ChildExitCode != 0 {
-		t.Fatalf("S4U child exited %d:\n%s", record.ChildExitCode, output)
+	if outputErr != nil || record.ChildExitCode != 0 {
+		_ = child.Stop(context.Background())
+		t.Fatalf("S4U child exited %d (output: %v):\n%s", record.ChildExitCode, outputErr, output)
 	}
 	_, report, found := strings.Cut(string(output), s4uReportPrefix)
 	if !found {
+		_ = child.Stop(context.Background())
 		t.Fatalf("the S4U child printed no report:\n%s", output)
 	}
 	line, _, _ := strings.Cut(report, "\n")
 	if err := json.Unmarshal([]byte(strings.TrimSpace(line)), &record.ChildReport); err != nil {
+		_ = child.Stop(context.Background())
 		t.Fatalf("decode the S4U child report: %v", err)
 	}
+	// The child's descendant outlives the child; the job ends it when the service releases the child, and nothing else does.
+	descendant := record.ChildReport.DescendantPID
+	if descendant == 0 || !s4uProcessRunning(descendant) {
+		_ = child.Stop(context.Background())
+		t.Fatalf("the child's descendant %d is not running while the job is held", descendant)
+	}
+	if err := child.Stop(context.Background()); err != nil {
+		t.Fatalf("release the S4U child: %v", err)
+	}
+	if err := waitS4UProcessExit(descendant, 15*time.Second); err != nil {
+		t.Fatalf("the job did not end the child's descendant: %v", err)
+	}
 	assertS4UChild(t, owner, record.ChildReport)
+	if err := <-accepted; err != nil {
+		t.Fatalf("accept the child's network probe: %v", err)
+	}
 	record.ChildRanAsSystem = record.ChildReport.UserSID == localSystemSID
 
 	body, err := json.Marshal(record)
@@ -183,6 +225,15 @@ func assertS4UChild(t *testing.T, owner string, child s4uChildReport) {
 	if child.Marker != "1" || child.ServiceOnlyVariable != "" {
 		t.Fatalf("the child's environment is not the profile plus the service's overrides: %+v", child)
 	}
+	for _, name := range s4uCheckNames {
+		failure, ran := child.Checks[name]
+		switch {
+		case !ran:
+			t.Errorf("the child did not run check %s", name)
+		case failure != "":
+			t.Errorf("logged-out S4U check %s failed: %s", name, failure)
+		}
+	}
 }
 
 func reportS4UChild(t *testing.T) {
@@ -192,7 +243,10 @@ func reportS4UChild(t *testing.T) {
 	}
 	profile := os.Getenv("USERPROFILE")
 	_, statErr := os.Stat(profile)
+	descendant, checks := runS4UChildChecks(os.Getenv(s4uFixturesEnv), os.Getenv(s4uNetworkEnv), os.Getenv(s4uProtectedEnv))
 	body, err := json.Marshal(s4uChildReport{
+		DescendantPID:       descendant,
+		Checks:              checks,
 		UserSID:             user.User.Sid.String(),
 		Elevated:            windows.GetCurrentProcessToken().IsElevated(),
 		UserName:            os.Getenv("USERNAME"),

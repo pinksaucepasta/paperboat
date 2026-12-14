@@ -12,6 +12,7 @@ import (
 	previewruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/cli/internal/testcert"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -29,6 +30,7 @@ import (
 )
 
 func TestCoordinatorReconnectsNameClientOnNextSnapshot(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	first := &generationNameClient{generation: 1}
 	second := &generationNameClient{generation: 2}
 	clients := []*generationNameClient{first, second}
@@ -108,6 +110,7 @@ func TestCoordinatorReconnectsNameClientOnNextSnapshot(t *testing.T) {
 }
 
 func TestCoordinatorGenerationCleanupHonorsReconcileDeadline(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	release := make(chan struct{})
 	client := &generationNameClient{generation: 1, stallRelease: release}
 	coordinator, err := NewCoordinator(CoordinatorConfig{NameClient: client, DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, errors.New("unused") }})
@@ -133,6 +136,7 @@ func TestCoordinatorGenerationCleanupHonorsReconcileDeadline(t *testing.T) {
 }
 
 func TestCoordinatorProtectedHTTPFrontDoorUsesAuthenticatedMachineDial(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
 	if err != nil {
 		t.Fatal(err)
@@ -280,6 +284,7 @@ func TestCoordinatorWithdrawalCancelsActiveAndPendingRawRoutes(t *testing.T) {
 
 func testRawRouteCoordinator(t *testing.T, dial func(context.Context, string, int) (net.Conn, error)) (*Coordinator, *coordinatorNameClient) {
 	t.Helper()
+	shorttemp.LocalRoot(t)
 	names := &coordinatorNameClient{}
 	coordinator, err := NewCoordinator(CoordinatorConfig{NameClient: names, DialMachine: dial})
 	if err != nil {
@@ -349,6 +354,7 @@ func (s *coordinatorNativeSession) OpenAuthorized(_ context.Context, header stre
 func (*coordinatorNativeSession) Close() error { return nil }
 
 func TestCoordinatorHTTPAndTLSUseRealNativePrivateAuthority(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	issuer := &coordinatorNativeIssuer{now: now}
 	headers := make(chan streamauth.Header, 2)
@@ -504,6 +510,7 @@ func TestCoordinatorStartsWithoutTheGuardAndConnectsWhenItReturns(t *testing.T) 
 }
 
 func TestCoordinatorWebOnlyPeerPublishesName(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
 	if err != nil {
 		t.Fatal(err)
@@ -536,6 +543,7 @@ func TestCoordinatorWebOnlyPeerPublishesName(t *testing.T) {
 }
 
 func TestCoordinatorFailedProjectionWithdrawsIPCAddress(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	names := &coordinatorNameClient{}
 	coordinator, err := NewCoordinator(CoordinatorConfig{NameClient: names, DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, errors.New("not dialed") }})
 	if err != nil {
@@ -604,6 +612,7 @@ func testBrowserHostname(t *testing.T, machine string, port int) string {
 }
 
 func TestCoordinatorReportsFailedReconciliationAndWithdraws(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	guardErr := errors.New("guard unavailable")
 	names := &coordinatorNameClient{failAcquire: guardErr}
 	var reported error
@@ -623,6 +632,7 @@ func TestCoordinatorReportsFailedReconciliationAndWithdraws(t *testing.T) {
 }
 
 func TestCoordinatorStreamingReadinessReportsFailedAndRecoveredReconciliation(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	reference := supportref.New()
 	ctx := supportref.WithContext(t.Context(), reference)
 	names := &coordinatorCleanupClient{}
@@ -680,6 +690,7 @@ func TestCoordinatorStreamingReadinessReportsFailedAndRecoveredReconciliation(t 
 }
 
 func TestCoordinatorStopRetainsCleanupFailureAndRecovery(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	names := &coordinatorCleanupClient{cause: syscall.EIO}
 	c, err := NewCoordinator(CoordinatorConfig{NameClient: names, DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, nil }})
 	if err != nil {
@@ -719,6 +730,7 @@ func (c *coordinatorCleanupClient) Close() error { _ = c.coordinatorNameClient.C
 // One peer entry whose address cannot be mapped is left out and named; every other machine keeps its local access
 // (audit A P2-6: one bad entry withdrew every route and published zero machines).
 func TestCoordinatorKeepsOtherMachinesWhenOneSnapshotEntryIsBad(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	names := &coordinatorNameClient{}
 	coordinator, err := NewCoordinator(CoordinatorConfig{NameClient: names, DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, errors.New("not dialed") }})
 	if err != nil {

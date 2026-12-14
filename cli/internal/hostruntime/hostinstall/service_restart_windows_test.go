@@ -4,8 +4,10 @@ package hostinstall
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -171,5 +173,64 @@ func TestRestartOwnedServiceWaitsOutAPendingStop(t *testing.T) {
 	}
 	if err := restartOwnedService(t.Context(), manager, name, `C:\Other\pb.exe`); err == nil {
 		t.Fatal("a service running another program was restarted")
+	}
+}
+
+// stuckStartHandler never leaves StartPending (it ends after 20 seconds so the test can delete the service).
+type stuckStartHandler struct{}
+
+func (stuckStartHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
+	status <- svc.Status{State: svc.StartPending, WaitHint: 30_000}
+	time.Sleep(20 * time.Second)
+	return false, 0
+}
+
+func TestHelperStaysStartPendingAsTheTestService(t *testing.T) {
+	if is, err := svc.IsWindowsService(); err != nil || !is {
+		t.Skip("runs only as the service of TestWindowsServiceStartWaitErrorNamesTheStuckService")
+	}
+	_ = svc.Run("", stuckStartHandler{})
+}
+
+// A Windows test machine's upgrade hung with a service in StartPending and the install said only "context deadline
+// exceeded": the error names the service, the state it is stuck in and how to look at it.
+func TestWindowsServiceStartWaitErrorNamesTheStuckService(t *testing.T) {
+	if allowed, err := checkAdministrator(); err != nil {
+		t.Fatal(err)
+	} else if !allowed {
+		t.Skip("elevated Windows runner required")
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := mgr.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Disconnect()
+	name := fmt.Sprintf("PaperboatStuckStart%d", os.Getpid())
+	service, err := manager.CreateService(name, executable, mgr.Config{StartType: mgr.StartManual, DisplayName: name}, "-test.run=^TestHelperStaysStartPendingAsTheTestService$")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		waitServiceState(t, service, svc.Stopped)
+		_ = service.Delete()
+		_ = service.Close()
+	})
+	if err := service.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	err = waitWindowsServiceRunning(ctx, manager, name)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("cause lost: %v", err)
+	}
+	for _, want := range []string{name, "start pending", "sc.exe queryex " + name} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q missing from %q", want, err)
+		}
 	}
 }

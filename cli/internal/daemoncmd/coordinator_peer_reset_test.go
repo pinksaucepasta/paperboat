@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 // readSignalConn closes started on its first Read: the dial has returned and the delivery copy is reading.
@@ -26,6 +27,7 @@ func (c *readSignalConn) Read(b []byte) (int, error) {
 // real forward path recorded locally (the same Fault the Reporter then decides on).
 func forwardFaults(t *testing.T, dial func(context.Context, string, int) (net.Conn, error)) []errorreport.Fault {
 	t.Helper()
+	shorttemp.LocalRoot(t)
 	var faults []errorreport.Fault
 	defer errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })()
 	c, err := NewCoordinator(CoordinatorConfig{DialMachine: dial, ConnectNameClient: func(context.Context) (guardedNameClient, error) { return &coordinatorNameClient{}, nil }})

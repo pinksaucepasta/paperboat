@@ -25,10 +25,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
 func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
+	shorttemp.LocalRoot(t) // machineHomeActions reads the machine identity (configuredMachineID) when FileReceive is configured
 	machine := api.UserMachine{ID: "machine_actions", Capabilities: api.MachineCapabilities{
 		FileReceive: api.MachineCapability{Configured: true}, PreviewLaunch: api.MachineCapability{Configured: true},
 	}}
@@ -637,6 +639,7 @@ func TestDoctorProxyDiagnosisIsTypedAndActionable(t *testing.T) {
 }
 
 func TestCobraAcceptsPersistentFlagsAfterNestedCommand(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	path := filepath.Join(t.TempDir(), "config.json")
 	var output bytes.Buffer
 	if code := run(context.Background(), []string{"config", "path", "--server", "https://api.example.com", "--config", path}, &output, &output); code != 0 {
@@ -645,6 +648,7 @@ func TestCobraAcceptsPersistentFlagsAfterNestedCommand(t *testing.T) {
 }
 
 func TestCobraParsesNestedSessionFlagsWithoutRewriting(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	var output bytes.Buffer
 	code := run(context.Background(), []string{"session", "delete", "demo", "api", "--server", "http://127.0.0.1:1"}, &output, &output)
 	if code != 1 || strings.Contains(output.String(), "unknown flag") {

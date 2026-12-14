@@ -5,6 +5,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 
 	"os"
 	"path/filepath"
@@ -59,6 +60,7 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv(localtestroot.EnvName, localRoot); err != nil {
 		panic(err)
 	}
+	shorttemp.MarkSharedLocalRoot(localRoot)
 	cleanup := func() { _ = os.RemoveAll(localRoot) }
 	if runtime.GOOS != "windows" { // Windows uses a pipe: no directories to make
 		if _, err := localapi.CurrentPaths(os.Getuid()); err != nil {

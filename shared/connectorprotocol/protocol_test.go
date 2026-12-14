@@ -20,6 +20,27 @@ func TestProtocolErrorDoesNotFormatWrappedCause(t *testing.T) {
 	}
 }
 
+// privateProtocolCause counts how often its message is read: an exported protocol error must never format it.
+type privateProtocolCause struct{ calls int }
+
+func (c *privateProtocolCause) Error() string { c.calls++; return "private credential" }
+
+func TestProtocolFailureExportsFiniteLabelsWithoutFormattingCause(t *testing.T) {
+	private := &privateProtocolCause{}
+	failure := &Error{Code: CodeSnapshotRejected, Reason: ReasonMalformed, Cause: private}
+	if failure.Error() != string(CodeSnapshotRejected) || private.calls != 0 || !errors.Is(failure, private) {
+		t.Fatalf("failure formatted or lost its cause: %q, %d calls", failure.Error(), private.calls)
+	}
+	unknown := &Error{Code: "PRIVATE_code", Reason: "PRIVATE_reason", Cause: private}
+	if unknown.Error() != "connector operation failed" || private.calls != 0 || !errors.Is(unknown, private) {
+		t.Fatalf("an unowned code escaped or the cause was lost: %q, %d calls", unknown.Error(), private.calls)
+	}
+	var absent *Error
+	if absent.Error() != "" || absent.Unwrap() != nil {
+		t.Fatal("a typed nil error is not empty")
+	}
+}
+
 func TestIdentityThumbprintUsesCanonicalRFC7638JWK(t *testing.T) {
 	private := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize))
 	thumbprint, err := IdentityThumbprint(private.Public().(ed25519.PublicKey))

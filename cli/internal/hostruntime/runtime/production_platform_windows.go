@@ -23,29 +23,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func windowsWorkspace(environ func(string) string) (string, error) {
-	workspace := strings.TrimSpace(environ("PAPERBOAT_WORKSPACE_ROOT"))
-	if workspace == "" {
-		var err error
-		workspace, err = os.UserHomeDir()
-		if err != nil {
-			return "", errors.Join(ErrProductionInvalid, err)
-		}
-	}
-	if !filepath.IsAbs(workspace) || filepath.Clean(workspace) != workspace {
-		return "", ErrProductionInvalid
-	}
-	info, err := os.Lstat(workspace)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return "", ErrProductionInvalid
-	}
-	attributes, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(workspace))
-	if err != nil || attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		return "", ErrProductionInvalid
-	}
-	return workspace, nil
-}
-
 func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, identity managedSSHIdentitySource, caSets *managedSSHCASets, generation, workerEpoch uint64, keyEvents *machineevents.Subscription) (Service, error) {
 	if registration.MachineID == "" || registration.InstallationGeneration < 1 || identity == nil {
 		return nil, errors.Join(ErrManagedSSHUnavailable, errors.New("Windows managed SSH registration is incomplete"))

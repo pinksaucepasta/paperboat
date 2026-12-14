@@ -838,10 +838,33 @@ func waitWindowsServiceRunning(ctx context.Context, manager *mgr.Mgr, name strin
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("the %s service did not start: %w", name, ctx.Err())
+			return windowsServiceStartWaitError(name, status.State, ctx.Err())
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
+}
+
+// windowsServiceStartWaitError names the service and the state it is stuck in: a bare deadline told a Windows test
+// machine's operator nothing about which service never left StartPending.
+func windowsServiceStartWaitError(name string, state svc.State, cause error) error {
+	return fmt.Errorf("the %s service did not start: it is still %s (check it with: sc.exe queryex %s): %w",
+		name, windowsServiceStateText(state), name, cause)
+}
+
+func windowsServiceStateText(state svc.State) string {
+	switch state {
+	case svc.StartPending:
+		return "start pending"
+	case svc.StopPending:
+		return "stop pending"
+	case svc.ContinuePending:
+		return "continue pending"
+	case svc.PausePending:
+		return "pause pending"
+	case svc.Paused:
+		return "paused"
+	}
+	return fmt.Sprintf("in state %d", state)
 }
 
 func startWindowsService(ctx context.Context, manager *mgr.Mgr, name string) error {

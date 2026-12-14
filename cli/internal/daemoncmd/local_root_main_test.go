@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 // TestMain keeps every test (and re-executed helper) off an installed Paperboat's state and pipes.
@@ -16,6 +17,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	shorttemp.MarkSharedLocalRoot(localtestroot.Root())
 	// Tests never reach a real paperboatd on the machine running them: tests that cover it stub these.
 	offline := func(context.Context, adminapi.Request) (adminapi.Response, error) {
 		return adminapi.Response{}, adminapi.ErrUnavailable

@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	daemonpb "github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc/proto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -82,6 +83,7 @@ func TestAccessMachineRejectsUnsafeListenerAndPortBeforeAuthentication(t *testin
 }
 
 func TestAccessMachineForwardsFreshAuthorizedFlowsAndHalfClose(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	origin, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

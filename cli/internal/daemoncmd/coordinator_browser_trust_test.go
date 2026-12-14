@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"net"
 	"testing"
 )
@@ -12,6 +13,7 @@ import (
 // A browser certificate (or its trust) that cannot be installed disables browser URLs only; machine
 // names and native access to the machine's ports keep working.
 func TestCoordinatorBrowserCertificateFailureKeepsNativeMachineAccess(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	names := &coordinatorNameClient{}
 	c, err := NewCoordinator(CoordinatorConfig{
 		NameClient:  names,

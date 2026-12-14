@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/cli/internal/testcert"
 )
@@ -18,6 +19,7 @@ import (
 // A browser certificate that fails once at start (a second macOS user's daemon on a test Mac timed out issuing it)
 // comes back by the coordinator's own retry: no restart and no new topology snapshot.
 func TestCoordinatorRetriesTheBrowserGatewayAfterAFailedCertificate(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +73,7 @@ func TestCoordinatorRetriesTheBrowserGatewayAfterAFailedCertificate(t *testing.T
 // A machine name the guard refuses degrades only that item (multi-account hosts): the reconcile succeeds, native
 // access stays, doctor's pending step is machine_names, and the retry publishes the names once the guard accepts.
 func TestCoordinatorKeepsLocalAccessWhenTheGuardRefusesANameAndRetries(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	names := &coordinatorNameClient{refuseNames: 1}
 	c, err := NewCoordinator(CoordinatorConfig{
 		RetryBase: 10 * time.Millisecond, RetryMax: 50 * time.Millisecond,
@@ -113,6 +116,7 @@ func TestCoordinatorKeepsLocalAccessWhenTheGuardRefusesANameAndRetries(t *testin
 // only https://<machine>:<port>: native access stays, doctor's pending step is browser_port_listener instead of
 // a silent skip, and the retry serves the port once the guard can bind it.
 func TestCoordinatorNamesAFailedBrowserPortListenerAndRetries(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +173,7 @@ func TestCoordinatorNamesAFailedBrowserPortListenerAndRetries(t *testing.T) {
 // like a native port conflict it is not a pending step, so pb doctor stays healthy on a Windows PC whose
 // peers export port 22, and the ports that can be bound are still served (Windows test machine, 2026-11-14).
 func TestCoordinatorDoesNotNagAboutABrowserPortAnotherProgramOwns(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
 	if err != nil {
 		t.Fatal(err)
@@ -221,6 +226,7 @@ func TestCoordinatorNamesABusyGatewayPortAndRestoresBrowserURLsWhenItIsFree(t *t
 }
 
 func testBusyGatewayPortRestored(t *testing.T, port int, wantStep string, webWhile int) {
+	shorttemp.LocalRoot(t)
 	restoreOwner := browserGatewayPortOwner
 	browserGatewayPortOwner = func() string { return "nginx, PID 4242" }
 	t.Cleanup(func() { browserGatewayPortOwner = restoreOwner })

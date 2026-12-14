@@ -25,6 +25,7 @@ func (resolveWriteRefused) Write([]byte) (int, error) { return 0, syscall.EIO }
 // signInForResolveTest gives the default CLI config a signed-in profile for the account.
 func signInForResolveTest(t *testing.T, accountID string) {
 	t.Helper()
+	shorttemp.LocalRoot(t)
 	dir := shorttemp.Dir(t)
 	configPath := filepath.Join(dir, "config.json")
 	profileDir := filepath.Join(dir, "credentials")

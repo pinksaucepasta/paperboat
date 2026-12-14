@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 var updateTUIGolden = flag.Bool("update-tui", false, "rewrite testdata/tui/*.golden")
@@ -19,6 +20,7 @@ var updateTUIGolden = flag.Bool("update-tui", false, "rewrite testdata/tui/*.gol
 // TestTUIScreensGolden pins the item lists, order and wording of the main TUI screens as
 // rendered on a dark UTF-8 terminal. Run with -update-tui after an intended change.
 func TestTUIScreensGolden(t *testing.T) {
+	shorttemp.LocalRoot(t) // machineHomeActions reads the machine identity (configuredMachineID) for the FileReceive machine below
 	t.Setenv("LC_ALL", "en_US.UTF-8")
 	t.Setenv("NO_COLOR", "")
 	selector.ObserveBackground(tea.BackgroundColorMsg{Color: color.Black})

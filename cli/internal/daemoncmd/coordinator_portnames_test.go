@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/cli/internal/testcert"
 )
@@ -21,6 +22,7 @@ import (
 // named port, an unmatched name goes to the machine's front desk, and a top-level <name>.<domain> opens its port
 // until a machine takes that name.
 func TestCoordinatorRoutesServerPortNamesFrontDeskAndTopLevelNames(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	ca, err := testcert.New()
 	if err != nil {
 		t.Fatal(err)

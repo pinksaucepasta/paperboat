@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -72,6 +73,7 @@ func TestLocalAccessApplyFailureDoesNotClaimSuccessOrChangeConfig(t *testing.T) 
 }
 
 func TestLocalAccessReportedFailureRetainsMixedCausesWithoutPrivateText(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	path := filepath.Join(t.TempDir(), "config.json")
 	cfg, err := config.Load(path)
 	if err != nil {
@@ -125,6 +127,7 @@ func (w *localAccessFailingWriter) Write(value []byte) (int, error) {
 }
 
 func TestLocalAccessConfirmationWriteFailureKeepsAppliedStateAndCause(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	path := filepath.Join(t.TempDir(), "config.json")
 	if _, err := config.Load(path); err != nil {
 		t.Fatal(err)

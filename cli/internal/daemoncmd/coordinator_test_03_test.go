@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"net"
 	"os"
@@ -48,6 +49,7 @@ func TestCoordinatorForwardRetainsConsumedFailureAndRecovers(t *testing.T) {
 }
 
 func TestCoordinatorGenerationCleanupRetainsLateCause(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	release := make(chan struct{})
 	client := &generationNameClient{generation: 1, stallRelease: release, releaseFailure: syscall.EIO}
 	c, err := NewCoordinator(CoordinatorConfig{NameClient: client, DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, nil }})
@@ -104,6 +106,7 @@ func TestCoordinatorStartupRollbackRetainsOriginalCleanup(t *testing.T) {
 }
 
 func TestCoordinatorReconciliationReportsOneEpisodeAndRecovery(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	var faults []errorreport.Fault
 	restore := errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })
 	defer restore()
@@ -154,6 +157,7 @@ func TestCoordinatorReconciliationReportsOneEpisodeAndRecovery(t *testing.T) {
 }
 
 func TestCoordinatorFailedListenerWithdrawsReadinessAndReacquires(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	names := &coordinatorNameClient{}
 	c, err := NewCoordinator(CoordinatorConfig{NameClient: names, DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, nil }})
 	if err != nil {
@@ -308,6 +312,7 @@ func (l *revokedListener) Close() error { close(l.released); return nil }
 // fails the daemon's pending accept with EINVAL. That is the daemon closing the route itself: it must
 // not retire the route as failed or degrade local access.
 func TestCoordinatorClosingARouteIsNotAListenerFailure(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	reported := make(chan error, 1)
 	c, err := NewCoordinator(CoordinatorConfig{NameClient: &generationNameClient{generation: 1}, DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, net.ErrClosed }, ReportReconcileError: func(err error) { reported <- err }})
 	if err != nil {
@@ -340,6 +345,7 @@ func (*deadGuardClient) Status(context.Context) (machineguard.RuntimeStatus, err
 }
 
 func TestCoordinatorReconnectsAfterTheGuardRestarts(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	connects := 0
 	c, err := NewCoordinator(CoordinatorConfig{ConnectNameClient: func(context.Context) (guardedNameClient, error) {
 		connects++
