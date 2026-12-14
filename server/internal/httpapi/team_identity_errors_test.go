@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/teamidentity"
 )
 
@@ -35,9 +36,17 @@ func TestTeamIdentityProviderRefusalIsNotUnavailability(t *testing.T) {
 	if status != http.StatusUnprocessableEntity || body.Error.Message != "The SSO provider refused this request. Check the team's SSO settings and domain; retrying unchanged will not help." {
 		t.Fatalf("refusal without reason: %d %+v", status, body.Error)
 	}
-	for _, outage := range []error{teamidentity.ErrWorkOS{Step: "create organization", Status: http.StatusBadGateway}, teamidentity.ErrWorkOS{Step: "x", Status: http.StatusUnauthorized}, errors.New("workos create organization: dial tcp: timeout")} {
+	for _, outage := range []error{teamidentity.ErrWorkOS{Step: "create organization", Status: http.StatusBadGateway}, teamidentity.ErrWorkOS{Step: "x", Status: http.StatusUnauthorized}, teamidentity.ErrWorkOS{Step: "create organization", Cause: errors.New("dial tcp: timeout")}} {
 		if status, body := answer(outage); status != http.StatusServiceUnavailable || body.Error.Code != "sso_provider_unavailable" {
 			t.Fatalf("%v: %d %+v", outage, status, body.Error)
 		}
+	}
+	// Our own failure is never blamed on the provider: a database error is a 500, a saturated one database_busy.
+	if status, body := answer(fmt.Errorf("portal: %w", errors.New("read team: connection reset"))); status != http.StatusInternalServerError || body.Error.Code != "internal_error" {
+		t.Fatalf("database error: %d %+v", status, body.Error)
+	}
+	busy := fmt.Errorf("portal: %w", &pgconn.PgError{Code: "55P03"})
+	if status, body := answer(busy); status != http.StatusServiceUnavailable || body.Error.Code != "database_busy" {
+		t.Fatalf("lock timeout: %d %+v", status, body.Error)
 	}
 }

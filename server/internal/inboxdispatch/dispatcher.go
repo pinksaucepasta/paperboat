@@ -175,7 +175,8 @@ func (d *Dispatcher) resolveRoute(ctx context.Context, request Request) (route, 
 	}
 	helper, err := d.db.Queries().GetActiveHelperRouteForMachine(ctx, dbsqlc.GetActiveHelperRouteForMachineParams{MachineID: request.MachineID, AccountID: found.OwnerID})
 	if errors.Is(err, sql.ErrNoRows) {
-		return route{}, errors.Join(ErrMachineUnreachable, err)
+		// No active route: nothing was dialled, the machine is simply not serving right now.
+		return route{}, ErrMachineOffline
 	}
 	if err != nil {
 		return route{}, err

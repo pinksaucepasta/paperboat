@@ -110,7 +110,10 @@ func writeTeamIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 			details["provider_code"] = provider.Code
 		}
 		writeErrorDetails(w, r, http.StatusUnprocessableEntity, "sso_provider_rejected", message, details, err)
-	default:
+	case errors.As(err, &provider):
 		writeError(w, r, 503, "sso_provider_unavailable", "The SSO provider did not answer. Try again in a minute.", err)
+	default:
+		// Our own failure (a database error, say), not the provider's: 500, or database_busy when saturated.
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "The team identity request failed.", err)
 	}
 }

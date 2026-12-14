@@ -92,17 +92,23 @@ type HTTPWorkOS struct {
 	Client          *http.Client
 }
 
-// ErrWorkOS carries the endpoint and status and, for a refusal (4xx), the provider's error code and a bounded,
-// printable copy of its message. Nothing else of the provider body is kept: WorkOS names what it rejected (a domain,
+// ErrWorkOS is a failure of the provider call: the endpoint and status, a transport failure (Cause, Status 0) and, for a
+// refusal (4xx), the provider's error code and a bounded, printable copy of its message. Nothing else of the provider body is kept: WorkOS names what it rejected (a domain,
 // a name, a field), never a credential of ours.
 type ErrWorkOS struct {
 	Step   string
 	Status int
 	Code   string // provider error code, [A-Za-z0-9_.-]{1,64}; "" when absent or malformed
 	Reason string // provider message, printable, at most maxRefusalReason runes; "" when absent
+	Cause  error  // the transport error when the provider never answered
 }
 
+func (e ErrWorkOS) Unwrap() error { return e.Cause }
+
 func (e ErrWorkOS) Error() string {
+	if e.Cause != nil {
+		return fmt.Sprintf("workos %s: %v", e.Step, e.Cause)
+	}
 	text := fmt.Sprintf("workos %s failed (HTTP %d)", e.Step, e.Status)
 	if e.Code != "" {
 		text += " " + e.Code
@@ -219,12 +225,12 @@ func (c HTTPWorkOS) do(ctx context.Context, step, method, path, key string, body
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("workos %s: %w", step, err)
+		return ErrWorkOS{Step: step, Cause: err}
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
 	if err != nil {
-		return fmt.Errorf("workos %s: %w", step, err)
+		return ErrWorkOS{Step: step, Cause: err}
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		failure := ErrWorkOS{Step: step, Status: res.StatusCode}
