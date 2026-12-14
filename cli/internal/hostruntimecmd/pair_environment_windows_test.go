@@ -26,14 +26,28 @@ func TestWindowsPairEnvironmentWritesAsTheUnelevatedUser(t *testing.T) {
 	pairEnvironment = func(_ context.Context, root, _ string) error {
 		return os.WriteFile(filepath.Join(root, "custody.json"), []byte("{}"), 0o600)
 	}
-	if err := prepareWindowsPairEnvironment(t.Context(), stateRoot, "https://control.example.test"); err != nil {
-		t.Fatal(err)
-	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := prepareWindowsPairEnvironment(t.Context(), stateRoot, "https://control.example.test", user.User.Sid.String()); err != nil {
+		t.Fatal(err)
+	}
 	if !windowssecurity.OwnerMatchesSID(written, user.User.Sid) {
 		t.Fatal("the pair's ENV setup wrote a file the login user does not own")
+	}
+}
+
+// An elevating account other than the login user must never write the login user's ENV custody: its files would carry
+// that account's SID, which the login user's host child refuses. Nothing runs; the host child sets ENV up itself.
+func TestWindowsPairEnvironmentRefusesAnAccountOtherThanTheLoginUser(t *testing.T) {
+	previous, previousSID := pairEnvironment, pairAccountSID
+	t.Cleanup(func() { pairEnvironment, pairAccountSID = previous, previousSID })
+	ran := false
+	pairEnvironment = func(context.Context, string, string) error { ran = true; return nil }
+	pairAccountSID = func() (string, error) { return "S-1-5-21-1-2-3-500", nil } // the administrator who elevated
+	err := prepareWindowsPairEnvironment(t.Context(), t.TempDir(), "https://control.example.test", "S-1-5-21-1-2-3-1001")
+	if err == nil || ran {
+		t.Fatalf("another account ran the login user's ENV setup: ran=%v err=%v", ran, err)
 	}
 }
