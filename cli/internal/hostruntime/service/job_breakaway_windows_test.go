@@ -47,7 +47,11 @@ func TestUserChildJobLetsTheHostChildStartTheSessionsProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	ready := filepath.Join(t.TempDir(), "in-job")
-	helper := exec.Command(os.Args[0], "-test.run=^TestBreakawayFromTheUserChildJobHelper$")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	helper := exec.Command(self, "-test.run=^TestBreakawayFromTheUserChildJobHelper$")
 	helper.Env = append(os.Environ(), "PB_BREAKAWAY_READY="+ready)
 	if err := helper.Start(); err != nil {
 		t.Fatal(err)
