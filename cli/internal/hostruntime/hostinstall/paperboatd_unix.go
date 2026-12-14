@@ -317,11 +317,15 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 
 	progress("Copying pb to " + h.binary)
 	binaryDir := filepath.Dir(h.binary)
-	if top := firstMissing(binaryDir); top != "" {
+	top := firstMissing(binaryDir)
+	if top != "" {
 		changes = append(changes, installChange{binaryDir, func(context.Context) error { return removeEmptyDirs(binaryDir, top) }})
 	}
 	if err := os.MkdirAll(binaryDir, 0o755); err != nil {
 		return fmt.Errorf("creating %s: %w", binaryDir, err)
+	}
+	if err := openToLoginUser(binaryDir, top); err != nil {
+		return fmt.Errorf("making %s reachable for %s: %w", binaryDir, account.Name, err)
 	}
 	if err := checkBinaryLocation(h.binary); err != nil {
 		return err
@@ -632,6 +636,9 @@ func (h unixHost) installLink() (undo func(context.Context) error, _ error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
 		}
+		if err := os.Chmod(dir, 0o755); err != nil { // not the root umask's mode: the login user runs pb from here
+			return nil, err
+		}
 		if fileOwner >= 0 {
 			if err := os.Chown(dir, fileOwner, fileOwner); err != nil { // root:wheel
 				return nil, err
@@ -705,6 +712,30 @@ func removeOurLink(path, target string) error {
 		return err
 	}
 	return nil
+}
+
+// openToLoginUser gives dir, and each folder this install created up to top ("" = none), read and search for
+// everyone: the host child runs pb as the login user, and a strict root umask (077) or a host left 0700 would keep it
+// out (old ensureInstallTree). Only root-owned real folders are changed; checkBinaryLocation refuses the rest.
+func openToLoginUser(dir, top string) error {
+	for current := dir; ; current = filepath.Dir(current) {
+		info, err := os.Lstat(current)
+		if err != nil {
+			return err
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !info.IsDir() || !ok || (stat.Uid != 0 && int(stat.Uid) != trustedUID()) {
+			return nil
+		}
+		if perm := info.Mode().Perm(); perm&0o055 != 0o055 {
+			if err := os.Chmod(current, perm|0o055); err != nil {
+				return err
+			}
+		}
+		if top == "" || current == top || filepath.Dir(current) == current {
+			return nil
+		}
+	}
 }
 
 // firstMissing is the topmost missing directory on the way to dir ("" when dir exists).
