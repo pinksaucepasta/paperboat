@@ -22,6 +22,10 @@ func (hookedPlatform) checkStart(statedir.Install) error                { return
 func (hookedPlatform) containerMode() bool                              { return false }
 func (hookedPlatform) started(context.Context, statedir.Install) []byte { return nil }
 func (hookedPlatform) output() (io.Writer, io.Writer)                   { return io.Discard, io.Discard }
+func (hookedPlatform) discardFirstStart()                               {}
+func (hookedPlatform) enrollmentConfirmed()                             {}
+
+var _ platformHooks = hookedPlatform{}
 
 // paperboatd undoes a killed pb install before it reads the install record, then restarts on the restored binary;
 // a failed undo is logged and this version serves on.
