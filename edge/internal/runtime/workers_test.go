@@ -467,3 +467,109 @@ func TestUsageWorkerDeliversThePastARefusedReportInTheSameTick(t *testing.T) {
 		t.Fatalf("queue=%d delivered=%v dead=%d", queue.Len(), sink.delivered, len(queue.DeadLetters()))
 	}
 }
+
+// refusingNodeSink accepts registration until refuse is set, then refuses it (409, control.ErrNodeRefused); a heartbeat
+// after the refusal is stale, so the worker registers again.
+type refusingNodeSink struct {
+	mu                    sync.Mutex
+	refuse                bool
+	registers, heartbeats int
+}
+
+func (s *refusingNodeSink) RegisterNode(context.Context, control.NodeRegistration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.registers++
+	if s.refuse {
+		return control.ErrNodeRefused
+	}
+	return nil
+}
+
+func (s *refusingNodeSink) Heartbeat(context.Context, control.NodeObservation) (control.NodeAnswer, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.heartbeats++
+	if s.refuse {
+		return control.NodeAnswer{}, control.ErrNodeObservationStale
+	}
+	return control.NodeAnswer{}, nil
+}
+
+func (s *refusingNodeSink) counts() (int, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.registers, s.heartbeats
+}
+
+// A node the control plane refuses (retired, region disabled, endpoint changed) backs off, one interval doubling up to
+// an hour, instead of registering again every interval; a refusal that ends (a claim completing just after the runtime
+// started) is picked up on the next try, without a restart.
+func TestNodeWorkerBacksOffWhileRegistrationRefused(t *testing.T) {
+	newWorker := func(sink *refusingNodeSink, pulse chan time.Time) *NodeWorker {
+		manager, _ := node.NewManager(node.New("edge"))
+		return &NodeWorker{Manager: manager, Sink: sink, Registration: testNodeRegistration(t, "edge", "process"), Pulse: pulse, Interval: 30 * time.Second, Now: func() time.Time { return time.Unix(10, 0) }}
+	}
+	want := func(name string, sink *refusingNodeSink, registers, heartbeats int) {
+		t.Helper()
+		if r, h := sink.counts(); r != registers || h != heartbeats {
+			t.Fatalf("%s: %d registrations, %d heartbeats, want %d and %d", name, r, h, registers, heartbeats)
+		}
+	}
+
+	atStart := &refusingNodeSink{refuse: true}
+	pulse := make(chan time.Time)
+	worker := newWorker(atStart, pulse)
+	if err := worker.Start(context.Background()); err != nil {
+		t.Fatalf("start of a refused node = %v, want it to stay up", err)
+	}
+	if !errors.Is(worker.LastError(), control.ErrNodeRefused) {
+		t.Fatalf("refused at start: last error %v", worker.LastError())
+	}
+	pulse <- time.Unix(20, 0) // within the first wait (one interval): nothing sent
+	pulse <- time.Unix(30, 0)
+	want("refused at start, waiting", atStart, 1, 0)
+	atStart.mu.Lock()
+	atStart.refuse = false
+	atStart.mu.Unlock()
+	pulse <- time.Unix(41, 0) // the wait is over and the claim completed: the node is back
+	if err := worker.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want("accepted after the wait", atStart, 1, 2) // the heartbeat at 41 and the one Shutdown sends
+	if err := worker.LastError(); err != nil {
+		t.Fatalf("accepted after the wait: last error %v", err)
+	}
+
+	// A node still refused when it stops sends no final heartbeat: it is not registered, and the 409 would make every
+	// stop of a held-out edge a shutdown error.
+	stillRefused := &refusingNodeSink{refuse: true}
+	worker = newWorker(stillRefused, make(chan time.Time))
+	if err := worker.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown of a refused node = %v", err)
+	}
+	want("shutdown while refused", stillRefused, 1, 0)
+
+	whileRunning := &refusingNodeSink{}
+	pulse = make(chan time.Time)
+	worker = newWorker(whileRunning, pulse)
+	if err := worker.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer worker.Shutdown(context.Background())
+	whileRunning.mu.Lock()
+	whileRunning.refuse = true
+	whileRunning.mu.Unlock()
+	pulse <- time.Unix(11, 0) // stale heartbeat, refused registration: wait 30 s
+	pulse <- time.Unix(40, 0)
+	want("first refusal", whileRunning, 2, 2)
+	pulse <- time.Unix(41, 0) // asked again, refused again: wait 60 s
+	pulse <- time.Unix(100, 0)
+	want("second refusal", whileRunning, 3, 3)
+	if !errors.Is(worker.LastError(), control.ErrNodeRefused) {
+		t.Fatalf("refused while running: last error %v", worker.LastError())
+	}
+}

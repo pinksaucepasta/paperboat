@@ -207,10 +207,13 @@ type NodeWorker struct {
 	readyOnce sync.Once
 	drains    sync.WaitGroup
 	drained   int64 // the deadline already sent; 0 when no drain order stands (run's goroutine only)
-	mu        sync.Mutex
-	cancel    context.CancelFunc
-	done      chan struct{}
-	lastErr   error
+	// refusedWait and refusedUntil back off registration while the server refuses this node (Start, then run's goroutine).
+	refusedWait  time.Duration
+	refusedUntil time.Time
+	mu           sync.Mutex
+	cancel       context.CancelFunc
+	done         chan struct{}
+	lastErr      error
 }
 
 func (w *NodeWorker) Start(ctx context.Context) error {
@@ -220,10 +223,14 @@ func (w *NodeWorker) Start(ctx context.Context) error {
 		return ErrWorkerInvalid
 	}
 	answer, err := w.Manager.RegisterAndHeartbeat(ctx, w.Sink, w.Registration, w.now())
-	if err != nil {
+	if errors.Is(err, control.ErrNodeRefused) {
+		// Exiting would only restart into the same refusal every few seconds: stay up, unready, and ask again on backoff.
+		w.refused(ctx, err, w.now())
+		w.lastErr = err // w.mu is held: recordError would deadlock
+		observeWorkerFailure(ctx, w.Reporter, "node_heartbeat", err)
+	} else if err != nil {
 		return err
-	}
-	if err := w.apply(answer); err != nil {
+	} else if err := w.apply(answer); err != nil {
 		return err
 	}
 	workerCtx, cancel := context.WithCancel(ctx)
@@ -245,19 +252,30 @@ func (w *NodeWorker) run(ctx context.Context) {
 	// The server hears that the node is ready at once, not one interval later, because ready
 	// callers wait for it.
 	readied := w.Manager.Readied()
+	var at time.Time
+	var ok bool
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-readied:
 			readied = nil
-			w.recordError(ctx, w.heartbeat(ctx, w.now()))
-		case at, ok := <-tick:
+			at = w.now()
+		case at, ok = <-tick:
 			if !ok {
 				return
 			}
-			w.recordError(ctx, w.heartbeat(ctx, at))
 		}
+		if at.Before(w.refusedUntil) {
+			continue
+		}
+		err := w.heartbeat(ctx, at)
+		if errors.Is(err, control.ErrNodeRefused) {
+			w.refused(ctx, err, at)
+		} else {
+			w.refusedWait, w.refusedUntil = 0, time.Time{}
+		}
+		w.recordError(ctx, err)
 	}
 }
 
@@ -326,6 +344,19 @@ func (w *NodeWorker) recordError(ctx context.Context, err error) {
 	observeWorkerFailure(ctx, w.Reporter, "node_heartbeat", err)
 }
 
+// maxRefusedWait caps the backoff of a refused node: a node held out (retired, region disabled, endpoint changed)
+// asks about once an hour, not every interval; a refusal that ends (a claim completing just after pbh started the
+// runtime, a region enabled again) is picked up without a restart.
+const maxRefusedWait = time.Hour
+
+// refused holds heartbeats back after a registration refusal, for a wait that doubles per refusal, from one interval
+// up to maxRefusedWait. The caller records the error.
+func (w *NodeWorker) refused(ctx context.Context, err error, at time.Time) {
+	w.refusedWait = min(max(2*w.refusedWait, w.Interval, time.Second), maxRefusedWait)
+	w.refusedUntil = at.Add(w.refusedWait)
+	slog.ErrorContext(ctx, "edge node registration refused; asking again later", "node_id", w.Registration.NodeID, "retry_in", w.refusedWait.String(), "error", err.Error())
+}
+
 func (w *NodeWorker) LastError() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -344,6 +375,9 @@ func (w *NodeWorker) Shutdown(ctx context.Context) error {
 	case <-done:
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+	if !w.refusedUntil.IsZero() { // run has ended: a refused node is not registered, its last heartbeat only gets a 409
+		return nil
 	}
 	_, err := w.Sink.Heartbeat(ctx, w.Manager.Observation(w.Registration.NodeID, w.Registration.ProcessEpoch, w.now()))
 	return err

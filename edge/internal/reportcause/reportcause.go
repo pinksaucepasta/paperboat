@@ -123,7 +123,7 @@ func classify(err error) (string, int) {
 	if reporting.SameError(err, control.ErrControlUnavailable) {
 		return "control_unavailable", 40
 	}
-	if reporting.SameError(err, control.ErrNodeObservationStale) {
+	if reporting.SameError(err, control.ErrNodeObservationStale) || reporting.SameError(err, control.ErrNodeRefused) {
 		return "node_observation_stale", 83
 	}
 	if reporting.SameError(err, route.ErrInvalid) {

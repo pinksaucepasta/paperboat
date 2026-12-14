@@ -1,8 +1,12 @@
 package controlplane
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -97,6 +101,59 @@ func TestEdgeDrainSurvivesReregistration(t *testing.T) {
 			exec(`UPDATE paperboat.control_tunnel_nodes SET state='offline',ready=false WHERE id=$1`, f.node)
 			if _, err := f.service.Heartbeat(ctx, edgeNodeObservation{NodeID: f.node, ProcessEpoch: "after_expiry", Ready: true, At: time.Now()}); !errors.Is(err, pgx.ErrNoRows) {
 				t.Fatalf("heartbeat of an offline, undrained node: %v, want refused", err)
+			}
+		})
+	}
+}
+
+// A managed edge the control plane holds out (retired, region disabled, or enrolled with another endpoint) is refused at
+// register with 409 node_observation_stale, never 503 control_unavailable: the edge backs off a refusal to hourly.
+func TestEdgeRegisterRefusalIsConflict(t *testing.T) {
+	for _, refusal := range []string{"retired", "region_disabled", "endpoint_changed"} {
+		t.Run(refusal, func(t *testing.T) {
+			f := newDrainHeartbeatFixture(t)
+			ctx := t.Context()
+			exec := func(query string, args ...any) {
+				t.Helper()
+				if _, err := f.store.SQL().ExecContext(ctx, query, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			region := "region_" + f.node
+			exec(`UPDATE paperboat.control_tunnel_nodes SET edge_pool=$1,region=$2,endpoint_host='edge.example.test',endpoint_tcp_port=7272,endpoint_quic_port=7273,tls_spki_sha256=decode(repeat('ab',32),'hex'),carrier_server_spki_sha256='sha256:'||repeat('ab',32) WHERE id=$1`, f.node, region)
+			t.Cleanup(func() {
+				_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_installations WHERE node_id=$1`, f.node)
+				_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.operator_regions WHERE id=$1`, region)
+			})
+			exec(`INSERT INTO paperboat.operator_regions(id,display_name) VALUES($1,'Refusal test')`, region)
+			exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$1,decode(md5($1)||md5($1),'hex'),decode(md5($1)||md5($1),'hex'),'test','refusal fixture','tunnel','global','global',$1,true)`, f.node)
+			registration := edgeNodeRegistration{NodeID: f.node, EdgePool: f.node, Protocol: "1.0", ProcessEpoch: "epoch_" + refusal}
+			registration.Endpoint.Host, registration.Endpoint.TCPPort, registration.Endpoint.QUICPort = "edge.example.test", 7272, 7273
+			if err := f.service.RegisterNode(ctx, registration); err != nil {
+				t.Fatalf("registration of an enrolled node: %v", err)
+			}
+			switch refusal {
+			case "retired":
+				exec(`UPDATE paperboat.control_tunnel_nodes SET state='retired',ready=false WHERE id=$1`, f.node)
+			case "region_disabled":
+				exec(`UPDATE paperboat.operator_regions SET enabled=false WHERE id=$1`, region)
+			case "endpoint_changed":
+				registration.Endpoint.Host = "moved.example.test"
+			}
+			body, err := json.Marshal(registration)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := httptest.NewRequest(http.MethodPost, "/v1/nodes/register", bytes.NewReader(body)).WithContext(ctx)
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			f.service.handleRegister(response, request)
+			var envelope struct {
+				Code      string `json:"code"`
+				Retryable bool   `json:"retryable"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil || response.Code != http.StatusConflict || envelope.Code != "node_observation_stale" || envelope.Retryable {
+				t.Fatalf("refused registration answered %d %s (%v), want 409 node_observation_stale, not retryable", response.Code, response.Body.Bytes(), err)
 			}
 		})
 	}
