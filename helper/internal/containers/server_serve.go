@@ -308,7 +308,7 @@ func serverArgs(dir string, c ServerConfig, owner string, journald, migrate bool
 		args = append(args, "--env", e)
 	}
 	if !migrate {
-		args = append(args, logDriverArgs(journald, "server")...)
+		args = append(args, ContainerLogging(journald, "server").dockerArgs()...)
 	}
 	command := "serve"
 	if migrate {
@@ -325,6 +325,6 @@ func proxyArgs(dir string, c ServerConfig, owner string, journald bool) []string
 		"--read-only", "--tmpfs", "/config:rw,nosuid,nodev,size=16m", "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m",
 		"--mount", "type=volume,src=" + proxyVolume(owner) + ",dst=/data",
 		"--mount", mountBind(caddyfilePath(dir), "/etc/caddy/Caddyfile", true)}
-	args = append(args, logDriverArgs(journald, "proxy")...)
+	args = append(args, ContainerLogging(journald, "proxy").dockerArgs()...)
 	return append(args, c.Images.Proxy)
 }

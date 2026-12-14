@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 )
 
 // usageExitCode is what a mistyped command line exits with, as pb does.
@@ -64,8 +66,14 @@ func elevated(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	command := append([]string{binary}, args...)
-	if os.Getenv(debugVariable) == "1" { // sudo resets the environment
+	// sudo resets the environment: pass on the settings pbh reads from it.
+	if os.Getenv(debugVariable) == "1" {
 		command = append([]string{debugVariable + "=1"}, command...)
+	}
+	for _, name := range []string{containers.MaxSizeEnv, containers.KeepFreeEnv} {
+		if value := os.Getenv(name); value != "" {
+			command = append([]string{name + "=" + value}, command...)
+		}
 	}
 	cmd := exec.CommandContext(ctx, "sudo", command...)
 	cmd.Stdin = os.Stdin

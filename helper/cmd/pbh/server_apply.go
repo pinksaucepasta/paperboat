@@ -67,6 +67,10 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	if err := ensureServerImages(ctx, *c, out); err != nil {
 		return err
 	}
+	// Before the containers start, so they log to the journal it sizes (as install does for a relay or edge).
+	if _, err := containers.SetupJournal(ctx, out); err != nil {
+		return commandError("the log size setting is invalid: " + err.Error() + "; fix it and rerun pbh install")
+	}
 	if !in.existing {
 		if err := checkServerHost(*c); err != nil {
 			return err

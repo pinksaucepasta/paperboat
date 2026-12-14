@@ -25,64 +25,42 @@ class ServerRolloutTest(unittest.TestCase):
         self.assertEqual((logs / 'paperboat-server-old.log').read_bytes(), b'request log line\n')
         self.assertFalse(stale.exists())
 
-    def deploy_on(self, journal_host, plugins, set_up=True):
+    def deploy_on(self, pbh):
+        """Deploy with `pbh journal server` answering pbh (bytes on stdout, or the exception it raises)."""
         def docker(args, image=None, timeout=120, extra_env=None):
-            if args[:2] == ['docker', 'info']:
-                if isinstance(plugins, Exception):
-                    raise plugins
-                return plugins
+            if args[0] == module.PBH:
+                self.assertEqual(args, [module.PBH, 'journal', 'server'])
+                if isinstance(pbh, Exception):
+                    raise pbh
+                return pbh
             return self.docker(args, image, timeout, extra_env)
-        marker = self.root / 'journald-dropin.conf'
-        if set_up:
-            marker.write_text('[Journal]\n')
-        with patch.object(self.rollout, 'run', side_effect=docker), patch.object(module, 'JOURNAL_SETUP', str(marker)), \
-                patch.object(module, 'journal_on_host', return_value=journal_host):
+        with patch.object(self.rollout, 'run', side_effect=docker):
             self.rollout.deploy('new-image', commit=self.commit)
         return next(a for a in self.operations if a[:2] == ['docker', 'compose'] and '-d' in a and a[-1] == 'server')
 
-    def test_the_server_logs_to_the_journal_when_the_host_has_one(self):
-        started = self.deploy_on(True, b'["awslogs","journald","json-file"]\n')
-        self.assertEqual(started, ['docker', 'compose', '-f', 'compose.yaml', '-f', 'compose.journald.yaml', 'run', '-d',
-                                   '--no-deps', '--name', self.candidate, 'server'])
-        self.assertEqual(json.loads((self.root / 'compose.journald.yaml').read_text()), {'services': {'server': {
-            'logging': {'driver': 'journald', 'options': {'tag': 'paperboat-server'}}}}})
-
-    def test_without_a_journal_or_when_in_doubt_the_server_keeps_the_json_files_and_the_rollout_goes_on(self):
-        plain = ['docker', 'compose', 'run', '-d', '--no-deps', '--name', self.candidate, 'server']
-        for host, plugins in ((False, b'["journald"]'), (True, b'["json-file"]'),
-                              (True, module.RolloutError('docker info failed')),
-                              (True, module.subprocess.TimeoutExpired('docker', 30))):
-            with self.subTest(host=host, plugins=plugins):
+    def test_the_server_logs_the_way_pbh_says(self):
+        for logging in ({'driver': 'journald', 'options': {'tag': 'paperboat-server'}},
+                        {'driver': 'json-file', 'options': {'max-file': '5', 'max-size': '50m'}}):
+            with self.subTest(driver=logging['driver']):
                 self.setUp()
-                self.assertEqual(self.deploy_on(host, plugins), plain)
-                self.assertFalse((self.root / 'compose.journald.yaml').exists())
+                started = self.deploy_on(json.dumps(logging).encode() + b'\n')
+                self.assertEqual(started, ['docker', 'compose', '-f', 'compose.yaml', '-f', 'compose.logging.yaml', 'run',
+                                           '-d', '--no-deps', '--name', self.candidate, 'server'])
+                self.assertEqual(json.loads((self.root / 'compose.logging.yaml').read_text()),
+                                 {'services': {'server': {'logging': logging}}})
+
+    def test_without_pbh_the_server_keeps_the_json_files_and_the_rollout_goes_on(self):
+        plain = ['docker', 'compose', 'run', '-d', '--no-deps', '--name', self.candidate, 'server']
+        for pbh in (FileNotFoundError(module.PBH), module.RolloutError('pbh journal failed'),
+                    module.subprocess.TimeoutExpired('pbh', 120), b'not json'):
+            with self.subTest(pbh=pbh):
+                self.setUp()
+                with patch('builtins.print') as said:
+                    self.assertEqual(self.deploy_on(pbh), plain)
+                fix = 'Install pbh' if isinstance(pbh, FileNotFoundError) else 'Fix the pbh journal error'
+                self.assertIn(fix, said.call_args_list[0].args[0])
+                self.assertFalse((self.root / 'compose.logging.yaml').exists())
                 self.assertIn(self.candidate, (self.root / 'Caddyfile').read_text())
-
-    def test_the_server_stays_off_the_journal_until_the_host_was_set_up(self):
-        with patch('builtins.print') as said:
-            started = self.deploy_on(True, b'["journald"]', set_up=False)
-        self.assertNotIn('-f', started)
-        self.assertIn('setup-server-journal.sh', said.call_args_list[0].args[0])
-
-    def test_the_setup_script_writes_the_marker_after_keeping_this_tag_out_of_syslog(self):
-        script = Path(__file__).with_name('setup-server-journal.sh').read_text()
-        tag = module.JOURNAL_LOGGING['services']['server']['logging']['options']['tag']
-        self.assertIn(f'dropin={module.JOURNAL_SETUP}\n', script)
-        rule = f':programname, isequal, "{tag}" stop'
-        self.assertIn(rule, script)
-        self.assertLess(script.index(rule), script.index('> "$dropin"'))
-
-    def test_a_host_journal_needs_the_socket_and_the_persistent_directory(self):
-        regular = self.root / 'socket'
-        regular.write_text('')
-        for socket_path, directory in ((regular, self.root), (self.root / 'absent', self.root)):
-            with patch.object(module, 'JOURNAL_SOCKET', str(socket_path)), patch.object(module, 'JOURNAL_DIRECTORY', str(directory)):
-                self.assertFalse(module.journal_on_host())
-        with patch.object(module.Path, 'is_socket', return_value=True):
-            with patch.object(module, 'JOURNAL_DIRECTORY', str(self.root / 'absent')):
-                self.assertFalse(module.journal_on_host())
-            with patch.object(module, 'JOURNAL_DIRECTORY', str(self.root)):
-                self.assertTrue(module.journal_on_host())
 
     def test_compose_falls_back_to_the_same_rotation_as_edge_and_relay(self):
         compose = Path(__file__).with_name('compose.yaml').read_text()
@@ -229,6 +207,18 @@ class ServerRolloutTest(unittest.TestCase):
         migrate = next(i for i, a in enumerate(self.operations) if a[-2:] == ['migrate', '--pre-deploy'])
         self.assertLess(migrate, start)
         self.assertEqual(json.loads(self.rollout.state_path.read_text() if self.rollout.state_path.exists() else '{}'), {})
+
+    def test_a_stopped_journald_canary_is_not_copied_out_of_the_journal(self):
+        self.taken.add(module.CANARY)
+        for driver, copied in ((b'journald\n', False), (b'json-file\n', True)):
+            with self.subTest(driver=driver):
+                def docker(args, image=None, timeout=120, extra_env=None):
+                    if args[:3] == ['docker', 'inspect', '-f']:
+                        return driver
+                    return self.docker(args, image, timeout, extra_env)
+                with patch.object(self.rollout, 'run', side_effect=docker), patch.object(module.subprocess, 'run') as copy:
+                    self.rollout.stop_canary()
+                self.assertEqual(copy.called, copied)
 
     def test_canary_refuses_a_stale_image_before_anything_changes(self):
         self.revision = 'd' * 40

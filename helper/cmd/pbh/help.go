@@ -16,6 +16,7 @@ Commands:
   selfhost code   print a fresh single-use code to claim this node in the dashboard
   status          show the paperboat-selfhost service state
   logs            show the relay and edge logs (--follow, --since, --lines)
+  journal         size the host journal that keeps the logs (install runs it too)
   restart         restart the service, or only the relay or the edge
   update          update pbh and the relay and edge to the latest signed release
   update-apply    run an update the dashboard requested (its Update button starts this)
@@ -47,6 +48,14 @@ itself with sudo).
 Examples:
   pbh logs --since 1h edge
   pbh logs --follow relay`,
+	"journal": `Size the host journal that keeps the server, edge and relay logs, the way pbh install and update do:
+logs are capped by size only (the oldest lines go first, with no age limit) and the journal never takes its disk
+below a free-space floor. PAPERBOAT_LOG_MAX_SIZE (default 32G) sets the cap and PAPERBOAT_LOG_KEEP_FREE (default
+10G) the floor; a value set once is kept by later installs and updates. Logs survive every container recreate:
+read them with journalctl -t paperboat-edge (or -relay, -server). Named server, edge or relay, it also prints that
+container's Docker logging as JSON. Needs root (it re-runs itself with sudo).
+Examples:
+  sudo PAPERBOAT_LOG_MAX_SIZE=20G pbh journal`,
 	"restart": `Restart the paperboat-selfhost service (relay and edge), or only the relay or the edge when named. A named
 component is stopped and the service starts it again; restart waits until it runs. Needs root (it re-runs
 itself with sudo).

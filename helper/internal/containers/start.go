@@ -153,7 +153,7 @@ func (l *Launcher) startContainerNamed(ctx context.Context, capability, image, n
 		args = append(args, "--ulimit", "nofile=1048576:1048576")
 	}
 	args = append(args, sentry...)
-	args = append(args, logDriverArgs(journaldAvailable(ctx), capability)...)
+	args = append(args, ContainerLogging(journaldAvailable(ctx), capability).dockerArgs()...)
 	required := reportingRequirement(l.StateDir)
 	if len(required) != 0 && len(sentry) == 0 {
 		fmt.Fprintln(os.Stderr, "pbh: ERROR: this managed node requires error reporting, but pbh passes the", capability, "container no DSN (", filepath.Join(l.StateDir, SentryDSNFile), "); unless its image embeds one, it reports not ready:", reporting.UnconfiguredReason)

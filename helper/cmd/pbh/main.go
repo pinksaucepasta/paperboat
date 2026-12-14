@@ -199,6 +199,8 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return updateApply(ctx, args[1:], out)
 	case "logs":
 		return logsCommand(ctx, args[1:], out)
+	case "journal":
+		return journalCommand(ctx, args[1:], out)
 	case "restart":
 		return restartCommand(ctx, args[1:], out)
 	case "update":
@@ -310,6 +312,12 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		}
 		if c, err = stageInstallFiles(*dir, fs, c); err != nil {
 			return err
+		}
+	}
+	if !*noService {
+		// Before the containers start, so they log to the journal it sizes.
+		if _, err := containers.SetupJournal(ctx, out); err != nil {
+			return commandError("the log size setting is invalid: " + err.Error() + "; fix it and rerun pbh install")
 		}
 	}
 	if err := selfhost.Initialize(*dir, c); err != nil {
