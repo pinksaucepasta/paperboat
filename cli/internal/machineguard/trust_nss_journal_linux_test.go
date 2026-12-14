@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
 // A cancelled caller deadline must not kill a certutil write midway (it left the user's Chrome store unreadable).
@@ -39,6 +41,12 @@ func TestNSSWriteSurvivesACancelledCaller(t *testing.T) {
 }
 
 // A write never starts with less than its full budget left: it is deferred to the next retry instead.
+func TestNSSWriteDeferredIsAQuietFailure(t *testing.T) {
+	if !diagnosticlog.QuietFailure(fmt.Errorf("trust: %w", ErrNSSWriteDeferred)) {
+		t.Fatal("a deferred browser-store write would be reported as a failure")
+	}
+}
+
 func TestNSSWriteNeedsItsFullBudgetToStart(t *testing.T) {
 	bin, marker := t.TempDir(), filepath.Join(t.TempDir(), "ran")
 	if err := os.WriteFile(filepath.Join(bin, "certutil"), []byte("#!/bin/sh\necho > "+marker+"\n"), 0o700); err != nil {

@@ -2,6 +2,10 @@ package errorreport
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
 	"testing"
 )
 
@@ -19,5 +23,29 @@ func TestCaptureGatewayKeepsItsStageAndCodeOncePerKind(t *testing.T) {
 	}
 	if again.SupportReference != first.SupportReference || len(seen) != 1 {
 		t.Fatalf("repeat=%#v records=%d", again, len(seen))
+	}
+}
+
+// A browser-store write deferred to the next retry is an explained wait, not a failure; a certutil killed at its
+// bound, even joined with that wait, still is one.
+func TestCaptureGatewayDoesNotReportQuietWaitsButKeepsKilledCommands(t *testing.T) {
+	ResetGatewayReports()
+	t.Cleanup(ResetGatewayReports)
+	var seen int
+	defer InstallFaultObserver(func(context.Context, Fault) { seen++ })()
+	CaptureGateway(context.Background(), GatewayCertificate, "", fmt.Errorf("trust: %w", quietRefusal{}))
+	if seen != 0 {
+		t.Fatalf("a quiet wait was reported %d times", seen)
+	}
+	ResetGatewayReports()
+	// A real ExitError: the test binary rejects an unknown flag and exits with status 2.
+	exit := exec.Command(os.Args[0], "-test.no-such-flag").Run()
+	if !errors.As(exit, new(*exec.ExitError)) {
+		t.Fatalf("helper process did not end with an exit status: %v", exit)
+	}
+	killed := fmt.Errorf("certutil -A: %w", exit)
+	CaptureGateway(context.Background(), GatewayCertificate, "", errors.Join(quietRefusal{}, killed))
+	if seen != 1 {
+		t.Fatalf("a killed certutil joined with a wait was reported %d times, want 1", seen)
 	}
 }
