@@ -150,12 +150,13 @@ func supervisorPipeName() (string, error) {
 // supervisorPipeSDDL: only SYSTEM may open the pipe by name. The child uses the handle it inherited, never the name.
 const supervisorPipeSDDL = "D:P(A;;GA;;;SY)"
 
-func newSupervisorPipe() (server, child windows.Handle, err error) {
+// sddl is supervisorPipeSDDL; a test that does not run as SYSTEM adds its own account.
+func newSupervisorPipe(sddl string) (server, child windows.Handle, err error) {
 	name, err := supervisorPipeName()
 	if err != nil {
 		return 0, 0, err
 	}
-	descriptor, err := windows.SecurityDescriptorFromString(supervisorPipeSDDL)
+	descriptor, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -165,7 +166,9 @@ func newSupervisorPipe() (server, child windows.Handle, err error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	child, err = windows.CreateFile(name16, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, inheritableAttributes(), windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
+	// Overlapped: the host child reads this end for EOF while it writes "ready". On a synchronous handle Windows
+	// serializes the two, so the write waited forever behind the read (fresh installs 2026-12-14: never ready).
+	child, err = windows.CreateFile(name16, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, inheritableAttributes(), windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED|windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
 	if err != nil {
 		return 0, 0, errors.Join(err, windows.CloseHandle(server))
 	}
@@ -220,7 +223,7 @@ func prepareChildIO(spec UserChildSpec) (_ *childIO, resultErr error) {
 	}
 	c.inherit = append(c.inherit, c.stderr)
 	if spec.SupervisorPipe {
-		if c.pipeServer, c.pipeChild, err = newSupervisorPipe(); err != nil {
+		if c.pipeServer, c.pipeChild, err = newSupervisorPipe(supervisorPipeSDDL); err != nil {
 			return nil, err
 		}
 		c.inherit = append(c.inherit, c.pipeChild)
@@ -544,7 +547,9 @@ func (c *UserChild) closePipe() {
 	c.pipe = 0
 	c.mu.Unlock()
 	if pipe != 0 {
-		// Disconnect first: it fails a ReadFile pending in readSupervisor, so CloseHandle cannot block on it.
+		// The server end is synchronous: Windows queues Disconnect and Close behind readSupervisor's pending ReadFile,
+		// which only ends when the child writes or exits. Cancel that read first, as Go's FD.Close does for pipes.
+		_ = windows.CancelIoEx(pipe, nil)
 		_ = windows.DisconnectNamedPipe(pipe)
 		_ = windows.CloseHandle(pipe)
 	}

@@ -4,8 +4,11 @@ package service
 
 import (
 	"errors"
+	"io"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -115,4 +118,47 @@ func TestSupervisorPipeOnlySystemOpensByName(t *testing.T) {
 	if a == b || !strings.HasPrefix(a, `\\.\pipe\paperboat-supervisor-`) {
 		t.Fatalf("pipe names %q %q", a, b)
 	}
+}
+
+// The host child reads its pipe end for EOF while it writes "ready" (daemoncmd runSupervisorPipe). Fresh Windows
+// installs 2026-12-14: on a synchronous child end that write waited behind the read, and paperboatd never saw ready.
+func TestSupervisorPipeCarriesReadyWhileTheChildReads(t *testing.T) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Production admits only SYSTEM (paperboatd); the test opens the child end as its own account.
+	server, childHandle, err := newSupervisorPipe(supervisorPipeSDDL + "(A;;GA;;;" + user.User.Sid.String() + ")")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := &UserChild{pipe: server, ready: make(chan struct{})}
+	go child.readSupervisor()
+	end := os.NewFile(uintptr(childHandle), "supervisor-child") // as daemoncmd supervisorPipe takes it
+	read := make(chan error, 1)
+	go func() { _, err := io.Copy(io.Discard, end); read <- err }()
+	time.Sleep(100 * time.Millisecond) // the child's read is now pending
+	wrote := make(chan error, 1)
+	go func() { _, err := io.WriteString(end, "ready\n"); wrote <- err }()
+	select {
+	case <-child.Ready():
+	case <-time.After(5 * time.Second):
+		t.Fatal(`paperboatd never saw "ready": the write waited behind the child's pending read`)
+	}
+	if err := <-wrote; err != nil {
+		t.Fatal(err)
+	}
+	stopped := make(chan struct{})
+	go func() { child.closePipe(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("closing the pipe blocked behind paperboatd's pending read")
+	}
+	select {
+	case <-read:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the child did not see paperboatd close the pipe")
+	}
+	_ = end.Close()
 }

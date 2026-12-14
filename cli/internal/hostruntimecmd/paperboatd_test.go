@@ -718,3 +718,28 @@ func TestPaperboatdInstallRestartLeavesTheHostChildToHandOver(t *testing.T) {
 		})
 	}
 }
+
+type syncWriter struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (w *syncWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.Write(p)
+}
+func (w *syncWriter) String() string { w.mu.Lock(); defer w.mu.Unlock(); return w.b.String() }
+
+// A host child that runs but never says ready is logged (Windows 2026-12-14: its line was lost and nothing said so).
+func TestPaperboatdLogsAHostChildThatNeverReportsReady(t *testing.T) {
+	platform := &fakePlatform{root: true}
+	d := testPaperboatd(t, platform)
+	logged := &syncWriter{}
+	d.stderr, d.readyWarnAfter = logged, 20*time.Millisecond
+	stop := supervise(t, d)
+	defer stop()
+	waitFor(t, "the not-ready line", func() bool {
+		return strings.Contains(logged.String(), "the host child is running but has not reported ready after 20ms")
+	})
+}

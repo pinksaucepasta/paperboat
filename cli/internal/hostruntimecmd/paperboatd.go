@@ -78,7 +78,9 @@ type paperboatd struct {
 	stdout, stderr io.Writer
 
 	backoffMin, backoffMax time.Duration
-	now                    func() time.Time
+	// readyWarnAfter: a running host child that has not said "ready" by then is logged once (nothing else would say so).
+	readyWarnAfter time.Duration
+	now            func() time.Time
 
 	mu     sync.Mutex
 	record statedir.Install
@@ -130,7 +132,7 @@ type paperboatd struct {
 func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout, stderr io.Writer) *paperboatd {
 	return &paperboatd{
 		platform: platform, record: record, stdout: stdout, stderr: stderr,
-		backoffMin: time.Second, backoffMax: 30 * time.Second, now: time.Now,
+		backoffMin: time.Second, backoffMax: 30 * time.Second, readyWarnAfter: time.Minute, now: time.Now,
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
 		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
 		writeInstall: statedir.WriteInstall, runGuard: machineguard.RunInProcess, failClosed: machineguard.FailClosed,
@@ -190,6 +192,7 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 		} else {
 			// The enrollment credential is offered until a host child reports ready, then never again.
 			ready := host.Ready()
+			warn := time.NewTimer(d.readyWarnAfter)
 			for waiting := true; waiting; {
 				select {
 				case <-ready:
@@ -200,9 +203,13 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 					}
 					d.mu.Unlock()
 					ready = nil
+					warn.Stop()
+				case <-warn.C:
+					fmt.Fprintf(d.stderr, "paperboatd: the host child is running but has not reported ready after %s\n", d.readyWarnAfter)
 				case <-host.Done():
 					waiting = false
 				case <-ctx.Done():
+					warn.Stop()
 					if restartingForInstall(d.now()) {
 						// The pipe closes when this process exits: the host child's hostd serves until the next
 						// paperboatd's host child takes its listeners over (L15).
@@ -214,6 +221,7 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 					return
 				}
 			}
+			warn.Stop()
 			d.mu.Lock()
 			if d.host == host {
 				d.host = nil
