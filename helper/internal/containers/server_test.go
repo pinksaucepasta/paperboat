@@ -14,7 +14,7 @@ import (
 )
 
 func testServerConfig() ServerConfig {
-	return ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", TLS: TLSACME, DNSProvider: "cloudflare", DNSZone: "zone123",
+	return ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test", TLS: TLSACME, DNSProvider: "cloudflare", DNSZone: "zone123",
 		Images: ServerImages{Server: "registry.example.test/server:1", Proxy: "caddy:2"}}
 }
 
@@ -30,7 +30,9 @@ func TestServerConfigValidateRefusesWhatReachesCommandLines(t *testing.T) {
 		"email with brace":      func(c *ServerConfig) { c.Email = "a}@example.test" },
 		"email with name":       func(c *ServerConfig) { c.Email = "Ops <ops@example.test>" },
 		"no bucket":             func(c *ServerConfig) { c.DiagnosticsBucket = "" },
-		"endpoint with path":    func(c *ServerConfig) { c.DiagnosticsEndpoint = "http://minio.example.test/x y" },
+		"http endpoint":         func(c *ServerConfig) { c.DiagnosticsEndpoint = "http://minio.example.test:9000" },
+		"endpoint with path":    func(c *ServerConfig) { c.DiagnosticsEndpoint = "https://minio.example.test/x" },
+		"no endpoint":           func(c *ServerConfig) { c.DiagnosticsEndpoint = "" },
 		"unknown tls":           func(c *ServerConfig) { c.TLS = "selfsigned" },
 		"empty tls":             func(c *ServerConfig) { c.TLS = "" },
 		"zone without provider": func(c *ServerConfig) { c.DNSProvider = "" },
@@ -156,14 +158,9 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 			t.Errorf("server args lack %q: %s", want, server)
 		}
 	}
-	if strings.Contains(server, "FORCE_PATH_STYLE") || strings.Contains(server, "OBJECT_ENDPOINT") {
-		t.Errorf("AWS S3 configured as a custom endpoint: %s", server)
+	if !strings.Contains(server, "OBJECT_ENDPOINT=https://s3.example.test") || !strings.Contains(server, "FORCE_PATH_STYLE=true") {
+		t.Errorf("the object store is not passed by https endpoint and path style: %s", server)
 	}
-	c.DiagnosticsEndpoint = "http://minio.example.test:9000"
-	if env := strings.Join(serverEnvironment(dir, c), " "); !strings.Contains(env, "OBJECT_ENDPOINT=http://minio.example.test:9000") || !strings.Contains(env, "FORCE_PATH_STYLE=true") {
-		t.Errorf("a MinIO endpoint is not passed by path style: %s", env)
-	}
-	c.DiagnosticsEndpoint = ""
 	if strings.Contains(server, "RESEND") {
 		t.Errorf("email sending is configured without its key: %s", server)
 	}

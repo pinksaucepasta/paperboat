@@ -50,7 +50,7 @@ var serverSettings = []struct{ flag, help string }{
 	{"dns-zone", "DNS zone ID the server issues edge wildcard certificates in with DNS-01 (with --dns-token-file)"},
 	{"diagnostics-bucket", "bucket for support diagnostics in an S3-compatible object store (required; with --diagnostics-access-key-file and --diagnostics-secret-key-file)"},
 	{"diagnostics-region", "region of that bucket (default us-east-1)"},
-	{"diagnostics-endpoint", "endpoint URL of that store when it is not AWS S3, such as http://minio.internal:9000"},
+	{"diagnostics-endpoint", "https origin of that store (required, no path), such as https://s3.example.com or https://minio.internal:9000"},
 	{"mail-from", "sender address for email (with --resend-api-key)"},
 }
 
@@ -227,7 +227,8 @@ func promptServerInputs(dir string, c *containers.ServerConfig, secrets map[stri
 		flag, label string
 		target      *string
 	}{{"domain", "Base domain (the server answers on api.<domain>)", &c.Domain}, {"email", "Email for certificates and the first operator", &c.Email},
-		{"diagnostics-bucket", "Object store bucket for support diagnostics", &c.DiagnosticsBucket}} {
+		{"diagnostics-bucket", "Object store bucket for support diagnostics", &c.DiagnosticsBucket},
+		{"diagnostics-endpoint", "Object store https endpoint, such as https://s3.example.com", &c.DiagnosticsEndpoint}} {
 		if *field.target == "" && terminal {
 			*field.target = ask(field.label, false)
 		}

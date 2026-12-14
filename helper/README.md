@@ -29,7 +29,7 @@ needs ports 80 and 443 for itself, so it cannot also run `pbh install --relay/--
 pbh install --server --domain example.com --email ops@example.com \
   --workos-client-id client_... --workos-api-key-file ./workos-key \
   --database-url-file ./database-url \
-  --diagnostics-bucket my-diagnostics --diagnostics-access-key-file ./s3-access --diagnostics-secret-key-file ./s3-secret
+  --diagnostics-bucket my-diagnostics --diagnostics-endpoint https://s3.example.com --diagnostics-access-key-file ./s3-access --diagnostics-secret-key-file ./s3-secret
 ```
 
 On a terminal pbh asks for what is missing; without one it names the missing flags. Secrets are only ever files
@@ -43,7 +43,7 @@ open to the internet (Let's Encrypt connects to them).
 | `--domain`, `--email` | Base domain, and the address for certificates and the first operator account. A rerun cannot change them. |
 | `--workos-client-id`, `--workos-api-key-file` | WorkOS sign-in. |
 | `--database-url-file` | PostgreSQL URL of the external database. pbh does not run, back up or restore the database: the server runs its migrations against it on every start, and a failed migration stops the start before anything serves. |
-| `--diagnostics-bucket`, `--diagnostics-region` (default `us-east-1`), `--diagnostics-endpoint`, `--diagnostics-access-key-file`, `--diagnostics-secret-key-file` | The S3-compatible object store support diagnostics go to (required, as in production). `--diagnostics-endpoint` is for a store that is not AWS S3, such as MinIO; it selects path-style addressing. |
+| `--diagnostics-bucket`, `--diagnostics-endpoint`, `--diagnostics-region` (default `us-east-1`), `--diagnostics-access-key-file`, `--diagnostics-secret-key-file` | The S3-compatible object store support diagnostics go to (all required: the server refuses to start in production without it). The endpoint must be the store's `https://` origin without a path (AWS S3, MinIO, R2); pbh uses path-style addressing. |
 | `--tls acme` (default) / `--tls internal` | `acme`: Let's Encrypt. `internal`: the proxy's own CA, for private or LAN installs Let's Encrypt cannot reach (no public DNS or open ports needed). Install copies the CA to `/var/lib/paperboat-selfhost/server/internal-ca.crt`: trust it on every client, and pass it to edges and relays as `pbh install --control-ca`. |
 | `--dns-zone`, `--dns-token-file` | Optional pair: a Cloudflare zone ID and a token with Zone DNS edit, for the server's wildcard certificates for edges (DNS-01). |
 | `--mail-from`, `--resend-api-key-file` | Optional email sending. |
