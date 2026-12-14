@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/peeridentity"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"net"
@@ -972,6 +973,11 @@ func (c Config) Validate() error {
 		}
 		if strings.TrimSpace(c.RuntimeBaseDomain) == "" || c.UserMachines.RuntimeListenPort < 1024 {
 			errs = append(errs, fmt.Errorf("the user-machine runtime route is required in production"))
+		}
+		// An edge refuses to start with a runtime domain equal to, inside or above the preview or tunnel domain, and the
+		// server hands these three to every edge it enrols: fail here, naming the setting, not on the edge.
+		if err := edgeports.CheckRouteDomains(c.Preview.BaseDomain, c.Tunnel.BaseDomain, c.RuntimeBaseDomain); err != nil {
+			errs = append(errs, fmt.Errorf("runtime_base_domain (PAPERBOAT_RUNTIME_BASE_DOMAIN) overlaps the preview or tunnel domain (PAPERBOAT_DOMAIN sets both; set PAPERBOAT_RUNTIME_BASE_DOMAIN to a name outside it): %w", err))
 		}
 		if strings.TrimSpace(c.ReleaseBaseURL) == "" {
 			errs = append(errs, fmt.Errorf("release_base_url (PAPERBOAT_RELEASE_BASE_URL) is required in production: build the image with PAPERBOAT_DEFAULT_RELEASE_BASE_URL or set it"))
