@@ -16,7 +16,14 @@ import (
 func TestOpenSystemDirRefusesAGroupWritableAncestor(t *testing.T) {
 	self := uint32(os.Geteuid())
 	t.Cleanup(SetTrustedOwnerForTest(func(uid uint32) bool { return uid == 0 || uid == self }))
+	// The walk starts at a directory this test owns, so the host's /tmp and its parents decide nothing.
 	top := t.TempDir()
+	if err := os.Chmod(top, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := systemRoot
+	systemRoot = top
+	t.Cleanup(func() { systemRoot = old })
 	open := filepath.Join(top, "open")
 	inner := filepath.Join(open, "inner")
 	if err := os.MkdirAll(inner, 0o755); err != nil {
