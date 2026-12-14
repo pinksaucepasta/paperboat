@@ -652,3 +652,14 @@ func TestProductionRefusesASeparateTunnelDomain(t *testing.T) {
 		t.Fatalf("equal preview and tunnel domains: %v", err)
 	}
 }
+
+func TestMailSiteURLIsCheckedEvenWhenMailIsOff(t *testing.T) {
+	m := TransactionalMail{InvitationLifetimeSeconds: 3600, SiteURL: "not-a-url"}
+	if err := m.Validate(""); err == nil || !strings.Contains(err.Error(), "site_url") {
+		t.Fatalf("a site URL that is no HTTPS origin was accepted with mail off: %v", err)
+	}
+	m.SiteURL = "https://site.example.test"
+	if err := m.Validate(""); err != nil {
+		t.Fatal(err)
+	}
+}

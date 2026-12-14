@@ -41,6 +41,12 @@ func (m TransactionalMail) Validate(key string) error {
 			return errors.New("mail.abuse_mailbox must be one bare email address")
 		}
 	}
+	// Checked with mail off too: the site URL is also an allowed browser origin.
+	if m.SiteURL != "" {
+		if u, err := url.Parse(m.SiteURL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+			return errors.New("mail.site_url must be an HTTPS origin without credentials, path, query or fragment")
+		}
+	}
 	if !m.Enabled(key) {
 		return nil
 	}
@@ -55,11 +61,6 @@ func (m TransactionalMail) Validate(key string) error {
 		u, err := url.Parse(raw)
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
 			return errors.New("mail endpoint and console_origin must be HTTPS URLs without credentials, queries or fragments")
-		}
-	}
-	if m.SiteURL != "" {
-		if u, err := url.Parse(m.SiteURL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-			return errors.New("mail.site_url must be an HTTPS origin without credentials, path, query or fragment")
 		}
 	}
 	u, _ := url.Parse(m.ConsoleOrigin)
