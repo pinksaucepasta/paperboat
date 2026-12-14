@@ -19,6 +19,7 @@ import (
 	"unsafe"
 
 	"github.com/Microsoft/go-winio"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
 	"golang.org/x/sys/windows"
 )
 
@@ -63,7 +64,7 @@ type UserChild struct {
 	readyOnce sync.Once
 	code      uint32
 	waitErr   error
-	pipe      io.ReadCloser // paperboatd's end of the supervisor pipe (overlapped: Close cancels a pending read)
+	pipe      io.ReadWriteCloser // paperboatd's end of the supervisor pipe (overlapped: Close cancels a pending read)
 	output    []byte
 	outputErr error
 	outputEnd chan struct{}
@@ -312,7 +313,7 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 			cio.closeAll()
 		}
 	}()
-	var pipe io.ReadCloser
+	var pipe io.ReadWriteCloser
 	if cio.pipeServer != 0 {
 		if pipe, err = winio.NewOpenFile(cio.pipeServer); err != nil {
 			return nil, err
@@ -492,6 +493,24 @@ func (c *UserChild) Ready() <-chan struct{} { return c.ready }
 
 // Sessions delivers the host child's requests to start the sessions process.
 func (c *UserChild) Sessions() <-chan struct{} { return c.sessions }
+
+// AnswerSessions writes paperboatd's answer to a sessions request; a host child that does not read within a second
+// does not hold paperboatd.
+func (c *UserChild) AnswerSessions(err error) error {
+	c.mu.Lock()
+	pipe := c.pipe
+	c.mu.Unlock()
+	if pipe == nil {
+		return errors.New("the host child's supervisor pipe is closed")
+	}
+	if deadline, ok := pipe.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		if err := deadline.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
+			return err
+		}
+	}
+	_, writeErr := io.WriteString(pipe, supervisor.SessionsAnswerLine(err))
+	return writeErr
+}
 
 // Done is closed when the child exited.
 func (c *UserChild) Done() <-chan struct{} { return c.done }

@@ -322,6 +322,16 @@ type unixHost struct {
 func (h *unixHost) Ready() <-chan struct{}    { return h.ready }
 func (h *unixHost) Sessions() <-chan struct{} { return h.sessions }
 func (h *unixHost) Done() <-chan struct{}     { return h.done }
+
+// AnswerSessions writes paperboatd's answer to a sessions request; a host child that does not read within a second
+// does not hold paperboatd.
+func (h *unixHost) AnswerSessions(err error) error {
+	if deadlineErr := h.channel.SetWriteDeadline(time.Now().Add(time.Second)); deadlineErr != nil {
+		return deadlineErr
+	}
+	_, writeErr := h.channel.Write([]byte(supervisor.SessionsAnswerLine(err)))
+	return writeErr
+}
 func (h *unixHost) ExitCode() int {
 	select {
 	case <-h.done:

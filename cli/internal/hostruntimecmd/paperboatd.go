@@ -219,8 +219,13 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 			var sessionsDue <-chan time.Time
 			startSessions := func() {
 				sessionsStarted, sessionsDue = d.now(), nil
-				if err := d.platform.StartSessions(ctx, d.current()); err != nil {
-					fmt.Fprintln(d.stderr, "paperboatd: starting the sessions child the host child asked for failed:", err)
+				err := d.platform.StartSessions(ctx, d.current())
+				if err != nil {
+					err = fmt.Errorf("starting the sessions process failed: %w", err)
+					fmt.Fprintln(d.stderr, "paperboatd: the sessions start the host child asked for:", err)
+				}
+				if answerErr := host.AnswerSessions(err); answerErr != nil {
+					fmt.Fprintln(d.stderr, "paperboatd: answering the host child's sessions request failed:", answerErr)
 				}
 			}
 			for waiting := true; waiting; {

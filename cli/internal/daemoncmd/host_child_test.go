@@ -88,7 +88,7 @@ func TestHostChildSupervisorEOFIsACleanStop(t *testing.T) {
 	hostd := func(ctx context.Context) error { <-ctx.Done(); return errors.New("hostd was stopped while it served") }
 	pipe := func(readErr error) hostComponent {
 		return hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
-			return runSupervisorPipe(ctx, readFailingPipe{readErr}, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+			return runSupervisorPipe(ctx, readFailingPipe{readErr}, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, nil)
 		}}
 	}
 	if err := runHostComponents(t.Context(), time.Second, []hostComponent{{name: "hostd", run: hostd}, pipe(io.EOF)}); err != nil {
@@ -133,7 +133,7 @@ func TestHostChildSupervisorPipeReadyThenEOF(t *testing.T) {
 			case <-ctx.Done():
 				return ctx.Err()
 			}
-		})
+		}, nil)
 	}()
 	line := make(chan string, 1)
 	go func() {

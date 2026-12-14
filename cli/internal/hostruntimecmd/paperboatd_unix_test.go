@@ -3,6 +3,7 @@
 package hostruntimecmd
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -270,6 +271,14 @@ func TestHostPipeCarriesTheSessionsRequest(t *testing.T) {
 	case <-host.Sessions():
 	case <-time.After(5 * time.Second):
 		t.Fatal("the sessions request was not delivered")
+	}
+	// paperboatd's answer goes back on the same pipe, cause and all.
+	if err := host.AnswerSessions(errors.New("starting the sessions process failed: no such user")); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(childConn).ReadString('\n')
+	if err != nil || line != "sessions failed starting the sessions process failed: no such user\n" {
+		t.Fatalf("the host child read %q, %v; want the failure and its cause", line, err)
 	}
 }
 

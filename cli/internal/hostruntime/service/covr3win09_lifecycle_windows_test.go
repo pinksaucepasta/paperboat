@@ -88,7 +88,7 @@ func covR3win09PipeOf(child *UserChild) io.ReadCloser {
 // StartUserChild wraps it: the lifecycle tests exercise readSupervisor, closePipe, Stop and Release on the
 // handles, which need a connected named pipe but not the product pipe's LocalSystem-only creation (that creation
 // is TestCovR3Win09NewSupervisorPipeConnectsAndRoundTrips, skipped unless SYSTEM).
-func covR3win09NamedPipePair(t *testing.T) (io.ReadCloser, windows.Handle) {
+func covR3win09NamedPipePair(t *testing.T) (io.ReadWriteCloser, windows.Handle) {
 	t.Helper()
 	name, err := supervisorPipeName()
 	if err != nil {

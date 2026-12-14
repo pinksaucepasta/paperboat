@@ -3,6 +3,7 @@
 package service
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -40,5 +41,17 @@ func TestSupervisorPipeCarriesTheHostChildsSessionsRequest(t *testing.T) {
 	case <-child.Sessions():
 		t.Fatal("a second request while one waited was queued")
 	default:
+	}
+	// paperboatd's answer goes back on the same pipe, cause and all.
+	if err := child.AnswerSessions(errors.New("starting the sessions process failed: Access is denied.")); err != nil {
+		t.Fatal(err)
+	}
+	buffer := make([]byte, 256)
+	var read uint32
+	if err := windows.ReadFile(childEnd, buffer, &read, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(buffer[:read]); got != "sessions failed starting the sessions process failed: Access is denied.\n" {
+		t.Fatalf("the host child read %q; want the failure and its cause", got)
 	}
 }
