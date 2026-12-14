@@ -160,9 +160,6 @@ type ConfigStatusInventoryOptions struct {
 // ConfigStatusPosition is a row's place in the status list's order: lower(alias), then environment id.
 type ConfigStatusPosition struct{ Alias, EnvironmentID string }
 
-func (s *ConfigStatusService) Account(ctx context.Context, userID string) (ConfigAccountStatus, error) {
-	return s.account(ctx, userID, nil)
-}
 func (s *ConfigStatusService) AccountInventory(ctx context.Context, userID string, opts ConfigStatusInventoryOptions) (ConfigAccountStatus, error) {
 	return s.account(ctx, userID, &opts)
 }

@@ -10,12 +10,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -30,8 +31,6 @@ const (
 	ScopeMachine      = "machine"
 	ObservationSchema = "paperboat.environment-observation/v2"
 	BundleSchema      = "paperboat.environment-bundle/v2"
-	MaxNameBytes      = envname.MaxBytes
-	MaxErrorCodeBytes = 64
 )
 
 var (

@@ -106,10 +106,10 @@ func startLoadServer(t *testing.T) *loadServer {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at)
 VALUES('session_load_solo',$1,$2,$3,now()+interval '29 days','session_load',now()+interval '1 day')
 ON CONFLICT (id) DO UPDATE SET session_hash=excluded.session_hash,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at,revoked_at=NULL,workos_access_expires_at=excluded.workos_access_expires_at`,
-		perf.Solo, hash(server.session), hash(server.csrf)); err != nil {
+		"user_perf_0002", hash(server.session), hash(server.csrf)); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := store.SQL().QueryContext(ctx, `SELECT id FROM paperboat.user_machines WHERE user_id=$1 AND owner_team_id IS NULL AND state='online' ORDER BY id`, perf.Solo)
+	rows, err := store.SQL().QueryContext(ctx, `SELECT id FROM paperboat.user_machines WHERE user_id=$1 AND owner_team_id IS NULL AND state='online' ORDER BY id`, "user_perf_0002")
 	if err != nil {
 		t.Fatal(err)
 	}

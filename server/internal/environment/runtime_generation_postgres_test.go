@@ -3,9 +3,10 @@ package environment
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
-	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
 	"os"
 	"strings"
 	"testing"
@@ -46,10 +47,8 @@ func TestPostgresRuntimeSuspendsReinstalledHostAndOnlyRoutesRevocationToRetiredK
 	}
 	rootRaw, _ := base64.RawURLEncoding.DecodeString(vector.RootPublic)
 	authorityRaw, _ := base64.RawURLEncoding.DecodeString(vector.Authority)
-	rootID, err := wire.RootFingerprint(ed25519.PublicKey(rootRaw))
-	if err != nil {
-		t.Fatal(err)
-	}
+	rootDigest := sha256.Sum256(rootRaw)
+	rootID := hex.EncodeToString(rootDigest[:])
 	roots := peeridentity.AccountRoot{Keys: []peeridentity.AccountKey{{KeyID: "aek_" + rootID, PublicKey: ed25519.PublicKey(rootRaw)}}}
 	authority, err := ParseAuthority(authorityRaw, roots)
 	if err != nil {

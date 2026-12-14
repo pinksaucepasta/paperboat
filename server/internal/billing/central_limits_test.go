@@ -10,28 +10,25 @@ import (
 )
 
 func TestPaidTeamSeatsFollowCentralRange(t *testing.T) {
-	limits.SetForTest(t, limits.Team, func(l *limits.Limits) { l.Seats = limits.Range{Min: 2, Max: 2} })
+	seatsRange := limits.Teams().Seats
 	in := TeamCreationInput{OperationID: "op", TeamID: "acme", Interval: "month", SuccessURL: "https://x/s", CancelURL: "https://x/c"}
-	for _, seats := range []int{1, 3} {
+	for _, seats := range []int{seatsRange.Min - 1, seatsRange.Max + 1} {
 		in.Seats = seats
 		if _, err := (&WorkspaceService{}).CreatePaidTeam(context.Background(), "a", "a@example.test", in); !errors.Is(err, ErrTeamCreationInvalid) {
-			t.Fatalf("%d seats with range 2..2: %v, want ErrTeamCreationInvalid", seats, err)
+			t.Fatalf("%d seats with range %d..%d: %v, want ErrTeamCreationInvalid", seats, seatsRange.Min, seatsRange.Max, err)
 		}
 	}
 }
 
 func TestOverviewReportsCentralLimits(t *testing.T) {
-	limits.SetForTest(t, limits.Team, func(l *limits.Limits) {
-		l.TeamMembers, l.Invitations, l.Seats, l.TeamsPerAccount = 7, 8, limits.Range{Min: 1, Max: 9}, 4
-	})
+	central := limits.Teams()
 	team := Workspace{Members: 3, SeatsUsed: 5}
 	addProductLimits(&team, true)
 	got := team.Limits
-	if *got[planlimits.TeamMembers].Limit != 7 || got[planlimits.TeamMembers].Used != 3 || *got[planlimits.Invitations].Limit != 8 || got[planlimits.Invitations].Used != 2 ||
-		*got[planlimits.Seats].Limit != 9 || *got[planlimits.Seats].Min != 1 || got[planlimits.Seats].Used != 5 || *got[planlimits.TeamsPerAccount].Limit != 4 {
-		t.Fatalf("team overview limits = %+v", got)
+	if *got[planlimits.TeamMembers].Limit != central.TeamMembers || got[planlimits.TeamMembers].Used != 3 || *got[planlimits.Invitations].Limit != central.Invitations || got[planlimits.Invitations].Used != 2 ||
+		*got[planlimits.Seats].Limit != central.Seats.Max || *got[planlimits.Seats].Min != central.Seats.Min || got[planlimits.Seats].Used != 5 || *got[planlimits.TeamsPerAccount].Limit != central.TeamsPerAccount {
+		t.Fatalf("team overview limits = %+v, central = %+v", got, central)
 	}
-	central := limits.Teams()
 	for k, want := range map[planlimits.Kind]int{planlimits.PendingInvites: central.PendingInvites, planlimits.VaultMembers: central.VaultMembers, planlimits.Variables: central.Variables, planlimits.ActiveCredentials: central.ActiveCredentials, planlimits.VaultRotate: central.VaultRotate} {
 		if got[k].Limit == nil || *got[k].Limit != want {
 			t.Fatalf("%s = %+v, want limit %d (server/internal/limits)", k, got[k], want)

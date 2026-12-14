@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+
 	"github.com/google/uuid"
 
 	"crypto/sha256"
@@ -326,63 +327,6 @@ func (s *EnrollmentService) Exchange(ctx context.Context, credential string, pub
 		return nil
 	})
 	return result, err
-}
-
-// EnrollmentExchangeRejectionClass returns a bounded, non-secret operator diagnostic.
-func EnrollmentExchangeRejectionClass(err error) string {
-	switch {
-	case errors.Is(err, ErrEnrollmentUsed):
-		return "used"
-	case errors.Is(err, errEnrollmentInput):
-		return "input"
-	case errors.Is(err, errEnrollmentToken):
-		var verificationError mint.CredentialVerificationError
-		if !errors.As(err, &verificationError) {
-			return "token_binding"
-		}
-		switch verificationError.Code {
-		case mint.CredentialMalformed:
-			return "token_malformed"
-		case mint.CredentialHeaderInvalid:
-			return "token_header"
-		case mint.CredentialKeyUnknown:
-			return "token_key"
-		case mint.CredentialSignatureInvalid:
-			return "token_signature"
-		case mint.CredentialIssuerInvalid:
-			return "token_issuer"
-		case mint.CredentialAudienceInvalid:
-			return "token_audience"
-		case mint.CredentialScopesInvalid:
-			return "token_scopes"
-		case mint.CredentialExpired:
-			return "token_expired"
-		case mint.CredentialIssuedAtInvalid:
-			return "token_issued_at"
-		case mint.CredentialTimeWindowInvalid:
-			return "token_time_window"
-		case mint.CredentialTTLInvalid:
-			return "token_ttl"
-		case mint.CredentialClassInvalid:
-			return "token_class"
-		case mint.CredentialBaseBindingsInvalid:
-			return "token_base_binding"
-		case mint.CredentialClaimsInvalid:
-			return "token_claims"
-		case mint.CredentialPolicyInvalid:
-			return "token_policy"
-		default:
-			return "token_binding"
-		}
-	case errors.Is(err, errEnrollmentConsume):
-		return "consume"
-	case errors.Is(err, errEnrollmentActivate):
-		return "activate"
-	case errors.Is(err, errEnrollmentPersist):
-		return "persistence"
-	default:
-		return "unknown"
-	}
 }
 
 func (s *EnrollmentService) Renew(ctx context.Context, proof, body []byte) (HelperIdentity, error) {

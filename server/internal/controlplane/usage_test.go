@@ -50,11 +50,11 @@ func TestReconcileUsageAbsoluteCounters(t *testing.T) {
 
 	report := usageReport("op_usage_1_"+suffix, "epoch_usage_1_"+suffix, 100, now)
 	report.EdgeNodeID, report.EnvironmentID, report.RouteID = "node_"+suffix, "env_"+suffix, "route_"+suffix
-	first, err := ReconcileUsage(ctx, store, report, now)
+	first, err := ReconcileUsageWithBandwidth(ctx, store, report, now, nil)
 	if err != nil || first.DeltaBytes != 100 || first.Duplicate {
 		t.Fatalf("first receipt = %#v, %v", first, err)
 	}
-	replay, err := ReconcileUsage(ctx, store, report, now.Add(time.Second))
+	replay, err := ReconcileUsageWithBandwidth(ctx, store, report, now.Add(time.Second), nil)
 	if err != nil || replay.DeltaBytes != 100 || !replay.Duplicate {
 		t.Fatalf("replay receipt = %#v, %v", replay, err)
 	}
@@ -62,7 +62,7 @@ func TestReconcileUsageAbsoluteCounters(t *testing.T) {
 	higher := report
 	higher.OperationID, higher.Bytes = "op_usage_2_"+suffix, 160
 	higher.IntervalStart, higher.IntervalEnd = report.IntervalEnd, report.IntervalEnd.Add(time.Minute)
-	receipt, err := ReconcileUsage(ctx, store, higher, now.Add(time.Minute))
+	receipt, err := ReconcileUsageWithBandwidth(ctx, store, higher, now.Add(time.Minute), nil)
 	if err != nil || receipt.DeltaBytes != 60 {
 		t.Fatalf("higher receipt = %#v, %v", receipt, err)
 	}
@@ -70,7 +70,7 @@ func TestReconcileUsageAbsoluteCounters(t *testing.T) {
 	lower := higher
 	lower.OperationID, lower.Bytes = "op_usage_3_"+suffix, 120
 	lower.IntervalStart, lower.IntervalEnd = higher.IntervalEnd, higher.IntervalEnd.Add(time.Minute)
-	receipt, err = ReconcileUsage(ctx, store, lower, now.Add(2*time.Minute))
+	receipt, err = ReconcileUsageWithBandwidth(ctx, store, lower, now.Add(2*time.Minute), nil)
 	if err != nil || receipt.DeltaBytes != 0 {
 		t.Fatalf("lower receipt = %#v, %v", receipt, err)
 	}
@@ -78,7 +78,7 @@ func TestReconcileUsageAbsoluteCounters(t *testing.T) {
 	reset := lower
 	reset.OperationID, reset.CounterEpoch, reset.Bytes = "op_usage_4_"+suffix, "epoch_usage_2_"+suffix, 10
 	reset.IntervalStart, reset.IntervalEnd = lower.IntervalEnd, lower.IntervalEnd.Add(time.Minute)
-	receipt, err = ReconcileUsage(ctx, store, reset, now.Add(3*time.Minute))
+	receipt, err = ReconcileUsageWithBandwidth(ctx, store, reset, now.Add(3*time.Minute), nil)
 	if err != nil || receipt.DeltaBytes != 10 {
 		t.Fatalf("epoch reset receipt = %#v, %v", receipt, err)
 	}
@@ -93,7 +93,7 @@ func TestReconcileUsageAcceptsEphemeralPeerRelaySubject(t *testing.T) {
 	report.EdgeNodeID = "node_" + suffix
 	report.EnvironmentID = "env_" + suffix
 	report.RouteID = "peer_ephemeral_" + suffix
-	receipt, err := ReconcileUsage(context.Background(), store, report, now)
+	receipt, err := ReconcileUsageWithBandwidth(context.Background(), store, report, now, nil)
 	if err != nil || receipt.DeltaBytes != 128 {
 		t.Fatalf("peer relay receipt = %#v, %v", receipt, err)
 	}
@@ -106,11 +106,11 @@ func TestReconcileUsageRejectsConflictingOperationReplay(t *testing.T) {
 	seedUsageScope(t, store, suffix)
 	report := usageReport("op_conflict_"+suffix, "epoch_conflict_"+suffix, 10, now)
 	report.EdgeNodeID, report.EnvironmentID, report.RouteID = "node_"+suffix, "env_"+suffix, "route_"+suffix
-	if _, err := ReconcileUsage(context.Background(), store, report, now); err != nil {
+	if _, err := ReconcileUsageWithBandwidth(context.Background(), store, report, now, nil); err != nil {
 		t.Fatal(err)
 	}
 	report.Bytes = 11
-	if _, err := ReconcileUsage(context.Background(), store, report, now); !errors.Is(err, ErrUsageOperationConflict) {
+	if _, err := ReconcileUsageWithBandwidth(context.Background(), store, report, now, nil); !errors.Is(err, ErrUsageOperationConflict) {
 		t.Fatalf("error = %v, want ErrUsageOperationConflict", err)
 	}
 }
@@ -122,12 +122,12 @@ func TestReconcileUsageAcceptsIntervalOnlyRetry(t *testing.T) {
 	seedUsageScope(t, store, suffix)
 	report := usageReport("op_interval_retry_"+suffix, "epoch_interval_retry_"+suffix, 10, now)
 	report.EdgeNodeID, report.EnvironmentID, report.RouteID = "node_"+suffix, "env_"+suffix, "route_"+suffix
-	if _, err := ReconcileUsage(context.Background(), store, report, now); err != nil {
+	if _, err := ReconcileUsageWithBandwidth(context.Background(), store, report, now, nil); err != nil {
 		t.Fatal(err)
 	}
 	report.IntervalStart = report.IntervalStart.Add(time.Hour)
 	report.IntervalEnd = report.IntervalEnd.Add(time.Hour)
-	retry, err := ReconcileUsage(context.Background(), store, report, now.Add(time.Hour))
+	retry, err := ReconcileUsageWithBandwidth(context.Background(), store, report, now.Add(time.Hour), nil)
 	if err != nil || !retry.Duplicate || retry.DeltaBytes != 10 {
 		t.Fatalf("retry = %#v, %v", retry, err)
 	}

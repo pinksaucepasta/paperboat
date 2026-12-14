@@ -66,9 +66,6 @@ func TestIssuePreservesOperationalResolverCauseAndPureDenial(t *testing.T) {
 	if _, err = service.Issue(context.Background(), request); err != operational || !errors.Is(err, syscall.ECONNREFUSED) {
 		t.Fatalf("Issue discarded or replaced the resolver failure: %v", err)
 	}
-	if err = service.Revalidate(context.Background(), request, Target{}); err != operational || !errors.Is(err, syscall.ECONNREFUSED) {
-		t.Fatalf("Revalidate discarded or replaced the resolver failure: %v", err)
-	}
 	service.Resolver = resolverFunc(func(context.Context, Request) (Target, error) {
 		return Target{}, fmt.Errorf("credential rejected: %w", ErrDenied)
 	})
@@ -76,7 +73,7 @@ func TestIssuePreservesOperationalResolverCauseAndPureDenial(t *testing.T) {
 		t.Fatalf("pure expected denial = %v; want ErrDenied", err)
 	}
 }
-func TestIssueAndRevalidateUseAuthoritativeExactTarget(t *testing.T) {
+func TestIssueUsesAuthoritativeExactTarget(t *testing.T) {
 	now := time.Now().UTC()
 	signer, _ := mint.NewEphemeral(time.Hour)
 	req := Request{AccountID: "user_10000000-0000-4000-8000-000000000021", UserID: "user_10000000-0000-4000-8000-000000000021", CLIClientSessionID: "session_10000000-0000-4000-8000-000000000022", OperationID: "operation_10000000-0000-4000-8000-000000000023", ResourceKind: "machine_service", ResourceID: "machine_10000000-0000-4000-8000-000000000024", RouteID: "tcp:22", Protocol: "tcp"}
@@ -89,13 +86,6 @@ func TestIssueAndRevalidateUseAuthoritativeExactTarget(t *testing.T) {
 	grant, err := service.Issue(context.Background(), req)
 	if err != nil || grant.Credential == "" || grant.Target != target {
 		t.Fatalf("grant=%+v err=%v", grant, err)
-	}
-	if err = service.Revalidate(context.Background(), req, target); err != nil {
-		t.Fatal(err)
-	}
-	current.TargetGeneration++
-	if !errors.Is(service.Revalidate(context.Background(), req, target), ErrDenied) {
-		t.Fatal("stale generation accepted")
 	}
 	current = target
 	current.TargetAddress = "192.0.2.1:22"

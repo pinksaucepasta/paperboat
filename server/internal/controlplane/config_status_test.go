@@ -176,7 +176,7 @@ func TestConfigAccountStatusUsesCanonicalAssignmentsConsentAndStatus(t *testing.
 		ManifestMaxLines: 10, ManifestMaxPatternBytes: 128,
 		StaleHeartbeatAfter: time.Minute,
 	})
-	status, err := service.Account(ctx, user)
+	status, err := service.account(ctx, user, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestConfigAccountStatusUsesCanonicalAssignmentsConsentAndStatus(t *testing.
 			if inventory {
 				got, err = service.AccountInventory(ctx, user, ConfigStatusInventoryOptions{Limit: 10})
 			} else {
-				got, err = service.Account(ctx, user)
+				got, err = service.account(ctx, user, nil)
 			}
 			if err != nil {
 				t.Fatal(err)

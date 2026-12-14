@@ -1,6 +1,8 @@
 package telemetry
 
 import (
+	"encoding/json"
+
 	"github.com/pinksaucepasta/paperboat/shared/health"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
@@ -32,10 +34,10 @@ func TestLifecycleEventAndLogAreTypedRedactedAndDeterministic(t *testing.T) {
 	if event.Metadata["generation"] != int64(4) || event.Metadata["request_id"] != "request_01" {
 		t.Fatalf("metadata was not copied safely: %#v", event.Metadata)
 	}
-	body, err := event.JSON()
-	if err != nil {
+	if err := event.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	body := mustJSON(t, event)
 	if string(body) != string(mustJSON(t, event)) {
 		t.Fatal("event JSON is not deterministic")
 	}
@@ -56,9 +58,12 @@ func TestLifecycleEventAndLogAreTypedRedactedAndDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	logBody, err := log.JSON()
-	if err != nil || !strings.Contains(string(logBody), safe.RedactedValue) || strings.Contains(string(logBody), "secret") {
-		t.Fatalf("redacted log = %s, err=%v", logBody, err)
+	if err := log.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	logBody := mustJSON(t, log)
+	if !strings.Contains(string(logBody), safe.RedactedValue) || strings.Contains(string(logBody), "secret") {
+		t.Fatalf("redacted log = %s", logBody)
 	}
 }
 
@@ -83,7 +88,7 @@ func TestLifecycleRejectsMissingIdentitySecretKeysAndUnsafeControl(t *testing.T)
 		t.Run(test.name, func(t *testing.T) {
 			input := base
 			test.edit(&input)
-			if _, err := NewLifecycleEvent(input); safe.ErrorCodeOf(err) != test.code {
+			if _, err := NewLifecycleEvent(input); errorCodeOf(err) != test.code {
 				t.Fatalf("error = %v, want %s", err, test.code)
 			}
 		})
@@ -102,14 +107,8 @@ func TestLifecycleEventAndLogBuffersAreBoundedAndRaceSafe(t *testing.T) {
 		At: at, Severity: sharedtelemetry.SeverityInfo, Component: health.DimensionService, EventType: "service.started", Code: "ready", Outcome: sharedtelemetry.OutcomeSuccess, Message: "Ready.",
 		RequestID: "req_01", CorrelationID: "cor_01", ResourceKind: "tunnel", ResourceID: "tun_01", OperationID: "op_01",
 	}
-	events, err := NewLifecycleEventLog(8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	logs, err := NewLifecycleLog(8)
-	if err != nil {
-		t.Fatal(err)
-	}
+	events := &LifecycleEventLog{capacity: 8, events: make([]LifecycleEvent, 0, 8)}
+	logs := &LifecycleLog{capacity: 8, entries: make([]LogRecord, 0, 8)}
 	var group sync.WaitGroup
 	for worker := 0; worker < 16; worker++ {
 		group.Add(1)
@@ -127,16 +126,16 @@ func TestLifecycleEventAndLogBuffersAreBoundedAndRaceSafe(t *testing.T) {
 	if len(events.Snapshot()) > 8 || len(logs.Snapshot()) > 8 {
 		t.Fatalf("buffers exceeded bounds: events=%d logs=%d", len(events.Snapshot()), len(logs.Snapshot()))
 	}
-	if events.Dropped()+logs.Dropped() == 0 {
+	if events.dropped.Load()+logs.dropped.Load() == 0 {
 		t.Fatal("contention/eviction was not observable")
 	}
 	_ = events.Close()
 	_ = logs.Close()
 }
 
-func mustJSON(t *testing.T, value interface{ JSON() ([]byte, error) }) []byte {
+func mustJSON(t *testing.T, value any) []byte {
 	t.Helper()
-	body, err := value.JSON()
+	body, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}

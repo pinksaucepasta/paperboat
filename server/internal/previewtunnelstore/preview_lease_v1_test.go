@@ -15,12 +15,12 @@ func TestPreviewLeaseTargetAndEndpointValidation(t *testing.T) {
 		"localhost", "http://localhost:3000", "user@127.0.0.1:3000", "127.0.0.1:not-a-port",
 		"127.0.0.1:0", "127.0.0.1:65536", "10.0.0.1:3000", "127.0.0.1:3000/path", "127.0.0.1:3000?x=1",
 	} {
-		if validPreviewTargetAddress(address) {
+		if ValidPreviewTargetV1("http", address, "public") {
 			t.Errorf("accepted non-canonical or non-loopback target %q", address)
 		}
 	}
 	for _, address := range []string{"127.0.0.1:3000", "[::1]:8443", "localhost:3000"} {
-		if !validPreviewTargetAddress(address) {
+		if !ValidPreviewTargetV1("http", address, "public") {
 			t.Errorf("rejected valid local target %q", address)
 		}
 	}

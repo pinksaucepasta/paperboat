@@ -7,6 +7,13 @@ import (
 	"testing"
 )
 
+// needsReseal is the test-side statement of the deleted NeedsReseal helper: a ciphertext needs resealing when it
+// names no key or not the ring's newest key. It uses only live internals (stampedKeyID, KeyIDs).
+func needsReseal(key string, ciphertext []byte) bool {
+	named, _, stamped := stampedKeyID(ciphertext)
+	return !stamped || named != KeyIDs(key)[0]
+}
+
 func TestByteEnvelopeRoundTripAndTamper(t *testing.T) {
 	key := []byte("paperboat-test-envelope-key-0123456789")
 	plaintext := []byte("sensitive certificate private key")
@@ -68,11 +75,11 @@ func TestKeyringRotationOpensOldAndNewAndResealsToTheNewest(t *testing.T) {
 	if got, err := Decrypt(ring, sealedOld); err != nil || got != "seed" {
 		t.Fatalf("new ring must open a ciphertext of the old key: %q %v", got, err)
 	}
-	if !NeedsReseal(ring, sealedOld) {
+	if !needsReseal(ring, sealedOld) {
 		t.Fatal("a ciphertext of the old key must need resealing")
 	}
 	resealed, err := Reseal(ring, sealedOld)
-	if err != nil || NeedsReseal(ring, resealed) {
+	if err != nil || needsReseal(ring, resealed) {
 		t.Fatalf("resealed ciphertext must carry the newest key id: %v", err)
 	}
 	if got, err := Decrypt(next, resealed); err != nil || got != "seed" {
@@ -97,7 +104,7 @@ func TestCiphertextWithoutAStampIsOpenedByAnyKeyOfTheRing(t *testing.T) {
 	if got, err := Decrypt("other-key-0123456789-0123456789-0123,"+key, raw); err != nil || got != "plain" {
 		t.Fatalf("got %q %v", got, err)
 	}
-	if !NeedsReseal(key, raw) {
+	if !needsReseal(key, raw) {
 		t.Fatal("an unstamped ciphertext must need resealing")
 	}
 }
@@ -128,11 +135,11 @@ func TestCiphertextWrittenByMainOpensAndIsResealed(t *testing.T) {
 		}
 	}
 	ring := newKey + "," + mainKey
-	if !NeedsReseal(ring, fromMain) {
+	if !needsReseal(ring, fromMain) {
 		t.Fatal("a ciphertext in main's layout must need resealing")
 	}
 	resealed, err := Reseal(ring, fromMain)
-	if err != nil || NeedsReseal(ring, resealed) || len(resealed) != len(fromMain)+12 {
+	if err != nil || needsReseal(ring, resealed) || len(resealed) != len(fromMain)+12 {
 		t.Fatalf("resealed: %d bytes, %v", len(resealed), err)
 	}
 	if got, err := Decrypt(newKey, resealed); err != nil || got != "ssh CA seed written by main" {

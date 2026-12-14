@@ -367,25 +367,12 @@ func (d *DB) InTxOnce(ctx context.Context, fn func(context.Context, *Tx) error) 
 // replays such a failure. Nothing sets it in production.
 var serializationFaults atomic.Int64
 
-// InjectSerializationFailures makes the next n serializable transactions fail with 40001 and returns how many are
-// still pending and a restore function.
-func InjectSerializationFailures(n int) (remaining func() int, restore func()) {
-	serializationFaults.Store(int64(n))
-	return func() int { return int(serializationFaults.Load()) }, func() { serializationFaults.Store(0) }
-}
-
 // commitFaults is how many upcoming serializable transactions run their whole closure and then fail at commit with
 // 40001, as PostgreSQL fails the loser of a race it detects only at commit. Tests only: it proves a replayed closure
 // starts from the state before the first attempt (no duplicated rows, no stale results).
 var commitFaults atomic.Int64
 
 var errInjectedCommit = &pgconn.PgError{Code: "40001", Message: "injected serialization failure at commit"}
-
-// InjectCommitSerializationFailures makes the next n serializable transactions fail at commit with 40001.
-func InjectCommitSerializationFailures(n int) (restore func()) {
-	commitFaults.Store(int64(n))
-	return func() { commitFaults.Store(0) }
-}
 
 func injectedCommitFailure() bool {
 	for {
@@ -736,4 +723,17 @@ func (tx *Tx) QueryRow(ctx context.Context, query string, args ...any) pgx.Row {
 
 func (tx *Tx) Query(ctx context.Context, query string, args ...any) (pgx.Rows, error) {
 	return tx.tx.Query(ctx, query, args...)
+}
+
+// InjectSerializationFailures makes the next n serializable transactions fail with 40001 and returns how many are
+// still pending and a restore function.
+func InjectSerializationFailures(n int) (remaining func() int, restore func()) {
+	serializationFaults.Store(int64(n))
+	return func() int { return int(serializationFaults.Load()) }, func() { serializationFaults.Store(0) }
+}
+
+// InjectCommitSerializationFailures makes the next n serializable transactions fail at commit with 40001.
+func InjectCommitSerializationFailures(n int) (restore func()) {
+	commitFaults.Store(int64(n))
+	return func() { commitFaults.Store(0) }
 }

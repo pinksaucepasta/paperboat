@@ -213,7 +213,7 @@ func TestSQLCertificateCleanupReachesCurrentEdgeAfterStageLedgerExpiry(t *testin
 		}
 	}
 
-	actions := NewMemoryDistributionActionStore()
+	actions := newMemoryDistributionActionStore()
 	hub, err := NewDistributionHub(DistributionHubConfig{Store: actions, Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test",
 		Credential: []byte("distribution-credential-012345678901234567890123456789"),
 		Identity: DistributionNodeIdentityResolverFunc(func(context.Context, *http.Request) (DistributionNodeIdentity, error) {

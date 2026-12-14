@@ -3,9 +3,10 @@ package environment
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
-	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
 	"os"
 	"testing"
 	"time"
@@ -37,7 +38,8 @@ func TestSharedVectorInterop(t *testing.T) {
 	root, _ := base64.RawURLEncoding.DecodeString(vector.RootPublic)
 	authorityRaw, _ := base64.RawURLEncoding.DecodeString(vector.Authority)
 	manifestRaw, _ := base64.RawURLEncoding.DecodeString(vector.Manifest)
-	rootID, _ := wire.RootFingerprint(ed25519.PublicKey(root))
+	rootDigest := sha256.Sum256(root)
+	rootID := hex.EncodeToString(rootDigest[:])
 	authority, err := ParseAuthority(authorityRaw, peeridentity.AccountRoot{Keys: []peeridentity.AccountKey{{KeyID: "aek_" + rootID, PublicKey: ed25519.PublicKey(root)}}})
 	if err != nil {
 		t.Fatalf("authority: %v", err)

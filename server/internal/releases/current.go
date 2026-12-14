@@ -8,14 +8,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
-	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
+	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
 // CurrentSchemaV1 describes the in-memory view derived from TUF targets.
@@ -157,69 +158,6 @@ func ReadCurrent(directory string) (result Current, resultErr error) {
 	return current, nil
 }
 
-func Ready(directory string) error {
-	current, err := ReadCurrent(directory)
-	if err != nil {
-		return err
-	}
-	for _, relative := range []string{"install", "windows", "tuf/metadata/root.json", "tuf/metadata/timestamp.json", "tuf/metadata/snapshot.json", "tuf/metadata/targets.json"} {
-		info, err := os.Lstat(filepath.Join(directory, filepath.FromSlash(relative)))
-		if err != nil {
-			return releaseReadError("release bundle is incomplete", err)
-		}
-		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() < 1 {
-			return errors.New("release bundle is incomplete")
-		}
-	}
-	// The origin is metadata-only. A target blob here would create a second
-	// binary distribution path and is rejected even if it is otherwise valid.
-	if info, err := os.Lstat(filepath.Join(directory, "tuf", "targets")); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return errors.New("release origin contains a non-directory TUF targets path")
-		}
-		entries, readErr := os.ReadDir(filepath.Join(directory, "tuf", "targets"))
-		if readErr != nil {
-			return releaseReadError("release origin must not contain TUF target blobs", readErr)
-		}
-		if len(entries) != 0 {
-			return errors.New("release origin must not contain TUF target blobs")
-		}
-	} else if !os.IsNotExist(err) {
-		return releaseReadError("release origin TUF targets path is unavailable", err)
-	}
-	body, err := os.ReadFile(filepath.Join(directory, "tuf", "metadata", "targets.json"))
-	if err != nil {
-		return releaseReadError("release targets metadata is unavailable", err)
-	}
-	if len(body) > 512<<10 {
-		return errors.New("release targets metadata is unavailable")
-	}
-	var metadata struct {
-		Signed struct {
-			Targets map[string]tufAssetTarget `json:"targets"`
-		} `json:"signed"`
-	}
-	if json.Unmarshal(body, &metadata) != nil {
-		return errors.New("release targets metadata is invalid")
-	}
-	dropSelfhostTargets(metadata.Signed.Targets)
-	if len(metadata.Signed.Targets) != len(current.Assets) {
-		return errors.New("release targets metadata has an unexpected asset set")
-	}
-	for name, asset := range current.Assets {
-		target, ok := metadata.Signed.Targets[name]
-		if !ok || target.Length != asset.Length || target.Hashes["sha256"] != asset.SHA256 || !validAssetTargetCustom(target.Custom, asset.Version, current.Repository, name, asset) {
-			return errors.New("release target metadata is incomplete")
-		}
-	}
-	for name := range metadata.Signed.Targets {
-		if _, ok := current.Assets[name]; !ok {
-			return errors.New("release targets metadata contains an unsupported target")
-		}
-	}
-	return nil
-}
-
 // dropSelfhostTargets leaves pb's assets: the self-host bundle's signed targets (selfhost/<version>/…, which pbh
 // verifies its updates against) are not pb releases.
 func dropSelfhostTargets(targets map[string]tufAssetTarget) {
@@ -239,8 +177,6 @@ type tufAssetTarget struct {
 // publishedReleaseIndex is the release-index document the publisher signs into each TUF asset; the cli publisher and every
 // runtime validate it with the one validator in shared/releaseindex, and so does the origin before it serves a bundle.
 type publishedReleaseIndex = releaseindex.Index
-
-type publishedReleaseTarget = releaseindex.Target
 
 func (c Current) Validate() error {
 	if c.Schema != CurrentSchemaV1 || !validVersion(c.Version) || !validCurrentRepository(c.Repository) || len(c.Assets) != len(supportedPlatformArchitectures) {

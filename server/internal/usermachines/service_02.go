@@ -9,6 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -19,10 +24,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
-	"slices"
-	"strconv"
-	"strings"
-	"time"
 )
 
 func (s *Service) validateAuthenticatedMachineInstallationMachine(machine UserMachine, in AuthenticatedMachineInstallationInput) (UserMachine, error) {
@@ -549,10 +550,6 @@ func (s *Service) Overview(ctx context.Context, userID string) (Overview, error)
 		return nil
 	})
 	return out, err
-}
-
-func entitlementActive(state string, periodEnd, now time.Time) bool {
-	return state == "active" && now.Before(periodEnd)
 }
 
 type TerminalSession struct {

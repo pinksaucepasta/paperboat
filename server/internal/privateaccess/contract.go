@@ -25,20 +25,14 @@ const (
 	ResourcePreview = "preview"
 	ResourceTunnel  = "tunnel"
 
-	ProtocolHTTP = "http"
-	ProtocolTCP  = "tcp"
-
-	AudiencePreviewHTTP = "paperboat-preview-http"
-	AudienceTunnelHTTP  = "paperboat-tunnel-http"
-	AudienceTunnelTCP   = "paperboat-tunnel-tcp"
-
+	ProtocolHTTP    = "http"
+	ProtocolTCP     = "tcp"
 	DecisionAllowed = "allowed"
 
 	// The edge must renew a decision instead of retaining it indefinitely.
 	DefaultDecisionTTL = 45 * time.Second
 	MaximumDecisionTTL = 2 * time.Minute
 	MaximumRequestBody = 64 << 10
-	MaximumPathBytes   = 4096
 	MaximumHostBytes   = 512
 )
 

@@ -8,7 +8,7 @@ import (
 
 func goldenRequest() Request {
 	return Request{
-		AccountID: "acct_1", ResourceKind: ResourcePreview, ResourceID: "prv_1", RouteID: "route_1", Audience: AudiencePreviewHTTP,
+		AccountID: "acct_1", ResourceKind: ResourcePreview, ResourceID: "prv_1", RouteID: "route_1", Audience: "paperboat-preview-http",
 		MachineID: "machine_1", SessionID: "session_1", InstallationGeneration: 1, ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC),
 		Nonce: "nonce_1", OperationID: "op_1", CarrierSessionID: "carrier_1", RouteGeneration: 2, ProcessGeneration: 3, ConfigGeneration: 4,
 		SessionGeneration: 5, AssignmentGeneration: 6, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001", Protocol: ProtocolHTTP,

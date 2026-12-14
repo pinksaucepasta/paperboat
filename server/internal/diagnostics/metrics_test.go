@@ -11,20 +11,6 @@ func TestMetricsSnapshotTracksBoundedPlatformCounters(t *testing.T) {
 	before := MetricsSnapshot()
 	DeviceRequested()
 	DeviceCompleted(25)
-	ConnectAttempted()
-	ConnectApproved()
-	ConnectDenied()
-	RouteReady()
-	CredentialsMinted()
-	RevocationPropagated()
-	TerminalSessionCreated()
-	TerminalSessionClosed()
-	TerminalSessionDeleted()
-	TerminalOperationApplied()
-	TerminalOperationRetried()
-	TerminalOperationAlerted()
-	TerminalSnapshot()
-	TerminalSnapshotFailed()
 	ControlRouteObserved(2)
 	ControlRouteDetached(1)
 	ControlNodeStale(1)
@@ -32,7 +18,7 @@ func TestMetricsSnapshotTracksBoundedPlatformCounters(t *testing.T) {
 	ControlCredentialIssued()
 	ControlRevocationFetched()
 	after := MetricsSnapshot()
-	for _, key := range []string{"device_requested_total", "device_completed_total", "connect_attempts_total", "connect_approved_total", "connect_denied_total", "route_ready_total", "credentials_minted_total", "revocations_propagated_total", "terminal_sessions_created_total", "terminal_sessions_closed_total", "terminal_sessions_deleted_total", "terminal_operations_applied_total", "terminal_operation_retries_total", "terminal_operation_alerts_total", "terminal_snapshots_total", "terminal_snapshot_failures_total"} {
+	for _, key := range []string{"device_requested_total", "device_completed_total"} {
 		if after[key] != before[key]+1 {
 			t.Fatalf("%s = %d, want %d", key, after[key], before[key]+1)
 		}
@@ -68,7 +54,7 @@ func TestPlatformCountersLiveInTheBoundRegistry(t *testing.T) {
 	if snapshot["device_completed_total"] != 2 || snapshot["device_login_latency_ms_total"] != 10 || snapshot["device_login_latency_ms_max"] != 7 {
 		t.Fatalf("device metrics = %v", snapshot)
 	}
-	if err := registry.IncCounter(telemetry.MetricAccessDecisions, sharedmetrics.Labels{"decision": "allowed"}); err != nil {
+	if err := registry.IncCounter(sharedmetrics.AccessDecisions, sharedmetrics.Labels{"decision": "allowed"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(telemetry.TypedSamples(registry)); got != 1 {

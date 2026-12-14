@@ -98,10 +98,6 @@ type CloudflareAddressAdmission interface {
 	Block(context.Context, string) error
 }
 
-func newCloudflareAddressAdmission() *cloudflareAddressAdmission {
-	return &cloudflareAddressAdmission{concurrent: make(chan struct{}, 2), tokens: cloudflareAddressBurst, updated: time.Now()}
-}
-
 func (a *cloudflareAddressAdmission) Acquire(ctx context.Context) (func(), error) {
 	if reservation, ok := ctx.Value(addressReservationKey{}).(*addressReservation); ok && reservation.owner == a {
 		return reservation.acquire(ctx)

@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+
 	"github.com/google/uuid"
 
 	"encoding/json"
@@ -55,7 +56,6 @@ const (
 
 var (
 	ErrInvalidInput       = previewtunnelstore.ErrInvalidInput
-	ErrNotFound           = previewtunnelstore.ErrNotFound
 	ErrOwnerDenied        = errors.New("preview lease ownership denied")
 	ErrAttachmentNotReady = errors.New("preview carrier attachment is not ready")
 	ErrDomainProjection   = errors.New("preview domain projection exceeds its limit")
@@ -1311,10 +1311,6 @@ func actorType(actor previewtunnelapi.Actor) string {
 		return "edge"
 	}
 	return "user"
-}
-
-func validLocalTarget(raw string) bool {
-	return previewtunnelstore.ValidPreviewTargetV1("http", raw, "public")
 }
 
 func normalizeEndpointDomain(raw string) (string, error) {

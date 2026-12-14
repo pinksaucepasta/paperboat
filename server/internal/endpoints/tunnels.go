@@ -2,7 +2,6 @@ package endpoints
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -107,38 +106,6 @@ FROM changed c WHERE x.route_id=c.id AND x.desired='active'`, machineID, tunnelI
 		return err
 	}
 	return reconcile()
-}
-
-// SyncTunnelAgents runs SyncAgentTunnelsTx, one transaction each, for every machine whose tunnels
-// may need to move: agents advertising tunnel endpoints that created a live tunnel, and machines
-// that have tunnel endpoints. It is how tunnel and route changes reach the engine.
-func SyncTunnelAgents(ctx context.Context, store *db.DB, limit int) error {
-	rows, err := store.Pool().Query(ctx, `SELECT machine_id FROM (
-SELECT a.machine_id FROM runtime_carrier_attachments a WHERE a.expires_at>now() AND a.agent_capabilities @> ARRAY['tunnel_endpoints']::text[]
- AND EXISTS(SELECT 1 FROM tunnels t WHERE t.created_by_host_id=a.machine_id AND `+liveTunnel+`)
-UNION SELECT e.agent_machine_id FROM endpoints e WHERE e.kind='tunnel') m ORDER BY machine_id LIMIT $1`, limit)
-	if err != nil {
-		return err
-	}
-	machines := []string{}
-	for rows.Next() {
-		var machine string
-		if err := rows.Scan(&machine); err != nil {
-			rows.Close()
-			return err
-		}
-		machines = append(machines, machine)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	var failures error
-	for _, machine := range machines {
-		// One machine's failure must not hold back the others.
-		failures = errors.Join(failures, store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return SyncAgentTunnelsTx(ctx, tx, machine) }))
-	}
-	return failures
 }
 
 // tunnelAssignmentPrefix marks the edge assignment id of a tunnel route on the engine; the rest is

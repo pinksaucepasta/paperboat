@@ -59,8 +59,8 @@ func TestOperatorCapability(t *testing.T) {
 		{"support_read", "GET", "GET /v1/admin/accounts/{account_id}", auth.RoleSupport, now, 200},
 		{"billing_read", "GET", "GET /v1/admin/accounts/{account_id}", auth.RoleBilling, now, 200},
 		{"operations_no_accounts", "GET", "GET /v1/admin/accounts/{account_id}", auth.RoleOperations, now, 403},
-		{"user_denied", "GET", "GET /v1/admin/accounts/{account_id}", auth.RoleUser, now, 403},
-		{"worker_denied", "GET", "GET /v1/admin/accounts/{account_id}", auth.RoleSystem, now, 403},
+		{"user_denied", "GET", "GET /v1/admin/accounts/{account_id}", auth.Role("user"), now, 403},
+		{"worker_denied", "GET", "GET /v1/admin/accounts/{account_id}", auth.Role("system_worker"), now, 403},
 		{"support_no_mutation", "POST", "POST /v1/admin/control-operations/{operation_id}/recover", auth.RoleSupport, now, 403},
 		{"ops_recover", "POST", "POST /v1/admin/control-operations/{operation_id}/recover", auth.RoleOperations, now, 200},
 		{"support_no_redrive", "POST", "POST /v1/admin/transactional-mails/{mail_id}/redrive", auth.RoleSupport, now, 403},
@@ -74,7 +74,7 @@ func TestOperatorCapability(t *testing.T) {
 		{"admin_read_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleAdmin, now, 200},
 		{"support_no_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleSupport, now, 403},
 		{"billing_no_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleBilling, now, 403},
-		{"user_no_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleUser, now, 403},
+		{"user_no_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.Role("user"), now, 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := &operatorAuditFake{}
@@ -401,7 +401,7 @@ func TestOperatorDrainMoveAllowedForAdmin(t *testing.T) {
 	if w.Code == 403 || !called {
 		t.Fatalf("admin drain-move denied: status %d called %t", w.Code, called)
 	}
-	for _, role := range []auth.Role{auth.RoleOperations, auth.RoleSupport, auth.RoleBilling, auth.RoleUser} {
+	for _, role := range []auth.Role{auth.RoleOperations, auth.RoleSupport, auth.RoleBilling, auth.Role("user")} {
 		r := operatorTestRequest("POST", "POST /v1/admin/nodes/{node_id}/drain-move", role, time.Now())
 		r.SetPathValue("node_id", "node_test")
 		r.Header.Set("Operator-Target", "node_test")
@@ -478,7 +478,7 @@ func TestOperatorFilterTargetKeepsOnlyKnownNonEmptyFirstValues(t *testing.T) {
 }
 
 func TestMachinesCapabilityIsForSupportBillingAndOperationsStaff(t *testing.T) {
-	for role, want := range map[auth.Role]bool{auth.RoleAdmin: true, auth.RoleSupport: true, auth.RoleBilling: true, auth.RoleOperations: true, auth.RoleUser: false} {
+	for role, want := range map[auth.Role]bool{auth.RoleAdmin: true, auth.RoleSupport: true, auth.RoleBilling: true, auth.RoleOperations: true, auth.Role("user"): false} {
 		if got := operatorAllowed(role, "machines"); got != want {
 			t.Errorf("machines for %s = %v, want %v", role, got, want)
 		}

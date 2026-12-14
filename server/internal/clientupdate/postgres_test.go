@@ -3,12 +3,13 @@ package clientupdate
 import (
 	"context"
 	"errors"
-	"github.com/google/uuid"
 	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"

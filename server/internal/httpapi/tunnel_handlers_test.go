@@ -117,7 +117,7 @@ func tunnelHandlerRequest(method, path string, body []byte) *http.Request {
 	request := httptest.NewRequest(method, path, bytes.NewReader(body))
 	client := auth.ClientPrincipal{SessionID: "cli_1", Scopes: []string{"tunnels:read", "tunnels:write"}}
 	ctx := context.WithValue(request.Context(), authContextKey{}, principal{
-		User: auth.User{ID: "acct_1", Role: auth.RoleUser}, Client: &client,
+		User: auth.User{ID: "acct_1", Role: auth.Role("user")}, Client: &client,
 	})
 	ctx = serverdiagnostics.WithRequestID(ctx, "req_1")
 	ctx = serverdiagnostics.WithCorrelationID(ctx, "corr_1")

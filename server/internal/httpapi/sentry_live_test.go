@@ -155,7 +155,7 @@ func TestLiveSentryOperationalReadback(t *testing.T) {
 	if r := request("POST", "/v1/operator/mfa/enroll", "", true); r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &enrolment) != nil {
 		t.Fatalf("mfa enroll HTTP %d %s", r.Code, r.Body.String())
 	}
-	code, err := operatorauth.TOTPCode(enrolment.Data.Secret, time.Now())
+	code, err := totpCodeForTest(enrolment.Data.Secret, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

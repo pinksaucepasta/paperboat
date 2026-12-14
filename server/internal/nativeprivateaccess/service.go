@@ -3,16 +3,17 @@ package nativeprivateaccess
 import (
 	"context"
 	"errors"
+	"net"
+	"reflect"
+	"strconv"
+	"time"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
-	"net"
-	"reflect"
-	"strconv"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -130,20 +131,6 @@ func (s Service) Issue(ctx context.Context, request Request) (grant Grant, retur
 		return Grant{}, err
 	}
 	return Grant{Target: target, Credential: credential.Token, ExpiresAt: credential.ExpiresAt}, nil
-}
-
-func (s Service) Revalidate(ctx context.Context, request Request, expected Target) error {
-	current, err := s.Resolver.ResolveNativePrivate(ctx, request)
-	if err != nil {
-		if err == machineservices.ErrTeamPrivateAccessOff || pureNativeRejection(err, ErrDenied) {
-			return ErrDenied
-		}
-		return err
-	}
-	if current != expected || !matchesRequest(current, request) || !validTarget(current) {
-		return ErrDenied
-	}
-	return nil
 }
 
 // A credential or resource rejection is expected only when its complete,

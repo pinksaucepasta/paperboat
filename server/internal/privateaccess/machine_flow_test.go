@@ -18,7 +18,7 @@ import (
 func testClock() time.Time { return time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC) }
 
 func testRequest(now time.Time) Request {
-	return Request{AccountID: "acct_1", ResourceKind: ResourcePreview, ResourceID: "preview_1", RouteID: "route_1", Audience: AudiencePreviewHTTP,
+	return Request{AccountID: "acct_1", ResourceKind: ResourcePreview, ResourceID: "preview_1", RouteID: "route_1", Audience: "paperboat-preview-http",
 		MachineID: "machine_1", SessionID: "installation_3", InstallationGeneration: 3, ExpiresAt: now.Add(30 * time.Second), Nonce: "nonce_1", OperationID: "operation_1",
 		CarrierSessionID: "carrier_session_1", RouteGeneration: 4, SessionGeneration: 5, ProcessGeneration: 6, ConfigGeneration: 7, AssignmentGeneration: 8,
 		EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001", Protocol: ProtocolHTTP, Method: "GET", Host: "preview.example.test", Path: "/api/v1",

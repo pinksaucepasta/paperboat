@@ -272,12 +272,6 @@ const SweepEvery = 15 * time.Second
 // FullSweepEvery is how many sweeps pass between two full ones (every five minutes at SweepEvery).
 const FullSweepEvery = 20
 
-// ReconcileAll walks every workspace once with the full test, a page per transaction, and returns how many sets
-// changed.
-func ReconcileAll(ctx context.Context, database *db.DB, now time.Time) (int, error) {
-	return Sweep(ctx, database, now, true)
-}
-
 // Sweep reconciles the workspaces whose set would change: with full false only by the quick test (SweepEvery), with
 // full true by every test (the worker's every FullSweepEvery-th run, and ReconcileAll).
 func Sweep(ctx context.Context, database *db.DB, now time.Time, full bool) (int, error) {

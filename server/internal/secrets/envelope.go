@@ -171,12 +171,6 @@ func open(key, sealed []byte) ([]byte, error) {
 	return plaintext, nil
 }
 
-// NeedsReseal says whether a ciphertext is not yet sealed under the newest key of the ring, without opening it.
-func NeedsReseal(key string, ciphertext []byte) bool {
-	named, _, stamped := stampedKeyID(ciphertext)
-	return !stamped || named != KeyIDs(key)[0]
-}
-
 // Reseal opens a ciphertext with any key of the ring and seals it again under the newest key.
 func Reseal(key string, ciphertext []byte) ([]byte, error) {
 	keyBytes := []byte(key)

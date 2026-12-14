@@ -2,13 +2,14 @@ package telemetry
 
 import (
 	"context"
-	"github.com/pinksaucepasta/paperboat/shared/health"
-	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/health"
+	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 
 	"github.com/felixge/httpsnoop"
 )
@@ -28,10 +29,6 @@ type HTTPObserver struct {
 	Events   *sharedtelemetry.EventLog
 	Identity HTTPIdentity
 	Now      func() time.Time
-}
-
-func (o HTTPObserver) Wrap(routeFamily string, next http.Handler) http.Handler {
-	return o.WrapFunc(func(*http.Request) string { return routeFamily }, next)
 }
 
 // WrapFunc classifies requests into a finite route family at request time.

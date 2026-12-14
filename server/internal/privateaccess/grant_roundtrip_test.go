@@ -33,7 +33,7 @@ func TestMintGrantIssuerRoundTripsEveryAuthorizationFence(t *testing.T) {
 	}
 	request := Request{
 		AccountID: "account_1", ResourceKind: ResourcePreview, ResourceID: "preview_1", RouteID: "route_1",
-		Audience: AudiencePreviewHTTP, MachineID: "machine_1", SessionID: "installation_7", InstallationGeneration: 7,
+		Audience: "paperboat-preview-http", MachineID: "machine_1", SessionID: "installation_7", InstallationGeneration: 7,
 		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_private_access_1", OperationID: "operation_preview_1",
 		CarrierSessionID: "carrier_session_1", RouteGeneration: 2, SessionGeneration: 3, ProcessGeneration: 4,
 		ConfigGeneration: 5, AssignmentGeneration: 6, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001",

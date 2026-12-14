@@ -311,13 +311,6 @@ type PreviewCertificateDomainCommitter interface {
 	CommitPreviewDomainCertificateReady(context.Context, string, string, string, uint64, uint64, StoredCertificate, time.Time) error
 }
 
-// PreviewCertificateReadiness is the exact edge-admission fence used by the
-// preview alias projector. Implementations check the current lease/domain
-// generations and the authenticated edge distribution tuple together.
-type PreviewCertificateReadiness interface {
-	PreviewCertificateReady(context.Context, string, string, string, string, uint64, uint64, uint64, DistributionTarget, time.Time) (bool, error)
-}
-
 // PreviewIssuanceAuthority refreshes heartbeat revisions without accepting a
 // different preview owner or verified domain binding after a CA operation.
 type PreviewIssuanceAuthority interface {
@@ -1306,40 +1299,6 @@ func (c *Coordinator) Revoke(ctx context.Context, domainID, reason string) (Cert
 	return c.revokeCurrent(ctx, current, reason)
 }
 
-func (c *Coordinator) revokeCurrent(ctx context.Context, current StoredCertificate, reason string) (CertificateView, error) {
-	now := c.config.Now().UTC()
-	revoked, err := c.config.Store.Revoke(ctx, current.ID, reason, now)
-	if err != nil {
-		return CertificateView{}, err
-	}
-	var revokeErr error
-	if revoker, ok := c.config.Distributor.(CertificateRevoker); ok {
-		if err := revoker.RevokeCertificate(ctx, revoked); err != nil {
-			revokeErr = errors.Join(revokeErr, fmt.Errorf("%w: revoke edge distribution: %w", ErrDistributionUnavailable, err))
-		}
-	} else {
-		revokeErr = errors.Join(revokeErr, fmt.Errorf("%w: edge transport does not support terminal revocation", ErrDistributionUnavailable))
-	}
-	if err := c.revokeCertificateMaterial(ctx, revoked); err != nil {
-		revokeErr = errors.Join(revokeErr, err)
-	}
-	if ledger, ok := c.config.Store.(CertificateRevocationStore); ok {
-		confirmed := revokeErr == nil
-		markErr := ledger.MarkCertificateRevocationResult(ctx, revoked.ID, confirmed, boundedRevocationFailure(revokeErr), now)
-		if markErr != nil {
-			revokeErr = errors.Join(revokeErr, markErr)
-		}
-	} else if revokeErr == nil {
-		// Production SQL storage always implements the ledger. Refuse to claim
-		// terminal authority revocation when a custom store cannot retry it.
-		revokeErr = fmt.Errorf("%w: durable revocation ledger is unavailable", ErrCertificateRevocationUnavailable)
-	}
-	if revokeErr != nil {
-		return revoked.View(), revokeErr
-	}
-	return revoked.View(), nil
-}
-
 func (c *Coordinator) revokeCertificateMaterial(ctx context.Context, certificate StoredCertificate) error {
 	caRevoker, ok := c.config.Issuer.(CertificateAuthorityRevoker)
 	if !ok {
@@ -1484,14 +1443,6 @@ type MemoryStore struct {
 	previewLeafCurrent map[string]StoredCertificate
 	all                map[string]StoredCertificate
 	previewAuthorities map[string]Domain
-}
-
-func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{
-		current: make(map[string]StoredCertificate), leafCurrent: make(map[string]StoredCertificate),
-		previewCurrent: make(map[string]StoredCertificate), previewLeafCurrent: make(map[string]StoredCertificate),
-		all: make(map[string]StoredCertificate), previewAuthorities: make(map[string]Domain),
-	}
 }
 
 func (s *MemoryStore) RefreshPreviewIssuanceTarget(_ context.Context, captured Domain, now time.Time) (Domain, error) {
@@ -1796,18 +1747,6 @@ func (s *MemoryStore) Revoke(_ context.Context, id, reason string, now time.Time
 	return value, nil
 }
 
-func domainHostnameKey(domainID, hostname string) string {
-	return domainID + "\x00" + strings.ToLower(strings.TrimSuffix(strings.TrimSpace(hostname), "."))
-}
-
-func previewTargetKey(accountID, domainID, previewID string) string {
-	return strings.Join([]string{accountID, domainID, previewID}, "\x00")
-}
-
-func previewTargetHostnameKey(accountID, domainID, previewID, hostname string) string {
-	return previewTargetKey(accountID, domainID, previewID) + "\x00" + strings.ToLower(strings.TrimSuffix(strings.TrimSpace(hostname), "."))
-}
-
 type MemoryLock struct {
 	mu     sync.Mutex
 	leases map[string]memoryLease
@@ -1818,8 +1757,6 @@ type memoryLease struct {
 	until      time.Time
 	generation uint64
 }
-
-func NewMemoryLock() *MemoryLock { return &MemoryLock{leases: make(map[string]memoryLease)} }
 
 func (l *MemoryLock) Acquire(_ context.Context, domainID, owner string, generation uint64, now, until time.Time) (bool, error) {
 	l.mu.Lock()
@@ -1867,9 +1804,6 @@ type MemoryDistributor struct {
 	FailAt  string
 }
 
-func NewMemoryDistributor() *MemoryDistributor {
-	return &MemoryDistributor{Targets: make(map[string]bool), Active: make(map[string]bool)}
-}
 func (d *MemoryDistributor) Stage(_ context.Context, request DistributionRequest) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -1947,25 +1881,10 @@ func (d *MemoryDistributor) MissingCertificateTargets(_ context.Context, certifi
 	return missing, nil
 }
 
-type MemoryCAA struct {
-	Result CAAResult
-	Err    error
-}
-
 func (c MemoryCAA) Check(context.Context, string, string) (CAAResult, error) { return c.Result, c.Err }
-
-type MemoryDelegator struct {
-	Challenge DNSChallenge
-	Err       error
-}
 
 func (d MemoryDelegator) Prepare(context.Context, Domain) (DNSChallenge, error) {
 	return d.Challenge, d.Err
-}
-
-type MemoryAlerts struct {
-	mu     sync.Mutex
-	Alerts []ExpiryAlert
 }
 
 func (a *MemoryAlerts) Alert(_ context.Context, alert ExpiryAlert) error {
@@ -1975,14 +1894,75 @@ func (a *MemoryAlerts) Alert(_ context.Context, alert ExpiryAlert) error {
 	return nil
 }
 
-type MemoryOperations struct {
-	mu        sync.Mutex
-	Completed []string
-}
-
 func (o *MemoryOperations) CompleteDomainCreate(_ context.Context, accountID, domainID string, generation uint64) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.Completed = append(o.Completed, fmt.Sprintf("%s:%s:%d", accountID, domainID, generation))
 	return nil
+}
+
+func (c *Coordinator) revokeCurrent(ctx context.Context, current StoredCertificate, reason string) (CertificateView, error) {
+	now := c.config.Now().UTC()
+	revoked, err := c.config.Store.Revoke(ctx, current.ID, reason, now)
+	if err != nil {
+		return CertificateView{}, err
+	}
+	var revokeErr error
+	if revoker, ok := c.config.Distributor.(CertificateRevoker); ok {
+		if err := revoker.RevokeCertificate(ctx, revoked); err != nil {
+			revokeErr = errors.Join(revokeErr, fmt.Errorf("%w: revoke edge distribution: %w", ErrDistributionUnavailable, err))
+		}
+	} else {
+		revokeErr = errors.Join(revokeErr, fmt.Errorf("%w: edge transport does not support terminal revocation", ErrDistributionUnavailable))
+	}
+	if err := c.revokeCertificateMaterial(ctx, revoked); err != nil {
+		revokeErr = errors.Join(revokeErr, err)
+	}
+	if ledger, ok := c.config.Store.(CertificateRevocationStore); ok {
+		confirmed := revokeErr == nil
+		markErr := ledger.MarkCertificateRevocationResult(ctx, revoked.ID, confirmed, boundedRevocationFailure(revokeErr), now)
+		if markErr != nil {
+			revokeErr = errors.Join(revokeErr, markErr)
+		}
+	} else if revokeErr == nil {
+		// Production SQL storage always implements the ledger. Refuse to claim
+		// terminal authority revocation when a custom store cannot retry it.
+		revokeErr = fmt.Errorf("%w: durable revocation ledger is unavailable", ErrCertificateRevocationUnavailable)
+	}
+	if revokeErr != nil {
+		return revoked.View(), revokeErr
+	}
+	return revoked.View(), nil
+}
+
+func domainHostnameKey(domainID, hostname string) string {
+	return domainID + "\x00" + strings.ToLower(strings.TrimSuffix(strings.TrimSpace(hostname), "."))
+}
+
+func previewTargetKey(accountID, domainID, previewID string) string {
+	return strings.Join([]string{accountID, domainID, previewID}, "\x00")
+}
+
+func previewTargetHostnameKey(accountID, domainID, previewID, hostname string) string {
+	return previewTargetKey(accountID, domainID, previewID) + "\x00" + strings.ToLower(strings.TrimSuffix(strings.TrimSpace(hostname), "."))
+}
+
+type MemoryCAA struct {
+	Result CAAResult
+	Err    error
+}
+
+type MemoryDelegator struct {
+	Challenge DNSChallenge
+	Err       error
+}
+
+type MemoryAlerts struct {
+	mu     sync.Mutex
+	Alerts []ExpiryAlert
+}
+
+type MemoryOperations struct {
+	mu        sync.Mutex
+	Completed []string
 }

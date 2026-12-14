@@ -314,21 +314,6 @@ func TestStatusExplainsSelfhostDomainPrerequisite(t *testing.T) {
 	}
 }
 
-func TestTunnelAdmissionGateUsesDurableExpiryAndDesiredState(t *testing.T) {
-	if !TunnelAdmissionAllowed(dbsqlc.Tunnel{DesiredState: DesiredActive, ExpiresAt: sql.NullTime{Time: testNow.Add(time.Minute), Valid: true}}, testNow) {
-		t.Fatal("active unexpired tunnel was rejected")
-	}
-	for _, tunnel := range []dbsqlc.Tunnel{
-		{DesiredState: DesiredPaused},
-		{DesiredState: DesiredDeleted},
-		{DesiredState: DesiredActive, ExpiresAt: sql.NullTime{Time: testNow, Valid: true}},
-	} {
-		if TunnelAdmissionAllowed(tunnel, testNow) {
-			t.Fatalf("admitted tunnel outside durable gate: %+v", tunnel)
-		}
-	}
-}
-
 func TestOperationViewMapsUncertainToCanonicalFailure(t *testing.T) {
 	operation := testOperation("op_1", "tun_1", "connecting", "uncertain", "uncertain")
 	view := previewtunnelapi.OperationView(operation, "req_1")

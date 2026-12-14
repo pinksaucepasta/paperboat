@@ -10,12 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"net"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
@@ -153,16 +154,6 @@ type ReadyAliasRecord struct {
 	Domain                dbsqlc.PreviewDomain
 	CertificateReference  string
 	CertificateGeneration int64
-}
-
-type CertificateObservation struct {
-	State              string
-	Reference          *string
-	ExpiresAt          *time.Time
-	FailureCode        *string
-	CAAState           string
-	ExpectedGeneration int64
-	Now                time.Time
 }
 
 type LeaseContext struct {

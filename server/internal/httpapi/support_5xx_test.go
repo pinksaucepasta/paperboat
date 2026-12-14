@@ -44,7 +44,7 @@ func TestEvery5xxIsReportedExactlyOnce(t *testing.T) {
 		logger := slog.New(slog.NewTextHandler(&logs, nil))
 		previous := slog.Default()
 		slog.SetDefault(logger)
-		handler := supportMiddleware(nil, logger, accessLog(logger, nil, recoverer(logger, test.handler)))
+		handler := supportMiddleware(nil, logger, accessLogWithHealth(logger, nil, nil, recoverer(logger, test.handler)))
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/test", nil))
 		slog.SetDefault(previous)

@@ -1197,12 +1197,6 @@ func ValidInboxFileID(raw string) bool {
 	return true
 }
 
-// validPreviewTargetAddress is retained as the HTTP-family test helper used
-// by this package's focused validation tests.
-func validPreviewTargetAddress(raw string) bool {
-	return ValidPreviewTargetV1("http", raw, "public")
-}
-
 func validPreviewHostPort(raw string, allowPrivate bool) bool {
 	if len(raw) == 0 || len(raw) > 512 || strings.ContainsAny(raw, "\r\n") {
 		return false

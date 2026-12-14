@@ -168,15 +168,6 @@ func NewPlatformCertificateWorker(config PlatformCertificateWorkerConfig) (*Plat
 	return &PlatformCertificateWorker{store: store, targets: definitions, coordinator: coordinator, edgeTargets: config.EdgeTargets, renewals: config.Renewals, issuerName: issuerName, now: now}, nil
 }
 
-func (w *PlatformCertificateWorker) LastError() error {
-	if w == nil {
-		return ErrInvalidInput
-	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.lastErr
-}
-
 // SetTelemetryObserver installs the same process-owned lifecycle adapter used
 // by user and preview certificate workers. Platform target IDs are emitted as
 // DomainID so existing certificate health and diagnostics retain one schema.
@@ -434,10 +425,6 @@ func (w *PlatformCertificateWorker) Revoke(ctx context.Context, targetID, reason
 	return w.store.MarkPlatformTargetRevoked(ctx, targetID, reason, now)
 }
 
-func validPlatformTargetID(id string) bool {
-	return id == tunnelcert.PlatformPublicTargetID || id == tunnelcert.PlatformRuntimeTargetID
-}
-
 func (w *PlatformCertificateWorker) Worker(interval time.Duration, limit int) workers.Worker {
 	return func(ctx context.Context) error {
 		if w == nil || w.store == nil || w.coordinator == nil || w.edgeTargets == nil || interval <= 0 || limit < 1 || limit > 500 {
@@ -489,3 +476,7 @@ func (w *PlatformCertificateWorker) Worker(interval time.Duration, limit int) wo
 }
 
 var _ func(*PlatformCertificateWorker, time.Duration, int) workers.Worker = (*PlatformCertificateWorker).Worker
+
+func validPlatformTargetID(id string) bool {
+	return id == tunnelcert.PlatformPublicTargetID || id == tunnelcert.PlatformRuntimeTargetID
+}

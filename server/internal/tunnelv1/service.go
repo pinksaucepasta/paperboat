@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
@@ -652,17 +653,6 @@ func projectHealth(tunnel dbsqlc.Tunnel, correlationID string, now time.Time) He
 		OverallCode: overallCode, Dimensions: dimensions, Summary: summary, Since: since,
 		Retrying: retrying, RepairAction: repairAction, CorrelationID: correlationID,
 	}
-}
-
-// TunnelAdmissionAllowed is the durable data-plane gate. A reconciler or edge
-// must evaluate expires_at and desired_state at request time; summary_code is
-// only an indexed health projection and is not sufficient to authorize new
-// traffic during a delayed expiry sweep.
-func TunnelAdmissionAllowed(tunnel dbsqlc.Tunnel, now time.Time) bool {
-	if tunnel.DesiredState != DesiredActive {
-		return false
-	}
-	return !tunnel.ExpiresAt.Valid || tunnel.ExpiresAt.Time.After(now.UTC())
 }
 
 func validateMutationInput(input MutationInput, requireGeneration bool) error {

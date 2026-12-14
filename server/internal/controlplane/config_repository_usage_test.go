@@ -77,7 +77,7 @@ func TestConfigRepositoryUsageSourceAndGitTeamDefault(t *testing.T) {
 
 	source := func() string {
 		t.Helper()
-		full, err := statuses.Account(ctx, member)
+		full, err := statuses.account(ctx, member, nil)
 		if err != nil || len(full.Environments) != 1 {
 			t.Fatalf("status=%+v err=%v", full, err)
 		}
@@ -102,7 +102,7 @@ func TestConfigRepositoryUsageSourceAndGitTeamDefault(t *testing.T) {
 		ctx  context.Context
 		rows int
 	}{{teamContext, 0}, {workspace.WithContext(ctx, workspace.Scope{ID: "personal"}), 1}} {
-		full, err := statuses.Account(scope.ctx, member)
+		full, err := statuses.account(scope.ctx, member, nil)
 		if err != nil || len(full.Environments) != scope.rows {
 			t.Fatalf("unadopted full status=%+v err=%v want %d rows", full.Environments, err, scope.rows)
 		}

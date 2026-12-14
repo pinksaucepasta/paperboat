@@ -11,11 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"net/http"
+	"net/http/httptest"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogcapture"
-	"net/http"
-	"net/http/httptest"
 )
 
 func TestWorkOSSignupEmailPolicyPostgres(t *testing.T) {

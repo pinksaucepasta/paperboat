@@ -2,15 +2,16 @@ package telemetry
 
 import (
 	"encoding/json"
-	"github.com/pinksaucepasta/paperboat/shared/health"
-	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
-	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 	"math"
 	"slices"
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/health"
+	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
+	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 )
 
 // DiagnosticsSchemaV1 is the private, local operator snapshot. It is kept
@@ -187,10 +188,6 @@ func (s DiagnosticsSnapshot) JSON() ([]byte, error) {
 	}
 	return body, nil
 }
-
-// SupportSnapshot is a descriptive alias for callers that expose this
-// document as a support-bundle preview.
-type SupportSnapshot = DiagnosticsSnapshot
 
 // DiagnosticsSnapshot is intentionally limited to the typed sinks. Metric
 // labels and event fields are already allowlisted/redacted at construction.

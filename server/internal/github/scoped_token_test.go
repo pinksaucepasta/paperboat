@@ -236,7 +236,7 @@ func TestIssueUserRepositoryAccessNeverReturnsUserToken(t *testing.T) {
 	client := &FakeClient{Repos: map[string]Repo{"config": {ID: "4242", Owner: "octo", Name: "config", DefaultBranch: "main", CloneURL: "https://github.com/octo/config.git", Private: true}}}
 	service := NewService(store, audit.NewWriter(store), client, cfg)
 	scoper := &fixedScoper{token: "ghu_scoped"}
-	service.SetRepositoryTokenScoper(scoper)
+	service.scoper = scoper
 	for _, permission := range []string{"read", "write"} {
 		access, err := service.IssueUserRepositoryAccess(ctx, userID, "4242", permission)
 		if err != nil || access.Token != "ghu_scoped" || access.ExpiresAt.After(time.Now().Add(16*time.Minute)) {
@@ -247,17 +247,17 @@ func TestIssueUserRepositoryAccessNeverReturnsUserToken(t *testing.T) {
 		t.Fatalf("scope calls = %v", scoper.calls)
 	}
 	// Narrowing fails: refused, no fallback to the full token.
-	service.SetRepositoryTokenScoper(&fixedScoper{err: ErrRepositoryAccessUnavailable})
+	service.scoper = &fixedScoper{err: ErrRepositoryAccessUnavailable}
 	if access, err := service.IssueUserRepositoryAccess(ctx, userID, "4242", "read"); err == nil || access.Token != "" {
 		t.Fatalf("failed narrowing: access=%q err=%v", access.Token, err)
 	}
 	// A scoper echoing the user token is refused.
-	service.SetRepositoryTokenScoper(&fixedScoper{token: "ghu_user_token"})
+	service.scoper = &fixedScoper{token: "ghu_user_token"}
 	if access, err := service.IssueUserRepositoryAccess(ctx, userID, "4242", "read"); !errors.Is(err, ErrRepositoryAccessUnavailable) || access.Token != "" {
 		t.Fatalf("echoed user token: access=%q err=%v", access.Token, err)
 	}
 	// The repository is no longer visible to the owner: refused before narrowing.
-	service.SetRepositoryTokenScoper(scoper)
+	service.scoper = scoper
 	if _, err := service.IssueUserRepositoryAccess(ctx, userID, "999", "read"); !errors.Is(err, ErrRepoNotFound) || len(scoper.calls) != 2 {
 		t.Fatalf("hidden repo err = %v calls=%v", err, scoper.calls)
 	}
@@ -265,7 +265,7 @@ func TestIssueUserRepositoryAccessNeverReturnsUserToken(t *testing.T) {
 	if _, err := service.IssueUserRepositoryAccess(ctx, userID, "999", "read"); !errors.Is(err, ErrRepositoryUnreachable) {
 		t.Fatalf("hidden repo err = %v, want ErrRepositoryUnreachable", err)
 	}
-	service.SetRepositoryTokenScoper(&fixedScoper{err: fmt.Errorf("%w: github status 403: rate limited", ErrRepoNotFound)})
+	service.scoper = &fixedScoper{err: fmt.Errorf("%w: github status 403: rate limited", ErrRepoNotFound)}
 	if _, err := service.IssueUserRepositoryAccess(ctx, userID, "4242", "read"); err == nil || errors.Is(err, ErrRepositoryUnreachable) {
 		t.Fatalf("narrowing failure err = %v, want a retryable error", err)
 	}

@@ -397,16 +397,6 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, token, csrf, code
 
 func (s *Service) audit() *audit.Writer { return audit.NewWriter(s.Store) }
 
-// TOTPCode is the code an authenticator shows for a base32 secret at a moment. The server never needs it (it only
-// checks codes); tests and operator tooling use it to act as the authenticator.
-func TOTPCode(secretBase32 string, at time.Time) (string, error) {
-	secret, err := base32NoPad.DecodeString(strings.ToUpper(strings.TrimSpace(secretBase32)))
-	if err != nil {
-		return "", err
-	}
-	return totpAt(secret, at.Unix()/totpPeriod), nil
-}
-
 // CheckTOTP spends one authenticator code of the operator, at this moment: the same ±1 step tolerance and replay
 // refusal as sign-in, and a wrong code counts against the same lockout. Recovery codes are not accepted: a guarded
 // action needs the authenticator itself. It returns ErrMFAInvalid for a wrong, expired or already used code.
@@ -435,4 +425,14 @@ func (s *Service) CheckTOTP(ctx context.Context, operatorID, code string) error 
 		return ErrMFAInvalid
 	}
 	return err
+}
+
+// TOTPCode is the code an authenticator shows for a base32 secret at a moment. The server never needs it (it only
+// checks codes); tests and operator tooling use it to act as the authenticator.
+func TOTPCode(secretBase32 string, at time.Time) (string, error) {
+	secret, err := base32NoPad.DecodeString(strings.ToUpper(strings.TrimSpace(secretBase32)))
+	if err != nil {
+		return "", err
+	}
+	return totpAt(secret, at.Unix()/totpPeriod), nil
 }

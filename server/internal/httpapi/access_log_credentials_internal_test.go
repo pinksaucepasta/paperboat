@@ -20,7 +20,7 @@ func TestAccessLogBodyCredentialHashedNotLogged(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
 	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"environment_id":"env_1","jti":"enrollJtiSecretW8q"}`))
 	credential := "eyJhbGciOiJFZERTQSJ9." + payload + ".enrollSigSecretZ4m7Hn"
-	handler := accessLog(logger, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := accessLogWithHealth(logger, nil, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		noteBodyCredential(r.Context(), credential)
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
@@ -43,7 +43,7 @@ func TestAccessLogBodyCredentialHashedNotLogged(t *testing.T) {
 func TestAccessLogBodyCredentialNotedAfterTimeout(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	noted := make(chan struct{})
-	handler := accessLog(logger, nil, timeout(10*time.Millisecond, logger, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	handler := accessLogWithHealth(logger, nil, nil, timeout(10*time.Millisecond, logger, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		defer close(noted)
 		<-r.Context().Done()
 		noteBodyCredential(r.Context(), "late.body.credential")
@@ -69,7 +69,7 @@ func TestAccessLogNamesTerminalSession(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/terminal-sessions/{session_id}/browser-ticket", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /v1/tunnels/{tunnel_id}", func(http.ResponseWriter, *http.Request) {})
-	handler := accessLog(logger, mux, matchedRoute(mux))
+	handler := accessLogWithHealth(logger, mux, nil, matchedRoute(mux))
 	for _, target := range []string{"POST /v1/terminal-sessions/terminal_abc/browser-ticket", "GET /v1/tunnels/tun_1"} {
 		method, path, _ := strings.Cut(target, " ")
 		state := &requestState{}

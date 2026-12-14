@@ -9,11 +9,11 @@ import (
 )
 
 func TestViewerPolicyEmailAndDomainMatchingIsExact(t *testing.T) {
-	allowed, ok := viewerallow.Email("Person+preview@Company.COM")
+	allowed, ok := viewerallow.Viewer.Email("Person+preview@Company.COM")
 	if !ok || allowed != "person+preview@company.com" {
-		t.Fatalf("viewerallow.Email returned %q, %v", allowed, ok)
+		t.Fatalf("viewerallow.Viewer.Email returned %q, %v", allowed, ok)
 	}
-	unicodeDomain, ok := viewerallow.Email("person@bücher.example")
+	unicodeDomain, ok := viewerallow.Viewer.Email("person@bücher.example")
 	if !ok || unicodeDomain != "person@xn--bcher-kva.example" {
 		t.Fatalf("IDNA email returned %q, %v", unicodeDomain, ok)
 	}
@@ -57,8 +57,8 @@ func TestViewerPolicyValidationRejectsWildcardsAndAmbiguity(t *testing.T) {
 		"Display Name <person@company.com>", "person@company..com", "person@company.com.",
 		"person@xn--.com", "person@company.com/path", " person@company.com",
 	} {
-		if _, ok := viewerallow.Email(raw); ok {
-			t.Errorf("viewerallow.Email accepted %q", raw)
+		if _, ok := viewerallow.Viewer.Email(raw); ok {
+			t.Errorf("viewerallow.Viewer.Email accepted %q", raw)
 		}
 	}
 	for _, raw := range []string{"*.company.com", "company.com.*", "company..com", "company.com.", "127.0.0.1", "company.com/path", "XN--.com"} {
@@ -166,7 +166,7 @@ func TestRouteHostResolutionUsesExactAndOneLabelWildcardRules(t *testing.T) {
 }
 
 func splitCanonicalEmail(raw string) (string, string, bool) {
-	canonical, ok := viewerallow.Email(raw)
+	canonical, ok := viewerallow.Viewer.Email(raw)
 	if !ok {
 		return "", "", false
 	}

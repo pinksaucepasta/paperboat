@@ -66,9 +66,6 @@ func TestReadCurrentQualifiedSubset(t *testing.T) {
 	if current.Version != testVersion || current.Assets["pb-linux-arm64"].Version != "2026.08.24.0" || current.Assets["pb-linux-amd64"].Version != testVersion {
 		t.Fatal("per-platform publication versions were not preserved")
 	}
-	if err := Ready(directory); err != nil {
-		t.Fatalf("qualified subset not ready: %v", err)
-	}
 }
 
 func TestReadCurrentQualifiedSubsetRejectsTampering(t *testing.T) {

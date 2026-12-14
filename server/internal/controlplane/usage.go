@@ -49,13 +49,6 @@ type BandwidthDebiter interface {
 	DebitEnvironmentBandwidthTx(context.Context, *db.Tx, string, int64, time.Time) (granted int64, exhausted bool, err error)
 }
 
-// ReconcileUsage persists an edge report and advances its absolute counter in one
-// short READ COMMITTED transaction. It returns the original result for an exact operation
-// retry, and never decreases a counter for a lower or delayed observation.
-func ReconcileUsage(ctx context.Context, store *db.DB, report UsageReport, now time.Time) (UsageReceipt, error) {
-	return reconcileUsage(ctx, store, report, now, nil, nil)
-}
-
 func ReconcileUsageWithBandwidth(ctx context.Context, store *db.DB, report UsageReport, now time.Time, debiter BandwidthDebiter) (UsageReceipt, error) {
 	return reconcileUsage(ctx, store, report, now, debiter, nil)
 }

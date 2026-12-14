@@ -1,6 +1,7 @@
 package runtimeattachment
 
 import (
+	"context"
 	"encoding/hex"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
 )
@@ -39,7 +41,9 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	if _, err := f.service.Attach(f.ctx, f.proof, request); err != nil {
 		t.Fatal(err)
 	}
-	if err := endpoints.SyncTunnelAgents(f.ctx, f.database, 100); err != nil {
+	if err := f.database.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+		return endpoints.SyncAgentTunnelsTx(ctx, tx, f.machine)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	control := controlplane.NewEdgeService(f.database, "")
@@ -78,7 +82,7 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	q := privateaccess.Request{AccountID: f.account, ResourceKind: privateaccess.ResourceTunnel, ResourceID: tunnel, RouteID: route, Audience: privateaccess.AudienceTunnelHTTP,
+	q := privateaccess.Request{AccountID: f.account, ResourceKind: privateaccess.ResourceTunnel, ResourceID: tunnel, RouteID: route, Audience: "paperboat-tunnel-http",
 		MachineID: f.machine, SessionID: "installation_1", InstallationGeneration: 1, ExpiresAt: now.Add(30 * time.Second), Nonce: "nonce_1",
 		ConnectorID: r.ConnectorID, CarrierSessionID: r.CarrierSessionID, RouteGeneration: r.RouteGeneration, SessionGeneration: r.SessionGeneration,
 		ProcessGeneration: r.ProcessGeneration, ConfigGeneration: r.ConfigGeneration, AssignmentGeneration: r.AssignmentGeneration,

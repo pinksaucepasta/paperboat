@@ -5,8 +5,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/pinksaucepasta/paperboat/shared/inspector"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/inspector"
 )
 
 // AccessRequest resolves an already issued grant to its current owner daemon.
@@ -23,7 +24,7 @@ type AccessRequest struct {
 	EdgeNodeID         string `json:"edge_node_id,omitempty"`
 	EdgeProcessEpoch   string `json:"process_epoch,omitempty"`
 }
-type CarrierRoute = inspector.Carrier
+
 type AccessResult = inspector.Access
 
 func (s *Service) ResolveAccess(ctx context.Context, in AccessRequest) (AccessResult, error) {

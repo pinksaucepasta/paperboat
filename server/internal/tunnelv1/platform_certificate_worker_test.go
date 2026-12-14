@@ -44,13 +44,13 @@ func TestPlatformCertificateWorkerLastErrorClearsOnlyOnCompletePass(t *testing.T
 	worker := &PlatformCertificateWorker{}
 	transient := errors.New("temporary issuer failure")
 	worker.setLastError(transient)
-	if !errors.Is(worker.LastError(), transient) {
-		t.Fatalf("last error = %v, want transient failure", worker.LastError())
+	if !errors.Is(worker.lastErr, transient) {
+		t.Fatalf("last error = %v, want transient failure", worker.lastErr)
 	}
 	// Reconcile invokes this only after every target has completed successfully;
 	// a retryable target leaves the value untouched for health explainability.
 	worker.setLastError(nil)
-	if err := worker.LastError(); err != nil {
+	if err := worker.lastErr; err != nil {
 		t.Fatalf("cleared last error = %v", err)
 	}
 }
@@ -103,10 +103,12 @@ func TestPlatformCertificateRevokePreservesMarkerFailureWithCoordinatorCause(t *
 		t.Fatal(err)
 	}
 	coordinator, err := tunnelcert.NewCoordinator(tunnelcert.Config{
-		Store: tunnelcert.NewMemoryStore(), Locks: tunnelcert.NewMemoryLock(),
+		// The zero MemoryStore is empty: Revoke fails at Current (not ready)
+		// before any store/lock/distributor write, which is this test's path.
+		Store: &tunnelcert.MemoryStore{}, Locks: newTestMemoryIssuanceLock(),
 		Keys:   tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/current": make([]byte, 32)}},
 		Issuer: unusedPlatformWorkerIssuer{}, CAA: tunnelcert.MemoryCAA{Result: tunnelcert.CAAResult{State: "ready"}},
-		Distributor: tunnelcert.NewMemoryDistributor(), MasterKeyReference: "master/current", OwnerID: "server_test",
+		Distributor: &tunnelcert.MemoryDistributor{Targets: make(map[string]bool), Active: make(map[string]bool)}, MasterKeyReference: "master/current", OwnerID: "server_test",
 	})
 	if err != nil {
 		database.Close()

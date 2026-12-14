@@ -73,7 +73,7 @@ func TestWorkspaceRecoveryHTTPAuthorityAndOutcome(t *testing.T) {
 		called     bool
 	}{
 		{"anonymous", "", `{"outcome":"not_applied"}`, "recovery-key", false, nil, 401, false},
-		{"member", auth.RoleUser, `{"outcome":"not_applied"}`, "recovery-key", false, nil, 403, false},
+		{"member", auth.Role("user"), `{"outcome":"not_applied"}`, "recovery-key", false, nil, 403, false},
 		{"support", auth.RoleSupport, `{"outcome":"not_applied"}`, "recovery-key", false, nil, 403, false},
 		{"missing csrf", auth.RoleAdmin, `{"outcome":"not_applied"}`, "recovery-key", true, nil, 403, false},
 		{"missing key", auth.RoleAdmin, `{"outcome":"not_applied"}`, "", false, nil, 400, false},

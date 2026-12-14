@@ -8,13 +8,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/base64url"
-	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
 
 	"github.com/fxamacker/cbor/v2"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
@@ -311,14 +312,6 @@ func ParseAuthority(raw []byte, environmentRoots peeridentity.AccountRoot, endpo
 		reset = append(reset, ref)
 	}
 	return Authority{ID: DocumentID(raw), Raw: slices.Clone(raw), AccountID: account, SignerKeyID: signer, Generation: generation, PreviousID: previous, OperationID: operationID(operation), Bindings: bindings, ResetScopes: reset}, nil
-}
-
-func ParseBinding(raw []byte, environmentRoots peeridentity.AccountRoot, endpointRoots ...peeridentity.AccountRoot) (Binding, error) {
-	endpoints, err := endpointVerificationRoots(environmentRoots, endpointRoots)
-	if err != nil {
-		return Binding{}, err
-	}
-	return parseBinding(raw, environmentRoots, endpoints)
 }
 
 func parseBinding(raw []byte, environmentRoots, endpointRoots peeridentity.AccountRoot) (Binding, error) {
