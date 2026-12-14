@@ -26,3 +26,13 @@ func TestFailureCauseIsKeptForEveryCommand(t *testing.T) {
 		t.Fatalf("an operational message that is its own cause got a cause line %q", cause)
 	}
 }
+
+// "Local diagnostics could not be saved" named neither the directory nor why (every Windows service child printed it
+// on 2026-12-14, and nobody could tell which folder was refused).
+func TestDiagnosticStorageWarningNamesTheDirectoryAndCause(t *testing.T) {
+	directory := `C:\ProgramData\Paperboat\user\runtime\daemon\diagnostics`
+	warning := diagnosticStorageWarning(directory, errors.New("invalid diagnostic storage: apply diagnostic ACL: Access is denied."), "support_0")
+	if !strings.Contains(warning, directory) || !strings.Contains(warning, "Access is denied.") || !strings.Contains(warning, "support_0") {
+		t.Fatalf("warning %q does not name the directory, the cause and the reference", warning)
+	}
+}
