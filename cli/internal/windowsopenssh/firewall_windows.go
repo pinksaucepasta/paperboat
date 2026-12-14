@@ -37,9 +37,8 @@ func snapshotFirewallOnce(ctx context.Context, config Config) (FirewallSnapshot,
 		"$named=@(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Inbound -ErrorAction Stop|Where-Object {(($_.Name+' '+$_.DisplayName+' '+$_.Service)-match '(?i)openssh|sshd')})",
 		"$byProgram=@(Get-NetFirewallApplicationFilter -PolicyStore ActiveStore -ErrorAction Stop|Where-Object {$_.Program -match '(?i)sshd\\.exe$'}|Get-NetFirewallRule -ErrorAction SilentlyContinue|Where-Object {$_.Direction -eq 'Inbound'})",
 		"$seen=@{};$rules=@(@($named)+@($byProgram)|ForEach-Object {if(-not $seen.ContainsKey($_.Name)){$seen[$_.Name]=$true;Convert-PaperboatFirewallRule $_}})",
-		"$system=($null -ne (Get-Service -Name sshd -ErrorAction SilentlyContinue))",
 		"$profiles=@(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop|ForEach-Object {[pscustomobject]@{name=([string]$_.Name);enabled=([bool]($_.Enabled -eq 'True'));default_inbound_action=([string]$_.DefaultInboundAction)}})",
-		"[pscustomobject]@{captured_at=[DateTime]::UtcNow.ToString('o');system_sshd=$system;profiles=$profiles;openssh_inbound=$rules}|ConvertTo-Json -Compress -Depth 4",
+		"[pscustomobject]@{captured_at=[DateTime]::UtcNow.ToString('o');profiles=$profiles;openssh_inbound=$rules}|ConvertTo-Json -Compress -Depth 4",
 	}, ";")
 	output, err := config.Runner.Run(timed, "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
 	if err != nil {

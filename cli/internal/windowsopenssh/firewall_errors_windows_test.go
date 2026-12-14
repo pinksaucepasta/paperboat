@@ -90,7 +90,7 @@ func (r *flakyFirewallRunner) Run(context.Context, string, ...string) ([]byte, e
 	if r.calls <= r.failures {
 		return nil, errors.New("exit status 1")
 	}
-	return []byte(`{"captured_at":"2026-08-20T00:00:00Z","system_sshd":false,"profiles":[],"openssh_inbound":[]}`), nil
+	return []byte(`{"captured_at":"2026-08-20T00:00:00Z","profiles":[],"openssh_inbound":[]}`), nil
 }
 
 func TestFirewallSnapshotRetriesATransientFailure(t *testing.T) {

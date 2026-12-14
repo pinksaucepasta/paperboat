@@ -104,7 +104,7 @@ func TestProvisionKeepsInstallCauseWithoutTranscript(t *testing.T) {
 		{output: []byte(privateTranscript), err: cause},
 	}
 	if runtime.GOOS == "windows" {
-		replies = append([]runnerReply{{output: []byte(`{"captured_at":"2026-01-01T00:00:00Z","system_sshd":false,"profiles":[],"openssh_inbound":[]}`)}}, replies...)
+		replies = append([]runnerReply{{output: []byte(`{"captured_at":"2026-01-01T00:00:00Z","profiles":[],"openssh_inbound":[]}`)}}, replies...)
 	}
 	runner := &queuedRunner{replies: replies}
 	root := t.TempDir()

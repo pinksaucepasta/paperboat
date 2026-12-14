@@ -24,7 +24,7 @@ type fakeRunner struct {
 func (r *fakeRunner) Run(_ context.Context, name string, arguments ...string) ([]byte, error) {
 	r.calls = append(r.calls, recordedCall{name: name, args: append([]string(nil), arguments...)})
 	if strings.EqualFold(filepath.Base(name), "powershell.exe") && len(arguments) > 0 && strings.Contains(arguments[len(arguments)-1], "Convert-PaperboatFirewallRule") {
-		return []byte(`{"captured_at":"2026-08-20T00:00:00Z","system_sshd":false,"profiles":[],"openssh_inbound":[]}`), nil
+		return []byte(`{"captured_at":"2026-08-20T00:00:00Z","profiles":[],"openssh_inbound":[]}`), nil
 	}
 	if r.errAt > 0 && len(r.calls) == r.errAt {
 		return []byte("failed"), errors.New("command failed")
@@ -109,7 +109,7 @@ type noPackageClientRunner struct{}
 
 func (noPackageClientRunner) Run(_ context.Context, _ string, arguments ...string) ([]byte, error) {
 	if len(arguments) > 0 && strings.Contains(arguments[len(arguments)-1], "Convert-PaperboatFirewallRule") {
-		return []byte(`{"captured_at":"2026-08-20T00:00:00Z","system_sshd":false,"profiles":[],"openssh_inbound":[]}`), nil
+		return []byte(`{"captured_at":"2026-08-20T00:00:00Z","profiles":[],"openssh_inbound":[]}`), nil
 	}
 	return []byte("private transcript"), errors.New("exit status 1")
 }
