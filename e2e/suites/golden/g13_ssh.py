@@ -11,13 +11,15 @@ from e2e.core.meta import golden
 from e2e.fixtures import packed, product_checks
 from e2e.suites.golden import common, sshsetup
 
-PENDING = re.compile(r'pb ssh trust-host (\S+) --fingerprint ([^\s`"\']+)')
+# pb names itself as invoked: `pb ssh trust-host ...`, or on Windows `'C:\...\pb.exe' ssh trust-host ...`
+PENDING = re.compile(r'(?:pb|pb\.exe\') ssh trust-host (\S+) --fingerprint ([^\s`"\']+)')
 # the key is published when the host runtime sees the file change, else at its 5 minute fallback (a Mac does not see an
 # in-place replacement), then the server names the clone and the daemons refresh
 SHARED_BOUND = 480
 KEY_BOUND = 180  # the restarted host runtime reports the new key; keys reach the target after trust
-# the managed fragment's line per machine (cli/internal/managedssh: formatOwnedOpenSSH)
-MANAGED_MATCH = re.compile(r'Match host (\S+) user "([^"]*)" exec \S.*')
+# the managed fragment's line per machine (cli/internal/managedssh: formatOwnedOpenSSH); on Linux and macOS a
+# `!exec "printenv PAPERBOAT_SSH_CERTIFICATE_READY_..."` guard comes before the exec
+MANAGED_MATCH = re.compile(r'Match host (\S+) user "([^"]*)" !?exec \S.*')
 
 
 def managed_login(config, name):
