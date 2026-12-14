@@ -142,7 +142,6 @@ github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkadaptation
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/portmapping
-github.com/pinksaucepasta/paperboat/cli/internal/peertransport/privatepreview
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/recoverykey
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet
@@ -409,6 +408,7 @@ github.com/pinksaucepasta/paperboat/shared/runtimeattachment
 github.com/pinksaucepasta/paperboat/shared/safego
 github.com/pinksaucepasta/paperboat/shared/schemagen
 github.com/pinksaucepasta/paperboat/shared/serverclock
+github.com/pinksaucepasta/paperboat/shared/serverenv
 github.com/pinksaucepasta/paperboat/shared/sessionname
 github.com/pinksaucepasta/paperboat/shared/storedfiles
 github.com/pinksaucepasta/paperboat/shared/strictjson
