@@ -22,13 +22,17 @@ import (
 
 const maxLogLines = 10000
 
-// splitComponent takes the optional relay|edge word out of args, wherever it stands among the flags.
+// componentNames are the words pbh logs and pbh restart take: a relay or edge installation's components, and a
+// server installation's containers.
+var componentNames = map[string]bool{"relay": true, "edge": true, "server": true, "proxy": true}
+
+// splitComponent takes the optional component word out of args, wherever it stands among the flags.
 func splitComponent(args []string) (component string, rest []string, err error) {
 	for _, arg := range args {
-		if arg != "relay" && arg != "edge" {
+		if !componentNames[arg] {
 			rest = append(rest, arg)
 		} else if component != "" {
-			return "", nil, usage("name at most one component: relay or edge")
+			return "", nil, usage("name at most one component: relay, edge, server or proxy")
 		} else {
 			component = arg
 		}
@@ -39,6 +43,9 @@ func splitComponent(args []string) (component string, rest []string, err error) 
 // componentContainers are the containers of the installation in dir that component names (all of them when empty),
 // keyed by the name the operator knows them by.
 func componentContainers(dir, component string) (map[string]string, error) {
+	if containers.ServerInstalled(dir) {
+		return serverComponentContainers(dir, component)
+	}
 	config, err := selfhost.ReadConfig(dir)
 	if err != nil {
 		return nil, withMessage("read the installation failed; run the self-host installer first, or pass --state-dir", err)
@@ -55,6 +62,22 @@ func componentContainers(dir, component string) (map[string]string, error) {
 	}
 	if len(found) == 0 {
 		return nil, commandError("this installation does not run the " + component + "; it runs " + installationMode(config))
+	}
+	return found, nil
+}
+
+func serverComponentContainers(dir, component string) (map[string]string, error) {
+	if _, err := containers.LoadServerConfig(dir); err != nil {
+		return nil, withMessage("read the server installation failed; rerun pbh install --server", err)
+	}
+	found := map[string]string{}
+	for _, role := range []string{"server", "proxy"} {
+		if component == "" || component == role {
+			found[role] = containers.ServerContainer(dir, role)
+		}
+	}
+	if len(found) == 0 {
+		return nil, commandError("this server installation does not run the " + component + " (it runs the server and the proxy)")
 	}
 	return found, nil
 }
@@ -117,7 +140,7 @@ func logsCommand(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return usage("unexpected logs arguments; use pbh logs [--follow] [relay|edge]")
+		return usage("unexpected logs arguments; use pbh logs [--follow] [relay|edge|server|proxy]")
 	}
 	if *lines < 1 || *lines > maxLogLines || *since < 0 {
 		return usage("--lines must be 1 to " + strconv.Itoa(maxLogLines) + " and --since must not be negative")
@@ -219,7 +242,7 @@ func restartCommand(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return usage("unexpected restart arguments; use pbh restart [relay|edge]")
+		return usage("unexpected restart arguments; use pbh restart [relay|edge|server|proxy]")
 	}
 	if os.Geteuid() != 0 && *dir == defaultState {
 		return elevated(ctx, append([]string{"restart"}, args...), out)

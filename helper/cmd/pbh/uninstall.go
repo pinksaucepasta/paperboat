@@ -60,10 +60,31 @@ func defaultUninstallEnv() uninstallEnv {
 		systemctl: systemctlCommander, run: execCommander,
 		unitDir: systemUnitDir, runtimeDir: systemdRuntimeDir,
 		paths: defaultHostPaths(defaultState), binaries: defaultBinaries, binary: "/usr/local/bin/pbh",
-		teardown:    func(ctx context.Context) error { return containers.Teardown(ctx, defaultState) },
-		removeLogs:  containers.RemoveJournalSetup,
-		removeLocal: func() error { return selfhost.RemoveLocal(defaultState) },
+		teardown: func(ctx context.Context) error {
+			if containers.ServerInstalled(defaultState) {
+				return containers.TeardownServer(ctx, defaultState, false)
+			}
+			return containers.Teardown(ctx, defaultState)
+		},
+		removeLogs: containers.RemoveJournalSetup,
+		removeLocal: func() error {
+			if containers.ServerInstalled(defaultState) {
+				return removeServerLocal(defaultState)
+			}
+			return selfhost.RemoveLocal(defaultState)
+		},
 	}
+}
+
+// removeServerLocal deletes a server installation's local data: the proxy's certificates and the state directory.
+// The database is the owner's and is never touched.
+func removeServerLocal(dir string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := containers.TeardownServer(ctx, dir, true); err != nil {
+		return err
+	}
+	return os.RemoveAll(dir)
 }
 
 // runUninstall is safe to rerun: a step that already happened is skipped, a failed one leaves what a rerun needs.

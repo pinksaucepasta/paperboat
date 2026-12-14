@@ -88,7 +88,7 @@ func updateApply(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	steps, err := updateStepsFor(ctx, node, *dir, *target, func(state, detail, reference string) {
+	steps, err := updateStepsFor(ctx, nodeFeed(node), *dir, *target, func(state, detail, reference string) {
 		fmt.Fprintf(out, "update %s: %s %s %s\n", *target, state, detail, reference)
 		report, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -102,9 +102,39 @@ func updateApply(ctx context.Context, args []string, out io.Writer) error {
 	return runUpdate(ctx, steps)
 }
 
+// releaseFeed is where signed release metadata comes from: the server that claimed a relay or edge (its /tuf), or
+// for a server installation, which has no parent, the public release feed.
+type releaseFeed struct {
+	url    string // …/tuf
+	client *http.Client
+}
+
+func nodeFeed(node *containers.UpdateNode) releaseFeed {
+	return releaseFeed{url: node.ControlURL() + "/tuf", client: node.DownloadClient()}
+}
+
+// installationFeed is the feed of the installation in dir.
+func installationFeed(dir string) (releaseFeed, error) {
+	if containers.ServerInstalled(dir) {
+		url := os.Getenv("PAPERBOAT_SELFHOST_RELEASE_URL")
+		if url == "" {
+			url = defaultReleaseURL
+		}
+		if !strings.HasPrefix(url, "https://") || !strings.HasSuffix(url, "/tuf") {
+			return releaseFeed{}, commandError("this pbh has no release feed configured; install pbh with the release installer")
+		}
+		return releaseFeed{url: url, client: &http.Client{Timeout: time.Minute}}, nil
+	}
+	node, err := containers.OpenUpdateNode(dir)
+	if err != nil {
+		return releaseFeed{}, withMessage("this node is not claimed yet: claim it in Dashboard → Network (pbh selfhost code prints the code), then run pbh update again", err)
+	}
+	return nodeFeed(node), nil
+}
+
 // updateStepsFor is the one update path: update-apply (the console's Update button) and `pbh update` both run
 // it. report receives each step; the caller decides where it goes.
-func updateStepsFor(ctx context.Context, node *containers.UpdateNode, dir, target string, report func(state, detail, reference string)) (updateSteps, error) {
+func updateStepsFor(ctx context.Context, feed releaseFeed, dir, target string, report func(state, detail, reference string)) (updateSteps, error) {
 	work := filepath.Join(dir, "update")
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		return updateSteps{}, err
@@ -114,7 +144,7 @@ func updateStepsFor(ctx context.Context, node *containers.UpdateNode, dir, targe
 		report: report,
 		download: func(ctx context.Context) (string, error) {
 			path := filepath.Join(work, "bundle.tar.gz")
-			_, url, err := selfupdate.Target(ctx, node.ControlURL()+"/tuf", tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, node.DownloadClient())
+			_, url, err := selfupdate.Target(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, feed.client)
 			if err != nil {
 				return "", err
 			}
@@ -129,7 +159,7 @@ func updateStepsFor(ctx context.Context, node *containers.UpdateNode, dir, targe
 			return path, downloadBundle(ctx, client, url, path)
 		},
 		verify: func(ctx context.Context, bundle string) error {
-			return selfupdate.Verify(ctx, node.ControlURL()+"/tuf", tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, bundle, node.DownloadClient())
+			return selfupdate.Verify(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, bundle, feed.client)
 		},
 		extract: func(bundle string) (string, error) { return extractPBH(bundle, filepath.Join(work, "release")) },
 		backup:  func() (func() error, error) { return backupInstallation(ctx, dir) },
@@ -212,7 +242,8 @@ func extractPBH(bundle, dest string) (string, error) {
 // service unit, the image choice, the installation config, and the edge's store (the old image must read it).
 func installedFiles(dir string) []string {
 	return []string{filepath.Join(defaultBinaries, "pbh"), "/usr/local/bin/pbh", "/etc/systemd/system/paperboat-selfhost.service",
-		filepath.Join(dir, "images.json"), filepath.Join(dir, "selfhost.json"), filepath.Join(dir, "state", "state.json")}
+		filepath.Join(dir, "images.json"), filepath.Join(dir, "selfhost.json"), filepath.Join(dir, "state", "state.json"),
+		filepath.Join(dir, containers.ServerConfigFile)}
 }
 
 // backupInstallation keeps the current version's files; the returned restore puts them back and restarts it.

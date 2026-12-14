@@ -1661,7 +1661,7 @@ jobs:
             org.opencontainers.image.revision=${{ steps.source.outputs.sha }}
 
   service-containers-public:
-    name: Relay and edge images pull without credentials
+    name: Server, relay and edge images pull without credentials
     needs: [release-authority, service-containers]
     # skipped: a dispatched rerun does not rebuild the images the tag push already published.
     if: ${{ !cancelled() && needs.release-authority.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.service-containers.result) }}
@@ -1680,7 +1680,7 @@ jobs:
         run: |
           set -uo pipefail
           failed=0
-          for service in relay edge; do
+          for service in server relay edge; do
             image="ghcr.io/$GITHUB_REPOSITORY/$service:$RELEASE_TAG"
             if ! docker buildx imagetools inspect "$image" >/dev/null; then
               echo "::error::$image cannot be pulled without credentials. Set the GHCR package visibility of $service to public (GitHub > Packages > $service > Package settings > Change visibility), then rerun this workflow."
@@ -1741,11 +1741,11 @@ jobs:
               raise SystemExit('PAPERBOAT_DEFAULT_SERVER_URL must be an HTTPS origin')
           print(f'server=https://{server.hostname.lower()}')
           PY
-      - name: Require multi-architecture relay and edge images for this tag
+      - name: Require multi-architecture server, relay and edge images for this tag
         shell: bash
         run: |
           set -euo pipefail
-          for service in relay edge; do
+          for service in server relay edge; do
             docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY/$service:$RELEASE_VERSION" --raw > "$RUNNER_TEMP/$service.json"
             python3 - "$RUNNER_TEMP/$service.json" "$service" <<'PY'
           import json, sys
@@ -1765,6 +1765,10 @@ jobs:
           export PAPERBOAT_SELFHOST_ADDRESS_URL="$SERVER/selfhost/address"
           export PAPERBOAT_SELFHOST_RELAY_IMAGE="ghcr.io/$GITHUB_REPOSITORY/relay:$RELEASE_VERSION"
           export PAPERBOAT_SELFHOST_EDGE_IMAGE="ghcr.io/$GITHUB_REPOSITORY/edge:$RELEASE_VERSION"
+          export PAPERBOAT_SELFHOST_SERVER_IMAGE="ghcr.io/$GITHUB_REPOSITORY/server:$RELEASE_VERSION"
+          # pbh install --server: Caddy pinned by index digest (multi-architecture), and the feed it updates from.
+          export PAPERBOAT_SELFHOST_PROXY_IMAGE="caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7"
+          export PAPERBOAT_SELFHOST_RELEASE_URL="$RELEASE_URL"
           out="$GITHUB_WORKSPACE/.build/selfhost"
           for arch in amd64 arm64; do helper/deploy/package-selfhost.sh "$RELEASE_VERSION" "$arch" "$out"; done
       - name: Sign SHA256SUMS with the release key

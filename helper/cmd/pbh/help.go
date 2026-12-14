@@ -7,7 +7,7 @@ import (
 )
 
 // topHelp is what `pbh help` prints: every command, including the ones the service runs itself.
-const topHelp = `pbh installs and manages a self-hosted Paperboat relay and/or tunnel edge on this host.
+const topHelp = `pbh installs and manages a self-hosted Paperboat relay and/or tunnel edge, or the Paperboat server, on this host.
 
 Usage: pbh <command> [flags]
 
@@ -39,8 +39,14 @@ same command upgrades in place and keeps data. A new install asks for its region
 --region): the region is where users see this server; add more servers with the same region to spread
 load and replace machines without downtime. An upgrade keeps the stored region. Needs root (it re-runs itself with sudo) unless
 --no-service is given.
+With --server it installs the Paperboat server instead: the server container against an existing PostgreSQL
+(--database-url-file), and Caddy for HTTPS on api.<domain>. It asks on a terminal for the domain, email, WorkOS
+keys, Cloudflare zone and token and database URL (or take them as flags; secrets as --NAME-file), runs the
+database migrations before the server starts, and waits until https://api.<domain>/healthz answers. Re-running
+pbh install upgrades it in place.
 Examples:
-  pbh install --both --endpoint-host edge.example.com`,
+  pbh install --both --endpoint-host edge.example.com
+  pbh install --server --domain example.com --email ops@example.com --database-url-file /root/dsn`,
 	"logs": `Show the logs of this installation's relay and edge containers. Name relay or edge for one; without a
 name both are shown, each line marked with its component. --lines (default 200, at most 10000) and --since
 (for example 10m) bound what is read; --follow keeps streaming until interrupted. Needs root (it re-runs

@@ -14,7 +14,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/selfupdate"
 	"github.com/pinksaucepasta/paperboat/shared/tufroot"
 )
@@ -34,12 +33,12 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 	if os.Geteuid() != 0 && *dir == defaultState {
 		return elevated(ctx, append([]string{"update"}, args...), out)
 	}
-	node, err := containers.OpenUpdateNode(*dir)
+	feed, err := installationFeed(*dir)
 	if err != nil {
-		return withMessage("this node is not claimed yet: claim it in Dashboard → Network (pbh selfhost code prints the code), then run pbh update again", err)
+		return err
 	}
 	check, cancel := context.WithTimeout(ctx, time.Minute)
-	latest, err := selfupdate.Latest(check, node.ControlURL()+"/tuf", tufroot.TrustedRoot, filepath.Join(*dir, "update", "tuf"), runtime.GOARCH, node.DownloadClient())
+	latest, err := selfupdate.Latest(check, feed.url, tufroot.TrustedRoot, filepath.Join(*dir, "update", "tuf"), runtime.GOARCH, feed.client)
 	cancel()
 	if err != nil {
 		return withMessage("could not find the latest signed release; check this host's network and retry", err)
@@ -53,7 +52,7 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 		if !isTerminal(os.Stdin) {
 			return commandError("not a terminal: run pbh update --yes to update without asking")
 		}
-		fmt.Fprint(out, "Update now? The relay and edge restart briefly. [y/N] ")
+		fmt.Fprint(out, "Update now? The service restarts briefly. [y/N] ")
 		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if answer = answer[:max(0, len(answer)-1)]; answer != "y" && answer != "Y" && answer != "yes" {
 			fmt.Fprintln(out, "Nothing changed.")
@@ -64,7 +63,7 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 		return commandError("an update is already running (started from the dashboard); wait for it to finish")
 	}
 	signal.Ignore(syscall.SIGHUP) // a dropped SSH session must not stop a swap half way
-	steps, err := updateStepsFor(ctx, node, *dir, latest, func(state, detail, reference string) {
+	steps, err := updateStepsFor(ctx, feed, *dir, latest, func(state, detail, reference string) {
 		fmt.Fprintf(out, "update %s: %s %s %s\n", latest, state, detail, reference)
 	})
 	if err != nil {
