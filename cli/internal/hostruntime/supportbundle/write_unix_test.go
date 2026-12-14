@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -75,4 +76,45 @@ func TestWritePinsVerifiedParentAcrossAdversarialSwap(t *testing.T) {
 		t.Fatalf("pinned-parent output = %q, %v", written, err)
 	}
 	assertNoTemporaryFiles(t, movedParent)
+}
+
+// A bundle path through a system link works: on macOS /tmp is root's link to private/tmp in root's / (on Linux /tmp
+// is a folder, so the same path checks the plain walk). A link an ordinary user made is still refused, and the
+// error names it. Mutation that fails it: openOutputParent refusing every link (macOS: /tmp is invalid_output), or
+// systemLinkTarget dropping its owner checks (the user's link is followed).
+func TestWriteFollowsSystemLinksOnlyAndNamesTheRefusedPath(t *testing.T) {
+	directory, err := os.MkdirTemp("/tmp", "pb-support-bundle-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	builder := mustBuilder(t)
+	preview, err := builder.Preview(t.Context())
+	if err != nil {
+		t.Fatalf("Preview: %v", err)
+	}
+	output := filepath.Join(directory, "support-bundle.json")
+	if _, err := builder.Write(t.Context(), preview, output); err != nil {
+		t.Fatalf("Write %s: %v", output, err)
+	}
+	if written, err := os.ReadFile(output); err != nil || string(written) != string(previewBytes(preview)) {
+		t.Fatalf("written bundle = %q, %v", written, err)
+	}
+
+	target := filepath.Join(directory, "real")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(directory, "linked")
+	if err := os.Symlink(target, linked); err != nil {
+		t.Fatal(err)
+	}
+	refused := filepath.Join(linked, "support-bundle.json")
+	_, err = builder.Write(t.Context(), preview, refused)
+	if errorCode(err) != ErrorInvalidOutput || !strings.Contains(err.Error(), linked) || !strings.Contains(err.Error(), "an ordinary user could create or replace") {
+		t.Fatalf("Write through a user's link = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "support-bundle.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("output escaped through the user's link: %v", err)
+	}
 }

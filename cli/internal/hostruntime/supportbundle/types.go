@@ -65,17 +65,28 @@ const (
 type Error struct {
 	Code      ErrorCode
 	Operation string
-	Cause     error
+	// Detail, when set, is shown instead of Code: which output path failed and why, for the user who chose it.
+	Detail string
+	Cause  error
+}
+
+// outputError names the output path that cannot be used and why.
+func outputError(code ErrorCode, operation, detail string, cause error) *Error {
+	return &Error{Code: code, Operation: operation, Detail: detail, Cause: cause}
 }
 
 func (e *Error) Error() string {
 	if e == nil {
 		return ""
 	}
-	if e.Operation == "" {
-		return string(e.Code)
+	message := string(e.Code)
+	if e.Detail != "" {
+		message = e.Detail
 	}
-	return fmt.Sprintf("%s: %s", e.Operation, e.Code)
+	if e.Operation == "" {
+		return message
+	}
+	return fmt.Sprintf("%s: %s", e.Operation, message)
 }
 
 func (e *Error) Unwrap() error {
