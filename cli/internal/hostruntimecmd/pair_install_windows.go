@@ -23,6 +23,7 @@ import (
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
@@ -139,7 +140,7 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 	}
 	environment := newPairStep(stderr, "Setting up encrypted environment...")
 	environment.spin()
-	environmentErr := hostruntime.PreparePairEnvironment(ctx, statedir.RuntimeDir(), install.ControlURL, httptransport.Default())
+	environmentErr := prepareWindowsPairEnvironment(ctx, statedir.RuntimeDir(), install.ControlURL, install.UserSID)
 	environment.endPending(environmentErr != nil) // pending ENV is not a pairing failure
 	ready := "Paperboat is installed on this computer. It starts again after a reboot."
 	if identity.MachineID != "" {
@@ -178,4 +179,30 @@ func waitWindowsEnrolled(ctx context.Context, stateRoot string, generation uint6
 		case <-time.After(interval):
 		}
 	}
+}
+
+// pairEnvironment is hostruntime.PreparePairEnvironment; a variable for tests.
+var pairEnvironment = func(ctx context.Context, stateRoot, controlURL string) error {
+	return hostruntime.PreparePairEnvironment(ctx, stateRoot, controlURL, httptransport.Default())
+}
+
+// pairAccountSID is this process's account (currentBootstrapSID); a variable for tests.
+var pairAccountSID = currentBootstrapSID
+
+// prepareWindowsPairEnvironment runs the ENV setup as the login user (loginSID, the install record's account) without
+// its elevation: it writes the machine's identity and ENV custody under user\runtime, which the host child (the login
+// user) owns and checks against its own SID. Written by this elevated process, those files were owned by
+// Administrators instead (an administrator token's default owner); Unix pair runs it as the user
+// (bootstrap_unix.go). The pairing's login user is the account that elevated (windowsInstallAccount: the person
+// whose credentials UAC took, even over the shoulder of a standard user), so the unelevated token is that account; any
+// other account is refused before anything is written, never left owning the login user's files.
+func prepareWindowsPairEnvironment(ctx context.Context, stateRoot, controlURL, loginSID string) error {
+	current, err := pairAccountSID()
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(current, loginSID) {
+		return fmt.Errorf("the ENV setup is left to the host child: this process runs as %s, not the login user %s", current, loginSID)
+	}
+	return windowssecurity.WithUnelevatedToken(func() error { return pairEnvironment(ctx, stateRoot, controlURL) })
 }
