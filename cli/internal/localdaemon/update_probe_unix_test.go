@@ -91,7 +91,8 @@ func TestUpdateProbeRejectsUnsafeDeclaration(t *testing.T) {
 
 func TestUpdateProbeMissingDeclaration(t *testing.T) {
 	home := shorttemp.Dir(t)
-	_, err := readServiceEnvironment("linux", home, updateServiceDefinitionPath("linux"), os.Geteuid())
+	// Below the test's own home, not updateServiceDefinitionPath: a host with a real paperboatd unit has that file.
+	_, err := readServiceEnvironment("linux", home, updateProbeTestDeclaration(t, home, "linux"), os.Geteuid())
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing declaration: %v", err)
 	}
