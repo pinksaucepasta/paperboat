@@ -690,6 +690,12 @@ func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool,
 	if err := writeJSON(pendingName, pending); err != nil {
 		return fail(err)
 	}
+	// A killed pb install's mark would make the next start undo this update to that install's previous files: the
+	// update supersedes the install (its own pending.json and pb.previous take over).
+	if err := os.Remove(statedir.InstallPendingFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		_ = removeState(pendingName)
+		return fail(fmt.Errorf("clearing an interrupted install's mark: %w", err))
+	}
 	if err := swapStaged(ctx, next.staged, binary, from); err != nil {
 		err = fmt.Errorf("replacing %s: %w", binary, err)
 		if !binaryIntact(binary) {

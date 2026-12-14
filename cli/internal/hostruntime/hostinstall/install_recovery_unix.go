@@ -6,18 +6,16 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// installPendingFile marks an install that has begun replacing files and has neither committed nor undone itself.
-// Found while no install holds the install lock, the install was killed (SIGKILL, power loss): its kept previous
-// copies (replaceFile's asides, which only that install made, see install) are put back. Old
-// recoverInterruptedInstall (5de27f71b6) did the same from a journal; teleport-update likewise keeps the active
-// version until a new one is confirmed (lib/autoupdate/agent/updater.go).
-func installPendingFile() string { return filepath.Join(statedir.RootDir(), "install.pending") }
+// installPendingFile is statedir.InstallPendingFile. Found while no install holds the install lock, the install was
+// killed (SIGKILL, power loss): its kept previous copies (replaceFile's asides, which only that install made, see
+// install) are put back. Old recoverInterruptedInstall (5de27f71b6) did the same from a journal; teleport-update
+// likewise keeps the active version until a new one is confirmed (lib/autoupdate/agent/updater.go).
+func installPendingFile() string { return statedir.InstallPendingFile() }
 
 // RecoverInterrupted runs first in paperboatd (before the install record is read): it undoes a killed install and
 // reports whether anything was put back, in which case paperboatd restarts on the restored binary. An install that

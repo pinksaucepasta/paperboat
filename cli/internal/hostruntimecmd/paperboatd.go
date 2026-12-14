@@ -634,9 +634,11 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		readInstall = hooks.readInstall
 		// A killed pb install is undone before its record is read, and the restored binary starts in this one's
 		// place (the service manager starts it, or the exec does). A failure is logged and this version serves.
-		if restored, err := recoverInterruptedInstall(ctx); err != nil {
-			fmt.Fprintln(stderr, "paperboatd: undoing an interrupted install failed; continuing with this version:", err)
-		} else if restored {
+		restored, err := recoverInterruptedInstall(ctx)
+		if err != nil {
+			fmt.Fprintln(stderr, "paperboatd: undoing an interrupted install did not finish:", err)
+		}
+		if restored { // whatever came back runs now; this process is the killed install's version
 			fmt.Fprintln(stderr, "paperboatd: an interrupted install was undone; restarting on the previous version")
 			if err := platform.Restart(ctx); err != nil {
 				fmt.Fprintln(stderr, "paperboatd: restarting on the previous version failed:", err)

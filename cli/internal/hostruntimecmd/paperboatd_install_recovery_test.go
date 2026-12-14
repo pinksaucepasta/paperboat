@@ -35,6 +35,13 @@ func TestPaperboatdUndoesAKilledInstallBeforeReadingTheRecord(t *testing.T) {
 		t.Fatalf("exit %d, calls %v: a restored install must restart paperboatd", code, platform.calls)
 	}
 
+	// Part of it came back and the rest failed: what came back runs now, the next start retries the rest.
+	recoverInterruptedInstall = func(context.Context) (bool, error) { return true, errors.New("daemon-reload failed") }
+	platform = &fakePlatform{root: true}
+	if code := RunPaperboatd(t.Context(), hookedPlatform{platform}); code != 1 || !slices.Contains(platform.calls, "restart") {
+		t.Fatalf("exit %d, calls %v: a partly restored install must restart paperboatd too", code, platform.calls)
+	}
+
 	recoverInterruptedInstall = func(context.Context) (bool, error) { return false, errors.New("rename failed") }
 	platform = &fakePlatform{root: true}
 	if code := RunPaperboatd(t.Context(), hookedPlatform{platform}); code != paperboatdExitConfig || slices.Contains(platform.calls, "restart") {
