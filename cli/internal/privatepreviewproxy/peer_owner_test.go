@@ -191,9 +191,14 @@ func TestPrivateTCPProxyOnIPv6LoopbackServesItsOwnerAndRefusesAnotherUser(t *tes
 // Another user's process on the loopback port is the gate working (counted, logged: ObserveFailure); a Windows gate
 // that cannot read its own SID would call every peer "another user", which is ours to fix and is its own code.
 func TestPeerGateReportsOwnIdentityLoss(t *testing.T) {
-	var mu sync.Mutex // the observer is process-wide: other goroutines may report while this test runs
+	// The observer is process-wide: another test's goroutine may still report (private_access_copy_failed seen), so
+	// only the peer gate's own codes are recorded, under a lock.
+	var mu sync.Mutex
 	var codes []string
 	defer errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) {
+		if !strings.HasPrefix(f.Code, "private_access_peer_") {
+			return
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		codes = append(codes, f.Code)
