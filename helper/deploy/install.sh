@@ -256,7 +256,9 @@ install_pbh() {
   $elevate install -m 0755 "$work/pbh" "$lib/pbh.new"
   $elevate mv "$lib/pbh.new" "$lib/pbh"
   $elevate install -m 0755 "$work/pbh" /usr/local/bin/pbh
-  $elevate "$lib/pbh" install "$@"
+  # sudo and doas reset the environment: pass on the log sizes pbh install reads (empty is pbh's default).
+  $elevate env PAPERBOAT_LOG_MAX_SIZE="${PAPERBOAT_LOG_MAX_SIZE:-}" PAPERBOAT_LOG_KEEP_FREE="${PAPERBOAT_LOG_KEEP_FREE:-}" \
+    "$lib/pbh" install "$@"
   installation_complete=true
 }
 

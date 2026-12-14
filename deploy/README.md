@@ -630,8 +630,10 @@ Sizes are bytes or take a `K`, `M`, `G` or `T` suffix. A value set once is kept:
 it back from pbh's drop-in, so updates (which run `pbh install` without the operator's environment) keep it. An invalid
 value fails the command and changes nothing. pbh warns when a later journald drop-in overrides its values.
 
-- **Edge and relay:** `pbh install` (so every update too) sets the journal up before it starts the containers. To
-  change a size: `sudo PAPERBOAT_LOG_MAX_SIZE=20G pbh journal`; the cap applies at once.
+- **Edge and relay:** `pbh install` (so every update too) sets the journal up before it starts the containers. The
+  self-host installer passes both variables through to it (`PAPERBOAT_LOG_MAX_SIZE=20G` in front of `sh`). To change a
+  size later: `sudo PAPERBOAT_LOG_MAX_SIZE=20G pbh journal`; the cap applies at once. `pbh uninstall` removes both files
+  and restarts journald; the logs already written stay, under journald's defaults.
 - **Server:** each `rollout-server.py` run calls `pbh journal server`, which does the same setup and prints the server's
   Docker logging as JSON; the rollout writes it into `compose.logging.yaml` and starts the server with it. The server
   host therefore needs the pbh binary at `/usr/local/lib/paperboat-selfhost/pbh`, the binary only: copy `pbh` from

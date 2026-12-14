@@ -2,6 +2,7 @@ package containers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -279,6 +280,33 @@ func TestLastValue(t *testing.T) {
 	config := "# /etc/systemd/journald.conf\n[Journal]\nSystemMaxUse=4G\n# /etc/systemd/journald.conf.d/99-x.conf\nSystemMaxUse = 8G\nSystemMaxUseX=1\n"
 	if got := lastValue(config, "SystemMaxUse"); got != "8G" {
 		t.Fatalf("lastValue = %q, want 8G", got)
+	}
+}
+
+// Uninstall removes exactly what SetupJournal added and restarts what read it; a rerun finds nothing to do.
+func TestRemoveJournalSetupUndoesSetupJournal(t *testing.T) {
+	calls := fakeJournalHost(t, false)
+	if _, err := SetupJournal(t.Context(), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(calls)
+	if err := RemoveJournalSetup(t.Context(), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{JournalDropIn, syslogRule} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s survived uninstall: %v", path, err)
+		}
+	}
+	if ran, _ := os.ReadFile(calls); string(ran) != "systemctl restart systemd-journald\nsystemctl try-restart rsyslog\n" {
+		t.Fatalf("host commands %q", ran)
+	}
+	os.Remove(calls)
+	if err := RemoveJournalSetup(t.Context(), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if ran, _ := os.ReadFile(calls); len(ran) != 0 {
+		t.Fatalf("a rerun restarted %q", ran)
 	}
 }
 

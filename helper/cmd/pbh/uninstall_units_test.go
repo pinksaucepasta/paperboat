@@ -89,6 +89,7 @@ func TestUninstallRetryAfterAFailedReloadAtTheEntryPoint(t *testing.T) {
 	f := newFakeHost(t, "60000 65535")
 	var systemctl []string
 	reloadFails := true
+	logsRemoved := 0
 	env := uninstallEnv{
 		systemctl: func(_ context.Context, name string, args ...string) (string, error) {
 			line := strings.Join(append([]string{name}, args...), " ")
@@ -101,8 +102,12 @@ func TestUninstallRetryAfterAFailedReloadAtTheEntryPoint(t *testing.T) {
 		run: f.run, unitDir: unitDir, runtimeDir: runtimeDir,
 		paths: f.paths, binaries: binaries, binary: binary,
 		teardown: func(context.Context) error { return nil }, removeLocal: func() error { return nil },
+		removeLogs: func(context.Context, io.Writer) error { logsRemoved++; return nil },
 	}
 	err := runUninstall(t.Context(), env, false, &strings.Builder{})
+	if logsRemoved != 1 {
+		t.Fatalf("uninstall removed pbh's log settings %d times, want once", logsRemoved)
+	}
 	if err == nil || !strings.Contains(err.Error(), "rerun pbh uninstall") {
 		t.Fatalf("first run: %v", err)
 	}
@@ -147,6 +152,7 @@ func TestUninstallCommandLineWiring(t *testing.T) {
 			unitDir: unitDir, runtimeDir: filepath.Join(root, "no-systemd"), paths: f.paths,
 			binaries: filepath.Join(root, "lib"), binary: filepath.Join(root, "pbh"),
 			teardown: func(context.Context) error { return nil }, removeLocal: func() error { *removed++; return removeErr },
+			removeLogs: func(context.Context, io.Writer) error { return nil },
 		}
 	}
 	defer func(r func() bool, e func() uninstallEnv) { isRoot, uninstallEnvFor = r, e }(isRoot, uninstallEnvFor)
@@ -182,7 +188,7 @@ func TestUninstallCommandLineWiring(t *testing.T) {
 	}
 	// The default wiring points at the real host paths and the real elevation, with nothing missing.
 	env := defaultUninstallEnv()
-	if env.systemctl == nil || env.run == nil || env.teardown == nil || env.removeLocal == nil || env.unitDir != systemUnitDir ||
+	if env.systemctl == nil || env.run == nil || env.teardown == nil || env.removeLogs == nil || env.removeLocal == nil || env.unitDir != systemUnitDir ||
 		env.runtimeDir != systemdRuntimeDir || env.binaries != defaultBinaries || env.binary != "/usr/local/bin/pbh" || env.paths != defaultHostPaths(defaultState) {
 		t.Fatalf("default env %+v", env)
 	}
