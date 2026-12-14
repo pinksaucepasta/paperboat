@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -40,5 +41,23 @@ func TestUninstallRefusesBeforeChangingAnythingWhileAnInstallRuns(t *testing.T) 
 	}
 	if err := stopServiceForUninstall(t.Context()); err != nil || asked != 1 {
 		t.Fatalf("uninstall once the lock is free: err %v, paperboatd asked %d times", err, asked)
+	}
+}
+
+// A lock that cannot be opened at all refuses the same way: hostinstall.Uninstall takes the same lock and would fail
+// on it only after paperboatd stopped and the earlier steps ran. Mutation that fails it: a non-busy lock error ignored.
+func TestUninstallRefusesBeforeChangingAnythingWhenTheInstallLockCannotBeOpened(t *testing.T) {
+	originalDo, originalAdmin, originalUserMode := adminDo, processIsAdmin, userMode
+	t.Cleanup(func() { adminDo, processIsAdmin, userMode = originalDo, originalAdmin, originalUserMode })
+	asked := 0
+	adminDo = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		asked++
+		return adminapi.Response{OK: true}, nil
+	}
+	processIsAdmin, userMode = func() bool { return true }, func() bool { return false }
+	t.Cleanup(installlock.SetForTest(filepath.Join(t.TempDir(), "missing")))
+	err := stopServiceForUninstall(t.Context())
+	if err == nil || errors.Is(err, installlock.ErrBusy) || asked != 0 || !strings.Contains(err.Error(), "install lock") {
+		t.Fatalf("uninstall with an unopenable install lock: err %v, paperboatd asked %d times; want the lock error first", err, asked)
 	}
 }
