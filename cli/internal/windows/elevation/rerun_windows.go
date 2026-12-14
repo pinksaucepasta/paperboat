@@ -5,6 +5,7 @@ package elevation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -17,22 +18,35 @@ import (
 // It is the CLI's one escalation (adminclient): the same pb command again, with an administrator token, in its
 // own console window so any question it asks can be answered. An already elevated caller never gets here: the
 // service only asks for an administrator when the caller is not one.
+//
+// The elevated child never outlives this process: it is ended when ctx ends (Ctrl-C, the caller's bound) and, through
+// a kill-on-close job, when this process dies. Its own children may leave the job (uninstall's detached helper must
+// outlive it).
 func RerunElevated(ctx context.Context, executable string, args []string) (int, error) {
-	validated, handle, err := pinExecutable(executable)
+	validated, pin, err := pinExecutable(executable)
 	if err != nil {
 		return -1, errors.Join(ErrElevationUnavailable, err)
 	}
-	defer windows.CloseHandle(handle)
 	quoted := make([]string, len(args))
 	for index, argument := range args {
 		quoted[index] = quoteWindowsArgument(argument)
 	}
-	process, err := shellExecuteShown(validated, strings.Join(quoted, " "), filepath.Dir(validated))
+	process, err := rerunLaunch(validated, strings.Join(quoted, " "), filepath.Dir(validated))
+	// The pin only keeps the file from changing between its check and the launch. Held longer, it denies the elevated
+	// child renaming its own image aside (uninstall from the installed pb.exe).
+	_ = windows.CloseHandle(pin)
 	if err != nil {
 		return -1, classifyLaunchError(err)
 	}
 	defer windows.CloseHandle(process)
+	job, err := rerunJob(process)
+	if err != nil {
+		_ = stopProcessAndWait(process)
+		return -1, errors.Join(ErrElevationUnavailable, fmt.Errorf("tying the elevated pb to this one: %w", err))
+	}
+	defer windows.CloseHandle(job)
 	if err := waitForProcessExit(ctx, process); err != nil {
+		_ = stopProcessAndWait(process)
 		return -1, err
 	}
 	var code uint32
@@ -40,6 +54,27 @@ func RerunElevated(ctx context.Context, executable string, args []string) (int, 
 		return -1, err
 	}
 	return int(code), nil
+}
+
+// rerunLaunch starts the elevated child (a test seam).
+var rerunLaunch = shellExecuteShown
+
+// rerunJob puts process in a new job that kills it when the job's last handle closes (this process ends); processes
+// it starts break away silently.
+func rerunJob(process windows.Handle) (windows.Handle, error) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return 0, err
+	}
+	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
+		return 0, errors.Join(err, windows.CloseHandle(job))
+	}
+	if err := windows.AssignProcessToJobObject(job, process); err != nil {
+		return 0, errors.Join(err, windows.CloseHandle(job))
+	}
+	return job, nil
 }
 
 func shellExecuteShown(executable, parameters, directory string) (windows.Handle, error) {

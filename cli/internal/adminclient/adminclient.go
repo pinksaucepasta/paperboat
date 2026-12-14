@@ -153,9 +153,15 @@ func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) er
 		if e.Stderr != nil {
 			fmt.Fprintln(e.Stderr, "This needs an administrator; asking for permission.")
 		}
-		// Not the admin call's deadline: a person may take a while at the sudo or UAC prompt.
+		// Not the admin call's deadline: a person may take a while at the sudo or UAC prompt. A cancel (Ctrl-C, the
+		// terminal closing) still ends the re-run.
 		rerunCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rerunTimeout)
 		defer cancel()
+		defer context.AfterFunc(ctx, func() {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				cancel()
+			}
+		})()
 		code, err := e.Rerun(rerunCtx, executable, e.Args)
 		if errors.Is(err, exec.ErrNotFound) && runtime.GOOS != "windows" {
 			return sudoMissing(executable, e.Args, errors.Join(roleErr, err))
