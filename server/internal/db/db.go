@@ -30,7 +30,7 @@ import (
 
 type DB struct {
 	observer *queryObserver
-	pool     *pgxpool.Pool
+	pool     *Pool
 	// direct carries session state (see Direct); it is never used for ordinary queries.
 	direct *pgxpool.Pool
 	// replica is this region's read replica, nil when none is configured (see ReadPool).
@@ -108,16 +108,21 @@ func Open(cfg config.Database) (*DB, error) {
 	if usable, err := usableConnections(directConfig.ConnConfig); err == nil {
 		poolConfig.MaxConns, directConfig.MaxConns = fitPoolSizes(poolConfig.MaxConns, directConfig.MaxConns, usable)
 	}
-	pool, err := pgxpool.NewWithConfig(context.Background(), poolConfig)
+	raw, err := pgxpool.NewWithConfig(context.Background(), poolConfig)
 	if err != nil {
 		return nil, fmt.Errorf("open postgres: %w", err)
 	}
 	direct, err := pgxpool.NewWithConfig(context.Background(), directConfig)
 	if err != nil {
-		pool.Close()
+		raw.Close()
 		return nil, fmt.Errorf("open direct postgres: %w", err)
 	}
-	d := &DB{observer: observer, pool: pool, direct: direct, sql: stdlib.OpenDBFromPool(pool), q: dbsqlc.New(pool), migrationConfig: migrationConfig}
+	pool := &Pool{raw}
+	// As stdlib.OpenDBFromPool, with Connect riding out a restart: the pool owns the idle connections.
+	sqlDB := sql.OpenDB(connector{stdlib.GetPoolConnector(raw)})
+	sqlDB.SetMaxIdleConns(0)
+	d := &DB{observer: observer, pool: pool, direct: direct, sql: sqlDB, q: dbsqlc.New(pool), migrationConfig: migrationConfig}
+	observer.serverGone = d.resetPools
 	if dsn := strings.TrimSpace(cfg.ReplicaDSN); dsn != "" {
 		replicaConfig, err := newPoolConfig(cfg, dsn, cmp.Or(cfg.MaxConns, 20), observer)
 		if err == nil {
@@ -125,7 +130,7 @@ func Open(cfg config.Database) (*DB, error) {
 			replicaConfig.ConnConfig.Tracer = poolConfig.ConnConfig.Tracer
 			var replica *pgxpool.Pool
 			if replica, err = pgxpool.NewWithConfig(context.Background(), replicaConfig); err == nil {
-				d.replica = &replicaState{pool: replica}
+				d.replica = &replicaState{pool: &Pool{replica}}
 			}
 		}
 		if err != nil {
@@ -303,7 +308,8 @@ func (d *DB) Queries() *dbsqlc.Queries {
 	return d.q
 }
 
-func (d *DB) Pool() *pgxpool.Pool {
+// Pool is the request pool; its statements ride out a database restart (see Pool).
+func (d *DB) Pool() *Pool {
 	if d == nil {
 		return nil
 	}
@@ -319,6 +325,17 @@ func (d *DB) Direct() *pgxpool.Pool {
 		return nil
 	}
 	return d.direct
+}
+
+// resetPools drops every idle connection once one broke after sending (the server shut down or failed over): the
+// others died with it, and each would otherwise fail its next statement after sending it, too late to retry
+// (pgxpool.Pool.Reset is meant for exactly this). Connections in use close when released.
+func (d *DB) resetPools() {
+	d.pool.Reset()
+	d.direct.Reset()
+	if d.replica != nil {
+		d.replica.pool.Reset()
+	}
 }
 
 func (d *DB) TransactionStats() TransactionSnapshot {
@@ -337,25 +354,35 @@ func (d *DB) TransactionStats() TransactionSnapshot {
 // must be pure database work: no external calls, no work committed outside tx, and
 // every variable it fills from outside is reset at its start. A closure that cannot
 // be replayed uses InTxOnce.
+//
+// A transaction whose connection broke before COMMIT is replayed the same way while the database restarts
+// (rideOut); one whose COMMIT may have reached the server is not.
 func (d *DB) InTx(ctx context.Context, fn func(context.Context, *Tx) error) error {
 	d.serializable.calls.Add(1)
-	attempts := 0
-	err := retrySerializable(ctx, func() error {
-		attempts++
-		d.serializable.attempts.Add(1)
-		if attempts > 1 {
-			d.serializable.retries.Add(1)
+	return rideOut(ctx, txStep(fn), true, func(ctx context.Context) error {
+		attempts := 0
+		err := retrySerializable(ctx, func() error {
+			attempts++
+			d.serializable.attempts.Add(1)
+			if attempts > 1 {
+				d.serializable.retries.Add(1)
+			}
+			return d.runInTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable}, fn)
+		})
+		if attempts >= serializableAttempts && isSerializationFailure(err) {
+			d.serializable.exhausted.Add(1)
 		}
-		return d.runInTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable}, fn)
+		return err
 	})
-	if attempts >= serializableAttempts && isSerializationFailure(err) {
-		d.serializable.exhausted.Add(1)
-	}
-	return err
+}
+
+func txStep(fn func(context.Context, *Tx) error) string {
+	return transactionOwner(reflect.ValueOf(fn).Pointer())
 }
 
 // InTxOnce is InTx without replay, for a closure that does work outside its transaction (a remote call, a
-// separately committed write) and is retried by its caller instead: a 40001 or 40P01 is returned as is.
+// separately committed write) and is retried by its caller instead: a 40001 or 40P01, or a connection lost after
+// BEGIN, is returned as is.
 func (d *DB) InTxOnce(ctx context.Context, fn func(context.Context, *Tx) error) error {
 	d.serializable.calls.Add(1)
 	d.serializable.attempts.Add(1)
@@ -522,7 +549,9 @@ func BeginSerializable(ctx context.Context, database *sql.DB) (*sql.Tx, error) {
 // It takes no row locks and no serializable predicate locks, so frequently polled reads cannot become the
 // pivot of another transaction's serialization failure. Never use it to decide a write.
 func (d *DB) InReadOnlySnapshot(ctx context.Context, fn func(context.Context, *Tx) error) error {
-	return d.runInTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, fn)
+	return rideOut(ctx, txStep(fn), true, func(ctx context.Context) error {
+		return d.runInTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, fn)
+	})
 }
 
 // InReadCommittedTx is for bounded work-queue claims that use FOR UPDATE SKIP
@@ -532,8 +561,12 @@ func (d *DB) InReadOnlySnapshot(ctx context.Context, fn func(context.Context, *T
 // It is also for a transaction whose every decision rests on rows it locks (the runtime attach): concurrent
 // transactions over disjoint rows then never abort each other on predicate locks.
 func (d *DB) InReadCommittedTx(ctx context.Context, fn func(context.Context, *Tx) error) error {
-	const maxAttempts = 5
 	d.readCommitted.calls.Add(1)
+	return rideOut(ctx, txStep(fn), true, func(ctx context.Context) error { return d.inReadCommittedTx(ctx, fn) })
+}
+
+func (d *DB) inReadCommittedTx(ctx context.Context, fn func(context.Context, *Tx) error) error {
+	const maxAttempts = 5
 	for attempt := 1; ; attempt++ {
 		d.readCommitted.attempts.Add(1)
 		err := d.runInTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, fn)
@@ -674,8 +707,14 @@ func runInTxOn(ctx context.Context, conn txBeginner, options pgx.TxOptions, fn f
 		}
 		return errInjectedCommit
 	}
+	// A connection that broke before COMMIT was sent rolled the transaction back; one that breaks after may have
+	// committed, whatever the error claims (see lostConnection).
+	sendable := !tx.Conn().IsClosed()
 	if err := tx.Commit(ctx); err != nil {
 		logTransactionConflict(ctx, owner, "commit", err)
+		if sendable && options.AccessMode != pgx.ReadOnly && lostConnection(err, true) {
+			return fmt.Errorf("commit tx: %w: %w", errCommitUnknown, err)
+		}
 		return fmt.Errorf("commit tx: %w", err)
 	}
 	return nil

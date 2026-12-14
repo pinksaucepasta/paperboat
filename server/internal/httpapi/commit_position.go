@@ -6,8 +6,6 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -70,7 +68,7 @@ func (w *commitPositionWriter) Write(b []byte) (int, error) {
 func (w *commitPositionWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // replicaRead is the pool for a replica-safe read in this request (see db.ReadPool for what may use it).
-func replicaRead(r *http.Request, d *db.DB) *pgxpool.Pool {
+func replicaRead(r *http.Request, d *db.DB) *db.Pool {
 	position, _ := r.Context().Value(commitPositionKey{}).(string)
 	return d.ReadPool(r.Context(), position)
 }

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 // auditEvents maps the committed audit-log event types that matter for product analytics to the PostHog event and
@@ -41,7 +41,7 @@ var namespace = uuid.NewSHA1(uuid.NameSpaceOID, []byte(uuidSpace))
 
 // Tail reads the audit log forward and captures each mapped event once per row (a restart replays the last
 // tailReplay rows; the row's own UUID makes PostHog keep one). It returns when ctx ends.
-func Tail(ctx context.Context, c *Client, pool *pgxpool.Pool) error {
+func Tail(ctx context.Context, c *Client, pool *db.Pool) error {
 	if c == nil {
 		<-ctx.Done()
 		return ctx.Err()
@@ -74,7 +74,7 @@ func Tail(ctx context.Context, c *Client, pool *pgxpool.Pool) error {
 }
 
 // tailOnce captures one page and returns the cursor to continue from.
-func tailOnce(ctx context.Context, c *Client, pool *pgxpool.Pool, types []string, cursor int64) (int64, error) {
+func tailOnce(ctx context.Context, c *Client, pool *db.Pool, types []string, cursor int64) (int64, error) {
 	var horizon int64
 	if err := pool.QueryRow(ctx, `SELECT coalesce(max(cursor_sequence),0) FROM audit_events WHERE created_at <= now() - $1::interval`, fmt.Sprintf("%d seconds", int(tailLag.Seconds()))).Scan(&horizon); err != nil {
 		return cursor, err

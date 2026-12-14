@@ -60,6 +60,13 @@ func (d *DB) UnderSessionLock(ctx context.Context, key string, seed int64, fn fu
 }
 
 func (d *DB) underSessionLock(ctx context.Context, key string, seed int64, iso pgx.TxIsoLevel, counters *transactionCounters, fn func(context.Context, *Tx) error) error {
+	// A lost connection takes the session lock with it, so a replay after a database restart takes it again.
+	return rideOut(ctx, txStep(fn), true, func(ctx context.Context) error {
+		return d.underSessionLockOnce(ctx, key, seed, iso, counters, fn)
+	})
+}
+
+func (d *DB) underSessionLockOnce(ctx context.Context, key string, seed int64, iso pgx.TxIsoLevel, counters *transactionCounters, fn func(context.Context, *Tx) error) error {
 	conn, err := d.acquireSessionLock(ctx, key, seed)
 	if err != nil {
 		return err
@@ -88,7 +95,17 @@ func (d *DB) underSessionLock(ctx context.Context, key string, seed int64, iso p
 	return err
 }
 
-func (d *DB) acquireSessionLock(ctx context.Context, key string, seed int64) (*pgxpool.Conn, error) {
+// acquireSessionLock rides out a database restart (rideOut): a failed try discards its connection, and the
+// lock with it.
+func (d *DB) acquireSessionLock(ctx context.Context, key string, seed int64) (conn *pgxpool.Conn, err error) {
+	err = rideOut(ctx, "session lock", true, func(ctx context.Context) error {
+		conn, err = d.tryAcquireSessionLock(ctx, key, seed)
+		return err
+	})
+	return conn, err
+}
+
+func (d *DB) tryAcquireSessionLock(ctx context.Context, key string, seed int64) (*pgxpool.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, sessionLockWait)
 	defer cancel()
 	for n := 0; ; n++ {
