@@ -1,0 +1,277 @@
+package containers
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/mail"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// A server installation runs the Paperboat control plane on this host: a one-shot migration against the database the
+// owner runs (production's own database host), then the server, and Caddy in front of it for public HTTPS. It lives
+// in the same protected state directory and systemd unit as a relay or edge installation, with its own configuration
+// file, so pbh's update, rollback, status, logs and uninstall paths serve every mode. Prior art: NetBird's
+// getting-started.sh writes Caddy plus management from a domain and an email
+// (~/ref/netbird/infrastructure_files/getting-started.sh); Headscale needs only server_url and generates its keys
+// (~/ref/headscale/docs/ref/config-example.yaml).
+
+// ServerConfigFile is the server installation's configuration in the state directory.
+const ServerConfigFile = "server.json"
+
+// ServerImages are the container images of a server installation; each pbh release names its own.
+type ServerImages struct {
+	Server string `json:"server"`
+	Proxy  string `json:"proxy"`
+}
+
+// ServerConfig is what the owner chose at install. Secrets never appear here: they are files in ServerSecretsDir.
+type ServerConfig struct {
+	Domain      string       `json:"domain"`
+	Email       string       `json:"email"`
+	DNSProvider string       `json:"dns_provider"`
+	DNSZone     string       `json:"dns_zone"`
+	MailFrom    string       `json:"mail_from,omitempty"`
+	Images      ServerImages `json:"images"`
+}
+
+// Secret files of a server installation, in ServerSecretsDir.
+const (
+	SecretWorkOSClientID = "workos-client-id"
+	SecretWorkOSAPIKey   = "workos-api-key"
+	SecretDNSToken       = "dns-token"
+	SecretDatabaseURL    = "database-url"
+	SecretStripeAPIKey   = "stripe-api-key"
+	SecretStripeWebhook  = "stripe-webhook-secret"
+	SecretResendAPIKey   = "resend-api-key"
+	maxServerSecretBytes = 64 << 10
+	maxServerConfigBytes = 64 << 10
+	serverHTTPAddress    = "127.0.0.1:8080"
+)
+
+// ServerSecretsDir holds the owner-only secret files; the server reads them by path (*_FILE), never from env values.
+func ServerSecretsDir(dir string) string { return filepath.Join(dir, "server", "secrets") }
+
+// serverDataDir is the server's own writable state (the keys it generates on first start).
+func serverDataDir(dir string) string { return filepath.Join(dir, "server", "data") }
+
+func caddyfilePath(dir string) string { return filepath.Join(dir, "server", "Caddyfile") }
+
+// APIHost is the public name of the server's API and console origin under the base domain.
+func (c ServerConfig) APIHost() string { return "api." + c.Domain }
+
+var (
+	domainLabel    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	dnsZonePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+)
+
+// ValidDomain reports whether d is a lowercase DNS name of at least two labels, without port or trailing dot.
+func ValidDomain(d string) bool {
+	labels := strings.Split(d, ".")
+	if len(d) > 240 || len(labels) < 2 || net.ParseIP(d) != nil {
+		return false
+	}
+	for _, label := range labels {
+		if !domainLabel.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidEmail accepts a bare address that is safe to write into the Caddyfile and the server environment.
+func ValidEmail(e string) bool {
+	address, err := mail.ParseAddress(e)
+	return err == nil && address.Address == e && address.Name == "" && len(e) <= 254 && !strings.ContainsAny(e, " \t\r\n{}\"'#`")
+}
+
+// Validate checks every field that reaches a command line, a file or the server's environment.
+func (c ServerConfig) Validate() error {
+	if !ValidDomain(c.Domain) {
+		return errors.New("the domain must be a lowercase DNS name such as paperboat.example.com")
+	}
+	if !ValidEmail(c.Email) {
+		return errors.New("the email must be a plain address such as ops@example.com")
+	}
+	if c.DNSProvider != "cloudflare" {
+		return errors.New("the DNS provider must be cloudflare")
+	}
+	if !dnsZonePattern.MatchString(c.DNSZone) {
+		return errors.New("the DNS zone id is missing or invalid")
+	}
+	if c.MailFrom != "" && !ValidEmail(c.MailFrom) {
+		return errors.New("the mail sender must be a plain address")
+	}
+	if !imagePattern.MatchString(c.Images.Server) || !imagePattern.MatchString(c.Images.Proxy) {
+		return errors.New("the server and proxy images are missing or invalid")
+	}
+	return nil
+}
+
+// ServerInstalled reports whether dir holds a server installation.
+func ServerInstalled(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, ServerConfigFile))
+	return err == nil
+}
+
+// LoadServerConfig reads and validates the owner-only server configuration.
+func LoadServerConfig(dir string) (ServerConfig, error) {
+	var c ServerConfig
+	data, err := readPrivateFile(filepath.Join(dir, ServerConfigFile), maxServerConfigBytes)
+	if err != nil {
+		return c, err
+	}
+	// A field another pbh release wrote is ignored (an update, or a rollback to this one).
+	if err := json.Unmarshal(data, &c); err != nil {
+		return c, errors.New("the server configuration is not valid JSON")
+	}
+	if err := c.Validate(); err != nil {
+		return c, fmt.Errorf("the server configuration is invalid: %w", err)
+	}
+	return c, nil
+}
+
+// SaveServerConfig replaces the configuration atomically, owner-only.
+func SaveServerConfig(dir string, c ServerConfig) error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	return WritePrivateFile(filepath.Join(dir, ServerConfigFile), data)
+}
+
+// WritePrivateFile publishes data at path whole and owner-only, creating its directory owner-only.
+func WritePrivateFile(path string, data []byte) error {
+	if !filepath.IsAbs(path) {
+		return errors.New("installation path must be absolute")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if err = file.Chmod(0o600); err == nil {
+		_, err = file.Write(data)
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
+}
+
+// readPrivateFile reads an owner-only regular file of at most limit bytes.
+func readPrivateFile(path string, limit int64) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() > limit {
+		return nil, fmt.Errorf("%s must be an owner-only regular file of at most %d bytes", path, limit)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(io.LimitReader(file, limit))
+}
+
+// ReadServerSecret returns one secret's value, or "" when the installation has none.
+func ReadServerSecret(dir, name string) (string, error) {
+	data, err := readPrivateFile(filepath.Join(ServerSecretsDir(dir), name), maxServerSecretBytes)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	return strings.TrimSpace(string(data)), err
+}
+
+// WriteServerSecret stores one secret owner-only. Empty or multi-line values are refused.
+func WriteServerSecret(dir, name, value string) error {
+	value = strings.TrimSpace(value)
+	if value == "" || strings.ContainsAny(value, "\r\n\x00") || len(value) > maxServerSecretBytes {
+		return fmt.Errorf("the %s must be one non-empty line", name)
+	}
+	return WritePrivateFile(filepath.Join(ServerSecretsDir(dir), name), []byte(value+"\n"))
+}
+
+func serverSecretPath(dir, name string) string { return filepath.Join(ServerSecretsDir(dir), name) }
+
+func hasServerSecret(dir, name string) bool {
+	value, err := ReadServerSecret(dir, name)
+	return err == nil && value != ""
+}
+
+// serverEnvironment is the server container's whole configuration: the few real inputs, and the paths of the secret
+// files. Everything else the server derives from the domain or generates itself on first start.
+func serverEnvironment(dir string, c ServerConfig) []string {
+	secret := func(name string) string { return serverSecretPath(dir, name) }
+	env := []string{
+		"PAPERBOAT_ENV=production",
+		"PAPERBOAT_HTTP_ADDRESS=" + serverHTTPAddress,
+		"PAPERBOAT_DOMAIN=" + c.Domain, // the server derives api., app., apps. and its other names from it
+		"PAPERBOAT_STATE_DIRECTORY=" + serverDataDir(dir),
+		"PAPERBOAT_DATABASE_DSN_FILE=" + secret(SecretDatabaseURL),
+		"PAPERBOAT_WORKOS_CLIENT_ID_FILE=" + secret(SecretWorkOSClientID),
+		"PAPERBOAT_WORKOS_API_KEY_FILE=" + secret(SecretWorkOSAPIKey),
+		"PAPERBOAT_CERTIFICATES_DNS_PROVIDER=" + c.DNSProvider,
+		"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=" + c.DNSZone,
+		"PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=" + secret(SecretDNSToken),
+		"PAPERBOAT_CERTIFICATES_ACCOUNT_EMAIL=" + c.Email,
+		"PAPERBOAT_OPERATOR_EMAIL=" + c.Email,
+	}
+	if hasServerSecret(dir, SecretStripeAPIKey) {
+		env = append(env, "PAPERBOAT_STRIPE_API_KEY_FILE="+secret(SecretStripeAPIKey), "PAPERBOAT_STRIPE_WEBHOOK_SECRET_FILE="+secret(SecretStripeWebhook))
+	}
+	if hasServerSecret(dir, SecretResendAPIKey) {
+		env = append(env, "PAPERBOAT_RESEND_API_KEY_FILE="+secret(SecretResendAPIKey), "PAPERBOAT_MAIL_FROM="+c.MailFrom)
+	}
+	// The image embeds Paperboat's own error-reporting DSN: a self-hosted server reports nothing unless its owner
+	// puts a DSN of their own beside the installation (the same file the relay and edge read).
+	if dsn := filepath.Join(dir, SentryDSNFile); fileExists(dsn) {
+		env = append(env, "PAPERBOAT_SENTRY_ENABLED=true", "PAPERBOAT_SENTRY_DSN_FILE="+dsn)
+	} else {
+		env = append(env, "PAPERBOAT_SENTRY_ENABLED=false")
+	}
+	return env
+}
+
+func fileExists(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+// caddyfile is the proxy's whole configuration: automatic HTTPS for the API host (HTTP-01/TLS-ALPN, so the name must
+// resolve to this host), forwarding to the server on loopback. The stream and keep-alive rules are production's
+// (deploy/Caddyfile): long edge streams outlive a reload, and Caddy drops an idle upstream connection before the
+// server's 60 s idle timeout does.
+func caddyfile(c ServerConfig) string {
+	return fmt.Sprintf(`{
+	email %s
+}
+%s {
+	reverse_proxy %s {
+		stream_close_delay 10m
+		transport http {
+			keepalive 50s
+		}
+	}
+}
+`, c.Email, c.APIHost(), serverHTTPAddress)
+}
