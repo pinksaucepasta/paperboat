@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -24,6 +25,10 @@ var _ hostruntimecmd.HostChildWork = (*covR2HostChildAFakeWork)(nil)
 
 func (f *covR2HostChildAFakeWork) OpenSSHStreams(context.Context) (int, error) {
 	return f.sshStreams, nil
+}
+
+func (f *covR2HostChildAFakeWork) HandleUpdateGate(context.Context, hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error) {
+	return hostdproto.UpdateGateResponse{}, nil
 }
 
 func (f *covR2HostChildAFakeWork) FileTransfers(context.Context) (int, error) {

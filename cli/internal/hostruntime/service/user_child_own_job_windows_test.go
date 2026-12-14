@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 )
 
@@ -138,7 +139,11 @@ func TestSupervisorPipeCarriesRetireWhileParentReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parent := &UserChild{pipe: server, ready: make(chan struct{})}
+	pipe, err := winio.NewOpenFile(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := &UserChild{pipe: pipe, ready: make(chan struct{})}
 	go parent.readSupervisor()
 	end := os.NewFile(uintptr(childHandle), "supervisor-child")
 	defer end.Close()
