@@ -170,3 +170,16 @@ func TestCreateOrganizationAdoptsExactExternalID(t *testing.T) {
 		})
 	}
 }
+
+// A provider that never answers is an ErrWorkOS with the transport error as its cause, so callers can tell it from
+// our own failures.
+func TestWorkOSTransportFailureIsAnErrWorkOS(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	client, url := srv.Client(), srv.URL
+	srv.Close()
+	_, err := HTTPWorkOS{BaseURL: url, APIKey: "sk_test", Client: client}.CreateOrganization(context.Background(), "Team", "team_1", "key")
+	var failure ErrWorkOS
+	if !errors.As(err, &failure) || failure.Status != 0 || failure.Rejected() || failure.Cause == nil || !strings.HasPrefix(err.Error(), "workos create organization: ") {
+		t.Fatalf("transport failure = %#v (%v)", failure, err)
+	}
+}
