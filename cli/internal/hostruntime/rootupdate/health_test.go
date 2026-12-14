@@ -3,9 +3,12 @@ package rootupdate
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 // An update is confirmed only if the new version is no worse than the host was just before the swap (old
@@ -21,8 +24,11 @@ func TestUpdateConfirmationComparesWithThePreSwapBaseline(t *testing.T) {
 		"degraded where it was ready": {ready, Health{State: "degraded", Version: newVersion, Machines: 3, Codes: []string{"peer_authority", "machine_services", "peer_authority"}}, "came up degraded (peer authority, machine services)"},
 		"already degraded here": {Health{State: "degraded", Version: oldVersion, Codes: []string{"recipe"}},
 			Health{State: "degraded", Version: newVersion, Codes: []string{"recipe"}}, ""},
-		"offline, every machine kept": {ready, Health{State: "degraded", Version: newVersion, Machines: 3, OfflineOnly: true}, ""},
-		"offline, fewer machines":     {ready, Health{State: "degraded", Version: newVersion, Machines: 1, OfflineOnly: true}, "lists 1 of the 3 machines"},
+		"offline, every machine kept": {ready, Health{State: "degraded", Version: newVersion, Machines: 3, Codes: []string{"control_plane_unavailable"}}, ""},
+		"offline with relay failover": {ready, Health{State: "degraded", Version: newVersion, Machines: 3, Codes: []string{"control_plane_unavailable", "relay_failover"}}, ""},
+		"offline, fewer machines":     {ready, Health{State: "degraded", Version: newVersion, Machines: 1, Codes: []string{"control_plane_unavailable"}}, "lists 1 of the 3 machines"},
+		"a new item where it was degraded": {Health{State: "degraded", Version: oldVersion, Codes: []string{"recipe"}},
+			Health{State: "degraded", Version: newVersion, Codes: []string{"recipe", "peer_authority"}}, "came up degraded (recipe, peer authority)"},
 		"still awaiting enrollment": {Health{State: "awaiting_enrollment", Version: oldVersion},
 			Health{State: "awaiting_enrollment", Version: newVersion}, ""},
 		"signed out by the update": {ready, Health{State: "awaiting_enrollment", Version: newVersion}, "is awaiting enrollment"},
@@ -57,6 +63,29 @@ func TestUpdateConfirmationComparesWithThePreSwapBaseline(t *testing.T) {
 				t.Fatalf("binary not restored: %q", got)
 			}
 		})
+	}
+}
+
+// An owner who switches the machine off (pb service stop) while the update settles is not a failed update: no host
+// child reports then, as when it was switched off before the confirmation started.
+func TestUpdateSwitchedOffWhileSettlingIsConfirmed(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.deps.Probe = func(context.Context) (Health, error) { return Health{State: "ready", Version: oldVersion}, nil }
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	next.SettleLimit = 5 * time.Second
+	next.Probe = func(context.Context) (Health, error) {
+		if err := os.WriteFile(statedir.OfflineFile(), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Health{}, errors.New("the host child is not ready")
+	}
+	if err := New(next).ConfirmOrRollback(context.Background(), func(context.Context) bool { return true }); err != nil {
+		t.Fatalf("switched off while settling: %v", err)
 	}
 }
 

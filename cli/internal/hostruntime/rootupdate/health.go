@@ -3,9 +3,12 @@ package rootupdate
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 // defaultSettleLimit bounds how long ConfirmOrRollback waits, after the stability window, for the host's own report
@@ -18,8 +21,20 @@ type Health struct {
 	Version  string   `json:"version"`
 	Codes    []string `json:"codes,omitempty"` // its health items' codes
 	Machines int      `json:"machines"`        // machines it lists (cached ones included)
-	// OfflineOnly: its only health item is that the Paperboat server or the network cannot be reached.
-	OfflineOnly bool `json:"offline_only,omitempty"`
+}
+
+// offlineCodes are the health items of a computer cut off from the Paperboat server or the network (its relay path
+// fails over then too): an update commits on them and the machine reconnects later (update matrix S11).
+var offlineCodes = []string{"control_plane_unavailable", "network_down", "relay_failover"}
+
+// subset reports every code in codes is one of allowed.
+func subset(codes, allowed []string) bool {
+	for _, code := range codes {
+		if !slices.Contains(allowed, code) {
+			return false
+		}
+	}
+	return true
 }
 
 // baseline is the running host's report just before the swap; nil when it is not running or still starting, so
@@ -45,6 +60,9 @@ func (u *Updater) settle(ctx context.Context, pending Pending) string {
 	}
 	deadline := u.deps.Now().Add(u.deps.SettleLimit)
 	for {
+		if _, err := os.Lstat(statedir.OfflineFile()); err == nil {
+			return "" // switched off by its owner meanwhile (pb service stop): no host child reports, as at the start
+		}
 		callCtx, cancel := context.WithTimeout(ctx, readyCallTimeout)
 		health, err := u.deps.Probe(callCtx)
 		cancel()
@@ -68,18 +86,19 @@ func (u *Updater) settle(ctx context.Context, pending Pending) string {
 }
 
 // notWorse is the old baseline rule (5de27f71b6 updated/activation_unix.go unixParticipantReady): the host runs the
-// new version and is ready, or no worse than before the swap: still awaiting enrollment, already degraded on this
-// computer, or only cut off from the server with no fewer machines listed. "" means it is not worse.
+// new version and is ready, or no worse than before the swap: still awaiting enrollment, or degraded only by items it
+// already had or by being cut off from the server, with no fewer machines listed. "" means it is not worse.
 func notWorse(baseline, now Health, version string) string {
+	degradedAsBefore := now.State == "degraded" && now.Machines >= baseline.Machines &&
+		(subset(now.Codes, offlineCodes) || baseline.State == "degraded" && subset(now.Codes, baseline.Codes))
 	switch {
 	case now.Version != version:
 		return fmt.Sprintf("the host process runs version %s, not %s", now.Version, version)
 	case now.State == "ready",
 		now.State == "awaiting_enrollment" && baseline.State == "awaiting_enrollment",
-		now.State == "degraded" && baseline.State == "degraded" && !baseline.OfflineOnly,
-		now.State == "degraded" && now.OfflineOnly && now.Machines >= baseline.Machines:
+		degradedAsBefore:
 		return ""
-	case now.State == "degraded" && now.OfflineOnly:
+	case now.State == "degraded" && now.Machines < baseline.Machines:
 		return fmt.Sprintf("version %s lists %d of the %d machines listed before the update", version, now.Machines, baseline.Machines)
 	case now.State == "degraded":
 		return fmt.Sprintf("version %s came up degraded (%s)", version, degradedSteps(now.Codes))

@@ -740,7 +740,7 @@ func (d *paperboatd) updateProbe(ctx context.Context) (rootupdate.Health, error)
 	if err != nil {
 		return rootupdate.Health{}, err
 	}
-	health := rootupdate.Health{State: snapshot.DaemonState, Version: snapshot.DaemonVersion, Machines: len(snapshot.Machines), OfflineOnly: snapshot.OfflineOnly()}
+	health := rootupdate.Health{State: snapshot.DaemonState, Version: snapshot.DaemonVersion, Machines: len(snapshot.Machines)}
 	for _, item := range snapshot.Health {
 		health.Codes = append(health.Codes, item.Code)
 	}
