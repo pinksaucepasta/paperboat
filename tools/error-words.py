@@ -7,9 +7,12 @@ that is not listed is redacted, so a missing word costs detail, never privacy. N
 person, an organisation, a machine or a customer's resource.
 
 Run from the repository root after adding error strings worth reading in reports, and review the diff.
+With --check it only compares the two files with what it would write and fails when they differ
+(shared/redact/errorwords_test.go runs that check).
 """
 import re
 import subprocess
+import sys
 
 # Fixed wording of errno, io, context, net, TLS, x509, DNS, HTTP, JSON, SQL, QUIC, multiplexer and process errors.
 LIBRARY = """
@@ -85,7 +88,8 @@ def words_of(text):
                 yield word
 
 
-def main():
+def generate():
+    """The text of each generated file, keyed by its path, computed in memory."""
     files = subprocess.run(["git", "ls-files", "-z", "--", *MODULES],
                            check=True, capture_output=True, text=True).stdout.split("\0")
     modules = {}
@@ -111,10 +115,26 @@ def main():
             words.update(words_of(match.group(1)[1:-1]))
         words.update(code for code in CODE.findall(text) if len(code) <= 64)
     words -= DENY
-    with open("shared/redact/gopackages.txt", "w", encoding="ascii") as out:
-        out.write("".join(package + "\n" for package in sorted(packages)))
-    with open("shared/redact/errorwords.txt", "w", encoding="ascii") as out:
-        out.write("".join(word + "\n" for word in sorted(words) if word.isascii()))
+    return {
+        "shared/redact/gopackages.txt": "".join(package + "\n" for package in sorted(packages)),
+        "shared/redact/errorwords.txt": "".join(word + "\n" for word in sorted(words) if word.isascii()),
+    }
+
+
+def main():
+    outputs = generate()
+    if "--check" in sys.argv[1:]:
+        stale = []
+        for path, text in outputs.items():
+            with open(path, encoding="ascii") as source:
+                if source.read() != text:
+                    stale.append(path)
+        if stale:
+            sys.exit(f"{', '.join(stale)} out of date: run python3 tools/error-words.py and review the diff")
+        return
+    for path, text in outputs.items():
+        with open(path, "w", encoding="ascii") as out:
+            out.write(text)
 
 
 if __name__ == "__main__":
