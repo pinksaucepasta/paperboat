@@ -517,7 +517,20 @@ func startExec(ctx context.Context, timeout time.Duration, dial func(context.Con
 		start, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
+	began := time.Now()
 	connection, err = dial(start)
+	// A machine whose worker just handed over closes its peer connection; nothing started and the next open reaches
+	// the new worker (L15), as pb ssh's handover blip retry does. Only a quick failure is retried: an open that waited
+	// out its own timeout (no path) still fails at once.
+	for err != nil && !execStartUncertain(err) && retryableInitialConnectFailure(err) && time.Since(began) < execHandoverBudget {
+		select {
+		case <-start.Done():
+		case <-time.After(150 * time.Millisecond):
+			connection, err = dial(start)
+			continue
+		}
+		break
+	}
 	if err == nil {
 		return connection, false, nil
 	}
@@ -531,6 +544,9 @@ func startExec(ctx context.Context, timeout time.Duration, dial func(context.Con
 	connection, err = retryUncertainExecStart(start, dial)
 	return connection, true, err
 }
+
+// execHandoverBudget bounds startExec's retry of an open that started nothing: a worker handover's gap is a second or two.
+const execHandoverBudget = 5 * time.Second
 
 func retryUncertainExecStart(ctx context.Context, dial func(context.Context) (tunnel.ExecConn, error)) (tunnel.ExecConn, error) {
 	recovery := reattach.New(reattach.Policy{Attempts: execReattachAttempts, Backoff: execRecoveryBackoff, Retryable: execStartUncertain})
