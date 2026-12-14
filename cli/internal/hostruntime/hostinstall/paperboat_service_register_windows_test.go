@@ -138,11 +138,19 @@ func TestOnlyPaperboatsOwnServiceRegistrationIsAdopted(t *testing.T) {
 	if !ownsWindowsService(unquoted, executable) {
 		t.Fatal("a case difference refused Paperboat's own registration")
 	}
+	for _, account := range []string{"SYSTEM", `NT AUTHORITY\SYSTEM`, `.\LocalSystem`} {
+		system := own
+		system.ServiceStartName = account
+		if !ownsWindowsService(system, executable) {
+			t.Errorf("LocalSystem reported as %q refused", account)
+		}
+	}
 	for name, config := range map[string]mgr.Config{
 		"another program":         {BinaryPathName: `"C:\Tools\other.exe" daemon`, ServiceStartName: "LocalSystem"},
 		"a program beside pb.exe": {BinaryPathName: `"C:\Program Files\Paperboat\bin\pb.exe.evil" daemon`, ServiceStartName: "LocalSystem"},
 		"another account":         {BinaryPathName: windowsServiceCommandLine(executable), ServiceStartName: `.\someone`},
 		"no command line":         {ServiceStartName: "LocalSystem"},
+		"a blank command line":    {BinaryPathName: "   ", ServiceStartName: "LocalSystem"},
 	} {
 		if ownsWindowsService(config, executable) {
 			t.Errorf("%s adopted", name)

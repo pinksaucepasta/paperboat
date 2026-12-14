@@ -229,6 +229,11 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	if err != nil {
 		return fmt.Errorf("reading the Paperboat service's registration: %w", err)
 	}
+	// Refused before anything is stopped or replaced (tailscaled's install refuses an existing service of its name,
+	// cmd/tailscaled/install_windows.go:44).
+	if registered && !ownsWindowsService(previous.config, binary) {
+		return foreignServiceError(name, previous.config)
+	}
 	sshdPrevious, sshdRegistered, err := readWindowsService(manager, sshd.ServiceName)
 	if err != nil {
 		return fmt.Errorf("reading the %s service's registration: %w", sshd.ServiceName, err)
@@ -598,7 +603,7 @@ func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 		}
 		if !ownsWindowsService(existing, executable) {
 			current.Close()
-			return fmt.Errorf("a service named %s that is not Paperboat's already exists (it runs %s); remove it, then install again", name, existing.BinaryPathName)
+			return foreignServiceError(name, existing)
 		}
 	} else if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		current, err = manager.CreateService(name, executable, config, "daemon")
@@ -613,9 +618,10 @@ func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 	if err := current.UpdateConfig(config); err != nil {
 		return fmt.Errorf("configuring the Paperboat service: %w", err)
 	}
-	// Read back: SCM may accept an incomplete update.
+	// Read back: SCM may accept an incomplete update (an empty Dependencies list, for one, leaves the old one).
 	if got, err := current.Config(); err != nil || got.BinaryPathName != config.BinaryPathName || got.StartType != mgr.StartAutomatic ||
-		!strings.EqualFold(got.ServiceStartName, "LocalSystem") || got.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
+		got.ServiceType != windows.SERVICE_WIN32_OWN_PROCESS || got.ErrorControl != mgr.ErrorNormal || got.DelayedAutoStart ||
+		len(got.Dependencies) != 0 || !isWindowsSystemAccount(got.ServiceStartName) || got.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
 		return fmt.Errorf("the Paperboat service did not keep its configuration (%+v): %w", got, err)
 	}
 	// A short reset period restarts the ladder after a minute of uptime (tailscaled resetPeriodSecs = 60): a day-long
@@ -633,9 +639,27 @@ func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 // administrators write that executable's folder; a same-name service running anything else is refused, not taken
 // over (the pre-L9 Enable did the same). The arguments are rewritten anyway.
 func ownsWindowsService(config mgr.Config, executable string) bool {
+	if strings.TrimSpace(config.BinaryPathName) == "" {
+		return false // CommandLineToArgvW reads a blank command line as this process's own image
+	}
 	arguments, err := windows.DecomposeCommandLine(config.BinaryPathName)
 	return err == nil && len(arguments) > 0 && strings.EqualFold(filepath.Clean(arguments[0]), filepath.Clean(executable)) &&
-		strings.EqualFold(config.ServiceStartName, "LocalSystem")
+		isWindowsSystemAccount(config.ServiceStartName)
+}
+
+// isWindowsSystemAccount: the names SCM may report for LocalSystem.
+func isWindowsSystemAccount(name string) bool {
+	for _, system := range []string{"LocalSystem", `.\LocalSystem`, "SYSTEM", `NT AUTHORITY\SYSTEM`} {
+		if strings.EqualFold(name, system) {
+			return true
+		}
+	}
+	return false
+}
+
+func foreignServiceError(name string, config mgr.Config) error {
+	return fmt.Errorf("a service named %s that is not Paperboat's already exists (it runs %q as %q); remove it, then install again",
+		name, config.BinaryPathName, config.ServiceStartName)
 }
 
 func setWindowsServiceDACL(handle windows.Handle, sddl string) error {

@@ -448,3 +448,29 @@ func TestWindowsReinstallStopsPaperboatSshdBeforeReplacingPbExe(t *testing.T) {
 		t.Fatalf("PaperboatSshd was in state %d when pb.exe had been replaced; want stopped", atSetup)
 	}
 }
+
+// win-diff-1 W9 (review): a foreign service named Paperboat was found only at registration, after the install had
+// stopped it, replaced pb.exe and written the record (and its undo then waited two minutes for it to answer). It is
+// refused before anything changes.
+func TestWindowsInstallRefusesAForeignPaperboatServiceBeforeChangingAnything(t *testing.T) {
+	manager, fakes := sandboxInstall(t)
+	foreign, err := manager.CreateService(paperboatServiceName, `C:\Windows\System32\cmd.exe`, mgr.Config{StartType: mgr.StartManual}, "/c", "exit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = foreign.Close() })
+	before, err := foreign.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = InstallService(context.Background(), sandboxRequest())
+	if err == nil || !strings.Contains(err.Error(), "not Paperboat's") {
+		t.Fatalf("InstallService = %v; want the foreign-service refusal", err)
+	}
+	if exists(WindowsBinaryPath()) || exists(statedir.InstallFile()) || fakes.started != 0 {
+		t.Fatal("the install changed the computer before refusing the foreign service")
+	}
+	if after, err := foreign.Config(); err != nil || after.BinaryPathName != before.BinaryPathName || after.StartType != before.StartType {
+		t.Fatalf("the foreign service changed: %+v -> %+v (%v)", before, after, err)
+	}
+}
