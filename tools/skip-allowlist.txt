@@ -22,3 +22,6 @@ TestBecomeLoginUserHelper: .*helper process	tools/ci-job.sh cli, root step (re-e
 TestExitHandOffChild: .*isolated subprocess fixture	tools/ci-job.sh cli (re-exec child of TestExitHandsReportsToTheDaemonAndDoesNotWaitForTheNetwork and TestExitSendsReportsInProcessWhenNoDaemonTakesThem)
 TestAnotherAccountHelper: .*helper process	tools/ci-job.sh cli, root step (re-exec child of TestAnotherAccountGetsNothingFromTheInstallation)
 TestSystemEnvHelperProcess: .*subprocess fixture	tools/ci-job.sh cli (re-exec child of TestAnotherProcessesChangeWaitsForTheHolderAndStartsFromItsResult and TestInstallRacingDeclineEndsInASerialOutcome)
+TestFailedInstallReporterChild: .*isolated subprocess fixture	tools/ci-job.sh cli and cli root step (re-exec child of TestFailedInstallIsReportedWithItsCause)
+TestHandoverHelperOldOwner: .*helper process only	tools/ci-job.sh cli (re-exec child of TestHandoverMovesListenerWithoutRefusingConnections)
+TestHostdHandoverHelperOldGeneration: .*helper process	tools/ci-job.sh cli and cli root step (re-exec child of TestHostdUpdateKeepsConnectionsAndAcceptsThroughout and TestHostdDrainingGenerationStopsWithItsSuccessor)
