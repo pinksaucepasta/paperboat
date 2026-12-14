@@ -15,9 +15,11 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 func TestJSONParseFailureIsOneStructuredValue(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	var stdout, stderr bytes.Buffer
 	code := run(context.Background(), []string{"--json", "--definitely-not-a-flag"}, &stdout, &stderr)
 	if code != 2 {
@@ -30,6 +32,7 @@ func TestJSONParseFailureIsOneStructuredValue(t *testing.T) {
 }
 
 func TestJSONRejectsByteStreamBeforeCommandExecution(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	var stdout, stderr bytes.Buffer
 	code := run(context.Background(), []string{"ssh", "example", "--json"}, &stdout, &stderr)
 	if code != 2 {
@@ -42,6 +45,7 @@ func TestJSONRejectsByteStreamBeforeCommandExecution(t *testing.T) {
 }
 
 func TestPersistentJSONBeforeCommandFeedsExistingJSONHandler(t *testing.T) {
+	shorttemp.LocalRoot(t)
 	var stdout, stderr bytes.Buffer
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	code := run(context.Background(), []string{"--json", "--config", configPath, "config", "show"}, &stdout, &stderr)

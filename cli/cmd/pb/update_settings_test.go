@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 // fakeUpdateAdmin answers paperboatd's admin ops for the update commands and records what was sent.
@@ -32,6 +33,8 @@ func (f *fakeUpdateAdmin) install(t *testing.T) {
 }
 
 func runUpdateCLI(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+	shorttemp.LocalRoot(t)
 	var stdout, stderr bytes.Buffer
 	code := run(t.Context(), append([]string{"--no-customization", "update"}, args...), &stdout, &stderr)
 	return code, stdout.String(), stderr.String()
