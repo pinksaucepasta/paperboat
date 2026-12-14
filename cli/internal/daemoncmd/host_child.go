@@ -322,7 +322,7 @@ func runSupervisorPipe(ctx context.Context, pipe io.ReadWriteCloser, listening f
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if readErr != nil && !errors.Is(readErr, os.ErrClosed) {
+	if readErr != nil && !errors.Is(readErr, os.ErrClosed) && !supervisorDisconnected(readErr) {
 		return fmt.Errorf("reading the supervisor pipe failed: %w", readErr)
 	}
 	return errSupervisorGone
