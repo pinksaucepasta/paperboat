@@ -76,8 +76,9 @@ func parentOrigin(origin string) string {
 		return origin
 	}
 	if parent := parentDomain(u.Hostname()); parent != "" {
+		port := u.Port()
 		u.Host = parent
-		if port := u.Port(); port != "" {
+		if port != "" {
 			u.Host = net.JoinHostPort(parent, port)
 		}
 	}
@@ -87,6 +88,10 @@ func parentOrigin(origin string) string {
 // parentDomain is host without its first label, or "" when that remainder is a public suffix (co.uk, vercel.app) or
 // a single label: a name under a suffix has no parent of its own that we may treat as ours.
 func parentDomain(host string) string {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if net.ParseIP(host) != nil {
+		return ""
+	}
 	_, parent, ok := strings.Cut(host, ".")
 	if !ok || !strings.Contains(parent, ".") {
 		return ""

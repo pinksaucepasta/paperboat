@@ -30,16 +30,18 @@ type generatedSecret struct {
 // PAPERBOAT_MINT_ACTIVE_KEY_ID names the active one. Every server instance sharing a database must share this
 // directory or be given the keys.
 func (c *Config) loadGeneratedSecrets() error {
-	dir := c.StateDirectory
+	dir := filepath.Clean(c.StateDirectory) // a trailing slash would make lstat follow a symlink
 	// Instances sharing a database must share keys; a per-host state directory would give each its own.
-	if dir == "" || c.ServerInstances > 1 {
+	if c.StateDirectory == "" || c.ServerInstances > 1 {
 		return nil
 	}
 	if !filepath.IsAbs(dir) {
 		return errors.New("state_directory (PAPERBOAT_STATE_DIRECTORY) must be an absolute path")
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create the state directory: %w", err)
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("create the state directory: %w", err)
+		}
 	}
 	if err := checkStateDirectory(dir); err != nil {
 		return err
@@ -47,11 +49,17 @@ func (c *Config) loadGeneratedSecrets() error {
 	def := Default()
 	for _, s := range []generatedSecret{
 		{"session_keys", slices.Equal(c.Secrets.SessionKeys, def.Secrets.SessionKeys), randomKey,
-			func(v string) { c.Secrets.SessionKeys = splitCSV(v) }},
+			func(v string) { c.Secrets.SessionKeys = splitCSV(strings.ReplaceAll(v, "\n", ",")) }},
 		{"encryption_key", c.Secrets.EncryptionKey == def.Secrets.EncryptionKey, randomKey,
 			func(v string) { c.Secrets.EncryptionKey = v }},
 		{"mint_signing_keys", len(c.Secrets.MintSigningKeys) == 0,
-			func() (string, error) { k, err := randomKey(); return c.CLIAuth.MintActiveKeyID + ":" + k, err },
+			func() (string, error) {
+				if strings.TrimSpace(c.CLIAuth.MintActiveKeyID) == "" {
+					return "", errors.New("mint_active_key_id (PAPERBOAT_MINT_ACTIVE_KEY_ID) must not be empty")
+				}
+				k, err := randomKey()
+				return c.CLIAuth.MintActiveKeyID + ":" + k, err
+			},
 			func(v string) { c.Secrets.MintSigningKeys = splitCSV(strings.ReplaceAll(v, "\n", ",")) }},
 		{"edge_control_credential", c.Secrets.EdgeControlCredential == "", randomKey,
 			func(v string) { c.Secrets.EdgeControlCredential = v }},
@@ -65,7 +73,8 @@ func (c *Config) loadGeneratedSecrets() error {
 		}
 		s.assign(v)
 	}
-	return nil
+	// A key another process just linked may not be durable yet; sealed data must never depend on a lost entry.
+	return syncDir(dir)
 }
 
 // randomKey is 32 random bytes, base64url: a session or encryption key, an edge credential, or an Ed25519 seed.
@@ -132,7 +141,7 @@ func readStateFile(path string) (string, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}
-		return "", fmt.Errorf("open %s (a symlink is refused): %w", path, err)
+		return "", fmt.Errorf("open %s: %w (symlinks and special files are refused)", path, err)
 	}
 	defer f.Close()
 	info, err := f.Stat()
@@ -148,6 +157,9 @@ func readStateFile(path string) (string, error) {
 	b, err := io.ReadAll(io.LimitReader(f, maxStateFileBytes+1))
 	if err != nil {
 		return "", fmt.Errorf("read %s: %w", path, err)
+	}
+	if len(b) > maxStateFileBytes { // grew after the stat
+		return "", fmt.Errorf("%s is larger than %d bytes", path, maxStateFileBytes)
 	}
 	value := strings.TrimSpace(string(b))
 	if value == "" {

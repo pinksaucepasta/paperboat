@@ -166,7 +166,25 @@ func TestStateDirectoryRefusesSymlinksAndOpenDirectories(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(real, "encryption_key")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadState(t, env(real)); err == nil || !strings.Contains(err.Error(), "symlink is refused") {
+	if _, err := loadState(t, env(real)); err == nil || !strings.Contains(err.Error(), "symlinks and special files are refused") {
 		t.Fatalf("a symlinked key file was accepted: %v", err)
+	}
+}
+
+func TestStateDirectoryKeyRingsAndMintKeyID(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "session_keys"), []byte("new-session-key-0123456789abcdef0123\nold-session-key-0123456789abcdef0123\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadState(t, map[string]string{"PAPERBOAT_STATE_DIRECTORY": dir})
+	if err != nil || len(cfg.Secrets.SessionKeys) != 2 {
+		t.Fatalf("a two-line key ring must load as two keys: %v %d", err, len(cfg.Secrets.SessionKeys))
+	}
+	empty := t.TempDir()
+	if _, err := loadState(t, map[string]string{"PAPERBOAT_STATE_DIRECTORY": empty, "PAPERBOAT_MINT_ACTIVE_KEY_ID": " "}); err == nil {
+		t.Fatal("an empty mint key id generated a key")
+	}
+	if _, err := os.Stat(filepath.Join(empty, "mint_signing_keys")); !os.IsNotExist(err) {
+		t.Fatal("a broken mint key file was written")
 	}
 }

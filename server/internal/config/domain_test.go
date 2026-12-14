@@ -104,3 +104,16 @@ func TestParentDomainStopsAtPublicSuffixes(t *testing.T) {
 		t.Fatalf("a console under a public suffix leaked the suffix: origins %v, site %q, from %q", cfg.HTTP.AllowedOrigins, cfg.Mail.SiteURL, cfg.Mail.From)
 	}
 }
+
+func TestParentOriginKeepsPortAndNormalizesHost(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://app.example.com:8443": "https://example.com:8443",
+		"https://App.Example.CO.UK":    "https://example.co.uk",
+		"https://app.example.com.":     "https://example.com",
+		"http://192.0.2.1":             "http://192.0.2.1",
+	} {
+		if got := parentOrigin(in); got != want {
+			t.Errorf("parentOrigin(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
