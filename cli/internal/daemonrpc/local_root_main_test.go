@@ -2,7 +2,6 @@ package daemonrpc
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
@@ -10,20 +9,11 @@ import (
 
 // TestMain keeps every test (and re-executed helper) off an installed Paperboat's state and pipes.
 func TestMain(m *testing.M) {
-	// Inline of the deleted localtestroot.Isolate.
-	dir, err := os.MkdirTemp("", "pb-local-root-")
+	cleanup, err := localtestroot.Isolate()
 	if err != nil {
-		panic(err)
-	}
-	dir, err = filepath.Abs(dir)
-	if err != nil {
-		panic(err)
-	}
-	dir = filepath.Clean(dir)
-	if err := os.Setenv(localtestroot.EnvName, dir); err != nil {
 		panic(err)
 	}
 	code := m.Run()
-	os.RemoveAll(dir)
+	cleanup()
 	os.Exit(code)
 }

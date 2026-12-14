@@ -65,11 +65,11 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
-	// The install lock is a file of this test binary's own: no test here needs root for /run or, on Windows, an
-	// administrator for the protected pipe (installlock's own tests cover the machine lock).
-	restoreInstallLock := installlock.SetForTest(localRoot)
+	// The install lock (pb uninstall, hostinstall) in a file of its own: on Windows the real lock is a Global object
+	// that an unelevated test process can create but not open a second time, so a held lock read as "cannot open".
+	restoreLock := installlock.SetForTest(private)
 	code := m.Run()
-	restoreInstallLock()
+	restoreLock()
 	cleanup()
 	_ = os.RemoveAll(private)
 	os.Exit(code)
