@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 // A database restart or failover (a planned restart, a security patch, a replica promoted) drops every connection
@@ -138,6 +139,7 @@ func serverGoing(code string) bool { return code == "57P01" || code == "57P02" |
 // lost connection, since a transaction that never began did nothing; Exec, Query and QueryRow retry only a failed
 // connect, before the statement had a connection. Transactions that start over as a whole retry in InTx and its
 // siblings.
+// Limit: a read already sent when its connection broke fails (503 on 57P0x): alone it cannot be told from a write.
 type Pool struct {
 	*pgxpool.Pool
 	// failFast runs each statement once: a read replica that stops answering is left for the primary
@@ -217,5 +219,35 @@ func (c connector) Connect(ctx context.Context) (conn driver.Conn, err error) {
 		conn, err = c.Connector.Connect(ctx)
 		return err
 	})
+	if pgxConn, ok := conn.(*stdlib.Conn); ok {
+		return sentOnceConn{pgxConn}, nil
+	}
 	return conn, err
+}
+
+// errStatementOutcomeUnknown replaces driver.ErrBadConn for a statement whose connection broke while it ran.
+var errStatementOutcomeUnknown = errors.New("database connection lost while the statement ran; it may have taken effect")
+
+// sentOnceConn keeps database/sql from sending a statement twice. pgx's driver answers driver.ErrBadConn, which
+// makes database/sql run the statement again on another connection, whenever pgconn.SafeToRetry holds, and
+// SafeToRetry also holds after a no-argument statement was sent (see lostConnection): a write would land twice.
+// Only a connection already closed before the statement is still reported as bad.
+type sentOnceConn struct{ *stdlib.Conn }
+
+func (c sentOnceConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	open := !c.Conn.Conn().IsClosed()
+	result, err := c.Conn.ExecContext(ctx, query, args)
+	if open && errors.Is(err, driver.ErrBadConn) {
+		return nil, errStatementOutcomeUnknown
+	}
+	return result, err
+}
+
+func (c sentOnceConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	open := !c.Conn.Conn().IsClosed()
+	rows, err := c.Conn.QueryContext(ctx, query, args)
+	if open && errors.Is(err, driver.ErrBadConn) {
+		return nil, errStatementOutcomeUnknown
+	}
+	return rows, err
 }

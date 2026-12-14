@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type safeToRetryError struct{}
@@ -122,5 +123,29 @@ func TestNestedRideOutRunsOnce(t *testing.T) {
 	})
 	if err != nil || outer != 3 || inner != 3 {
 		t.Fatalf("nested: outer=%d inner=%d err=%v, want 3 and 3", outer, inner, err)
+	}
+}
+
+// The read replica's pool runs each statement once: a replica that stops answering fails fast and leaves reads to
+// the primary, where the request pool waits out its budget.
+func TestReplicaPoolFailsFast(t *testing.T) {
+	defer func(budget time.Duration) { rideOutBudget = budget }(rideOutBudget)
+	rideOutBudget = 2 * time.Second
+	ctx := context.Background()
+	raw, err := pgxpool.New(ctx, "postgres://u@127.0.0.1:1/x_test?sslmode=disable&connect_timeout=2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	var one int
+	start := time.Now()
+	err = (&Pool{Pool: raw, failFast: true}).QueryRow(ctx, `SELECT 1`).Scan(&one)
+	var connectErr *pgconn.ConnectError
+	if !errors.As(err, &connectErr) || time.Since(start) > time.Second {
+		t.Fatalf("replica pool: err=%v after %v, want a refused connect at once", err, time.Since(start))
+	}
+	start = time.Now()
+	if err = (&Pool{Pool: raw}).QueryRow(ctx, `SELECT 1`).Scan(&one); !errors.As(err, &connectErr) || time.Since(start) < time.Second {
+		t.Fatalf("request pool: err=%v after %v, want retries for most of the 2 s budget", err, time.Since(start))
 	}
 }
