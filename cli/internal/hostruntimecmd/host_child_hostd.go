@@ -2,6 +2,7 @@ package hostruntimecmd
 
 import (
 	"context"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 )
@@ -15,6 +16,9 @@ type HostChildHostd struct {
 	// Owner, when set, gets hostd's workload owner once it exists: the host child's work socket asks it for the
 	// worker's open SSH connections and file transfers (GET /v1/local/busy).
 	Owner func(HostChildWork)
+	// Retire, closed when paperboatd is gone, makes hostd wait for the next host child to take its listeners over
+	// (bounded) instead of stopping.
+	Retire <-chan struct{}
 }
 
 // HostChildWork is what the worker is serving now.
@@ -24,3 +28,10 @@ type HostChildWork interface {
 	// HandleUpdateGate is the worker's update gate (target, candidate probe, transfer drain, rollback).
 	HandleUpdateGate(context.Context, hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error)
 }
+
+// hostdTakeoverLimit bounds how long a retired generation serves on, waiting for the restarted paperboatd's host child
+// to take over (a variable for tests).
+var hostdTakeoverLimit = 2 * time.Minute
+
+// successorPoll is how often a draining generation checks that the one that took over still serves.
+var successorPoll = 2 * time.Second

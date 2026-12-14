@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
 // supervisorPipe is fd 3 when paperboatd passed one (a pipe or socket); nil otherwise.
@@ -56,7 +58,14 @@ func startSessionsDetached(_ context.Context, executable string) error {
 	return nil
 }
 
-// hostChildHostdSocket is hostd's private lifecycle socket inside the host child's own runtime directory.
+// hostChildHostdSocket is the fixed hostd socket path inside the host child's runtime directory: each generation
+// serves its own hostdEndpoint next to it, and its .handover socket passes listeners to the next generation.
 func hostChildHostdSocket(hostdDir string) (string, error) {
 	return filepath.Join(hostdDir, "hostd.sock"), nil
 }
+
+// hostdHandsOver: after paperboatd restarts, this host child's hostd serves on until the next one takes its listeners.
+const hostdHandsOver = true
+
+// hostdEndpoint is the lifecycle socket of the hostd generation in this host child (its own, per process).
+func hostdEndpoint(socket string) string { return hostruntimecmd.HostdPrivateSocket(socket) }

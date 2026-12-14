@@ -131,6 +131,8 @@ func previewPrivateTCPAccessHandler(value any) http.Handler {
 }
 
 type Host struct {
+	// nativePeer is the machine's peer connection when this worker holds it (nil with a dispatch carrier).
+	nativePeer          interface{ Quiesce(context.Context) error }
 	workerMu            sync.RWMutex
 	runtime             *Runtime
 	hostd               *stablehostd.Daemon
@@ -700,6 +702,9 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		}
 		return errors.Join(dispatchErr, durable.Close(), usageService.Shutdown(context.Background()))
 	}}
+	if quiescer, ok := nativePeerService.(interface{ Quiesce(context.Context) error }); ok {
+		host.nativePeer = quiescer
+	}
 	host.managedSSHSelection, _ = dependencies.ManagedSSHService.(interface{ Disable(context.Context) error })
 	host.terminals, _ = dependencies.RuntimeAttachmentService.(interface{ DrainBrowserTerminals(context.Context) error })
 	host.updateGate, err = newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: config.MachineID, StatePath: filepath.Join(config.Runtime.StateRoot, "updates", "standalone-deployment-gate.json"), Health: mux, BeginUpdate: host.beginTransferUpdate, EndUpdate: host.endTransferUpdate})
@@ -965,7 +970,31 @@ func (h *Host) DrainLocal(ctx context.Context) error {
 		}
 		terminals <- h.terminals.DrainBrowserTerminals(ctx)
 	}()
-	return errors.Join(h.http.Shutdown(ctx), <-transfers, <-terminals)
+	// Managed SSH bridges live in this worker: exiting would cut a user's SSH session (L15), and an update must never
+	// cancel one (managedssh.Host.Disable). Wait for them like for transfers, bounded by ctx.
+	ssh := make(chan error, 1)
+	go func() { ssh <- waitNoneOpen(ctx, h.OpenSSHStreams) }()
+	err := errors.Join(h.http.Shutdown(ctx), <-transfers, <-terminals, <-ssh)
+	// New streams reach this worker through its peer connection until it exits: refuse them only once none is open,
+	// and finish those admitted until then, so the exit cuts none (L15).
+	if h.nativePeer != nil {
+		err = errors.Join(err, h.nativePeer.Quiesce(ctx))
+	}
+	return err
+}
+
+// waitNoneOpen returns once open reports nothing open, or ctx's error when it ends first.
+func waitNoneOpen(ctx context.Context, open func() int) error {
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for open() > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+	return nil
 }
 
 // ShutdownHostd drains the stable daemon after the external runtime worker has

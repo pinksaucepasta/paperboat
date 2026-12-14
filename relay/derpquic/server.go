@@ -42,7 +42,8 @@ type Server struct {
 	refresher                                            atomic.Pointer[func() error]
 	keysRefreshedAt                                      atomic.Int64
 	mu                                                   sync.Mutex
-	peers                                                map[key.NodePublic]*peerConn
+	peers                                                map[key.NodePublic]*peerConn // the active connection of each route (dupset.go)
+	dups                                                 map[key.NodePublic]*dupSet   // routes with more than one connection
 	fences                                               map[string]*grantFence
 	fenceSweptAt                                         time.Time
 	handover                                             map[string]time.Time
@@ -122,6 +123,7 @@ type peerConn struct {
 	tokens          []string
 	tokenGeneration uint64
 	ended           peerEnd // for the failure line: see peer_end.go
+	sent            bool    // it sent an authorized packet (guarded by Server.mu; dupset.go)
 }
 
 type pairMemo struct {
@@ -142,7 +144,7 @@ func NewServer(v Verifier) (*Server, error) {
 		return nil, err
 	}
 	v.Keys = nil
-	s := &Server{verifier: v, peers: make(map[key.NodePublic]*peerConn), fences: make(map[string]*grantFence), accounts: make(map[string]*budget), accountRate: float64(accountBytesPerSecond), connections: make(map[*quic.Conn]struct{}), wssConnections: make(map[*peerConn]struct{}), preGrant: addrlimit.NewInFlight(preGrantPerAddress)}
+	s := &Server{verifier: v, peers: make(map[key.NodePublic]*peerConn), dups: make(map[key.NodePublic]*dupSet), fences: make(map[string]*grantFence), accounts: make(map[string]*budget), accountRate: float64(accountBytesPerSecond), connections: make(map[*quic.Conn]struct{}), wssConnections: make(map[*peerConn]struct{}), preGrant: addrlimit.NewInFlight(preGrantPerAddress)}
 	s.keys.Store(&keys)
 	return s, nil
 }
@@ -266,10 +268,9 @@ func (s *Server) serveConn(c *quic.Conn, release func()) {
 		c.CloseWithError(0, "relay closed")
 		s.mu.Lock()
 		delete(s.connections, c)
-		for k, p := range s.peers {
+		for _, p := range s.registeredConnsLocked() {
 			if p.conn == c {
-				delete(s.peers, k)
-				s.mesh.announce(meshGone, k)
+				s.unregisterLocked(p)
 			}
 		}
 		s.mu.Unlock()
@@ -298,12 +299,7 @@ func (s *Server) servePeer(p *peerConn) {
 		s.mu.Lock()
 		ended = p.grant
 		delete(s.wssConnections, p)
-		for k, q := range s.peers {
-			if q == p {
-				delete(s.peers, k)
-				s.mesh.announce(meshGone, k)
-			}
-		}
+		s.unregisterLocked(p)
 		s.mu.Unlock()
 	}()
 	stream.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -481,7 +477,7 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 		}
 		// An account with no connection holds no budget: the table follows the accounts in use, not a node limit.
 		connected := make(map[string]struct{})
-		for _, q := range s.peers {
+		for _, q := range s.registeredConnsLocked() {
 			connected[q.grant.AccountID] = struct{}{}
 		}
 		for account := range s.accounts {
@@ -499,18 +495,17 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 	if !p.key.IsZero() && (p.key != k || p.grant.AccountID != g.AccountID || p.grant.EndpointID != g.EndpointID) {
 		return fmt.Errorf("connection identity changed: %w", ErrAdmission)
 	}
+	// A renewal on a connection that was ended meanwhile (revoked, handed over, past the cap) must not register it again.
+	renewal := !p.key.IsZero()
+	if renewal && !s.registeredLocked(p) {
+		return fmt.Errorf("connection no longer registered: %w", ErrAdmission)
+	}
+	// The route keeps its other connections (dupset.go): only another endpoint, or an older grant, is refused.
 	old := s.peers[routeKey(k, p.namespace)]
 	if old != nil && old != p {
 		if old.grant.AccountID != g.AccountID || old.grant.EndpointID != g.EndpointID || g.Generation < old.grant.Generation {
 			return fmt.Errorf("route owned by another grant: %w", ErrAdmission)
 		}
-	}
-	if old != nil && old != p {
-		code := uint64(1)
-		if sameGrantAuthority(old.grant, g) {
-			code = 0
-		}
-		old.end(code, "relay registration superseded")
 	}
 	if merging {
 		g = mergeGrants(p.grant, g)
@@ -520,9 +515,11 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 	}
 	p.key = k
 	p.grant = g
-	s.peers[routeKey(k, p.namespace)] = p
-	if old == nil {
-		s.mesh.announce(meshPresent, routeKey(k, p.namespace))
+	// A renewal keeps the connection's place: only a send makes a member active (Tailscale registers once per connection).
+	if !renewal {
+		if dropped := s.registerLocked(routeKey(k, p.namespace), p); dropped != nil {
+			dropped.end(0, "relay: too many connections for this key")
+		}
 	}
 	// A merged part only adds peers to the admitted grant: its fence (and the peer-relay leases that hold
 	// it) stays. Comparing the whole authority costs every peer the endpoint names, on every part.
@@ -542,7 +539,7 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 	return nil
 }
 func (s *Server) authorizedLocked(p, q *peerConn, now time.Time) bool {
-	if p == nil || q == nil || p.namespace != q.namespace || s.peers[routeKey(p.key, p.namespace)] != p || s.peers[routeKey(q.key, q.namespace)] != q || s.draining && !now.Before(s.deadline) {
+	if p == nil || q == nil || p.namespace != q.namespace || !s.registeredLocked(p) || !s.registeredLocked(q) || s.draining && !now.Before(s.deadline) {
 		return false
 	}
 	// Any new, merged or revoked grant changes a signed hash or the connection, so the memo cannot outlive
@@ -571,16 +568,18 @@ func (s *Server) route(p *peerConn, msg packet) {
 	dst := routeKey(msg.peer, p.namespace)
 	q := s.peers[dst]
 	if q == nil && s.forwardLocked(p, dst, msg) {
+		s.noteSendLocked(p)
 		return
 	}
 	authorized := s.authorizedLocked(p, q, time.Now())
 	if msg.control {
-		authorized = authorized || p != nil && q != nil && s.peers[routeKey(p.key, p.namespace)] == p && s.peers[routeKey(q.key, q.namespace)] == q && controlAdmitted(p.grant, q.grant)
+		authorized = authorized || p != nil && q != nil && s.registeredLocked(p) && s.registeredLocked(q) && controlAdmitted(p.grant, q.grant)
 	}
 	if !authorized {
 		s.drop(DroppedUnauthorized)
 		return
 	}
+	s.noteSendLocked(p) // an authorized send makes p its route's active connection (dupset.go)
 	msg.peer = p.key
 	if !q.out.push(queued{packet: msg, source: p}) {
 		s.drop(DroppedQueueFull)
@@ -700,7 +699,7 @@ func (s *Server) writePackets(p *peerConn) {
 			now := time.Now()
 			valid := msg.remote == nil && s.authorizedLocked(msg.source, p, now) || msg.remote != nil && s.authorizedRemoteLocked(msg.remote, p, msg.control, now)
 			if msg.control && !msg.service {
-				valid = valid || msg.source != nil && s.peers[routeKey(msg.source.key, msg.source.namespace)] == msg.source && s.peers[routeKey(p.key, p.namespace)] == p && controlAdmitted(msg.source.grant, p.grant)
+				valid = valid || msg.source != nil && s.registeredLocked(msg.source) && s.registeredLocked(p) && controlAdmitted(msg.source.grant, p.grant)
 			}
 			if msg.service {
 				valid = msg.source == p && s.serviceAllowedLocked(p) && s.service != nil && msg.peer == s.service.key && msg.lease != nil
@@ -832,18 +831,18 @@ func (s *Server) Revoke(account, endpoint string, minGeneration uint64) error {
 	if previous != nil {
 		g = previous.Grant
 	}
-	if minGeneration <= g.Generation {
-		return nil
+	if minGeneration > g.Generation {
+		g.Generation = minGeneration
+		// A revoked grant stays valid on this relay until its exp, up to MaxGrantLifetime after issue on a
+		// clock up to MaxClockSkew behind the issuer's, so the fence outlives every such grant.
+		g.ExpiresAt = time.Now().Add(MaxGrantLifetime + MaxClockSkew).Unix()
+		s.fences[id] = newGrantFence(Grant{RelayGrant: peernetwork.RelayGrant{Generation: g.Generation, ExpiresAt: g.ExpiresAt}}, time.Now())
 	}
-	g.Generation = minGeneration
-	// A revoked grant stays valid on this relay until its exp, up to MaxGrantLifetime after issue on a
-	// clock up to MaxClockSkew behind the issuer's, so the fence outlives every such grant.
-	g.ExpiresAt = time.Now().Add(MaxGrantLifetime + MaxClockSkew).Unix()
-	s.fences[id] = newGrantFence(Grant{RelayGrant: peernetwork.RelayGrant{Generation: g.Generation, ExpiresAt: g.ExpiresAt}}, time.Now())
-	for k, p := range s.peers {
-		if p.grant.AccountID == account && p.grant.EndpointID == endpoint {
-			delete(s.peers, k)
-			s.mesh.announce(meshGone, k)
+	// The fence may already hold minGeneration (a newer worker of the endpoint was admitted) while an older worker's
+	// connection is still registered beside it (dupset.go): that one is revoked too.
+	for _, p := range s.registeredConnsLocked() {
+		if p.grant.AccountID == account && p.grant.EndpointID == endpoint && p.grant.Generation < minGeneration {
+			s.unregisterLocked(p)
 			p.end(1, "relay authority revoked")
 		}
 	}
@@ -879,8 +878,8 @@ func (s *Server) drainLocked(deadline time.Time) {
 		s.deadline = deadline
 	}
 	s.draining = true
-	// One timer for every connection, not a poll per connection under this lock (PLAN 3b R3). Revocation and
-	// supersede close their connections where they happen (Revoke, admit).
+	// One timer for every connection, not a poll per connection under this lock (PLAN 3b R3). Revocation and the
+	// connection cap close their connections where they happen (Revoke, admit).
 	if s.drainTimer != nil {
 		s.drainTimer.Stop()
 	}
@@ -898,7 +897,7 @@ func (s *Server) closeDrained() {
 		s.drainTimer = time.AfterFunc(wait, s.closeDrained)
 		return
 	}
-	for _, p := range s.peers {
+	for _, p := range s.registeredConnsLocked() {
 		s.reject(p, ErrDraining)
 	}
 }

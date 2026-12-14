@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -150,5 +152,32 @@ func TestUncertainStartEndsAtTheUserTimeout(t *testing.T) {
 				t.Fatalf("returned before the --timeout deadline %v", first)
 			}
 		})
+	}
+}
+
+// L15: a machine whose worker just handed over closes its peer connection, and the daemon answers the exec open
+// with peer_transport_unavailable at once (nothing started). The next open reaches the new worker, so the exec runs,
+// not uncertain; before, it failed with transport_unavailable (device run: one pb exec per update). A failure that
+// is not a transport blip still returns at once.
+func TestExecOpenAfterAWorkerHandoverRetriesAndIsNotUncertain(t *testing.T) {
+	opens := 0
+	conn, uncertain, err := startExec(context.Background(), 0, func(context.Context) (tunnel.ExecConn, error) {
+		if opens++; opens == 1 {
+			return nil, &localapi.RemoteError{StatusCode: http.StatusServiceUnavailable, Code: "peer_transport_unavailable"}
+		}
+		return &cutConn{host: &hostStdin{}}, nil
+	})
+	if err != nil || conn == nil || uncertain || opens != 2 {
+		t.Fatalf("conn %v uncertain %v err %v after %d opens", conn, uncertain, err, opens)
+	}
+
+	opens = 0
+	refused := errors.New("refused for good")
+	_, uncertain, err = startExec(context.Background(), 0, func(context.Context) (tunnel.ExecConn, error) {
+		opens++
+		return nil, refused
+	})
+	if !errors.Is(err, refused) || uncertain || opens != 1 {
+		t.Fatalf("a lasting failure: err %v uncertain %v after %d opens", err, uncertain, opens)
 	}
 }

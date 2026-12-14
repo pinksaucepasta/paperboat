@@ -108,6 +108,10 @@ func OfflineFile() string { return filepath.Join(RootDir(), "offline") }
 // (hostinstall.RecoverInterrupted); an update that swaps pb supersedes it.
 func InstallPendingFile() string { return filepath.Join(RootDir(), "install.pending") }
 
+// RestartingFile is root/restarting: the installer writes it just before it restarts paperboatd's unit over a running
+// install, so the stopping paperboatd leaves its host child to hand over to the next one's.
+func RestartingFile() string { return filepath.Join(RootDir(), "restarting") }
+
 // AdminSocket is paperboatd's socket (Unix). Windows uses AdminPipe.
 func AdminSocket() string { return filepath.Join(RunDir(), "admin.sock") }
 

@@ -190,7 +190,7 @@ func parseNamespace(s string) ([32]byte, bool) {
 func (s *Server) authorizedRemoteLocked(rs *remoteSource, q *peerConn, control bool, now time.Time) bool {
 	// Local delivery binds the destination inside the sender's carrier namespace (route), so a remote sender reaches only
 	// its own namespace too, for control packets as well: controlAdmitted is account-only and must not widen that.
-	if rs == nil || q == nil || rs.namespace != q.namespace || rs.dead.Load() || rs.expires <= now.Unix() || s.peers[routeKey(q.key, q.namespace)] != q || s.draining && !now.Before(s.deadline) {
+	if rs == nil || q == nil || rs.namespace != q.namespace || rs.dead.Load() || rs.expires <= now.Unix() || !s.registeredLocked(q) || s.draining && !now.Before(s.deadline) {
 		return false
 	}
 	if f := s.fences[rs.id]; f != nil && rs.grant.Generation < f.Generation {

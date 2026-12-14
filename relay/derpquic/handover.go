@@ -47,10 +47,9 @@ func (s *Server) closeHandedOverLocked(now time.Time) {
 			next = at
 		}
 	}
-	for k, p := range s.peers {
+	for _, p := range s.registeredConnsLocked() {
 		if s.handedOver(p.grant.AccountID, now) {
-			delete(s.peers, k)
-			s.mesh.announce(meshGone, k) // the deferred cleanup of the carrier no longer finds the entry
+			s.unregisterLocked(p) // the deferred cleanup of the carrier no longer finds the entry
 			p.end(ErrDraining.Code, ErrDraining.Message)
 		}
 	}

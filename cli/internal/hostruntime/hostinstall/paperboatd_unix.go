@@ -157,12 +157,18 @@ func ResolveLoginUser(euid int, getenv func(string) string, lookupID func(string
 
 // unixHost is the machine the installer acts on; tests replace its fields.
 type unixHost struct {
-	platform  string
-	binary    string
-	unitPath  string
-	run       func(ctx context.Context, name string, args ...string) error
-	ready     func(ctx context.Context) error
-	readyWait time.Duration
+	platform string
+	binary   string
+	unitPath string
+	// restarting is the marker startUnit writes before it restarts a running paperboatd (statedir.RestartingFile);
+	// "" writes none (tests).
+	restarting string
+	// launchdGoneWait bounds startUnit's wait for launchd to remove the job bootout stopped (waitLaunchdJobGone);
+	// 0 skips it (tests).
+	launchdGoneWait time.Duration
+	run             func(ctx context.Context, name string, args ...string) error
+	ready           func(ctx context.Context) error
+	readyWait       time.Duration
 	// launchdDisabled reads the owner's `launchctl disable` of paperboatd's job (macOS; LaunchdController.Disabled).
 	launchdDisabled func(context.Context) bool
 	now             func() time.Time
@@ -185,7 +191,7 @@ type unixHost struct {
 }
 
 func defaultUnixHost() unixHost {
-	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdServiceBinary(runtime.GOOS), run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
+	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdServiceBinary(runtime.GOOS), restarting: statedir.RestartingFile(), launchdGoneWait: launchdJobGoneLimit, run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
 		processes: installedProcesses, signal: syscall.Kill, stopWait: 5 * time.Second,
 		drain: func(ctx context.Context, from, to, digest string) (func(), error) {
 			return rootupdate.DrainForSwap(ctx, rootupdate.HostGate(""), from, to, digest)
@@ -486,12 +492,37 @@ func (h unixHost) unitText() []byte {
 
 func (h unixHost) launchdTarget() string { return "system/" + service.PaperboatdLaunchdLabel }
 
+// waitLaunchdJobGone polls until launchctl print no longer finds paperboatd's job, at most launchdGoneWait; a job
+// still there after that is left to bootstrap, which then reports launchd's refusal.
+func (h unixHost) waitLaunchdJobGone(ctx context.Context) {
+	deadline := time.Now().Add(h.launchdGoneWait)
+	for time.Now().Before(deadline) && h.run(ctx, "/bin/launchctl", "print", h.launchdTarget()) == nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// launchdJobGoneLimit covers launchd's SIGTERM-to-SIGKILL wait (ExitTimeOut, 20 s by default) for the old paperboatd.
+const launchdJobGoneLimit = 30 * time.Second
+
 // startUnit (re)starts the unit on the unit file now in place. keepDisabled leaves an owner's disable in place: the
 // unit runs now but does not start at boot (systemd restarts a disabled unit; launchd refuses to bootstrap a disabled
 // job, so it is enabled for the bootstrap and disabled again, which keeps the loaded job running).
 func (h unixHost) startUnit(ctx context.Context, keepDisabled bool) error {
+	// A running paperboatd stopped by the restart below leaves its host child to hand over to the next one's (L15).
+	// Nothing runs on a first install, and the next paperboatd removes the marker: an error here only costs that.
+	if h.restarting != "" {
+		_ = statedir.WriteRootFile(h.restarting, nil)
+	}
 	if h.platform == "darwin" {
-		_ = h.run(ctx, "/bin/launchctl", "bootout", h.launchdTarget()) // not loaded on a first install
+		// Not loaded on a first install. bootout returns before launchd has removed the job, and a bootstrap while
+		// it is still there fails (exit status 5): wait for it like service.LaunchdController.bootoutService does.
+		if h.run(ctx, "/bin/launchctl", "bootout", h.launchdTarget()) == nil {
+			h.waitLaunchdJobGone(ctx)
+		}
 		if err := h.run(ctx, "/bin/launchctl", "enable", h.launchdTarget()); err != nil {
 			return err
 		}

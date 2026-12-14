@@ -348,6 +348,36 @@ func TestDarwinInstallBootstrapsTheLaunchDaemon(t *testing.T) {
 	}
 }
 
+// L15 (macOS device run, also on main): pb install over a running machine failed with "starting the Paperboat
+// service: exit status 5": bootstrap ran while launchd was still removing the job bootout had just stopped. startUnit
+// now waits until launchctl print no longer finds the job before it bootstraps.
+func TestDarwinInstallBootstrapsOnlyOnceTheOldJobIsGone(t *testing.T) {
+	h, commands := testHost(t, "darwin")
+	h.launchdGoneWait = 5 * time.Second
+	present := 3
+	h.run = func(_ context.Context, name string, args ...string) error {
+		line := strings.Join(append([]string{name}, args...), " ")
+		if args[0] == "print" {
+			if present > 0 {
+				present--
+				return nil
+			}
+			return errors.New("exit status 113")
+		}
+		if args[0] == "bootstrap" && present > 0 {
+			t.Errorf("bootstrap while the old job is still loaded")
+		}
+		*commands = append(*commands, line)
+		return nil
+	}
+	if err := h.startUnit(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if present != 0 || len(*commands) != 3 {
+		t.Fatalf("print polls left %d, commands %q", present, *commands)
+	}
+}
+
 // S10/P1 (e2e update matrix): `pb install` over an installation the owner disabled (systemctl disable, launchctl
 // disable) replaces the binary and restarts paperboatd but leaves it disabled, also when the reinstall fails and the
 // previous service is started again; over an enabled one, and on a first install, it enables as before.

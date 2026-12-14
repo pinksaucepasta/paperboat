@@ -19,6 +19,9 @@ type HostChild interface {
 	Done() <-chan struct{} // closed when the process exited
 	ExitCode() int
 	Stop(ctx context.Context) error // close the pipe, then terminate after the stop limit
+	// Retire writes "retire" on the pipe: paperboatd restarts for an update or reinstall and exits without stopping
+	// the child, which then hands its hostd over to the next host child instead of stopping at EOF (L15).
+	Retire() error
 }
 
 // Platform is what each OS gives paperboatd. Every method that touches user/ or RunDir()/user runs the work as

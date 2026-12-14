@@ -223,7 +223,7 @@ func windowsHostChildSpec(executable string, install statedir.Install, enrollmen
 	return service.UserChildSpec{
 		Executable: executable, Arguments: []string{"daemon", "__host"}, UserSID: install.SID,
 		Environment: windowsChildEnvironment(install), LogPath: windowsChildLog("host"),
-		Stdin: enrollment, SupervisorPipe: true,
+		Stdin: enrollment, SupervisorPipe: true, OwnJob: true, // outlives a restart to hand over (L15)
 	}
 }
 
@@ -353,9 +353,10 @@ var (
 	restartSSHD = hostinstall.RestartWindowsSSHD
 )
 
-// Restart ends paperboatd so the service manager starts the new binary (amendment A3). The host child dies with its
-// kill-on-close job; the sessions child broke away and keeps the terminals. PaperboatSshd's service process runs
-// pb.exe too: it is started again first, on the binary now installed (an update's, or a rollback's).
+// Restart ends paperboatd so the service manager starts the new binary (amendment A3). The host child, told to retire
+// (restartSerialized), holds its own job and hands over to the next one's; the sessions child keeps the terminals.
+// PaperboatSshd's service process runs pb.exe too: it is started again first, on the binary now installed (an
+// update's, or a rollback's).
 func (p *windowsPlatform) Restart(ctx context.Context) error {
 	sshdCtx, cancelSSHD := context.WithTimeout(ctx, 70*time.Second)
 	if err := restartSSHD(sshdCtx); err != nil {

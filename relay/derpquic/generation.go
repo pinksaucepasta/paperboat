@@ -80,7 +80,7 @@ type liveGrantKey struct {
 // connections (QUIC CONNECTION_REFUSED while the relay used 35% CPU).
 func (s *Server) liveGrantsLocked() map[liveGrantKey]struct{} {
 	live := make(map[liveGrantKey]struct{}, len(s.peers))
-	for _, peer := range s.peers {
+	for _, peer := range s.registeredConnsLocked() {
 		live[liveGrantKey{peer.key, grantID(peer.grant)}] = struct{}{}
 	}
 	return live
@@ -93,4 +93,17 @@ func liveIn(live map[liveGrantKey]struct{}, g Grant) bool {
 	}
 	_, ok := live[liveGrantKey{k, grantID(g)}]
 	return ok
+}
+
+func (s *Server) liveGrantLocked(g Grant) *peerConn {
+	k, err := ParseKey(g.WireGuardPublicKey)
+	if err != nil {
+		return nil
+	}
+	for _, peer := range s.registeredConnsLocked() {
+		if peer.key == k && grantID(peer.grant) == grantID(g) {
+			return peer
+		}
+	}
+	return nil
 }
