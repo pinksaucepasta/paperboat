@@ -81,4 +81,41 @@ func TestRuntimeObservationRecordsTheReporterVersionOnPostgres(t *testing.T) {
 	if got := hash(); got != other {
 		t.Fatalf("a changed hash was not written: %q", got)
 	}
+
+	// The protocol and capability version headers: written on change, kept when absent, and an unchanged heartbeat
+	// writes no row version (xmin) at all.
+	reported := func() (protocol, capability sql.NullInt32, xmin string) {
+		t.Helper()
+		if err := store.SQL().QueryRowContext(ctx, `SELECT reporter_protocol_version,reporter_capability_version,xmin::text FROM paperboat.user_machines WHERE id=$1`, machine).Scan(&protocol, &capability, &xmin); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	observe := func(protocol, capability int) {
+		t.Helper()
+		if err := repo.RecordRuntimeObservation(ctx, RuntimeObservation{EnvironmentID: machine, MachineID: machine, ProtocolVersion: protocol, CapabilityVersion: capability}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	observe(1, 2)
+	protocol, capability, written := reported()
+	if protocol.Int32 != 1 || capability.Int32 != 2 {
+		t.Fatalf("reported versions = %v %v, want 1 2", protocol, capability)
+	}
+	observe(1, 2)
+	if _, _, again := reported(); again != written {
+		t.Fatalf("an unchanged heartbeat wrote the row (xmin %s -> %s)", written, again)
+	}
+	observe(0, 0)
+	if protocol, capability, again := reported(); protocol.Int32 != 1 || capability.Int32 != 2 || again != written {
+		t.Fatalf("a heartbeat without the headers changed the row: %v %v xmin %s -> %s", protocol, capability, written, again)
+	}
+	observe(1, 3) // a changed capability version alone is written
+	if _, capability, _ := reported(); capability.Int32 != 3 {
+		t.Fatalf("a changed capability version was not written: %v", capability)
+	}
+	observe(1<<40, 0) // out of range is not reported
+	if protocol, _, _ := reported(); protocol.Int32 != 1 {
+		t.Fatalf("an out-of-range protocol version was stored: %v", protocol)
+	}
 }

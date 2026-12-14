@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/capver"
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
@@ -272,7 +274,10 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 			ObservedAt:      req.SampledAt.UTC(),
 			ReporterVersion: req.ReporterVersion,
 			ReporterSHA256:  req.ReporterSHA256,
+			// Signed-in machine's self-reported headers; a malformed one is 0 and keeps the stored value.
+			CapabilityVersion: capver.FromRequest(r),
 		}
+		observation.ProtocolVersion, _ = strconv.Atoi(r.Header.Get("X-Paperboat-Protocol"))
 		if req.RuntimeDiagnostics != nil {
 			observation.WorkerGeneration = req.RuntimeDiagnostics.WorkerGeneration
 			observation.OSBootID = req.RuntimeDiagnostics.OSBootID
