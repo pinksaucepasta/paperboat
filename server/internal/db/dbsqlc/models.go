@@ -1835,6 +1835,8 @@ type LiveUserMachine struct {
 	CapabilitiesApplied            []string
 	ReporterVersion                sql.NullString
 	ReporterSha256                 sql.NullString
+	ReporterProtocolVersion        sql.NullInt32
+	ReporterCapabilityVersion      sql.NullInt32
 }
 
 type MachineControlRenewal struct {
