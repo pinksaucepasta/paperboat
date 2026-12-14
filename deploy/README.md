@@ -614,14 +614,16 @@ deploy recreates a container, and Docker deletes a container's json-file logs wi
 journal through Docker's `journald` driver (`tag=paperboat-server`, `paperboat-edge`, `paperboat-relay`). pbh sizes
 that journal by size only, like a dashcam: the oldest lines go first, with no age limit, and the journal never takes
 its disk below a free-space floor. It writes `/etc/systemd/journald.conf.d/90-paperboat.conf` (`Storage=persistent`,
-`SystemMaxUse`, `SystemKeepFree`, `MaxRetentionSec=0`, and `RateLimitBurst=100000` per 30 s, because dockerd sends every
+`SystemMaxUse`, `SystemKeepFree`, `MaxRetentionSec=0`, `SystemMaxFiles` at one file per 8 MiB of cap so the file
+count never binds first: journald's default of 100 files held only 5 GiB, 2.2 days, of a 32 GiB cap on 2026-12-14,
+with 56 MiB files; and `RateLimitBurst=100000` per 30 s, because dockerd sends every
 container's lines and the server bursts far past journald's default) and `/etc/rsyslog.d/00-paperboat.conf`, which
 keeps the three tags out of `/var/log/syslog` (journald forwards every line to rsyslog, which stored the server's a
 second time, about 1.2 GB a day). It restarts journald or rsyslog only when its file changed.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `PAPERBOAT_LOG_MAX_SIZE` | `32G` | the journal's size cap (a week of server logs was 27 GiB on 2026-11-30) |
+| `PAPERBOAT_LOG_MAX_SIZE` | `32G` | the journal's size cap (production wrote about 2.3 GiB a day on 2026-12-14, 83,000 server lines an hour: about 14 days) |
 | `PAPERBOAT_LOG_KEEP_FREE` | `10G` | free space the journal always leaves on its disk |
 
 Sizes are bytes or take a `K`, `M`, `G` or `T` suffix. A value set once is kept: a later run without the variable reads

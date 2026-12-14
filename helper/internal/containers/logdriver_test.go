@@ -2,6 +2,7 @@ package containers
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -104,10 +105,29 @@ func TestJournalRoom(t *testing.T) {
 	}
 }
 
+// The file count never binds before the size cap: production's 100-file default held 5 GiB of a 32 GiB cap
+// (56 MiB files, 2026-12-14). Files that small, or down to 8 MiB, fill the whole cap.
+func TestJournalFileCountLetsTheSizeCapBind(t *testing.T) {
+	for _, maxSize := range []uint64{minMaxSize, 1 << 30, 32 << 30, 1 << 40} {
+		l := JournalLimits{MaxSize: maxSize, KeepFree: 10 << 30}
+		for _, fileSize := range []uint64{8 << 20, 56 << 20, 128 << 20} {
+			if l.maxFiles()*fileSize < maxSize {
+				t.Errorf("cap %s: %d files of %d MiB hold less than the cap", gib(maxSize), l.maxFiles(), fileSize>>20)
+			}
+		}
+		if l.maxFiles() < 100 {
+			t.Errorf("cap %s: SystemMaxFiles %d is below journald's default", gib(maxSize), l.maxFiles())
+		}
+		if !strings.Contains(l.dropIn(), fmt.Sprintf("\nSystemMaxFiles=%d\n", l.maxFiles())) {
+			t.Errorf("cap %s: drop-in lacks SystemMaxFiles:\n%s", gib(maxSize), l.dropIn())
+		}
+	}
+}
+
 func TestJournalDropIn(t *testing.T) {
 	text := JournalLimits{MaxSize: 32 << 30, KeepFree: 10 << 30}.dropIn()
 	for _, line := range []string{"[Journal]", "Storage=persistent", "SystemMaxUse=34359738368", "SystemKeepFree=10737418240",
-		"MaxRetentionSec=0", "RateLimitIntervalSec=30s", "RateLimitBurst=100000"} {
+		"SystemMaxFiles=4096", "MaxRetentionSec=0", "RateLimitIntervalSec=30s", "RateLimitBurst=100000"} {
 		if !strings.Contains(text, "\n"+line+"\n") {
 			t.Errorf("drop-in lacks %q:\n%s", line, text)
 		}

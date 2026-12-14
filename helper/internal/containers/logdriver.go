@@ -36,6 +36,9 @@ const (
 	defaultMaxSize  = 32 << 30
 	defaultKeepFree = 10 << 30
 	minMaxSize      = 256 << 20
+	// journald also keeps at most SystemMaxFiles files (default 100), and production rotated at about 56 MiB a file:
+	// 100 files held 5 GiB, 2.2 days, under a 32 GiB cap (2026-12-14). One file per 8 MiB of cap lets the size bind.
+	journalFileFloor = 8 << 20
 )
 
 // Components are the names whose logs pbh tags: the journal finds them with `journalctl -t paperboat-<name>`.
@@ -148,18 +151,22 @@ func journalRoom(l JournalLimits, used, free uint64) uint64 {
 	return min(l.MaxSize, used+free-l.KeepFree)
 }
 
+// maxFiles is the SystemMaxFiles that keeps the file count from binding before the size cap.
+func (l JournalLimits) maxFiles() uint64 { return max(100, l.MaxSize/journalFileFloor) }
+
 func (l JournalLimits) dropIn() string {
 	return fmt.Sprintf(`# Written by pbh from %s and %s (sizes in bytes); pbh install, update and pbh journal rewrite it.
 [Journal]
 Storage=persistent
 SystemMaxUse=%d
 SystemKeepFree=%d
+SystemMaxFiles=%d
 MaxRetentionSec=0
 # Docker sends every container's lines, so they count against docker.service's rate; the server bursts far past
 # journald's default 10,000 per 30 s.
 RateLimitIntervalSec=30s
 RateLimitBurst=100000
-`, MaxSizeEnv, KeepFreeEnv, l.MaxSize, l.KeepFree)
+`, MaxSizeEnv, KeepFreeEnv, l.MaxSize, l.KeepFree, l.maxFiles())
 }
 
 // syslogRuleText keeps the tagged lines out of /var/log/syslog: journald forwards every line to rsyslog, which would
@@ -218,7 +225,7 @@ func SetupJournal(ctx context.Context, out io.Writer) (bool, error) {
 		}
 	}
 	if setting, _ := hostCommand(ctx, "systemd-analyze", "cat-config", "systemd/journald.conf"); setting != "" {
-		for key, want := range map[string]uint64{"SystemMaxUse": limits.MaxSize, "SystemKeepFree": limits.KeepFree} {
+		for key, want := range map[string]uint64{"SystemMaxUse": limits.MaxSize, "SystemKeepFree": limits.KeepFree, "SystemMaxFiles": limits.maxFiles()} {
 			if have := lastValue(setting, key); have != strconv.FormatUint(want, 10) {
 				fmt.Fprintf(out, "Logs: WARNING: journald uses %s=%s, not pbh's %d: a later file in /etc/systemd/journald.conf.d or /run/systemd/journald.conf.d overrides it\n", key, have, want)
 			}
