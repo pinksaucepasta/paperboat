@@ -43,6 +43,10 @@ var defaultAddressURL string
 var defaultRelayImage string
 var defaultEdgeImage string
 
+// defaultReleaseURL is the signed release feed (https://HOST/tuf). A server installation has no parent server to ask
+// for updates, so its pbh update reads this feed; relays and edges ask the server that claimed them.
+var defaultReleaseURL string
+
 const defaultState = "/var/lib/paperboat-selfhost"
 const defaultBinaries = "/usr/local/lib/paperboat-selfhost"
 
@@ -209,6 +213,9 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 	}
 }
 func install(ctx context.Context, args []string, out io.Writer) (err error) {
+	if serverMode(args) {
+		return installServer(ctx, args, out)
+	}
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.Bool("relay", false, "run a relay (the default)")
 	fs.Bool("edge", false, "run an edge for previews and tunnels")
@@ -332,6 +339,9 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 // serve runs the installation. A claim address already in use is reported by
 // name, because the service journal is the only place the operator will look.
 func serve(ctx context.Context, dir string, out io.Writer, observe func(context.Context, string, error)) error {
+	if containers.ServerInstalled(dir) {
+		return containers.ServeServer(ctx, dir, out)
+	}
 	reapplyHostFirewall(ctx, execCommander, defaultHostPaths(dir), out)
 	go updateLoop(ctx, dir, out)
 	err := containers.Serve(ctx, dir, version, out, observe)
