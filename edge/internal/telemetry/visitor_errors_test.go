@@ -11,6 +11,7 @@ func TestVisitorErrorLabelsBounded(t *testing.T) {
 	}{
 		{404, "preview_owner_offline", "404", "preview_owner_offline", true},
 		{429, "edge_rate_limited", "4xx", "edge_rate_limited", true},
+		{429, "browser_access_busy", "4xx", "browser_access_busy", true},
 		{502, "origin_refused", "5xx", "origin_refused", true},
 		{503, "route_unavailable", "5xx", "route_unavailable", true}, // #151
 		{503, "host_offline", "5xx", "host_offline", true},
