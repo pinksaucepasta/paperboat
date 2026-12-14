@@ -126,6 +126,55 @@ func TestMachineServiceMixedFailureIsCapturedAtHTTPBoundary(t *testing.T) {
 	t.Fatal("HTTP boundary did not capture the machine service operational cause")
 }
 
+// A stale announcement (ErrAuthorityUnavailable) is a designed 503: captured as a warning, while the same error joined
+// with an I/O failure is still an error.
+func TestMachineServiceStaleAnnouncementIsCapturedAsWarning(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		err          error
+		wantSeverity string
+	}{
+		{"stale announcement", nativeprivateaccess.ErrAuthorityUnavailable, "warning"},
+		{"stale announcement with I/O failure", errors.Join(nativeprivateaccess.ErrAuthorityUnavailable, syscall.EIO), "error"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := &supportTestStore{}
+			reports, err := supportreport.New(store, supportreport.Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			runCtx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() { _ = reports.Run(runCtx); close(done) }()
+			defer func() { cancel(); <-done }()
+
+			request := httptest.NewRequest(http.MethodPost, "/v1/runtime-machine-services/authorize", nil)
+			request.Header.Set("Support-Reference", supportreport.NewReference())
+			response := httptest.NewRecorder()
+			supportMiddleware(reports, slog.New(slog.NewTextHandler(io.Discard, nil)), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				machineServiceError(w, r, test.err)
+			})).ServeHTTP(response, request)
+			if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), `"code":"machine_services_unavailable"`) {
+				t.Fatalf("response=%d %s", response.Code, response.Body.String())
+			}
+			deadline := time.Now().Add(time.Second)
+			for time.Now().Before(deadline) {
+				store.mu.Lock()
+				records := append([]supportreport.Record(nil), store.records...)
+				store.mu.Unlock()
+				if len(records) != 0 {
+					if len(records) != 1 || records[0].Severity != test.wantSeverity || records[0].HTTPStatus != http.StatusServiceUnavailable {
+						t.Fatalf("captured %+v, want one 503 record with severity %s", records, test.wantSeverity)
+					}
+					return
+				}
+				time.Sleep(time.Millisecond)
+			}
+			t.Fatal("no failure captured")
+		})
+	}
+}
+
 func TestMachineServiceObservationCannotSilentlyDropSnapshot(t *testing.T) {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	body := `{"environment_id":"environment","resource_id":"machine","sampled_at":"` + now + `","machine_services":{"schema":"paperboat.machine-services/v1","installation_generation":1,"boot_id":"boot-012345678901","started_at":"` + now + `","generation":1,"services":[{"port":5432,"address_family":"ipv4"}]}}`

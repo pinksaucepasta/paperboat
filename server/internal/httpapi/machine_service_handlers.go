@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
 func machineServiceError(w http.ResponseWriter, r *http.Request, e error) {
@@ -24,6 +25,10 @@ func machineServiceError(w http.ResponseWriter, r *http.Request, e error) {
 	case expectedHTTPErrorOnly(e, machineservices.ErrDenied, nativeprivateaccess.ErrDenied):
 		writeError(w, r, 403, "forbidden", "Machine service access is not allowed.")
 	default:
+		// A stale or missing announcement is the designed 503, not a server fault: keep it out of the error reports.
+		if expectedHTTPErrorOnly(e, nativeprivateaccess.ErrAuthorityUnavailable) {
+			e = supportreport.WithExpectedRetryableStatus(http.StatusServiceUnavailable, e)
+		}
 		writeError(w, r, 503, "machine_services_unavailable", "Machine services are temporarily unavailable.", e)
 	}
 }
