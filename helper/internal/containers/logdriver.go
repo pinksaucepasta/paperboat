@@ -241,6 +241,28 @@ func SetupJournal(ctx context.Context, out io.Writer) (bool, error) {
 	return true, nil
 }
 
+// RemoveJournalSetup undoes SetupJournal for pbh uninstall: it deletes pbh's journald drop-in and rsyslog rule and
+// restarts what read them. Journal data already written stays, under journald's own defaults from then on.
+func RemoveJournalSetup(ctx context.Context, out io.Writer) error {
+	var errs []error
+	for _, f := range []struct{ path, unit, verb string }{
+		{JournalDropIn, "systemd-journald", "restart"}, {syslogRule, "rsyslog", "try-restart"},
+	} {
+		if err := os.Remove(f.path); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			errs = append(errs, fmt.Errorf("remove %s: %w", f.path, err))
+			continue
+		}
+		if text, err := hostCommand(ctx, "systemctl", f.verb, f.unit); err != nil {
+			errs = append(errs, fmt.Errorf("%s %s after removing %s: %s", f.verb, f.unit, f.path, strings.TrimSpace(text)))
+			continue
+		}
+		fmt.Fprintln(out, "Removed", f.path+"; the logs already written stay.")
+	}
+	return errors.Join(errs...)
+}
+
 func writeSyslogRule(ctx context.Context) error {
 	if _, err := exec.LookPath("rsyslogd"); err != nil {
 		return nil

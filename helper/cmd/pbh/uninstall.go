@@ -51,6 +51,7 @@ type uninstallEnv struct {
 	paths               hostPaths
 	binaries, binary    string
 	teardown            func(context.Context) error
+	removeLogs          func(context.Context, io.Writer) error
 	removeLocal         func() error
 }
 
@@ -60,6 +61,7 @@ func defaultUninstallEnv() uninstallEnv {
 		unitDir: systemUnitDir, runtimeDir: systemdRuntimeDir,
 		paths: defaultHostPaths(defaultState), binaries: defaultBinaries, binary: "/usr/local/bin/pbh",
 		teardown:    func(ctx context.Context) error { return containers.Teardown(ctx, defaultState) },
+		removeLogs:  containers.RemoveJournalSetup,
 		removeLocal: func() error { return selfhost.RemoveLocal(defaultState) },
 	}
 }
@@ -75,6 +77,9 @@ func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io
 	}
 	if err := env.teardown(ctx); err != nil {
 		return err
+	}
+	if err := env.removeLogs(ctx, out); err != nil {
+		return withMessage("removing pbh's log settings failed; fix the cause and rerun pbh uninstall", err)
 	}
 	removed, err := removeMainUnit(ctx, env.systemctl, env.unitDir)
 	if err != nil {
