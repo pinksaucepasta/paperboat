@@ -1,7 +1,8 @@
-"""python3 -m e2e list | run | report | cell
+"""python3 -m e2e list | run | report | triage | cell
 
 run    plan cells, build pb once from origin/main, run the cells in parallel, report N/copies
 rerun  the cells of a run that did not pass, again: same run, same copies, own attempt-N directories
+triage group a run's failures by signature into triage.md/triage.json (also run automatically at the end of run/rerun)
 cell   one cell (what `run` starts for each)
 """
 import argparse
@@ -84,6 +85,9 @@ def main(argv=None):
     azuring.add_argument('action', choices=('status', 'start', 'stop'))
     azuring.add_argument('names', nargs='*')
     azuring.add_argument('--run-dir', default='', help='stop: the VMs a run started and did not deallocate (azure.json)')
+    triaging = commands.add_parser('triage', help='group a run\'s failures by signature into triage.md/triage.json')
+    triaging.add_argument('run', help='the run id (under $E2E_RUNS) or its directory')
+    triaging.add_argument('--out', default='', help='where triage.md/triage.json go (default the run directory)')
     reporting = commands.add_parser('report')
     reporting.add_argument('run_dir')
     reporting.add_argument('more', nargs='*', help='later shards of the same golden run (same build): one report of all')
@@ -132,6 +136,9 @@ def main(argv=None):
     if args.command == 'azure':
         from e2e.fixtures import azure
         return azure.main(args.action, args.names, args.run_dir)
+    if args.command == 'triage':
+        from e2e.core import triage
+        return triage.run(args.run, args.out)
     if args.command == 'report':
         if not args.more:
             print((Path(args.run_dir) / 'report.md').read_text(), end='')
@@ -246,7 +253,13 @@ def run_cells(cells, run_id, run_dir, manifest, args, broken, previous=()):
         records = runner.run(run_dir, run_id, cells, args.jobs, broken, broken_env=build.broken_env,
                              **({'previous': previous} if previous else {}))
     print((run_dir / 'report.md').read_text(), end='')
-    return V.EXIT[V.worst(record['verdict'] for record in runner.fold(records))]
+    code = V.EXIT[V.worst(record['verdict'] for record in runner.fold(records))]
+    try:  # triage groups the failures; it never changes a verdict or the exit code
+        from e2e.core import triage
+        triage.write_triage(run_dir)
+    except Exception as problem:
+        print(f'triage failed: {type(problem).__name__}: {problem}', flush=True)
+    return code
 
 
 if __name__ == '__main__':
