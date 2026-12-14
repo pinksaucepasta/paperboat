@@ -35,6 +35,10 @@ type rideOutKey struct{}
 // may have committed. Such a transaction is never replayed.
 var errCommitUnknown = errors.New("the commit may have reached the database")
 
+// errConnectionOpen marks a network-looking failure inside a transaction whose connection is still open (see
+// onLiveConnection). It is never replayed.
+var errConnectionOpen = errors.New("the database connection was still open")
+
 // rideOut runs attempt, and runs it again while it fails with an error lostConnection classifies as retryable.
 // replayable says attempt may run again even after its statements reached the server: a BEGIN, or a whole
 // transaction that starts over (the server rolled back the one whose connection broke before COMMIT). Otherwise
@@ -134,10 +138,22 @@ func serverGoing(code string) bool { return code == "57P01" || code == "57P02" |
 // lost connection, since a transaction that never began did nothing; Exec, Query and QueryRow retry only a failed
 // connect, before the statement had a connection. Transactions that start over as a whole retry in InTx and its
 // siblings.
-type Pool struct{ *pgxpool.Pool }
+type Pool struct {
+	*pgxpool.Pool
+	// failFast runs each statement once: a read replica that stops answering is left for the primary
+	// (RunReplicaLag takes it out of rotation) instead of holding reads for the budget.
+	failFast bool
+}
+
+func (p *Pool) rideOut(ctx context.Context, step string, replayable bool, attempt func(context.Context) error) error {
+	if p.failFast {
+		return attempt(ctx)
+	}
+	return rideOut(ctx, step, replayable, attempt)
+}
 
 func (p *Pool) Exec(ctx context.Context, sql string, args ...any) (tag pgconn.CommandTag, err error) {
-	err = rideOut(ctx, statementStep(sql), false, func(ctx context.Context) error {
+	err = p.rideOut(ctx, statementStep(sql), false, func(ctx context.Context) error {
 		tag, err = p.Pool.Exec(ctx, sql, args...)
 		return err
 	})
@@ -145,7 +161,7 @@ func (p *Pool) Exec(ctx context.Context, sql string, args ...any) (tag pgconn.Co
 }
 
 func (p *Pool) Query(ctx context.Context, sql string, args ...any) (rows pgx.Rows, err error) {
-	err = rideOut(ctx, statementStep(sql), false, func(ctx context.Context) error {
+	err = p.rideOut(ctx, statementStep(sql), false, func(ctx context.Context) error {
 		rows, err = p.Pool.Query(ctx, sql, args...)
 		return err
 	})
@@ -153,13 +169,13 @@ func (p *Pool) Query(ctx context.Context, sql string, args ...any) (rows pgx.Row
 }
 
 func (p *Pool) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
-	return retriedRow{ctx: ctx, pool: p.Pool, sql: sql, args: args}
+	return retriedRow{ctx: ctx, pool: p, sql: sql, args: args}
 }
 
 func (p *Pool) Begin(ctx context.Context) (pgx.Tx, error) { return p.BeginTx(ctx, pgx.TxOptions{}) }
 
 func (p *Pool) BeginTx(ctx context.Context, options pgx.TxOptions) (tx pgx.Tx, err error) {
-	err = rideOut(ctx, "begin", true, func(ctx context.Context) error {
+	err = p.rideOut(ctx, "begin", true, func(ctx context.Context) error {
 		tx, err = p.Pool.BeginTx(ctx, options)
 		return err
 	})
@@ -168,15 +184,15 @@ func (p *Pool) BeginTx(ctx context.Context, options pgx.TxOptions) (tx pgx.Tx, e
 
 type retriedRow struct {
 	ctx  context.Context
-	pool *pgxpool.Pool
+	pool *Pool
 	sql  string
 	args []any
 }
 
 // Scan reruns the query only after a failed connect, so dest is untouched by the failed attempt.
 func (r retriedRow) Scan(dest ...any) error {
-	return rideOut(r.ctx, statementStep(r.sql), false, func(ctx context.Context) error {
-		return r.pool.QueryRow(ctx, r.sql, r.args...).Scan(dest...)
+	return r.pool.rideOut(r.ctx, statementStep(r.sql), false, func(ctx context.Context) error {
+		return r.pool.Pool.QueryRow(ctx, r.sql, r.args...).Scan(dest...)
 	})
 }
 

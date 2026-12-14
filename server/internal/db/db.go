@@ -117,7 +117,7 @@ func Open(cfg config.Database) (*DB, error) {
 		raw.Close()
 		return nil, fmt.Errorf("open direct postgres: %w", err)
 	}
-	pool := &Pool{raw}
+	pool := &Pool{Pool: raw}
 	// As stdlib.OpenDBFromPool, with Connect riding out a restart: the pool owns the idle connections.
 	sqlDB := sql.OpenDB(connector{stdlib.GetPoolConnector(raw)})
 	sqlDB.SetMaxIdleConns(0)
@@ -130,7 +130,7 @@ func Open(cfg config.Database) (*DB, error) {
 			replicaConfig.ConnConfig.Tracer = poolConfig.ConnConfig.Tracer
 			var replica *pgxpool.Pool
 			if replica, err = pgxpool.NewWithConfig(context.Background(), replicaConfig); err == nil {
-				d.replica = &replicaState{pool: &Pool{replica}}
+				d.replica = &replicaState{pool: &Pool{Pool: replica, failFast: true}}
 			}
 		}
 		if err != nil {
@@ -547,7 +547,9 @@ func BeginSerializable(ctx context.Context, database *sql.DB) (*sql.Tx, error) {
 
 // InReadOnlySnapshot runs reads that must agree with each other in one repeatable-read, read-only transaction.
 // It takes no row locks and no serializable predicate locks, so frequently polled reads cannot become the
-// pivot of another transaction's serialization failure. Never use it to decide a write.
+// pivot of another transaction's serialization failure. Never use it to decide a write. fn is replayed from a
+// clean transaction when the connection breaks under it (rideOut), so every variable it fills from outside is reset
+// at its start.
 func (d *DB) InReadOnlySnapshot(ctx context.Context, fn func(context.Context, *Tx) error) error {
 	return rideOut(ctx, txStep(fn), true, func(ctx context.Context) error {
 		return d.runInTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, fn)
@@ -690,12 +692,14 @@ func runInTxOn(ctx context.Context, conn txBeginner, options pgx.TxOptions, fn f
 		setup += "; " + serializableSetup
 	}
 	if _, err := wrapped.Exec(ctx, setup); err != nil {
+		err = onLiveConnection(tx, err)
 		if rollbackErr := rollbackFailedTx(tx); rollbackErr != nil {
 			return &transactionCleanupFailure{operation: err, rollback: rollbackErr}
 		}
 		return fmt.Errorf("set up transaction: %w", err)
 	}
 	if err := fn(ctx, wrapped); err != nil {
+		err = onLiveConnection(tx, err)
 		if rollbackErr := rollbackFailedTx(tx); rollbackErr != nil {
 			return &transactionCleanupFailure{operation: err, rollback: rollbackErr}
 		}
@@ -718,6 +722,16 @@ func runInTxOn(ctx context.Context, conn txBeginner, options pgx.TxOptions, fn f
 		return fmt.Errorf("commit tx: %w", err)
 	}
 	return nil
+}
+
+// onLiveConnection marks a failure that looks like a lost connection while the transaction's connection is still
+// open (pgconn closes it on every broken read or write): it came from elsewhere (an EOF or network error of other
+// work, a misused connection), so the transaction is not replayed for it.
+func onLiveConnection(tx pgx.Tx, err error) error {
+	if !tx.Conn().IsClosed() && lostConnection(err, true) {
+		return fmt.Errorf("%w: %w", errConnectionOpen, err)
+	}
+	return err
 }
 
 func transactionOwner(pc uintptr) string {

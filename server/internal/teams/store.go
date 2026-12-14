@@ -417,6 +417,7 @@ func (s *Service) Get(ctx context.Context, account, team string) (Team, error) {
 func (s *Service) List(ctx context.Context, account string) ([]Team, error) {
 	out := []Team{}
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
+		out = out[:0] // a replay starts over (InReadOnlySnapshot)
 		rows, err := tx.Query(ctx, `SELECT t.team_id,CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END FROM teams t JOIN team_members m USING(team_id) WHERE m.account_id=$1 AND m.active AND t.deleted_at IS NULL ORDER BY t.team_id LIMIT $2`, account, MaximumTeamsPerAccount()+1)
 		if err != nil {
 			return err

@@ -38,6 +38,7 @@ func (s *Service) List(ctx context.Context, account string) ([]Item, error) {
 	out := []Item{{ID: "personal", Name: "Personal", Kind: "personal", Role: "owner"}}
 	// A read of one snapshot, without the server-wide team lock (see Validate).
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
+		out = out[:1] // a replay starts over (InReadOnlySnapshot)
 		var active bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND status='active')`, account).Scan(&active); err != nil {
 			return err

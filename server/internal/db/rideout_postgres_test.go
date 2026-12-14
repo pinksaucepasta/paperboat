@@ -309,6 +309,7 @@ func TestCommitThatMayHaveLandedIsNotReplayedOnPostgres(t *testing.T) {
 	if !errors.Is(err, errCommitUnknown) || attempts != 1 {
 		t.Fatalf("commit with a lost answer: attempts=%d err=%v, want one attempt and errCommitUnknown", attempts, err)
 	}
+	time.Sleep(time.Second) // the proxy hands COMMIT to the server after cutting the client; let it land
 	if n := countRows(t, store, table); n != 1 {
 		t.Fatalf("rows=%d, want the one the cut commit wrote", n)
 	}
@@ -319,8 +320,23 @@ func TestCommitThatMayHaveLandedIsNotReplayedOnPostgres(t *testing.T) {
 	if _, err := store.Pool().Exec(ctx, `INSERT INTO `+table+` (attempt) VALUES (77)`); err == nil {
 		t.Fatal("a write whose answer was lost reported success")
 	}
+	time.Sleep(time.Second) // as above: the write reaches the server after the client was cut
 	var n int
 	if err := store.Pool().QueryRow(ctx, `SELECT count(*) FROM `+table+` WHERE attempt = 77`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("rows of the cut write=%d err=%v, want exactly the one that landed", n, err)
+	}
+}
+
+// A network-looking error from other work inside a transaction, while its connection is still open, is not a lost
+// connection: the transaction is not replayed for it.
+func TestNetworkErrorOnOpenConnectionIsNotReplayedOnPostgres(t *testing.T) {
+	store := openTransactionFailureTestDB(t)
+	attempts := 0
+	err := store.InTx(context.Background(), func(ctx context.Context, tx *Tx) error {
+		attempts++
+		return fmt.Errorf("read a request body: %w", io.ErrUnexpectedEOF)
+	})
+	if !errors.Is(err, io.ErrUnexpectedEOF) || attempts != 1 {
+		t.Fatalf("attempts=%d err=%v, want one attempt and the callback's error", attempts, err)
 	}
 }
