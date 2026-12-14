@@ -332,6 +332,8 @@ type runtimeCarrierOptions struct {
 	failDial func(edgeID string, dial int) bool
 	// wake is the service's Config.Wake.
 	wake <-chan struct{}
+	// listen is the runtime route's origin address when set.
+	listen string
 }
 
 type runtimeCarrierHarness struct {
@@ -394,6 +396,9 @@ func startRuntimeCarrier(t *testing.T, ctx context.Context, options runtimeCarri
 	}
 	service := newRuntimeAttachmentTestService(t, transport)
 	service.config.Wake = options.wake
+	if options.listen != "" {
+		service.config.ListenAddress = options.listen
+	}
 	h.service = service
 	store, err := identity.Open(identity.Config{StateRoot: service.config.StateRoot})
 	if err != nil {

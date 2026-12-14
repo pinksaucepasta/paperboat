@@ -6,21 +6,16 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
-// supersededGrace bounds how long an endpoint admission a newer attachment of the same machine
-// replaced still authorizes its old carrier. At a worker handover (pb update) the server names
-// the new worker's carrier before that carrier has attached here; the old one keeps serving the
-// route until the new one takes it (make-before-break), never longer than this.
-const supersededGrace = 30 * time.Second
-
 // supersededBy returns the endpoint and runtime admissions of prior (just replaced) and held
-// (superseded earlier) that next replaces with a newer attachment of the same machine and route. An
-// endpoint admission expires at most supersededGrace after it was first replaced. A runtime one
-// stays up to runtimewire.DrainLimit: the old worker's carrier keeps serving the browser
-// terminals it holds (it takes no new ones; the newer carrier is the route's current one), as nginx
-// keeps an old worker's connections through a reload. Its own short expiry does not end it: the
-// successor is the server's live word that this machine still holds the route. A route next drops,
-// moves to another machine, or that an older generation names, is not held: that is a withdrawal,
-// and it ends at once.
+// (superseded earlier) that next replaces with a newer attachment of the same machine and route. Each
+// stays up to runtimewire.DrainLimit: the old worker's carrier keeps serving what it already holds (a
+// preview's open websocket, a browser terminal) and takes no new work (the newer carrier is the route's
+// current one), as nginx keeps an old worker's connections through a reload; the old worker closes the
+// carrier once those end. A 30 s cap for endpoint admissions detached the old carrier's route under an
+// open preview websocket on every worker replacement (websocket close 1006, prod canary 12-05..12-11).
+// Its own short expiry does not end it: the successor is the server's live word that this machine
+// still holds the route. A route next drops, moves to another machine, or that an older generation
+// names, is not held: that is a withdrawal, and it ends at once.
 func supersededBy(prior, held, next map[string]ExpectedAdmission, now time.Time) map[string]ExpectedAdmission {
 	successors := make(map[string]ExpectedAdmission, len(next))
 	for _, admission := range next {
@@ -35,10 +30,8 @@ func supersededBy(prior, held, next map[string]ExpectedAdmission, now time.Time)
 			successor.AttachmentGeneration <= old.AttachmentGeneration {
 			return
 		}
-		if fresh && old.runtimeRoute() {
+		if fresh {
 			old.ExpiresAt = now.Add(runtimewire.DrainLimit)
-		} else if fresh && old.ExpiresAt.After(now.Add(supersededGrace)) {
-			old.ExpiresAt = now.Add(supersededGrace)
 		}
 		if now.Before(old.ExpiresAt) {
 			out[key] = old

@@ -59,9 +59,8 @@ func (r *DataCarrierPreviewRegistry) retireLocked(old *dataCarrierPreviewRouteEn
 	r.standby[old.route.RouteID] = entries
 }
 
-// previewDrainGrace bounds how long a replaced preview carrier serves its open streams: the edge's own grace for a
-// superseded endpoint admission (datacarrier/superseded.go supersededGrace, 30 s); the host closes a drained
-// carrier sooner (runtimeattachment carrierDrainGrace, 10 s). Prior art: cloudflared connection/control.go:137
+// previewDrainGrace bounds how long a replaced preview carrier that is neither an endpoint nor a runtime route serves
+// its open streams (those two stay standbys while their superseded admission lasts, datacarrier/superseded.go). Prior art: cloudflared connection/control.go:137
 // (unregister, then serve in-flight streams for the grace period).
 const previewDrainGrace = 30 * time.Second
 

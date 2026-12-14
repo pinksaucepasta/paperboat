@@ -8,8 +8,8 @@ import (
 )
 
 // A worker handover keeps the old endpoint admission only for the same machine's newer attachment
-// of the same route, and only for supersededGrace; a withdrawal or a move to another machine ends
-// it at once.
+// of the same route, up to DrainLimit (its open preview websockets finish; a 30 s cap cut them, 1006
+// prod canary 12-05..12-11); a withdrawal or a move to another machine ends it at once.
 func TestSupersededEndpointAdmissionIsBoundToTheSameMachinesNewerAttachment(t *testing.T) {
 	now := time.Now()
 	admission := func(session string, generation uint64, host string) ExpectedAdmission {
@@ -24,12 +24,16 @@ func TestSupersededEndpointAdmissionIsBoundToTheSameMachinesNewerAttachment(t *t
 		t.Fatalf("handover held %d admissions, want the old one", len(held))
 	}
 	for _, kept := range held {
-		if kept.Identity != old.Identity || !kept.ExpiresAt.Equal(now.Add(supersededGrace)) {
-			t.Fatalf("held %+v, want the old admission until the grace ends", kept)
+		if kept.Identity != old.Identity || !kept.ExpiresAt.Equal(now.Add(runtimewire.DrainLimit)) {
+			t.Fatalf("held %+v, want the old admission until the drain limit", kept)
 		}
 	}
-	if again := supersededBy(nil, held, map[string]ExpectedAdmission{old.key(): admission("session_new", 8, "host_1")}, now.Add(supersededGrace)); len(again) != 0 {
-		t.Fatal("a superseded admission outlived its grace")
+	successor := map[string]ExpectedAdmission{old.key(): admission("session_new", 8, "host_1")}
+	if still := supersededBy(nil, held, successor, now.Add(time.Minute)); len(still) != 1 {
+		t.Fatal("the old endpoint admission ended under its open streams, before the drain limit")
+	}
+	if again := supersededBy(nil, held, successor, now.Add(runtimewire.DrainLimit)); len(again) != 0 {
+		t.Fatal("a superseded admission outlived the drain limit")
 	}
 	if withdrawn := supersededBy(nil, held, map[string]ExpectedAdmission{}, now); len(withdrawn) != 0 {
 		t.Fatal("a withdrawn route kept its old carrier")

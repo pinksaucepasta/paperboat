@@ -17,7 +17,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 )
 
-const serviceCommandTimeout = 30 * time.Second
+// serviceCommandTimeout bounds one systemctl call: a stop or restart waits for the edge's drain (serviceStopTimeout).
+const serviceCommandTimeout = serviceStopTimeout + 15*time.Second
 
 func installRuntimeImages(ctx context.Context, dir string, c selfhost.Config, images containers.Images, noService bool) (result error) {
 	if noService {
@@ -64,7 +65,8 @@ func installRuntimeImages(ctx context.Context, dir string, c selfhost.Config, im
 		}
 		return containers.RemoveRenamedRuntime(ctx, dir)
 	}
-	recovery, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	// Recovery stops the service, then restarts it and waits for the handover.
+	recovery, cancel := context.WithTimeout(context.Background(), 2*serviceCommandTimeout+containers.HandoverTimeout)
 	defer cancel()
 	if oldErr != nil {
 		// A fresh install has no previous images to restore. Install discards the

@@ -21,7 +21,10 @@ func replacementImage(t *testing.T, ctx context.Context, base, suffix, script st
 		t.Fatal("create commit source failed")
 	}
 	defer func() { _, _ = docker(context.Background(), "rm", scratch) }()
-	if _, err := docker(ctx, "commit", "--change", `ENTRYPOINT ["/bin/sh","-c","`+script+`","--"]`, scratch, tag); err != nil {
+	// Like the real edge (tini forwards SIGTERM, the edge drains and exits) it ends on docker stop: a shell as PID 1
+	// ignores SIGTERM and would hold every stop for the edge's whole --stop-timeout.
+	entry := "trap 'exit 0' TERM; (" + script + ") & wait $!"
+	if _, err := docker(ctx, "commit", "--change", `ENTRYPOINT ["/bin/sh","-c","`+entry+`","--"]`, scratch, tag); err != nil {
 		t.Fatal("commit replacement image failed")
 	}
 	t.Cleanup(func() { _, _ = docker(context.Background(), "rmi", "-f", tag) })

@@ -31,7 +31,7 @@ func uninstall(ctx context.Context, args []string, out io.Writer) error {
 	if !isRoot() {
 		return elevate(ctx, append([]string{"uninstall"}, args...), out)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, serviceCommandTimeout+45*time.Second) // the stop drains the edge
 	defer cancel()
 	return runUninstall(ctx, uninstallEnvFor(), *removeData, out)
 }

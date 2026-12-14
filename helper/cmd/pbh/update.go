@@ -239,7 +239,7 @@ func backupInstallation(ctx context.Context, dir string) (func() error, error) {
 		saved[path] = kept{data: data, mode: info.Mode().Perm(), exists: true}
 	}
 	return func() error {
-		recovery, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		recovery, cancel := context.WithTimeout(context.Background(), 2*serviceCommandTimeout) // stop (drains the edge), then restart
 		defer cancel()
 		_ = exec.CommandContext(recovery, "systemctl", "stop", "paperboat-selfhost.service").Run()
 		var err error

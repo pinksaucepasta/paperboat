@@ -202,6 +202,14 @@ func (h *DataCarrierPreviewHub) Edge() (nodeID, processEpoch string) {
 	return h.edgeNodeID, h.edgeEpoch
 }
 
+// Carrier is the active carrier the hub routes; nil for a nil hub.
+func (h *DataCarrierPreviewHub) Carrier() *connector.ActiveDataCarrier {
+	if h == nil {
+		return nil
+	}
+	return h.active
+}
+
 // LastStream is when the edge last opened a stream on this carrier; zero before the first.
 func (h *DataCarrierPreviewHub) LastStream() time.Time {
 	if nanos := h.lastStream.Load(); nanos != 0 {

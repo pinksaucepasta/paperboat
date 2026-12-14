@@ -271,23 +271,24 @@ func (a *CarrierAssembly) Drain(ctx context.Context, deadline time.Time) {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		idle := true
+		open := 0
 		for _, server := range servers {
 			select {
 			case <-server.Done():
 				continue
 			default:
 			}
-			if server.ActiveStreams() != 0 {
-				idle = false
-				break
-			}
+			open += server.ActiveStreams()
 		}
-		if idle && !time.Now().Before(earliest) {
+		if open == 0 && !time.Now().Before(earliest) {
 			return
 		}
 		select {
 		case <-ctx.Done():
+			if open != 0 {
+				// Shutdown closes these with their carriers: say why, so the hosts' and browsers' cut streams are explained.
+				slog.Warn("carrier_drain_deadline", "reason", "drain_deadline", "open_streams", open)
+			}
 			return
 		case <-ticker.C:
 		}

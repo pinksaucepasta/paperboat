@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
@@ -151,6 +153,8 @@ func (l *Launcher) startContainerNamed(ctx context.Context, capability, image, n
 	}
 	if capability == "tunnel" { // the edge binds one listener per raw TCP tunnel fleet-wide: it needs the file limit
 		args = append(args, "--ulimit", "nofile=1048576:1048576")
+		// Every docker stop (pbh stop, pbh restart edge, a Docker restart) lets the edge drain its open streams.
+		args = append(args, "--stop-timeout", strconv.Itoa(int(DrainTimeout/time.Second)))
 	}
 	args = append(args, sentry...)
 	args = append(args, ContainerLogging(journaldAvailable(ctx), capability).dockerArgs()...)

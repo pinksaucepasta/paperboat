@@ -949,8 +949,8 @@ func (h *Host) BindControlPlane(ctx context.Context) error { return h.http.Bind(
 
 // DrainLocal stops accepting on the loopback listener and waits, until ctx
 // ends, for in-flight local requests and, each up to runtimewire.DrainLimit,
-// the file transfers its native streams carry and the browser terminals its
-// runtime carriers hold. A retiring worker generation calls it before
+// the file transfers its native streams carry and the browser terminals and
+// open streams (previews) its runtime carriers hold. A retiring worker generation calls it before
 // Shutdown while the next generation already serves the same socket.
 func (h *Host) DrainLocal(ctx context.Context) error {
 	transfers, terminals := make(chan error, 1), make(chan error, 1)

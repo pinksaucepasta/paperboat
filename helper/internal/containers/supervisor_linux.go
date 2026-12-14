@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 )
@@ -42,7 +41,7 @@ func Serve(ctx context.Context, dir, release string, out io.Writer, observe func
 		if ctx.Err() == nil {
 			return
 		}
-		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		cleanup, cancel := context.WithTimeout(context.Background(), StopTimeout)
 		defer cancel()
 		result = errors.Join(result, removeInstallationRuntimes(cleanup, dir, true))
 	}()
