@@ -180,23 +180,30 @@ func TestARenewalDoesNotMakeAMemberActive(t *testing.T) {
 	g.Generation = 2
 	connect(t, f.client(address, cert, g))
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	d := s.dups[k]
 	if d == nil {
+		s.mu.Unlock()
 		t.Fatal("the key has one connection")
 	}
 	older, active := d.members[0], s.peers[k]
 	renewed := older.grant
+	s.mu.Unlock()
 	renewed.Generation = 3
 	if err := s.admit(older, renewed, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if s.peers[k] != active || older.grant.Generation != 3 {
+	s.mu.Lock()
+	moved := s.peers[k] != active || older.grant.Generation != 3
+	s.unregisterLocked(older)
+	s.mu.Unlock()
+	if moved {
 		t.Fatal("the renewal moved the route or did not take")
 	}
-	s.unregisterLocked(older)
 	renewed.Generation = 4
-	if err := s.admit(older, renewed, time.Now()); !errors.Is(err, ErrAdmission) || s.registeredLocked(older) {
+	err := s.admit(older, renewed, time.Now())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !errors.Is(err, ErrAdmission) || s.registeredLocked(older) {
 		t.Fatalf("renewal of an ended connection: %v", err)
 	}
 }
