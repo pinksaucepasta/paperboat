@@ -76,3 +76,31 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 		t.Error("production without a domain validated")
 	}
 }
+
+func TestParentDomainStopsAtPublicSuffixes(t *testing.T) {
+	for host, want := range map[string]string{
+		"app.example.com":     "example.com",
+		"app.example.co.uk":   "example.co.uk",
+		"example.co.uk":       "", // the parent is the suffix co.uk
+		"x.vercel.app":        "", // a private-section suffix
+		"app.example.test":    "example.test",
+		"localhost":           "",
+		"example.com":         "",
+		"deep.app.example.io": "app.example.io",
+	} {
+		if got := parentDomain(host); got != want {
+			t.Errorf("parentDomain(%q) = %q, want %q", host, got, want)
+		}
+	}
+	cfg, err := Load(context.Background(), LoadOptions{LookupEnv: func(k string) (string, bool) {
+		v, ok := map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "apps-example.test",
+			"PAPERBOAT_BROWSER_LOGIN_ORIGIN": "https://example.co.uk"}[k]
+		return v, ok
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(cfg.HTTP.AllowedOrigins, "https://co.uk") || cfg.Mail.SiteURL != "" || strings.Contains(cfg.Mail.From, "@mail.co.uk") {
+		t.Fatalf("a console under a public suffix leaked the suffix: origins %v, site %q, from %q", cfg.HTTP.AllowedOrigins, cfg.Mail.SiteURL, cfg.Mail.From)
+	}
+}

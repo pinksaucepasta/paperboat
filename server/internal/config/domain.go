@@ -1,9 +1,12 @@
 package config
 
 import (
+	"net"
 	"net/url"
 	"slices"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // applyDomain derives the server's public names from its one input, the preview and tunnel domain, the way
@@ -31,7 +34,7 @@ func (c *Config) applyDomain() {
 	set(&c.HTTP.PublicBaseURL, def.HTTP.PublicBaseURL, "https://api."+d)
 	infra := d
 	if u, err := url.Parse(c.HTTP.PublicBaseURL); err == nil {
-		if _, parent, ok := strings.Cut(u.Hostname(), "."); ok && strings.Contains(parent, ".") {
+		if parent := parentDomain(u.Hostname()); parent != "" {
 			infra = parent
 		}
 	}
@@ -66,14 +69,30 @@ func (c *Config) applyDomain() {
 }
 
 // parentOrigin is the origin one label up from a console origin (https://app.example.com -> https://example.com): the
-// marketing site. A two-label host is its own parent.
+// marketing site. A host whose parent is a public suffix (example.co.uk, x.vercel.app) is its own parent.
 func parentOrigin(origin string) string {
 	u, err := url.Parse(origin)
 	if err != nil {
 		return origin
 	}
-	if _, parent, ok := strings.Cut(u.Host, "."); ok && strings.Contains(parent, ".") {
+	if parent := parentDomain(u.Hostname()); parent != "" {
 		u.Host = parent
+		if port := u.Port(); port != "" {
+			u.Host = net.JoinHostPort(parent, port)
+		}
 	}
 	return u.String()
+}
+
+// parentDomain is host without its first label, or "" when that remainder is a public suffix (co.uk, vercel.app) or
+// a single label: a name under a suffix has no parent of its own that we may treat as ours.
+func parentDomain(host string) string {
+	_, parent, ok := strings.Cut(host, ".")
+	if !ok || !strings.Contains(parent, ".") {
+		return ""
+	}
+	if suffix, _ := publicsuffix.PublicSuffix(parent); suffix == parent {
+		return ""
+	}
+	return parent
 }
