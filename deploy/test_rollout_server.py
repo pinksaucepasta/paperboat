@@ -57,7 +57,8 @@ class ServerRolloutTest(unittest.TestCase):
                 self.setUp()
                 with patch('builtins.print') as said:
                     self.assertEqual(self.deploy_on(pbh), plain)
-                self.assertIn('pbh journal server', said.call_args_list[0].args[0])
+                fix = 'Install pbh' if isinstance(pbh, FileNotFoundError) else 'Fix the pbh journal error'
+                self.assertIn(fix, said.call_args_list[0].args[0])
                 self.assertFalse((self.root / 'compose.logging.yaml').exists())
                 self.assertIn(self.candidate, (self.root / 'Caddyfile').read_text())
 
@@ -206,6 +207,18 @@ class ServerRolloutTest(unittest.TestCase):
         migrate = next(i for i, a in enumerate(self.operations) if a[-2:] == ['migrate', '--pre-deploy'])
         self.assertLess(migrate, start)
         self.assertEqual(json.loads(self.rollout.state_path.read_text() if self.rollout.state_path.exists() else '{}'), {})
+
+    def test_a_stopped_journald_canary_is_not_copied_out_of_the_journal(self):
+        self.taken.add(module.CANARY)
+        for driver, copied in ((b'journald\n', False), (b'json-file\n', True)):
+            with self.subTest(driver=driver):
+                def docker(args, image=None, timeout=120, extra_env=None):
+                    if args[:3] == ['docker', 'inspect', '-f']:
+                        return driver
+                    return self.docker(args, image, timeout, extra_env)
+                with patch.object(self.rollout, 'run', side_effect=docker), patch.object(module.subprocess, 'run') as copy:
+                    self.rollout.stop_canary()
+                self.assertEqual(copy.called, copied)
 
     def test_canary_refuses_a_stale_image_before_anything_changes(self):
         self.revision = 'd' * 40

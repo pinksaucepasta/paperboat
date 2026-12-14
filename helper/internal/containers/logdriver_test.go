@@ -55,25 +55,29 @@ func TestParseSize(t *testing.T) {
 func TestJournalLimits(t *testing.T) {
 	env := func(vars map[string]string) func(string) string { return func(k string) string { return vars[k] } }
 	previous := JournalLimits{MaxSize: 20 << 30, KeepFree: 5 << 30}.dropIn()
+	const disk = 100 << 30
 	for _, c := range []struct {
 		name     string
 		env      map[string]string
 		previous string
+		disk     uint64
 		want     JournalLimits
 	}{
-		{"defaults", nil, "", JournalLimits{32 << 30, 10 << 30}},
-		{"an update without the environment keeps the last setting", nil, previous, JournalLimits{20 << 30, 5 << 30}},
-		{"the environment wins", map[string]string{MaxSizeEnv: "64G", KeepFreeEnv: "2G"}, previous, JournalLimits{64 << 30, 2 << 30}},
-		{"one variable keeps the other's last value", map[string]string{MaxSizeEnv: "8G"}, previous, JournalLimits{8 << 30, 5 << 30}},
-		{"an unreadable previous value is the default", nil, "SystemMaxUse=4G\n", JournalLimits{32 << 30, 10 << 30}},
+		{"defaults", nil, "", disk, JournalLimits{32 << 30, 10 << 30}},
+		{"an update without the environment keeps the last setting", nil, previous, disk, JournalLimits{20 << 30, 5 << 30}},
+		{"the environment wins", map[string]string{MaxSizeEnv: "64G", KeepFreeEnv: "2G"}, previous, disk, JournalLimits{64 << 30, 2 << 30}},
+		{"one variable keeps the other's last value", map[string]string{MaxSizeEnv: "8G"}, previous, disk, JournalLimits{8 << 30, 5 << 30}},
+		{"an unreadable previous value is the default", nil, "SystemMaxUse=4G\n", disk, JournalLimits{32 << 30, 10 << 30}},
+		{"a small disk gets a fifth of it as the default floor", nil, "", 10 << 30, JournalLimits{32 << 30, 2 << 30}},
 	} {
-		got, err := journalLimits(env(c.env), c.previous, 100<<30)
+		got, err := journalLimits(env(c.env), c.previous, c.disk)
 		if err != nil || got != c.want {
 			t.Errorf("%s: journalLimits = %+v, %v, want %+v", c.name, got, err, c.want)
 		}
 	}
 	for name, vars := range map[string]map[string]string{
 		"not a size":                 {MaxSizeEnv: "lots"},
+		"no floor":                   {KeepFreeEnv: "0"},
 		"cap below the minimum":      {MaxSizeEnv: "100M"},
 		"floor not below the disk":   {KeepFreeEnv: "100G"},
 		"floor bigger than the disk": {KeepFreeEnv: "1T"},
@@ -132,6 +136,7 @@ func fakeJournalHost(t *testing.T, failSystemctl bool) (calls string) {
 		"rsyslogd":        "echo rsyslogd \"$@\" >> \"$CALLS\"\n",
 		"systemctl":       "echo systemctl \"$@\" >> \"$CALLS\"\n" + fail,
 		"systemd-analyze": "cat \"$DROPIN\" 2>/dev/null\n",
+		"journalctl":      "echo journalctl \"$@\" >> \"$CALLS\"\n",
 	} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 			t.Fatal(err)
@@ -172,7 +177,7 @@ func TestSetupJournalWritesTheCapOnceAndKeepsIt(t *testing.T) {
 		t.Fatalf("syslog rule:\n%s", rule)
 	}
 	ran, _ := os.ReadFile(calls)
-	if want := "rsyslogd -N1\nsystemctl try-restart rsyslog\nsystemctl restart systemd-journald\n"; string(ran) != want {
+	if want := "rsyslogd -N1\nsystemctl try-restart rsyslog\nsystemctl restart systemd-journald\njournalctl --flush\n"; string(ran) != want {
 		t.Fatalf("host commands %q, want %q", ran, want)
 	}
 	if strings.Contains(out.String(), "WARNING") || !strings.Contains(out.String(), "capped at 1.0 GiB") {
@@ -206,9 +211,21 @@ func TestSetupJournalRefusesAnInvalidSizeAndChangesNothing(t *testing.T) {
 	}
 }
 
-// A journald that does not restart with the setting loses it again, and the containers keep json files.
+// A journald that does not restart with a new setting gets the previous one back (none on a first setup), and the
+// containers keep json files.
 func TestSetupJournalFallsBackWhenJournaldRefuses(t *testing.T) {
 	fakeJournalHost(t, true)
+	previous := JournalLimits{MaxSize: 1 << 30, KeepFree: 1 << 20}.dropIn()
+	os.MkdirAll(filepath.Dir(JournalDropIn), 0o755)
+	os.WriteFile(JournalDropIn, []byte(previous), 0o644)
+	t.Setenv(MaxSizeEnv, "2G")
+	if journald, err := SetupJournal(t.Context(), io.Discard); err != nil || journald {
+		t.Fatalf("SetupJournal = %v, %v, want json files without an error", journald, err)
+	}
+	if kept, _ := os.ReadFile(JournalDropIn); string(kept) != previous {
+		t.Fatalf("the previous setting was not put back:\n%s", kept)
+	}
+	os.Remove(JournalDropIn)
 	var out strings.Builder
 	journald, err := SetupJournal(t.Context(), &out)
 	if err != nil || journald {
@@ -219,6 +236,29 @@ func TestSetupJournalFallsBackWhenJournaldRefuses(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "WARNING") {
 		t.Fatalf("no warning: %s", out.String())
+	}
+}
+
+func TestSetupJournalWarnsWhenDockerHasNoJournaldDriver(t *testing.T) {
+	fakeJournalHost(t, false)
+	bin := filepath.Join(t.TempDir(), "bin")
+	os.Mkdir(bin, 0o755)
+	os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\necho '[\"json-file\"]'\n"), 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var out strings.Builder
+	if journald, err := SetupJournal(t.Context(), &out); err != nil || journald {
+		t.Fatalf("SetupJournal = %v, %v, want json files", journald, err)
+	}
+	if !strings.Contains(out.String(), "no journald log driver") {
+		t.Fatalf("no warning: %s", out.String())
+	}
+}
+
+// journald reads "key = value" too, and the last file wins.
+func TestLastValue(t *testing.T) {
+	config := "# /etc/systemd/journald.conf\n[Journal]\nSystemMaxUse=4G\n# /etc/systemd/journald.conf.d/99-x.conf\nSystemMaxUse = 8G\nSystemMaxUseX=1\n"
+	if got := lastValue(config, "SystemMaxUse"); got != "8G" {
+		t.Fatalf("lastValue = %q, want 8G", got)
 	}
 }
 

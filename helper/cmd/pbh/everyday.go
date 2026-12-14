@@ -94,7 +94,7 @@ func journalCommand(ctx context.Context, args []string, out io.Writer) error {
 	}
 	journald, err := containers.SetupJournal(ctx, report)
 	if err != nil {
-		return withMessage("the log size setting is invalid; fix it and rerun pbh journal", err)
+		return commandError("the log size setting is invalid: " + err.Error() + "; fix it and rerun pbh journal")
 	}
 	if fs.NArg() == 1 {
 		return json.NewEncoder(out).Encode(containers.ContainerLogging(journald, fs.Arg(0)))

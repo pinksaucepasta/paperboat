@@ -310,7 +310,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	if !*noService {
 		// Before the containers start, so they log to the journal it sizes.
 		if _, err := containers.SetupJournal(ctx, out); err != nil {
-			return withMessage("the log size setting is invalid; fix it and rerun pbh install", err)
+			return commandError("the log size setting is invalid: " + err.Error() + "; fix it and rerun pbh install")
 		}
 	}
 	if err := selfhost.Initialize(*dir, c); err != nil {

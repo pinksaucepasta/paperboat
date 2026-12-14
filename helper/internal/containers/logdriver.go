@@ -90,9 +90,13 @@ func journaldAvailable(ctx context.Context) bool {
 type JournalLimits struct{ MaxSize, KeepFree uint64 }
 
 // journalLimits takes each limit from its environment variable, else from pbh's previous drop-in (so a value set
-// once survives every update, which runs `pbh install` without the operator's environment), else the default.
+// once survives every update, which runs `pbh install` without the operator's environment), else the default. The
+// default floor is at most a fifth of a small disk, so a 10 GB host still installs.
 func journalLimits(getenv func(string) string, previous string, diskSize uint64) (JournalLimits, error) {
 	l := JournalLimits{MaxSize: defaultMaxSize, KeepFree: defaultKeepFree}
+	if diskSize != 0 {
+		l.KeepFree = min(l.KeepFree, diskSize/5)
+	}
 	for _, s := range []struct {
 		env, key string
 		value    *uint64
@@ -110,6 +114,9 @@ func journalLimits(getenv func(string) string, previous string, diskSize uint64)
 	}
 	if l.MaxSize < minMaxSize {
 		return l, fmt.Errorf("%s is %s, below the smallest log cap of %s", MaxSizeEnv, gib(l.MaxSize), gib(minMaxSize))
+	}
+	if l.KeepFree == 0 {
+		return l, fmt.Errorf("%s is 0, which would let the journal fill the disk", KeepFreeEnv)
 	}
 	if diskSize != 0 && l.KeepFree >= diskSize {
 		return l, fmt.Errorf("%s is %s, not below the %s disk that holds the journal", KeepFreeEnv, gib(l.KeepFree), gib(diskSize))
@@ -200,9 +207,14 @@ func SetupJournal(ctx context.Context, out io.Writer) (bool, error) {
 		fmt.Fprintln(out, "Logs: WARNING:", err)
 	}
 	if want := limits.dropIn(); string(previous) != want {
-		if err := writeJournalDropIn(ctx, want); err != nil {
+		if err := writeJournalDropIn(ctx, want, previous); err != nil {
 			fmt.Fprintf(out, "Logs: WARNING: %v; containers keep rotated json files.\n", err)
 			return false, nil
+		}
+		// journald writes to /var/log/journal only after a flush request. systemd-journal-flush.service makes it at
+		// boot, but on a host that had no persistent journal the restarted journald would stay in /run until a reboot.
+		if text, err := hostCommand(ctx, "journalctl", "--flush"); err != nil {
+			fmt.Fprintf(out, "Logs: WARNING: journalctl --flush failed, so the journal may stay in memory until a reboot: %s\n", strings.TrimSpace(text))
 		}
 	}
 	if setting, _ := hostCommand(ctx, "systemd-analyze", "cat-config", "systemd/journald.conf"); setting != "" {
@@ -215,7 +227,11 @@ func SetupJournal(ctx context.Context, out io.Writer) (bool, error) {
 	used := directorySize(journalDir)
 	fmt.Fprintf(out, "Logs: host journal, capped at %s and never below %s free on its disk (now room for %s; set %s and %s to change).\n",
 		gib(limits.MaxSize), gib(limits.KeepFree), gib(journalRoom(limits, used, free)), MaxSizeEnv, KeepFreeEnv)
-	return journaldAvailable(ctx), nil
+	if !journaldAvailable(ctx) {
+		fmt.Fprintln(out, "Logs: WARNING: the Docker daemon has no journald log driver; containers keep rotated json files, lost when a container is recreated.")
+		return false, nil
+	}
+	return true, nil
 }
 
 func writeSyslogRule(ctx context.Context) error {
@@ -239,7 +255,8 @@ func writeSyslogRule(ctx context.Context) error {
 	return nil
 }
 
-func writeJournalDropIn(ctx context.Context, text string) error {
+// writeJournalDropIn applies text, and puts previous back (or nothing) when journald does not restart with it.
+func writeJournalDropIn(ctx context.Context, text string, previous []byte) error {
 	if err := os.MkdirAll(filepath.Dir(JournalDropIn), 0o755); err != nil {
 		return err
 	}
@@ -247,9 +264,13 @@ func writeJournalDropIn(ctx context.Context, text string) error {
 		return fmt.Errorf("could not write %s: %w", JournalDropIn, err)
 	}
 	if out, err := hostCommand(ctx, "systemctl", "restart", "systemd-journald"); err != nil {
-		os.Remove(JournalDropIn)
+		if len(previous) == 0 {
+			os.Remove(JournalDropIn)
+		} else {
+			os.WriteFile(JournalDropIn, previous, 0o644)
+		}
 		hostCommand(ctx, "systemctl", "restart", "systemd-journald")
-		return fmt.Errorf("journald did not restart with %s, removed it: %s", JournalDropIn, strings.TrimSpace(out))
+		return fmt.Errorf("journald did not restart with the new %s, the previous setting is back: %s", JournalDropIn, strings.TrimSpace(out))
 	}
 	return nil
 }
@@ -258,8 +279,8 @@ func writeJournalDropIn(ctx context.Context, text string) error {
 func lastValue(config, key string) string {
 	value := ""
 	for _, line := range strings.Split(config, "\n") {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(line), key+"="); ok {
-			value = v
+		if k, v, ok := strings.Cut(line, "="); ok && strings.TrimSpace(k) == key {
+			value = strings.TrimSpace(v)
 		}
 	}
 	return value

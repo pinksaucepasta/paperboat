@@ -143,10 +143,11 @@ class Rollout:
         """The -f options that start the server: compose.yaml and the logging pbh chose for it."""
         try:
             logging = json.loads(self.run([PBH, 'journal', 'server'], timeout=120))
-        except (OSError, ValueError, RolloutError, subprocess.TimeoutExpired):
-            print('Warning: pbh journal server failed (details in server-rollout.log), so the server logs to rotated json '
-                  'files: hours of history, lost with the container. Install pbh on this host (deploy/README.md '
-                  '"Server, edge and relay logs"), then roll out again.')
+        except (OSError, ValueError, RolloutError, subprocess.TimeoutExpired) as error:
+            fix = ('Install pbh on this host' if isinstance(error, FileNotFoundError)
+                   else 'Fix the pbh journal error in server-rollout.log')
+            print(f'Warning: the server logs to rotated json files (hours of history, lost with the container): {fix} '
+                  '(deploy/README.md "Server, edge and relay logs"), then roll out again.')
             return []
         self.save(self.root / LOGGING_OVERRIDE, {'services': {'server': {'logging': logging}}})
         return ['-f', 'compose.yaml', '-f', LOGGING_OVERRIDE]
@@ -294,7 +295,8 @@ class Rollout:
         self.reload()
         if self.run(['docker', 'container', 'ls', '-a', '--filter', f'name=^/{CANARY}$', '--format', '{{.Names}}']).strip():
             self.run(['docker', 'stop', '--time', '30', CANARY], timeout=40)
-            self.keep_logs(CANARY)
+            driver = self.run(['docker', 'inspect', '-f', '{{.HostConfig.LogConfig.Type}}', CANARY]).strip()
+            self.keep_logs(CANARY, journaled=driver == b'journald')
             self.run(['docker', 'rm', CANARY])
         return 'Canary stopped; every API request goes to the serving server.'
 

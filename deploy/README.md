@@ -632,9 +632,10 @@ value fails the command and changes nothing. pbh warns when a later journald dro
   change a size: `sudo PAPERBOAT_LOG_MAX_SIZE=20G pbh journal`; the cap applies at once.
 - **Server:** each `rollout-server.py` run calls `pbh journal server`, which does the same setup and prints the server's
   Docker logging as JSON; the rollout writes it into `compose.logging.yaml` and starts the server with it. The server
-  host therefore needs the pbh binary at `/usr/local/lib/paperboat-selfhost/pbh` (the self-host installer puts it there; no
-  relay or edge has to run). Without pbh, or when it fails, the rollout goes on with compose.yaml's json files
-  (`50m` x 5, hours of history, lost with the container) and prints a warning.
+  host therefore needs the pbh binary at `/usr/local/lib/paperboat-selfhost/pbh`, the binary only: copy `pbh` from
+  the release's self-host package (the self-host installer would also run `pbh install`, which starts a relay). Without
+  pbh, or when it fails, the rollout goes on with compose.yaml's json files (`50m` x 5, hours of history, lost with the
+  container) and prints a warning that names the fix.
 - **Without journald** (or when journald refuses the setting) every container keeps those json files.
 
 Read history, also of replaced containers, with `journalctl -t paperboat-server` (or `-t paperboat-edge`,
