@@ -26,6 +26,7 @@ func TestEndpointClientAuthVerifierRules(t *testing.T) {
 		auth tls.ClientAuthType
 		want bool
 	}{
+		{auth: tls.NoClientCert, want: true},
 		{auth: tls.VerifyClientCertIfGiven, want: true},
 		{auth: tls.RequireAnyClientCert, want: false},
 	} {
