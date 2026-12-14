@@ -20,6 +20,8 @@ func managedKeysFileOptions() atomicfile.Options {
 
 func setManagedKeysSecurity(string) error { return nil }
 
+func setServiceConfigSecurity(string, string) error { return ErrInstallerUnavailable }
+
 func platformOwnerSID() string { return "" }
 
 func platformSSHComputerName() (string, error) { return os.Hostname() }

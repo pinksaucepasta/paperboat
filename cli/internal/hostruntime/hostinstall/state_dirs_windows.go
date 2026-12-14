@@ -20,12 +20,13 @@ import (
 
 // The state directories' DACLs (protected: nothing inherited from ProgramData).
 //
-//	Base   SYSTEM + Administrators full; the login user may list and traverse (to reach user\)
+//	Base   SYSTEM + Administrators full, inherited (ssh\ and anything else made there); the login user may list and
+//	       traverse Base itself only (to reach user\)
 //	root\  SYSTEM + Administrators only (inherited by its contents)
 //	run\   the same as root\ (Windows uses named pipes; the directory only exists for statedir.RunDir())
 //	user\  SYSTEM + Administrators + the login user, full, inherited by what is created inside
 func windowsBaseDACL(userSID string) string {
-	return "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;" + userSID + ")"
+	return "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;" + userSID + ")"
 }
 
 func windowsRootDACL() string { return "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" }
