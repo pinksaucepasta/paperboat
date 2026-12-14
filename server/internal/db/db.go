@@ -530,6 +530,7 @@ const serializableSetup = `SET LOCAL enable_seqscan TO off`
 
 // BeginSerializable starts a serializable database/sql transaction with the same setup as InTx, for code that
 // manages its own transaction. Prefer InTx; otherwise wrap the whole transaction in RetrySerializable.
+// Limit: a connection lost mid-transaction is not replayed here (only the connect is); it fails (503).
 func BeginSerializable(ctx context.Context, database *sql.DB) (*sql.Tx, error) {
 	if err := injectedSerializationFailure(); err != nil {
 		return nil, err

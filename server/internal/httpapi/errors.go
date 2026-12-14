@@ -13,6 +13,7 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
@@ -281,7 +282,8 @@ const busyRetryAfter = "2"
 // saturation names a failure that is the service being saturated rather than broken (F21-03), or "":
 // database_busy for a lock wait past lock_timeout (55P03), a statement past statement_timeout or cancelled
 // (57014), no free server connection (53300) or a serialization race/deadlock that outlived its replays
-// (40001, 40P01), or a database that is shutting down or restarting (57P01-57P03, a failed connection attempt);
+// (40001, 40P01), or a database that is shutting down or restarting (57P01-57P03, a failed connection attempt, a
+// connection lost under the work: db.ErrConnectionLost);
 // service_busy for a deadline that ended inside the request while
 // the request itself was still live (the request pool's acquire bound, or a bounded call to another service).
 // The request's own deadline is answered by the timeout middleware instead.
@@ -294,7 +296,7 @@ func saturation(r *http.Request, causes []error) string {
 		}
 		// A database that is restarting or not yet accepting connections (ECONNREFUSED/ECONNRESET while connecting).
 		var connect *pgconn.ConnectError
-		if errors.As(cause, &connect) {
+		if errors.As(cause, &connect) || errors.Is(cause, db.ErrConnectionLost) {
 			return "database_busy"
 		}
 	}

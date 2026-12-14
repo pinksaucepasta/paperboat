@@ -177,14 +177,33 @@ func TestHostIsToldAboutAChangeWithoutPollingOnPostgres(t *testing.T) {
 			t.Fatalf("unknown topic %q accepted", bad)
 		}
 	}
+	// A database restart ends the LISTEN session (57P01); the next session reconnects and wakes waiters again.
+	listening := `SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND query='LISTEN ` + channel + `'`
+	var killed int
+	if err := database.SQL().QueryRowContext(ctx, listening).Scan(&killed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.SQL().ExecContext(ctx, `SELECT pg_terminate_backend($1)`, killed); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a new LISTEN session", func() bool {
+		var pid int
+		return database.SQL().QueryRowContext(ctx, listening+` AND pid<>$1`, killed).Scan(&pid) == nil
+	})
+	waiting = wait(machine, map[string]int64{TopicPreviews: 4, TopicMachineAccess: 1}, 20*time.Second)
+	waitSubscribed(t, hub, machine)
+	publish([]string{machine}, TopicPreviews)
+	if r := <-waiting; r.err != nil || r.changed[TopicPreviews] != 5 || r.after > 3*time.Second {
+		t.Fatalf("wait after the LISTEN session was killed = %+v", r)
+	}
 	// F21-09: on shutdown a held wait answers "no change" at once, and so does every later wait.
-	held := wait(machine, map[string]int64{TopicPreviews: 4, TopicMachineAccess: 1}, 20*time.Second)
+	held := wait(machine, map[string]int64{TopicPreviews: 5, TopicMachineAccess: 1}, 20*time.Second)
 	waitSubscribed(t, hub, machine, accountKey(account))
 	hub.Drain()
 	if r := <-held; r.err != nil || len(r.changed) != 0 || r.after > 2*time.Second {
 		t.Fatalf("held wait on drain = %+v", r)
 	}
-	if r := <-wait(machine, map[string]int64{TopicPreviews: 4, TopicMachineAccess: 1}, 20*time.Second); r.err != nil || len(r.changed) != 0 || r.after > time.Second {
+	if r := <-wait(machine, map[string]int64{TopicPreviews: 5, TopicMachineAccess: 1}, 20*time.Second); r.err != nil || len(r.changed) != 0 || r.after > time.Second {
 		t.Fatalf("wait after drain = %+v", r)
 	}
 }

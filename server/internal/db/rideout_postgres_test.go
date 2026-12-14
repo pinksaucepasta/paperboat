@@ -340,3 +340,21 @@ func TestNetworkErrorOnOpenConnectionIsNotReplayedOnPostgres(t *testing.T) {
 		t.Fatalf("attempts=%d err=%v, want one attempt and the callback's error", attempts, err)
 	}
 }
+
+// database/sql re-runs a statement on another connection when the driver says driver.ErrBadConn, and pgx says so
+// after a no-argument statement was sent: a write whose answer is lost must still exist exactly once.
+func TestSQLWriteWithLostAnswerIsNotResentOnPostgres(t *testing.T) {
+	store, proxy, table := openBehindRestartProxy(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	write := []byte(`VALUES (88)`)
+	proxy.cutAfter.Store(&write)
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO `+table+` (attempt) VALUES (88)`); err == nil {
+		t.Fatal("a database/sql write whose answer was lost reported success")
+	}
+	time.Sleep(time.Second) // the write reaches the server after the client was cut
+	var n int
+	if err := store.Pool().QueryRow(ctx, `SELECT count(*) FROM `+table+` WHERE attempt = 88`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("rows of the cut database/sql write=%d err=%v, want exactly the one that landed", n, err)
+	}
+}
