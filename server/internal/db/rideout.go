@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/rand/v2"
@@ -34,7 +35,11 @@ type rideOutKey struct{}
 
 // errCommitUnknown marks a COMMIT whose outcome is unknown: the connection broke after it was sent, so the server
 // may have committed. Such a transaction is never replayed.
-var errCommitUnknown = errors.New("the commit may have reached the database")
+// ErrConnectionLost is in every error a call returns after the database connection was lost or could not be made
+// and the ride-out did not recover it: the API answers it 503 database_busy with Retry-After.
+var ErrConnectionLost = errors.New("database connection lost")
+
+var errCommitUnknown = fmt.Errorf("the commit may have reached the database: %w", ErrConnectionLost)
 
 // errConnectionOpen marks a network-looking failure inside a transaction whose connection is still open (see
 // onLiveConnection). It is never replayed.
@@ -56,24 +61,32 @@ func rideOut(ctx context.Context, step string, replayable bool, attempt func(con
 		err := attempt(inner)
 		if err == nil || ctx.Err() != nil || !lostConnection(err, replayable) {
 			logRideOut(ctx, step, n, start, err)
-			return err
+			return markLost(err)
 		}
 		wait := delay/2 + rand.N(delay/2+1)
 		deadline, bounded := ctx.Deadline()
 		if time.Since(start)+wait > rideOutBudget || bounded && time.Until(deadline) <= wait {
 			logRideOut(ctx, step, n, start, err)
-			return err
+			return markLost(err)
 		}
 		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
 			logRideOut(ctx, step, n, start, err)
-			return err
+			return markLost(err)
 		case <-timer.C:
 		}
 		delay = min(delay*2, rideOutMaxDelay)
 	}
+}
+
+// markLost adds ErrConnectionLost to a lost-connection error the ride-out gives up on.
+func markLost(err error) error {
+	if lostConnection(err, true) {
+		return fmt.Errorf("%w: %w", ErrConnectionLost, err)
+	}
+	return err
 }
 
 func logRideOut(ctx context.Context, step string, attempts int, start time.Time, err error) {
@@ -139,7 +152,7 @@ func serverGoing(code string) bool { return code == "57P01" || code == "57P02" |
 // lost connection, since a transaction that never began did nothing; Exec, Query and QueryRow retry only a failed
 // connect, before the statement had a connection. Transactions that start over as a whole retry in InTx and its
 // siblings.
-// Limit: a read already sent when its connection broke fails (503 on 57P0x): alone it cannot be told from a write.
+// Limit: a read already sent when its connection broke fails (503): alone it cannot be told from a write.
 type Pool struct {
 	*pgxpool.Pool
 	// failFast runs each statement once: a read replica that stops answering is left for the primary
@@ -226,7 +239,7 @@ func (c connector) Connect(ctx context.Context) (conn driver.Conn, err error) {
 }
 
 // errStatementOutcomeUnknown replaces driver.ErrBadConn for a statement whose connection broke while it ran.
-var errStatementOutcomeUnknown = errors.New("database connection lost while the statement ran; it may have taken effect")
+var errStatementOutcomeUnknown = fmt.Errorf("the statement may have taken effect: %w", ErrConnectionLost)
 
 // sentOnceConn keeps database/sql from sending a statement twice. pgx's driver answers driver.ErrBadConn, which
 // makes database/sql run the statement again on another connection, whenever pgconn.SafeToRetry holds, and
@@ -237,17 +250,28 @@ type sentOnceConn struct{ *stdlib.Conn }
 func (c sentOnceConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	open := !c.Conn.Conn().IsClosed()
 	result, err := c.Conn.ExecContext(ctx, query, args)
-	if open && errors.Is(err, driver.ErrBadConn) {
-		return nil, errStatementOutcomeUnknown
-	}
-	return result, err
+	return result, sentOnce(open, err)
 }
 
 func (c sentOnceConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	open := !c.Conn.Conn().IsClosed()
 	rows, err := c.Conn.QueryContext(ctx, query, args)
-	if open && errors.Is(err, driver.ErrBadConn) {
-		return nil, errStatementOutcomeUnknown
+	if err != nil {
+		return nil, sentOnce(open, err)
 	}
-	return rows, err
+	return rows, nil
+}
+
+// sentOnce is the error of a statement that ran on a connection open before it: never driver.ErrBadConn, and a
+// lost connection carries ErrConnectionLost.
+func sentOnce(open bool, err error) error {
+	switch {
+	case !open || err == nil:
+		return err
+	case errors.Is(err, driver.ErrBadConn):
+		return errStatementOutcomeUnknown
+	case lostConnection(err, true):
+		return fmt.Errorf("%w: %w", ErrConnectionLost, err)
+	}
+	return err
 }

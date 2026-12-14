@@ -51,6 +51,7 @@ func TestSaturatedServiceAnswers503WithRetryAfter(t *testing.T) {
 		{"lock timeout", fmt.Errorf("update: %w", &pgconn.PgError{Code: "55P03"}), context.Background(), http.StatusServiceUnavailable, "database_busy"},
 		{"statement timeout", &pgconn.PgError{Code: "57014"}, context.Background(), http.StatusServiceUnavailable, "database_busy"},
 		{"too many connections", &pgconn.PgError{Code: "53300"}, context.Background(), http.StatusServiceUnavailable, "database_busy"},
+		{"connection lost without a shutdown code", fmt.Errorf("load: %w", fmt.Errorf("%w: %w", db.ErrConnectionLost, errors.New("unexpected EOF"))), context.Background(), http.StatusServiceUnavailable, "database_busy"},
 		{"serialization race outlived its replays", fmt.Errorf("approve: %w", &pgconn.PgError{Code: "40001"}), context.Background(), http.StatusServiceUnavailable, "database_busy"},
 		{"database shutting down", fmt.Errorf("session: %w", &pgconn.PgError{Code: "57P03"}), context.Background(), http.StatusServiceUnavailable, "database_busy"},
 		{"admin shutdown", &pgconn.PgError{Code: "57P01"}, context.Background(), http.StatusServiceUnavailable, "database_busy"},

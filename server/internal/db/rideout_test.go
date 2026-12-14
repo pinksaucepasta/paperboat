@@ -83,8 +83,8 @@ func TestRideOutRetriesUntilTheServerAnswers(t *testing.T) {
 
 	attempts = 0
 	err = rideOut(context.Background(), "test", false, func(context.Context) error { attempts++; return io.ErrUnexpectedEOF })
-	if !errors.Is(err, io.ErrUnexpectedEOF) || attempts != 1 {
-		t.Fatalf("a statement that may have reached the server: attempts=%d err=%v, want one attempt", attempts, err)
+	if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(err, ErrConnectionLost) || attempts != 1 {
+		t.Fatalf("a statement that may have reached the server: attempts=%d err=%v, want one attempt marked ErrConnectionLost", attempts, err)
 	}
 }
 
