@@ -675,7 +675,7 @@ func (m *Mesh) deliver(l *meshLink, p meshPacket) {
 // the packet. A local carrier always wins (route only misses when there is none).
 func (s *Server) forwardLocked(p *peerConn, dst key.NodePublic, msg packet) bool {
 	m := s.mesh
-	if m == nil || s.peers[routeKey(p.key, p.namespace)] != p || s.draining && !time.Now().Before(s.deadline) {
+	if m == nil || !s.registeredLocked(p) || s.draining && !time.Now().Before(s.deadline) {
 		return false
 	}
 	m.mu.RLock()

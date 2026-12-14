@@ -474,11 +474,14 @@ func TestSignedTokenTampering(t *testing.T) {
 	}
 }
 
-func TestReconnectSupersedesLiveConnection(t *testing.T) {
+// A second connection of the same key (a reconnect, or an update's next worker) no longer ends the live one: both
+// stay registered under one route (dupset.go), and the earlier one keeps sending on its own connection.
+func TestReconnectKeepsTheLiveConnection(t *testing.T) {
 	f := newFixture(t)
 	s, address, _ := f.start("127.0.0.1:0")
 	cert := certificate(t)
-	g := f.grant(key.NewNode().Public(), cert, "a")
+	k := key.NewNode().Public()
+	g := f.grant(k, cert, "a")
 	old := f.client(address, cert, g)
 	connect(t, old)
 	old.mu.Lock()
@@ -486,26 +489,23 @@ func TestReconnectSupersedesLiveConnection(t *testing.T) {
 	old.mu.Unlock()
 	replacement := f.client(address, cert, g)
 	connect(t, replacement)
-	select {
-	case <-previous.conn.Context().Done():
-	case <-time.After(waitBound):
-		t.Fatal("old connection was not superseded")
-	}
 	s.mu.Lock()
-	live := s.peers
-	count := len(live)
-	s.mu.Unlock()
-	if count != 1 {
-		t.Fatalf("expected one current registration, got %d", count)
+	routes, members := len(s.peers), 0
+	if d := s.dups[routeKey(k, [32]byte{})]; d != nil {
+		members = len(d.members)
 	}
-	if err := old.SendControl(key.NewNode().Public(), []byte("reconnected")); err != nil {
-		t.Fatalf("same-authority reconnect: %v", err)
+	s.mu.Unlock()
+	if routes != 1 || members != 2 {
+		t.Fatalf("%d routes with %d connections, want 1 route with 2", routes, members)
+	}
+	if err := old.SendControl(key.NewNode().Public(), []byte("still here")); err != nil {
+		t.Fatalf("the earlier connection: %v", err)
 	}
 	old.mu.Lock()
-	reconnected := old.current
+	current := old.current
 	old.mu.Unlock()
-	if reconnected == nil || reconnected == previous {
-		t.Fatal("superseded client did not establish a fresh physical connection")
+	if current != previous || previous.conn.Context().Err() != nil {
+		t.Fatal("the earlier connection was ended")
 	}
 }
 
