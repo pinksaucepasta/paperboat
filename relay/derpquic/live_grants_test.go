@@ -9,7 +9,8 @@ import (
 	"tailscale.com/types/key"
 )
 
-// AuthoritySubjects answers from one pass over the peers; it must name exactly the subjects the per-fence liveGrantLocked walk named.
+// AuthoritySubjects answers from one pass over the peers; it must name exactly the subjects the per-fence walk named.
+// The production per-fence helper (liveGrantLocked) was deleted as dead, so the walk is reproduced here as the oracle.
 func TestAuthoritySubjectsMatchesPerFenceLiveGrantWalk(t *testing.T) {
 	f := newFixture(t)
 	s, err := NewServer(f.verifier)
@@ -34,10 +35,22 @@ func TestAuthoritySubjectsMatchesPerFenceLiveGrantWalk(t *testing.T) {
 	}
 	s.fences["account_x\x00endpoint_bad"] = &grantFence{Grant: Grant{}, retainUntil: now + 3600} // no account: never named
 	want := map[AuthoritySubject]bool{}
+	liveGrant := func(g Grant) *peerConn {
+		k, err := ParseKey(g.WireGuardPublicKey)
+		if err != nil {
+			return nil
+		}
+		for _, peer := range s.peers {
+			if peer.key == k && grantID(peer.grant) == grantID(g) {
+				return peer
+			}
+		}
+		return nil
+	}
 	s.mu.Lock()
 	for _, fence := range s.fences {
 		g := fence.Grant
-		live := s.liveGrantLocked(g)
+		live := liveGrant(g)
 		if g.AccountID != "" && (g.ExpiresAt > time.Now().Unix() || live != nil && grantID(live.grant) == grantID(g)) {
 			want[AuthoritySubject{g.AccountID, g.EndpointID}] = true
 		}

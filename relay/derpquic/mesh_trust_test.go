@@ -45,7 +45,7 @@ func TestMeshPeerRemovedClosesLinkAndWithdraws(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.mesh.mu.RLock()
-	held, cached, links := len(b.mesh.holders), b.mesh.remote.len(), len(b.mesh.links)
+	held, cached, links := len(b.mesh.holders), b.mesh.remote.list.Len(), len(b.mesh.links)
 	b.mesh.mu.RUnlock()
 	if held != 0 || cached != 0 || links != 0 {
 		t.Fatalf("after SetPeers(nil) holders %d, cached grants %d, links %d, want none", held, cached, links)

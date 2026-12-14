@@ -48,7 +48,7 @@ wait "$child"
 	attempts := make(chan error, 4)
 	observedContext := context.WithValue(ctx, supervisorContextKey{}, "process-reference")
 	go func() {
-		done <- Run(observedContext, dir, binaries, &logs, func(ctx context.Context, definition string, err error) {
+		done <- RunWithLauncher(observedContext, dir, binaryLauncher{directory: binaries}, &logs, func(ctx context.Context, definition string, err error) {
 			if definition != "selfhost_child" || ctx.Value(supervisorContextKey{}) != "process-reference" {
 				attempts <- errors.New("invalid attempt context")
 				return
@@ -132,7 +132,9 @@ wait "$child"
 	done := make(chan error, 1)
 	renewals := make(chan time.Time, 1)
 	var logs bytes.Buffer
-	go func() { done <- run(ctx, dir, binaries, &logs, renewals, listenTCP, nil) }()
+	go func() {
+		done <- runWithLauncher(ctx, dir, binaryLauncher{directory: binaries}, &logs, renewals, listenTCP, nil)
+	}()
 	readPID := func(previous int) int {
 		deadline := time.Now().Add(3 * time.Second)
 		for {
