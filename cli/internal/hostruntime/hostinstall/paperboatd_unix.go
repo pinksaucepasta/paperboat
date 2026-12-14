@@ -286,6 +286,12 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	if progress == nil {
 		progress = func(string) {}
 	}
+	if _, err := h.recoverInterrupted(ctx); err != nil {
+		return err
+	}
+	// Any kept previous copy left now is debris (a failed best-effort removal): only this install's may be restored.
+	finishReplace(h.binary, statedir.InstallFile(), h.unitPath, h.link)
+	baseExisted, runExisted := exists(statedir.Base()), exists(statedir.RunDir())
 	var changes []installChange
 	defer func() {
 		if resultErr == nil {
@@ -294,9 +300,12 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		if err := undoChanges(ctx, changes, time.Minute); err != nil {
 			resultErr = errors.Join(resultErr, err)
 		}
+		// The undo ran (whatever it could not restore it reported): nothing is left for recovery to put back.
+		if err := os.Remove(installPendingFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			resultErr = errors.Join(resultErr, err)
+		}
 	}()
 
-	baseExisted, runExisted := exists(statedir.Base()), exists(statedir.RunDir())
 	// A reinstall keeps the owner's choice of whether paperboatd starts at boot; a first install enables it.
 	keepDisabled := exists(h.unitPath) && h.unitDisabled(ctx)
 	if exists(h.unitPath) && exists(h.binary) {
@@ -313,6 +322,13 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}
 	if !baseExisted {
 		changes = append(changes, installChange{"the state directory", func(ctx context.Context) error { return removeTree(ctx, statedir.Base()) }})
+	}
+	// root/ is private from the start (statedir.Ensure keeps it so); the pending mark is there before any file changes.
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		return fmt.Errorf("creating %s: %w", statedir.RootDir(), err)
+	}
+	if err := atomicfile.Write(installPendingFile(), nil, ownedBy(0o600)); err != nil {
+		return fmt.Errorf("marking the install as started: %w", err)
 	}
 
 	progress("Copying pb to " + h.binary)
@@ -366,10 +382,6 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		}
 		record.LoginUser, record.UID, record.GID, record.Home = previous.LoginUser, previous.UID, previous.GID, previous.Home
 	}
-	// root/ is private from the start (statedir.Ensure keeps it so).
-	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
-		return fmt.Errorf("creating %s: %w", statedir.RootDir(), err)
-	}
 	undo, err = replaceFile(statedir.InstallFile(), func(target string) error {
 		data, err := json.MarshalIndent(record, "", "  ")
 		if err != nil {
@@ -418,6 +430,10 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	progress("Waiting for the Paperboat service to be ready")
 	if err := h.waitReady(ctx); err != nil {
 		return err
+	}
+	// Committed: from here a killed install keeps the new files (the kept copies are debris the next install drops).
+	if err := os.Remove(installPendingFile()); err != nil {
+		return fmt.Errorf("finishing the install: %w", err)
 	}
 	finishReplace(h.binary, statedir.InstallFile(), h.unitPath, h.link)
 	return nil

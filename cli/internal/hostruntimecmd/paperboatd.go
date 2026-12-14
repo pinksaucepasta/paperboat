@@ -604,6 +604,9 @@ type platformHooks interface {
 	output() (stdout, stderr io.Writer)
 }
 
+// recoverInterruptedInstall is hostinstall.RecoverInterrupted; tests replace it.
+var recoverInterruptedInstall = hostinstall.RecoverInterrupted
+
 // RunPaperboatd is paperboatd on every system (P6 calls it from the Windows service): verify root's directories,
 // read the install record, prepare the directories, check a pending update, then serve the admin socket and run
 // both children until ctx ends. The return value is the process exit status. It never exits over an update
@@ -629,6 +632,17 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 			return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err), os.ErrPermission) // state this user may not write
 		}
 		readInstall = hooks.readInstall
+		// A killed pb install is undone before its record is read, and the restored binary starts in this one's
+		// place (the service manager starts it, or the exec does). A failure is logged and this version serves.
+		if restored, err := recoverInterruptedInstall(ctx); err != nil {
+			fmt.Fprintln(stderr, "paperboatd: undoing an interrupted install failed; continuing with this version:", err)
+		} else if restored {
+			fmt.Fprintln(stderr, "paperboatd: an interrupted install was undone; restarting on the previous version")
+			if err := platform.Restart(ctx); err != nil {
+				fmt.Fprintln(stderr, "paperboatd: restarting on the previous version failed:", err)
+			}
+			return 1
+		}
 	}
 	record, err := readInstall()
 	if errors.Is(err, statedir.ErrNotInstalled) {
