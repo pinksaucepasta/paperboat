@@ -73,7 +73,9 @@ func Project(err error, opts Options) (p Projection) {
 			continue
 		}
 		typ := reflect.TypeOf(current)
-		if typ.Comparable() {
+		// The value, not its type: a comparable wrapper holding an unhashable error panics as a map key, and the
+		// recover above would turn the whole projection into "internal, error".
+		if reflect.ValueOf(current).Comparable() {
 			if seen[current] {
 				continue
 			}
