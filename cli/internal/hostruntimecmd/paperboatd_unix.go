@@ -329,15 +329,17 @@ func (h *unixHost) ExitCode() int {
 	}
 }
 
-// Stop closes the pipe (the child exits on EOF) and sends SIGTERM; the child is killed after hostStopLimit or
+// Stop closes the pipe (the child exits on EOF) and sends it SIGTERM; the child's group is killed after hostStopLimit or
 // when ctx ends.
 func (h *unixHost) Stop(ctx context.Context) error {
-	// The child leads its own session and process group (Setsid): signal the group, so its own sub-processes
-	// (workers, carriers) end too and keep no open files into user/ past a set-user, reset or uninstall.
+	// The child leads its own session and process group (Setsid). SIGTERM goes to the child alone: it stops its worker
+	// itself, after the goodbye marker the worker's last observation reads (`pb service stop`); a group SIGTERM
+	// ended the worker before that. The kill below takes the whole group, so no sub-process (worker, carrier)
+	// keeps open files into user/ past a set-user, reset or uninstall.
 	group := -h.command.Process.Pid
 	h.stopOnce.Do(func() {
 		_ = h.channel.Close()
-		_ = syscall.Kill(group, syscall.SIGTERM)
+		_ = syscall.Kill(h.command.Process.Pid, syscall.SIGTERM)
 	})
 	limit := time.NewTimer(hostStopLimit)
 	defer limit.Stop()

@@ -6,13 +6,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 )
 
 // SessionsRunningExitCode is the exit status of a `pb daemon __sessions` whose version's owner already runs.
@@ -36,6 +40,7 @@ func RunSessionsChild(ctx context.Context) (resultErr error) {
 	if err := sessionowner.CollectEndedSessions(); err != nil {
 		return fmt.Errorf("removing ended sessions owners failed: %w", err)
 	}
+	retireOtherSessions(ctx, d.Generation, os.Stderr)
 	if err := os.MkdirAll(d.RuntimeRoot, 0o700); err != nil {
 		return err
 	}
@@ -47,6 +52,51 @@ func RunSessionsChild(ctx context.Context) (resultErr error) {
 	}
 	defer func() { resultErr = errors.Join(resultErr, sessionowner.UnpublishSessions(d.Generation)) }()
 	return runIndependentSessions(ctx, d, sessionowner.SessionsCatalogRoot(), func() error { return nil }, func() error { return nil }, 0)
+}
+
+// ownerRetireTimeout bounds one old owner's retirement exchange; one that does not answer keeps running and is
+// tried at the next sessions child start.
+const ownerRetireTimeout = 5 * time.Second
+
+// retireOtherSessions asks every other version's owner to retire (workloadbridge's owner/retire): one with no live
+// terminal or command is fenced and its process ends, and its descriptor goes. A busy one (session.ErrUpdateBusy)
+// keeps its terminals and stays published, so the host child reattaches to them; it is asked again at the next
+// start. A failure is reported and never stops this owner from serving.
+func retireOtherSessions(ctx context.Context, self string, stderr io.Writer) {
+	others, err := sessionowner.OtherSessions(self)
+	if err != nil {
+		fmt.Fprintln(stderr, "sessions: listing the other owners failed:", err)
+		return
+	}
+	for _, generation := range others {
+		if err := retireSession(ctx, generation); err != nil {
+			fmt.Fprintf(stderr, "sessions: retiring the owner %s failed: %v\n", generation, err)
+		}
+	}
+}
+
+func retireSession(ctx context.Context, generation string) error {
+	d, err := sessionowner.Read(sessionowner.SessionsDescriptorPath(generation))
+	if err != nil {
+		return err
+	}
+	token, err := sessionowner.ReadCapability(d)
+	if err != nil {
+		return err
+	}
+	client, err := workloadbridge.NewClient(d.Endpoint, token, generation, 1, d.OwnerSID)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(ctx, ownerRetireTimeout)
+	defer cancel()
+	if err := client.Retire(ctx); errors.Is(err, session.ErrUpdateBusy) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return sessionowner.UnpublishSessions(generation)
 }
 
 // StopSessionsChildren is pb daemon __sessions --stop: it ends every session owner of the login user (uninstall,

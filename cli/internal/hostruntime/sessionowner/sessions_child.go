@@ -116,6 +116,11 @@ func PublishSessions(d Descriptor) error {
 	if err := os.MkdirAll(SessionsRunDir(), 0o700); err != nil {
 		return err
 	}
+	// Catalog.ReadAll fails past MaxCatalogEntries, which would cut every owner connection: refuse before that
+	// (the old Catalog.Publish did).
+	if others, err := OtherSessions(d.Generation); err != nil || len(others) >= MaxCatalogEntries-1 {
+		return errors.Join(ErrInvalid, err)
+	}
 	if err := prepareSessionsCatalog(d); err != nil {
 		return err
 	}
@@ -131,6 +136,25 @@ func PublishSessions(d Descriptor) error {
 		return err
 	}
 	return writeSessionsDescriptor(SessionsDescriptorPath(d.Generation), data, d)
+}
+
+// OtherSessions lists the generations of the descriptors published beside generation's own.
+func OtherSessions(generation string) ([]string, error) {
+	entries, err := os.ReadDir(SessionsCatalogRoot())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var others []string
+	for _, entry := range entries {
+		other, ok := strings.CutSuffix(entry.Name(), ".json")
+		if ok && ValidGeneration(other) && other != generation && !entry.IsDir() {
+			others = append(others, other)
+		}
+	}
+	return others, nil
 }
 
 // UnpublishSessions removes an owner's descriptor and pid when it exits.

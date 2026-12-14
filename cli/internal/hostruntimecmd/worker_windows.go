@@ -275,6 +275,13 @@ type windowsRuntimeWorker struct {
 	waitErr      error
 }
 
+// windowsWorkerCommand is the worker's command. It is not tied to ctx: the host child ending cancels it, and Go would
+// terminate the worker before hostd has written the goodbye marker and stopped it (windowsRuntimeWorker.Stop closes its
+// control pipe and waits) so its last observation can say the machine went offline (`pb service stop`).
+func windowsWorkerCommand(ctx context.Context, executable string, args ...string) *exec.Cmd {
+	return exec.CommandContext(context.WithoutCancel(ctx), executable, args...)
+}
+
 // startWindowsRuntimeWorkerForRelease starts the worker as a same-user child; its first control line is the
 // capability token (hex), so the token never touches a file, the command line or the environment.
 func startWindowsRuntimeWorkerForRelease(ctx context.Context, executable, socket string, token []byte, ownerSID, workerID, version string, apiMin, apiMax uint16) (*windowsRuntimeWorker, error) {
@@ -282,7 +289,7 @@ func startWindowsRuntimeWorkerForRelease(ctx context.Context, executable, socket
 	if sidErr != nil || sid == nil || !sid.IsValid() || sid.String() != ownerSID || version == "" || apiMin == 0 || apiMin > apiMax || apiMax > 1024 {
 		return nil, runtimeFailure("Windows runtime worker release parameters are invalid", sidErr)
 	}
-	command := exec.CommandContext(ctx, executable, "daemon", "__host", "worker", "--socket", socket, "--token-stdin", "--owner-sid", ownerSID, "--worker-id", workerID, "--version", version, "--api-min", strconv.FormatUint(uint64(apiMin), 10), "--api-max", strconv.FormatUint(uint64(apiMax), 10), "--wait-activation")
+	command := windowsWorkerCommand(ctx, executable, "daemon", "__host", "worker", "--socket", socket, "--token-stdin", "--owner-sid", ownerSID, "--worker-id", workerID, "--version", version, "--api-min", strconv.FormatUint(uint64(apiMin), 10), "--api-max", strconv.FormatUint(uint64(apiMax), 10), "--wait-activation")
 	processlaunch.ConfigureBackground(command)
 	control, err := command.StdinPipe()
 	if err != nil {

@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"crypto/rand"
 	"encoding/hex"
+	"math"
 	"net"
 	"slices"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
@@ -431,24 +433,48 @@ func (r *Recorder) flowsImport(s flowState) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.revision++
-	r.flows.dropped += min(max(s.Dropped, 0), nativeflow.MaxDropped) // a file's count is bounded like a batch's
+	r.addDroppedLocked(min(max(s.Dropped, 0), nativeflow.MaxDropped)) // a file's count is bounded like a batch's
 	for _, f := range s.Flows {
-		if f.Outcome != "allowed" && f.Outcome != "denied" || f.ID == "" {
-			r.flows.dropped += int64(max(f.Count, 1)) // not a row this log wrote: the server would refuse it
+		// A row's count is bounded like the file's, so the sum can never wrap negative: the server refuses a batch
+		// with a negative or oversized dropped count and the upload would retry it forever.
+		f.Count = int(min(max(int64(f.Count), 1), nativeflow.MaxDropped))
+		if f.Outcome != "allowed" && f.Outcome != "denied" || f.ID == "" || f.UploadBytes < 0 || f.DownloadBytes < 0 || !validFlowTarget(f.Target) {
+			r.addDroppedLocked(int64(f.Count)) // not a row this log wrote: the server would refuse it
 			continue
 		}
-		f.Count = max(f.Count, 1)
 		if f.EndedAt == nil {
 			end := f.LastSeen
 			f.EndedAt, f.CloseReason = &end, "host_restarted"
 		}
 		e := &flowEntry{flow: f}
 		if f.Outcome == "denied" && r.flows.denied >= maxDeniedBuckets || f.Outcome != "denied" && r.flows.allowed >= maxAllowedFlows {
-			r.flows.dropped += int64(max(f.Count, 1))
+			r.addDroppedLocked(int64(f.Count))
 			continue
 		}
 		r.flows.add(e)
 	}
+}
+
+// addDroppedLocked adds to the dropped count and saturates at the largest int64 instead of wrapping.
+func (r *Recorder) addDroppedLocked(n int64) {
+	if r.flows.dropped > math.MaxInt64-n {
+		r.flows.dropped = math.MaxInt64
+		return
+	}
+	r.flows.dropped += n
+}
+
+// validFlowTarget is the server's Target rule (flowlog validFlow): at most MaxTarget bytes, printable.
+func validFlowTarget(target string) bool {
+	if len(target) > nativeflow.MaxTarget {
+		return false
+	}
+	for _, r := range target {
+		if r == unicode.ReplacementChar || !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
 }
 
 func minTime(a, b time.Time) time.Time {

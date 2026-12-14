@@ -58,6 +58,8 @@ type fakePlatform struct {
 	hostStopErr  error // every host child's Stop answer
 	ensureErr    error // RunUserDir("ensure")'s answer
 	startErr     error // StartHost's answer while set
+	keepAwakeErr error // KeepAwake's answer
+	keepAwakes   []bool
 	calls        []string
 	hosts        []*fakeHost
 	starts       []time.Time
@@ -70,10 +72,15 @@ func (p *fakePlatform) record(call string) {
 	p.mu.Unlock()
 }
 
-func (p *fakePlatform) Root() bool                            { return p.root }
-func (p *fakePlatform) PrepareDirs(statedir.Install) error    { p.record("prepare"); return nil }
-func (p *fakePlatform) Restart(context.Context) error         { p.record("restart"); return nil }
-func (p *fakePlatform) KeepAwake(context.Context, bool) error { return nil }
+func (p *fakePlatform) Root() bool                         { return p.root }
+func (p *fakePlatform) PrepareDirs(statedir.Install) error { p.record("prepare"); return nil }
+func (p *fakePlatform) Restart(context.Context) error      { p.record("restart"); return nil }
+func (p *fakePlatform) KeepAwake(_ context.Context, on bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.keepAwakes = append(p.keepAwakes, on)
+	return p.keepAwakeErr
+}
 func (p *fakePlatform) StartSessions(context.Context, statedir.Install) error {
 	p.record("start-sessions")
 	return nil
@@ -681,5 +688,76 @@ func TestPaperboatdUpdateFrom(t *testing.T) {
 	user := testPaperboatd(t, &fakePlatform{root: false})
 	if _, err := user.UpdateFrom(context.Background(), adminapi.UpdateFromArgs{Path: release}); !errors.Is(err, errUnavailableUserMode) {
 		t.Fatalf("update-from in user mode: %v", err)
+	}
+}
+
+// Windows records are UID -1 on both sides, so only their SIDs tell two accounts apart; Unix records have no SID.
+func TestSameLoginUser(t *testing.T) {
+	for name, tc := range map[string]struct {
+		next, current statedir.Install
+		want          bool
+	}{
+		"unix same uid":      {statedir.Install{UID: 1000}, statedir.Install{UID: 1000}, true},
+		"unix other uid":     {statedir.Install{UID: 1001}, statedir.Install{UID: 1000}, false},
+		"windows same sid":   {statedir.Install{UID: -1, SID: "S-1-5-21-1"}, statedir.Install{UID: -1, SID: "S-1-5-21-1"}, true},
+		"windows other sid":  {statedir.Install{UID: -1, SID: "S-1-5-21-2"}, statedir.Install{UID: -1, SID: "S-1-5-21-1"}, false},
+		"windows no current": {statedir.Install{UID: -1, SID: "S-1-5-21-2"}, statedir.Install{UID: -1}, false},
+	} {
+		if got := sameLoginUser(tc.next, tc.current); got != tc.want {
+			t.Errorf("%s: sameLoginUser = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// The policy the host child handed over is saved (pending before the platform applies it, applied or error after),
+// answered as paperboatd observed it, and applied again at the next start before any host child has resolved one.
+func TestKeepAwakePersistsAndAppliesAtStart(t *testing.T) {
+	rootStateForTest(t)
+	ctx := context.Background()
+	platform := &fakePlatform{root: true}
+	d := newPaperboatd(platform, statedir.Install{LoginUser: "alice", UID: 1000, GID: 1000, Home: "/home/alice"}, io.Discard, io.Discard)
+	saved := func() keepAwakeRecord {
+		t.Helper()
+		data, err := statedir.ReadRootFile(keepAwakeFile(), 4<<10)
+		var record keepAwakeRecord
+		if err != nil || json.Unmarshal(data, &record) != nil {
+			t.Fatalf("saved policy: %v", err)
+		}
+		return record
+	}
+	seen, err := d.KeepAwake(ctx, adminapi.KeepAwakeArgs{On: true, Version: 4})
+	if err != nil || !seen.On || seen.Version != 4 || seen.Status != "applied" || seen.ObservedAt.IsZero() {
+		t.Fatalf("observation = %+v, %v", seen, err)
+	}
+	if got := saved(); !got.On || got.Version != 4 || got.Status != "applied" || got.ObservedAt.IsZero() {
+		t.Fatalf("saved = %+v", got)
+	}
+	// A failing platform: the error is the observation, and it is saved.
+	platform.keepAwakeErr = errors.New("logind refused")
+	seen, err = d.KeepAwake(ctx, adminapi.KeepAwakeArgs{On: true, Version: 5})
+	if err != nil || seen.Status != "error" || seen.ErrorCode != keepAwakeApplyFailed || seen.Version != 5 {
+		t.Fatalf("failed apply: %+v, %v", seen, err)
+	}
+	if got := saved(); got.Status != "error" || got.ErrorCode != keepAwakeApplyFailed || got.Version != 5 {
+		t.Fatalf("saved after failure = %+v", got)
+	}
+	// A new paperboatd (the same state directory) applies the saved policy at start; nothing for allow-sleep.
+	platform.keepAwakeErr = nil
+	if _, err := d.KeepAwake(ctx, adminapi.KeepAwakeArgs{On: true, Version: 6}); err != nil {
+		t.Fatal(err)
+	}
+	platform.keepAwakes = nil
+	restarted := newPaperboatd(platform, statedir.Install{LoginUser: "alice"}, io.Discard, io.Discard)
+	restarted.restoreKeepAwake(ctx)
+	if len(platform.keepAwakes) != 1 || !platform.keepAwakes[0] || restarted.keepAwake.Version != 6 {
+		t.Fatalf("start applied %v, record %+v", platform.keepAwakes, restarted.keepAwake)
+	}
+	if _, err := d.KeepAwake(ctx, adminapi.KeepAwakeArgs{On: false, Version: 7}); err != nil {
+		t.Fatal(err)
+	}
+	platform.keepAwakes = nil
+	newPaperboatd(platform, statedir.Install{LoginUser: "alice"}, io.Discard, io.Discard).restoreKeepAwake(ctx)
+	if len(platform.keepAwakes) != 0 {
+		t.Fatalf("allow-sleep was applied at start: %v", platform.keepAwakes)
 	}
 }

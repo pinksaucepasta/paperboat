@@ -12,6 +12,9 @@ const maxKeepAwakeReason = 200
 
 // Validate bounds a keep-awake request.
 func (a KeepAwakeArgs) Validate() error {
+	if a.Version < 0 {
+		return errors.New("the keep-awake policy version cannot be negative")
+	}
 	if len(a.Reason) > maxKeepAwakeReason || strings.ContainsAny(a.Reason, "\x00\r\n") {
 		return errors.New("the keep-awake reason must be one line of at most 200 bytes")
 	}

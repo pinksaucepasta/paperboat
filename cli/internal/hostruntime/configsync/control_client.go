@@ -852,3 +852,18 @@ func expectedAuthorizationDenial(err error) bool {
 	fault := errorreport.ProjectFault(context.Background(), configSyncComponent, configSyncOperation, "control_request", "control_request_failed", err)
 	return fault.Outcome == "rejected" && isAuthorizationStatus(fault.HTTPStatus)
 }
+
+// RepositoryHostsFromEnvironment is PAPERBOAT_CONFIG_REPOSITORY_HOSTS: comma-separated hosts, blanks ignored, and
+// github.com when nothing is left (a trailing comma must not make NewControlClient refuse the whole list).
+func RepositoryHostsFromEnvironment(raw string) []string {
+	var hosts []string
+	for _, host := range strings.Split(raw, ",") {
+		if host = strings.TrimSpace(host); host != "" {
+			hosts = append(hosts, host)
+		}
+	}
+	if len(hosts) == 0 {
+		return []string{"github.com"}
+	}
+	return hosts
+}

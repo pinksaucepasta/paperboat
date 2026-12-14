@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -34,6 +35,8 @@ type IndependentSessionOwner struct {
 	bridge       *workloadbridge.Server
 	descriptor   sessionowner.Descriptor
 	discardEmpty atomic.Bool
+	retired      chan struct{} // closed once the owner is retired (Retired)
+	retireOnce   sync.Once
 	lifetime     context.Context
 	catalogRoot  string
 }
@@ -112,7 +115,7 @@ func NewIndependentSessionOwner(ctx context.Context, d sessionowner.Descriptor, 
 	if err != nil {
 		return nil, errors.Join(err, manager.Shutdown(ctx))
 	}
-	owner := &IndependentSessionOwner{recordings: recorder, sessions: manager, executions: executions, durable: durable, unlock: unlock, descriptor: d, lifetime: ctx, catalogRoot: catalogRoot}
+	owner := &IndependentSessionOwner{retired: make(chan struct{}), recordings: recorder, sessions: manager, executions: executions, durable: durable, unlock: unlock, descriptor: d, lifetime: ctx, catalogRoot: catalogRoot}
 	owner.bridge = &workloadbridge.Server{
 		ArchiveMetadata: archiveReader,
 		Endpoint:        d.Endpoint, Token: token, Sessions: manager, SessionOnly: true,
@@ -136,11 +139,15 @@ func NewIndependentSessionOwner(ctx context.Context, d sessionowner.Descriptor, 
 				return err
 			}
 			owner.discardEmpty.Store(len(manager.List()) == 0)
+			owner.retireOnce.Do(func() { close(owner.retired) })
 			return nil
 		}, Ready: make(chan error, 1), MaximumConcurrent: 256,
 	}
 	return owner, nil
 }
+
+// Retired is closed when an update retired this owner (nothing live is left in it): its process has nothing to serve.
+func (o *IndependentSessionOwner) Retired() <-chan struct{} { return o.retired }
 
 func (o *IndependentSessionOwner) Ready() <-chan error           { return o.bridge.Ready }
 func (o *IndependentSessionOwner) Run(ctx context.Context) error { return o.bridge.Run(ctx) }

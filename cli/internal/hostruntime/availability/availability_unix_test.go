@@ -266,12 +266,15 @@ func TestResolverPreservesStatusWhenBoundedDrainFails(t *testing.T) {
 // failure, never an applied observation.
 func TestHostClientSendsTheKeepAwakeOp(t *testing.T) {
 	var got adminapi.Request
-	answer := adminapi.Response{OK: true}
+	var refusal *adminapi.Response
 	saved := callAdmin
 	t.Cleanup(func() { callAdmin = saved })
 	callAdmin = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
 		got = request
-		return answer, nil
+		if refusal != nil {
+			return *refusal, nil
+		}
+		return keepAwakeAnswer(request, nil), nil
 	}
 	client, err := NewHostClient("", time.Second)
 	if err != nil {
@@ -291,7 +294,7 @@ func TestHostClientSendsTheKeepAwakeOp(t *testing.T) {
 	if json.Unmarshal(got.Args, &args) != nil || args.On {
 		t.Fatalf("allow_sleep sent %+v", args)
 	}
-	answer = adminapi.Response{Code: "unavailable", Error: "unavailable: the service does not run as root"}
+	refusal = &adminapi.Response{Code: "unavailable", Error: "unavailable: the service does not run as root"}
 	if _, err := client.Apply(context.Background(), Resolution{Schema: PolicySchemaV1, UserMachineID: "um_1", Mode: "keep_awake", Version: 2}); err == nil {
 		t.Fatal("a refusal was reported as applied")
 	}
@@ -300,6 +303,56 @@ func TestHostClientSendsTheKeepAwakeOp(t *testing.T) {
 	}
 	if _, err := client.Apply(context.Background(), Resolution{Schema: PolicySchemaV1, UserMachineID: "um_1", Mode: "keep_awake", Version: 2}); !errors.Is(err, adminapi.ErrUnavailable) {
 		t.Fatalf("unreachable service: %v", err)
+	}
+}
+
+// keepAwakeAnswer is paperboatd's OpKeepAwake answer for request, changed by change.
+func keepAwakeAnswer(request adminapi.Request, change func(*adminapi.Observation)) adminapi.Response {
+	var args adminapi.KeepAwakeArgs
+	_ = json.Unmarshal(request.Args, &args)
+	seen := adminapi.Observation{On: args.On, Version: args.Version, Status: "applied", ObservedAt: time.Now(), HostServiceVersion: "2026.1.1", UpdateHealth: "unknown"}
+	if change != nil {
+		change(&seen)
+	}
+	result, _ := json.Marshal(seen)
+	return adminapi.Response{OK: true, Result: result}
+}
+
+// What paperboatd observed is the observation: an error status, its own version and its rollbacks come through as
+// they are, and an answer about another policy or a malformed one is refused.
+func TestHostClientReturnsPaperboatdsObservation(t *testing.T) {
+	var change func(*adminapi.Observation)
+	saved := callAdmin
+	t.Cleanup(func() { callAdmin = saved })
+	callAdmin = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+		return keepAwakeAnswer(request, change), nil
+	}
+	client, err := NewHostClient("", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := Resolution{Schema: PolicySchemaV1, UserMachineID: "um_1", Mode: "keep_awake", Version: 7}
+	change = func(o *adminapi.Observation) {
+		o.Status, o.ErrorCode, o.HostServiceVersion, o.UpdateRollbacks, o.UpdateHealth = "error", "availability_apply_failed", "2026.2.2", 3, "recovery_required"
+	}
+	got, err := client.Apply(context.Background(), policy)
+	if err != nil || got.Status != "error" || got.ErrorCode != "availability_apply_failed" || got.HostServiceVersion != "2026.2.2" ||
+		got.UpdateRollbacks != 3 || got.UpdateHealth != "recovery_required" || got.Version != 7 || got.Mode != "keep_awake" {
+		t.Fatalf("observation = %+v, %v", got, err)
+	}
+	for name, bad := range map[string]func(*adminapi.Observation){
+		"another version":    func(o *adminapi.Observation) { o.Version = 8 },
+		"another mode":       func(o *adminapi.Observation) { o.On = false },
+		"error with no code": func(o *adminapi.Observation) { o.Status = "error" },
+		"unknown status":     func(o *adminapi.Observation) { o.Status = "pending" },
+		"unknown health":     func(o *adminapi.Observation) { o.UpdateHealth = "great" },
+		"no version":         func(o *adminapi.Observation) { o.HostServiceVersion = "" },
+		"no time":            func(o *adminapi.Observation) { o.ObservedAt = time.Time{} },
+	} {
+		change = bad
+		if _, err := client.Apply(context.Background(), policy); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
+		}
 	}
 }
 
@@ -507,7 +560,7 @@ func TestServiceObservesLocalGatewayOutageOnceAndRecovers(t *testing.T) {
 			default:
 			}
 		}
-		return adminapi.Response{OK: true}, nil
+		return keepAwakeAnswer(request, nil), nil
 	}
 	host, err := NewHostClient("", time.Second)
 	if err != nil {

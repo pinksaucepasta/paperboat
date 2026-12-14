@@ -347,7 +347,11 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 		if err := decodeValidated(request.Args, &args); err != nil {
 			return nil, err
 		}
-		return nil, sup.KeepAwake(ctx, args)
+		observation, err := sup.KeepAwake(ctx, args)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(observation)
 	case OpSSHAuthorizedKeys:
 		var args SSHAuthorizedKeysArgs
 		if err := decodeValidated(request.Args, &args); err != nil {

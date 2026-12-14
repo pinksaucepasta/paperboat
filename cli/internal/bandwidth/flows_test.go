@@ -3,8 +3,10 @@ package bandwidth
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -389,6 +391,37 @@ func TestFlowDroppedClampedToTheServerLimit(t *testing.T) {
 	fresh.flowsImport(flowState{Dropped: 1 << 62})
 	if fresh.flows.dropped != nativeflow.MaxDropped {
 		t.Fatalf("imported dropped %d", fresh.flows.dropped)
+	}
+}
+
+// A persisted file's row counts are bounded like a batch's: two rows of Count=MaxInt64 never wrap the dropped count
+// negative (the server would refuse the batch and the upload would retry it forever), and rows the server would
+// refuse (negative bytes, a target that is too long or not printable) are dropped, not kept.
+func TestFlowsImportBoundsRowCountsAndDropsRowsTheServerRefuses(t *testing.T) {
+	setFlowClock(t, minuteStart)
+	r := newTestRecorder(t, &testSink{})
+	now := minuteStart
+	row := func(id, target string, up int64) nativeflow.Flow {
+		return nativeflow.Flow{ID: id, Outcome: "allowed", Consumer: "private_tcp", Mode: "direct", StartedAt: now, LastSeen: now, Target: target, UploadBytes: up, Count: math.MaxInt}
+	}
+	r.flowsImport(flowState{Flows: []nativeflow.Flow{
+		row("a", "", -1), row("b", strings.Repeat("x", nativeflow.MaxTarget+1), 0), row("c", "bad\x00target", 0), row("d", "", 0),
+	}})
+	if r.flows.dropped < 0 || r.flows.dropped != 3*nativeflow.MaxDropped {
+		t.Fatalf("dropped = %d, want 3 rows of %d", r.flows.dropped, nativeflow.MaxDropped)
+	}
+	if len(r.flows.entries) != 1 {
+		t.Fatalf("kept %d rows, want only the valid one", len(r.flows.entries))
+	}
+	for e := range r.flows.entries {
+		if e.flow.Count != nativeflow.MaxDropped {
+			t.Fatalf("kept row count = %d, want it clamped to %d", e.flow.Count, nativeflow.MaxDropped)
+		}
+	}
+	r.flows.dropped = math.MaxInt64 - 1
+	r.addDroppedLocked(5)
+	if r.flows.dropped != math.MaxInt64 {
+		t.Fatalf("saturating add gave %d", r.flows.dropped)
 	}
 }
 

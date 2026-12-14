@@ -131,6 +131,10 @@ type paperboatd struct {
 	// build's (installsource.AutomaticUpdates). A saved settings.json always wins.
 	automaticDefault bool
 
+	// keepAwake is the last policy applied (paperboatd_keepawake.go); keepAwakeMu serializes applying it.
+	keepAwakeMu sync.Mutex
+	keepAwake   keepAwakeRecord
+
 	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
 	stopRun  func()
 	exitCode atomic.Int32
@@ -473,14 +477,15 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		return errUnavailableUserMode
 	}
 	name := strings.TrimSpace(args.User)
-	if name == "" || len(name) > 256 || strings.ContainsAny(name, "/\\\x00\n") {
+	// A Windows account is DOMAIN\user: the admin layer allows one backslash, and the account database decides what exists.
+	if name == "" || len(name) > 256 || strings.ContainsAny(name, "/\x00\n") {
 		return paperboatdRefusal("name an account on this computer")
 	}
 	next, err := accountRecord(name, d.current())
 	if err != nil {
 		return err
 	}
-	if next.UID == d.current().UID {
+	if sameLoginUser(next, d.current()) {
 		// It would park this account's own state and sign the computer out for nothing.
 		return paperboatdRefusal(name + " is already this computer's login user")
 	}
@@ -519,6 +524,14 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		}
 		return errors.Join(changed, d.platform.StartSessions(ctx, record))
 	})
+}
+
+// sameLoginUser: Windows records have UID -1 on both sides, so they are the same account only by SID; Unix by UID.
+func sameLoginUser(next, current statedir.Install) bool {
+	if next.SID != "" {
+		return next.SID == current.SID
+	}
+	return next.UID == current.UID
 }
 
 // RecipeBind pairs this machine from a recipe; on Windows the answer names the account managed SSH now trusts (the
@@ -569,15 +582,6 @@ var (
 // writeRootFile replaces path in root/ (root-only, so no other account can plant a link there).
 func writeRootFile(path string, data []byte) error {
 	return atomicfile.Write(path, data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
-}
-
-// KeepAwake is OpKeepAwake: the host child hands over the availability policy it resolved (AMENDMENT: the old
-// host-service sockets are gone).
-func (d *paperboatd) KeepAwake(ctx context.Context, args adminapi.KeepAwakeArgs) error {
-	if !d.platform.Root() {
-		return errUnavailableUserMode
-	}
-	return d.platform.KeepAwake(ctx, args.On)
 }
 
 // Trust is OpTrust (`pb trust`): the in-process machine guard prepares its local CA again and may ask at the
@@ -898,6 +902,7 @@ func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(c
 		// Best effort, after READY: a failure is logged and never blocks the service (an update ships new pages).
 		start("manual pages", func(context.Context) error { return d.refreshManuals() })
 	}
+	d.restoreKeepAwake(ctx)
 	if d.started != nil {
 		d.started(ctx)
 	}

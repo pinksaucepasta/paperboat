@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -408,5 +409,26 @@ func TestControlClientClassifiesNotAssignedAndUnreachableRepository(t *testing.T
 	accessStatus, accessCode = http.StatusServiceUnavailable, "access_uncertain"
 	if _, err := client.RepositoryAccess(context.Background()); errors.Is(err, ErrRepositoryUnreachable) || !errors.Is(err, ErrControlClientInvalid) {
 		t.Fatalf("uncertain access error = %v", err)
+	}
+}
+
+func TestRepositoryHostsFromEnvironmentDropsBlanksAndDefaults(t *testing.T) {
+	for raw, want := range map[string][]string{
+		"": {"github.com"}, " ": {"github.com"}, ",": {"github.com"}, "github.com,": {"github.com"},
+		"a.example, b.example ,,": {"a.example", "b.example"},
+	} {
+		got := RepositoryHostsFromEnvironment(raw)
+		if !slices.Equal(got, want) {
+			t.Errorf("RepositoryHostsFromEnvironment(%q) = %q, want %q", raw, got, want)
+		}
+		// The client built from it is accepted: a trailing comma used to make it refuse the whole list.
+		if _, err := NewControlClient(ControlClientConfig{
+			BaseURL: "https://control.example.test", AllowedHosts: []string{"control.example.test"}, RepositoryHosts: got,
+			Identities:  tokenSourceFunc(func(context.Context) (string, error) { return "helper-identity", nil }),
+			Proofs:      &recordingProofSource{},
+			OperationID: func() (string, error) { return "operation-1", nil },
+		}); err != nil {
+			t.Errorf("%q: NewControlClient: %v", raw, err)
+		}
 	}
 }
