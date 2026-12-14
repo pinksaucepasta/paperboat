@@ -1,10 +1,21 @@
-"""Server, edge and relay logs for the seconds of a failed cell, through the read-only rehearsal tool. A stream the
-tool could not read is said so, in the cell's log, its notes and window.txt: an empty file must not look like a quiet
-node."""
+"""Server, edge and relay logs for the seconds of a cell, through the read-only rehearsal tool. A stream the tool
+could not read is said so, in the cell's log, its notes and window.txt: an empty file must not look like a quiet
+node.
+
+Each cell keeps every line of its own window and nothing else. The window is [cell start - PAD, capture time + PAD]
+seconds, inclusive at both ends (the stamps window.txt records and the tool is asked for); a line whose first
+timestamp is inside it is kept, a line outside it is dropped, and no other dropping or capping happens: a line
+without a timestamp inherits the previous line's, and a line before any timestamp is kept (its time is unknown, so
+it cannot be shown to be outside). The kept text is redacted, then written gzipped as <name>.gz. Before, each cell
+stored the whole plain answer unfiltered (the tool's window is only as exact as the log source's), so cells of a
+long run stored the same server seconds hundreds of times over: the Dec 8 golden run kept ~11 GB of these captures
+against 90 MB of transcripts."""
+import calendar
+import gzip
 import os
 from pathlib import Path
+import re
 import subprocess
-import tempfile
 import time
 
 from e2e.core import verdict as V
@@ -12,14 +23,76 @@ from e2e.fixtures import build
 
 TOOL = Path.home() / 'bin' / 'pb-rehearsal-ro'
 EDGES = ('eu-1', 'us-west-1', 'anvit')  # the EU, US and India nodes that serve the rehearsal, by the tool's names
-# bytes kept per stream, the newest ones. The server writes about 0.4 MB a minute across its containers, so a long cell's
-# window is tens of MB: 3 MB once kept only the last 8 minutes of a 18-minute failure.
-LIMIT = 32_000_000
-PAD = 15  # seconds either side of the cell
+PAD = 15  # seconds either side of the cell: the window is [since - PAD, until + PAD], both ends inclusive
+
+_TS_ISO = re.compile(rb'(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?')
+_TS_SLASH = re.compile(rb'(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2}):(\d{2})')
 
 
 def stamp(seconds):
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(seconds))
+
+
+def line_time(line):
+    """The epoch second a log line is stamped with (its first timestamp), or None when it carries none."""
+    found = [match for match in (_TS_ISO.search(line), _TS_SLASH.search(line)) if match]
+    if not found:
+        return None
+    match = min(found, key=lambda candidate: candidate.start())
+    try:
+        year, month, day, hour, minute, second = (int(group) for group in match.groups()[:6])
+        epoch = calendar.timegm((year, month, day, hour, minute, second, 0, 0, 0))
+    except (ValueError, OverflowError):
+        return None
+    zone = match.group(7) if match.re is _TS_ISO else None
+    if zone and zone != b'Z':
+        sign = 1 if zone[:1] == b'+' else -1
+        digits = zone[1:].replace(b':', b'')
+        epoch -= sign * (int(digits[:2]) * 3600 + int(digits[2:]) * 60)
+    return float(epoch)
+
+
+def _redact_of(t):
+    redact = getattr(t, 'redact', None)
+    return redact if callable(redact) else None
+
+
+def _redacted(t, text):
+    redact = _redact_of(t)
+    if redact is None:
+        return text
+    done = redact(text)
+    return done if isinstance(done, str) else text
+
+
+def prepare(data, since, until, redact=None):
+    """(text to store, window bytes, kept bytes) for one stream: every line stamped in [since, until] (both ends
+    inclusive; a line without a stamp inherits the previous line's, and one before any stamp is kept), redacted when
+    a redactor is given. Nothing inside the window is dropped and nothing is capped, so a stream larger than memory
+    in the tool's answer is held whole, as the capture itself was before."""
+    lines = data.splitlines(True)
+    kept, last = [], None
+    for line in lines:
+        stamped = line_time(line)
+        if stamped is not None:
+            last = stamped
+        if last is None or since <= last <= until:
+            kept.append(line)
+    window_bytes = len(data)
+    body = b''.join(kept)
+    if redact is not None:
+        done = redact(body.decode('utf-8', errors='replace'))
+        if isinstance(done, str):
+            body = done.encode()
+    return body, window_bytes, len(body)
+
+
+def read_log(path):
+    """The text of a stored log whether it was written plain (<name>.log) or gzipped (<name>.log.gz)."""
+    path = Path(path)
+    if path.suffix == '.gz':
+        return gzip.decompress(path.read_bytes()).decode('utf-8', errors='replace')
+    return path.read_text(encoding='utf-8', errors='replace')
 
 
 def unread(code, out, err):
@@ -36,18 +109,8 @@ def unread(code, out, err):
     return None
 
 
-def cut_note(data):
-    """What is missing from a stream longer than LIMIT, or None."""
-    if len(data) <= LIMIT:
-        return None
-    kept = data[-LIMIT:].split(b'\n', 2)
-    first = kept[1].split()[:1] if len(kept) > 1 else []
-    return (f'only the newest {LIMIT} of {len(data)} bytes kept'
-            + (f', from {first[0].decode(errors="replace")[:40]}' if first else ''))
-
-
-def _fetch(path, arguments, environment=None):
-    """Write the stream to `path`; -> (why it is not there, what was cut from its start), each None when it is whole."""
+def _fetch_data(arguments, environment=None):
+    """-> (why it is not there, the bytes the tool printed, whole). On a problem the bytes are the diagnostic lines."""
     try:
         done = subprocess.run([str(TOOL), *arguments], capture_output=True, timeout=120, check=False,
                               stdin=subprocess.DEVNULL, env=dict(os.environ, **(environment or {})))
@@ -56,20 +119,23 @@ def _fetch(path, arguments, environment=None):
     except (OSError, subprocess.TimeoutExpired) as error:
         problem = f'{type(error).__name__}: {error}'
         data = problem.encode()
-    path.write_bytes(data[-LIMIT:])
-    return problem, cut_note(data)
+    return problem, data
 
 
 def server_text(since, until):
-    """(the server log of that window, why it could not be read or None): for a check that counts lines in it."""
-    with tempfile.TemporaryDirectory(prefix='pbe2e-serverlog-') as directory:
-        path = Path(directory) / 'server.log'
-        problem, _ = _fetch(path, ['server-logs', stamp(since - PAD), stamp(until + PAD)])
-        return ('' if problem else path.read_text(errors='replace')), problem
+    """(the server log of that window, why it could not be read or None): for a check that counts lines in it.
+    Every line in the window, uncapped: counting a machine's lines is the caller's filter, not this read's."""
+    problem, data = _fetch_data(['server-logs', stamp(since - PAD), stamp(until + PAD)])
+    if problem:
+        return '', problem
+    kept, _, _ = prepare(data, since - PAD, until + PAD)
+    return kept.decode(errors='replace'), None
 
 
 def collect(t, directory, since, until, key=''):
-    """`key` tells a second collection of one cell apart in its notes."""
+    """`key` tells a second collection of one cell apart in its notes. Writes <name>.log.gz per server, edge and
+    relay stream (redacted, windowed, uncapped) and tracker-events.json plain as before: one JSON document for the
+    window, with no line stamps to window by, read as JSON by a person searching a support ref in it."""
     window = [stamp(since - PAD), stamp(until + PAD)]
     if not TOOL.is_file():
         said = f'{TOOL} is not on this controller; window {window}'
@@ -80,29 +146,37 @@ def collect(t, directory, since, until, key=''):
     for edge in EDGES:
         streams += [(f'edge-{edge}.log', ['edge-logs', edge, *window], None),
                     (f'relay-{edge}.log', ['edge-logs', edge, *window], {'RELAY': '1'})]
-    missing, short = [], []
+    missing, windowed = [], []
+    for name, arguments, environment in streams:
+        problem, data = _fetch_data(arguments, environment)
+        kept, have, got = prepare(data, since - PAD, until + PAD, redact=_redact_of(t))
+        gz_name = name + '.gz'
+        (directory / gz_name).write_bytes(gzip.compress(kept, compresslevel=6, mtime=0))
+        windowed.append(f'{gz_name}: {got} of {have} bytes in the window (gzipped)')
+        if problem:
+            missing.append(_redacted(t, f'{gz_name}: {problem}'[:200]))
     try:
         where = build.tracker()
     except V.SetupError:
         where = None
     if where:  # the tracker the build under test reports to, not a fixed one (G-47: releases report to sentry.io)
-        streams.append(('tracker-events.json', ['tracker-events', *where, *window], None))
+        problem, data = _fetch_data(['tracker-events', *where, *window])
+        (directory / 'tracker-events.json').write_bytes(data)
+        if problem:
+            missing.append(_redacted(t, f'tracker-events.json: {problem}'[:200]))
     else:
         missing.append('tracker-events.json: the build under test names no error tracker (no manifest or no DSN)')
-    for name, arguments, environment in streams:
-        problem, cut = _fetch(directory / name, arguments, environment)
-        if problem:
-            missing.append(t.redact(f'{name}: {problem}'[:200]))
-        if cut:
-            short.append(f'{name}: {cut}')
-    if short:
-        t.log('LOGS CUT SHORT: ' + '; '.join(short))
-        t.note('logs_cut_short' + key, '; '.join(short))
     if missing:
         t.log('LOGS NOT COLLECTED: ' + '; '.join(missing))
         t.note('logs_not_collected' + key, '; '.join(missing))
-    (directory / 'window.txt').write_text(f'{window[0]} .. {window[1]}\nsupport refs: {" ".join(t.support_refs)}\n'
-                                          'tracker-events.json: the error tracker the build reports to, this window; '
-                                          'search each support ref there\n'
-                                          + ''.join(f'NOT COLLECTED {line}\n' for line in missing)
-                                          + ''.join(f'CUT SHORT {line}\n' for line in short))
+    refs = getattr(t, 'support_refs', None)
+    refs = refs if isinstance(refs, (list, tuple, set)) else []
+    (directory / 'window.txt').write_text(
+        f'{window[0]} .. {window[1]} (inclusive)\n'
+        f'support refs: {" ".join(str(ref) for ref in refs)}\n'
+        'every server, edge and relay line in this window, redacted and gzipped (<name>.log.gz); '
+        'no size cap and no filtering beyond the window\n'
+        'tracker-events.json: the error tracker the build reports to, this window; '
+        'search each support ref there\n'
+        + ''.join(f'WINDOWED {line}\n' for line in windowed)
+        + ''.join(f'NOT COLLECTED {line}\n' for line in missing))

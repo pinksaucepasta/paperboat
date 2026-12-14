@@ -1,6 +1,7 @@
 """pb's logs are saved before anything removes them, on every platform: bounded, redacted, saying what is missing, and
 never in the removal's way. The POSIX reads run for real over a made-up home. No ssh, no runners."""
 import dataclasses
+import gzip
 import json
 import os
 from pathlib import Path
@@ -319,14 +320,14 @@ class TheServerThroughTheUninstall(unittest.TestCase):
         def collected(cell, directory, since, until, key=''):
             events.append((directory.name, since, key))
             self.assertGreaterEqual(until, since)
-            (directory / 'server.log').write_text(f'through the uninstall {EMAIL}\n')
+            (directory / 'server.log.gz').write_bytes(gzip.compress(f'through the uninstall {EMAIL}\n'.encode()))
         with mock.patch.object(serverlogs, 'collect', collect or collected):
             record = t.execute()
         return t, record, events
 
     def after_cleanup(self, t, events):
         self.assertEqual(events[-2:], ['uninstall and free', ('through-uninstall', t.started, '_through_uninstall')])
-        text = (t.dir / 'evidence/through-uninstall/server.log').read_text()
+        text = gzip.decompress((t.dir / 'evidence/through-uninstall/server.log.gz').read_bytes()).decode()
         self.assertIn('through the uninstall', text)
         self.assertNotIn(EMAIL, text)
 

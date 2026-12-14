@@ -77,8 +77,12 @@ while it was uninstalled; a log file that went with pb says it is not there.
 
 **G-32 and G-33** (`server_logs_always`) also keep, in every cell whatever its verdict, the server, edge and relay logs
 from the cell's start to after its last cleanup, every uninstall and the account's removal among them:
-`evidence/through-uninstall/` (`server.log`, `edge-<node>.log`, `relay-<node>.log` for `eu-1`, `us-west-1` and `anvit`;
-`window.txt` says the window and what is `NOT COLLECTED` or `CUT SHORT`: the newest 32 MB of each are kept).
+`evidence/through-uninstall/` (`server.log.gz`, `edge-<node>.log.gz`, `relay-<node>.log.gz` for `eu-1`, `us-west-1` and
+`anvit`; a failed cell's `evidence/` holds the same files for the seconds to its failure). Each file holds every line
+stamped inside the cell's window ([cell start − 15 s, capture + 15 s], both ends inclusive, the window `window.txt`
+records), redacted and gzipped, with no size cap and no filtering beyond the window: `window.txt` says the window,
+the bytes kept per file and what is `NOT COLLECTED`. (Plain kept copies from older runs still read as text; the
+harness writes only `.gz`.)
 
 ## Verdicts
 
@@ -180,7 +184,8 @@ There is no skip, retry or rerun. A group (test x platform) passes only when eve
 
 On FAIL or SETUP-FAIL the harness takes, before cleanup: each device's service and daemon logs (journal /
 launchd and `log show` / Windows Event Log / `docker logs`), `pb doctor`, the command transcript, support
-references (search them in GlitchTip), server, edge and relay logs for the same seconds (read-only), and for
+references (search them in GlitchTip), server, edge and relay logs for the same seconds (read-only; every line in
+the cell's window, redacted and gzipped as `evidence/*.log.gz`, uncapped), and for
 browser steps screenshots and a HAR. Everything text is redacted.
 
 ## Layout
