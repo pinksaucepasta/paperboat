@@ -520,7 +520,7 @@ func TestValidationRejectsAnAutomaticBoundOver2GB(t *testing.T) {
 }
 
 func TestBrowserLoginOriginMustStayOutOfPreviewAndTunnelDomains(t *testing.T) {
-	for _, origin := range []string{"https://app.preview.example.test", "https://preview.example.test", "https://x.tunnels.example.test"} {
+	for _, origin := range []string{"https://customer.preview.example.test", "https://a.app.preview.example.test", "https://preview.example.test", "https://x.tunnels.example.test"} {
 		cfg := Default()
 		cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain = "preview.example.test", "tunnels.example.test"
 		cfg.HTTP.BrowserLoginOrigin = origin
@@ -530,9 +530,11 @@ func TestBrowserLoginOriginMustStayOutOfPreviewAndTunnelDomains(t *testing.T) {
 	}
 	cfg := Default()
 	cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain = "preview.example.test", "tunnels.example.test"
-	cfg.HTTP.BrowserLoginOrigin = "https://app.example.test"
-	if err := cfg.Validate(); err != nil && strings.Contains(err.Error(), "browser_login_origin") {
-		t.Fatalf("console outside the route domains refused: %v", err)
+	for _, origin := range []string{"https://app.example.test", "https://app.preview.example.test"} { // app. is a reserved label
+		cfg.HTTP.BrowserLoginOrigin = origin
+		if err := cfg.Validate(); err != nil && strings.Contains(err.Error(), "browser_login_origin") {
+			t.Fatalf("console %q refused: %v", origin, err)
+		}
 	}
 }
 
