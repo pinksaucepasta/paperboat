@@ -214,6 +214,7 @@ func uninstallCommand() *cobra.Command {
 				settle = inbox.Kept // the login user's own process settled it (CleanUserHome); root only names what stayed
 			}
 			keptInboxes := settle(preservedInboxes)
+			foreign = stillPresent(foreign)
 			if jsonOutput {
 				result := uninstallJSONResult(hostname)
 				if len(keptInboxes) > 0 {
@@ -682,6 +683,15 @@ func insidePreserved(path string, preserved []string) bool {
 func foreignPathsOf(command *cobra.Command, preserved []string) []string {
 	roots, _ := userPaperboatRemovalPaths(command)
 	return foreignUserPaths(platformUserRemovalRoots(roots), preserved)
+}
+
+// stillPresent keeps the paths that exist now: foreign paths are found before the removal steps, and root's removal of
+// the system state takes some of them (a macOS uninstall listed user/runtime folders that were already gone).
+func stillPresent(paths []string) []string {
+	return slices.DeleteFunc(slices.Clone(paths), func(path string) bool {
+		_, err := os.Lstat(path)
+		return errors.Is(err, os.ErrNotExist)
+	})
 }
 
 func printForeignPaths(output io.Writer, paths []string) {

@@ -116,6 +116,7 @@ func freshEnrollmentResetCommand() *cobra.Command {
 				return machineReplacementError{step: replaceStepVerifyCLI, cause: err}
 			}
 			result := map[string]any{"reset": true, "resume": false, "executable": executable, "hostname": hostname, "inbox_preserved": true}
+			foreign = stillPresent(foreign)
 			if len(foreign) > 0 {
 				result["left_in_place"] = foreign
 			}
