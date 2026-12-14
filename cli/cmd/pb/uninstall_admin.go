@@ -51,15 +51,16 @@ func stopServiceForUninstall(ctx context.Context) error {
 }
 
 // refuseWhileAnInstallRuns ends an administrator's pb uninstall (also the sudo or UAC re-run of a user's) before it
-// changes anything while another install, uninstall or update holds the install lock. hostinstall.Uninstall takes the
-// lock itself for the removal; this only spares the user a half-done uninstall in the common case.
+// changes anything while another install, uninstall or update holds the install lock, or the lock cannot be taken at
+// all: hostinstall.Uninstall takes the same lock for the removal and would fail on it after the earlier steps ran.
 func refuseWhileAnInstallRuns() error {
 	release, err := installlock.Try()
 	if errors.Is(err, installlock.ErrBusy) {
 		return commandPreparationFailure{step: prepareInstallRunning, cause: err}
 	}
-	if err == nil {
-		_ = release()
+	if err != nil {
+		return err
 	}
-	return nil // a lock that cannot be opened is the removal's own error to report
+	_ = release()
+	return nil
 }
