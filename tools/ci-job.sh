@@ -338,6 +338,11 @@ platform_job() { # macOS and Windows: build, vet and test shared or cli; Go is .
   fi
   # shellcheck disable=SC2086 # RACE and the package list are word lists
   check python3 "$wrapper" --save "$RUNNER_TEMP/gotest-events/${RUNNER_OS:-local}.jsonl" go test ${RACE:-} -timeout 15m -count "$COUNT" ${RUN:+-v -run "$RUN"} $packages
+  # The root-only cli tests skip in the run above; macOS runs them under sudo like Linux (cli_extras). Whole-module runs only.
+  if [ "${RUNNER_OS:-}" = macOS ] && [ "$module" = cli ] && [ "$packages" = "./..." ]; then
+    step "cli tests that need root (under sudo)"
+    PB_TESTWRAPPER_SAVE="$RUNNER_TEMP/gotest-events/macOS-root.jsonl" check "$root/tools/cli-root-tests.sh" ${RUN:+-v -run "$RUN"}
+  fi
 }
 
 # junit_results: one JUnit XML per saved events file, for CircleCI's store_test_results. A report that cannot be written only warns.
