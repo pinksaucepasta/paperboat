@@ -18,6 +18,9 @@ import (
 )
 
 func TestFreshBootstrapCannotReplaceExistingEnrollment(t *testing.T) {
+	// The bootstrap below must reach the enrollment guard, never a real privileged install (per-test stub;
+	// the package init() fake this replaces covered this test too).
+	stubPairingInstalled(t, true, nil)
 	root := t.TempDir()
 	store, err := identity.Open(identity.Config{StateRoot: root})
 	if err != nil {
