@@ -1,0 +1,78 @@
+//go:build windows
+
+package service
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
+)
+
+// startBroken runs whoami.exe outside every job, as the host child starts the sessions process.
+func startBroken() error {
+	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "whoami.exe"))
+	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_BREAKAWAY_FROM_JOB}
+	return command.Run()
+}
+
+// A process in a user child's kill-on-close job (the host child) can start one outside it: the host child starts a
+// missing sessions process that way, and without JOB_OBJECT_LIMIT_BREAKAWAY_OK that start failed with "Access is
+// denied" (Server 2022 at boot, before paperboatd's own sessions process had published its endpoint).
+func TestUserChildJobLetsTheHostChildStartTheSessionsProcess(t *testing.T) {
+	if err := startBroken(); errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		t.Skip("this test process already runs in a job that forbids breakaway")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	job, err := killOnCloseJob()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(job)
+	ready := filepath.Join(t.TempDir(), "in-job")
+	helper := exec.Command(os.Args[0], "-test.run=^TestBreakawayFromTheUserChildJobHelper$")
+	helper.Env = append(os.Environ(), "PB_BREAKAWAY_READY="+ready)
+	if err := helper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(helper.Process.Pid))
+	if err != nil {
+		_ = helper.Process.Kill()
+		t.Fatal(err)
+	}
+	err = windows.AssignProcessToJobObject(job, process)
+	_ = windows.CloseHandle(process)
+	if err != nil {
+		_ = helper.Process.Kill()
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ready, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := helper.Wait(); err != nil {
+		t.Fatalf("a process in the user child job could not start one outside it: %v", err)
+	}
+}
+
+func TestBreakawayFromTheUserChildJobHelper(t *testing.T) {
+	ready := os.Getenv("PB_BREAKAWAY_READY")
+	if ready == "" {
+		t.Skip("helper process of TestUserChildJobLetsTheHostChildStartTheSessionsProcess")
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatal("never placed in the job")
+		}
+	}
+	if err := startBroken(); err != nil {
+		t.Fatalf("start outside the job: %v", err)
+	}
+}

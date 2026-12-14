@@ -322,7 +322,9 @@ func killOnCloseJob() (windows.Handle, error) {
 		return 0, err
 	}
 	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	// BREAKAWAY_OK: the host child starts a missing sessions process outside the job (CREATE_BREAKAWAY_FROM_JOB), which
+	// fails with "Access is denied" without it. Same flags as Tailscale's s4u job and Win32 OpenSSH.
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
 		return 0, errors.Join(err, windows.Close(job))
 	}
