@@ -27,7 +27,7 @@ func normalPeerStreamTermination(err error) bool {
 				return false
 			}
 		}
-		if value.Type().Comparable() && (current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed || current == native.ErrInputEOFUnsupported || native.OrderlyStreamReset(current)) {
+		if value.Comparable() && (current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed || current == native.ErrInputEOFUnsupported || native.OrderlyStreamReset(current)) {
 			continue
 		}
 		switch wrapped := current.(type) {

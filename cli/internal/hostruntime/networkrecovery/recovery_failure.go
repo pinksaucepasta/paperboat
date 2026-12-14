@@ -75,7 +75,7 @@ func classifyCause(err error, budget *int, active map[error]bool, inherited Fail
 			return FailureUnknown, false
 		}
 	}
-	if value.Type().Comparable() {
+	if value.Comparable() {
 		if active[err] {
 			return FailureUnknown, false
 		}

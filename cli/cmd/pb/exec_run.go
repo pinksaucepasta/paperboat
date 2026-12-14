@@ -217,7 +217,7 @@ func execInputClosedOnly(err error) bool {
 		if current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed || current == syscall.EPIPE || execPipeClosed(current) {
 			continue
 		}
-		if !value.Type().Comparable() || seen[current] {
+		if !value.Comparable() || seen[current] {
 			return false
 		}
 		seen[current] = true
@@ -260,7 +260,7 @@ func execCancellationOnly(err error) bool {
 			}
 			return false
 		}
-		if !value.Type().Comparable() || seen[current] {
+		if !value.Comparable() || seen[current] {
 			return false
 		}
 		seen[current] = true

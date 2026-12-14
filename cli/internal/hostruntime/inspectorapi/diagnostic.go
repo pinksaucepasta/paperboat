@@ -121,11 +121,10 @@ func allErrorLeavesMatch(err error, match func(error) bool) (matched bool) {
 		if current == nil {
 			return false
 		}
-		typeOf := reflect.TypeOf(current)
-		if !typeOf.Comparable() {
+		value := reflect.ValueOf(current)
+		if !value.Comparable() {
 			return false
 		}
-		value := reflect.ValueOf(current)
 		switch value.Kind() {
 		case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
 			if value.IsNil() {

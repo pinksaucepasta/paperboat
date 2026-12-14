@@ -23,7 +23,7 @@ func IsPermissionFailure(err error) bool {
 				return false
 			}
 		}
-		if value.Type().Comparable() && err == ErrPermission {
+		if value.Comparable() && err == ErrPermission {
 			return true
 		}
 		if _, proven := err.(*permissionFailure); proven {

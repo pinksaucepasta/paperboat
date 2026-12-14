@@ -381,7 +381,7 @@ func retryableTransferFailure(err error) bool {
 	var visit func(error) bool
 	visit = func(err error) bool {
 		count++
-		if err == nil || count > 64 || !reflect.TypeOf(err).Comparable() || seen[err] {
+		if err == nil || count > 64 || !reflect.ValueOf(err).Comparable() || seen[err] {
 			return false
 		}
 		seen[err] = true

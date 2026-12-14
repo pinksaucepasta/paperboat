@@ -198,7 +198,7 @@ func runtimeCausesOnly(err error, allowed ...error) bool {
 		}
 		matched := false
 		for _, candidate := range allowed {
-			if value.Type().Comparable() && current == candidate {
+			if value.Comparable() && current == candidate {
 				matched = true
 				break
 			}

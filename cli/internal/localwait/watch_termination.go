@@ -24,7 +24,7 @@ func normalWatchTermination(err, contextErr error) bool {
 				return false
 			}
 		}
-		if value.Type().Comparable() && (current == io.EOF || contextErr != nil && (current == contextErr || current == net.ErrClosed || current == io.ErrClosedPipe)) {
+		if value.Comparable() && (current == io.EOF || contextErr != nil && (current == contextErr || current == net.ErrClosed || current == io.ErrClosedPipe)) {
 			continue
 		}
 		switch wrapped := current.(type) {

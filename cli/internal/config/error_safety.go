@@ -71,7 +71,7 @@ func credentialAbsenceOnly(err error) bool {
 				return false
 			}
 		}
-		if value.Type().Comparable() {
+		if value.Comparable() {
 			if _, exists := seen[current]; exists {
 				if current == ErrSecretNotFound || os.IsNotExist(current) {
 					sawAbsence = true

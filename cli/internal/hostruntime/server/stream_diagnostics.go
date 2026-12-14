@@ -91,8 +91,7 @@ func expectedServerTermination(err error) bool {
 		}
 		visited++
 		path := current.path
-		typeOf := reflect.TypeOf(current.err)
-		if typeOf.Comparable() {
+		if reflect.ValueOf(current.err).Comparable() {
 			if _, cycle := path[current.err]; cycle {
 				return false
 			}
@@ -213,8 +212,7 @@ func allErrorLeavesMatch(err error, match func(error) bool) bool {
 		}
 		visited++
 		path := current.path
-		typeOf := reflect.TypeOf(current.err)
-		if typeOf.Comparable() {
+		if reflect.ValueOf(current.err).Comparable() {
 			if _, cycle := path[current.err]; cycle {
 				return false
 			}

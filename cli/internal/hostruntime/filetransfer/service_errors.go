@@ -102,8 +102,7 @@ func onlyContextTermination(err error) bool {
 		if current == nil {
 			return false
 		}
-		typeOf := reflect.TypeOf(current)
-		if typeOf.Comparable() {
+		if reflect.ValueOf(current).Comparable() {
 			if _, ok := seen[current]; ok {
 				return false
 			}

@@ -376,7 +376,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 				continue
 			}
 		}
-		if value.Type().Comparable() {
+		if value.Comparable() {
 			if seen[current] {
 				set(commandUnexpected, current)
 				referenceConflict = true
