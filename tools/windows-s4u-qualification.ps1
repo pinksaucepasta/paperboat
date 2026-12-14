@@ -1,6 +1,7 @@
 # Windows logged-out launch gate (cli/internal/hostruntime/service/s4u_launch_windows_test.go, tag paperboat_native_e2e).
 # Proves the production launch path with nobody signed in as the owner: as LocalSystem, enrolledSessionToken finds no session for the owner and
 # returns an S4U token for exactly the owner's SID, and StartUserChild starts a child that runs as that user with its profile and environment.
+# paperboatd's StartSessions starts a process as the same owner that logs to root\logs\sessions.log (hostruntimecmd's test).
 # That child also decrypts the DPAPI credentials the owner prepared, creates and reopens a FileSecretStore value, reads an EFS file, runs Git, dials
 # out, cannot modify the SYSTEM-owned service binary or its folder, and leaves a descendant that the job ends.
 # Runs in a GitHub Windows runner step (elevated administrator) from the repository root: .github/workflows/test.yml job `s4u`.
@@ -19,6 +20,7 @@ $taskName = "PaperboatS4U$id"
 $root = 'C:\ProgramData\PaperboatS4UQual'
 $testName = 'TestNativeS4ULaunchWithoutOwnerSession'
 $prepareName = 'TestNativeS4UPrepareOwner'
+$sessionsName = 'TestNativeStartSessionsRunsAsTheUser'
 
 function Remove-Qualification {
     Get-ScheduledTask -TaskName 'PaperboatS4U*' -ErrorAction SilentlyContinue | ForEach-Object {
@@ -68,6 +70,9 @@ Push-Location cli
 try {
     go test -c -tags paperboat_native_e2e -o $testExe ./internal/hostruntime/service
     if ($LASTEXITCODE) { throw 'building the launch test failed' }
+    $sessionsExe = "$bin\hostruntimecmd.test.exe"
+    go test -c -tags paperboat_native_e2e -o $sessionsExe ./internal/hostruntimecmd
+    if ($LASTEXITCODE) { throw 'building the sessions test failed' }
 } finally { Pop-Location }
 # The owner's child runs this binary: read and execute only.
 icacls $bin /grant "*${sid}:(OI)(CI)RX" | Out-Null
@@ -91,31 +96,44 @@ if ($prepare.ExitCode -ne 0 -or $prepareText -notmatch "--- PASS: $prepareName \
 Remove-Item $prepareOut, $prepareErr -Force
 
 $reportPath = "$root\report.json"
-$log = "$root\task.log"
-$exitFile = "$root\task.exit"
-$command = "$root\run.cmd"
-@(
-    '@echo off',
-    "`"$testExe`" -test.run=$testName -test.v -test.count=1 -test.timeout=8m -s4u-owner-sid=$sid -s4u-fixtures=$fixtures -s4u-report=$reportPath > `"$log`" 2>&1",
-    "echo %ERRORLEVEL% > `"$exitFile`""
-) | Set-Content -Path $command -Encoding ascii
 
-$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$command`""
-$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
-Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings | Out-Null
-Start-ScheduledTask -TaskName $taskName
-$deadline = (Get-Date).AddMinutes(10)
-while (-not (Test-Path $exitFile) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+# One test of a binary as LocalSystem through a scheduled task; returns its output and exit code ($null when it did not finish).
+function Invoke-SystemTest($exe, $test, $testArgs, $tag) {
+    $log = "$root\$tag.log"
+    $exitFile = "$root\$tag.exit"
+    $command = "$root\$tag.cmd"
+    @(
+        '@echo off',
+        "`"$exe`" -test.run=^$test`$ -test.v -test.count=1 -test.timeout=8m $testArgs > `"$log`" 2>&1",
+        "echo %ERRORLEVEL% > `"$exitFile`""
+    ) | Set-Content -Path $command -Encoding ascii
+    $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$command`""
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+    Register-ScheduledTask -TaskName "$taskName$tag" -Action $action -Principal $principal -Settings $settings | Out-Null
+    Start-ScheduledTask -TaskName "$taskName$tag"
+    $deadline = (Get-Date).AddMinutes(10)
+    while (-not (Test-Path $exitFile) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+    $text = if (Test-Path $log) { Get-Content $log -Raw } else { '' }
+    Write-Host "=== $test"
+    Write-Host $text
+    $code = if (Test-Path $exitFile) { [int](Get-Content $exitFile) } else { $null }
+    return @{ Text = $text; Exit = $code }
+}
+
+function Test-Verdict($result, $test, $failures) {
+    if ($null -eq $result.Exit) { $failures.Add("$test did not finish") }
+    elseif ($result.Exit -ne 0) { $failures.Add("$test exited $($result.Exit)") }
+    if ($result.Text -match "--- SKIP: $test\b") { $failures.Add("$test skipped") }
+    elseif ($result.Text -notmatch "--- PASS: $test \(") { $failures.Add("$test did not report PASS: it did not run") }
+}
 
 $failures = [Collections.Generic.List[string]]::new()
-$text = if (Test-Path $log) { Get-Content $log -Raw } else { '' }
-Write-Host "=== $testName"
-Write-Host $text
-if (-not (Test-Path $exitFile)) { $failures.Add('the test did not finish') }
-elseif ([int](Get-Content $exitFile) -ne 0) { $failures.Add("the test exited $((Get-Content $exitFile).Trim())") }
-if ($text -match "--- SKIP: $testName\b") { $failures.Add('the test skipped') }
-elseif ($text -notmatch "--- PASS: $testName \(") { $failures.Add('the test did not report PASS: it did not run') }
+$launch = Invoke-SystemTest $testExe $testName "-s4u-owner-sid=$sid -s4u-fixtures=$fixtures -s4u-report=$reportPath" 'launch'
+Test-Verdict $launch $testName $failures
+# paperboatd's StartSessions for the same owner: a process that runs as the owner and logs to the service's root\logs\sessions.log.
+$sessions = Invoke-SystemTest $sessionsExe $sessionsName "-s4u-owner-sid=$sid -s4u-state=$root\sessions-state" 'sessions'
+Test-Verdict $sessions $sessionsName $failures
 
 # The report is written by the LocalSystem test after it checked the child: it must exist with the expected content.
 if (-not (Test-Path $reportPath)) { $failures.Add("report $reportPath does not exist") }
