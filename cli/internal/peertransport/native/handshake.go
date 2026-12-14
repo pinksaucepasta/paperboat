@@ -108,7 +108,7 @@ func (o *Owner) watchPeerClose(s *Session) {
 	defer safego.Report()
 	<-s.quic.Connection.Context().Done()
 	if o.peerCloseSeen != nil {
-		o.peerCloseSeen()
+		defer o.peerCloseSeen()() // the call runs before the cause is read, the func it returns after any mark
 	}
 	var closed *quic.ApplicationError
 	if errors.As(context.Cause(s.quic.Connection.Context()), &closed) && closed.Remote && closed.ErrorCode == 0 {

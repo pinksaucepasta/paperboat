@@ -236,7 +236,7 @@ type Owner struct {
 	handshakes       map[string]*peerHandshake
 	restart          restartTracker // clean closes of peers, the short handshake waits they open, measured handshakes; guarded by mu
 	workers          sync.WaitGroup
-	peerCloseSeen    func() // tests only: runs in watchPeerClose between the connection's end and reading its cause
+	peerCloseSeen    func() (done func()) // tests only: watchPeerClose calls it before reading the cause, done after
 }
 
 func NewOwner(config Config) (*Owner, error) {
