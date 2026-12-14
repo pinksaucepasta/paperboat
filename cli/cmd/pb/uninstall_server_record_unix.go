@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -26,7 +27,7 @@ var serverRecordLoginUser = func() (statedir.Install, bool) {
 		return statedir.Install{}, false
 	}
 	record, err := statedir.ReadInstall()
-	return record, err == nil && record.UID > 0
+	return record, err == nil && record.UID > 0 && record.GID >= 0
 }
 
 // removeServerRecordAs runs the hidden step as account and returns its notice ("" when the record is gone).
@@ -49,7 +50,13 @@ var removeServerRecordAs = func(c *command.Context, account statedir.Install) st
 func serverRecordCommand(ctx context.Context, c *command.Context, executable string, account statedir.Install) *exec.Cmd {
 	arguments := []string{"uninstall", serverRecordCommandName}
 	for _, name := range []string{"config", "server"} {
-		if value := c.String(name); value != "" {
+		value := c.String(name)
+		if name == "config" && value != "" {
+			if absolute, err := filepath.Abs(value); err == nil {
+				value = absolute // the step runs in /: a relative path would name another file
+			}
+		}
+		if value != "" {
 			arguments = append(arguments, "--"+name, value)
 		}
 	}

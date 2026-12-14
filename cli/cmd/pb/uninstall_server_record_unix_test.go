@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -38,6 +40,16 @@ func TestRootUninstallRemovesTheServerRecordAsTheLoginUser(t *testing.T) {
 	child := serverRecordCommand(context.Background(), actionContext(parent, nil), "/usr/local/bin/pb", account)
 	if want := []string{"/usr/local/bin/pb", "uninstall", serverRecordCommandName, "--config", "/home/alice/.config/paperboat/other.json"}; !slices.Equal(child.Args, want) {
 		t.Fatalf("args = %q, want %q", child.Args, want)
+	}
+	relative := &cobra.Command{Use: "uninstall"}
+	relative.Flags().String("config", "custom.json", "")
+	relative.Flags().String("server", "", "")
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := serverRecordCommand(context.Background(), actionContext(relative, nil), "/usr/local/bin/pb", account).Args; got[len(got)-1] != filepath.Join(wd, "custom.json") {
+		t.Fatalf("a relative --config must reach the step (run in /) as an absolute path: %q", got)
 	}
 	credential := child.SysProcAttr.Credential
 	if credential == nil || credential.Uid != 1000 || credential.Gid != 1001 || !slices.Equal(credential.Groups, []uint32{1001}) || child.Dir != "/" {
