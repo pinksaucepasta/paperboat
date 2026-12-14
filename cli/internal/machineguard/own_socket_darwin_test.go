@@ -15,6 +15,9 @@ import (
 // The descriptor scan finds this user's client socket by its exact tuple, also after it half-closed, and nothing
 // for a tuple no socket has. The pcb list is not consulted: on an affected Mac it does not show the socket.
 func TestOwnProcessHasSocketFindsTheExactClientSocket(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root never matches by design (TestOwnProcessHasSocketRefusesForRoot); this runs in the non-root lane")
+	}
 	for _, address := range []string{"127.0.0.1:0", "[::1]:0"} {
 		listener, err := net.Listen("tcp", address)
 		if err != nil {
