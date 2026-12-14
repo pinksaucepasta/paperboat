@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 )
 
 func startPeerTestProxy(t *testing.T, owner func(net.Conn) (uint32, error), ownerUID uint32) *AccessProxy {
@@ -182,5 +184,25 @@ func TestPrivateTCPProxyOnIPv6LoopbackServesItsOwnerAndRefusesAnotherUser(t *tes
 		if real := start(nil); !echo6(real) {
 			t.Fatalf("own ::1 connection through the real kernel lookup was refused: %v", real.Refusals())
 		}
+	}
+}
+
+// Another user's process on the loopback port is the gate working (counted, logged: ObserveFailure); a Windows gate
+// that cannot read its own SID would call every peer "another user", which is ours to fix and is its own code.
+func TestPeerGateReportsOwnIdentityLoss(t *testing.T) {
+	var codes []string
+	defer errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { codes = append(codes, f.Code) })()
+	peer, _ := net.Pipe()
+	defer peer.Close()
+	other := &peerGate{ownerSID: func(net.Conn) (string, error) { return "S-1-5-21-2", nil }, sid: "S-1-5-21-1"}
+	if other.allow(peer) || other.refusals()[refusalOtherUser] != 1 {
+		t.Fatalf("another user was not refused and counted: %v", other.refusals())
+	}
+	blind := &peerGate{ownerSID: func(net.Conn) (string, error) { return "S-1-5-21-2", nil }}
+	if blind.allow(peer) || blind.refusals()[refusalLookupFailed] != 1 || blind.refusals()[refusalOtherUser] != 0 {
+		t.Fatalf("a gate without its own identity was not refused as a lookup failure: %v", blind.refusals())
+	}
+	if len(codes) != 2 || codes[0] != "private_access_peer_other_user" || codes[1] != "private_access_peer_lookup_failed" {
+		t.Fatalf("fault codes = %v", codes)
 	}
 }
