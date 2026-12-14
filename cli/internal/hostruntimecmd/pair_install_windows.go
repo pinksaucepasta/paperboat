@@ -84,6 +84,10 @@ func windowsInstallRequestFor(request windowsPairRequest, account, sid, home str
 }
 
 func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdout, stderr io.Writer) error {
+	// Before UAC and the account confirmation: nothing to confirm on a Windows Paperboat does not support.
+	if err := hostinstall.RefuseUnsupportedWindows(); err != nil {
+		return err
+	}
 	if !windowsProcessElevated() {
 		if request.Confirm.Yes {
 			// The re-run's parent is this standard process, so its --yes would be ignored: say so before the prompt.

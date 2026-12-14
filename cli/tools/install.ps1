@@ -25,6 +25,10 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 function Fail([string]$Message) { throw "pb installer: $Message" }
 if ($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) { Fail 'this command is for Windows. On macOS and Linux paste the curl command that Add machine shows for them.' }
+# The oldest supported Windows is Server 2022, build 20348 (pb's hostinstall.MinimumWindowsBuild), refused before
+# anything is downloaded or changed. The registry's build is the real one, never a compatibility shim's.
+$windowsBuild = [int](Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name CurrentBuildNumber)
+if ($windowsBuild -lt 20348) { Fail "Paperboat needs Windows 11, or Windows Server 2022 or newer. This computer runs build $windowsBuild." }
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $repository = if ($env:PB_REPO) { [string]$env:PB_REPO } else { 'pinksaucepasta/paperboat' }
 # The release signing key (ssh-keygen -Y verify allowed_signers line); the private half is only in CI.
@@ -145,7 +149,13 @@ function Invoke-PaperboatStep([string]$Label, [scriptblock]$Work) {
 
 function Invoke-PaperboatInstall([string]$FilePath) {
   $raw = & $FilePath 'install' '--json'
-  if ($LASTEXITCODE -ne 0) { Fail "pb install failed with exit code $LASTEXITCODE." }
+  if ($LASTEXITCODE -ne 0) {
+    # pb's own --json error says why (a refusal, a missing administrator); the exit code alone does not.
+    $code = $LASTEXITCODE
+    $message = try { [string](([string]::Join([Environment]::NewLine, [string[]]$raw)) | ConvertFrom-Json).error.message } catch { '' }
+    if ([string]::IsNullOrWhiteSpace($message)) { Fail "pb install failed with exit code $code." }
+    Fail "pb install failed: $message"
+  }
   try {
     $result = ([string]::Join([Environment]::NewLine, [string[]]$raw)) | ConvertFrom-Json
     if ($result.ok -ne $true) { throw 'invalid' }
