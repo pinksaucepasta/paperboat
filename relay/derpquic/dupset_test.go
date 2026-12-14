@@ -255,3 +255,30 @@ func TestRevokeEndsEveryConnectionOfTheKey(t *testing.T) {
 		t.Fatalf("%d routes, %d sets left", len(s.peers), len(s.dups))
 	}
 }
+
+// A revocation below a generation the fence already holds still ends the older worker's connection kept beside the
+// newer one, and keeps the newer one.
+func TestRevokeBelowTheFenceEndsTheOlderConnectionOfTheKey(t *testing.T) {
+	f := newFixture(t)
+	s, address, _ := f.start("127.0.0.1:0")
+	k := key.NewNode().Public()
+	cert := certificate(t)
+	g := f.grant(k, cert, "b")
+	old := f.client(address, cert, g)
+	connect(t, old)
+	g.Generation = 2
+	next := f.client(address, cert, g)
+	connect(t, next)
+	if err := s.Revoke("account", "b", 2); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return !alive(old) })
+	if !alive(next) {
+		t.Fatal("the connection of the generation still valid was ended")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dups[k] != nil || s.peers[k] == nil || s.peers[k].grant.Generation != 2 {
+		t.Fatal("the older connection is still registered")
+	}
+}

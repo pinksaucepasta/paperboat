@@ -831,16 +831,17 @@ func (s *Server) Revoke(account, endpoint string, minGeneration uint64) error {
 	if previous != nil {
 		g = previous.Grant
 	}
-	if minGeneration <= g.Generation {
-		return nil
+	if minGeneration > g.Generation {
+		g.Generation = minGeneration
+		// A revoked grant stays valid on this relay until its exp, up to MaxGrantLifetime after issue on a
+		// clock up to MaxClockSkew behind the issuer's, so the fence outlives every such grant.
+		g.ExpiresAt = time.Now().Add(MaxGrantLifetime + MaxClockSkew).Unix()
+		s.fences[id] = newGrantFence(Grant{RelayGrant: peernetwork.RelayGrant{Generation: g.Generation, ExpiresAt: g.ExpiresAt}}, time.Now())
 	}
-	g.Generation = minGeneration
-	// A revoked grant stays valid on this relay until its exp, up to MaxGrantLifetime after issue on a
-	// clock up to MaxClockSkew behind the issuer's, so the fence outlives every such grant.
-	g.ExpiresAt = time.Now().Add(MaxGrantLifetime + MaxClockSkew).Unix()
-	s.fences[id] = newGrantFence(Grant{RelayGrant: peernetwork.RelayGrant{Generation: g.Generation, ExpiresAt: g.ExpiresAt}}, time.Now())
+	// The fence may already hold minGeneration (a newer worker of the endpoint was admitted) while an older worker's
+	// connection is still registered beside it (dupset.go): that one is revoked too.
 	for _, p := range s.registeredConnsLocked() {
-		if p.grant.AccountID == account && p.grant.EndpointID == endpoint {
+		if p.grant.AccountID == account && p.grant.EndpointID == endpoint && p.grant.Generation < minGeneration {
 			s.unregisterLocked(p)
 			p.end(1, "relay authority revoked")
 		}
