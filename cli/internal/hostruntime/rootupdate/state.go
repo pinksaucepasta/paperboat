@@ -42,6 +42,9 @@ type Pending struct {
 	PreviousSHA256 string `json:"previous_sha256"`
 	PreviousLength int64  `json:"previous_length"`
 	Starts         int    `json:"starts,omitempty"` // starts of paperboatd seen while this update was pending
+	// Baseline is the host's own report just before the swap (nil: not running): ConfirmOrRollback confirms only a
+	// new version that is no worse (notWorse).
+	Baseline *Health `json:"baseline,omitempty"`
 }
 
 // Bad lists versions that failed their health check here; the automatic updater never installs them again.

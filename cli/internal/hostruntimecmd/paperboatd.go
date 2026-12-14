@@ -727,6 +727,26 @@ func guardFailClosed() {
 	_ = machineguard.FailClosed(ctx)
 }
 
+// updateProbe is the ready host child's own report: the updater's pre-swap baseline and its post-swap comparison.
+func (d *paperboatd) updateProbe(ctx context.Context) (rootupdate.Health, error) {
+	if !d.hostReady(ctx) {
+		return rootupdate.Health{}, errHostNotReady
+	}
+	client, err := workClient(d.current())
+	if err != nil {
+		return rootupdate.Health{}, err
+	}
+	snapshot, err := client.Snapshot(ctx)
+	if err != nil {
+		return rootupdate.Health{}, err
+	}
+	health := rootupdate.Health{State: snapshot.DaemonState, Version: snapshot.DaemonVersion, Machines: len(snapshot.Machines), OfflineOnly: snapshot.OfflineOnly()}
+	for _, item := range snapshot.Health {
+		health.Codes = append(health.Codes, item.Code)
+	}
+	return health, nil
+}
+
 // errHostNotReady: no host child has said ready, so nothing answers on the work socket yet.
 var errHostNotReady = errors.New("the host child is not ready")
 
@@ -900,6 +920,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 				Eligible:         d.updateEligible,
 				LoginUserSID:     record.SID,
 				Paused:           d.updatePaused,
+				Probe:            d.updateProbe,
 				AutomaticDefault: d.automaticDefault,
 			}))
 		})
