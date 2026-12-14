@@ -239,7 +239,13 @@ def api_once(cfg, paths):
         if line.get("path") in out:
             seen.add(line["path"])
             body = line.get("body")
-            out[line["path"]] = (line.get("status", 0), body.get("data", body) if isinstance(body, dict) else line.get("error"))
+            status = line.get("status", 0)
+            data = body.get("data", body) if isinstance(body, dict) else line.get("error")
+            if status >= 400:  # keep what traces the failure: the error body's reference, else the Support-Reference header
+                error = body.get("error") if isinstance(body, dict) else None
+                reference = (error.get("support_reference") if isinstance(error, dict) else None) or line.get("reference")
+                data = {"failed_body": data, "reference": reference if isinstance(reference, str) else ""}
+            out[line["path"]] = (status, data)
     return out, seen
 
 
@@ -264,10 +270,19 @@ def api(cfg, paths):
     return out
 
 
-def items(answer):
+def failure(path, answer, what="the console API answered"):
+    """One line for a read that failed: the request path, the status, the support reference and the start of the body."""
+    status, data = answer
+    reference = ""
+    if isinstance(data, dict) and "failed_body" in data:
+        data, reference = data["failed_body"], data["reference"]
+    return f"GET {path.partition('?')[0]}: {what} {status} ref={reference or 'none'}: {str(data)[:150]}"
+
+
+def items(answer, path):
     status, data = answer
     if status != 200 or not isinstance(data, dict) or not isinstance(data.get("items"), list):
-        raise RuntimeError(f"the console API answered {status}: {str(data)[:150]}")
+        raise RuntimeError(failure(path, answer))
     return data["items"]
 
 
@@ -285,7 +300,7 @@ def link_status(cfg, tunnel_url, preview, bad):
     answers = api(cfg, paths)
     steps = []
     try:
-        match = [t for t in items(answers[paths[0]]) if str(t.get("stable_endpoint", "")).rstrip("/") == tunnel_url.rstrip("/")]
+        match = [t for t in items(answers[paths[0]], paths[0]) if str(t.get("stable_endpoint", "")).rstrip("/") == tunnel_url.rstrip("/")]
         if not match:
             raise RuntimeError("the console does not list the canary tunnel for this account")
         steps.append(status_step("browser_status_tunnel", "Healthy", tunnel_live(match[0]), bad.get("tunnel", [])))
@@ -297,7 +312,7 @@ def link_status(cfg, tunnel_url, preview, bad):
             steps.append(status_step("browser_status_preview", "Live", preview_live(data), bad.get("preview", [])))
         else:
             steps.append({"step": "browser_status_preview", "ok": False, "seconds": 0,
-                          "error": f"the console API answered {status} for the fresh preview: {str(data)[:150]}"})
+                          "error": failure(paths[1], answers[paths[1]], "the console API answered for the fresh preview:")})
     else:
         steps.append({"step": "browser_status_preview", "ok": False, "seconds": 0, "error": "not run: no preview"})
     return steps
@@ -310,8 +325,8 @@ def listed_status(cfg, stamp, skip_id):
     step = {"step": "browser_status_listed", "ok": True, "seconds": 0}
     try:
         answers = api(cfg, ["/v1/previews?state=active&limit=50", "/v1/machines?limit=100"])
-        mine = {m["id"] for m in items(answers["/v1/machines?limit=100"]) if str(m.get("alias", "")).startswith(cfg.machines)}
-        live = [p for p in items(answers["/v1/previews?state=active&limit=50"])
+        mine = {m["id"] for m in items(answers["/v1/machines?limit=100"], "/v1/machines?limit=100") if str(m.get("alias", "")).startswith(cfg.machines)}
+        live = [p for p in items(answers["/v1/previews?state=active&limit=50"], "/v1/previews?state=active&limit=50")
                 if p.get("id") != skip_id and p.get("owner_machine_id") in mine and preview_live(p) and p.get("endpoint")]
     except RuntimeError as error:
         return {**step, "ok": False, "error": str(error)}

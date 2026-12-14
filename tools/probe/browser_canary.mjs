@@ -273,7 +273,7 @@ async function api() {
         try {
           body = JSON.parse(text)
         } catch {}
-        emit({ path, status: reply.status(), body })
+        emit({ path, status: reply.status(), body, reference: reply.headers()["support-reference"] })
       } catch (error) {
         emit({ path, status: 0, error: firstLine(error) })
       }
