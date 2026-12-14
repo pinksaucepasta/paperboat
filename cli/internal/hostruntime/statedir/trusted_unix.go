@@ -79,6 +79,9 @@ func checkTrustedDir(dir string) error {
 
 const dirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
 
+// systemRoot is where openSystemDir's walk starts; tests point it at a directory they own.
+var systemRoot = "/"
+
 // openSystemDir opens dir by descriptor from /, refusing it unless every component, dir included, is owned by root
 // (trustedOwner in tests) and closed to group and others; a root-owned sticky directory such as /tmp passes, since
 // what is made in it is checked by owner. A link is followed only from a directory that passed (so only root put it
@@ -101,18 +104,22 @@ func openSystemDir(dir string, create bool) (int, error) {
 
 // walkSystemDir is one pass of openSystemDir: the opened directory, or the path to walk again after a link.
 func walkSystemDir(path string, create bool) (int, string, error) {
-	fd, err := unix.Open("/", dirFlags, 0)
-	if err != nil {
-		return -1, "", &os.PathError{Op: "open", Path: "/", Err: err}
+	rel, err := filepath.Rel(systemRoot, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+		return -1, "", fmt.Errorf("%s is not below %s", path, systemRoot)
 	}
-	current := "/"
-	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	fd, err := unix.Open(systemRoot, dirFlags, 0)
+	if err != nil {
+		return -1, "", &os.PathError{Op: "open", Path: systemRoot, Err: err}
+	}
+	current := systemRoot
+	parts := strings.Split(rel, "/")
 	for index := 0; ; index++ {
 		if refused := systemDirCustody(fd, current); refused != nil {
 			unix.Close(fd)
 			return -1, "", refused
 		}
-		for index < len(parts) && parts[index] == "" {
+		for index < len(parts) && (parts[index] == "" || parts[index] == ".") {
 			index++
 		}
 		if index == len(parts) {

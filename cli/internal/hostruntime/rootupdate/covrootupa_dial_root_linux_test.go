@@ -46,7 +46,9 @@ func TestCovRootUpADialWorkRefusesSquatter(t *testing.T) {
 	}
 	t.Cleanup(statedir.SetBaseForTest(filepath.Join(dir, "state"), filepath.Join(dir, "run")))
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	if err := os.Chmod(dir, 0o777); err != nil {
+	// nobody only passes through dir (0755); run/user below gets 0777 for its socket. dir is an ancestor of
+	// root/install.json, which ReadInstall refuses when it is open to others (statedir's ancestor walk).
+	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	socket := statedir.WorkSocket()
