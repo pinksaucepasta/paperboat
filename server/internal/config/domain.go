@@ -64,3 +64,20 @@ func (c *Config) applyDomain() {
 		set(&c.TestFixtures.ZoneID, def.TestFixtures.ZoneID, c.Certificates.DNSZoneID)
 	}
 }
+
+// parentDomain is host without its first label, or "" when that remainder is a public suffix (co.uk, vercel.app) or
+// a single label: a name under a suffix has no parent of its own that we may treat as ours.
+func parentDomain(host string) string {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if net.ParseIP(host) != nil {
+		return ""
+	}
+	_, parent, ok := strings.Cut(host, ".")
+	if !ok || !strings.Contains(parent, ".") {
+		return ""
+	}
+	if suffix, _ := publicsuffix.PublicSuffix(parent); suffix == parent {
+		return ""
+	}
+	return parent
+}
