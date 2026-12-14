@@ -131,8 +131,14 @@ func (h unixHost) uninstall(ctx context.Context) error {
 		result = errors.Join(result, removeOurLink(linkTemporary(h.link), h.binary))
 	}
 	if h.manDir != "" {
-		// Exactly the pages install wrote (each carries pb's marker); shared directories and other pages stay.
-		result = errors.Join(result, documentation.Remove(h.manDir))
+		// Exactly the pages install wrote (each carries pb's marker); shared directories and other pages stay. The
+		// manuals are the user's shared tree, not the installation: a tree pb cannot clean is a warning, never a
+		// failed uninstall that every retry repeats.
+		if err := documentation.Remove(h.manDir); err != nil {
+			pages := filepath.Join(h.manDir, "man1")
+			fmt.Fprintf(os.Stderr, "Warning: pb's manual pages in %s were not removed (%v); remove them yourself with: sudo rm -f %s %s\n",
+				pages, errors.Unwrap(err), systemenv.ShellQuote(filepath.Join(pages, "pb.1")), systemenv.ShellQuote(pages)+"/pb-*.1")
+		}
 	}
 	finishReplace(h.binary, h.unitPath, h.link)
 	return result
