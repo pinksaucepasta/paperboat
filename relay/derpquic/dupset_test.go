@@ -2,7 +2,9 @@ package derpquic
 
 import (
 	"crypto/rand"
+	"errors"
 	"testing"
+	"time"
 
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=keyed-peer-connection-registry
 	"tailscale.com/types/key"
@@ -98,5 +100,151 @@ func TestConnectionsOfOneKeyAreCapped(t *testing.T) {
 	defer s.mu.Unlock()
 	if d := s.dups[routeKey(k, [32]byte{})]; d == nil || len(d.members) != maxRouteConnections {
 		t.Fatalf("set %+v, want %d members", d, maxRouteConnections)
+	}
+}
+
+func bareServer() *Server {
+	return &Server{peers: map[key.NodePublic]*peerConn{}, dups: map[key.NodePublic]*dupSet{}}
+}
+
+func conns(s *Server, k key.NodePublic, n int) []*peerConn {
+	var ps []*peerConn
+	for range n {
+		p := &peerConn{key: k}
+		if dropped := s.registerLocked(k, p); dropped != nil {
+			panic("dropped under the cap")
+		}
+		ps = append(ps, p)
+	}
+	return ps
+}
+
+// Tailscale's promotion: the active one leaving hands the route to the most recent sender left, else the newest.
+func TestTheActiveConnectionLeavingPromotesTheLastSenderElseTheNewest(t *testing.T) {
+	k := key.NewNode().Public()
+	s := bareServer()
+	p := conns(s, k, 3)
+	s.unregisterLocked(p[2])
+	if s.peers[k] != p[1] {
+		t.Fatal("no sender: the newest left was not promoted")
+	}
+
+	s = bareServer()
+	p = conns(s, k, 3)
+	s.noteSendLocked(p[0])
+	s.noteSendLocked(p[1])
+	s.noteSendLocked(p[0])
+	s.noteSendLocked(p[2])
+	s.unregisterLocked(p[2])
+	if s.peers[k] != p[0] {
+		t.Fatal("the most recent sender left was not promoted")
+	}
+	s.unregisterLocked(p[0])
+	if s.peers[k] != p[1] || s.dups[k] != nil {
+		t.Fatalf("active %p, set %+v; want the last member alone", s.peers[k], s.dups[k])
+	}
+	s.unregisterLocked(p[1])
+	if len(s.peers) != 0 {
+		t.Fatal("the route outlived its last connection")
+	}
+}
+
+// A connection that sent before a second one registered (the old worker serving sessions) counts as a sender, and
+// the cap ends members that never sent before any sender.
+func TestTheCapKeepsTheConnectionsThatSent(t *testing.T) {
+	k := key.NewNode().Public()
+	s := bareServer()
+	first := &peerConn{key: k}
+	s.registerLocked(k, first)
+	s.noteSendLocked(first)
+	p := append([]*peerConn{first}, conns(s, k, maxRouteConnections-1)...)
+	last := &peerConn{key: k}
+	if dropped := s.registerLocked(k, last); dropped != p[1] {
+		t.Fatalf("dropped %p, want the oldest that never sent (%p)", dropped, p[1])
+	}
+	s.unregisterLocked(last)
+	if s.peers[k] != first {
+		t.Fatal("the connection that sent before the others registered was not promoted")
+	}
+}
+
+// A renewal of a member's grant keeps its place: it does not take the route from the active connection, and a
+// connection already ended is not registered again.
+func TestARenewalDoesNotMakeAMemberActive(t *testing.T) {
+	f := newFixture(t)
+	s, address, _ := f.start("127.0.0.1:0")
+	k := key.NewNode().Public()
+	cert := certificate(t)
+	g := f.grant(k, cert, "b")
+	connect(t, f.client(address, cert, g))
+	g.Generation = 2
+	connect(t, f.client(address, cert, g))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := s.dups[k]
+	if d == nil {
+		t.Fatal("the key has one connection")
+	}
+	older, active := d.members[0], s.peers[k]
+	renewed := older.grant
+	renewed.Generation = 3
+	if err := s.admit(older, renewed, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if s.peers[k] != active || older.grant.Generation != 3 {
+		t.Fatal("the renewal moved the route or did not take")
+	}
+	s.unregisterLocked(older)
+	renewed.Generation = 4
+	if err := s.admit(older, renewed, time.Now()); !errors.Is(err, ErrAdmission) || s.registeredLocked(older) {
+		t.Fatalf("renewal of an ended connection: %v", err)
+	}
+}
+
+// The connections of one route share a disco key and count as one endpoint; two routes with one key refuse the pair.
+func TestPairMatchingTreatsARoutesConnectionsAsOne(t *testing.T) {
+	s := bareServer()
+	ka, kb, kc := key.NewNode().Public(), key.NewNode().Public(), key.NewNode().Public()
+	disco := func(k key.NodePublic, d string, n int) []*peerConn {
+		ps := conns(s, k, n)
+		for _, p := range ps {
+			p.grant.DiscoPublicKey = d
+		}
+		return ps
+	}
+	a := disco(ka, "da", 1)[0]
+	b := disco(kb, "db", 2)
+	if first, second, ok := s.pairConnsLocked(a, "da", "db"); !ok || first != a || second != b[1] {
+		t.Fatalf("pair %p %p %v, want a and b's active connection", first, second, ok)
+	}
+	if _, second, ok := s.pairConnsLocked(b[0], "da", "db"); !ok || second != b[0] {
+		t.Fatalf("pair from b's older connection: %p %v, want the source itself", second, ok)
+	}
+	disco(kc, "db", 1)
+	if _, _, ok := s.pairConnsLocked(a, "da", "db"); ok {
+		t.Fatal("two routes with one disco key were paired")
+	}
+}
+
+// A revocation ends every connection of the endpoint, not only the active one.
+func TestRevokeEndsEveryConnectionOfTheKey(t *testing.T) {
+	f := newFixture(t)
+	s, address, _ := f.start("127.0.0.1:0")
+	k := key.NewNode().Public()
+	cert := certificate(t)
+	g := f.grant(k, cert, "b")
+	old := f.client(address, cert, g)
+	connect(t, old)
+	g.Generation = 2
+	next := f.client(address, cert, g)
+	connect(t, next)
+	if err := s.Revoke("account", "b", 3); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return !alive(old) && !alive(next) })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.peers) != 0 || len(s.dups) != 0 {
+		t.Fatalf("%d routes, %d sets left", len(s.peers), len(s.dups))
 	}
 }

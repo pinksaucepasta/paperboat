@@ -39,24 +39,35 @@ func (s *Server) registerLocked(route key.NodePublic, p *peerConn) (dropped *pee
 	d := s.dups[route]
 	if d == nil {
 		d = &dupSet{members: []*peerConn{old}}
+		if old.sent { // Tailscale seeds sendHistory with the connection that was there
+			d.senders = []*peerConn{old}
+		}
 		s.dups[route] = d
 	}
 	if !slices.Contains(d.members, p) {
 		d.members = append(d.members, p)
 	}
 	if len(d.members) > maxRouteConnections {
-		dropped = d.members[0]
+		// The oldest that never sent goes first, then the least recent sender; never p, the newest.
+		order := slices.DeleteFunc(slices.Clone(d.members), func(q *peerConn) bool { return slices.Contains(d.senders, q) })
+		for _, q := range append(order, d.senders...) {
+			if q != p {
+				dropped = q
+				break
+			}
+		}
 		s.unregisterLocked(dropped)
 	}
 	return dropped
 }
 
-// noteSendLocked makes p, a member of a route with several connections, the active one (Tailscale noteClientActivity,
-// lastWriterIsActive).
+// noteSendLocked records an authorized send of p and makes p, a member of a route with several connections, the
+// active one (Tailscale noteClientActivity, lastWriterIsActive).
 func (s *Server) noteSendLocked(p *peerConn) {
 	if p == nil {
 		return
 	}
+	p.sent = true
 	route := routeKey(p.key, p.namespace)
 	d := s.dups[route]
 	if d == nil || !slices.Contains(d.members, p) {

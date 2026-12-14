@@ -63,30 +63,8 @@ func (r ControlRequest) AuthorizePair(a, b key.DiscoPublic) (*PairLease, error) 
 	if a.IsZero() || b.IsZero() || a == b || !s.serviceAllowedLocked(r.source) {
 		return nil, ErrAdmission
 	}
-	var first, second *peerConn
-	ak, bk := DiscoKeyString(a), DiscoKeyString(b)
-	for _, p := range s.peers {
-		if p.namespace != r.source.namespace {
-			continue
-		}
-		disco := p.grant.DiscoPublicKey
-		if p.namespace != ([32]byte{}) {
-			disco = DiscoKeyString(p.generationDisco)
-		}
-		switch disco {
-		case ak:
-			if first != nil {
-				return nil, ErrAdmission
-			}
-			first = p
-		case bk:
-			if second != nil {
-				return nil, ErrAdmission
-			}
-			second = p
-		}
-	}
-	if first == nil || second == nil || r.source != first && r.source != second {
+	first, second, ok := s.pairConnsLocked(r.source, DiscoKeyString(a), DiscoKeyString(b))
+	if !ok || first == nil || second == nil || r.source != first && r.source != second {
 		return nil, ErrAdmission
 	}
 	lease := &PairLease{server: s, a: first, b: second, disco: [2]key.DiscoPublic{discoForGrant(first.grant), discoForGrant(second.grant)}, account: first.grant.AccountID, fences: [2]*grantFence{s.fences[grantID(first.grant)], s.fences[grantID(second.grant)]}}
@@ -221,3 +199,36 @@ func sameGrantAuthority(a, b Grant) bool {
 }
 
 func discoForGrant(g Grant) key.DiscoPublic { d, _ := ParseDiscoKey(g.DiscoPublicKey); return d }
+
+// pairConnsLocked finds the connections in source's namespace whose disco keys are ak and bk. Two endpoints with one
+// disco key refuse the pair (ok false); the connections of one route (an update's two workers, dupset.go) share theirs
+// and count as one: source itself, else the route's active connection.
+func (s *Server) pairConnsLocked(source *peerConn, ak, bk string) (first, second *peerConn, ok bool) {
+	pick := func(slot **peerConn, p *peerConn) bool {
+		if *slot == nil {
+			*slot = p
+			return true
+		}
+		route := routeKey(p.key, p.namespace)
+		if routeKey((*slot).key, (*slot).namespace) != route {
+			return false
+		}
+		if p == source || *slot != source && s.peers[route] == p {
+			*slot = p
+		}
+		return true
+	}
+	for _, p := range s.registeredConnsLocked() {
+		if p.namespace != source.namespace {
+			continue
+		}
+		disco := p.grant.DiscoPublicKey
+		if p.namespace != ([32]byte{}) {
+			disco = DiscoKeyString(p.generationDisco)
+		}
+		if disco == ak && !pick(&first, p) || disco == bk && !pick(&second, p) {
+			return nil, nil, false
+		}
+	}
+	return first, second, true
+}

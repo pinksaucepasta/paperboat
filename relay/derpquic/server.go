@@ -123,6 +123,7 @@ type peerConn struct {
 	tokens          []string
 	tokenGeneration uint64
 	ended           peerEnd // for the failure line: see peer_end.go
+	sent            bool    // it sent an authorized packet (guarded by Server.mu; dupset.go)
 }
 
 type pairMemo struct {
@@ -494,6 +495,11 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 	if !p.key.IsZero() && (p.key != k || p.grant.AccountID != g.AccountID || p.grant.EndpointID != g.EndpointID) {
 		return fmt.Errorf("connection identity changed: %w", ErrAdmission)
 	}
+	// A renewal on a connection that was ended meanwhile (revoked, handed over, past the cap) must not register it again.
+	renewal := !p.key.IsZero()
+	if renewal && !s.registeredLocked(p) {
+		return fmt.Errorf("connection no longer registered: %w", ErrAdmission)
+	}
 	// The route keeps its other connections (dupset.go): only another endpoint, or an older grant, is refused.
 	old := s.peers[routeKey(k, p.namespace)]
 	if old != nil && old != p {
@@ -509,8 +515,11 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 	}
 	p.key = k
 	p.grant = g
-	if dropped := s.registerLocked(routeKey(k, p.namespace), p); dropped != nil {
-		dropped.end(0, "relay: too many connections for this key")
+	// A renewal keeps the connection's place: only a send makes a member active (Tailscale registers once per connection).
+	if !renewal {
+		if dropped := s.registerLocked(routeKey(k, p.namespace), p); dropped != nil {
+			dropped.end(0, "relay: too many connections for this key")
+		}
 	}
 	// A merged part only adds peers to the admitted grant: its fence (and the peer-relay leases that hold
 	// it) stays. Comparing the whole authority costs every peer the endpoint names, on every part.
@@ -546,7 +555,6 @@ func (s *Server) authorizedLocked(p, q *peerConn, now time.Time) bool {
 func (s *Server) sendAuthorized(p *peerConn, k key.NodePublic, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.noteSendLocked(p)
 	dst := routeKey(k, p.namespace)
 	if s.peers[dst] == nil && s.mesh.holds(dst) {
 		return true // not connected here: the relay that holds it judges the pair (route forwards it)
@@ -557,10 +565,10 @@ func (s *Server) sendAuthorized(p *peerConn, k key.NodePublic, now time.Time) bo
 func (s *Server) route(p *peerConn, msg packet) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.noteSendLocked(p)
 	dst := routeKey(msg.peer, p.namespace)
 	q := s.peers[dst]
 	if q == nil && s.forwardLocked(p, dst, msg) {
+		s.noteSendLocked(p)
 		return
 	}
 	authorized := s.authorizedLocked(p, q, time.Now())
@@ -571,6 +579,7 @@ func (s *Server) route(p *peerConn, msg packet) {
 		s.drop(DroppedUnauthorized)
 		return
 	}
+	s.noteSendLocked(p) // an authorized send makes p its route's active connection (dupset.go)
 	msg.peer = p.key
 	if !q.out.push(queued{packet: msg, source: p}) {
 		s.drop(DroppedQueueFull)

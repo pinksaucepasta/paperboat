@@ -574,7 +574,15 @@ func (m *Mesh) answerNeed(l *meshLink, f meshFrame) error {
 	s.mu.Lock()
 	var tokens []string
 	var namespace [32]byte
-	if p := s.peers[route]; p != nil {
+	p := s.peers[route]
+	if d := s.dups[route]; d != nil { // the freshest grant of the route's connections, whichever sent last
+		for _, q := range d.members {
+			if q.tokenGeneration > p.tokenGeneration {
+				p = q
+			}
+		}
+	}
+	if p != nil {
 		tokens, namespace = slices.Clone(p.tokens), p.namespace
 	}
 	s.mu.Unlock()

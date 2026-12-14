@@ -501,6 +501,9 @@ func TestReconnectKeepsTheLiveConnection(t *testing.T) {
 	if err := old.SendControl(key.NewNode().Public(), []byte("still here")); err != nil {
 		t.Fatalf("the earlier connection: %v", err)
 	}
+	if err := old.Ping(t.Context()); err != nil {
+		t.Fatalf("the relay no longer answers the earlier connection: %v", err)
+	}
 	old.mu.Lock()
 	current := old.current
 	old.mu.Unlock()

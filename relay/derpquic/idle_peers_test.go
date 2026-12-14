@@ -12,7 +12,7 @@ import (
 
 // F21-34 (R3): an admitted idle connection costs no periodic work of its own. A per-connection 1 s poll took the
 // relay's global lock once per second per connection (about 16k takes a second at 16k leases); revocation,
-// supersede and drain now close connections where they happen. The proxy measured here is goroutines per
+// the connection cap and drain now close connections where they happen. The proxy measured here is goroutines per
 // admitted idle connection: a poller adds one per connection and fails the budget.
 func TestAdmittedIdlePeersRunNoPerConnectionPoller(t *testing.T) {
 	const peers = 40
