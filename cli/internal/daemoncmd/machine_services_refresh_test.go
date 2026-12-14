@@ -97,3 +97,33 @@ func TestMachineServicesFailureRetriesAndReportsUntilItRecovers(t *testing.T) {
 	cancel()
 	<-done
 }
+
+type failingServiceApplier struct{ err error }
+
+func (a failingServiceApplier) ApplyServices(context.Context, []api.MachineServicesMachine) error {
+	return a.err
+}
+
+// A fresh Mac's doctor said "Reading the services … failed: local machine access operation failed": the step now
+// names the local access step and its cause.
+func TestMachineServicesApplyFailureNamesTheLocalAccessStep(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	steps := health.New("test", nil, nil)
+	applier := failingServiceApplier{coordinatorOperationFailure("machine_snapshot", localAccessReason("a machine's address is outside the machine block"))}
+	done := make(chan struct{})
+	go func() {
+		refreshMachineServices(ctx, steps, applier, func(context.Context) ([]api.MachineServicesMachine, error) { return nil, nil }, nil, nil)
+		close(done)
+	}()
+	want := "applying them to local machine access: the machine snapshot step failed (a machine's address is outside the machine block)"
+	deadline := time.Now().Add(10 * time.Second)
+	for steps.Snapshot().Capabilities[localdaemon.StepMachineServices].Reason != want && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := steps.Snapshot().Capabilities[localdaemon.StepMachineServices]; got.Reason != want {
+		t.Fatalf("step = %+v, want reason %q", got, want)
+	}
+	cancel()
+	<-done
+}
