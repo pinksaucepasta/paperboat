@@ -175,7 +175,12 @@ func provision(ctx context.Context, config Config, force bool) (_ Result, result
 	if err != nil {
 		return Result{}, err
 	}
-	defer func() { resultErr = errors.Join(resultErr, restoreServices(ctx)) }()
+	restored := false
+	defer func() { // the early returns; the normal path restores before claiming the installer's firewall rule
+		if !restored {
+			resultErr = errors.Join(resultErr, restoreServices(ctx))
+		}
+	}()
 	wingetPath := config.WingetPath
 	useMSI := false
 	if wingetPath == "" {
@@ -217,6 +222,11 @@ func provision(ctx context.Context, config Config, force bool) (_ Result, result
 		if err != nil {
 			return Result{}, operationFailure("Windows could not install the approved OpenSSH package; check WinGet access and administrator approval, then retry setup", ErrInstallFailed, err)
 		}
+	}
+	// sshd must run its own image again before the installer's rule for the Program Files image is disabled.
+	restored = true
+	if err := restoreServices(ctx); err != nil {
+		return Result{}, err
 	}
 	afterFirewall, firewallErr := snapshotFirewall(ctx, config)
 	if firewallErr != nil {

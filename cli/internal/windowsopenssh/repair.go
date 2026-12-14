@@ -11,8 +11,8 @@ type RepairResult struct {
 	Health    ServiceHealth
 }
 
-// Repair restores Paperboat-owned OpenSSH state only. The normal sshd service,
-// its keys, its config, and its firewall rules are inspected but never changed.
+// Repair restores Paperboat-owned OpenSSH state only. The normal sshd service, its keys, its config, and its firewall
+// rules are inspected but never changed; what a forced package install changes in the service is put back.
 func Repair(ctx context.Context, config Config) (RepairResult, error) {
 	inventory, err := Inventory(ctx, config)
 	if err != nil {

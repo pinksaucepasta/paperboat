@@ -5,7 +5,9 @@ package windowsopenssh
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -24,7 +26,7 @@ func keepServices(names []string) (restore func(context.Context) error, err erro
 	defer manager.Disconnect()
 	kept := map[string]serviceState{}
 	for _, name := range names {
-		state, exists, err := readServiceState(manager, name)
+		state, exists, err := readServiceState(context.Background(), manager, name)
 		if err != nil {
 			return nil, operationFailure("could not read the "+name+" service before installing the OpenSSH package", ErrInstallFailed, err)
 		}
@@ -33,6 +35,9 @@ func keepServices(names []string) (restore func(context.Context) error, err erro
 		}
 	}
 	return func(ctx context.Context) error {
+		// A cancelled install must still put sshd back, or it stays stopped; bounded on its own instead.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer cancel()
 		var result error
 		for name, before := range kept {
 			if err := restoreService(ctx, name, before); err != nil {
@@ -63,7 +68,9 @@ func openService(manager *mgr.Mgr, name string, access uint32) (*mgr.Service, er
 	return &mgr.Service{Name: name, Handle: handle}, nil
 }
 
-func readServiceState(manager *mgr.Mgr, name string) (serviceState, bool, error) {
+// readServiceState waits out a pending state (an installer may leave a service starting or stopping), so the plan
+// never sends a control the service cannot accept and never mistakes a starting process for a stopped one.
+func readServiceState(ctx context.Context, manager *mgr.Mgr, name string) (serviceState, bool, error) {
 	service, err := openService(manager, name, serviceQueryAccess)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return serviceState{}, false, nil
@@ -76,11 +83,24 @@ func readServiceState(manager *mgr.Mgr, name string) (serviceState, bool, error)
 	if err != nil {
 		return serviceState{}, false, err
 	}
-	status, err := service.Query()
-	if err != nil {
-		return serviceState{}, false, err
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		status, err := service.Query()
+		if err != nil {
+			return serviceState{}, false, err
+		}
+		if status.State == svc.Running || status.State == svc.Stopped || status.State == svc.Paused {
+			return serviceState{Image: config.BinaryPathName, StartType: config.StartType, DelayedAutoStart: config.DelayedAutoStart, Running: status.State != svc.Stopped}, true, nil
+		}
+		if time.Now().After(deadline) {
+			return serviceState{}, false, fmt.Errorf("the %s service stayed in state %d", name, status.State)
+		}
+		select {
+		case <-ctx.Done():
+			return serviceState{}, false, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
-	return serviceState{Image: config.BinaryPathName, StartType: config.StartType, DelayedAutoStart: config.DelayedAutoStart, Running: status.State == svc.Running}, true, nil
 }
 
 func restoreService(ctx context.Context, name string, before serviceState) error {
@@ -89,7 +109,7 @@ func restoreService(ctx context.Context, name string, before serviceState) error
 		return err
 	}
 	defer manager.Disconnect()
-	current, exists, err := readServiceState(manager, name)
+	current, exists, err := readServiceState(ctx, manager, name)
 	if err != nil {
 		return err
 	}
@@ -106,12 +126,19 @@ func restoreService(ctx context.Context, name string, before serviceState) error
 	}
 	defer service.Close()
 	if update {
-		config, err := service.Config()
+		image, err := windows.UTF16PtrFromString(before.Image)
 		if err != nil {
 			return err
 		}
-		config.BinaryPathName, config.StartType, config.DelayedAutoStart = before.Image, before.StartType, before.DelayedAutoStart
-		if err := service.UpdateConfig(config); err != nil {
+		// Only the image and start type: account, password, SID type and names stay as they are.
+		if err := windows.ChangeServiceConfig(service.Handle, windows.SERVICE_NO_CHANGE, before.StartType, windows.SERVICE_NO_CHANGE, image, nil, nil, nil, nil, nil, nil); err != nil {
+			return err
+		}
+		delayed := windows.SERVICE_DELAYED_AUTO_START_INFO{}
+		if before.DelayedAutoStart {
+			delayed.IsDelayedAutoStartUp = 1
+		}
+		if err := windows.ChangeServiceConfig2(service.Handle, windows.SERVICE_CONFIG_DELAYED_AUTO_START_INFO, (*byte)(unsafe.Pointer(&delayed))); err != nil {
 			return err
 		}
 	}

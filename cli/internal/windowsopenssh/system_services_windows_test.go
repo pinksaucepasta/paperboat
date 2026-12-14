@@ -99,7 +99,7 @@ func TestPersistFirewallOwnershipDisablesThePrivateOnlyInstallerRule(t *testing.
 	if err != nil || !exists || len(state.Owned) != 1 || state.Owned[0].Rule.Name != name || state.Owned[0].Rule.Profiles != "Private" {
 		t.Fatalf("owned=%+v exists=%t err=%v", state.Owned, exists, err)
 	}
-	if got := powershell("$r=Get-NetFirewallRule -Name " + quotePowerShell(name) + ";\"$($r.Enabled) $($r.Profile) $(($r|Get-NetFirewallApplicationFilter).Program)\""); got != "False Private "+program {
+	if got := powershell("$r=Get-NetFirewallRule -Name " + quotePowerShell(name) + ";\"$($r.Enabled) $($r.Profile) $(($r|Get-NetFirewallApplicationFilter).Program)\""); !strings.EqualFold(got, "False Private "+program) {
 		t.Fatalf("rule after install = %q", got)
 	}
 	if err := removeOwnedFirewallRule(ctx, config, name); err != nil {

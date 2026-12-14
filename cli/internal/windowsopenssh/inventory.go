@@ -8,7 +8,8 @@ import (
 )
 
 // InstallationClass is the disposition of SSH state found before Paperboat acts.
-// Inventory is read-only; no classification authorizes changes to the system sshd service.
+// Inventory is read-only; no classification authorizes changes to the system sshd service (provision only puts back
+// what the OpenSSH package installer changed in it, keepServices).
 type InstallationClass string
 
 const (
