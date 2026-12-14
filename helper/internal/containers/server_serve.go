@@ -273,7 +273,7 @@ func stopServerContainers(ctx context.Context, owner string) error {
 }
 
 // TeardownServer stops and removes the server installation's containers. With removeData it also deletes the
-// proxy's certificate volume and the release directories install created.
+// proxy's certificate volume. Either way the release directories install created go too.
 func TeardownServer(ctx context.Context, dir string, removeData bool) error {
 	unlock, err := lockOwner(dir)
 	if err != nil {
@@ -281,13 +281,15 @@ func TeardownServer(ctx context.Context, dir string, removeData bool) error {
 	}
 	defer unlock()
 	owner := installationOwner(dir)
-	if err := stopServerContainers(ctx, owner); err != nil || !removeData {
+	if err := stopServerContainers(ctx, owner); err != nil {
 		return err
 	}
-	if err := removeProxyVolume(ctx, proxyVolume(owner)); err != nil {
-		return err
+	if removeData {
+		if err := removeProxyVolume(ctx, proxyVolume(owner)); err != nil {
+			return err
+		}
 	}
-	removeEmptyReleaseDirs()
+	removeEmptyReleaseDirs() // /opt/paperboat is the program, not state: both uninstall modes take it away
 	return nil
 }
 
