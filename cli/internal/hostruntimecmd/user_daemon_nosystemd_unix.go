@@ -41,8 +41,13 @@ func startUserDaemonWithoutSystemd(ctx context.Context, stderr io.Writer, stateR
 		return err
 	}
 	if started {
-		fmt.Fprintln(stderr, "Enrollment accepted. This machine has no systemd, so Paperboat runs as this user's own background service.")
+		fmt.Fprintln(stderr, noSystemdStartedMessage)
 		fmt.Fprintln(stderr, pairedMessage(ctx, localdaemon.ProbeCurrentUserForUpdate))
 	}
 	return nil
 }
+
+// noSystemdStartedMessage is what a pair that started Paperboat without systemd says. Nothing started from inside a
+// container survives its restart, so it names the container's main command (docs/operations.md, the supplied image).
+const noSystemdStartedMessage = "Enrollment accepted. This machine has no systemd, so Paperboat runs as this user's own background service.\n" +
+	"In a container, keep it running across restarts by making `pb daemon --foreground` the container's main command."
