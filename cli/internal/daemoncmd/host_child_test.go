@@ -1,6 +1,7 @@
 package daemoncmd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -9,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
 // Every part of the host child starts, and a stop signal (ctx) stops them all cleanly with no error.
@@ -246,5 +249,23 @@ func TestEnrollmentOfferEnrollsOnceAndRefusesAnotherMachinesState(t *testing.T) 
 	}
 	if err := enrollWithOffer(t.Context(), hostEnrollment{}, none, enroll); err != nil || enrolls != 1 {
 		t.Fatalf("no offer: %v, %d enrolls", err, enrolls)
+	}
+}
+
+// A host child that fails says why in its own log: on Windows 2026-12-14 host.log held only the public message
+// "hostd initialization failed", and the cause was nowhere.
+func TestHostChildFailureLogsItsCause(t *testing.T) {
+	var log bytes.Buffer
+	cause := errors.New("open C:\\ProgramData\\Paperboat\\user\\runtime\\agent\\token: Access is denied.")
+	failure := &hostComponentError{name: "hostd", err: hostruntimecmd.StillFinishingFailure("hostd initialization failed", cause)}
+	if err := reportHostChildFailure(&log, failure); err != failure {
+		t.Fatalf("err = %v, want the failure itself", err)
+	}
+	if text := log.String(); !strings.Contains(text, "hostd") || !strings.Contains(text, "agent\\token: Access is denied.") {
+		t.Fatalf("host log %q does not name the part and its cause", text)
+	}
+	log.Reset()
+	if err := reportHostChildFailure(&log, nil); err != nil || log.Len() != 0 {
+		t.Fatalf("a clean stop logged %q (err %v)", log.String(), err)
 	}
 }
