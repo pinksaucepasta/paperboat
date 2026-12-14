@@ -125,8 +125,19 @@ func purgeIncompleteDetail(err error) string {
 		detail += " " + sudoNeeded.Error() + "."
 	}
 	var pathErr *fs.PathError
-	if errors.As(err, &pathErr) && pathErr.Path != "" {
-		detail += " Could not remove " + pathErr.Path + ": " + pathErr.Err.Error() + "."
+	var helperCopy uninstallHelperCopyFailure
+	if errors.As(err, &helperCopy) {
+		detail += " " + helperCopy.Error()
+		if errors.As(helperCopy.err, &pathErr) {
+			detail += " (" + pathErr.Op + " " + pathErr.Path + ": " + pathErr.Err.Error() + ")"
+		}
+		detail += "."
+	} else if errors.As(err, &pathErr) && pathErr.Path != "" {
+		if pathErr.Op == "remove" || pathErr.Op == "unlinkat" {
+			detail += " Could not remove " + pathErr.Path + ": " + pathErr.Err.Error() + "."
+		} else { // a read or an open: nothing was being removed there
+			detail += " Could not " + pathErr.Op + " " + pathErr.Path + ": " + pathErr.Err.Error() + "."
+		}
 	}
 	var guard guardPurgeFailure
 	if errors.As(err, &guard) {
@@ -136,6 +147,16 @@ func purgeIncompleteDetail(err error) string {
 }
 
 func (e uninstallCleanupError) Unwrap() error { return e.err }
+
+// uninstallHelperCopyFailure is the Windows cleanup helper's copy of pb.exe that could not be made (a read, not a
+// removal): its own words, never "Could not remove".
+type uninstallHelperCopyFailure struct{ err error }
+
+func (uninstallHelperCopyFailure) Error() string {
+	return "Could not copy pb.exe for the cleanup helper"
+}
+
+func (e uninstallHelperCopyFailure) Unwrap() error { return e.err }
 
 type uninstallStepFailure struct {
 	name string
