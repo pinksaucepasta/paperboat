@@ -156,7 +156,7 @@ func TestGlobalEdgeClaimNeedsRouteDomainsAndCustomerEdgeDoesNot(t *testing.T) {
 		scope                    string
 		preview, tunnel, runtime string
 		want                     int
-	}{{"global", "", d, d, 400}, {"global", d, "", d, 400}, {"global", d, d, "", 400}, {"global", d, d, d, 200}, {"account", "", "", "", 200}} {
+	}{{"global", "", d, d, 400}, {"global", d, "", d, 400}, {"global", d, d, "", 400}, {"global", d, d, d, 400}, {"global", d, d, "runtime.d.example.test", 400}, {"global", d, d, "r.example.test", 200}, {"account", "", "", "", 200}} {
 		dir, secret, client, server := testInstallation(t, true)
 		setDomains(t, dir, tc.preview, tc.tunnel, tc.runtime)
 		claim := testClaim(true)

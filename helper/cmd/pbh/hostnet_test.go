@@ -21,6 +21,7 @@ type fakeHost struct {
 	calls     []string
 	sysctlOff bool              // a sysctl that does not change the range (something overrides it)
 	udp       map[string]string // net.core.rmem_max / wmem_max as the kernel holds them
+	udpError  string            // sysctl -n of the buffer limits fails with this output ("absent": the file does not exist)
 }
 
 func newFakeHost(t *testing.T, outgoing string) *fakeHost {
@@ -36,6 +37,9 @@ func newFakeHost(t *testing.T, outgoing string) *fakeHost {
 func (f *fakeHost) run(_ context.Context, name string, args ...string) (string, error) {
 	line := strings.Join(append([]string{name}, args...), " ")
 	f.calls = append(f.calls, line)
+	if name == "sysctl" && args[0] == "-n" && f.udpError != "" {
+		return f.udpError, errors.New("exit status 255")
+	}
 	if name == "sysctl" && args[0] == "-n" {
 		return f.udp[args[1]] + "\n", nil
 	}
@@ -925,5 +929,25 @@ func TestReinstallOpensOnlyWhatFiltersNowAndKeepsTheOldKind(t *testing.T) {
 	record, _ := readHostnetRecord(f.paths.record)
 	if strings.Join(record.Firewalls, "+") != "ufw+iptables" || f.called("ufw allow") != 0 || f.called("iptables -I INPUT 1") != 2 {
 		t.Fatalf("record %+v calls %v", record, f.calls)
+	}
+}
+
+func TestSetupWithoutUDPBufferSysctlsPrintsANoticeAndKeepsEveryOtherFailureFatal(t *testing.T) {
+	f := newFakeHost(t, "60000 65535")
+	f.udpError = "sysctl: cannot stat /proc/sys/net/core/rmem_max: No such file or directory\n"
+	var out strings.Builder
+	if err := setupHostNetwork(t.Context(), f.run, f.paths, &out, testConfig); err != nil {
+		t.Fatalf("a host without the sysctl failed the install: %v", err)
+	}
+	if !strings.Contains(out.String(), "UDP buffer tuning is unavailable") {
+		t.Errorf("no notice: %q", out.String())
+	}
+	if _, err := os.Stat(f.paths.udp); err == nil {
+		t.Error("a udp sysctl file was written for a limit that does not exist")
+	}
+	g := newFakeHost(t, "60000 65535")
+	g.udpError = "sysctl: permission denied on key net.core.rmem_max\n"
+	if err := setupHostNetwork(t.Context(), g.run, g.paths, &strings.Builder{}, testConfig); err == nil {
+		t.Fatal("a permission error was swallowed")
 	}
 }

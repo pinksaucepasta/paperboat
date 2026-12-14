@@ -252,6 +252,12 @@ func setUDPBuffers(ctx context.Context, run commander, paths hostPaths, record *
 	var file string
 	for _, key := range udpBufferKeys {
 		raw, err := run(ctx, "sysctl", "-n", key)
+		if err != nil && strings.Contains(raw, "No such file or directory") {
+			// A container's network namespace has no such file: nothing to tune, and nothing depends on it (QUIC works
+			// with the kernel's default buffers, only slower on long paths). Every other failure stays fatal.
+			fmt.Fprintf(out, "UDP buffer tuning is unavailable: %s does not exist on this host; QUIC keeps the kernel's default socket buffers.\n", key)
+			continue
+		}
 		have, convErr := strconv.Atoi(strings.TrimSpace(raw))
 		if err != nil || convErr != nil {
 			return fmt.Errorf("%w: %w", commandError("could not read "+key+" with sysctl"), errors.Join(err, convErr))

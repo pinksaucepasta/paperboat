@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/strictjson"
 )
 
@@ -177,8 +178,8 @@ func (d Deployment) validate() error {
 			return errors.New("route base domain is invalid")
 		}
 	}
-	if d.PreviewBaseDomain != d.TunnelBaseDomain && overlappingDomains(d.PreviewBaseDomain, d.TunnelBaseDomain) || overlappingDomains(d.PreviewBaseDomain, d.RuntimeBaseDomain) || overlappingDomains(d.TunnelBaseDomain, d.RuntimeBaseDomain) {
-		return errors.New("route base domains must not overlap")
+	if err := edgeports.CheckRouteDomains(d.PreviewBaseDomain, d.TunnelBaseDomain, d.RuntimeBaseDomain); err != nil {
+		return err
 	}
 	for _, cidr := range d.TrustedProxyCIDRs {
 		if _, _, err := net.ParseCIDR(cidr); err != nil {
@@ -221,10 +222,6 @@ func (d Deployment) validate() error {
 		return errors.New("deployment bounds are invalid")
 	}
 	return nil
-}
-
-func overlappingDomains(first, second string) bool {
-	return first != "" && second != "" && (first == second || strings.HasSuffix(first, "."+second) || strings.HasSuffix(second, "."+first))
 }
 
 func overlapsManagedDomain(host string, domains []string) bool {

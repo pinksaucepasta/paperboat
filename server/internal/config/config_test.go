@@ -623,3 +623,19 @@ func TestProductionRequiresReleaseBaseURL(t *testing.T) {
 		t.Fatalf("production without a release URL: %v", err)
 	}
 }
+
+func TestProductionRefusesARuntimeDomainOverlappingThePreviewOrTunnelDomain(t *testing.T) {
+	for _, overlap := range []string{"preview.example.test", "runtime.preview.example.test", "example.test"} {
+		cfg := validProductionConfig()
+		cfg.RuntimeBaseDomain = overlap
+		err := cfg.Validate()
+		if err == nil || !strings.Contains(err.Error(), "PAPERBOAT_RUNTIME_BASE_DOMAIN") || !strings.Contains(err.Error(), "must not overlap") {
+			t.Errorf("runtime %q: validation error = %v", overlap, err)
+		}
+	}
+	cfg := validProductionConfig()
+	cfg.RuntimeBaseDomain = "runtime.other.test"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("a runtime domain outside the preview and tunnel domains: %v", err)
+	}
+}
