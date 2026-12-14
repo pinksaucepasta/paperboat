@@ -699,7 +699,11 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 		if stream != nil {
 			_ = stream.Close()
 		}
-		if !peerReconnectRequired(err) {
+		if normalPeerStreamTermination(err) {
+			// The peer ended the stream the ordinary way (it closed it, or has no stdin EOF): counted, not an exception.
+			// The caller below still answers as before (exec_start_uncertain stays what pb exec retries on).
+			errorreport.Current().ObserveFailure(request.Context(), "paperboatd", "peer_stream", "stream_open", "native_private_failed", err)
+		} else if !peerReconnectRequired(err) {
 			errorreport.Current().CaptureFailure(request.Context(), "paperboatd", "peer_stream", "stream_open", "native_private_failed", err)
 		}
 		s.recordCause(request.Context(), "peer_stream", err)
