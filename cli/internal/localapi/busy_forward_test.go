@@ -9,7 +9,7 @@ import (
 // win-diff-3 F1a (ports the deleted TestWindowsAutomaticUpdateStaysPendingWhileConnectionsAreOpen): an open access
 // forward keeps paperboatd's automatic update waiting, as an SSH stream does; the restart would cut it.
 func TestBusyWaitsForAnOpenForward(t *testing.T) {
-	if open := liveconnections.Current(); open.Total() != 0 {
+	if open := liveconnections.Current(); open.SSH+open.Forwards != 0 {
 		t.Skip("another test left a tracked connection open")
 	}
 	server := &Server{}

@@ -85,13 +85,13 @@ type productionNativePeerGeneration struct {
 	// run, serve and region start the machine's primary listener (listenPrimary).
 	run    context.Context
 	serve  func(context.Context, *native.Session) error
-	region *tailcfg.DERPRegion
+	region *tailnet.RelayRegion
 	// stopListen and listening end and await only the primary accept loop (restartListener). listenAuthority and
 	// listenOwner are the listener calls listenPrimary makes; nil uses the real authority and owner.
 	stopListen      context.CancelFunc
 	listening       chan struct{}
-	listenAuthority func(*tailcfg.DERPRegion) error
-	listenOwner     func(context.Context, *tailcfg.DERPRegion, func(context.Context, *native.Session) error) error
+	listenAuthority func(*tailnet.RelayRegion) error
+	listenOwner     func(context.Context, *tailnet.RelayRegion, func(context.Context, *native.Session) error) error
 	done            sync.WaitGroup
 	once            sync.Once
 }
@@ -397,7 +397,7 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 func (g *productionNativePeerGeneration) listenPrimary() error {
 	listenAuthority := g.listenAuthority
 	if listenAuthority == nil {
-		listenAuthority = func(region *tailcfg.DERPRegion) error {
+		listenAuthority = func(region *tailnet.RelayRegion) error {
 			_, err := g.authority.Listen(region)
 			return err
 		}
