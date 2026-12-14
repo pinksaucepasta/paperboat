@@ -137,9 +137,9 @@ def automatic_deferred_when_service_not_automatic(t, peer, device, name, version
     steps after it restart the service through SCM recovery."""
     if not device.is_windows:
         return
-    settings = update_status(t, device).get('settings') or {}
-    original_time = settings.get('local_time') or '04:00'
-    original_auto = settings.get('enabled', True)
+    schedule = update_status(t, device).get('settings') or {}
+    original_time = schedule.get('local_time') or '04:00'
+    original_auto = schedule.get('enabled', True)
     shown = device.sh("Get-Date -Format 'HH:mm'", timeout=60).ok().stdout
     match = re.search(r'(\d{2}:\d{2})', shown)
     t.check(match is not None, f'the device did not report its local time: {shown[-200:]!r}')
