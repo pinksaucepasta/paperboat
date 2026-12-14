@@ -169,10 +169,47 @@ jobs:
         shell: pwsh
         run: ./tools/windows-s4u-qualification.ps1 -Cleanup
 
-  # The one check for a commit: both jobs above and every CircleCI job. A narrowed dispatch is not a commit's verdict, so only pushes wait.
+  # The cli tests that skip unless they run as root, under sudo on macOS (Linux runs them in cli_extras). Its own job, parallel to the
+  # platform jobs: the sharded macOS runs hand each shard a package list, so the root run belongs to none of them.
+  macos-root:
+    name: cli root on macOS
+    needs: changes
+    # A package shard (shared=false) tests cli packages only: it would repeat this job once per shard.
+    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && (github.event_name != 'workflow_dispatch' || inputs.shared) }}
+    runs-on: blacksmith-6vcpu-macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: true
+          cache-dependency-path: |
+            cli/go.sum
+            shared/go.sum
+            go.work.sum
+      - name: tools/ci-job.sh macos-root
+        env:
+          RUN: ${{ inputs.run }}
+        run: tools/ci-job.sh macos-root
+      - name: Test events
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: platform-events-cli-macos-root
+          path: ${{ runner.temp }}/gotest-events
+      - name: Flaky tests
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: flaky-cli-macos-root
+          path: ${{ runner.temp }}/flaky
+          if-no-files-found: ignore
+
+  # The one check for a commit: the jobs above and every CircleCI job. A narrowed dispatch is not a commit's verdict, so only pushes wait.
   ci:
     name: CI
-    needs: [changes, platform, s4u]
+    needs: [changes, platform, s4u, macos-root]
     if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -189,6 +226,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PLATFORM: ${{ needs.platform.result }}
           S4U: ${{ needs.s4u.result }}
+          MACOS_ROOT: ${{ needs.macos-root.result }}
           SHA: ${{ github.sha }}
           SKIP: ${{ needs.changes.outputs.skip }}
           ANCHOR: ${{ needs.changes.outputs.anchor }}
@@ -200,6 +238,7 @@ jobs:
           else
             [ "$PLATFORM" = success ] || { echo "macOS or Windows: $PLATFORM" >&2; exit 1; }
             [ "$S4U" = success ] || { echo "Windows logged-out S4U: $S4U" >&2; exit 1; }
+            [ "$MACOS_ROOT" = success ] || { echo "cli root on macOS: $MACOS_ROOT" >&2; exit 1; }
           fi
           # CircleCI jobs can sit queued 30+ min before the first status appears, so wait up to an hour for the pipeline to start
           python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --timeout 8400 --start-wait 3600 "${inherit[@]}"
@@ -223,6 +262,7 @@ jobs:
     needs:
       - platform
       - s4u
+      - macos-root
       - ci
     runs-on: ubuntu-24.04
     timeout-minutes: 5

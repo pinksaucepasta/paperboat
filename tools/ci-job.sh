@@ -18,6 +18,7 @@
 #   skip-audit                            tools/skip-audit.py over the events of every Go job (gotest-events/<job>/*.jsonl)
 #   platform                              macOS or Windows: MODULE=shared|cli; SHARED_STEPS=false skips go build and go vet;
 #                                         PACKAGES, RACE, NATIVE as in .github/workflows/test.yml
+#   macos-root                            macOS: the cli tests that need root, under sudo (tools/cli-root-tests.sh); RUN narrows it
 # Shard jobs of .circleci/config.yml set SHARD/SHARDS (1-based shard and shard count): cli and server shards test
 # their packages, e2e shards run their update-matrix cells. The same split tools/ci-shard-circle.py dispatches by
 # hand, so the config and the dispatcher never drift apart.
@@ -338,11 +339,12 @@ platform_job() { # macOS and Windows: build, vet and test shared or cli; Go is .
   fi
   # shellcheck disable=SC2086 # RACE and the package list are word lists
   check python3 "$wrapper" --save "$RUNNER_TEMP/gotest-events/${RUNNER_OS:-local}.jsonl" go test ${RACE:-} -timeout 15m -count "$COUNT" ${RUN:+-v -run "$RUN"} $packages
-  # The root-only cli tests skip in the run above; macOS runs them under sudo like Linux (cli_extras). Whole-module runs only.
-  if [ "${RUNNER_OS:-}" = macOS ] && [ "$module" = cli ] && [ "$packages" = "./..." ]; then
-    step "cli tests that need root (under sudo)"
-    PB_TESTWRAPPER_SAVE="$RUNNER_TEMP/gotest-events/macOS-root.jsonl" check "$root/tools/cli-root-tests.sh" ${RUN:+-v -run "$RUN"}
-  fi
+}
+
+macos_root_job() { # the cli tests that skip unless root, under sudo on macOS (Linux runs them in cli_extras); its own job, so shards never repeat it
+  mkdir -p "$RUNNER_TEMP/gotest-events"
+  step "cli tests that need root (under sudo)"
+  PB_TESTWRAPPER_SAVE="$RUNNER_TEMP/gotest-events/macOS-root.jsonl" check tools/cli-root-tests.sh ${RUN:+-v -run "$RUN"}
 }
 
 # junit_results: one JUnit XML per saved events file, for CircleCI's store_test_results. A report that cannot be written only warns.
@@ -365,6 +367,7 @@ case $job in
   e2e | e2e-multi) e2e_job ;;
   skip-audit) skip_audit ;;
   platform) platform_job ;;
+  macos-root) macos_root_job ;;
   skew) skew_job ;; # the previous release against this commit; only when named
   release) check tools/release-rehearsal.sh ;; # the whole release deploy, three runs (deploy/README.md "Release deploy"); only when named
   *) echo "ci-job: unknown job '$job'" >&2; exit 2 ;;
