@@ -24,6 +24,9 @@ func suppliedInstallTimeout(platform string) time.Duration {
 func platformInstallCommand() *cobra.Command {
 	command := &cobra.Command{Use: "install", Short: "Install this executable and its local service", Args: commandArgs(cobra.NoArgs), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(c *cobra.Command, _ []string) error {
+			if err := refuseOldWindows(); err != nil {
+				return err
+			}
 			if err := refuseRecipeInstallWithoutRoot(c); err != nil {
 				return err
 			}
@@ -110,6 +113,23 @@ func refuseInvalidGivenServer(command *cobra.Command) error {
 // pairs, so a recipe install (PB_RECIPE) without root or passwordless sudo got sudo's password errors here and never
 // reached pair's clear refusal (L30). Under --json the refusal is also printed in full on stderr, which the
 // installer shows: the JSON message is cut at 240 characters.
+// minimumWindowsBuild is Windows Server 2022, the oldest supported Windows: it admits Windows 11 (22000 and newer)
+// and Server 2025 and refuses Windows 10 (last build 19045) and Server 2019. It covers ConPTY (17763) and the
+// install lock's \\.\pipe\ProtectedPrefix\ namespace (16299).
+const minimumWindowsBuild = 20348
+
+// refuseWindowsBuild refuses pb install on a Windows build older than minimumWindowsBuild, before anything changes.
+func refuseWindowsBuild(build uint32) error {
+	if build >= minimumWindowsBuild {
+		return nil
+	}
+	return usageError{
+		err:           fmt.Errorf("windows build %d is older than %d", build, minimumWindowsBuild),
+		publicMessage: fmt.Sprintf("Paperboat needs Windows 11, or Windows Server 2022 or newer. This computer runs build %d.", build),
+		refusal:       true,
+	}
+}
+
 func refuseRecipeInstallWithoutRoot(c *cobra.Command) error {
 	// Without systemd (a container) pb install only places the binary and pb pair skips the preflight.
 	if os.Getenv("PB_RECIPE") == "" || hostruntimecmd.NoSystemd() {
