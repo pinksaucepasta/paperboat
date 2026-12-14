@@ -34,9 +34,8 @@ const (
 	serverHTTPSTimeout    = 5 * time.Minute
 	serverPullTimeout     = 5 * time.Minute // per image
 	serverRollbackTimeout = 3 * time.Minute
-	// installReleaseTimeout bounds the `pbh install` an update runs: both image pulls, the ready and HTTPS waits, a
-	// rollback and the systemd commands. Exceeding it killed a slow but healthy install mid-wait.
-	installReleaseTimeout = 2*serverPullTimeout + serverInstallTimeout + serverHTTPSTimeout + serverRollbackTimeout + serviceCommandTimeout
+	// installReleaseTimeout bounds the `pbh install` an update runs; it covers the step timeouts above, which add up to 28.5 min.
+	installReleaseTimeout = 30 * time.Minute
 )
 
 // setupJournal is replaced by tests (it writes host journald settings).

@@ -198,7 +198,7 @@ func TestInstallationFeedFollowsTheInstallationKind(t *testing.T) {
 }
 
 func TestInstallReleaseBudgetCoversTheStepsItBounds(t *testing.T) {
-	if min := 2*serverPullTimeout + serverInstallTimeout + serverHTTPSTimeout; installReleaseTimeout <= min {
+	if min := 2*serverPullTimeout + serverInstallTimeout + serverHTTPSTimeout + serverRollbackTimeout + serviceCommandTimeout; installReleaseTimeout < min {
 		t.Fatalf("budget %v does not cover the steps (%v)", installReleaseTimeout, min)
 	}
 }
