@@ -270,7 +270,7 @@ func transientBootstrapError(err error) bool {
 				return false
 			}
 		}
-		if value.Type().Comparable() {
+		if value.Comparable() {
 			if _, duplicate := seen[current]; duplicate {
 				return false
 			}
@@ -635,7 +635,7 @@ func bootstrapAllLeavesMatch(err error, matches func(error) bool) bool {
 				return false
 			}
 		}
-		if value.Type().Comparable() {
+		if value.Comparable() {
 			if _, duplicate := seen[current]; duplicate {
 				return false
 			}
@@ -687,7 +687,7 @@ func bootstrapOnlyOutcome(err, expected error) bool {
 				return false
 			}
 		}
-		if value.Type().Comparable() {
+		if value.Comparable() {
 			if _, duplicate := seen[current]; duplicate {
 				return false
 			}

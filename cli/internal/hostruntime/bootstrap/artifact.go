@@ -394,7 +394,7 @@ func transientArtifactTransportError(ctx context.Context, err error) bool {
 				return false
 			}
 		}
-		if value.Type().Comparable() {
+		if value.Comparable() {
 			if _, duplicate := seen[current]; duplicate {
 				return false
 			}

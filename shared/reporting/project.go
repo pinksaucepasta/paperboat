@@ -246,7 +246,7 @@ func rejectionOnly(err error) bool {
 		if value.Kind() == reflect.Pointer && value.IsNil() {
 			return false
 		}
-		if value.Type().Comparable() && current.err == context.Canceled {
+		if value.Comparable() && current.err == context.Canceled {
 			continue
 		}
 		rejected := current.rejected
@@ -306,7 +306,7 @@ func cancellationOnly(err error) bool {
 		if value.Kind() == reflect.Pointer && value.IsNil() {
 			return false
 		}
-		if value.Type().Comparable() && current == context.Canceled {
+		if value.Comparable() && current == context.Canceled {
 			continue
 		}
 		switch wrapped := current.(type) {
@@ -342,7 +342,7 @@ func peerResetOnly(err error) bool {
 		if value.Kind() == reflect.Pointer && value.IsNil() {
 			return false
 		}
-		if value.Type().Comparable() && (current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed) {
+		if value.Comparable() && (current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed) {
 			continue
 		}
 		if hidden, ok := current.(HiddenCauser); ok && hidden.DiagnosticHiddenCause() != nil {

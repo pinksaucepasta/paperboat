@@ -34,7 +34,7 @@ func normalLocalPeerTermination(err error) bool {
 		if value.Kind() == reflect.Pointer && value.IsNil() {
 			return false
 		}
-		if value.Type().Comparable() && (current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed ||
+		if value.Comparable() && (current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed ||
 			// The exec/terminal event stream ended without a final event (host lost, daemon restarted or updated, client
 			// detached): pb exec retries on this sentinel by contract, so it is not a bridge fault (GlitchTip GO-6K).
 			current == tunnel.ErrTransportLost) {

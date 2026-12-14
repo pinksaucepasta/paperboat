@@ -729,7 +729,7 @@ func errorCode(err error) string {
 		if value.Kind() == reflect.Pointer && value.IsNil() {
 			return "storage_unavailable"
 		}
-		if value.Type().Comparable() {
+		if value.Comparable() {
 			if _, ok := seen[current]; ok {
 				return "storage_unavailable"
 			}

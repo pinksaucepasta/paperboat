@@ -83,7 +83,7 @@ func sqliteFailureCode(err error) (int, bool) {
 		if value.Kind() == reflect.Pointer && value.IsNil() {
 			return 0, false
 		}
-		if value.Type().Comparable() {
+		if value.Comparable() {
 			if active[err] {
 				return 0, false
 			}

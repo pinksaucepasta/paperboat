@@ -34,7 +34,7 @@ func inventoryAuthenticationRequired(err error) bool {
 				return false
 			}
 		}
-		if value.Type().Comparable() {
+		if value.Comparable() {
 			if _, exists := seen[err]; exists {
 				return false
 			}

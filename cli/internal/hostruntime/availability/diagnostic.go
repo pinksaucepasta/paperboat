@@ -59,8 +59,7 @@ func diagnosticStatus(err error) (status int) {
 		if current == nil {
 			continue
 		}
-		t := reflect.TypeOf(current)
-		if t.Comparable() {
+		if reflect.ValueOf(current).Comparable() {
 			if _, ok := seen[current]; ok {
 				continue
 			}

@@ -39,7 +39,7 @@ func nativeProbeAuthorityDenied(err error) bool {
 				return false
 			}
 		}
-		if value.Type().Comparable() {
+		if value.Comparable() {
 			if current == tailnet.ErrAdmission || current == tailnet.ErrAuthority {
 				denied = true
 				continue

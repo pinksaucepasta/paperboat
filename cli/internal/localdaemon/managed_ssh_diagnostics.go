@@ -94,7 +94,7 @@ func managedSSHAuthenticationRejection(err error) bool {
 				return false
 			}
 		}
-		if typeOf.Comparable() {
+		if reflect.ValueOf(current).Comparable() {
 			if _, exists := seen[current]; exists {
 				return false
 			}

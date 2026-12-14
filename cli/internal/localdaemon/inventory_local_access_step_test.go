@@ -150,3 +150,21 @@ func TestLocalAccessCauseNamesStepAndClassWithoutText(t *testing.T) {
 		})
 	}
 }
+
+// unhashableCauses holds a slice, so a comparable wrapper around it cannot be a map key.
+type unhashableCauses struct{ causes []error }
+
+func (e unhashableCauses) Error() string   { return "left out" }
+func (e unhashableCauses) Unwrap() []error { return e.causes }
+
+// The inventory reads the coordinator's step error, which can wrap a joined failure: walking it must not panic
+// ("hash of unhashable type" crash-looped a fresh Mac's host child).
+func TestInventoryReadsAStepErrorWrappingAnUnhashableFailure(t *testing.T) {
+	err := stepCause{step: "machine_snapshot", cause: unhashableCauses{causes: []error{errors.New("outside")}}}
+	if inventoryAuthenticationRequired(err) {
+		t.Fatal("a local failure read as signed out")
+	}
+	if got := LocalAccessCause(err); !strings.HasPrefix(got, "the machine snapshot step failed (") {
+		t.Fatalf("cause = %q", got)
+	}
+}

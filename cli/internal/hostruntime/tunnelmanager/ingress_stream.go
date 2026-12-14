@@ -137,7 +137,7 @@ func ingressExpectedOnly(err error, lifecycle bool) bool {
 		if v.Kind() == reflect.Pointer && v.IsNil() {
 			return false
 		}
-		if v.Type().Comparable() {
+		if v.Comparable() {
 			if active[err] {
 				return false
 			}

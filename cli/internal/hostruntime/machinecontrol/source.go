@@ -79,7 +79,7 @@ func expectedInvalidMachineControl(err error) bool {
 				return false
 			}
 		}
-		if value.Type().Comparable() {
+		if value.Comparable() {
 			if _, exists := seen[current]; exists {
 				return false
 			}
