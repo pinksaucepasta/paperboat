@@ -16,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
@@ -396,6 +397,7 @@ func TestCovLocalDmnACurrentUserDaemonStates(t *testing.T) {
 // A root daemon resolves its socket through statedir.UserOverride, which ignores PAPERBOAT_RUNTIME_STATE_ROOT; the
 // probe applied the unit's value and dialed <root>/run/pb.sock, which no daemon serves (container pair, 2026-12-14).
 func TestCovLocalDmnAProbeRootIgnoresDeclaredRoot(t *testing.T) {
+	t.Setenv(localtestroot.EnvName, "") // a shipped pb: the test root would keep the override honored
 	f := covLocalDmnANewFixture(t)
 	f.euid = 0
 	f.controller.status = service.NativeControllerStatus{Enabled: true, Running: true}
