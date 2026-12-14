@@ -36,6 +36,29 @@ def flows(t, account, machine):
     return 'listed'
 
 
+def check_console_pages(t, pages):
+    """Judge console_pages.mjs's per-page observations: every top-level nav page opened without the error boundary
+    ("Something went wrong"), without a redirect to sign-in and without a 5xx navigation, and showing its page
+    header or an empty state. A page that crashed on load fails here, named by its href."""
+    problems = []
+    for page in pages or []:
+        href, path = page.get('href', '?'), page.get('path')
+        if page.get('error_boundary'):
+            problems.append(f'{href} shows the error boundary ("Something went wrong") at {path}')
+        elif page.get('signed_out') or path in ('/login', '/auth/sign-in') or str(path).startswith('/login/'):
+            problems.append(f'{href} redirected to sign-in ({path}) instead of opening')
+        elif isinstance(page.get('status'), int) and page['status'] >= 500:
+            problems.append(f'{href} answered HTTP {page["status"]} at {path}')
+        elif page.get('error'):
+            problems.append(f'{href}: {page["error"]}')
+        elif not (page.get('header') or page.get('empty')):
+            problems.append(f'{href} shows neither its page header nor an empty state at {path} (HTTP {page.get("status")})')
+    if not pages:
+        problems.append('the console checked no pages at all')
+    t.check(not problems, 'every console page loads: ' + '; '.join(problems))
+    return len(pages or [])
+
+
 @golden('G-30', title='New account /logs: first state, then sign-in and machine add in order; no per-row polling',
         platforms=(P.WEB,),
         asserts=["/activity redirects to /logs; a new account's Activity view shows the empty state or only its own sign-in",
@@ -43,8 +66,10 @@ def flows(t, account, machine):
                  'each event has an area and the answer has retention_days (the page shows it); an unknown area is refused with 400',
                  'the network flow log answers as the plan says: 409 plan_required on Free; with flow logs, an exec to the machine '
                  'is listed as an allowed flow within 5 minutes',
-                 'an idle page fetches the list at most twice in 65 s and nothing per row', 'no 5xx'],
-        timeout=900, needs=['account', 'devices:1', 'browser'],
+                 'an idle page fetches the list at most twice in 65 s and nothing per row', 'no 5xx',
+                 'every top-level console page in the nav opens for the signed-in account without the error '
+                 'boundary and shows its header or an empty state'],
+        timeout=1200, needs=['account', 'devices:1', 'browser'],
         breaks={'machine-not-added': 'no machine is added to the account'})
 def run(t):
     account = t.account()
@@ -60,3 +85,6 @@ def run(t):
     if machine:
         with t.step('network flows follow the plan'):
             t.note('flows', flows(t, account, machine))
+    with t.step('every console page loads'):
+        checked = session.run('console_pages', timeout=600)
+        t.note('console_pages_checked', check_console_pages(t, checked.get('pages')))
