@@ -12,9 +12,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// paperboatd gives the host child a synchronous named-pipe handle (service.newSupervisorPipe). Stopping the child
-// must end the part's pending read; Go's Close cancels pipe I/O with CancelIoEx (internal/poll FD.Close).
-func TestHostChildSupervisorPipeStopsOnASynchronousPipe(t *testing.T) {
+// paperboatd gives the host child an overlapped named-pipe handle (service.newSupervisorPipe). Stopping the child
+// must end the part's pending read.
+func TestHostChildSupervisorPipeStopsOnAnOverlappedPipe(t *testing.T) {
 	random := make([]byte, 16)
 	if _, err := rand.Read(random); err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func TestHostChildSupervisorPipeStopsOnASynchronousPipe(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = windows.CloseHandle(server) })
-	child, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, 0, 0)
+	child, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
