@@ -42,4 +42,29 @@ PAPERBOAT_ENV_FILE=$EXAMPLE_ENV_FILE \
       and ($mismatched | length) == 0
   ' >/dev/null
 
-printf '%s\n' 'certificate deployment test: source and Compose checks passed'
+# Derived mode (pbh install --server): zone id, token file and state directory, no certificate references.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+derived=$tmp/derived.env
+cat >"$derived" <<'ENV'
+PAPERBOAT_DATABASE_DSN=postgres://paperboat@db.example.test/paperboat
+PAPERBOAT_DOMAIN=apps.example.test
+PAPERBOAT_STATE_DIRECTORY=/var/lib/paperboat
+PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=0123456789abcdef
+PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=/run/secrets/cloudflare_dns_token
+ENV
+"$SCRIPT_DIR/certificate-preflight.sh" --env-file "$derived" --settings-only >/dev/null
+refused() {
+  grep -v "^$1=" "$derived" >"$tmp/case.env"
+  [ -z "${2:-}" ] || printf '%s\n' "$2" >>"$tmp/case.env"
+  if "$SCRIPT_DIR/certificate-preflight.sh" --env-file "$tmp/case.env" --settings-only >/dev/null 2>&1; then
+    printf 'certificate deployment test: accepted %s\n' "$3" >&2
+    exit 1
+  fi
+}
+refused PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE '' 'derived mode without a DNS token file'
+refused PAPERBOAT_STATE_DIRECTORY '' 'derived mode without a state directory'
+refused PAPERBOAT_CERTIFICATES_ENABLED PAPERBOAT_CERTIFICATES_ENABLED=false 'certificates disabled'
+refused PAPERBOAT_CERTIFICATES_OWNER_ID PAPERBOAT_CERTIFICATES_ACCOUNT_KEY_REFERENCE=secret://acme/account 'one reference without the rest'
+
+printf '%s\n' 'certificate deployment test: source, Compose and derived-mode checks passed'

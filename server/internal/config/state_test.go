@@ -18,6 +18,16 @@ func loadState(t *testing.T, env map[string]string) (Config, error) {
 	})
 }
 
+// stateDir is an empty state directory the server accepts: t.TempDir() may be created 0755 under the umask.
+func stateDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestStateDirectoryGeneratesKeysOnceAndReusesThem(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	env := map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "example.test", "PAPERBOAT_STATE_DIRECTORY": dir}
@@ -55,7 +65,7 @@ func TestStateDirectoryGeneratesKeysOnceAndReusesThem(t *testing.T) {
 }
 
 func TestStateDirectoryKeepsGivenKeysAndRefusesLooseFiles(t *testing.T) {
-	dir := t.TempDir()
+	dir := stateDir(t)
 	given, err := loadState(t, map[string]string{"PAPERBOAT_STATE_DIRECTORY": dir, "PAPERBOAT_SESSION_KEYS": "given-session-key"})
 	if err != nil || len(given.Secrets.SessionKeys) != 1 || given.Secrets.SessionKeys[0] != "given-session-key" {
 		t.Fatalf("given key replaced: %v %v", err, given.Secrets.SessionKeys)
@@ -78,7 +88,7 @@ func TestStateDirectoryKeepsGivenKeysAndRefusesLooseFiles(t *testing.T) {
 }
 
 func TestStateDirectoryConcurrentStartsAgree(t *testing.T) {
-	dir := t.TempDir()
+	dir := stateDir(t)
 	var wg sync.WaitGroup
 	keys := make([]string, 8)
 	for i := range keys {
@@ -172,7 +182,7 @@ func TestStateDirectoryRefusesSymlinksAndOpenDirectories(t *testing.T) {
 }
 
 func TestStateDirectoryKeyRingsAndMintKeyID(t *testing.T) {
-	dir := t.TempDir()
+	dir := stateDir(t)
 	if err := os.WriteFile(filepath.Join(dir, "session_keys"), []byte("new-session-key-0123456789abcdef0123\nold-session-key-0123456789abcdef0123\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +190,7 @@ func TestStateDirectoryKeyRingsAndMintKeyID(t *testing.T) {
 	if err != nil || len(cfg.Secrets.SessionKeys) != 2 {
 		t.Fatalf("a two-line key ring must load as two keys: %v %d", err, len(cfg.Secrets.SessionKeys))
 	}
-	empty := t.TempDir()
+	empty := stateDir(t)
 	if _, err := loadState(t, map[string]string{"PAPERBOAT_STATE_DIRECTORY": empty, "PAPERBOAT_MINT_ACTIVE_KEY_ID": " "}); err == nil {
 		t.Fatal("an empty mint key id generated a key")
 	}

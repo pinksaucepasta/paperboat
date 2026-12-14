@@ -19,6 +19,7 @@ SERVER_SERVICE=server
 WAIT_SECONDS=300
 POLL_SECONDS=5
 SOURCE_ONLY=0
+SETTINGS_ONLY=0
 ENV_FILE_EXPLICIT=0
 
 CERTIFICATE_KEYS='PAPERBOAT_CERTIFICATES_ENABLED
@@ -58,6 +59,7 @@ Options:
   --wait-seconds N      maximum database wait (default: 300)
   --poll-seconds N      database polling interval (default: 5)
   --source-only         check source policy without Docker, a server, or a database
+  --settings-only       check only the env file's certificate settings (no Docker, server, or database)
   -h, --help            show this help
 EOF
 }
@@ -200,8 +202,23 @@ check_source_policy() {
   info "source policy and certificate references are valid"
 }
 
+# Derived mode (pbh install --server): no certificate references are set; the server generates the ACME account key,
+# master key and owner id in PAPERBOAT_STATE_DIRECTORY, uses the edge control credential for distribution, and reads
+# the Cloudflare token from PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE (server/internal/config/state.go).
+DERIVED_KEYS='PAPERBOAT_STATE_DIRECTORY
+PAPERBOAT_CERTIFICATES_DNS_ZONE_ID
+PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE'
+
+derived_mode() {
+  for key in $REFERENCE_KEYS; do
+    [ -z "$(read_env_value "$key" "$ENV_FILE")" ] || return 1
+  done
+}
+
 compose_env_keys_json() {
-  printf '%s\n' "$CERTIFICATE_KEYS" | jq -Rsc 'split("\n") | map(select(length > 0))'
+  keys=$CERTIFICATE_KEYS
+  derived_mode && keys=$DERIVED_KEYS
+  printf '%s\n' "$keys" | jq -Rsc 'split("\n") | map(select(length > 0))'
 }
 
 check_compose_projection() {
@@ -229,26 +246,32 @@ check_compose_projection() {
 
 check_runtime_settings() {
   enabled=$(read_env_value PAPERBOAT_CERTIFICATES_ENABLED "$ENV_FILE")
-  [ "$enabled" = true ] || fail "production requires PAPERBOAT_CERTIFICATES_ENABLED=true"
-
-	for key in \
-	    PAPERBOAT_DATABASE_DSN \
-	    PAPERBOAT_DOMAIN \
-    PAPERBOAT_CERTIFICATES_DIRECTORY_URL \
-    PAPERBOAT_CERTIFICATES_ACCOUNT_KEY_REFERENCE \
-    PAPERBOAT_CERTIFICATES_MASTER_KEY_REFERENCE \
-    PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE \
-    PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE \
-    PAPERBOAT_CERTIFICATES_DNS_ZONE_ID; do
+  if derived_mode; then
+    # The server turns certificates on in production unless told otherwise; false is still refused.
+    [ -z "$enabled" ] || [ "$enabled" = true ] || fail "production requires certificates: remove PAPERBOAT_CERTIFICATES_ENABLED or set it to true"
+    required="PAPERBOAT_DATABASE_DSN PAPERBOAT_DOMAIN $DERIVED_KEYS"
+  else
+    [ "$enabled" = true ] || fail "production requires PAPERBOAT_CERTIFICATES_ENABLED=true"
+    required="PAPERBOAT_DATABASE_DSN PAPERBOAT_DOMAIN PAPERBOAT_CERTIFICATES_DIRECTORY_URL $REFERENCE_KEYS PAPERBOAT_CERTIFICATES_DNS_ZONE_ID"
+  fi
+  for key in $required; do
     value=$(read_env_value "$key" "$ENV_FILE")
     [ -n "$value" ] || fail "required production value is missing: $key"
   done
 
+  # Empty in derived mode: the server defaults to Let's Encrypt production and Cloudflare.
   case "$(read_env_value PAPERBOAT_CERTIFICATES_DIRECTORY_URL "$ENV_FILE")" in
-    https://*) ;;
+    https://*|'') ;;
     *) fail "production ACME directory must use HTTPS" ;;
   esac
-  [ "$(read_env_value PAPERBOAT_CERTIFICATES_DNS_PROVIDER "$ENV_FILE")" = cloudflare ] || fail "production DNS provider must be cloudflare"
+  case "$(read_env_value PAPERBOAT_CERTIFICATES_DNS_PROVIDER "$ENV_FILE")" in
+    cloudflare|'') ;;
+    *) fail "production DNS provider must be cloudflare" ;;
+  esac
+  case "$(read_env_value PAPERBOAT_SERVER_INSTANCES "$ENV_FILE")" in
+    ''|1) ;;
+    *) derived_mode && fail "derived certificate keys need one server instance: set the certificate references for several" ;;
+  esac
   case "$(read_env_value PAPERBOAT_CERTIFICATES_DNS_ZONE_ID "$ENV_FILE")" in
     replace-with-*|example*|*example.*) fail "production DNS zone must be provisioned" ;;
   esac
@@ -258,7 +281,7 @@ check_runtime_settings() {
     *[!A-Za-z0-9.-]*) fail "preview/runtime base domains contain unsupported characters" ;;
   esac
 
-  for key in $REFERENCE_KEYS; do
+  derived_mode || for key in $REFERENCE_KEYS; do
     reference=$(read_env_value "$key" "$ENV_FILE")
     case "$reference" in
       secret://*) ;;
@@ -306,6 +329,18 @@ check_container_secret_env() {
     compose exec -T "$SERVER_SERVICE" sh -ceu "test -n \"\${${name}:-}\"" >/dev/null 2>&1 || fail "derived certificate secret is missing in the running server: $name"
   done
   info "four derived certificate references are populated in the running server"
+}
+
+check_container_derived_inputs() {
+  require_command docker
+  container_id=$(compose ps --status running -q "$SERVER_SERVICE" 2>/dev/null || true)
+  [ -n "$container_id" ] || fail "server service is not running: $SERVER_SERVICE"
+  # Only existence and permissions are checked; no value leaves the container.
+  compose exec -T "$SERVER_SERVICE" sh -ceu '
+    test -r "$PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE" -a -s "$PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE"
+    test -d "$PAPERBOAT_STATE_DIRECTORY" -a -w "$PAPERBOAT_STATE_DIRECTORY"
+  ' >/dev/null 2>&1 || fail "the running server cannot read PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE or write PAPERBOAT_STATE_DIRECTORY"
+  info "derived certificate inputs are present in the running server"
 }
 
 check_distribution_credential_equality() {
@@ -449,6 +484,10 @@ while [ "$#" -gt 0 ]; do
       SOURCE_ONLY=1
       shift
       ;;
+    --settings-only)
+      SETTINGS_ONLY=1
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -475,8 +514,16 @@ if [ "$SOURCE_ONLY" -eq 1 ]; then
 fi
 
 check_runtime_settings
+if [ "$SETTINGS_ONLY" -eq 1 ]; then
+  info "settings-only preflight passed"
+  exit 0
+fi
 check_compose_projection
-check_container_secret_env
-check_distribution_credential_equality
+if derived_mode; then
+  check_container_derived_inputs
+else
+  check_container_secret_env
+  check_distribution_credential_equality
+fi
 wait_for_certificate_state
 info "production certificate deployment preflight passed"
