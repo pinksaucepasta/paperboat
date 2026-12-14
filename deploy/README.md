@@ -101,11 +101,15 @@ and `get.<domain>` (signed release targets from `/opt/paperboat/releases/current
 rules of `deploy/Caddyfile`. The database is external; edges and relays stay on their own hosts (`pbh install
 --both`). `--tls internal` gives a private install its own CA instead of Let's Encrypt.
 
+Nodes enrolling with such a server need public IP addresses: a production server refuses to claim a node on a
+private address (container or LAN), including with `--tls internal`. The end-to-end claim test therefore runs the
+test server in development mode with `PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS`, labelled as that override.
+
 Moving production onto it replaces `rollout-server.py` for the server host and happens only on the owner's go:
 
 1. Put the WorkOS API key, the database URL and the S3 keys into files on the server host (owner-only).
 2. `pbh install --server` with the production domain, email, WorkOS client ID, `--database-url-file`, the
-   `--diagnostics-*` flags and, as today, the Stripe, Resend and DNS-01 files.
+   `--diagnostics-*` flags `--dns-zone-id`, `--dns-token-file` and, as today, the Stripe and Resend files.
 3. Stop the old compose stack only after the new service reports ready on a second port or host; point `api.` and
    `get.` at it; `pbh update` takes over later upgrades.
 

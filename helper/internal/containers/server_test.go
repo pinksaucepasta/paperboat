@@ -14,7 +14,7 @@ import (
 )
 
 func testServerConfig() ServerConfig {
-	return ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test", TLS: TLSACME, DNSProvider: "cloudflare", DNSZone: "zone123",
+	return ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test", TLS: TLSACME, DNSZoneID: "zone123",
 		Images: ServerImages{Server: "registry.example.test/server:1", Proxy: "caddy:2"}}
 }
 
@@ -35,9 +35,9 @@ func TestServerConfigValidateRefusesWhatReachesCommandLines(t *testing.T) {
 		"no endpoint":           func(c *ServerConfig) { c.DiagnosticsEndpoint = "" },
 		"unknown tls":           func(c *ServerConfig) { c.TLS = "selfsigned" },
 		"empty tls":             func(c *ServerConfig) { c.TLS = "" },
-		"zone without provider": func(c *ServerConfig) { c.DNSProvider = "" },
-		"zone with newline":     func(c *ServerConfig) { c.DNSZone = "zone\n" },
-		"other dns provider":    func(c *ServerConfig) { c.DNSProvider = "route53" },
+		"no zone":               func(c *ServerConfig) { c.DNSZoneID = "" },
+		"public zone newline":   func(c *ServerConfig) { c.PublicDNSZoneID = "pub\n" },
+		"zone with newline":     func(c *ServerConfig) { c.DNSZoneID = "zone\n" },
 		"mail sender with name": func(c *ServerConfig) { c.MailFrom = "Ops <ops@example.test>" },
 		"missing server image":  func(c *ServerConfig) { c.Images.Server = "" },
 		"image with space":      func(c *ServerConfig) { c.Images.Proxy = "caddy 2" },
@@ -50,9 +50,9 @@ func TestServerConfigValidateRefusesWhatReachesCommandLines(t *testing.T) {
 	}
 }
 
-func TestServerConfigTLSInternalNeedsNoDNSAndUsesItsOwnCA(t *testing.T) {
+func TestServerConfigTLSInternalUsesItsOwnCAAndTheServerGetsItsCertificateInputs(t *testing.T) {
 	c := testServerConfig()
-	c.TLS, c.DNSZone, c.DNSProvider = TLSInternal, "", ""
+	c.TLS = TLSInternal
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -65,9 +65,19 @@ func TestServerConfigTLSInternalNeedsNoDNSAndUsesItsOwnCA(t *testing.T) {
 	if strings.Contains(caddyfile(testServerConfig()), "local_certs") {
 		t.Error("an ACME install uses the internal CA")
 	}
-	env := strings.Join(serverEnvironment(t.TempDir(), c), " ")
-	if strings.Contains(env, "CERTIFICATES_DNS") {
-		t.Errorf("DNS-01 configured without a zone: %s", env)
+	dir := t.TempDir()
+	env := strings.Join(serverEnvironment(dir, c), " ")
+	for _, want := range []string{"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=zone123", "PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=" + serverSecretPath(dir, SecretDNSToken)} {
+		if !strings.Contains(env, want) {
+			t.Errorf("the server lacks %q: %s", want, env)
+		}
+	}
+	if strings.Contains(env, "PUBLIC_DNS_ZONE_ID") || strings.Contains(env, "CERTIFICATES_DNS_PROVIDER") {
+		t.Errorf("a defaulted setting is passed: %s", env)
+	}
+	c.PublicDNSZoneID = "zonepub"
+	if env := strings.Join(serverEnvironment(dir, c), " "); !strings.Contains(env, "PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID=zonepub") {
+		t.Errorf("the public zone is not passed: %s", env)
 	}
 }
 
