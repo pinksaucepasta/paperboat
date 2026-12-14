@@ -316,7 +316,7 @@ func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 		select {
 		case <-ctx.Done():
 			// The pending probe is named (old checkBootstrapWorkerReadyNamed) and tags the error report.
-			seen := readinessFailures(first, err, failed)
+			seen := readinessFailures(first, cmp.Or(err, first), failed) // a clean last poll keeps the first failure
 			if hostReady {
 				return &readinessProbeError{Probe: probeServerHeartbeat, Err: runtimeFailure("the Paperboat server has not seen this machine online after enrollment; check its network and run `pb doctor`", seen, ctx.Err())}
 			}
