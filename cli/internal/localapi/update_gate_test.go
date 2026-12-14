@@ -3,8 +3,10 @@ package localapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -47,6 +49,10 @@ func TestUpdateGateRouteIsTheServicesAndForwardsTheWorkersAnswer(t *testing.T) {
 	}
 	if len(forwarded) != forwardedBefore {
 		t.Fatalf("refused requests reached the worker: %q", forwarded[forwardedBefore:])
+	}
+	server.config.UpdateGate = func(context.Context, []byte) ([]byte, error) { return nil, fmt.Errorf("work: %w", os.ErrNotExist) }
+	if answer := call(service, http.MethodPost, `{}`); answer.Code != http.StatusServiceUnavailable {
+		t.Fatalf("no worker yet: %d, want 503 (nothing to drain), not a refusal", answer.Code)
 	}
 	server.config.UpdateGate = nil
 	if answer := call(service, http.MethodPost, `{}`); answer.Code != http.StatusServiceUnavailable {

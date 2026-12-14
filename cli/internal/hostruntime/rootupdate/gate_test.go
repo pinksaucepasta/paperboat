@@ -18,9 +18,12 @@ type fakeGate struct {
 	unreachable bool
 }
 
-func (g *fakeGate) call(_ context.Context, request hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error) {
+func (g *fakeGate) call(ctx context.Context, request hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error) {
 	if err := request.Validate(); err != nil {
 		return hostdproto.UpdateGateResponse{}, err
+	}
+	if ctx.Err() != nil {
+		return hostdproto.UpdateGateResponse{}, ctx.Err() // a request on an ended context never reaches the host
 	}
 	g.ops = append(g.ops, request.Operation)
 	if g.unreachable {
@@ -48,6 +51,10 @@ func TestDrainForSwapFencesTransfersBeforeTheSwap(t *testing.T) {
 	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest); !errors.Is(err, ErrGateRefused) || !strings.Contains(err.Error(), "health probe") {
 		t.Fatalf("a failed health probe: %v", err)
 	}
+	gate = &fakeGate{refuse: hostdproto.UpdateGateTarget}
+	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest); !errors.Is(err, ErrGateRefused) {
+		t.Fatalf("a refused target must stop the swap, not count as no host: %v", err)
+	}
 	gate = &fakeGate{unreachable: true}
 	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest); err != nil {
 		t.Fatalf("no host child: %v", err)
@@ -64,6 +71,18 @@ func TestDrainForSwapFencesTransfersBeforeTheSwap(t *testing.T) {
 	abort()
 	if strings.Join(gate.ops, ",") != "target,candidate,drain,rollback" {
 		t.Fatalf("abort did not reopen admission: %v", gate.ops)
+	}
+	// A cancelled update still reopens admission: abort's request does not inherit the ended context.
+	gate = &fakeGate{}
+	ctx, cancel := context.WithCancel(context.Background())
+	abort, err = DrainForSwap(ctx, gate.call, oldVersion, newVersion, testDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	abort()
+	if strings.Join(gate.ops, ",") != "target,candidate,drain,rollback" {
+		t.Fatalf("abort after cancellation: %v", gate.ops)
 	}
 }
 

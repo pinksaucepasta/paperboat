@@ -85,15 +85,21 @@ func DrainForSwap(ctx context.Context, gate GateFunc, from, to, digest string) (
 	if _, err := rand.Read(random); err != nil {
 		return abort, err
 	}
-	call := func(request hostdproto.UpdateGateRequest, limit time.Duration) (hostdproto.UpdateGateResponse, error) {
+	callFrom := func(base context.Context, request hostdproto.UpdateGateRequest, limit time.Duration) (hostdproto.UpdateGateResponse, error) {
 		request.TransactionID, request.Version, request.ManifestSHA256 = "update-"+hex.EncodeToString(random), to, digest
-		callCtx, cancel := context.WithTimeout(ctx, limit+5*time.Second)
+		callCtx, cancel := context.WithTimeout(base, limit+5*time.Second)
 		defer cancel()
 		return gate(callCtx, request)
 	}
+	call := func(request hostdproto.UpdateGateRequest, limit time.Duration) (hostdproto.UpdateGateResponse, error) {
+		return callFrom(ctx, request, limit)
+	}
 	target, err := call(hostdproto.UpdateGateRequest{Operation: hostdproto.UpdateGateTarget}, readyCallTimeout)
+	if errors.Is(err, ErrGateRefused) {
+		return abort, fmt.Errorf("the Paperboat host refused to start the update: %w", err)
+	}
 	if err != nil {
-		return abort, nil // no host child answers: nothing is admitted, nothing to drain
+		return abort, nil // no host child or worker answers: nothing is admitted, nothing to drain
 	}
 	binding := target.Target
 	probe := hostdproto.UpdateGateRequest{Path: "/healthz", ExpectedStatus: http.StatusOK, Samples: 3, TimeoutMillis: canaryLimit.Milliseconds(), ExpectedTarget: &binding}
@@ -105,7 +111,9 @@ func DrainForSwap(ctx context.Context, gate GateFunc, from, to, digest string) (
 	abort = func() {
 		rollback := probe
 		rollback.Operation, rollback.PreviousVersion = hostdproto.UpdateGateRollback, from
-		_, _ = call(rollback, canaryLimit) // best effort: the gate's lease reopens admission anyway
+		// Best effort, and also after the caller's context ended (a cancelled update must not keep transfers
+		// refused until the gate's 30-minute lease runs out).
+		_, _ = callFrom(context.WithoutCancel(ctx), rollback, canaryLimit)
 	}
 	drain := hostdproto.UpdateGateRequest{Operation: hostdproto.UpdateGateDrain, PreviousVersion: from, TimeoutMillis: drainLimit.Milliseconds(), ExpectedTarget: &binding}
 	if _, err := call(drain, drainLimit); err != nil {

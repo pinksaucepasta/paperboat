@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -1019,6 +1020,10 @@ func (s *Server) updateGate(writer http.ResponseWriter, request *http.Request, r
 		return
 	}
 	answer, err := s.config.UpdateGate(request.Context(), body)
+	if errors.Is(err, os.ErrNotExist) { // no worker runs yet: nothing it serves can be drained
+		writeError(writer, http.StatusServiceUnavailable, requestID, "unavailable", "the host has no worker running")
+		return
+	}
 	if err != nil {
 		writeError(writer, http.StatusConflict, requestID, "update_gate_refused", err.Error())
 		return
