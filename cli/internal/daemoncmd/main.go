@@ -309,9 +309,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		return err
 	}
 	defer func() {
-		if cleanupErr := peerTunnel.Close(); cleanupErr != nil {
-			resultErr = coordinatorFailure("Paperboat daemon cleanup failed", resultErr, cleanupErr)
-		}
+		resultErr = shutdownCleanupFailure(ctx, resultErr, peerTunnel.Close())
 	}()
 	if profileErr == nil {
 		// Peers learn this daemon's identity before its first command, so a failed registration is
@@ -379,9 +377,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		return err
 	}
 	defer func() {
-		if cleanupErr := coordinator.Stop(); cleanupErr != nil {
-			resultErr = coordinatorFailure("Paperboat daemon cleanup failed", resultErr, cleanupErr)
-		}
+		resultErr = shutdownCleanupFailure(ctx, resultErr, coordinator.Stop())
 	}()
 	fileTransfers, err := localdaemon.NewFileTransferBroker(peerTunnel)
 	if err != nil {

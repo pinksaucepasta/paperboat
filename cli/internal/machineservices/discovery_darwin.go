@@ -56,7 +56,7 @@ var askGuard = guardSnapshot // a variable for tests
 // reportGuardFailure reports, once until the guard answers again, that a running guard failed to list: the table
 // read that follows may silently hold only this user's sockets. No guard, or one too old to list, is not reported.
 func reportGuardFailure(ctx context.Context, err error) {
-	if ctx.Err() != nil || errors.Is(err, errNoGuard) || strings.Contains(err.Error(), "unknown machine guard operation") || !guardFailing.CompareAndSwap(false, true) {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, errNoGuard) || strings.Contains(err.Error(), "unknown machine guard operation") || !guardFailing.CompareAndSwap(false, true) {
 		return
 	}
 	errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "runtime_observation", "reconciliation", "service_failed", errors.Join(ErrDiscoveryUnavailable, err))

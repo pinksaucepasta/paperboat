@@ -2,9 +2,12 @@ package errorreport
 
 import (
 	"context"
+	"errors"
+	"os/exec"
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -60,6 +63,12 @@ func CaptureGateway(ctx context.Context, kind GatewayFailure, cause string, err 
 	defer gatewayMu.Unlock()
 	if at, ok := gatewayAt[key]; ok && time.Since(at) < gatewayInterval {
 		return gatewaySeen[key]
+	}
+	// A locally explained wait (a browser-store write deferred to the next retry) is no failure to report; a
+	// certutil the bound killed, joined with it or not, is ours and stays captured.
+	var killed *exec.ExitError
+	if diagnosticlog.QuietFailure(err) && !errors.As(err, &killed) {
+		return projected
 	}
 	fault := Current().CaptureFailure(ctx, "paperboat-daemon", "access", kind.stage, kind.code, err)
 	if fault.SupportReference == "" {

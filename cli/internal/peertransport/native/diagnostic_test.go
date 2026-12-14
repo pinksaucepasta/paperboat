@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/quic-go/quic-go"
 )
 
 func TestPeerOperationFailurePreservesCauseAndUsesStaticMetadata(t *testing.T) {
@@ -120,6 +122,20 @@ func TestNormalPeerServeTerminationDoesNotBecomeUnexpectedFailure(t *testing.T) 
 	}
 	if normalPeerServeTermination(errors.New("protocol failure")) {
 		t.Fatal("unexpected application failure was hidden")
+	}
+}
+
+// A stream its owner closed or abandoned ends serving the ordinary way; a refused one does not. (A handshake window
+// that ends with nobody dialing still reaches the inbound watchdog as accept_failed; the report gate drops it.)
+func TestNormalPeerServeTerminationOrderlyReset(t *testing.T) {
+	if !normalPeerServeTermination(errors.Join(io.EOF, &quic.StreamError{ErrorCode: StreamAborted})) || !normalPeerServeTermination(&quic.StreamError{}) {
+		t.Fatal("an orderly stream reset was reported as a serve failure")
+	}
+	if normalPeerServeTermination(&quic.StreamError{Remote: true, ErrorCode: AdmissionDenied}) {
+		t.Fatal("a refused stream was hidden")
+	}
+	if peerFailureLeavesMatch(&quic.StreamError{}, true) {
+		t.Fatal("a reset stream became retryable")
 	}
 }
 

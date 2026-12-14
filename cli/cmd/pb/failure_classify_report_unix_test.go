@@ -3,6 +3,8 @@
 package main
 
 import (
+	"fmt"
+	"os/exec"
 	"testing"
 	"time"
 
@@ -21,5 +23,17 @@ func TestARealMissingDaemonSocketIsOperational(t *testing.T) {
 	}
 	if kind := classifyCommandFailure(err).kind; kind != commandOperational {
 		t.Fatalf("kind = %v, want commandOperational for %v", kind, err)
+	}
+}
+
+// A helper process the system killed by a signal is operational; one that exited with a status is still ours to explain.
+func TestSignalKilledHelperProcessIsOperational(t *testing.T) {
+	killed := exec.Command("sh", "-c", "kill -KILL $$")
+	failed := exec.Command("sh", "-c", "exit 3")
+	for command, want := range map[*exec.Cmd]commandFailureKind{killed: commandOperational, failed: commandUnexpected} {
+		err := command.Run()
+		if kind := classifyCommandFailure(fmt.Errorf("guard: %w", err)).kind; kind != want {
+			t.Fatalf("%v: kind = %v, want %v", err, kind, want)
+		}
 	}
 }

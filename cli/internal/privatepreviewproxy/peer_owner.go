@@ -18,6 +18,9 @@ import (
 
 var errPeerOtherUser = errors.New("the connecting process belongs to another user")
 
+// errOwnIdentityUnknown: this process's own SID could not be read, so no peer can be compared with it.
+var errOwnIdentityUnknown = errors.New("this process's own user could not be read")
+
 const (
 	refusalOtherUser    = "other_user"
 	refusalLookupFailed = "lookup_failed"
@@ -69,6 +72,8 @@ func (g *peerGate) allow(conn net.Conn) bool {
 	switch {
 	case err != nil:
 		reason = peerRefusalReason(err)
+	case other && g.ownerSID != nil && g.sid == "":
+		reason, err = refusalLookupFailed, errOwnIdentityUnknown
 	case other:
 		reason = refusalOtherUser
 	default:
@@ -80,9 +85,12 @@ func (g *peerGate) allow(conn net.Conn) bool {
 	}
 	g.refused[reason]++
 	g.mu.Unlock()
-	// A refused connection is closed before any stream: the client sees only a reset, so the refusal is reported.
+	// A refused connection is closed before any stream: the client sees only a reset. Another user's process
+	// reaching the loopback port is the gate working, so it is counted and logged; a gate that cannot tell (the
+	// peer or our own user is unknown) is ours to fix and is reported.
 	if err == nil {
-		err = errPeerOtherUser
+		errorreport.Current().ObserveFailure(context.Background(), "pb", "connect", "listener_accept", "private_access_peer_other_user", errPeerOtherUser)
+		return false
 	}
 	errorreport.Current().CaptureFailure(context.Background(), "pb", "connect", "listener_accept", "private_access_peer_"+reason, err)
 	return false

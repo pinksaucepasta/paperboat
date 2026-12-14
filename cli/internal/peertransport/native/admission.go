@@ -31,6 +31,10 @@ const (
 // OrderlyStreamReset reports whether err is the reset a stream's owner sends, on either side, when it closes the stream
 // (code 0, see streamConn.Close) or abandons it (StreamAborted). A refusal, any other code and every connection error
 // are not.
+// ErrInputEOFUnsupported is what a terminal transport answers when asked to half-close its input: the peer's protocol
+// has no stdin EOF, which ends a stream the ordinary way and is no failure (tunnel.ErrInputEOFUnsupported is this value).
+var ErrInputEOFUnsupported = errors.New("terminal protocol does not support stdin EOF")
+
 func OrderlyStreamReset(err error) bool {
 	reset, ok := err.(*quic.StreamError)
 	return ok && reset != nil && (reset.ErrorCode == 0 || reset.ErrorCode == StreamAborted)

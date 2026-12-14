@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
 // CommandFailure carries only package-authored public prose; diagnostic causes remain inspectable.
@@ -102,10 +103,10 @@ var errHostdStoppedServing = errors.New("hostd stopped by a signal")
 var errAlreadyEnrolled = runtimeFailure("this OS user already has a Paperboat machine enrollment; if it was removed from the account, run `pb login` to add it again; to complete or repair it, sign in to the same account and run `pb setup --name <machine-alias>`; run `pb uninstall` only before enrolling another account")
 
 // expectedRuntimeFailure reports a terminal failure that is not a fault in pb, so it is observed and not sent as an
-// exception: a signal stopping hostd (GO-3A), pairing an enrolled account again (GO-39), or sudo refusing or missing
-// (GO-4T). A failure joined beside any of them is still sent.
+// exception: a signal stopping hostd (GO-3A), pairing an enrolled account again (GO-39), sudo refusing or missing
+// (GO-4T), or a state directory another account can change (the machine's doing). A failure joined beside any of them is still sent.
 func expectedRuntimeFailure(err error) bool {
-	return runtimeCausesOnly(err, errHostdStoppedServing, errAlreadyEnrolled) || SudoRefused(err)
+	return runtimeCausesOnly(err, errHostdStoppedServing, errAlreadyEnrolled, ownerpath.ErrChangeableByOthers) || SudoRefused(err)
 }
 
 // SudoRefused follows single wrappers to the authored failure that carries sudo's refusal. That failure also keeps

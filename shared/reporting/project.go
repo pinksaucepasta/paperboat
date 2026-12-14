@@ -24,6 +24,9 @@ type Projection struct {
 	// PeerResetOnly is true when every terminal branch is a peer reset or an ordinary end of the stream
 	// (cancellation, EOF, closed pipe or connection) and at least one is a reset.
 	PeerResetOnly bool
+	// ExpectedOnly is true when every terminal branch has an expected cause (ExpectedCause): the network's or a
+	// caller's doing. One failure of ours joined with them (a framing bug beside a reset) clears it.
+	ExpectedOnly bool
 }
 
 // NodeClassifier names the cause of one error node; rank 0 means it does not know.
@@ -140,6 +143,7 @@ func Project(err error, opts Options) (p Projection) {
 		p.Errno = nativeErrno
 	}
 	p.PeerResetOnly = peerResetOnly(err)
+	p.ExpectedOnly = expectedOnly(err, opts.Classify)
 	return p
 }
 
@@ -215,9 +219,17 @@ func nodeCause(err error, extra []NodeClassifier) (string, int, int) {
 
 // Rejection is expected only when every bounded terminal branch is a protocol
 // rejection or ordinary cancellation; a status wrapper cannot hide an
-// independent storage, decoding or network failure beneath it.
+// independent storage, decoding or network failure beneath it. Leaves with no
+// operational evidence of their own (an unclassified error) in a join under a 4xx
+// status node are part of that rejection (a 401 response joined with its cleanup leaves); a single unclassified
+// cause under the status is still ours to see (the response could not be decoded).
 func rejectionOnly(err error) bool {
-	pending := []error{err}
+	type node struct {
+		err      error
+		rejected bool // below a 4xx DiagnosticStatus node
+		joined   bool // and inside a join below it
+	}
+	pending := []node{{err: err}}
 	sawStatus := false
 	for visited := 0; len(pending) > 0; visited++ {
 		if visited >= maxNodes {
@@ -225,43 +237,54 @@ func rejectionOnly(err error) bool {
 		}
 		current := pending[0]
 		pending = pending[1:]
-		if current == nil {
+		if current.err == nil {
 			return false
 		}
-		value := reflect.ValueOf(current)
+		value := reflect.ValueOf(current.err)
 		if value.Kind() == reflect.Pointer && value.IsNil() {
 			return false
 		}
-		if value.Type().Comparable() && current == context.Canceled {
+		if value.Type().Comparable() && current.err == context.Canceled {
 			continue
 		}
-		rejected := false
-		if coded, ok := current.(interface{ DiagnosticStatus() int }); ok {
+		rejected := current.rejected
+		if coded, ok := current.err.(interface{ DiagnosticStatus() int }); ok {
 			status := coded.DiagnosticStatus()
-			rejected = status >= 400 && status < 500
+			rejected = rejected || status >= 400 && status < 500
+			if status >= 400 && status < 500 {
+				sawStatus = true
+			}
 		}
-		switch wrapped := current.(type) {
+		switch wrapped := current.err.(type) {
 		case interface{ Unwrap() []error }:
 			children := wrapped.Unwrap()
 			if len(children) == 0 || len(children)+len(pending) > maxNodes-1-visited {
 				return false
 			}
-			pending = append(pending, children...)
+			for _, child := range children {
+				pending = append(pending, node{child, rejected, current.joined || rejected})
+			}
 		case interface{ Unwrap() error }:
 			child := wrapped.Unwrap()
-			if child == nil && rejected {
-				sawStatus = true
+			if child == nil && isStatus(current.err) {
 				continue
 			}
-			pending = append(pending, child)
+			pending = append(pending, node{child, rejected, current.joined})
 		default:
-			if !rejected {
+			if isStatus(current.err) {
+				continue
+			}
+			if cause, _, _ := nodeCause(current.err, nil); !(rejected && current.joined && cause == "internal") {
 				return false
 			}
-			sawStatus = true
 		}
 	}
 	return sawStatus
+}
+
+func isStatus(err error) bool {
+	coded, ok := err.(interface{ DiagnosticStatus() int })
+	return ok && coded.DiagnosticStatus() >= 400 && coded.DiagnosticStatus() < 500
 }
 
 // Cancellation is orderly only when every bounded terminal cause is canceled.
@@ -342,4 +365,45 @@ func peerResetOnly(err error) bool {
 		}
 	}
 	return sawReset
+}
+
+// expectedOnly mirrors peerResetOnly for the whole expected vocabulary: a node the classifiers know is judged by its
+// cause, a plain wrapper by what it wraps, and an unclassified leaf (a failure of ours) clears the claim.
+func expectedOnly(err error, extra []NodeClassifier) bool {
+	remaining := []error{err}
+	for visited := 0; len(remaining) > 0; visited++ {
+		if visited >= maxNodes {
+			return false
+		}
+		current := remaining[0]
+		remaining = remaining[1:]
+		if current == nil {
+			return false
+		}
+		if value := reflect.ValueOf(current); value.Kind() == reflect.Pointer && value.IsNil() {
+			return false
+		}
+		if cause, _, rank := nodeCause(current, extra); rank > 0 {
+			if !ExpectedCause(cause) {
+				return false
+			}
+			continue
+		}
+		if hidden, ok := current.(HiddenCauser); ok && hidden.DiagnosticHiddenCause() != nil {
+			remaining = append(remaining, hidden.DiagnosticHiddenCause())
+		}
+		switch wrapped := current.(type) {
+		case interface{ Unwrap() []error }:
+			children := wrapped.Unwrap()
+			if len(children) == 0 || len(children)+len(remaining) > maxNodes-1-visited {
+				return false
+			}
+			remaining = append(remaining, children...)
+		case interface{ Unwrap() error }:
+			remaining = append(remaining, wrapped.Unwrap())
+		default:
+			return false
+		}
+	}
+	return true
 }

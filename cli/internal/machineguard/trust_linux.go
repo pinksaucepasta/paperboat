@@ -192,7 +192,15 @@ var nssWriteBudget = 10 * time.Second
 
 // ErrNSSWriteDeferred means a browser-store write was not started because the step's budget could not cover it;
 // the next reconcile retries it.
-var ErrNSSWriteDeferred = errors.New("browser certificate store write deferred to the next retry: not enough time left")
+// It is a quiet failure (diagnosticlog.QuietFailure): an explained wait, not a defect.
+var ErrNSSWriteDeferred error = nssWriteDeferred{}
+
+type nssWriteDeferred struct{}
+
+func (nssWriteDeferred) Error() string {
+	return "browser certificate store write deferred to the next retry: not enough time left"
+}
+func (nssWriteDeferred) QuietFailure() bool { return true }
 
 func nssWriteMayStart(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {

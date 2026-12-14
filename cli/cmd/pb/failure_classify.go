@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"reflect"
 	"slices"
 	"strings"
@@ -367,6 +368,13 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 				set(commandUnexpected, current)
 			}
 			continue
+		}
+		// A helper process (the machine guard) the system killed (OOM killer, a stop, a reboot) is the machine's doing.
+		if exit, ok := current.(*exec.ExitError); ok && exit.ProcessState != nil {
+			if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+				set(commandOperational, current)
+				continue
+			}
 		}
 		if value.Type().Comparable() {
 			if seen[current] {

@@ -7,12 +7,15 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"syscall"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
 // finishedAs is the codes finishRuntimeCommand reports for err: command_failed is observed only,
@@ -43,6 +46,7 @@ func TestExpectedRuntimeFailuresAreObservedNotCaptured(t *testing.T) {
 		"sudo missing":          {"bootstrap", &installationStageError{Stage: "service_install", Cause: missingSudo}},
 		"sudo not allowed":      {"bootstrap", &installationStageError{Stage: "service_install", Cause: notAllowed}},
 		"sudo, nothing to undo": {"bootstrap", errors.Join(missingSudo, nil)},
+		"state dir changeable":  {"bootstrap", runtimeFailure("the state directory is not private", changeableByOthers(t))},
 	} {
 		if codes := finishedAs(t, test.operation, test.err); !slices.Equal(codes, []string{"command_failed"}) {
 			t.Errorf("%s: reported %v, want observed only", name, codes)
@@ -62,4 +66,18 @@ func TestExpectedRuntimeFailuresAreObservedNotCaptured(t *testing.T) {
 			t.Errorf("%s: reported %v, want captured", name, codes)
 		}
 	}
+}
+
+// changeableByOthers is the error the owner check gives for a directory another account can change.
+func changeableByOthers(t *testing.T) error {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	err := ownerpath.CheckAncestors(filepath.Join(dir, "state"), os.Geteuid())
+	if !errors.Is(err, ownerpath.ErrChangeableByOthers) {
+		t.Fatalf("a world-writable parent was not refused as changeable by others: %v", err)
+	}
+	return err
 }

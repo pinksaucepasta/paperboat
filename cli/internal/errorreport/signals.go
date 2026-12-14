@@ -3,6 +3,7 @@ package errorreport
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"net/http"
@@ -661,6 +662,10 @@ func (r *Reporter) ServiceLifecycle(ctx context.Context, component, stage string
 		code = "stopped"
 	}
 	if err != nil {
+		// A refusal made locally and already explained is no failure of this component (see ObserveFailure).
+		if diagnosticlog.QuietFailure(err) {
+			return
+		}
 		fault := ProjectFault(ctx, "paperboat-daemon", stage, stage, prefix+"_failed", err)
 		if r != nil && supportref.FromContext(ctx) == "" {
 			if reference := r.ambientReference.Load(); reference != nil {
@@ -673,7 +678,7 @@ func (r *Reporter) ServiceLifecycle(ctx context.Context, component, stage string
 		case "deadline_exceeded":
 			fault.Code = prefix + "_deadline"
 		}
-		r.captureFault(ctx, fault, true)
+		r.captureFault(ctx, fault, true, false)
 		return
 	}
 

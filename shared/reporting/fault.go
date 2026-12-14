@@ -37,6 +37,7 @@ type Fault struct {
 	Outcome          string   `json:"outcome"`
 	SupportReference string   `json:"support_reference"`
 	CorrelationID    string   `json:"correlation_id"`
+	expectedOnly     bool     // every terminal branch has an expected cause (Projection.ExpectedOnly)
 	Errno            int      `json:"errno,omitempty"`
 	HTTPStatus       int      `json:"http_status,omitempty"`
 	// Path is the control API path a failed request used (a fixed route, never an id or query).
@@ -113,6 +114,18 @@ func (r *Reporter) ObserveFailure(ctx context.Context, definition string, err er
 	return r.observeFailure(ctx, definition, err, false)
 }
 
+// ExpectedCause reports whether cause is the network's or a caller's doing (a reset, a timeout, a lookup that failed,
+// a canceled request), not a defect of ours. A fault is gated only when every terminal branch of its error has such a
+// cause (Projection.ExpectedOnly): a framing bug joined with a reset is still ours. Such failures are logged and counted, never sent as exceptions
+// (cloudflared ignoredErrors, Teleport IsOKNetworkError); a bug of ours stays cause "internal".
+func ExpectedCause(cause string) bool {
+	switch cause {
+	case "connection_reset", "broken_pipe", "connection_closed", "end_of_stream", "truncated_stream", "network_unreachable", "network_timeout", "dns_failure", "connection_refused", "deadline_exceeded", "context_canceled":
+		return true
+	}
+	return false
+}
+
 func (r *Reporter) observeFailure(ctx context.Context, definition string, err error, capture bool) Fault {
 	if err == nil {
 		return Fault{}
@@ -166,7 +179,10 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 		meter.SetAttributes(attribute.String("component", r.component), attribute.String("operation", fault.Operation), attribute.String("outcome", fault.Outcome), attribute.String("code", fault.Code))
 		meter.Count("paperboat.operation.count", 1)
 	}
-	if !capture || fault.Outcome == "canceled" || fault.Outcome == "rejected" {
+	// Startup and build failures are the tracker's whatever their cause: a service that cannot reach its database at
+	// boot is a setup failure, not a network blip.
+	setup := definition == "service_start" || definition == "service_build"
+	if !capture || fault.Outcome == "canceled" || fault.Outcome == "rejected" || fault.expectedOnly && ExpectedCause(fault.Cause) && !setup {
 		return fault
 	}
 	admitted, suppressed := r.flood.Admit(fault.Component + "/" + fault.Stage + "/" + fault.Code + "/" + fault.Cause)
@@ -266,6 +282,7 @@ func projectFault(component string, definition Definition, reference string, err
 		fault.Responder, fault.ResponseBody = answered.DiagnosticResponse()
 	}
 	fault.Cause, fault.ErrorType, fault.ErrorChain, fault.Errno, fault.HTTPStatus = p.Cause, p.ErrorType, p.ErrorChain, p.Errno, p.HTTPStatus
+	fault.expectedOnly = p.ExpectedOnly
 	fault.ErrorMessage = ErrorMessage(err)
 	if located != nil && safeRoutePath(located.DiagnosticPath()) {
 		fault.Path = located.DiagnosticPath()
