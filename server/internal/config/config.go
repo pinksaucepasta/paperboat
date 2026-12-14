@@ -979,6 +979,9 @@ func (c Config) Validate() error {
 		if err := edgeports.CheckRouteDomains(c.Preview.BaseDomain, c.Tunnel.BaseDomain, c.RuntimeBaseDomain); err != nil {
 			errs = append(errs, fmt.Errorf("runtime_base_domain (PAPERBOAT_RUNTIME_BASE_DOMAIN) overlaps the preview or tunnel domain (PAPERBOAT_DOMAIN sets both; set PAPERBOAT_RUNTIME_BASE_DOMAIN to a name outside it): %w", err))
 		}
+		if c.Preview.BaseDomain != c.Tunnel.BaseDomain {
+			errs = append(errs, fmt.Errorf("separate tunnel domain not supported yet; set the tunnel domain (%s) equal to the preview domain (%s): the platform certificate and wildcard DNS cover one preview and tunnel domain", c.Tunnel.BaseDomain, c.Preview.BaseDomain))
+		}
 		if strings.TrimSpace(c.ReleaseBaseURL) == "" {
 			errs = append(errs, fmt.Errorf("release_base_url (PAPERBOAT_RELEASE_BASE_URL) is required in production: build the image with PAPERBOAT_DEFAULT_RELEASE_BASE_URL or set it"))
 		}

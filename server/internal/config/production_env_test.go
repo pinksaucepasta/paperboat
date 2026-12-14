@@ -162,10 +162,9 @@ var productionDerived = []string{
 	"PAPERBOAT_CERTIFICATES_POLL_INTERVAL", "PAPERBOAT_CERTIFICATES_PROPAGATION_TIMEOUT", "PAPERBOAT_CERTIFICATES_RETRY_BASE",
 	"PAPERBOAT_CERTIFICATES_RETRY_MAX", "PAPERBOAT_DIAGNOSTICS_RETENTION", "PAPERBOAT_MAIL_ENDPOINT", "PAPERBOAT_SENTRY_LOGS_ENABLED",
 	"PAPERBOAT_SENTRY_METRICS_ENABLED", "PAPERBOAT_STRIPE_BASE_URL", "PAPERBOAT_WORKOS_BASE_URL",
-	// derived from PAPERBOAT_DOMAIN, the API address and the console origin (the preview and tunnel domains stay explicit, as in production)
-	"PAPERBOAT_ALLOWED_ORIGINS",
-	"PAPERBOAT_CLI_VERIFICATION_URL", "PAPERBOAT_MACHINES_URL", "PAPERBOAT_MAIL_CONSOLE_ORIGIN", "PAPERBOAT_MAIL_SITE_URL",
-	"PAPERBOAT_MAIL_FROM", "PAPERBOAT_RUNTIME_BASE_DOMAIN", "PAPERBOAT_CERTIFICATES_CHALLENGE_ZONE",
+	// derived from PAPERBOAT_DOMAIN, the API address and the console origin (the preview, tunnel, allowed-origin, site and mail-sender names stay explicit, as in production)
+	"PAPERBOAT_CLI_VERIFICATION_URL", "PAPERBOAT_MACHINES_URL", "PAPERBOAT_MAIL_CONSOLE_ORIGIN",
+	"PAPERBOAT_RUNTIME_BASE_DOMAIN", "PAPERBOAT_CERTIFICATES_CHALLENGE_ZONE",
 	"PAPERBOAT_TEST_FIXTURES_DOMAIN", "PAPERBOAT_TEST_FIXTURES_ZONE_ID",
 	// never read by the server
 	"PAPERBOAT_PROVIDERS_FAKE_MODE", "PAPERBOAT_GITHUB_APP_PRIVATE_KEY_FILE",
@@ -194,6 +193,9 @@ func TestProductionConfigUnchanged(t *testing.T) {
 	cfg := loadFixture(t, env, files)
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
+	}
+	if cfg.Mail.SiteURL != "https://example-site.test" || !slices.Contains(cfg.HTTP.AllowedOrigins, "https://example-site.test") || cfg.Preview.BaseDomain != "apps-example.test" || cfg.Tunnel.BaseDomain != "apps-example.test" {
+		t.Fatalf("production's explicit names changed: site %q origins %v preview %q tunnel %q", cfg.Mail.SiteURL, cfg.HTTP.AllowedOrigins, cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain)
 	}
 	got, want := goldenView(t, cfg), map[string]any{}
 	b, err := os.ReadFile("testdata/production_config.json")

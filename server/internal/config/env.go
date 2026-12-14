@@ -40,6 +40,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		return err
 	}
 	setDerived("PAPERBOAT_MAIL_FROM", &c.Mail.From)
+	setDerived("PAPERBOAT_MAIL_SITE_URL", &c.Mail.SiteURL)
 	setString("PAPERBOAT_MAIL_ABUSE_MAILBOX", &c.Mail.AbuseMailbox)
 	if v, ok := lookup("PAPERBOAT_MAIL_RECORD_ONLY"); ok && strings.TrimSpace(v) != "" {
 		parsed, err := strconv.ParseBool(v)

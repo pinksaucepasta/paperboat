@@ -15,17 +15,17 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 		}
 		return cfg
 	}
-	// One domain: the preview and tunnel domain; everything else hangs off it.
+	// One domain D: previews and tunnels on preview.D (one domain for both), everything else beside it.
 	cfg := load(map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "example.com"})
 	for _, pair := range [][2]string{
-		{cfg.Preview.BaseDomain, "example.com"},
-		{cfg.Tunnel.BaseDomain, "example.com"},
+		{cfg.Preview.BaseDomain, "preview.example.com"},
+		{cfg.Tunnel.BaseDomain, "preview.example.com"},
 		{cfg.HTTP.PublicBaseURL, "https://api.example.com"},
 		{cfg.HTTP.BrowserLoginOrigin, "https://app.example.com"},
 		{cfg.CLIAuth.VerificationURL, "https://app.example.com/cli/authorize"},
 		{cfg.CLIAuth.MachinesURL, "https://app.example.com/machines"},
 		{cfg.Mail.ConsoleOrigin, "https://app.example.com"},
-		{cfg.Mail.SiteURL, ""}, // the preview apex is no marketing site: mail links the console
+		{cfg.Mail.SiteURL, ""}, // the apex is the operator's own site, never derived into a marketing site: mail links the console
 		{cfg.Mail.From, "Paperboat <noreply@mail.example.com>"},
 		{cfg.Mail.AbuseMailbox, ""}, // published to clients: never invented
 		{cfg.RuntimeBaseDomain, "runtime.example.com"},
@@ -41,7 +41,7 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 	if !slices.Equal(cfg.HTTP.AllowedOrigins, []string{"https://app.example.com"}) {
 		t.Errorf("allowed origins %v", cfg.HTTP.AllowedOrigins)
 	}
-	// app.<preview domain> is a reserved label, so the console may live there.
+	// Nothing derived overlaps: the console and the runtime domain sit outside the preview domain.
 	if err := cfg.Validate(); err != nil && strings.Contains(err.Error(), "browser_login_origin") {
 		t.Errorf("the derived console origin was refused: %v", err)
 	}
@@ -55,17 +55,17 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 		"PAPERBOAT_DOMAIN": "example-apps.net", "PAPERBOAT_PUBLIC_BASE_URL": "https://api.example.com",
 		"PAPERBOAT_BROWSER_LOGIN_ORIGIN": "https://console.example.org,https://admin.example.com",
 	})
-	if over.Preview.BaseDomain != "example-apps.net" || over.Tunnel.BaseDomain != "example-apps.net" || over.RuntimeBaseDomain != "runtime.example.com" ||
-		over.LocalAccessBaseDomain != "local.example.com" || over.Mail.SiteURL != "https://example.org" ||
+	if over.Preview.BaseDomain != "preview.example-apps.net" || over.Tunnel.BaseDomain != "preview.example-apps.net" || over.RuntimeBaseDomain != "runtime.example.com" ||
+		over.LocalAccessBaseDomain != "local.example.com" || over.Mail.SiteURL != "" ||
 		over.CLIAuth.VerificationURL != "https://console.example.org/cli/authorize" ||
-		!slices.Equal(over.HTTP.AllowedOrigins, []string{"https://console.example.org", "https://admin.example.com", "https://example.org"}) {
+		!slices.Equal(over.HTTP.AllowedOrigins, []string{"https://console.example.org", "https://admin.example.com"}) {
 		t.Errorf("overrides not kept: %+v %+v %v", over.Preview, over.Mail, over.HTTP.AllowedOrigins)
 	}
 	if allowed := load(map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_ALLOWED_ORIGINS": "https://only.example.org"}); !slices.Equal(allowed.HTTP.AllowedOrigins, []string{"https://only.example.org"}) {
 		t.Errorf("allowed origins override lost: %v", allowed.HTTP.AllowedOrigins)
 	}
 	// A console on a label customers can take stays refused.
-	inside := load(map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_BROWSER_LOGIN_ORIGIN": "https://myapp.example.com"})
+	inside := load(map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_BROWSER_LOGIN_ORIGIN": "https://myapp.preview.example.com"})
 	if err := inside.Validate(); err == nil || !strings.Contains(err.Error(), "browser_login_origin must not be inside") {
 		t.Errorf("a console inside the preview domain was accepted: %v", err)
 	}
@@ -105,19 +105,6 @@ func TestParentDomainStopsAtPublicSuffixes(t *testing.T) {
 	}
 }
 
-func TestParentOriginKeepsPortAndNormalizesHost(t *testing.T) {
-	for in, want := range map[string]string{
-		"https://app.example.com:8443": "https://example.com:8443",
-		"https://App.Example.CO.UK":    "https://example.co.uk",
-		"https://app.example.com.":     "https://example.com",
-		"http://192.0.2.1":             "http://192.0.2.1",
-	} {
-		if got := parentOrigin(in); got != want {
-			t.Errorf("parentOrigin(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 // The preview and tunnel domains can be set by environment, as production does with its own names; they win over the
 // derivation from PAPERBOAT_DOMAIN.
 func TestPreviewAndTunnelDomainsCanBeSetByEnvironment(t *testing.T) {
@@ -131,5 +118,17 @@ func TestPreviewAndTunnelDomainsCanBeSetByEnvironment(t *testing.T) {
 	cfg = loadFixture(t, map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_PREVIEW_BASE_DOMAIN": "p.example.net"}, nil)
 	if cfg.Tunnel.BaseDomain != "p.example.net" {
 		t.Fatalf("an unset tunnel domain follows the preview domain: %q", cfg.Tunnel.BaseDomain)
+	}
+}
+
+// A marketing site exists only when the operator sets it: the apex of a self-hoster is their own site.
+func TestMarketingSiteIsOnlyEverExplicit(t *testing.T) {
+	cfg := loadFixture(t, map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_MAIL_SITE_URL": "https://www.example.org", "PAPERBOAT_ALLOWED_ORIGINS": "https://app.example.com,https://www.example.org"}, nil)
+	if cfg.Mail.SiteURL != "https://www.example.org" || !slices.Contains(cfg.HTTP.AllowedOrigins, "https://www.example.org") {
+		t.Fatalf("site %q origins %v", cfg.Mail.SiteURL, cfg.HTTP.AllowedOrigins)
+	}
+	derived := loadFixture(t, map[string]string{"PAPERBOAT_DOMAIN": "example.com"}, nil)
+	if derived.Mail.SiteURL != "" || slices.Contains(derived.HTTP.AllowedOrigins, "https://example.com") {
+		t.Fatalf("the apex was taken for a marketing site: %q %v", derived.Mail.SiteURL, derived.HTTP.AllowedOrigins)
 	}
 }

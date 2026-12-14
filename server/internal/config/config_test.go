@@ -171,7 +171,7 @@ func validProductionConfig() Config {
 	cfg.ReleaseDirectory = "/srv/paperboat-releases"
 	cfg.ReleaseBaseURL = "https://get.example.test"
 	cfg.Preview.BaseDomain = "preview.example.test"
-	cfg.Tunnel.BaseDomain = "tunnels.example.test"
+	cfg.Tunnel.BaseDomain = "preview.example.test"
 	cfg.CLIAuth.MintActiveKeyID = "current"
 	cfg.Secrets.MintSigningKeys = []string{"current:" + base64.RawURLEncoding.EncodeToString(make([]byte, 32))}
 	cfg.Diagnostics.ObjectEndpoint = "https://diagnostics.example.test"
@@ -637,5 +637,17 @@ func TestProductionRefusesARuntimeDomainOverlappingThePreviewOrTunnelDomain(t *t
 	cfg.RuntimeBaseDomain = "runtime.other.test"
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("a runtime domain outside the preview and tunnel domains: %v", err)
+	}
+}
+
+func TestProductionRefusesASeparateTunnelDomain(t *testing.T) {
+	cfg := validProductionConfig()
+	cfg.Tunnel.BaseDomain = "tunnel.example.test"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "separate tunnel domain not supported yet") {
+		t.Fatalf("validation error = %v", err)
+	}
+	cfg.Tunnel.BaseDomain = cfg.Preview.BaseDomain
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("equal preview and tunnel domains: %v", err)
 	}
 }
