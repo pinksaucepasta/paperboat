@@ -124,7 +124,7 @@ func accountRecord(name string, current statedir.Install) (statedir.Install, err
 func childSysProcAttr(account childAccount, root bool) *syscall.SysProcAttr {
 	attr := &syscall.SysProcAttr{Setsid: true}
 	if root {
-		attr.Credential = &syscall.Credential{Uid: account.UID, Gid: account.GID, Groups: append([]uint32(nil), account.Groups...), NoSetGroups: false}
+		attr.Credential = &syscall.Credential{Uid: account.UID, Gid: account.GID, Groups: statedir.CredentialGroups(account.GID, account.Groups), NoSetGroups: false}
 	}
 	return attr
 }

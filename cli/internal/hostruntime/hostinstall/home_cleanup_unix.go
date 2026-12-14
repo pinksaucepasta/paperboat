@@ -127,7 +127,7 @@ func runAsLoginUser(ctx context.Context, binary string, record statedir.Install,
 	}
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if os.Geteuid() == 0 && account.uid != 0 {
-		command.SysProcAttr.Credential = &syscall.Credential{Uid: account.uid, Gid: account.gid, Groups: account.groups}
+		command.SysProcAttr.Credential = &syscall.Credential{Uid: account.uid, Gid: account.gid, Groups: statedir.CredentialGroups(account.gid, account.groups)}
 	}
 	command.WaitDelay = 2 * time.Second
 	output, err := command.CombinedOutput()
