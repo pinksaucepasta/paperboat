@@ -338,3 +338,28 @@ func TestAControlReplyMakesTheConnectionActive(t *testing.T) {
 		t.Fatal("the connection that exchanged control with the relay's service is not the active sender")
 	}
 }
+
+// Only an authorized send makes a member active: a packet the relay drops does not take the key's route.
+func TestADroppedSendDoesNotMakeAMemberActive(t *testing.T) {
+	f := newFixture(t)
+	s, address, _ := f.start("127.0.0.1:0")
+	k := key.NewNode().Public()
+	cert := certificate(t)
+	g := f.grant(k, cert, "b")
+	old := f.client(address, cert, g)
+	connect(t, old)
+	g.Generation = 2
+	connect(t, f.client(address, cert, g))
+	s.mu.Lock()
+	active := s.peers[k]
+	s.mu.Unlock()
+	if err := old.Send(key.NewNode().Public(), []byte("not paired")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return s.Snapshot().Dropped > 0 })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.peers[k] != active {
+		t.Fatal("a dropped send from the older connection took the route")
+	}
+}
