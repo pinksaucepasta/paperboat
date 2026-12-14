@@ -404,7 +404,9 @@ class WindowsDevice(Device):
     def collect(self, directory, since):
         tail = ('$roots = "$env:LOCALAPPDATA\\Paperboat", "$env:ProgramData\\Paperboat"; '
                 'Get-ChildItem -Recurse -File -ErrorAction SilentlyContinue $roots | '
-                'Where-Object { ($_.FullName -match "diagnostics" -or $_.Extension -eq ".log") -and $_.Extension -ne ".zip" } | '
+                'Where-Object { ($_.FullName -match "diagnostics" -or $_.Extension -eq ".log" -or '
+                '@("last-unexpected-failure.txt", "last-daemon-failure.txt", "last-diagnostics-failure.txt", '
+                '"last-setup-failure.json", "start-failure.txt") -contains $_.Name) -and $_.Extension -ne ".zip" } | '
                 'Sort-Object LastWriteTime -Descending | Select-Object -First 30 | ForEach-Object { "== $($_.FullName)"; '
                 'Get-Content -Tail 800 -ErrorAction SilentlyContinue -LiteralPath $_.FullName }')
         doctor = (f'$e = (Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE)} | Select-Object -First 1).FullName; '

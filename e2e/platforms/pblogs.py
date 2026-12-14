@@ -35,12 +35,19 @@ HOMES = '"$HOME" /root /home/* /var/root /Users/*'  # every account's, and sudo'
 HOME_DIRECTORIES = ('.local/state/paperboat', '.local/state/paperboat-container', '.local/share/paperboat',
                     '.config/paperboat', 'Library/Application Support/Paperboat', 'Library/Logs/Paperboat')
 SYSTEM_DIRECTORIES = ('/var/lib/paperboat', '/etc/paperboat', '/var/log/paperboat', '/run/paperboat',
+                      '/run/paperboat-machineguard', '/var/lib/paperboat-machineguard',
                       '/Library/Application Support/Paperboat', '/Library/Logs/Paperboat')
 # log files that lie outside those: launchd's, and a service started without systemd
-LOOSE_LOGS = ('/var/log/*paperboat*.log', '/etc/systemd/system/paperboat*.log')
+LOOSE_LOGS = ('/var/log/*paperboat*.log', '/etc/systemd/system/paperboat*.log',
+              '/run/paperboat-machineguard/start-failure.txt')
 HOME_LOOSE_LOGS = ('.config/systemd/user/paperboat*.log',)
 
-LOG_NAMES = r"\( -name '*.log' -o -name '*.err' \) ! -path '*/diagnostics/*'"
+# the named failure records live in diagnostics/ (read by the diagnostics stream) or beside the guard's socket
+# (start-failure.txt: /run/paperboat-machineguard on Linux, .../machineguard-control on macOS): named here too,
+# so one outside diagnostics/ is never missed by the logs stream. paperboatd.log is a *.log already.
+LOG_NAMES = (r"\( -name '*.log' -o -name '*.err' -o -name 'start-failure.txt'"
+             r" -o -name 'last-unexpected-failure.txt' -o -name 'last-daemon-failure.txt'"
+             r" -o -name 'last-diagnostics-failure.txt' -o -name 'last-setup-failure.json' \) ! -path '*/diagnostics/*'")
 DIAGNOSTIC_NAMES = r"-path '*/diagnostics/*' ! -name '*.zip' ! -name '*.lock'"
 ALL_NAMES = rf"\( -path '*/diagnostics/*' -name '*.ndjson' -o -name '*.log' -o -name '*.err' \)"
 
@@ -242,7 +249,7 @@ foreach ($root in $roots) {
 }
 '''
 
-_WINDOWS_LOGS = r'''Show-Files @($files | Where-Object { @('.log', '.err') -contains $_.Extension -and $_.FullName -notmatch '[\\/]diagnostics[\\/]' }) 20 400000
+_WINDOWS_LOGS = r'''Show-Files @($files | Where-Object { (@('last-unexpected-failure.txt', 'last-daemon-failure.txt', 'last-diagnostics-failure.txt', 'last-setup-failure.json', 'start-failure.txt') -contains $_.Name -or @('.log', '.err') -contains $_.Extension) -and $_.FullName -notmatch '[\\/]diagnostics[\\/]' }) 20 400000
 '''
 
 _WINDOWS_DIAGNOSTICS = r'''Show-Files @($files | Where-Object { $_.FullName -match '[\\/]diagnostics[\\/]' -and @('.zip', '.lock') -notcontains $_.Extension }) 40 200000

@@ -77,8 +77,39 @@ while it was uninstalled; a log file that went with pb says it is not there.
 
 **G-32 and G-33** (`server_logs_always`) also keep, in every cell whatever its verdict, the server, edge and relay logs
 from the cell's start to after its last cleanup, every uninstall and the account's removal among them:
-`evidence/through-uninstall/` (`server.log`, `edge-<node>.log`, `relay-<node>.log` for `eu-1`, `us-west-1` and `anvit`;
-`window.txt` says the window and what is `NOT COLLECTED` or `CUT SHORT`: the newest 32 MB of each are kept).
+`evidence/through-uninstall/` (`server.log.gz`, `edge-<node>.log.gz`, `relay-<node>.log.gz` for `eu-1`, `us-west-1` and
+`anvit`; a failed cell's `evidence/` holds the same files for the seconds to its failure). Each file holds every line
+stamped inside the cell's window ([cell start − 15 s, capture + 15 s], both ends inclusive, the window `window.txt`
+records), redacted and gzipped, with no size cap and no filtering beyond the window: `window.txt` says the window,
+the bytes kept per file and what is `NOT COLLECTED`. (Plain kept copies from older runs still read as text; the
+harness writes only `.gz`.)
+
+**Triage.** Logs are collected after every run; `python3 -m e2e triage <run id|dir> [--out DIR]` reads them
+systematically, and `run`/`rerun` run it automatically at the end (a triage failure never changes a verdict or the
+exit code). For every non-PASS cell (each `attempt-N` included) it extracts the decisive error lines from that
+cell's own evidence only: the failing step's reason and the `CheckFailed`/`SetupError`/`CellTimeout`/traceback
+last lines of `transcript.log`/`process.log` (with the last lines before a timeout), the `*diagnostics*` logs,
+`pb doctor` output and the service/journal logs saved by the harness — `evidence/*diagnostics*.log`, `pb doctor`,
+the logs in `evidence/before-removal/<nn>-<machine>/` (the newest saves; within them the named daemon files
+`last-unexpected-failure.txt` and `paperboatd.log`, the host child's logs and `start-failure.txt`, which
+`platforms/pblogs.py` pulls on every platform and keeps before any removal, rollback included) — the
+server/edge/relay lines of the cell's own window naming its support refs (`support_<uuid>` in its
+transcript/evidence) and machine names (`evidence/server.log` or `server.log.gz`, `edge-<node>.log`,
+`relay-<node>.log`, and the same under `evidence/through-uninstall/`), and the tracker events the harness
+collected (`evidence/tracker-events.json`: searched for the support refs; with no such file the output records
+the refs and a ready-to-run read-only `pb-glitchtip-ro` lookup command and says `tracker: not queried` — triage
+itself calls no external service). Each cell's decisive first error is normalised (ids, support refs, hex ids,
+machine names, timestamps, durations, ports, temp/run paths, versions and counts stripped; a JSON error
+contributes its code and message, a following `pb: cause:` line joins it), hashed, and cells are grouped by
+signature: same signature across rows/platforms is one root cause. `<run dir>/triage.md` (a short table first:
+signature, cells count, class guess; then per-signature detail with the first raw error line as `file:line`,
+the evidence paths, support refs and tracker status) and `triage.json` are written redacted (`core/redact.py`),
+signatures ordered by number of cells. Class guesses, with the rule that gave each: **infra** — `CellTimeout`
+while claiming, `queued for`, `only 0 of N machines are free`, ssh connection refused, `does not answer over
+ssh`, a runner that starts unanswered (or stops answering during a claim); **harness** — `SetupError`, a Python
+traceback in `e2e/` frames, selftest-style errors, `stale expected wording`; **product** — pb exit non-zero
+with a `support_` reference, `unknown service operation`, daemon-start failures, Offline-bound failures;
+anything else is `unclassified`.
 
 ## Verdicts
 
@@ -180,7 +211,8 @@ There is no skip, retry or rerun. A group (test x platform) passes only when eve
 
 On FAIL or SETUP-FAIL the harness takes, before cleanup: each device's service and daemon logs (journal /
 launchd and `log show` / Windows Event Log / `docker logs`), `pb doctor`, the command transcript, support
-references (search them in GlitchTip), server, edge and relay logs for the same seconds (read-only), and for
+references (search them in GlitchTip), server, edge and relay logs for the same seconds (read-only; every line in
+the cell's window, redacted and gzipped as `evidence/*.log.gz`, uncapped), and for
 browser steps screenshots and a HAR. Everything text is redacted.
 
 ## Layout

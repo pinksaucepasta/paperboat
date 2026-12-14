@@ -5,6 +5,7 @@ and the evidence taken when the cell does not pass. Everything written to disk g
 """
 import contextlib
 import dataclasses
+import gzip
 import json
 import os
 import re
@@ -389,9 +390,21 @@ class T:
                 self.log(f'evidence: {what} failed: {type(problem).__name__}: {problem}')
 
     def scrub(self, directory):
-        """Redact every text file a collector wrote, whatever wrote it."""
+        """Redact every text file a collector wrote, whatever wrote it, plain or gzipped (.log.gz: decompress,
+        redact, recompress only when something changed; other .gz files are binary and left alone)."""
         for path in directory.rglob('*'):
-            if path.is_file() and path.suffix.lower() not in ('.png', '.jpg', '.webp', '.zip', '.gz', '.bin'):
+            if not path.is_file():
+                continue
+            if path.name.endswith('.log.gz'):
+                try:
+                    text = gzip.decompress(path.read_bytes()).decode('utf-8', errors='replace')
+                except OSError:
+                    continue
+                done = self.redact(text)
+                if done != text:
+                    path.write_bytes(gzip.compress(done.encode(), compresslevel=6, mtime=0))
+                continue
+            if path.suffix.lower() not in ('.png', '.jpg', '.webp', '.zip', '.gz', '.bin'):
                 text = path.read_text(encoding='utf-8', errors='replace')
                 path.write_text(self.redact(text), encoding='utf-8')
 
