@@ -488,7 +488,6 @@ type Certificates struct {
 
 type ConfigSync struct {
 	Mode                    string        `json:"mode"`
-	HomeOverride            string        `json:"home_override"`
 	ManifestContract        string        `json:"manifest_contract"`
 	ManifestMaxBytes        int           `json:"manifest_max_bytes"`
 	ManifestMaxLines        int           `json:"manifest_max_lines"`
@@ -501,8 +500,6 @@ type ConfigSync struct {
 	RemotePollInterval      time.Duration `json:"remote_poll_interval"`
 	RetryLimit              int           `json:"retry_limit"`
 	ShutdownFlushTimeout    time.Duration `json:"shutdown_flush_timeout"`
-	ShutdownGracePeriod     time.Duration `json:"shutdown_grace_period"`
-	ShutdownReportTimeout   time.Duration `json:"shutdown_report_timeout"`
 	StaleHeartbeatAfter     time.Duration `json:"stale_heartbeat_after"`
 	SummaryLimit            int           `json:"summary_limit"`
 	PolicyRevision          string        `json:"policy_revision"`
@@ -557,10 +554,9 @@ type ProviderConfig struct {
 }
 
 type Access struct {
-	RouteSubdomainPrefix string             `json:"route_subdomain_prefix,omitempty"`
-	ConnectReadyTimeout  time.Duration      `json:"connect_ready_timeout,omitempty"`
-	ConnectPollInterval  time.Duration      `json:"connect_poll_interval,omitempty"`
-	FileTransfer         FileTransferPolicy `json:"file_transfer"`
+	ConnectReadyTimeout time.Duration      `json:"connect_ready_timeout,omitempty"`
+	ConnectPollInterval time.Duration      `json:"connect_poll_interval,omitempty"`
+	FileTransfer        FileTransferPolicy `json:"file_transfer"`
 }
 
 type FileTransferPolicy struct {
@@ -670,12 +666,19 @@ func Load(ctx context.Context, opts LoadOptions) (Config, error) {
 func Default() Config {
 	reportingEnabled := DefaultSentryDSN != "" && DefaultSentryRelease != ""
 	return Config{
-		Certificates:      Certificates{Challenge: CertificateChallengeDNS01},
+		Certificates: Certificates{
+			Challenge: CertificateChallengeDNS01,
+			LockTTL:   5 * time.Minute, DistributionTimeout: 2 * time.Minute, MaxCertificateLifetime: 90 * 24 * time.Hour,
+			ACMETimeout: 5 * time.Minute, PropagationTimeout: 5 * time.Minute, CleanupTimeout: time.Minute,
+			PollInterval: 10 * time.Second, MaxAttempts: 5, RetryBase: time.Minute, RetryMax: 2 * time.Minute,
+		},
 		EdgeIngressLimits: limits.EdgeIngress(),
-		Mail:              TransactionalMail{InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
+		Mail:              TransactionalMail{Endpoint: "https://api.resend.com/emails", InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
 		Reporting: Reporting{
 			Enabled: reportingEnabled,
 			Release: DefaultSentryRelease,
+			// Sentry logs and metrics stay off: errors and traces only, inside the event quota.
+			LogsEnabled: new(false), MetricsEnabled: new(false),
 		},
 		Environment:     EnvironmentDevelopment,
 		BrowserSessions: DefaultBrowserSessions(),
@@ -715,7 +718,6 @@ func Default() Config {
 			// (Syncthing: fsWatcherDelayS 10 s, no push floor).
 			Debounce: 2 * time.Second, MinPushInterval: 10 * time.Second, MaxDirtyDelay: time.Minute,
 			RemotePollInterval: time.Minute, RetryLimit: 5, ShutdownFlushTimeout: 30 * time.Second,
-			ShutdownGracePeriod: 2 * time.Second, ShutdownReportTimeout: 10 * time.Second,
 			StaleHeartbeatAfter: 2 * time.Minute, SummaryLimit: 50, PolicyRevision: "1", WarningRevision: "config-sync-warning-v1",
 		},
 		CLIAuth: CLIAuth{
@@ -736,21 +738,21 @@ func Default() Config {
 			ClientSessionTouchInterval: time.Minute,
 		},
 		Access: Access{
-			RouteSubdomainPrefix: "pb",
-			ConnectReadyTimeout:  2 * time.Second,
-			ConnectPollInterval:  100 * time.Millisecond,
+			ConnectReadyTimeout: 2 * time.Second,
+			ConnectPollInterval: 100 * time.Millisecond,
 			FileTransfer: FileTransferPolicy{
 				Revision: "file-transfer-v1", MaxBatchFiles: 10_000, AutomaticMaxBatchBytes: 2_000_000_000,
 				MaxConcurrentTransfers: 2, Retention: 7 * 24 * time.Hour,
 				DeliveryTimeout: 10 * time.Minute, MaxPendingSpoolBytes: 2_000_000_000,
 			},
 		},
-		Diagnostics:  Diagnostics{Retention: 7 * 24 * time.Hour},
+		Diagnostics:  Diagnostics{Retention: 14 * 24 * time.Hour},
 		Retention:    defaultRetention(),
 		NodeCapacity: defaultNodeCapacity(),
 		Recordings:   defaultRecordings(),
 		Providers: Providers{
 			WorkOS: ProviderConfig{BaseURL: "https://api.workos.com"},
+			Stripe: ProviderConfig{BaseURL: "https://api.stripe.com"},
 			GitHub: ProviderConfig{
 				BaseURL: "https://api.github.com",
 			},
@@ -970,16 +972,12 @@ func (c Config) Validate() error {
 	if c.ConfigSync.Mode != "disabled" && c.ConfigSync.Mode != "read_only" && c.ConfigSync.Mode != "leased_writes" {
 		errs = append(errs, fmt.Errorf("config_sync.mode must be disabled, read_only, or leased_writes"))
 	}
-	if strings.TrimSpace(c.ConfigSync.HomeOverride) != "" && !filepath.IsAbs(c.ConfigSync.HomeOverride) {
-		errs = append(errs, fmt.Errorf("config_sync.home_override must be an absolute path"))
-	}
 	if c.ConfigSync.Debounce < time.Second || c.ConfigSync.Debounce > 5*time.Minute ||
 		c.ConfigSync.MinPushInterval < c.ConfigSync.Debounce || c.ConfigSync.MinPushInterval > 24*time.Hour ||
 		c.ConfigSync.MaxDirtyDelay < c.ConfigSync.Debounce || c.ConfigSync.MaxDirtyDelay > 24*time.Hour ||
 		c.ConfigSync.RemotePollInterval < time.Second || c.ConfigSync.RemotePollInterval > time.Hour ||
 		c.ConfigSync.RetryLimit < 1 || c.ConfigSync.RetryLimit > 20 ||
 		c.ConfigSync.ShutdownFlushTimeout < time.Second || c.ConfigSync.ShutdownFlushTimeout > 10*time.Minute ||
-		c.ConfigSync.ShutdownGracePeriod <= 0 || c.ConfigSync.ShutdownReportTimeout <= 0 ||
 		c.ConfigSync.StaleHeartbeatAfter <= 0 || c.ConfigSync.SummaryLimit < 1 || c.ConfigSync.SummaryLimit > 1000 ||
 		strings.TrimSpace(c.ConfigSync.PolicyRevision) == "" || strings.TrimSpace(c.ConfigSync.WarningRevision) == "" {
 		errs = append(errs, fmt.Errorf("config_sync timing, retention, and policy revision are required"))
@@ -1016,9 +1014,6 @@ func (c Config) Validate() error {
 	}
 	if c.CLIAuth.MintProofLifetime <= 0 || c.CLIAuth.MintProofLifetime > 5*time.Minute {
 		errs = append(errs, fmt.Errorf("cli_auth.mint_proof_lifetime must be positive and at most five minutes"))
-	}
-	if strings.TrimSpace(c.Access.RouteSubdomainPrefix) == "" {
-		errs = append(errs, fmt.Errorf("access.route_subdomain_prefix is required"))
 	}
 	if c.Access.ConnectReadyTimeout <= 0 {
 		errs = append(errs, fmt.Errorf("access.connect_ready_timeout must be positive"))

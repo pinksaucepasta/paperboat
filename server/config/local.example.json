@@ -81,7 +81,6 @@
     "config_repo_branch": "main"
   },
   "access": {
-    "route_subdomain_prefix": "pb",
     "connect_ready_timeout": 2000000000,
     "connect_poll_interval": 100000000
   },

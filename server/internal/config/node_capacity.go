@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"strconv"
 
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
@@ -50,31 +49,6 @@ func (n NodeCapacity) validate() error {
 		return fmt.Errorf("node_capacity: load_in_percent and load_out_percent must satisfy 0 < in < out <= 100")
 	case n.EdgeWildcardMaxNodes < runtimewire.MaximumRegionCarriers:
 		return fmt.Errorf("node_capacity.edge_wildcard_max_nodes must be at least %d, the nodes of one workspace's two regions", runtimewire.MaximumRegionCarriers)
-	}
-	return nil
-}
-
-// overlayNodeCapacityEnv reads PAPERBOAT_NODE_MONTHLY_TRAFFIC_BYTES, the allowance a deployment most often changes, and
-// the two load thresholds.
-func overlayNodeCapacityEnv(c *Config, lookup func(string) (string, bool)) error {
-	if v, ok := lookup("PAPERBOAT_NODE_MONTHLY_TRAFFIC_BYTES"); ok && v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil {
-			return fmt.Errorf("PAPERBOAT_NODE_MONTHLY_TRAFFIC_BYTES must be an integer")
-		}
-		c.NodeCapacity.MonthlyTrafficBytes = n
-	}
-	for name, target := range map[string]*float64{
-		"PAPERBOAT_NODE_CAPACITY_LOAD_OUT_PERCENT": &c.NodeCapacity.LoadOutPercent,
-		"PAPERBOAT_NODE_CAPACITY_LOAD_IN_PERCENT":  &c.NodeCapacity.LoadInPercent,
-	} {
-		if v, ok := lookup(name); ok && v != "" {
-			n, err := strconv.ParseFloat(v, 64)
-			if err != nil {
-				return fmt.Errorf("%s must be a number", name)
-			}
-			*target = n
-		}
 	}
 	return nil
 }
