@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -32,13 +31,6 @@ func TestOpenSystemDirRefusesAGroupWritableAncestor(t *testing.T) {
 	}
 	if err := os.Chmod(open, 0o775); err != nil {
 		t.Fatal(err)
-	}
-	// As root on macOS the folder is root:wheel, whose group write trusted_unix.go counts as root's own
-	// (ownerpath.RootOnlyGroup); give it a shared group. Linux keeps testing root:root.
-	if os.Geteuid() == 0 && runtime.GOOS == "darwin" {
-		if err := os.Chown(open, -1, 20); err != nil {
-			t.Fatal(err)
-		}
 	}
 	link := filepath.Join(top, "link")
 	if err := os.Symlink(open, link); err != nil {
