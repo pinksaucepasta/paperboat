@@ -335,6 +335,10 @@ func browserError(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("X-Paperboat-Error", "route_unavailable")
 		w.Header().Set("Retry-After", "1")
 		writeErrorPage(w, http.StatusServiceUnavailable, routeUnavailableMessage)
+	case errors.Is(err, control.ErrBrowserCapacity):
+		w.Header().Set("X-Paperboat-Error", "browser_access_busy")
+		w.Header().Set("Retry-After", "5") // control's own Retry-After for browser_access_busy
+		writeErrorPage(w, http.StatusTooManyRequests, "Too many sign-ins are in progress for this address. Wait a few seconds and reload the page.")
 	default:
 		writeErrorPage(w, 503, "Paperboat could not check your access just now. Wait a moment and reload the page.")
 	}
@@ -357,7 +361,7 @@ func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("X-Paperboat-Error", "host_offline")
 		w.Header().Set("Retry-After", "1")
 		writeErrorPage(w, http.StatusServiceUnavailable, routeUnavailableMessage)
-	case errors.Is(err, control.ErrBrowserRouteUnavailable):
+	case errors.Is(err, control.ErrBrowserRouteUnavailable), errors.Is(err, control.ErrBrowserCapacity):
 		browserError(w, r, err)
 	case errors.Is(err, control.ErrLazyOriginUnavailable):
 		// The same page as a forwarded request whose app does not answer (502, as cloudflared and zrok answer it).

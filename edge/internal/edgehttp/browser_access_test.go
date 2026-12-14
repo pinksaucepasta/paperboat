@@ -39,6 +39,12 @@ func (a *browserAuthorityTest) Redeem(_ context.Context, tx, state, handoff, hos
 	if handoff == "bah_denied" { // control's answer for an account the resource does not admit
 		return control.BrowserSession{}, &control.RequestFailure{Status: http.StatusForbidden, Err: control.ErrBrowserDenied}
 	}
+	if handoff == "bah_busy" { // control's 429 browser_access_busy
+		return control.BrowserSession{}, &control.RequestFailure{Status: http.StatusTooManyRequests, Err: control.ErrBrowserCapacity}
+	}
+	if handoff == "bah_down" { // control's 503 authorization_unavailable
+		return control.BrowserSession{}, &control.RequestFailure{Status: http.StatusServiceUnavailable, Err: control.ErrControlUnavailable}
+	}
 	if tx != "bat_test" || state != "nonce" || handoff != "bah_test" || host != "app.example.test" {
 		return control.BrowserSession{}, control.ErrBrowserDenied
 	}
@@ -485,6 +491,26 @@ func TestBrowserSignInSurvivesAControlStallPastTwoSeconds(t *testing.T) {
 	}
 	if !signedIn {
 		t.Fatal("no edge session cookie after a slow redeem")
+	}
+}
+
+// A sign-in refused for capacity (control's 429 browser_access_busy) reaches the visitor as a retryable 429, not the
+// generic 503 an outage gets: on 12-08 the edge logs could not tell the two apart.
+func TestBrowserSignInCapacityIsA429NotAnOutage(t *testing.T) {
+	callback := func(handoff string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff="+handoff))
+		r.Header.Set("Origin", testLoginOrigin)
+		r.Header.Set("Cookie", "__Host-pb-handoff=bat_test.nonce")
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		(&BrowserAccess{Authority: &browserAuthorityTest{}}).callback(w, r, true)
+		return w
+	}
+	if w := callback("bah_busy"); w.Code != http.StatusTooManyRequests || w.Header().Get("X-Paperboat-Error") != "browser_access_busy" || w.Header().Get("Retry-After") != "5" || !strings.Contains(w.Body.String(), "Too many sign-ins") {
+		t.Fatalf("capacity: %d %v body %q", w.Code, w.Header(), w.Body.String())
+	}
+	if w := callback("bah_down"); w.Code != http.StatusServiceUnavailable || w.Header().Get("X-Paperboat-Error") != "" || !strings.Contains(w.Body.String(), "could not check your access") {
+		t.Fatalf("outage: %d %v body %q", w.Code, w.Header(), w.Body.String())
 	}
 }
 

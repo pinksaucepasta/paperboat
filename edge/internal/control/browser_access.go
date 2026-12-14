@@ -20,13 +20,16 @@ var (
 	// ErrBrowserRouteUnavailable: the visitor's grant holds, but no live machine serves the route right now
 	// (offline, removed, or its carrier moving). Control's 409 route_unavailable.
 	ErrBrowserRouteUnavailable = errors.New("browser route has no live machine")
-	ErrLazyHostOffline         = errors.New("lazy preview host offline")
-	ErrLazyOriginUnavailable   = errors.New("lazy preview origin unavailable")
-	ErrLazyActivationTimeout   = errors.New("lazy preview activation timed out")
-	ErrLazyGenerationConflict  = errors.New("lazy preview generation changed")
-	ErrLazyForwardingFailed    = errors.New("lazy preview forwarding failed")
-	ErrLazyCooldown            = errors.New("lazy preview activation cooling down")
-	ErrLazyCapacity            = errors.New("lazy preview activation capacity exceeded")
+	// ErrBrowserCapacity: control's 429 browser_access_busy (too many sign-ins or credentials in progress for the
+	// address), a retryable state, not an outage.
+	ErrBrowserCapacity        = errors.New("browser access is busy")
+	ErrLazyHostOffline        = errors.New("lazy preview host offline")
+	ErrLazyOriginUnavailable  = errors.New("lazy preview origin unavailable")
+	ErrLazyActivationTimeout  = errors.New("lazy preview activation timed out")
+	ErrLazyGenerationConflict = errors.New("lazy preview generation changed")
+	ErrLazyForwardingFailed   = errors.New("lazy preview forwarding failed")
+	ErrLazyCooldown           = errors.New("lazy preview activation cooling down")
+	ErrLazyCapacity           = errors.New("lazy preview activation capacity exceeded")
 )
 
 type BrowserBegin struct {
@@ -155,10 +158,15 @@ func (c *BrowserAccessClient) call(ctx context.Context, action string, input, ou
 		return &RequestFailure{Path: "/v1/edge/browser-access/" + action, Status: response.StatusCode, Category: "http_status", SupportReference: controlReference(ctx), Err: ErrBrowserDenied}
 	case http.StatusOK:
 	default:
-		if classified := classifyBrowserAccessError(response.Body, action); classified != nil {
-			return &RequestFailure{Path: "/v1/edge/browser-access/" + action, Status: response.StatusCode, Category: "http_status", SupportReference: controlReference(ctx), Err: classified}
+		// The answer's responder and code are kept, so a report tells capacity from an outage (12-08: 503 bursts could
+		// not be told apart in the edge logs).
+		data, _ := io.ReadAll(io.LimitReader(response.Body, (4<<10)+1))
+		defer clearControlBytes(data)
+		failure := answeredFailure(ctx, "/v1/edge/browser-access/"+action, response, data)
+		if classified := classifyBrowserAccessError(data, action); classified != nil {
+			failure.Err = classified
 		}
-		return &RequestFailure{Path: "/v1/edge/browser-access/" + action, Status: response.StatusCode, Category: "http_status", SupportReference: controlReference(ctx), Err: ErrControlUnavailable}
+		return failure
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, (32<<10)+1))
 	defer clearControlBytes(data)
@@ -174,9 +182,8 @@ func (c *BrowserAccessClient) call(ctx context.Context, action string, input, ou
 	return nil
 }
 
-func classifyBrowserAccessError(body io.Reader, action string) error {
-	data, err := io.ReadAll(io.LimitReader(body, (4<<10)+1))
-	if err != nil || len(data) > 4<<10 {
+func classifyBrowserAccessError(data []byte, action string) error {
+	if len(data) > 4<<10 {
 		return nil
 	}
 	var wire struct {
@@ -189,6 +196,9 @@ func classifyBrowserAccessError(body io.Reader, action string) error {
 	}
 	if wire.Error.Code == "route_unavailable" {
 		return ErrBrowserRouteUnavailable
+	}
+	if wire.Error.Code == "browser_access_busy" {
+		return ErrBrowserCapacity
 	}
 	if action != "activate" {
 		return nil

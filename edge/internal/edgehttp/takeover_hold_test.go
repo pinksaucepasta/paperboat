@@ -3,13 +3,17 @@ package edgehttp
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
@@ -201,8 +205,10 @@ func TestSharedTLSNameHasNoConnectionLimit(t *testing.T) {
 
 // A name whose carrier is attached here waits for the server's slow first answer outside a takeover too; before, a
 // far edge (12-03 us-west-1, authority=timeout after 2 s) answered the first visitor of a live preview with a 404.
+// A second visitor arriving during that slow answer shares its fetch and waits too: before, it was told "denied" when
+// the first visitor's 2 s bound ran out and got the 404 page (anvit 2026-12-14 07:40Z).
 func TestSharedTLSAttachedCarrierWaitsForSlowAuthority(t *testing.T) {
-	match, _ := browserTestMatch()
+	match, d := browserTestMatch()
 	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
@@ -211,25 +217,59 @@ func TestSharedTLSAttachedCarrierWaitsForSlowAuthority(t *testing.T) {
 	}
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
+	var calls atomic.Int32
+	controlServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) > 1 { // the warm-up answers at once, the new preview's forced refresh outlasts the 2 s bound
+			select {
+			case <-time.After(3 * time.Second):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{}})
+	}))
+	defer controlServer.Close()
+	controlClient, err := control.NewHTTPClient(control.HTTPConfig{BaseURL: controlServer.URL, Client: controlServer.Client(), Credential: strings.Repeat("x", 32), Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authority := &control.IngressAuthority{Client: controlClient, NodeID: d.EdgeNodeID, ProcessEpoch: d.EdgeProcessEpoch}
+	if _, err := authority.Snapshot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "preview-authority", Kind: "http"}
+	slow := func(ctx context.Context, host string) error {
+		_, err := authority.ResolvePreview(ctx, "publication_slow", host, 1, open)
+		return err
+	}
 	var admitted atomic.Bool
 	time.AfterFunc(2500*time.Millisecond, func() { admitted.Store(true) })
-	slow := func(context.Context, string) error { return context.DeadlineExceeded }
 	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return true }, "", func(string) bool { return admitted.Load() }, slow, nil)
 	shared.ServeUnknownNamesWithPage(serverTLS)
 	shared.routeGrace = func() time.Duration { return 0 }
 	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })}
 	defer server.Close()
 	go server.ServeTLS(shared, "", "")
-	client := &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{TLSClientConfig: clientTLS, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "tcp", raw.Addr().String())
-	}}}
-	response, err := client.Get("https://" + match.Host + "/")
-	if err != nil {
-		t.Fatal(err)
+	statuses := make(chan string, 2)
+	visit := func() {
+		client := &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{TLSClientConfig: clientTLS, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", raw.Addr().String())
+		}}}
+		response, err := client.Get("https://" + match.Host + "/")
+		if err != nil {
+			statuses <- err.Error()
+			return
+		}
+		response.Body.Close()
+		statuses <- strconv.Itoa(response.StatusCode)
 	}
-	response.Body.Close()
-	if response.StatusCode != http.StatusNoContent {
-		t.Fatalf("status %d, want 204 once the carrier's name is confirmed", response.StatusCode)
+	go visit()
+	time.Sleep(300 * time.Millisecond) // the second visitor arrives while the first one's refresh is still running
+	go visit()
+	for i := 0; i < 2; i++ {
+		if got := <-statuses; got != "204" {
+			t.Fatalf("a visitor got %s, want 204 once the carrier's name is confirmed", got)
+		}
 	}
 }
 

@@ -511,6 +511,116 @@ func TestIngressAuthorityPreviewMissesInGraceShareFetchesAndBackOff(t *testing.T
 	}
 }
 
+// A new preview's forced refresh that outlasts the fetching caller (its bound ran out, or its client left) is no answer
+// for the requests sharing it: they get the answer when it lands within their own bound, else their own timeout, never
+// a denial; and the failure is not remembered, so the next arrival asks again. Before, a waiter was told "denied" and so
+// was every arrival for 5 s, which the TLS listener answered with a 404 page (anvit 2026-12-14 07:40Z).
+func TestIngressAuthorityPreviewSharedMissFetchFailureIsNotADenial(t *testing.T) {
+	now := time.Now().UTC()
+	d := ingressAuthorityTestDecision(now)
+	d.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
+	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "preview-authority", Kind: "http"}
+	// The first control call blocks until release and answers first; every later call answers later at once.
+	setup := func(t *testing.T, first, later []connectorprotocol.IngressDecision) (a *IngressAuthority, entered, release chan struct{}) {
+		entered, release = make(chan struct{}), make(chan struct{})
+		var calls atomic.Int32
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			decisions := later
+			if calls.Add(1) == 1 {
+				close(entered)
+				select {
+				case <-release:
+				case <-r.Context().Done():
+					return
+				}
+				decisions = first
+			}
+			json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": decisions})
+		}))
+		t.Cleanup(server.Close)
+		t.Cleanup(func() {
+			select {
+			case <-release:
+			default:
+				close(release)
+			}
+		})
+		client, err := NewHTTPClient(HTTPConfig{BaseURL: server.URL, Client: server.Client(), Credential: strings.Repeat("x", 32), Timeout: 10 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &IngressAuthority{Client: client, NodeID: d.EdgeNodeID, ProcessEpoch: d.EdgeProcessEpoch, fetched: now}, entered, release
+	}
+	resolve := func(a *IngressAuthority, ctx context.Context, bound time.Duration) <-chan error {
+		result := make(chan error, 1)
+		go func() {
+			ctx, cancel := context.WithTimeout(ctx, bound)
+			defer cancel()
+			_, err := a.ResolvePreview(ctx, d.Binding.PublicationID, d.Binding.Hostname, d.Binding.RouteGeneration, open)
+			result <- err
+		}()
+		return result
+	}
+	t.Run("waiters of a timed-out fetch", func(t *testing.T) {
+		a, entered, release := setup(t, []connectorprotocol.IngressDecision{d}, nil)
+		fetcher := resolve(a, context.Background(), 300*time.Millisecond)
+		<-entered
+		short, long := resolve(a, context.Background(), time.Second), resolve(a, context.Background(), 10*time.Second)
+		if err := <-fetcher; !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("fetcher: %v, want its deadline", err)
+		}
+		if err := <-short; !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("waiter whose bound ends before the answer: %v, want its own deadline, not a denial", err)
+		}
+		close(release)
+		if err := <-long; err != nil {
+			t.Fatalf("waiter whose bound outlasts the answer: %v, want the decision", err)
+		}
+	})
+	t.Run("arrival after a failed fetch", func(t *testing.T) {
+		a, entered, release := setup(t, nil, []connectorprotocol.IngressDecision{d})
+		fetcher := resolve(a, context.Background(), 300*time.Millisecond)
+		<-entered
+		if err := <-fetcher; !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("fetcher: %v, want its deadline", err)
+		}
+		close(release)
+		for until := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			a.mu.Lock()
+			running := a.inflight != nil
+			a.mu.Unlock()
+			if !running {
+				break
+			}
+			if time.Now().After(until) {
+				t.Fatal("the shared fetch never ended")
+			}
+		}
+		if err := <-resolve(a, context.Background(), 5*time.Second); err != nil {
+			t.Fatalf("arrival after a failed fetch: %v, want the decision from a new fetch", err)
+		}
+	})
+	// In a takeover grace a miss reads the held snapshot when another forced fetch ran just now; while that fetch is
+	// still running, the held snapshot predates it, so the miss joins it.
+	t.Run("arrival after a cancelled fetch in grace", func(t *testing.T) {
+		a, entered, release := setup(t, []connectorprotocol.IngressDecision{d}, nil)
+		a.Grace = func() time.Duration { return 10 * time.Second }
+		left, leave := context.WithCancel(context.Background())
+		fetcher := resolve(a, left, 10*time.Second)
+		<-entered
+		leave()
+		if err := <-fetcher; !errors.Is(err, context.Canceled) {
+			t.Fatalf("fetcher: %v, want cancelled", err)
+		}
+		arrival := resolve(a, context.Background(), 10*time.Second)
+		time.Sleep(50 * time.Millisecond)
+		close(release)
+		if err := <-arrival; err != nil {
+			t.Fatalf("arrival while the cancelled fetch still runs: %v, want the decision it brings", err)
+		}
+	})
+}
+
 // The held snapshot admits a preview publication by hostname while its decision stands: an ephemeral public one always
 // (it is renewed locally until a newer snapshot ends it), a restricted one until it expires; a durable tunnel's decision
 // or an unknown name is not a preview admission.

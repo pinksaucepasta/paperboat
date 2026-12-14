@@ -164,6 +164,7 @@ func TestLazyActivationErrorResponses(t *testing.T) {
 		{"capacity", control.ErrLazyCapacity, 429, "1"},
 		{"forwarding", control.ErrLazyForwardingFailed, 503, ""},
 		{"cooldown", control.ErrLazyCooldown, 503, "2"},
+		{"browser access busy", control.ErrBrowserCapacity, 429, "5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, "https://preview.example.test/", nil)
@@ -176,7 +177,7 @@ func TestLazyActivationErrorResponses(t *testing.T) {
 			if tc.err == control.ErrLazyHostOffline && (w.Header().Get("X-Paperboat-Error") != "host_offline" || !strings.Contains(w.Body.String(), "offline or reconnecting")) {
 				t.Fatalf("offline page: %v %s", w.Header(), w.Body.String())
 			}
-			if code := map[error]string{control.ErrLazyOriginUnavailable: "upstream_unavailable", control.ErrLazyCooldown: "activation_cooldown"}[tc.err]; code != "" && w.Header().Get("X-Paperboat-Error") != code {
+			if code := map[error]string{control.ErrLazyOriginUnavailable: "upstream_unavailable", control.ErrLazyCooldown: "activation_cooldown", control.ErrBrowserCapacity: "browser_access_busy"}[tc.err]; code != "" && w.Header().Get("X-Paperboat-Error") != code {
 				t.Fatalf("X-Paperboat-Error=%q, want %q", w.Header().Get("X-Paperboat-Error"), code)
 			}
 		})

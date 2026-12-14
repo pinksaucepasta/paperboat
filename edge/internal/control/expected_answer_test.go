@@ -65,6 +65,13 @@ func TestControlAnswersAreOutcomesNotFailures(t *testing.T) {
 			}
 			return err
 		},
+		"browser redeem": func(ctx context.Context, c *HTTPClient) error {
+			_, err := (&BrowserAccessClient{HTTP: c, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"}).Redeem(ctx, "bat_1", "state", "bah_1", "app.example.test", "https://login.example.test")
+			if err != nil && !errors.Is(err, ErrBrowserCapacity) {
+				return errors.New("browser_access_busy was not classified: " + err.Error())
+			}
+			return err
+		},
 		"grant": func(ctx context.Context, c *HTTPClient) error {
 			authorizer, err := NewPrivateAccessGrantClient(c, "edge_1", "edge_epoch_1")
 			if err != nil {
@@ -86,6 +93,7 @@ func TestControlAnswersAreOutcomesNotFailures(t *testing.T) {
 		{"browser not signed in", "browser", http.StatusUnauthorized, `{}`},
 		{"browser denied", "browser", http.StatusForbidden, `{}`},
 		{"browser route has no live machine", "browser authorize", http.StatusConflict, `{"error":{"code":"route_unavailable","message":"safe"}}`},
+		{"browser sign-in busy", "browser redeem", http.StatusTooManyRequests, `{"error":{"code":"browser_access_busy","message":"safe"}}`},
 		{"private access machine unauthenticated", "grant", http.StatusUnauthorized, denied},
 		{"private access forbidden", "grant", http.StatusForbidden, denied},
 	} {
@@ -99,6 +107,29 @@ func TestControlAnswersAreOutcomesNotFailures(t *testing.T) {
 			}
 		})
 	}
+	// An outage answer (any other code) is still a control failure, and the report keeps who answered and the code, so
+	// capacity and an outage are told apart (12-08: the edge logs showed only "503").
+	t.Run("browser sign-in outage keeps the server's code", func(t *testing.T) {
+		var reported error
+		client, err := NewHTTPClient(HTTPConfig{BaseURL: "https://control.test", Credential: testControlCredential, Timeout: 3 * time.Second,
+			Client: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				answer := response(http.StatusServiceUnavailable, `{"error":{"code":"authorization_unavailable","message":"Browser authorization is unavailable."}}`)
+				answer.Header.Set("Request-Id", "req_1")
+				return answer, nil
+			})},
+			ControlFailure: func(_ context.Context, _ string, err error) { reported = err }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = (&BrowserAccessClient{HTTP: client, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"}).Redeem(context.Background(), "bat_1", "state", "bah_1", "app.example.test", "https://login.example.test")
+		var failure *RequestFailure
+		if !errors.Is(err, ErrControlUnavailable) || errors.Is(err, ErrBrowserCapacity) || !errors.As(reported, &failure) {
+			t.Fatalf("redeem = %v, reported %v; want a reported control failure", err, reported)
+		}
+		if responder, body := failure.DiagnosticResponse(); failure.Status != http.StatusServiceUnavailable || !strings.HasPrefix(responder, "server request ") || !strings.Contains(body, "authorization_unavailable") {
+			t.Fatalf("report: status %d responder %q body %q, want the server's request and code", failure.Status, responder, body)
+		}
+	})
 	// Below the update floor the heartbeat is refused with 426: a typed answer the worker logs with how to update.
 	t.Run("update required", func(t *testing.T) {
 		client, _, _ := newClient(t, "https://control.test", answering(http.StatusUpgradeRequired, `{"code":"update_required","message":"Update required"}`))

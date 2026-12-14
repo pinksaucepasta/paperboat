@@ -29,6 +29,12 @@ func responseFailure(ctx context.Context, path string, response *http.Response, 
 	head := make([]byte, responseExcerptBytes)
 	n, _ := io.ReadFull(response.Body, head)
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maximum))
+	return answeredFailure(ctx, path, response, head[:n])
+}
+
+// answeredFailure is responseFailure for an answer whose body the caller already read (an excerpt of it is kept).
+func answeredFailure(ctx context.Context, path string, response *http.Response, body []byte) *RequestFailure {
+	body = body[:min(len(body), responseExcerptBytes)]
 	responder := ""
 	if id := response.Header.Get("Request-Id"); id != "" {
 		responder = "server request " + id
@@ -38,7 +44,7 @@ func responseFailure(ctx context.Context, path string, response *http.Response, 
 		responder = "server header " + server
 	}
 	return &RequestFailure{Path: path, Status: response.StatusCode, Category: "http_status", SupportReference: controlReference(ctx),
-		Responder: redact.ErrorText(responder), Body: redact.ResponseText(string(head[:n])), Err: ErrControlUnavailable}
+		Responder: redact.ErrorText(responder), Body: redact.ResponseText(string(body)), Err: ErrControlUnavailable}
 }
 
 func (e *RequestFailure) Error() string   { return "control request failed" }

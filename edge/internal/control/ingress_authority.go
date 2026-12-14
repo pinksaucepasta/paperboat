@@ -56,7 +56,7 @@ type IngressAuthority struct {
 	wake          chan struct{}
 	stop          context.CancelFunc
 	done          chan struct{}
-	previewMisses map[previewAuthorityKey]previewMiss
+	previewMisses map[previewAuthorityKey]*previewMiss
 	lastForced    time.Time // the last forced fetch a preview miss caused, for the grace's global rate limit
 }
 
@@ -68,7 +68,8 @@ const maximumPreviewMisses = 4096
 type previewMiss struct {
 	at     time.Time
 	done   chan struct{}
-	streak int // consecutive misses for this publication; each one doubles how long the next is not rechecked
+	streak int   // consecutive misses for this publication; each one doubles how long the next is not rechecked
+	err    error // set before done closes when the fetch failed without an answer: waiters ask again, never deny
 }
 
 // previewRecheckInGrace is how long a preview miss is remembered during a takeover grace; from the third miss of the
@@ -760,6 +761,13 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 				return d, nil
 			}
 		}
+		// The fetcher left before the answer (its 2 s bound ran out, or its client went): that is no answer, and a denial
+		// was a 404 for the first visitors of a new preview (anvit 2026-12-14 07:40Z). Its entry is gone, so asking again
+		// joins the still-running fetch under this caller's own bound: the answer, or this caller's own timeout.
+		if miss.err != nil {
+			logPreviewResolve(hostname, "shared_miss", "fetch_failed", true)
+			return a.ResolvePreview(ctx, publication, hostname, revision, open)
+		}
 		logPreviewResolve(hostname, "shared_miss", "held", len(decisions))
 		return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
 	}
@@ -768,34 +776,41 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 		return connectorprotocol.IngressDecision{}, ErrControlUnavailable
 	}
 	if a.previewMisses == nil {
-		a.previewMisses = make(map[previewAuthorityKey]previewMiss)
+		a.previewMisses = make(map[previewAuthorityKey]*previewMiss)
 	}
-	miss := previewMiss{at: now, done: make(chan struct{}), streak: streak}
+	miss := &previewMiss{at: now, done: make(chan struct{}), streak: streak}
 	a.previewMisses[key] = miss
 	force := true
 	if a.Grace != nil && a.Grace() > 0 {
 		if now.Sub(a.lastForced) < previewRecheckInGrace {
-			force = false // another name's miss fetched just now; its snapshot is as fresh as a new one would be
+			// Another name's miss fetched just now; its snapshot is as fresh as a new one would be. A fetch still running
+			// is joined instead: the held snapshot predates it.
+			if a.inflight == nil {
+				force = false
+			}
 		} else {
 			a.lastForced = now
 		}
 	}
 	a.mu.Unlock()
 	defer close(miss.done)
-	found := func(d connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error) {
+	// Only a fetched-and-absent answer is remembered; found or failed, the next arrival asks again.
+	forget := func(err error) {
 		a.mu.Lock()
-		if current, ok := a.previewMisses[key]; ok && current.done == miss.done {
+		miss.err = err
+		if a.previewMisses[key] == miss {
 			delete(a.previewMisses, key)
 		}
 		a.mu.Unlock()
-		return d, nil
 	}
 	if decisions, err = a.snapshotFor(ctx, force, hostname); err != nil {
 		logPreviewResolve(hostname, "fetch_failed", "forced", force)
+		forget(err)
 		return connectorprotocol.IngressDecision{}, err
 	}
 	if d, ok := selectDecision(decisions); ok {
-		return found(d)
+		forget(nil)
+		return d, nil
 	}
 	// Present but not this carrier's (another process, route generation or identity) versus not listed at all.
 	logPreviewResolve(hostname, "miss", "listed", len(decisions), "forced", force)
