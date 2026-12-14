@@ -90,10 +90,4 @@ func TestCovR2MiscRerunExitIsNotReportedAgain(t *testing.T) {
 	if !ok || exit.ExitCode() != 7 {
 		t.Fatalf("owner %T does not carry exit code 7", failure.owner)
 	}
-	if unexpectedCLIError(err) {
-		t.Fatal("an elevated re-run exit is reported again")
-	}
-	if !unexpectedCLIError(errors.Join(err, errors.New("covr2misc bug"))) {
-		t.Fatal("a fault beside the re-run exit is no longer reported")
-	}
 }

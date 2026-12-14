@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
 )
 
@@ -138,8 +139,8 @@ func covR2HomeBDomain() api.TunnelDomain {
 		Schema: api.TunnelV1Schema, Kind: "domain_binding", ID: "domain_1",
 		AccountID: "account_1", TunnelID: "tun_1", RouteID: "route_1",
 		Hostname: "app.example.test", MatchType: "exact", CertificateStrategy: "managed",
-		State: "ready", DNS: api.TunnelDomainDNS{Target: "edge.example.test"},
-		Certificate: api.TunnelDomainCertificate{State: "ready"},
+		State: "ready", DNS: tunnelv1.DomainDNS{Target: "edge.example.test"},
+		Certificate: tunnelv1.DomainCertificate{State: "ready"},
 		Generation:  2, ETag: `"domain:domain_1:2"`,
 	}
 }

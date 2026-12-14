@@ -25,9 +25,9 @@ func covR2ConfigUnassignSetup(t *testing.T, refuse bool) (*covR2ConfigRecorder, 
 		recorder.addRequest()
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v1/machines":
-			writeAPIData(t, w, api.UserMachinePage{
-				Items:      []api.UserMachine{{ID: "machine1", Alias: "machine"}},
-				Pagination: api.Pagination{Limit: 200, Total: 1},
+			writeAPIData(t, w, map[string]any{
+				"items":      []api.UserMachine{{ID: "machine1", Alias: "machine"}},
+				"pagination": api.Pagination{Limit: 200, Total: 1},
 			})
 		case "GET /v1/machines/machine1/config-assignment":
 			writeAPIData(t, w, map[string]any{"version": 4})

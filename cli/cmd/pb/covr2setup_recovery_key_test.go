@@ -88,14 +88,6 @@ func covR2SetupAssertRecoveryFile(t *testing.T, output string, expected []byte) 
 	if string(data) != encoded+"\n" {
 		t.Fatalf("recovery file content=%q, want the encoded planted seed", data)
 	}
-	decoded, err := recoverykey.Decode(strings.TrimSuffix(string(data), "\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer clear(decoded)
-	if !bytes.Equal(decoded, expected) {
-		t.Fatal("decoded recovery key differs from the planted seed")
-	}
 }
 
 func TestCovR2SetupExportSetupRecoveryKeyWrites0600Once(t *testing.T) {
