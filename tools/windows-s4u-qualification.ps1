@@ -1,10 +1,13 @@
 # Windows logged-out launch gate (cli/internal/hostruntime/service/s4u_launch_windows_test.go, tag paperboat_native_e2e).
 # Proves the production launch path with nobody signed in as the owner: as LocalSystem, enrolledSessionToken finds no session for the owner and
 # returns an S4U token for exactly the owner's SID, and StartUserChild starts a child that runs as that user with its profile and environment.
+# That child also decrypts the DPAPI credentials the owner prepared, creates and reopens a FileSecretStore value, reads an EFS file, runs Git, dials
+# out, cannot modify the SYSTEM-owned service binary or its folder, and leaves a descendant that the job ends.
 # Runs in a GitHub Windows runner step (elevated administrator) from the repository root: .github/workflows/test.yml job `s4u`.
-#   1. a throwaway local user with a random password (masked, never printed; S4U needs none, the account just has one) that never signs in;
-#   2. the test binary is built and run as LocalSystem through a scheduled task (the runner is not LocalSystem);
-#   3. the step fails when the test did not print `--- PASS` (a skip or a test that never ran) or its report lacks the expected content.
+#   1. a throwaway local user with a random password (masked, never printed; S4U needs none, the account just has one) that never stays signed in;
+#   2. the test binary is built; as the owner (a password logon, unelevated) it prepares the DPAPI, EFS and Git fixtures, then the owner is gone;
+#   3. the test binary runs as LocalSystem through a scheduled task (the runner is not LocalSystem) and launches the owner's S4U child;
+#   4. the step fails when a test did not print `--- PASS` (a skip or a test that never ran) or the report lacks the expected content.
 # -Cleanup removes the user, its profile, the task and the working directory (the workflow runs it with if: always()).
 param([switch]$Cleanup)
 $ErrorActionPreference = 'Stop'
@@ -15,6 +18,7 @@ $user = "pbs4u$id"
 $taskName = "PaperboatS4U$id"
 $root = 'C:\ProgramData\PaperboatS4UQual'
 $testName = 'TestNativeS4ULaunchWithoutOwnerSession'
+$prepareName = 'TestNativeS4UPrepareOwner'
 
 function Remove-Qualification {
     Get-ScheduledTask -TaskName 'PaperboatS4U*' -ErrorAction SilentlyContinue | ForEach-Object {
@@ -69,13 +73,30 @@ try {
 icacls $bin /grant "*${sid}:(OI)(CI)RX" | Out-Null
 if ($LASTEXITCODE) { throw 'icacls failed' }
 
+# The owner prepares its fixtures in a folder it may write (the service binary's folder is protected by the test, not by this script).
+$fixtures = "$root\fixtures"
+New-Item -ItemType Directory -Path $fixtures -Force | Out-Null
+icacls $fixtures /grant "*${sid}:(OI)(CI)M" | Out-Null
+if ($LASTEXITCODE) { throw 'icacls failed' }
+$credential = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\$user", (ConvertTo-SecureString $password -AsPlainText -Force))
+$prepareOut = "$fixtures\prepare.out"
+$prepareErr = "$fixtures\prepare.err"
+$prepare = Start-Process -FilePath $testExe -Credential $credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $root -Wait -PassThru `
+    -RedirectStandardOutput $prepareOut -RedirectStandardError $prepareErr `
+    -ArgumentList @("-test.run=^$prepareName`$", '-test.v', '-test.count=1', "-s4u-owner-sid=$sid", "-s4u-fixtures=$fixtures")
+$prepareText = (Get-Content $prepareOut -Raw -ErrorAction SilentlyContinue) + (Get-Content $prepareErr -Raw -ErrorAction SilentlyContinue)
+Write-Host "=== $prepareName"
+Write-Host $prepareText
+if ($prepare.ExitCode -ne 0 -or $prepareText -notmatch "--- PASS: $prepareName \(") { throw "the owner's fixture preparation failed (exit $($prepare.ExitCode))" }
+Remove-Item $prepareOut, $prepareErr -Force
+
 $reportPath = "$root\report.json"
 $log = "$root\task.log"
 $exitFile = "$root\task.exit"
 $command = "$root\run.cmd"
 @(
     '@echo off',
-    "`"$testExe`" -test.run=$testName -test.v -test.count=1 -test.timeout=8m -s4u-owner-sid=$sid -s4u-report=$reportPath > `"$log`" 2>&1",
+    "`"$testExe`" -test.run=$testName -test.v -test.count=1 -test.timeout=8m -s4u-owner-sid=$sid -s4u-fixtures=$fixtures -s4u-report=$reportPath > `"$log`" 2>&1",
     "echo %ERRORLEVEL% > `"$exitFile`""
 ) | Set-Content -Path $command -Encoding ascii
 
@@ -112,6 +133,13 @@ else {
     if ($record.child_exit_code -ne 0 -or -not $record.child_pid) { $failures.Add('the child did not run and exit 0') }
     if ($record.child_ran_as_system -or $child.user_sid -ne $sid) { $failures.Add('the child did not run as exactly the owner') }
     if ($child.username -ne $user -or $child.userprofile -notlike "*\$user") { $failures.Add('the child is not in the owner profile and environment') }
+    $expectedChecks = 'dpapi', 'dpapi_second', 'file_secret_store', 'efs', 'git', 'network', 'service_binary_protected', 'job_descendant'
+    foreach ($name in $expectedChecks) {
+        $property = $child.checks.PSObject.Properties[$name]
+        if (-not $property) { $failures.Add("the child did not run check $name") }
+        elseif ($property.Value) { $failures.Add("check ${name}: $($property.Value)") }
+    }
+    if (-not $child.descendant_pid) { $failures.Add('the child started no descendant') }
 }
 if ($failures.Count) { throw ("S4U launch gate failed:`n" + ($failures -join "`n")) }
 Write-Host 'S4U launch gate passed: the test ran as LocalSystem and its report was verified'
