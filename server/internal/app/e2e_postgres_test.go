@@ -144,7 +144,7 @@ func TestE2EServe(t *testing.T) {
 	account, session, csrf := "usr_e2e", "e2e-session", "e2e-csrf"
 	for _, statement := range []string{
 		`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('usr_e2e','workos_e2e','e2e@example.test','active')`,
-		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e','usr_e2e','sub_e2e','connected-test','active',3,1073741824,now()-interval '1 hour',now()+interval '1 day')`,
+		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e','usr_e2e','sub_e2e','connected-test','active',7,1073741824,now()-interval '1 hour',now()+interval '1 day')`,
 	} {
 		if _, err := application.db.SQL().ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)
@@ -202,7 +202,8 @@ func TestE2EServe(t *testing.T) {
 		return out.Data
 	}
 	tokens := map[string]string{}
-	for _, name := range []string{"e2e-a", "e2e-b", "e2e-c"} {
+	// e2e-ip1..3: tools/e2e/run.sh installpair, the curl one-liner in containers (seats: a, b, c, t and these)
+	for _, name := range []string{"e2e-a", "e2e-b", "e2e-c", "e2e-ip1", "e2e-ip2", "e2e-ip3"} {
 		tokens[name], _ = post(session, csrf, "/v1/machine-enrollments", `{}`)["bootstrap_token"].(string)
 	}
 	// e2e-t: the owner's (TestE2ECore transfers it to the team); e2e-d: the member's personal machine
