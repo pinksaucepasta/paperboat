@@ -40,6 +40,10 @@ type hostdBridge interface {
 	StartBridge(context.Context) error
 }
 
+// hostdTakeoverLimit bounds how long a generation whose paperboatd is gone serves on, waiting for the restarted
+// paperboatd's host child to take over (a variable for tests).
+var hostdTakeoverLimit = 2 * time.Minute
+
 type hostdHostFactory func(context.Context, string, func(string) string) (hostdHost, error)
 type hostdWorkerFactory func(context.Context, workerStartRequest) (workerProcess, error)
 
@@ -90,6 +94,18 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	}
 	listeners := &hostdListeners{socket: socket}
 	defer func() { resultErr = errors.Join(resultErr, listeners.close()) }()
+	handoverSecret, err := handoverToken(stateDir)
+	if err != nil {
+		return err
+	}
+	handover, err := listeners.dialHandover(ctx, handoverSecret)
+	if err != nil {
+		return runtimeFailure("hostd could not take over from the running generation", err, notifier.Degraded("hostd handover failed"))
+	}
+	if handover != nil {
+		// A failure before commit closes this connection and leaves the old generation serving.
+		defer handover.Close()
+	}
 	host, err := newHost(ctx, buildinfo.Version, os.Getenv)
 	if err != nil {
 		return runtimeFailure("hostd initialization failed", err, notifier.Degraded("hostd initialization failed"))
@@ -100,15 +116,18 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	if err := listeners.bindRuntime(host); err != nil {
 		return err
 	}
-	template := workerStartRequest{Executable: executable, Version: buildinfo.Version, APIMin: 1, APIMax: 1, WorkerID: "runtime-" + strings.ReplaceAll(buildinfo.Version, " ", "-"), UID: os.Geteuid(), GID: os.Getegid(), HostdEndpoint: socket, Capability: token, MutationsDisabled: true, Listener: listeners.runtime}
+	private := HostdPrivateSocket(socket)
+	template := workerStartRequest{Executable: executable, Version: buildinfo.Version, APIMin: 1, APIMax: 1, WorkerID: "runtime-" + strings.ReplaceAll(buildinfo.Version, " ", "-"), UID: os.Geteuid(), GID: os.Getegid(), HostdEndpoint: private, Capability: token, MutationsDisabled: true, Listener: listeners.runtime}
 	owned := newOwnedWorkers(ctx, template, startWorker)
 
 	var stopServer context.CancelFunc
 	var serverDone chan error
+	handedOff := false
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 		defer cancel()
-		if ctx.Err() != nil {
+		if ctx.Err() != nil && !handedOff {
+			// The goodbye file is shared with the generation that took over: a retiring one never writes it.
 			_ = hostdproto.WriteGoodbye(goodbyePath)
 		}
 		workerErr := owned.shutdown(shutdownCtx)
@@ -125,15 +144,15 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	}()
 
 	procdiag.EnableSampling()
-	server, err := hostdproto.NewServer(hostdproto.SocketConfig{SocketPath: socket, StatePath: filepath.Join(stateDir, "fence.json"), UID: os.Geteuid(), GID: os.Getegid(), Token: token, APIMin: 1, APIMax: 1, Workloads: host.WorkloadStatus, OpenSSH: host.OpenSSHStreams, UpdateGate: host.UpdateGate(), WorkerControl: owned, RequestTimeout: 31 * time.Minute, WorkerDiagnostics: workerDiagnosticsOf(host)})
+	server, err := hostdproto.NewServer(hostdproto.SocketConfig{SocketPath: private, StatePath: filepath.Join(stateDir, "fence.json"), UID: os.Geteuid(), GID: os.Getegid(), Token: token, APIMin: 1, APIMax: 1, Workloads: host.WorkloadStatus, OpenSSH: host.OpenSSHStreams, UpdateGate: host.UpdateGate(), WorkerControl: owned, RequestTimeout: 31 * time.Minute, WorkerDiagnostics: workerDiagnosticsOf(host)})
 	if err != nil {
 		return err
 	}
-	if err := listeners.bind(server); err != nil {
+	if err := listeners.bind(server, handover == nil); err != nil {
 		return err
 	}
 	if owner, ok := host.(hostdBridge); ok {
-		owner.BindLifecycle(socket+".workloads", token, server.Status, server.AcquireActive)
+		owner.BindLifecycle(private+".workloads", token, server.Status, server.AcquireActive)
 		if err := owner.StartBridge(ctx); err != nil {
 			return err
 		}
@@ -154,6 +173,11 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	if err == nil {
 		_, err = owned.HandleWorkerControl(ctx, hostdproto.WorkerControlRequest{Operation: "activate", WorkerID: template.WorkerID})
 	}
+	if err == nil && handover != nil {
+		// The new worker already serves the shared runtime listener; the handover socket moves last, so the old
+		// generation answers it until now.
+		err = listeners.commit(handover)
+	}
 	if err != nil {
 		return err
 	}
@@ -170,11 +194,46 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 		defer watchdogTicker.Stop()
 		watchdog = watchdogTicker.C
 	}
+	handedOver := make(chan error, 1)
+	handoverConfig := hostdproto.HandoverConfig{UID: os.Geteuid(), Token: handoverSecret, Start: listeners.startFiles(), Commit: listeners.commitFiles()}
+	go func() {
+		defer safego.Report()
+		handedOver <- hostdproto.ServeHandover(serverCtx, listeners.handover, handoverConfig)
+	}()
+	// retire closes when paperboatd is gone (an update or reinstall restarts it); the next host child then takes over
+	// within hostdTakeoverLimit, or this generation stops.
+	retire := config.Retire
+	var takeover <-chan time.Time
 	livenessTicker := time.NewTicker(workerLivenessInterval)
 	defer livenessTicker.Stop()
 	var liveness workerLiveness
 	for {
 		select {
+		case err := <-handedOver:
+			if err == nil {
+				// The next generation holds the handover socket now: never unlink it or write the shared goodbye,
+				// even when a stop signal arrived at the same moment.
+				listeners.stopAccepting()
+				handedOff = true
+			}
+			if ctx.Err() != nil {
+				return runtimeFailure("hostd was stopped while it served this machine", errHostdStoppedServing, runtimeShutdownCause(ctx), notifier.Draining())
+			}
+			if err != nil {
+				return runtimeFailure("hostd handover listener stopped", err)
+			}
+			// Teleport's parent Shutdown once the child signalled readiness (lib/service/signals.go): stop accepting,
+			// drain, exit 0. A stop signal to this generation, or paperboatd stopping the one that took over (offline,
+			// set-user, reset, uninstall: its handover socket goes away), ends the drain and the worker is killed.
+			drainCtx, cancel := context.WithTimeout(ctx, runtimewire.DrainLimit)
+			defer cancel()
+			go watchSuccessor(drainCtx, hostdproto.HandoverPath(socket), cancel)
+			return errors.Join(notifier.Draining(), owned.drain(drainCtx))
+		case <-retire:
+			retire = nil
+			takeover = time.After(hostdTakeoverLimit)
+		case <-takeover:
+			return runtimeFailure("hostd stopped: no new host child took over after paperboatd restarted", errHostdStoppedServing, notifier.Draining())
 		case serverErr := <-serverDone:
 			if ctx.Err() != nil && serverErr == nil {
 				return runtimeFailure("hostd was stopped while it served this machine", errHostdStoppedServing, runtimeShutdownCause(ctx), notifier.Draining())

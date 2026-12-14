@@ -61,7 +61,7 @@ func TestRunHostdServesTheWorkloadsBridgeOnItsSocket(t *testing.T) {
 			t.Fatal("hostd did not activate its worker")
 		}
 	}
-	connection, err := net.Dial("unix", socket+".workloads")
+	connection, err := net.Dial("unix", HostdPrivateSocket(socket)+".workloads")
 	if err != nil {
 		t.Fatalf("the workloads bridge does not answer on its socket: %v", err)
 	}

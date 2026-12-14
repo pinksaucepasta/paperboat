@@ -11,6 +11,9 @@ type HostChildHostd struct {
 	// Owner, when set, gets hostd's workload owner once it exists: the host child's work socket asks it for the
 	// worker's open SSH connections and file transfers (GET /v1/local/busy).
 	Owner func(HostChildWork)
+	// Retire, closed when paperboatd is gone, makes hostd wait for the next host child to take its listeners over
+	// (bounded) instead of stopping. Windows ignores it: its host child dies with paperboatd's job.
+	Retire <-chan struct{}
 }
 
 // HostChildWork is what the worker is serving now.

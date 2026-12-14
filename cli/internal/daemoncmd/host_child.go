@@ -217,7 +217,7 @@ func runHostChild(command *cobra.Command) error {
 		return fmt.Errorf("creating the hostd capability failed: %w", err)
 	}
 	hostChildEndpoint.Lock()
-	hostChildEndpoint.socket, hostChildEndpoint.token = layout.hostdSocket, token
+	hostChildEndpoint.socket, hostChildEndpoint.token = hostdEndpoint(layout.hostdSocket), token
 	hostChildEndpoint.Unlock()
 	defer func() {
 		hostChildEndpoint.Lock()
@@ -264,14 +264,29 @@ func runHostChild(command *cobra.Command) error {
 			return work.FileTransfers(ctx)
 		}
 	}
+	// retire closes when paperboatd is gone (an update or reinstall restarts it): the work socket and config sync stop
+	// so the next host child can start them, and hostd serves on until that child's hostd takes its listeners over.
+	retire := make(chan struct{})
 	components := []hostComponent{
-		{name: "local daemon", run: func(ctx context.Context) error { return runLocalDaemonService(ctx, command, hooks) }},
-		{name: "hostd", run: func(ctx context.Context) error {
-			if err := enrolled(ctx); err != nil {
+		{name: "local daemon", run: func(ctx context.Context) error {
+			return afterPreviousHostChild(ctx, hostChildStopLimit, func(ctx context.Context) error { return runLocalDaemonService(ctx, command, hooks) })
+		}},
+		{name: "hostd", outlivesSupervisor: hostdHandsOver, run: func(ctx context.Context) error {
+			// A host child still waiting for enrollment has nothing to hand over: paperboatd gone ends the wait.
+			waitCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			go func() {
+				select {
+				case <-retire:
+					cancel()
+				case <-waitCtx.Done():
+				}
+			}()
+			if err := enrolled(waitCtx); err != nil {
 				return err
 			}
 			defer setHostChildWork(nil)
-			return hostruntimecmd.RunHostChildHostd(ctx, command.OutOrStdout(), hostruntimecmd.HostChildHostd{Socket: layout.hostdSocket, StateDir: layout.hostdDir, Executable: executable, Token: token, Owner: setHostChildWork})
+			return hostruntimecmd.RunHostChildHostd(ctx, command.OutOrStdout(), hostruntimecmd.HostChildHostd{Socket: layout.hostdSocket, StateDir: layout.hostdDir, Executable: executable, Token: token, Owner: setHostChildWork, Retire: retire})
 		}},
 		{name: "config sync", run: func(ctx context.Context) error {
 			if err := enrolled(ctx); err != nil {
@@ -284,10 +299,31 @@ func runHostChild(command *cobra.Command) error {
 	// paperboatd is gone (EOF). Run by hand (no pipe) the child just runs.
 	if pipe != nil {
 		components = append(components, hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
-			return runSupervisorPipe(ctx, pipe, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) })
+			err := runSupervisorPipe(ctx, pipe, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) })
+			if errors.Is(err, errSupervisorGone) {
+				close(retire) // before returning: runHostComponents then leaves hostd running
+			}
+			return err
 		}})
 	}
 	return runHostComponents(ctx, hostChildStopLimit, components)
+}
+
+// afterPreviousHostChild runs the work socket's daemon. After paperboatd restarted, the previous host child stops its
+// own within limit (its hostd serves on until this one's takes over), so a lock still held is waited for, not a failure.
+func afterPreviousHostChild(ctx context.Context, limit time.Duration, run func(context.Context) error) error {
+	deadline := time.Now().Add(limit)
+	for {
+		err := run(ctx)
+		if !errors.Is(err, localapi.ErrAlreadyRunning) || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
 }
 
 // errSupervisorGone ends the host child when paperboatd closed its end of the supervisor pipe.
@@ -469,6 +505,8 @@ func runHostChildConfigSync(ctx context.Context, runtimeRoot string) error {
 type hostComponent struct {
 	name string
 	run  func(context.Context) error
+	// outlivesSupervisor keeps the part running when paperboatd is gone (hostd: until the next host child takes over).
+	outlivesSupervisor bool
 }
 
 // hostComponentError names the part whose end stopped the host child.
@@ -488,63 +526,111 @@ func (e *hostComponentError) Unwrap() error { return e.err }
 // runHostComponents runs every part until ctx ends or the first part returns; then it stops the others and waits
 // for them, at most stopLimit. A stop by ctx returns nil (a clean stop); a part that ended by itself returns its
 // error (or a hostComponentError for a part that returned nil), so the host child exits non-zero and paperboatd
-// restarts it.
+// restarts it. When paperboatd is gone (supervisor pipe EOF), parts marked outlivesSupervisor are not stopped: they
+// end by themselves within their own bound, or stopLimit after a stop signal (ctx).
 func runHostComponents(ctx context.Context, stopLimit time.Duration, components []hostComponent) error {
 	if len(components) == 0 {
 		return errors.New("the host child has no parts")
 	}
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	type result struct {
-		name string
-		err  error
+		index int
+		err   error
 	}
 	results := make(chan result, len(components))
-	for _, component := range components {
+	cancels := make([]context.CancelFunc, len(components))
+	for i, component := range components {
+		partCtx, cancel := context.WithCancel(ctx)
+		cancels[i] = cancel
 		go func() {
 			defer safego.Report()
-			results <- result{name: component.name, err: component.run(runCtx)}
+			results <- result{index: i, err: component.run(partCtx)}
 		}()
 	}
+	defer func() {
+		for _, cancel := range cancels {
+			cancel()
+		}
+	}()
+	running := make([]bool, len(components))
+	for i := range running {
+		running[i] = true
+	}
 	var first *hostComponentError
-	remaining := len(components)
 	// A stop signal is ctx, or paperboatd closing the supervisor pipe (contract A1: EOF is its stop, as tailscaled's
 	// Windows subprocess treats stdin EOF), so a restart by paperboatd is not a failure of the child.
-	stopped := false
+	stopped, retiring := false, false
 	select {
 	case r := <-results:
-		remaining--
-		stopped = ctx.Err() != nil || errors.Is(r.err, errSupervisorGone)
+		running[r.index] = false
+		retiring = ctx.Err() == nil && errors.Is(r.err, errSupervisorGone)
+		stopped = ctx.Err() != nil || retiring
 		if !stopped {
-			first = &hostComponentError{name: r.name, err: r.err}
+			first = &hostComponentError{name: components[r.index].name, err: r.err}
 		}
 	case <-ctx.Done():
 		stopped = true
 	}
-	cancel()
-	timer := time.NewTimer(stopLimit)
-	defer timer.Stop()
-	var stopErrs []error
-	var stuck []string
-	for remaining > 0 {
-		select {
-		case r := <-results:
-			remaining--
-			if r.err != nil && !errors.Is(r.err, context.Canceled) {
-				stopErrs = append(stopErrs, &hostComponentError{name: r.name, err: r.err})
-			}
-		case <-timer.C:
-			stuck = append(stuck, fmt.Sprintf("%d part(s)", remaining))
-			remaining = 0
+	outlives := func(i int) bool { return retiring && components[i].outlivesSupervisor }
+	for i, cancel := range cancels {
+		if !outlives(i) {
+			cancel()
 		}
 	}
-	if len(stuck) > 0 {
-		stopErrs = append(stopErrs, fmt.Errorf("the host child's parts did not stop within %s: %s", stopLimit, strings.Join(stuck, ", ")))
+	var stopErrs []error
+	collect := func(r result) {
+		running[r.index] = false
+		if r.err != nil && !errors.Is(r.err, context.Canceled) {
+			stopErrs = append(stopErrs, &hostComponentError{name: components[r.index].name, err: r.err})
+		}
+	}
+	pending := func(outliving bool) int {
+		n := 0
+		for i, run := range running {
+			if run && outlives(i) == outliving {
+				n++
+			}
+		}
+		return n
+	}
+	timer := time.NewTimer(stopLimit)
+	defer timer.Stop()
+	stuck := 0
+stopping:
+	for pending(false) > 0 {
+		select {
+		case r := <-results:
+			collect(r)
+		case <-timer.C:
+			stuck = pending(false)
+			break stopping
+		}
+	}
+	if pending(true) > 0 {
+		// hostd serves until the restarted paperboatd's host child takes over, then drains; it bounds that itself. A
+		// stop signal (ctx, which every part's context derives from) starts the stop limit.
+		signal, limit := ctx.Done(), (<-chan time.Time)(nil)
+	retired:
+		for pending(true) > 0 {
+			select {
+			case r := <-results:
+				collect(r)
+			case <-signal:
+				signal = nil
+				timer.Reset(stopLimit)
+				limit = timer.C
+			case <-limit:
+				stuck += pending(true)
+				break retired
+			}
+		}
+	}
+	if stuck > 0 {
+		stopErrs = append(stopErrs, fmt.Errorf("the host child's parts did not stop within %s: %d part(s)", stopLimit, stuck))
 	}
 	if first != nil {
 		return errors.Join(append([]error{first}, stopErrs...)...)
 	}
-	if stopped && len(stuck) == 0 {
+	if stopped && stuck == 0 {
 		return nil // a stop signal: the parts' own stop errors are not failures of a stopped child
 	}
 	return errors.Join(stopErrs...)

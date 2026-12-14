@@ -70,3 +70,9 @@ func hostChildHostdSocket(string) (string, error) {
 
 // hostdOwnerSID is the login user's SID: hostd's pipe must be served by that account.
 func hostdOwnerSID() (string, error) { return localdaemon.CurrentUserSID() }
+
+// hostdHandsOver: the Windows host child dies with paperboatd's kill-on-close job, so its hostd stops with the rest.
+const hostdHandsOver = false
+
+// hostdEndpoint: Windows hostd serves the per-run pipe it was given (no generation handover there).
+func hostdEndpoint(socket string) string { return socket }

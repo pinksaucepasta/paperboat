@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
 // Every part of the host child starts, and a stop signal (ctx) stops them all cleanly with no error.
@@ -246,5 +248,82 @@ func TestEnrollmentOfferEnrollsOnceAndRefusesAnotherMachinesState(t *testing.T) 
 	}
 	if err := enrollWithOffer(t.Context(), hostEnrollment{}, none, enroll); err != nil || enrolls != 1 {
 		t.Fatalf("no offer: %v, %d enrolls", err, enrolls)
+	}
+}
+
+// L15: paperboatd restarting for an update closes the supervisor pipe. hostd (outlivesSupervisor) keeps serving
+// until the next host child takes over and it ends by itself; the work socket and config sync stop at once so the
+// next host child can start theirs. A stop signal still ends hostd within the stop limit.
+func TestHostChildSupervisorEOFLeavesHostdServing(t *testing.T) {
+	var othersStopped atomic.Int32
+	other := func(ctx context.Context) error { <-ctx.Done(); othersStopped.Add(1); return ctx.Err() }
+	release := make(chan struct{})
+	hostdStopped := make(chan error, 1)
+	hostd := func(ctx context.Context) error {
+		select {
+		case <-release:
+			hostdStopped <- nil
+			return nil
+		case <-ctx.Done():
+			hostdStopped <- ctx.Err()
+			return ctx.Err()
+		}
+	}
+	pipe := hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
+		return runSupervisorPipe(ctx, readFailingPipe{io.EOF}, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+	}}
+	parts := func() []hostComponent {
+		return []hostComponent{{name: "local daemon", run: other}, {name: "hostd", run: hostd, outlivesSupervisor: true}, {name: "config sync", run: other}, pipe}
+	}
+	done := make(chan error, 1)
+	go func() { done <- runHostComponents(t.Context(), time.Second, parts()) }()
+	for deadline := time.Now().Add(2 * time.Second); othersStopped.Load() < 2; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("stopped %d of the 2 other parts", othersStopped.Load())
+		}
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("host child exited while hostd still served: %v", err)
+	case <-time.After(1500 * time.Millisecond): // past the stop limit
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("retired host child: err = %v, want a clean stop", err)
+	}
+	if err := <-hostdStopped; err != nil {
+		t.Fatalf("hostd was cancelled (%v), want it to end by itself", err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	release = make(chan struct{})
+	go func() { done <- runHostComponents(ctx, time.Second, parts()) }()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a stop signal did not end a retiring hostd")
+	}
+	if err := <-hostdStopped; !errors.Is(err, context.Canceled) {
+		t.Fatalf("hostd after a stop signal: %v, want cancelled", err)
+	}
+}
+
+// The previous host child may still hold the work socket's lock right after paperboatd restarted: wait, bounded.
+func TestHostChildWaitsForThePreviousWorkSocket(t *testing.T) {
+	calls := 0
+	err := afterPreviousHostChild(t.Context(), time.Second, func(context.Context) error {
+		if calls++; calls < 3 {
+			return localapi.ErrAlreadyRunning
+		}
+		return nil
+	})
+	if err != nil || calls != 3 {
+		t.Fatalf("err = %v after %d calls, want nil after 3", err, calls)
+	}
+	err = afterPreviousHostChild(t.Context(), 0, func(context.Context) error { return localapi.ErrAlreadyRunning })
+	if !errors.Is(err, localapi.ErrAlreadyRunning) {
+		t.Fatalf("past the limit: err = %v, want ErrAlreadyRunning", err)
 	}
 }
