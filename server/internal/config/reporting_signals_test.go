@@ -5,34 +5,15 @@ import (
 	"testing"
 )
 
-func TestReportingSignalConfiguration(t *testing.T) {
-	for _, scenario := range []struct {
-		name, value string
-		invalid     bool
-	}{
-		{"PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE", "0", false},
-		{"PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE", "1", false},
-		{"PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE", "NaN", true},
-		{"PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE", "1.01", true},
-		{"PAPERBOAT_SENTRY_LOGS_ENABLED", "false", false},
-		{"PAPERBOAT_SENTRY_METRICS_ENABLED", "false", false},
-		{"PAPERBOAT_SENTRY_LOGS_ENABLED", "typo", true},
-	} {
-		cfg, err := Load(context.Background(), LoadOptions{LookupEnv: func(key string) (string, bool) {
-			if key == scenario.name {
-				return scenario.value, true
-			}
-			return "", false
-		}})
-		if (err != nil) != scenario.invalid {
-			t.Fatalf("%s=%s: %v", scenario.name, scenario.value, err)
-		}
-		if err == nil && cfg.Reporting.Enabled {
-			t.Fatal("a signal flag enabled reporting without consent")
-		}
-		if err == nil && scenario.name == "PAPERBOAT_SENTRY_LOGS_ENABLED" && (cfg.Reporting.LogsEnabled == nil || *cfg.Reporting.LogsEnabled) {
-			t.Fatal("explicit disable lost")
-		}
+func TestReportingSignalDefaults(t *testing.T) {
+	r := Default().Reporting
+	if r.LogsEnabled == nil || *r.LogsEnabled || r.MetricsEnabled == nil || *r.MetricsEnabled || r.TracesSampleRate != nil || r.WorkerStallTimeout != 0 {
+		t.Fatalf("reporting signal defaults = %+v", r)
+	}
+	bad := Default()
+	bad.Reporting.TracesSampleRate = new(1.01)
+	if bad.Validate() == nil {
+		t.Fatal("a sample rate above 1 was accepted")
 	}
 }
 
@@ -80,27 +61,5 @@ func TestReportingHealthMonitorRequiresExplicitEnabledReporting(t *testing.T) {
 	c.Reporting.HealthMonitor = "private.example.test"
 	if c.Validate() == nil {
 		t.Fatal("invalid monitor accepted")
-	}
-}
-
-func TestWorkerStallTimeoutConfiguration(t *testing.T) {
-	for _, tc := range []struct {
-		value string
-		valid bool
-	}{{"30m", true}, {"1m", true}, {"24h", true}, {"0", false}, {"30s", false}, {"25h", false}, {"private", false}} {
-		c, err := Load(context.Background(), LoadOptions{LookupEnv: func(key string) (string, bool) {
-			if key == "PAPERBOAT_WORKER_STALL_TIMEOUT" {
-				return tc.value, true
-			}
-			return "", false
-		}})
-		if (err == nil) != tc.valid {
-			t.Fatalf("%s: %v", tc.value, err)
-		}
-		if err == nil {
-			if err = c.Validate(); err != nil {
-				t.Fatal(err)
-			}
-		}
 	}
 }

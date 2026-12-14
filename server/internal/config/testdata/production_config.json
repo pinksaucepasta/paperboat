@@ -1,0 +1,546 @@
+{
+ "mail": {
+  "endpoint": "https://api.resend.com/emails",
+  "from": "Paperboat <noreply@mail.example-site.test>",
+  "console_origin": "https://app.example-site.test",
+  "site_url": "https://example-site.test",
+  "invitation_lifetime_seconds": 2592000,
+  "invitation_mail_dedup_seconds": 86400,
+  "abuse_mailbox": "abuse@mail.example-site.test",
+  "record_only": true
+ },
+ "analytics": {
+  "posthog_host": "https://eu.posthog.com",
+  "posthog_project_id": "12345",
+  "posthog_capture_host": "https://eu.i.posthog.com",
+  "posthog_capture_key": "phc_placeholder"
+ },
+ "operator_bootstrap_email": "operator@example.test",
+ "backups": {
+  "database_id": "",
+  "max_age_seconds": 0,
+  "restore_max_age_seconds": 0
+ },
+ "reporting": {
+  "worker_stall_timeout": 0,
+  "health_monitor": "",
+  "region": "",
+  "instance": "",
+  "api_base_url": "https://de.sentry.io",
+  "organization": "example-org",
+  "projects": [
+   "paperboat-server",
+   "paperboat-native"
+  ],
+  "enabled": true,
+  "logs_enabled": false,
+  "metrics_enabled": false,
+  "release": "paperboat-server:development",
+  "issue_url": ""
+ },
+ "environment": "production",
+ "server_instances": 0,
+ "selfhost_allow_private_ingress": false,
+ "edge_ingress_limits": {
+  "publication": {
+   "bytes_per_second": 25165824,
+   "byte_burst": 1048576
+  },
+  "account": {
+   "bytes_per_second": 33554432,
+   "byte_burst": 1048576
+  },
+  "free_requests": {
+   "per_address": {
+    "per_second": 10,
+    "burst": 1500
+   },
+   "per_publication": {
+    "per_second": 50,
+    "burst": 3000
+   }
+  }
+ },
+ "local_access_base_domain": "local-example.test",
+ "runtime_base_domain": "runtime.example.test",
+ "regional_domain": "",
+ "regional_dns_zone_id": "",
+ "regional_https_address": "",
+ "browser_sessions": {
+  "login_lifetime": 2592000000000000,
+  "login_rotate_before": 604800000000000,
+  "resource_absolute_lifetime": 2592000000000000,
+  "resource_idle_lifetime": 86400000000000
+ },
+ "http": {
+  "browser_login_origin": "https://app.example-site.test",
+  "browser_login_extra_origins": [
+   "https://ops.tailnet-example.test",
+   "https://admin.example.test"
+  ],
+  "address": "0.0.0.0:8080",
+  "public_base_url": "https://api.example.test",
+  "allowed_origins": [
+   "https://ops.tailnet-example.test",
+   "https://example-site.test",
+   "https://app.example-site.test",
+   "https://admin.example.test"
+  ],
+  "read_header_timeout": 5000000000,
+  "request_timeout": 15000000000,
+  "shutdown_timeout": 10000000000,
+  "idle_timeout": 60000000000,
+  "max_header_bytes": 65536,
+  "max_body_bytes": 1048576,
+  "trusted_proxy_cidrs": [
+   "fd7d:5062:6f61::/64",
+   "172.18.0.0/16",
+   "173.245.48.0/20"
+  ]
+ },
+ "database": {
+  "driver": "postgres",
+  "dsn": "postgres://paperboat:placeholder@database.example.test:5432/paperboat",
+  "direct_dsn": "",
+  "replica_dsn": "",
+  "startup_params": null,
+  "max_conns": 0,
+  "statement_timeout": 0,
+  "lock_timeout": 0,
+  "idle_in_transaction_timeout": 0,
+  "acquire_timeout": 0,
+  "direct_max_conns": 0
+ },
+ "billing": {
+  "topup_max_quantity": 100,
+  "personal_portal_configuration_id": "bpc_personal",
+  "team_portal_configuration_id": "bpc_team",
+  "personal_allowance_bytes": 5000000000,
+  "limits": {
+   "sdk": {
+    "sessions_per_token": 10,
+    "sessions_per_account": 100,
+    "operations_per_token": 32,
+    "operations_per_account": 128
+   },
+   "machines": {
+    "free": 100,
+    "pro": 1000,
+    "team_ceiling": 10000
+   },
+   "publications": {
+    "free": 10,
+    "pro": 100,
+    "team_ceiling": 10000
+   },
+   "browser_terminals": {
+    "free": 10,
+    "pro": 100,
+    "team_ceiling": 1000
+   },
+   "viewers_per_shared_terminal": 50,
+   "self_hosted_ceiling": 10000,
+   "public_tcp": {
+    "free": 0,
+    "pro": 10,
+    "team_per_seat": 10
+   }
+  },
+  "fair_use": {
+   "edge_free_bytes_per_second": 64000,
+   "edge_bytes_per_second": 125000,
+   "team_per_seat_bytes": 100000000000,
+   "relay_mbit_free": 10,
+   "relay_mbit_paid": 100,
+   "terminal_mbit": 10
+  }
+ },
+ "business": {
+  "sso_addon_cents": 10000,
+  "scim_addon_cents": 10000,
+  "sso_scim_addon_cents": 15000,
+  "addon_yearly_months": 10,
+  "sso_session_default": 604800000000000,
+  "sso_session_min": 86400000000000,
+  "sso_session_max": 2592000000000000,
+  "sso_exempt_max": 5,
+  "workos_event_poll": 5000000000,
+  "audit_retention_free": 2592000000000000,
+  "audit_retention_pro": 7776000000000000,
+  "audit_retention_team": 31536000000000000,
+  "audit_export_max_rows": 1000000,
+  "audit_stream_batch_bytes": 1048576,
+  "audit_stream_batch_window": 5000000000,
+  "audit_stream_max_backoff": 3600000000000,
+  "audit_stream_alert_after": 3600000000000,
+  "flow_retention_free": 0,
+  "flow_retention_pro": 2592000000000000,
+  "flow_retention_team": 7776000000000000,
+  "flow_rows_per_machine_hour": 1000,
+  "stripe_tax": false
+ },
+ "api_tokens": {
+  "max_lifetime_days": 365,
+  "default_lifetime_days": 90,
+  "max_per_member": 100,
+  "retry_seconds": 600
+ },
+ "rate_limits": {
+  "sdk_session_per_minute": 30,
+  "sdk_session_burst": 10,
+  "sdk_descriptor_per_minute": 120,
+  "sdk_descriptor_burst": 32,
+  "sign_in_per_minute": 30,
+  "sign_in_burst": 10,
+  "token_failures_per_minute": 20,
+  "token_failures_burst": 10,
+  "machine_peer_network_config_per_minute": 30,
+  "machine_peer_network_config_burst": 20,
+  "machine_usage_upload_per_minute": 30,
+  "machine_usage_upload_burst": 300,
+  "diagnostic_upload_machine_per_hour": 6,
+  "diagnostic_upload_account_per_hour": 20,
+  "diagnostic_upload_machine_bytes_per_day": 104857600,
+  "diagnostic_upload_account_bytes_per_day": 1073741824,
+  "peer_network_config_max_inflight": 64,
+  "abuse_reports_per_minute": 5,
+  "abuse_reports_burst": 10,
+  "browser_begin_per_minute": 60,
+  "browser_begin_burst": 20,
+  "browser_begin_global_per_minute": 3000,
+  "browser_begin_global_burst": 500,
+  "browser_begin_max_live": 20000,
+  "tunnel_address_per_minute": 6,
+  "tunnel_address_burst": 10,
+  "selfhost_port_probe_per_minute": 6,
+  "selfhost_port_probe_burst": 12,
+  "max_clients": 100000
+ },
+ "user_machines": {
+  "pairing_lifetime": 600000000000,
+  "offline_after": 90000000000,
+  "expired_access_session_retention": 604800000000000,
+  "allowed_platforms": [
+   "darwin",
+   "linux",
+   "windows"
+  ],
+  "runtime_listen_port": 38080
+ },
+ "managed_ssh": {
+  "certificate_validity": 43200000000000
+ },
+ "break_glass": {
+  "pickup_threshold": 0.9,
+  "pickup_timeout": 1200000000000,
+  "online_window": 1800000000000,
+  "mint_drain": 3900000000000,
+  "batch": 500,
+  "interval": 2000000000
+ },
+ "terminal_sessions": {
+  "operation_timeout": 15000000000,
+  "retry_backoff": 1000000000,
+  "worker_interval": 1000000000,
+  "max_attempts_before_alert": 10,
+  "operation_max_age": 2592000000000000
+ },
+ "preview": {
+  "base_domain": "apps-example.test",
+  "shared_file_max_bytes": 2147483648
+ },
+ "tunnel": {
+  "base_domain": "apps-example.test",
+  "reserved_subdomains": [
+   "www",
+   "api",
+   "admin",
+   "app",
+   "mail",
+   "edge",
+   "relay",
+   "console",
+   "dashboard",
+   "status",
+   "help",
+   "support",
+   "docs",
+   "blog",
+   "static",
+   "assets",
+   "cdn",
+   "metrics",
+   "health",
+   "smtp",
+   "imap",
+   "ftp",
+   "ns1",
+   "ns2",
+   "login",
+   "signin",
+   "auth",
+   "oauth",
+   "sso",
+   "verify",
+   "secure",
+   "account",
+   "billing",
+   "payment",
+   "paperboat",
+   "security",
+   "abuse",
+   "postmaster",
+   "hostmaster",
+   "dns",
+   "vpn",
+   "portal",
+   "signup",
+   "password",
+   "webmail",
+   "autodiscover",
+   "domains",
+   "staging",
+   "dev",
+   "test",
+   "demo",
+   "beta",
+   "root",
+   "ssh",
+   "git",
+   "download",
+   "downloads",
+   "install",
+   "update",
+   "updates",
+   "get",
+   "runtime",
+   "local",
+   "challenges",
+   "smoke"
+  ],
+  "address_move_timeout": 300000000000,
+  "address_cooldown": 86400000000000
+ },
+ "test_fixtures": {
+  "domain": "smoke.example.test",
+  "zone_id": "zone-infrastructure"
+ },
+ "certificates": {
+  "enabled": true,
+  "directory_url": "https://acme-v02.api.letsencrypt.org/directory",
+  "account_kid": "",
+  "account_email": "",
+  "issuer": "letsencrypt",
+  "challenge": "dns-01",
+  "account_key_reference": "secret://acme/account",
+  "master_key_reference": "secret://paperboat/master",
+  "dns_provider": "cloudflare",
+  "cloudflare_api_url": "",
+  "dns_zone_id": "zone-infrastructure",
+  "public_dns_zone_id": "zone-publications",
+  "dns_token_reference": "secret://cloudflare/dns",
+  "challenge_zone": "challenges.example.test",
+  "dns_write_base": "",
+  "manage_edge_wildcards": true,
+  "caa_resolver": "1.1.1.1:53",
+  "distribution_credential_reference": "secret://edge/distribution",
+  "owner_id": "server_example",
+  "lock_ttl": 300000000000,
+  "distribution_timeout": 120000000000,
+  "max_certificate_lifetime": 7776000000000000,
+  "acme_timeout": 300000000000,
+  "propagation_timeout": 300000000000,
+  "cleanup_timeout": 60000000000,
+  "poll_interval": 10000000000,
+  "max_attempts": 5,
+  "retry_base": 60000000000,
+  "retry_max": 120000000000
+ },
+ "config_sync": {
+  "mode": "leased_writes",
+  "home_override": "",
+  "manifest_contract": "paperboat-manifest-v1",
+  "manifest_max_bytes": 262144,
+  "manifest_max_lines": 4096,
+  "manifest_max_pattern_bytes": 1024,
+  "max_file_bytes": 5242880,
+  "max_batch_bytes": 26214400,
+  "debounce": 2000000000,
+  "min_push_interval": 10000000000,
+  "max_dirty_delay": 60000000000,
+  "remote_poll_interval": 60000000000,
+  "retry_limit": 5,
+  "shutdown_flush_timeout": 30000000000,
+  "shutdown_grace_period": 2000000000,
+  "shutdown_report_timeout": 10000000000,
+  "stale_heartbeat_after": 120000000000,
+  "summary_limit": 50,
+  "policy_revision": "1",
+  "warning_revision": "config-sync-warning-v1"
+ },
+ "cli_auth": {
+  "verification_url": "https://app.example-site.test/cli/authorize",
+  "machines_url": "https://app.example-site.test/machines",
+  "client_id": "paperboat",
+  "allowed_scopes": [
+   "account:read",
+   "clients:revoke",
+   "machines:read",
+   "machines:connect",
+   "session:refresh",
+   "diagnostics:upload",
+   "previews:read",
+   "previews:write",
+   "tunnels:read",
+   "tunnels:write",
+   "operations:read",
+   "operations:write"
+  ],
+  "device_grant_lifetime": 1800000000000,
+  "access_token_lifetime": 900000000000,
+  "refresh_token_lifetime": 7776000000000000,
+  "poll_interval": 5000000000,
+  "max_client_label_length": 120,
+  "network_requests_per_minute": 30,
+  "grant_polls_per_minute": 30,
+  "account_actions_per_minute": 30,
+  "mint_active_key_id": "current",
+  "mint_jwks_max_age": 3600000000000,
+  "mint_withdrawn_key_ids": null,
+  "mint_proof_lifetime": 120000000000,
+  "client_session_touch_interval": 60000000000
+ },
+ "github": {
+  "oauth_authorize_url": "https://github.com/login/oauth/authorize",
+  "oauth_token_url": "https://github.com/login/oauth/access_token",
+  "oauth_scopes": [
+   "repo"
+  ],
+  "app_id": "123456",
+  "app_slug": "paperboat-example",
+  "config_repo_name": "paperboat-config",
+  "config_repo_branch": "main"
+ },
+ "access": {
+  "route_subdomain_prefix": "pb",
+  "connect_ready_timeout": 2000000000,
+  "connect_poll_interval": 100000000,
+  "file_transfer": {
+   "revision": "file-transfer-v1",
+   "max_batch_files": 10000,
+   "max_concurrent_transfers": 2,
+   "retention": 604800000000000,
+   "delivery_timeout": 600000000000,
+   "max_pending_spool_bytes": 2000000000,
+   "automatic_max_batch_bytes": 2000000000
+  }
+ },
+ "diagnostics": {
+  "object_endpoint": "https://objects.example.test",
+  "object_region": "fsn1",
+  "object_bucket": "paperboat-diagnostics",
+  "force_path_style": true,
+  "retention": 1209600000000000
+ },
+ "retention": {
+  "expired_credentials": 3600000000000,
+  "idempotency_records": 86400000000000,
+  "finished_operations": 604800000000000,
+  "ended_sessions": 2592000000000000,
+  "ended_publications": 2592000000000000,
+  "finished_enrollments": 604800000000000,
+  "abandoned_enrollments": 2592000000000000,
+  "account_deletion_jobs": 7776000000000000,
+  "usage_receipts": 1209600000000000,
+  "tunnel_logs": 604800000000000,
+  "decided_machine_requests": 7776000000000000,
+  "inbox_requests": 2592000000000000,
+  "stripe_events": 2592000000000000,
+  "superseded_mesh_entries": 3600000000000,
+  "recordings": 7776000000000000,
+  "node_capacity_daily": 7776000000000000,
+  "traffic_hourly": 691200000000000,
+  "traffic_daily": 34560000000000000,
+  "fleet_daily": 34560000000000000,
+  "ended_announcements": 7776000000000000,
+  "deleted_teams": 2592000000000000,
+  "support_reports_per_account": 1000,
+  "batch": 500,
+  "budget": 20000000000
+ },
+ "node_capacity": {
+  "monthly_traffic_bytes": 20000000000000,
+  "traffic_warn_fraction": 0.8,
+  "edge_cpu_warn_percent": 50,
+  "relay_rss_warn_bytes": 1073741824,
+  "load_out_percent": 85,
+  "load_in_percent": 70,
+  "edge_wildcard_max_nodes": 32
+ },
+ "recordings": {
+  "machine_retention_days": 30,
+  "bucket_retention_days": 60,
+  "disk_quota_mb": 2048,
+  "max_key_generations": 100
+ },
+ "notifications": {
+  "receipt_email_endpoint": "",
+  "receipt_email_from": ""
+ },
+ "providers": {
+  "workos": {
+   "base_url": "https://api.workos.com"
+  },
+  "stripe": {
+   "base_url": "https://api.stripe.com"
+  },
+  "github": {
+   "base_url": "https://api.github.com"
+  }
+ },
+ "secrets": {
+  "resend_api_key": "re_placeholder",
+  "sentry_api_token": "sntrys_placeholder",
+  "posthog_personal_api_key": "phx_placeholder",
+  "backup_report_token": "",
+  "status_nodes_token": "status-nodes-token-placeholder-0123456789",
+  "health_report_token": "health-report-token-placeholder-0123456789",
+  "test_fixtures_token": "test-fixtures-token-placeholder-0123456789",
+  "sentry_dsn": "https://public@sentry.example.test/1",
+  "session_keys": [
+   "session-key-placeholder-0123456789abcdef"
+  ],
+  "encryption_key": "encryption-key-placeholder-0123456789abcdef",
+  "workos_api_key": "sk_test_workos_placeholder",
+  "workos_client_id": "client_placeholder",
+  "workos_actions_secret": "workos-actions-secret-placeholder-0123",
+  "console_client_ip_key": "console-client-ip-key-placeholder-0123456789",
+  "stripe_api_key": "sk_test_placeholder",
+  "stripe_webhook_secret": "whsec_placeholder",
+  "github_client_id": "github-client-id",
+  "github_client_secret": "github-client-secret",
+  "edge_control_credential": "edge-control-credential-placeholder-0123456789",
+  "mint_signing_keys": [
+   "current:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+  ],
+  "diagnostics_access_key": "diagnostics-access",
+  "diagnostics_secret_key": "diagnostics-secret-placeholder",
+  "receipt_email_token": ""
+ },
+ "release_directory": "/srv/paperboat-releases/current",
+ "release_base_url": "https://get.example.test",
+ "release_authority": {
+  "public_keys": null,
+  "threshold": 0
+ },
+ "workspace_policy": {
+  "max_bytes": 262144,
+  "max_rules": 1000,
+  "max_tags": 500,
+  "max_groups": 200,
+  "max_entries_per_list": 500,
+  "max_tests": 500,
+  "versions_kept": 100,
+  "explain_max_rows": 1000
+ }
+}

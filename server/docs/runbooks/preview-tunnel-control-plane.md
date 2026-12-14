@@ -44,8 +44,8 @@ passed `verify-ingress`) joins it. The server never publishes an empty set: with
 `edge_wildcard_dns_empty` and leaves the old records. Nothing to remove by hand any more.
 
 A node whose load (`load_percent` in the admin panel: the worst of its sustained CPU and its connections against its
-own limit) reaches `PAPERBOAT_NODE_CAPACITY_LOAD_OUT_PERCENT` (85) is left out of the names and comes back only
-below `PAPERBOAT_NODE_CAPACITY_LOAD_IN_PERCENT` (70); a region always keeps its least loaded ready node, and a
+own limit) reaches `node_capacity.load_out_percent` (85) is left out of the names and comes back only
+below `node_capacity.load_in_percent` (70); a region always keeps its least loaded ready node, and a
 node with no recent report is never dropped. The admin panel shows such a node as paused for load (`in_rotation`
 false). The same rule, thresholds and stored state apply to managed relays. Balancing happens inside a region: the
 client picks the region by round trip and then uses the first relay the server lists in it, so within a region the
@@ -254,8 +254,8 @@ distribution handler, and edge broker must all be composed together.
    ```sh
    psql "$PAPERBOAT_DATABASE_DSN" \
      --set=ON_ERROR_STOP=1 \
-     --set=preview_base_domain="$PAPERBOAT_PREVIEW_BASE_DOMAIN" \
-     --set=runtime_base_domain="$PAPERBOAT_RUNTIME_BASE_DOMAIN" <<'SQL'
+     --set=preview_base_domain="$PAPERBOAT_DOMAIN" \
+     --set=runtime_base_domain="<runtime domain: runtime. under the API host's parent>" <<'SQL'
    BEGIN READ ONLY;
    SELECT 'platform_target' AS source, id, kind, hostname, desired_state,
           certificate_state, certificate_reference, certificate_expires_at,

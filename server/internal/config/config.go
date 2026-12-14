@@ -71,6 +71,12 @@ type Config struct {
 	Backups                BackupReporting   `json:"backups"`
 	Reporting              Reporting         `json:"reporting"`
 	Environment            Environment       `json:"environment"`
+	// Domain is the preview and tunnel domain, the one domain every other public name derives from (domain.go).
+	// Required in production.
+	Domain string `json:"domain"`
+	// StateDirectory holds the keys the server makes itself (state.go), created once with mode 0600. Empty: nothing is
+	// generated and every key must be configured.
+	StateDirectory string `json:"state_directory"`
 	// ServerInstances is how many server instances share this database (0 or 1: one). Above one, every
 	// per-process secret must be shared configuration: startup refuses generated signing keys (F21-56).
 	ServerInstances int `json:"server_instances"`
@@ -440,6 +446,8 @@ func defaultReservedSubdomains() []string {
 		"login", "signin", "auth", "oauth", "sso", "verify", "secure", "account", "billing", "payment", "paperboat",
 		"security", "abuse", "postmaster", "hostmaster", "dns", "vpn", "portal", "signup", "password", "webmail", "autodiscover",
 		"domains", "staging", "dev", "test", "demo", "beta", "root", "ssh", "git", "download", "downloads", "install", "update", "updates",
+		// names domain.go derives under the infrastructure domain, which is the preview domain on a one-domain install
+		"get", "runtime", "local", "challenges", "smoke",
 	}
 }
 
@@ -488,7 +496,6 @@ type Certificates struct {
 
 type ConfigSync struct {
 	Mode                    string        `json:"mode"`
-	HomeOverride            string        `json:"home_override"`
 	ManifestContract        string        `json:"manifest_contract"`
 	ManifestMaxBytes        int           `json:"manifest_max_bytes"`
 	ManifestMaxLines        int           `json:"manifest_max_lines"`
@@ -501,8 +508,6 @@ type ConfigSync struct {
 	RemotePollInterval      time.Duration `json:"remote_poll_interval"`
 	RetryLimit              int           `json:"retry_limit"`
 	ShutdownFlushTimeout    time.Duration `json:"shutdown_flush_timeout"`
-	ShutdownGracePeriod     time.Duration `json:"shutdown_grace_period"`
-	ShutdownReportTimeout   time.Duration `json:"shutdown_report_timeout"`
 	StaleHeartbeatAfter     time.Duration `json:"stale_heartbeat_after"`
 	SummaryLimit            int           `json:"summary_limit"`
 	PolicyRevision          string        `json:"policy_revision"`
@@ -557,10 +562,9 @@ type ProviderConfig struct {
 }
 
 type Access struct {
-	RouteSubdomainPrefix string             `json:"route_subdomain_prefix,omitempty"`
-	ConnectReadyTimeout  time.Duration      `json:"connect_ready_timeout,omitempty"`
-	ConnectPollInterval  time.Duration      `json:"connect_poll_interval,omitempty"`
-	FileTransfer         FileTransferPolicy `json:"file_transfer"`
+	ConnectReadyTimeout time.Duration      `json:"connect_ready_timeout,omitempty"`
+	ConnectPollInterval time.Duration      `json:"connect_poll_interval,omitempty"`
+	FileTransfer        FileTransferPolicy `json:"file_transfer"`
 }
 
 type FileTransferPolicy struct {
@@ -635,9 +639,13 @@ var githubAppSlug = regexp.MustCompile(`^[a-z0-9-]{1,100}$`)
 
 // DefaultSentryDSN and DefaultSentryRelease are populated only in official
 // release artifacts. Source builds leave both empty and keep reporting off.
+// DefaultReleaseBaseURL is the official release feed (installers and update
+// metadata) an official image serves its clients unless
+// PAPERBOAT_RELEASE_BASE_URL names another; empty falls back to the public URL.
 var (
-	DefaultSentryDSN     string
-	DefaultSentryRelease string
+	DefaultSentryDSN      string
+	DefaultSentryRelease  string
+	DefaultReleaseBaseURL string
 )
 
 func Load(ctx context.Context, opts LoadOptions) (Config, error) {
@@ -664,18 +672,29 @@ func Load(ctx context.Context, opts LoadOptions) (Config, error) {
 	if err := overlayEnv(&cfg, opts.LookupEnv, opts.ReadFile); err != nil {
 		return Config{}, err
 	}
+	cfg.applyDomain()
+	if err := cfg.loadGeneratedSecrets(); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
 func Default() Config {
 	reportingEnabled := DefaultSentryDSN != "" && DefaultSentryRelease != ""
 	return Config{
-		Certificates:      Certificates{Challenge: CertificateChallengeDNS01},
+		Certificates: Certificates{
+			Challenge: CertificateChallengeDNS01,
+			LockTTL:   5 * time.Minute, DistributionTimeout: 2 * time.Minute, MaxCertificateLifetime: 90 * 24 * time.Hour,
+			ACMETimeout: 5 * time.Minute, PropagationTimeout: 5 * time.Minute, CleanupTimeout: time.Minute,
+			PollInterval: 10 * time.Second, MaxAttempts: 5, RetryBase: time.Minute, RetryMax: 2 * time.Minute,
+		},
 		EdgeIngressLimits: limits.EdgeIngress(),
-		Mail:              TransactionalMail{InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
+		Mail:              TransactionalMail{Endpoint: "https://api.resend.com/emails", InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
 		Reporting: Reporting{
 			Enabled: reportingEnabled,
 			Release: DefaultSentryRelease,
+			// Sentry logs and metrics stay off: errors and traces only, inside the event quota.
+			LogsEnabled: new(false), MetricsEnabled: new(false),
 		},
 		Environment:     EnvironmentDevelopment,
 		BrowserSessions: DefaultBrowserSessions(),
@@ -700,6 +719,7 @@ func Default() Config {
 		Business:          defaultBusiness(),
 		WorkspacePolicy:   defaultWorkspacePolicy(),
 		RuntimeBaseDomain: "localhost",
+		ReleaseBaseURL:    DefaultReleaseBaseURL,
 		ManagedSSH:        ManagedSSH{CertificateValidity: 12 * time.Hour},
 		BreakGlass:        BreakGlass{PickupThreshold: 0.9, PickupTimeout: 20 * time.Minute, OnlineWindow: 30 * time.Minute, MintDrain: 65 * time.Minute, Batch: 500, Interval: 2 * time.Second},
 		UserMachines:      UserMachines{PairingLifetime: 10 * time.Minute, OfflineAfter: 90 * time.Second, ExpiredAccessSessionRetention: 7 * 24 * time.Hour, AllowedPlatforms: []string{"darwin", "linux", "windows"}, RuntimeListenPort: 38080},
@@ -715,13 +735,13 @@ func Default() Config {
 			// (Syncthing: fsWatcherDelayS 10 s, no push floor).
 			Debounce: 2 * time.Second, MinPushInterval: 10 * time.Second, MaxDirtyDelay: time.Minute,
 			RemotePollInterval: time.Minute, RetryLimit: 5, ShutdownFlushTimeout: 30 * time.Second,
-			ShutdownGracePeriod: 2 * time.Second, ShutdownReportTimeout: 10 * time.Second,
 			StaleHeartbeatAfter: 2 * time.Minute, SummaryLimit: 50, PolicyRevision: "1", WarningRevision: "config-sync-warning-v1",
 		},
 		CLIAuth: CLIAuth{
 			VerificationURL:            "http://localhost:3000/cli/authorize",
 			MachinesURL:                "http://localhost:3000/dashboard/machines",
 			ClientID:                   "paperboat",
+			MintActiveKeyID:            "current",
 			AllowedScopes:              []string{"account:read", "clients:revoke", "machines:read", "machines:connect", "session:refresh", "diagnostics:upload", "previews:read", "previews:write", "tunnels:read", "tunnels:write", "operations:read", "operations:write"},
 			DeviceGrantLifetime:        30 * time.Minute,
 			AccessTokenLifetime:        15 * time.Minute,
@@ -736,21 +756,21 @@ func Default() Config {
 			ClientSessionTouchInterval: time.Minute,
 		},
 		Access: Access{
-			RouteSubdomainPrefix: "pb",
-			ConnectReadyTimeout:  2 * time.Second,
-			ConnectPollInterval:  100 * time.Millisecond,
+			ConnectReadyTimeout: 2 * time.Second,
+			ConnectPollInterval: 100 * time.Millisecond,
 			FileTransfer: FileTransferPolicy{
 				Revision: "file-transfer-v1", MaxBatchFiles: 10_000, AutomaticMaxBatchBytes: 2_000_000_000,
 				MaxConcurrentTransfers: 2, Retention: 7 * 24 * time.Hour,
 				DeliveryTimeout: 10 * time.Minute, MaxPendingSpoolBytes: 2_000_000_000,
 			},
 		},
-		Diagnostics:  Diagnostics{Retention: 7 * 24 * time.Hour},
+		Diagnostics:  Diagnostics{Retention: 14 * 24 * time.Hour},
 		Retention:    defaultRetention(),
 		NodeCapacity: defaultNodeCapacity(),
 		Recordings:   defaultRecordings(),
 		Providers: Providers{
 			WorkOS: ProviderConfig{BaseURL: "https://api.workos.com"},
+			Stripe: ProviderConfig{BaseURL: "https://api.stripe.com"},
 			GitHub: ProviderConfig{
 				BaseURL: "https://api.github.com",
 			},
@@ -856,9 +876,12 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("http.browser_login_origin must be written as a browser sends it: lower case, no default port, no trailing dot"))
 			continue
 		}
-		// The console must not live inside a preview or tunnel domain: those hosts run customer apps.
+		// The console must not live inside a preview or tunnel domain: those hosts run customer apps. A reserved
+		// label directly under it (app.<domain> on a one-domain install) is no customer app: no tunnel or preview
+		// can take it, and the session cookies are __Host- cookies a sibling host cannot set.
 		for _, domain := range []string{c.Preview.BaseDomain, c.Tunnel.BaseDomain} {
-			if domain != "" && (origin.Hostname() == domain || strings.HasSuffix(origin.Hostname(), "."+domain)) {
+			label, inside := strings.CutSuffix(origin.Hostname(), "."+domain)
+			if domain != "" && (origin.Hostname() == domain || inside && (strings.Contains(label, ".") || !slices.Contains(c.Tunnel.ReservedSubdomains, label))) {
 				errs = append(errs, fmt.Errorf("http.browser_login_origin must not be inside a preview or tunnel domain"))
 			}
 		}
@@ -924,20 +947,29 @@ func (c Config) Validate() error {
 	if c.Environment == EnvironmentProduction && c.SelfhostAllowPrivateIngress {
 		errs = append(errs, errors.New("selfhost_allow_private_ingress (PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS) is for staging only and is refused in production"))
 	}
+	if c.Domain != "" && !validEndpointBaseDomain(c.Domain) && !(c.Environment != EnvironmentProduction && c.Domain == "localhost") {
+		errs = append(errs, fmt.Errorf("domain (PAPERBOAT_DOMAIN) must be a DNS hostname"))
+	}
+	if c.Environment == EnvironmentProduction && c.Domain == "" {
+		errs = append(errs, fmt.Errorf("domain (PAPERBOAT_DOMAIN) is required in production"))
+	}
 	if c.Environment == EnvironmentProduction {
 		publicURL, publicURLErr := url.Parse(c.HTTP.PublicBaseURL)
 		if publicURLErr != nil || publicURL.Scheme != "https" || publicURL.User != nil || publicURL.Hostname() == "" || (publicURL.Path != "" && publicURL.Path != "/") || publicURL.RawQuery != "" || publicURL.Fragment != "" {
 			errs = append(errs, fmt.Errorf("http.public_base_url must be an HTTPS origin in production"))
 		}
-		if strings.TrimSpace(c.ReleaseDirectory) == "" || !filepath.IsAbs(c.ReleaseDirectory) || strings.TrimSpace(c.RuntimeBaseDomain) == "" || c.UserMachines.RuntimeListenPort < 1024 {
-			errs = append(errs, fmt.Errorf("release directory and user-machine runtime route are required in production"))
+		if strings.TrimSpace(c.RuntimeBaseDomain) == "" || c.UserMachines.RuntimeListenPort < 1024 {
+			errs = append(errs, fmt.Errorf("the user-machine runtime route is required in production"))
 		}
 		if strings.TrimSpace(c.ReleaseBaseURL) == "" {
-			errs = append(errs, fmt.Errorf("release_base_url is required in production"))
+			errs = append(errs, fmt.Errorf("release_base_url (PAPERBOAT_RELEASE_BASE_URL) is required in production: build the image with PAPERBOAT_DEFAULT_RELEASE_BASE_URL or set it"))
 		}
 		if strings.TrimSpace(c.Preview.BaseDomain) == "" || strings.TrimSpace(c.Tunnel.BaseDomain) == "" {
 			errs = append(errs, fmt.Errorf("preview and tunnel base domains are required in production"))
 		}
+	}
+	if c.ReleaseDirectory != "" && !filepath.IsAbs(c.ReleaseDirectory) {
+		errs = append(errs, fmt.Errorf("release_directory (PAPERBOAT_RELEASE_DIRECTORY) must be an absolute path"))
 	}
 	if strings.TrimSpace(c.ReleaseBaseURL) != "" {
 		releaseURL, releaseURLErr := url.Parse(c.ReleaseBaseURL)
@@ -970,16 +1002,12 @@ func (c Config) Validate() error {
 	if c.ConfigSync.Mode != "disabled" && c.ConfigSync.Mode != "read_only" && c.ConfigSync.Mode != "leased_writes" {
 		errs = append(errs, fmt.Errorf("config_sync.mode must be disabled, read_only, or leased_writes"))
 	}
-	if strings.TrimSpace(c.ConfigSync.HomeOverride) != "" && !filepath.IsAbs(c.ConfigSync.HomeOverride) {
-		errs = append(errs, fmt.Errorf("config_sync.home_override must be an absolute path"))
-	}
 	if c.ConfigSync.Debounce < time.Second || c.ConfigSync.Debounce > 5*time.Minute ||
 		c.ConfigSync.MinPushInterval < c.ConfigSync.Debounce || c.ConfigSync.MinPushInterval > 24*time.Hour ||
 		c.ConfigSync.MaxDirtyDelay < c.ConfigSync.Debounce || c.ConfigSync.MaxDirtyDelay > 24*time.Hour ||
 		c.ConfigSync.RemotePollInterval < time.Second || c.ConfigSync.RemotePollInterval > time.Hour ||
 		c.ConfigSync.RetryLimit < 1 || c.ConfigSync.RetryLimit > 20 ||
 		c.ConfigSync.ShutdownFlushTimeout < time.Second || c.ConfigSync.ShutdownFlushTimeout > 10*time.Minute ||
-		c.ConfigSync.ShutdownGracePeriod <= 0 || c.ConfigSync.ShutdownReportTimeout <= 0 ||
 		c.ConfigSync.StaleHeartbeatAfter <= 0 || c.ConfigSync.SummaryLimit < 1 || c.ConfigSync.SummaryLimit > 1000 ||
 		strings.TrimSpace(c.ConfigSync.PolicyRevision) == "" || strings.TrimSpace(c.ConfigSync.WarningRevision) == "" {
 		errs = append(errs, fmt.Errorf("config_sync timing, retention, and policy revision are required"))
@@ -1016,9 +1044,6 @@ func (c Config) Validate() error {
 	}
 	if c.CLIAuth.MintProofLifetime <= 0 || c.CLIAuth.MintProofLifetime > 5*time.Minute {
 		errs = append(errs, fmt.Errorf("cli_auth.mint_proof_lifetime must be positive and at most five minutes"))
-	}
-	if strings.TrimSpace(c.Access.RouteSubdomainPrefix) == "" {
-		errs = append(errs, fmt.Errorf("access.route_subdomain_prefix is required"))
 	}
 	if c.Access.ConnectReadyTimeout <= 0 {
 		errs = append(errs, fmt.Errorf("access.connect_ready_timeout must be positive"))
@@ -1093,6 +1118,10 @@ func (c Config) Validate() error {
 	if (workOSClientID == "") != (workOSAPIKey == "") {
 		errs = append(errs, errors.New("WorkOS client ID and API key must be configured together"))
 	}
+	// GitHub OAuth serves config sync, an optional feature: both or neither, in every environment.
+	if (strings.TrimSpace(c.Secrets.GitHubClientID) == "") != (strings.TrimSpace(c.Secrets.GitHubClientSecret) == "") {
+		errs = append(errs, errors.New("GitHub client ID and secret must be configured together (PAPERBOAT_GITHUB_CLIENT_ID, PAPERBOAT_GITHUB_CLIENT_SECRET)"))
+	}
 	if workOSClientID != "" && workOSAPIKey != "" {
 		providerURL, err := url.Parse(c.Providers.WorkOS.BaseURL)
 		if err != nil || providerURL.Scheme != "https" || !strings.EqualFold(providerURL.Host, "api.workos.com") || providerURL.Path != "" && providerURL.Path != "/" || providerURL.RawQuery != "" || providerURL.Fragment != "" || providerURL.User != nil {
@@ -1106,19 +1135,19 @@ func (c Config) Validate() error {
 		if len(c.HTTP.AllowedOrigins) == 0 {
 			errs = append(errs, fmt.Errorf("http.allowed_origins is required in production"))
 		}
-		if c.Secrets.WorkOSAPIKey == "" || c.Secrets.WorkOSClientID == "" || c.Secrets.GitHubClientID == "" || c.Secrets.GitHubClientSecret == "" {
-			errs = append(errs, fmt.Errorf("production provider secrets are required"))
+		if c.Secrets.WorkOSAPIKey == "" || c.Secrets.WorkOSClientID == "" {
+			errs = append(errs, fmt.Errorf("production provider secrets are required: PAPERBOAT_WORKOS_CLIENT_ID and PAPERBOAT_WORKOS_API_KEY"))
 		}
 		if len(c.Secrets.EdgeControlCredential) < 32 {
-			errs = append(errs, fmt.Errorf("production edge control credential is required"))
+			errs = append(errs, fmt.Errorf("production edge control credential is required: set PAPERBOAT_STATE_DIRECTORY or PAPERBOAT_EDGE_CONTROL_CREDENTIAL_FILE"))
 		}
 		if strings.TrimSpace(c.CLIAuth.MintActiveKeyID) == "" || len(c.Secrets.MintSigningKeys) == 0 {
-			errs = append(errs, fmt.Errorf("production mint active key id and signing keys are required"))
+			errs = append(errs, fmt.Errorf("production mint active key id and signing keys are required: set PAPERBOAT_STATE_DIRECTORY or PAPERBOAT_MINT_SIGNING_KEYS_FILE"))
 		}
 		// The encryption key is a ring ("newest,older"): every key in it must be strong.
 		for _, secret := range append(slices.Clone(c.Secrets.SessionKeys), secrets.Split(c.Secrets.EncryptionKey)...) {
 			if strings.Contains(secret, "development") || len(secret) < 32 {
-				errs = append(errs, fmt.Errorf("production secrets must be strong and non-development"))
+				errs = append(errs, fmt.Errorf("production secrets must be strong and non-development: set PAPERBOAT_STATE_DIRECTORY to generate them"))
 				break
 			}
 		}

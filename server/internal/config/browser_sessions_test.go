@@ -14,16 +14,11 @@ func TestBrowserSessionsConfiguration(t *testing.T) {
 	}
 	cfg, err := Load(context.Background(), LoadOptions{FilePath: "config.json", ReadFile: func(string) ([]byte, error) {
 		return []byte(`{"browser_sessions":{"login_lifetime":7200000000000,"login_rotate_before":1800000000000}}`), nil
-	}, LookupEnv: func(k string) (string, bool) {
-		if k == "PAPERBOAT_BROWSER_SESSIONS_RESOURCE_IDLE_LIFETIME" {
-			return "5m", true
-		}
-		return "", false
-	}})
+	}, LookupEnv: func(string) (string, bool) { return "", false }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.BrowserSessions.LoginLifetime != 2*time.Hour || cfg.BrowserSessions.LoginRotateBefore != 30*time.Minute || cfg.BrowserSessions.ResourceIdleLifetime != 5*time.Minute || cfg.BrowserSessions.ResourceAbsoluteLifetime != 30*24*time.Hour {
+	if cfg.BrowserSessions.LoginLifetime != 2*time.Hour || cfg.BrowserSessions.LoginRotateBefore != 30*time.Minute || cfg.BrowserSessions.ResourceIdleLifetime != 24*time.Hour || cfg.BrowserSessions.ResourceAbsoluteLifetime != 30*24*time.Hour {
 		t.Fatal("session config did not overlay defaults")
 	}
 	if err = cfg.BrowserSessions.Validate(); err != nil {
@@ -46,14 +41,5 @@ func TestBrowserSessionsConfiguration(t *testing.T) {
 				t.Fatalf("validation=%v", err)
 			}
 		})
-	}
-	_, err = Load(context.Background(), LoadOptions{LookupEnv: func(k string) (string, bool) {
-		if k == "PAPERBOAT_BROWSER_SESSIONS_LOGIN_LIFETIME" {
-			return "forever", true
-		}
-		return "", false
-	}})
-	if err == nil {
-		t.Fatal("invalid environment duration accepted")
 	}
 }

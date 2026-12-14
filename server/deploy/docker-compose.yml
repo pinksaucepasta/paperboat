@@ -11,8 +11,11 @@ x-server: &server
     # This destination is an invariant of the parent mount below. Do not let
     # an older env file redirect the server to the parent directory.
     PAPERBOAT_RELEASE_DIRECTORY: /srv/paperboat-releases/current
+    # Keys the server makes itself, created once (mode 0600); back it up with secrets/.
+    PAPERBOAT_STATE_DIRECTORY: /var/lib/paperboat-server
   volumes:
     - ./secrets:/run/secrets:ro
+    - ./state:/var/lib/paperboat-server
     # Mount the releases parent, not its current child. The release publisher
     # atomically exchanges the current directory; binding the child itself
     # would pin the container to the old inode after activation.
