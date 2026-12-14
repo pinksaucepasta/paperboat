@@ -4,14 +4,14 @@ package tunnel
 
 import (
 	"context"
-	"errors"
 	"io"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
 
-var ErrInputEOFUnsupported = errors.New("terminal protocol does not support stdin EOF")
+var ErrInputEOFUnsupported = native.ErrInputEOFUnsupported
 
 // Conn is an attached remote terminal: a bidirectional byte stream plus the
 // out-of-band controls a PTY needs.

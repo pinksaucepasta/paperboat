@@ -34,6 +34,7 @@ func TestPeerStreamCancelWithOwnStreamResetIsNotAFailure(t *testing.T) {
 		"our own close":  {reset: &quic.StreamError{}},
 		"our own abort":  {reset: &quic.StreamError{ErrorCode: native.StreamAborted}},
 		"peer closed":    {reset: &quic.StreamError{Remote: true}},
+		"no stdin EOF":   {reset: native.ErrInputEOFUnsupported},
 		"access refused": {reset: &quic.StreamError{Remote: true, ErrorCode: native.AdmissionDenied}, faults: 1},
 		"read failed":    {reset: syscall.EIO, faults: 1},
 	} {
