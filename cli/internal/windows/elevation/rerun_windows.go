@@ -18,9 +18,9 @@ import (
 // own console window so any question it asks can be answered. An already elevated caller never gets here: the
 // service only asks for an administrator when the caller is not one.
 //
-// The elevated child never outlives this process: it is ended when ctx ends (Ctrl-C, the caller's bound) and, through
-// a kill-on-close job, when this process dies. Its own children may leave the job (uninstall's detached helper must
-// outlive it).
+// When ctx ends (Ctrl-C, the caller's bound), even with the prompt still open, it returns at once. This medium-
+// integrity process cannot end or job the high-integrity child (AppInfo hands back a limited handle): the child
+// watches this process instead and stops when it exits (WatchElevatingParent).
 func RerunElevated(ctx context.Context, executable string, args []string) (int, error) {
 	validated, pin, err := pinExecutable(executable)
 	if err != nil {
@@ -30,25 +30,34 @@ func RerunElevated(ctx context.Context, executable string, args []string) (int, 
 	for index, argument := range args {
 		quoted[index] = quoteWindowsArgument(argument)
 	}
-	process, err := rerunLaunch(validated, strings.Join(quoted, " "), filepath.Dir(validated))
-	// The pin only keeps the file from changing between its check and the launch. Held longer, it denies the elevated
-	// child renaming its own image aside (uninstall from the installed pb.exe).
-	_ = windows.CloseHandle(pin)
-	if err != nil {
-		return -1, classifyLaunchError(err)
+	launched := make(chan launchResult, 1)
+	go func() {
+		process, err := rerunLaunch(validated, strings.Join(quoted, " "), filepath.Dir(validated))
+		// The pin only keeps the file from changing between its check and the launch. Held longer, it denies the
+		// elevated child renaming its own image aside (uninstall from the installed pb.exe).
+		_ = windows.CloseHandle(pin)
+		launched <- launchResult{handle: process, err: err}
+	}()
+	var launch launchResult
+	select {
+	case launch = <-launched:
+	case <-ctx.Done():
+		go func() {
+			if late := <-launched; late.handle != 0 {
+				_ = windows.CloseHandle(late.handle) // the child stops by itself once this process exits
+			}
+		}()
+		return -1, ctx.Err()
 	}
-	defer windows.CloseHandle(process)
-	// shortcut: a handle without job rights leaves only the ctx path (Ctrl-C, the bound) to end the child; whether
-	// AppInfo's handle to a UAC child carries PROCESS_SET_QUOTA is not proven on a real prompt. Make it fatal once it is.
-	if job, err := rerunJob(process); err == nil {
-		defer windows.CloseHandle(job)
+	if launch.err != nil {
+		return -1, classifyLaunchError(launch.err)
 	}
-	if err := waitForProcessExit(ctx, process); err != nil {
-		_ = stopProcessAndWait(process)
+	defer windows.CloseHandle(launch.handle)
+	if err := waitForProcessExit(ctx, launch.handle); err != nil {
 		return -1, err
 	}
 	var code uint32
-	if err := windows.GetExitCodeProcess(process, &code); err != nil {
+	if err := windows.GetExitCodeProcess(launch.handle, &code); err != nil {
 		return -1, err
 	}
 	return int(code), nil
@@ -56,24 +65,6 @@ func RerunElevated(ctx context.Context, executable string, args []string) (int, 
 
 // rerunLaunch starts the elevated child (a test seam).
 var rerunLaunch = shellExecuteShown
-
-// rerunJob puts process in a new job that kills it when the job's last handle closes (this process ends); processes
-// it starts break away silently.
-func rerunJob(process windows.Handle) (windows.Handle, error) {
-	job, err := windows.CreateJobObject(nil, nil)
-	if err != nil {
-		return 0, err
-	}
-	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
-		return 0, errors.Join(err, windows.CloseHandle(job))
-	}
-	if err := windows.AssignProcessToJobObject(job, process); err != nil {
-		return 0, errors.Join(err, windows.CloseHandle(job))
-	}
-	return job, nil
-}
 
 func shellExecuteShown(executable, parameters, directory string) (windows.Handle, error) {
 	verb, err := windows.UTF16PtrFromString("runas")

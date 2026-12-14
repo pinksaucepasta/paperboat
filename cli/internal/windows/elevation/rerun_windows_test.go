@@ -15,10 +15,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// win-diff-1 W5 + W6: the UAC re-run releases its pin on pb.exe once the child is launched (the child may rename
-// its own image aside: uninstall from the installed path), and a cancelled caller ends the child instead of leaving
-// it running unattended.
-func TestRerunElevatedReleasesThePinAndEndsTheChildOnCancel(t *testing.T) {
+// win-diff-1 W6: the UAC re-run releases its pin on pb.exe once the child is launched, so the child may rename its
+// own image aside (uninstall from the installed path). W5: a cancelled caller returns at once; it cannot end the
+// high-integrity child itself, which stops when this process exits (TestWatchParentCancelsWhenTheParentEnds).
+func TestRerunElevatedReleasesThePinAndReturnsOnCancel(t *testing.T) {
 	executable := filepath.Join(t.TempDir(), "pb.exe")
 	copyFile(t, filepath.Join(os.Getenv("SystemRoot"), "System32", "PING.EXE"), executable)
 	started := make(chan *exec.Cmd, 1)
@@ -30,12 +30,13 @@ func TestRerunElevatedReleasesThePinAndEndsTheChildOnCancel(t *testing.T) {
 			return 0, err
 		}
 		started <- command
-		return windows.OpenProcess(rerunChildAccess, false, uint32(command.Process.Pid))
+		return windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(command.Process.Pid))
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan error, 1)
 	go func() { _, err := RerunElevated(ctx, executable, nil); result <- err }()
 	command := <-started
+	t.Cleanup(func() { _ = command.Process.Kill(); _ = command.Wait() })
 	var renameErr error
 	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if renameErr = os.Rename(executable, executable+".old"); renameErr == nil {
@@ -51,45 +52,57 @@ func TestRerunElevatedReleasesThePinAndEndsTheChildOnCancel(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("err = %v", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Second):
 		t.Fatal("a cancelled re-run kept waiting")
-	}
-	exited := make(chan struct{})
-	go func() { _ = command.Wait(); close(exited) }()
-	select {
-	case <-exited:
-	case <-time.After(10 * time.Second):
-		_ = command.Process.Kill()
-		t.Fatal("the elevated child outlived its cancelled caller")
 	}
 }
 
-// W5: the re-run's job kills the child when its last handle closes (the caller died).
-func TestRerunJobKillsTheChildWhenClosed(t *testing.T) {
+// W5 (review): Ctrl-C while the UAC prompt is still open returned only once the prompt was answered.
+func TestRerunElevatedReturnsOnCancelWhileThePromptIsOpen(t *testing.T) {
+	executable := filepath.Join(t.TempDir(), "pb.exe")
+	copyFile(t, filepath.Join(os.Getenv("SystemRoot"), "System32", "PING.EXE"), executable)
+	answered := make(chan struct{})
+	previous := rerunLaunch
+	t.Cleanup(func() { close(answered); rerunLaunch = previous })
+	rerunLaunch = func(string, string, string) (windows.Handle, error) {
+		<-answered // the prompt stays open
+		return 0, windows.ERROR_CANCELLED
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := RerunElevated(ctx, executable, nil); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 2*time.Second {
+		t.Fatalf("err = %v after %v", err, time.Since(start))
+	}
+}
+
+// W5 (review): the elevated child stops when the pb that re-ran it ends. Same-integrity seam: the parent here is a
+// process this test starts and kills; across integrity levels the child opens its medium-integrity parent the same
+// way (SYNCHRONIZE is granted downwards).
+func TestWatchParentCancelsWhenTheParentEnds(t *testing.T) {
 	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "PING.EXE"), "-n", "60", "127.0.0.1")
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = command.Process.Kill() }()
-	process, err := windows.OpenProcess(rerunChildAccess, false, uint32(command.Process.Pid))
+	parent, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(command.Process.Pid))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer windows.CloseHandle(process)
-	job, err := rerunJob(process)
-	if err != nil {
-		t.Fatal(err)
+	cancelled := make(chan struct{})
+	go watchParent(parent, func() { close(cancelled) })
+	select {
+	case <-cancelled:
+		t.Fatal("cancelled while the parent runs")
+	case <-time.After(200 * time.Millisecond):
 	}
-	if err := windows.CloseHandle(job); err != nil {
-		t.Fatal(err)
-	}
-	if event, err := windows.WaitForSingleObject(process, 10_000); err != nil || event != windows.WAIT_OBJECT_0 {
-		t.Fatalf("the child survived its job: %#x, %v", event, err)
+	_ = command.Process.Kill()
+	_ = command.Wait()
+	select {
+	case <-cancelled:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the child kept running after its parent ended")
 	}
 }
-
-// rerunChildAccess is what RerunElevated does with the child's handle: wait, read its exit code, end it, tie it to a job.
-const rerunChildAccess = windows.SYNCHRONIZE | windows.PROCESS_QUERY_LIMITED_INFORMATION | windows.PROCESS_TERMINATE | windows.PROCESS_SET_QUOTA
 
 func copyFile(t *testing.T, from, to string) {
 	t.Helper()
