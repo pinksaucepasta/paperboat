@@ -2,13 +2,17 @@ package hostruntimecmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
@@ -56,5 +60,34 @@ func TestUpdateProbeFindsDetachedSupervisor(t *testing.T) {
 	state, err := localdaemon.InspectSystemService(context.Background(), executable)
 	if err != nil || !state.Installed || !state.Running {
 		t.Fatalf("service state %+v, err %v: want the supervisor installed and running", state, err)
+	}
+}
+
+// pb pair beside a supervisor started by hand (pb daemon start) or by an entrypoint: it has no unit the probe reads, so
+// pair waited 60 s and failed. Pair now has that supervisor restart its host on the new enrollment.
+func TestPairBesideUnitlessSupervisorRestartsItsHost(t *testing.T) {
+	oldRunning, oldAdmin := foregroundRunning, adminCall
+	t.Cleanup(func() { foregroundRunning, adminCall = oldRunning, oldAdmin })
+	t.Setenv(usermode.Env, "")
+	if err := os.Unsetenv(usermode.Env); err != nil { // not a pair the supervisor itself runs
+		t.Fatal(err)
+	}
+	foregroundRunning = func() bool { return true }
+	stateRoot := t.TempDir()
+	var ops []string
+	adminCall = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+		ops = append(ops, string(request.Op))
+		if request.Op == adminapi.OpStatus {
+			writeServerHeartbeat(t, stateRoot, 1)
+			result, _ := json.Marshal(adminapi.Status{HostReady: true})
+			return adminapi.Response{OK: true, Result: result}, nil
+		}
+		return adminapi.Response{OK: true}, nil
+	}
+	if err := startUserDaemonWithoutSystemd(t.Context(), io.Discard, stateRoot); err != nil {
+		t.Fatal(err)
+	}
+	if len(ops) == 0 || ops[0] != string(adminapi.OpRestartHost) {
+		t.Fatalf("admin ops = %v, want the running supervisor's host restarted first", ops)
 	}
 }
