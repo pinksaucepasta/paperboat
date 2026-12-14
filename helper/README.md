@@ -29,6 +29,7 @@ Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
 | `pbh selfhost code` | Print the claim address and a fresh single-use code. |
 | `pbh status` | Show the service state. |
 | `pbh logs [--follow] [relay\|edge]` | Show the relay and edge container logs, bounded by `--lines` and `--since`. |
+| `pbh journal [server\|edge\|relay]` | Size the host journal that keeps the logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a component, print its Docker logging as JSON. |
 | `pbh restart [relay\|edge]` | Restart the service, or only the relay or the edge. |
 | `pbh update` | Update to the latest signed release (the dashboard's Update button runs the same steps); shows current → latest, asks to confirm, rolls back on failure. |
 | `pbh doctor` | Check that the host can serve public tunnel ports (firewall, connection limits, reachability from the control plane). |

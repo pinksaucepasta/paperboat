@@ -607,40 +607,50 @@ the open alerts. A report older than five minutes is itself an open alert. Trans
 is reported once as UNKNOWN (and RECOVERED when sampling works), so a broken ssh key cannot silence it. Resource status is kept in `host-resources.json` in
 the canary state directory.
 
-## Edge and relay logs survive restarts
+## Server, edge and relay logs
 
-pbh starts the edge and relay containers with Docker's `journald` log driver when the daemon has it and the host runs
-journald (else `json-file`, `max-size=50m`, `max-file=5`; a start never fails over logging). Read history from before the
-last restart or recreate with `journalctl -t paperboat-edge` (or `-t paperboat-relay`, or `CONTAINER_NAME=<name>`;
-`IMAGE_NAME` and `CONTAINER_ID` are fields too) and `--since/--until`; `docker logs` still shows the current container
-(Docker 20.10+ dual logging). `~/bin/pb-rehearsal-ro edge-logs` picks the journal automatically. Install/runbook check
-on every edge/relay host: the journal must be persistent — `/var/log/journal` exists (with the default `Storage=auto`)
-or `Storage=persistent` is set in `/etc/systemd/journald.conf` — else the journal is lost on reboot. Checked 2026-11-30:
-eu-1 and anvit have `/var/log/journal` (Docker 29.10.1 and 26.0.2). Containers pick up the driver on their next
-pbh start (install/update), not before.
+One rule, owned by pbh (`helper/internal/containers/logdriver.go`), for the server, edge and relay containers. Every
+deploy recreates a container, and Docker deletes a container's json-file logs with it, so the logs go to the host
+journal through Docker's `journald` driver (`tag=paperboat-server`, `paperboat-edge`, `paperboat-relay`). pbh sizes
+that journal by size only, like a dashcam: the oldest lines go first, with no age limit, and the journal never takes
+its disk below a free-space floor. It writes `/etc/systemd/journald.conf.d/90-paperboat.conf` (`Storage=persistent`,
+`SystemMaxUse`, `SystemKeepFree`, `MaxRetentionSec=0`, `SystemMaxFiles` at one file per 8 MiB of cap so the file
+count never binds first: journald's default of 100 files held only 5 GiB, 2.2 days, of a 32 GiB cap on 2026-12-14,
+with 56 MiB files; and `RateLimitBurst=100000` per 30 s, because dockerd sends every
+container's lines and the server bursts far past journald's default) and `/etc/rsyslog.d/00-paperboat.conf`, which
+keeps the three tags out of `/var/log/syslog` (journald forwards every line to rsyslog, which stored the server's a
+second time, about 1.2 GB a day). It restarts journald or rsyslog only when its file changed.
 
-## Server logs are kept for 7 days
+| Setting | Default | Meaning |
+|---|---|---|
+| `PAPERBOAT_LOG_MAX_SIZE` | `32G` | the journal's size cap (production wrote about 2.3 GiB a day on 2026-12-14, 83,000 server lines an hour: about 14 days) |
+| `PAPERBOAT_LOG_KEEP_FREE` | `10G` | free space the journal always leaves on its disk |
 
-The server container is replaced by every rollout, and its json files (compose.yaml: `50m` x 5) held only about three
-hours (2026-11-30). `rollout-server.py` therefore starts each server with Docker's `journald` driver
-(`tag=paperboat-server`, through the generated `compose.journald.yaml`) when the host was set up (below), the daemon
-has the driver and the host keeps a persistent journal; otherwise the json files stay (with a warning when the host was
-not set up), and a rollout never fails over logging. Read history, also of
-replaced containers, with `journalctl -t paperboat-server --since '-2 days'` (or `CONTAINER_NAME=<name>`); `docker logs`
-still works for a container that exists. For a journald container the rollout copies nothing to `rollout-logs/`.
+Sizes are bytes or take a `K`, `M`, `G` or `T` suffix. A value set once is kept: a later run without the variable reads
+it back from pbh's drop-in, so updates (which run `pbh install` without the operator's environment) keep it. An invalid
+value fails the command and changes nothing. pbh warns when a later journald drop-in overrides its values.
 
-**One-time step on the server host (by hand, as root).** Copy `setup-server-journal.sh`, `compose.yaml` and
-`rollout-server.py` from `deploy/` to `/opt/paperboat` and run `sh setup-server-journal.sh`; the running server moves to
-journald at the next rollout. The script keeps `paperboat-server` lines out of `/var/log/syslog` (journald forwards to
-rsyslog, which would store them twice), then caps the journal (`SystemMaxUse=32G`, `SystemKeepFree=10G`; override with
-`SERVER_JOURNAL_MAX_USE_GB` / `SERVER_JOURNAL_KEEP_FREE_GB`) in place of the default 10 % of the disk, at most 4 GB. It
-restarts only rsyslog and systemd-journald.
+- **Edge and relay:** `pbh install` (so every update too) sets the journal up before it starts the containers. To
+  change a size: `sudo PAPERBOAT_LOG_MAX_SIZE=20G pbh journal`; the cap applies at once.
+- **Server:** each `rollout-server.py` run calls `pbh journal server`, which does the same setup and prints the server's
+  Docker logging as JSON; the rollout writes it into `compose.logging.yaml` and starts the server with it. The server
+  host therefore needs the pbh binary at `/usr/local/lib/paperboat-selfhost/pbh`, the binary only: copy `pbh` from
+  the release's self-host package (the self-host installer would also run `pbh install`, which starts a relay). Without
+  pbh, or when it fails, the rollout goes on with compose.yaml's json files (`50m` x 5, hours of history, lost with the
+  container) and prints a warning that names the fix.
+- **Without journald** (or when journald refuses the setting) every container keeps those json files.
 
-**7 days is the target** (user decision 2026-11-30). Measured 2026-11-30: 137,000 server lines an hour (91 % the per-request `http_request` line),
-1,274 bytes each in the journal, so 7 days are about 27 GiB. After the old database dumps were cleared (2026-11-30) the
-control-plane host had 48 GB free of 75, so the 32 GB cap fits with about 18 GB left (the 10 GB reserve holds above it). The drop-in also sets `RateLimitIntervalSec=30s`, `RateLimitBurst=100000` so journald does not drop server
-bursts. `sh setup-server-journal.sh check` prints the effective journald settings (`systemd-analyze cat-config`), the free
-space, the oldest server line, how many days fit now (warns below 7) and journald's `Suppressed` (rate-limited) count.
+Read history, also of replaced containers, with `journalctl -t paperboat-server` (or `-t paperboat-edge`,
+`-t paperboat-relay`, `CONTAINER_NAME=<name>`; `IMAGE_NAME` and `CONTAINER_ID` are fields too) and `--since/--until`;
+`docker logs` and `pbh logs` still show the current container (Docker 20.10+ dual logging). `sudo pbh journal` prints
+the cap, the floor and how much the journal may hold now. A journald container's lines are not copied to
+`rollout-logs/` when the rollout retires it. A container picks up a new driver when it is next created.
+
+Prior art: NetBird's installer caps every container with `json-file` `max-size`
+(`infrastructure_files/docker-compose.yml.tmpl`), Coolify sets `json-file` `10m` x 3 daemon-wide
+(`app/Actions/Server/InstallDocker.php`); both lose a container's logs when it is recreated. Teleport logs to stderr
+under systemd and reads them with `journalctl -fu teleport` (`docs/pages/zero-trust-access/management/diagnostics/logging.mdx`).
+The journal is the one place that is both size-capped and outlives the container.
 
 Not covered by this repository: the database host's PostgreSQL logs (OS logrotate), and GlitchTip's hand-managed
 compose project in `/opt/glitchtip`.

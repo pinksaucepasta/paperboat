@@ -18,16 +18,13 @@ LOG_RETENTION_SECONDS = 7 * 24 * 3600
 # on the containerd image store (Docker 29) size bounds (--keep-storage, --max-used-space) free
 # nothing, so the whole cache goes: the next build re-downloads Go modules (about a minute).
 PREVIOUS_IMAGES_KEPT = 2
-# The server's logs must outlive its container and cover a week: compose.yaml's rotated json files held about 3 hours
-# (2026-11-30). The rule of the edge and relay containers (helper/internal/containers/logdriver.go): journald when the
-# daemon has the driver and the host keeps a persistent journal, else those json files (50m x 5). A rollout never fails
-# over logging. The server also waits for the host's one-time deploy/setup-server-journal.sh: without it the journal
-# holds little, and rsyslog would write the server's lines a second time into /var/log/syslog until the disk filled.
-JOURNAL_SETUP = '/etc/systemd/journald.conf.d/50-paperboat-server.conf'  # written last by that script
-JOURNAL_SOCKET = '/run/systemd/journal/socket'
-JOURNAL_DIRECTORY = '/var/log/journal'  # without it the journal is in memory and lost on reboot
-JOURNAL_OVERRIDE = 'compose.journald.yaml'  # written by each rollout that uses it (JSON is YAML)
-JOURNAL_LOGGING = {'services': {'server': {'logging': {'driver': 'journald', 'options': {'tag': 'paperboat-server'}}}}}
+# The server's logs must outlive its container, which every rollout replaces: compose.yaml's rotated json files held
+# about 3 hours (2026-11-30). pbh owns the rule for the server, edge and relay (helper/internal/containers/logdriver.go):
+# `pbh journal server` sizes the host journal from PAPERBOAT_LOG_MAX_SIZE / PAPERBOAT_LOG_KEEP_FREE and prints the
+# server's Docker logging (journald, or those json files when the host cannot), which each rollout writes into an
+# override. A rollout never fails over logging: without pbh the server keeps compose.yaml's json files, with a warning.
+PBH = '/usr/local/lib/paperboat-selfhost/pbh'
+LOGGING_OVERRIDE = 'compose.logging.yaml'  # written by each rollout (JSON is YAML)
 
 
 # The release canary (deploy/release.py): one container beside the serving one, on the same database, served alone at
@@ -47,10 +44,6 @@ def canary_route(weight):
         return '# canary off: every API request goes to the serving server\n'
     return (f'to {CANARY}:8080\n'
             f'lb_policy cookie {CANARY_COOKIE} {{\n\tfallback weighted_round_robin {100 - weight} {weight}\n}}\n')
-
-
-def journal_on_host():
-    return Path(JOURNAL_SOCKET).is_socket() and Path(JOURNAL_DIRECTORY).is_dir()
 
 
 class RolloutError(Exception):
@@ -147,19 +140,17 @@ class Rollout:
             return False
 
     def server_compose_files(self):
-        """The -f options that start the server: with journald, an override that sends its logs to the host journal."""
-        if not Path(JOURNAL_SETUP).is_file():
-            print('Warning: the server logs to rotated json files (hours of history, lost with the container). '
-                  'Run setup-server-journal.sh on this host (deploy/README.md), then roll out again.')
-            return []
+        """The -f options that start the server: compose.yaml and the logging pbh chose for it."""
         try:
-            if not journal_on_host() or b'"journald"' not in self.run(
-                    ['docker', 'info', '--format', '{{json .Plugins.Log}}'], timeout=30):
-                return []
-        except (OSError, RolloutError, subprocess.TimeoutExpired):
+            logging = json.loads(self.run([PBH, 'journal', 'server'], timeout=120))
+        except (OSError, ValueError, RolloutError, subprocess.TimeoutExpired) as error:
+            fix = ('Install pbh on this host' if isinstance(error, FileNotFoundError)
+                   else 'Fix the pbh journal error in server-rollout.log')
+            print(f'Warning: the server logs to rotated json files (hours of history, lost with the container): {fix} '
+                  '(deploy/README.md "Server, edge and relay logs"), then roll out again.')
             return []
-        self.save(self.root / JOURNAL_OVERRIDE, JOURNAL_LOGGING)
-        return ['-f', 'compose.yaml', '-f', JOURNAL_OVERRIDE]
+        self.save(self.root / LOGGING_OVERRIDE, {'services': {'server': {'logging': logging}}})
+        return ['-f', 'compose.yaml', '-f', LOGGING_OVERRIDE]
 
     def reload(self):
         self.run(['docker', 'compose', 'exec', '-T', 'proxy', 'caddy', 'reload',
@@ -304,7 +295,8 @@ class Rollout:
         self.reload()
         if self.run(['docker', 'container', 'ls', '-a', '--filter', f'name=^/{CANARY}$', '--format', '{{.Names}}']).strip():
             self.run(['docker', 'stop', '--time', '30', CANARY], timeout=40)
-            self.keep_logs(CANARY)
+            driver = self.run(['docker', 'inspect', '-f', '{{.HostConfig.LogConfig.Type}}', CANARY]).strip()
+            self.keep_logs(CANARY, journaled=driver == b'journald')
             self.run(['docker', 'rm', CANARY])
         return 'Canary stopped; every API request goes to the serving server.'
 
