@@ -2,6 +2,7 @@ package daemoncmd
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -64,8 +65,13 @@ func refreshMachineServices(ctx context.Context, steps *health.Registry, coordin
 		}
 		stepCtx, cancel := context.WithTimeout(ctx, machineServicesTimeout)
 		services, err := fetch(stepCtx)
+		reason := err
 		if err == nil {
 			err = coordinator.ApplyServices(stepCtx, services)
+			if err != nil {
+				// pb doctor shows the reason's text: the local access step and cause, not "operation failed".
+				reason = errors.New("applying them to local machine access: " + localdaemon.LocalAccessCause(err))
+			}
 		}
 		cancel()
 		wait := machineServicesIdleRefresh
@@ -75,7 +81,7 @@ func refreshMachineServices(ctx context.Context, steps *health.Registry, coordin
 		} else if ctx.Err() == nil {
 			failures++
 			wait = backoff.Retry(failures, machineServicesFirstRetry, machineServicesMaximumRetry)
-			steps.Fail(localdaemon.StepMachineServices, err, wait)
+			steps.Fail(localdaemon.StepMachineServices, reason, wait)
 			diagnosticlog.TryWarn("could not refresh the announced services; the next attempt follows", "error", err)
 		}
 		timer.Reset(wait)

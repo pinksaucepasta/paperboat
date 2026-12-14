@@ -137,6 +137,33 @@ func TestOwnedWorkersReportAnActiveWorkerThatExitsUnstopped(t *testing.T) {
 	}
 }
 
+type failingActivationWorker struct{ dyingWorker }
+
+func (w *failingActivationWorker) Activate(context.Context) (hostdproto.Status, error) {
+	close(w.exited)
+	return hostdproto.Status{}, errors.New("EOF")
+}
+
+// Device finding (fresh Mac, 2026-12-14): the service log said only "runtime worker activation failed"; the worker's
+// own last output, which names the step that failed, must be in that message.
+func TestOwnedWorkersActivationFailureNamesTheWorkersOwnFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pb")
+	if err := os.WriteFile(path, []byte("fixture"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	worker := &failingActivationWorker{dyingWorker{exited: make(chan struct{})}}
+	registry := newOwnedWorkers(t.Context(), workerStartRequest{Executable: path, MutationsDisabled: true}, func(context.Context, workerStartRequest) (workerProcess, error) { return worker, nil })
+	var err error
+	for _, op := range []string{"start", "ready", "activate"} {
+		if _, err = registry.HandleWorkerControl(t.Context(), hostdproto.WorkerControlRequest{Operation: op, WorkerID: "runtime-test", Executable: path, Version: "test", APIMin: 1, APIMax: 1}); err != nil {
+			break
+		}
+	}
+	if err == nil || err.Error() != "runtime worker activation failed: signal: killed; last output: boom" {
+		t.Fatalf("activation error = %v", err)
+	}
+}
+
 // Only the host child's own pb starts a worker: an update replaces that binary and restarts paperboatd, so the old
 // per-component updater's rollback and staged slots (and their versioned paths) are refused, whatever the
 // environment names.

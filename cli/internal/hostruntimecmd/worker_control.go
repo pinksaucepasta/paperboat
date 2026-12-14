@@ -96,7 +96,8 @@ func (o *ownedWorkers) HandleWorkerControl(ctx context.Context, r hostdproto.Wor
 			if worker.ready.Epoch == 0 {
 				status, err := worker.process.Ready(ctx)
 				if err != nil {
-					return out, runtimeFailure("runtime worker readiness failed", err, o.stopLocked(context.WithoutCancel(ctx), r.WorkerID))
+					stopErr := o.stopLocked(context.WithoutCancel(ctx), r.WorkerID)
+					return out, runtimeFailure("runtime worker readiness failed"+exitedReason(worker.process), err, stopErr)
 				}
 				worker.ready = status
 			}
@@ -109,7 +110,8 @@ func (o *ownedWorkers) HandleWorkerControl(ctx context.Context, r hostdproto.Wor
 			}
 			status, err := worker.process.Activate(ctx)
 			if err != nil {
-				return out, runtimeFailure("runtime worker activation failed", err, o.stopLocked(context.WithoutCancel(ctx), r.WorkerID))
+				stopErr := o.stopLocked(context.WithoutCancel(ctx), r.WorkerID)
+				return out, runtimeFailure("runtime worker activation failed"+exitedReason(worker.process), err, stopErr)
 			}
 			worker.active = status
 			o.active = r.WorkerID
@@ -190,6 +192,21 @@ func (o *ownedWorkers) watchExit(id string, worker *ownedWorker, watcher exitWat
 }
 
 var errWorkerExited = errors.New("runtime worker exited")
+
+// exitedReason is ": " plus how a worker that already exited ended, else "": the worker's own last output names the
+// step that failed, which the service log otherwise never shows (a fresh Mac logged a bare "activation failed").
+func exitedReason(process workerProcess) string {
+	watcher, ok := process.(exitWatcher)
+	if !ok {
+		return ""
+	}
+	select {
+	case <-watcher.Exited():
+		return ": " + watcher.ExitReason()
+	default:
+		return ""
+	}
+}
 
 // listenerHandover is a worker that can give its loopback listener up and take it back (Windows, which cannot
 // pass the listener to the next generation's worker).
