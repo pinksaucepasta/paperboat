@@ -832,6 +832,12 @@ func (s *EdgeService) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.RegisterNode(r.Context(), input); err != nil {
+		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, pgx.ErrNoRows) {
+			// The conditional upsert matched nothing: the node is retired, its region is disabled, or it changed the
+			// endpoint it was enrolled with. A refusal, not an outage: the edge backs off on it (control.ErrNodeRefused).
+			writeEdgeError(w, r, http.StatusConflict, "node_observation_stale", false, 0, err)
+			return
+		}
 		if errors.Is(err, ErrInvalidUsageReport) {
 			writeEdgeError(w, r, http.StatusBadRequest, "invalid_request", false, 0, err)
 			return
@@ -1104,6 +1110,9 @@ func observeEngineTunnelRoute(ctx context.Context, tx *db.Tx, nodeID string, obs
 	}
 	var accountID, tunnelID string
 	if err := tx.QueryRow(ctx, `SELECT e.account_id,e.tunnel_id FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id WHERE r.id=$1 AND e.kind='tunnel'`, observation.RouteID).Scan(&accountID, &tunnelID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) { // the route is no tunnel's any more: the edge's view is stale (409), not an outage
+			return ErrAssignmentConflict
+		}
 		return err
 	}
 	return tunnelv1.RefreshHealth(ctx, tx, accountID, []string{tunnelID}, now)

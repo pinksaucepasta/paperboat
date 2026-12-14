@@ -31,6 +31,9 @@ var (
 	ErrControlInvalid       = errors.New("private control configuration is invalid")
 	ErrControlUnavailable   = errors.New("private control is unavailable")
 	ErrNodeObservationStale = errors.New("node observation is stale")
+	// ErrNodeRefused: register got 409. The server holds this node out (retired, its region disabled, or an endpoint
+	// other than the enrolled one); registering again changes nothing until an operator acts.
+	ErrNodeRefused = errors.New("the control plane refused this edge node: it is retired, its region is disabled, or its endpoint differs from its enrolment; re-enrol the node (pbh install) or enable its region, then restart it")
 	// ErrUpdateRequired: the server answered 426, this release is below the minimum supported version. The edge
 	// keeps serving; the response excerpt carries the server's reason.
 	ErrUpdateRequired = errors.New("this Paperboat edge release is below the minimum supported version: press Update for this node in the console (self-hosted) or admin (Paperboat-managed), or run the pbh install command on the host again")
@@ -654,6 +657,8 @@ func (c *HTTPClient) postNodeWithMaximumAndIdentity(ctx context.Context, path, n
 			failure.Err = ErrUpdateRequired
 		case path == "/v1/nodes/heartbeat" && response.StatusCode == http.StatusConflict:
 			failure.Err = ErrNodeObservationStale
+		case path == "/v1/nodes/register" && response.StatusCode == http.StatusConflict:
+			failure.Err = ErrNodeRefused
 		case path == runtimewire.EdgeObservePath && response.StatusCode == http.StatusConflict:
 			failure.Err = ErrRuntimeCarrierStale
 		case path == CertificateDistributionRequestPath && response.StatusCode == http.StatusConflict:

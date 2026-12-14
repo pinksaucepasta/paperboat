@@ -119,6 +119,22 @@ func TestHTTPClientClassifiesStaleHeartbeat(t *testing.T) {
 	}
 }
 
+// A 409 on register is the server holding the node out (retired, region disabled, endpoint changed): ErrNodeRefused,
+// which the node worker backs off on, never the heartbeat's re-register directive.
+func TestHTTPClientClassifiesRefusedRegistration(t *testing.T) {
+	client := controlClient(t, func(r *http.Request) (*http.Response, error) {
+		return response(http.StatusConflict, `{"code":"node_observation_stale"}`), nil
+	})
+	trust, err := newTestProcessCarrierServerTrust("edge", "epoch", "edge.example.test", time.Now().UTC(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = client.RegisterNode(context.Background(), NodeRegistration{NodeID: "edge", ProcessEpoch: "epoch", CarrierEndpoint: ConnectorEndpoint{Host: "edge.example.test", TCPPort: 7272, QUICPort: 7273}, CarrierServerSPKISHA256: trust.SPKISHA256, CarrierServerCertificateChainPEM: trust.CertificateChainPEM})
+	if !errors.Is(err, ErrNodeRefused) || errors.Is(err, ErrNodeObservationStale) {
+		t.Fatalf("register error = %v", err)
+	}
+}
+
 func TestHTTPClientAcceptsCanonicalRoutePublicTCPFields(t *testing.T) {
 	client := controlClient(t, func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path != "/v1/edge/routes/desired-state" {

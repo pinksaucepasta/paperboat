@@ -559,7 +559,19 @@ func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known 
 	processed, openPaidWindow, openPaidInvoice := false, "", ""
 	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var workspaceID string
-		if err := tx.QueryRow(ctx, `SELECT id FROM billing_workspaces WHERE provider_customer_id=$1 OR provider_subscription_id=$2 FOR UPDATE`, initial.CustomerID, subscriptionID).Scan(&workspaceID); err != nil {
+		err := tx.QueryRow(ctx, `SELECT id FROM billing_workspaces WHERE provider_customer_id=$1 OR provider_subscription_id=$2 FOR UPDATE`, initial.CustomerID, subscriptionID).Scan(&workspaceID)
+		// The customer id is stored before any checkout opens, so no workspace means a subscription that is not ours
+		// (or whose workspace is gone): record and acknowledge the event, or Stripe retries it for days.
+		if errors.Is(err, pgx.ErrNoRows) && event != nil {
+			slog.WarnContext(ctx, "billing: stripe event for a subscription no workspace owns; acknowledged without changes",
+				"event_id", event.ID, "event_type", event.Type, "subscription_id", subscriptionID, "customer_id", initial.CustomerID)
+			if _, err = tx.Exec(ctx, `INSERT INTO stripe_events(id,event_type,subscription_id) VALUES($1,$2,$3) ON CONFLICT (id) DO NOTHING`, event.ID, event.Type, subscriptionID); err != nil {
+				return err
+			}
+			processed = true
+			return nil
+		}
+		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, workspaceID); err != nil {
@@ -649,6 +661,11 @@ func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known 
 		}
 		var productCode, catalog string
 		if err = tx.QueryRow(ctx, `SELECT p.code,p.catalog_type FROM billing_workspaces w JOIN billing_products p ON p.provider='stripe' AND p.provider_price_id=$2 WHERE w.id=$1`, workspaceID, current.PriceID).Scan(&productCode, &catalog); err != nil {
+			// An unmapped price is a catalog bug, never acknowledged: dropping it would lose a paid plan. Stripe retries.
+			if errors.Is(err, pgx.ErrNoRows) {
+				slog.ErrorContext(ctx, "billing: stripe subscription price is not in the product catalog; event not acknowledged",
+					"workspace_id", workspaceID, "subscription_id", current.ID, "price_id", current.PriceID)
+			}
 			return err
 		}
 		expected := "personal_subscription"
