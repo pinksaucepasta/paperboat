@@ -19,6 +19,46 @@ It prints a claim address and a single-use code that lasts fifteen minutes. Past
 `pbh selfhost code` prints a fresh one. Running the same command again upgrades in place and keeps your data.
 Ports, certificates, DNS and flood protection are described in [deploy/README.md](deploy/README.md).
 
+## Install the server
+
+`pbh install --server` installs the control plane (the Paperboat server, a migration step and a Caddy HTTPS proxy)
+on its own host, against a PostgreSQL you run. The server, edges and relays are separate hosts: the server host
+needs ports 80 and 443 for itself, so it cannot also run `pbh install --relay/--edge/--both`.
+
+```sh
+pbh install --server --domain example.com --email ops@example.com \
+  --workos-client-id client_... --workos-api-key-file ./workos-key \
+  --database-url-file ./database-url \
+  --diagnostics-bucket my-diagnostics --diagnostics-access-key-file ./s3-access --diagnostics-secret-key-file ./s3-secret
+```
+
+On a terminal pbh asks for what is missing; without one it names the missing flags. Secrets are only ever files
+(`*-file`), never command-line values (`ps` and `sudo` logs show those); pbh copies them owner-only into
+`/var/lib/paperboat-selfhost/server/secrets` and passes the server their paths. The API answers on
+`api.<domain>`, release downloads on `get.<domain>`; both names must resolve to the host and ports 80 and 443 be
+open to the internet (Let's Encrypt connects to them).
+
+| Flag | Meaning |
+|---|---|
+| `--domain`, `--email` | Base domain, and the address for certificates and the first operator account. A rerun cannot change them. |
+| `--workos-client-id`, `--workos-api-key-file` | WorkOS sign-in. |
+| `--database-url-file` | PostgreSQL URL of the external database. pbh does not run, back up or restore the database: the server runs its migrations against it on every start, and a failed migration stops the start before anything serves. |
+| `--diagnostics-bucket`, `--diagnostics-region` (default `us-east-1`), `--diagnostics-endpoint`, `--diagnostics-access-key-file`, `--diagnostics-secret-key-file` | The S3-compatible object store support diagnostics go to (required, as in production). `--diagnostics-endpoint` is for a store that is not AWS S3, such as MinIO; it selects path-style addressing. |
+| `--tls acme` (default) / `--tls internal` | `acme`: Let's Encrypt. `internal`: the proxy's own CA, for private or LAN installs Let's Encrypt cannot reach (no public DNS or open ports needed). Install copies the CA to `/var/lib/paperboat-selfhost/server/internal-ca.crt`: trust it on every client, and pass it to edges and relays as `pbh install --control-ca`. |
+| `--dns-zone`, `--dns-token-file` | Optional pair: a Cloudflare zone ID and a token with Zone DNS edit, for the server's wildcard certificates for edges (DNS-01). |
+| `--mail-from`, `--resend-api-key-file` | Optional email sending. |
+| `--stripe-api-key-file`, `--stripe-webhook-secret-file` | Optional billing; never asked for. Both or neither. |
+| `--sentry-dsn <url>`, `--remove-sentry-dsn` | Report errors to your own Sentry or GlitchTip (every install mode). Without a DSN nothing is reported; a rerun replaces or removes it. |
+| `--server-image`, `--proxy-image` | Container images; the defaults are this release's own. |
+
+Running the same command again upgrades in place; `pbh update` fetches the latest signed release (the release feed
+is built into pbh) and reruns install with the images that release names. A failed upgrade restores the previous
+configuration and release, except once the new server has reported ready: the post-deploy migration has run by then,
+so the new release is kept and the error is reported. A first install that never serves leaves nothing behind and
+disables the service. Prior art: [NetBird's getting-started](https://github.com/netbirdio/netbird),
+[Headscale's config](https://github.com/juanfont/headscale) (one required key) and Pangolin's installer
+(base domain and email, its own Traefik).
+
 ## Commands
 
 Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
