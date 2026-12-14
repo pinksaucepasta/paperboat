@@ -1,6 +1,6 @@
 //go:build windows
 
-package hostinstall
+package windowsbuild
 
 import "golang.org/x/sys/windows"
 

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild"
 	"io"
 	"os"
 	"os/user"
@@ -43,7 +44,7 @@ func windowsOpenSSHBootstrapConfig(config windowsopenssh.Config, _ string) windo
 
 func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) (resultErr error) {
 	// Before UAC, the account confirmation or any enrollment state (pb pair, pb setup, __runtime-bootstrap).
-	if err := hostinstall.RefuseUnsupportedWindows(); err != nil {
+	if err := windowsbuild.RefuseUnsupportedWindows(); err != nil {
 		return err
 	}
 	flags := flag.NewFlagSet("bootstrap", flag.ContinueOnError)

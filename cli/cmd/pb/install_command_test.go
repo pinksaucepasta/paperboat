@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild"
 	"runtime"
 	"strings"
 	"testing"
@@ -159,12 +160,12 @@ func TestInstallRefusesARecipeWithoutRootBeforeInstalling(t *testing.T) {
 	}
 }
 
-// An unsupported Windows build (from hostinstall.RefuseUnsupportedWindows, the first step of every install route) is
+// An unsupported Windows build (from windowsbuild.RefuseUnsupportedWindows, the first step of every install route) is
 // a refusal about this computer, shown as its own message, never as a usage error or the generic failure text.
-// Mutation that fails it: hostinstall.UnsupportedWindowsError missing from classifyCommandFailure or
+// Mutation that fails it: windowsbuild.UnsupportedWindowsError missing from classifyCommandFailure or
 // commandFailureMessage.
 func TestUnsupportedWindowsIsARefusalWithItsMessage(t *testing.T) {
-	err := fmt.Errorf("install Paperboat: %w", &hostinstall.UnsupportedWindowsError{Build: 19045})
+	err := fmt.Errorf("install Paperboat: %w", &windowsbuild.UnsupportedWindowsError{Build: 19045})
 	failure := classifyCommandFailure(err)
 	if failure.kind != commandRejected {
 		t.Fatalf("kind = %v, want a refusal", failure.kind)

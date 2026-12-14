@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild"
 	"io"
 	"net/http"
 	"net/url"
@@ -24,7 +25,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
@@ -62,7 +62,7 @@ func pairCommand() *cobra.Command {
 		Args:    commandArgs(cobra.MaximumNArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
 			// Before a re-pair wipes the old setup, the identity is written or a recipe is bound.
-			if err := hostinstall.RefuseUnsupportedWindows(); err != nil {
+			if err := windowsbuild.RefuseUnsupportedWindows(); err != nil {
 				return err
 			}
 			jsonOutput, _ := command.Flags().GetBool("json")
@@ -267,7 +267,7 @@ func setupCommand() *cobra.Command {
 		Args:  commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, _ []string) error {
 			// Before OpenSSH is prepared or the machine is registered.
-			if err := hostinstall.RefuseUnsupportedWindows(); err != nil {
+			if err := windowsbuild.RefuseUnsupportedWindows(); err != nil {
 				return err
 			}
 			jsonOutput, _ := command.Flags().GetBool("json")

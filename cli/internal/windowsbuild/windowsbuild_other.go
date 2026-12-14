@@ -1,6 +1,6 @@
 //go:build !windows
 
-package hostinstall
+package windowsbuild
 
 // RefuseUnsupportedWindows refuses nothing outside Windows.
 func RefuseUnsupportedWindows() error { return nil }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild"
 	"io"
 	"runtime"
 	"strings"
@@ -109,7 +110,7 @@ func runtimeFailureMessage(err error) string {
 	if failure, ok := err.(*CommandFailure); ok && failure != nil {
 		return failure.message
 	}
-	var unsupported *hostinstall.UnsupportedWindowsError
+	var unsupported *windowsbuild.UnsupportedWindowsError
 	if errors.As(err, &unsupported) {
 		return unsupported.Error()
 	}

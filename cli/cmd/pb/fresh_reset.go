@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild"
 	"os"
 	"os/exec"
 	"strings"
@@ -16,7 +17,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/spf13/cobra"
 )
@@ -52,7 +52,7 @@ func freshEnrollmentResetCommand() *cobra.Command {
 		SilenceErrors: true,
 		RunE: func(command *cobra.Command, _ []string) error {
 			// Before the confirmation and the wipe: the re-pair at the end would refuse.
-			if err := hostinstall.RefuseUnsupportedWindows(); err != nil {
+			if err := windowsbuild.RefuseUnsupportedWindows(); err != nil {
 				return err
 			}
 			hostname, err := os.Hostname()

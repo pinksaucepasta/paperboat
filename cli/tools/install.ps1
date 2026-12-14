@@ -25,7 +25,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 function Fail([string]$Message) { throw "pb installer: $Message" }
 if ($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) { Fail 'this command is for Windows. On macOS and Linux paste the curl command that Add machine shows for them.' }
-# The oldest supported Windows is Server 2022, build 20348 (pb's hostinstall.MinimumWindowsBuild), refused before
+# The oldest supported Windows is Server 2022, build 20348 (pb's windowsbuild.MinimumWindowsBuild), refused before
 # anything is downloaded or changed. The registry's build is the real one, never a compatibility shim's.
 $windowsBuild = [int](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name CurrentBuildNumber).CurrentBuildNumber
 if ($windowsBuild -lt 20348) { Fail "Paperboat needs Windows 11, or Windows Server 2022 or newer. This computer runs build $windowsBuild." }

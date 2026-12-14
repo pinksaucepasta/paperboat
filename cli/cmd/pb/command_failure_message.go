@@ -6,6 +6,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild"
 	"net/http"
 	"os"
 	"os/exec"
@@ -148,7 +149,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	if failure.kind == commandRejected && errors.As(err, &refusedExecutable) {
 		return refusedExecutable.Error()
 	}
-	var unsupportedWindows *hostinstall.UnsupportedWindowsError
+	var unsupportedWindows *windowsbuild.UnsupportedWindowsError
 	if failure.kind == commandRejected && errors.As(err, &unsupportedWindows) {
 		return unsupportedWindows.Error()
 	}

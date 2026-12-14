@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild"
 	"io"
 	"log/slog"
 	"os"
@@ -292,7 +293,7 @@ func EarlyStart(ctx context.Context, restart func(context.Context) error, before
 }
 
 func supported() error {
-	if err := hostinstall.RefuseUnsupportedWindows(); err != nil {
+	if err := windowsbuild.RefuseUnsupportedWindows(); err != nil {
 		return err
 	}
 	if usermode.Enabled() {

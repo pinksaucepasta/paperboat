@@ -1,4 +1,4 @@
-package hostinstall
+package windowsbuild
 
 import "fmt"
 
