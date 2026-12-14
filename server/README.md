@@ -89,8 +89,7 @@ files through `current` for every request, the `/tuf/` metadata switches
 atomically without restarting the container. The server serves no install script: first
 install comes from GitHub (`cli/tools/install.sh`, `install.ps1`). Do not bind-mount the `current` child directly:
 Docker would keep serving its old inode after an exchange. The server never receives TUF
-signing keys or signing state. Release URLs use `PAPERBOAT_RELEASE_BASE_URL` (or the public
-base URL when omitted).
+signing keys or signing state. Release URLs use `https://get.<PAPERBOAT_DOMAIN>`.
 
 The server exposes health/readiness, authentication, machine billing, machine, environment,
 and config-repository APIs. See [docs/api.md](docs/api.md) and
@@ -101,14 +100,13 @@ defined in [docs/runbooks/p2p-control-plane.md](docs/runbooks/p2p-control-plane.
 For direct server OAuth testing, set the GitHub OAuth app callback URL to:
 
 ```text
-https://<public-base-url>/v1/github/oauth/callback
+https://api.<domain>/v1/github/oauth/callback
 ```
 
 Run the server with:
 
 ```sh
-PAPERBOAT_PUBLIC_BASE_URL='https://<public-base-url>' \
-PAPERBOAT_GITHUB_BASE_URL='https://api.github.com' \
+PAPERBOAT_DOMAIN='<domain>' \
 PAPERBOAT_GITHUB_CLIENT_ID='...' \
 PAPERBOAT_GITHUB_CLIENT_SECRET='...' \
 go run ./cmd/paperboat-server serve -config config/local.example.json
@@ -120,49 +118,70 @@ Configuration can come from defaults, a JSON file, environment variables, and se
 environment variables. Secret-file variables use the same name with `_FILE`, for example
 `PAPERBOAT_ENCRYPTION_KEY_FILE`.
 
-Common environment overrides:
+Tuning values (limits, lifetimes, timeouts, retries, provider endpoints) live in `Default()`
+in `internal/config/config.go`, the one place they change; the environment carries only the
+inputs below. Every public name derives from `PAPERBOAT_DOMAIN` (`internal/config/domain.go`):
+`api.<domain>` (public URL), `app.<domain>` (console; its parent is the marketing site, and the
+allowed origins are the console origins plus that site), `get.<domain>` (release URL),
+`runtime.<domain>`, `apps.<domain>` (previews and tunnels), `local.<domain>` (local access),
+`challenges.<domain>` (ACME DNS-01 zone), `/srv/paperboat-releases/current` (release directory,
+production). A field set in a config file keeps its value.
 
-- `PAPERBOAT_ENV`
-- `PAPERBOAT_HTTP_ADDRESS`
-- `PAPERBOAT_PUBLIC_BASE_URL`
-- `PAPERBOAT_ALLOWED_ORIGINS`
-- `PAPERBOAT_DATABASE_DRIVER`
+Required in production:
+
+- `PAPERBOAT_ENV=production`
+- `PAPERBOAT_DOMAIN`
 - `PAPERBOAT_DATABASE_DSN`
-- `PAPERBOAT_DATABASE_DIRECT_DSN` (optional: a connection that bypasses any connection pooler, for advisory locks, LISTEN and migrations; empty uses `PAPERBOAT_DATABASE_DSN`)
+- `PAPERBOAT_WORKOS_CLIENT_ID` and `PAPERBOAT_WORKOS_API_KEY` (or `_FILE`; the API key is also the AuthKit code-exchange secret)
+- `PAPERBOAT_GITHUB_CLIENT_ID` and `PAPERBOAT_GITHUB_CLIENT_SECRET` (or `_FILE`)
+- `PAPERBOAT_STATE_DIRECTORY`: the keys the server makes itself (`session_keys`, `encryption_key`,
+  `mint_signing_keys`, `edge_control_credential`) are created there once, mode 0600, and reused on
+  every start. A key given as `PAPERBOAT_SESSION_KEYS`, `PAPERBOAT_ENCRYPTION_KEY`,
+  `PAPERBOAT_MINT_SIGNING_KEYS` or `PAPERBOAT_EDGE_CONTROL_CREDENTIAL` (or `_FILE`) wins. Rotation:
+  the new key first in a ring file (`new,old`), or another `kid:key` in `mint_signing_keys` plus
+  `PAPERBOAT_MINT_ACTIVE_KEY_ID` (default `current`). Every instance sharing a database must share
+  the directory or be given the keys; back it up with the secret files.
+- The managed-certificate settings and diagnostics object storage below.
+
+Overrides, only where a deployment differs from the derived names:
+
+- `PAPERBOAT_BROWSER_LOGIN_ORIGIN`: console origins, comma-separated, primary first
+- `PAPERBOAT_PREVIEW_BASE_DOMAIN` (tunnels use the same domain): a separate registrable domain
+  keeps customer apps away from the console
+- `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`, `PAPERBOAT_MAIL_FROM`, `PAPERBOAT_RELEASE_DIRECTORY`
+- `PAPERBOAT_HTTP_ADDRESS` (default `127.0.0.1:8080`), `PAPERBOAT_TRUSTED_PROXY_CIDRS`
+- `PAPERBOAT_DATABASE_DIRECT_DSN` (a connection that bypasses any connection pooler, for advisory locks, LISTEN and migrations; empty uses `PAPERBOAT_DATABASE_DSN`), `PAPERBOAT_DATABASE_REPLICA_DSN`
 - `PAPERBOAT_DATABASE_STARTUP_PARAMS` (default `true`; `false` behind a pooler that rejects startup parameters, after `paperboat-server db-role-defaults` has run as the application role)
-- `PAPERBOAT_GITHUB_OAUTH_AUTHORIZE_URL`
-- `PAPERBOAT_GITHUB_OAUTH_TOKEN_URL`
-- `PAPERBOAT_GITHUB_OAUTH_SCOPES`
-- `PAPERBOAT_GITHUB_CONFIG_REPO_NAME`
-- `PAPERBOAT_GITHUB_CONFIG_REPO_BRANCH`
-- `PAPERBOAT_SESSION_KEYS` or `PAPERBOAT_SESSION_KEYS_FILE`
-- `PAPERBOAT_ENCRYPTION_KEY` or `PAPERBOAT_ENCRYPTION_KEY_FILE`
-- `PAPERBOAT_WORKOS_API_KEY` or `PAPERBOAT_WORKOS_API_KEY_FILE` (also the AuthKit code-exchange secret)
-- `PAPERBOAT_WORKOS_CLIENT_ID` or `PAPERBOAT_WORKOS_CLIENT_ID_FILE`
+- `PAPERBOAT_CONFIG_SYNC_MODE`, `PAPERBOAT_MINT_WITHDRAWN_KEY_IDS`
+
+Optional features (each group all or nothing): Stripe (`PAPERBOAT_STRIPE_API_KEY`,
+`PAPERBOAT_STRIPE_WEBHOOK_SECRET`, `PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID`,
+`PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID`, `PAPERBOAT_BILLING_STRIPE_TAX`), Resend mail
+(`PAPERBOAT_RESEND_API_KEY`, `PAPERBOAT_MAIL_RECORD_ONLY`, `PAPERBOAT_MAIL_ABUSE_MAILBOX`), Team
+Inbox receipts (below), the GitHub App (`PAPERBOAT_GITHUB_APP_ID`, `PAPERBOAT_GITHUB_APP_SLUG`),
+Sentry (`PAPERBOAT_SENTRY_*`), PostHog (`PAPERBOAT_POSTHOG_*`), operator tokens
+(`PAPERBOAT_BACKUP_REPORT_TOKEN`, `PAPERBOAT_STATUS_NODES_TOKEN`, `PAPERBOAT_HEALTH_REPORT_TOKEN`,
+`PAPERBOAT_CONSOLE_CLIENT_IP_KEY`), `PAPERBOAT_OPERATOR_EMAIL`, regional server nodes
+(`PAPERBOAT_REGIONAL_*`), release authority keys (`PAPERBOAT_RELEASE_AUTHORITY_*`) and test
+fixtures (`PAPERBOAT_TEST_FIXTURES_TOKEN`: names under `smoke.<domain>` in the certificate zone).
+
+Diagnostics object storage (required in production):
+
+- `PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT`, `PAPERBOAT_DIAGNOSTICS_OBJECT_REGION`, `PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET`
+- `PAPERBOAT_DIAGNOSTICS_ACCESS_KEY` and `PAPERBOAT_DIAGNOSTICS_SECRET_KEY` (or `_FILE`)
+- `PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE`
+
+Managed certificates (`PAPERBOAT_CERTIFICATES_*`, required in production): see
+`deploy/.env.example` and [the certificate runbook](docs/runbooks/preview-tunnel-control-plane.md).
 
 Browser sessions require both values and the existing server encryption key. The
 server encrypts WorkOS refresh credentials in PostgreSQL, refreshes them before
 the WorkOS access token expires, and rejects older sessions that have no refresh
 credential. A confirmed WorkOS refresh revocation ends the Paperboat session;
 temporary provider failures deny protected requests until retry succeeds.
-- `PAPERBOAT_STRIPE_API_KEY` or `PAPERBOAT_STRIPE_API_KEY_FILE`
-- `PAPERBOAT_STRIPE_WEBHOOK_SECRET` or `PAPERBOAT_STRIPE_WEBHOOK_SECRET_FILE`
-- `PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID`
-- `PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID`
-- `PAPERBOAT_GITHUB_CLIENT_ID` or `PAPERBOAT_GITHUB_CLIENT_ID_FILE`
-- `PAPERBOAT_GITHUB_CLIENT_SECRET` or `PAPERBOAT_GITHUB_CLIENT_SECRET_FILE`
-- `PAPERBOAT_RELEASES_ROOT_PATH` (Compose host release root; legacy `PAPERBOAT_RELEASES_PATH` is a parent-path-only fallback)
-- `PAPERBOAT_RELEASE_DIRECTORY` (fixed to `/srv/paperboat-releases/current` by Compose; configurable only for non-Compose deployments)
-- `PAPERBOAT_RELEASE_BASE_URL`
-- `PAPERBOAT_PREVIEW_BASE_DOMAIN`
-- `PAPERBOAT_TUNNEL_BASE_DOMAIN`
-- `PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT`
-- `PAPERBOAT_DIAGNOSTICS_OBJECT_REGION`
-- `PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET`
-- `PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE`
-- `PAPERBOAT_DIAGNOSTICS_RETENTION`
-- `PAPERBOAT_DIAGNOSTICS_ACCESS_KEY` or `PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE`
-- `PAPERBOAT_DIAGNOSTICS_SECRET_KEY` or `PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE`
+
+Team Inbox receipts:
+
 - `PAPERBOAT_RECEIPT_EMAIL_ENDPOINT` — HTTPS endpoint for the existing email delivery service
 - `PAPERBOAT_RECEIPT_EMAIL_FROM` — fixed sender address for successful Team Inbox receipts
 - `PAPERBOAT_RECEIPT_EMAIL_TOKEN` or `PAPERBOAT_RECEIPT_EMAIL_TOKEN_FILE`
@@ -179,11 +198,10 @@ sends file names, paths, hashes, contents, machine labels, credentials, or downl
 authority. The request ID is sent as `Idempotency-Key`, and the delivery service must
 return `{"message_id":"..."}`. Failed notification delivery is retried at most five
 times and does not roll back or duplicate the completed file transfer.
-- `PAPERBOAT_MINT_ACTIVE_KEY_ID`
-- `PAPERBOAT_MINT_SIGNING_KEYS` or `PAPERBOAT_MINT_SIGNING_KEYS_FILE` as comma-separated
-  `kid:base64url` Ed25519 seeds/private keys. Publish the previous key alongside the active
-  key for the configured `PAPERBOAT_MINT_JWKS_MAX_AGE` rotation overlap (default 1 h; the trust document's
-  Cache-Control max-age uses this one value).
+Mint signing keys (`PAPERBOAT_MINT_SIGNING_KEYS`, or the generated `mint_signing_keys`) are
+comma-separated `kid:base64url` Ed25519 seeds/private keys; `PAPERBOAT_MINT_ACTIVE_KEY_ID` names the
+active one. Publish the previous key alongside the active key for the one-hour trust-document max-age
+(`cli_auth.mint_jwks_max_age`).
 - `PAPERBOAT_MINT_WITHDRAWN_KEY_IDS` (comma-separated kids): keys that stop verifying at once and are listed in the
   trust document's `withdrawn_key_ids`. Edges drop them when they next fetch the trust document (up to one max-age).
   To withdraw a key without a restart, run `paperboat-server admin mint-key withdraw --key-id <kid> --actor-user-id <id>
@@ -203,16 +221,9 @@ MIT. See [LICENSE](../LICENSE).
 
 ### Browser session policy
 
-The `browser_sessions` object in `config/local.example.json` contains startup session
-policy; JSON durations use nanoseconds, like the existing duration fields. Environment
-overrides accept Go duration strings:
-
-| Environment variable | Default |
-| --- | --- |
-| `PAPERBOAT_BROWSER_SESSIONS_LOGIN_LIFETIME` | `720h` |
-| `PAPERBOAT_BROWSER_SESSIONS_LOGIN_ROTATE_BEFORE` | `168h` |
-| `PAPERBOAT_BROWSER_SESSIONS_RESOURCE_ABSOLUTE_LIFETIME` | `720h` |
-| `PAPERBOAT_BROWSER_SESSIONS_RESOURCE_IDLE_LIFETIME` | `24h` |
+The `browser_sessions` defaults (`DefaultBrowserSessions`): login lifetime 720h, rotation
+168h before expiry, resource absolute lifetime 720h, resource idle lifetime 24h. A config file
+can change them (JSON durations in nanoseconds).
 
 Durations must be positive whole seconds. Rotation must precede login expiry; resource
 idle expiry cannot exceed its absolute lifetime. Restart to apply policy to subsequent
@@ -243,12 +254,11 @@ an existing provider operation.
 
 ### Transactional mail and invitations
 
-Invitations expire after 30 days by default. `PAPERBOAT_INVITATION_LIFETIME_SECONDS`
-(config `mail.invitation_lifetime_seconds`) is the single policy used for initial
-invitations and resends. Configure Resend with `PAPERBOAT_RESEND_API_KEY` or
-`PAPERBOAT_RESEND_API_KEY_FILE`, `PAPERBOAT_MAIL_FROM` (a verified sender),
-`PAPERBOAT_MAIL_ENDPOINT` (the HTTPS Resend send-email endpoint), and
-`PAPERBOAT_MAIL_CONSOLE_ORIGIN` (the configured console origin). The link is always
+Invitations expire after 30 days (`mail.invitation_lifetime_seconds`), the single policy
+used for initial invitations and resends. Configure Resend with `PAPERBOAT_RESEND_API_KEY` or
+`PAPERBOAT_RESEND_API_KEY_FILE`; the sender defaults to `Paperboat <noreply@mail.<site>>`
+(`PAPERBOAT_MAIL_FROM` overrides it with another verified sender) and the console origin is the
+primary browser login origin. The link is always
 that origin plus `/team`; signing in must preserve that destination. Endpoint and navigation URLs have no credentials,
 queries or fragments. The deployment mounts key files from its existing secrets
 volume; never put the key in source or a command line.

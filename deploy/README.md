@@ -9,10 +9,15 @@ unset is no limit; rollout candidates and the release canary get it too). Config
 one to a running stack means recreating the proxy (`docker compose up -d --no-deps proxy`), a short cut of every long-lived
 stream, so do it in a quiet window and not as part of a server rollout.
 
-Restore owner-only secret files into `secrets/`; keep `server.env` owner-only.
-Configure the server's database DSN (`PAPERBOAT_DATABASE_DSN`) with the database host's Tailscale address, the
-`paperboat` role and database, every public domain, browser origin, provider secret file,
-and certificate reference. Set its listener to `0.0.0.0:8080`. Its diagnostic
+Restore owner-only secret files into `secrets/` and the generated keys into `state/` (mounted at
+`/var/lib/paperboat-server`, `PAPERBOAT_STATE_DIRECTORY`; keys missing there and in `server.env` are created once,
+mode 0600, so back `state/` up with `secrets/`: losing `encryption_key` loses what it sealed); keep `server.env`
+owner-only. Configure the server's database DSN (`PAPERBOAT_DATABASE_DSN`) with the database host's Tailscale
+address, the `paperboat` role and database, `PAPERBOAT_DOMAIN` (every public name derives from it; see
+server/README.md 'Configuration'), the overrides where production differs (`PAPERBOAT_BROWSER_LOGIN_ORIGIN`,
+`PAPERBOAT_PREVIEW_BASE_DOMAIN`, `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`), every provider secret file,
+and certificate reference. Tuning values are not environment settings: a stale line for one is ignored. Set its
+listener to `0.0.0.0:8080`. Its diagnostic
 object endpoint uses the configured diagnostics HTTPS host. Create the configured
 private diagnostics bucket before admitting uploads. Never print Compose's resolved
 environment or server secrets.

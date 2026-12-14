@@ -26,11 +26,8 @@ CLI/daemon and browser reporting are opt-in; see their repository configuration 
 CLI local evidence uses the running daemon’s existing safe diagnostic ring. If that daemon
 is unavailable too, preserve the safe terminal/JSON output: no retained local report is
 guaranteed, and PB does not create a second unbounded spool.
-Enabling reporting now defaults to structured operational logs and application metrics,
-with 10% trace sampling. `PAPERBOAT_SENTRY_LOGS_ENABLED=false`,
-`PAPERBOAT_SENTRY_METRICS_ENABLED=false`, and
-`PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE=0` independently disable these signals.
-The rate must be a finite number from 0 to 1. The overall enable flag remains the
+The server reports errors with 10% trace sampling; structured logs and metrics are off
+(`reporting.logs_enabled`, `reporting.metrics_enabled` and `reporting.traces_sample_rate` in Default()). The overall enable flag remains the
 consent/deployment switch; selecting products in Sentry does not turn it on.
 There is no automatic raw log forwarding, session replay or user payload capture.
 Dashboard instrumentation is outside this milestone.
@@ -237,9 +234,8 @@ operational-health cron provides the current combined health/recovery signal.
 
 An idle worker becomes stale after five of its actual configured intervals plus
 one minute. A continuously running iteration, or a registered worker that never
-started, becomes stale after `PAPERBOAT_WORKER_STALL_TIMEOUT` (JSON
-`reporting.worker_stall_timeout`, a duration encoded in nanoseconds). The default
-is **30 minutes**, configurable from one minute through 24 hours. This is an
+started, becomes stale after `reporting.worker_stall_timeout` (a config-file duration in
+nanoseconds). The default is **30 minutes**, allowed from one minute through 24 hours. This is an
 explicit observation threshold, not a new job cancellation deadline. Some DNS
 batches perform 100 sequential observations; certificate issuance and
 propagation can take longer. Configure this threshold for the deployment's

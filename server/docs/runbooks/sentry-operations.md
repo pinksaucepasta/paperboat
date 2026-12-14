@@ -116,8 +116,7 @@ independent host can reach the production readiness URL.
 
 The server's optional process-owned health monitor is separate. Configure
 `PAPERBOAT_SENTRY_HEALTH_MONITOR` only for its provisioned one-minute monitor.
-Set `PAPERBOAT_WORKER_STALL_TIMEOUT` to at least one minute and ensure the cron
-monitor's check-in margin is at least that stall timeout, so normal startup and
+Keep the cron monitor's check-in margin at least the worker stall timeout (30 minutes, `reporting.worker_stall_timeout`), so normal startup and
 worker diagnosis do not create a premature missed incident.
 
 ## Backup and restore schedules
