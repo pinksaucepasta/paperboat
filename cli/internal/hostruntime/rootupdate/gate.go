@@ -30,7 +30,7 @@ const (
 // GateFunc sends one request to the worker's update gate.
 type GateFunc func(context.Context, hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error)
 
-// ErrGateRefused: the gate answered and refused (a transfer that did not finish, a failed health probe).
+// ErrGateRefused means the gate answered and refused (a transfer that did not finish, a failed health probe).
 var ErrGateRefused = errors.New("the Paperboat host refused the update")
 
 // HostGate asks the host child over the work socket (statedir.WorkSocket / WorkPipe; owner as for HostBusy).
