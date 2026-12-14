@@ -448,3 +448,31 @@ func TestProductionNativePeerSupervisorRebuildsOnlyAStillWedgedListener(t *testi
 		t.Fatal("a still-wedged listener was not rebuilt")
 	}
 }
+
+// The one-service host serves an offline-admitted exec in process (no worker dispatch). The stream it hands the server
+// must say whether Paperboat answered; without it every exec was reported offline: "ENV needs Paperboat online" on a
+// machine whose `pb status` says online.
+func TestInProcessOfflineAdmittedExecReportsWhetherPaperboatAnswers(t *testing.T) {
+	answering := covR2NativePeerNewAuthority(t, covR2NativePeerPinnedSelf("machine"), covR2NativePeerKeys{})
+	for name, generation := range map[string]*productionNativePeerGeneration{
+		"answering": {authority: answering},
+		"offline":   nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var served net.Conn
+			service := &productionNativePeerService{current: generation, config: productionNativePeerConfig{
+				serve: func(stream net.Conn) error { served = stream; return nil },
+			}}
+			client, host := net.Pipe()
+			defer client.Close()
+			defer host.Close()
+			if err := service.serveStream(t.Context(), streamauth.Header{Consumer: "exec"}, &native.OfflineConn{Conn: host}); err != nil {
+				t.Fatal(err)
+			}
+			reporter, ok := served.(interface{ PaperboatAnswering() bool })
+			if !ok || reporter.PaperboatAnswering() != (generation != nil) {
+				t.Fatalf("served stream %T reports answering=%v (ok=%v), want %v", served, ok && reporter.PaperboatAnswering(), ok, generation != nil)
+			}
+		})
+	}
+}
