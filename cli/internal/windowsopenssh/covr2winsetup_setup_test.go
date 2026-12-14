@@ -161,10 +161,17 @@ func covR2WinSetupNewScenario(t *testing.T) *covR2WinSetupScenario {
 
 // A healthy PaperboatSshd running this build's configuration is left exactly
 // as it is: Setup returns resultForConfig, consults health once, runs no
-// command, and rewrites no state file.
+// command, and rewrites no state file. It only gives its folders and files
+// their owner and DACL again (restoreStateCustody, once): ACLs need an elevated
+// Windows token, so the step is counted here and proven by the elevated
+// TestHealthySetupRestoresCustody.
 func TestCovR2WinSetupLeavesHealthyAlone(t *testing.T) {
 	scenario := covR2WinSetupNewScenario(t)
 	covWinSSHStubInventory(t, scenario.inventoryRecord, nil)
+	previousCustody := restoreStateCustody
+	t.Cleanup(func() { restoreStateCustody = previousCustody })
+	custody := 0
+	restoreStateCustody = func(context.Context, Config) error { custody++; return nil }
 
 	before := covR2WinSetupStateFiles(t, scenario.config.StateRoot)
 	result, err := Setup(context.Background(), scenario.config)
@@ -179,6 +186,9 @@ func TestCovR2WinSetupLeavesHealthyAlone(t *testing.T) {
 	}
 	if len(scenario.runner.calls) != 0 {
 		t.Fatalf("setup over a healthy service ran commands %#v, want none", scenario.runner.calls)
+	}
+	if custody != 1 {
+		t.Fatalf("setup over a healthy service restored custody %d times, want once", custody)
 	}
 	if after := covR2WinSetupStateFiles(t, scenario.config.StateRoot); !maps.Equal(before, after) {
 		t.Fatalf("setup over a healthy service changed its state:\nbefore %v\nafter  %v", before, after)
