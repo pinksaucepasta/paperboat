@@ -101,12 +101,17 @@ func (o *Owner) acquireHandshake(ctx context.Context, peerID string) (func(), er
 // A peer that closes a dialed session on purpose (its carrier is stopping for an update) takes its
 // WireGuard keys with it, so the next dial's first flight on the cached lease would go out on dead keys
 // and be lost until the 1 s handshake idle timeout retires the lease (a test VM run8: 1001 ms, then 6 ms).
-// Retire the idle lease up front instead, as that timeout would.
+// Retire the idle lease up front instead, as that timeout would. The close cause alone decides: quic-go keeps the first
+// one (Conn.setCloseError's CompareAndSwap), so a local Close racing in after the peer's close cannot hide it, and a
+// local Close that came first leaves a local cause.
 func (o *Owner) watchPeerClose(s *Session) {
 	defer safego.Report()
 	<-s.quic.Connection.Context().Done()
+	if o.peerCloseSeen != nil {
+		o.peerCloseSeen()
+	}
 	var closed *quic.ApplicationError
-	if !s.closing.Load() && errors.As(context.Cause(s.quic.Connection.Context()), &closed) && closed.Remote && closed.ErrorCode == 0 {
+	if errors.As(context.Cause(s.quic.Connection.Context()), &closed) && closed.Remote && closed.ErrorCode == 0 {
 		o.mu.Lock()
 		o.restart.markClosed(s.peerID, time.Now())
 		o.mu.Unlock()
