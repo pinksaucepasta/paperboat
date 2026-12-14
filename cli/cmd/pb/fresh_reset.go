@@ -18,6 +18,7 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/spf13/cobra"
 )
 
@@ -255,6 +256,12 @@ func freshResetPreserved(command *cobra.Command) ([]string, error) {
 // a stopped service dead-ended the reset); a variable for tests.
 var resetAdminDo = daemoncmd.AdminDoStarting
 
+// neverInstalled reports no Paperboat state on this computer at all (statedir.Base absent); a var for tests.
+var neverInstalled = func() bool {
+	_, err := os.Lstat(statedir.Base())
+	return errors.Is(err, os.ErrNotExist)
+}
+
 // runFreshEnrollmentCleanup asks paperboatd to reset: it stops the host child, wipes user/ (keeps the install
 // record) and starts it again. The CLI deletes nothing itself (ARCH-SIMPLIFY 1.5). Another account gets the
 // other-account sentence; a service that is not running is said plainly. Only a failure before the wipe keeps the
@@ -269,9 +276,10 @@ func runFreshEnrollmentCleanup(command *cobra.Command) error {
 	switch {
 	case err == nil || errors.As(err, &rerun):
 		return err
-	case errors.Is(err, hostinstall.ErrNotInstalled):
+	case errors.Is(err, hostinstall.ErrNotInstalled) && neverInstalled():
 		// A computer Paperboat was never installed on has no setup to clear: the installer's pair runs reset before
-		// pb install, and this refusal ended a fresh systemd install (e2e-multi installpair, 2026-12-14).
+		// pb install, and this refusal ended a fresh systemd install (e2e-multi installpair, 2026-12-14). State left
+		// without a service (an interrupted uninstall) still fails here, so it is never reused.
 		return nil
 	case errors.As(err, &service): // the reset's own failure; adminclient.Do wraps every service answer in a Refusal
 		if errors.Is(err, adminapi.ErrStateKept) {
