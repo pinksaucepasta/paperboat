@@ -35,6 +35,9 @@ func platformUninstallSuccessMessage() string {
 
 func platformProductHandoffRequired() bool { return false }
 
+// platformUserRemovalRoots: on Linux and macOS the user's own process removes its state wherever it is.
+func platformUserRemovalRoots(paths []string) []string { return paths }
+
 func platformRequiresConfirmedDaemonStop() bool { return true }
 
 func unsafeCleanupPathTraversal(_ string, info os.FileInfo) (bool, error) {

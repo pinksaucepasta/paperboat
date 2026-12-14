@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -23,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
@@ -139,7 +141,7 @@ func removePlatformProductInstallation(ctx context.Context, command *cobra.Comma
 	if err != nil {
 		return "", err
 	}
-	statusPath, err := launchWindowsUninstallHelper(ctx, helper, inboxPaths, paths)
+	statusPath, err := launchWindowsUninstallHelper(ctx, helper, inboxPaths, platformUserRemovalRoots(paths))
 	if err != nil {
 		return "", err
 	}
@@ -162,6 +164,13 @@ func platformUninstallSuccessMessage() string {
 }
 
 func platformProductHandoffRequired() bool { return true }
+
+// platformUserRemovalRoots leaves out what is in statedir.Base() (C:\ProgramData\Paperboat, user\ included): the
+// system runtime step (hostinstall.Uninstall) removes all of it. The helper removes only what is in the owner's
+// profile and refuses any other path, so a plan naming one failed the whole uninstall (G-13 12-14).
+func platformUserRemovalRoots(paths []string) []string {
+	return slices.DeleteFunc(paths, func(path string) bool { return pathWithinOrEqual(statedir.Base(), path) })
+}
 
 // keptOpenSSHRecord is where pairing records that it installed Microsoft OpenSSH; a variable so tests can point it
 // elsewhere.

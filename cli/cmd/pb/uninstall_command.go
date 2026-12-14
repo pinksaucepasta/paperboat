@@ -661,7 +661,7 @@ func insidePreserved(path string, preserved []string) bool {
 // foreignPathsOf is foreignUserPaths of this command's removal roots.
 func foreignPathsOf(command *cobra.Command, preserved []string) []string {
 	roots, _ := userPaperboatRemovalPaths(command)
-	return foreignUserPaths(roots, preserved)
+	return foreignUserPaths(platformUserRemovalRoots(roots), preserved)
 }
 
 func printForeignPaths(output io.Writer, paths []string) {

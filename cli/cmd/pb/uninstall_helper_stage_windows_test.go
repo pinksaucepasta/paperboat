@@ -6,8 +6,11 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 // pb uninstall of the installed pb.exe: the system runtime step removes C:\Program Files\Paperboat, the folder that
@@ -58,5 +61,19 @@ func TestUninstallHelperOutlivesTheProgramFilesFolder(t *testing.T) {
 		if _, err := os.Lstat(failed.directory); !os.IsNotExist(err) {
 			t.Fatalf("a failed copy left its folder: %v", err)
 		}
+	}
+}
+
+// The helper's plan names only what is in the owner's profile: statedir.Base() (ProgramData\Paperboat, user\
+// included) goes with the system runtime step, and the helper refuses any path outside the profile, which failed the
+// whole uninstall ("a Paperboat user state path is outside the owner's profile", G-13 12-14).
+func TestUninstallHelperPlanLeavesProgramDataToTheSystemStep(t *testing.T) {
+	scratch := t.TempDir()
+	t.Cleanup(statedir.SetBaseForTest(filepath.Join(scratch, "ProgramData", "Paperboat"), filepath.Join(scratch, "run")))
+	profile := filepath.Join(scratch, "Users", "ana", "AppData", "Local", "Paperboat")
+	inBase := []string{statedir.Base(), statedir.UserDir(), filepath.Join(strings.ToUpper(statedir.UserDir()), "config")}
+	got := platformUserRemovalRoots(append([]string{profile}, inBase...))
+	if !slices.Equal(got, []string{profile}) {
+		t.Fatalf("the helper's plan names %q", got)
 	}
 }
