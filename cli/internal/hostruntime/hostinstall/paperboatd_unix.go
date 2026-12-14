@@ -425,13 +425,13 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 
 	progress("Registering the Paperboat service")
 	unitExisted := exists(h.unitPath)
-	serviceTouched = true
 	undo, err = replaceFile(h.unitPath, func(target string) error {
 		return atomicfile.Write(target, h.unitText(), ownedBy(0o644))
 	})
 	if err != nil {
-		return fmt.Errorf("writing %s: %w", h.unitPath, err)
+		return fmt.Errorf("writing %s: %w", h.unitPath, err) // replaceFile put the old unit back: the service is untouched
 	}
+	serviceTouched = true // from here the undo stops the unit, so the previous service must be started again
 	changes = append(changes, installChange{h.unitPath, func(ctx context.Context) error {
 		stopErr := h.stopUnit(ctx)
 		// As uninstall: what still answers was not stopped, so nothing it runs on is removed.
