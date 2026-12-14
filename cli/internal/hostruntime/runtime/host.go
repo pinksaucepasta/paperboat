@@ -972,7 +972,25 @@ func (h *Host) DrainLocal(ctx context.Context) error {
 		}
 		terminals <- h.terminals.DrainBrowserTerminals(ctx)
 	}()
-	return errors.Join(h.http.Shutdown(ctx), <-transfers, <-terminals)
+	// Managed SSH bridges live in this worker: exiting would cut a user's SSH session (L15), and an update must never
+	// cancel one (managedssh.Host.Disable). Wait for them like for transfers, bounded by ctx.
+	ssh := make(chan error, 1)
+	go func() { ssh <- waitNoneOpen(ctx, h.OpenSSHStreams) }()
+	return errors.Join(h.http.Shutdown(ctx), <-transfers, <-terminals, <-ssh)
+}
+
+// waitNoneOpen returns once open reports nothing open, or ctx's error when it ends first.
+func waitNoneOpen(ctx context.Context, open func() int) error {
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for open() > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+	return nil
 }
 
 // ShutdownHostd drains the stable daemon after the external runtime worker has
