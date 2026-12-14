@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -69,5 +70,70 @@ func TestHostChildAsksPaperboatdForTheSessionsProcess(t *testing.T) {
 	cancel()
 	if err := (&sessionsRequests{}).request(ctx); err == nil || !strings.Contains(err.Error(), "no Paperboat service") {
 		t.Fatalf("a host child without paperboatd answered %v", err)
+	}
+}
+
+// The pipe reader hands paperboatd's answers to the waiting requests (one answer wakes them all), a cancelled request
+// stops waiting, and once paperboatd's lines end a new request fails at once instead of waiting out hostd's 30 s.
+func TestSupervisorPipeAnswersEverySessionsWaiter(t *testing.T) {
+	requests, requestWriter, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer requests.Close()
+	defer requestWriter.Close()
+	sessions := &sessionsRequests{pipe: requestWriter}
+	answers, answerWriter := io.Pipe()
+	supervisorEnd := struct {
+		io.Reader
+		io.Writer
+		io.Closer
+	}{answers, io.Discard, answers}
+	ended := make(chan error, 1)
+	go func() {
+		ended <- runSupervisorPipe(t.Context(), supervisorEnd, func(context.Context) error { return nil }, sessions.answer)
+	}()
+
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- sessions.request(t.Context()) }()
+	}
+	lines := bufio.NewReader(requests)
+	for range 2 { // both are waiting once their requests are on the pipe
+		if line, err := lines.ReadString('\n'); err != nil || line != "sessions\n" {
+			t.Fatalf("request line %q, %v", line, err)
+		}
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancelledResult := make(chan error, 1)
+	go func() { cancelledResult <- sessions.request(cancelled) }()
+	if _, err := lines.ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := <-cancelledResult; !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled request ended with %v", err)
+	}
+	if _, err := io.WriteString(answerWriter, "sessions failed starting the sessions process failed: boom\n"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		select {
+		case err := <-results:
+			if err == nil || !strings.Contains(err.Error(), "boom") {
+				t.Fatalf("a waiter got %v; want paperboatd's cause", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("one answer did not wake every waiter")
+		}
+	}
+
+	_ = answerWriter.Close() // paperboatd's lines end
+	if err := <-ended; !errors.Is(err, errSupervisorGone) {
+		t.Fatalf("the pipe ended with %v", err)
+	}
+	start := time.Now()
+	if err := sessions.request(t.Context()); !errors.Is(err, errSupervisorGone) || time.Since(start) > time.Second {
+		t.Fatalf("a request after the pipe ended got %v after %s; want errSupervisorGone at once", err, time.Since(start))
 	}
 }

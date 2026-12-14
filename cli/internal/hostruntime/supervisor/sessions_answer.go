@@ -16,7 +16,7 @@ func SessionsAnswerLine(err error) string {
 	}
 	reason := strings.Join(strings.Fields(err.Error()), " ")
 	if len(reason) > sessionsReasonLimit {
-		reason = reason[:sessionsReasonLimit]
+		reason = strings.ToValidUTF8(reason[:sessionsReasonLimit], "") // drops a character cut in two
 	}
 	return "sessions failed " + reason + "\n"
 }

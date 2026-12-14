@@ -373,6 +373,7 @@ type sessionsRequests struct {
 	pipe    *os.File // nil when run by hand: there is no paperboatd to ask
 	mu      sync.Mutex
 	waiters []chan error
+	gone    error // set once paperboatd's lines ended: later requests get it at once
 }
 
 func (s *sessionsRequests) request(ctx context.Context) error {
@@ -381,6 +382,10 @@ func (s *sessionsRequests) request(ctx context.Context) error {
 	}
 	answer := make(chan error, 1)
 	s.mu.Lock()
+	if s.gone != nil {
+		s.mu.Unlock()
+		return s.gone
+	}
 	s.waiters = append(s.waiters, answer)
 	s.mu.Unlock()
 	if _, err := io.WriteString(s.pipe, "sessions\n"); err != nil {
@@ -396,9 +401,13 @@ func (s *sessionsRequests) request(ctx context.Context) error {
 	}
 }
 
-// answer hands paperboatd's answer (or the pipe's end) to every request waiting for one.
+// answer hands paperboatd's answer to every request waiting for one; errSupervisorGone (the pipe's end) also
+// answers every later request.
 func (s *sessionsRequests) answer(err error) {
 	s.mu.Lock()
+	if errors.Is(err, errSupervisorGone) {
+		s.gone = err
+	}
 	waiters := s.waiters
 	s.waiters = nil
 	s.mu.Unlock()
