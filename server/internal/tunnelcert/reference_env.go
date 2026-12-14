@@ -49,6 +49,24 @@ func EnvironmentReferenceName(prefix, reference string) (string, error) {
 	return prefix + normalized.String() + "_" + hex.EncodeToString(digest[:6]), nil
 }
 
+// DerivedReferenceSource resolves a reference from the values the server derived itself (config
+// Secrets.CertificateReferences: generated keys, the DNS token file) first, then from its PAPERBOAT_CERT_SECRET_*
+// environment name.
+func DerivedReferenceSource(derived map[string]string) EnvironmentReferenceSource {
+	byName := make(map[string]string, len(derived))
+	for reference, value := range derived {
+		if name, err := EnvironmentReferenceName(defaultCertificateSecretEnvPrefix, reference); err == nil {
+			byName[name] = value
+		}
+	}
+	return EnvironmentReferenceSource{Prefix: defaultCertificateSecretEnvPrefix, LookupEnv: func(name string) (string, bool) {
+		if value, ok := byName[name]; ok {
+			return value, true
+		}
+		return os.LookupEnv(name)
+	}}
+}
+
 func (s EnvironmentReferenceSource) Resolve(ctx context.Context, reference string) ([]byte, error) {
 	if ctx == nil {
 		ctx = context.Background()

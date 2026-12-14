@@ -47,7 +47,7 @@ func TestLivePlatformCertificateDeploymentProbe(t *testing.T) {
 	if err != nil {
 		t.Fatal("load deployed public CA trust roots failed")
 	}
-	keys := tunnelcert.EnvironmentReferenceSource{Prefix: "PAPERBOAT_CERT_SECRET_", LookupEnv: os.LookupEnv}
+	keys := tunnelcert.DerivedReferenceSource(cfg.Secrets.CertificateReferences)
 	for _, target := range definitions {
 		current, found, err := store.Current(ctx, target.ID)
 		if err != nil || !found || current.State != tunnelcert.StateActive || current.Hostname != target.Hostname {
