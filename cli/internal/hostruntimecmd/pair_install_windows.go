@@ -23,6 +23,7 @@ import (
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
@@ -139,7 +140,7 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 	}
 	environment := newPairStep(stderr, "Setting up encrypted environment...")
 	environment.spin()
-	environmentErr := hostruntime.PreparePairEnvironment(ctx, statedir.RuntimeDir(), install.ControlURL, httptransport.Default())
+	environmentErr := prepareWindowsPairEnvironment(ctx, statedir.RuntimeDir(), install.ControlURL)
 	environment.endPending(environmentErr != nil) // pending ENV is not a pairing failure
 	ready := "Paperboat is installed on this computer. It starts again after a reboot."
 	if identity.MachineID != "" {
@@ -178,4 +179,18 @@ func waitWindowsEnrolled(ctx context.Context, stateRoot string, generation uint6
 		case <-time.After(interval):
 		}
 	}
+}
+
+// pairEnvironment is hostruntime.PreparePairEnvironment; a variable for tests.
+var pairEnvironment = func(ctx context.Context, stateRoot, controlURL string) error {
+	return hostruntime.PreparePairEnvironment(ctx, stateRoot, controlURL, httptransport.Default())
+}
+
+// prepareWindowsPairEnvironment runs the ENV setup as the login user without its elevation: it writes the machine's
+// identity and ENV custody under user\runtime, which the host child (the login user) owns and checks. Written by
+// this elevated process, those files were owned by Administrators instead (an administrator token's default owner),
+// as Unix pair runs it as the user (bootstrap_unix.go). The operator gate admits only the login user's own elevated
+// token here, so the unelevated token is that same account.
+func prepareWindowsPairEnvironment(ctx context.Context, stateRoot, controlURL string) error {
+	return windowssecurity.WithUnelevatedToken(func() error { return pairEnvironment(ctx, stateRoot, controlURL) })
 }
