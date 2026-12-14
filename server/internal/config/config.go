@@ -71,6 +71,9 @@ type Config struct {
 	Backups                BackupReporting   `json:"backups"`
 	Reporting              Reporting         `json:"reporting"`
 	Environment            Environment       `json:"environment"`
+	// Domain is the base domain every public name derives from (domain.go): api.<domain>, app.<domain>,
+	// get.<domain>, runtime.<domain>, apps.<domain>, local.<domain>, challenges.<domain>. Required in production.
+	Domain string `json:"domain"`
 	// ServerInstances is how many server instances share this database (0 or 1: one). Above one, every
 	// per-process secret must be shared configuration: startup refuses generated signing keys (F21-56).
 	ServerInstances int `json:"server_instances"`
@@ -660,6 +663,7 @@ func Load(ctx context.Context, opts LoadOptions) (Config, error) {
 	if err := overlayEnv(&cfg, opts.LookupEnv, opts.ReadFile); err != nil {
 		return Config{}, err
 	}
+	cfg.applyDomain()
 	return cfg, nil
 }
 
@@ -925,6 +929,12 @@ func (c Config) Validate() error {
 	}
 	if c.Environment == EnvironmentProduction && c.SelfhostAllowPrivateIngress {
 		errs = append(errs, errors.New("selfhost_allow_private_ingress (PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS) is for staging only and is refused in production"))
+	}
+	if c.Domain != "" && !validEndpointBaseDomain(c.Domain) && !(c.Environment != EnvironmentProduction && c.Domain == "localhost") {
+		errs = append(errs, fmt.Errorf("domain (PAPERBOAT_DOMAIN) must be a DNS hostname"))
+	}
+	if c.Environment == EnvironmentProduction && c.Domain == "" {
+		errs = append(errs, fmt.Errorf("domain (PAPERBOAT_DOMAIN) is required in production"))
 	}
 	if c.Environment == EnvironmentProduction {
 		publicURL, publicURLErr := url.Parse(c.HTTP.PublicBaseURL)

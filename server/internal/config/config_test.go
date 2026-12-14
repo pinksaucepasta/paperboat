@@ -18,14 +18,11 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 		"PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID":     "bpc_team",
 		"PAPERBOAT_ENV":                      "test",
 		"PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN": "local.example.test",
-		"PAPERBOAT_RUNTIME_BASE_DOMAIN":      "runtime.example.test",
 		"PAPERBOAT_PREVIEW_BASE_DOMAIN":      "preview.example.test",
-		"PAPERBOAT_TUNNEL_BASE_DOMAIN":       "tunnels.example.test",
 		"PAPERBOAT_HTTP_ADDRESS":             "127.0.0.1:9090",
 		"PAPERBOAT_ENCRYPTION_KEY_FILE":      "/run/secrets/encryption",
 		"PAPERBOAT_SESSION_KEYS":             "one,two",
 		"PAPERBOAT_CONFIG_SYNC_MODE":         "read_only",
-		"PAPERBOAT_MACHINES_URL":             "https://dashboard.example.test/machines",
 	}
 	cfg, err := Load(context.Background(), LoadOptions{
 		LookupEnv: func(key string) (string, bool) {
@@ -45,17 +42,11 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 	if cfg.Environment != EnvironmentTest {
 		t.Fatalf("environment = %q", cfg.Environment)
 	}
-	if cfg.CLIAuth.MachinesURL != env["PAPERBOAT_MACHINES_URL"] {
-		t.Fatalf("machines URL = %q", cfg.CLIAuth.MachinesURL)
-	}
 	if cfg.LocalAccessBaseDomain != "local.example.test" {
 		t.Fatalf("local access domain = %q", cfg.LocalAccessBaseDomain)
 	}
-	if cfg.RuntimeBaseDomain != "runtime.example.test" {
-		t.Fatalf("runtime base domain = %q", cfg.RuntimeBaseDomain)
-	}
-	if cfg.Preview.BaseDomain != "preview.example.test" || cfg.Tunnel.BaseDomain != "tunnels.example.test" {
-		t.Fatalf("preview/tunnel base domains = %q/%q", cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain)
+	if cfg.Preview.BaseDomain != "preview.example.test" {
+		t.Fatalf("preview base domain = %q", cfg.Preview.BaseDomain)
 	}
 	if cfg.HTTP.Address != "127.0.0.1:9090" {
 		t.Fatalf("address = %q", cfg.HTTP.Address)
@@ -165,6 +156,7 @@ func TestProductionValidationRejectsMissingProvidersAndWeakSecrets(t *testing.T)
 func validProductionConfig() Config {
 	cfg := Default()
 	cfg.Environment = EnvironmentProduction
+	cfg.Domain = "example.test"
 	cfg.HTTP.PublicBaseURL = "https://pb.example.test"
 	cfg.Secrets.SessionKeys = []string{"0123456789abcdef0123456789abcdef"}
 	cfg.Secrets.EncryptionKey = "abcdef0123456789abcdef0123456789"
@@ -418,7 +410,6 @@ func TestCertificatesEnvironmentReferencesOverlayWithoutSecretFields(t *testing.
 				"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID":                       "zone_01",
 				"PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID":                "zone_public",
 				"PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE":               "secret://cloudflare/dns",
-				"PAPERBOAT_CERTIFICATES_CHALLENGE_ZONE":                    "challenges.example.test",
 				"PAPERBOAT_CERTIFICATES_CAA_RESOLVER":                      "127.0.0.1:53",
 				"PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE": "secret://edge/distribution",
 				"PAPERBOAT_CERTIFICATES_OWNER_ID":                          "server_01",

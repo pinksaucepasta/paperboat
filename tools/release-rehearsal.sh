@@ -58,7 +58,7 @@ printf '%s\n' PAPERBOAT_POSTGRES_IMAGE=postgres:17 PAPERBOAT_SERVER_IMAGE=paperb
   PAPERBOAT_DIAGNOSTICS_HOST=diag.localhost PAPERBOAT_CANARY_API_HOST=$canary > .env
 (umask 077; printf '%s\n' PAPERBOAT_ENV=development \
   "PAPERBOAT_DATABASE_DSN=postgres://paperboat:$pw@postgres:5432/paperboat?sslmode=disable" PAPERBOAT_HTTP_ADDRESS=0.0.0.0:8080 \
-  "PAPERBOAT_PUBLIC_BASE_URL=https://$api" "PAPERBOAT_SESSION_KEYS=$(rand)" "PAPERBOAT_ENCRYPTION_KEY=$(rand)" \
+  PAPERBOAT_DOMAIN=${api#api.} "PAPERBOAT_SESSION_KEYS=$(rand)" "PAPERBOAT_ENCRYPTION_KEY=$(rand)" \
   "PAPERBOAT_MINT_SIGNING_KEYS=r1:$(rand)" PAPERBOAT_MINT_ACTIVE_KEY_ID=r1 \
   PAPERBOAT_WORKOS_CLIENT_ID=client_rehearsal PAPERBOAT_WORKOS_API_KEY=sk_test_rehearsal > server.env)
 command -v psql >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends postgresql-client >/dev/null; }

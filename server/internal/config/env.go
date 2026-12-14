@@ -33,8 +33,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		return err
 	}
 	setString("PAPERBOAT_MAIL_FROM", &c.Mail.From)
-	setString("PAPERBOAT_MAIL_CONSOLE_ORIGIN", &c.Mail.ConsoleOrigin)
-	setString("PAPERBOAT_MAIL_SITE_URL", &c.Mail.SiteURL)
 	setString("PAPERBOAT_MAIL_ABUSE_MAILBOX", &c.Mail.AbuseMailbox)
 	if v, ok := lookup("PAPERBOAT_MAIL_RECORD_ONLY"); ok && strings.TrimSpace(v) != "" {
 		parsed, err := strconv.ParseBool(v)
@@ -81,8 +79,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if err := setSecret("PAPERBOAT_TEST_FIXTURES_TOKEN", &c.Secrets.TestFixturesToken); err != nil {
 		return err
 	}
-	setString("PAPERBOAT_TEST_FIXTURES_DOMAIN", &c.TestFixtures.Domain)
-	setString("PAPERBOAT_TEST_FIXTURES_ZONE_ID", &c.TestFixtures.ZoneID)
 	if err := setSecret("PAPERBOAT_BACKUP_REPORT_TOKEN", &c.Secrets.BackupReportToken); err != nil {
 		return err
 	}
@@ -115,7 +111,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	}
 	setString("PAPERBOAT_ENV", (*string)(&c.Environment))
 	setString("PAPERBOAT_HTTP_ADDRESS", &c.HTTP.Address)
-	setString("PAPERBOAT_PUBLIC_BASE_URL", &c.HTTP.PublicBaseURL)
+	setString("PAPERBOAT_DOMAIN", &c.Domain)
 	if v, ok := lookup("PAPERBOAT_BROWSER_LOGIN_ORIGIN"); ok {
 		origins := strings.Split(v, ",")
 		c.HTTP.BrowserLoginOrigin, c.HTTP.BrowserLoginExtraOrigins = strings.TrimSpace(origins[0]), nil
@@ -136,12 +132,9 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		c.Database.StartupParams = &parsed
 	}
 	setString("PAPERBOAT_CONFIG_SYNC_MODE", &c.ConfigSync.Mode)
-	setString("PAPERBOAT_CLI_VERIFICATION_URL", &c.CLIAuth.VerificationURL)
-	setString("PAPERBOAT_MACHINES_URL", &c.CLIAuth.MachinesURL)
 	setString("PAPERBOAT_MINT_ACTIVE_KEY_ID", &c.CLIAuth.MintActiveKeyID)
 	setString("PAPERBOAT_GITHUB_APP_ID", &c.GitHub.AppID)
 	setString("PAPERBOAT_GITHUB_APP_SLUG", &c.GitHub.AppSlug)
-	setString("PAPERBOAT_RUNTIME_BASE_DOMAIN", &c.RuntimeBaseDomain)
 	setString("PAPERBOAT_REGIONAL_DOMAIN", &c.RegionalDomain)
 	setString("PAPERBOAT_REGIONAL_DNS_ZONE_ID", &c.RegionalDNSZoneID)
 	setString("PAPERBOAT_REGIONAL_HTTPS_ADDRESS", &c.RegionalHTTPSAddress)
@@ -162,7 +155,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_RECEIPT_EMAIL_ENDPOINT", &c.Notifications.ReceiptEmailEndpoint)
 	setString("PAPERBOAT_RECEIPT_EMAIL_FROM", &c.Notifications.ReceiptEmailFrom)
 	setString("PAPERBOAT_RELEASE_DIRECTORY", &c.ReleaseDirectory)
-	setString("PAPERBOAT_RELEASE_BASE_URL", &c.ReleaseBaseURL)
 	if v, ok := lookup("PAPERBOAT_RELEASE_AUTHORITY_PUBLIC_KEYS"); ok {
 		c.ReleaseAuthority.PublicKeys = splitCSV(v)
 	}
@@ -174,7 +166,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		c.ReleaseAuthority.Threshold = parsed
 	}
 	setString("PAPERBOAT_PREVIEW_BASE_DOMAIN", &c.Preview.BaseDomain)
-	setString("PAPERBOAT_TUNNEL_BASE_DOMAIN", &c.Tunnel.BaseDomain)
 	setString("PAPERBOAT_CERTIFICATES_DIRECTORY_URL", &c.Certificates.DirectoryURL)
 	setString("PAPERBOAT_CERTIFICATES_ACCOUNT_KID", &c.Certificates.AccountKID)
 	setString("PAPERBOAT_CERTIFICATES_ACCOUNT_EMAIL", &c.Certificates.AccountEmail)
@@ -187,7 +178,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_CERTIFICATES_DNS_ZONE_ID", &c.Certificates.DNSZoneID)
 	setString("PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID", &c.Certificates.PublicDNSZoneID)
 	setString("PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE", &c.Certificates.DNSTokenReference)
-	setString("PAPERBOAT_CERTIFICATES_CHALLENGE_ZONE", &c.Certificates.ChallengeZone)
 	setString("PAPERBOAT_CERTIFICATES_DNS_WRITE_BASE", &c.Certificates.DNSWriteBase)
 	setString("PAPERBOAT_CERTIFICATES_CAA_RESOLVER", &c.Certificates.CAAResolver)
 	setString("PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE", &c.Certificates.DistributionCredentialReference)
@@ -205,9 +195,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 			return fmt.Errorf("PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS: %w", err)
 		}
 		c.Certificates.ManageEdgeWildcards = parsed
-	}
-	if v, ok := lookup("PAPERBOAT_ALLOWED_ORIGINS"); ok {
-		c.HTTP.AllowedOrigins = splitCSV(v)
 	}
 	if v, ok := lookup("PAPERBOAT_TRUSTED_PROXY_CIDRS"); ok {
 		c.HTTP.TrustedProxyCIDRs = splitCSV(v)
