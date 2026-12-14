@@ -14,7 +14,7 @@ import (
 )
 
 func testServerConfig() ServerConfig {
-	return ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", DNSProvider: "cloudflare", DNSZone: "zone123",
+	return ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", TLS: TLSACME, DNSProvider: "cloudflare", DNSZone: "zone123",
 		Images: ServerImages{Server: "registry.example.test/server:1", Proxy: "caddy:2"}}
 }
 
@@ -29,6 +29,11 @@ func TestServerConfigValidateRefusesWhatReachesCommandLines(t *testing.T) {
 		"ip domain":             func(c *ServerConfig) { c.Domain = "10.0.0.1" },
 		"email with brace":      func(c *ServerConfig) { c.Email = "a}@example.test" },
 		"email with name":       func(c *ServerConfig) { c.Email = "Ops <ops@example.test>" },
+		"no bucket":             func(c *ServerConfig) { c.DiagnosticsBucket = "" },
+		"endpoint with path":    func(c *ServerConfig) { c.DiagnosticsEndpoint = "http://minio.example.test/x y" },
+		"unknown tls":           func(c *ServerConfig) { c.TLS = "selfsigned" },
+		"empty tls":             func(c *ServerConfig) { c.TLS = "" },
+		"zone without provider": func(c *ServerConfig) { c.DNSProvider = "" },
 		"zone with newline":     func(c *ServerConfig) { c.DNSZone = "zone\n" },
 		"other dns provider":    func(c *ServerConfig) { c.DNSProvider = "route53" },
 		"mail sender with name": func(c *ServerConfig) { c.MailFrom = "Ops <ops@example.test>" },
@@ -40,6 +45,49 @@ func TestServerConfigValidateRefusesWhatReachesCommandLines(t *testing.T) {
 		if c.Validate() == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestServerConfigTLSInternalNeedsNoDNSAndUsesItsOwnCA(t *testing.T) {
+	c := testServerConfig()
+	c.TLS, c.DNSZone, c.DNSProvider = TLSInternal, "", ""
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	file := caddyfile(c)
+	for _, want := range []string{"local_certs", "skip_install_trust", "admin off"} {
+		if !strings.Contains(file, want) {
+			t.Errorf("internal Caddyfile lacks %q:\n%s", want, file)
+		}
+	}
+	if strings.Contains(caddyfile(testServerConfig()), "local_certs") {
+		t.Error("an ACME install uses the internal CA")
+	}
+	env := strings.Join(serverEnvironment(t.TempDir(), c), " ")
+	if strings.Contains(env, "CERTIFICATES_DNS") {
+		t.Errorf("DNS-01 configured without a zone: %s", env)
+	}
+}
+
+func TestServeServerStopRequestedBySystemdIsNotAFailure(t *testing.T) {
+	fakeDocker(t)
+	healthyServer(t)
+	dir := t.TempDir()
+	if err := SaveServerConfig(dir, testServerConfig()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- ServeServer(ctx, dir, io.Discard) }()
+	for i := 0; i < 1000; i++ {
+		if status, err := ReadServerStatus(dir); err == nil && status.State == "ready" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("a requested stop returned %v", err)
 	}
 }
 
@@ -85,7 +133,8 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 	dir := t.TempDir()
 	c := testServerConfig()
 	for name, value := range map[string]string{SecretWorkOSAPIKey: "sk_live_value", SecretDNSToken: "cf_token_value", SecretStripeAPIKey: "sk_stripe_value",
-		SecretStripeWebhook: "whsec_value", SecretDatabaseURL: "postgres://paperboat:pgpassvalue@db.example.test/paperboat"} {
+		SecretStripeWebhook: "whsec_value", SecretDatabaseURL: "postgres://paperboat:pgpassvalue@db.example.test/paperboat",
+		SecretDiagAccessKey: "diagaccessvalue", SecretDiagSecretKey: "diagsecretvalue"} {
 		if err := WriteServerSecret(dir, name, value); err != nil {
 			t.Fatal(err)
 		}
@@ -94,19 +143,27 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 	migrate := strings.Join(serverArgs(dir, c, "owner", false, true), " ")
 	proxy := strings.Join(proxyArgs(dir, c, "owner", false), " ")
 	for _, args := range []string{server, migrate, proxy} {
-		for _, value := range []string{"sk_live_value", "cf_token_value", "sk_stripe_value", "whsec_value", "pgpassvalue"} {
+		for _, value := range []string{"sk_live_value", "cf_token_value", "sk_stripe_value", "whsec_value", "pgpassvalue", "diagaccessvalue", "diagsecretvalue"} {
 			if strings.Contains(args, value) {
 				t.Fatalf("secret %q on a command line: %s", value, args)
 			}
 		}
 	}
-	for _, want := range []string{"PAPERBOAT_WORKOS_API_KEY_FILE=" + filepath.Join(ServerSecretsDir(dir), SecretWorkOSAPIKey), "PAPERBOAT_STRIPE_API_KEY_FILE=", "PAPERBOAT_DATABASE_DSN_FILE=",
+	for _, want := range []string{"PAPERBOAT_WORKOS_API_KEY_FILE=" + filepath.Join(ServerSecretsDir(dir), SecretWorkOSAPIKey), "PAPERBOAT_STRIPE_API_KEY_FILE=", "PAPERBOAT_DATABASE_DSN_FILE=", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=", "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=pb-diagnostics",
 		"PAPERBOAT_DOMAIN=pb.example.test", "PAPERBOAT_SENTRY_ENABLED=false", "--cap-drop ALL", "--read-only",
 		"src=" + ServerSecretsDir(dir) + ",dst=" + ServerSecretsDir(dir) + ",readonly", "/usr/local/bin/paperboat-server serve"} {
 		if !strings.Contains(server, want) {
 			t.Errorf("server args lack %q: %s", want, server)
 		}
 	}
+	if strings.Contains(server, "FORCE_PATH_STYLE") || strings.Contains(server, "OBJECT_ENDPOINT") {
+		t.Errorf("AWS S3 configured as a custom endpoint: %s", server)
+	}
+	c.DiagnosticsEndpoint = "http://minio.example.test:9000"
+	if env := strings.Join(serverEnvironment(dir, c), " "); !strings.Contains(env, "OBJECT_ENDPOINT=http://minio.example.test:9000") || !strings.Contains(env, "FORCE_PATH_STYLE=true") {
+		t.Errorf("a MinIO endpoint is not passed by path style: %s", env)
+	}
+	c.DiagnosticsEndpoint = ""
 	if strings.Contains(server, "RESEND") {
 		t.Errorf("email sending is configured without its key: %s", server)
 	}

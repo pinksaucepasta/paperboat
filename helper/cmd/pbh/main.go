@@ -233,6 +233,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	fs.String("runtime-domain", "", "runtime base domain")
 	fs.Bool("browser-access", true, "let browsers sign in to private previews and tunnels through the console (on by default for a new install; turn off with --browser-access=false; an existing install keeps its setting)")
 	fs.String("control-ca", "", "CA certificate file for a private control plane (default: public roots)")
+	addSentryFlags(fs)
 	dir := fs.String("state-dir", defaultState, "protected installation directory")
 	noService := fs.Bool("no-service", false, "initialize without systemd (isolated testing)")
 	relayImage := fs.String("relay-image", defaultRelayImage, "configured relay container image")
@@ -260,6 +261,10 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		if err := servicePackageReady(filepath.Join(defaultBinaries, "pbh")); err != nil {
 			return err
 		}
+	}
+	sentry, err := sentryFromFlags(fs)
+	if err != nil {
+		return err
 	}
 	c, existing, err := existingInstallConfig(*dir, fs)
 	if err != nil {
@@ -322,6 +327,9 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		}
 	}
 	if err := selfhost.Initialize(*dir, c); err != nil {
+		return err
+	}
+	if err := sentry.apply(*dir); err != nil {
 		return err
 	}
 	if err := installRuntimeImages(ctx, *dir, c, images, *noService); err != nil {

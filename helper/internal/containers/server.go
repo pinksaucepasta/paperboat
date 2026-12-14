@@ -21,6 +21,19 @@ import (
 // (~/ref/netbird/infrastructure_files/getting-started.sh); Headscale needs only server_url and generates its keys
 // (~/ref/headscale/docs/ref/config-example.yaml).
 
+// TLSACME has Caddy take Let's Encrypt certificates (the names must resolve to this host and ports 80/443 be open to
+// the internet); TLSInternal has it sign them with its own CA, for a private or LAN install Let's Encrypt cannot reach.
+const (
+	TLSACME     = "acme"
+	TLSInternal = "internal"
+)
+
+// ProxyCAFile is where install copies the proxy's own CA certificate with TLSInternal, for clients to trust.
+func ProxyCAFile(dir string) string { return filepath.Join(dir, "server", "internal-ca.crt") }
+
+// proxyCAInContainer is the root certificate of Caddy's local CA in its data volume.
+const proxyCAInContainer = "/data/caddy/pki/authorities/local/root.crt"
+
 // ServerConfigFile is the server installation's configuration in the state directory.
 const ServerConfigFile = "server.json"
 
@@ -32,12 +45,18 @@ type ServerImages struct {
 
 // ServerConfig is what the owner chose at install. Secrets never appear here: they are files in ServerSecretsDir.
 type ServerConfig struct {
-	Domain      string       `json:"domain"`
-	Email       string       `json:"email"`
-	DNSProvider string       `json:"dns_provider"`
-	DNSZone     string       `json:"dns_zone"`
-	MailFrom    string       `json:"mail_from,omitempty"`
-	Images      ServerImages `json:"images"`
+	Domain      string `json:"domain"`
+	Email       string `json:"email"`
+	TLS         string `json:"tls,omitempty"`          // TLSACME (default) or TLSInternal
+	DNSProvider string `json:"dns_provider,omitempty"` // with DNSZone: the zone edge wildcard certificates use
+	DNSZone     string `json:"dns_zone,omitempty"`
+	MailFrom    string `json:"mail_from,omitempty"`
+	// The S3-compatible object store support diagnostics are uploaded to (the server requires one in production). Its keys are
+	// secrets. An empty endpoint is AWS S3; any other S3-compatible store (MinIO, R2) gives its endpoint.
+	DiagnosticsEndpoint string       `json:"diagnostics_endpoint,omitempty"`
+	DiagnosticsRegion   string       `json:"diagnostics_region"`
+	DiagnosticsBucket   string       `json:"diagnostics_bucket"`
+	Images              ServerImages `json:"images"`
 }
 
 // Secret files of a server installation, in ServerSecretsDir.
@@ -49,6 +68,8 @@ const (
 	SecretStripeAPIKey   = "stripe-api-key"
 	SecretStripeWebhook  = "stripe-webhook-secret"
 	SecretResendAPIKey   = "resend-api-key"
+	SecretDiagAccessKey  = "diagnostics-access-key"
+	SecretDiagSecretKey  = "diagnostics-secret-key"
 	maxServerSecretBytes = 64 << 10
 	maxServerConfigBytes = 64 << 10
 	serverHTTPAddress    = "127.0.0.1:8080"
@@ -78,8 +99,11 @@ var ReleasesRoot = "/opt/paperboat/releases"
 const releasesInContainer = "/srv/paperboat-releases"
 
 var (
-	domainLabel    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	dnsZonePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+	bucketPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
+	regionPattern   = regexp.MustCompile(`^[a-z0-9-]{1,128}$`)
+	endpointPattern = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
+	domainLabel     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	dnsZonePattern  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 )
 
 // ValidDomain reports whether d is a lowercase DNS name of at least two labels, without port or trailing dot.
@@ -110,11 +134,17 @@ func (c ServerConfig) Validate() error {
 	if !ValidEmail(c.Email) {
 		return errors.New("the email must be a plain address such as ops@example.com")
 	}
-	if c.DNSProvider != "cloudflare" {
-		return errors.New("the DNS provider must be cloudflare")
+	if c.TLS != TLSACME && c.TLS != TLSInternal {
+		return errors.New("--tls must be acme or internal")
 	}
-	if !dnsZonePattern.MatchString(c.DNSZone) {
-		return errors.New("the DNS zone id is missing or invalid")
+	if c.DNSZone != "" && (c.DNSProvider != "cloudflare" || !dnsZonePattern.MatchString(c.DNSZone)) {
+		return errors.New("the DNS provider must be cloudflare and the zone ID one word")
+	}
+	if !bucketPattern.MatchString(c.DiagnosticsBucket) || !regionPattern.MatchString(c.DiagnosticsRegion) {
+		return errors.New("the server needs an S3-compatible object store for support diagnostics: give --diagnostics-bucket (3-63 lowercase letters, digits, dots, hyphens), --diagnostics-region and the two key files")
+	}
+	if c.DiagnosticsEndpoint != "" && !endpointPattern.MatchString(c.DiagnosticsEndpoint) {
+		return errors.New("the diagnostics endpoint must be an http(s) URL of a host, such as https://s3.example.com")
 	}
 	if c.MailFrom != "" && !ValidEmail(c.MailFrom) {
 		return errors.New("the mail sender must be a plain address")
@@ -242,11 +272,19 @@ func serverEnvironment(dir string, c ServerConfig) []string {
 		"PAPERBOAT_DATABASE_DSN_FILE=" + secret(SecretDatabaseURL),
 		"PAPERBOAT_WORKOS_CLIENT_ID_FILE=" + secret(SecretWorkOSClientID),
 		"PAPERBOAT_WORKOS_API_KEY_FILE=" + secret(SecretWorkOSAPIKey),
-		"PAPERBOAT_CERTIFICATES_DNS_PROVIDER=" + c.DNSProvider,
-		"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=" + c.DNSZone,
-		"PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=" + secret(SecretDNSToken),
 		"PAPERBOAT_CERTIFICATES_ACCOUNT_EMAIL=" + c.Email,
 		"PAPERBOAT_OPERATOR_EMAIL=" + c.Email,
+		"PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=" + c.DiagnosticsRegion,
+		"PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=" + c.DiagnosticsBucket,
+		"PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=" + secret(SecretDiagAccessKey),
+		"PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=" + secret(SecretDiagSecretKey),
+	}
+	if c.DiagnosticsEndpoint != "" { // a self-hosted store (MinIO) is addressed by path, not by bucket host name
+		env = append(env, "PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT="+c.DiagnosticsEndpoint, "PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true")
+	}
+	if c.DNSZone != "" {
+		env = append(env, "PAPERBOAT_CERTIFICATES_DNS_PROVIDER="+c.DNSProvider, "PAPERBOAT_CERTIFICATES_DNS_ZONE_ID="+c.DNSZone,
+			"PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE="+secret(SecretDNSToken))
 	}
 	if hasServerSecret(dir, SecretStripeAPIKey) {
 		env = append(env, "PAPERBOAT_STRIPE_API_KEY_FILE="+secret(SecretStripeAPIKey), "PAPERBOAT_STRIPE_WEBHOOK_SECRET_FILE="+secret(SecretStripeWebhook))
@@ -280,8 +318,14 @@ func caddyfile(c ServerConfig) string {
 			keepalive 50s
 		}
 	}`, serverHTTPAddress)
+	// The admin API would listen on the host network, where any local process could reconfigure the proxy.
+	global := "email " + c.Email + "\n\tadmin off"
+	if c.TLS == TLSInternal {
+		// Caddy's own CA signs every site; the container has no trust store to install it into.
+		global += "\n\tlocal_certs\n\tskip_install_trust"
+	}
 	return fmt.Sprintf(`{
-	email %s
+	%s
 }
 %s {
 	%s
@@ -297,5 +341,5 @@ func caddyfile(c ServerConfig) string {
 		%s
 	}
 }
-`, c.Email, c.APIHost(), upstream, c.DownloadHost(), releasesInContainer, strings.ReplaceAll(upstream, "\n", "\n\t"))
+`, global, c.APIHost(), upstream, c.DownloadHost(), releasesInContainer, strings.ReplaceAll(upstream, "\n", "\n\t"))
 }
