@@ -100,8 +100,10 @@ func TestSSHProxyRedialsAStalledStreamOpenAndConnects(t *testing.T) {
 	if got := requests.Load(); got != 2 {
 		t.Fatalf("stream requests = %d, want the stalled one and one redial", got)
 	}
-	if took := time.Since(started); took >= sshConnectBudget {
-		t.Fatalf("connected after %s, want inside the %s connection deadline", took, sshConnectBudget)
+	// Restored tight bound from 5de27f71b6 (took > 2s failed): with the merged single budget the deadline
+	// check below is the tighter one, and the 2s bound keeps a future budget widening from loosening it.
+	if took := time.Since(started); took >= sshConnectBudget || took > 2*time.Second {
+		t.Fatalf("connected after %s, want inside the %s connection deadline and about one attempt bound", took, sshConnectBudget)
 	}
 }
 

@@ -126,6 +126,42 @@ func TestStatusStateIsTheMachineEnum(t *testing.T) {
 	}
 }
 
+// Restored from 5de27f71b6 daemoncmd/owner_presence_test.go TestServiceStatusSaysStoppedByOwner (lost in the L9
+// rewrite, report §4 T1): a machine its owner took offline (paperboatd answers Online=false) reports
+// status="stopped" with stopped_by_owner=true and the OwnerStoppedStatus sentence, so scripts and owners can tell
+// "stopped by its owner" from "not running" and "degraded".
+func TestServiceStatusSaysStoppedByOwner(t *testing.T) {
+	previous := adminCall
+	t.Cleanup(func() { adminCall = previous })
+	statusJSON, err := json.Marshal(adminapi.Status{Online: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		return adminapi.Response{OK: true, Result: statusJSON}, nil
+	}
+	command := serviceCommand()
+	var stdout bytes.Buffer
+	command.SetOut(&stdout)
+	command.SetErr(new(bytes.Buffer))
+	command.SetArgs([]string{"status", "--json"})
+	if err := command.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var envelope struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &envelope); err != nil {
+		t.Fatalf("%q: %v", stdout.String(), err)
+	}
+	result := envelope.Data
+	message, _ := result["message"].(string)
+	if result["status"] != "stopped" || result["stopped_by_owner"] != true || result["online"] != false ||
+		!strings.Contains(message, OwnerStoppedStatus) {
+		t.Fatalf("status = %v, want status=stopped stopped_by_owner=true message containing %q", result, OwnerStoppedStatus)
+	}
+}
+
 // pb service status for a service that does not answer names the command that starts it: pb service start, or pb
 // daemon start without systemd (6822acec7a). Before, it said only "not running".
 func TestServiceStatusNotRunningNamesTheStartCommand(t *testing.T) {
