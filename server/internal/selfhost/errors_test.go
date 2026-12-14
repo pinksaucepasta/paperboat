@@ -92,7 +92,12 @@ func TestIngressReconcilerReportsFailureOnceAndRecovery(t *testing.T) {
 		}
 	}
 	service.observeIngressIteration(context.Background(), nil)
-	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	var lines []string
+	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
+		if !strings.Contains(line, `"msg":"database unreachable; retried"`) { // the db layer's own line per call
+			lines = append(lines, line)
+		}
+	}
 	if len(lines) != 2 {
 		t.Fatalf("repeated failure and recovery produced %d records, want 2", len(lines))
 	}
