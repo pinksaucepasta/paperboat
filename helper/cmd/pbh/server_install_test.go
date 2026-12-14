@@ -119,7 +119,7 @@ func TestServerInstallNamesWhatIsMissingWithoutATerminal(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "state")
 	err := run(context.Background(), []string{"install", "--server", "--no-service", "--state-dir", dir, "--domain", "pb.example.test", "--server-image", "s:1", "--proxy-image", "c:2"}, io.Discard)
-	for _, flag := range []string{"--email", "--workos-client-id", "--workos-api-key-file", "--database-url-file"} {
+	for _, flag := range []string{"--email", "--workos-client-id", "--workos-api-key-file", "--database-url-file", "--diagnostics-bucket", "--diagnostics-access-key-file", "--diagnostics-secret-key-file"} {
 		if err == nil || !strings.Contains(err.Error(), flag) {
 			t.Fatalf("error %v does not name %s", err, flag)
 		}
@@ -132,7 +132,7 @@ func TestServerInstallNamesWhatIsMissingWithoutATerminal(t *testing.T) {
 func TestServerInstallPromptsOnATerminal(t *testing.T) {
 	c := containers.ServerConfig{}
 	secrets := map[string]string{}
-	in := strings.NewReader("PB.Example.test.\nops@example.test\nclient_1\nsk_1\npostgres://u:p@db.example.test/pb\n")
+	in := strings.NewReader("PB.Example.test.\nops@example.test\npb-diagnostics\nclient_1\nsk_1\npostgres://u:p@db.example.test/pb\nakey123\nskey12345\n")
 	if err := promptServerInputs(t.TempDir(), &c, secrets, in, io.Discard, true); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestServerInstallPromptsOnATerminal(t *testing.T) {
 
 func TestServerSecretsMustAddUp(t *testing.T) {
 	dir := t.TempDir()
-	base := map[string]string{containers.SecretWorkOSClientID: "c", containers.SecretWorkOSAPIKey: "k", containers.SecretDatabaseURL: "postgres://d"}
+	base := map[string]string{containers.SecretWorkOSClientID: "c", containers.SecretWorkOSAPIKey: "k", containers.SecretDatabaseURL: "postgres://d", containers.SecretDiagAccessKey: "a", containers.SecretDiagSecretKey: "s"}
 	c := containers.ServerConfig{}
 	with := func(extra map[string]string) map[string]string {
 		m := map[string]string{}
@@ -173,19 +173,11 @@ func TestServerSecretsMustAddUp(t *testing.T) {
 	if checkServerSecrets(dir, c, with(map[string]string{containers.SecretDNSToken: "t"})) == nil {
 		t.Error("a DNS token without its zone accepted")
 	}
-	store := containers.ServerConfig{DiagnosticsBucket: "pb-diagnostics"}
-	if checkServerSecrets(dir, store, with(nil)) == nil {
-		t.Error("an external diagnostics bucket without keys accepted")
+	delete(base, containers.SecretDiagAccessKey)
+	if err := checkServerSecrets(dir, c, with(nil)); err == nil || !strings.Contains(err.Error(), "--diagnostics-access-key-file") {
+		t.Errorf("an install without the diagnostics store accepted or unnamed: %v", err)
 	}
-	if checkServerSecrets(dir, store, with(map[string]string{containers.SecretDiagAccessKey: "a"})) == nil {
-		t.Error("a diagnostics access key without its secret key accepted")
-	}
-	if err := checkServerSecrets(dir, store, with(map[string]string{containers.SecretDiagAccessKey: "a", containers.SecretDiagSecretKey: "s"})); err != nil {
-		t.Error(err)
-	}
-	if checkServerSecrets(dir, c, with(map[string]string{containers.SecretDiagAccessKey: "a", containers.SecretDiagSecretKey: "s"})) == nil {
-		t.Error("diagnostics keys without a bucket accepted")
-	}
+	base[containers.SecretDiagAccessKey] = "a"
 	delete(base, containers.SecretDatabaseURL)
 	if checkServerSecrets(dir, c, with(nil)) == nil {
 		t.Error("an install without a database accepted")

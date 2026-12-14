@@ -11,10 +11,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 )
 
-// Error reporting is off until the owner gives a DSN (Sentry, GlitchTip: both speak the same DSN). Install copies it
-// into the protected state directory, where the containers read it by path; a rerun replaces or removes it.
+// Error reporting is off until the owner gives a DSN of their own Sentry or GlitchTip (both speak the same DSN).
+// Install stores it in the protected state directory, where the containers read it by path; a rerun replaces or
+// removes it. The DSN is a project key for sending events, not a credential that reads anything.
 func addSentryFlags(fs *flag.FlagSet) {
-	fs.String("sentry-dsn-file", "", "file holding a Sentry or GlitchTip DSN to report errors to (a rerun replaces it; without one nothing is reported)")
+	fs.String("sentry-dsn", "", "DSN URL of your Sentry or GlitchTip project to report errors to (a rerun replaces it; without one nothing is reported)")
 	fs.Bool("remove-sentry-dsn", false, "stop reporting errors: delete the stored DSN")
 }
 
@@ -25,21 +26,16 @@ type sentryChange struct {
 }
 
 func sentryFromFlags(fs *flag.FlagSet) (sentryChange, error) {
-	path, remove := fs.Lookup("sentry-dsn-file").Value.String(), fs.Lookup("remove-sentry-dsn").Value.String() == "true"
-	if path != "" && remove {
-		return sentryChange{}, usage("give --sentry-dsn-file or --remove-sentry-dsn, not both")
+	dsn, remove := strings.TrimSpace(fs.Lookup("sentry-dsn").Value.String()), fs.Lookup("remove-sentry-dsn").Value.String() == "true"
+	if dsn != "" && remove {
+		return sentryChange{}, usage("give --sentry-dsn or --remove-sentry-dsn, not both")
 	}
-	if path == "" {
+	if dsn == "" {
 		return sentryChange{remove: remove}, nil
 	}
-	data, err := readTrustFile(trustFile{label: "Sentry DSN file"}, path)
-	if err != nil {
-		return sentryChange{}, err
-	}
-	dsn := strings.TrimSpace(string(data))
 	u, err := url.Parse(dsn)
 	if err != nil || len(dsn) > 4096 || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || strings.ContainsAny(dsn, "\r\n\x00 ") {
-		return sentryChange{}, commandError("the Sentry DSN file " + path + " must hold one DSN URL such as https://key@host/1")
+		return sentryChange{}, usage("--sentry-dsn must be one DSN URL such as https://key@host/1")
 	}
 	return sentryChange{dsn: dsn}, nil
 }
