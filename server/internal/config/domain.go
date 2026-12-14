@@ -6,7 +6,8 @@ import (
 	"strings"
 )
 
-// applyDomain derives the server's public names from its one base domain, the way Headscale derives them from
+// applyDomain derives the server's public names from its one base domain, the way Pangolin's installer asks only for
+// a base domain and defaults the dashboard to pangolin.<base> (install/main.go), Headscale derives them from
 // server_url and Teleport from its cluster name: api.<domain> serves the API, app.<domain> the console (its parent
 // the marketing site), get.<domain> releases, runtime.<domain> host runtimes, apps.<domain> previews and tunnels,
 // local.<domain> local-access names and challenges.<domain> the delegated ACME DNS-01 zone. A field changed from its

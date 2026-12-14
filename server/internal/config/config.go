@@ -1105,6 +1105,10 @@ func (c Config) Validate() error {
 	if (workOSClientID == "") != (workOSAPIKey == "") {
 		errs = append(errs, errors.New("WorkOS client ID and API key must be configured together"))
 	}
+	// GitHub OAuth serves config sync, an optional feature: both or neither, in every environment.
+	if (strings.TrimSpace(c.Secrets.GitHubClientID) == "") != (strings.TrimSpace(c.Secrets.GitHubClientSecret) == "") {
+		errs = append(errs, errors.New("GitHub client ID and secret must be configured together (PAPERBOAT_GITHUB_CLIENT_ID, PAPERBOAT_GITHUB_CLIENT_SECRET)"))
+	}
 	if workOSClientID != "" && workOSAPIKey != "" {
 		providerURL, err := url.Parse(c.Providers.WorkOS.BaseURL)
 		if err != nil || providerURL.Scheme != "https" || !strings.EqualFold(providerURL.Host, "api.workos.com") || providerURL.Path != "" && providerURL.Path != "/" || providerURL.RawQuery != "" || providerURL.Fragment != "" || providerURL.User != nil {
@@ -1118,8 +1122,8 @@ func (c Config) Validate() error {
 		if len(c.HTTP.AllowedOrigins) == 0 {
 			errs = append(errs, fmt.Errorf("http.allowed_origins is required in production"))
 		}
-		if c.Secrets.WorkOSAPIKey == "" || c.Secrets.WorkOSClientID == "" || c.Secrets.GitHubClientID == "" || c.Secrets.GitHubClientSecret == "" {
-			errs = append(errs, fmt.Errorf("production provider secrets are required"))
+		if c.Secrets.WorkOSAPIKey == "" || c.Secrets.WorkOSClientID == "" {
+			errs = append(errs, fmt.Errorf("production provider secrets are required: PAPERBOAT_WORKOS_CLIENT_ID and PAPERBOAT_WORKOS_API_KEY"))
 		}
 		if len(c.Secrets.EdgeControlCredential) < 32 {
 			errs = append(errs, fmt.Errorf("production edge control credential is required: set PAPERBOAT_STATE_DIRECTORY or PAPERBOAT_EDGE_CONTROL_CREDENTIAL_FILE"))

@@ -208,6 +208,20 @@ func TestProductionWorkOSRequiresClientIDAndAPIKey(t *testing.T) {
 	}
 }
 
+// Config sync is a feature: production runs without GitHub OAuth, but never with half of it.
+func TestProductionGitHubOAuthIsOptionalButPaired(t *testing.T) {
+	cfg := validProductionConfig()
+	cfg.Secrets.GitHubClientID, cfg.Secrets.GitHubClientSecret = "", ""
+	cfg.GitHub.AppID, cfg.GitHub.AppSlug = "", ""
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("production without GitHub OAuth refused: %v", err)
+	}
+	cfg.Secrets.GitHubClientID = "github-client-id"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "GitHub client ID and secret") {
+		t.Fatalf("a GitHub client ID without its secret accepted: %v", err)
+	}
+}
+
 func TestDevelopmentWorkOSCredentialsFailClosed(t *testing.T) {
 	cfg := Default()
 	cfg.Secrets.WorkOSClientID = "client_test"

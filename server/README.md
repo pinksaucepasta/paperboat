@@ -133,7 +133,6 @@ Required in production:
 - `PAPERBOAT_DOMAIN`
 - `PAPERBOAT_DATABASE_DSN`
 - `PAPERBOAT_WORKOS_CLIENT_ID` and `PAPERBOAT_WORKOS_API_KEY` (or `_FILE`; the API key is also the AuthKit code-exchange secret)
-- `PAPERBOAT_GITHUB_CLIENT_ID` and `PAPERBOAT_GITHUB_CLIENT_SECRET` (or `_FILE`)
 - `PAPERBOAT_STATE_DIRECTORY`: the keys the server makes itself (`session_keys`, `encryption_key`,
   `mint_signing_keys`, `edge_control_credential`) are created there once, mode 0600, and reused on
   every start. A key given as `PAPERBOAT_SESSION_KEYS`, `PAPERBOAT_ENCRYPTION_KEY`,
@@ -154,7 +153,8 @@ Overrides, only where a deployment differs from the derived names:
 - `PAPERBOAT_DATABASE_STARTUP_PARAMS` (default `true`; `false` behind a pooler that rejects startup parameters, after `paperboat-server db-role-defaults` has run as the application role)
 - `PAPERBOAT_CONFIG_SYNC_MODE`, `PAPERBOAT_MINT_WITHDRAWN_KEY_IDS`
 
-Optional features (each group all or nothing): Stripe (`PAPERBOAT_STRIPE_API_KEY`,
+Optional features (each group all or nothing): GitHub OAuth for config sync
+(`PAPERBOAT_GITHUB_CLIENT_ID`, `PAPERBOAT_GITHUB_CLIENT_SECRET`), Stripe (`PAPERBOAT_STRIPE_API_KEY`,
 `PAPERBOAT_STRIPE_WEBHOOK_SECRET`, `PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID`,
 `PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID`, `PAPERBOAT_BILLING_STRIPE_TAX`), Resend mail
 (`PAPERBOAT_RESEND_API_KEY`, `PAPERBOAT_MAIL_RECORD_ONLY`, `PAPERBOAT_MAIL_ABUSE_MAILBOX`), Team
