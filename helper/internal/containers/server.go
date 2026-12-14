@@ -269,6 +269,7 @@ func serverEnvironment(dir string, c ServerConfig) []string {
 		"PAPERBOAT_HTTP_ADDRESS=" + serverHTTPAddress,
 		"PAPERBOAT_DOMAIN=" + c.Domain, // the server derives api., app., apps. and its other names from it
 		"PAPERBOAT_STATE_DIRECTORY=" + serverDataDir(dir),
+		"PAPERBOAT_RELEASE_BASE_URL=https://" + c.DownloadHost(), // the host Caddy serves the signed origin on
 		"PAPERBOAT_DATABASE_DSN_FILE=" + secret(SecretDatabaseURL),
 		"PAPERBOAT_WORKOS_CLIENT_ID_FILE=" + secret(SecretWorkOSClientID),
 		"PAPERBOAT_WORKOS_API_KEY_FILE=" + secret(SecretWorkOSAPIKey),

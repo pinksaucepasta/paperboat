@@ -150,7 +150,7 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"PAPERBOAT_WORKOS_API_KEY_FILE=" + filepath.Join(ServerSecretsDir(dir), SecretWorkOSAPIKey), "PAPERBOAT_STRIPE_API_KEY_FILE=", "PAPERBOAT_DATABASE_DSN_FILE=", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=", "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=pb-diagnostics",
-		"PAPERBOAT_DOMAIN=pb.example.test", "PAPERBOAT_SENTRY_ENABLED=false", "--cap-drop ALL", "--read-only",
+		"PAPERBOAT_DOMAIN=pb.example.test", "PAPERBOAT_RELEASE_BASE_URL=https://get.pb.example.test", "PAPERBOAT_SENTRY_ENABLED=false", "--cap-drop ALL", "--read-only",
 		"src=" + ServerSecretsDir(dir) + ",dst=" + ServerSecretsDir(dir) + ",readonly", "/usr/local/bin/paperboat-server serve"} {
 		if !strings.Contains(server, want) {
 			t.Errorf("server args lack %q: %s", want, server)
