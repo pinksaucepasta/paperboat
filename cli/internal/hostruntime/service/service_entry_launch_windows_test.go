@@ -46,6 +46,6 @@ func TestEnrolledProcessOutputGoesToItsServiceLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	if text := string(got); len(text) != len("stdout-line\nstderr-line\n") || !strings.Contains(text, "stdout-line\n") || !strings.Contains(text, "stderr-line\n") {
-		t.Fatalf("service log = %q; want both streams and the oversized log started over", text)
+		t.Fatalf("service log is %d bytes, ends %q; want exactly both streams, the oversized log started over", len(text), text[max(0, len(text)-40):])
 	}
 }

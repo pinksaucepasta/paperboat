@@ -37,6 +37,11 @@ function Remove-Qualification {
             Start-Sleep -Seconds 2
         }
         Remove-LocalUser -Name $user
+        # A broken-away sessions process keeps its loaded profile referenced until the system unloads it after the test process ends.
+        for ($try = 0; $try -lt 30 -and (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid); $try++) {
+            Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | Remove-CimInstance -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+        }
         if (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid) { throw "profile of throwaway user $user was not removed" }
     }
     for ($try = 0; $try -lt 10 -and (Test-Path $root); $try++) {
