@@ -56,7 +56,9 @@ func HTTPAttemptObserved(err error) bool {
 		if value.Kind() == reflect.Pointer && value.IsNil() {
 			return false
 		}
-		if value.Type().Comparable() {
+		// The value, not its type: a comparable wrapper holding an unhashable error (a struct with a slice) panics
+		// as a map key (a fresh Mac's host child crash-looped on a step error wrapping a joined failure).
+		if value.Comparable() {
 			if seen[err] {
 				return false
 			}
