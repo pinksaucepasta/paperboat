@@ -58,7 +58,10 @@ func TestDoctorRepairAsksTheServiceToRepairThenGoOnline(t *testing.T) {
 		sent = append(sent, request.Op)
 		return adminapi.Response{OK: true}, nil
 	}
-	if err := platformDoctorRepair(t.Context()); err != nil || len(sent) != 2 || sent[0] != adminapi.OpRepair || sent[1] != adminapi.OpOnline {
+	installed := withDoctorDependencies(t.Context(), func(d *doctorDependencies) {
+		d.serviceInstalled = func(context.Context) (bool, error) { return true, nil } // never the test host's own install
+	})
+	if err := platformDoctorRepair(installed); err != nil || len(sent) != 2 || sent[0] != adminapi.OpRepair || sent[1] != adminapi.OpOnline {
 		t.Fatalf("err %v sent %v", err, sent)
 	}
 }
