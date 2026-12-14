@@ -292,10 +292,14 @@ func (a *Authority) ConfigureRelay(nodeID string, config *tls.Config) (*tailcfg.
 	return regions[0], nil
 }
 
+// RelayRegion is a regional relay as ConfigureRegionalRelays returns it and Listen takes it, so callers outside
+// peertransport need no Tailscale import.
+type RelayRegion = tailcfg.DERPRegion
+
 // ConfigureRegionalRelays installs only verified relay candidates. The factory
 // resolves each magicsock region independently; it never recreates an endpoint
 // engine or selects native DERP/TCP. Call before opening the endpoint engine.
-func (a *Authority) ConfigureRegionalRelays(config *tls.Config) ([]*tailcfg.DERPRegion, error) {
+func (a *Authority) ConfigureRegionalRelays(config *tls.Config) ([]*RelayRegion, error) {
 	return a.configureRegionalRelays(config, "")
 }
 func regionalID(node string) tailcfg.DERPRegionID {
