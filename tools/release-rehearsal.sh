@@ -156,7 +156,10 @@ release() { # release <log> <server image>: exit status of deploy/release.py
 }
 image_of() { docker ps -a --filter "name=^$1\$" --format '{{.Image}}'; }
 serving() { sh -c "$(python3 -c "import sys; sys.path.insert(0, '$repo/deploy'); import release; print(release.SERVING_IMAGE)")"; }
-split() { for _ in $(seq 900); do sudo grep -q 'lb_policy cookie' "$pbh_state/server/Caddyfile" && return; sleep 0.5; done; }
+# split: pbh wrote the 5% route and Caddy runs it (pbh writes the file, then reloads: the first answer from the new
+# server through Paperboat-Route: next marks the reload done).
+split() { for _ in $(seq 900); do sudo grep -q 'lb_policy cookie' "$pbh_state/server/Caddyfile" && break; sleep 0.5; done
+  for _ in $(seq 60); do [ "$(version -H 'Paperboat-Route: next')" = 2026.01.01.2 ] && return; sleep 0.5; done; }
 servers() { docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | grep -- '-server-' | sort || true; }
 steps() { python3 -c "import json; print(json.dumps(json.load(open('release-state/$commit.json'))['steps']))"; }
 
