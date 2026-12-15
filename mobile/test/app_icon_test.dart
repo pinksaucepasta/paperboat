@@ -49,4 +49,17 @@ void main() {
       );
     }
   });
+
+  test('no resource file has "--" inside an XML comment (aapt refuses it)', () {
+    final comment = RegExp(r'<!--(.*?)-->', dotAll: true);
+    for (final f
+        in Directory('android/app/src/main/res')
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.xml'))) {
+      for (final m in comment.allMatches(f.readAsStringSync())) {
+        expect(m.group(1), isNot(contains('--')), reason: f.path);
+      }
+    }
+  });
 }

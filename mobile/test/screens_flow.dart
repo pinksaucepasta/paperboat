@@ -7,9 +7,10 @@ import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/state/settings.dart';
+import 'package:paperboat/ui/terminal/terminal_view.dart';
 
 import 'fake_core.dart';
-import 'harness.dart' show placeholderTerminal;
+import 'harness.dart' show FakeTerminalController;
 
 /// Every redesigned screen, in the order a person meets them, on the fake core. [capture] stores one picture; the same
 /// flow feeds the emulator screenshots (integration_test/screens_test.dart) and the fast widget renders
@@ -42,7 +43,7 @@ Future<List<String>> screensFlow(
         }),
       ),
       serverUrl: 'https://server.example.test',
-      terminalView: placeholderTerminal,
+      terminalView: _blankTerminal,
     );
     await tester.pumpWidget(
       wrap(PaperboatApp(key: UniqueKey(), models: models)),
@@ -430,3 +431,9 @@ Future<List<String>> screensFlow(
 }
 
 Widget _same(Widget app) => app;
+
+/// The native terminal is not here: a dark surface stands in, with none of the test placeholder's text.
+Widget _blankTerminal(BuildContext context, TerminalViewRequest request) {
+  request.onCreated(FakeTerminalController()..request = request);
+  return const ColoredBox(color: Color(0xFF14161B));
+}
