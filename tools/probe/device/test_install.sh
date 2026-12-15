@@ -36,7 +36,7 @@ echo '{"paired":true}'
 exit 0
 F
 chmod +x "$w/docker" "$w/setup"
-run() { W=$w DOCKER=$w/docker SETUP=$w/setup ETC=$w/etc VAR=$w/var OWNER=$(id -u):$(id -g) IP=true ROUTE_SET=${ROUTE_SET-route set next} sh "$here/install.sh" "$@" >"$w/out" 2>&1; }
+run() { W=$w DOCKER=$w/docker SETUP=$w/setup ETC=$w/etc VAR=$w/var OWNER=$(id -u):$(id -g) IP=true sh "$here/install.sh" "$@" >"$w/out" 2>&1; }
 fail() { echo "FAIL: $1"; cat "$w/out" "$w/setup.log" 2>/dev/null; exit 1; }
 has() { grep -qx -- "$2" "$w/etc/$1" || fail "$1 lacks '$2'"; }
 
@@ -56,13 +56,12 @@ grep -q 'UserKnownHostsFile=/config/pair.known_hosts .* pbt@pb-pair ' "$w/etc/ac
 has account.env "ACCOUNT_SERVER=https://api.example.test"; has browser-canary.env "BROWSER_CANARY_CONSOLE=https://console.example.test"
 [ "$(cut -d' ' -f1 "$w/etc/machines.known_hosts" | tr '\n' ' ')" = "pb-canary-a pb-canary-b pb-pair " ] || fail "known hosts"
 grep -q 'compose -f .*compose.yaml up -d --build --force-recreate' "$w/docker.log" || fail "compose up"
-for c in pb-canary-a pb-canary-b pb-pair; do grep -qx "exec -u pbt -e HOME=/home/pbt $c /usr/local/bin/pb route set next" "$w/docker.log" || fail "route=next on $c"; done
+for c in pb-canary-a pb-canary-b pb-pair; do grep -qx "exec -u pbt -e HOME=/home/pbt $c /usr/local/bin/pb config set route next" "$w/docker.log" || fail "route=next on $c"; done
 
 : >"$w/setup.log"; run "$w/cfg" || fail "second install"              # the machines exist now: kept, never remade
 [ ! -s "$w/setup.log" ] || fail "an existing machine was made again"
 has canary.env "CANARY_TUNNEL_URL=https://canary-tunnel.example.test/"   # and the tunnel URL is carried over
 
-! ROUTE_SET= run "$w/cfg" || fail "no route command must refuse"; grep -q 'ROUTE_SET is not set' "$w/out" || fail "the refusal names ROUTE_SET"
 sed -i 's/^CANARY_ENV_VALUE=.*/CANARY_ENV_VALUE="a # b"/' "$w/cfg/device.env"; ! run "$w/cfg" || fail "a value docker compose would change must refuse"; grep -q 'CANARY_ENV_VALUE in device.env' "$w/out" || fail "the refusal names the variable"
 sed -i 's/^CANARY_ENV_VALUE=.*/CANARY_ENV_VALUE=fixture/' "$w/cfg/device.env"
 printf '{"vantage":"Box-1"}\n' >"$w/cfg/status.json"; ! run "$w/cfg" || fail "a device name with a capital or a dash must refuse"; grep -q 'no "vantage"' "$w/out" || fail "the refusal names the vantage"

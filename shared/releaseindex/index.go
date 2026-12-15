@@ -9,11 +9,11 @@ import (
 	"errors"
 	"io"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
@@ -188,15 +188,11 @@ const (
 	NextPrefix    = ChannelNext + "/"
 )
 
-// RouteEnv is the machine's route (the setting pb's route switch persists and sends as X-Paperboat-Route).
-const RouteEnv = "PAPERBOAT_ROUTE"
-
-// Channel is this process's release channel: next only when its route is next. The route, not the server that
-// answers, decides it, so a machine sent to the new server by the rollout's traffic split stays on stable.
-// shortcut: reads only the environment; when pb's persisted route (`pb config set route`, httptransport.CurrentRoute)
-// lands on main, read that instead and drop RouteEnv here, so the daemon follows the machine's saved route.
+// Channel is this process's release channel: next only when its route (httptransport.CurrentRoute: the environment,
+// else the machine's `pb config set route`) is next. The route, not the server that answers, decides it, so a machine
+// sent to the new server by the rollout's traffic split stays on stable.
 func Channel() string {
-	if os.Getenv(RouteEnv) == ChannelNext {
+	if route, _ := httptransport.CurrentRoute(); route == ChannelNext {
 		return ChannelNext
 	}
 	return ChannelStable

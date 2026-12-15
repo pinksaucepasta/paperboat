@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/availability"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
-	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
 func TestRuntimeUpdateObservationUsesPlatformChannelAndFences(t *testing.T) {
@@ -29,7 +29,7 @@ func TestRuntimeUpdateObservationUsesPlatformChannelAndFences(t *testing.T) {
 	if observation.Channel != wantChannel {
 		t.Fatalf("channel=%q want %q", observation.Channel, wantChannel)
 	}
-	t.Setenv(releaseindex.RouteEnv, "next") // a machine routed to next reports the channel its updater follows
+	t.Setenv(httptransport.RouteEnv, "next") // a machine routed to next reports the channel its updater follows
 	if got := sender.updateObservationFrom(now, &availability.Observation{UpdateHealth: "healthy"}, nil, nil); got == nil || got.Channel != "next" {
 		t.Fatalf("routed to next: observation=%+v", got)
 	}

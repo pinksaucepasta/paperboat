@@ -4,7 +4,6 @@
 # <config dir> holds what only the operator has (README.md "Config"): device.env (see device.env.example), status.json (status.example.json),
 # status.key and browser-canary/{email,password}. Safe to run again: a canary machine that exists is kept (its identity lives in its
 # filesystem, canary-setup.sh would replace it), every file is rewritten and the controllers are recreated.
-#   ROUTE_SET   the pb arguments that set a machine's route to `next` (see below)
 #   DOCKER, SETUP, ETC, VAR, OWNER   the docker command, canary-setup.sh, the config and state directories, their owner uid:gid (the test replaces them)
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -25,10 +24,6 @@ done
 $D info >/dev/null 2>&1 && $D compose version >/dev/null 2>&1 || { echo "install: this user cannot run docker and docker compose" >&2; exit 1; }
 # The machines send the "next" route header on every server request (CLI and daemon, TUF update checks included), which is how a server
 # rollout's front door sends the probes to the NEW server, and they follow the "next" update list, so they always run the newest pb.
-# FILL IN: the exact pb command of branch feat/pb-route-switch (a persisted per-machine setting, route=next). It was not pushed when this
-# was written; until this line holds it install.sh refuses, so a device can never be installed without the header.
-ROUTE_SET=${ROUTE_SET:-}
-[ -n "$ROUTE_SET" ] || { echo "install: ROUTE_SET is not set: the pb command that sets route=next (branch feat/pb-route-switch), README.md Route" >&2; exit 2; }
 # Every device runs every check, and several devices share one account: its machine names carry its name (its vantage in status.json, letters and digits),
 # so `pb exec <name>`, the browser canary's listing and the account probe's sweep never meet another device's machines.
 V=$(sed -n 's/.*"vantage": *"\([a-z][a-z0-9]*\)".*/\1/p' "$cfg/status.json" | head -n 1)
@@ -65,7 +60,7 @@ machine pb-pair "canary-$V-pair" ""   # the account probe enrolls and revokes ca
 [ -n "$tunnel" ] || { echo "install: no canary tunnel URL (pb-canary-a was made without one: remove it and run again)" >&2; exit 1; }
 
 # every pb on the device follows the "next" route, on every run (a machine kept from an earlier install gets it too)
-for c in pb-canary-a pb-canary-b pb-pair; do $D exec -u pbt -e HOME=/home/pbt "$c" /usr/local/bin/pb $ROUTE_SET >/dev/null || { echo "install: setting the route on $c failed" >&2; exit 1; }; done
+for c in pb-canary-a pb-canary-b pb-pair; do $D exec -u pbt -e HOME=/home/pbt "$c" /usr/local/bin/pb config set route next >/dev/null || { echo "install: setting the route on $c failed" >&2; exit 1; }; done
 
 # the machines' ssh host keys, read from the machines themselves
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; chmod 0700 "$tmp"

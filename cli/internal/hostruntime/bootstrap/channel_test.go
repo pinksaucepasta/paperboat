@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
 // The release a machine follows is chosen by its own route, never by the server that answers: only route next
@@ -29,7 +29,7 @@ func TestReleaseChannelFollowsTheRoute(t *testing.T) {
 		"stable caught up": {[]testChannelRelease{{"stable", "2026.12.03.1", stable, ""}, {"next", "2026.12.02.1", next, ""}}, "next", "2026.12.03.1"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv(releaseindex.RouteEnv, test.route)
+			t.Setenv(httptransport.RouteEnv, test.route)
 			repository := newTestTUFRepositoryChannels(t, test.releases, time.Now().UTC().Add(time.Hour), runtime.GOOS, runtime.GOARCH, nil, 1)
 			server := repository.server(t)
 			defer server.Close()
@@ -58,7 +58,7 @@ func TestReleaseChannelFollowsTheRoute(t *testing.T) {
 }
 
 func TestInvalidNextTargetFailsClosed(t *testing.T) {
-	t.Setenv(releaseindex.RouteEnv, "next")
+	t.Setenv(httptransport.RouteEnv, "next")
 	repository := newTestTUFRepositoryChannels(t, []testChannelRelease{{"stable", "2026.12.01.1", []byte("stable pb"), ""}, {"next", "2026.12.02.1", []byte("next pb"), "stable"}}, time.Now().UTC().Add(time.Hour), runtime.GOOS, runtime.GOARCH, nil, 1)
 	server := repository.server(t)
 	defer server.Close()
@@ -73,7 +73,7 @@ func TestInvalidNextTargetFailsClosed(t *testing.T) {
 	if _, err := verifiedIndex(client, time.Now().UTC(), runtime.GOOS, runtime.GOARCH); !errors.Is(err, ErrArtifactMismatch) {
 		t.Fatalf("an invalid next target was accepted or skipped: %v", err)
 	}
-	t.Setenv(releaseindex.RouteEnv, "")
+	t.Setenv(httptransport.RouteEnv, "")
 	if index, err := verifiedIndex(client, time.Now().UTC(), runtime.GOOS, runtime.GOARCH); err != nil || index.Version != "2026.12.01.1" {
 		t.Fatalf("a stable machine was affected by the next target: %q, %v", index.Version, err)
 	}

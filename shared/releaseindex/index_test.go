@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
@@ -488,10 +489,21 @@ func TestChannelBindsTheTargetPath(t *testing.T) {
 		}
 	}
 	for route, want := range map[string]string{"": "stable", "canary": "stable", "Next": "stable", "next": "next"} {
-		t.Setenv(RouteEnv, route)
+		t.Setenv(httptransport.RouteEnv, route)
 		if got := Channel(); got != want {
 			t.Errorf("route %q: channel %q, want %q", route, got, want)
 		}
+	}
+	// The machine's saved route (pb config set route) decides it too; the environment overrides it.
+	t.Cleanup(func() { httptransport.SetRouteSource(nil) })
+	httptransport.SetRouteSource(func() string { return "next" })
+	t.Setenv(httptransport.RouteEnv, "")
+	if got := Channel(); got != ChannelNext {
+		t.Errorf("saved route next: channel %q, want next", got)
+	}
+	t.Setenv(httptransport.RouteEnv, "canary")
+	if got := Channel(); got != ChannelStable {
+		t.Errorf("saved route next, %s=canary: channel %q, want stable", httptransport.RouteEnv, got)
 	}
 	if !Newer("2026.12.02.10", "2026.12.02.9") || Newer("2026.12.02.1", "2026.12.02.1") {
 		t.Error("Newer compares release versions numerically")

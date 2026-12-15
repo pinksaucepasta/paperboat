@@ -5271,6 +5271,7 @@ preview_domain_binding
 preview_domain_required
 preview_domains
 preview_expires_at
+preview_forwarded
 preview_generation
 preview_id
 preview_launch

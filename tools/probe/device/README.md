@@ -41,7 +41,7 @@ On the new host (Docker with the compose plugin; run as root; a checkout of this
 kept (its identity lives in its filesystem), every file is rewritten, the controllers are recreated. It writes `/etc/paperboat-probe` and
 `/var/lib/paperboat-probe`, makes the docker network (`network.sh`: IPv6 when the host has a default IPv6 route), makes the
 three machines with `canary-setup.sh` (the canary tunnel included), and runs `docker compose -f tools/probe/device/compose.yaml up -d --build`.
-It also sets every pb on the device to the next route and refuses to run until `ROUTE_SET` (the pb command of `feat/pb-route-switch`) is set: see Route below.
+It also sets every pb on the device to the next route (`pb config set route next`): see Route below.
 
 ### Config
 
@@ -93,9 +93,8 @@ Install the same stack on as many hosts as you like: **every device runs every c
 
 ## Route: how a server rollout reaches the probes, and which pb they run
 
-`install.sh` sets the route of every pb on the device (the two canary machines and the pair machine) to `next` with the per-machine pb setting of branch
-`feat/pb-route-switch` (`ROUTE_SET` in `install.sh`: the exact command is still to be filled in there, it was not pushed when this was written, and the
-installer refuses until it is). The setting is persisted, and both the CLI and the daemon send it as a header on every server request, TUF update checks
+`install.sh` sets the route of every pb on the device (the two canary machines and the pair machine) to `next` with
+`pb config set route next`. The setting is persisted, and both the CLI and the daemon send it as a header on every server request, TUF update checks
 included. So during a server rollout the front door sends everything the probes do (the canary machines' daemons and commands, the account probe) to the
 NEW server by that header, wherever the device's address is, and the probes' own status checks (curl and the Worker posts) are the plain HTTP checks the
 front door treats like any client. The machines also follow the TUF "next" update list, so they always run the newest pb; `deploy/release.py`'s `clients` step
