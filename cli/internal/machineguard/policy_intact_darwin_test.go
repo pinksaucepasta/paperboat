@@ -65,12 +65,14 @@ func TestDarwinApplyRestoresARemovedLeaseAlias(t *testing.T) {
 	}
 }
 
-// The check only reads PF: a changed anchor, a root ruleset that no longer reaches it, translation rules that skip
-// its rdr rules, or PF disabled each report the policy missing, and none of them loads, enables or flushes anything.
+// The check only reads PF and lo0: with everything as applied it reports intact, and each removal on its own (a
+// changed anchor, a root ruleset that no longer reaches it or skips lo0, translation rules that skip its rdr rules, PF
+// disabled, a missing alias) reports it missing. None of them loads, enables or flushes anything.
 func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
 	covR3mac03ResetDarwinPlatform(t, t.TempDir(), map[string]bool{}, nil)
 	anchorFilter := "pfctl -a " + darwinAnchor + " -sr"
 	anchorNat := "pfctl -a " + darwinAnchor + " -s nat"
+	const lease = "127.100.253.71"
 	good := func() map[string]string {
 		return map[string]string{
 			anchorFilter:    "block drop quick on ! lo0 inet from any to 127.100.0.0/16\n",
@@ -78,26 +80,31 @@ func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
 			"pfctl -sr":     "scrub-anchor \"com.apple/*\" all fragment reassemble\nanchor \"com.apple/*\" all\n",
 			"pfctl -s nat":  "nat-anchor \"com.apple/*\" all\nrdr-anchor \"com.apple/*\" all\n",
 			"pfctl -s info": "Status: Enabled for 0 days 00:01:00\n",
+			"aliases":       "present",
 		}
 	}
-	// darwinValidate stands in for darwinValidatePolicy (pfpolicy_test.go covers its parsing): the fake reports what
-	// it reports for the root rules and lo0's skip flag. reads is how many PF reads the check makes before it stops at the removal: it reads in a fixed order and stops
-	// at the first missing piece, so each case proves its own read noticed it.
+	// darwinValidate stands in for darwinValidatePolicy (pfpolicy_test.go covers its parsing): the fake reports what it
+	// reports for the root rules and lo0's skip flag.
 	cases := map[string]struct {
-		change func(map[string]string)
-		reads  int
+		change  func(map[string]string)
+		missing bool
+		err     bool
 	}{
-		"anchor flushed":        {func(pf map[string]string) { pf[anchorFilter] = "" }, 2},
-		"root reloaded":         {func(pf map[string]string) { pf["pfctl -sr"] = "scrub-anchor \"com.apple/*\" all fragment reassemble\n" }, 3},
-		"lo0 skipped":           {func(pf map[string]string) { pf["pfctl -s Interfaces"] = "lo0 (skip)" }, 3},
-		"translation reloaded":  {func(pf map[string]string) { pf["pfctl -s nat"] = "nat-anchor \"com.apple/*\" all\n" }, 4},
-		"pf disabled":           {func(pf map[string]string) { pf["pfctl -s info"] = "Status: Disabled\n" }, 5},
-		"machine alias removed": {func(map[string]string) {}, 5},
+		"nothing changed":       {func(map[string]string) {}, false, false},
+		"anchor flushed":        {func(pf map[string]string) { pf[anchorFilter] = "" }, true, false},
+		"root reloaded":         {func(pf map[string]string) { pf["pfctl -sr"] = "scrub-anchor \"com.apple/*\" all fragment reassemble\n" }, true, false},
+		"lo0 skipped":           {func(pf map[string]string) { pf["pfctl -s Interfaces"] = "lo0 (skip)" }, true, true},
+		"translation reloaded":  {func(pf map[string]string) { pf["pfctl -s nat"] = "nat-anchor \"com.apple/*\" all\n" }, true, false},
+		"pf disabled":           {func(pf map[string]string) { pf["pfctl -s info"] = "Status: Disabled\n" }, true, false},
+		"machine alias removed": {func(pf map[string]string) { pf["aliases"] = "" }, true, false},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			pf := good()
 			calls := fakeDarwinRun(t, pf)
+			previous := darwinAliasPresent
+			darwinAliasPresent = func(string) (bool, error) { return pf["aliases"] != "", nil }
+			t.Cleanup(func() { darwinAliasPresent = previous })
 			applied, err := darwinAnchorRules(context.Background())
 			if err != nil {
 				t.Fatal(err)
@@ -108,13 +115,9 @@ func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
 			t.Cleanup(func() { darwinPlatform.Lock(); darwinPlatform.applied = ""; darwinPlatform.Unlock() })
 			c.change(pf)
 			*calls = nil
-			// 127.100.253.71 is not on lo0: with every PF read intact, the missing alias alone reports it.
-			intact, err := protectionIntact(context.Background(), Config{}, []*guardedLease{{ip: "127.100.253.71", port: 8080}})
-			if intact { // a read error (the lo0 skip refusal) also reports it missing
-				t.Fatalf("intact=%v err=%v, want the removal noticed", intact, err)
-			}
-			if len(*calls) != c.reads {
-				t.Fatalf("the check stopped after %d reads %q, want %d", len(*calls), *calls, c.reads)
+			intact, err := protectionIntact(context.Background(), Config{}, []*guardedLease{{ip: lease, port: 8080}})
+			if intact == c.missing || (err != nil) != c.err {
+				t.Fatalf("intact=%v err=%v, want intact=%v and error=%v", intact, err, !c.missing, c.err)
 			}
 			for _, call := range *calls {
 				if fields := strings.Fields(call); slices.ContainsFunc(fields, func(f string) bool { return f == "-f" || f == "-E" || f == "-F" || f == "-R" || f == "-N" }) || fields[0] == "ifconfig" {

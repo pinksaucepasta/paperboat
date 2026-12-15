@@ -148,15 +148,18 @@ func protectionIntact(ctx context.Context, _ Config, leases []*guardedLease) (bo
 		return false, err
 	}
 	for _, address := range darwinServedAddresses(leases) {
-		if exists, err := darwinAliasExists(address); err != nil || !exists {
+		if exists, err := darwinAliasPresent(address); err != nil || !exists {
 			return false, err
 		}
 	}
 	return true, nil
 }
 
-// darwinValidate is darwinValidatePolicy; tests replace it (pfctl needs root).
-var darwinValidate = darwinValidatePolicy
+// darwinValidate is darwinValidatePolicy and darwinAliasPresent the check's alias probe; tests replace them.
+var (
+	darwinValidate     = darwinValidatePolicy
+	darwinAliasPresent = darwinAliasExists
+)
 
 // darwinAnchorRules is the guard anchor's filter and translation rules as PF holds them.
 func darwinAnchorRules(ctx context.Context) (string, error) {
