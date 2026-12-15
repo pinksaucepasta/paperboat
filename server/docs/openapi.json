@@ -5174,7 +5174,8 @@
             "enum": [
               "desktop",
               "server",
-              "container"
+              "container",
+              "phone"
             ]
           },
           "os": {
@@ -5373,7 +5374,8 @@
             "enum": [
               "desktop",
               "server",
-              "container"
+              "container",
+              "phone"
             ]
           },
           "os": {
@@ -5889,7 +5891,8 @@
             "enum": [
               "desktop",
               "server",
-              "container"
+              "container",
+              "phone"
             ]
           },
           "os": {

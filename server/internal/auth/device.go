@@ -181,14 +181,15 @@ func (s *DeviceService) Authorize(ctx context.Context, in DeviceAuthorizationInp
 		return DeviceAuthorization{}, &DeviceError{Code: "invalid_client"}
 	}
 	in.ClientLabel = strings.TrimSpace(in.ClientLabel)
-	if in.ClientLabel == "" || len(in.ClientLabel) > s.cfg.MaxClientLabelLength || strings.TrimSpace(in.OS) == "" || !slices.Contains([]string{"desktop", "server", "container"}, in.DeviceType) {
+	if in.ClientLabel == "" || len(in.ClientLabel) > s.cfg.MaxClientLabelLength || strings.TrimSpace(in.OS) == "" || !slices.Contains([]string{"desktop", "server", "container", "phone"}, in.DeviceType) {
 		return DeviceAuthorization{}, &DeviceError{Code: "validation_failed"}
 	}
 	if !exactScopes(in.Scopes, s.cfg.AllowedScopes) {
 		return DeviceAuthorization{}, &DeviceError{Code: "invalid_scope"}
 	}
 	in.Workspace, in.EnrolledMachineID = strings.TrimSpace(in.Workspace), strings.TrimSpace(in.EnrolledMachineID)
-	if len(in.Workspace) > 64 || len(in.EnrolledMachineID) > 128 || in.Enroll && in.EnrolledMachineID != "" || !in.Enroll && in.Workspace != "" {
+	if len(in.Workspace) > 64 || len(in.EnrolledMachineID) > 128 || in.Enroll && in.EnrolledMachineID != "" || !in.Enroll && in.Workspace != "" ||
+		in.DeviceType == "phone" && (in.Enroll || in.EnrolledMachineID != "") { // a phone hosts nothing, so it never becomes a machine
 		return DeviceAuthorization{}, &DeviceError{Code: "validation_failed"}
 	}
 	verification := strings.TrimRight(s.cfg.VerificationURL, "/")

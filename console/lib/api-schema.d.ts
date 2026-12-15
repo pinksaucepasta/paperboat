@@ -11200,7 +11200,7 @@ export interface components {
             client_id: "paperboat";
             client_label: string;
             /** @enum {string} */
-            device_type: "desktop" | "server" | "container";
+            device_type: "desktop" | "server" | "container" | "phone";
             os: string;
             scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "previews:read" | "previews:write" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
             /** @description The device is not a machine yet: approving the login also enrolls it. */
@@ -11252,7 +11252,7 @@ export interface components {
             user_code: string;
             client_label: string;
             /** @enum {string} */
-            device_type: "desktop" | "server" | "container";
+            device_type: "desktop" | "server" | "container" | "phone";
             os: string;
             scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "previews:read" | "previews:write" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
             /** Format: date-time */
@@ -11386,7 +11386,7 @@ export interface components {
             client_id: "paperboat";
             client_label: string;
             /** @enum {string} */
-            device_type: "desktop" | "server" | "container";
+            device_type: "desktop" | "server" | "container" | "phone";
             os: string;
             scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "previews:read" | "previews:write" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
             /** @enum {string} */

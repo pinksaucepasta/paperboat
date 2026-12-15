@@ -13,7 +13,7 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
-const kinds = { desktop: "Computer", server: "Server", container: "Container" }
+const kinds = { desktop: "Computer", server: "Server", container: "Container", phone: "Phone" }
 
 /** The command-line sign-ins on this account, each one ended from here. */
 export function CliSessions() {

@@ -90,3 +90,35 @@ func TestUserCodesAreReadableAndNormalizeCaseAndSeparator(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthorizeAcceptsPhoneOnlyWithoutEnrollment(t *testing.T) {
+	cfg := config.Default().CLIAuth
+	cfg.VerificationURL = "dashboard.example.com/cli/authorize" // fails after validation, so reaching it means the input was accepted
+	service := NewDeviceService(nil, nil, cfg, []string{"test-key"})
+	for _, tc := range []struct {
+		name string
+		in   DeviceAuthorizationInput
+		want string
+	}{
+		{"phone sign-in", DeviceAuthorizationInput{DeviceType: "phone"}, "verification URL is invalid"},
+		{"phone enrolling", DeviceAuthorizationInput{DeviceType: "phone", Enroll: true}, "validation_failed"},
+		{"phone re-sign-in as machine", DeviceAuthorizationInput{DeviceType: "phone", EnrolledMachineID: "mch_1"}, "validation_failed"},
+		{"unknown type", DeviceAuthorizationInput{DeviceType: "tablet"}, "validation_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := tc.in
+			in.ClientID, in.ClientLabel, in.OS, in.Scopes = cfg.ClientID, "Pixel 9", "android", cfg.AllowedScopes
+			_, err := service.Authorize(context.Background(), in)
+			var deviceErr *DeviceError
+			got := ""
+			if errors.As(err, &deviceErr) {
+				got = deviceErr.Code
+			} else if err != nil {
+				got = err.Error()
+			}
+			if got != tc.want {
+				t.Fatalf("error = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
