@@ -103,7 +103,7 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 		c.TLS = containers.TLSACME
 	}
 	c.Images = images // their defaults are this pbh release's own, so a rerun after a self-update upgrades
-	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, secrets: envFile.secrets, envFile: envFile,
+	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: envFile,
 		upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out)
 }
 

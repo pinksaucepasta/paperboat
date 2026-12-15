@@ -23,8 +23,7 @@ type serverInstall struct {
 	config   containers.ServerConfig
 	previous containers.ServerConfig
 	existing bool
-	secrets  map[string]string
-	envFile  envFileChange
+	envFile  envFileChange // the settings file and its secrets (nil: the installation's own)
 	upgrade  containers.UpgradeRequest
 	// schemaSkewOK: a schema-skew check passed for going back to this older server (--schema-skew-ok)
 	schemaSkewOK bool
@@ -81,7 +80,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return usage(err.Error())
 	}
 	if noService {
-		if err := writeServerSecrets(in.dir, in.secrets); err != nil {
+		if err := writeServerSecrets(in.dir, in.envFile.secrets); err != nil {
 			return err
 		}
 		if err := in.envFile.apply(in.dir); err != nil {
@@ -110,7 +109,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return err
 	}
 	// Before anything changes: what the new server will read, checked by the new server itself.
-	staged, discard, err := containers.StageServerInputs(in.dir, in.secrets, in.envFile.result(in.dir))
+	staged, discard, err := containers.StageServerInputs(in.dir, in.envFile.secrets, in.envFile.result(in.dir))
 	if err != nil {
 		return err
 	}
@@ -128,7 +127,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 			return err
 		}
 	}
-	snapshot, err := snapshotServerFiles(in.dir, in.secrets)
+	snapshot, err := snapshotServerFiles(in.dir, in.envFile.secrets)
 	if err != nil {
 		return err
 	}
@@ -150,7 +149,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		defer cancel()
 		err = errors.Join(err, rollbackServerInstall(recovery, in, snapshot, out))
 	}()
-	if err := writeServerSecrets(in.dir, in.secrets); err != nil {
+	if err := writeServerSecrets(in.dir, in.envFile.secrets); err != nil {
 		return err
 	}
 	if err := in.envFile.apply(in.dir); err != nil {

@@ -433,7 +433,7 @@ func StageServerInputs(dir string, secrets map[string]string, env []byte) (Serve
 		return in, nil, readErr
 	}
 	for _, entry := range entries {
-		data, readErr := readPrivateFile(filepath.Join(ServerSecretsDir(dir), entry.Name()), maxServerSecretBytes)
+		data, readErr := readPrivateFile(filepath.Join(ServerSecretsDir(dir), entry.Name()), MaxServerSecretBytes)
 		if readErr != nil {
 			cleanup()
 			return in, nil, readErr

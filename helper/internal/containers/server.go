@@ -56,7 +56,7 @@ type ServerConfig struct {
 }
 
 const (
-	maxServerSecretBytes = 64 << 10
+	MaxServerSecretBytes = 64 << 10 // one secret file
 	maxServerConfigBytes = 64 << 10
 )
 
@@ -226,7 +226,7 @@ func readPrivateFile(path string, limit int64) ([]byte, error) {
 
 // ReadServerSecret returns one secret's value, or "" when the installation has none.
 func ReadServerSecret(dir, name string) (string, error) {
-	data, err := readPrivateFile(filepath.Join(ServerSecretsDir(dir), name), maxServerSecretBytes)
+	data, err := readPrivateFile(filepath.Join(ServerSecretsDir(dir), name), MaxServerSecretBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
@@ -236,7 +236,7 @@ func ReadServerSecret(dir, name string) (string, error) {
 // WriteServerSecret stores one secret owner-only (a file's content may span lines, such as a key ring).
 func WriteServerSecret(dir, name, value string) error {
 	value = strings.TrimSpace(value)
-	if value == "" || strings.ContainsRune(value, 0) || len(value) > maxServerSecretBytes {
+	if value == "" || strings.ContainsRune(value, 0) || len(value) > MaxServerSecretBytes {
 		return fmt.Errorf("the %s must be non-empty text of at most 64 KiB", name)
 	}
 	return WritePrivateFile(filepath.Join(ServerSecretsDir(dir), name), []byte(value+"\n"))

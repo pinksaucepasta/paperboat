@@ -7,7 +7,8 @@ import (
 )
 
 func parseTestEnv(text string) (envFileChange, error) {
-	files := map[string]string{"/run/dsn": "postgres://u:pw@db.example.test/pb\n", "/run/ring": "current:a\nold:b\n"}
+	files := map[string]string{"/run/dsn": "postgres://u:pw@db.example.test/pb\n", "/run/ring": "current:a\nold:b\n",
+		"/run/huge": strings.Repeat("k", 65<<10), "/run/binary": "a\x00b"}
 	return parseServerEnvFile(text, "/state/server/secrets", func(path string) ([]byte, error) {
 		if v, ok := files[path]; ok {
 			return []byte(v), nil
@@ -51,6 +52,8 @@ func TestServerEnvFileIsNormalizedAndItsSecretsMoveToFiles(t *testing.T) {
 		"secret twice":      "PAPERBOAT_DATABASE_DSN=x\nPAPERBOAT_DATABASE_DSN_FILE=/run/dsn",
 		"empty secret":      "PAPERBOAT_WORKOS_API_KEY=",
 		"missing file":      "PAPERBOAT_WORKOS_API_KEY_FILE=/run/none",
+		"oversized secret":  "PAPERBOAT_WORKOS_API_KEY_FILE=/run/huge",
+		"binary secret":     "PAPERBOAT_WORKOS_API_KEY_FILE=/run/binary",
 		"control character": "PAPERBOAT_MAIL_SITE_URL=a\x00b",
 		"escape character":  "PAPERBOAT_MAIL_SITE_URL=a\x1bb",
 	} {

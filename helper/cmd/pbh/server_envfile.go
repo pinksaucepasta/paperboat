@@ -80,8 +80,8 @@ func parseServerEnvFile(text, secretsDir string, readFile func(string) ([]byte, 
 				}
 				value = string(data)
 			}
-			if strings.TrimSpace(value) == "" {
-				return change, fmt.Errorf("line %d: %s is empty", i+1, key)
+			if v := strings.TrimSpace(value); v == "" || strings.ContainsRune(v, 0) || len(v) > containers.MaxServerSecretBytes {
+				return change, fmt.Errorf("line %d: %s must be non-empty text of at most 64 KiB", i+1, key)
 			}
 			change.secrets[containers.SecretFile(name)] = value
 			key, value = name+"_FILE", filepath.Join(secretsDir, containers.SecretFile(name))

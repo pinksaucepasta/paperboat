@@ -63,7 +63,7 @@ PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
   downloads on `get.<domain>`, and Caddy takes their certificates with that email. Both names must resolve to the
   host and ports 80 and 443 be open to the internet (Let's Encrypt connects to them).
 - A rerun without `--env-file` keeps the stored file; a new `--env-file` replaces the whole file, and the secret
-  files it no longer names are deleted once the new server serves.
+  files it no longer names are deleted before the new server starts (a failed upgrade puts them back).
 - The database is external: pbh does not run, back up or restore it (back it up where it runs, with point-in-time
   recovery); a failed migration stops the start before anything serves.
 

@@ -91,7 +91,11 @@ func (h *serverHarness) count(prefix string) (n int) {
 func (h *serverHarness) install(ctx context.Context, image string, existing bool, previous containers.ServerConfig, secrets map[string]string) error {
 	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
 		Images: containers.ServerImages{Server: image, Proxy: "caddy:2"}}
-	return applyServerInstall(ctx, serverInstall{dir: h.dir, config: c, previous: previous, existing: existing, secrets: secrets, upgrade: containers.DefaultUpgrade}, false, io.Discard)
+	in := serverInstall{dir: h.dir, config: c, previous: previous, existing: existing, upgrade: containers.DefaultUpgrade}
+	if secrets != nil { // a settings file naming exactly these secrets; nil keeps the installation's own
+		in.envFile = envFileChange{content: []byte("PAPERBOAT_DOMAIN=pb.example.test\n"), secrets: secrets}
+	}
+	return applyServerInstall(ctx, in, false, io.Discard)
 }
 
 func installSecrets(workos string) map[string]string {
@@ -116,7 +120,7 @@ func TestServerFirstInstallThatDoesNotServeRemovesItsEnvFile(t *testing.T) {
 	h := newServerHarness(t)
 	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
 		Images: containers.ServerImages{Server: "example.test/server:bad", Proxy: "caddy:2"}}
-	in := serverInstall{dir: h.dir, config: c, secrets: installSecrets("sk_1"), envFile: envFileChange{content: []byte("PAPERBOAT_MAIL_SITE_URL=https://site.example.test\n")}}
+	in := serverInstall{dir: h.dir, config: c, envFile: envFileChange{content: []byte("PAPERBOAT_MAIL_SITE_URL=https://site.example.test\n"), secrets: installSecrets("sk_1")}}
 	if err := applyServerInstall(t.Context(), in, false, io.Discard); err == nil {
 		t.Fatal("a server that reports failed was installed")
 	}
@@ -134,8 +138,13 @@ func TestServerUpgradeThatDoesNotServeRestoresThePreviousRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.install(t.Context(), "example.test/server:bad", true, previous, installSecrets("sk_new")); err == nil {
+	next := installSecrets("sk_new")
+	delete(next, "diagnostics-secret-key") // the new settings file drops it: pruned before the new server starts
+	if err := h.install(t.Context(), "example.test/server:bad", true, previous, next); err == nil {
 		t.Fatal("a failed upgrade reported success")
+	}
+	if v, _ := containers.ReadServerSecret(h.dir, "diagnostics-secret-key"); v != "secret-key" {
+		t.Fatalf("a secret the failed upgrade pruned was not put back: %q", v)
 	}
 	if c, _ := containers.LoadServerConfig(h.dir); c.Images.Server != "example.test/server:1" {
 		t.Fatalf("the previous release was not put back: %+v", c)

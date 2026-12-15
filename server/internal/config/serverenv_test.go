@@ -41,7 +41,8 @@ func TestEveryNameInTheEnvFileAllowlistIsReadByTheServer(t *testing.T) {
 }
 
 // Production moves onto pbh with one settings file: every name production sets (minus the ones it no longer needs)
-// is one the file takes, or one pbh sets itself.
+// is one the file takes, or one pbh sets itself. The move drops pbh's own names from the file (pbh refuses them;
+// deploy/README.md) and gives PAPERBOAT_SENTRY_DSN, which turns reporting on.
 func TestEveryProductionNameFitsPbhsSettingsFile(t *testing.T) {
 	env, _ := productionEnv()
 	for name := range env {
