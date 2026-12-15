@@ -132,16 +132,34 @@ func TestRenderPACRoutesLANServicesSubnetsAndExitAfterPreviews(t *testing.T) {
 	}
 }
 
-func TestRenderPACRefusesMalformedLANRoutes(t *testing.T) {
-	for _, routes := range []lanroute.Routes{
-		{Hosts: []string{`x"); evil(); ("`}},
-		{Hosts: []string{"10.0.0.1"}},
-		{Subnets: []string{"10.1.2.3/16"}},
-		{Subnets: []string{"not-a-range"}},
-	} {
-		if _, err := renderPAC("127.0.0.1:9", nil, routes); err == nil {
-			t.Errorf("renderPAC accepted %+v", routes)
+// A bad LAN entry (or too many) never costs the previews their PAC: it is left out and the rest still renders.
+func TestRenderPACLeavesOutMalformedLANRoutes(t *testing.T) {
+	previews := []AccessRoute{{MatchType: AccessMatchExact, Hostname: "app.preview.example.test"}}
+	payload, err := renderPAC("127.0.0.1:9", previews, lanroute.Routes{
+		Hosts:   []string{`x"); evil(); ("`, "10.0.0.1", "my_db.home.example.test", "nas.home.example.test"},
+		Subnets: []string{"10.1.2.3/16", "not-a-range", "::ffff:192.168.9.0/120", "10.20.0.0/16"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(payload)
+	for _, bad := range []string{"evil", "10.0.0.1", "my_db", "10.1.2.3", "not-a-range", "ffff"} {
+		if strings.Contains(text, bad) {
+			t.Fatalf("PAC kept %q:\n%s", bad, text)
 		}
+	}
+	for _, good := range []string{"app.preview.example.test", "nas.home.example.test", `"10.20.0.0", "255.255.0.0"`} {
+		if !strings.Contains(text, good) {
+			t.Fatalf("PAC lost %q:\n%s", good, text)
+		}
+	}
+	var huge lanroute.Routes
+	for i := range 1000 {
+		huge.Hosts = append(huge.Hosts, "host-"+strconv.Itoa(i)+".home.example.test")
+	}
+	payload, err = renderPAC("127.0.0.1:9", previews, huge)
+	if err != nil || !strings.Contains(string(payload), "app.preview.example.test") || strings.Contains(string(payload), "host-1.home") {
+		t.Fatalf("oversize LAN table: err=%v size=%d", err, len(payload))
 	}
 }
 
@@ -344,5 +362,26 @@ func TestPACServesLANRoutesAndSurvivesADaemonOutage(t *testing.T) {
 	second, err := proxy.publishPAC(context.Background(), first)
 	if err != nil || second == first {
 		t.Fatalf("a LAN table change must publish a new PAC revision: %q %q %v", first, second, err)
+	}
+}
+
+// While the preview routes cannot be read, the proxy cannot tell a preview host from a LAN one: it fails closed.
+func TestLANRequestsFailClosedWhilePreviewRoutesAreUnknown(t *testing.T) {
+	lan := &lanTestSource{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	proxy, err := StartAccessProxy(ctx, AccessProxyConfig{Source: &accessTestSource{snapshot: errors.New("signed out")}, LAN: lan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: proxy.ProxyAddress})}}
+	response, err := client.Get("http://app.preview.example.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if status, _, _ := connect(t, proxy, "nas.home.example.test:22"); response.StatusCode != http.StatusServiceUnavailable || status != http.StatusServiceUnavailable || len(lan.openedHosts()) != 0 {
+		t.Fatalf("GET status=%d CONNECT status=%d opened=%v", response.StatusCode, status, lan.openedHosts())
 	}
 }

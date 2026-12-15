@@ -13,12 +13,15 @@ import (
 
 const gsettings = "/usr/bin/gsettings"
 const envCommand = "/usr/bin/env"
+const systemctl = "/usr/bin/systemctl"
 const gnomeProxySchema = "org.gnome.system.proxy"
 
 // LinuxAdapter sets the GNOME proxy setting (org.gnome.system.proxy, which GNOME-family desktops, Chrome and
 // Firefox read) of the login user's desktop session. hostd's worker runs with a fresh environment, so the
 // session bus is found the way systemd places it ($XDG_RUNTIME_DIR/bus, else /run/user/<uid>/bus) when the
-// environment does not name it; no bus or no GNOME proxy schema means no desktop to configure yet.
+// environment does not name it, and the desktop is the one the user's systemd manager was told about at login
+// (XDG_CURRENT_DESKTOP, which desktop sessions export to it). No bus, no desktop or no writable GNOME proxy
+// setting means no desktop to configure yet.
 type LinuxAdapter struct {
 	runner CommandRunner
 	getenv func(string) string
@@ -37,22 +40,43 @@ func isSocket(path string) bool {
 	return err == nil && info.Mode()&os.ModeSocket != 0
 }
 
-// sessionBus is the login session's D-Bus address, or "" when there is none (no desktop session yet).
-func (a *LinuxAdapter) sessionBus() string {
+// sessionBus is the login session's D-Bus address and runtime directory; the address is "" when there is no bus.
+func (a *LinuxAdapter) sessionBus() (string, string) {
 	if a.getenv == nil {
-		return ""
-	}
-	if address := a.getenv("DBUS_SESSION_BUS_ADDRESS"); address != "" {
-		return address
+		return "", ""
 	}
 	dir := a.getenv("XDG_RUNTIME_DIR")
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join("/run/user", strconv.Itoa(os.Getuid()))
 	}
-	if path := filepath.Join(dir, "bus"); a.isBus(path) {
-		return "unix:path=" + path
+	if address := a.getenv("DBUS_SESSION_BUS_ADDRESS"); address != "" {
+		return address, dir
 	}
-	return ""
+	if path := filepath.Join(dir, "bus"); a.isBus(path) {
+		return "unix:path=" + path, dir
+	}
+	return "", dir
+}
+
+// desktop is the user's desktop session: XDG_CURRENT_DESKTOP from the environment, else from the user's systemd
+// manager. A lingering user without a desktop has a bus but no desktop there.
+func (a *LinuxAdapter) desktop(ctx context.Context, bus, dir string) (string, error) {
+	if desktop := a.getenv("XDG_CURRENT_DESKTOP"); desktop != "" {
+		return desktop, nil
+	}
+	out, err := a.runner.Run(ctx, envCommand, "DBUS_SESSION_BUS_ADDRESS="+bus, "XDG_RUNTIME_DIR="+dir, systemctl, "--user", "show-environment")
+	if ctxErr := proxyContextError(ctx); ctxErr != nil {
+		return "", ctxErr
+	}
+	if err != nil {
+		return "", nil
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if value, ok := strings.CutPrefix(line, "XDG_CURRENT_DESKTOP="); ok {
+			return strings.TrimSpace(value), nil
+		}
+	}
+	return "", nil
 }
 
 // gsettings runs gsettings on the session bus.
@@ -62,11 +86,21 @@ func (a *LinuxAdapter) gsettings(ctx context.Context, bus string, args ...string
 
 // supported finds the session bus and checks the GNOME proxy setting is there and writable on it.
 func (a *LinuxAdapter) supported(ctx context.Context) (string, error) {
-	bus := a.sessionBus()
-	if bus == "" || strings.ContainsAny(bus, "\x00\n") {
+	bus, dir := a.sessionBus()
+	if bus == "" || strings.ContainsAny(bus+dir, "\x00\n") {
 		return "", fmt.Errorf("%w: no desktop session bus for this user", ErrUnsupported)
 	}
+	desktop, err := a.desktop(ctx, bus, dir)
+	if err != nil {
+		return "", err
+	}
+	if desktop == "" {
+		return "", fmt.Errorf("%w: this user has no desktop session", ErrUnsupported)
+	}
 	writable, err := a.gsettings(ctx, bus, "writable", gnomeProxySchema, "mode")
+	if ctxErr := proxyContextError(ctx); ctxErr != nil {
+		return "", ctxErr // a timeout or stop is not "no desktop"
+	}
 	if err != nil || strings.TrimSpace(string(writable)) != "true" {
 		return "", fmt.Errorf("%w: the desktop session has no writable GNOME proxy setting", ErrUnsupported)
 	}

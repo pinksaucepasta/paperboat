@@ -95,7 +95,7 @@ type route struct {
 // Router is the daemon's one route table.
 type Router struct {
 	dial  Dialer
-	local func() []netip.Prefix
+	local func() ([]netip.Prefix, bool) // false: this computer's networks could not be read
 
 	mu     sync.RWMutex
 	byHost map[string]route
@@ -125,7 +125,7 @@ func (r *Router) SetServices(services []Service) {
 			}
 		case "subnet":
 			prefix, err := netip.ParsePrefix(service.Target)
-			if err == nil && prefix == prefix.Masked() {
+			if err == nil && prefix == prefix.Masked() && !prefix.Addr().Is4In6() && !overlapsAny(prefix, neverRouted) {
 				nets = append(nets, route{service: service, prefix: prefix})
 			}
 		}
@@ -147,7 +147,7 @@ func (r *Router) SetExit(rule ExitRule) {
 // LANRoutes reports the table for the PAC and ssh. Overlap with this computer's networks is checked on every
 // call, so a network change takes effect at the next PAC poll.
 func (r *Router) LANRoutes(context.Context) (Routes, error) {
-	local := r.local()
+	local, known := r.local()
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	result := Routes{Hosts: make([]string, 0, len(r.byHost)), Subnets: []string{}}
@@ -156,7 +156,7 @@ func (r *Router) LANRoutes(context.Context) (Routes, error) {
 	}
 	sort.Strings(result.Hosts)
 	for _, n := range r.nets {
-		if overlapsAny(n.prefix, local) {
+		if !known || overlapsAny(n.prefix, local) {
 			result.Skipped = append(result.Skipped, n.prefix.String())
 		} else {
 			result.Subnets = append(result.Subnets, n.prefix.String())
@@ -174,17 +174,17 @@ func (r *Router) Resolve(host string, port uint16) (Target, error) {
 	if port == 0 {
 		return Target{}, ErrNotRouted
 	}
-	local := r.local()
+	local, known := r.local()
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if addr, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
-		if addr.Zone() != "" {
-			return Target{}, ErrNotRouted
-		}
 		addr = addr.Unmap()
+		if addr.Zone() != "" || !addr.IsGlobalUnicast() || overlapsAny(netip.PrefixFrom(addr, addr.BitLen()), neverRouted) {
+			return Target{}, ErrNotRouted // loopback, link-local, multicast, unspecified: never through another machine
+		}
 		host = addr.String()
 		for _, n := range r.nets {
-			if n.prefix.Contains(addr) && !overlapsAny(n.prefix, local) {
+			if known && n.prefix.Contains(addr) && !overlapsAny(n.prefix, local) {
 				return Target{Kind: KindLANService, MachineID: n.service.MachineID, ServiceID: n.service.ID, Address: net.JoinHostPort(host, strconv.Itoa(int(port)))}, nil
 			}
 		}
@@ -226,21 +226,34 @@ func (r *Router) OpenLAN(ctx context.Context, host string, port uint16) (net.Con
 	return nil, err
 }
 
-// normalizeName lowercases a DNS name and drops one trailing dot; anything that is not a plain DNS name fails.
+// neverRouted are ranges no LAN route covers, whatever was published: loopback, link-local, unspecified and
+// multicast (they would mean the publishing machine itself, or nothing).
+var neverRouted = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("224.0.0.0/3"), netip.MustParsePrefix("::/127"), netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("ff00::/8"),
+}
+
+// normalizeName lowercases a host name (letters, digits, hyphens; the rules the PAC applies) and drops one trailing
+// dot. A name whose last label is all digits is refused: resolvers read names like 2130706433 or 010.0.0.1 as IPs.
 func normalizeName(host string) (string, bool) {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if host == "" || len(host) > 253 {
 		return "", false
 	}
-	for _, label := range strings.Split(host, ".") {
+	labels := strings.Split(host, ".")
+	for _, label := range labels {
 		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return "", false
 		}
 		for _, c := range label {
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
 				return "", false
 			}
 		}
+	}
+	if strings.Trim(labels[len(labels)-1], "0123456789") == "" {
+		return "", false
 	}
 	return host, true
 }
@@ -254,16 +267,17 @@ func overlapsAny(prefix netip.Prefix, local []netip.Prefix) bool {
 	return false
 }
 
-// LocalPrefixes is the networks of this computer's interfaces that are up (loopback excluded). A published range
-// overlapping one of them is never routed: those addresses are on this computer's own network.
-func LocalPrefixes() []netip.Prefix {
+// LocalPrefixes is the networks of this computer's interfaces (loopback and link-local are never routed anyway).
+// A published range overlapping one of them is not routed: those addresses are on this computer's own network.
+// False when the interfaces cannot be read: then no range is routed (fail closed).
+func LocalPrefixes() ([]netip.Prefix, bool) {
 	interfaces, err := net.Interfaces()
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	var result []netip.Prefix
 	for _, iface := range interfaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+		if iface.Flags&net.FlagLoopback != 0 {
 			continue
 		}
 		addrs, err := iface.Addrs()
@@ -289,5 +303,5 @@ func LocalPrefixes() []netip.Prefix {
 			}
 		}
 	}
-	return result
+	return result, true
 }

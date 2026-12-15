@@ -38,6 +38,7 @@ const (
 	defaultAccessIdleTimeout        = 2 * time.Minute
 	defaultAccessOpenTimeout        = 15 * time.Second
 	maximumAccessHeaderBytes        = 32 << 10
+	maximumLANPACBytes              = 24 << 10
 )
 
 var (
@@ -562,8 +563,14 @@ func renderPAC(proxyAddress string, routes []AccessRoute, lan lanroute.Routes) (
 			return nil, ErrAccessProxyInvalid
 		}
 	}
-	if err := renderLANPAC(&builder, lan); err != nil || builder.Len()+len(trailer) > connectorprotocol.MaximumSnapshotBytes {
-		return nil, ErrAccessProxyInvalid
+	previews := builder.Len()
+	renderLANPAC(&builder, lan)
+	if builder.Len()-previews > maximumLANPACBytes || builder.Len()+len(trailer) > connectorprotocol.MaximumSnapshotBytes {
+		// Too many LAN routes for one PAC (macOS's guard takes 32 KiB in all): keep the preview rules rather than
+		// lose every route. The proxy itself still routes them for clients that use it directly.
+		text := builder.String()[:previews]
+		builder.Reset()
+		builder.WriteString(text)
 	}
 	builder.WriteString(trailer)
 	return []byte(builder.String()), nil

@@ -21,12 +21,12 @@ func (testExit) PAC() string { return "  return proxy;\n" }
 
 func testRouter(local ...string) *Router {
 	r := NewRouter(nil)
-	r.local = func() []netip.Prefix {
+	r.local = func() ([]netip.Prefix, bool) {
 		var prefixes []netip.Prefix
 		for _, text := range local {
 			prefixes = append(prefixes, netip.MustParsePrefix(text))
 		}
-		return prefixes
+		return prefixes, true
 	}
 	r.SetServices([]Service{
 		{ID: "svc_nas", MachineID: "machine_home", Host: "NAS.home.example.test.", Kind: "host", Target: "192.168.1.5"},
@@ -35,7 +35,14 @@ func testRouter(local ...string) *Router {
 		{ID: "svc_cams", MachineID: "machine_office", Host: "cams.office.example.test", Kind: "subnet", Target: "192.168.7.0/24"},
 		{ID: "svc_v6", MachineID: "machine_home", Host: "v6.home.example.test", Kind: "subnet", Target: "fd00:1::/48"},
 		{ID: "svc_office", MachineID: "machine_office", Host: "lan.office.example.test", Kind: "subnet", Target: "10.20.0.0/16"},
-		// Left out: a range that is not canonical, a host with no target, no ID.
+		// Left out: a range that is not canonical, loopback/link-local/everything ranges, an IPv4-mapped range, a
+		// host with no target, a name a browser's PAC would refuse, a numeric name, no ID.
+		{ID: "svc_loop", MachineID: "machine_home", Kind: "subnet", Target: "127.0.0.0/8"},
+		{ID: "svc_ll", MachineID: "machine_home", Kind: "subnet", Target: "169.254.0.0/16"},
+		{ID: "svc_all", MachineID: "machine_home", Kind: "subnet", Target: "0.0.0.0/0"},
+		{ID: "svc_mapped", MachineID: "machine_home", Kind: "subnet", Target: "::ffff:192.168.9.0/120"},
+		{ID: "svc_under", MachineID: "machine_home", Host: "my_db.home.example.test", Kind: "host", Target: "10.0.0.9"},
+		{ID: "svc_num", MachineID: "machine_home", Host: "2130706433", Kind: "host", Target: "10.0.0.9"},
 		{ID: "svc_bad1", MachineID: "machine_home", Kind: "subnet", Target: "10.1.2.3/16"},
 		{ID: "svc_bad2", MachineID: "machine_home", Host: "bad.home.example.test", Kind: "host"},
 		{MachineID: "machine_home", Host: "noid.home.example.test", Kind: "host", Target: "10.0.0.9"},
@@ -59,6 +66,11 @@ func TestResolvePicksServiceNameThenMostSpecificSubnet(t *testing.T) {
 		{"192.168.7.9", 61000, Target{KindLANService, "machine_office", "svc_cams", "192.168.7.9:61000"}, nil}, // any port
 		{"new.home.example.test", 80, Target{KindLANService, "machine_home", "svc_new", "printer.lan.example.test:80"}, nil},
 		{"[fd00:1::5%eth0]", 22, Target{}, ErrNotRouted},
+		{"127.0.0.1", 5432, Target{}, ErrNotRouted},
+		{"169.254.169.254", 80, Target{}, ErrNotRouted},
+		{"my_db.home.example.test", 22, Target{}, ErrNotRouted},
+		{"2130706433", 22, Target{}, ErrNotRouted},
+		{"010.0.0.1", 22, Target{}, ErrNotRouted},
 		{"::ffff:192.168.3.4", 22, Target{KindLANService, "machine_home", "svc_lan", "192.168.3.4:22"}, nil},
 		{"[fd00:1::5]", 22, Target{KindLANService, "machine_home", "svc_v6", "[fd00:1::5]:22"}, nil},
 		{"10.20.9.9", 22, Target{}, ErrNotRouted}, // overlaps this computer's own network
@@ -109,10 +121,19 @@ func TestLANRoutesSkipsRangesOverlappingThisComputer(t *testing.T) {
 		t.Fatalf("routes = %+v\nwant %+v", routes, want)
 	}
 	// The network goes away: the ranges come back at the next read.
-	r.local = func() []netip.Prefix { return nil }
+	r.local = func() ([]netip.Prefix, bool) { return nil, true }
 	routes, _ = r.LANRoutes(context.Background())
 	if len(routes.Subnets) != 4 || len(routes.Skipped) != 0 {
 		t.Fatalf("subnets = %v skipped = %v", routes.Subnets, routes.Skipped)
+	}
+	// This computer's networks cannot be read: no range is routed (fail closed).
+	r.local = func() ([]netip.Prefix, bool) { return nil, false }
+	routes, _ = r.LANRoutes(context.Background())
+	if len(routes.Subnets) != 0 || len(routes.Skipped) != 4 {
+		t.Fatalf("unknown networks: subnets = %v skipped = %v", routes.Subnets, routes.Skipped)
+	}
+	if _, err := r.Resolve("10.20.1.1", 22); !errors.Is(err, ErrNotRouted) {
+		t.Fatalf("unknown networks routed: %v", err)
 	}
 }
 
@@ -158,5 +179,17 @@ func TestOpenLANNamesThePortAndHostWhenRefusedOrUnanswered(t *testing.T) {
 	_, err = r.OpenLAN(context.Background(), "192.168.3.4", 8080)
 	if !errors.As(err, &refusal) || !errors.Is(err, ErrNotAnswering) || refusal.Message != "Nothing is answering on port 8080 of 192.168.3.4." {
 		t.Fatalf("not answering = %v", err)
+	}
+}
+
+func TestLocalPrefixesReadsThisComputer(t *testing.T) {
+	prefixes, ok := LocalPrefixes()
+	if !ok {
+		t.Fatal("interfaces unreadable")
+	}
+	for _, prefix := range prefixes {
+		if prefix.Addr().IsLoopback() || prefix.Addr().IsLinkLocalUnicast() || prefix != prefix.Masked() {
+			t.Fatalf("unexpected local prefix %v", prefix)
+		}
 	}
 }

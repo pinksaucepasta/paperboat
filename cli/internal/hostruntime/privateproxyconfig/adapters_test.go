@@ -91,7 +91,7 @@ func TestLinuxRequiresADesktopSessionBus(t *testing.T) {
 // gsettings call runs on it.
 func TestLinuxFindsTheSessionBusAndWritesOnIt(t *testing.T) {
 	env := map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000"}
-	r := &scriptedRunner{outputs: [][]byte{[]byte("true\n"), nil, nil}}
+	r := &scriptedRunner{outputs: [][]byte{[]byte("HOME=/home/u\nXDG_CURRENT_DESKTOP=ubuntu:GNOME\n"), []byte("true\n"), nil, nil}}
 	a := NewLinuxAdapter(r, func(key string) string { return env[key] })
 	a.isBus = func(path string) bool { return path == "/run/user/1000/bus" }
 	if err := a.Install(context.Background(), nil, "http://127.0.0.1:1/a.pac"); err != nil {
@@ -99,6 +99,7 @@ func TestLinuxFindsTheSessionBusAndWritesOnIt(t *testing.T) {
 	}
 	bus := "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"
 	want := []call{
+		{envCommand, []string{bus, "XDG_RUNTIME_DIR=/run/user/1000", systemctl, "--user", "show-environment"}},
 		{envCommand, []string{bus, gsettings, "writable", gnomeProxySchema, "mode"}},
 		{envCommand, []string{bus, gsettings, "set", gnomeProxySchema, "autoconfig-url", `"http://127.0.0.1:1/a.pac"`}},
 		{envCommand, []string{bus, gsettings, "set", gnomeProxySchema, "mode", "'auto'"}},
@@ -106,8 +107,15 @@ func TestLinuxFindsTheSessionBusAndWritesOnIt(t *testing.T) {
 	if !reflect.DeepEqual(r.calls, want) {
 		t.Fatalf("calls=%+v", r.calls)
 	}
+	// A lingering user has a bus but no desktop: nothing is written.
+	r = &scriptedRunner{outputs: [][]byte{[]byte("HOME=/home/u\n")}}
+	a.runner = r
+	if err := a.Install(context.Background(), nil, "http://127.0.0.1:1/a.pac"); !errors.Is(err, ErrUnsupported) || len(r.calls) != 1 {
+		t.Fatalf("no desktop: err=%v calls=%+v", err, r.calls)
+	}
 	// A bus the environment names wins; a session without the GNOME proxy setting is no desktop to configure.
 	env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/tmp/other-bus"
+	env["XDG_CURRENT_DESKTOP"] = "KDE"
 	r = &scriptedRunner{outputs: [][]byte{[]byte("false\n")}}
 	a.runner = r
 	if err := a.Install(context.Background(), nil, "http://127.0.0.1:1/a.pac"); !errors.Is(err, ErrUnsupported) {
