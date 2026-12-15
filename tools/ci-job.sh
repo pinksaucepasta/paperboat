@@ -288,9 +288,9 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   echo "127.0.0.1 e2e-server.example.test" | sudo tee -a /etc/hosts >/dev/null # the edge's control client dials the server by name
   sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80 >/dev/null # the edge serves HTTP and HTTPS on 80 and 443
   cd server || exit 2
-  # TestE2ECore passes in ~22 min (S11_offline_P3 alone waits ~15 min): a retry's -timeout (floor), its budget and the run's retry total
-  # must each exceed that, or a retry only times out (the default floor is 1.5 x the first failure, 17 min for a 11 min failure)
-  PB_TESTWRAPPER_ATTEMPT_FLOOR=2400 PB_TESTWRAPPER_BUDGET=2400 PB_TESTWRAPPER_TOTAL=2400 PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 "$wrapper" --save "$events/core.jsonl" go test -count=1 -timeout 60m -v -run "${RUN:-^TestE2ECore$}" ./internal/app | tee /tmp/core.log
+  # TestE2ECore takes 22-29 min and CircleCI's free plan ends a job at 60 min, so a retry cannot fit after a late failure and
+  # would be killed before the summary and artifacts are saved: no retries, and a go test -timeout that ends the job in time.
+  PB_TESTWRAPPER_MAX_RETRIES=0 PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 "$wrapper" --save "$events/core.jsonl" go test -count=1 -timeout 50m -v -run "${RUN:-^TestE2ECore$}" ./internal/app | tee /tmp/core.log
   [ "${PIPESTATUS[0]}" = 0 ] || failed=1
   if [ -z "$RUN" ]; then
     grep -q -- '^--- PASS: TestE2ECore ' /tmp/core.log || { echo "TestE2ECore did not pass (skipped or missing)"; failed=1; } # a skipped test exits 0
