@@ -502,7 +502,7 @@ func (s *Service) AuthorizeGrant(ctx context.Context, grantID, host, kind, id, r
 		return Authorization{}, err
 	}
 	if machineCredential {
-		return s.authorizeMachine(ctx, grantID, host, kind, id, route, "use", "credential_id=$1", true)
+		return s.authorizeMachine(ctx, grantID, host, kind, id, route, "use", "credential_id=$1", true, true)
 	}
 	return s.authorize(ctx, host, kind, id, route, `grant_id=$1`, grantID, true)
 }
@@ -517,12 +517,12 @@ func (s *Service) IssueMachineCredential(ctx context.Context, in MachineCredenti
 	if err != nil {
 		return MachineCredentialResult{}, err
 	}
-	return s.issueMachineCredential(ctx, in, token)
+	return s.issueMachineCredential(ctx, in, token, "credential")
 }
 
 // issueMachineCredential stores token (its hash only) as a machine credential for in, after the same access checks
 // every use repeats. An MCP bearer token is stored this way too (AuthorizeMCPBearer).
-func (s *Service) issueMachineCredential(ctx context.Context, in MachineCredentialRequest, token string) (MachineCredentialResult, error) {
+func (s *Service) issueMachineCredential(ctx context.Context, in MachineCredentialRequest, token, prefix string) (MachineCredentialResult, error) {
 	if in.AccountID == "" || in.ResourceKind == "" || in.ResourceID == "" || in.RouteID == "" || in.Action != "use" || in.TTL <= 0 || in.TTL > 5*time.Minute {
 		return MachineCredentialResult{}, ErrInvalid
 	}
@@ -535,7 +535,7 @@ func (s *Service) issueMachineCredential(ctx context.Context, in MachineCredenti
 	if _, err = s.Cleanup(ctx, 256); err != nil {
 		return MachineCredentialResult{}, err
 	}
-	id, err := recordID("credential")
+	id, err := recordID(prefix)
 	if err != nil {
 		return MachineCredentialResult{}, err
 	}
@@ -570,9 +570,14 @@ func (s *Service) issueMachineCredential(ctx context.Context, in MachineCredenti
 
 func (s *Service) AuthorizeMachineCredential(ctx context.Context, token, host, kind, id, route, action string) (Authorization, error) {
 	h := digest(token)
-	return s.authorizeMachine(ctx, h[:], host, kind, id, route, action, "token_hash=$1", false)
+	return s.authorizeMachine(ctx, h[:], host, kind, id, route, action, "token_hash=$1", false, false)
 }
-func (s *Service) authorizeMachine(ctx context.Context, key any, host, kind, id, route, action, predicate string, admitted bool) (Authorization, error) {
+
+// authorizeMachine checks a stored machine credential. admitted is a re-check of a decision already given (its
+// credential ID): an ordinary credential then outlives its expiry while its access holds, an MCP OAuth one never does,
+// so a revoked or expired OAuth token ends open streams within its short stored lifetime. allowMCP is false for a
+// Paperboat-Access-Token, which must never be an MCP OAuth token replayed past the OAuth checks.
+func (s *Service) authorizeMachine(ctx context.Context, key any, host, kind, id, route, action, predicate string, admitted, allowMCP bool) (Authorization, error) {
 	if action != "use" {
 		return Authorization{}, ErrInvalid
 	}
@@ -595,7 +600,8 @@ func (s *Service) authorizeMachine(ctx context.Context, key any, host, kind, id,
 		if err != nil {
 			return err
 		}
-		if shost != host || skind != kind || sid != id || sroute != route || saction != action || !admitted && !expiry.After(now) {
+		mcp := strings.HasPrefix(credential, mcpCredentialPrefix+"_")
+		if shost != host || skind != kind || sid != id || sroute != route || saction != action || (!admitted || mcp) && !expiry.After(now) || mcp && !allowMCP {
 			return ErrNotAuthorized
 		}
 		a, e := resolveBound(ctx, tx, account, host, kind, id, route, now)
@@ -608,7 +614,7 @@ func (s *Service) authorizeMachine(ctx context.Context, key any, host, kind, id,
 		if (kind != "preview" && a.sessionGeneration() != gen) || ((kind == "preview" || a.previewOwnerSession != "") && (previewOwner == nil || *previewOwner != a.previewOwnerSession)) || a.owner != owner || a.mode != mode || !sameTeamAuthority(a, team, tg, mg, bg, gg) {
 			return ErrNotAuthorized
 		}
-		if admitted {
+		if admitted && !mcp {
 			expiry = now.Add(decisionTTL)
 		}
 		out = Authorization{AccountID: account, OwnerAccountID: owner, ResourceKind: kind, ResourceID: id, ResourceGeneration: a.generation, RouteID: a.route, RouteGeneration: a.routeGeneration, ViewerPolicyGeneration: effectiveViewerPolicyGeneration(a), Hostname: host, AccessMode: mode, GrantID: credential, TeamID: a.team, TeamGeneration: int64(a.td.TeamGeneration), MembershipGeneration: int64(a.td.MembershipGeneration), BindingGeneration: int64(a.td.BindingGeneration), GrantGeneration: int64(a.td.GrantGeneration), IssuedAt: now, ExpiresAt: minTime(now.Add(decisionTTL), expiry, a.expires), SessionExpiresAt: expiry, NavigationGated: a.gated}
