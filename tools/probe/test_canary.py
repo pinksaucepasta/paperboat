@@ -54,6 +54,16 @@ class BrowserSteps(unittest.TestCase):
         with patch.object(canary, "STATE", Path(tempfile.mkdtemp())), patch.dict(os.environ, {"BROWSER_CANARY_STATE": str(self.state("2026-12-02T15:00:00Z", steps))}):
             self.assertEqual([s["step"] for s in canary.fresh_browser_steps(at + 60)], ["browser_status_preview"])  # a browser canary in its own container
 
+    def test_a_browser_step_that_failed_in_one_run_only_is_posted_as_recovered_until_a_second_run_fails_it(self):
+        at = canary.datetime(2026, 12, 2, 15, 0, 0, tzinfo=canary.timezone.utc).timestamp()
+        steps = [{"step": "browser_status_preview", "ok": False, "seconds": 0, "error": "not Live"}]
+        for failures, recovered in ((1, True), (2, None)):
+            d = Path(tempfile.mkdtemp())
+            Path(d, "status.json").write_text(json.dumps({"browser_last": {"started": "2026-12-02T15:00:00Z", "steps": steps}, "consecutive_failures": {"browser_status_preview": failures}}))
+            with patch.object(canary, "STATE", d):
+                [step] = canary.fresh_browser_steps(at + 60)
+            self.assertEqual((step["ok"], step.get("recovered")), (False, recovered))
+
     def test_the_mapped_browser_step_becomes_a_previews_result(self):
         import status_report as sr
         out = sr.step_results([{"step": "browser_status_preview", "ok": False, "seconds": 0, "error": "not Live"}], {"browser_status_preview": "previews"})

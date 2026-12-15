@@ -14,6 +14,12 @@ for f in device.env status.json status.key browser-canary/email browser-canary/p
 done
 . "$cfg/device.env"
 : "${CANARY_SERVER:?} ${TOKEN_CMD:?} ${PB:?} ${ACCOUNT_ORIGIN:?} ${BROWSER_CANARY_CONSOLE:?} ${CANARY_ENV_NAME:?} ${CANARY_ENV_VALUE:?}"
+# docker compose's env_file rewrites quotes, ` #` and newlines in a value: refuse them instead of probing with a different value
+for v in CANARY_SERVER CANARY_ENV_NAME CANARY_ENV_VALUE ACCOUNT_ORIGIN BROWSER_CANARY_CONSOLE ${CANARY_TEAM:+CANARY_TEAM} ${CANARY_TEAM_MACHINE:+CANARY_TEAM_MACHINE}; do
+  eval "val=\$$v"
+  case $val in *'#'* | *\"* | *\'* | *'
+'* | ' '* | *' ') echo "install: $v in device.env holds a quote, #, newline or edge space (docker compose would change it)" >&2; exit 2;; esac
+done
 [ -x "$PB" ] || { echo "install: PB=$PB is not an executable pb build for this host's architecture" >&2; exit 2; }
 $D info >/dev/null 2>&1 && $D compose version >/dev/null 2>&1 || { echo "install: this user cannot run docker and docker compose" >&2; exit 1; }
 A=${MACHINE_A:-canary-hub-a} B=${MACHINE_B:-canary-hub-b}
@@ -47,12 +53,15 @@ machine pb-pair canary-hub-pair ""   # the account probe enrolls and revokes can
 [ -n "$tunnel" ] || { echo "install: no canary tunnel URL (pb-canary-a was made without one: remove it and run again)" >&2; exit 1; }
 
 # the machines' ssh host keys, read from the machines themselves
-hosts=$(mktemp); trap 'rm -f "$hosts"' EXIT
-for c in pb-canary-a pb-canary-b pb-pair; do printf '%s %s\n' "$c" "$($D exec "$c" cat /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1,2)" >>"$hosts"; done
-put "$hosts" "$ETC/machines.known_hosts"
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; chmod 0700 "$tmp"
+for c in pb-canary-a pb-canary-b pb-pair; do
+  key=$($D exec "$c" cat /etc/ssh/ssh_host_ed25519_key.pub) && [ -n "$key" ] || { echo "install: cannot read $c's ssh host key (is it running?)" >&2; exit 1; }
+  printf '%s %s\n' "$c" "$(printf '%s' "$key" | cut -d' ' -f1,2)" >>"$tmp/hosts"
+done
+put "$tmp/hosts" "$ETC/machines.known_hosts"
 ssh_to() { echo "ssh -i /config/canary.key -o BatchMode=yes -o UserKnownHostsFile=/config/$2 -o StrictHostKeyChecking=yes pbt@$1 env HOME=/home/pbt"; }
 RUN_A=$(ssh_to pb-canary-a canary.known_hosts) RUN_B=$(ssh_to pb-canary-b canary.known_hosts)
-env_file() { f=$(mktemp); cat >"$f"; put "$f" "$ETC/$1"; rm -f "$f"; }
+env_file() { cat >"$tmp/env"; put "$tmp/env" "$ETC/$1"; }
 env_file canary.env <<ENV
 RUN_A=$RUN_A
 RUN_B=$RUN_B

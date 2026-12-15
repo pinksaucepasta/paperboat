@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 STATE = "/var/lib/paperboat-probe/canary"
 BROWSER_STATE = "/var/lib/paperboat-probe/browser-canary"  # only the nodes that run a browser canary have it
-RUN = "docker exec pb-canary python3 /opt/probe/canary.py"
+RUN = "docker exec pb-canary /opt/probe/with-edges.sh python3 /opt/probe/canary.py"  # with-edges.sh: CANARY_EDGES from the Worker's node list, as the controller's own loop
 
 
 def ssh(host, command, timeout):

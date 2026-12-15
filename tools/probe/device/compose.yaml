@@ -86,6 +86,7 @@ services:
       - /etc/paperboat-probe/canary.key:/config/canary.key:ro
       - /etc/paperboat-probe/machines.known_hosts:/config/canary.known_hosts:ro
       - /etc/paperboat-probe/status.json:/config/status.json:ro
+      - /var/lib/paperboat-probe/status:/status   # with-edges.sh -> status_report.py keeps the node list beside the key file
       - /etc/paperboat-probe/status.key:/status/status.key:ro
       - /var/lib/paperboat-probe/browser-canary:/state
 

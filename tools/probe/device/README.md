@@ -37,7 +37,7 @@ endpoint and nothing removes an older one: with two `peer-network-relays-v1-*.js
 tools/probe/device/install.sh <config dir>
 ```
 
-On the new host (Docker with the compose plugin, run as root or a sudoer; a checkout of this repository). It is safe to run again: a machine that exists is
+On the new host (Docker with the compose plugin; run as root; a checkout of this repository). It is safe to run again: a machine that exists is
 kept (its identity lives in its filesystem), every file is rewritten, the controllers are recreated. It writes `/etc/paperboat-probe` and
 `/var/lib/paperboat-probe`, makes the docker network (`network.sh`: IPv6 when the host has a default IPv6 route, `PROBE_IPV6=off` to force IPv4), makes the
 three machines with `canary-setup.sh` (the canary tunnel included), and runs `docker compose -f tools/probe/device/compose.yaml up -d --build`.
@@ -49,7 +49,7 @@ three machines with `canary-setup.sh` (the canary tunnel included), and runs `do
 | File | What |
 |---|---|
 | `device.env` | `CANARY_SERVER`, `PB` (the release's pb for this host's architecture), `TOKEN_CMD`, the ENV fixture, the console origins (`device.env.example`) |
-| `status.json` | the status config (`status.example.json`): `vantage` `device`, `key_file` `/status/status.key`, the Worker's URLs, `net_urls`, the checks, `relay_set_cmd`, `edge_check_url`, `runtime_base_domain` (optional: per-node carrier-tunnel checks), `steps` (probe.sh step to status unit). Start from a node's current `/etc/paperboat-probe/status.json`: set `vantage`, drop what was per node |
+| `status.json` | the status config (`status.example.json`): `vantage` `device`, `key_file` `/status/status.key`, the Worker's URLs, `net_urls`, the checks, `relay_set_cmd`, `edge_check_url`, `runtime_base_domain` (optional: per-node carrier-tunnel checks), `steps` (probe.sh step to status unit). Start from a node's current `/etc/paperboat-probe/status.json`: set `vantage`, drop what was per node (`edge_check_url` and `nodes_cache` can stay), and replace `steps` with the one in the example: a node's mapped the `*_b_to_a` steps, the device runs `exec_a_to_b`, `ssh_a_to_b`, `send_a_to_b`, `env_exec` and `api_auth_a` |
 | `status.key` | the vantage's signing key: the Worker's `PROBE_KEYS` holds the same key under `device` (`status/deploy.sh` reads it from `probe-device.key`) |
 | `browser-canary/{email,password}` | the console login of the browser canary and the account probe |
 

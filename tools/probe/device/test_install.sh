@@ -60,5 +60,7 @@ grep -q 'compose -f .*compose.yaml up -d --build --force-recreate' "$w/docker.lo
 [ ! -s "$w/setup.log" ] || fail "an existing machine was made again"
 has canary.env "CANARY_TUNNEL_URL=https://canary-tunnel.example.test/"   # and the tunnel URL is carried over
 
+sed -i 's/^CANARY_ENV_VALUE=.*/CANARY_ENV_VALUE="a # b"/' "$w/cfg/device.env"; ! run "$w/cfg" || fail "a value docker compose would change must refuse"; grep -q 'CANARY_ENV_VALUE in device.env' "$w/out" || fail "the refusal names the variable"
+sed -i 's/^CANARY_ENV_VALUE=.*/CANARY_ENV_VALUE=fixture/' "$w/cfg/device.env"
 rm -f "$w/cfg/status.key"; ! run "$w/cfg" || fail "a missing status.key must refuse"; grep -q 'status.key is missing' "$w/out" || fail "the refusal names the file"
 echo ok
