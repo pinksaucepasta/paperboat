@@ -1,0 +1,19 @@
+// CI only: Maven Central answers 429 to shared GitHub runners. Google's official mirror of Maven Central serves the
+// same artifacts; this points every build in the composite (ours and Flutter's included flutter_tools build) at it.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def redirect = { RepositoryHandler repos ->
+    repos.withType(MavenArtifactRepository).configureEach { r ->
+        if (r.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {
+            r.url = mirror
+        }
+    }
+}
+beforeSettings { s ->
+    redirect(s.pluginManagement.repositories)
+    redirect(s.buildscript.repositories)
+}
+settingsEvaluated { s -> redirect(s.dependencyResolutionManagement.repositories) }
+allprojects {
+    redirect(buildscript.repositories)
+    redirect(repositories)
+}

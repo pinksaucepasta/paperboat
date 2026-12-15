@@ -81,6 +81,8 @@ jobs:
         continue-on-error: true
         working-directory: mobile
         run: flutter pub get
+      - name: Point Gradle at the Maven Central mirror
+        run: mkdir -p ~/.gradle/init.d && cp mobile/tool/maven-mirror.init.gradle ~/.gradle/init.d/
       - id: debugmeta
         if: always()
         continue-on-error: true
