@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
+	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
@@ -36,8 +38,11 @@ func TestClaimEndpointFailureIsOneEventPerStreak(t *testing.T) {
 		report(ctx, httpaccess.Failure{Server: "enroll_node", Status: http.StatusInternalServerError, Code: "config_store_failed"})
 	}
 	report(ctx, httpaccess.Failure{Server: "enroll_node", Status: http.StatusServiceUnavailable, Code: "claim_unavailable"})
+	// The failed claim server and a goroutine panic (ReportGoroutinePanics) are each one event of their own.
+	reports.Capture("service_lifecycle", "service_error", "service_failed", errors.New("serve the claim endpoint: listener closed"))
+	reports.Capture("service_lifecycle", "worker_exit", "panic", supportreport.ErrPanic)
 	reports.Close() // sends what was captured
-	if got := events.Load(); got != 2 {
-		t.Fatalf("1000 failures of one kind and one of another: %d events, want 2", got)
+	if got := events.Load(); got != 4 {
+		t.Fatalf("1000 failures of one kind, one of another, a failed server and a panic: %d events, want 4", got)
 	}
 }

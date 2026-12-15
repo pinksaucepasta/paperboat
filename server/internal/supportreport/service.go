@@ -998,7 +998,8 @@ func sourceLocation(stack *sentry.Stacktrace) (string, string, int) {
 }
 
 func sourceWrapper(function string) bool {
-	for _, name := range []string{"captureSupportFailure", "writeErrorDetails", "writeError", "writePanicError", "writePreviewTunnelError", "writePreviewTunnelErrorWithValues", "writeAttachmentServiceError"} {
+	for _, name := range []string{"captureSupportFailure", "writeErrorDetails", "writeError", "writePanicError", "writePreviewTunnelError", "writePreviewTunnelErrorWithValues", "writeAttachmentServiceError",
+		"(*Monitor).Capture", "(*Monitor).ReportGoroutinePanics.func1"} { // jobmonitor's command fault and panic reporters
 		if function == name || strings.HasSuffix(function, "."+name) {
 			return true
 		}

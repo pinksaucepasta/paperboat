@@ -36,8 +36,8 @@ func TestProbePanicIsReportedOnceAndStillCrashes(t *testing.T) {
 		os.Setenv("PAPERBOAT_SENTRY_RELEASE", "watchdog-test")
 		os.Setenv("PAPERBOAT_SENTRY_ENVIRONMENT", "test")
 		probe = func(context.Context, string, time.Duration) error { panic("boom-in-probe") }
-		_ = run(context.Background(), []string{configPath}, io.Discard)
-		time.Sleep(time.Minute) // main's safego.Hold: the panic ends the process first
+		os.Args = []string{"paperboat-watchdog", configPath}
+		main() // its safego.Hold keeps it from exiting before the panic is raised again
 		os.Exit(0)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
