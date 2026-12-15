@@ -2,7 +2,9 @@ package cloud.paperboat.app.core
 
 import android.app.Activity
 import android.content.ContentValues
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -38,6 +40,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private val listener: (String) -> Unit = { line -> events?.success(jsonToDart(JSONObject(line))) }
     private var pendingPick: MethodChannel.Result? = null
     private var pendingVpn: MethodChannel.Result? = null
+    private var afterNotificationAsk: (() -> Unit)? = null
     private val sharedIn = mutableListOf<Map<String, Any?>>()
 
     init {
@@ -248,8 +251,32 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
 
     // --- VPN -------------------------------------------------------------------------------------------------------
 
-    /** Asks for VPN consent when needed (Hiddify's MainActivity.prepare order), then starts the foreground service. */
+    /**
+     * The first time the VPN is turned on (not at app start) Android 13+ is asked to allow its notification. Allowed or
+     * not, the VPN goes on: the service runs without the notification being shown (tailscale-android only checks the
+     * permission and posts nothing without it, App.kt:701-713). Android shows the question at most twice.
+     */
     private fun startVpn(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            afterNotificationAsk = { consentAndStart(result) }
+            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+            return
+        }
+        consentAndStart(result)
+    }
+
+    /** The answer to the notification question, whatever it was: carry on turning the VPN on. */
+    fun onPermissionResult(requestCode: Int): Boolean {
+        if (requestCode != REQUEST_NOTIFICATIONS) return false
+        afterNotificationAsk?.invoke()
+        afterNotificationAsk = null
+        return true
+    }
+
+    /** Asks for VPN consent when needed (Hiddify's MainActivity.prepare order), then starts the foreground service. */
+    private fun consentAndStart(result: MethodChannel.Result) {
         val consent = VpnService.prepare(activity)
         if (consent != null) {
             pendingVpn?.error("vpn_denied", "Another VPN request is open.", null)
@@ -364,6 +391,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private companion object {
         const val REQUEST_PICK = 4101
         const val REQUEST_VPN = 4102
+        const val REQUEST_NOTIFICATIONS = 4103
         const val GENERIC = "Something went wrong in Paperboat. Try again."
         const val ERROR_NOT_STARTED = "core not started"
         const val ERROR_FILE_OPEN = "file open"
