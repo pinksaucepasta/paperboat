@@ -111,7 +111,7 @@ func New(dataDir, serverURL, phoneName string, p Platform) (*Core, error)
 func (c *Core) Call(method, argsJSON string) (string, error)   // the JSON methods of §1 handled in Go
 func (c *Core) TerminalWrite(handle string, data []byte) error
 func (c *Core) TerminalResize(handle string, cols, rows int) error
-func (c *Core) SendFiles(machineID string, filesJSON string) (string, error) // files carry detached fds: [{fd,name,size}]
+func (c *Core) SendFiles(machineID string, filesJSON string) (string, error) // files carry detached fds: [{fd,name,size}]; returns {transferId}
 func (c *Core) StartVPN(fd int) error   // TUN fd already established by Kotlin (routes 100.127.0.0/16, dns 100.127.0.1)
 func (c *Core) StopVPN()
 func (c *Core) NetworkChanged(dnsServersCSV, privateDNS string)  // underlying (non-VPN) network DNS, for forwarding; Private DNS hostname or ""

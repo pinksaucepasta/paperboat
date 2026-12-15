@@ -120,8 +120,8 @@ type sendFile struct {
 	Size int64  `json:"size"`
 }
 
-// SendFiles sends files (fds detached by Kotlin; this call owns them from here) to a machine's Inbox and returns the
-// transfer id at once; progress arrives as transfer events.
+// SendFiles sends files (fds detached by Kotlin; this call owns them from here) to a machine's Inbox and returns
+// {"transferId"} at once, as the contract's files.send; progress arrives as transfer events.
 func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 	var picked []sendFile
 	if err := json.Unmarshal([]byte(filesJSON), &picked); err != nil || len(picked) == 0 {
@@ -171,7 +171,8 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 	c.transfers[t.id] = t
 	c.mu.Unlock()
 	c.startTransfer(t)
-	return t.id, nil
+	out, _ := json.Marshal(map[string]string{"transferId": t.id})
+	return string(out), nil
 }
 
 // closeFDs closes fds that were never wrapped: they belong to Go from the call on, sent or not.
