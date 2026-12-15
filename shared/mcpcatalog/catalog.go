@@ -26,7 +26,7 @@ type Tool struct {
 	// Command is the pb command path, e.g. ["machine", "list"].
 	Command []string `json:"command"`
 	// Args are the input properties passed as positional arguments, in order. An array property expands to one
-	// argument per item. Every other input property is a flag of the same name.
+	// argument per item. Every other input property is a flag: its name with "_" for "-" (value_file is --value-file).
 	Args []string `json:"args,omitempty"`
 	// DashArgs is an array input property passed after "--" (pb exec's command).
 	DashArgs string `json:"dash_args,omitempty"`
