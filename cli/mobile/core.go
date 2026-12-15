@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/capver"
 )
 
 // Platform is implemented in Kotlin. Secrets live in the Android Keystore-backed store; Event lines go to the Dart
@@ -77,7 +78,7 @@ func New(dataDir, serverURL, phoneName string, platform Platform) (*Core, error)
 		dataDir: dataDir, issuer: issuer, phoneName: strings.TrimSpace(phoneName), platform: platform,
 		store:    config.ProfileStore{Path: filepath.Join(dataDir, "profiles"), Secrets: platformSecrets{platform}},
 		tls:      tlsConfig,
-		http:     &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second}},
+		http:     &http.Client{Timeout: 60 * time.Second, Transport: capver.Transport(&http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second})}, // capver: signed peer configs then carry the home relay (shared/peernetwork/capver.go:26)
 		lifetime: lifetime, stop: stop,
 		terminals: map[string]*terminal{}, transfers: map[string]*transfer{},
 	}
