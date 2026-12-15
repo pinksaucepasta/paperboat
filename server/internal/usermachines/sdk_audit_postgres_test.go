@@ -10,7 +10,7 @@ import (
 func TestSDKSessionAuditAttribution(t *testing.T) {
 	f, _, signer := newWorkspaceDescriptorFixture(t)
 	ctx, token, session := sdkSession(t, f, "exec")
-	descriptor, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_audit", true)
+	descriptor, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_audit")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,11 +20,11 @@ func TestSDKSessionAuditAttribution(t *testing.T) {
 		t.Fatal(err)
 	}
 	const privatePayload = "PRIVATE_COMMAND_OR_FILE_CONTENT"
-	if _, err := f.service.ExecDescriptor(ctx, f.account, privatePayload, f.machine, session, "operation_sdk_audit_denied", true); err == nil {
+	if _, err := f.service.ExecDescriptor(ctx, f.account, privatePayload, f.machine, session, "operation_sdk_audit_denied"); err == nil {
 		t.Fatal("forged source accepted")
 	}
 	f.service.controlSigner = nil
-	if _, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_audit_uncertain", true); err == nil {
+	if _, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_audit_uncertain"); err == nil {
 		t.Fatal("missing signer accepted")
 	}
 	f.service.controlSigner = signer

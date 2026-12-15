@@ -746,7 +746,7 @@ func userMachineSSHDescriptor(service *usermachines.Service) http.HandlerFunc {
 	return userMachineOperationDescriptor(service.SSHDescriptor)
 }
 
-func userMachineOperationDescriptor(issue func(context.Context, string, string, string, string, string, bool) (usermachines.ExecDescriptor, error)) http.HandlerFunc {
+func userMachineOperationDescriptor(issue func(context.Context, string, string, string, string, string) (usermachines.ExecDescriptor, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
 		if !ok || p.Client == nil {
@@ -756,16 +756,13 @@ func userMachineOperationDescriptor(issue func(context.Context, string, string, 
 		var body struct {
 			SourceMachineID string `json:"source_machine_id"`
 			OperationID     string `json:"operation_id"`
-			// NativeOnlyAccepted: the client runs the operation over its native connection when the
-			// machine has no edge route, so it accepts a descriptor with empty endpoints.
-			NativeOnlyAccepted bool `json:"native_only_accepted"`
 		}
 		decoder := json.NewDecoder(r.Body)
 		if decoder.Decode(&body) != nil || decoder.Decode(&struct{}{}) != io.EOF {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Request body must contain a valid source machine and operation ID.")
 			return
 		}
-		response, err := issue(r.Context(), p.User.ID, body.SourceMachineID, r.PathValue("machine_id"), p.Client.SessionID, body.OperationID, body.NativeOnlyAccepted)
+		response, err := issue(r.Context(), p.User.ID, body.SourceMachineID, r.PathValue("machine_id"), p.Client.SessionID, body.OperationID)
 		if writeSDKLimitError(w, r, err) {
 			return
 		}

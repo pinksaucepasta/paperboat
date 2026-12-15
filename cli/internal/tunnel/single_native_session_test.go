@@ -16,6 +16,7 @@ func TestOnlyTheDaemonBuildsAPeerTerminalTunnel(t *testing.T) {
 	allowed := map[string]bool{
 		filepath.Join("internal", "daemoncmd", "main.go"):       true,
 		filepath.Join("internal", "tunnel", "peer_terminal.go"): true, // the constructor itself
+		filepath.Join("mobile", "auth.go"):                      true, // a phone has no daemon: the app core is its own endpoint
 	}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

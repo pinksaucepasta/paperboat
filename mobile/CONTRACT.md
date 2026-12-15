@@ -80,8 +80,8 @@ down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`;
 ### Events (`type`)
 
 - `vpn` → `VpnState`
-- `terminal` → `{handle, state: "connecting"|"attached"|"reconnecting"|"closed"|"ended"|"failed", message?: String}`
-- `transfer` → `{transferId, machineId, name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String, incoming?: bool}`; `incoming: true` is a file this device is receiving (no cancel or retry)
+- `terminal` → `{handle, state: "connecting"|"attached"|"reconnecting"|"closed"|"ended"|"failed", message?: String, path?: "direct"|"relay"|"wss"}`; `path` (on `attached`) is the carrier in use, end-to-end encrypted on each: `wss` is a relay over HTTPS 443
+- `transfer` → `{transferId, machineId, name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String, incoming?: bool, path?: "direct"|"relay"|"wss"}`; `path` (on `sending` and `done` of a send) is the carrier in use; `incoming: true` is a file this device is receiving (no cancel or retry)
 - `inbox` → `{}` (the inbox changed; reload)
 - `share` → `{files: [LocalFile]}` (files shared into the running app)
 - `session` → `{signedIn: false, message: String}` (the server revoked this device; go to sign-in)

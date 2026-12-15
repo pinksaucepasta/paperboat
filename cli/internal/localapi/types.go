@@ -110,8 +110,6 @@ type PeerStreamRequest struct {
 	UsageSessionID    string          `json:"usage_session_id,omitempty"`
 	Deadline          time.Time       `json:"deadline"`
 	MaximumBytes      uint64          `json:"maximum_bytes"`
-	QUICEndpoint      string          `json:"quic_endpoint,omitempty"`
-	WSSEndpoint       string          `json:"wss_endpoint,omitempty"`
 	Payload           json.RawMessage `json:"payload,omitempty"`
 	// Deadline is the credential's expiry on the server clock; producers and validators use
 	// serverclock, so a skewed local clock neither expires it early nor stretches it (F21-02).

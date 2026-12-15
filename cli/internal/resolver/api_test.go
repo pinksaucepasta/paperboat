@@ -117,7 +117,6 @@ func readyTerminal() *api.Terminal {
 	return &api.Terminal{
 		Protocol:  "paperboat.terminal.v1",
 		SessionID: "terminal_00000000-0000-4000-8000-000000000001",
-		Endpoints: api.TerminalEndpoints{QUIC: "quic://edge.paperboat.test:443", WSS: "wss://edge.paperboat.test/v1/runtime"},
 		Auth:      api.AuthMaterial{Method: "websocket_ticket", Ticket: "pct_1", ExpiresAt: time.Now().Add(time.Hour), Scopes: []string{"terminal:operate"}},
 		CWD:       "/workspace",
 	}
@@ -125,12 +124,10 @@ func readyTerminal() *api.Terminal {
 
 func TestValidateReadyAcceptsEnvironmentTerminalBearer(t *testing.T) {
 	terminal := readyTerminal()
-	terminal.Endpoints = api.TerminalEndpoints{QUIC: "quic://machine.example:443", WSS: "wss://machine.example/v1/runtime"}
 	terminal.Auth = api.AuthMaterial{Method: "bearer", Token: "helper-token", ExpiresAt: time.Now().Add(time.Minute), Scopes: []string{"terminal:operate"}}
 	response := readyUserMachineResponse(terminal)
 	response.ExpiresAt = time.Now().Add(2 * time.Minute)
 	response.Terminal.Auth.ExpiresAt = time.Now().Add(time.Minute)
-	response.FileTransfer.Endpoint = "https://machine.example/v1/file-transfers"
 	response.FileTransfer.Auth.ExpiresAt = time.Now().Add(time.Minute)
 	if _, err := newTestResolver(&fakeClient{}).validateDescriptor(response, target{kind: targetUserMachine, id: "um_1"}); err != nil {
 		t.Fatal(err)
@@ -144,46 +141,45 @@ func readyUserMachineResponse(term *api.Terminal) api.ConnectionDescriptor {
 }
 
 func readyFileTransfer(expires time.Time) *api.FileTransfer {
-	return &api.FileTransfer{Endpoint: "https://edge.paperboat.test/v1/file-transfers", Auth: api.AuthMaterial{Method: "bearer", Token: "file-token", ExpiresAt: expires.Add(-time.Minute), Scopes: []string{"file:transfer"}}, Policy: api.FileTransferPolicy{Revision: "file-transfer-v1", AutomaticMaxBatchBytes: api.AutomaticTransferLimit, MaxBatchFiles: 10, MaxConcurrentTransfers: 2, RetentionSeconds: 604800, DeliveryTimeoutSeconds: 600, MaxPendingSpoolBytes: api.AutomaticTransferLimit}}
+	return &api.FileTransfer{Endpoint: "https://um_1/v1/file-transfers", DestinationMachineID: "um_1", Auth: api.AuthMaterial{Method: "bearer", Token: "file-token", ExpiresAt: expires.Add(-time.Minute), Scopes: []string{"file:transfer"}}, Policy: api.FileTransferPolicy{Revision: "file-transfer-v1", AutomaticMaxBatchBytes: api.AutomaticTransferLimit, MaxBatchFiles: 10, MaxConcurrentTransfers: 2, RetentionSeconds: 604800, DeliveryTimeoutSeconds: 600, MaxPendingSpoolBytes: api.AutomaticTransferLimit}}
 }
 
 func TestValidateFileTransferRequiresExactRouteScopeAndPolicy(t *testing.T) {
 	expires := time.Now().Add(time.Hour)
 	transfer := &api.FileTransfer{
-		Endpoint: "https://edge.paperboat.test/v1/file-transfers",
-		Auth:     api.AuthMaterial{Method: "bearer", Token: "transfer-token", ExpiresAt: expires.Add(-time.Minute), Scopes: []string{"file:transfer"}},
-		Policy:   api.FileTransferPolicy{Revision: "file-transfer-v1", AutomaticMaxBatchBytes: api.AutomaticTransferLimit, MaxBatchFiles: 10, MaxConcurrentTransfers: 2, RetentionSeconds: 604800, DeliveryTimeoutSeconds: 600, MaxPendingSpoolBytes: api.AutomaticTransferLimit},
+		Endpoint: "https://um_1/v1/file-transfers", DestinationMachineID: "um_1",
+		Auth:   api.AuthMaterial{Method: "bearer", Token: "transfer-token", ExpiresAt: expires.Add(-time.Minute), Scopes: []string{"file:transfer"}},
+		Policy: api.FileTransferPolicy{Revision: "file-transfer-v1", AutomaticMaxBatchBytes: api.AutomaticTransferLimit, MaxBatchFiles: 10, MaxConcurrentTransfers: 2, RetentionSeconds: 604800, DeliveryTimeoutSeconds: 600, MaxPendingSpoolBytes: api.AutomaticTransferLimit},
 	}
-	terminalURL, _ := secureEndpoint("wss://edge.paperboat.test/v1/runtime", "wss")
 	r := newTestResolver(&fakeClient{})
-	if err := r.validateFileTransfer(transfer, terminalURL, expires); err != nil {
+	if err := r.validateFileTransfer(transfer, expires); err != nil {
 		t.Fatal(err)
 	}
 	bad := *transfer
 	bad.Auth = transfer.Auth
 	bad.Auth.Scopes = []string{"file:stage"}
-	if err := r.validateFileTransfer(&bad, terminalURL, expires); err == nil {
+	if err := r.validateFileTransfer(&bad, expires); err == nil {
 		t.Fatal("accepted legacy scope")
 	}
 	bad = *transfer
-	bad.Endpoint = "https://other.paperboat.test/v1/file-transfers"
-	if err := r.validateFileTransfer(&bad, terminalURL, expires); err == nil {
-		t.Fatal("accepted mismatched route")
+	bad.Endpoint = "https://um_2/v1/file-transfers"
+	if err := r.validateFileTransfer(&bad, expires); err == nil {
+		t.Fatal("accepted an endpoint naming another machine")
 	}
 	bad = *transfer
 	bad.Policy = transfer.Policy
 	bad.Policy.MaxBatchFiles = 10_001
-	if err := r.validateFileTransfer(&bad, terminalURL, expires); err == nil {
+	if err := r.validateFileTransfer(&bad, expires); err == nil {
 		t.Fatal("accepted policy outside bounds")
 	}
 	// The server's Automatic policy: one batch bound of 2,000,000,000 bytes and a spool that holds it.
 	automatic := *transfer
 	automatic.Policy = api.FileTransferPolicy{Revision: "file-transfer-v2", AutomaticMaxBatchBytes: api.AutomaticTransferLimit, MaxBatchFiles: 10, MaxConcurrentTransfers: 2, RetentionSeconds: 604800, DeliveryTimeoutSeconds: 600, MaxPendingSpoolBytes: api.AutomaticTransferLimit}
-	if err := r.validateFileTransfer(&automatic, terminalURL, expires); err != nil {
+	if err := r.validateFileTransfer(&automatic, expires); err != nil {
 		t.Fatalf("automatic policy refused: %v", err)
 	}
 	automatic.Policy.AutomaticMaxBatchBytes = api.AutomaticTransferLimit + 1
-	if err := r.validateFileTransfer(&automatic, terminalURL, expires); err == nil {
+	if err := r.validateFileTransfer(&automatic, expires); err == nil {
 		t.Fatal("accepted an automatic bound over 2,000,000,000")
 	}
 }
@@ -192,7 +188,6 @@ func routeOnlyTerminal() *api.Terminal {
 	return &api.Terminal{
 		Protocol:  "paperboat.terminal.v1",
 		SessionID: "terminal_00000000-0000-4000-8000-000000000001",
-		Endpoints: api.TerminalEndpoints{QUIC: "quic://edge.paperboat.test:443", WSS: "wss://edge.paperboat.test/v1/runtime"},
 		CWD:       "/workspace",
 	}
 }
@@ -208,7 +203,7 @@ func TestResolveImmediatelyConnectable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if info.Local || info.Terminal == nil || info.Terminal.WSSEndpoint != "wss://edge.paperboat.test/v1/runtime" {
+	if info.Local || info.Terminal == nil || info.Terminal.SessionID == "" {
 		t.Fatalf("info = %+v", info)
 	}
 	if info.Machine != "My App" {
@@ -248,7 +243,6 @@ func TestResolveMatchesByID(t *testing.T) {
 
 func TestResolveUserMachineByAlias(t *testing.T) {
 	term := readyTerminal()
-	term.Endpoints = api.TerminalEndpoints{QUIC: "quic://edge.paperboat.test:443", WSS: "wss://edge.paperboat.test/v1/runtime"}
 	fc := &fakeClient{
 		machines:   []api.UserMachine{terminalHost("um_1", "studio-mac", "online")},
 		connectSeq: []api.ConnectionDescriptor{readyUserMachineResponse(term)},
@@ -279,7 +273,6 @@ func TestResolveUserMachineRevocationStopsWithoutPolling(t *testing.T) {
 
 func TestResolveRejectsUserMachineDescriptorForDifferentMachine(t *testing.T) {
 	term := readyTerminal()
-	term.Endpoints = api.TerminalEndpoints{QUIC: "quic://edge.paperboat.test:443", WSS: "wss://edge.paperboat.test/v1/runtime"}
 	response := readyUserMachineResponse(term)
 	response.Environment.ResourceID = "um_other"
 	fc := &fakeClient{
@@ -294,7 +287,6 @@ func TestResolveRejectsUserMachineDescriptorForDifferentMachine(t *testing.T) {
 
 func TestResolveUserMachineRebrokersAfterReadiness(t *testing.T) {
 	term := readyTerminal()
-	term.Endpoints = api.TerminalEndpoints{QUIC: "quic://edge.paperboat.test:443", WSS: "wss://edge.paperboat.test/v1/runtime"}
 	fc := &fakeClient{
 		machines: []api.UserMachine{terminalHost("um_1", "studio-mac", "online")},
 		connectSeq: []api.ConnectionDescriptor{
@@ -314,7 +306,6 @@ func TestResolveUserMachineRebrokersAfterReadiness(t *testing.T) {
 
 func TestResolveKeepsSelectedUserMachineSessionThroughReadinessPolling(t *testing.T) {
 	term := readyTerminal()
-	term.Endpoints = api.TerminalEndpoints{QUIC: "quic://edge.paperboat.test:443", WSS: "wss://edge.paperboat.test/v1/runtime"}
 	fc := &fakeClient{
 		machines: []api.UserMachine{terminalHost("um_1", "studio-mac", "online")},
 		connectSeq: []api.ConnectionDescriptor{
@@ -349,7 +340,7 @@ func TestResolvePollsUntilReady(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if info.Terminal == nil || info.Terminal.WSSEndpoint != "wss://edge.paperboat.test/v1/runtime" {
+	if info.Terminal == nil || info.Terminal.SessionID == "" {
 		t.Fatalf("info = %+v", info)
 	}
 	if fc.statusN < 3 {
@@ -513,35 +504,6 @@ func TestResolveRejectsEnvironmentOwnedByAnotherMachine(t *testing.T) {
 	}
 }
 
-func TestResolveRejectsNonWSSTerminal(t *testing.T) {
-	term := readyTerminal()
-	term.Endpoints.WSS = "https://route.example"
-	response := readyUserMachineResponse(term)
-	fc := &fakeClient{
-		machines:   []api.UserMachine{terminalHost("um_1", "app", "online")},
-		connectSeq: []api.ConnectionDescriptor{response},
-	}
-	_, err := newTestResolver(fc).Resolve(context.Background(), ConnectRequest{Machine: "app"})
-	if err == nil || !strings.Contains(err.Error(), "WebSocket endpoint") {
-		t.Fatalf("err = %v, want wss validation", err)
-	}
-}
-
-func TestResolveEnforcesConfiguredRouteHostPolicy(t *testing.T) {
-	term := readyTerminal()
-	fc := &fakeClient{machines: []api.UserMachine{terminalHost("um_1", "app", "online")}, connectSeq: []api.ConnectionDescriptor{readyUserMachineResponse(term)}}
-	cfg := &config.Config{}
-	cfg.ServerURL = "https://api.paperboat.test"
-	cfg.Connect.ReadyTimeoutSeconds = 30
-	cfg.Connect.PollIntervalSeconds = 1
-	cfg.Connect.AllowedRouteHosts = []string{"relay.example.com"}
-	r := NewAPIResolver(fc, cfg)
-	_, err := r.Resolve(context.Background(), ConnectRequest{Machine: "app"})
-	if err == nil || !strings.Contains(err.Error(), "host is not allowed") {
-		t.Fatalf("err = %v, want host policy rejection", err)
-	}
-}
-
 func TestResolveRejectsUnexpectedIssuer(t *testing.T) {
 	response := readyUserMachineResponse(readyTerminal())
 	response.Issuer = "https://evil.example"
@@ -580,35 +542,25 @@ func TestResolveRejectsPresentIncompleteFileTransfer(t *testing.T) {
 	}
 }
 
-func TestResolveAcceptsFrozenTerminalWithoutHTTPBaseURL(t *testing.T) {
-	term := readyTerminal()
-	term.Endpoints = api.TerminalEndpoints{QUIC: "quic://edge.paperboat.test:443", WSS: "wss://edge.paperboat.test/v1/runtime"}
-	response := readyUserMachineResponse(term)
-	fc := &fakeClient{machines: []api.UserMachine{terminalHost("um_1", "app", "online")}, connectSeq: []api.ConnectionDescriptor{response}}
-	if _, err := newTestResolver(fc).Resolve(context.Background(), ConnectRequest{Machine: "app"}); err != nil {
+// A machine's descriptor names no address (its streams are native); its in-terminal upload endpoint names the
+// destination machine, and one naming another host is refused.
+func TestResolveAcceptsNativeTerminalWithoutEdgeEndpoints(t *testing.T) {
+	native := func(fileHost string) api.ConnectionDescriptor {
+		response := readyUserMachineResponse(readyTerminal())
+		response.FileTransfer.Endpoint = "https://" + fileHost + "/v1/file-transfers"
+		return response
+	}
+	fc := &fakeClient{machines: []api.UserMachine{terminalHost("um_1", "app", "online")}, connectSeq: []api.ConnectionDescriptor{native("um_1")}}
+	info, err := newTestResolver(fc).Resolve(context.Background(), ConnectRequest{Machine: "app"})
+	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-}
-
-func TestResolveRejectsTerminalHTTPPortMismatch(t *testing.T) {
-	term := readyTerminal()
-	term.Endpoints = api.TerminalEndpoints{QUIC: "quic://edge.paperboat.test:8443", WSS: "wss://edge.paperboat.test/v1/runtime"}
-	response := readyUserMachineResponse(term)
-	response.FileTransfer.Endpoint = "https://edge.paperboat.test:8443/v1/file-transfers"
-	fc := &fakeClient{machines: []api.UserMachine{terminalHost("um_1", "app", "online")}, connectSeq: []api.ConnectionDescriptor{response}}
-	_, err := newTestResolver(fc).Resolve(context.Background(), ConnectRequest{Machine: "app"})
-	if err == nil || !strings.Contains(err.Error(), "hosts do not match") {
-		t.Fatalf("err = %v, want origin mismatch", err)
+	if info.Terminal == nil || info.FileTransfer == nil || info.FileTransfer.Endpoint != "https://um_1/v1/file-transfers" {
+		t.Fatalf("native target = %+v", info)
 	}
-}
-
-func TestResolveRejectsFileTransferPortMismatch(t *testing.T) {
-	response := readyUserMachineResponse(readyTerminal())
-	response.FileTransfer.Endpoint = "https://edge.paperboat.test:8443/v1/file-transfers"
-	fc := &fakeClient{machines: []api.UserMachine{terminalHost("um_1", "app", "online")}, connectSeq: []api.ConnectionDescriptor{response}}
-	_, err := newTestResolver(fc).Resolve(context.Background(), ConnectRequest{Machine: "app"})
-	if err == nil || !strings.Contains(err.Error(), "validated terminal route") {
-		t.Fatalf("err = %v, want file transfer origin mismatch", err)
+	fc = &fakeClient{machines: []api.UserMachine{terminalHost("um_1", "app", "online")}, connectSeq: []api.ConnectionDescriptor{native("um_2")}}
+	if _, err := newTestResolver(fc).Resolve(context.Background(), ConnectRequest{Machine: "app"}); err == nil || !strings.Contains(err.Error(), "destination machine") {
+		t.Fatalf("upload endpoint naming another machine: %v", err)
 	}
 }
 
@@ -634,7 +586,6 @@ func TestResolveCapsRetryHintAtReadyDeadline(t *testing.T) {
 
 func TestResolveSkipsTargetLookupForResolvedMachine(t *testing.T) {
 	term := readyTerminal()
-	term.Endpoints = api.TerminalEndpoints{QUIC: "quic://edge.paperboat.test:443", WSS: "wss://edge.paperboat.test/v1/runtime"}
 	// The listing clients must never be consulted when the caller already
 	// resolved the machine: any listing result would contradict the request.
 	fc := &fakeClient{
@@ -672,7 +623,6 @@ func TestResolveRejectsIncompleteResolvedMachine(t *testing.T) {
 
 func TestResolveRejectsResolvedMachineDescriptorForDifferentMachine(t *testing.T) {
 	term := readyTerminal()
-	term.Endpoints = api.TerminalEndpoints{QUIC: "quic://edge.paperboat.test:443", WSS: "wss://edge.paperboat.test/v1/runtime"}
 	response := readyUserMachineResponse(term)
 	response.Environment.ResourceID = "um_other"
 	fc := &fakeClient{
@@ -687,7 +637,6 @@ func TestResolveRejectsResolvedMachineDescriptorForDifferentMachine(t *testing.T
 
 func TestResolveCreatesSessionAndDescriptorInOneRoundTrip(t *testing.T) {
 	term := readyTerminal()
-	term.Endpoints = api.TerminalEndpoints{QUIC: "quic://edge.paperboat.test:443", WSS: "wss://edge.paperboat.test/v1/runtime"}
 	term.SessionID = "umts_1"
 	fc := &fakeClient{
 		machinesErr: errors.New("listing must not be called"),
@@ -768,43 +717,5 @@ func TestResolveStartingMachineChecksReadinessPromptly(t *testing.T) {
 		if len(waits) <= i || waits[i] != want {
 			t.Fatalf("waits=%v, want 100/200/400 ms start", waits)
 		}
-	}
-}
-
-// A self-hosted terminal route carries the edge-only /v1/runtime/<host> prefix; the file-transfer endpoint on the
-// same edge must not (the receiver serves /v1/file-transfers only).
-func TestValidateFileTransferSelfHostedEndpointHasNoEdgePrefix(t *testing.T) {
-	expires := time.Now().Add(time.Hour)
-	transfer := readyFileTransfer(expires)
-	transfer.Endpoint = "https://edge.example.test/v1/file-transfers"
-	terminalURL, _ := secureEndpoint("wss://edge.example.test/v1/runtime/machine.example.test", "wss")
-	r := newTestResolver(&fakeClient{})
-	if err := r.validateFileTransfer(transfer, terminalURL, expires); err != nil {
-		t.Fatal(err)
-	}
-	transfer.Endpoint = "https://edge.example.test/v1/runtime/machine.example.test/v1/file-transfers"
-	if err := r.validateFileTransfer(transfer, terminalURL, expires); err == nil {
-		t.Fatal("accepted the edge-prefixed endpoint")
-	}
-}
-
-// A target the server lists online but that never applies the queued terminal operation (it is cut off from the API)
-// ended in a 180 s wait and a generic "could not finish"; it is named, within a bound.
-func TestResolveNamesATargetThatNeverConfirmsTheQueuedOperation(t *testing.T) {
-	pending := api.ConnectionDescriptor{Environment: api.Environment{ResourceID: "um_1"}, Status: "helper_starting", Reason: terminalOperationPending}
-	fc := &fakeClient{machines: []api.UserMachine{terminalHost("um_1", "studio-mac", "online")}, connectSeq: []api.ConnectionDescriptor{pending}, statusSeq: []api.ConnectionDescriptor{pending}}
-	old := pendingOperationBound
-	pendingOperationBound = 30 * time.Millisecond
-	defer func() { pendingOperationBound = old }()
-	r := newTestResolver(fc)
-	r.sleep = func(context.Context, time.Duration) error { time.Sleep(10 * time.Millisecond); return nil }
-	started := time.Now()
-	_, err := r.Resolve(context.Background(), ConnectRequest{Machine: "um_1"})
-	var refusal *api.APIError
-	if !errors.As(err, &refusal) || refusal.Code != MachineUnreachableCode || !strings.Contains(refusal.Message, "studio-mac is not reachable from Paperboat") || !strings.Contains(refusal.Message, "may be offline") {
-		t.Fatalf("err = %v", err)
-	}
-	if time.Since(started) > 5*time.Second {
-		t.Fatalf("took %s", time.Since(started))
 	}
 }

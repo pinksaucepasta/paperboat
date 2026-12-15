@@ -5,17 +5,16 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // A machine without a runtime route is "no edge for this account" only when no edge node could carry its route (the same
 // node test runtime_carrier_current applies); with such an edge its carrier is simply not attached yet.
-// Which edges serve an account, read through a terminal-session upload (native sends need no route since bda0b4afa1).
+// Which edges serve an account, read through a session's destination list: the server asks the session host through
+// the edge (native sends and terminal-session uploads need no route).
 func TestNoEdgeForAccountEligibilityPostgres(t *testing.T) {
 	f, _, _ := newWorkspaceDescriptorFixture(t)
-	f.service.policy.RouteReconnectGrace = time.Millisecond
 	ctx := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -28,7 +27,7 @@ func TestNoEdgeForAccountEligibilityPostgres(t *testing.T) {
 	session := "noedge_session_" + f.suffix
 	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd) VALUES($1,$2,$3,'noedge','/workspace')`, session, f.machine, f.account)
 	descriptor := func() error {
-		_, err := f.service.FileTransferDescriptorForRequest(ctx, f.account, f.machine, f.machine, "self-cli", session, "", "", TransferIntent{Mode: "automatic", DeclaredBytes: 1})
+		_, err := f.service.EligibleTerminalSessionTransferDestinations(ctx, f.account, "self-cli", session)
 		return err
 	}
 	team := sql.NullString{String: f.teamOne, Valid: true}
@@ -60,10 +59,6 @@ func TestNoEdgeForAccountEligibilityPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.control_tunnel_nodes SET ready=false WHERE id IN `+edges, f.machine)
 	if err := descriptor(); !errors.Is(err, ErrNoEdgeForAccount) {
 		t.Fatalf("with no ready edge the descriptor must name the missing edge, got %v", err)
-	}
-	// The session's destination list asks the same question of the session host.
-	if _, err := f.service.EligibleTerminalSessionTransferDestinations(ctx, f.account, "self-cli", session); !errors.Is(err, ErrNoEdgeForAccount) {
-		t.Fatalf("with no ready edge the session destination list must name the missing edge, got %v", err)
 	}
 	// An offline session host is "session host is offline", whatever edges exist.
 	exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, f.machine)

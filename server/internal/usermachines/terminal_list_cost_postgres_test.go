@@ -216,7 +216,7 @@ func TestTerminalDescriptorCostPostgres(t *testing.T) {
 	f, source, _ := newWorkspaceDescriptorFixture(t)
 	seedTerminalNoise(t, f, 200, 120, 300)
 	ctx := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
-	// The new session's create is still pending and the host takes 2 s to start a shell: the descriptor leaves the
+	// The new session's create is still pending and the host takes 2 s to start a shell: the descriptor hands the
 	// create to the CLI's create-or-get on attach instead of waiting for it.
 	runtime := &delayedRuntime{delay: 2 * time.Second}
 	f.service.controlRuntime = runtime
@@ -225,9 +225,9 @@ func TestTerminalDescriptorCostPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		var pending bool
-		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.user_machine_terminal_session_operations WHERE terminal_session_id=$1 AND operation='create' AND state='pending')`, session.ID).Scan(&pending); err != nil || !pending || runtime.calls.Load() != 0 {
-			t.Fatalf("create pending for the worker = %t, host calls = %d, err = %v", pending, runtime.calls.Load(), err)
+		var handed bool
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.user_machine_terminal_session_operations WHERE terminal_session_id=$1 AND operation='create' AND state='applied')`, session.ID).Scan(&handed); err != nil || !handed || runtime.calls.Load() != 0 {
+			t.Fatalf("create handed to the client = %t, host calls = %d, err = %v", handed, runtime.calls.Load(), err)
 		}
 	}()
 	for i := 0; i < 3; i++ {
