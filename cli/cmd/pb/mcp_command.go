@@ -214,7 +214,7 @@ func newMCPServer(s *mcpServer, options mcpOptions) (*mcp.Server, error) {
 		}
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "pb", Title: "Paperboat", Version: buildinfo.Version}, &mcp.ServerOptions{
-		Instructions: "Paperboat tools: each runs one pb command on the person's machine with their pb login. Tools that delete, overwrite, run programs, send files or expose things publicly ask the person to approve every call.",
+		Instructions: "Paperboat tools: each runs one pb command on the person's machine with their pb login. Tools that delete, overwrite, run programs, send files or expose things publicly ask the person to approve every call. Independent read-only tools can be called in parallel.",
 	})
 	for _, tool := range tools {
 		listed := tool.MCP()

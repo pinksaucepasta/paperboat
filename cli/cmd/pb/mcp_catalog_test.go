@@ -46,11 +46,15 @@ var mcpToolsets = map[string]string{
 	"ping": "diagnostics", "doctor": "diagnostics",
 }
 
-// mcpApprovalNote is in the description of every risky tool (mcpcatalog.TierRisky).
-const mcpApprovalNote = "Needs the person's approval: every call asks them first (in their MCP client, or for the hosted server on a Paperboat approval page). The agent cannot approve it."
+// mcpApprovalNote is in the description of every risky tool (mcpcatalog.TierRisky). Notes stay short: every tool's
+// description is sent to the model in every session.
+const mcpApprovalNote = "Asks the person to approve every call; the agent cannot approve."
 
 // mcpLocalOnlyNote ends the description of every tool the hosted endpoint does not offer.
-const mcpLocalOnlyNote = "Local only: available from `pb mcp` on your own machine (it uses this machine's pb login, runtime or the peer network); the hosted Paperboat MCP server does not offer it."
+const mcpLocalOnlyNote = "Local only: not offered by the hosted server."
+
+// mcpBriefMax bounds the part of a command's long help that goes into a tool description.
+const mcpBriefMax = 280
 
 type mcpEntry struct {
 	path    string // command path, e.g. "machine list"
@@ -333,8 +337,8 @@ func mcpGenerate(root *cobra.Command, allowlist []mcpEntry) ([]mcpcatalog.Tool, 
 		}
 		tool.InputSchema = bytes.TrimSpace(encoded)
 		tool.Description = command.Short
-		if long := strings.TrimSpace(command.Long); long != "" && long != command.Short {
-			tool.Description += "\n\n" + long
+		if brief := mcpBrief(command.Long); brief != "" && brief != command.Short {
+			tool.Description += "\n\n" + brief
 		}
 		if command.Flags().Lookup("yes") != nil && tool.Tier() != mcpcatalog.TierRisky {
 			return nil, fmt.Errorf("pb %s asks for confirmation (--yes) but is not marked destructive or open-world", entry.path)
@@ -348,6 +352,21 @@ func mcpGenerate(root *cobra.Command, allowlist []mcpEntry) ([]mcpcatalog.Tool, 
 		tools = append(tools, tool)
 	}
 	return tools, nil
+}
+
+// mcpBrief is the first paragraph of a command's long help, at most mcpBriefMax bytes, cut at a sentence. The rest
+// (examples, tables, long explanations) would cost the agent tokens in every session; each flag carries its own text.
+func mcpBrief(long string) string {
+	paragraph, _, _ := strings.Cut(strings.TrimSpace(long), "\n\n")
+	text := strings.Join(strings.Fields(paragraph), " ")
+	if len(text) <= mcpBriefMax {
+		return text
+	}
+	cut := strings.ToValidUTF8(text[:mcpBriefMax], "")
+	if i := strings.LastIndex(cut, ". "); i > 0 {
+		return cut[:i+1]
+	}
+	return strings.TrimSpace(cut) + "…"
 }
 
 // mcpJSON encodes without HTML escaping, so descriptions with <machine> stay readable.
@@ -513,5 +532,39 @@ func TestMCPGeneratorRefusesClashesAndUnknownCommands(t *testing.T) {
 	root.AddCommand(clash)
 	if _, err := mcpGenerate(root, []mcpEntry{{path: "thing", timeout: 1}}); err == nil || !strings.Contains(err.Error(), "used twice") {
 		t.Fatalf("argument/flag clash error = %v", err)
+	}
+}
+
+func TestMCPBriefIsTheFirstParagraphAndBounded(t *testing.T) {
+	if got := mcpBrief("First line\nsecond line.\n\nSecond paragraph with examples."); got != "First line second line." {
+		t.Errorf("brief = %q", got)
+	}
+	long := strings.Repeat("A sentence that goes on. ", 30)
+	if got := mcpBrief(long); len(got) > mcpBriefMax || !strings.HasSuffix(got, ".") {
+		t.Errorf("a long paragraph was not cut at a sentence within %d bytes: %d bytes", mcpBriefMax, len(got))
+	}
+	if got := mcpBrief(strings.Repeat("é", 400)); len(got) > mcpBriefMax+len("…") || !strings.HasSuffix(got, "…") {
+		t.Errorf("a paragraph with no sentence end was not cut: %d bytes", len(got))
+	}
+	if mcpBrief("") != "" {
+		t.Error("empty help gave a brief")
+	}
+}
+
+// TestMCPDescriptionsStayShort: descriptions are sent to the model in every session, so their size is a budget.
+func TestMCPDescriptionsStayShort(t *testing.T) {
+	tools, err := mcpcatalog.Tools()
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, tool := range tools {
+		total += len(tool.Description)
+		if len(tool.Description) > 700 {
+			t.Errorf("tool %s: description is %d bytes (limit 700): shorten its Short text or its first help paragraph", tool.Name, len(tool.Description))
+		}
+	}
+	if total > 25000 {
+		t.Errorf("all descriptions are %d bytes (limit 25000)", total)
 	}
 }
