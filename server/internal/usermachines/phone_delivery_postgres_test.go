@@ -51,6 +51,7 @@ func TestPhoneDeliveryHeldForTheAccountsOnlinePhonePostgres(t *testing.T) {
 	if again, err := f.service.SendToPhone(ctx, f.account, f.machine, phone, desktop, "fb_rx_1", 2, intent); err != nil || again.DeliveryID != grant.DeliveryID {
 		t.Fatalf("renewal moved the delivery: %v", err)
 	}
+	exec(`UPDATE paperboat.user_machines SET configured_capabilities='{}',observed_capabilities='{}' WHERE id=$1`, source)
 	for _, test := range []struct {
 		name, account, machine, to, cli string
 		want                            error
