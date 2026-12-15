@@ -50,7 +50,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `files.send` | `{machineId, files: [LocalFile]}` | `{transferId}`; progress via events |
 | `files.cancel` | `{transferId}` | `null` |
 | `files.retry` | `{transferId}` | `null` |
-| `inbox.list` | `{}` | `{files: [InboxFile], receiving: bool, error?: String}`; `error` is why the last collection of files sent to this device failed (the path that failed and a support reference), gone once one starts again |
+| `inbox.list` | `{}` | `{files: [InboxFile], receiving: bool, error?: String}`; `error` is why the last collection of files sent to this device failed (the path that failed and a support reference), gone once a collection connects again or the account signs out |
 | `inbox.open` | `{id}` | `null` (system viewer) |
 | `inbox.share` | `{id}` | `null` (system share sheet) |
 | `inbox.delete` | `{id}` | `null` |

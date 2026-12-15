@@ -224,7 +224,7 @@ func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p 
 }
 
 // receiveFailed records how the last collection ended for inbox.list: err's sentence with its step and support
-// reference, or nothing once a collection starts. A stopped core (parent cancelled) records nothing.
+// reference, or nothing once a collection connects. A stopped core (parent cancelled) records nothing.
 func (c *Core) receiveFailed(parent context.Context, err error) {
 	if parent.Err() != nil {
 		return

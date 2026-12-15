@@ -687,7 +687,7 @@ func TestVPNStateNamesPrivateDNS(t *testing.T) {
 }
 
 // Receiving runs in the background, so a failed collection shows in the inbox: the path that failed and its support
-// reference, gone once a collection starts again.
+// reference, gone once a collection connects again or the account signs out.
 func TestReceiveFailureShowsInTheInboxWithItsStep(t *testing.T) {
 	c := testCore(t)
 	c.receiveFailed(t.Context(), connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "This device tries again on its own.", syscall.ETIMEDOUT))
@@ -702,6 +702,13 @@ func TestReceiveFailureShowsInTheInboxWithItsStep(t *testing.T) {
 	c.receiveFailed(t.Context(), nil)
 	if listed, _ := c.inboxList(nil); listed.(map[string]any)["error"] != nil {
 		t.Fatalf("a started collection left the error: %v", listed)
+	}
+	c.receiveFailed(t.Context(), connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "This device tries again on its own.", syscall.ETIMEDOUT))
+	if _, err := c.signOut(nil); err != nil {
+		t.Fatal(err)
+	}
+	if listed, _ := c.inboxList(nil); listed.(map[string]any)["error"] != nil {
+		t.Fatalf("sign-out kept the last account's receive failure: %v", listed)
 	}
 }
 

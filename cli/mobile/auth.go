@@ -269,6 +269,9 @@ func (c *Core) signOut(arguments) (any, error) {
 			cancel()
 		}
 	}
+	c.mu.Lock()
+	c.receiveFailure = "" // after the receiver stopped: it named this account's machines
+	c.mu.Unlock()
 	_, removeErr := c.store.Remove(c.issuer)
 	if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) && !errors.Is(removeErr, config.ErrSecretNotFound) && !errors.Is(removeErr, config.ErrNoCredentials) {
 		return nil, failure("internal", "This device could not remove its sign-in. Clear the app's storage in Android settings.", removeErr)
