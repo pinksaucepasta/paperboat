@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/ui/vpn_card.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -15,13 +16,17 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester, FakeCore());
-    expect(find.text('VPN'), findsOneWidget);
+    final title = find.descendant(
+      of: find.byType(VpnCard),
+      matching: find.text('VPN'),
+    );
+    expect(title, findsOneWidget);
     expect(find.text('Off'), findsOneWidget);
     expect(find.byType(Switch), findsOneWidget);
     expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
     // Home is the machine list: the switch sits above it.
     expect(
-      tester.getTopLeft(find.text('VPN')).dy,
+      tester.getTopLeft(title).dy,
       lessThan(tester.getTopLeft(find.text('nas')).dy),
     );
   });
