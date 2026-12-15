@@ -314,3 +314,56 @@ func TestSignedOutUnknownHostNavigationIs404(t *testing.T) {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
 }
+
+// A name the edge does not serve, a lazy preview control will not activate for the session or any other host: a
+// signed-out page load starts sign-in, and a signed-in one shows control's answer (Lookup), so a name that exists never
+// reads "not found" (user rule 2026-12-15). A machine token is no browser and keeps the plain 404.
+func TestUnservedNameAsksControlAndNeverSaysNotFoundForANameThatExists(t *testing.T) {
+	const lazy = "p3000-abcdefghijklmnop.preview.example.test"
+	authority := &lazyAuthorityFixture{activate: func(context.Context, control.BrowserAuthorizeRequest) (connectorprotocol.IngressDecision, error) {
+		return connectorprotocol.IngressDecision{}, control.ErrBrowserDenied
+	}}
+	p := newLazyPolicy(t, newTestGenerationRegistry(t), authority, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("reached the app") }))
+	get := func(host string, edit func(*http.Request)) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "https://"+host+"/page", nil)
+		r.Host = host
+		r.Header.Set("Sec-Fetch-Mode", "navigate")
+		r.Header.Set("Sec-Fetch-Dest", "document")
+		edit(r)
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, r)
+		return w
+	}
+	signedIn := func(r *http.Request) { r.AddCookie(&http.Cookie{Name: browserEdgeCookie, Value: "browser-token"}) }
+	for _, host := range []string{lazy, "gone.custom.example.test"} {
+		if w := get(host, func(*http.Request) {}); w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Location"), testLoginOrigin+"/.paperboat/access/login?transaction_id=") {
+			t.Fatalf("%s signed out: %d %v", host, w.Code, w.Header())
+		}
+		for name, tc := range map[string]struct {
+			lookup error
+			status int
+			want   string
+		}{
+			"session ended signs in again": {&control.RequestFailure{Status: 401, Err: control.ErrBrowserUnauthenticated}, http.StatusSeeOther, ""},
+			"exists, no access":            {&control.RequestFailure{Status: 403, Err: control.ErrBrowserNoAccess}, http.StatusForbidden, noAccessMessage},
+			"no such name":                 {nil, http.StatusNotFound, notFoundMessage},
+			"may open it, offline":         {control.ErrBrowserRouteUnavailable, http.StatusServiceUnavailable, routeUnavailableMessage},
+		} {
+			authority.lookup = tc.lookup
+			w := get(host, signedIn)
+			if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.want) {
+				t.Fatalf("%s, %s: %d %s", host, name, w.Code, w.Body.String())
+			}
+			if tc.status == http.StatusForbidden && !strings.Contains(w.Body.String(), "Use a different account") {
+				t.Fatalf("%s, %s: no switch-account link: %s", host, name, w.Body.String())
+			}
+			if tc.status == http.StatusSeeOther && !strings.HasPrefix(w.Header().Get("Location"), testLoginOrigin+"/.paperboat/access/login?transaction_id=") {
+				t.Fatalf("%s, %s: %v", host, name, w.Header())
+			}
+		}
+		authority.lookup = &control.RequestFailure{Status: 403, Err: control.ErrBrowserNoAccess}
+		if w := get(host, func(r *http.Request) { r.Header.Set("Paperboat-Access-Token", "machine-token") }); w.Code != http.StatusNotFound {
+			t.Fatalf("%s machine token: %d", host, w.Code)
+		}
+	}
+}

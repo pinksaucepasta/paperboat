@@ -100,6 +100,17 @@ func (c *BrowserAccessClient) Authorize(ctx context.Context, in BrowserAuthorize
 	return out, err
 }
 
+// Lookup asks about a name the edge cannot serve for a browser session. Control never answers 200: 401 is sign in
+// again (ErrBrowserUnauthenticated), 403 the name exists and this account may not open it (ErrBrowserNoAccess), 404 no
+// such name (ErrBrowserDenied), 409 route_unavailable it may, and no live machine serves it (ErrBrowserRouteUnavailable).
+func (c *BrowserAccessClient) Lookup(ctx context.Context, token, host, path string) error {
+	return c.call(ctx, "lookup", struct {
+		Token      string `json:"token"`
+		Host       string `json:"host"`
+		ReturnPath string `json:"return_path"`
+	}{token, host, path}, &struct{}{})
+}
+
 // Activate asks the browser authority to instantiate a dormant restricted
 // preview. The returned decision is evidence of server authorization; callers
 // still acquire the resulting route and authorize its concrete binding.

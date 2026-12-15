@@ -743,7 +743,8 @@ func TestSharedTLSUnknownNameIsTheDeniedPage(t *testing.T) {
 	defer registry.Close()
 	shared := newTestSharedTLSListener(t, raw, &takedownAuthority{}, registry, func(string) bool { return false }, "")
 	shared.ServeUnknownNamesWithPage(serverTLS)
-	shared.browser = &BrowserAccess{Authority: &browserAuthorityTest{}}
+	authority := &browserAuthorityTest{}
+	shared.browser = &BrowserAccess{Authority: authority}
 	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("an unknown name reached the HTTPS handler") })}
 	defer server.Close()
 	go server.ServeTLS(shared, "", "")
@@ -769,6 +770,12 @@ func TestSharedTLSUnknownNameIsTheDeniedPage(t *testing.T) {
 	if response.StatusCode != 404 || !strings.Contains(body, notFoundMessage) || !strings.Contains(body, "Use a different account") || response.Header.Get("Set-Cookie") == "" {
 		t.Fatalf("signed-in: %d %q", response.StatusCode, body)
 	}
+	// A name that exists elsewhere (control's 403 to the lookup): "no access" with the link, never "not found".
+	authority.lookup = &control.RequestFailure{Status: http.StatusForbidden, Err: control.ErrBrowserNoAccess}
+	if response, body = get(true); response.StatusCode != 403 || !strings.Contains(body, "Use a different account") {
+		t.Fatalf("signed-in, name exists: %d %q", response.StatusCode, body)
+	}
+	authority.lookup = nil
 	// The sign-in callback runs on this page too: a name control says exists (403) ends on "no access", one it says does
 	// not exist (404) on the same 404, both with the link.
 	for handoff, want := range map[string]int{"bah_denied": 403, "bah_nothing": 404} {

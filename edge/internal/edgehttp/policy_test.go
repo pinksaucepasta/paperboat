@@ -1373,6 +1373,10 @@ func TestOwnerOfflinePreviewWithNoCarrierAnswersTheOfflinePage(t *testing.T) {
 // refusingBrowserAuthority fails the test if a request starts browser sign-in.
 type refusingBrowserAuthority struct{ t *testing.T }
 
+func (a refusingBrowserAuthority) Lookup(context.Context, string, string, string) error {
+	a.t.Error("control was asked about an owner-offline preview")
+	return control.ErrBrowserDenied
+}
 func (a refusingBrowserAuthority) Begin(context.Context, string, string) (control.BrowserBegin, error) {
 	a.t.Error("browser sign-in started for an owner-offline preview")
 	return control.BrowserBegin{}, control.ErrBrowserDenied

@@ -1038,17 +1038,88 @@ func redeemDenied(ctx context.Context, tx *db.Tx, id, host string, sh, hh [32]by
 	if kind != decoyTarget(host).kind {
 		return ErrAccessDenied
 	}
-	// A machine service's name exists before its owner's first sign-in creates its policy (ensureMachineServicePolicy).
-	// Every lazy policy also keeps a 'machine' row there as a tombstone; a name whose policy ended opens for no one, owner
-	// included, so it stays "not found".
-	var service bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM managed_hostnames n JOIN user_machines m ON m.id=n.machine_id WHERE n.hostname=$1 AND n.resource_kind='machine' AND m.deleted_at IS NULL AND m.revoked_at IS NULL) AND NOT EXISTS(SELECT 1 FROM lazy_access_policies WHERE hostname=$1)`, host).Scan(&service); err != nil {
+	service, err := unclaimedMachineService(ctx, tx, host)
+	switch {
+	case err != nil:
 		return err
-	}
-	if service {
+	case service:
 		return ErrAccessDenied
 	}
 	return ErrNotAuthorized
+}
+
+// unclaimedMachineService reports a machine service's name whose owner's first sign-in has not created its policy yet
+// (ensureMachineServicePolicy): it exists. Every lazy policy also keeps a 'machine' row in managed_hostnames as a
+// tombstone; a name whose policy ended opens for no one, owner included, so it is not one.
+func unclaimedMachineService(ctx context.Context, tx *db.Tx, host string) (bool, error) {
+	var service bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM managed_hostnames n JOIN user_machines m ON m.id=n.machine_id WHERE n.hostname=$1 AND n.resource_kind='machine' AND m.deleted_at IS NULL AND m.revoked_at IS NULL) AND NOT EXISTS(SELECT 1 FROM lazy_access_policies WHERE hostname=$1)`, host).Scan(&service)
+	return service, err
+}
+
+// Lookup answers for a browser session at a name the edge cannot serve right now (no route there, or a refused lazy
+// activation), so a signed-in visitor never reads "not found" for a name that exists. ErrExpired: the session or the
+// console session it stood on is gone, sign in again. ErrNotAuthorized: no resource owns the name. ErrAccessDenied: one
+// does and this account may not open it. allowed: it may, and no live machine serves it. It decides as Issue does.
+func (s *Service) Lookup(ctx context.Context, token, host, returnPath string) (allowed bool, err error) {
+	host, err = validHost(host)
+	if err != nil {
+		return false, ErrInvalid
+	}
+	path, err := returnRequestPath(returnPath)
+	if err != nil || token == "" {
+		return false, ErrInvalid
+	}
+	h := digest(token)
+	now := s.now()
+	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var account, storedHost, trusted, kind, id, route string
+		var version, generation int64
+		if e := tx.QueryRow(ctx, `SELECT account_id,hostname,trusted_session_id,trusted_session_version,resource_kind,resource_id,route_id,resource_generation FROM browser_access_sessions WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2`, h[:], now).Scan(&account, &storedHost, &trusted, &version, &kind, &id, &route, &generation); e != nil {
+			if e == pgx.ErrNoRows {
+				return ErrExpired
+			}
+			return e
+		}
+		var live bool
+		if e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sessions WHERE id=$1 AND user_id=$2 AND version=$3 AND revoked_at IS NULL AND expires_at>$4)`, trusted, account, version, now).Scan(&live); e != nil {
+			return e
+		}
+		if !live || storedHost != host { // a cookie belongs to one name; another name's is no session here
+			return ErrExpired
+		}
+		target, e := resolveBeginTarget(ctx, tx, host, path, now)
+		if e != nil {
+			return e
+		}
+		var a authority
+		if target.kind == decoyTarget(host).kind {
+			var service bool
+			if service, e = unclaimedMachineService(ctx, tx, host); e != nil {
+				return e
+			}
+			if !service {
+				return ErrNotAuthorized
+			}
+			a, e = resolveAuthority(ctx, tx, host, account, now, s.MachineServiceDomain)
+		} else {
+			a, e = resolveBrowserBound(ctx, tx, account, host, target.kind, target.id, target.route, now)
+		}
+		if e == ErrNotAuthorized {
+			return ErrAccessDenied
+		}
+		if e != nil {
+			return e
+		}
+		// A cookie for an older binding (a replaced policy, a name that changed kind) is refused by authorize and
+		// activate: sign in again for a current one, never "offline" until the cookie expires.
+		if kind != target.kind || id != target.id || route != target.route || (kind != "preview" && generation != a.sessionGeneration()) {
+			return ErrExpired
+		}
+		allowed = true
+		return nil
+	})
+	return allowed, err
 }
 
 // refusedAuthorize logs which check refused a browser session's authorize (identifiers only, never the

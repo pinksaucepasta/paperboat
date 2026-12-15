@@ -143,6 +143,45 @@ func TestBrowserAccessPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Lookup (a name the edge does not serve) decides as sign-in does: the owner may open it (no live machine), a cookie
+	// of another name or a made-up one signs in again, an account without access is "no access", a name gone "not found".
+	if allowed, e := svc.Lookup(ctx, token, host, "/ok"); e != nil || !allowed {
+		t.Fatalf("owner lookup: %v %v, want allowed", allowed, e)
+	}
+	for _, c := range []struct{ token, host string }{{token, "wrong." + host}, {"bat_made_up_token_never_issued", host}} {
+		if _, e := svc.Lookup(ctx, c.token, c.host, "/"); !errors.Is(e, ErrExpired) {
+			t.Fatalf("lookup %s: %v, want ErrExpired", c.host, e)
+		}
+	}
+	grantAccount := `UPDATE browser_access_sessions SET account_id=$2,trusted_session_id=$3,trusted_session_version=(SELECT version FROM paperboat.sessions WHERE id=$3) WHERE grant_id=$1`
+	exec(grantAccount, admitted.GrantID, viewer, session+"_viewer")
+	if _, e := svc.Lookup(ctx, token, host, "/ok"); !errors.Is(e, ErrAccessDenied) {
+		t.Fatalf("viewer lookup: %v, want ErrAccessDenied", e)
+	}
+	// Another account's machine service before its first sign-in exists too: "no access".
+	service := "svc-" + suffix + ".preview.example.test"
+	svc.MachineServiceDomain = "preview.example.test"
+	exec(`INSERT INTO paperboat.managed_hostnames(hostname,resource_kind,resource_id,port,domain,machine_id) VALUES($1,'machine',$2,3000,'preview.example.test',$2)`, service, hostMachine)
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.managed_hostnames WHERE hostname=$1`, service)
+	})
+	exec(`UPDATE browser_access_sessions SET hostname=$2 WHERE grant_id=$1`, admitted.GrantID, service)
+	if _, e := svc.Lookup(ctx, token, service, "/"); !errors.Is(e, ErrAccessDenied) {
+		t.Fatalf("viewer lookup of an unclaimed machine service: %v, want ErrAccessDenied", e)
+	}
+	exec(`UPDATE browser_access_sessions SET hostname=$2 WHERE grant_id=$1`, admitted.GrantID, host)
+	exec(grantAccount, admitted.GrantID, owner, session)
+	// A cookie for an older binding signs in again, never "offline" until it expires.
+	exec(`UPDATE browser_access_sessions SET resource_generation=resource_generation+100 WHERE grant_id=$1`, admitted.GrantID)
+	if _, e := svc.Lookup(ctx, token, host, "/ok"); !errors.Is(e, ErrExpired) {
+		t.Fatalf("lookup with a stale binding: %v, want ErrExpired", e)
+	}
+	exec(`UPDATE browser_access_sessions SET resource_generation=resource_generation-100 WHERE grant_id=$1`, admitted.GrantID)
+	exec(`UPDATE paperboat.tunnels SET desired_state='paused' WHERE id=$1`, tunnel)
+	if _, e := svc.Lookup(ctx, token, host, "/ok"); !errors.Is(e, ErrNotAuthorized) {
+		t.Fatalf("lookup of a paused tunnel (it opens for no one): %v, want ErrNotAuthorized", e)
+	}
+	exec(`UPDATE paperboat.tunnels SET desired_state='active' WHERE id=$1`, tunnel)
 	exec(`UPDATE browser_access_sessions SET expires_at=$2 WHERE grant_id=$1`, admitted.GrantID, now.Add(-time.Second))
 	if _, err := svc.Authorize(ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route}); err == nil {
 		t.Fatal("expired credential admitted a new browser request")
