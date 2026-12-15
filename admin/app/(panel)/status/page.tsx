@@ -76,19 +76,27 @@ function Loaded({ s, refresh }: { s: Snapshot; refresh: () => void }) {
           ))}
         </div>
       </Panel>
-      <Panel title="Probe device checks">
-        <ul className="divide-y divide-divider border-y border-divider text-sm">
-          {s.admin.checks.map((u) => (
-            <li key={u.id} className="flex flex-wrap items-center gap-x-3 py-2" data-status-unit={u.id}>
-              <span className="w-56 shrink-0 font-medium">{u.name}</span>
-              <StateWord state={u.state} />
-              <span className="text-xs text-muted-foreground">
-                {(s.admin.evidence[u.id] ?? []).map((e) => `${e.vantage} ${view[e.view] ?? e.view}${e.last ? ` (${e.last.ms} ms)` : ""}`).join(" · ")}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </Panel>
+      {[...new Set(s.admin.checks.map((u) => u.device))].sort().map((device) => {
+        const seen = s.admin.vantages.find((v) => v.vantage === device)
+        return (
+          <Panel key={device} title={`Probe device ${device}`}>
+            <p className="pb-2 text-xs text-muted-foreground" data-status-device-seen={device}>
+              {!seen || seen.last === null ? "Never reported" : <>Last report <Time iso={iso(seen.last)} relative />{seen.net_ok === false ? " · its internet is down, results discarded" : ""}</>}
+            </p>
+            <ul className="divide-y divide-divider border-y border-divider text-sm">
+              {s.admin.checks.filter((u) => u.device === device).map((u) => (
+                <li key={u.id} className="flex flex-wrap items-center gap-x-3 py-2" data-status-unit={u.id}>
+                  <span className="w-56 shrink-0 font-medium">{u.name}</span>
+                  <StateWord state={u.state} />
+                  <span className="text-xs text-muted-foreground">
+                    {(s.admin.evidence[u.id] ?? []).map((e) => `${e.view in view ? view[e.view] : e.view}${e.last ? ` (${e.last.ms} ms)` : ""}`).join(" · ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )
+      })}
       <Panel title="Probe hosts">
         <div className="divide-y divide-divider border-y border-divider text-sm">
           {s.admin.vantages.map((v) => (

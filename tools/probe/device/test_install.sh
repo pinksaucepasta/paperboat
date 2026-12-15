@@ -45,10 +45,11 @@ for f in status.json status.key canary.key machines.known_hosts canary.env accou
   [ "$(stat -c %a "$w/etc/$f")" = 400 ] || fail "$f is not mode 0400"
 done
 [ "$(wc -l <"$w/setup.log")" = 3 ] || fail "three machines expected"
-grep -q '^pb-canary-a name=canary-hub-a token=echo token server=https://api.example.test key=.*canary.key.pub args=--network pb-probe --oom-score-adj 800 --cpu-shares 128 origin$' "$w/setup.log" || fail "machine a"
-grep -q '^pb-canary-b name=canary-hub-b token=echo token ' "$w/setup.log" || fail "machine b"
-grep -q '^pb-pair name=canary-hub-pair token= ' "$w/setup.log" || fail "the pair machine is installed without a token (the account probe enrolls on it)"
-has canary.env "CANARY_TUNNEL_URL=https://canary-tunnel.example.test/"; has canary.env "CANARY_A=canary-hub-a"; has canary.env "CANARY_B=canary-hub-b"
+grep -q '^pb-canary-a name=canary-device-a token=echo token server=https://api.example.test key=.*canary.key.pub args=--network pb-probe --oom-score-adj 800 --cpu-shares 128 origin$' "$w/setup.log" || fail "machine a"
+grep -q '^pb-canary-b name=canary-device-b token=echo token ' "$w/setup.log" || fail "machine b"
+grep -q '^pb-pair name=canary-device-pair token= ' "$w/setup.log" || fail "the pair machine is installed without a token (the account probe enrolls on it)"
+has canary.env "CANARY_TUNNEL_URL=https://canary-tunnel.example.test/"; has canary.env "CANARY_A=canary-device-a"; has canary.env "CANARY_B=canary-device-b"
+has account.env "ACCOUNT_PREFIX=canary-pair-device-"; has browser-canary.env "BROWSER_CANARY_MACHINES=canary-device-"
 has canary.env "CANARY_ENV_NAME=PROBE_ENV"; ! grep -q '^CANARY_EDGES\|^PROBE_STEPS' "$w/etc/canary.env" || fail "edges and steps are not configured by hand"
 grep -q '^RUN_A=ssh .* pbt@pb-canary-a env HOME=/home/pbt$' "$w/etc/canary.env" || fail "RUN_A"
 grep -q 'UserKnownHostsFile=/config/pair.known_hosts .* pbt@pb-pair ' "$w/etc/account.env" || fail "ACCOUNT_RUN"
@@ -64,5 +65,7 @@ has canary.env "CANARY_TUNNEL_URL=https://canary-tunnel.example.test/"   # and t
 ! ROUTE_SET= run "$w/cfg" || fail "no route command must refuse"; grep -q 'ROUTE_SET is not set' "$w/out" || fail "the refusal names ROUTE_SET"
 sed -i 's/^CANARY_ENV_VALUE=.*/CANARY_ENV_VALUE="a # b"/' "$w/cfg/device.env"; ! run "$w/cfg" || fail "a value docker compose would change must refuse"; grep -q 'CANARY_ENV_VALUE in device.env' "$w/out" || fail "the refusal names the variable"
 sed -i 's/^CANARY_ENV_VALUE=.*/CANARY_ENV_VALUE=fixture/' "$w/cfg/device.env"
+printf '{"vantage":"Box-1"}\n' >"$w/cfg/status.json"; ! run "$w/cfg" || fail "a device name with a capital or a dash must refuse"; grep -q 'no "vantage"' "$w/out" || fail "the refusal names the vantage"
+printf '{"vantage":"device"}\n' >"$w/cfg/status.json"
 rm -f "$w/cfg/status.key"; ! run "$w/cfg" || fail "a missing status.key must refuse"; grep -q 'status.key is missing' "$w/out" || fail "the refusal names the file"
 echo ok

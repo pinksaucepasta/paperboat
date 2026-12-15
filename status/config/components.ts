@@ -1,9 +1,9 @@
 // The status page's components. The PUBLIC page is decided only from the Worker's own outside checks (vantage "cloudflare": HTTPS fetches
 // of the CHECKS targets, a TCP connect to every managed node), as other companies' pages are. The probe device ("device", tools/probe/device)
-// feeds the `admin` components: the admin view and our alerts, never the public page.
+// feeds the `admin` components: the admin view and our alerts, never the public page. Every probe device runs every check: "@device" is replaced
+// by one set of units per registered device (a name in the PROBE_KEYS secret, lib/nodes.ts), so each device's results stay its own.
 export default {
   "vantages": [
-    "device",
     "cloudflare"
   ],
   "components": [
@@ -56,35 +56,35 @@ export default {
     },
     {
       "id": "device_services",
-      "name": "Probe device: services",
+      "name": "Services",
       "note": "What only a signed-in machine sees: sign-in, exec, ssh, file send, ENV, previews and public tunnels.",
       "admin": true,
       "units": [
-        { "id": "api_auth", "name": "Signed-in read", "vantage": "device", "slowMs": 8000 },
-        { "id": "api_signin", "name": "Sign-in start", "vantage": "device", "slowMs": 3000 },
-        { "id": "exec", "name": "Exec", "vantage": "device", "slowMs": 15000 },
-        { "id": "ssh", "name": "SSH", "vantage": "device", "slowMs": 15000 },
-        { "id": "send", "name": "Send", "vantage": "device", "slowMs": 20000 },
-        { "id": "env", "name": "ENV delivery", "vantage": "device", "slowMs": 20000 },
-        { "id": "previews", "name": "Previews", "vantage": "device", "slowMs": 15000 },
-        { "id": "tunnel_url", "name": "Public tunnel", "vantage": "device", "slowMs": 8000 }
+        { "id": "api_auth", "name": "Signed-in read", "vantage": "@device", "slowMs": 8000 },
+        { "id": "api_signin", "name": "Sign-in start", "vantage": "@device", "slowMs": 3000 },
+        { "id": "exec", "name": "Exec", "vantage": "@device", "slowMs": 15000 },
+        { "id": "ssh", "name": "SSH", "vantage": "@device", "slowMs": 15000 },
+        { "id": "send", "name": "Send", "vantage": "@device", "slowMs": 20000 },
+        { "id": "env", "name": "ENV delivery", "vantage": "@device", "slowMs": 20000 },
+        { "id": "previews", "name": "Previews", "vantage": "@device", "slowMs": 15000 },
+        { "id": "tunnel_url", "name": "Public tunnel", "vantage": "@device", "slowMs": 8000 }
       ]
     },
     {
       "id": "device_relays",
-      "name": "Probe device: relays",
+      "name": "Relays (full check)",
       "note": "The full relay check (pinned certificate, 401 body) of every relay.",
       "admin": true,
       "units": [],
-      "nodes": { "role": "relay", "vantage": "device", "slowMs": 3000 }
+      "nodes": { "role": "relay", "vantage": "@device", "slowMs": 3000 }
     },
     {
       "id": "device_edges",
-      "name": "Probe device: edges",
+      "name": "Edges (full check)",
       "note": "The full edge check (served by its own address) of every edge.",
       "admin": true,
       "units": [],
-      "nodes": { "role": "edge", "vantage": "device", "slowMs": 5000 }
+      "nodes": { "role": "edge", "vantage": "@device", "slowMs": 5000 }
     }
   ]
 }

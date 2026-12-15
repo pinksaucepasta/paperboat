@@ -14,7 +14,7 @@ export type Incident = { id: string; title: string; status: string; impact: stri
 export type Maint = { id: string; title: string; components: string[]; starts: number; ends: number }
 export type Snapshot = {
   public: { components: { id: string; name: string; state: string; units: { id: string; name: string; state: string }[] }[]; incidents: Incident[]; maintenance: Maint[] }
-  admin: { evidence: Record<string, { vantage: string; view: string; last?: { ms: number } }[]>; hosts: { component: string; id: string; name: string; state: string }[]; checks: { component: string; id: string; name: string; state: string }[]; vantages: { vantage: string; last: number | null; net_ok: boolean | null; build: string }[]; subscribers: number }
+  admin: { evidence: Record<string, { vantage: string; view: string; last?: { ms: number } }[]>; hosts: { component: string; id: string; name: string; state: string }[]; checks: { component: string; id: string; name: string; state: string; device: string }[]; vantages: { vantage: string; last: number | null; net_ok: boolean | null; build: string }[]; subscribers: number }
 }
 
 const statuses: [string, string][] = [["investigating", "Investigating"], ["identified", "Identified"], ["monitoring", "Monitoring"], ["resolved", "Resolved"]]

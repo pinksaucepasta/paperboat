@@ -11,7 +11,7 @@ import { tick } from "../lib/tick.ts"
 import { cloudflareReport, parseResponse, sign, verifyProbe, type Https } from "../lib/probe.ts"
 import { admitProbe, buildSnapshot, catalog, evaluate, type Change, loadCatalog, minute, readSnapshot, saveReport, type Reported } from "../lib/store.ts"
 import { alertChanges } from "../lib/alerts.ts"
-import { parseNodes, refreshNodes, withNodes } from "../lib/nodes.ts"
+import { parseNodes, refreshDevices, refreshNodes, withNodes } from "../lib/nodes.ts"
 import { uptimeBar, uptimePercent } from "../lib/uptime.ts"
 import { overall, type Payload } from "../src/scripts/model.ts"
 import type { Env, StatusNode } from "../lib/types.ts"
@@ -28,6 +28,7 @@ before(async () => {
   db = p.env.DB
   dispose = p.dispose
   for (const stmt of readFileSync(new URL("../schema.sql", import.meta.url), "utf8").replace(/^--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean)) await db.prepare(stmt).run()
+  await refreshDevices(env()) // the devices are the PROBE_KEYS names
   await setNodes(NODES)
 })
 after(async () => dispose?.())
@@ -42,7 +43,7 @@ async function setNodes(nodes: StatusNode[]) {
 }
 /** every unit healthy except `bad` */
 const report = (vantage: string, bad: string[] = [], ms = 100): Reported =>
-  Object.fromEntries(allUnits.filter((u) => u.vantage === vantage).map((u) => [u.id, [bad.includes(u.id) ? 0 : 1, ms] as [number, number]]))
+  Object.fromEntries(allUnits.filter((u) => u.vantage === vantage).map((u) => [u.feed ?? u.id, [bad.includes(u.feed ?? u.id) ? 0 : 1, ms] as [number, number]])) // by the name the vantage reports
 async function minuteOf(i: number, badBy: Record<string, string[]> = {}, silent: string[] = []) {
   const now = T0 + i * 60_000 + 5_000
   for (const v of (await loadCatalog(db)).vantages) if (!silent.includes(v)) await saveReport(db, v, now, now, true, "test", report(v, badBy[v] ?? []))
@@ -59,7 +60,7 @@ test("healthy for five minutes is operational everywhere", async () => {
 
 test("a unit only the device checks (exec) is admin-only: three failed minutes are red, recovery needs five passes, and the public page never moves", async () => {
   const bad = { device: ["exec"] }
-  const exec = async () => (await db.prepare("SELECT state FROM unit_state WHERE unit = 'exec'").first<{ state: string }>())!.state
+  const exec = async () => (await db.prepare("SELECT state FROM unit_state WHERE unit = 'device:exec'").first<{ state: string }>())!.state
   let cs = await minuteOf(5, bad)
   cs = await minuteOf(6, bad)
   assert.equal(await exec(), "operational") // two failures are not enough
@@ -283,33 +284,34 @@ test("the public page is decided by the Worker alone; the probe device's checks 
   await setNodes(QUORUM_NODES)
   await db.prepare("DELETE FROM reports").run() // earlier tests post on the real clock; these ones run on the simulated one
   const vs = Object.fromEntries(allUnits.map((u) => [u.id, u.vantage]))
-  for (const id of ["api_auth", "api_signin", "exec", "ssh", "send", "env", "previews", "tunnel_url", "device:relay:eu-1", "device:relay:india"]) assert.equal(vs[id], "device", id)
+  for (const id of ["api_auth", "api_signin", "exec", "ssh", "send", "env", "previews", "tunnel_url"]) assert.equal(vs[`device:${id}`], "device", id)
+  for (const id of ["device:relay:eu-1", "device:relay:india"]) assert.equal(vs[id], "device", id)
   for (const id of ["api_health", "api_read", "console_load", "release_meta", "relay:eu-1", "relay:india"]) assert.equal(vs[id], "cloudflare", id)
-  assert.deepEqual((await loadCatalog(db)).vantages, ["device", "cloudflare"])
+  assert.deepEqual((await loadCatalog(db)).vantages, ["cloudflare", "device"])
   for (let i = 0; i < 5; i++) await minuteQ()
   const q = await minuteQ()
   assert.ok(Object.values(q.units).every((s) => s === "operational"))
   const snap = await buildSnapshot(db, q.now)
-  assert.ok(snap.public.components.every((c) => !c.id.startsWith("device_")) && !snap.public.components.some((c) => c.units.some((u) => u.id === "exec")))
-  assert.ok(snap.admin.checks.some((c) => c.id === "exec") && snap.admin.checks.some((c) => c.id === "device:relay:eu-1"))
+  assert.ok(snap.public.components.every((c) => !c.id.startsWith("device_")) && !snap.public.components.some((c) => c.units.some((u) => u.id === "device:exec")))
+  assert.ok(snap.admin.checks.some((c) => c.id === "device:exec" && c.device === "device") && snap.admin.checks.some((c) => c.id === "device:relay:eu-1"))
   assert.equal((await admin("/api/admin/incidents", { title: "t", body: "b", components: ["device_services"] })).status, 400) // an incident names public components only
 })
 
 test("a device-only unit: three failed minutes are red, five passes recover it; a silent device is delayed there and moves nothing public", async () => {
   let q = await minuteQ()
   for (let i = 0; i < 2; i++) q = await minuteQ({ device: ["exec"] })
-  assert.equal(q.units["exec"], "operational")
+  assert.equal(q.units["device:exec"], "operational")
   q = await minuteQ({ device: ["exec"] })
-  assert.equal(q.units["exec"], "major")
-  assert.equal(q.units["ssh"], "operational")
+  assert.equal(q.units["device:exec"], "major")
+  assert.equal(q.units["device:ssh"], "operational")
   for (let i = 0; i < 5; i++) q = await minuteQ()
-  assert.equal(q.units["exec"], "operational")
+  assert.equal(q.units["device:exec"], "operational")
   for (let i = 0; i < 4; i++) q = await minuteQ({}, ["device"]) // the device is gone: its data goes stale
-  assert.equal(q.units["exec"], "delayed")
+  assert.equal(q.units["device:exec"], "delayed")
   assert.equal(q.units["api_health"], "operational") // the public page does not depend on it
   assert.ok(q.comps.filter((c) => c.units.length > 0).every((c) => c.state === "operational")) // (the edges have no node in this fixture)
   for (let i = 0; i < 6; i++) q = await minuteQ()
-  assert.equal(q.units["exec"], "operational")
+  assert.equal(q.units["device:exec"], "operational")
 })
 
 test("a public unit is decided by the Worker only: a silent device changes nothing, three failed Worker checks are red, a silent Worker is delayed", async () => {
@@ -416,14 +418,54 @@ test("parseResponse reads the status and body of an HTTP answer and refuses anyt
   for (const bad of ["", "HTTP/1.0 200 OK", "garbage\r\n\r\nbody", "\x16\x03\x01"]) assert.throws(() => parseResponse(bad), /not an HTTP answer/)
 })
 
-test("withNodes adds one unit per node of the role, judged by the vantage its component names", () => {
+test("withNodes gives every registered device its own set of units and every node its own device:<id> unit", () => {
   const nodes = [node("eu", "relay", "Frankfurt"), node("us", "relay", "Oregon")]
-  const base = { vantages: ["device", "cloudflare"], components: [
-    { id: "api", name: "API", note: "", units: [{ id: "api_auth", vantage: "device", slowMs: 1 }] },
+  const base = { vantages: ["cloudflare"], components: [
+    { id: "api", name: "API", note: "", units: [{ id: "api_health", vantage: "cloudflare", slowMs: 1 }] },
     { id: "relays", name: "Relays", note: "", units: [], nodes: { role: "relay" as const, vantage: "cloudflare", slowMs: 1 } },
-    { id: "device_relays", name: "Probe relays", note: "", admin: true as const, units: [], nodes: { role: "relay" as const, vantage: "device", slowMs: 1 } }] }
-  const units = Object.fromEntries(withNodes(base, nodes).components.flatMap((c) => c.units).map((u) => [u.id, u.vantage]))
-  assert.deepEqual(units, { api_auth: "device", "relay:eu": "cloudflare", "relay:us": "cloudflare", "device:relay:eu": "device", "device:relay:us": "device" })
+    { id: "device_services", name: "Services", note: "", admin: true as const, units: [{ id: "exec", name: "Exec", vantage: "@device", slowMs: 1 }] },
+    { id: "device_relays", name: "Relays", note: "", admin: true as const, units: [], nodes: { role: "relay" as const, vantage: "@device", slowMs: 1 } }] }
+  const cat = withNodes(base, nodes, ["eubox", "usbox"])
+  assert.deepEqual(cat.vantages, ["cloudflare", "eubox", "usbox"])
+  const units = Object.fromEntries(cat.components.flatMap((c) => c.units).map((u) => [u.id, [u.vantage, u.feed ?? "", u.device ?? ""]]))
+  assert.deepEqual(units, {
+    api_health: ["cloudflare", "", ""], "relay:eu": ["cloudflare", "", ""], "relay:us": ["cloudflare", "", ""],
+    "eubox:exec": ["eubox", "exec", "eubox"], "usbox:exec": ["usbox", "exec", "usbox"],
+    "eubox:relay:eu": ["eubox", "", "eubox"], "eubox:relay:us": ["eubox", "", "eubox"], "usbox:relay:eu": ["usbox", "", "usbox"], "usbox:relay:us": ["usbox", "", "usbox"],
+  })
+  assert.deepEqual(withNodes(base, nodes, []).components.flatMap((c) => c.units).map((u) => u.id), ["api_health", "relay:eu", "relay:us"]) // no device, no device unit
+})
+
+test("two devices run every check and keep separate results; a removed device leaves nothing behind", async () => {
+  const keys = { device: "k-a", "box2": "k-b" }
+  await refreshDevices({ ...env(), PROBE_KEYS: JSON.stringify(keys) } as Env)
+  await setNodes(QUORUM_NODES)
+  await db.prepare("DELETE FROM reports").run()
+  assert.deepEqual((await loadCatalog(db)).vantages, ["cloudflare", "box2", "device"])
+  for (let i = 0; i < 6; i++) await minuteQ()
+  // the same check fails on one device only: exec on box2, the relay check of eu-1 on device
+  let q = await minuteQ()
+  for (let i = 0; i < 3; i++) q = await minuteQ({ "box2": ["exec"], device: ["device:relay:eu-1"] })
+  assert.deepEqual([q.units["box2:exec"], q.units["device:exec"]], ["major", "operational"])
+  assert.deepEqual([q.units["device:relay:eu-1"], q.units["box2:relay:eu-1"]], ["major", "operational"])
+  const snap = await buildSnapshot(db, q.now)
+  assert.deepEqual(snap.admin.checks.filter((c) => c.id.endsWith(":exec")).map((c) => [c.device, c.state]).sort(), [["box2", "major"], ["device", "operational"]])
+  assert.deepEqual(snap.admin.vantages.map((v) => v.vantage).sort(), ["box2", "cloudflare", "device"])
+  assert.ok(snap.public.components.every((c) => !c.id.startsWith("device_"))) // the public page is the Worker's alone
+  // a report posted as box2 is stored under box2 and does not touch device's series
+  const body = JSON.stringify({ vantage: "box2", ts: Date.now(), net_ok: true, build: "t", results: [{ unit: "exec", ok: true, ms: 5 }, { unit: "device:exec", ok: true, ms: 5 }] })
+  const parsed = await verifyProbe({ ...env(), PROBE_KEYS: JSON.stringify(keys) } as Env, new Request("https://status.test/api/probe", { method: "POST", headers: { "x-status-signature": await sign("k-b", `box2\n${JSON.parse(body).ts}\n${body}`) }, body }), body, Date.now())
+  assert.deepEqual(Object.keys((parsed as { results: Reported }).results), ["exec"]) // its own check names only
+  // box2 is removed (its key is gone, status/deploy.sh ran): its units, rows and state go, device's stay
+  await refreshDevices({ ...env(), PROBE_KEYS: JSON.stringify({ device: "k-a" }) } as Env)
+  q = await minuteQ()
+  assert.equal(q.units["box2:exec"], undefined)
+  assert.equal(await db.prepare("SELECT 1 AS x FROM unit_state WHERE unit LIKE 'box2:%'").first(), null)
+  const after = await buildSnapshot(db, q.now)
+  assert.ok(!after.admin.checks.some((c) => c.device === "box2") && !after.admin.vantages.some((v) => v.vantage === "box2"))
+  assert.equal(q.units["device:exec"], "operational")
+  await refreshDevices(env())
+  await setNodes(NODES)
 })
 
 test("a unit with no decision yet is 'new / collecting data' on its own row and never turns the page delayed; green after five passes", async () => {
@@ -567,10 +609,10 @@ test("state alerts: the Worker mails the operator when a unit turns red and when
     assert.match(sent[1].subject, /RECOVERED api_health \(status\)/)
     for (let i = 0; i < 3; i++) await minuteAlerting({ device: ["exec"] }) // the device's unit is mailed too
     assert.equal(sent.length, 3)
-    assert.match(sent.at(-1)!.subject, /RED exec \(status\)/)
+    assert.match(sent.at(-1)!.subject, /RED device:exec \(status\)/)
   })
   const rows = (await db.prepare("SELECT vantage, kind, step, mailed FROM alerts ORDER BY seq").all()).results
-  assert.deepEqual(rows.map((r) => [r.vantage, r.kind, r.step, r.mailed]), [["status", "red", "api_health", 1], ["status", "recovered", "api_health", 1], ["status", "red", "exec", 1]])
+  assert.deepEqual(rows.map((r) => [r.vantage, r.kind, r.step, r.mailed]), [["status", "red", "api_health", 1], ["status", "recovered", "api_health", 1], ["status", "red", "device:exec", 1]])
 })
 
 test("state alerts: a red unit that went silent and came back counts as recovered; more than 20 changes are all mailed, in chunks", async () => {

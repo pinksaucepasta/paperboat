@@ -1,14 +1,14 @@
 import catalogData from "../config/components.ts"
 import { decideComponent, decideUnit, WINDOW_MS, type Evidence, type Sample, type Series, type State, type UnitState } from "./decide.ts"
 import type { Catalog, Impact, Incident, Maintenance, Snapshot, UptimeDay } from "./types.ts"
-import { loadNodes, withNodes } from "./nodes.ts"
+import { loadDevices, loadNodes, withNodes } from "./nodes.ts"
 import { uptimePercent } from "./uptime.ts"
 
 /** The fixed part of the catalog (core services and the vantage points). Relay and edge units come from the server's inventory: use loadCatalog. */
 export const catalog = catalogData as Catalog
 /** The catalog as of now: the fixed components plus a unit per managed node the server lists (lib/nodes.ts). */
 export async function loadCatalog(db: D1Database): Promise<Catalog> {
-  return withNodes(catalog, await loadNodes(db))
+  return withNodes(catalog, await loadNodes(db), await loadDevices(db))
 }
 export const unitIds = (cat: Catalog) => new Set(cat.components.flatMap((c) => c.units.map((u) => u.id)))
 
@@ -96,7 +96,7 @@ export async function evaluate(db: D1Database, now: number, changes: Change[] = 
       const series: Series = {
         vantage: unit.vantage,
         samples: parsed.flatMap((r): Sample[] => {
-          const hit = r.vantage === unit.vantage ? r.results[unit.id] : undefined
+          const hit = r.vantage === unit.vantage ? r.results[unit.feed ?? unit.id] : undefined
           return hit ? [{ ts: r.ts, ok: hit[0] === 1, ms: hit[1] }] : []
         }),
       }
@@ -109,7 +109,7 @@ export async function evaluate(db: D1Database, now: number, changes: Change[] = 
       states.push(unitState)
       if (old === undefined || old !== unitState) {
         writes.push(setState(unit.id, unitState))
-        changes.push({ unit: unit.id, name: `${comp.name}: ${unit.name ?? unit.id}`, from: old, to: unitState })
+        changes.push({ unit: unit.id, name: unit.device ? `${unit.device} · ${comp.name} · ${unit.name ?? unit.id}` : `${comp.name}: ${unit.name ?? unit.id}`, from: old, to: unitState })
       }
     }
     // New units say nothing about the component; a component of only new units is itself new.
@@ -121,8 +121,8 @@ export async function evaluate(db: D1Database, now: number, changes: Change[] = 
       writes.push(db.prepare(`INSERT INTO uptime_day (component, day, ${col}) VALUES (?, ?, 1) ON CONFLICT(component, day) DO UPDATE SET ${col} = ${col} + 1`).bind(comp.id, day))
     }
   }
-  const live = unitIds(cat) // a node that left the inventory takes its unit state with it
-  for (const unit of prev.keys()) if (/^(device:)?(edge|relay):/.test(unit) && !live.has(unit)) writes.push(db.prepare("DELETE FROM unit_state WHERE unit = ?").bind(unit))
+  const live = unitIds(cat) // a node that left the inventory, or a device that left PROBE_KEYS, takes its unit state with it
+  for (const unit of prev.keys()) if (!unit.startsWith("comp:") && !live.has(unit)) writes.push(db.prepare("DELETE FROM unit_state WHERE unit = ?").bind(unit))
   const put = (k: string, v: string) => db.prepare("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, v)
   writes.push(put("evidence", JSON.stringify(evidence)), put("evaluated_at", String(now)))
   // The prunes scan their tables even when nothing is due, so they run once an hour (the marker commits with them).
@@ -190,7 +190,7 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
   const active = (id: string) => maintenance.some((m) => m.starts <= now && m.ends > now && m.components.includes(id))
   const stateOf = (id: string) => state.get(id)?.state ?? ("delayed" as UnitState)
   const hosts: Snapshot["admin"]["hosts"] = [], checks: Snapshot["admin"]["checks"] = []
-  for (const c of cat.components) if (c.admin) checks.push(...c.units.map((u) => ({ component: c.id, id: u.id, name: u.name ?? u.id, state: stateOf(u.id) }))) // the probe device's units: the admin view only
+  for (const c of cat.components) if (c.admin) checks.push(...c.units.map((u) => ({ component: c.id, id: u.id, name: u.name ?? u.id, state: stateOf(u.id), device: u.device ?? "" }))) // the probe device's units: the admin view only
   const components = cat.components.filter((c) => !c.admin).map((c) => {
     const mine = days.filter((d) => d.component === c.id).map(({ day, up, degraded, down, delayed }) => ({ day, up, degraded, down, delayed }))
     const comp = state.get(`comp:${c.id}`)

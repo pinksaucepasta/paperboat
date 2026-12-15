@@ -51,7 +51,7 @@ It also sets every pb on the device to the next route and refuses to run until `
 |---|---|
 | `device.env` | `CANARY_SERVER`, `PB` (the release's pb for this host's architecture), `TOKEN_CMD`, the ENV fixture, the console origins (`device.env.example`) |
 | `status.json` | the status config (`status.example.json`): `vantage` `device`, `key_file` `/status/status.key`, the Worker's URLs, `net_urls`, the checks, `relay_set_cmd`, `edge_check_url`, `runtime_base_domain` (optional: per-node carrier-tunnel checks), `steps` (probe.sh step to status unit). Start from a node's current `/etc/paperboat-probe/status.json`: set `vantage`, drop what was per node (`edge_check_url` and `nodes_cache` can stay), and replace `steps` with the one in the example: a node's mapped the `*_b_to_a` steps, the device runs `exec_a_to_b`, `ssh_a_to_b`, `send_a_to_b`, `env_exec` and `api_auth_a` |
-| `status.key` | the vantage's signing key: the Worker's `PROBE_KEYS` holds the same key under `device` (`status/deploy.sh` reads it from `probe-device.key`) |
+| `status.key` | the vantage's signing key: the Worker's `PROBE_KEYS` holds the same key under the device's name (`status/deploy.sh` reads it from `probe-<name>.key`) |
 | `browser-canary/{email,password}` | the console login of the browser canary and the account probe |
 
 `TOKEN_CMD` (the enrollment token on stdout only) is minted with the account probe's console session:
@@ -77,13 +77,19 @@ priorities above keep monitoring from endangering anything else on the host. `do
 
 ## Which vantage this is, and what the status page does with it
 
-The device is the Worker's vantage `device` (`status/config/components.ts`). It feeds **only the admin view and our alerts**, never the public page: the public
+The device is a vantage named by `status.json`'s `vantage` (lowercase letters and digits; `device` in the example): the name in the Worker's `PROBE_KEYS` and the prefix of its units (`status/config/components.ts`). It feeds **only the admin view and our alerts**, never the public page: the public
 page is decided by the Worker's own outside checks alone (`status/README.md` rules 9 and 11). What the device decides are the `admin` components: sign-in start
 and signed-in read, exec, ssh, send, ENV delivery, previews, the public tunnel, and the full check of every relay and edge (`device:relay:<id>`,
 `device:edge:<id>`). One vantage decides each, red after 3 failed checks in a row, green after 5 passes; a runner that fails or times out reports nothing for
 the steps it did not run (those units go "delayed", never red, `status_report.py step_results`). The Worker mails the operator when one of these turns red or
 is back (`status/README.md` "Alerts for us"), besides the canary's own alert lines (`alerts.log`). Its `checks` in `status.json` are only the units it owns
 (`status.example.json`): the plain API, console, download and website checks are the Worker's `CHECKS`.
+
+## Several devices
+
+Install the same stack on as many hosts as you like: **every device runs every check** (nothing is split between them) and the admin panel's Status section shows each one in its own section (last report, its checks and their states, which device saw a failure). Nothing is combined across devices. A canary alert names its device (the Worker's mail subject and log carry the vantage) and so does a state alert.
+- Add a device: choose its name (lowercase letters and digits, unique), put `probe-<name>.key` beside the other keys of `status/deploy.sh` and run it (this adds the name to the Worker's `PROBE_KEYS`; the page accepts the device within a minute), set `vantage` to the name in the device's `status.json`, and run `install.sh` on it. The machine names carry the name (`canary-<name>-a`, `-b`, `-pair`), the account probe's sweep only touches `canary-pair-<name>-*` and the browser canary lists only `canary-<name>-*`, so devices never meet each other's machines in the shared account.
+- Remove a device: stop its stack (`docker compose -f tools/probe/device/compose.yaml down`), delete `probe-<name>.key` and run `status/deploy.sh`: its units, states and heartbeat leave the admin view within a minute. Revoke its `canary-<name>-*` machines in the console.
 
 ## Route: how a server rollout reaches the probes, and which pb they run
 

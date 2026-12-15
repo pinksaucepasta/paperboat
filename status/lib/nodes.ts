@@ -41,21 +41,51 @@ export async function loadNodes(db: D1Database): Promise<StatusNode[]> {
   try { return row ? (parseNodes({ data: { nodes: JSON.parse(row.v) } }) ?? []) : [] } catch { return [] }
 }
 
-/** The static catalog plus one unit per listed node role, named by the node's region and site label. */
-export function withNodes(base: Catalog, nodes: StatusNode[]): Catalog {
+/** In a unit's or node spec's `vantage`: every registered probe device. */
+export const DEVICE = "@device"
+const DEVICE_NAME = /^[a-z][a-z0-9]{0,23}$/ // a device's name is its vantage: it prefixes unit ids (`<device>:exec`) and its machines (`canary-<device>-a`, matched by prefix), so letters and digits only
+
+/** The probe devices: every name in the PROBE_KEYS secret except the Worker's own vantage. Adding or removing a device is adding or removing its key. */
+export function parseDevices(keys: string | undefined): string[] {
+  try { return Object.keys(JSON.parse(keys ?? "{}") as object).filter((n) => n !== WORKER && DEVICE_NAME.test(n)).sort() } catch { return [] }
+}
+
+/** Keep the device list in D1 once a minute, like the node inventory: the catalog is read from the database everywhere. */
+export async function refreshDevices(env: Env): Promise<void> {
+  if (!env.PROBE_KEYS) return
+  try { await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('devices', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(parseDevices(env.PROBE_KEYS))).run() } catch (e) { console.error("status device list", e instanceof Error ? e.message : e) }
+}
+
+export async function loadDevices(db: D1Database): Promise<string[]> {
+  const row = await db.prepare("SELECT v FROM kv WHERE k = 'devices'").first<{ v: string }>()
+  try {
+    const names = row ? (JSON.parse(row.v) as unknown) : []
+    return Array.isArray(names) ? names.filter((n): n is string => typeof n === "string" && DEVICE_NAME.test(n)) : []
+  } catch { return [] }
+}
+
+/**
+ * The static catalog with "@device" expanded to every registered device (each runs every check; its units are its own: `<device>:exec`, fed by the
+ * `exec` it reports) plus one unit per listed node role, named by the node's region and site label.
+ */
+export function withNodes(base: Catalog, nodes: StatusNode[], devices: string[] = []): Catalog {
+  const each = (vantage: string) => (vantage === DEVICE ? devices : [vantage])
   return {
     ...base,
+    vantages: [...base.vantages, ...devices.filter((d) => !base.vantages.includes(d))],
     components: base.components.map((c): ComponentSpec => {
+      const fixed = c.units.flatMap((u): UnitSpec[] => u.vantage === DEVICE ? devices.map((d) => ({ ...u, id: `${d}:${u.id}`, feed: u.id, vantage: d, device: d })) : [u])
       const spec = c.nodes
-      if (!spec) return c
-      const mine: UnitSpec[] = nodes.filter((n) => n.role === spec.role).map((n) => ({
-        id: nodeUnitId(n, spec.vantage),
+      if (!spec) return { ...c, units: fixed }
+      const mine = each(spec.vantage).flatMap((v) => nodes.filter((n) => n.role === spec.role).map((n): UnitSpec => ({
+        id: nodeUnitId(n, v),
         name: `${n.region_name} · ${n.site || n.id}`,
-        vantage: spec.vantage,
+        vantage: v,
         slowMs: spec.slowMs,
         host: { region: n.region, region_name: n.region_name },
-      }))
-      return { ...c, units: [...c.units, ...mine] }
+        ...(spec.vantage === DEVICE ? { device: v } : {}),
+      })))
+      return { ...c, units: [...fixed, ...mine] }
     }),
   }
 }

@@ -1,5 +1,5 @@
 import { alertChanges } from "./alerts.ts"
-import { refreshNodes } from "./nodes.ts"
+import { refreshDevices, refreshNodes } from "./nodes.ts"
 import { cloudflareReport } from "./probe.ts"
 import { buildSnapshot, evaluate, saveReport, type Change } from "./store.ts"
 import { deliverDue } from "./webhook.ts"
@@ -10,6 +10,7 @@ import type { Env } from "./types.ts"
  * then every unit is decided again and the snapshot rebuilt. The cron Worker and the local dev Worker both call this.
  */
 export async function tick(env: Env, now = Date.now()): Promise<void> {
+  await refreshDevices(env) // the probe devices are the PROBE_KEYS names
   await refreshNodes(env) // the relay and edge units are the server's managed nodes; never throws
   if (env.NET_CHECK_URL) { // a deployment without NET_CHECK_URL (the staging drill) has no cron vantage point
     try {

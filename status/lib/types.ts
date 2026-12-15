@@ -34,8 +34,9 @@ export interface Env {
 
 /** The Worker's own vantage: the only one the public page is decided from. */
 export const WORKER = "cloudflare"
-/** `vantage`: the one vantage point that decides this unit. `host`: set on a unit that is one managed node (lib/nodes.ts): the public page folds those into one row per region, only the admin view lists the host. */
-export interface UnitSpec { id: string; name?: string; vantage: string; slowMs: number; host?: { region: string; region_name: string } }
+/** `vantage`: the one vantage point that decides this unit; "@device" in the catalog means every registered probe device (lib/nodes.ts expands it to one unit per device,
+ * `device` names it, `feed` is the unit name that device reports). `host`: set on a unit that is one managed node (lib/nodes.ts): the public page folds those into one row per region, only the admin view lists the host. */
+export interface UnitSpec { id: string; name?: string; vantage: string; slowMs: number; host?: { region: string; region_name: string }; feed?: string; device?: string }
 /** `nodes`: one unit per managed node of that role, from the server's inventory (lib/nodes.ts), after the fixed `units`. */
 export interface NodeUnits { role: "edge" | "relay"; vantage: string; slowMs: number }
 /** `admin`: decided from the probe device, listed only in the admin view and in our alerts, never on the public page or in incidents. */
@@ -64,7 +65,7 @@ export interface Snapshot {
     /** every managed node's own unit (the public page shows one row per region instead) */
     hosts: { component: string; id: string; name: string; state: UnitState }[]
     /** the probe device's checks: what only we see (exec, ssh, send, ENV, previews, the full node checks) */
-    checks: { component: string; id: string; name: string; state: UnitState }[]
+    checks: { component: string; id: string; name: string; state: UnitState; device: string }[]
     subscribers: number
   }
 }

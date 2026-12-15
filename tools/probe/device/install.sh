@@ -29,7 +29,11 @@ $D info >/dev/null 2>&1 && $D compose version >/dev/null 2>&1 || { echo "install
 # was written; until this line holds it install.sh refuses, so a device can never be installed without the header.
 ROUTE_SET=${ROUTE_SET:-}
 [ -n "$ROUTE_SET" ] || { echo "install: ROUTE_SET is not set: the pb command that sets route=next (branch feat/pb-route-switch), README.md Route" >&2; exit 2; }
-A=${MACHINE_A:-canary-hub-a} B=${MACHINE_B:-canary-hub-b}
+# Every device runs every check, and several devices share one account: its machine names carry its name (its vantage in status.json, letters and digits),
+# so `pb exec <name>`, the browser canary's listing and the account probe's sweep never meet another device's machines.
+V=$(sed -n 's/.*"vantage": *"\([a-z][a-z0-9]*\)".*/\1/p' "$cfg/status.json" | head -n 1)
+[ -n "$V" ] || { echo "install: status.json has no \"vantage\" made of lowercase letters and digits (the device's name, README.md Config)" >&2; exit 2; }
+A=${MACHINE_A:-canary-$V-a} B=${MACHINE_B:-canary-$V-b}
 
 # put SRC DEST: a private copy for the containers' uid
 put() { cp "$1" "$2.new" && chmod 0400 "$2.new" && chown "$OWNER" "$2.new" && mv -f "$2.new" "$2"; }
@@ -56,7 +60,7 @@ machine() {
 }
 machine pb-canary-a "$A" "$TOKEN_CMD" origin
 machine pb-canary-b "$B" "$TOKEN_CMD"
-machine pb-pair canary-hub-pair ""   # the account probe enrolls and revokes canary-pair-* machines on it
+machine pb-pair "canary-$V-pair" ""   # the account probe enrolls and revokes canary-pair-$V-* machines on it
 [ -n "$tunnel" ] || { echo "install: no canary tunnel URL (pb-canary-a was made without one: remove it and run again)" >&2; exit 1; }
 
 # every pb on the device follows the "next" route, on every run (a machine kept from an earlier install gets it too)
@@ -89,11 +93,13 @@ ACCOUNT_RUN_SHELL=1
 ACCOUNT_SERVER=$CANARY_SERVER
 ACCOUNT_ORIGIN=$ACCOUNT_ORIGIN
 ACCOUNT_PASSWORD_FILE=/secret/password
+ACCOUNT_PREFIX=canary-pair-$V-
 ENV
 env_file browser-canary.env <<ENV
 CANARY_TUNNEL_URL=$tunnel
 BROWSER_CANARY_RUN=$RUN_B
 BROWSER_CANARY_CONSOLE=$BROWSER_CANARY_CONSOLE
+BROWSER_CANARY_MACHINES=${BROWSER_CANARY_MACHINES:-canary-$V-}
 ENV
 
 $D compose -f "$here/compose.yaml" up -d --build --force-recreate

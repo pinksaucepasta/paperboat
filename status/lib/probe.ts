@@ -38,7 +38,7 @@ export async function verifyProbe(env: Env, request: Request, body: string, now:
   const { vantage, ts, data, cat } = signed
   if (typeof data.net_ok !== "boolean") return "bad request" // a signed alert post replayed here carries no net_ok: it must not become a no-internet heartbeat
   const results: Reported = {}
-  const known = unitIds(cat)
+  const known = new Set(cat.components.flatMap((c) => c.units).filter((u) => u.vantage === vantage).map((u) => u.feed ?? u.id)) // this vantage's own checks, by the name it reports them
   if (data.net_ok === true && Array.isArray(data.results)) {
     for (const r of data.results.slice(0, 500)) {
       if (r && typeof r.unit === "string" && known.has(r.unit) && typeof r.ok === "boolean")

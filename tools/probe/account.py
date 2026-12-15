@@ -17,7 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SMOKE = HERE.parent / "device-smoke"
-PREFIX = "canary-pair-"
+PREFIX = os.environ.get("ACCOUNT_PREFIX") or "canary-pair-"  # per device (install.sh): a sweep must never revoke another device's pair machine
 NODE = ["nice", "-n", "15", "node"]
 
 
