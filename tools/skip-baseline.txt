@@ -49,7 +49,6 @@ github.com/pinksaucepasta/paperboat/server/internal/controlplane TestSelfhostTun
 github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads TestS3ObjectStoreLifecycle
 github.com/pinksaucepasta/paperboat/server/internal/httpapi TestBrowserDevelopmentFixture
 github.com/pinksaucepasta/paperboat/server/internal/httpapi TestInspectorBrowserLiveFixture
-github.com/pinksaucepasta/paperboat/server/internal/httpapi TestLiveSentryOperationalReadback
 github.com/pinksaucepasta/paperboat/server/internal/httpapi TestTask368ServeMachineServices
 github.com/pinksaucepasta/paperboat/server/internal/httpapi TestTask39ServeAuthenticatedEnrollment
 github.com/pinksaucepasta/paperboat/server/internal/httpapi TestTask40ServeTerminalSharing
