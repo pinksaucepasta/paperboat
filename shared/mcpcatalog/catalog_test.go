@@ -33,3 +33,24 @@ func TestParseRefusesBrokenCatalogs(t *testing.T) {
 		}
 	}
 }
+
+func TestArgumentsFollowTheInputSchema(t *testing.T) {
+	tool := Tool{Name: "machine_list", Command: []string{"machine", "list"}, TimeoutSeconds: 1, Destructive: true,
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"},"limit":{"type":"integer"}},"additionalProperties":false}`)}
+	args, err := tool.Arguments(json.RawMessage(`{"q":"studio","limit":5}`))
+	if err != nil || args["q"] != "studio" || args["limit"] != float64(5) {
+		t.Fatalf("Arguments = %v, %v", args, err)
+	}
+	if args, err := tool.Arguments(nil); err != nil || len(args) != 0 {
+		t.Fatalf("absent arguments = %v, %v", args, err)
+	}
+	for _, bad := range []string{`{"nope":1}`, `{"limit":"5"}`, `{"limit":1.5}`, `[1]`, `"x"`} {
+		if _, err := tool.Arguments(json.RawMessage(bad)); err == nil {
+			t.Errorf("Arguments accepted %s", bad)
+		}
+	}
+	listed := tool.MCP()
+	if listed.Name != "machine_list" || listed.Annotations.ReadOnlyHint || !*listed.Annotations.DestructiveHint || *listed.Annotations.OpenWorldHint {
+		t.Fatalf("MCP() annotations = %+v", listed.Annotations)
+	}
+}
