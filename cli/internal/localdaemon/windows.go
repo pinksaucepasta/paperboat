@@ -7,7 +7,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"net"
-	"net/netip"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -28,10 +27,9 @@ type ManagedSSHConfig struct {
 	Executable           string
 	OwnerUID             uint32
 	InheritedAgentSocket string
-	// LANPrefixes returns the published subnets the account may reach (the machine-services snapshot); OpenSSH sends
-	// raw addresses inside them to pb's proxy. Nil: none. Whoever holds the snapshot asks for an inventory refresh
-	// when the list changes.
-	LANPrefixes func() []netip.Prefix
+	// LANSubnets returns the published subnets this computer may route (the LAN route table); OpenSSH sends raw
+	// addresses inside them to pb's proxy. Nil: none. The fragment is rewritten at each inventory refresh.
+	LANSubnets func() []string
 }
 
 type DaemonConfig struct {

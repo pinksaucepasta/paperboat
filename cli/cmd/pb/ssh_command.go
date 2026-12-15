@@ -45,15 +45,18 @@ func actionSSH(command *cobra.Command, args []string) error {
 		return invocationError(errors.New("SSH requires [user@]<machine> [-- <OpenSSH arguments...>]"))
 	}
 	ctx := actionContext(command, args)
-	if isLANSSHOperand(args[0]) {
-		return actionLANSSH(command, ctx, args[0], args[1:], dash == 1)
-	}
 	// Every stage up to the opened stream shares one deadline, the proxy OpenSSH starts included (sshConnectBudget).
 	deadline := sshConnectDeadline(time.Now())
 	connectCtx, cancelConnect := context.WithDeadline(command.Context(), deadline)
 	defer cancelConnect()
 	connect := *ctx
 	connect.Context = connectCtx
+	if host, user, ok := lanSSHOperand(args[0], func() string {
+		domain, _ := configuredManagedSSHDomain(&connect)
+		return domain
+	}); ok {
+		return actionLANSSH(command, ctx, host, user, args[1:], dash == 1)
+	}
 	targetName, targetUser, err := parseSSHMachineOperand(args[0], func() string {
 		domain, _ := configuredManagedSSHDomain(&connect)
 		return domain

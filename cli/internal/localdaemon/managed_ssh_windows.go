@@ -217,7 +217,7 @@ func installWindowsOpenSSHConfig(cfg ManagedSSHConfig, agentSocket, publicKey, d
 		IdentityFile:       identityFile,
 		CertificateCommand: strings.ReplaceAll(short, `\`, "/"),
 		Targets:            targets,
-		LANPrefixes:        managedSSHLANPrefixes(cfg.LANPrefixes),
+		LANPrefixes:        managedSSHLANPrefixes(cfg.LANSubnets),
 	})
 	return err
 }

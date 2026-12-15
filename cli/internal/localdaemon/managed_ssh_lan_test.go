@@ -11,19 +11,16 @@ func TestManagedSSHLANPrefixesKeepsValidSortedUniqueBoundedSubnets(t *testing.T)
 	if got := managedSSHLANPrefixes(nil); got != nil {
 		t.Fatalf("no source: %v", got)
 	}
-	got := managedSSHLANPrefixes(func() []netip.Prefix {
-		return []netip.Prefix{
-			netip.MustParsePrefix("192.168.1.0/24"), netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("10.1.2.3/16"),
-			netip.MustParsePrefix("fd00:1:2::/48"), netip.MustParsePrefix("fd00::/32"), {}, netip.MustParsePrefix("10.1.0.0/16"), netip.MustParsePrefix("192.168.1.0/24"),
-		}
+	got := managedSSHLANPrefixes(func() []string {
+		return []string{"192.168.1.0/24", "10.0.0.0/8", "10.1.2.3/16", "fd00:1:2::/48", "fd00::/32", "", "x", "10.1.0.0/16,10.2.0.0/16", "10.1.0.0/16", "192.168.1.0/24"}
 	})
 	if fmt.Sprint(got) != "[10.1.0.0/16 192.168.1.0/24 fd00:1:2::/48]" {
 		t.Fatalf("got %v", got)
 	}
-	got = managedSSHLANPrefixes(func() []netip.Prefix {
-		var many []netip.Prefix
+	got = managedSSHLANPrefixes(func() []string {
+		var many []string
 		for third := range managedSSHMaxLANPrefixes + 10 {
-			many = append(many, netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 1, byte(third), 0}), 24))
+			many = append(many, netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 1, byte(third), 0}), 24).String())
 		}
 		return many
 	})

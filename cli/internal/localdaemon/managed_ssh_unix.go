@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -30,10 +29,9 @@ type ManagedSSHConfig struct {
 	Executable           string
 	OwnerUID             uint32
 	InheritedAgentSocket string
-	// LANPrefixes returns the published subnets the account may reach (the machine-services snapshot); OpenSSH sends
-	// raw addresses inside them to pb's proxy. Nil: none. Whoever holds the snapshot asks for an inventory refresh
-	// when the list changes.
-	LANPrefixes func() []netip.Prefix
+	// LANSubnets returns the published subnets this computer may route (the LAN route table); OpenSSH sends raw
+	// addresses inside them to pb's proxy. Nil: none. The fragment is rewritten at each inventory refresh.
+	LANSubnets func() []string
 }
 
 type ManagedSSHRuntime struct {
@@ -95,7 +93,7 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 			// Match exec runs through the user's shell: single quotes keep the path one word.
 			CertificateCommand: "'" + cfg.Executable + "'",
 			Targets:            managedSSHAliasTargets(machines),
-			LANPrefixes:        managedSSHLANPrefixes(cfg.LANPrefixes),
+			LANPrefixes:        managedSSHLANPrefixes(cfg.LANSubnets),
 		})
 		if err == nil {
 			*domain = configuration.LocalAccessBaseDomain

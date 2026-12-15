@@ -359,6 +359,16 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	// The one LAN route table (published LAN services, subnets, exit node) behind the PAC + proxy and ssh. The
 	// viewer snapshot fills its services, the exit selection its exit rule; streams open through its dialer.
 	lan := lanroute.NewRouter(nil)
+	if managedConfig != nil {
+		// Managed OpenSSH sends raw addresses inside these subnets to pb's proxy (its Match exec re-checks this
+		// computer's networks per connection). shortcut: LANRoutes already leaves out ranges overlapping this
+		// computer's networks at fragment-write time, so after a network change such a range waits for the next
+		// inventory refresh; use the unfiltered list once the route table offers one.
+		managedConfig.LANSubnets = func() []string {
+			routes, _ := lan.LANRoutes(ctx)
+			return routes.Subnets
+		}
+	}
 	coordinatorConfig.ReportReconcileError = func(err error) {
 		if _, writeErr := fmt.Fprintf(command.ErrOrStderr(), "Paperboat could not reconcile local machine access: %s. Run `pb doctor`, then retry.\n", localdaemon.LocalAccessCause(err)); writeErr != nil {
 			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "connect", "lifecycle", "local_access_failed", writeErr)
