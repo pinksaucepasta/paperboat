@@ -312,7 +312,11 @@ function useAddressMoveDone(tunnel: Tunnel) {
   }, [moving, host])
 }
 
-const audiences = { public: "Anyone with the address", private: "You and allowed viewers" } as const
+const audiences = {
+  public: "Anyone with the address",
+  private: "You and allowed viewers",
+  team: "You and the team members given access",
+} as const
 
 /** Who can open the tunnel, changed from a caret menu like the machine's Keep awake. */
 function AccessValue({ tunnel }: { tunnel: Tunnel }) {

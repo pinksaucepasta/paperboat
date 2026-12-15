@@ -4553,7 +4553,8 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ]
           },
           "generation": {
@@ -4785,9 +4786,11 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ],
-            "default": "public"
+            "default": "public",
+            "description": "A body with mcp must use private or team: the default public is refused."
           },
           "origin": {
             "$ref": "#/components/schemas/TunnelOriginRequest"
@@ -4828,7 +4831,8 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ]
           },
           "expires_at": {
@@ -4860,16 +4864,15 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "path",
-          "allowed_tools"
+          "path"
         ],
-        "description": "Present when the tunnel publishes an MCP server (pb mcp publish).",
+        "description": "Present when the tunnel publishes an MCP server (pb mcp publish). On create, allowed_tools may be omitted: every tool is allowed, the same as null.",
         "properties": {
           "path": {
             "type": "string",
             "minLength": 1,
             "maxLength": 256,
-            "pattern": "^/",
+            "pattern": "^/[A-Za-z0-9._~/-]{0,255}$",
             "description": "The server's Streamable HTTP path on the origin."
           },
           "allowed_tools": {
@@ -4879,15 +4882,17 @@
                 "items": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 128
+                  "maxLength": 128,
+                  "pattern": "^[!-~]+$"
                 },
-                "maxItems": 256
+                "maxItems": 256,
+                "uniqueItems": true
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Tool names an agent may call (tools/call). null lets every tool through; a list lets only those through."
+            "description": "Tool names an agent may call (tools/call): at most 256 distinct names of 1-128 printable ASCII characters without spaces. null lets every tool through; a list lets only those through; an empty list lets none through."
           }
         }
       },
@@ -4969,7 +4974,8 @@
           "path": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 256
+            "maxLength": 256,
+            "pattern": "^/[A-Za-z0-9._~/-]{0,255}$"
           },
           "origin_port": {
             "type": "integer",
@@ -4983,15 +4989,17 @@
                 "items": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 128
+                  "maxLength": 128,
+                  "pattern": "^[!-~]+$"
                 },
-                "maxItems": 256
+                "maxItems": 256,
+                "uniqueItems": true
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Tool names an agent may call (tools/call). null lets every tool through; a list lets only those through."
+            "description": "Tool names an agent may call (tools/call): at most 256 distinct names of 1-128 printable ASCII characters without spaces. null lets every tool through; a list lets only those through; an empty list lets none through."
           },
           "can_manage": {
             "type": "boolean",
@@ -5004,8 +5012,8 @@
           },
           "etag": {
             "type": "string",
-            "pattern": "^\\\"[^\\\"]+\\\"$",
-            "description": "Strong validator: the If-Match of the next change, here and on /v1/tunnels/{tunnel_id}."
+            "pattern": "^\\\"ptv1:[a-z_]+:[A-Za-z0-9_-]+:[1-9][0-9]*\\\"$",
+            "description": "The tunnel's strong validator (the same ptv1 ETag /v1/tunnels/{tunnel_id} returns): the If-Match of the next change, here and on /v1/tunnels/{tunnel_id}."
           },
           "created_at": {
             "type": "string",
@@ -5080,15 +5088,17 @@
                 "items": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 128
+                  "maxLength": 128,
+                  "pattern": "^[!-~]+$"
                 },
-                "maxItems": 256
+                "maxItems": 256,
+                "uniqueItems": true
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Tool names an agent may call (tools/call). null lets every tool through; a list lets only those through."
+            "description": "Tool names an agent may call (tools/call): at most 256 distinct names of 1-128 printable ASCII characters without spaces. null lets every tool through; a list lets only those through; an empty list lets none through."
           }
         }
       },
@@ -67445,9 +67455,6 @@
           "tunnels:write"
         ],
         "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          },
           {
             "$ref": "#/components/parameters/IfMatch"
           },

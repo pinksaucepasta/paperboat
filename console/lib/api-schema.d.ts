@@ -11098,7 +11098,7 @@ export interface components {
             /** @enum {string} */
             desired_state: "active" | "paused" | "deleted";
             /** @enum {string} */
-            access_mode: "public" | "private";
+            access_mode: "public" | "private" | "team";
             /** Format: int64 */
             generation: number;
             etag: string;
@@ -11150,10 +11150,11 @@ export interface components {
         TunnelCreateRequest: {
             name: string;
             /**
+             * @description A body with mcp must use private or team: the default public is refused.
              * @default public
              * @enum {string}
              */
-            access_mode: "public" | "private";
+            access_mode: "public" | "private" | "team";
             origin: components["schemas"]["TunnelOriginRequest"];
             expires_at?: string | null;
             /** @description personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection. */
@@ -11163,18 +11164,18 @@ export interface components {
         TunnelPatchRequest: {
             name?: string;
             /** @enum {string} */
-            access_mode?: "public" | "private";
+            access_mode?: "public" | "private" | "team";
             expires_at?: string | null;
             /** @description Moves the tunnel's public address to <subdomain> under its current base domain. 3-63 lowercase letters, digits or hyphens, not only digits, not a reserved name, unique across all accounts. Make before break: the new address is published next to the old one and the old one stops once every live edge serves the new one (the operation stays running until then; if the edges do not confirm within the move timeout the change is undone and the operation fails with tunnel_address_not_ready). The old address then stays reserved to the tunnel for a cooldown. Applies to managed HTTP addresses; a tunnel nothing serves moves at once. Rate limited per account. Errors: address_not_available (a self-hosted workspace's tunnel has no Paperboat address; attach a custom domain), invalid_subdomain, subdomain_reserved (400), subdomain_taken, address_change_pending (409), address_blocked (403), rate_limited (429). */
             subdomain?: string;
         };
         TunnelStateMutationRequest: Record<string, never>;
-        /** @description Present when the tunnel publishes an MCP server (pb mcp publish). */
+        /** @description Present when the tunnel publishes an MCP server (pb mcp publish). On create, allowed_tools may be omitted: every tool is allowed, the same as null. */
         TunnelMCP: {
             /** @description The server's Streamable HTTP path on the origin. */
             path: string;
-            /** @description Tool names an agent may call (tools/call). null lets every tool through; a list lets only those through. */
-            allowed_tools: string[] | null;
+            /** @description Tool names an agent may call (tools/call): at most 256 distinct names of 1-128 printable ASCII characters without spaces. null lets every tool through; a list lets only those through; an empty list lets none through. */
+            allowed_tools?: string[] | null;
         };
         /** @description One MCP server the caller may use: the tunnel underneath plus what an agent needs. Counts toward the plan's tunnel limit. */
         MCPServer: {
@@ -11198,13 +11199,13 @@ export interface components {
             url: string;
             path: string;
             origin_port: number;
-            /** @description Tool names an agent may call (tools/call). null lets every tool through; a list lets only those through. */
+            /** @description Tool names an agent may call (tools/call): at most 256 distinct names of 1-128 printable ASCII characters without spaces. null lets every tool through; a list lets only those through; an empty list lets none through. */
             allowed_tools: string[] | null;
             /** @description Whether the caller may change the allowed tools, rename or delete the server. */
             can_manage: boolean;
             /** Format: int64 */
             generation: number;
-            /** @description Strong validator: the If-Match of the next change, here and on /v1/tunnels/{tunnel_id}. */
+            /** @description The tunnel's strong validator (the same ptv1 ETag /v1/tunnels/{tunnel_id} returns): the If-Match of the next change, here and on /v1/tunnels/{tunnel_id}. */
             etag: string;
             /** Format: date-time */
             created_at: string;
@@ -11224,7 +11225,7 @@ export interface components {
             data: components["schemas"]["MCPServerPage"];
         };
         MCPServerPatchRequest: {
-            /** @description Tool names an agent may call (tools/call). null lets every tool through; a list lets only those through. */
+            /** @description Tool names an agent may call (tools/call): at most 256 distinct names of 1-128 printable ASCII characters without spaces. null lets every tool through; a list lets only those through; an empty list lets none through. */
             allowed_tools: string[] | null;
         };
         PreviewTunnelEventActor: {
@@ -38957,7 +38958,6 @@ export interface operations {
                 workspace?: string;
             };
             header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
