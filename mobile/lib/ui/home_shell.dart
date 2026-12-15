@@ -139,6 +139,18 @@ class _HomeShellState extends State<HomeShell> {
         appBar: AppBar(
           title: _title(),
           actions: [
+            // The console's Send files, top right of its Files page.
+            if (_page == Destination.files)
+              ListenableBuilder(
+                listenable: models.machines,
+                builder: (context, _) => IconButton(
+                  tooltip: 'Send files',
+                  onPressed: noMachineTakesFiles(models.machines)
+                      ? null
+                      : () => pickAndSend(context),
+                  icon: const Icon(Icons.send),
+                ),
+              ),
             ListenableBuilder(
               listenable: models.session,
               builder: (context, _) {

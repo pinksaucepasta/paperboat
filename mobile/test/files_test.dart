@@ -39,7 +39,7 @@ void main() {
     await pumpApp(tester, FakeCore());
     await openFiles(tester);
     expect(find.text('This device’s Inbox is empty'), findsOneWidget);
-    expect(find.text('Send files'), findsOneWidget);
+    expect(find.byTooltip('Send files'), findsOneWidget);
   });
 
   testWidgets('the Inbox lists received files', (tester) async {
@@ -71,7 +71,7 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
 
-    await tester.tap(find.text('Send files'));
+    await tester.tap(find.byTooltip('Send files'));
     await settle(tester);
     expect(find.text('Send photo.jpg to'), findsOneWidget);
     expect(find.text('nas'), findsOneWidget);
@@ -248,10 +248,10 @@ void main() {
         ),
         findsOneWidget,
       );
-      final send = tester.widget<FilledButton>(
+      final send = tester.widget<IconButton>(
         find.ancestor(
-          of: find.text('Send files'),
-          matching: find.bySubtype<FilledButton>(),
+          of: find.byTooltip('Send files'),
+          matching: find.byType(IconButton),
         ),
       );
       expect(send.onPressed, isNull);

@@ -1,6 +1,7 @@
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/files_models.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
@@ -46,6 +47,14 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _setMode(BuildContext context, TransferMode mode) async {
+    try {
+      await AppScope.of(context).files.setTransferMode(mode);
+    } catch (e) {
+      if (context.mounted) showMessage(context, errorText(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
@@ -57,6 +66,7 @@ class SettingsScreen extends StatelessWidget {
         models.session,
         models.cert,
         models.vpn,
+        models.files,
       ]),
       builder: (context, _) {
         final settings = models.settings;
@@ -85,6 +95,22 @@ class SettingsScreen extends StatelessWidget {
               ),
               const SectionHeader('Appearance'),
               _ThemePicker(settings: settings, models: models),
+              if (models.files.transferMode != null) ...[
+                const SectionHeader('File transfers'),
+                for (final mode in TransferMode.values)
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: Space.x4,
+                    ),
+                    title: Text(mode.label),
+                    subtitle: Text(mode.detail),
+                    trailing: models.files.transferMode == mode
+                        ? const Icon(Icons.check)
+                        : null,
+                    selected: models.files.transferMode == mode,
+                    onTap: () => _setMode(context, mode),
+                  ),
+              ],
               const SectionHeader('Browser'),
               _CertRow(installed: models.cert.installed),
               const SectionHeader('Terminal'),

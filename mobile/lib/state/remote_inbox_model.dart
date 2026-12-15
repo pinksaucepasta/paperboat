@@ -1,0 +1,55 @@
+import 'package:flutter/foundation.dart';
+
+import '../core/core.dart';
+import '../core/files_models.dart';
+import 'errors.dart' as errors;
+import 'machines_model.dart';
+
+/// One machine's Inbox as the console lists it: the newest files, narrowed by a search.
+class RemoteInboxModel extends ChangeNotifier {
+  RemoteInboxModel(this._core, this.machineId);
+
+  final Core _core;
+  final String machineId;
+
+  LoadState state = LoadState.loading;
+  RemoteInbox inbox = RemoteInbox.empty;
+  String? error;
+  String errorCode = '';
+  String query = '';
+  int _load = 0;
+
+  Future<void> load({String? query}) async {
+    if (query != null) this.query = query;
+    final mine = ++_load;
+    try {
+      final list = await _core.machineInbox(machineId, q: this.query);
+      if (mine != _load) return;
+      inbox = list;
+      state = LoadState.ready;
+      error = null;
+      errorCode = '';
+    } catch (e) {
+      if (mine != _load) return;
+      if (state != LoadState.ready) state = LoadState.failed;
+      error = errors.errorText(e);
+      errorCode = errors.errorCode(e);
+    }
+    notifyListeners();
+  }
+
+  Future<DeleteResult> delete(List<String> ids) async {
+    final result = await _core.machineInboxDelete(machineId, ids);
+    final gone = result.deleted.toSet();
+    inbox = RemoteInbox(
+      [
+        for (final f in inbox.items)
+          if (!gone.contains(f.id)) f,
+      ],
+      total: inbox.total - gone.length,
+      truncated: inbox.truncated,
+    );
+    notifyListeners();
+    return result;
+  }
+}

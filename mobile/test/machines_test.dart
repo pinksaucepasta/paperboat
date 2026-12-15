@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/widgets/skeleton.dart';
 
@@ -232,36 +233,21 @@ void main() {
     expect(find.text('nas'), findsOneWidget);
   });
 
-  testWidgets('tapping a machine opens its terminal at once', (tester) async {
+  testWidgets('tapping a machine opens its page, not a terminal', (
+    tester,
+  ) async {
     final core = FakeCore();
     await pumpApp(tester, core);
     await tester.tap(find.text('nas'));
     await settle(tester);
-    expect(core.calls, contains('terminal.open new'));
-    expect(find.text('terminal h1'), findsOneWidget);
-  });
+    expect(core.calls, isNot(contains('terminal.open new')));
+    expect(find.textContaining('Terminals'), findsOneWidget);
+    expect(find.text('New terminal'), findsOneWidget);
 
-  testWidgets('a machine already running a session resumes its newest', (
-    tester,
-  ) async {
-    final core = FakeCore()
-      ..onSessions = (_) async => [
-        TerminalSession(
-          id: 'old',
-          name: 'old',
-          createdAt: DateTime(2026, 12, 1),
-        ),
-        TerminalSession(
-          id: 'new',
-          name: 'new',
-          createdAt: DateTime(2026, 12, 14),
-        ),
-      ];
-    await pumpApp(tester, core);
-    await tester.tap(find.text('nas'));
+    await tester.tap(find.text('New terminal'));
     await settle(tester);
     expect(core.calls, contains('terminal.open new'));
-    expect(core.calls, isNot(contains('terminal.open old')));
+    expect(find.text('terminal h1'), findsOneWidget);
   });
 
   testWidgets('a machine with terminals open on this device says so', (
@@ -270,6 +256,10 @@ void main() {
     await pumpApp(tester, FakeCore());
     expect(find.text('1 terminal open'), findsNothing);
     await tester.tap(find.text('nas'));
+    await settle(tester);
+    await tester.tap(find.text('New terminal'));
+    await settle(tester);
+    await tester.pageBack();
     await settle(tester);
     await tester.pageBack();
     await settle(tester);
@@ -460,15 +450,56 @@ void main() {
       expect(core.calls, contains('terminal.open new'));
     });
 
-    testWidgets('Machine info holds the names and addresses', (tester) async {
-      await openDetails(tester, FakeCore());
-      await tester.tap(find.byTooltip('More'));
-      await settle(tester);
-      await tester.tap(find.text('Machine info'));
+    testWidgets('the top of the page opens to the machine’s details', (
+      tester,
+    ) async {
+      final core = FakeCore()
+        ..onMachines = () async => MachineList([
+          Machine(
+            id: 'm1',
+            alias: 'nas',
+            online: true,
+            platform: 'linux',
+            architecture: 'amd64',
+            version: '1.4.2',
+            address: '100.127.0.5',
+            localAddress: '127.100.0.5',
+            dnsName: 'nas.example.test',
+            canTerminal: true,
+            canReceiveFiles: true,
+          ),
+        ]);
+      await openDetails(tester, core);
+      expect(find.text('Linux amd64'), findsOneWidget);
+      expect(find.text('Version'), findsNothing);
+      await tester.tap(find.text('Connected'));
       await settle(tester);
       expect(find.text('nas.example.test'), findsOneWidget);
       expect(find.text('100.127.0.5'), findsOneWidget);
       expect(find.text('127.100.0.5'), findsOneWidget);
+      expect(find.text('1.4.2'), findsOneWidget);
+      expect(find.text('You'), findsOneWidget);
+      expect(find.text('m1'), findsOneWidget);
+    });
+
+    testWidgets('the Files tab is the machine’s Inbox', (tester) async {
+      final core = FakeCore()
+        ..remoteFiles = [const RemoteFile(id: 'f1', name: 'backup.tar')]
+        ..requests = [
+          const FileRequest(
+            id: 'r1',
+            sourceName: 'laptop',
+            destinationId: 'm1',
+            destinationName: 'nas',
+            files: [(name: 'invoice.pdf', size: 10)],
+          ),
+        ];
+      await openDetails(tester, core);
+      await tab(tester, 'Files');
+      expect(core.calls, contains('machines.inbox m1 '));
+      expect(find.text('backup.tar'), findsOneWidget);
+      expect(find.text('Waiting for you'), findsOneWidget);
+      expect(find.text('invoice.pdf'), findsOneWidget);
     });
 
     testWidgets('previews and tunnels open at their https address', (

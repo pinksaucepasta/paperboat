@@ -11,10 +11,12 @@ import 'harness.dart';
 
 const wide = Size(1400, 800);
 
-/// Taps the `nas` machine, which opens its terminal at once, and returns the app's models.
+/// Opens `nas`'s page, then New terminal, and returns the app's models.
 Future<AppModels> openTerminal(WidgetTester tester, {Size size = phone}) async {
   final models = await pumpApp(tester, FakeCore(), size: size);
   await tester.tap(find.text('nas'));
+  await settle(tester);
+  await tester.tap(find.text('New terminal'));
   await settle(tester);
   return models;
 }
@@ -234,32 +236,14 @@ void main() {
     expect(find.text('terminal h1'), findsOneWidget);
   });
 
-  testWidgets('sessions stay open when leaving and coming back', (
+  testWidgets('a terminal stays open when leaving it for the machine page', (
     tester,
   ) async {
-    final core = coreOf(await openTerminal(tester));
+    final models = await openTerminal(tester);
     await tester.pageBack();
     await settle(tester);
-    await tester.tap(find.text('nas'));
-    await settle(tester);
-    expect(core.calls.where((c) => c == 'terminal.open new').length, 1);
-    expect(find.text('shell 1'), findsOneWidget);
-    expect(find.text('terminal h1'), findsOneWidget);
-  });
-
-  testWidgets('a running session is resumed by id when a machine is tapped', (
-    tester,
-  ) async {
-    final core = FakeCore()
-      ..onSessions = (_) async => const [
-        TerminalSession(id: 'work', name: 'work', attached: 1),
-      ];
-    await pumpApp(tester, core);
-    await tester.tap(find.text('nas'));
-    await settle(tester);
-    expect(core.calls, contains('terminal.open work'));
-    expect(core.calls, isNot(contains('terminal.open new')));
-    expect(find.text('terminal h1'), findsOneWidget);
+    expect(find.text('New terminal'), findsOneWidget);
+    expect(models.terminals.tabsFor('m1').length, 1);
   });
 
   testWidgets('New terminal on the details starts another session', (

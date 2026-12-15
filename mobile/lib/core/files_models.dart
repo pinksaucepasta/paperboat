@@ -1,0 +1,210 @@
+import 'package:flutter/foundation.dart';
+
+import 'models.dart';
+
+/// One file in a machine's Inbox, as `machines.inbox` lists it.
+@immutable
+class RemoteFile {
+  const RemoteFile({
+    required this.id,
+    required this.name,
+    this.size = -1,
+    this.receivedAt,
+  });
+
+  factory RemoteFile.fromJson(Json j) => RemoteFile(
+    id: asText(j['id']) ?? '',
+    name: asText(j['name']) ?? '',
+    size: asInt(j['size'], -1),
+    receivedAt: DateTime.tryParse(asText(j['receivedAt']) ?? ''),
+  );
+
+  final String id;
+  final String name;
+  final int size;
+  final DateTime? receivedAt;
+}
+
+/// The newest files of a machine's Inbox; [truncated] when it holds more than [items] shows.
+@immutable
+class RemoteInbox {
+  const RemoteInbox(this.items, {this.total = 0, this.truncated = false});
+
+  factory RemoteInbox.fromJson(Json j) => RemoteInbox(
+    [for (final f in asJsonList(j['items'])) RemoteFile.fromJson(f)],
+    total: asInt(j['total']),
+    truncated: j['truncated'] == true,
+  );
+
+  static const empty = RemoteInbox([]);
+
+  final List<RemoteFile> items;
+  final int total;
+  final bool truncated;
+}
+
+/// What `machines.inboxDelete` did: the ids it removed and, per file, why it could not.
+@immutable
+class DeleteResult {
+  const DeleteResult(this.deleted, this.failed);
+
+  factory DeleteResult.fromJson(Json j) => DeleteResult(
+    [for (final id in (j['deleted'] as List? ?? const [])) '$id'],
+    [
+      for (final f in asJsonList(j['failed']))
+        (
+          id: asText(f['id']) ?? '',
+          code: asText(f['code']) ?? '',
+          message: asText(f['message']) ?? '',
+        ),
+    ],
+  );
+
+  final List<String> deleted;
+  final List<({String id, String code, String message})> failed;
+}
+
+/// A link to one Inbox file, from `machines.inboxShare`.
+@immutable
+class ShareLink {
+  const ShareLink({required this.url, this.expiresAt, this.accessMode = ''});
+
+  factory ShareLink.fromJson(Json j) => ShareLink(
+    url: asText(j['url']) ?? '',
+    expiresAt: DateTime.tryParse(asText(j['expiresAt']) ?? ''),
+    accessMode: asText(j['accessMode']) ?? '',
+  );
+
+  final String url;
+  final DateTime? expiresAt;
+  final String accessMode;
+}
+
+/// A file another machine wants to send to one of yours, waiting for approval ("Waiting for you").
+@immutable
+class FileRequest {
+  const FileRequest({
+    required this.id,
+    this.sourceName = '',
+    this.destinationId = '',
+    this.destinationName = '',
+    this.files = const [],
+    this.fileCount = 0,
+    this.totalBytes = -1,
+    this.stored = false,
+    this.expiresAt,
+    this.generation = 0,
+  });
+
+  factory FileRequest.fromJson(Json j) => FileRequest(
+    id: asText(j['requestId']) ?? '',
+    sourceName: asText(j['sourceMachineName']) ?? '',
+    destinationId: asText(j['destinationMachineId']) ?? '',
+    destinationName: asText(j['destinationMachineName']) ?? '',
+    files: [
+      for (final f in asJsonList(j['files']))
+        (name: asText(f['name']) ?? '', size: asInt(f['size'], -1)),
+    ],
+    fileCount: asInt(j['fileCount']),
+    totalBytes: asInt(j['totalBytes'], -1),
+    stored: j['stored'] == true,
+    expiresAt: DateTime.tryParse(asText(j['expiresAt']) ?? ''),
+    generation: asInt(j['decisionGeneration']),
+  );
+
+  final String id;
+  final String sourceName;
+  final String destinationId;
+  final String destinationName;
+  final List<({String name, int size})> files;
+  final int fileCount;
+  final int totalBytes;
+
+  /// Sealed on the server: its file names are not readable here, and only the console can approve it.
+  final bool stored;
+  final DateTime? expiresAt;
+
+  /// Sent back with the decision so a request that changed meanwhile is refused (`conflict`).
+  final int generation;
+
+  int get count => files.isNotEmpty ? files.length : fileCount;
+
+  /// "photo.jpg", "photo.jpg and 2 more", or "3 files" when the names are sealed.
+  String get title {
+    if (files.isEmpty) return count == 1 ? '1 file' : '$count files';
+    final more = count - 1;
+    return more > 0 ? '${files.first.name} and $more more' : files.first.name;
+  }
+}
+
+enum ServerTransferState { sending, paused, failed }
+
+/// A transfer between machines that the server tracks ("Transfers" on the console's Files page).
+@immutable
+class ServerTransfer {
+  const ServerTransfer({
+    required this.id,
+    required this.name,
+    this.fileCount = 1,
+    this.sourceName = '',
+    this.destinationName = '',
+    this.committedBytes = 0,
+    this.totalBytes = -1,
+    this.state = ServerTransferState.sending,
+    this.pauseReason,
+    this.outgoing = false,
+  });
+
+  factory ServerTransfer.fromJson(Json j) => ServerTransfer(
+    id: asText(j['requestId']) ?? '',
+    name: asText(j['name']) ?? '',
+    fileCount: asInt(j['fileCount'], 1),
+    sourceName: asText(j['sourceMachineName']) ?? '',
+    destinationName: asText(j['destinationMachineName']) ?? '',
+    committedBytes: asInt(j['committedBytes']),
+    totalBytes: asInt(j['totalBytes'], -1),
+    state: ServerTransferState.values.firstWhere(
+      (s) => s.name == j['state'],
+      orElse: () => ServerTransferState.sending,
+    ),
+    pauseReason: asText(j['pauseReason']),
+    outgoing: j['outgoing'] == true,
+  );
+
+  final String id;
+  final String name;
+  final int fileCount;
+  final String sourceName;
+  final String destinationName;
+  final int committedBytes;
+  final int totalBytes;
+  final ServerTransferState state;
+  final String? pauseReason;
+  final bool outgoing;
+
+  double? get progress => totalBytes > 0
+      ? (committedBytes / totalBytes).clamp(0.0, 1.0).toDouble()
+      : null;
+
+  String get title => fileCount > 1 ? '$name and ${fileCount - 1} more' : name;
+}
+
+/// The account's file transfer mode (console: Settings, File transfers).
+enum TransferMode {
+  automatic(
+    'Automatic',
+    'Files up to 2 GB. Relays are used when machines can’t connect directly.',
+  ),
+  unlimited(
+    'Unlimited',
+    'Files of any size. Only over a direct connection or your own relays.',
+  );
+
+  const TransferMode(this.label, this.detail);
+
+  final String label;
+  final String detail;
+}
+
+/// The link lifetimes the console offers when sharing an Inbox file.
+const shareLifetimeHours = [1, 8, 24];
