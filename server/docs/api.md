@@ -129,9 +129,6 @@ machine; normal CLI authentication and exact resource authorization still apply.
 `GET /v1/machines/{machine_id}/connection-readiness` accepts the same optional
 `terminal_session_id` query parameter. CLI readiness polls and the final descriptor
 re-broker therefore retain the selected session rather than reverting to `default`.
-When any terminal close or closed-record deletion is awaiting Helper reconciliation, the endpoint
-returns the retryable `helper_starting` / `terminal_session_operation_pending` state until
-the cleanup is complete.
 
 - `GET /v1/machines/{machine_id}/terminal-sessions` requires `machines:read` and accepts
   `limit` (1-200) and `offset`.
@@ -282,7 +279,6 @@ Documented public codes currently emitted by the handlers include:
 - `terminal_session_name_conflict`
 - `terminal_session_reserved`
 - `terminal_session_not_closed`
-- `terminal_session_operation_pending`
 - `invalid_terminal_access_policy`
 - `interactive_confirmation_required`
 - `terminal_access_policy_changed`

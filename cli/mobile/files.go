@@ -392,7 +392,7 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 		info := resolver.ConnectInfo{TargetKind: "machine", MachineID: machine.ID, MachineGeneration: uint64(max(machine.InstallationGeneration, 0)), Terminal: &resolver.TerminalTarget{EnvironmentID: machine.EnvironmentID, Auth: resolver.AuthTarget{Method: "bearer", Token: d.Auth.Token, ExpiresAt: d.Auth.ExpiresAt.UTC().Format(time.RFC3339Nano), ResourceID: d.Auth.AccessSessionID}}}
 		opener, err := s.tunnel.PrepareNativeFileTransfer(ctx, info, t.batchID)
 		if err != nil {
-			return filetransfer.NativeGrant{}, failure("network", "Paperboat could not reach "+machine.Alias+". Tap Retry when the network is back.", err)
+			return filetransfer.NativeGrant{}, unreachable(s, machine.Alias, "Tap Retry when the network is back.", err)
 		}
 		lease, ok := opener.(interface {
 			OpenTransferStream(context.Context) (net.Conn, error)

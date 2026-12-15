@@ -405,12 +405,8 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 	}
 	// This descriptor is only for native clients (pb, the app): their streams run peer to peer or over a relay, so it
 	// needs no edge route (as tsnet dials a peer in process, ~/ref/tailscale/tsnet/tsnet.go Server.Dial). The attach
-	// starts the shell itself (create-or-get), so a pending create is the client's from here: the worker, which can
-	// reach the host only through the edge, must not retry or fail it.
-	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_session_operations SET state='applied',completed_at=now(),updated_at=now(),last_error=NULL
- WHERE terminal_session_id=$1 AND user_machine_id=$2 AND operation='create' AND state='pending'`, terminalSession.ID, row.ID); err != nil {
-		return ConnectionDescriptor{}, err
-	}
+	// starts the shell itself (create-or-get); a pending create is settled when the host reports the session
+	// (RecordTerminalStates), not here, so a client that never attaches leaves it for the worker.
 	input := access.CredentialInput{UserID: userID, MachineID: row.ID, EnvironmentID: row.EnvironmentID, SourceMachineID: sourceMachineID, CLIClientSessionID: cliClientSessionID, ExpiresAt: expires}
 	accessSessionID := newID("session")
 	input.AccessSessionID = accessSessionID

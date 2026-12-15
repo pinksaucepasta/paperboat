@@ -697,6 +697,14 @@ func (s *Service) processDueTerminalSessionOperations(ctx context.Context) error
 			return err
 		}
 	}
+	// A create waiting for an edge (awaitTerminalCreateRoute) ends with its session: nothing starts a closed session.
+	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_session_operations o
+ SET state='failed',completed_at=now(),updated_at=now(),last_error='session_closed'
+ FROM paperboat.user_machine_terminal_sessions s
+ WHERE s.id=o.terminal_session_id AND o.state='pending' AND o.operation='create'
+ AND (s.deleted_at IS NOT NULL OR s.desired_state<>'open' OR s.runtime_state IN ('closed','exited','deleted'))`); err != nil {
+		return err
+	}
 	items, err := s.db.Queries().ListDueUserMachineTerminalSessionOperations(ctx, 32)
 	if err != nil {
 		return err
@@ -741,6 +749,12 @@ func (s *Service) expireClosedTerminalSessions(ctx context.Context) error {
 }
 
 func (s *Service) applyTerminalSessionOperation(ctx context.Context, operationID, userMachineID, terminalSessionID, operation string, attempts int32, userID, environmentID, route string) error {
+	if operation == "create" && strings.TrimSpace(route) == "" && s.controlSigner != nil && s.controlRuntime != nil {
+		// No edge: only a native client's attach can start the shell now (create-or-get), and the host's report
+		// settles the create (RecordTerminalStates). Waiting for an edge spends no attempt, so the worker never fails a
+		// session that a native client created and uses. (Without terminal control at all, creations still end.)
+		return s.awaitTerminalCreateRoute(ctx, operationID)
+	}
 	if s.controlSigner == nil || s.controlRuntime == nil || strings.TrimSpace(route) == "" || strings.TrimSpace(s.issuer) == "" {
 		return s.terminalSessionOperationFailed(ctx, operationID, terminalSessionID, operation, attempts, errors.New("user-machine terminal control is unavailable"))
 	}
@@ -806,8 +820,9 @@ func (s *Service) terminalSessionOperationFailed(ctx context.Context, operationI
 // "failed" instead of waiting forever. Close and delete keep retrying, because they become true when the host returns.
 func (s *Service) failTerminalSessionCreation(ctx context.Context, operationID, terminalSessionID string, cause error) error {
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := tx.Queries().FailUserMachineTerminalSessionOperation(ctx, dbsqlc.FailUserMachineTerminalSessionOperationParams{ID: operationID, LastError: sql.NullString{String: terminalErrorSummary(ctx, cause), Valid: true}}); err != nil {
-			return err
+		failed, err := tx.Exec(ctx, `UPDATE user_machine_terminal_session_operations SET state='failed',attempts=attempts+1,completed_at=now(),updated_at=now(),last_error=$2 WHERE id=$1 AND state='pending'`, operationID, terminalErrorSummary(ctx, cause))
+		if err != nil || failed.RowsAffected() == 0 {
+			return err // the host reported the session meanwhile: it runs, and must not show failed
 		}
 		return tx.Queries().MarkUserMachineTerminalSessionRuntimeFailed(ctx, terminalSessionID)
 	})
@@ -816,6 +831,14 @@ func (s *Service) failTerminalSessionCreation(ctx context.Context, operationID, 
 	}
 	// The outcome is recorded (operation failed with its cause, session "failed"); a synchronous caller still gets it.
 	return terminalOperationEnded{cause: fmt.Errorf("terminal creation ended after %d attempts: %w", s.policy.TerminalCreateMaxAttempts, cause)}
+}
+
+// awaitTerminalCreateRoute looks again in a minute for an edge to start a pending create through.
+func (s *Service) awaitTerminalCreateRoute(ctx context.Context, operationID string) error {
+	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_session_operations SET next_attempt_at=now()+interval '1 minute',last_error='no_edge_route',updated_at=now() WHERE id=$1 AND state='pending'`, operationID); err != nil {
+		return err
+	}
+	return terminalOperationRescheduled{cause: errors.New("no edge route to start the terminal through")}
 }
 
 // terminalOperationEnded is the outcome of a creation the host never accepted: it is settled in the database, so it is

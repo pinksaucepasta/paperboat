@@ -3096,17 +3096,17 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	runtime := &terminalCompositionRuntime{signer: signer, machineID: userMachineID, environmentID: environmentID, userID: userID, sessionID: created.ID, name: "bench-run", cwd: "/tmp/local project"}
 	service.controlRuntime = runtime
 	// The descriptor does not start the shell: the CLI's attach does (create-or-get), so a host that is not ready
-	// does not hold or fail the descriptor, and the create is the client's from then on, not the worker's.
+	// does not hold or fail the descriptor, and the create stays pending for the worker.
 	descriptor, err := service.ConnectTerminalSession(ctx, userID, userMachineID, userMachineID, "cls_mc_1", created.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if runtime.operationID != "" {
+		t.Fatalf("descriptor called the host to create the shell (operation %s)", runtime.operationID)
+	}
 	runtime.ready = true
 	if err := service.applyTerminalSessionOperationsForSession(ctx, userMachineID, created.ID); err != nil { // the worker's apply
 		t.Fatal(err)
-	}
-	if runtime.operationID != "" {
-		t.Fatalf("the server created the shell the client's attach creates (operation %s)", runtime.operationID)
 	}
 	if _, err := service.ConnectTerminalSession(ctx, "unauthorized-user", userMachineID, userMachineID, "cls_mc_1", created.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unauthorized self connection = %v", err)
@@ -3115,8 +3115,8 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 		t.Fatalf("descriptor connectable=%v status=%s reason=%s session=%v cwd=%v", descriptor.Connectable, descriptor.Status, descriptor.Reason, descriptor.Terminal.SessionID, descriptor.Terminal.CWD)
 	}
 	var applied bool
-	if err := store.SQL().QueryRowContext(ctx, `SELECT bool_and(o.state='applied') FROM paperboat.user_machine_terminal_session_operations o WHERE o.terminal_session_id=$1 AND o.operation='create'`, created.ID).Scan(&applied); err != nil || !applied {
-		t.Fatalf("create handed to the native client = %v, %v", applied, err)
+	if err := store.SQL().QueryRowContext(ctx, `SELECT o.state='applied' AND o.operation='create' AND s.runtime_state='running' FROM paperboat.user_machine_terminal_session_operations o JOIN paperboat.user_machine_terminal_sessions s ON s.id=o.terminal_session_id WHERE o.id=$1 AND s.id=$2`, runtime.operationID, created.ID).Scan(&applied); err != nil || !applied {
+		t.Fatalf("durable terminal create acknowledgment = %v, %v", applied, err)
 	}
 	replay, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, "", userMachineID, "bench-run", "pb-mc-key", "/tmp/changed")
 	if err != nil || replay.ID != created.ID || replay.StartedIn != "/tmp/local project" {

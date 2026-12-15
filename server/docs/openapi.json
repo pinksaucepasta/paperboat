@@ -1395,6 +1395,7 @@
             "enum": [
               "attached",
               "detached",
+              "running",
               "closed",
               "unavailable",
               "closing",
@@ -6593,6 +6594,34 @@
           },
           "machine_services": {
             "$ref": "#/components/schemas/MachineServicesSnapshot"
+          },
+          "terminal_sessions": {
+            "type": "array",
+            "maxItems": 1024,
+            "description": "The host's own terminal sessions and their lifecycle states. Sessions lists show a host-confirmed running session as running without an edge probe.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "state"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "creating",
+                    "running",
+                    "exited",
+                    "restarting",
+                    "closing",
+                    "closed"
+                  ]
+                }
+              }
+            }
           }
         }
       },
