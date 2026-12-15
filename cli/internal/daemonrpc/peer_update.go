@@ -14,6 +14,21 @@ type PeerUpdate struct {
 	Online        bool
 	Approved      bool
 	ExportedPorts []int32
+	// Services are the machine's published LAN host services this computer serves locally.
+	Services []ServiceUpdate
+}
+
+// ServiceUpdate is one published LAN host service: its name label, the server's preferred local address and its
+// canonical known port set ("22,80,8000-8100"; empty: no ports yet).
+type ServiceUpdate struct {
+	ID, Name, Address, Ports string
+}
+
+func (p *PeerUpdate) GetServices() []ServiceUpdate {
+	if p == nil {
+		return nil
+	}
+	return p.Services
 }
 
 func (p *PeerUpdate) GetPeerId() string {
@@ -55,5 +70,6 @@ func (p *PeerUpdate) Clone() *PeerUpdate {
 	}
 	copied := *p
 	copied.ExportedPorts = slices.Clone(p.ExportedPorts)
+	copied.Services = slices.Clone(p.Services)
 	return &copied
 }

@@ -17,6 +17,10 @@ type NativePrivateGrantRequest struct {
 	ResourceID   string `json:"resource_id"`
 	RouteID      string `json:"route_id"`
 	Protocol     string `json:"protocol"`
+	// ServiceID names the published LAN service of a machine_lan_service grant; TargetAddress is the ip:port of a
+	// subnet service or host:port of an exit (CONTRACT §4).
+	ServiceID     string `json:"service_id,omitempty"`
+	TargetAddress string `json:"target_address,omitempty"`
 }
 type NativePrivateGrant struct {
 	Target struct {

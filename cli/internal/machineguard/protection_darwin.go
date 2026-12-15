@@ -281,7 +281,7 @@ func darwinEnsureSSHSourcesLocked(ctx context.Context, active map[string]bool) e
 		}
 	}
 	// The guard's split-DNS server address (localdns, CONTRACT §5) rides the same fixed-alias path.
-	for _, source := range append(wire.LoopbackSources(), netip.MustParseAddr("127.100.0.53")) {
+	for _, source := range append(wire.LoopbackSources(), machineloopback.LocalDNS.Addr()) {
 		address := source.String()
 		active[address] = true
 		if present[address] {

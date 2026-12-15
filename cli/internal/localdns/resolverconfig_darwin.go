@@ -42,6 +42,11 @@ type resolverJournal struct {
 	Previous *string `json:"previous,omitempty"`
 }
 
+// NewResolverConfig is macOS split DNS through /etc/resolver; its journal lives in stateDir.
+func NewResolverConfig(stateDir string) ResolverConfig {
+	return newResolverFile(stateDir, "/etc/resolver")
+}
+
 func newResolverFile(stateDir, dir string) *resolverFile {
 	return &resolverFile{dir: dir, journal: filepath.Join(stateDir, "resolver.json")}
 }

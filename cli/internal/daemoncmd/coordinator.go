@@ -57,6 +57,10 @@ type Coordinator struct {
 	// claimMachines is every machine of the last complete inventory read, online or not (guarded by mu);
 	// the guard releases claims only against it. Nil until the first complete read.
 	claimMachines []string
+	// claimServices is every published LAN host service of the last complete service list (nil: none read yet);
+	// guardServices is the guard's FeatureServices (both guarded by mu).
+	claimServices []string
+	guardServices bool
 	// portNames is each listed machine's server port names and front desk, and machineAliases the name of every
 	// inventory machine, from the last ApplyMachines (guarded by mu): browser routes read both.
 	portNames       map[string]api.MachineServicesMachine
@@ -271,12 +275,21 @@ func (c *Coordinator) ApplyMachines(ctx context.Context, machines []api.UserMach
 			byID[service.MachineID] = service
 		}
 	}
+	claimServices := []string{}
+	for _, service := range services {
+		for _, lan := range service.LANServices {
+			if lan.Kind == "host" && lan.ID != "" {
+				claimServices = append(claimServices, lan.ID)
+			}
+		}
+	}
 	machineAliases := make(map[string]bool, len(machines))
 	for _, m := range machines {
 		machineAliases[strings.ToLower(m.Alias)] = true
 	}
 	c.mu.Lock()
 	c.claimMachines = claimMachines
+	c.claimServices = claimServices
 	c.portNames, c.machineAliases = byID, machineAliases
 	c.mu.Unlock()
 	peers := make([]*daemonrpc.PeerUpdate, 0, len(machines))
@@ -293,8 +306,14 @@ func (c *Coordinator) ApplyMachines(ctx context.Context, machines []api.UserMach
 				}
 			}
 		}
+		var lan []daemonrpc.ServiceUpdate
+		for _, item := range service.LANServices { // subnets go through the proxy, not a local address
+			if item.Kind == "host" {
+				lan = append(lan, daemonrpc.ServiceUpdate{ID: item.ID, Name: item.Name, Address: item.Address, Ports: item.Ports})
+			}
+		}
 		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias,
-			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports})
+			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports, Services: lan})
 	}
 	c.inventoryRevision++
 	revision := c.inventoryRevision
