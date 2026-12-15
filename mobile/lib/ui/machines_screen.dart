@@ -2,33 +2,34 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/icons.dart';
-
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/machines_model.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/animated_keyed_list.dart';
 import '../widgets/states.dart';
-import 'machine_detail_screen.dart';
+import 'machine_actions.dart';
 import 'machine_row.dart';
+import 'vpn_card.dart';
 
-/// The Machines tab: search, pull to refresh, the list, and its empty, loading and error states.
+/// The machine list under the VPN switch: pull to refresh, and its empty, loading and error states. The search text
+/// lives in the app bar ([search]), which is the search field.
 class MachinesScreen extends StatefulWidget {
-  const MachinesScreen({super.key});
+  const MachinesScreen({super.key, required this.search});
+
+  final TextEditingController search;
 
   @override
   State<MachinesScreen> createState() => _MachinesScreenState();
 }
 
 class _MachinesScreenState extends State<MachinesScreen> {
-  final _search = TextEditingController();
   Timer? _refresh;
 
   @override
   void initState() {
     super.initState();
-    _search.addListener(() => setState(() {}));
+    widget.search.addListener(_changed);
     _refresh = Timer.periodic(
       const Duration(seconds: 30),
       (_) => AppScope.of(context).machines.load(silent: true),
@@ -38,12 +39,14 @@ class _MachinesScreenState extends State<MachinesScreen> {
   @override
   void dispose() {
     _refresh?.cancel();
-    _search.dispose();
+    widget.search.removeListener(_changed);
     super.dispose();
   }
 
+  void _changed() => setState(() {});
+
   List<Machine> _matches(List<Machine> all) {
-    final q = _search.text.trim().toLowerCase();
+    final q = widget.search.text.trim().toLowerCase();
     if (q.isEmpty) return all;
     return [
       for (final m in all)
@@ -54,39 +57,29 @@ class _MachinesScreenState extends State<MachinesScreen> {
     ];
   }
 
-  void _open(Machine machine) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => MachineDetailScreen(machineId: machine.id),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
-    final machines = AppScope.of(context).machines;
+    final models = AppScope.of(context);
+    final machines = models.machines;
     return ListenableBuilder(
-      listenable: machines,
+      listenable: Listenable.merge([machines, models.terminals]),
       builder: (context, _) {
-        final showSearch =
-            machines.state == LoadState.ready && machines.machines.isNotEmpty;
-        return Column(
-          children: [
-            if (showSearch) _SearchField(controller: _search),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: machines.load,
-                child: CustomScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  slivers: _slivers(machines),
-                ),
-              ),
-            ),
-          ],
+        return RefreshIndicator(
+          onRefresh: machines.load,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              const SliverToBoxAdapter(child: VpnCard()),
+              ..._slivers(models),
+            ],
+          ),
         );
       },
     );
   }
 
-  List<Widget> _slivers(MachinesModel machines) {
+  List<Widget> _slivers(AppModels models) {
+    final machines = models.machines;
     switch (machines.state) {
       case LoadState.loading:
         return [
@@ -113,7 +106,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
             SliverFillRemaining(
               hasScrollBody: false,
               child: EmptyState(
-                icon: PhIcons.desktop,
+                icon: Icons.computer_outlined,
                 title: 'Add your first machine',
                 detail: 'Run one command on a computer to add it.',
                 action: OutlinedButton(
@@ -133,8 +126,9 @@ class _MachinesScreenState extends State<MachinesScreen> {
                 child: Text(
                   'No machines match these filters',
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium
-                      ?.copyWith(color: Tokens.of(context).mutedForeground),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             ),
@@ -144,59 +138,14 @@ class _MachinesScreenState extends State<MachinesScreen> {
           AnimatedKeyedSliver<Machine>(
             items: shown,
             idOf: (m) => m.id,
-            itemBuilder: (context, m) =>
-                MachineRow(machine: m, onTap: () => _open(m)),
+            itemBuilder: (context, m) => MachineRow(
+              machine: m,
+              openTerminals: models.terminals.tabsFor(m.id).length,
+              onTap: () => openMachine(context, m),
+              onAction: (a) => runMachineAction(context, m, a),
+            ),
           ),
         ];
     }
-  }
-}
-
-class _SearchField extends StatelessWidget {
-  const _SearchField({required this.controller});
-
-  final TextEditingController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Tokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        Space.x4,
-        Space.x2,
-        Space.x4,
-        Space.x2,
-      ),
-      child: TextField(
-        controller: controller,
-        textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          hintText: 'Search machines',
-          filled: true,
-          fillColor: t.surface,
-          prefixIcon: Icon(
-            PhIcons.magnifyingGlass,
-            size: 20,
-            color: t.mutedForeground,
-          ),
-          suffixIcon: controller.text.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'Clear search',
-                  onPressed: controller.clear,
-                  icon: const Icon(PhIcons.x, size: 20),
-                ),
-          contentPadding: const EdgeInsets.symmetric(vertical: Space.x3),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(Radii.lg),
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(Radii.lg),
-            borderSide: BorderSide(color: t.brandInk, width: 2),
-          ),
-        ),
-      ),
-    );
   }
 }

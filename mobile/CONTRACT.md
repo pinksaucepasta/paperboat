@@ -40,7 +40,10 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `signOut` | `{}` | `null` (revokes this device's session on the server, stops VPN, closes terminals, wipes keys) |
 | `machines.list` | `{}` | `{machines: [Machine], localDomain: String?}` |
 | `terminal.sessions` | `{machineId}` | `{sessions: [TerminalSession]}` |
-| `machines.links` | `{machineId}` | `{previews: [{id, url, target, state}], tunnels: [{id, name, url, state}]}`: the machine's active previews and its tunnels, `url` always https (open with `browser.open`); read only, at most 50 each |
+| `terminals.list` | `{machineId?, closed?: bool, q?, limit?: int (1-200, default 50), offset?: int}` | `{sessions: [TerminalRow], total: int, nextOffset: int?}`: the console's Terminals list (open ones, or closed with `closed: true`), all machines or one; `nextOffset` is null on the last page |
+| `previews.list` | `{machineId?, state?: "active"\|"ended" (default active), q?, cursor?, limit?}` | `{items: [{id, url, target, state, machineId, accessMode, endsAt?}], total: int, nextCursor: String ("" on the last page)}`: `url` is https or "" (nothing to open), `endsAt` only when the preview has a deadline |
+| `tunnels.list` | `{machineId?, q?, cursor?, limit?}` | `{items: [{id, name, url, state, status, accessMode}], total: int, nextCursor: String}`: `state` is the tunnel's desired state (active/paused/deleted), `status` the server's summary code |
+| `console.url` | `{}` | `{url}`: the web console's https address from the server's discovery answer (menu entries the app does not show itself open there with `browser.open`); error `not_found` when the server has none |
 | `terminal.open` | `{machineId, sessionId?: String, name?: String}` | `{handle, sessionId, sessionName}` — starts streaming into the native terminal model for `handle`; state via events |
 | `terminal.reconnect` | `{handle}` | `null` |
 | `terminal.close` | `{handle}` | `null` (detach; the session keeps running on the machine) |
@@ -72,7 +75,8 @@ down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`;
 
 - `Account {id, email, displayName}`
 - `Machine {id, alias, online: bool, state: String ("online"|"offline"|"pending"|"disconnected"|"revoked"), platform: String, address: String? ("100.127.x.y"), localAddress: String? ("127.100.x.y"), dnsName: String?, lastSeenAt: String? (RFC3339), canTerminal: bool, canReceiveFiles: bool, terminalBlocked/filesBlocked: String (""|"offline"|"not_allowed": access rules, changed in the console by an owner/admin|"not_set_up": install or update Paperboat on the machine), shared: bool, services: [{port: int, host: String ("<port>.<machine>.<domain>"), names: [String]}] (published ports, by port)}`
-- `TerminalSession {id, name, createdAt: String?, attached: int (viewers)}`
+- `TerminalSession {id, name, createdAt: String?, attached: int (viewers)}` (`terminal.sessions`: the machine's open sessions, to resume one)
+- `TerminalRow {id, name, machineId, machine: String (alias), state, folder: String, createdAt, lastActiveAt?, title?, running?: String (foreground program), shared: bool (someone else's, shared with you)}` (`terminals.list`)
 - `LocalFile {uri, name, size: int}`
 - `InboxFile {id, name, size: int, receivedAt: String, fromMachine: String?, mime: String?}`
 - `VpnState {state: "off"|"starting"|"on"|"stopping"|"error", message?: String, address?: "100.127.0.1", privateDns?: String (Android Private DNS hostname: machine names cannot resolve)}`

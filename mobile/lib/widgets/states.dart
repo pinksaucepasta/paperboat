@@ -1,8 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/icons.dart';
-
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 
 /// "Couldn't load X." with Retry, or the core's sentence under it.
 class LoadError extends StatelessWidget {
@@ -19,7 +17,7 @@ class LoadError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(Space.x6),
@@ -39,7 +37,7 @@ class LoadError extends StatelessWidget {
               Text(
                 message!,
                 style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: t.mutedForeground),
+                    ?.copyWith(color: cs.onSurfaceVariant),
                 textAlign: TextAlign.center,
               ),
             ],
@@ -69,7 +67,7 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Center(
       child: SingleChildScrollView(
@@ -77,14 +75,14 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 32, color: t.mutedForeground),
+            Icon(icon, size: 32, color: cs.onSurfaceVariant),
             const SizedBox(height: Space.x3),
             Text(title, style: text.titleMedium, textAlign: TextAlign.center),
             if (detail != null) ...[
               const SizedBox(height: Space.x1),
               Text(
                 detail!,
-                style: text.bodyMedium?.copyWith(color: t.mutedForeground),
+                style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                 textAlign: TextAlign.center,
               ),
             ],
@@ -102,26 +100,26 @@ class OfflineBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     return Semantics(
       liveRegion: true,
       container: true,
       child: Container(
         width: double.infinity,
-        color: t.surface,
+        color: cs.surfaceContainerLow,
         padding: const EdgeInsets.symmetric(
           horizontal: Space.x4,
           vertical: Space.x2,
         ),
         child: Row(
           children: [
-            Icon(PhIcons.wifiSlash, size: 18, color: t.mutedForeground),
+            Icon(Icons.wifi_off, size: 18, color: cs.onSurfaceVariant),
             const SizedBox(width: Space.x3),
             Expanded(
               child: Text(
                 'You are offline.',
                 style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: t.mutedForeground),
+                    ?.copyWith(color: cs.onSurfaceVariant),
               ),
             ),
           ],

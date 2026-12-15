@@ -1,10 +1,11 @@
 import 'dart:math' as math;
 
-import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
-import 'package:paperboat/theme/tokens.dart';
+import 'package:paperboat/theme/app_theme.dart';
+import 'package:paperboat/theme/space.dart';
 import 'package:paperboat/ui/format.dart';
 
 double _luminance(Color c) {
@@ -150,28 +151,184 @@ void main() {
       expect(m.canTerminal, isTrue);
       expect(m.canReceiveFiles, isFalse);
       expect(m.lastSeenAt, isNotNull);
+      expect(m.terminalWhy, Blocked.none);
+      expect(m.services, isEmpty);
+    });
+
+    test('a machine parses why it is blocked and its published ports', () {
+      final m = Machine.fromJson({
+        'id': 'm3',
+        'alias': 'desk',
+        'online': true,
+        'canTerminal': false,
+        'canReceiveFiles': false,
+        'terminalBlocked': 'not_allowed',
+        'filesBlocked': 'not_set_up',
+        'services': [
+          {
+            'port': 3000,
+            'host': '3000.desk.example.test',
+            'names': ['grafana.example.test', ''],
+          },
+          {'port': 22, 'host': '22.desk.example.test'},
+        ],
+      });
+      expect(m.terminalBlocked, Blocked.notAllowed);
+      expect(m.filesBlocked, Blocked.notSetUp);
+      expect(m.terminalWhy, Blocked.notAllowed);
+      expect(m.filesWhy, Blocked.notSetUp);
+      expect(m.services.map((s) => s.port), [3000, 22]);
+      expect(m.services.first.host, '3000.desk.example.test');
+      expect(m.services.first.names, ['grafana.example.test']);
+      expect(m.services.last.names, isEmpty);
+    });
+
+    test(
+      'an offline machine is offline first, an unknown block is not set up',
+      () {
+        final offline = Machine.fromJson({
+          'id': 'm',
+          'alias': 'a',
+          'online': false,
+          'filesBlocked': 'not_allowed',
+        });
+        expect(offline.filesWhy, Blocked.offline);
+        expect(offline.terminalReady, isFalse);
+        final unknown = Machine.fromJson({
+          'id': 'm',
+          'alias': 'a',
+          'online': true,
+        });
+        expect(unknown.filesWhy, Blocked.notSetUp);
+        expect(Blocked.parse('something_new'), Blocked.none);
+      },
+    );
+
+    test('the list rows parse, and an empty url stays empty', () {
+      final p = PreviewLink.fromJson({
+        'id': 'p',
+        'url': '',
+        'target': 'localhost:80',
+        'state': 'active',
+        'machineId': 'm1',
+        'endsAt': '2026-12-20T10:00:00Z',
+      });
+      expect(p.target, 'localhost:80');
+      expect(p.url, '');
+      expect(p.machineId, 'm1');
+      expect(p.endsAt, DateTime.utc(2026, 12, 20, 10));
+      final t = TunnelLink.fromJson({
+        'id': 't',
+        'name': 'api',
+        'url': 'https://b.example.test',
+        'state': 'paused',
+        'status': 'healthy',
+      });
+      expect(t.state, 'paused');
+      expect(t.status, 'healthy');
+      final row = TerminalRow.fromJson({
+        'id': 's',
+        'name': 'n',
+        'machineId': 'm1',
+        'machine': 'nas',
+        'state': 'running',
+        'folder': '/home',
+        'running': 'vim',
+        'shared': true,
+        'lastActiveAt': '2026-12-01T10:00:00Z',
+      });
+      expect(row.machine, 'nas');
+      expect(row.running, 'vim');
+      expect(row.shared, isTrue);
+      expect(TerminalRow.fromJson({}).shared, isFalse);
+      expect(
+        TerminalSession.fromJson({'id': 's', 'name': 'n', 'title': 'vim'})
+            .title,
+        'vim',
+      );
+    });
+
+    test('core.init carries the local domain', () {
+      final s = CoreState.fromJson({
+        'signedIn': true,
+        'vpn': {'state': 'off'},
+        'localDomain': 'example.test',
+      });
+      expect(s.localDomain, 'example.test');
+      expect(CoreState.fromJson({'vpn': {}}).localDomain, '');
+    });
+  });
+
+  group('opening a machine in the browser', () {
+    test('https once the certificate is installed, otherwise http', () {
+      expect(
+        browserUrl('3000.nas.example.test', certInstalled: true),
+        'https://3000.nas.example.test',
+      );
+      expect(
+        browserUrl('3000.nas.example.test', certInstalled: false),
+        'http://3000.nas.example.test',
+      );
+      expect(
+        browserUrl('3000.nas.example.test', certInstalled: null),
+        'http://3000.nas.example.test',
+      );
+    });
+
+    test('.dev and .app names are sent to https by Chrome', () {
+      expect(forcedHttps('3000.nas.pprbt.dev'), isTrue);
+      expect(forcedHttps('3000.nas.pprbt.app'), isTrue);
+      expect(forcedHttps('3000.nas.example.test'), isFalse);
+    });
+  });
+
+  group('why a machine cannot be used', () {
+    final m = Machine.fromJson({'id': 'm', 'alias': 'desk', 'online': true});
+    test('offline: bring it online', () {
+      final t = blockedText(m, Blocked.offline, what: 'files');
+      expect(t.title, 'desk is offline');
+      expect(t.fix, contains('connect it to the internet'));
+    });
+    test('not allowed: an owner or admin changes the access rules', () {
+      final t = blockedText(m, Blocked.notAllowed, what: 'files');
+      expect(t.title, contains('receive files'));
+      expect(t.fix, contains('owner or admin'));
+      expect(t.fix, contains('access rules'));
+      expect(
+        blockedText(m, Blocked.notAllowed, what: 'terminal').title,
+        contains('open a terminal'),
+      );
+    });
+    test('not set up: install or update Paperboat on the machine', () {
+      final t = blockedText(m, Blocked.notSetUp, what: 'files');
+      expect(t.fix, 'Install or update Paperboat on desk.');
     });
   });
 
   group('contrast (WCAG AA, 4.5:1 for text)', () {
-    for (final entry in {'light': Tokens.light, 'dark': Tokens.dark}.entries) {
-      final t = entry.value;
-      test('${entry.key}: body, muted, blue and red text', () {
-        expect(contrast(t.foreground, t.background), greaterThan(4.5));
-        expect(contrast(t.mutedForeground, t.background), greaterThan(4.5));
-        expect(contrast(t.mutedForeground, t.surface), greaterThan(4.5));
-        expect(contrast(t.brandInk, t.background), greaterThan(4.5));
-        expect(contrast(t.destructive, t.background), greaterThan(4.5));
-        expect(contrast(t.primaryForeground, Tokens.brand), greaterThan(4.5));
+    for (final brightness in Brightness.values) {
+      final cs = brandScheme(brightness);
+      test('${brightness.name}: the generated scheme keeps text readable', () {
+        expect(contrast(cs.onSurface, cs.surface), greaterThan(4.5));
+        expect(contrast(cs.onSurfaceVariant, cs.surface), greaterThan(4.5));
+        expect(
+          contrast(cs.onSurfaceVariant, cs.surfaceContainerHighest),
+          greaterThan(4.5),
+        );
+        expect(contrast(cs.primary, cs.surface), greaterThan(4.5));
+        expect(contrast(cs.error, cs.surface), greaterThan(4.5));
+        expect(contrast(cs.onPrimary, cs.primary), greaterThan(4.5));
+        expect(
+          contrast(cs.onPrimaryContainer, cs.primaryContainer),
+          greaterThan(4.5),
+        );
+        expect(
+          contrast(cs.onErrorContainer, cs.errorContainer),
+          greaterThan(4.5),
+        );
+        expect(contrast(cs.success, cs.surface), greaterThan(4.5));
+        expect(contrast(cs.warning, cs.surface), greaterThan(4.5));
       });
     }
-
-    test('white on the brand blue where the sign-in text sits', () {
-      expect(contrast(const Color(0xFFFFFFFF), Tokens.brand), greaterThan(4.5));
-      expect(
-        contrast(const Color(0xFFFFFFFF), Tokens.brandTo),
-        greaterThan(4.5),
-      );
-    });
   });
 }

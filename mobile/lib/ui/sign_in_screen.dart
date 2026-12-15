@@ -6,8 +6,10 @@ import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../theme/app_theme.dart';
-import '../theme/tokens.dart';
-import '../widgets/brand_screen.dart';
+import '../theme/space.dart';
+import '../widgets/brand_mark.dart';
+import '../widgets/copy.dart';
+import '../widgets/reason_card.dart';
 
 enum _Step { idle, starting, waiting, failed }
 
@@ -84,104 +86,163 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BrandScreen(
-      child: AnimatedSize(
-        duration: const Duration(milliseconds: 200),
-        alignment: Alignment.topLeft,
-        child: switch (_step) {
-          _Step.idle => _Idle(
-            onSignIn: _begin,
-            notice: _models.session.notice,
-            server: _models.session.customServer,
-            onChooseServer: _chooseServer,
+    final (String title, Widget body, Widget bottom) = switch (_step) {
+      _Step.idle => (
+        'Sign in to Paperboat',
+        _Idle(
+          notice: _models.session.notice,
+          server: _models.session.customServer,
+        ),
+        _IdleActions(
+          onSignIn: _begin,
+          server: _models.session.customServer,
+          onChooseServer: _chooseServer,
+        ),
+      ),
+      _Step.starting => (
+        'Sign in to Paperboat',
+        const _Starting(),
+        const SizedBox.shrink(),
+      ),
+      _Step.waiting => (
+        'Enter this code',
+        _Waiting(code: _code!),
+        _WaitingActions(onOpen: () => _open(_code!), onCancel: _cancel),
+      ),
+      _Step.failed => (
+        'Sign-in failed',
+        _Failed(message: _error ?? '', onRetry: _begin),
+        const SizedBox.shrink(),
+      ),
+    };
+    return _Frame(title: title, bottom: bottom, child: body);
+  }
+}
+
+/// The lockup and the name of the step in the middle of the screen, the controls at the bottom within thumb reach, as
+/// Android sign-in screens do. [bottom] is the controls; the middle is [child] (the step's explanation).
+class _Frame extends StatelessWidget {
+  const _Frame({
+    required this.title,
+    required this.child,
+    required this.bottom,
+  });
+
+  final String title;
+  final Widget child;
+  final Widget bottom;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: FocusTraversalGroup(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Padding(
+                padding: const EdgeInsets.all(Space.x6),
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: Center(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const BrandLockup(size: 24),
+                              const SizedBox(height: Space.x6),
+                              Semantics(
+                                header: true,
+                                child: Text(
+                                  title,
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineLarge,
+                                ),
+                              ),
+                              const SizedBox(height: Space.x3),
+                              AnimatedSize(
+                                duration: const Duration(milliseconds: 200),
+                                child: child,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: Space.x6),
+                    bottom,
+                  ],
+                ),
+              ),
+            ),
           ),
-          _Step.starting => const _Starting(),
-          _Step.waiting => _Waiting(
-            code: _code!,
-            onOpen: () => _open(_code!),
-            onCancel: _cancel,
-          ),
-          _Step.failed => _Failed(message: _error ?? '', onRetry: _begin),
-        },
+        ),
       ),
     );
   }
 }
 
-class _Panel extends StatelessWidget {
-  const _Panel({required this.child});
+class _Idle extends StatelessWidget {
+  const _Idle({this.notice, this.server = ''});
 
-  final Widget child;
+  final String? notice;
+
+  /// The server the user chose instead of Paperboat's ('' when none).
+  final String server;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(Space.x4),
-    decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: 0.15),
-      borderRadius: BorderRadius.circular(Radii.lg),
-    ),
-    child: child,
-  );
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Column(
+      children: [
+        if (notice != null) ...[
+          Semantics(
+            liveRegion: true,
+            child: ReasonCard(icon: Icons.info_outline, title: notice!),
+          ),
+          const SizedBox(height: Space.x4),
+        ],
+        Text(
+          'Approve this device in your browser.',
+          textAlign: TextAlign.center,
+          style: text.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
+        ),
+        if (server.isNotEmpty) ...[
+          const SizedBox(height: Space.x3),
+          Text(
+            'Server: $server',
+            textAlign: TextAlign.center,
+            style: AppText.mono(size: 13).copyWith(color: cs.onSurface),
+          ),
+        ],
+      ],
+    );
+  }
 }
 
-class _Idle extends StatelessWidget {
-  const _Idle({
+class _IdleActions extends StatelessWidget {
+  const _IdleActions({
     required this.onSignIn,
-    this.notice,
-    this.server = '',
+    required this.server,
     required this.onChooseServer,
   });
 
   final VoidCallback onSignIn;
-  final String? notice;
-
-  /// The server the user chose instead of Paperboat's ('' when none).
   final String server;
   final VoidCallback onChooseServer;
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Semantics(
-          header: true,
-          child: Text(
-            'Sign in to Paperboat',
-            style: text.displaySmall?.copyWith(color: Colors.white),
-          ),
-        ),
-        if (notice != null) ...[
-          const SizedBox(height: Space.x4),
-          _Panel(
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                notice!,
-                style: text.bodyMedium?.copyWith(color: Colors.white),
-              ),
-            ),
-          ),
-        ],
-        const SizedBox(height: Space.x6),
-        if (server.isNotEmpty) ...[
-          const SizedBox(height: Space.x4),
-          Text(
-            'Server: $server',
-            style: text.bodyMedium?.copyWith(color: Colors.white),
-          ),
-        ],
-        const SizedBox(height: Space.x6),
-        FilledButton(
-          style: OnBrand.primary,
-          onPressed: onSignIn,
-          child: const Text('Sign in'),
-        ),
-        const SizedBox(height: Space.x3),
+        FilledButton(onPressed: onSignIn, child: const Text('Sign in')),
+        const SizedBox(height: Space.x2),
         TextButton(
-          style: TextButton.styleFrom(foregroundColor: Colors.white),
           onPressed: onChooseServer,
           child: Text(
             server.isEmpty ? 'Use a different server' : 'Change server',
@@ -256,6 +317,7 @@ class _ServerDialogState extends State<_ServerDialog> {
             keyboardType: TextInputType.url,
             autocorrect: false,
             decoration: InputDecoration(
+              border: const OutlineInputBorder(),
               labelText: 'Server address',
               hintText: 'https://paperboat.example.com',
               errorText: _error,
@@ -292,106 +354,110 @@ class _Starting extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       label: 'Getting a sign-in code',
-      child: const LinearProgressIndicator(
-        color: Colors.white,
-        backgroundColor: Color(0x33FFFFFF),
-      ),
+      child: const Center(child: LoadingIndicator()),
     );
   }
 }
 
 class _Waiting extends StatelessWidget {
-  const _Waiting({
-    required this.code,
-    required this.onOpen,
-    required this.onCancel,
-  });
+  const _Waiting({required this.code});
 
   final SignInStart code;
-  final VoidCallback onOpen;
-  final VoidCallback onCancel;
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Semantics(
-          header: true,
-          child: Text(
-            'Enter this code',
-            style: text.headlineSmall?.copyWith(color: Colors.white),
-          ),
-        ),
-        const SizedBox(height: Space.x4),
-        _Panel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Code',
-                style: text.bodySmall?.copyWith(color: Colors.white70),
-              ),
-              Semantics(
-                label: 'Sign-in code ${code.userCode.split('').join(' ')}',
-                excludeSemantics: true,
-                child: SelectableText(
-                  code.userCode,
-                  style: text.displayMedium?.copyWith(
-                    color: Colors.white,
-                    letterSpacing: 2,
-                  ),
+        Card.filled(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(Space.x4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Code',
+                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                 ),
-              ),
-              const SizedBox(height: Space.x3),
-              SelectableText(
-                code.verificationUri,
-                style: AppText.mono().copyWith(color: Colors.white),
-              ),
-            ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        label:
+                            'Sign-in code ${code.userCode.split('').join(' ')}',
+                        excludeSemantics: true,
+                        child: SelectableText(
+                          code.userCode,
+                          style: text.displayMedium?.copyWith(letterSpacing: 2),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Copy code',
+                      onPressed: () =>
+                          copyText(context, code.userCode, 'sign-in code'),
+                      icon: const Icon(Icons.content_copy, size: 20),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Space.x2),
+                SelectableText(
+                  code.verificationUri,
+                  style: AppText.mono(size: 13)
+                      .copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: Space.x3),
+        if (code.expiresIn > 0)
+          Text(
+            'This code expires in ${(code.expiresIn / 60).ceil()} min.',
+            style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
         Text(
           'Approve only if the page shows this code.',
-          style: text.bodyMedium?.copyWith(color: Colors.white),
+          style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
         ),
         const SizedBox(height: Space.x4),
         Semantics(
           liveRegion: true,
           child: Row(
             children: [
-              const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
+              const SizedBox.square(
+                dimension: 24,
+                child: CircularProgressIndicator(strokeWidth: 3),
               ),
               const SizedBox(width: Space.x3),
               Expanded(
-                child: Text(
-                  'Waiting for approval',
-                  style: text.bodyMedium?.copyWith(color: Colors.white),
-                ),
+                child: Text('Waiting for approval', style: text.bodyMedium),
               ),
             ],
           ),
         ),
-        const SizedBox(height: Space.x6),
-        FilledButton(
-          style: OnBrand.primary,
-          onPressed: onOpen,
-          child: const Text('Open sign-in page'),
-        ),
+      ],
+    );
+  }
+}
+
+class _WaitingActions extends StatelessWidget {
+  const _WaitingActions({required this.onOpen, required this.onCancel});
+
+  final VoidCallback onOpen;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton(onPressed: onOpen, child: const Text('Open sign-in page')),
         const SizedBox(height: Space.x3),
-        FilledButton(
-          style: OnBrand.secondary,
-          onPressed: onCancel,
-          child: const Text('Cancel'),
-        ),
+        OutlinedButton(onPressed: onCancel, child: const Text('Cancel')),
       ],
     );
   }
@@ -405,32 +471,11 @@ class _Failed extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            'Sign-in failed',
-            style: text.headlineSmall?.copyWith(color: Colors.white),
-          ),
-        ),
-        const SizedBox(height: Space.x3),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            message,
-            style: text.bodyLarge?.copyWith(color: Colors.white),
-          ),
-        ),
-        const SizedBox(height: Space.x6),
-        FilledButton(
-          style: OnBrand.primary,
-          onPressed: onRetry,
-          child: const Text('Try again'),
-        ),
-      ],
+    return ProblemCard(
+      title: 'The sign-in did not finish',
+      message: message,
+      onRetry: onRetry,
+      retryLabel: 'Try again',
     );
   }
 }

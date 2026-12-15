@@ -12,6 +12,22 @@ FakeCore signedOut() =>
     FakeCore()..state = const CoreState(signedIn: false, vpn: VpnState.off);
 
 void main() {
+  testWidgets(
+    'the logo and title are in the middle, the buttons at the bottom',
+    (tester) async {
+      await pumpApp(tester, signedOut());
+      final title = tester.getCenter(find.text('Sign in to Paperboat')).dy;
+      final button = tester
+          .getCenter(find.widgetWithText(FilledButton, 'Sign in'))
+          .dy;
+      final server = tester.getCenter(find.text('Use a different server')).dy;
+      // The screen is 800 high: the title is near the middle, the controls in thumb reach.
+      expect(title, inInclusiveRange(250, 450));
+      expect(button, greaterThan(650));
+      expect(server, greaterThan(button));
+    },
+  );
+
   testWidgets('shows the code, opens the page, and signs in when approved', (
     tester,
   ) async {
@@ -103,28 +119,8 @@ void main() {
     );
   });
 
-  testWidgets('onboarding is skippable and shown once', (tester) async {
-    final core = signedOut();
-    final models = await pumpApp(tester, core, stored: const {});
-    expect(find.text('Open a terminal on any machine'), findsOneWidget);
-
-    await tester.tap(find.text('Next'));
-    await settle(tester);
-    expect(find.text('Send and receive files'), findsOneWidget);
-    await tester.tap(find.text('Next'));
-    await settle(tester);
-    expect(find.text('Get started'), findsOneWidget);
-
-    await tester.tap(find.text('Get started'));
-    await settle(tester);
-    expect(find.text('Sign in to Paperboat'), findsOneWidget);
-    expect(models.settings.onboarded, isTrue);
-  });
-
-  testWidgets('Skip goes straight to sign-in', (tester) async {
+  testWidgets('first launch goes straight to sign-in', (tester) async {
     await pumpApp(tester, signedOut(), stored: const {});
-    await tester.tap(find.text('Skip'));
-    await settle(tester);
     expect(find.text('Sign in to Paperboat'), findsOneWidget);
   });
 

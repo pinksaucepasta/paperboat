@@ -65,6 +65,75 @@ class ChannelCore implements Core {
   ];
 
   @override
+  Future<Paged<TerminalRow>> terminalsList({
+    String? machineId,
+    bool closed = false,
+    String q = '',
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final j = await _call('terminals.list', {
+      'machineId': ?machineId,
+      'closed': closed,
+      'q': q,
+      'limit': limit,
+      'offset': offset,
+    });
+    final next = j['nextOffset'];
+    return Paged(
+      [for (final s in asJsonList(j['sessions'])) TerminalRow.fromJson(s)],
+      asInt(j['total']),
+      next is num ? '${next.toInt()}' : null,
+    );
+  }
+
+  @override
+  Future<Paged<PreviewLink>> previewsList({
+    String? machineId,
+    String state = 'active',
+    String q = '',
+    int limit = 50,
+    String? cursor,
+  }) async {
+    final j = await _call('previews.list', {
+      'machineId': ?machineId,
+      'state': state,
+      'q': q,
+      'limit': limit,
+      'cursor': ?cursor,
+    });
+    return Paged(
+      [for (final p in asJsonList(j['items'])) PreviewLink.fromJson(p)],
+      asInt(j['total']),
+      asText(j['nextCursor']),
+    );
+  }
+
+  @override
+  Future<Paged<TunnelLink>> tunnelsList({
+    String? machineId,
+    String q = '',
+    int limit = 50,
+    String? cursor,
+  }) async {
+    final j = await _call('tunnels.list', {
+      'machineId': ?machineId,
+      'q': q,
+      'limit': limit,
+      'cursor': ?cursor,
+    });
+    return Paged(
+      [for (final t in asJsonList(j['items'])) TunnelLink.fromJson(t)],
+      asInt(j['total']),
+      asText(j['nextCursor']),
+    );
+  }
+
+  @override
+  Future<String> consoleUrl() async =>
+      asText((await _call('console.url'))['url']) ?? '';
+
+  @override
   Future<TerminalOpen> terminalOpen(
     String machineId, {
     String? sessionId,

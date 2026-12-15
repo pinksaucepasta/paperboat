@@ -1,33 +1,21 @@
-import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/icons.dart';
-
 import '../state/app_models.dart';
+import '../state/errors.dart';
 import '../theme/motion.dart';
+import '../theme/space.dart';
+import '../widgets/copy.dart';
 import '../widgets/states.dart';
+import 'app_drawer.dart';
 import 'files/choose_machine_sheet.dart';
 import 'files/files_screen.dart';
+import 'lists.dart';
 import 'machines_screen.dart';
 import 'settings_screen.dart';
-import 'vpn_screen.dart';
 
-class _Tab {
-  const _Tab(this.label, this.icon, this.selectedIcon, this.body);
-  final String label;
-  final IconData icon;
-  final IconData selectedIcon;
-  final Widget body;
-}
-
-const _tabs = [
-  _Tab('Machines', PhIcons.desktop, PhIconsFill.desktop, MachinesScreen()),
-  _Tab('Files', PhIcons.folderSimple, PhIconsFill.folderSimple, FilesScreen()),
-  _Tab('VPN', PhIcons.shieldCheck, PhIconsFill.shieldCheck, VpnScreen()),
-  _Tab('Settings', PhIcons.gear, PhIconsFill.gear, SettingsScreen()),
-];
-
-/// Bottom navigation on phones, a rail from 600dp (tablets, TV).
+/// The app's one scaffold: the console's sidebar as a drawer, and the chosen page under the app bar. On Machines the
+/// app bar is the search field (☰ Search machines, avatar); the VPN switch heads the list. Settings opens from the
+/// avatar; the console pages the app does not show open in the browser.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -36,10 +24,10 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _index = 0;
-  int _previous = 0;
   bool _prompting = false;
   late final AppModels _models;
+  final _search = TextEditingController();
+  var _page = Destination.machines;
 
   @override
   void initState() {
@@ -52,99 +40,151 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     _models.files.removeListener(_files);
+    _search.dispose();
     super.dispose();
   }
 
-  /// Files shared into the app: show the Files tab and ask which machine gets them.
+  /// Files shared into the app: open Files and ask which machine gets them.
   Future<void> _files() async {
     final files = _models.files;
     if (!mounted || _prompting || files.incoming.isEmpty) return;
     _prompting = true;
-    setState(() => _select(1));
     final incoming = files.takeIncoming();
+    setState(() => _page = Destination.files);
     await chooseMachineAndSend(context, incoming);
     _prompting = false;
   }
 
-  void _select(int i) {
-    _previous = _index;
-    _index = i;
+  void _select(Destination d) {
+    Navigator.of(context).pop(); // the drawer
+    setState(() => _page = d);
   }
+
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Settings')),
+          body: const SettingsScreen(),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _web(WebPage page) async {
+    Navigator.of(context).pop();
+    final core = _models.core;
+    try {
+      final base = Uri.parse(await core.consoleUrl());
+      await core.openBrowser(base.resolve(page.path).toString());
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    }
+  }
+
+  Widget _title() {
+    if (_page != Destination.machines) return Text(_page.label);
+    return TextField(
+      controller: _search,
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: 'Search machines',
+        filled: false,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        suffixIcon: ListenableBuilder(
+          listenable: _search,
+          builder: (context, _) => _search.text.isEmpty
+              ? const SizedBox.shrink()
+              : IconButton(
+                  tooltip: 'Clear search',
+                  onPressed: _search.clear,
+                  icon: const Icon(Icons.close),
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _body() => switch (_page) {
+    Destination.machines => MachinesScreen(search: _search),
+    Destination.terminals => const TerminalsList(),
+    Destination.previews => const PreviewsList(),
+    Destination.tunnels => const TunnelsList(),
+    Destination.files => const FilesScreen(),
+  };
 
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    final wide = MediaQuery.sizeOf(context).width >= 600;
-    final content = ListenableBuilder(
-      listenable: models.session,
-      builder: (context, _) => Column(
-        children: [
-          AnimatedSize(
-            duration: Motion.of(context, Motion.short4),
-            child: models.session.online
-                ? const SizedBox(width: double.infinity)
-                : const OfflineBanner(),
+    return PopScope(
+      // Back from another page goes to Machines before it leaves the app.
+      canPop: _page == Destination.machines,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _page = Destination.machines);
+      },
+      child: Scaffold(
+        drawer: Builder(
+          builder: (context) => AppDrawer(
+            current: _page,
+            onSelect: _select,
+            onWeb: _web,
+            onSettings: () {
+              Navigator.of(context).pop();
+              _openSettings();
+            },
           ),
-          Expanded(
-            child: PageTransitionSwitcher(
-              reverse: _index < _previous,
-              duration: Motion.of(context, Motion.medium2),
-              transitionBuilder: (child, primary, secondary) =>
-                  SharedAxisTransition(
-                    animation: primary,
-                    secondaryAnimation: secondary,
-                    transitionType: SharedAxisTransitionType.horizontal,
-                    fillColor: Colors.transparent,
-                    child: child,
+        ),
+        appBar: AppBar(
+          title: _title(),
+          actions: [
+            ListenableBuilder(
+              listenable: models.session,
+              builder: (context, _) {
+                final who =
+                    models.session.account?.displayName.isNotEmpty == true
+                    ? models.session.account!.displayName
+                    : (models.session.account?.email ?? '');
+                return IconButton(
+                  tooltip: 'Account and settings',
+                  onPressed: _openSettings,
+                  icon: CircleAvatar(
+                    radius: 14,
+                    child: Text(
+                      who.isEmpty
+                          ? '?'
+                          : String.fromCharCode(who.runes.first).toUpperCase(),
+                    ),
                   ),
-              child: KeyedSubtree(
-                key: ValueKey(_index),
-                child: _tabs[_index].body,
-              ),
+                );
+              },
             ),
-          ),
-        ],
-      ),
-    );
-    return Scaffold(
-      appBar: AppBar(title: Text(_tabs[_index].label)),
-      body: wide
-          ? Row(
-              children: [
-                FocusTraversalGroup(
-                  child: NavigationRail(
-                    selectedIndex: _index,
-                    labelType: NavigationRailLabelType.all,
-                    onDestinationSelected: (i) => setState(() => _select(i)),
-                    destinations: [
-                      for (final t in _tabs)
-                        NavigationRailDestination(
-                          icon: Icon(t.icon),
-                          selectedIcon: Icon(t.selectedIcon),
-                          label: Text(t.label),
-                        ),
-                    ],
+            const SizedBox(width: Space.x2),
+          ],
+        ),
+        body: ListenableBuilder(
+          listenable: models.session,
+          builder: (context, _) => Column(
+            children: [
+              AnimatedSize(
+                duration: Motion.of(context, Motion.short4),
+                child: models.session.online
+                    ? const SizedBox(width: double.infinity)
+                    : const OfflineBanner(),
+              ),
+              Expanded(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 720),
+                    child: _body(),
                   ),
                 ),
-                const VerticalDivider(width: 1),
-                Expanded(child: content),
-              ],
-            )
-          : content,
-      bottomNavigationBar: wide
-          ? null
-          : NavigationBar(
-              selectedIndex: _index,
-              onDestinationSelected: (i) => setState(() => _select(i)),
-              destinations: [
-                for (final t in _tabs)
-                  NavigationDestination(
-                    icon: Icon(t.icon),
-                    selectedIcon: Icon(t.selectedIcon),
-                    label: t.label,
-                  ),
-              ],
-            ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

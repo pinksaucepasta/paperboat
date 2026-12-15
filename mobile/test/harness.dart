@@ -65,7 +65,7 @@ Future<AppModels> pumpApp(
   FakeCore core, {
   Size size = phone,
   double textScale = 1.0,
-  Map<String, String> stored = const {'onboarded': 'yes'},
+  Map<String, String> stored = const {},
 }) async {
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
@@ -89,4 +89,14 @@ Future<void> settle(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 100));
   }
+}
+
+/// Opens the navigation drawer and picks [label], as a person does to reach Files or the global lists.
+Future<void> openDrawerTo(WidgetTester tester, String label) async {
+  await tester.tap(find.byTooltip('Open navigation menu'));
+  await settle(tester);
+  await tester.tap(
+    find.descendant(of: find.byType(Drawer), matching: find.text(label)),
+  );
+  await settle(tester);
 }

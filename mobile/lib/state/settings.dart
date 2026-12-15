@@ -44,12 +44,12 @@ class Settings extends ChangeNotifier {
       (m) => m.name == themeName,
       orElse: () => ThemeMode.system,
     );
+    s._dynamicColor = await store.read('dynamicColor') == 'on';
     s._fontSize =
         (double.tryParse(await store.read('fontSize') ?? '') ?? defaultFontSize)
             .clamp(minFontSize, maxFontSize)
             .toDouble();
     s._haptics = await store.read('haptics') != 'off';
-    s._onboarded = await store.read('onboarded') == 'yes';
     s._vpnExplained = await store.read('vpnExplained') == 'yes';
     return s;
   }
@@ -57,20 +57,25 @@ class Settings extends ChangeNotifier {
   final SettingsStore _store;
   ThemeMode _themeMode = ThemeMode.system;
   double _fontSize = defaultFontSize;
+  bool _dynamicColor = false;
   bool _haptics = true;
-  bool _onboarded = false;
   bool _vpnExplained = false;
 
   ThemeMode get themeMode => _themeMode;
   double get fontSize => _fontSize;
+
+  /// True when the person chose the wallpaper colours (Material You, Android 12+) over Paperboat's blue.
+  bool get dynamicColor => _dynamicColor;
   bool get haptics => _haptics;
-  bool get onboarded => _onboarded;
 
   /// True once the person has seen the VPN permission explanation.
   bool get vpnExplained => _vpnExplained;
 
   void setThemeMode(ThemeMode mode) =>
       _set('themeMode', mode.name, () => _themeMode = mode);
+
+  void setDynamicColor(bool on) =>
+      _set('dynamicColor', on ? 'on' : 'off', () => _dynamicColor = on);
 
   void setFontSize(double size) {
     final next = size.clamp(minFontSize, maxFontSize).toDouble();
@@ -80,8 +85,6 @@ class Settings extends ChangeNotifier {
 
   void setHaptics(bool on) =>
       _set('haptics', on ? 'on' : 'off', () => _haptics = on);
-
-  void markOnboarded() => _set('onboarded', 'yes', () => _onboarded = true);
 
   void markVpnExplained() =>
       _set('vpnExplained', 'yes', () => _vpnExplained = true);

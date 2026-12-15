@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
-import '../theme/tokens.dart';
 
 /// The boat on a 10 x 6 grid (brand/src/brand.ts `boatPath`), 60 units per cell.
 Path boatPath() {
@@ -73,7 +72,9 @@ class BrandMark extends StatelessWidget {
         width: height * 10 / 6,
         height: height,
         child: CustomPaint(
-          painter: _MarkPainter(color ?? Tokens.of(context).foreground),
+          painter: _MarkPainter(
+            color ?? Theme.of(context).colorScheme.onSurface,
+          ),
         ),
       ),
     );
@@ -91,17 +92,16 @@ class BrandLockup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = reversed ? Colors.white : Tokens.of(context).foreground;
+    final ink = reversed
+        ? Colors.white
+        : Theme.of(context).colorScheme.onSurface;
     return Semantics(
       label: 'Paperboat',
       excludeSemantics: true,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          BrandMark(
-            height: size,
-            color: reversed ? Colors.white : Tokens.brand,
-          ),
+          BrandMark(height: size, color: reversed ? Colors.white : brandBlue),
           SizedBox(width: size * 2 / 3),
           Text(
             'paperboat',

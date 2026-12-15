@@ -361,50 +361,6 @@ func refusalText(e *api.APIError) string {
 	return "Paperboat refused it."
 }
 
-// maxMachineLinks bounds each list of a machine's previews and tunnels on the device, as one console page.
-const maxMachineLinks = 50
-
-// machineLinks lists a machine's active previews and its tunnels with their public addresses, as the console's
-// machine page does (GET /v1/previews and /v1/tunnels filtered by machine_id), so the device can open them. The device
-// only reads them: starting, stopping and changing them stays on computers and the console.
-func (c *Core) machineLinks(a arguments) (any, error) {
-	machineID := a.str("machineId")
-	if machineID == "" {
-		return nil, failure("invalid_request", "Choose a machine first.", nil)
-	}
-	s, err := c.currentSession()
-	if err != nil {
-		return nil, err
-	}
-	client, err := c.client(s)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
-	defer cancel()
-	previewPage, err := client.ListPreviewLeasesFiltered(ctx, "", maxMachineLinks, url.Values{"machine_id": {machineID}, "state": {"active"}})
-	if err != nil {
-		return nil, apiFailure("Paperboat could not list this machine's previews", err)
-	}
-	tunnelPage, err := client.ListTunnelsV1Filtered(ctx, "", maxMachineLinks, url.Values{"machine_id": {machineID}})
-	if err != nil {
-		return nil, apiFailure("Paperboat could not list this machine's tunnels", err)
-	}
-	previews := make([]map[string]any, 0, len(previewPage.Items))
-	for _, p := range previewPage.Items {
-		if link := publicURL(p.Endpoint); link != "" {
-			previews = append(previews, map[string]any{"id": p.ID, "url": link, "target": p.Target.Address, "state": p.State})
-		}
-	}
-	tunnels := make([]map[string]any, 0, len(tunnelPage.Items))
-	for _, t := range tunnelPage.Items {
-		if link := publicURL(t.StableEndpoint); link != "" {
-			tunnels = append(tunnels, map[string]any{"id": t.ID, "name": t.Name, "url": link, "state": t.DesiredState})
-		}
-	}
-	return map[string]any{"previews": previews, "tunnels": tunnels}, nil
-}
-
 // publicURL is an endpoint as the https URL the browser opens (console urlOf), or "" for anything that is not one.
 func publicURL(endpoint string) string {
 	endpoint = strings.TrimSpace(endpoint)

@@ -3,15 +3,25 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models.dart';
 import '../../state/app_models.dart';
 import '../../state/errors.dart';
-import '../../theme/tokens.dart';
+import '../../theme/space.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/status_dot.dart';
 import '../../widgets/tap_row.dart';
+import '../format.dart';
 
 String _filesWord(List<LocalFile> files) =>
     files.length == 1 ? files.first.name : '${files.length} files';
 
-/// Asks which machine gets [files], then starts the transfer. Only machines that can receive are listed.
+/// One line that says why [m] cannot take files and what to do about it.
+String filesReason(Machine m) {
+  final text = blockedText(m, m.filesWhy, what: 'files');
+  return m.filesWhy == Blocked.offline
+      ? text.fix
+      : '${text.title}. ${text.fix}';
+}
+
+/// Asks which machine gets [files], then starts the transfer. Machines that cannot take files are listed too,
+/// greyed, each with why and what to do.
 Future<void> chooseMachineAndSend(BuildContext context, List<LocalFile> files) {
   final models = AppScope.of(context);
   return showModalBottomSheet<void>(
@@ -45,10 +55,12 @@ class _ChooseMachine extends StatelessWidget {
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
     final text = Theme.of(context).textTheme;
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final all = models.machines.machines;
+    // Ready machines first, in list order; the rest keep theirs under them.
     final machines = [
-      for (final m in models.machines.machines)
-        if (m.canReceiveFiles) m,
+      ...all.where((m) => m.filesReady),
+      ...all.where((m) => !m.filesReady),
     ];
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -68,8 +80,8 @@ class _ChooseMachine extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(Space.x4),
             child: Text(
-              'No machine can receive files yet.',
-              style: text.bodyMedium?.copyWith(color: t.mutedForeground),
+              'No machines yet. Add one first.',
+              style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
             ),
           )
         else
@@ -79,28 +91,42 @@ class _ChooseMachine extends StatelessWidget {
               children: [
                 for (final m in machines)
                   TapRow(
-                    onTap: m.online ? () => onChosen(m) : null,
+                    minHeight: 64,
+                    onTap: m.filesReady ? () => onChosen(m) : null,
                     child: Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            m.alias,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.titleMedium?.copyWith(
-                              color: m.online ? null : t.mutedForeground,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                m.alias,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.titleMedium,
+                              ),
+                              if (!m.filesReady)
+                                Text(
+                                  filesReason(m),
+                                  // The problem, in full strength: it is the one thing to read on a row you cannot pick.
+                                  style: text.bodySmall?.copyWith(
+                                    color: cs.onSurface,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (m.filesReady) ...[
+                          const SizedBox(width: Space.x2),
+                          const StatusDot(on: true),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Connected',
+                            style: text.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
                             ),
                           ),
-                        ),
-                        const SizedBox(width: Space.x2),
-                        StatusDot(on: m.online),
-                        const SizedBox(width: 6),
-                        Text(
-                          m.online ? 'Connected' : 'Offline',
-                          style: text.bodySmall?.copyWith(
-                            color: t.mutedForeground,
-                          ),
-                        ),
+                        ],
                       ],
                     ),
                   ),

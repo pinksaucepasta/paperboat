@@ -32,58 +32,67 @@ func CollectOffsetInventoryPage[T any](ctx context.Context, request Request, pat
 	}
 	items := []T{}
 	for offset := 0; ; {
-		if err := ctx.Err(); err != nil {
+		batch, total, next, err := FetchOffsetPage[T](ctx, request, path, field, filters, limit, offset)
+		if err != nil {
 			return nil, 0, err
 		}
-		query := url.Values{}
-		for key, values := range filters {
-			query[key] = append([]string(nil), values...)
-		}
-		query.Set("limit", strconv.Itoa(limit))
-		query.Set("offset", strconv.Itoa(offset))
-		var page struct {
-			Items      *[]T `json:"items"`
-			Requests   *[]T `json:"requests"`
-			Sessions   *[]T `json:"sessions"`
-			Pagination *struct {
-				Limit      *int            `json:"limit"`
-				Offset     *int            `json:"offset"`
-				Total      *int            `json:"total"`
-				NextOffset json.RawMessage `json:"next_offset"`
-			} `json:"pagination"`
-		}
-		if err := request.Do(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &page); err != nil {
-			return nil, 0, err
-		}
-		batch := page.Items
-		if field == "requests" {
-			batch = page.Requests
-		}
-		if field == "sessions" {
-			batch = page.Sessions
-		}
-		invalid := func() error { return request.InvalidResponse(errors.New("invalid inventory pagination")) }
-		if batch == nil || page.Pagination == nil || page.Pagination.Limit == nil || page.Pagination.Offset == nil || page.Pagination.Total == nil || len(page.Pagination.NextOffset) == 0 {
-			return nil, 0, invalid()
-		}
-		p := page.Pagination
-		var next *int
-		if json.Unmarshal(p.NextOffset, &next) != nil || *p.Limit != limit || *p.Offset != offset || *p.Total < 0 || int64(*p.Total) > 2147483647 || len(*batch) > limit {
-			return nil, 0, invalid()
-		}
-		end := int64(offset) + int64(len(*batch))
-		if end > int64(*p.Total) || next == nil && end != int64(*p.Total) || next != nil && (len(*batch) == 0 || int64(*next) != end || end >= int64(*p.Total)) {
-			return nil, 0, invalid()
-		}
-		items = append(items, (*batch)...)
+		items = append(items, batch...)
 		if next == nil || maxItems > 0 && len(items) >= maxItems {
 			if maxItems > 0 && len(items) > maxItems {
 				items = items[:maxItems]
 			}
-			return items, *p.Total, nil
+			return items, total, nil
 		}
 		offset = *next
 	}
+}
+
+// FetchOffsetPage reads exactly one page at offset and checks the server's pagination against what was asked, so a
+// screen can page by the server's total (next is nil on the last page).
+func FetchOffsetPage[T any](ctx context.Context, request Request, path, field string, filters url.Values, limit, offset int) (items []T, total int, next *int, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, nil, err
+	}
+	query := url.Values{}
+	for key, values := range filters {
+		query[key] = append([]string(nil), values...)
+	}
+	query.Set("limit", strconv.Itoa(limit))
+	query.Set("offset", strconv.Itoa(offset))
+	var page struct {
+		Items      *[]T `json:"items"`
+		Requests   *[]T `json:"requests"`
+		Sessions   *[]T `json:"sessions"`
+		Pagination *struct {
+			Limit      *int            `json:"limit"`
+			Offset     *int            `json:"offset"`
+			Total      *int            `json:"total"`
+			NextOffset json.RawMessage `json:"next_offset"`
+		} `json:"pagination"`
+	}
+	if err := request.Do(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &page); err != nil {
+		return nil, 0, nil, err
+	}
+	batch := page.Items
+	if field == "requests" {
+		batch = page.Requests
+	}
+	if field == "sessions" {
+		batch = page.Sessions
+	}
+	invalid := func() error { return request.InvalidResponse(errors.New("invalid inventory pagination")) }
+	if batch == nil || page.Pagination == nil || page.Pagination.Limit == nil || page.Pagination.Offset == nil || page.Pagination.Total == nil || len(page.Pagination.NextOffset) == 0 {
+		return nil, 0, nil, invalid()
+	}
+	p := page.Pagination
+	if json.Unmarshal(p.NextOffset, &next) != nil || *p.Limit != limit || *p.Offset != offset || *p.Total < 0 || int64(*p.Total) > 2147483647 || len(*batch) > limit {
+		return nil, 0, nil, invalid()
+	}
+	end := int64(offset) + int64(len(*batch))
+	if end > int64(*p.Total) || next == nil && end != int64(*p.Total) || next != nil && (len(*batch) == 0 || int64(*next) != end || end >= int64(*p.Total)) {
+		return nil, 0, nil, invalid()
+	}
+	return *batch, *p.Total, next, nil
 }
 
 func CollectCursorInventory[T any](ctx context.Context, request Request, path string) ([]T, error) {

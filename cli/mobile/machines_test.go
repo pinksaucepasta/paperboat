@@ -19,7 +19,4 @@ func TestPublicURLOpensOnlyHTTPS(t *testing.T) {
 			t.Errorf("publicURL(%q) = %q; want %q", endpoint, got, want)
 		}
 	}
-	if _, err := testCore(t).Call("machines.links", `{"machineId":""}`); err == nil {
-		t.Fatal("links without a machine were listed")
-	}
 }

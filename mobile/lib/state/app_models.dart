@@ -7,6 +7,7 @@ import '../core/events.dart';
 import '../core/models.dart';
 import '../theme/motion.dart';
 import '../ui/terminal/terminal_view.dart';
+import 'cert_model.dart';
 import 'errors.dart';
 import 'files_model.dart';
 import 'machines_model.dart';
@@ -26,6 +27,7 @@ class AppModels {
     vpn = VpnModel(core, haptics);
     files = FilesModel(core, haptics);
     machines = MachinesModel(core);
+    cert = CertModel(core);
     terminals = TerminalHub(core);
     _events = core.events.listen(_onEvent);
   }
@@ -39,6 +41,7 @@ class AppModels {
   late final VpnModel vpn;
   late final FilesModel files;
   late final MachinesModel machines;
+  late final CertModel cert;
   late final TerminalHub terminals;
   late final StreamSubscription<CoreEvent> _events;
 
@@ -65,6 +68,7 @@ class AppModels {
     unawaited(machines.load());
     unawaited(files.loadInbox());
     unawaited(files.loadPending());
+    unawaited(cert.refresh());
     unawaited(
       core.appInfo().then(session.setAppInfo).catchError((Object _) {}),
     );
@@ -87,6 +91,7 @@ class AppModels {
     if (session.phase != SessionPhase.signedIn) return;
     unawaited(machines.load(silent: true));
     unawaited(files.loadInbox());
+    unawaited(cert.refresh());
     terminals.reconnectLost();
     unawaited(core.vpnState().then(vpn.set).catchError((Object _) {}));
   }
@@ -115,6 +120,7 @@ class AppModels {
     terminals.clear();
     machines.clear();
     files.clear();
+    cert.clear();
     vpn.set(VpnState.off);
   }
 

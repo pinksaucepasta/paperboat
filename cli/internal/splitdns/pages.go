@@ -18,6 +18,7 @@ import (
 const pageCSS = `:root{color-scheme:light dark;--radius:.625rem;--brand:oklch(.513 .236 264.4);--brand-from:oklch(.601 .204 264.9);--link:var(--brand);--cobalt:#1d52eb;--ink:#141414;--background:oklch(1 0 0);--foreground:oklch(.16 0 0);--card:oklch(1 0 0);--muted-foreground:oklch(.53 0 0);--accent:oklch(.955 0 0);--border:oklch(.928 0 0);--surface:oklch(.977 0 0);--font-sans:Geist,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-heading:Figtree,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 @media (prefers-color-scheme:dark){:root{--link:var(--brand-from);--ink:oklch(.97 0 0);--background:oklch(.18 0 0);--foreground:oklch(.97 0 0);--card:oklch(.215 0 0);--muted-foreground:oklch(.69 0 0);--accent:oklch(.26 0 0);--border:oklch(1 0 0/8%);--surface:oklch(.215 0 0)}}
 *{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;font-weight:400;line-height:1.43;-webkit-font-smoothing:antialiased}
 header{height:3rem;border-bottom:1px solid var(--border);background:var(--card)}
 .bar{max-width:56rem;height:100%;margin:0 auto;padding:0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -33,9 +34,9 @@ ul{list-style:none;margin:0;padding:0}
 .card>li+li{border-top:1px solid var(--border)}
 .row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px;padding:10px 16px;color:inherit;text-decoration:none}
 a.row:hover,a.row:focus-visible,summary:hover,summary:focus-visible{background:var(--accent);outline:none}
-.name{font-weight:500;overflow-wrap:anywhere}
+.name{min-width:0;font-weight:500;overflow-wrap:anywhere}
 .sub{display:block;color:var(--muted-foreground);font-size:12px;font-weight:400}
-.url{color:var(--link);font-family:var(--font-mono);font-size:13px;font-weight:400;white-space:nowrap}
+.url{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--link);font-family:var(--font-mono);font-size:13px;font-weight:400;white-space:nowrap}
 details>summary{list-style:none;cursor:pointer}
 details>summary::-webkit-details-marker{display:none}
 .chev{width:16px;height:16px;flex:none;color:var(--muted-foreground);transition:transform .15s}
@@ -46,7 +47,7 @@ details[open] .chev{transform:rotate(90deg)}
 .services .none{padding:10px 16px 10px 42px;color:var(--muted-foreground)}
 .empty{border:1px dashed var(--border);border-radius:calc(var(--radius)*1.4);padding:32px 16px;text-align:center;color:var(--muted-foreground)}
 .empty a,p a{color:var(--link);font-weight:500}
-@media (max-width:520px){.row{flex-direction:column;align-items:flex-start;gap:2px}summary.row{flex-direction:row}.url{white-space:normal;overflow-wrap:anywhere}.services .row,.services .none{padding-left:16px}}`
+@media (max-width:640px){body{font-size:16px;line-height:1.5}main{padding:20px 16px 40px}h1{font-size:22px;line-height:1.75rem}.row{flex-direction:column;align-items:flex-start;gap:4px;min-height:56px;padding:12px 16px}summary.row{flex-direction:column}.lead{width:100%}.url{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;font-size:14px}summary .url{padding-left:26px}.sub{font-size:13px}.services .row,.services .none{padding-left:16px}.services .none{padding-top:12px;padding-bottom:12px}}`
 
 // pageFontsURL loads only the brand weights the pages use: Geist 400/500, Figtree 600, JetBrains Mono 400.
 const pageFontsURL = "https://fonts.googleapis.com/css2?family=Figtree:wght@600&family=Geist:wght@400;500&family=JetBrains+Mono:wght@400&display=swap"
@@ -73,11 +74,11 @@ var pageTemplates = template.Must(template.New("page").Funcs(template.FuncMap{
 <body><header><div class="bar">{{mark}}<span class="tag">Local access</span></div></header>
 <main><h1>{{.Title}}</h1>
 {{if .Machine}}<p>Open ports on this machine. Only your own devices can reach these addresses.</p>
-{{if .Ports}}<ul class="card">{{range .Ports}}<li><a class="row" href="{{.URL}}"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span><span class="url">{{.Host}}</span></a></li>{{end}}</ul>
+{{if .Ports}}<ul class="card">{{range .Ports}}<li><a class="row" href="{{.URL}}"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span><span class="url" title="{{.Host}}">{{.Host}}</span></a></li>{{end}}</ul>
 {{else}}<div class="empty">No open ports on {{.Title}} yet. Start a server and it appears here.</div>{{end}}
 {{else}}<p>Your machines, reachable by name from this device. Open one to see its running services.</p>
-{{if .Machines}}<ul class="card">{{range .Machines}}<li><details><summary class="row"><span class="lead"><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="name">{{.Label}}<span class="sub">{{.Count}}</span></span></span><span class="url">{{.Host}}</span></summary>
-<ul class="services"><li><a class="row" href="{{.URL}}"><span class="name">All ports<span class="sub">Machine page</span></span><span class="url">{{.Host}}</span></a></li>{{range .Ports}}<li><a class="row" href="{{.URL}}"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span><span class="url">{{.Host}}</span></a></li>{{else}}<li class="none">No open ports yet.</li>{{end}}</ul></details></li>{{end}}</ul>
+{{if .Machines}}<ul class="card">{{range .Machines}}<li><details><summary class="row"><span class="lead"><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="name">{{.Label}}<span class="sub">{{.Count}}</span></span></span><span class="url" title="{{.Host}}">{{.Host}}</span></summary>
+<ul class="services"><li><a class="row" href="{{.URL}}"><span class="name">All ports<span class="sub">Machine page</span></span><span class="url" title="{{.Host}}">{{.Host}}</span></a></li>{{range .Ports}}<li><a class="row" href="{{.URL}}"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span><span class="url" title="{{.Host}}">{{.Host}}</span></a></li>{{else}}<li class="none">No open ports yet.</li>{{end}}</ul></details></li>{{end}}</ul>
 {{else}}<div class="empty">No machines are reachable from this device yet. {{if .ConsoleURL}}<a href="{{.ConsoleURL}}">Open the Paperboat console</a> to add one.{{else}}Add one from the Paperboat console.{{end}}</div>{{end}}
 {{end}}</main></body></html>
 `))

@@ -154,7 +154,10 @@ func (c *Core) methods() map[string]handler {
 		"signOut":           c.signOut,
 		"machines.list":     c.listMachines,
 		"terminal.sessions": c.terminalSessions,
-		"machines.links":    c.machineLinks,
+		"terminals.list":    c.terminalsList,
+		"previews.list":     c.previewsList,
+		"tunnels.list":      c.tunnelsList,
+		"console.url":       c.consoleURL,
 		"terminal.open":     c.terminalOpen,
 		"terminal.reconnect": func(a arguments) (any, error) {
 			return nil, c.withTerminal(a.str("handle"), func(t *terminal) error { t.reconnectNow(); return nil })

@@ -25,22 +25,37 @@ jobs:
       - if: steps.app.outputs.present == 'true'
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with: {channel: stable, flutter-version: 3.50.3}
-      - name: Analyze and test
+      - name: Get packages
         if: steps.app.outputs.present == 'true'
+        working-directory: mobile
+        run: flutter pub get
+      # The screen renders run on their own and upload whatever they wrote, so a failing unit test never costs the PNGs.
+      - name: Render screens
+        if: steps.app.outputs.present == 'true'
+        working-directory: mobile
+        run: flutter test test/screens_render_test.dart
+      - if: always() && steps.app.outputs.present == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: paperboat-screens-render
+          path: mobile/build/screens/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Analyze and test
+        if: always() && steps.app.outputs.present == 'true'
         working-directory: mobile
         run: |
           set -euo pipefail
-          flutter pub get
           status=0
-          dart format --output=none --set-exit-if-changed lib test || status=1
+          dart format --output=none --set-exit-if-changed lib test integration_test test_driver || status=1
           flutter analyze || status=1
-          flutter test || status=1
+          flutter test -x render || status=1
           exit "$status"
 
   apk:
     name: Android APK
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       NDK_VERSION: 28.2.13676358
     steps:
@@ -50,7 +65,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with: {distribution: temurin, java-version: '17'}
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with: {packages: 'ndk;28.2.13676358 cmake;3.22.1'}
+        with: {packages: 'ndk;28.2.13676358 cmake;3.22.1 platform-tools emulator system-images;android-35;google_apis;x86_64'}
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with: {version: '0.17.0'}
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
@@ -132,6 +147,30 @@ jobs:
           ./sentry-cli upload-proguard --uuid '${{ steps.debugmeta.outputs.uuid }}' build/app/outputs/mapping/release/mapping.txt || status=1
           rm -f sentry-cli
           exit "$status"
+      - name: Enable KVM
+        if: always()
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - id: screens
+        if: always()
+        continue-on-error: true
+        working-directory: mobile
+        # The screens in light, dark and wallpaper colours, on a real emulator with the fake core (integration_test/screens_test.dart).
+        # Here and not in the smoke job: the debug build needs the Go core and the terminal libraries built above.
+        run: |
+          set -euo pipefail
+          echo no | avdmanager create avd -n screens -k 'system-images;android-35;google_apis;x86_64' -d pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd screens -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
+          adb wait-for-device
+          timeout 300 sh -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 5; done'
+          # Material You colours come from the wallpaper; a headless emulator has the stock one. Seed the system palette
+          # as Pixel's "Wallpaper & style" colour presets do, so the wallpaper-colour screenshots differ from the brand blue.
+          adb shell settings put secure theme_customization_overlay_packages '{"android.theme.customization.system_palette":"2E7D32","android.theme.customization.accent_color":"2E7D32","android.theme.customization.color_source":"preset"}' || true
+          sleep 20
+          rm -rf screenshots
+          flutter drive --driver=test_driver/integration_test.dart --target=integration_test/screens_test.dart -d emulator-5554
+          ls screenshots
       - id: junit
         if: always()
         continue-on-error: true
@@ -164,6 +203,13 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
+          name: paperboat-android-screens
+          path: mobile/screenshots/
+          if-no-files-found: error
+          retention-days: 14
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
           name: paperboat-android-junit
           path: mobile/build/app/reports/tests/
           if-no-files-found: ignore
@@ -172,7 +218,7 @@ jobs:
         if: always()
         run: |
           status=0
-          for result in '${{ steps.ghostty.outcome }}' '${{ steps.core.outcome }}' '${{ steps.pubget.outcome }}' '${{ steps.debugmeta.outcome }}' '${{ steps.universal.outcome }}' '${{ steps.symbols.outcome }}' '${{ steps.junit.outcome }}' '${{ steps.collect.outcome }}'; do
+          for result in '${{ steps.ghostty.outcome }}' '${{ steps.core.outcome }}' '${{ steps.pubget.outcome }}' '${{ steps.debugmeta.outcome }}' '${{ steps.universal.outcome }}' '${{ steps.symbols.outcome }}' '${{ steps.junit.outcome }}' '${{ steps.screens.outcome }}' '${{ steps.collect.outcome }}'; do
             [ "$result" = failure ] && status=1
           done
           exit "$status"
@@ -239,3 +285,45 @@ jobs:
           go vet ./mobile/ || status=1
           go test -race -count=1 ./mobile/ || status=1
           exit "$status"
+
+  pages:
+    name: Gateway pages fit a phone (tests and screenshots)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with: {go-version-file: .go-version, cache: true, cache-dependency-path: cli/go.sum}
+      - name: Page tests, saving the rendered HTML
+        working-directory: cli
+        run: |
+          mkdir -p "$RUNNER_TEMP/pages"
+          PB_PAGE_FIXTURE_DIR="$RUNNER_TEMP/pages" go test -race -count=1 -run '^(TestMachinePage|TestRootPage|TestPages|TestGatewayPage|TestProxyAdmitsTheBareDomain)' ./internal/splitdns/
+      - name: Screenshots at phone and laptop width, light and dark
+        if: always()
+        run: |
+          set -uo pipefail
+          out="$GITHUB_WORKSPACE/page-shots"; mkdir -p "$out"
+          for f in "$RUNNER_TEMP"/pages/*.html; do
+            n=$(basename "$f" .html)
+            sed 's/<details>/<details open>/g' "$f" > "$RUNNER_TEMP/pages/$n-open.html.tmp"
+            for variant in "$f" "$RUNNER_TEMP/pages/$n-open.html.tmp"; do
+              v=$(basename "$variant" .html.tmp); v=${v%.html}
+              for scheme in light dark; do
+                dark=0; [ "$scheme" = dark ] && dark=1
+                for size in 390,844 1280,800; do
+                  google-chrome --headless=new --no-sandbox --disable-gpu --hide-scrollbars --force-device-scale-factor=2 \
+                    --blink-settings=preferredColorScheme=$dark --window-size=$size --virtual-time-budget=4000 \
+                    --screenshot="$out/$v-$scheme-${size%,*}.png" "file://$variant" >/dev/null 2>&1 || echo "failed: $v $scheme $size"
+                done
+              done
+            done
+          done
+          ls "$out"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: paperboat-gateway-pages
+          path: page-shots/
+          if-no-files-found: error
+          retention-days: 14
