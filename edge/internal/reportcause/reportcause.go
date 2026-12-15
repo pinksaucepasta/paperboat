@@ -47,8 +47,9 @@ func init() {
 			"route_reconcile":          {Operation: "control_reconcile", Stage: "reconcile", Name: "%s_route_reconcile_failed", Code: "control_reconcile_failed"},
 			"route_group_probe":        {Operation: "control_reconcile", Stage: "route_probe", Name: "%s_route_group_unavailable", Code: "route_group_unavailable"},
 			"edge_internal":            {Operation: "connector_stream", Stage: "edge_internal", Name: "%s_edge_internal_failed", Code: "edge_internal_failed"},
+			"error_page":               {Operation: "connector_stream", Stage: "error_page", Name: "%s_error_page_served", Code: "error_page_served"},
 		},
-		Codes:  []string{"stage_accepted", "stage_rejected", "generation_ready", "activated", "drain_started", "drain_completed", "drain_forced", "stale_generation_rejected", "stream_acquired", "stream_released", "control_trust_failed", "carrier_handler_failed", "usage_delivery_failed", "node_heartbeat_failed", "http_server_failed", "runtime_admission_failed", "runtime_observation_failed", "preview_admission_failed", "preview_observation_failed", "certificate_distribution_failed", "upstream_request_failed", "service_shutdown_failed", "control_reconcile_failed", "route_group_unavailable", "forward_lookup_failed", "forward_dial_failed", "forward_open_failed", "edge_internal_failed"},
+		Codes:  []string{"stage_accepted", "stage_rejected", "generation_ready", "activated", "drain_started", "drain_completed", "drain_forced", "stale_generation_rejected", "stream_acquired", "stream_released", "control_trust_failed", "carrier_handler_failed", "usage_delivery_failed", "node_heartbeat_failed", "http_server_failed", "runtime_admission_failed", "runtime_observation_failed", "preview_admission_failed", "preview_observation_failed", "certificate_distribution_failed", "upstream_request_failed", "service_shutdown_failed", "control_reconcile_failed", "route_group_unavailable", "forward_lookup_failed", "forward_dial_failed", "forward_open_failed", "edge_internal_failed", "error_page_served"},
 		Causes: []string{"trust_snapshot_invalid", "capacity_exhausted", "control_invalid", "control_unavailable", "node_observation_stale", "route_invalid", "route_state_stale", "route_unavailable", "authority_expired", "authority_rejected", "authorization_rejected", "configuration_invalid", "state_conflict", "authority_unavailable", "forward_unavailable"},
 		Stages: map[string]string{
 			"control_trust":            "%s_control_trust_failed",
@@ -69,6 +70,7 @@ func init() {
 			"forward_dial":             "%s_forward_dial_failed",
 			"forward_open":             "%s_forward_open_failed",
 			"edge_internal":            "%s_edge_internal_failed",
+			"error_page":               "%s_error_page_served",
 		},
 		Classify:   classify,
 		Reference:  requestReference,
