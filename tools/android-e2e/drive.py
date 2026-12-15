@@ -187,8 +187,7 @@ def open_machine(alias):
 
 def browser():
     installed = sh("pm list packages")
-    # org.chromium.chrome is there only when run.sh replaced an image Chrome too old for the Local Network Access prompt
-    for pkg in ("org.chromium.chrome", "com.android.chrome", "com.chrome.beta", "com.android.browser"):
+    for pkg in ("com.android.chrome", "com.chrome.beta", "com.android.browser"):
         if f"package:{pkg}" in installed:
             return pkg
     raise Fail("no browser on the emulator image")
@@ -248,7 +247,10 @@ def page(pattern, timeout=45, kind=None):
         hit = find(pattern, ns)
         if hit:
             if kind:
-                LNA.setdefault(kind, {"prompt": False, "error": False, "screenshot": ""})
+                seen = LNA.setdefault(kind, {"prompt": False, "error": False, "screenshot": ""})
+                if not seen["screenshot"]:  # what appeared when nothing asked: the page itself
+                    seen["screenshot"] = f"lna-{kind}.png"
+                    shot(seen["screenshot"])
             return hit
         if warn and find(r"Your connection is not private|NET::ERR|ERR_CERT", ns):
             raise Fail(f"Chrome shows a certificate warning: {warn.label[:80]}")
@@ -729,11 +731,12 @@ def main():
         f.write("| # | flow | result | screenshot | evidence |\n|---|---|---|---|---|\n")
         for number, name, status, picture, evidence in rows:
             f.write(f"| {number} | {name} | {status} | shots/{picture} | {evidence.replace('|', '/')[:600]} |\n")
-        f.write("\nChrome's Local Network Access prompt (\"Connect to nearby devices?\", Chrome 142 and later), by kind of address:\n\n")
+        f.write("\nChrome's local-network prompt (\"Connect to nearby devices?\" > Continue > Allow) is Android 17's per-app gate, "
+                "so on this android-35 emulator no prompt is expected; Android 17 behaviour is real-phone only. What appeared, by kind of address:\n\n")
         f.write("| address | prompt | error page | screenshot |\n|---|---|---|---|\n")
         for kind in ("gateway", "machine-ip", "http-name", "https-name"):
             seen = LNA.get(kind)
-            f.write(f"| {kind} | {'appeared' if seen and seen['prompt'] else 'not seen' if seen else 'not reached'} | "
+            f.write(f"| {kind} | {'APPEARED (accepted)' if seen and seen['prompt'] else 'no prompt (expected on android-35)' if seen else 'not reached'} | "
                     f"{'appeared' if seen and seen['error'] else 'no'} | {'shots/' + seen['screenshot'] if seen and seen['screenshot'] else ''} |\n")
     with open(os.path.join(OUT, "flows.json"), "w") as f:
         json.dump([dict(zip(("number", "flow", "result", "screenshot", "evidence"), r)) for r in rows], f, indent=1)
