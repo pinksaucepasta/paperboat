@@ -104,16 +104,6 @@ func New(c Config) (*Monitor, error) {
 	return m, nil
 }
 
-// FromEnv is explicit: enabled monitoring requires a configured monitor for the
-// selected command. No hostname, DB name, error text or command is transmitted.
-func FromEnv(monitorVariable string) (*Monitor, error) {
-	enabled := os.Getenv("PAPERBOAT_SENTRY_ENABLED")
-	if enabled != "" && enabled != "false" && enabled != "true" {
-		return nil, ErrConfig
-	}
-	return New(Config{Enabled: enabled == "true", DSN: os.Getenv("PAPERBOAT_SENTRY_DSN"), Release: os.Getenv("PAPERBOAT_SENTRY_RELEASE"), Environment: os.Getenv("PAPERBOAT_SENTRY_ENVIRONMENT"), Slug: os.Getenv(monitorVariable)})
-}
-
 // LogsFromEnv is a monitor that only reports error log records, for a process or command with no scheduled job. It
 // is disabled, never an error, when reporting is off or not configured: logging must not stop a command.
 func LogsFromEnv() *Monitor {
