@@ -377,6 +377,7 @@ github.com/pinksaucepasta/paperboat/shared/logging
 github.com/pinksaucepasta/paperboat/shared/machinename
 github.com/pinksaucepasta/paperboat/shared/machineservices
 github.com/pinksaucepasta/paperboat/shared/managedssh
+github.com/pinksaucepasta/paperboat/shared/mcpgate
 github.com/pinksaucepasta/paperboat/shared/metrics
 github.com/pinksaucepasta/paperboat/shared/metrics/schema
 github.com/pinksaucepasta/paperboat/shared/nativeflow

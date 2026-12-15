@@ -251,7 +251,8 @@ func TestMCPSelectorMustMatchExactlyOneServer(t *testing.T) {
 	var none []string
 	server := validMCPServer()
 	deps := mcpAPIFixture(t, server, &none, nil)
-	if _, err := runMCP(t, deps, "tools", "other"); err == nil || !strings.Contains(err.Error(), "mcp_server_not_found") {
+	var apiErr *api.APIError
+	if _, err := runMCP(t, deps, "tools", "other"); !errors.As(err, &apiErr) || apiErr.Code != "mcp_server_not_found" {
 		t.Fatalf("err = %v", err)
 	}
 	if out, err := runMCP(t, deps, "tools", "tun_1"); err != nil || !strings.Contains(out, "docs") {
@@ -302,9 +303,6 @@ func TestMCPConnectProxiesTheServersMachinePortAndPrintsItsLocalURL(t *testing.T
 	}
 	body, _ := io.ReadAll(response.Body)
 	_ = response.Body.Close()
-	if string(body) != "mcp /mcp" || selector != "host_1" || port != 3000 || runtime.machine != "machine_01" || runtime.port != 3000 {
-		t.Fatalf("body %q, selector %q, port %d, dialed %q:%d", body, selector, port, runtime.machine, runtime.port)
-	}
 	cancel()
 	select {
 	case err := <-done:
@@ -313,6 +311,12 @@ func TestMCPConnectProxiesTheServersMachinePortAndPrintsItsLocalURL(t *testing.T
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("connect did not stop on cancel")
+	}
+	// Read after the command ended: the dial and the runtime lookup ran on its goroutines.
+	runtime.mu.Lock()
+	defer runtime.mu.Unlock()
+	if string(body) != "mcp /mcp" || selector != "host_1" || port != 3000 || runtime.machine != "machine_01" || runtime.port != 3000 {
+		t.Fatalf("body %q, selector %q, port %d, dialed %q:%d", body, selector, port, runtime.machine, runtime.port)
 	}
 }
 

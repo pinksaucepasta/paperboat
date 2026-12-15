@@ -234,6 +234,7 @@ allow-sleep
 allow_or_deny
 allow_private_access
 allow_sleep
+allow_tools
 allowance
 allowance_bytes
 allowance_period_end
@@ -248,6 +249,7 @@ allowed_origins
 allowed_platforms
 allowed_scopes
 allowed_skew_seconds
+allowed_tools
 allowed_values
 allowing
 allows
@@ -3415,6 +3417,7 @@ joined_at
 journal
 journald
 json
+json-rpc
 json_decode
 json_trailing
 junction
@@ -4013,6 +4016,12 @@ maximum_dirty_delay
 maximum_version
 may
 mbit_s
+mcp
+mcp_connect
+mcp_publish
+mcp_server_ambiguous
+mcp_server_not_found
+mcpgate
 mean_bytes_per_second
 meanwhile
 measurable
@@ -4588,6 +4597,7 @@ origin_connection
 origin_failed
 origin_not_reached
 origin_pending
+origin_port
 origin_ready
 origin_redirect_loop
 origin_refused
@@ -6754,6 +6764,7 @@ server_error
 server_flags
 server_header
 server_heartbeat
+server_id
 server_image
 server_instances
 server_name
@@ -7009,6 +7020,7 @@ spaces
 span_id
 span_indexed
 speak
+speaks
 special
 specific_emails
 specification
