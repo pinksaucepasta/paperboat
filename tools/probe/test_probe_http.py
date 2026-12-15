@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for probe_http.py: nothing recorded carries a credential, and a failed step stays small."""
-import json, os, sys, unittest
+import json, os, sys, threading, unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -35,6 +36,46 @@ class Redact(unittest.TestCase):
                                     "Authorization: S3\r\nX-Auth-Token: S4\r\nLocation: /cb?code=S5\r\n"
                                     f"X-Paperboat-Reference: {REF}\r\n\r\n")
         self.assertEqual(got, ["HTTP/2 302", "Location: /cb?[redacted]", f"X-Paperboat-Reference: {REF}"])
+
+
+class Fetch(unittest.TestCase):
+    """A 404 page made by another node than the one dialed (an edge forwards a visitor to the node holding the name)."""
+
+    @staticmethod
+    def server(node, ref):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(404)
+                self.send_header("X-Paperboat-Edge-Node", node)
+                self.send_header("X-Paperboat-Reference", ref)
+                self.end_headers()
+                self.wfile.write(b"Page not found")
+
+            def log_message(self, *args):
+                pass
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        return httpd
+
+    def test_evidence_names_the_node_that_answered_next_to_the_dialed_address_from_one_exchange(self):
+        refs = {"india-mumbai-1": "support_aaaaaaaa-2222-4333-8444-555555555555",
+                "eu-1": "support_bbbbbbbb-2222-4333-8444-555555555555"}
+        servers = {n: self.server(n, r) for n, r in refs.items()}
+        self.addCleanup(lambda: [s.shutdown() for s in servers.values()])
+        got = {}
+
+        def run(node, n):  # concurrent fetches dial the same address; each must report only its own exchange
+            url = f"http://probe.test:{servers[node].server_address[1]}"
+            got[node, n] = probe_http.fetch("127.0.0.1", url, "marker")
+
+        threads = [threading.Thread(target=run, args=(node, n)) for node in refs for n in range(8)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(len(got), 16)
+        for (node, _), e in got.items():
+            self.assertEqual((e["edge"], e["node"], e["reference"]), ("127.0.0.1", node, refs[node]))
+            self.assertIn(f"X-Paperboat-Edge-Node: {node}", e["headers"])
 
 
 class Failed(unittest.TestCase):

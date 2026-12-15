@@ -153,6 +153,9 @@ func (p *RequestTelemetry) Handler(next http.Handler) http.Handler {
 		lifecycle := p.startRequest(request.Context(), info, requestProtocol(request), isWebSocketUpgrade(request.Header))
 		lifecycle.visit = visit
 		requestContext, supportReference := withRequestSupportReference(request.Context())
+		if node := info.IDs.EdgeNodeID; node != "" {
+			writer.Header().Set(edgeNodeHeader, node)
+		}
 		wrappedWriter := &requestResponseWriter{ResponseWriter: writer, lifecycle: lifecycle, supportReference: supportReference}
 		wrappedRequest := request.Clone(WithRequestTelemetryInfo(requestContext, lifecycle.info))
 		if request.Body != nil {

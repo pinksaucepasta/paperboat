@@ -254,7 +254,7 @@ class Record(unittest.TestCase):
         self.assertEqual((canary.STATE / "alerts.log").read_text().count("\n"), 2)
 
     def test_preview_steps_alert_on_one_failure_with_the_trace_and_keep_the_evidence(self):
-        evidence = {"utc": "2026-11-30T10:00:00.000Z", "edge": "10.0.0.1", "result": "404", "reference": "support_x",
+        evidence = {"utc": "2026-11-30T10:00:00.000Z", "edge": "10.0.0.1", "node": "india-mumbai-1", "result": "404", "reference": "support_x",
                     "headers": ["HTTP/2 404"], "body": "Page not found"}
         self.assertEqual(canary.alert_after("ws_10.0.0.1"), 1)
         for name in ("preview", "edge_10.0.0.1"):
@@ -266,7 +266,7 @@ class Record(unittest.TestCase):
                 status = self.record([bad], 1)
                 self.assertEqual(len(self.sent), 1)
                 self.assertIn(f"canary RED: {name} failed 1 run (", self.sent[0])
-                self.assertIn("[result=404 edge=10.0.0.1 at=2026-11-30T10:00:00.000Z ref=support_x]", self.sent[0])
+                self.assertIn("[result=404 edge=10.0.0.1 node=india-mumbai-1 at=2026-11-30T10:00:00.000Z ref=support_x]", self.sent[0])
                 self.assertTrue(status["red"])
                 self.assertFalse(status["last"]["ok"])  # the deploy gate does not count a recovered visit as green
                 self.record([OK], 0)

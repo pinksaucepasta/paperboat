@@ -10,6 +10,7 @@ import (
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 )
 
 // wrappingWriter is another middleware's writer between the telemetry
@@ -61,5 +62,22 @@ func TestErrorPageWithoutRequestReferenceMintsOne(t *testing.T) {
 	writeErrorPage(recorder, http.StatusBadGateway, "")
 	if !supportref.Valid(recorder.Header().Get(referenceHeader)) {
 		t.Fatalf("reference = %q", recorder.Header().Get(referenceHeader))
+	}
+}
+
+// The page names the node that made it, so an alert can tell it from the node whose address the client dialed (a
+// visitor is forwarded to the node holding the name).
+func TestErrorPageNamesTheNodeThatAnsweredIt(t *testing.T) {
+	producer, err := NewRequestTelemetry(RequestTelemetryConfig{Info: RequestInfo{IDs: sharedtelemetry.SafeIDs{EdgeNodeID: "india-mumbai-1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := producer.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeErrorPage(w, http.StatusNotFound, "")
+	}))
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "https://app.example/", nil))
+	if got := recorder.Header().Get(edgeNodeHeader); got != "india-mumbai-1" {
+		t.Fatalf("%s = %q", edgeNodeHeader, got)
 	}
 }
