@@ -81,7 +81,8 @@ def trace(step):
     """What finds a failed request in the logs, short enough for an alert line."""
     first = next(iter(step.get("evidence") or []), None)
     if first:
-        return f" [result={first['result']} edge={first['edge']} at={first['utc']} ref={first.get('reference') or 'none'}]"
+        node = f" node={first['node']}" if first.get("node") else ""
+        return f" [result={first['result']} edge={first['edge']}{node} at={first['utc']} ref={first.get('reference') or 'none'}]"
     refs = step.get("references")
     return f" [at={step.get('utc', '?')} ref={' '.join(refs[:3])}]" if refs else ""
 

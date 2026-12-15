@@ -99,10 +99,14 @@ def fetch(ip, url, marker):
     if not reference:
         in_body = REFERENCE.search(text)
         reference = in_body.group(0) if in_body else ""
+    # The node that made the answer, as it reports itself. An edge can forward the visitor to the node holding the name,
+    # so this is not always the node at `edge` (the address dialed): logs are searched on the node named here.
+    named = re.search(r"(?im)^x-paperboat-edge-node:\s*([A-Za-z0-9._-]{1,64})\s*$", raw_head)
+    node = named.group(1) if named else ""
     # Redact before cutting, so a secret that straddles the cut cannot escape its pattern.
     shown = redact(text[:8192]).encode()[:BODY_MAX].decode(errors="ignore")
     return {"utc": at, "url": redact(url.split("?", 1)[0].split("#", 1)[0]), "edge": ip, "served_by": remote.strip(),
-            "result": first, "status": status, "curl_exit": rc, "curl_error": redact(error.strip())[:300],
+            "node": node, "result": first, "status": status, "curl_exit": rc, "curl_error": redact(error.strip())[:300],
             "reference": reference, "headers": headers_of(raw_head), "body": shown}
 
 
@@ -122,7 +126,7 @@ def failed(name, seconds, why, evidence_lines, recovered):
     seen = set()
     for i, e in enumerate(evidence):
         if e["edge"] in seen and last[e["edge"]] != i:
-            evidence[i] = {k: e[k] for k in ("utc", "edge", "served_by", "result", "reference")}
+            evidence[i] = {k: e.get(k, "") for k in ("utc", "edge", "served_by", "node", "result", "reference")}
         seen.add(e["edge"])
     if evidence:
         step["evidence"] = evidence[:40]

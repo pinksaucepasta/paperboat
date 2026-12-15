@@ -13,6 +13,11 @@ import (
 // is diagnostic only and never takes part in authorization; it is minted
 // here, never read from the visitor's request.
 
+// edgeNodeHeader names the node that answered. A visitor connection can be forwarded to the node holding the name, so
+// the address a client dialed (and the probe's per-address label) may not be the node whose page it got; the probe
+// (tools/probe/probe_http.py) records this next to the address.
+const edgeNodeHeader = "X-Paperboat-Edge-Node"
+
 // supportReferenceWriter is implemented by the request-telemetry writer.
 type supportReferenceWriter interface {
 	paperboatSupportReference() string

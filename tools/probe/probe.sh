@@ -77,7 +77,7 @@ describe() {
   python3 -c 'import json,sys
 e=json.loads(open(sys.argv[1]).read())
 detail=e["curl_error"] or " ".join(e["body"].split())
-print("edge %s: %s%s%s" % (e["edge"], e["result"], " ref=" + e["reference"] if e["reference"] else "", " " + detail[:120] if detail else ""))' "$1" 2>/dev/null ||
+print("edge %s: %s%s%s%s" % (e["edge"], e["result"], " node=" + e["node"] if e["node"] else "", " ref=" + e["reference"] if e["reference"] else "", " " + detail[:120] if detail else ""))' "$1" 2>/dev/null ||
     echo "the request left no evidence"
 }
 fetch_via() { # ip url [evidence file]: this one edge address must serve the run marker; a failure appends its evidence
