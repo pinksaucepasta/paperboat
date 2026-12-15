@@ -399,36 +399,65 @@ def vpn(ev):
         raise Fail("the emulator has no 100.127.x.y interface")
 
 
+def shade(pattern, tries=5):
+    """Opens the notification shade and returns the node matching pattern (None when it never shows)."""
+    sh("cmd statusbar expand-notifications")
+    time.sleep(2)
+    for _ in range(tries):
+        ns = nodes()
+        if prompts(ns):
+            continue
+        hit = find(pattern, ns, "com.android.systemui")
+        if hit:
+            return hit
+        time.sleep(2)
+    return None
+
+
+def foreground():
+    return sh("dumpsys window | grep -m1 mCurrentFocus").strip()
+
+
 @flow("2b", "vpn-notification")
 def vpn_notification(ev):
+    """VPN on: an ongoing notification names the VPN, the account and the state."""
     try:
-        sh("cmd statusbar expand-notifications")
-        time.sleep(2)
-        notice = None
-        for _ in range(5):
-            ns = nodes()
-            if prompts(ns):
-                continue
-            notice = find(r"^Disconnect$", ns)
-            if notice:
-                break
-            time.sleep(2)
+        vpn_on()
+        title = shade(r"Paperboat VPN is on")
         shot("2b-vpn-notification-shade.png")
+        if not title:
+            raise Fail("no notification: the shade shows no \"Paperboat VPN is on\" notification (saw: " + summary(nodes()) + ")")
+        text = " ".join(n.label for n in nodes() if n.pkg == "com.android.systemui")
+        ev.append("notification text: " + re.sub(r"\s+", " ", text)[:160])
+        if not re.search(r"e2e@example\.test|e2e\b.*·|·.*Connected", text) or "Connected" not in text:
+            raise Fail("the notification does not name the account and the state Connected")
+        if not find(r"^Disconnect$", nodes(), "com.android.systemui"):
+            raise Fail("the notification has no Disconnect action")
+        ongoing = sh("dumpsys notification --noredact | grep -A12 'pkg=cloud.paperboat.app' | grep -m1 -i 'ONGOING_EVENT\\|flags='")
+        ev.append("notification flags: " + ongoing.strip()[:100])
+    finally:
+        sh("cmd statusbar collapse")
+
+
+@flow("2c", "vpn-notification-disconnect")
+def vpn_notification_disconnect(ev):
+    """Disconnect in the notification turns the VPN off: the app shows it and 100.127.0.1 stops loading."""
+    try:
+        vpn_on()
+        notice = shade(r"^Disconnect$")
+        shot("2c-vpn-notification-disconnect-shade.png")
         if not notice:
-            raise Fail("no notification: the shade shows no Paperboat notification with a Disconnect action (saw: " + summary(nodes()) + ")")
-        ev.append("notification with a Disconnect action is in the shade")
+            raise Fail("no notification: the shade shows no Disconnect action (saw: " + summary(nodes()) + ")")
         tap(notice)
         sh("cmd statusbar collapse")
         start_app()
         tap_on(r"^VPN$")
         wait_for(r"VPN, off", 30)
         ev.append("Disconnect turned the VPN off; the app shows VPN, off")
-        route = sh("ip route get 100.127.0.1")
-        ev.append("route to 100.127.0.1 now: " + route.strip()[:80])
+        ev.append("route to 100.127.0.1 now: " + sh("ip route get 100.127.0.1").strip()[:80])
         open_url("http://100.127.0.1")
         time.sleep(15)
-        ns = nodes()
-        if find(r"e2e-a", ns):
+        if find(r"e2e-a", nodes()):
             raise Fail("100.127.0.1 still loads the gateway page with the VPN off")
         ev.append("100.127.0.1 no longer loads")
     finally:
@@ -436,6 +465,68 @@ def vpn_notification(ev):
         try:
             vpn_on()
             ev.append("VPN turned on again for the next flows")
+        except Fail as err:
+            ev.append(f"could not turn the VPN on again: {err}")
+
+
+@flow("2d", "vpn-notification-opens-app")
+def vpn_notification_opens_app(ev):
+    """Tapping the notification opens the app."""
+    try:
+        vpn_on()
+        sh("input keyevent 3")  # home: the app is no longer in front
+        time.sleep(2)
+        before = foreground()
+        title = shade(r"Paperboat VPN is on")
+        if not title:
+            raise Fail("no notification to tap (saw: " + summary(nodes()) + ")")
+        tap(title)
+        time.sleep(3)
+        after = foreground()
+        ev.append(f"focus before {before[-60:]!r}, after tapping {after[-60:]!r}")
+        if "cloud.paperboat.app" not in after:
+            raise Fail("tapping the notification did not bring the app to the front")
+    finally:
+        sh("cmd statusbar collapse")
+
+
+@flow("2e", "vpn-tile")
+def vpn_tile(ev):
+    """The Quick Settings tile toggles the VPN."""
+    tile_pattern = r"Paperboat VPN"
+    try:
+        vpn_on()
+        sh("cmd statusbar add-tile cloud.paperboat.app/cloud.paperboat.app.vpn.PaperboatTileService")
+        sh("cmd statusbar expand-settings")
+        time.sleep(2)
+        tile = None
+        for _ in range(3):
+            tile = find(tile_pattern, nodes(), "com.android.systemui")
+            if tile:
+                break
+            sh("input swipe 540 600 540 1800 300")  # open the full panel
+            time.sleep(2)
+        shot("2e-vpn-tile.png")
+        if not tile:
+            raise Fail("the Quick Settings panel shows no Paperboat VPN tile (saw: " + summary(nodes()) + ")")
+        ev.append("tile: " + tile.label.replace("\n", " / ")[:80])
+        tap(tile)
+        time.sleep(4)
+        off = "100.127." not in sh("ip -o addr show")
+        shot("2e-vpn-tile-off.png")
+        ev.append(f"after tapping the tile the VPN interface is gone: {off}")
+        tile = find(tile_pattern, nodes(), "com.android.systemui")
+        if tile:
+            tap(tile)
+            time.sleep(6)
+        back_on = "100.127." in sh("ip -o addr show")
+        ev.append(f"after tapping it again the VPN interface is back: {back_on}")
+        if not off or not back_on:
+            raise Fail("the tile did not toggle the VPN off and on")
+    finally:
+        sh("cmd statusbar collapse")
+        try:
+            vpn_on()
         except Fail as err:
             ev.append(f"could not turn the VPN on again: {err}")
 
