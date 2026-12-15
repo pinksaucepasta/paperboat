@@ -77,7 +77,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         try {
             val value: Any? = when (method) {
                 "core.init" -> {
-                    val core = CoreHolder.open(activity, args["serverUrl"] as String)
+                    val core = CoreHolder.open(activity, args["serverUrl"] as String, args["reportingDsn"] as? String ?: "", args["release"] as? String ?: "")
                     NetworkWatcher.start(activity.applicationContext)
                     parse(core.call("core.state", "{}"))
                 }

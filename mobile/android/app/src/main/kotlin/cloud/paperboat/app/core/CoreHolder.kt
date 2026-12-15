@@ -24,10 +24,12 @@ object CoreHolder {
 
     /** Opens the core once; later calls return the same instance. [serverUrl] comes from the build configuration. */
     @Synchronized
-    fun open(context: Context, serverUrl: String): Core {
+    fun open(context: Context, serverUrl: String, reportingDsn: String, release: String): Core {
         core?.let { return it }
         val app = context.applicationContext
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(SERVER_URL, serverUrl).apply()
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(SERVER_URL, serverUrl).putString(REPORTING_DSN, reportingDsn).putString(RELEASE, release).apply()
+        Mobile.startErrorReporting(reportingDsn, release, app.filesDir.absolutePath)
         secrets = KeystoreSecrets(app)
         val opened = Mobile.new_(app.filesDir.absolutePath, serverUrl, phoneName(app), platform)
         core = opened
@@ -37,14 +39,17 @@ object CoreHolder {
     /** The core, reopened with the last server address when the VPN service starts without the UI (always-on VPN). */
     fun openSaved(context: Context): Core? {
         core?.let { return it }
-        val url = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(SERVER_URL, null) ?: return null
-        return open(context, url)
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val url = prefs.getString(SERVER_URL, null) ?: return null
+        return open(context, url, prefs.getString(REPORTING_DSN, null) ?: "", prefs.getString(RELEASE, null) ?: "")
     }
 
     fun current(): Core? = core
 
     private const val PREFS = "paperboat_app"
     private const val SERVER_URL = "server_url"
+    private const val REPORTING_DSN = "reporting_dsn"
+    private const val RELEASE = "release"
 
     fun wipeSecrets() = secrets.wipe()
 

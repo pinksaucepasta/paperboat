@@ -421,3 +421,16 @@ func TestCrashLoopingProcessesShareTheFloodLimit(t *testing.T) {
 		t.Fatalf("%d events from 25 restarts, want 3", len(transport.events))
 	}
 }
+
+// The phone app reports through the same path: a failure repeated in one streak is one event.
+func TestMobileFailureStreakIsOneEvent(t *testing.T) {
+	transport := &recordingTransport{}
+	r := newSignalReporter("https://public@example.invalid/1", "test", transport, false, false, 0)
+	defer r.Flush(context.Background())
+	for range 5 {
+		r.CaptureFailure(context.Background(), "paperboat-mobile", "terminal", "command", "terminal_session_failed", syscall.EIO)
+	}
+	if len(transport.events) != 1 || transport.events[0].Tags["component"] != "paperboat-mobile" {
+		t.Fatalf("events=%d tags=%v", len(transport.events), transport.events[0].Tags)
+	}
+}
