@@ -422,15 +422,17 @@ func TestCrashLoopingProcessesShareTheFloodLimit(t *testing.T) {
 	}
 }
 
-// The phone app reports through the same path: a failure repeated in one streak is one event.
-func TestMobileFailureStreakIsOneEvent(t *testing.T) {
+// The phone app reports through the same path and the same flood limit as pb: a failure repeated many times sends
+// the burst (reporting floodBurst = 3) and no more, tagged as the mobile component. The app itself sends a streak once
+// (cli/mobile TestFailureStreakIsReportedOnce); this is the backstop when it does not.
+func TestMobileFailuresShareTheFloodLimit(t *testing.T) {
 	transport := &recordingTransport{}
 	r := newSignalReporter("https://public@example.invalid/1", "test", transport, false, false, 0)
 	defer r.Flush(context.Background())
-	for range 5 {
+	for range 25 {
 		r.CaptureFailure(context.Background(), "paperboat-mobile", "terminal", "command", "terminal_session_failed", syscall.EIO)
 	}
-	if len(transport.events) != 1 || transport.events[0].Tags["component"] != "paperboat-mobile" {
-		t.Fatalf("events=%d tags=%v", len(transport.events), transport.events[0].Tags)
+	if len(transport.events) != 3 || transport.events[0].Tags["component"] != "paperboat-mobile" {
+		t.Fatalf("events=%d, want 3 tagged paperboat-mobile", len(transport.events))
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"net"
 	"net/netip"
+	"syscall"
 	"testing"
 	"time"
 
@@ -232,5 +233,31 @@ func TestFlowGuardCapsMachineAndRemembersRefusals(t *testing.T) {
 	g.refuse("mch_2", 22)
 	if g.admit("mch_2", 22) {
 		t.Fatal("refused port admitted again inside refusalMemory")
+	}
+}
+
+func TestFailureStreakIsReportedOnce(t *testing.T) {
+	c := testCore(t)
+	broken := failure("server", "Paperboat could not list the Inbox.", syscall.EIO)
+	sent := 0
+	for range 5 {
+		if c.report("inbox", broken) {
+			sent++
+		}
+	}
+	if sent != 1 {
+		t.Fatalf("a streak of 5 identical failures was reported %d times", sent)
+	}
+	if !c.report("inbox", failure("network", "other", nil)) {
+		t.Fatal("a different failure in the same streak was not reported")
+	}
+	if c.report("inbox", failure("signed_out", "signed out", nil)) {
+		t.Fatal("a user outcome was reported")
+	}
+	if _, err := c.Call("inbox.list", "{}"); err != nil {
+		t.Fatal(err)
+	}
+	if !c.report("inbox", broken) {
+		t.Fatal("the first failure after a success was not reported")
 	}
 }

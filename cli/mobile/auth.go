@@ -257,7 +257,7 @@ func (c *Core) signOut(arguments) (any, error) {
 		}
 	}
 	_, removeErr := c.store.Remove(c.issuer)
-	if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) && !errors.Is(removeErr, config.ErrSecretNotFound) {
+	if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) && !errors.Is(removeErr, config.ErrSecretNotFound) && !errors.Is(removeErr, config.ErrNoCredentials) {
 		return nil, failure("internal", "This phone could not remove its sign-in. Clear the app's storage in Android settings.", removeErr)
 	}
 	// Peer identity keys and network state sit beside the profile; a new sign-in makes fresh ones.
