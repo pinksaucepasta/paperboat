@@ -28,6 +28,10 @@ export interface Env {
   ALERT_MAIL_TO?: string
   /** secret: bearer token of the read-only alert log (GET /api/alerts); the route is absent without it */
   ALERTS_TOKEN?: string
+  /** secret: the GlitchTip project DSN the Worker's own failures are reported to (lib/report.ts); nothing is reported without it */
+  SENTRY_DSN?: string
+  /** var: the deployed commit, set by deploy.sh; the release of reported events and of the uploaded source maps */
+  RELEASE?: string
   /** var: the page's origin (the API is same-origin): confirm, unsubscribe and feed links */
   PUBLIC_ORIGIN?: string
 }
