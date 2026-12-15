@@ -34,12 +34,6 @@ const (
 	EnvironmentProduction  Environment = "production"
 )
 
-type BackupReporting struct {
-	DatabaseID           string `json:"database_id"`
-	MaxAgeSeconds        int64  `json:"max_age_seconds"`
-	RestoreMaxAgeSeconds int64  `json:"restore_max_age_seconds"`
-}
-
 type Reporting struct {
 	WorkerStallTimeout time.Duration `json:"worker_stall_timeout"`
 	HealthMonitor      string        `json:"health_monitor"`
@@ -69,7 +63,6 @@ type Config struct {
 	Mail                   TransactionalMail `json:"mail"`
 	Analytics              Analytics         `json:"analytics"`
 	OperatorBootstrapEmail string            `json:"operator_bootstrap_email"`
-	Backups                BackupReporting   `json:"backups"`
 	Reporting              Reporting         `json:"reporting"`
 	Environment            Environment       `json:"environment"`
 	// Domain is the preview and tunnel domain, the one domain every other public name derives from (domain.go).
@@ -605,7 +598,6 @@ type Secrets struct {
 	ResendAPIKey        string   `json:"resend_api_key"`
 	SentryAPIToken      string   `json:"sentry_api_token"`
 	PostHogPersonalKey  string   `json:"posthog_personal_api_key"`
-	BackupReportToken   string   `json:"backup_report_token"`
 	StatusNodesToken    string   `json:"status_nodes_token"`
 	HealthReportToken   string   `json:"health_report_token"`
 	TestFixturesToken   string   `json:"test_fixtures_token"`

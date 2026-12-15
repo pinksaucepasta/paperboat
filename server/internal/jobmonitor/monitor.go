@@ -95,7 +95,7 @@ func New(c Config) (*Monitor, error) {
 	//paperboat:allow-source-policy default-http owner=jobmonitor reason=sdk_http_client_timeout_2s
 	client, err := sentry.NewClient(sentry.ClientOptions{Dsn: c.DSN, Release: c.Release, Environment: c.Environment, Transport: transport, HTTPTransport: deliveryTransport{monitor: m, base: http.DefaultTransport}, MaxBreadcrumbs: -1,
 		Integrations: func([]sentry.Integration) []sentry.Integration { return nil },
-		BeforeSend:   cleanBackupEvent,
+		BeforeSend:   cleanLogEvent,
 	})
 	if err != nil {
 		return nil, ErrConfig
@@ -232,6 +232,14 @@ func (m *Monitor) observeDeliveryFailure(status int, err error) {
 		// Never an event: it would be about this monitor's own delivery, which just failed.
 		m.logger.Log(reporting.MarkReported(context.Background()), faultLevel(fault), "Sentry job monitor delivery failed", fault.LogAttrs()...)
 	}
+}
+
+// cleanLogEvent admits only the sanitized error-log events; check-ins are not events.
+func cleanLogEvent(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
+	if event == nil || event.Tags["code"] != "error_log" {
+		return nil
+	}
+	return supportreport.SanitizeFaultEvent(event)
 }
 
 func faultLevel(fault supportreport.Fault) slog.Level {

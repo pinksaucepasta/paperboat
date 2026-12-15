@@ -19,7 +19,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/backupreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
@@ -95,18 +94,12 @@ func TestLiveSentryOperationalReadback(t *testing.T) {
 	cfg := config.Default()
 	cfg.HTTP.AllowedOrigins = []string{"http://localhost:3000"}
 	cfg.HTTP.BrowserLoginOrigin = "http://localhost:3000"
-	backupToken := strings.Repeat("backup-test-only", 3)
-	backupService, err := backupreport.NewService(store, backupreport.Config{Token: backupToken, DatabaseID: "http-" + user.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
 	reportingService, err := operatorreporting.New(store, audit.NewWriter(store), operatorreporting.Config{BaseURL: "https://de.sentry.io", Organization: "pprbt", Projects: []string{"go"}, Token: os.Getenv("PAPERBOAT_LIVE_SENTRY_TOKEN")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Pool().Exec(ctx, `DELETE FROM backup_reports WHERE database_id=$1`, "http-"+user.ID)
 	infrastructureService := operatorinfra.NewService(store, strings.Repeat("infra-test-key", 3))
-	router := NewRouter(Options{SupportReports: reports, OperatorInfrastructure: infrastructureService, OperatorBackups: backupService, OperatorReporting: reportingService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	router := NewRouter(Options{SupportReports: reports, OperatorInfrastructure: infrastructureService, OperatorReporting: reportingService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	request := func(method, path, body string, csrf bool, extra ...map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Origin", "http://localhost:3000")

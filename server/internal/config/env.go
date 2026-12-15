@@ -87,9 +87,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if err := setSecret("PAPERBOAT_TEST_FIXTURES_TOKEN", &c.Secrets.TestFixturesToken); err != nil {
 		return err
 	}
-	if err := setSecret("PAPERBOAT_BACKUP_REPORT_TOKEN", &c.Secrets.BackupReportToken); err != nil {
-		return err
-	}
 	if err := setSecret("PAPERBOAT_STATUS_NODES_TOKEN", &c.Secrets.StatusNodesToken); err != nil {
 		return err
 	}

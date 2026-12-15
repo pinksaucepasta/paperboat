@@ -31,20 +31,3 @@ func TestFleetValidationAndTrustedProjection(t *testing.T) {
 		}
 	}
 }
-
-func TestBackupHealthMetricStatesAreFinite(t *testing.T) {
-	s, err := New(&memoryStore{}, Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, value := range []float64{0, 1, 2, 3, 4, 5, 6} {
-		if s.cleanMetric(&sentry.Metric{Name: "paperboat.backup.state", Value: sentry.Float64MetricValue(value)}) == nil {
-			t.Fatalf("state %v rejected", value)
-		}
-	}
-	for _, value := range []float64{-1, .5, 7} {
-		if s.cleanMetric(&sentry.Metric{Name: "paperboat.restore.state", Value: sentry.Float64MetricValue(value)}) != nil {
-			t.Fatalf("state %v accepted", value)
-		}
-	}
-}

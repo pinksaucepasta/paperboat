@@ -329,14 +329,6 @@ function route(req, url) {
     const reports = all.filter((r) => (!url.searchParams.get("status") || r.status === url.searchParams.get("status")) && (!url.searchParams.get("reason") || r.reason === url.searchParams.get("reason")) && (!url.searchParams.get("hostname") || r.hostname === url.searchParams.get("hostname")))
     return { total: reports.length, reports }
   }
-  if (p === "/v1/admin/backups")
-    return { database_id: "main", reporting_configured: true, backup_state: "current", restore_state: "stale", observed_at: "2026-11-18T09:00:00Z", max_age_seconds: 93600, restore_max_age_seconds: 691200, evidence_retention_days: 90, latest_backup_restore_verified: false, storage_durability: "deployment_owned_unverified",
-      latest_backup: { database_id: "main", run_id: "run-b2", kind: "backup", started_at: "2026-11-18T01:00:00Z", completed_at: "2026-11-18T01:05:00Z", outcome: "succeeded", bytes: 5e9, retained_until: "2026-12-18T00:00:00Z", received_at: "2026-11-18T01:05:01Z" },
-      latest_restore: { database_id: "main", run_id: "run-r1", kind: "restore", backup_run_id: "run-b1", started_at: "2026-11-09T02:00:00Z", completed_at: "2026-11-09T02:30:00Z", outcome: "succeeded", bytes: 0, retained_until: "2026-12-09T00:00:00Z", received_at: "2026-11-09T02:30:01Z" } }
-  if (p === "/v1/admin/backups/runs")
-    return { total: 2, runs: [
-      { database_id: "main", run_id: "run-b2", kind: "backup", started_at: "2026-11-18T01:00:00Z", completed_at: "2026-11-18T01:05:00Z", outcome: "succeeded", bytes: 5e9, retained_until: "2026-12-18T00:00:00Z", received_at: "2026-11-18T01:05:01Z" },
-      { database_id: "main", run_id: "run-r1", kind: "restore", backup_run_id: "run-b1", started_at: "2026-11-09T02:00:00Z", completed_at: "2026-11-09T02:30:00Z", outcome: "succeeded", bytes: 0, retained_until: "2026-12-09T00:00:00Z", received_at: "2026-11-09T02:30:01Z" } ] }
   if (p === "/v1/admin/publications") {
     const want = url.searchParams.get("blocked")
     const items = [{ hostname: "blk.example.test", blocked: true, legal: false, reason: "TICKET-9", version: 3, created_at: "2026-11-16T00:00:00Z", updated_at: "2026-11-17T00:00:00Z" }, { hostname: "old.example.test", blocked: false, legal: false, reason: "TICKET-8", version: 2, created_at: "2026-11-10T00:00:00Z", updated_at: "2026-11-11T00:00:00Z" }].filter((b) => !want || b.blocked === (want === "true"))
@@ -936,14 +928,6 @@ try {
     await submit(d, "Block hostname", "abuse_00000000-0000-4000-8000-000000000002")
     await p.waitForFunction(() => !document.querySelector('[data-action-dialog="Block bad.example.test"]'))
     expect(lastWrite().path === "/v1/admin/publications/bad.example.test/block" && lastWrite().body.revision === 1 && lastWrite().target === "bad.example.test" && lastWrite().reason === "abuse_00000000-0000-4000-8000-000000000002", `takedown write ${JSON.stringify(lastWrite())}`)
-  })
-  await step("backups show the evidence state, the latest restore test and every run", async () => {
-    await p.goto(`${ORIGIN}/backups`)
-    await p.waitForSelector("[data-backup-status]")
-    expect((await p.locator('[data-backup-state="current"]').count()) === 1 && (await p.locator('[data-backup-state="stale"]').count()) === 1, "backup and restore states")
-    expect((await text("[data-backup-status]")).includes("run-r1"), "the latest restore test is shown")
-    await waitReady("backup runs")
-    expect((await p.locator('[data-table="backup runs"] tbody tr').count()) === 2, "two runs listed")
   })
   await step("keys and hostname blocks are lists: rows revoke or unblock with their own id and revision", async () => {
     await p.goto(`${ORIGIN}/infrastructure`)

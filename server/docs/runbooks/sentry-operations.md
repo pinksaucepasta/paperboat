@@ -119,40 +119,10 @@ The server's optional process-owned health monitor is separate. Configure
 Keep the cron monitor's check-in margin at least the worker stall timeout (30 minutes, `reporting.worker_stall_timeout`), so normal startup and
 worker diagnosis do not create a premature missed incident.
 
-## Backup and restore schedules
+## Backups
 
-Use the existing `paperboat-backup` commands and protected PostgreSQL/reporting
-files described in `docs/runbooks/operator-admin.md`. A deployment scheduler may
-run `backup` daily, `verify` weekly against the exact successful backup run,
-`report-retry` before both, and `cleanup` after successful reporting. Enable
-`pb-backup-daily` and `pb-restore-weekly` only after those jobs are installed and
-their dedicated report token is accepted by
-`/v1/operations/backups/reports`. Do not enable the Sentry schedules merely
-because the monitor definitions exist; the API and this repository do not
-install backup storage, PostgreSQL authority, or a scheduler.
-
-The scheduler should invoke the binary directly with protected environment files;
-these are the concrete command shapes:
-
-```sh
-mkdir -p .build/diagnostics
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o .build/diagnostics/paperboat-backup ./cmd/paperboat-backup
-sudo install -m 0755 .build/diagnostics/paperboat-backup /opt/paperboat/diagnostics/paperboat-backup
-
-PAPERBOAT_BACKUP_REPORT_TOKEN_FILE=/etc/paperboat-diagnostics/backup-report.token \
-PGSERVICEFILE=/etc/paperboat-diagnostics/pg_service.conf \
-PGPASSFILE=/etc/paperboat-diagnostics/pgpass \
-/opt/paperboat/diagnostics/paperboat-backup report-retry --database primary --maintenance-service paperboat-verify --storage /var/lib/paperboat-backup --report-url https://api.pprbt.dev/v1/operations/backups/reports
-
-/opt/paperboat/diagnostics/paperboat-backup backup --database primary --source-service paperboat-backup --maintenance-service paperboat-verify --storage /var/lib/paperboat-backup --report-url https://api.pprbt.dev/v1/operations/backups/reports
-/opt/paperboat/diagnostics/paperboat-backup verify --database primary --maintenance-service paperboat-verify --backup-run EXACT_SUCCESSFUL_BACKUP_RUN_ID --storage /var/lib/paperboat-backup --report-url https://api.pprbt.dev/v1/operations/backups/reports
-/opt/paperboat/diagnostics/paperboat-backup cleanup --database primary --maintenance-service paperboat-verify --storage /var/lib/paperboat-backup --report-url https://api.pprbt.dev/v1/operations/backups/reports
-```
-
-The scheduled service must supply the three protected environment variables to
-every invocation; they are shown once above only to keep the examples readable.
-Keep the report token, libpq service file, and password file mode 0600. Capture
-the successful backup command's JSON `run_id` for the weekly verify command.
+Production backups are pgBackRest only: see [deploy/pgbackrest/README.md](../../../deploy/pgbackrest/README.md).
+There are no Sentry backup or restore schedules.
 
 ## Applied deployment and acceptance (2026-09-19)
 
@@ -175,9 +145,8 @@ the API token and ingestion DSN have separate purposes.
 
 Connected acceptance observed failed, missed and healthy cron check-ins, recovery
 of the monitor incident, and a latency issue opening then resolving. Production
-backup, restore and in-process health monitors remain disabled because their
-scheduled/deployed producers are not yet installed. Do not interpret these
-configured definitions as successful backups or healthy workers.
+in-process health monitors remain disabled because their producers are not yet
+installed. Do not interpret these configured definitions as healthy workers.
 
 The operator API exposes monitors and check-ins, metric detectors, and ingestion
 outcomes under `/v1/admin/sentry`. Ingestion outcomes distinguish accepted,
@@ -188,6 +157,3 @@ samples are unknown, never manufactured zeroes or current health.
 
 Product deployment still requires a reviewed immutable release, protected per-service
 reporting configuration, operator read credentials and production identity setup.
-Backup protection additionally requires provisioned archive storage, PostgreSQL
-backup/restore authority, scheduler and report credentials. Install those producers
-and prove their reports/check-ins before enabling the corresponding cron monitors.

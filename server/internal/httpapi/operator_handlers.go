@@ -65,9 +65,7 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/breakglass/runs/{run_id}":                          {"admin", "run_id", ""},
 	"POST /v1/admin/breakglass/runs/{run_id}/cancel":                  {"admin", "run_id", ""},
 
-	"GET /v1/admin/backups":                                                         {"operations", "", "backups"},
 	"GET /v1/admin/host-health":                                                     {"operations", "", "host-health"},
-	"GET /v1/admin/backups/runs":                                                    {"operations", "", "backup-runs"},
 	"GET /v1/admin/support":                                                         {"support", "", "support-references"},
 	"GET /v1/admin/sentry/logs":                                                     {"operations", "", "sentry-logs"},
 	"GET /v1/admin/sentry/traces/{trace_id}":                                        {"operations", "trace_id", ""},
@@ -331,7 +329,6 @@ func (w *operatorResponse) Write(b []byte) (int, error) {
 }
 
 func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
-	registerBackupReportRoute(mux, opts)
 	if opts.EdgeControlAdmin != nil {
 		registerStatusNodesRoute(mux, opts.StatusNodesToken, opts.EdgeControlAdmin)
 	}

@@ -129,8 +129,8 @@ transitions rather than once per retry.
 `GET /v1/admin/reporting` reports process configuration, report drop counts, and cleanup
 failure counts under `signals` even when Sentry is disabled; the
 [operator runbook](operator-admin.md) documents multi-project errors/logs/traces/metric
-APIs and partial-capability responses. Existing billing, account/team, infrastructure
-and backup APIs remain the authoritative product/operational state. Diagnostic events
+APIs and partial-capability responses. Existing billing, account/team and infrastructure
+APIs remain the authoritative product/operational state. Diagnostic events
 are not audit records or billing evidence. A disabled Sentry integration leaves those
 APIs and local diagnostic sources usable.
 
@@ -188,28 +188,13 @@ A zero is returned only when the provider reports a real sample. The endpoint
 does not claim exact current fleet totals or use top-N grouping that could
 silently omit replicas. Select each desired public deployment slot explicitly.
 
-### Backup and restore operational health
-
-The process-owned health worker reads the latest authoritative backup and restore
-evidence at startup and every minute, with a two-second database-query deadline.
-It exports `paperboat.backup.state` and `paperboat.restore.state` as fixed integer
-gauges: **0 unknown, 1 current, 2 stale, 3 failed, 4 expired, 5 not_configured,
-6 unavailable**. `paperboat.backup.age_seconds` and
-`paperboat.restore.age_seconds` exist only when evidence was actually read.
-Latest evidence is ordered by completion time, so replaying older success cannot
-hide newer failure. Configured backup/restore maximum ages and backup retention
-control freshness; these are evidence claims, not independent storage-durability
-verification. No database identifier, run identifier, credential, or failure text
-crosses this metric boundary. Existing authenticated backup evidence routes keep
-their authorization and audit requirements.
+### Operational health check-in
 
 Set `PAPERBOAT_SENTRY_HEALTH_MONITOR` (`reporting.health_monitor`) to an explicitly
 provisioned one-minute cron monitor to detect a missed or hung health worker.
 This requires enabled Sentry reporting. Each run checks in successfully only when
-both backup and restore evidence are current; unknown, missing configuration,
-stale, failed, expired, unavailable, or canceled checks do not claim health.
-Without this optional monitor, the state gauges still export when metrics are
-enabled. Gauge bucket maxima are historical observations, so consult current
+every mounted worker is healthy; warming, failed, stale or canceled workers do not
+claim health. Gauge bucket maxima are historical observations, so consult current
 check-in status for alert/recovery state.
 
 ### Background reconciliation progress
@@ -242,13 +227,11 @@ propagation can take longer. Configure this threshold for the deployment's
 validated worst complete iteration rather than assuming a request timeout is a
 whole-batch timeout.
 
-The existing operational-health cron combines backup/restore freshness with
-all mounted workers. It skips check-in creation while initial workers are still
+The operational-health cron covers all mounted workers. It skips check-in creation while initial workers are still
 within their startup allowance and no worker is known failed; it never sends a
 fake OK during warming. Configure that monitor's startup/missed-check-in margin
 to cover this allowance. Once warming completes or exceeds the allowance, runs
-report OK only when every worker is healthy and both backup/restore states are
-current. Known worker failures are not suppressed by another warming worker.
+report OK only when every worker is healthy. Known worker failures are not suppressed by another warming worker.
 This uses one monitor, not one paid schedule per worker. At most 46 health metric
 observations are produced per minute alongside the independently bounded metric
 snapshot collector. The progress wrapper covers lifecycle exits/panics, while

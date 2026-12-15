@@ -228,7 +228,6 @@ github.com/pinksaucepasta/paperboat/relay/peerrelay
 github.com/pinksaucepasta/paperboat/relay/reportcause
 github.com/pinksaucepasta/paperboat/relay/selfhost
 github.com/pinksaucepasta/paperboat/relay/tools/relayload
-github.com/pinksaucepasta/paperboat/server/cmd/paperboat-backup
 github.com/pinksaucepasta/paperboat/server/cmd/paperboat-server
 github.com/pinksaucepasta/paperboat/server/cmd/paperboat-watchdog
 github.com/pinksaucepasta/paperboat/server/internal/abusereports
@@ -245,7 +244,6 @@ github.com/pinksaucepasta/paperboat/server/internal/app
 github.com/pinksaucepasta/paperboat/server/internal/audit
 github.com/pinksaucepasta/paperboat/server/internal/auditstream
 github.com/pinksaucepasta/paperboat/server/internal/auth
-github.com/pinksaucepasta/paperboat/server/internal/backupreport
 github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate
 github.com/pinksaucepasta/paperboat/server/internal/billing
 github.com/pinksaucepasta/paperboat/server/internal/breakglass

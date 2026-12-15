@@ -3052,7 +3052,6 @@ Ours is equal or better on reconnect backoff (full jitter; ngrok-go has none), p
 | `cli/tools/terminal-experience-benchmark` | 543 | A | Teleport lib/srv/sess, lib/events (session recording); TS ssh/tailssh | done | checked, nothing |
 | `cli/tools/terminal-input-benchmark` | 613 | A | Teleport lib/srv/sess, lib/events (session recording); TS ssh/tailssh | done | checked, nothing |
 | `cli/tools/tuf-repository` | 1270 | A | — | done | checked, nothing |
-| `server/cmd/paperboat-backup` | 203 | B/Q | — | done | checked, nothing |
 | `server/cmd/paperboat-server` | 223 | B/Q | — | done | checked, nothing |
 | `server/cmd/paperboat-watchdog` | 143 | B/Q | TS logtail, logpolicy, health, cmd/tailscale bugreport; Teleport lib/events (debug) | done | checked, nothing |
 | `server/internal/access` | 48 | B/Q | HS hscontrol/policy; Teleport lib/services (RBAC, roles) | done | checked, nothing |
@@ -3065,7 +3064,6 @@ Ours is equal or better on reconnect backoff (full jitter; ngrok-go has none), p
 | `server/internal/audit` | 175 | B/Q | Teleport lib/events (audit log, retention, pgevents) | done | checked, nothing |
 | `server/internal/auditstream` | 770 | B/Q | Teleport lib/events (audit log, retention, pgevents) | done | checked, nothing |
 | `server/internal/auth` | 2137 | B/Q | Teleport lib/auth (CA rotation, tokens); TS controlbase (Noise), tka | done | checked, nothing |
-| `server/internal/backupreport` | 1203 | B/Q | TS logtail, logpolicy, health, cmd/tailscale bugreport; Teleport lib/events (debug) | done | checked, nothing |
 | `server/internal/bandwidthgate` | 224 | B/Q | Teleport lib/usagereporter; — | done | S9 |
 | `server/internal/billing` | 3885 | B/Q | Teleport lib/usagereporter; — | done | S7 |
 | `server/internal/browseraccess` | 1743 | B/Q | zrok controller (shares, frontends, reserved names, limits, metrics); cloudflared ingress rules; Teleport lib/proxy, lib/reversetunnel | done | checked, nothing |
@@ -3331,8 +3329,6 @@ and handover) comes first, right after the red server tests. Per-instance state,
     passes on another instance. Reserve nonces with a unique insert, as connector proofs do.
   - The private-access idempotency cache is per instance (privateaccess/service.go:63-70, 382-400): same key with a
     different body slips through on another instance. Move idempotency to Postgres; the decision cache may stay at a short TTL.
-  - The backup report producer uses a local directory plus flock (backupreport/producer.go): run as a single leader
-    job.
   - mint ephemeral keys outside production are per process (mint.go:597-602): every environment with >1 instance
     must configure shared signing keys (startup refuses ephemeral keys when an instance count >1 is configured).
 - **Wasteful, put behind the F21-04 leader lock:** team billing reconcile (N Stripe reads/min), edge DNS

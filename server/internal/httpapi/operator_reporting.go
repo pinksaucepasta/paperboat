@@ -5,34 +5,9 @@ import (
 	"reflect"
 	"strconv"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/backupreport"
-	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 )
 
-func registerBackupReportRoute(mux *http.ServeMux, opts Options) {
-	if opts.OperatorBackups == nil {
-		return
-	}
-	mux.HandleFunc("POST /v1/operations/backups/reports", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		token := nodeauth.Bearer(r)
-		if !opts.OperatorBackups.Authenticate(token) {
-			writeError(w, r, 401, "backup_report_unauthorized", "A dedicated backup reporting credential is required.")
-			return
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, 8192)
-		var report backupreport.Report
-		if !decodeStrictJSON(w, r, &report) {
-			return
-		}
-		if err := opts.OperatorBackups.Ingest(r.Context(), token, report); err != nil {
-			operatorDiagnosticsError(w, r, err)
-			return
-		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]string{"status": "recorded", "run_id": report.RunID}})
-	})
-}
 func operatorPageLimit(w http.ResponseWriter, r *http.Request, max int) (int, bool) {
 	limit := min(50, max)
 	if raw := r.URL.Query().Get("limit"); raw != "" {
@@ -46,30 +21,6 @@ func operatorPageLimit(w http.ResponseWriter, r *http.Request, max int) (int, bo
 	return limit, true
 }
 func registerOperatorDiagnostics(mux *http.ServeMux, opts Options) {
-	if service := opts.OperatorBackups; service != nil {
-		mux.Handle("GET /v1/admin/backups", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p, _ := principalFromContext(r.Context())
-			out, err := service.Status(r.Context(), p.User.ID)
-			if err != nil {
-				operatorDiagnosticsError(w, r, err)
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: out})
-		})))
-		mux.Handle("GET /v1/admin/backups/runs", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			limit, ok := operatorPageLimit(w, r, 100)
-			if !ok {
-				return
-			}
-			p, _ := principalFromContext(r.Context())
-			out, err := service.List(r.Context(), p.User.ID, r.URL.Query().Get("after"), limit)
-			if err != nil {
-				operatorDiagnosticsError(w, r, err)
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: out})
-		})))
-	}
 	if service := opts.OperatorReporting; service != nil {
 		for _, route := range []struct {
 			pattern, kind string
@@ -238,12 +189,10 @@ func registerOperatorDiagnostics(mux *http.ServeMux, opts Options) {
 }
 func operatorDiagnosticsError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case expectedHTTPErrorOnly(err, backupreport.ErrInvalid, operatorreporting.ErrInvalid):
+	case expectedHTTPErrorOnly(err, operatorreporting.ErrInvalid):
 		writeError(w, r, 400, "invalid_request", "Use valid evidence, target and pagination fields.")
-	case expectedHTTPErrorOnly(err, backupreport.ErrForbidden, operatorreporting.ErrForbidden):
+	case expectedHTTPErrorOnly(err, operatorreporting.ErrForbidden):
 		writeError(w, r, 403, "forbidden", "Current authority does not permit this action.")
-	case expectedHTTPErrorOnly(err, backupreport.ErrConflict):
-		writeError(w, r, 409, "backup_report_conflict", "The run conflicts with recorded evidence or its backup has not been recorded yet. Retry the unchanged backup report before its restore report.")
 	case expectedHTTPErrorOnly(err, operatorreporting.ErrDisabled):
 		writeError(w, r, 503, "sentry_not_configured", "The Sentry admin API has not been configured.", err)
 	case expectedHTTPErrorOnly(err, operatorreporting.ErrNotFound):
@@ -254,7 +203,7 @@ func operatorDiagnosticsError(w http.ResponseWriter, r *http.Request, err error)
 	case expectedHTTPErrorOnly(err, operatorreporting.ErrUnsupported):
 		writeError(w, r, 501, "sentry_capability_unsupported", "The configured Sentry provider does not support this capability.", err)
 	default:
-		writeError(w, r, 503, "operator_evidence_unavailable", "Evidence could not be retrieved or recorded. Retry later; reporting retries must retain the exact run ID and content.", err)
+		writeError(w, r, 503, "operator_evidence_unavailable", "Evidence could not be retrieved or recorded. Retry later.", err)
 	}
 }
 

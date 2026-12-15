@@ -5708,26 +5708,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/operations/backups/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Record bounded deployment backup or restore evidence
-         * @description Accepts at most 8192 request-body bytes. This route uses only its dedicated bearer and never accepts browser staff authority or CSRF.
-         */
-        post: operations["post_backup_report"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/operations/status/nodes": {
         parameters: {
             query?: never;
@@ -5762,40 +5742,6 @@ export interface paths {
          * @description Uses only its dedicated write-only bearer (PAPERBOAT_HEALTH_REPORT_TOKEN); the route does not exist without one. Accepts at most 49152 request-body bytes (exactly the fields source and payload, no duplicates) and a payload of at most 32768. It never accepts browser staff authority or CSRF.
          */
         post: operations["post_host_health_report"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/backups": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read current backup and restore evidence status */
-        get: operations["get_admin_backups"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/backups/runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List bounded backup and restore evidence */
-        get: operations["get_admin_backup_runs"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -13205,71 +13151,6 @@ export interface components {
             edge_assignments: components["schemas"]["OperatorObservationLayer"];
             dns_publications: components["schemas"]["OperatorObservationLayer"];
             certificates: components["schemas"]["OperatorObservationLayer"];
-        };
-        BackupReport: {
-            database_id: string;
-            run_id: string;
-            /** @enum {string} */
-            kind: "backup" | "restore";
-            backup_run_id?: string;
-            /** Format: date-time */
-            started_at: string;
-            /** Format: date-time */
-            completed_at: string;
-            /** @enum {string} */
-            outcome: "succeeded" | "failed";
-            /** @enum {string} */
-            failure_code?: "backup_failed" | "archive_invalid" | "restore_failed" | "verification_cleanup_failed";
-            /** Format: int64 */
-            bytes: number;
-            sha256?: string;
-            /** Format: date-time */
-            retained_until: string;
-        };
-        BackupRecord: {
-            database_id: string;
-            run_id: string;
-            kind: string;
-            backup_run_id?: string;
-            /** Format: date-time */
-            started_at: string;
-            /** Format: date-time */
-            completed_at: string;
-            outcome: string;
-            failure_code?: string;
-            /** Format: int64 */
-            bytes: number;
-            sha256?: string;
-            /** Format: date-time */
-            retained_until: string;
-            /** Format: date-time */
-            received_at: string;
-        };
-        BackupStatus: {
-            database_id: string;
-            reporting_configured: boolean;
-            /** @enum {string} */
-            backup_state: "unknown" | "failed" | "stale" | "current" | "expired" | "not_configured";
-            /** @enum {string} */
-            restore_state: "unknown" | "failed" | "stale" | "current" | "not_configured";
-            /** Format: date-time */
-            observed_at: string;
-            /** Format: int64 */
-            max_age_seconds: number;
-            /** Format: int64 */
-            restore_max_age_seconds: number;
-            evidence_retention_days: number;
-            latest_backup?: components["schemas"]["BackupRecord"];
-            latest_restore?: components["schemas"]["BackupRecord"];
-            last_successful_backup?: components["schemas"]["BackupRecord"];
-            latest_backup_restore_verified: boolean;
-            storage_durability: string;
-        };
-        BackupPage: {
-            /** @description Every run reported for this database. */
-            total: number;
-            runs: components["schemas"]["BackupRecord"][];
-            next_after?: string;
         };
         LocalSupportReference: {
             support_reference: string;
@@ -30216,41 +30097,6 @@ export interface operations {
             };
         };
     };
-    post_backup_report: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BackupReport"];
-            };
-        };
-        responses: {
-            /** @description The immutable report was recorded or replayed unchanged. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            /** @constant */
-                            status: "recorded";
-                            run_id: string;
-                        };
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            413: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     get_status_nodes: {
         parameters: {
             query?: never;
@@ -30321,60 +30167,6 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    get_admin_backups: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited backup evidence status. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["BackupStatus"];
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    get_admin_backup_runs: {
-        parameters: {
-            query?: {
-                after?: string;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited evidence page. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["BackupPage"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };

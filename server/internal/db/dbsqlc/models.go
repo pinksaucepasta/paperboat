@@ -211,22 +211,6 @@ type AuthRateLimit struct {
 	RequestCount int32
 }
 
-type BackupReport struct {
-	DatabaseID    string
-	RunID         string
-	Kind          string
-	BackupRunID   string
-	StartedAt     time.Time
-	CompletedAt   time.Time
-	Outcome       string
-	FailureCode   string
-	Bytes         int64
-	Sha256        string
-	RetainedUntil sql.NullTime
-	RequestHash   []byte
-	ReceivedAt    time.Time
-}
-
 type Ban struct {
 	ID             string
 	SubjectKind    string

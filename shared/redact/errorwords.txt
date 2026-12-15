@@ -363,8 +363,6 @@ approved_version
 approves
 architecture
 archive
-archive_invalid
-archive_limit
 archived
 archived_segments
 are
@@ -546,20 +544,6 @@ backlog
 backlog_full
 backoff
 backup
-backup_cleanup
-backup_execution
-backup_failed
-backup_failure_code
-backup_operation
-backup_report_conflict
-backup_report_token
-backup_report_unauthorized
-backup_reporting
-backup_restore
-backup_state
-backup_unavailable
-backup_verification
-backupreport
 backwards
 bad
 bad_refresh_token
@@ -1605,9 +1589,7 @@ dashes
 data
 data-carrier
 database
-database_backup
 database_busy
-database_id
 database_operation
 datacarrier
 datagram
@@ -1694,7 +1676,6 @@ dependency_health
 deployment
 deployment-config
 deployment-plan
-deployment_owned_unverified
 deployment_plan
 deployment_plan_sha256
 deployment_settings
@@ -2202,7 +2183,6 @@ entitlement_lost
 entitlement_revoke
 entity
 entries
-entropy_unavailable
 entry
 env
 env_names
@@ -2293,7 +2273,6 @@ everyone
 evicted
 evidence
 evidence_reference
-evidence_retention_days
 evidence_sha256
 exact
 exact-leaf
@@ -3028,7 +3007,6 @@ illegal
 image
 image_id
 images
-immutable
 impersonate
 impersonation
 import
@@ -3279,7 +3257,6 @@ invalid_listen_address
 invalid_local_endpoint
 invalid_machine_name
 invalid_machine_setup
-invalid_manifest
 invalid_metadata
 invalid_name
 invalid_observation
@@ -3491,7 +3468,6 @@ latency_ms_p50
 latency_ms_p99
 latency_ms_total
 later
-latest_backup_restore_verified
 latest_invoice
 latest_sequence
 latest_version
@@ -3967,7 +3943,6 @@ material
 material_issued
 max
 max-streams
-max_age_seconds
 max_attempts
 max_attempts_before_alert
 max_batch_bytes
@@ -4362,7 +4337,6 @@ not_applicable
 not_applied
 not_before
 not_checked
-not_configured
 not_current
 not_elevated
 not_expected
@@ -4514,7 +4488,6 @@ operating
 operating-system
 operation
 operation_canceled
-operation_cancelled
 operation_conflict
 operation_failed
 operation_id
@@ -4750,7 +4723,6 @@ panic
 panic_recovery
 panicked
 paperboat
-paperboat-backup
 paperboat-managed
 paperboat-owned
 paperboat-server
@@ -5115,8 +5087,6 @@ pfctl
 pg_advisory_xact_lock
 pg_advisory_xact_lock_shared
 pg_constraint
-pg_dump
-pg_restore
 pg_table
 pgx
 phrase
@@ -6101,10 +6071,8 @@ replica_dsn
 reply
 repo
 report
-report-retry
 report_cleanup
 report_error
-report_failed
 report_id
 report_test
 reportcause
@@ -6115,13 +6083,11 @@ reporter_email
 reporter_sha256
 reporter_version
 reporting
-reporting_configured
 reporting_enabled
 reporting_shutdown
 reporting_unavailable
 reporting_unconfigured
 reports
-reports_delivered
 repositories
 repository
 repository-scoped
@@ -6276,11 +6242,9 @@ restarts
 restoration
 restore
 restore_failed
-restore_max_age_seconds
 restore_ok
 restore_relays_ok
 restore_relays_refused
-restore_state
 restored
 restoring
 restrict
@@ -6302,7 +6266,6 @@ resync_failed
 retain
 retained
 retained_sessions
-retained_until
 retention
 retention_days
 retention_seconds
@@ -6510,7 +6473,6 @@ run_on_authorized_host
 runner
 running
 runs
-runs_removed
 runtime
 runtime-domain
 runtime_acquire
@@ -7180,9 +7142,7 @@ stopped_by_owner
 stopping
 stops
 storage
-storage_durability
 storage_failures
-storage_limit
 storage_unavailable
 store
 store_capacity_exceeded
@@ -7944,7 +7904,6 @@ unsafe_field
 unsafe_or_unavailable
 unsafe_permissions
 unsafe_source
-unsafe_storage
 unsaved_outputs
 unset
 unsigned
@@ -8163,7 +8122,6 @@ vaultprotocol
 vaults
 verdict
 verification
-verification_cleanup_failed
 verification_uri
 verification_uri_complete
 verification_url

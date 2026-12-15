@@ -120,7 +120,6 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PO rows). Same rule
 - **PO-03** Admin fleet inventory: detail, revoke, totals match: `inventory_freshness.py`
 - **PO-04** Admin money: billing ledger, dunning, refunds, revenue: none (no test yet)
 - **PO-05** Admin abuse: IP blocks, notices, ribbon retracts: `report-abuse.mjs`, `console-announcements`
-- **PO-06** Admin backups: restore to scratch DB, smoke timing: none (no test yet)
 - **PO-07** Admin releases: security floor, keys, break-glass, staged: `release_run.py`, server admin
 - **PO-08** Admin Sentry status, traffic, dashboards agree with counters: none (no test yet)
 - **PO-17** DB migrations: lock brief, NOT VALID, separate retry: none (no test yet)

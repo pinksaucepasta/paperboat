@@ -21,38 +21,6 @@
       "recovery_threshold": 1
     },
     {
-      "slug": "pb-backup-daily",
-      "name": "pb-backup-daily",
-      "project": "go",
-      "status": "disabled",
-      "producer_configured": false,
-      "schedule": {
-        "type": "interval",
-        "value": 1,
-        "unit": "day"
-      },
-      "checkin_margin": 60,
-      "max_runtime": 240,
-      "failure_issue_threshold": 1,
-      "recovery_threshold": 1
-    },
-    {
-      "slug": "pb-restore-weekly",
-      "name": "pb-restore-weekly",
-      "project": "go",
-      "status": "disabled",
-      "producer_configured": false,
-      "schedule": {
-        "type": "interval",
-        "value": 1,
-        "unit": "week"
-      },
-      "checkin_margin": 240,
-      "max_runtime": 480,
-      "failure_issue_threshold": 1,
-      "recovery_threshold": 1
-    },
-    {
       "slug": "pb-operational-health",
       "name": "pb-operational-health",
       "project": "go",

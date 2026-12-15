@@ -18,7 +18,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/backupreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
@@ -248,19 +247,13 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	cfg := config.Default()
 	cfg.HTTP.AllowedOrigins = []string{"http://localhost:3000"}
 	cfg.HTTP.BrowserLoginOrigin = "http://localhost:3000"
-	backupToken := strings.Repeat("backup-test-only", 3)
-	backupService, err := backupreport.NewService(store, backupreport.Config{Token: backupToken, DatabaseID: "http-" + user.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
 	reportingService, err := operatorreporting.New(store, audit.NewWriter(store), operatorreporting.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Pool().Exec(ctx, `DELETE FROM backup_reports WHERE database_id=$1`, "http-"+user.ID)
 	infrastructureService := operatorinfra.NewService(store, strings.Repeat("infra-test-key", 3))
 	serverNodes := &servernodes.Enroller{DB: store, Config: cfg, Dial: func(_ context.Context, a string) (string, error) { return a, nil }}
-	router := NewRouter(Options{ServerNodes: serverNodes, OperatorInfrastructure: infrastructureService, OperatorBackups: backupService, OperatorReporting: reportingService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	router := NewRouter(Options{ServerNodes: serverNodes, OperatorInfrastructure: infrastructureService, OperatorReporting: reportingService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	request := func(method, path, body string, csrf bool, extra ...map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Origin", "http://localhost:3000")
@@ -343,7 +336,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 		t.Fatalf("audited read: %d %s", r.Code, r.Body.String())
 	}
 
-	for _, path := range []string{"/v1/admin/backups", "/v1/admin/backups/runs", "/v1/admin/support"} {
+	for _, path := range []string{"/v1/admin/support"} {
 		if response := request("GET", path, "", false); response.Code != 200 {
 			t.Fatalf("connected operator evidence %s: %d %s", path, response.Code, response.Body.String())
 		}
@@ -353,22 +346,6 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	}
 	if response := request("GET", "/v1/admin/release-authority/requests", "", false); response.Code != 503 || !strings.Contains(response.Body.String(), "release_authority_not_configured") {
 		t.Fatalf("release authority disabled state %d %s", response.Code, response.Body.String())
-	}
-	report := backupreport.Report{DatabaseID: "http-" + user.ID, RunID: "run-" + user.ID, Kind: "backup", StartedAt: time.Now().Add(-time.Minute), CompletedAt: time.Now().Add(-time.Second), Outcome: "succeeded", Bytes: 100, SHA256: strings.Repeat("a", 64), RetainedUntil: time.Now().Add(24 * time.Hour)}
-	reportBody, _ := json.Marshal(report)
-	if response := request("POST", "/v1/operations/backups/reports", string(reportBody), true); response.Code != 401 {
-		t.Fatalf("browser cannot mint backup evidence: %d", response.Code)
-	}
-	machineRequest := httptest.NewRequest("POST", "/v1/operations/backups/reports", strings.NewReader(string(reportBody)))
-	machineRequest.Header.Set("Authorization", "Bearer "+backupToken)
-	machineRequest.Header.Set("Content-Type", "application/json")
-	machineResponse := httptest.NewRecorder()
-	router.ServeHTTP(machineResponse, machineRequest)
-	if machineResponse.Code != 200 {
-		t.Fatalf("producer report %d %s", machineResponse.Code, machineResponse.Body.String())
-	}
-	if response := request("GET", "/v1/admin/backups", "", false); response.Code != 200 || !strings.Contains(response.Body.String(), `"backup_state":"current"`) || !strings.Contains(response.Body.String(), `"restore_state":"unknown"`) {
-		t.Fatalf("backup is not restore: %d %s", response.Code, response.Body.String())
 	}
 
 	regionID := "r" + strings.ReplaceAll(user.ID, "_", "-")

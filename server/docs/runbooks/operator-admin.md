@@ -316,65 +316,10 @@ heartbeats and selection, and drains them. Re-enabling does not silently resume 
 a node to another region, remove the installation and install it again with the new `--region`. These APIs manage
 actual machines; they do not purchase or create cloud VMs.
 
-## Backup and restore evidence
+## Backups
 
-`GET /v1/admin/backups` returns the configured logical database identity, newest backup
-and restore reports, last successful backup, freshness thresholds, archive retention,
-and whether the latest backup has a successful matching restore test.
-`GET /v1/admin/backups/runs` exposes bounded immutable run history. Both require
-operations/admin. States distinguish `not_configured`, `unknown`, `current`, `stale`,
-`expired`, and `failed`; a successful archive alone never marks a restore verified.
-A late report cannot replace a newer failure. Storage durability/offsite replication
-remains explicitly deployment-owned and unverified by the control plane.
-
-The deployment producer sends bounded reports to
-`POST /v1/operations/backups/reports` using a dedicated bearer credential configured
-with `PAPERBOAT_BACKUP_REPORT_TOKEN_FILE`. That credential can only report for
-the configured `backups.database_id`, and grants no staff/database/user API authority.
-Evidence contains run IDs, timestamps, outcome/error code, byte count, SHA-256 and
-retention, never archive content, paths, SQL output or connection credentials.
-Reports cannot be overwritten; a retry must preserve its ID and content. Restore
-reports bind the exact successful backup's ID, byte count and digest. Ingestion and
-its system audit commit together. Evidence is retained for 90 days, bounded to
-10,000 records; the producer's own archive retention is separate.
-
-Build `cmd/paperboat-backup` for the Linux deployment host and install PostgreSQL
-client tools matching the source database. Configure protected libpq service/password
-files (`PGSERVICEFILE`, `PGPASSFILE`), a dedicated mode-0700 archive directory on the
-chosen protected backup storage, and the same reporting token via a secret file.
-The producer accepts service names, never passwords/connection URLs in arguments.
-Example commands below use non-secret service names and paths:
-
-```sh
-paperboat-backup backup --database primary --source-service paperboat-backup --maintenance-service paperboat-verify --storage /var/lib/paperboat-backup --report-url https://api.example.test/v1/operations/backups/reports
-paperboat-backup verify --database primary --maintenance-service paperboat-verify --backup-run RUN_ID --storage /var/lib/paperboat-backup --report-url https://api.example.test/v1/operations/backups/reports
-paperboat-backup report-retry --database primary --maintenance-service paperboat-verify --storage /var/lib/paperboat-backup --report-url https://api.example.test/v1/operations/backups/reports
-paperboat-backup cleanup --database primary --maintenance-service paperboat-verify --storage /var/lib/paperboat-backup --report-url https://api.example.test/v1/operations/backups/reports
-```
-
-`backup` writes a bounded custom-format `pg_dump` archive, validates archive structure,
-computes its digest, then atomically persists the artifact and report. `verify` restores
-only into a newly created, random `pb_backup_verify_*` database, and drops that exact
-database afterward, including on cancellation. Use an isolated PostgreSQL verification
-cluster for its maintenance service; it needs create/drop database authority. Verification
-never restores over a production database. The custom archive does not include cluster
-global roles, external secrets, or other services; retain their deployment configuration
-and recovery material separately. PostgreSQL behavior follows the official
-[pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html) and
-[pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html) contracts.
-
-Each PostgreSQL command has a deadline; archive size and spool count are bounded.
-The default compressed archive limit is 10 GiB and retention is 30 days; deployment
-must select bounds and storage capacity for its database. Failed reporting leaves a
-durable spool: `report-retry` replays backup reports before their restore reports.
-Interrupted restore cleanup retains a journal and is retried on the next invocation.
-`cleanup` removes only the producer's generated files after retention and protects
-undelivered evidence and its referenced archives. Pending reports older than the
-server's 90-day evidence window need operator investigation; they are not silently
-removed. Schedule backup, restore drills, retry and cleanup on the deployment host.
-Default monitoring thresholds are 26 hours for backups and eight days for restore
-tests (`backups.max_age_seconds` and `backups.restore_max_age_seconds` in the server's Default()). No scheduler,
-backup storage, or restore service is implicitly deployed by the API.
+Production backups are pgBackRest only: see [deploy/pgbackrest/README.md](../../../deploy/pgbackrest/README.md).
+The server keeps no backup evidence, endpoint or admin page.
 
 ## Sentry issue browsing
 
