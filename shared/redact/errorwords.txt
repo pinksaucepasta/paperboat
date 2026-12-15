@@ -714,6 +714,7 @@ browser_lazy
 browser_login_cancellation
 browser_login_extra_origins
 browser_login_origin
+browser_lookup
 browser_machine_credentials
 browser_only
 browser_port_listener
