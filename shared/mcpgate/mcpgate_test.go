@@ -55,7 +55,14 @@ func TestCheckNonCanonicalKeysCannotSmuggleADeniedTool(t *testing.T) {
 		if d.Refusal != nil {
 			continue
 		}
-		if strings.Contains(string(d.Body), "denied") || strings.Contains(strings.ToLower(string(d.Body)), `"name":"allowed","name"`) {
+		var forwarded struct {
+			Method string `json:"method"`
+			Params struct {
+				Name string `json:"name"`
+			} `json:"params"`
+		}
+		if err := json.Unmarshal(d.Body, &forwarded); err != nil || (forwarded.Method == "tools/call" && forwarded.Params.Name != "allowed") ||
+			strings.Contains(strings.ToLower(string(d.Body)), `"name":"allowed","name"`) {
 			t.Fatalf("%s forwarded %s", c, d.Body)
 		}
 		for _, k := range []string{`"Name"`, `"Params"`, `"Method"`, `"ID"`} {
