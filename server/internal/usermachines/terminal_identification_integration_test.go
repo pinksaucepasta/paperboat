@@ -362,6 +362,27 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 		t.Fatalf("browser join after a restart carries generation %+v %v, want the new 2", live, liveErr)
 	}
 	insert(`UPDATE paperboat.terminal_browser_access_policies SET audience='owner',team_id=NULL WHERE terminal_session_id=$1`, session)
+	// A live look that read an older generation than the host has since reported does not roll the stored one back,
+	// so a share at that older generation is refused.
+	if err = service.RecordTerminalStates(ctx, environment, machine, []TerminalStateObservation{{ID: session, State: "running", Generation: 3}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.TerminalSessionSharing(ctx, owner, session); err != nil { // the fixture host still answers 2
+		t.Fatal(err)
+	}
+	var storedGeneration int64
+	if err = store.SQL().QueryRowContext(ctx, `SELECT runtime_generation FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, session).Scan(&storedGeneration); err != nil || storedGeneration != 3 {
+		t.Fatalf("a stale live look stored generation %d (err %v), want the reported 3", storedGeneration, err)
+	}
+	staleShare := toTeamOwner
+	staleShare.OperationID = "stale_live_share_" + suffix
+	if err = store.SQL().QueryRowContext(ctx, `SELECT generation FROM paperboat.teams WHERE team_id=$1`, ownedElsewhere).Scan(&staleShare.ExpectedGeneration); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.GrantTerminalSessionSharing(personal, owner, ownedElsewhere, session, staleShare); !errors.Is(err, ErrTerminalSharingNotApplied) {
+		t.Fatalf("a share at the stale live generation: %v, want ErrTerminalSharingNotApplied", err)
+	}
+	runtime.generation = 3
 
 	// An accepted close can precede the host's last running snapshot. Neither
 	// exact detail nor global paging may turn it back into an attachable session.
