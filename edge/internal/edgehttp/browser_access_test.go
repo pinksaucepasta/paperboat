@@ -25,6 +25,15 @@ type browserAuthorityTest struct {
 	decision connectorprotocol.IngressDecision
 	failure  error
 	moved    atomic.Pointer[connectorprotocol.IngressDecision] // when set, the decision control answers now
+	lookup   error                                             // control's answer to Lookup; nil is "no such name"
+}
+
+func (a *browserAuthorityTest) Lookup(context.Context, string, string, string) error {
+	a.calls.Add(1)
+	if a.lookup == nil {
+		return &control.RequestFailure{Status: http.StatusNotFound, Err: control.ErrBrowserDenied}
+	}
+	return a.lookup
 }
 
 func (a *browserAuthorityTest) Begin(context.Context, string, string) (control.BrowserBegin, error) {

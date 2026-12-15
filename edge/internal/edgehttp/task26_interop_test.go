@@ -31,6 +31,9 @@ type task26BrowserAuthority struct {
 	revoked atomic.Bool
 }
 
+func (*task26BrowserAuthority) Lookup(context.Context, string, string, string) error {
+	return control.ErrBrowserDenied
+}
 func (*task26BrowserAuthority) Begin(context.Context, string, string) (control.BrowserBegin, error) {
 	return control.BrowserBegin{}, control.ErrBrowserDenied
 }

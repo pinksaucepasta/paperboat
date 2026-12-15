@@ -209,6 +209,19 @@ func (h *BrowserAccessHandlers) EdgeRequest(w http.ResponseWriter, r *http.Reque
 		if err = browserDecode(raw, &input); err == nil {
 			out, err = h.Access.Redeem(r.Context(), input)
 		}
+	case "lookup":
+		var input struct {
+			Token      string `json:"token"`
+			Host       string `json:"host"`
+			ReturnPath string `json:"return_path"`
+		}
+		if err = browserDecode(raw, &input); err == nil {
+			var allowed bool
+			// Never 200: an account that may open the name is told no live machine serves it (route_unavailable).
+			if allowed, err = h.Access.Lookup(r.Context(), input.Token, input.Host, input.ReturnPath); allowed {
+				err = browseringress.ErrNoEdgeDecision
+			}
+		}
 	case "authorize", "activate":
 		var input struct {
 			browseraccess.AuthorizeRequest

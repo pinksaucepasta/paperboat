@@ -29,6 +29,7 @@ type BrowserAuthority interface {
 	Begin(context.Context, string, string) (control.BrowserBegin, error)
 	Redeem(context.Context, string, string, string, string, string) (control.BrowserSession, error)
 	Authorize(context.Context, control.BrowserAuthorizeRequest) (connectorprotocol.IngressDecision, error)
+	Lookup(ctx context.Context, token, host, path string) error
 }
 
 type LazyAuthority interface {
@@ -273,26 +274,44 @@ func (b *BrowserAccess) unknownName(w http.ResponseWriter, r *http.Request, host
 	if b.validate() && invalidCredentials(w, r) {
 		return
 	}
-	_, hasSession := browserCookie(r, browserEdgeCookie)
+	token, hasSession := browserCookie(r, browserEdgeCookie)
 	machine := len(r.Header.Values("Paperboat-Access-Token")) > 0
 	switch {
 	case !hasSession && !machine && b.validate() && browserNavigation(r):
 		b.begin(w, r, host)
 	case hasSession && !machine:
-		b.navigationNotFound(w, r, host)
+		b.unservedSession(w, r, host, token)
 	default:
 		writeErrorPage(w, http.StatusNotFound, "")
 	}
 }
 
-// navigationNotFound answers a browser page load with notFoundPage and anything else (fetch, xhr, websocket) with the
-// plain 404, so a script gets no Set-Cookie it cannot use. A machine access token never gets the link either.
-func (b *BrowserAccess) navigationNotFound(w http.ResponseWriter, r *http.Request, host string) {
-	if b.validate() && browserNavigation(r) && len(r.Header.Values("Paperboat-Access-Token")) == 0 {
-		b.notFoundPage(r.Context(), w, host)
+// unservedSession answers a request with a browser session at a name the edge cannot serve right now (no route here,
+// or control refused a lazy activation): only control knows whether the name exists and this account may open it, so a
+// page load asks it (Lookup). A signed-in visitor of a name that exists never reads "not found": an ended session signs
+// in again, an account without access gets the no-access page, one with access the offline page. Anything but a page
+// load (fetch, xhr, websocket) gets the plain 404 and no Set-Cookie it cannot use.
+func (b *BrowserAccess) unservedSession(w http.ResponseWriter, r *http.Request, host, token string) {
+	if !b.validate() || !browserNavigation(r) {
+		writeErrorPage(w, http.StatusNotFound, "")
 		return
 	}
-	writeErrorPage(w, http.StatusNotFound, "")
+	// One budget for the lookup and the page's own sign-in: an unknown name is served on a 10 s connection deadline.
+	ctx, cancel := context.WithTimeout(r.Context(), b.signInTimeout())
+	defer cancel()
+	err := b.Authority.Lookup(ctx, token, host, r.URL.RequestURI())
+	switch {
+	case errors.Is(err, control.ErrBrowserUnauthenticated):
+		b.begin(w, r.WithContext(ctx), host)
+	case errors.Is(err, control.ErrBrowserNoAccess):
+		b.noAccessPage(ctx, w, host, b.NavigationGated != nil && b.NavigationGated(host))
+	case errors.Is(err, control.ErrBrowserDenied):
+		b.notFoundPage(ctx, w, host)
+	case err == nil: // control never answers 200 here
+		answerInternalFailure(w, r, b.OnFailure, "browser_lookup", accessCheckUnavailable, errors.New("control answered a lookup with 200"))
+	default:
+		browserError(w, r, err)
+	}
 }
 
 func safeBrowserReturn(path string) bool {

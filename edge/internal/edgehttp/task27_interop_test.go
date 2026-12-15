@@ -136,6 +136,9 @@ type task27Authority struct {
 	activationCalls atomic.Int32
 }
 
+func (*task27Authority) Lookup(context.Context, string, string, string) error {
+	return control.ErrBrowserDenied
+}
 func (*task27Authority) Begin(context.Context, string, string) (control.BrowserBegin, error) {
 	return control.BrowserBegin{}, control.ErrBrowserDenied
 }
