@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -44,7 +45,8 @@ a few seconds.`, Example: "  pb exit use homelab", Args: commandArgs(cobra.Exact
 				return err
 			}
 			if !allowed {
-				return fmt.Errorf("%s is not an exit node you may use. Its managers offer it with `pb exit offer %s`, and the policy action exit_node decides who may use it: the machine's owner always may, and workspace owners and admins allow others with `pb policy`", machine.Alias, machine.Alias)
+				message := fmt.Sprintf("%s is not an exit node you may use. Its managers offer it with `pb exit offer %s`, and the policy action exit_node decides who may use it: the machine's owner always may, and workspace owners and admins allow others with `pb policy`.", machine.Alias, machine.Alias)
+				return usageError{err: errors.New(message), publicMessage: message, refusal: true}
 			}
 			path, err := exitSelectionPath(command.Context())
 			if err != nil {
@@ -116,7 +118,6 @@ func exitNodeStatus(command *cobra.Command, args []string) (exitnode.Status, err
 	if err != nil {
 		return exitnode.Status{}, fmt.Errorf("read exit node %s: %w", selection.Alias, err)
 	}
-	selection.Alias = machine.Alias
 	return exitnode.Evaluate(selection, true, true, machine.Online), nil
 }
 

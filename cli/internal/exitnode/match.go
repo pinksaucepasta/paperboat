@@ -23,11 +23,14 @@ var localPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("127.0.0.0/8"),
 	netip.MustParsePrefix("169.254.0.0/16"),
 	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.0.0.0/24"),
 	netip.MustParsePrefix("192.168.0.0/16"),
 	netip.MustParsePrefix("224.0.0.0/4"),
-	netip.MustParsePrefix("255.255.255.255/32"),
-	netip.MustParsePrefix("::/128"),
-	netip.MustParsePrefix("::1/128"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	// ::/8 (reserved) holds ::, ::1, IPv4-compatible, IPv4-mapped and NAT64 (64:ff9b::) addresses; those and 6to4
+	// can embed a private IPv4. Mapped public IPv4 stays off the exit too: one rule the PAC can match by text.
+	netip.MustParsePrefix("::/8"),
+	netip.MustParsePrefix("2002::/16"),
 	netip.MustParsePrefix("fc00::/7"),
 	netip.MustParsePrefix("fe80::/10"),
 	netip.MustParsePrefix("ff00::/8"),
@@ -44,9 +47,9 @@ const maximumInterfacePrefixes = 64
 // local and private addresses, the user's own interface subnets, local-only names and names under the
 // Paperboat domain (those are Paperboat's own routes).
 func Excluded(host string, interfaces []netip.Prefix, domain string) bool {
-	host = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSuffix(host, "]"), "["), ".")
+	host = strings.TrimPrefix(strings.TrimSuffix(strings.TrimRight(host, "."), "]"), "[")
 	if address, err := netip.ParseAddr(host); err == nil {
-		address = address.WithZone("").Unmap()
+		address = address.WithZone("")
 		for _, prefix := range localPrefixes {
 			if prefix.Contains(address) {
 				return true
@@ -60,7 +63,7 @@ func Excluded(host string, interfaces []netip.Prefix, domain string) bool {
 		return false
 	}
 	host = strings.ToLower(host)
-	if host == "" || !strings.Contains(host, ".") {
+	if host == "" || !strings.Contains(host, ".") || numericLastLabel(host) {
 		return true
 	}
 	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
@@ -73,6 +76,16 @@ func Excluded(host string, interfaces []netip.Prefix, domain string) bool {
 		}
 	}
 	return false
+}
+
+// numericLastLabel catches IPv4 spellings netip refuses but inet_aton accepts (127.1, 0x7f.0.0.1, 0177.0.0.1):
+// no top-level domain is numeric, so such a host is an address the exit would resolve to its own network.
+func numericLastLabel(host string) bool {
+	label := host[strings.LastIndexByte(host, '.')+1:]
+	if strings.HasPrefix(label, "0x") {
+		return true
+	}
+	return label != "" && strings.Trim(label, "0123456789") == ""
 }
 
 // InterfacePrefixes lists the subnets of this computer's network interfaces (masked, at most
@@ -122,8 +135,9 @@ func interfacePrefixes(addresses []net.Addr) []netip.Prefix {
 func PACRules(proxy string, interfaces []netip.Prefix, domain string) string {
 	quote := func(value string) string { encoded, _ := json.Marshal(value); return string(encoded) }
 	var b strings.Builder
-	b.WriteString("  var exitHost = host.replace(/^\\[|\\]$/g, '');\n")
-	b.WriteString("  if (/^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$/.test(exitHost)) {\n")
+	b.WriteString("  var exitHost = host.toLowerCase().replace(/\\.+$/, '').replace(/^\\[|\\]$/g, '');\n")
+	// Canonical dotted decimal only: other spellings (0177.0.0.1) are names to the rules below, as to Excluded.
+	b.WriteString("  if (/^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$/.test(exitHost)) {\n")
 	for _, prefix := range append(append([]netip.Prefix(nil), localPrefixes...), boundedPrefixes(interfaces)...) {
 		if !prefix.Addr().Is4() {
 			continue
@@ -132,17 +146,18 @@ func PACRules(proxy string, interfaces []netip.Prefix, domain string) string {
 		fmt.Fprintf(&b, "    if (isInNet(exitHost, %s, %s)) return 'DIRECT';\n", quote(prefix.Masked().Addr().String()), quote(net.IP(mask).String()))
 	}
 	b.WriteString("  } else if (exitHost.indexOf(':') >= 0) {\n")
-	b.WriteString("    exitHost = exitHost.toLowerCase().replace(/%.*$/, '');\n")
+	b.WriteString("    exitHost = exitHost.replace(/%.*$/, '');\n")
 	// Standard PAC has no IPv6 prefix test: the fixed local ranges are matched by text, interface subnets
 	// with isInNetEx where the browser has it (Chrome, Edge).
-	b.WriteString("    if (exitHost === '::' || exitHost === '::1' || /^::ffff:/.test(exitHost) || /^f[cd][0-9a-f]{2}:/.test(exitHost) || /^fe[89ab][0-9a-f]:/.test(exitHost) || /^ff[0-9a-f]{2}:/.test(exitHost)) return 'DIRECT';\n")
+	// The first group of ::/8 is 0-ff: "::", or one to two hex digits after leading zeros.
+	b.WriteString("    if (/^(::|[0-9a-f]{1,2}:|0[0-9a-f]{2}:|00[0-9a-f]{2}:)/.test(exitHost) || /^2002:/.test(exitHost) || /^f[cd][0-9a-f]{2}:/.test(exitHost) || /^fe[89ab][0-9a-f]:/.test(exitHost) || /^ff[0-9a-f]{2}:/.test(exitHost)) return 'DIRECT';\n")
 	for _, prefix := range boundedPrefixes(interfaces) {
 		if prefix.Addr().Is6() {
 			fmt.Fprintf(&b, "    if (typeof isInNetEx === 'function' && isInNetEx(exitHost, %s)) return 'DIRECT';\n", quote(prefix.Masked().String()))
 		}
 	}
 	b.WriteString("  } else {\n")
-	b.WriteString("    if (isPlainHostName(exitHost)) return 'DIRECT';\n")
+	b.WriteString("    if (isPlainHostName(exitHost) || /(^|\\.)(0x[0-9a-f]*|[0-9]+)$/.test(exitHost)) return 'DIRECT';\n")
 	suffixes := localSuffixes
 	if domain = strings.ToLower(strings.TrimSuffix(domain, ".")); domain != "" {
 		suffixes = append(append([]string(nil), localSuffixes...), domain)

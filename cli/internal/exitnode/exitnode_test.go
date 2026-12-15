@@ -18,11 +18,14 @@ func TestExcludedKeepsLocalTrafficOffTheExit(t *testing.T) {
 		"0.1.2.3", "10.0.0.1", "10.255.255.255", "100.64.0.1", "100.127.255.254", "127.0.0.1", "127.100.0.1",
 		"169.254.169.254", "172.16.0.1", "172.31.255.255", "192.168.1.1", "224.0.0.251", "239.1.1.1", "255.255.255.255",
 		"::", "::1", "[::1]", "fc00::1", "fd12:3456::1", "fe80::1", "fe80::1%eth0", "febf::1", "ff02::fb",
-		"::ffff:10.0.0.1", "::ffff:192.168.0.1",
+		"::ffff:10.0.0.1", "::ffff:192.168.0.1", "::ffff:8.8.8.8", "::a00:1", "64:ff9b::a00:1", "2002:a00:1::1",
+		"240.0.0.1", "192.0.0.170",
+		// IPv4 spellings inet_aton accepts and netip refuses
+		"127.1", "0x7f.0.0.1", "0177.0.0.1", "10.1", "example.0x1",
 		// the user's own interface subnets, even public ones
 		"203.0.113.7", "2001:db8:1::42", "[2001:db8:1::42]",
 		// local-only names and Paperboat's own names
-		"localhost", "app.localhost", "printer.local", "nas.lan", "router.home.arpa", "db.internal", "intranet", "LOCALHOST.",
+		"localhost", "app.localhost", "printer.local", "nas.lan", "router.home.arpa", "db.internal", "intranet", "intranet.", "LOCALHOST.", "localhost..", "printer.local.",
 		"example.test", "homelab.example.test", "app.homelab.example.test", "App.HomeLab.Example.Test.",
 		"",
 	}
@@ -33,7 +36,8 @@ func TestExcludedKeepsLocalTrafficOffTheExit(t *testing.T) {
 	}
 	routed := []string{
 		"1.1.1.1", "8.8.8.8", "100.63.255.255", "100.128.0.0", "172.15.255.255", "172.32.0.0", "192.169.0.1",
-		"169.255.0.1", "203.0.114.1", "2606:4700::1111", "[2606:4700::1111]", "2001:db8:2::1", "::ffff:8.8.8.8",
+		"169.255.0.1", "203.0.114.1", "2606:4700::1111", "[2606:4700::1111]", "[2606:4700::1111].", "2001:db8:2::1",
+		"www.example.com.", "a1.example.com",
 		"example.com", "www.example.com", "notexample.test", "example.test.evil.com", "local.example.com", "lan.io",
 	}
 	for _, host := range routed {
@@ -84,6 +88,10 @@ func TestPACRulesProxyEverythingElseWithoutDirectFallback(t *testing.T) {
 		`isPlainHostName(exitHost)`,
 		`exitHost === "example.test" || dnsDomainIs(exitHost, ".example.test")`,
 		`dnsDomainIs(exitHost, ".local")`,
+		`host.toLowerCase().replace(/\.+$/, '')`,
+		`/(^|\.)(0x[0-9a-f]*|[0-9]+)$/.test(exitHost)`,
+		`/^(::|[0-9a-f]{1,2}:|0[0-9a-f]{2}:|00[0-9a-f]{2}:)/.test(exitHost)`,
+		`/^2002:/.test(exitHost)`,
 	} {
 		if !strings.Contains(rules, want) {
 			t.Errorf("PAC rules miss %s:\n%s", want, rules)
@@ -93,7 +101,7 @@ func TestPACRulesProxyEverythingElseWithoutDirectFallback(t *testing.T) {
 		t.Fatalf("PAC rules do not end in the exit proxy alone:\n%s", rules)
 	}
 	// isInNet resolves names: it must only ever see an IPv4 literal.
-	ipv4Branch := rules[strings.Index(rules, "if (/^[0-9]"):strings.Index(rules, "} else if")]
+	ipv4Branch := rules[strings.Index(rules, "if (/^(25[0-5]"):strings.Index(rules, "} else if")]
 	if strings.Count(rules, "isInNet(") != strings.Count(ipv4Branch, "isInNet(") {
 		t.Fatal("isInNet runs outside the IPv4 literal branch")
 	}

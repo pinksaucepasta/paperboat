@@ -67,7 +67,9 @@ func runExitCLI(t *testing.T, serverURL, stateRoot string, args ...string) (int,
 	configPath := filepath.Join(root, "config.json")
 	writeTestProfile(t, root, configPath, serverURL)
 	ctx := withHostDependencies(context.Background(), func(d *hostDependencies) {
-		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{StateRoot: stateRoot}, nil }
+		d.daemonPaths = func() (localapi.Paths, error) {
+			return localapi.Paths{StateRoot: stateRoot, RuntimeRoot: stateRoot, SocketPath: filepath.Join(stateRoot, "pb.sock"), LockPath: filepath.Join(stateRoot, "daemon.lock")}, nil
+		}
 	})
 	var stdout, stderr bytes.Buffer
 	code := run(ctx, append([]string{"--config", configPath}, args...), &stdout, &stderr)

@@ -50,7 +50,7 @@ func Load(path string) (selection Selection, ok bool, err error) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if len(data) > maximumFileBytes || decoder.Decode(&selection) != nil || decoder.More() || selection.validate() != nil {
+	if len(data) > maximumFileBytes || decoder.Decode(&selection) != nil || decoder.Decode(&struct{}{}) != io.EOF || selection.validate() != nil {
 		return Selection{}, false, fmt.Errorf("%w: run `pb exit off`, then `pb exit use <machine>` again", ErrInvalid)
 	}
 	return selection, true, nil
