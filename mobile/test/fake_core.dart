@@ -89,6 +89,8 @@ class FakeCore implements Core {
   Future<List<TerminalSession>> Function(String machineId) onSessions = (
     _,
   ) async => const [];
+  Future<MachineLinks> Function(String machineId) onLinks = (_) async =>
+      const MachineLinks();
   Future<List<LocalFile>> Function() onPick = () async => const [
     LocalFile(uri: 'content://a', name: 'photo.jpg', size: 2048),
   ];
@@ -161,6 +163,12 @@ class FakeCore implements Core {
   Future<List<TerminalSession>> terminalSessions(String machineId) {
     calls.add('terminal.sessions');
     return onSessions(machineId);
+  }
+
+  @override
+  Future<MachineLinks> machineLinks(String machineId) {
+    calls.add('machines.links $machineId');
+    return onLinks(machineId);
   }
 
   @override

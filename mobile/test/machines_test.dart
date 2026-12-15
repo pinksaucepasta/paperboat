@@ -297,6 +297,119 @@ void main() {
     expect(core.calls, contains('terminal.open work'));
   });
 
+  group('previews, tunnels and sessions on a machine', () {
+    Future<void> openDetails(WidgetTester tester, FakeCore core) async {
+      await pumpApp(tester, core);
+      await tester.tap(find.byTooltip('Actions for nas'));
+      await settle(tester);
+      await tester.tap(find.text('Details'));
+      await settle(tester);
+    }
+
+    testWidgets('lists them and opens each at its https address', (
+      tester,
+    ) async {
+      final core = FakeCore()
+        ..onLinks = (_) async => const MachineLinks(
+          previews: [
+            PreviewLink(
+              id: 'p1',
+              url: 'https://p1.preview.example.test',
+              target: 'localhost:3000',
+              state: 'active',
+            ),
+          ],
+          tunnels: [
+            TunnelLink(
+              id: 't1',
+              name: 'api',
+              url: 'https://api.tunnel.example.test',
+              state: 'active',
+            ),
+          ],
+        );
+      await openDetails(tester, core);
+      expect(core.calls, contains('machines.links m1'));
+      await tester.scrollUntilVisible(
+        find.text('p1.preview.example.test'),
+        200,
+      );
+      expect(find.text('localhost:3000'), findsOneWidget);
+      await tester.tap(find.text('p1.preview.example.test'));
+      await settle(tester);
+      expect(
+        core.calls,
+        contains('browser.open https://p1.preview.example.test'),
+      );
+
+      await tester.scrollUntilVisible(find.text('api'), 200);
+      expect(find.text('api.tunnel.example.test'), findsOneWidget);
+      await tester.tap(find.text('api'));
+      await settle(tester);
+      expect(
+        core.calls,
+        contains('browser.open https://api.tunnel.example.test'),
+      );
+      expect(
+        find.text(
+          'Start or stop previews and tunnels from a computer or the console.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('each empty list says so', (tester) async {
+      await openDetails(tester, FakeCore());
+      await tester.scrollUntilVisible(find.text('Tunnels'), 200);
+      expect(
+        find.text('No previews are running on this machine.'),
+        findsOneWidget,
+      );
+      expect(find.text('This machine has no tunnels.'), findsOneWidget);
+    });
+
+    testWidgets('a failed load shows the core message and Retry loads again', (
+      tester,
+    ) async {
+      const message =
+          'Paperboat could not list previews. Check the connection. '
+          'Support reference: support_ab12.';
+      final core = FakeCore()
+        ..onLinks = (_) async => throw failure('network', message);
+      await openDetails(tester, core);
+      await tester.scrollUntilVisible(find.text('Tunnels'), 200);
+      expect(find.text(message), findsNWidgets(2));
+
+      core.onLinks = (_) async => const MachineLinks();
+      await tester.tap(find.text('Retry').first);
+      await settle(tester);
+      expect(core.calls.where((c) => c == 'machines.links m1').length, 2);
+      expect(find.text(message), findsNothing);
+    });
+
+    testWidgets('a machine that is offline still lists them', (tester) async {
+      final core = FakeCore();
+      await pumpApp(tester, core);
+      await tester.tap(find.text('laptop'));
+      await settle(tester);
+      expect(core.calls, contains('machines.links m2'));
+    });
+
+    testWidgets('a session shows the title its program set', (tester) async {
+      final core = FakeCore()
+        ..onSessions = (_) async => const [
+          TerminalSession(
+            id: 'work',
+            name: 'work',
+            attached: 1,
+            title: 'vim notes.md',
+          ),
+        ];
+      await openDetails(tester, core);
+      expect(find.text('vim notes.md'), findsOneWidget);
+    });
+  });
+
   testWidgets('Copy name copies the machine name', (tester) async {
     await pumpApp(tester, FakeCore());
     await tester.tap(find.byTooltip('Actions for nas'));

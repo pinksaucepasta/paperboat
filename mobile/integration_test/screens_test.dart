@@ -71,9 +71,40 @@ void main() {
         final core = FakeCore();
         core.onMachines = () async => MachineList([nas, laptop, desk, pi]);
         core.onSessions = (_) async => const [
-          TerminalSession(id: 'work', name: 'work', attached: 1),
+          TerminalSession(
+            id: 'work',
+            name: 'work',
+            attached: 1,
+            title: 'vim notes.md',
+          ),
           TerminalSession(id: 'logs', name: 'logs'),
         ];
+        core.onLinks = (id) async => id != 'm1'
+            ? const MachineLinks()
+            : const MachineLinks(
+                previews: [
+                  PreviewLink(
+                    id: 'p1',
+                    url: 'https://3000-nas.preview.example.test',
+                    target: 'localhost:3000',
+                    state: 'active',
+                  ),
+                ],
+                tunnels: [
+                  TunnelLink(
+                    id: 't1',
+                    name: 'api',
+                    url: 'https://api.tunnel.example.test',
+                    state: 'active',
+                  ),
+                  TunnelLink(
+                    id: 't2',
+                    name: 'grafana',
+                    url: 'https://grafana.tunnel.example.test',
+                    state: 'stopped',
+                  ),
+                ],
+              );
         return core;
       }
 
@@ -141,6 +172,8 @@ void main() {
       await tap(find.byTooltip('Actions for nas'));
       await tap(find.text('Details'));
       await shot('13-details-nas');
+      await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+      await shot('13b-details-previews-tunnels');
       await tester.pageBack();
       await settle();
       await tap(find.text('desk'));
@@ -149,10 +182,23 @@ void main() {
       await settle();
       await tap(find.text('pi'));
       await shot('15-details-not-set-up');
+      await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+      await shot('15b-details-previews-tunnels-empty');
       await tester.pageBack();
       await settle();
       await tap(find.text('laptop'));
       await shot('16-details-offline');
+
+      core = home()
+        ..onLinks = (_) async => throw failure(
+          'network',
+          'Paperboat could not list previews and tunnels. Check the connection. Support reference: support_ab12.',
+        );
+      await boot(core);
+      await tap(find.byTooltip('Actions for nas'));
+      await tap(find.text('Details'));
+      await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+      await shot('16b-details-previews-tunnels-error');
 
       // Files.
       core = home()

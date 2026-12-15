@@ -184,6 +184,7 @@ class TerminalSession {
     required this.name,
     this.createdAt,
     this.attached = 0,
+    this.title,
   });
 
   factory TerminalSession.fromJson(Json j) => TerminalSession(
@@ -191,14 +192,82 @@ class TerminalSession {
     name: asText(j['name']) ?? '',
     createdAt: DateTime.tryParse(asText(j['createdAt']) ?? ''),
     attached: asInt(j['attached']),
+    title: asText(j['title']),
   );
 
   final String id;
   final String name;
+
+  /// What the program in the session set as its title, when it did.
+  final String? title;
   final DateTime? createdAt;
 
   /// How many viewers are attached.
   final int attached;
+}
+
+/// An active preview of a port on a machine, at an https [url].
+@immutable
+class PreviewLink {
+  const PreviewLink({
+    required this.id,
+    required this.url,
+    this.target = '',
+    this.state = '',
+  });
+
+  factory PreviewLink.fromJson(Json j) => PreviewLink(
+    id: asText(j['id']) ?? '',
+    url: asText(j['url']) ?? '',
+    target: asText(j['target']) ?? '',
+    state: asText(j['state']) ?? '',
+  );
+
+  final String id;
+  final String url;
+
+  /// What the preview points at on the machine, e.g. "localhost:3000".
+  final String target;
+  final String state;
+}
+
+/// A tunnel to a machine, at an https [url].
+@immutable
+class TunnelLink {
+  const TunnelLink({
+    required this.id,
+    required this.name,
+    required this.url,
+    this.state = '',
+  });
+
+  factory TunnelLink.fromJson(Json j) => TunnelLink(
+    id: asText(j['id']) ?? '',
+    name: asText(j['name']) ?? '',
+    url: asText(j['url']) ?? '',
+    state: asText(j['state']) ?? '',
+  );
+
+  final String id;
+  final String name;
+  final String url;
+  final String state;
+}
+
+/// `machines.links`: read only on the phone.
+@immutable
+class MachineLinks {
+  const MachineLinks({this.previews = const [], this.tunnels = const []});
+
+  factory MachineLinks.fromJson(Json j) => MachineLinks(
+    previews: [
+      for (final p in asJsonList(j['previews'])) PreviewLink.fromJson(p),
+    ],
+    tunnels: [for (final t in asJsonList(j['tunnels'])) TunnelLink.fromJson(t)],
+  );
+
+  final List<PreviewLink> previews;
+  final List<TunnelLink> tunnels;
 }
 
 @immutable

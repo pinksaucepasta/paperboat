@@ -203,6 +203,36 @@ void main() {
       },
     );
 
+    test('machines.links parses previews and tunnels', () {
+      final l = MachineLinks.fromJson({
+        'previews': [
+          {
+            'id': 'p',
+            'url': 'https://a.example.test',
+            'target': 'localhost:80',
+            'state': 'active',
+          },
+        ],
+        'tunnels': [
+          {
+            'id': 't',
+            'name': 'api',
+            'url': 'https://b.example.test',
+            'state': 'active',
+          },
+        ],
+      });
+      expect(l.previews.single.target, 'localhost:80');
+      expect(l.tunnels.single.name, 'api');
+      expect(const MachineLinks().previews, isEmpty);
+      expect(MachineLinks.fromJson({}).tunnels, isEmpty);
+      expect(
+        TerminalSession.fromJson({'id': 's', 'name': 'n', 'title': 'vim'})
+            .title,
+        'vim',
+      );
+    });
+
     test('core.init carries the local domain', () {
       final s = CoreState.fromJson({
         'signedIn': true,

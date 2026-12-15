@@ -18,6 +18,7 @@ import 'browser_sheet.dart';
 import 'files/transfer_row.dart';
 import 'format.dart';
 import 'machine_actions.dart';
+import 'machine_links.dart';
 
 /// One machine: its terminal, files and browser links, its names, and, when something is not available, why
 /// and what to do about it.
@@ -155,6 +156,7 @@ class _Body extends StatelessWidget {
             ),
           ),
         ],
+        MachineLinksSections(machineId: machine.id),
         const SectionHeader('Names'),
         if (machine.dnsName != null)
           CopyRow(label: 'Name', value: machine.dnsName!),
@@ -299,6 +301,13 @@ class _SessionsState extends State<_Sessions> {
                           s.name,
                           style: AppText.mono().copyWith(color: t.foreground),
                         ),
+                        if (s.title != null)
+                          Text(
+                            s.title!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodySmall,
+                          ),
                         Text(
                           _note(models, s),
                           style: text.bodySmall?.copyWith(
