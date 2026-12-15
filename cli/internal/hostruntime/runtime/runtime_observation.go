@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -355,9 +356,14 @@ type runtimeObservationSender struct {
 		Hubs() ([]*preview.DataCarrierPreviewHub, <-chan struct{})
 	}
 	transferPolicy *filetransfer.PolicyStore
-	// terminals is the host's session manager: each observation carries its sessions' states, so the
-	// server's lists show them without asking the host through an edge.
-	terminals              interface{ List() []session.Snapshot }
+	// terminals is the host's session manager: each observation carries its sessions' states, so
+	// the server's lists show them without asking the host through an edge, and the answer names the sessions users
+	// closed or deleted, which the host then closes or deletes.
+	terminals interface {
+		List() []session.Snapshot
+		Close(context.Context, string) (session.Snapshot, error)
+		Delete(string) error
+	}
 	capabilities           []string
 	capabilitiesController *machineCapabilityController
 	environmentFaultMu     sync.Mutex
@@ -407,7 +413,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		Availability       *availability.Observation          `json:"availability,omitempty"`
 		RuntimeDiagnostics *runtimeDiagnosticsObservation     `json:"runtime_diagnostics,omitempty"`
 		Update             *runtimeUpdateObservation          `json:"update,omitempty"`
-		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions,omitempty"`
+		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions"` // [] too: deletes then settle
 	}{
 		MachineServices:    s.machineServicesObservationWithin(ctx, within),
 		LazyRuntime:        s.lazyRuntimeObservation(),
@@ -540,6 +546,12 @@ func (s *runtimeObservationSender) send(ctx context.Context) error {
 			return err
 		}
 	}
+	if applied, err := s.applyTerminalSessionOrders(ctx, responseBody); err != nil {
+		return err
+	} else if applied {
+		// Report the closed or deleted sessions now, so the server settles them instead of at the next poll.
+		return s.send(ctx)
+	}
 	if s.capabilitiesController != nil {
 		sshBefore := s.capabilitiesController.Enabled("ssh.v1")
 		if err := applyRuntimeMachineCapabilities(ctx, responseBody, s.capabilitiesController); err != nil {
@@ -619,17 +631,63 @@ type terminalStateObservation struct {
 	Generation uint64        `json:"generation"` // the server ends a share whose process restarted
 }
 
+// maxTerminalSessionOrders bounds one answer: the server orders only sessions the report listed.
+const maxTerminalSessionOrders = 1024
+
 // terminalStates is each session's lifecycle state and process generation; a change (create, exit, close, restart)
 // is sent at the next state poll.
 func (s *runtimeObservationSender) terminalStates() []terminalStateObservation {
 	if s.terminals == nil {
 		return nil
 	}
-	var out []terminalStateObservation
+	out := []terminalStateObservation{}
 	for _, snapshot := range s.terminals.List() {
 		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation})
 	}
 	return out
+}
+
+// applyTerminalSessionOrders closes or deletes the sessions the server's answer names (a user closed or deleted them;
+// the server asks no edge to do it). It reports whether any session changed.
+func (s *runtimeObservationSender) applyTerminalSessionOrders(ctx context.Context, body []byte) (bool, error) {
+	if s.terminals == nil {
+		return false, nil
+	}
+	var answer struct {
+		Data struct {
+			Orders []struct {
+				ID     string `json:"id"`
+				Action string `json:"action"`
+			} `json:"terminal_session_orders"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &answer); err != nil || len(answer.Data.Orders) > maxTerminalSessionOrders {
+		return false, errors.New("read the server's terminal session orders: the answer is invalid")
+	}
+	applied, errs := false, []error(nil)
+	for _, order := range answer.Data.Orders {
+		var err error
+		switch order.Action {
+		case "close":
+			_, err = s.terminals.Close(ctx, order.ID)
+		case "delete":
+			err = s.terminals.Delete(order.ID)
+		default:
+			err = errors.New("unknown action")
+		}
+		if errors.Is(err, session.ErrSessionUnknown) {
+			continue // already gone: what the server wants is true
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s terminal session %s the server ordered: %w", order.Action, order.ID, err))
+			continue
+		}
+		applied = true
+	}
+	if len(errs) > 0 {
+		return applied, errors.Join(errs...)
+	}
+	return applied, nil
 }
 
 func (s *runtimeObservationSender) lazyRuntimeObservation() *lazyRuntimeObservation {

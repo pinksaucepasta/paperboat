@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
@@ -635,7 +636,11 @@ func (s *Service) transitionTerminalSession(ctx context.Context, userID, machine
 		if n == 0 {
 			return nil
 		}
-		return tx.Queries().QueueUserMachineTerminalSessionOperation(ctx, dbsqlc.QueueUserMachineTerminalSessionOperationParams{ID: newID("operation"), UserMachineID: machine, TerminalSessionID: id, Operation: operation})
+		if err := tx.Queries().QueueUserMachineTerminalSessionOperation(ctx, dbsqlc.QueueUserMachineTerminalSessionOperationParams{ID: newID("operation"), UserMachineID: machine, TerminalSessionID: id, Operation: operation}); err != nil {
+			return err
+		}
+		// The host reports at once on this topic, and the answer tells it to close or delete (RecordTerminalStates).
+		return machineevents.Publish(ctx, tx, []string{machine}, machineevents.TopicConfig)
 	})
 	if err != nil {
 		return false, err
@@ -683,7 +688,7 @@ func (s *Service) processDueTerminalSessionOperations(ctx context.Context) error
 			return err
 		}
 	}
-	// A create waiting for an edge (awaitTerminalCreateRoute) ends with its session: nothing starts a closed session.
+	// A create waiting for an edge (awaitTerminalRoute) ends with its session: nothing starts a closed session.
 	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_session_operations o
  SET state='failed',completed_at=now(),updated_at=now(),last_error='session_closed'
  FROM paperboat.user_machine_terminal_sessions s
@@ -745,11 +750,12 @@ func (s *Service) expireClosedTerminalSessions(ctx context.Context) error {
 }
 
 func (s *Service) applyTerminalSessionOperation(ctx context.Context, operationID, userMachineID, terminalSessionID, operation string, attempts int32, userID, environmentID, route string) error {
-	if operation == "create" && strings.TrimSpace(route) == "" && s.controlSigner != nil && s.controlRuntime != nil {
-		// No edge: only a native client's attach can start the shell now (create-or-get), and the host's report
-		// settles the create (RecordTerminalStates). Waiting for an edge spends no attempt, so the worker never fails a
-		// session that a native client created and uses. (Without terminal control at all, creations still end.)
-		return s.awaitTerminalCreateRoute(ctx, operationID)
+	if strings.TrimSpace(route) == "" && s.controlSigner != nil && s.controlRuntime != nil {
+		// No edge: the host's own report does the work (RecordTerminalStates). A native client's attach starts a
+		// created shell (create-or-get); a close or delete goes to the host in the report's answer; the next report
+		// settles the operation. Waiting for an edge spends no attempt, so the worker never fails what the host will
+		// do. (Without terminal control at all, creations still end.)
+		return s.awaitTerminalRoute(ctx, operationID)
 	}
 	if s.controlSigner == nil || s.controlRuntime == nil || strings.TrimSpace(route) == "" || strings.TrimSpace(s.issuer) == "" {
 		return s.terminalSessionOperationFailed(ctx, operationID, terminalSessionID, operation, attempts, errors.New("user-machine terminal control is unavailable"))
@@ -832,13 +838,13 @@ func (s *Service) failTerminalSessionCreation(ctx context.Context, operationID, 
 // terminalCreateEdgeWait is how long a create may wait for an edge to start it through.
 const terminalCreateEdgeWait = 10 * time.Minute
 
-// awaitTerminalCreateRoute looks again in a minute for an edge to start a pending create through, for at most
-// terminalCreateEdgeWait.
-func (s *Service) awaitTerminalCreateRoute(ctx context.Context, operationID string) error {
+// awaitTerminalRoute looks again in a minute for an edge to apply a pending operation through while the host's report
+// may settle it first (a create waits at most terminalCreateEdgeWait, a close or delete TerminalOperationMaxAge).
+func (s *Service) awaitTerminalRoute(ctx context.Context, operationID string) error {
 	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_session_operations SET next_attempt_at=now()+interval '1 minute',last_error='no_edge_route',updated_at=now() WHERE id=$1 AND state='pending'`, operationID); err != nil {
 		return err
 	}
-	return terminalOperationRescheduled{cause: errors.New("no edge route to start the terminal through")}
+	return terminalOperationRescheduled{cause: errors.New("no edge route; waiting for the host's report")}
 }
 
 // terminalOperationEnded is the outcome of a creation the host never accepted: it is settled in the database, so it is

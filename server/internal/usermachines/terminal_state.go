@@ -3,6 +3,7 @@ package usermachines
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -20,6 +21,14 @@ type TerminalStateObservation struct {
 	Generation uint64 `json:"generation"`
 }
 
+// TerminalSessionOrder is what the server wants done to a session the host reported: "close" (someone closed it) or
+// "delete" (its record was deleted). The host applies it and its next report settles the operation, so close and
+// delete need no edge (Teleport's node does the same off the auth server's session tracker).
+type TerminalSessionOrder struct {
+	ID     string `json:"id"`
+	Action string `json:"action"`
+}
+
 var ErrTerminalStatesInvalid = errors.New("terminal session states are invalid")
 
 // maxTerminalStateObservations bounds one report; a host runs far fewer sessions.
@@ -29,28 +38,29 @@ const maxTerminalStateObservations = 1024
 var hostTerminalStates = []string{"creating", "running", "exited", "restarting", "closing", "closed", "deleted"}
 
 // RecordTerminalStates stores the signed host's report of its own sessions, so lists show them without an edge
-// probe. Only that machine's sessions change. A session someone closed (desired_state) is never reopened by a live
-// report; one the server presumed gone that the host still runs shows running again. An unchanged state is rewritten
-// at most every 5 minutes, which keeps it confirmed (lists trust a report for 15 minutes) without a write per heartbeat.
-func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine string, in []TerminalStateObservation) error {
+// probe, and answers with what the host must still do. Only that machine's sessions change. A session someone closed
+// (desired_state) is never reopened by a live report; one the server presumed gone that the host still runs shows
+// running again. An unchanged state is rewritten at most every 5 minutes, which keeps it confirmed (lists trust a
+// report for 15 minutes) without a write per heartbeat. The report is the host's whole list: a pending create of a
+// listed session, a close of one listed as ended, and a delete of one no longer listed are settled.
+func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine string, in []TerminalStateObservation) ([]TerminalSessionOrder, error) {
 	if len(in) > maxTerminalStateObservations {
-		return ErrTerminalStatesInvalid
+		return nil, ErrTerminalStatesInvalid
 	}
 	ids, states, generations := make([]string, 0, len(in)), make([]string, 0, len(in)), make([]int64, 0, len(in))
 	for _, o := range in {
 		if !terminalJoinID.MatchString(o.ID) || !slices.Contains(hostTerminalStates, o.State) || o.Generation > math.MaxInt64 {
-			return ErrTerminalStatesInvalid
+			return nil, ErrTerminalStatesInvalid
 		}
 		ids, states, generations = append(ids, o.ID), append(states, o.State), append(generations, int64(o.Generation))
 	}
-	if len(ids) == 0 {
-		return nil
-	}
 	closedReason := strings.ReplaceAll(terminalSnapshotClosedReasonSQL, "$2", "o.state")
-	// A session the host has is created: its pending create is settled (a native client's create-or-get started it).
-	_, err := s.db.Pool().Exec(ctx, `WITH created AS (UPDATE user_machine_terminal_session_operations SET state='applied',completed_at=now(),updated_at=now(),last_error=NULL
- WHERE terminal_session_id=ANY($3::text[]) AND user_machine_id=$2 AND operation='create' AND state='pending'
- AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL))
+	_, err := s.db.Pool().Exec(ctx, `WITH settled AS (UPDATE user_machine_terminal_session_operations op SET state='applied',completed_at=now(),updated_at=now(),last_error=NULL
+ WHERE op.user_machine_id=$2 AND op.state='pending'
+ AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL)
+ AND (op.operation='create' AND op.terminal_session_id=ANY($3::text[])
+  OR op.operation='close' AND EXISTS(SELECT 1 FROM unnest($3::text[],$4::text[]) AS o(id,state) WHERE o.id=op.terminal_session_id AND o.state IN ('closed','exited','deleted'))
+  OR op.operation='delete_history' AND op.terminal_session_id<>ALL($3::text[])))
  UPDATE user_machine_terminal_sessions s SET runtime_state=o.state,
  closed_at=CASE WHEN o.state IN ('closed','exited','deleted') THEN coalesce(s.closed_at,now()) ELSE NULL END,
  closed_reason=`+closedReason+`,runtime_generation=nullif(o.generation,0),last_runtime_sync_at=now(),updated_at=now()
@@ -63,10 +73,37 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
   OR s.last_runtime_sync_at IS NULL OR s.last_runtime_sync_at < now()-interval '5 minutes')`,
 		environment, machine, ids, states, generations)
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("record terminal session states: %w", err)
 	}
 	// After the new generation is stored, so a share granted meanwhile binds it rather than the one ended here.
-	return s.endRestartedTerminalShares(ctx, environment, machine, ids, generations)
+	if err := s.endRestartedTerminalShares(ctx, environment, machine, ids, generations); err != nil {
+		return nil, fmt.Errorf("end shares of restarted terminal sessions: %w", err)
+	}
+	orders, err := s.terminalSessionOrders(ctx, environment, machine, ids, states)
+	if err != nil {
+		return nil, fmt.Errorf("list terminal sessions the host must close or delete: %w", err)
+	}
+	return orders, nil
+}
+
+// terminalSessionOrders compares the report with what users asked for: a listed session someone closed that still
+// runs is closed, a listed session whose record was deleted is deleted. Sessions the server has no record of are
+// left alone.
+func (s *Service) terminalSessionOrders(ctx context.Context, environment, machine string, ids, states []string) ([]TerminalSessionOrder, error) {
+	rows, err := s.db.Pool().Query(ctx, `SELECT s.id,CASE WHEN s.deleted_at IS NULL THEN 'close' ELSE 'delete' END
+ FROM unnest($3::text[],$4::text[]) AS o(id,state)
+ JOIN user_machine_terminal_sessions s ON s.id=o.id AND s.user_machine_id=$2
+ JOIN user_machines m ON m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL
+ WHERE (s.deleted_at IS NOT NULL AND o.state<>'deleted')
+  OR (s.deleted_at IS NULL AND s.desired_state<>'open' AND o.state NOT IN ('closed','exited','deleted'))
+ ORDER BY s.id`, environment, machine, ids, states)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (TerminalSessionOrder, error) {
+		var order TerminalSessionOrder
+		return order, row.Scan(&order.ID, &order.Action)
+	})
 }
 
 // restartedShares selects the active team shares ($5 narrows to one team) of this machine's sessions that the host
