@@ -86,21 +86,30 @@ class AppDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
+    final inset = MediaQuery.viewPaddingOf(context);
     return Drawer(
-      child: SafeArea(
+      // The list's own box starts below the status bar, so scrolled items are clipped there, never drawn over it.
+      child: Padding(
+        padding: EdgeInsets.only(top: inset.top),
         child: ListenableBuilder(
           listenable: Listenable.merge([models.files, models.session]),
           builder: (context, _) {
             final waiting = models.files.inbox.length;
             return ListView(
-              padding: const EdgeInsets.symmetric(horizontal: Space.x3),
+              padding: EdgeInsets.fromLTRB(
+                Space.x3,
+                0,
+                Space.x3,
+                inset.bottom + Space.x3,
+              ),
               children: [
+                // Material 3's drawer header: 16 above and 16 below the lockup, 28 from the edge as the items' text.
                 const Padding(
                   padding: EdgeInsets.fromLTRB(
                     Space.x4,
                     Space.x4,
                     Space.x4,
-                    Space.x2,
+                    Space.x4,
                   ),
                   child: Align(
                     alignment: Alignment.centerLeft,

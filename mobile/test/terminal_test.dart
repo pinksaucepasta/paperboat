@@ -236,6 +236,41 @@ void main() {
     expect(find.text('terminal h1'), findsOneWidget);
   });
 
+  testWidgets('a tab opened without its name gets it, at full width', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..unnamedOpen = true
+      ..onSessions = (_) async => const [
+        TerminalSession(id: 's1', name: 'build-server'),
+      ];
+    await pumpApp(tester, core);
+    await tester.tap(find.text('nas'));
+    await settle(tester);
+    await tester.tap(find.text('New terminal'));
+    await settle(tester);
+    expect(find.text('build-server'), findsOneWidget);
+    final chip = find.ancestor(
+      of: find.text('build-server'),
+      matching: find.byType(InkWell),
+    );
+    // Dot, gap, the whole name and the padding: not the 48 dp an empty label leaves.
+    final name = tester.getSize(find.text('build-server')).width;
+    expect(tester.getSize(chip.first).width, greaterThanOrEqualTo(name + 40));
+  });
+
+  testWidgets('a tab whose name is not known yet says Terminal', (
+    tester,
+  ) async {
+    final core = FakeCore()..unnamedOpen = true;
+    await pumpApp(tester, core);
+    await tester.tap(find.text('nas'));
+    await settle(tester);
+    await tester.tap(find.text('New terminal'));
+    await settle(tester);
+    expect(find.text('Terminal'), findsAtLeastNWidgets(1));
+  });
+
   testWidgets('a terminal stays open when leaving it for the machine page', (
     tester,
   ) async {
