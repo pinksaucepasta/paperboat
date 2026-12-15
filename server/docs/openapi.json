@@ -6618,7 +6618,8 @@
                     "exited",
                     "restarting",
                     "closing",
-                    "closed"
+                    "closed",
+                    "deleted"
                   ]
                 },
                 "generation": {

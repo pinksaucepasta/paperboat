@@ -992,10 +992,13 @@ func (n NativeTransport) PathTo(machineID string) string {
 }
 
 // FailedStep is the last path a failed native connection tried, as the app names it: direct is always tried first,
-// so it is "direct" when no relay is usable from here, and otherwise the relay's carrier as PathTo names it
-// ("wss" over its HTTPS 443 WebSocket, else "relay").
+// so it is "direct" when the relays are known to be unusable from here (a reason is recorded), and otherwise the
+// relay's carrier as PathTo names it ("wss" over its HTTPS 443 WebSocket, else "relay"). It is "" while the relay
+// state is unknown (no runtime yet, no pair bound): no step can be named then.
 func (n NativeTransport) FailedStep() string {
 	switch {
+	case n.Relay.NodeID == "" && n.Relay.Reason == "":
+		return ""
 	case n.Relay.NodeID == "":
 		return "direct"
 	case n.Relay.LocalTransport == "derp_wss":

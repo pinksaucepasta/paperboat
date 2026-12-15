@@ -455,7 +455,7 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 		if errors.As(err, &u) {
 			return err
 		}
-		return failure("network", "The send to "+machine.Alias+" stopped: "+pathFailure(s, machine.ID)+". Tap Retry to continue where it left off.", err)
+		return connectFailure(s.tunnel.NativeTransport(), machine.ID, "The send to "+machine.Alias+" stopped", "Tap Retry to continue where it left off.", err)
 	}
 	if request.Status == "approved" {
 		if client, err := c.client(s); err == nil {

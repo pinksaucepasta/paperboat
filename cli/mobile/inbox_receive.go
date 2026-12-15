@@ -211,7 +211,7 @@ func (c *Core) collect(parent context.Context, s *session, d api.PhoneDelivery, 
 		return false
 	}
 	if runErr := in.Run(runCtx); runErr != nil && !counted.complete() && runCtx.Err() == nil {
-		c.receiveFailed(parent, failure("network", "Receiving files from "+d.MachineName+" stopped: "+pathFailure(s, d.MachineID)+". The phone tries again on its own.", runErr))
+		c.receiveFailed(parent, connectFailure(s.tunnel.NativeTransport(), d.MachineID, "Receiving files from "+d.MachineName+" stopped", "The phone tries again on its own.", runErr))
 	}
 	if counted.complete() && parent.Err() == nil {
 		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(parent), 15*time.Second)

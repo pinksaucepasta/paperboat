@@ -646,36 +646,22 @@ func (s *Service) transitionTerminalSession(ctx context.Context, userID, machine
 	return true, nil
 }
 
-func (s *Service) ApplyTerminalSessionOperations(ctx context.Context, userMachineID string) error {
-	return s.applyTerminalSessionOperations(ctx, userMachineID, "")
-}
-
+// applyTerminalSessionOperationsForSession applies terminalSessionID's pending operations among the machine's oldest
+// 32 once, now; the worker applies the rest when they are due.
 func (s *Service) applyTerminalSessionOperationsForSession(ctx context.Context, userMachineID, terminalSessionID string) error {
-	return s.applyTerminalSessionOperations(ctx, userMachineID, terminalSessionID)
-}
-
-// applyTerminalSessionOperations applies the machine's pending operations (only terminalSessionID's when set).
-func (s *Service) applyTerminalSessionOperations(ctx context.Context, userMachineID, terminalSessionID string) error {
-	for {
-		items, err := s.db.Queries().ListPendingUserMachineTerminalSessionOperations(ctx, dbsqlc.ListPendingUserMachineTerminalSessionOperationsParams{UserMachineID: userMachineID, BatchSize: 32})
-		if err != nil {
+	items, err := s.db.Queries().ListPendingUserMachineTerminalSessionOperations(ctx, dbsqlc.ListPendingUserMachineTerminalSessionOperationsParams{UserMachineID: userMachineID, BatchSize: 32})
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.TerminalSessionID != terminalSessionID {
+			continue
+		}
+		if err := s.applyTerminalSessionOperation(ctx, item.ID, item.UserMachineID, item.TerminalSessionID, item.Operation, item.Attempts, item.UserID, item.EnvironmentID, item.ProviderRouteHttpBaseUrl); err != nil {
 			return err
 		}
-		if len(items) == 0 {
-			return nil
-		}
-		for _, item := range items {
-			if terminalSessionID != "" && item.TerminalSessionID != terminalSessionID {
-				continue
-			}
-			if err := s.applyTerminalSessionOperation(ctx, item.ID, item.UserMachineID, item.TerminalSessionID, item.Operation, item.Attempts, item.UserID, item.EnvironmentID, item.ProviderRouteHttpBaseUrl); err != nil {
-				return err
-			}
-		}
-		if terminalSessionID != "" {
-			return nil
-		}
 	}
+	return nil
 }
 
 func (s *Service) processDueTerminalSessionOperations(ctx context.Context) error {
@@ -703,6 +689,16 @@ func (s *Service) processDueTerminalSessionOperations(ctx context.Context) error
  FROM paperboat.user_machine_terminal_sessions s
  WHERE s.id=o.terminal_session_id AND o.state='pending' AND o.operation='create'
  AND (s.deleted_at IS NOT NULL OR s.desired_state<>'open' OR s.runtime_state IN ('closed','exited','deleted'))`); err != nil {
+		return err
+	}
+	// A create still waiting for an edge after terminalCreateEdgeWait ends, and its session shows failed: a native
+	// client's create-or-get would have been reported within seconds, and only an edge starts it otherwise.
+	if _, err := s.db.SQL().ExecContext(ctx, `WITH ended AS (UPDATE paperboat.user_machine_terminal_session_operations
+ SET state='failed',completed_at=now(),updated_at=now(),last_error='no_edge_route_timeout'
+ WHERE state='pending' AND operation='create' AND last_error='no_edge_route' AND created_at < now()-make_interval(secs=>$1)
+ RETURNING terminal_session_id)
+ UPDATE paperboat.user_machine_terminal_sessions s SET runtime_state='failed',updated_at=now(),version=version+1
+ FROM ended WHERE s.id=ended.terminal_session_id AND s.deleted_at IS NULL AND s.runtime_state NOT IN ('closed','exited','deleted')`, terminalCreateEdgeWait.Seconds()); err != nil {
 		return err
 	}
 	items, err := s.db.Queries().ListDueUserMachineTerminalSessionOperations(ctx, 32)
@@ -833,7 +829,11 @@ func (s *Service) failTerminalSessionCreation(ctx context.Context, operationID, 
 	return terminalOperationEnded{cause: fmt.Errorf("terminal creation ended after %d attempts: %w", s.policy.TerminalCreateMaxAttempts, cause)}
 }
 
-// awaitTerminalCreateRoute looks again in a minute for an edge to start a pending create through.
+// terminalCreateEdgeWait is how long a create may wait for an edge to start it through.
+const terminalCreateEdgeWait = 10 * time.Minute
+
+// awaitTerminalCreateRoute looks again in a minute for an edge to start a pending create through, for at most
+// terminalCreateEdgeWait.
 func (s *Service) awaitTerminalCreateRoute(ctx context.Context, operationID string) error {
 	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_session_operations SET next_attempt_at=now()+interval '1 minute',last_error='no_edge_route',updated_at=now() WHERE id=$1 AND state='pending'`, operationID); err != nil {
 		return err

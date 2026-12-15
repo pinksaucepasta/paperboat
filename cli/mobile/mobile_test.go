@@ -25,7 +25,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 )
 
 func TestPhoneAddressKeepsTheLaptopSlot(t *testing.T) {
@@ -320,7 +322,7 @@ func TestShownErrorsNameTheStepAndCarryAReference(t *testing.T) {
 		t.Fatalf("refusal: %q", refused.text())
 	}
 	// A native connection that failed names the last path tried (here only direct: no relay is usable).
-	native := c.shown("terminal", unreachable(&session{}, "m_box", "box", "It retries when the network is back.", syscall.ETIMEDOUT))
+	native := c.shown("terminal", connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "It retries when the network is back.", syscall.ETIMEDOUT))
 	if !strings.HasPrefix(native.text(), "Paperboat could not connect to box: the direct connection failed and no relay is reachable from this phone.") || !strings.Contains(native.text(), "Support reference: support_") {
 		t.Fatalf("native connection failure: %q", native.text())
 	}
@@ -688,7 +690,7 @@ func TestVPNStateNamesPrivateDNS(t *testing.T) {
 // reference, gone once a collection starts again.
 func TestReceiveFailureShowsInTheInboxWithItsStep(t *testing.T) {
 	c := testCore(t)
-	c.receiveFailed(t.Context(), unreachable(&session{}, "m_box", "box", "The phone tries again on its own.", syscall.ETIMEDOUT))
+	c.receiveFailed(t.Context(), connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "The phone tries again on its own.", syscall.ETIMEDOUT))
 	listed, err := c.inboxList(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -700,5 +702,43 @@ func TestReceiveFailureShowsInTheInboxWithItsStep(t *testing.T) {
 	c.receiveFailed(t.Context(), nil)
 	if listed, _ := c.inboxList(nil); listed.(map[string]any)["error"] != nil {
 		t.Fatalf("a started collection left the error: %v", listed)
+	}
+}
+
+// relaysUnusable is a runtime that tried direct and knows no relay is usable from here.
+var relaysUnusable = tunnel.NativeTransport{Relay: tailnet.RegionalStatus{Reason: "no_authorized_common_node"}}
+
+type stagedFailure string
+
+func (s stagedFailure) Error() string           { return "peer operation failed at " + string(s) }
+func (s stagedFailure) DiagnosticStage() string { return string(s) }
+
+// A shown connection error names a path only when the connection failed for want of one and the runtime knows which
+// path that was; an authorization refusal, a non-network error or an unknown relay state gets the plain sentence.
+func TestConnectFailureNamesOnlyAKnownPath(t *testing.T) {
+	const plain = "Paperboat could not connect to box. Retry."
+	wss := tunnel.NativeTransport{Relay: tailnet.RegionalStatus{NodeID: "n1", LocalTransport: "derp_wss"}}
+	active := tunnel.NativeTransport{Paths: map[string]string{"m_box": "direct"}}
+	for _, tc := range []struct {
+		name   string
+		native tunnel.NativeTransport
+		err    error
+		want   string
+	}{
+		{"relays unusable", relaysUnusable, syscall.ETIMEDOUT, "Paperboat could not connect to box: the direct connection failed and no relay is reachable from this phone. Retry."},
+		{"wss tried last", wss, stagedFailure("peer_connect"), "Paperboat could not connect to box: the direct connection and the relay over HTTPS (WSS, port 443) both failed. Retry."},
+		{"active path dropped", active, context.DeadlineExceeded, "Paperboat could not connect to box: the direct connection dropped. Retry."},
+		{"authorization refusal", relaysUnusable, stagedFailure("peer_authority"), plain},
+		{"not a network error", relaysUnusable, errors.New("bad grant"), plain},
+		{"relay state unknown", tunnel.NativeTransport{}, syscall.ETIMEDOUT, plain},
+		{"no runtime", (*tunnel.PeerTerminalTunnel)(nil).NativeTransport(), syscall.ETIMEDOUT, plain},
+	} {
+		var shown *userError
+		if !errors.As(connectFailure(tc.native, "m_box", "Paperboat could not connect to box", "Retry.", tc.err), &shown) {
+			t.Fatalf("%s: not a shown failure", tc.name)
+		}
+		if shown.message != tc.want || shown.code != "network" {
+			t.Fatalf("%s: %s %q, want %q", tc.name, shown.code, shown.message, tc.want)
+		}
 	}
 }

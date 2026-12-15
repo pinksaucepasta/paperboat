@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -332,13 +334,34 @@ func (c *Core) carrier(machineID string) string {
 // unreachable is the error for a native connection to a machine that failed. It names the last path tried (direct,
 // relay or wss), and shown adds the support reference.
 func unreachable(s *session, machineID, alias, then string, err error) error {
-	return failure("network", "Paperboat could not connect to "+alias+": "+pathFailure(s, machineID)+". "+then, err)
+	return connectFailure(s.tunnel.NativeTransport(), machineID, "Paperboat could not connect to "+alias, then, err)
+}
+
+// connectFailure is what failed and then what to do, with the path that broke when one can be named.
+func connectFailure(native tunnel.NativeTransport, machineID, what, then string, err error) error {
+	if why := pathFailure(native, machineID, err); why != "" {
+		what += ": " + why
+	}
+	return failure("network", what+". "+then, err)
+}
+
+// pathError reports whether a native connection failed for want of a working path (the dial's peer_connect stage, or
+// the network itself). An authorization or policy refusal is not one, so it names no path.
+func pathError(err error) bool {
+	var staged interface{ DiagnosticStage() string }
+	if errors.As(err, &staged) {
+		return staged.DiagnosticStage() == "peer_connect"
+	}
+	var network net.Error
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &network)
 }
 
 // pathFailure names the native path a connection to machineID broke on: the carrier still in use when there is one
-// (the machine stopped answering on it), else the last path tried.
-func pathFailure(s *session, machineID string) string {
-	native := s.tunnel.NativeTransport()
+// (the machine stopped answering on it), else the last path tried; "" when err is no path failure or nothing is known.
+func pathFailure(native tunnel.NativeTransport, machineID string, err error) string {
+	if !pathError(err) {
+		return ""
+	}
 	switch native.PathTo(machineID) {
 	case "direct":
 		return "the direct connection dropped"
@@ -352,8 +375,10 @@ func pathFailure(s *session, machineID string) string {
 		return "the direct connection failed and no relay is reachable from this phone"
 	case "wss":
 		return "the direct connection and the relay over HTTPS (WSS, port 443) both failed"
+	case "relay":
+		return "the direct connection and the relay both failed"
 	}
-	return "the direct connection and the relay both failed"
+	return ""
 }
 
 // emit sends one event to Dart. Events never carry secrets or terminal bytes.

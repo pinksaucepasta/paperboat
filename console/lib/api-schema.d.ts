@@ -11654,7 +11654,7 @@ export interface components {
             terminal_sessions?: {
                 id: string;
                 /** @enum {unknown} */
-                state: "creating" | "running" | "exited" | "restarting" | "closing" | "closed";
+                state: "creating" | "running" | "exited" | "restarting" | "closing" | "closed" | "deleted";
                 /** @description The session's process generation; a share made at another generation ends. */
                 generation: number;
             }[];
