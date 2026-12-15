@@ -17,7 +17,6 @@ import '../test/harness.dart' show placeholderTerminal;
 /// of each (`flutter drive --driver=test_driver/integration_test.dart`). The CI job uploads them.
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  var converted = false;
 
   // Name, theme mode, and whether the colours come from the wallpaper (Material You) instead of the brand blue.
   for (final (theme, mode, wallpaper) in [
@@ -27,6 +26,7 @@ void main() {
     ('wallpaper-dark', 'dark', true),
   ]) {
     testWidgets('screens in $theme', (tester) async {
+      var converted = false; // the surface is converted once per test
       Future<void> settle() async {
         for (var i = 0; i < 8; i++) {
           await tester.pump(const Duration(milliseconds: 100));
@@ -65,6 +65,12 @@ void main() {
         }
         await binding.takeScreenshot('$theme-$name');
       }
+
+      // The bottom bar's destination, not a card or header that happens to say the same word.
+      Finder tab(String label) => find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text(label),
+      );
 
       Future<void> tap(Finder finder) async {
         await tester.tap(finder.first);
@@ -226,7 +232,7 @@ void main() {
           ),
         ]);
       await boot(core);
-      await tap(find.text('Files'));
+      await tap(tab('Files'));
       await shot('17-files');
       core.emit(
         const TransferEvent(
@@ -247,22 +253,22 @@ void main() {
       core = FakeCore()
         ..onMachines = () async => MachineList([laptop, desk, pi]);
       await boot(core);
-      await tap(find.text('Files'));
+      await tap(tab('Files'));
       await shot('20-files-cannot-receive');
 
       // The VPN tab, with the Chrome nearby-devices help at its foot.
       core = home();
       await boot(core);
       core.emit(vpnOn);
-      await tap(find.text('VPN'));
+      await tap(tab('VPN'));
       await shot('25-vpn');
-      await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -900));
       await shot('26-vpn-bottom');
 
       // Settings and the certificate.
       core = home();
       await boot(core);
-      await tap(find.text('Settings'));
+      await tap(tab('Settings'));
       await shot('21-settings');
       await tester.drag(find.byType(ListView).first, const Offset(0, -700));
       await shot('22-settings-bottom');
@@ -271,7 +277,7 @@ void main() {
       await shot('23-certificate-not-installed');
       core = home()..caInstalled = true;
       await boot(core);
-      await tap(find.text('Settings'));
+      await tap(tab('Settings'));
       await tap(find.text('Browser HTTPS'));
       await shot('24-certificate-installed');
     });
