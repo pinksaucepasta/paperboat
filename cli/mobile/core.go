@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/capver"
 )
 
 // Platform is implemented in Kotlin. Secrets live in the Android Keystore-backed store; Event lines go to the Dart
@@ -77,7 +79,7 @@ func New(dataDir, serverURL, phoneName string, platform Platform) (*Core, error)
 		dataDir: dataDir, issuer: issuer, phoneName: strings.TrimSpace(phoneName), platform: platform,
 		store:    config.ProfileStore{Path: filepath.Join(dataDir, "profiles"), Secrets: platformSecrets{platform}},
 		tls:      tlsConfig,
-		http:     &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second}},
+		http:     &http.Client{Timeout: 60 * time.Second, Transport: capver.Transport(&http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second})}, // capver: signed peer configs then carry the home relay (shared/peernetwork/capver.go:26)
 		lifetime: lifetime, stop: stop,
 		terminals: map[string]*terminal{}, transfers: map[string]*transfer{},
 	}
@@ -102,6 +104,7 @@ func (c *Core) Call(method, argsJSON string) (string, error) {
 	}
 	result, err := handler(arguments(args))
 	if err != nil {
+		c.report(method, err)
 		return "", encodeError(err)
 	}
 	if result == nil {
@@ -163,6 +166,50 @@ func (c *Core) Close() {
 	}
 }
 
+// StartErrorReporting sends the core's failures to the build's GlitchTip project ("mobile"), through the same
+// errorreport path as pb: one event per failure streak, no traces, sanitized events (errorreport.go sanitize).
+// Kotlin calls it once before New with the build-time DSN; an empty DSN (a local build) reports nothing.
+// The flood state lives in dataDir, so a crash-looping app still sends one event per streak.
+func StartErrorReporting(dsn, release, dataDir string) {
+	if strings.TrimSpace(dsn) == "" || errorreport.Current() != nil {
+		return
+	}
+	for key, value := range map[string]string{"PB_TELEMETRY": "on", "PB_SENTRY_DSN": dsn, "PB_SENTRY_RELEASE": release, "PB_SENTRY_TRACES_SAMPLE_RATE": "0", "PB_SENTRY_METRICS_ENABLED": "false"} {
+		_ = os.Setenv(key, value)
+	}
+	reporter := errorreport.FromEnvironment()
+	if filepath.IsAbs(dataDir) {
+		reporter.PersistFloodState(filepath.Join(dataDir, "error-report-flood.json"))
+	}
+	errorreport.Install(reporter)
+}
+
+// report records a failure that reached the user. Outcomes the user caused or must act on (denied, expired, signed
+// out, not allowed) are not failures of the app and are not sent.
+func (c *Core) report(method string, err error) {
+	var u *userError
+	if errors.As(err, &u) {
+		switch u.code {
+		case "cancelled", "access_denied", "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request":
+			return
+		}
+	}
+	operation, code := "session", "unexpected_failure"
+	switch area, _, _ := strings.Cut(method, "."); area {
+	case "signIn", "signOut":
+		operation, code = "login", "command_failed"
+	case "machines":
+		operation, code = "machine", "command_failed"
+	case "terminal":
+		operation, code = "terminal", "terminal_session_failed"
+	case "files", "inbox":
+		operation, code = "send", "file_transfer_failed"
+	case "vpn", "ca":
+		operation, code = "access", "native_private_failed"
+	}
+	errorreport.Current().CaptureFailure(c.lifetime, "paperboat-mobile", operation, "command", code, err)
+}
+
 // emit sends one event to Dart. Events never carry secrets or terminal bytes.
 func (c *Core) emit(kind string, fields map[string]any) {
 	fields["type"] = kind
@@ -217,10 +264,14 @@ func (a arguments) integer(key string) int64 {
 // platformSecrets is the config.SecretStore over the Kotlin Keystore-backed store.
 type platformSecrets struct{ platform Platform }
 
+// errSecretUnreadable: the Keystore could not open a stored secret (key lost after a reset or lock-screen change). The
+// sign-in cannot be recovered from it, so the app treats the phone as signed out instead of retrying forever.
+var errSecretUnreadable = errors.New("the phone's secure storage could not be read")
+
 func (s platformSecrets) Get(ref string) (string, error) {
 	value, err := s.platform.SecretGet(ref)
 	if err != nil {
-		return "", fmt.Errorf("read the phone's secure storage: %w", err)
+		return "", fmt.Errorf("%w: %w", errSecretUnreadable, err)
 	}
 	if value == "" {
 		return "", config.ErrSecretNotFound

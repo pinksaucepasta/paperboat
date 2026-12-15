@@ -42,7 +42,7 @@ func (s *session) close() {
 func (c *Core) client(s *session) (*api.Client, error) {
 	credential, err := s.source.Credential()
 	if err != nil {
-		if errors.Is(err, config.ErrSecretNotFound) {
+		if errors.Is(err, config.ErrSecretNotFound) || errors.Is(err, errSecretUnreadable) {
 			return nil, failure("signed_out", "This phone is signed out. Sign in again.", err)
 		}
 		return nil, failure("network", "Paperboat could not renew this phone's sign-in. Check the connection and try again.", err)
@@ -130,8 +130,8 @@ func (c *Core) signInStart(arguments) (any, error) {
 	if err != nil {
 		return nil, failure("network", "Paperboat could not start sign-in. Check the connection and try again.", err)
 	}
-	if authorization.DeviceCode == "" || authorization.VerificationURIComplete == "" || authorization.ExpiresIn <= 0 {
-		return nil, failure("network", "Paperboat sent an incomplete sign-in. Try again.", nil)
+	if err := authorization.Validate(); err != nil || authorization.DeviceCode == "" {
+		return nil, failure("server", "Paperboat sent a sign-in link this app will not open. Try again; if it repeats, update the app.", err)
 	}
 	waitCtx, waitCancel := context.WithCancel(c.lifetime)
 	pending := &pendingSignIn{authorization: authorization, expires: serverclock.Now().Add(time.Duration(authorization.ExpiresIn) * time.Second), ctx: waitCtx, cancel: waitCancel}
@@ -220,6 +220,10 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 	if err != nil {
 		return nil, err
 	}
+	// Anything still running belongs to the previous sign-in: stop it before the new session takes over.
+	c.StopVPN()
+	c.closeAllTerminals()
+	c.cancelAllTransfers()
 	c.mu.Lock()
 	old := c.session
 	c.session, c.signIn = s, nil
@@ -230,8 +234,8 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 	return map[string]any{"account": s.account()}, nil
 }
 
-// signOut revokes this phone's session on the server, then removes every local trace of it: credentials, peer keys,
-// the local CA and received files stay only if the user keeps them elsewhere.
+// signOut revokes this phone's session on the server, then removes its credentials, peer keys, received files and the
+// pinned local domain. The local CA stays: it is per domain, not per account, and may still be installed in Android.
 func (c *Core) signOut(arguments) (any, error) {
 	c.StopVPN()
 	c.closeAllTerminals()
@@ -256,6 +260,8 @@ func (c *Core) signOut(arguments) (any, error) {
 	// Peer identity keys and network state sit beside the profile; a new sign-in makes fresh ones.
 	_ = os.RemoveAll(filepath.Join(c.dataDir, "profiles"))
 	_ = os.MkdirAll(filepath.Join(c.dataDir, "profiles"), 0o700)
+	_ = os.RemoveAll(c.inboxDir()) // the next account must not see this one's files
+	_ = os.Remove(c.domainFile())
 	if revokeErr != nil {
 		return nil, failure("network", "This phone is signed out, but Paperboat was unreachable. Sign it out in the console under Account.", revokeErr)
 	}

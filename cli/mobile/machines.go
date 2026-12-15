@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
 // The phone's VPN shows machine slot 127.100.x.y as 100.127.x.y (same x.y), so an address read on a laptop is easy
@@ -44,6 +47,7 @@ type inventory struct {
 func (i *inventory) set(machines []api.UserMachine, domain string) {
 	byAddress := map[netip.Addr]api.UserMachine{}
 	byAlias := map[string]api.UserMachine{}
+	ambiguous := map[string]bool{}
 	for _, m := range machines {
 		if m.State == "revoked" || m.State == "deleted" {
 			continue
@@ -51,7 +55,15 @@ func (i *inventory) set(machines []api.UserMachine, domain string) {
 		if addr, ok := phoneAddress(m.AssignedIP); ok {
 			byAddress[addr] = m
 		}
-		byAlias[strings.ToLower(m.Alias)] = m
+		// Team and shared machines may share a name with one of yours: a name that means two machines answers for
+		// neither (DNS, gateway, certificates), so it can never quietly lead to the wrong machine. Addresses stay exact.
+		alias := strings.ToLower(m.Alias)
+		if _, taken := byAlias[alias]; taken || ambiguous[alias] {
+			delete(byAlias, alias)
+			ambiguous[alias] = true
+			continue
+		}
+		byAlias[alias] = m
 	}
 	i.mu.Lock()
 	i.byAddress, i.byAlias, i.domain, i.loaded = byAddress, byAlias, strings.ToLower(strings.TrimSuffix(domain, ".")), time.Now()
@@ -125,12 +137,42 @@ func (c *Core) refreshInventory(parent context.Context) ([]api.UserMachine, stri
 	if err != nil {
 		return nil, "", apiFailure("Paperboat could not load your machines", err)
 	}
-	domain := c.inventory.localDomain()
-	if configuration, err := client.ClientConfiguration(ctx); err == nil {
-		domain = strings.ToLower(strings.TrimSuffix(configuration.LocalAccessBaseDomain, "."))
+	domain := c.pinnedDomain()
+	if domain == "" {
+		if configuration, err := client.ClientConfiguration(ctx); err == nil {
+			domain = c.pinDomain(configuration.LocalAccessBaseDomain)
+		}
 	}
 	c.inventory.set(machines, domain)
 	return machines, domain, nil
+}
+
+// The local-access domain decides which names the phone answers itself and what its local CA may sign, so it is
+// validated (splitdns.NormalizeBrowserDomain: a private suffix, never a public one) and pinned at first use: a later
+// discovery answer cannot move the phone's DNS or CA to another domain. Sign-out clears the pin.
+func (c *Core) domainFile() string { return filepath.Join(c.dataDir, "local-domain") }
+
+func (c *Core) pinnedDomain() string {
+	raw, err := os.ReadFile(c.domainFile())
+	if err != nil {
+		return ""
+	}
+	domain, err := splitdns.NormalizeBrowserDomain(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return ""
+	}
+	return domain
+}
+
+func (c *Core) pinDomain(raw string) string {
+	domain, err := splitdns.NormalizeBrowserDomain(strings.TrimSuffix(strings.TrimSpace(raw), "."))
+	if err != nil {
+		return ""
+	}
+	if err := os.WriteFile(c.domainFile(), []byte(domain+"\n"), 0o600); err != nil {
+		return ""
+	}
+	return domain
 }
 
 // apiFailure turns a server or network error into a sentence for the screen. Server codes never reach the user; a

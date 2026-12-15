@@ -8,7 +8,6 @@ import (
 	"github.com/spf13/cobra"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -164,7 +163,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 			if err != nil {
 				return friendlyCommandError(err)
 			}
-			if err = validateApprovalURL(a); err != nil {
+			if err = a.Validate(); err != nil {
 				return err
 			}
 			state.Version = 1
@@ -382,14 +381,6 @@ func loginInProgressFailure(err error) error {
 		return browserLoginFailure{message: "Another pb login is running for this profile. Finish or cancel it (Ctrl-C), then run pb login again.", cause: err}
 	}
 	return err
-}
-func validateApprovalURL(a api.DeviceAuthorization) error {
-	u, e := url.Parse(a.VerificationURIComplete)
-	base, b := url.Parse(a.VerificationURI)
-	if e != nil || b != nil || u.User != nil || u.Fragment != "" || u.Scheme != "https" || u.Host == "" || u.Scheme != base.Scheme || u.Host != base.Host || u.Path != base.Path || u.Query().Get("code") != a.UserCode || a.UserCode == "" || a.ExpiresIn < 1 || a.ExpiresIn > 3600 || a.Interval < 1 || a.Interval > 60 {
-		return errors.New("server returned an invalid browser approval link")
-	}
-	return nil
 }
 
 type browserLoginFailure struct {

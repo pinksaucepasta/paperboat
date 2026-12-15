@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -141,7 +142,10 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 			closeFDs(picked)
 			return "", encodeError(failure("invalid_request", "One of the files has a name Paperboat cannot send. Rename it and try again.", nil))
 		}
-		t.files = append(t.files, os.NewFile(uintptr(f.FD), name))
+	}
+	// Wrapped only once every entry is valid: an *os.File closes its fd when collected, so no fd gets two owners.
+	for _, f := range picked {
+		t.files = append(t.files, os.NewFile(uintptr(f.FD), strings.TrimSpace(f.Name)))
 	}
 	batchID, err := filetransfer.NewBatchID()
 	if err != nil {
@@ -172,10 +176,11 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 	return t.id, nil
 }
 
+// closeFDs closes fds that were never wrapped: they belong to Go from the call on, sent or not.
 func closeFDs(files []sendFile) {
 	for _, f := range files {
 		if f.FD >= 0 {
-			_ = os.NewFile(uintptr(f.FD), "").Close()
+			_ = syscall.Close(f.FD)
 		}
 	}
 }

@@ -1,0 +1,87 @@
+package cloud.paperboat.app.core
+
+import android.content.Context
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import cloud.paperboat.app.terminal.TerminalRegistry
+import cloud.paperboat.app.terminal.TerminalSink
+import cloud.paperboat.core.mobile.Core
+import cloud.paperboat.core.mobile.Mobile
+import cloud.paperboat.core.mobile.Platform
+import java.util.concurrent.CopyOnWriteArraySet
+
+/**
+ * The one Go core of the app process, shared by the Flutter UI and the VPN service (both run in this process, so the
+ * VPN keeps the core alive while the UI is gone, like tailscale-android's App + IPNService).
+ */
+object CoreHolder {
+    @Volatile private var core: Core? = null
+    private lateinit var secrets: KeystoreSecrets
+    private val main = Handler(Looper.getMainLooper())
+    private val listeners = CopyOnWriteArraySet<(String) -> Unit>()
+
+    /** Opens the core once; later calls return the same instance. [serverUrl] comes from the build configuration. */
+    @Synchronized
+    fun open(context: Context, serverUrl: String, reportingDsn: String, release: String): Core {
+        core?.let { return it }
+        val app = context.applicationContext
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(SERVER_URL, serverUrl).putString(REPORTING_DSN, reportingDsn).putString(RELEASE, release).apply()
+        Mobile.startErrorReporting(reportingDsn, release, app.filesDir.absolutePath)
+        secrets = KeystoreSecrets(app)
+        val opened = Mobile.new_(app.filesDir.absolutePath, serverUrl, phoneName(app), platform)
+        core = opened
+        return opened
+    }
+
+    /** The core, reopened with the last server address when the VPN service starts without the UI (always-on VPN). */
+    fun openSaved(context: Context): Core? {
+        core?.let { return it }
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val url = prefs.getString(SERVER_URL, null) ?: return null
+        return open(context, url, prefs.getString(REPORTING_DSN, null) ?: "", prefs.getString(RELEASE, null) ?: "")
+    }
+
+    fun current(): Core? = core
+
+    private const val PREFS = "paperboat_app"
+    private const val SERVER_URL = "server_url"
+    private const val REPORTING_DSN = "reporting_dsn"
+    private const val RELEASE = "release"
+
+    fun wipeSecrets() = secrets.wipe()
+
+    /** Event lines for Dart; delivered on the main thread. */
+    fun addListener(listener: (String) -> Unit) = listeners.add(listener)
+    fun removeListener(listener: (String) -> Unit) = listeners.remove(listener)
+
+    fun emit(line: String) = main.post { listeners.forEach { it(line) } }
+
+    private val platform = object : Platform {
+        override fun secretGet(ref: String): String = secrets.get(ref)
+        override fun secretSet(ref: String, value: String) = secrets.set(ref, value)
+        override fun secretDelete(ref: String) = secrets.delete(ref)
+        override fun event(json: String) = emit(json)
+        override fun terminalOutput(handle: String, data: ByteArray) = TerminalRegistry.model(handle).feed(data)
+        override fun terminalReset(handle: String) = TerminalRegistry.model(handle).reset()
+    }
+
+    /** Routes a terminal view's typed input and grid size to the core. */
+    fun sinkFor(handle: String) = object : TerminalSink {
+        override fun write(data: ByteArray) {
+            runCatching { core?.terminalWrite(handle, data) }
+        }
+
+        override fun resize(cols: Int, rows: Int) {
+            runCatching { core?.terminalResize(handle, cols.toLong(), rows.toLong()) }
+        }
+    }
+
+    /** The name the console shows for this phone: the user's device name, else the model. */
+    private fun phoneName(context: Context): String {
+        val named = runCatching { Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull()
+        return (named?.trim()?.takeIf { it.isNotEmpty() } ?: "${Build.MANUFACTURER} ${Build.MODEL}".trim()).take(60)
+    }
+}

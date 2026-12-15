@@ -184,7 +184,7 @@ func (s *DeviceService) Authorize(ctx context.Context, in DeviceAuthorizationInp
 	if in.ClientLabel == "" || len(in.ClientLabel) > s.cfg.MaxClientLabelLength || strings.TrimSpace(in.OS) == "" || !slices.Contains([]string{"desktop", "server", "container", "phone"}, in.DeviceType) {
 		return DeviceAuthorization{}, &DeviceError{Code: "validation_failed"}
 	}
-	if !exactScopes(in.Scopes, s.cfg.AllowedScopes) {
+	if !exactScopes(in.Scopes, requestableScopes(in.DeviceType, s.cfg.AllowedScopes)) {
 		return DeviceAuthorization{}, &DeviceError{Code: "invalid_scope"}
 	}
 	in.Workspace, in.EnrolledMachineID = strings.TrimSpace(in.Workspace), strings.TrimSpace(in.EnrolledMachineID)
@@ -781,6 +781,18 @@ func (s *DeviceService) hashUserCode(v string) string {
 func (s *DeviceService) userCodeHashList(v string) string {
 	return s.hashList("user-code:" + normalizeUserCode(v))
 }
+
+// phoneScopes: a phone only reads the account and its machines and connects to them; it never revokes other
+// clients, uploads diagnostics or manages previews, tunnels and operations. Keep in step with cli api.PhoneScopes.
+var phoneScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh"}
+
+func requestableScopes(deviceType string, allowed []string) []string {
+	if deviceType != "phone" {
+		return allowed
+	}
+	return slices.DeleteFunc(slices.Clone(phoneScopes), func(v string) bool { return !slices.Contains(allowed, v) })
+}
+
 func exactScopes(got, want []string) bool {
 	if len(got) != len(want) {
 		return false

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android TV launcher banner (320x180): the mark on the brand gradient. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
+    <path android:pathData="M0,0 H320 V180 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="320" android:endY="180">
+                <item android:offset="0" android:color="#FF4275F8" />
+                <item android:offset="0.55" android:color="#FF1D52EB" />
+                <item android:offset="1" android:color="#FF0F3DD8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <group android:translateX="115" android:translateY="63" android:scaleX="0.15" android:scaleY="0.15">
+        <path android:fillType="evenOdd" android:fillColor="#FFFFFFFF" android:pathData="M270,0 H330 V60 H390 V120 H450 V180 H150 V120 H210 V60 H270 Z M0,180 H120 V240 H480 V180 H600 V240 H540 V300 H480 V360 H120 V300 H60 V240 H0 Z" />
+    </group>
+</vector>

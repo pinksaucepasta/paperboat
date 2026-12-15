@@ -27,24 +27,25 @@ type resolverDNS struct {
 
 const (
 	localTTL         = 30
-	dnsIdle          = 30 * time.Second
+	dnsIdle          = 10 * time.Second // a TCP DNS connection waits this long for its next query
+	dnsUDPWait       = 2 * time.Second
 	upstreamTimeout  = 3 * time.Second
 	inventoryRefresh = 15 * time.Second
 	maxDNSMessage    = 4096
 )
 
+// serveUDP answers the one query of a flow: Android's resolver uses a new socket per query, so holding the flow open
+// for more would only hold a slot.
 func (d *resolverDNS) serveUDP(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
 	buf := make([]byte, maxDNSMessage)
-	for ctx.Err() == nil {
-		_ = conn.SetReadDeadline(time.Now().Add(dnsIdle))
-		n, err := conn.Read(buf)
-		if err != nil {
-			return
-		}
-		if reply := d.answer(ctx, buf[:n], "udp"); reply != nil {
-			_, _ = conn.Write(reply)
-		}
+	_ = conn.SetReadDeadline(time.Now().Add(dnsUDPWait))
+	n, err := conn.Read(buf)
+	if err != nil {
+		return
+	}
+	if reply := d.answer(ctx, buf[:n], "udp"); reply != nil {
+		_, _ = conn.Write(reply)
 	}
 }
 
