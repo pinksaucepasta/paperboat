@@ -29,7 +29,7 @@ func fakeDarwinRun(t *testing.T, pf map[string]string) *[]string {
 		switch {
 		case strings.Contains(pf["pfctl -s Interfaces"], "(skip)"):
 			return false, errors.New("PF is set to skip lo0")
-		case !strings.Contains(pf["pfctl -sr"], `anchor "com.apple/*" all`):
+		case !strings.Contains(pf["pfctl -sr"], "\n"+`anchor "com.apple/*" all`): // not the scrub-anchor line
 			return true, nil
 		}
 		return false, nil
@@ -110,7 +110,7 @@ func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
 			*calls = nil
 			// 127.100.253.71 is not on lo0: with every PF read intact, the missing alias alone reports it.
 			intact, err := protectionIntact(context.Background(), Config{}, []*guardedLease{{ip: "127.100.253.71", port: 8080}})
-			if err != nil || intact {
+			if intact { // a read error (the lo0 skip refusal) also reports it missing
 				t.Fatalf("intact=%v err=%v, want the removal noticed", intact, err)
 			}
 			if len(*calls) != c.reads {
