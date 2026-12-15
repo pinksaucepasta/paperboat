@@ -108,7 +108,7 @@ jobs:
         # gradlew is written by the flutter builds above. Retries: Maven Central answers 429 on shared runners.
         run: |
           for attempt in 1 2 3; do
-            ./gradlew :app:testReleaseUnitTest --no-daemon && exit 0
+            ./gradlew :app:testDebugUnitTest --no-daemon && exit 0
             sleep 60
           done
           exit 1
