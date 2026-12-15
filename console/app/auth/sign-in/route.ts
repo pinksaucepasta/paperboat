@@ -8,6 +8,7 @@ import {
 } from "@/lib/server/control-plane"
 import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { connection } from "next/server"
+import { outageOver, reportOutage } from "@/lib/outage-report"
 
 export async function GET(request: Request): Promise<Response> {
   // Every sign-in needs a fresh WorkOS state; never prerender this redirect.
@@ -16,6 +17,7 @@ export async function GET(request: Request): Promise<Response> {
   if (!clientId) return failed()
   try {
     const stateResponse = await controlPlaneFetch("/v1/auth/workos/state", { headers: consoleClientIpHeaders(request.headers) })
+    outageOver("auth-sign-in")
     const body = stateResponse.ok ? ((await stateResponse.json()) as { data?: { state?: string } }) : undefined
     const state = body?.data?.state
     if (!state) return failed()
@@ -37,7 +39,8 @@ export async function GET(request: Request): Promise<Response> {
     if (returnTo) response.headers.append("set-cookie", `pb-return=${encodeURIComponent(returnTo)}; ${cookieAttributes("/auth", 600)}`)
     response.headers.set("cache-control", "no-store")
     return response
-  } catch {
+  } catch (error) {
+    reportOutage("auth-sign-in", error)
     return failed()
   }
 }

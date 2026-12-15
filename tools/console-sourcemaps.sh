@@ -3,7 +3,7 @@
 # browser scripts in <dist>/static and the server and edge bundles in <dist>/server), then removes every source map from
 # what the console host will receive (<dist>/static, <dist>/server and public). Run by tools/console-prod.sh on the unpacked build.
 # Usage: tools/console-sourcemaps.sh <build dir> <dist dir name> <release>
-# Environment: NEXT_PUBLIC_SENTRY_DSN (the console's DSN: its host is the GlitchTip to upload to; PB_GLITCHTIP_URL
+# Environment: PB_SOURCEMAP_PROJECT (default console), NEXT_PUBLIC_SENTRY_DSN (the app's DSN: its host is the GlitchTip to upload to; PB_GLITCHTIP_URL
 # overrides it), PB_GLITCHTIP_TOKEN_FILE (default ~/.config/glitchtip/token), SENTRY_CLI (another sentry-cli, for tests).
 # A skipped or failed upload warns and exits 0. Only a map that cannot be removed fails, so none is ever published.
 set -eu
@@ -12,6 +12,7 @@ build=$1 dist=$2 release=$3
 static=$build/$dist/static server=$build/$dist/server
 [ -d "$static" ] || { echo "console-sourcemaps: $static is not a console build" >&2; exit 1; }
 version=3.8.2
+project=${PB_SOURCEMAP_PROJECT:-console} # the GlitchTip project of the app: console, or admin (tools/admin-prod.sh)
 
 warn() {
   echo "console-sourcemaps: WARNING: $*; the deploy continues and stack traces of $release stay minified" >&2
@@ -64,10 +65,10 @@ upload() {
   done
   # '~' is Sentry's "any origin", not a home directory.
   # shellcheck disable=SC2088
-  SENTRY_DISABLE_UPDATE_CHECK=1 SENTRY_URL=$url SENTRY_ORG=paperboat SENTRY_PROJECT=console SENTRY_AUTH_TOKEN=$token \
+  SENTRY_DISABLE_UPDATE_CHECK=1 SENTRY_URL=$url SENTRY_ORG=paperboat SENTRY_PROJECT=$project SENTRY_AUTH_TOKEN=$token \
     timeout 600 "$cli" sourcemaps upload --release "$release" --url-prefix '~/_next/static' "$static" ||
     { warn "the browser source map upload failed"; return 0; }
-  [ ! -d "$server" ] || SENTRY_DISABLE_UPDATE_CHECK=1 SENTRY_URL=$url SENTRY_ORG=paperboat SENTRY_PROJECT=console SENTRY_AUTH_TOKEN=$token \
+  [ ! -d "$server" ] || SENTRY_DISABLE_UPDATE_CHECK=1 SENTRY_URL=$url SENTRY_ORG=paperboat SENTRY_PROJECT=$project SENTRY_AUTH_TOKEN=$token \
     timeout 600 "$cli" sourcemaps upload --release "$release" "$server" ||
     { warn "the server source map upload failed"; return 0; }
   echo "console-sourcemaps: uploaded the source maps of $release"

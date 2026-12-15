@@ -8,6 +8,7 @@ import {
   readCookie,
   sessionCookie,
 } from "@/lib/server/control-plane"
+import { outageOver, reportOutage } from "@/lib/outage-report"
 
 // The panel talks to the operator and admin APIs only; everything else on the control plane stays out of reach.
 const allowedRoots = new Set(["operator", "admin"])
@@ -44,12 +45,15 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
       headers,
       body: unsafe ? await request.arrayBuffer() : undefined,
     })
-  } catch {
+  } catch (error) {
+    const reference = `support_${crypto.randomUUID()}`
+    reportOutage("admin-relay", error, reference)
     return NextResponse.json(
-      { error: { code: "control_plane_unreachable", message: "The control plane did not answer." } },
-      { status: 502 },
+      { error: { code: "control_plane_unreachable", message: "The control plane did not answer.", support_reference: reference } },
+      { status: 502, headers: { "support-reference": reference } },
     )
   }
+  outageOver("admin-relay")
 
   const signIn = request.method === "POST" && (path.join("/") === "operator/login" || path.join("/") === "operator/setup")
   const signOut = request.method === "POST" && path.join("/") === "operator/logout"

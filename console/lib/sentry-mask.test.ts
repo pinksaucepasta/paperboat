@@ -24,6 +24,7 @@ const { buildSentryOptions, sentryOptions } = await import("@/lib/sentry-options
 const { scrubFile, scrubText } = await import("@/lib/sentry-mask")
 const { errorReference } = await import("@/lib/error-reference")
 const { ApiError } = await import("@/lib/api")
+const { UpstreamUnavailable } = await import("@/lib/outage-report")
 
 beforeAll(() => {
   Sentry.init({
@@ -138,4 +139,19 @@ test("the SDK is configured for errors only: no replay, tracing, breadcrumbs or 
 test("without a DSN the SDK is off", () => {
   const off = buildSentryOptions(undefined, "")
   expect([off.dsn, off.enabled, off.release]).toEqual([undefined, false, undefined])
+})
+
+test("a control-plane outage event keeps its site tag, errno name and fixed sentence, and nothing of the network error", async () => {
+  const sentTags = { site: "relay-csrf", cause_code: "ECONNREFUSED", host: secrets.url }
+  sent.length = 0
+  Sentry.withScope((scope) => {
+    for (const [key, value] of Object.entries(sentTags)) scope.setTag(key, value)
+    Sentry.captureException(new UpstreamUnavailable("relay-csrf"))
+  })
+  await Sentry.flush(2000)
+  const blob = JSON.stringify(sent)
+  expect(blob).toContain("An upstream did not answer (relay-csrf).")
+  expect(blob).toContain('"site":"relay-csrf"')
+  expect(blob).toContain('"cause_code":"ECONNREFUSED"')
+  expect(leaked(blob)).toEqual([])
 })

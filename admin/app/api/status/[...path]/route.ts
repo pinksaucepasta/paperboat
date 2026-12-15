@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { controlPlaneFetch, adminOrigin, isSameOrigin, readCookie, sessionCookie } from "@/lib/server/control-plane"
 import { statusProvider, StatusProviderError } from "@/lib/server/status-provider"
+import { outageOver, reportOutage } from "@/lib/outage-report"
 
 // The panel's Status section behind the operator session. Every call goes through statusProvider, so swapping the status page
 // provider does not touch this route's callers. Optional: without a connected provider the panel says so instead of failing.
@@ -29,9 +30,11 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
     const data = me.ok ? ((await me.json()) as { data?: { role?: string; mfa?: string } }).data : undefined
     role = data?.role
     mfa = data?.mfa
-  } catch {
+  } catch (error) {
+    reportOutage("admin-status-me", error)
     return err(502, "control_plane_unreachable", "The control plane did not answer.")
   }
+  outageOver("admin-status-me")
   if (!role || mfa !== "verified") return err(401, "unauthenticated", "Sign in again.")
   if (role !== "admin" && role !== "operations") return err(403, "forbidden", "This role cannot change the status page.")
 
@@ -47,10 +50,15 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
       : route === "updateIncident" ? await statusProvider.updateIncident(a, input, key)
       : route === "createMaintenance" ? await statusProvider.createMaintenance(input)
       : await statusProvider.cancelMaintenance(a)
+    outageOver("admin-status-provider")
     return NextResponse.json({ data: out }, { headers: { "cache-control": "no-store" } })
   } catch (error) {
-    if (error instanceof StatusProviderError) return err(error.status, "status_failed", error.message)
-    throw error
+    // The status page's own outage (its API down or answering a fault) is ours to fix; a 4xx is the operator's input.
+    if (error instanceof StatusProviderError) {
+      if (error.status >= 500) reportOutage("admin-status-provider", error)
+      return err(error.status, "status_failed", error.message)
+    }
+    throw error // Next's onRequestError reports it
   }
 }
 

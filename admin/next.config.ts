@@ -1,7 +1,29 @@
+import { execSync } from "node:child_process"
 import type { NextConfig } from "next"
+import { withSentryConfig } from "@sentry/nextjs/config"
 
 // The panel is reached through its own origin (ADMIN_ORIGIN), also in development.
 const publicHost = process.env.ADMIN_ORIGIN ? new URL(process.env.ADMIN_ORIGIN).hostname : undefined
+
+// Error reports name the build by its commit (SENTRY_RELEASE overrides it; tools/admin-prod.sh builds from an archive, which has no checkout).
+const release =
+  process.env.SENTRY_RELEASE ||
+  (() => {
+    try {
+      return execSync("git rev-parse HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim()
+    } catch {
+      return undefined
+    }
+  })()
+
+// The browser sends its error events to the tracker named by the DSN (the configured address, never a fixed host).
+const trackerOrigin = (() => {
+  try {
+    return process.env.NEXT_PUBLIC_SENTRY_DSN ? new URL(process.env.NEXT_PUBLIC_SENTRY_DSN).origin : undefined
+  } catch {
+    return undefined
+  }
+})()
 
 const csp = [
   "default-src 'self'",
@@ -10,13 +32,16 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self' data:",
-  "connect-src 'self'",
+  ["connect-src 'self'", trackerOrigin].filter(Boolean).join(" "),
   "frame-ancestors 'none'",
   "base-uri 'none'",
   "form-action 'self'",
 ].join("; ")
 
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_SENTRY_RELEASE: release ?? "" },
+  // Only for tools/admin-prod.sh, which uploads the maps to GlitchTip and deletes them before the host gets them.
+  ...(process.env.PB_ADMIN_SOURCE_MAPS === "1" && { productionBrowserSourceMaps: true }),
   // tools/admin-live.sh builds into the slot the live server is not running from.
   distDir: process.env.NEXT_DIST_DIR || ".next",
   allowedDevOrigins: publicHost ? [publicHost] : [],
@@ -39,7 +64,14 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     turbopackFileSystemCacheForDev: false,
+    ...(process.env.PB_ADMIN_SOURCE_MAPS === "1" && { serverSourceMaps: true }),
   },
 }
 
-export default nextConfig
+// Source maps are uploaded to GlitchTip by tools/console-sourcemaps.sh, never by the build.
+export default withSentryConfig(nextConfig, {
+  release: { name: release },
+  sourcemaps: { disable: true },
+  telemetry: false,
+  silent: true,
+})

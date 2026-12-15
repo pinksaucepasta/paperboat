@@ -47,7 +47,7 @@ class Case(unittest.TestCase):
 
     def run_script(self, build=None, dist="d", **env):
         build = build or self.build
-        clean = {k: v for k, v in os.environ.items() if not k.startswith(("SENTRY_", "NEXT_PUBLIC_", "PB_GLITCHTIP_"))}
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("SENTRY_", "NEXT_PUBLIC_", "PB_GLITCHTIP_", "PB_SOURCEMAP_"))}
         clean.update({"SENTRY_CLI": str(self.cli), "PB_GLITCHTIP_TOKEN_FILE": str(self.token),
                       "NEXT_PUBLIC_SENTRY_DSN": DSN, "PB_STATIC": str(build / dist / "static"), **env})
         return subprocess.run(["sh", str(SCRIPT), str(build), dist, RELEASE], env=clean, capture_output=True, text=True)
@@ -87,6 +87,14 @@ class SourceMaps(Case):
         self.assertFalse((self.build / "static.inject").exists() or (self.build / "server.inject").exists())
         self.assertTrue((self.build / "public/icon.svg").exists())
         self.assertNotIn(TOKEN, done.stdout + done.stderr)
+
+    def test_the_admin_panel_uploads_to_its_own_project(self):
+        done = self.run_script(PB_SOURCEMAP_PROJECT="admin")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        uploads = [c for c in self.calls() if "sourcemaps upload" in c]
+        self.assertEqual(len(uploads), 2)
+        for upload in uploads:
+            self.assertIn("url=https://errors.example.test org=paperboat project=admin ", upload)
 
     def test_a_failed_upload_warns_and_still_removes_maps(self):
         self.assert_warned(self.run_script(UPLOAD_EXIT="1"), "upload failed")

@@ -11,7 +11,7 @@ import { errorReference } from "@/lib/error-reference"
  * (mirrors cli/internal/diagnostics, which never sends an error's text at all).
  */
 const keptContexts = ["browser", "os", "runtime"] as const
-const keptTags = ["support_reference", "request_id", "digest", "runtime"] as const
+const keptTags = ["support_reference", "request_id", "digest", "runtime", "site", "cause_code"] as const
 const maxMessage = 200
 
 const idPrefix = /^(support|request)_/

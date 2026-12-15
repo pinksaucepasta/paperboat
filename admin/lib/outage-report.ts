@@ -1,0 +1,40 @@
+import { captureException, withScope } from "@sentry/core"
+
+/**
+ * The error a server-side route reports when the control plane cannot be reached or answers with a fault: a fixed sentence
+ * and code (the mask keeps both, see sentry-mask.ts `authored`) and a stack that starts at the route that failed, so
+ * the source map shows its file:line. The network error itself is never attached: its text names hosts and addresses.
+ */
+export class UpstreamUnavailable extends Error {
+  readonly code = "upstream_unavailable"
+  constructor(site: string) {
+    super(`An upstream did not answer (${site}).`)
+    this.name = "UpstreamUnavailable"
+  }
+}
+
+const failing = new Set<string>()
+/** The errno-style name of a network failure (ECONNREFUSED, UND_ERR_CONNECT_TIMEOUT): upper-case words only, never text. */
+const causeCode = /^[A-Z][A-Z0-9_]{2,40}$/
+
+/**
+ * Reports a failure of `site` once per streak: the first failure is captured, the ones after it are not until the site
+ * succeeds again (`outageOver`). Under a control-plane outage the panel would otherwise send one event per request.
+ * `site` is a fixed name of the code path, so the set stays as small as the number of call sites.
+ */
+export function reportOutage(site: string, error: unknown, reference?: string): void {
+  if (failing.has(site)) return
+  failing.add(site)
+  const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code
+  withScope((scope) => {
+    scope.setTag("site", site)
+    if (reference) scope.setTag("support_reference", reference)
+    if (typeof code === "string" && causeCode.test(code)) scope.setTag("cause_code", code)
+    captureException(new UpstreamUnavailable(site))
+  })
+}
+
+/** `site` worked: its next failure starts a new streak. */
+export function outageOver(site: string): void {
+  failing.delete(site)
+}
