@@ -158,7 +158,7 @@ func (r *APIResolver) Resolve(ctx context.Context, req ConnectRequest) (ConnectI
 	}
 
 	if !completeTerminalDescriptor(resp.Terminal) {
-		return ConnectInfo{}, fmt.Errorf("connect to environment %q: server did not return a terminal endpoint", req.Machine)
+		return ConnectInfo{}, fmt.Errorf("connect to environment %q: server did not return a terminal", req.Machine)
 	}
 
 	info := ConnectInfo{
@@ -489,17 +489,22 @@ func (r *APIResolver) validateDescriptor(resp api.ConnectionDescriptor, target t
 	if strings.TrimSpace(resp.Environment.Root) == "" || strings.TrimSpace(resp.Terminal.SessionID) == "" || strings.TrimSpace(resp.Terminal.CWD) == "" {
 		return api.ConnectionDescriptor{}, errors.New("server returned incomplete environment or terminal identity")
 	}
-	wsURL, err := secureEndpoint(resp.Terminal.Endpoints.WSS, "wss")
-	if err != nil {
-		return api.ConnectionDescriptor{}, fmt.Errorf("invalid terminal WebSocket endpoint: %w", err)
-	}
-	quicURL, quicErr := secureEndpoint(resp.Terminal.Endpoints.QUIC, "quic")
-	if quicErr != nil || endpointAuthority(quicURL) != endpointAuthority(wsURL) {
-		return api.ConnectionDescriptor{}, errors.New("terminal QUIC and WSS hosts do not match")
-	}
-	if len(r.cfg.Connect.AllowedRouteHosts) > 0 {
-		if !allowedHost(resp.Terminal.Endpoints.WSS, r.cfg.Connect.AllowedRouteHosts) || !allowedHost(resp.Terminal.Endpoints.QUIC, r.cfg.Connect.AllowedRouteHosts) {
-			return api.ConnectionDescriptor{}, errors.New("terminal descriptor host is not allowed by local policy")
+	// A machine's descriptor names no edge endpoint: its streams are native, peer to peer or relayed. Endpoints a
+	// descriptor does name (a shared terminal's) are still checked.
+	var wsURL *url.URL
+	if resp.Terminal.Endpoints != (api.TerminalEndpoints{}) {
+		var err error
+		if wsURL, err = secureEndpoint(resp.Terminal.Endpoints.WSS, "wss"); err != nil {
+			return api.ConnectionDescriptor{}, fmt.Errorf("invalid terminal WebSocket endpoint: %w", err)
+		}
+		quicURL, quicErr := secureEndpoint(resp.Terminal.Endpoints.QUIC, "quic")
+		if quicErr != nil || endpointAuthority(quicURL) != endpointAuthority(wsURL) {
+			return api.ConnectionDescriptor{}, errors.New("terminal QUIC and WSS hosts do not match")
+		}
+		if len(r.cfg.Connect.AllowedRouteHosts) > 0 {
+			if !allowedHost(resp.Terminal.Endpoints.WSS, r.cfg.Connect.AllowedRouteHosts) || !allowedHost(resp.Terminal.Endpoints.QUIC, r.cfg.Connect.AllowedRouteHosts) {
+				return api.ConnectionDescriptor{}, errors.New("terminal descriptor host is not allowed by local policy")
+			}
 		}
 	}
 	validTerminalAuth := resp.Terminal.Auth.Method == "websocket_ticket" && resp.Terminal.Auth.Ticket != "" || resp.Terminal.Auth.Method == "bearer" && resp.Terminal.Auth.Token != ""
@@ -527,10 +532,17 @@ func (r *APIResolver) validateFileTransfer(transfer *api.FileTransfer, terminalU
 		return errors.New("server returned an incomplete file transfer descriptor")
 	}
 	u, err := secureEndpoint(transfer.Endpoint, "https")
-	if err != nil || endpointAuthority(u) != endpointAuthority(terminalURL) || strings.TrimRight(u.Path, "/") != "/v1/file-transfers" {
+	if err != nil || strings.TrimRight(u.Path, "/") != "/v1/file-transfers" {
 		return errors.New("file transfer endpoint is not on the validated terminal route")
 	}
-	if len(r.cfg.Connect.AllowedRouteHosts) > 0 && !allowedHost(transfer.Endpoint, r.cfg.Connect.AllowedRouteHosts) {
+	if terminalURL == nil {
+		// A native upload's endpoint only names the destination machine (Taildrop model): it streams over the peer.
+		if u.Hostname() != transfer.DestinationMachineID {
+			return errors.New("file transfer endpoint does not name its destination machine")
+		}
+	} else if endpointAuthority(u) != endpointAuthority(terminalURL) {
+		return errors.New("file transfer endpoint is not on the validated terminal route")
+	} else if len(r.cfg.Connect.AllowedRouteHosts) > 0 && !allowedHost(transfer.Endpoint, r.cfg.Connect.AllowedRouteHosts) {
 		return errors.New("file transfer descriptor host is not allowed by local policy")
 	}
 	if transfer.Auth.Method != "bearer" || strings.TrimSpace(transfer.Auth.Token) == "" || !exactScopes(transfer.Auth.Scopes, "file:transfer") {
@@ -623,7 +635,7 @@ func mapAuth(auth api.AuthMaterial) AuthTarget {
 }
 
 func completeTerminalDescriptor(term *api.Terminal) bool {
-	if term == nil || strings.TrimSpace(term.Protocol) == "" || strings.TrimSpace(term.Endpoints.QUIC) == "" || strings.TrimSpace(term.Endpoints.WSS) == "" {
+	if term == nil || strings.TrimSpace(term.Protocol) == "" {
 		return false
 	}
 	if strings.TrimSpace(term.Auth.Method) == "" {

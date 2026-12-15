@@ -590,6 +590,31 @@ func TestResolveAcceptsFrozenTerminalWithoutHTTPBaseURL(t *testing.T) {
 	}
 }
 
+// A machine's descriptor names no edge endpoint (its streams are native); its in-terminal upload endpoint names the
+// destination machine, and one naming another host is refused.
+func TestResolveAcceptsNativeTerminalWithoutEdgeEndpoints(t *testing.T) {
+	native := func(fileHost string) api.ConnectionDescriptor {
+		term := readyTerminal()
+		term.Endpoints = api.TerminalEndpoints{}
+		response := readyUserMachineResponse(term)
+		response.FileTransfer.DestinationMachineID = "um_1"
+		response.FileTransfer.Endpoint = "https://" + fileHost + "/v1/file-transfers"
+		return response
+	}
+	fc := &fakeClient{machines: []api.UserMachine{terminalHost("um_1", "app", "online")}, connectSeq: []api.ConnectionDescriptor{native("um_1")}}
+	info, err := newTestResolver(fc).Resolve(context.Background(), ConnectRequest{Machine: "app"})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if info.Terminal == nil || info.Terminal.WSSEndpoint != "" || info.FileTransfer == nil || info.FileTransfer.Endpoint != "https://um_1/v1/file-transfers" {
+		t.Fatalf("native target = %+v", info)
+	}
+	fc = &fakeClient{machines: []api.UserMachine{terminalHost("um_1", "app", "online")}, connectSeq: []api.ConnectionDescriptor{native("um_2")}}
+	if _, err := newTestResolver(fc).Resolve(context.Background(), ConnectRequest{Machine: "app"}); err == nil || !strings.Contains(err.Error(), "destination machine") {
+		t.Fatalf("upload endpoint naming another machine: %v", err)
+	}
+}
+
 func TestResolveRejectsTerminalHTTPPortMismatch(t *testing.T) {
 	term := readyTerminal()
 	term.Endpoints = api.TerminalEndpoints{QUIC: "quic://edge.paperboat.test:8443", WSS: "wss://edge.paperboat.test/v1/runtime"}

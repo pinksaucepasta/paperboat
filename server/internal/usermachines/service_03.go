@@ -133,22 +133,10 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 	if routeMachine.State == "revoked" || routeMachine.State == "disconnected" || routeMachine.State == "deleted" || sessionID != "" && !slices.Contains(routeMachine.ObservedCapabilities, "terminal_host") {
 		return FileTransferDescriptor{}, ErrProvisioningUnavailable
 	}
-	// A terminal-session upload reaches the host through its edge route; a native send streams peer to peer through
-	// the local daemon, so it needs no route and its endpoint only names the destination machine (Taildrop model).
-	httpBaseURL, endpoint := "", nativeFileTransferEndpoint("https://"+destination.ID)
-	if sessionID != "" {
-		route, err := s.activeHelperRoute(ctx, routeMachine.EnvironmentID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return FileTransferDescriptor{}, s.noRouteError(ctx, routeMachine.UserID, routeMachine.OwnerTeamID)
-		}
-		if err != nil {
-			return FileTransferDescriptor{}, err
-		}
-		if httpBaseURL, err = s.runtimeIngressURL(ctx, routeMachine.EnvironmentID, route.PublicHost); err != nil {
-			return FileTransferDescriptor{}, err
-		}
-		endpoint = nativeFileTransferEndpoint(httpBaseURL)
-	}
+	// Every send, a terminal-session upload too, streams peer to peer (or relayed) through the native runtime, so it
+	// needs no edge route and its endpoint only names the machine its credential is for (Taildrop model): the
+	// destination, or the session's host for a terminal-session upload.
+	endpoint := nativeFileTransferEndpoint("https://" + routeMachine.ID)
 	expiresAt := admission.Expiry(s.controlSigner, s.now())
 	jti := newID("token")
 	accessSessionID := newID("session")
@@ -171,7 +159,7 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 	}
 	if err := s.createAccessSession(ctx, dbsqlc.CreateUserMachineAccessSessionParams{
 		Capabilities: []string{"files"}, OperationID: operationID, ID: accessSessionID, UserMachineID: routeMachine.ID, UserID: userID, EnvironmentID: routeMachine.EnvironmentID,
-		CLIClientSessionID: cliClientSessionID, HttpBaseUrl: httpBaseURL, HelperFileSessionID: jti, ExpiresAt: expiresAt,
+		CLIClientSessionID: cliClientSessionID, HelperFileSessionID: jti, ExpiresAt: expiresAt,
 	}); err != nil {
 		return FileTransferDescriptor{}, err
 	}
@@ -410,29 +398,18 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 		response.Status, response.Reason = "machine_offline", "terminal_host_unavailable"
 		return response, nil
 	}
-	route, routeErr := s.db.Queries().GetActiveHelperRouteForEnvironment(ctx, row.EnvironmentID)
-	if errors.Is(routeErr, sql.ErrNoRows) {
-		return response, nil
-	}
-	if routeErr != nil {
-		return ConnectionDescriptor{}, routeErr
-	}
-	httpIngressURL, ingressErr := s.runtimeIngressURL(ctx, row.EnvironmentID, route.PublicHost)
-	if ingressErr != nil {
-		return ConnectionDescriptor{}, ingressErr
-	}
-	httpBaseURL, websocketBaseURL := httpIngressURL, runtimeWebsocketBase(httpIngressURL)
 	if cliClientSessionID == "" || s.controlSigner == nil {
 		return ConnectionDescriptor{}, errors.New("user-machine credential issuer is unavailable")
 	}
-	input := access.CredentialInput{UserID: userID, MachineID: row.ID, EnvironmentID: row.EnvironmentID, SourceMachineID: sourceMachineID, CLIClientSessionID: cliClientSessionID, HTTPBaseURL: httpBaseURL, ExpiresAt: expires}
-	// A pending create is left to the CLI's create-or-get on attach (and the worker): starting the shell here held
-	// every new-session descriptor ~2 s on a second edge round trip (prod p50 2.6 s per create).
-	if err := s.applyTerminalSessionOperations(ctx, row.ID, terminalSession.ID, true); err != nil {
-		response.Status = "helper_starting"
-		response.Reason = "terminal_session_operation_pending"
-		return response, nil
+	// This descriptor is only for native clients (pb, the app): their streams run peer to peer or over a relay, so it
+	// needs no edge route (as tsnet dials a peer in process, ~/ref/tailscale/tsnet/tsnet.go Server.Dial). The attach
+	// starts the shell itself (create-or-get), so a pending create is the client's from here: the worker, which can
+	// reach the host only through the edge, must not retry or fail it.
+	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_session_operations SET state='applied',completed_at=now(),updated_at=now(),last_error=NULL
+ WHERE terminal_session_id=$1 AND user_machine_id=$2 AND operation='create' AND state='pending'`, terminalSession.ID, row.ID); err != nil {
+		return ConnectionDescriptor{}, err
 	}
+	input := access.CredentialInput{UserID: userID, MachineID: row.ID, EnvironmentID: row.EnvironmentID, SourceMachineID: sourceMachineID, CLIClientSessionID: cliClientSessionID, ExpiresAt: expires}
 	accessSessionID := newID("session")
 	input.AccessSessionID = accessSessionID
 	personal := row.UserID == userID && !row.OwnerTeamID.Valid
@@ -470,7 +447,7 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 	}
 	if err := s.createAccessSession(ctx, dbsqlc.CreateUserMachineAccessSessionParams{
 		Capabilities: capabilities, OperationID: terminalSession.ID, ID: accessSessionID, UserMachineID: row.ID, UserID: userID, EnvironmentID: row.EnvironmentID,
-		CLIClientSessionID: cliClientSessionID, HttpBaseUrl: httpBaseURL,
+		CLIClientSessionID:      cliClientSessionID,
 		HelperTerminalSessionID: credentials.TerminalSessionID, HelperFileSessionID: credentials.FileSessionID,
 		ExpiresAt: expires,
 	}); err != nil {
@@ -478,9 +455,10 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 	}
 	response.Connectable, response.Status, response.Reason, response.RetryAfterSeconds = true, "ready", "ready", 0
 	setCanonicalMachineIdentity(&response, row)
-	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, Endpoints: machineTerminalEndpoints(websocketBaseURL), SessionID: terminalSession.ID, CWD: terminalSession.LaunchCwd, Auth: *credentials.TerminalAuth}
+	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: terminalSession.ID, CWD: terminalSession.LaunchCwd, Auth: *credentials.TerminalAuth}
 	if credentials.FileTransferAuth != nil {
-		response.FileTransfer = &terminalprotocol.FileTransfer{Endpoint: nativeFileTransferEndpoint(httpBaseURL), SourceMachineID: sourceMachineID, DestinationMachineID: row.ID, InitiatingUserID: userID, Policy: s.fileTransferPolicy, Auth: *credentials.FileTransferAuth}
+		// Like a native send, the endpoint only names the destination machine (Taildrop model, FileTransferDescriptor).
+		response.FileTransfer = &terminalprotocol.FileTransfer{Endpoint: nativeFileTransferEndpoint("https://" + row.ID), SourceMachineID: sourceMachineID, DestinationMachineID: row.ID, InitiatingUserID: userID, Policy: s.fileTransferPolicy, Auth: *credentials.FileTransferAuth}
 	}
 	return response, nil
 }
@@ -548,10 +526,10 @@ func (s *Service) ConnectionReadinessForTerminalSession(ctx context.Context, use
 		response.Reason = "access_revoked"
 		return response, nil
 	}
-	if _, err := s.db.Queries().GetActiveHelperRouteForEnvironment(ctx, row.EnvironmentID); errors.Is(err, sql.ErrNoRows) {
+	// The same gate as the native descriptor (ConnectTerminalSession): the host, not an edge route.
+	if !row.Online || !slices.Contains(row.ObservedCapabilities, "terminal_host") {
+		response.Status, response.Reason = "machine_offline", "terminal_host_unavailable"
 		return response, nil
-	} else if err != nil {
-		return ConnectionDescriptor{}, err
 	}
 	response.Connectable, response.Status, response.Reason, response.RetryAfterSeconds = true, "ready", "ready", 0
 	setCanonicalMachineIdentity(&response, row)
