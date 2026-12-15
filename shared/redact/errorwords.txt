@@ -686,6 +686,7 @@ broker
 browser
 browser-access
 browser_accept
+browser_access
 browser_access_busy
 browser_access_enabled
 browser_access_sessions
@@ -694,6 +695,7 @@ browser_attachment_id
 browser_auth
 browser_authorization
 browser_authorize
+browser_begin
 browser_begin_burst
 browser_begin_global_burst
 browser_begin_global_per_minute
@@ -708,6 +710,7 @@ browser_http_port
 browser_https
 browser_https_listener
 browser_inspector_operation
+browser_lazy
 browser_login_cancellation
 browser_login_extra_origins
 browser_login_origin
@@ -720,9 +723,11 @@ browser_public_needs_pro
 browser_queue
 browser_read
 browser_services
+browser_session
 browser_session_required
 browser_sessions
 browser_sign_in_required
+browser_terminal
 browser_terminal_ended
 browser_terminal_file_usage_failed
 browser_terminal_host_response
@@ -752,9 +757,11 @@ budget
 budget_ms
 budgets
 buffer
+bug
 bugreport
 bugreport_cleanup_failed
 bugreport_failed
+bugreport_reference
 bugreport_unavailable
 bugreport_upload_failed
 build
@@ -886,6 +893,7 @@ carrier_dns_failed
 carrier_down_health_refresh_failed
 carrier_drain_deadline
 carrier_draining
+carrier_duplex
 carrier_edge_failed
 carrier_endpoint
 carrier_factory
@@ -1969,6 +1977,7 @@ ed
 ed25519
 edge
 edge_activate_failed
+edge_admission_unavailable
 edge_assignments
 edge_binding
 edge_bytes_per_second
@@ -2000,6 +2009,8 @@ edge_identity
 edge_identity_invalid
 edge_ingress
 edge_ingress_limits
+edge_internal
+edge_internal_failed
 edge_inventory_unavailable
 edge_ip
 edge_latency
@@ -2027,6 +2038,7 @@ edge_request_completed
 edge_request_failed
 edge_request_rejected
 edge_request_started
+edge_route_assignment
 edge_self_hosted
 edge_service_lifecycle
 edge_service_ready
@@ -2779,6 +2791,7 @@ held_since
 hello
 help
 helper
+helper_access
 helper_binding
 helper_enrollment
 helper_enrollment_id
@@ -3088,6 +3101,7 @@ inspectaccess
 inspecting
 inspection
 inspector
+inspector_access
 inspector_audit_unavailable
 inspector_authority_stale
 inspector_authorization
@@ -5259,6 +5273,7 @@ preview_session_limit_reached
 preview_starting
 preview_state
 preview_stop
+preview_transport
 preview_tunnel
 preview_unserved
 previewattachment
@@ -5309,6 +5324,7 @@ private_access_carrier_snapshot
 private_access_copy_failed
 private_access_denied
 private_access_dial_failed
+private_access_grant
 private_access_half_close_failed
 private_access_handshake_failed
 private_access_http
@@ -5872,6 +5888,7 @@ relay_byte_limit
 relay_carriers
 relay_closed
 relay_connect_failed
+relay_control
 relay_drain
 relay_draining
 relay_failover
@@ -5880,6 +5897,8 @@ relay_health_listener_unavailable
 relay_inventory_unavailable
 relay_latency
 relay_latency_failed
+relay_lease
+relay_lease_failed
 relay_load
 relay_load_rotation_changed
 relay_managed
@@ -5887,6 +5906,8 @@ relay_mbit
 relay_mbit_free
 relay_mbit_paid
 relay_memory_high
+relay_mesh
+relay_mesh_failed
 relay_node_fenced
 relay_only
 relay_peer
@@ -6357,6 +6378,7 @@ route_invalid
 route_kind
 route_latency
 route_lifecycle
+route_match
 route_name
 route_p90_ms
 route_paused
@@ -6456,6 +6478,7 @@ runtime_route_detached
 runtime_route_held_after_reconnect
 runtime_service
 runtime_state
+runtime_transport
 runtime_unauthorized
 runtime_unavailable
 runtime_version
@@ -7097,6 +7120,8 @@ storesqlc
 storing
 strategies
 strategy
+streak_failures
+streak_seconds
 stream
 stream_accept
 stream_acquired
@@ -7713,6 +7738,7 @@ tunnel_starting
 tunnel_status
 tunnel_tcp
 tunnel_tls
+tunnel_transport
 tunnel_unavailable
 tunnelcert
 tunnelcreatejournal
