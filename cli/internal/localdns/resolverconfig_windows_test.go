@@ -53,7 +53,7 @@ type recorder struct{ refreshes, flushes int }
 func newConfig(reg *fakeRegistry, calls *recorder) *nrptResolverConfig {
 	return &nrptResolverConfig{
 		registry:      reg,
-		refreshPolicy: func() error { calls.refreshes++; return nil },
+		refreshPolicy: func(context.Context) error { calls.refreshes++; return nil },
 		flushCache:    func(context.Context) error { calls.flushes++; return nil },
 	}
 }
@@ -227,6 +227,12 @@ func TestNRPTRuleSendsTheDomainToTheLocalServer(t *testing.T) {
 	}
 	if ok, err := (machineRegistry{}).exists(nrptLocalRule); ok || err != nil {
 		t.Fatalf("rule still present after Remove: %v, %v", ok, err)
+	}
+	// A name not asked before (nothing cached) no longer reaches the local server.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if addrs, _ := net.DefaultResolver.LookupHost(ctx, "other.machine."+domain); slices.Contains(addrs, answer.String()) {
+		t.Fatalf("after Remove the local server still answers the domain: %v", addrs)
 	}
 }
 

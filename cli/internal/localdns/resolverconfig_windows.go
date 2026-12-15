@@ -32,6 +32,8 @@ const (
 	nrptPolicyRule   = nrptPolicyBase + `\` + nrptRuleID
 	nrptGenericDNS   = 0x8 // ConfigOptions: only GenericDNSServers is set
 	flushDNSDeadline = 10 * time.Second
+	// refreshPolicyDeadline bounds a group policy refresh, which may wait on a domain controller.
+	refreshPolicyDeadline = 30 * time.Second
 )
 
 // nrptRule is one NRPT entry: a ".suffix" sent to one DNS server.
@@ -47,7 +49,7 @@ type nrptRegistry interface {
 
 type nrptResolverConfig struct {
 	registry      nrptRegistry
-	refreshPolicy func() error
+	refreshPolicy func(context.Context) error
 	flushCache    func(context.Context) error
 }
 
@@ -57,6 +59,8 @@ func NewResolverConfig(string) ResolverConfig {
 	return &nrptResolverConfig{registry: machineRegistry{}, refreshPolicy: refreshMachinePolicy, flushCache: flushDNSCache}
 }
 
+// Apply installs the rule. An error after a write (policy refresh, cache flush) may leave the rule in place; Remove
+// clears it.
 func (c *nrptResolverConfig) Apply(ctx context.Context, domain string, server netip.Addr) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -87,7 +91,7 @@ func (c *nrptResolverConfig) Apply(ctx context.Context, domain string, server ne
 	}
 	if policy {
 		// The DNS Client service picks up rules under the policy key only after a policy refresh.
-		if err := c.refreshPolicy(); err != nil {
+		if err := c.refreshPolicy(ctx); err != nil {
 			return fmt.Errorf("configure Windows DNS for Services names: refresh machine group policy: %w", err)
 		}
 	}
@@ -104,7 +108,7 @@ func (c *nrptResolverConfig) Remove(ctx context.Context) error {
 		errs = append(errs, fmt.Errorf("remove the Windows DNS rule for Services names: delete HKLM\\%s: %w", nrptPolicyRule, err))
 	}
 	if existed {
-		if err := c.refreshPolicy(); err != nil {
+		if err := c.refreshPolicy(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("remove the Windows DNS rule for Services names: refresh machine group policy: %w", err))
 		}
 	}
@@ -153,12 +157,27 @@ func (machineRegistry) remove(path string) (bool, error) {
 
 var refreshPolicyEx = windows.NewLazySystemDLL("userenv.dll").NewProc("RefreshPolicyEx")
 
-// refreshMachinePolicy reapplies computer policy (RefreshPolicyEx(TRUE, RP_FORCE)).
-func refreshMachinePolicy() error {
-	if ok, _, err := refreshPolicyEx.Call(1, 1); ok == 0 {
+// refreshMachinePolicy reapplies computer policy (RefreshPolicyEx(TRUE, RP_FORCE)). The call is synchronous and can wait
+// on a domain controller, so the caller stops waiting at its deadline (the call itself finishes in the background).
+func refreshMachinePolicy(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, refreshPolicyDeadline)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		ok, _, err := refreshPolicyEx.Call(1, 1)
+		if ok != 0 {
+			err = nil
+		} else if errors.Is(err, windows.ERROR_SUCCESS) {
+			err = errors.New("RefreshPolicyEx failed without an error code")
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
 		return err
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	return nil
 }
 
 // flushDNSCache drops cached answers (also negative ones) so names under the domain resolve by the new rule at once.
