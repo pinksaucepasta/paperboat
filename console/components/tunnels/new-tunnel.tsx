@@ -13,7 +13,7 @@ import { GatedNote, publicLabel, useBrowserGated } from "@/components/tunnels/fr
 import { useShellState } from "@/lib/use-shell-state"
 
 /** A tunnel name is kept to lowercase letters, digits and dashes, so it reads well in its address. */
-const slug = (value: string) =>
+export const slug = (value: string) =>
   value
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")

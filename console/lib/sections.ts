@@ -8,6 +8,7 @@ import {
   LaptopIcon,
   LockKeyIcon,
   PlugsIcon,
+  RobotIcon,
   ScrollIcon,
   ShareNetworkIcon,
   ShieldCheckIcon,
@@ -34,6 +35,7 @@ export const sections = {
   files: { href: "/files", title: "Files", icon: FolderIcon, machineScoped: true, oneMachine: true },
   previews: { href: "/previews", title: "Previews", icon: EyeIcon, machineScoped: true },
   tunnels: { href: "/tunnels", title: "Tunnels", icon: PlugsIcon, machineScoped: true },
+  mcpServers: { href: "/mcp-servers", title: "MCP servers", icon: RobotIcon, machineScoped: true },
   environment: { href: "/environment", title: "Environment", icon: KeyIcon, machineScoped: true },
   config: { href: "/config", title: "Config sync", icon: SwapIcon, machineScoped: true },
   network: { href: "/network", title: "Network", icon: ShareNetworkIcon, machineScoped: false },
@@ -52,7 +54,7 @@ export const sections = {
  */
 export const navigationGroups: { label?: string; items: Section[] }[] = [
   { items: [machinesSection] },
-  { label: "Connect", items: [sections.terminals, sections.previews, sections.tunnels, sections.files] },
+  { label: "Connect", items: [sections.terminals, sections.previews, sections.tunnels, sections.mcpServers, sections.files] },
   { label: "Configure", items: [sections.recipes, sections.environment, sections.config, sections.network] },
   { label: "Monitor", items: [sections.usage, sections.logs] },
   { label: "Workspace", items: [sections.team, sections.access, sections.apiTokens, sections.billing] },
@@ -64,6 +66,7 @@ export const machineTabs: { slug: string; title: string }[] = [
   { slug: "terminals", title: "Terminals" },
   { slug: "previews", title: "Previews" },
   { slug: "tunnels", title: "Tunnels" },
+  { slug: "mcp-servers", title: "MCP servers" },
   { slug: "files", title: "Files" },
   { slug: "environment", title: "Environment" },
   { slug: "config", title: "Config sync" },

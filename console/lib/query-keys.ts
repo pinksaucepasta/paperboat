@@ -25,6 +25,8 @@ export const queryKeys = {
   githubStatus: ["github-status"],
   /** A tunnels page; `options` as tunnelsPageQuery takes them (lib/tunnels.ts). */
   tunnelsPage: (workspace: string, options: object) => ["tunnels", workspace, "page", options],
+  /** An MCP servers page; under "tunnels" so every tunnel change refreshes it (an MCP server is a tunnel). */
+  mcpServersPage: (workspace: string, options: object) => ["tunnels", workspace, "mcp-page", options],
   /** A config-sync status page; `options` as configStatusQuery takes them (lib/config-sync.ts). */
   configStatus: (options: object) => ["config-sync", options],
   /** `params`: the activity filter as its query string (lib/logs.ts activityParams). */

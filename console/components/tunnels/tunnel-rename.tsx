@@ -3,6 +3,9 @@
 import { CheckIcon, CircleNotchIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { patchTunnel, type Tunnel } from "@/lib/tunnels"
+
+/** What renaming reads of a tunnel; an MCP server is one too, under the same id. */
+type Renamable = Pick<Tunnel, "id" | "name" | "etag">
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
@@ -20,7 +23,7 @@ function nameProblem(name: string) {
 }
 
 /** One save and validation for renaming a tunnel, from its page or from the list. The address stays. */
-function useRename(tunnel: Tunnel, onDone: () => void) {
+function useRename(tunnel: Renamable, onDone: () => void) {
   const queryClient = useQueryClient()
   const [name, setName] = useShellState("tunnels/tunnel-rename.tsx:name", tunnel.name)
   const final = name.trim()
@@ -50,7 +53,7 @@ const inPlace =
   "h-auto rounded-none border-0 border-b border-dashed border-border bg-transparent px-0 shadow-none focus-visible:border-ring focus-visible:ring-0 dark:bg-transparent"
 
 /** The tunnel's name on its page, edited in place (DESIGN.md: hovering shows a pencil). */
-export function TunnelTitle({ tunnel }: { tunnel: Tunnel }) {
+export function TunnelTitle({ tunnel }: { tunnel: Renamable }) {
   const [editing, setEditing] = useShellState("tunnels/tunnel-rename.tsx:editing", false)
   if (editing) return <TitleEditor tunnel={tunnel} onDone={() => setEditing(false)} />
   return (
@@ -69,7 +72,7 @@ export function TunnelTitle({ tunnel }: { tunnel: Tunnel }) {
   )
 }
 
-function TitleEditor({ tunnel, onDone }: { tunnel: Tunnel; onDone: () => void }) {
+function TitleEditor({ tunnel, onDone }: { tunnel: Renamable; onDone: () => void }) {
   const edit = useRename(tunnel, onDone)
   return (
     <form
@@ -112,7 +115,7 @@ function TitleEditor({ tunnel, onDone }: { tunnel: Tunnel; onDone: () => void })
 }
 
 /** "Rename…" from the list's row menu: the same edit as a dialog. */
-export function RenameTunnelDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () => void }) {
+export function RenameTunnelDialog({ tunnel, onClose }: { tunnel: Renamable; onClose: () => void }) {
   const edit = useRename(tunnel, onClose)
   return (
     <Dialog open onOpenChange={(next) => !next && !edit.save.isPending && onClose()}>

@@ -136,7 +136,7 @@ export const domainsQuery = (id: string) =>
  * an existing resource carry its ETag, so an edit made from an outdated page is refused (412)
  * instead of overwriting a newer one.
  */
-function change<T = unknown>(path: string, method: string, options: { etag?: string; body?: unknown } = {}) {
+export function change<T = unknown>(path: string, method: string, options: { etag?: string; body?: unknown } = {}) {
   return api<T>(path, {
     method,
     headers: {
@@ -262,9 +262,9 @@ export async function pauseTunnelById(id: string) {
 
 export const pauseTunnel = (tunnel: Tunnel) => change(`${tunnelPath(tunnel.id)}/pause`, "POST", { etag: tunnel.etag })
 export const resumeTunnel = (tunnel: Tunnel) => change(`${tunnelPath(tunnel.id)}/resume`, "POST", { etag: tunnel.etag })
-export const deleteTunnel = (tunnel: Tunnel) => change(tunnelPath(tunnel.id), "DELETE", { etag: tunnel.etag })
+export const deleteTunnel = (tunnel: Pick<Tunnel, "id" | "etag">) => change(tunnelPath(tunnel.id), "DELETE", { etag: tunnel.etag })
 export const patchTunnel = (
-  tunnel: Tunnel,
+  tunnel: Pick<Tunnel, "id" | "etag">,
   patch: { name?: string; access_mode?: Tunnel["access_mode"]; subdomain?: string },
 ) => change<Tunnel>(tunnelPath(tunnel.id), "PATCH", { etag: tunnel.etag, body: patch })
 

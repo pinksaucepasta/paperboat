@@ -10,6 +10,7 @@ import { MachineFiles } from "@/components/files/file-list"
 import { MachineTerminals } from "@/components/terminal/terminal-list"
 import { MachinePreviews } from "@/components/tunnels/preview-list"
 import { MachineTunnels } from "@/components/tunnels/tunnel-list"
+import { MachineMcpServers } from "@/components/mcp/mcp-list"
 import { MachineRecordings } from "@/components/recordings/recording-list"
 
 const views: Record<string, () => React.ReactNode> = {
@@ -17,6 +18,7 @@ const views: Record<string, () => React.ReactNode> = {
   terminals: MachineTerminals,
   previews: MachinePreviews,
   tunnels: MachineTunnels,
+  "mcp-servers": MachineMcpServers,
   files: MachineFiles,
   environment: MachineEnvironment,
   config: MachineConfigSync,

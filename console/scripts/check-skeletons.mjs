@@ -25,11 +25,11 @@ const out = process.env.OUT
 const [width, height] = (process.env.VIEWPORT ?? "1440x900").split("x").map(Number)
 const scheme = process.env.SCHEME ?? "light"
 const machine = process.env.MACHINE
-const tabs = ["", "/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/usage", "/logs"]
+const tabs = ["", "/terminals", "/previews", "/tunnels", "/mcp-servers", "/files", "/environment", "/config", "/usage", "/logs"]
 const routes = process.argv.slice(2).length
   ? process.argv.slice(2)
   : [
-      "/", "/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/network",
+      "/", "/terminals", "/previews", "/tunnels", "/mcp-servers", "/files", "/environment", "/config", "/network",
       "/usage", "/logs", "/team", "/access", "/settings/api-tokens", "/recipes", "/billing", "/account",
       ...(machine ? tabs.map((tab) => `/machines/${machine}${tab}`) : []),
     ]

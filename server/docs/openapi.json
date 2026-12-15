@@ -4627,6 +4627,9 @@
             "type": "string",
             "format": "uri",
             "description": "Console Billing page that makes it fully public. Only with effective_access signin_required_free."
+          },
+          "mcp": {
+            "$ref": "#/components/schemas/TunnelMCP"
           }
         },
         "allOf": [
@@ -4804,6 +4807,9 @@
             "type": "string",
             "maxLength": 63,
             "description": "personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection."
+          },
+          "mcp": {
+            "$ref": "#/components/schemas/TunnelMCP"
           }
         }
       },
@@ -4849,6 +4855,242 @@
         "type": "object",
         "additionalProperties": false,
         "maxProperties": 0
+      },
+      "TunnelMCP": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "allowed_tools"
+        ],
+        "description": "Present when the tunnel publishes an MCP server (pb mcp publish).",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^/",
+            "description": "The server's Streamable HTTP path on the origin."
+          },
+          "allowed_tools": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "maxItems": 256
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tool names an agent may call (tools/call). null lets every tool through; a list lets only those through."
+          }
+        }
+      },
+      "MCPServer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema",
+          "id",
+          "name",
+          "account_id",
+          "machine_id",
+          "access_mode",
+          "desired_state",
+          "summary_code",
+          "url",
+          "path",
+          "origin_port",
+          "allowed_tools",
+          "can_manage",
+          "generation",
+          "etag",
+          "created_at",
+          "updated_at"
+        ],
+        "description": "One MCP server the caller may use: the tunnel underneath plus what an agent needs. Counts toward the plan's tunnel limit.",
+        "properties": {
+          "schema": {
+            "const": "paperboat.mcp-server/v1"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 128,
+            "description": "The tunnel's id: tunnel changes (rename, delete, team attach) use /v1/tunnels/{tunnel_id} with this id."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$"
+          },
+          "account_id": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 128
+          },
+          "machine_id": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 128,
+            "description": "The machine that runs the server."
+          },
+          "access_mode": {
+            "type": "string",
+            "enum": [
+              "private",
+              "team"
+            ],
+            "description": "private: only you. team: you and the team members who were given access. Never public."
+          },
+          "desired_state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "deleted"
+            ]
+          },
+          "summary_code": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The HTTPS address for cloud agents, with OAuth sign-in. It goes through Paperboat's edge, which terminates TLS."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "origin_port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "allowed_tools": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "maxItems": 256
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tool names an agent may call (tools/call). null lets every tool through; a list lets only those through."
+          },
+          "can_manage": {
+            "type": "boolean",
+            "description": "Whether the caller may change the allowed tools, rename or delete the server."
+          },
+          "generation": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "etag": {
+            "type": "string",
+            "pattern": "^\\\"[^\\\"]+\\\"$",
+            "description": "Strong validator: the If-Match of the next change, here and on /v1/tunnels/{tunnel_id}."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MCPServerPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPServer"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Every MCP server the cursor pages through with these filters (workspace, q, machine_id), counted by the same access rules as the items."
+          }
+        }
+      },
+      "MCPServerResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MCPServer"
+          }
+        }
+      },
+      "MCPServerPageResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MCPServerPage"
+          }
+        }
+      },
+      "MCPServerPatchRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "allowed_tools"
+        ],
+        "properties": {
+          "allowed_tools": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "maxItems": 256
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tool names an agent may call (tools/call). null lets every tool through; a list lets only those through."
+          }
+        }
       },
       "PreviewTunnelEventActor": {
         "type": "object",
@@ -67041,6 +67283,231 @@
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ]
+      }
+    },
+    "/v1/mcp-servers": {
+      "get": {
+        "summary": "List MCP servers",
+        "description": "Returns the MCP servers the caller may use (their own, and a team's they were given access to) in stable cursor order. Each is a tunnel that publishes an MCP server.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:read"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EventCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "description": "Search text, at most 160 UTF-8 bytes; NUL is rejected."
+          },
+          {
+            "name": "machine_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Only the MCP servers this machine runs (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "MCP server page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_v1_mcp_servers"
+      }
+    },
+    "/v1/mcp-servers/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      ],
+      "get": {
+        "summary": "Get an MCP server",
+        "description": "Returns one MCP server. The ETag is the validator for PATCH.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:read"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "MCP server.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_v1_mcp_servers_id"
+      },
+      "patch": {
+        "summary": "Change an MCP server's allowed tools",
+        "description": "Sets the tools agents may call: a list of names, or null for every tool. Needs If-Match; a stale ETag answers 412. Rename and delete use /v1/tunnels/{tunnel_id} with the same id.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:write"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MCPServerPatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MCP server updated.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "patch_v1_mcp_servers_id"
       }
     },
     "/v1/admin/node-notices": {

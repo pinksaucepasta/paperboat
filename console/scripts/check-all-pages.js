@@ -215,6 +215,7 @@
     "/",
     "/network",
     "/tunnels",
+    "/mcp-servers",
     "/previews",
     "/network",
     "/files",
@@ -229,7 +230,7 @@
   ]
   if (machine) {
     routes.push(`/machines/${machine}`)
-    for (const tab of ["terminals", "previews", "tunnels", "files", "environment", "config", "usage", "logs"])
+    for (const tab of ["terminals", "previews", "tunnels", "mcp-servers", "files", "environment", "config", "usage", "logs"])
       routes.push(`/machines/${machine}/${tab}`)
   }
   if (tunnelId) routes.push(`/tunnels/${tunnelId}`)
