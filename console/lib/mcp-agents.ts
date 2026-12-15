@@ -247,9 +247,9 @@ export const setups = (url: string): Setup[] => [
   },
   {
     id: "claude-desktop",
-    title: "Claude Desktop and claude.ai",
+    title: "Claude Desktop",
     steps: [
-      { text: "Open Customize → Connectors, choose + Add, then Add custom connector." },
+      { text: "In Claude Desktop or on claude.ai, open Customize → Connectors, choose + Add, then Add custom connector." },
       { text: "Paste the address and choose Continue.", copy: { label: "Address", code: url } },
       { text: "Under Sign-in method choose OAuth, then Add." },
     ],
@@ -279,7 +279,6 @@ export const setups = (url: string): Setup[] => [
         text: "Add this to ~/.cursor/mcp.json, or .cursor/mcp.json in a project.",
         copy: { label: "mcp.json", code: JSON.stringify({ mcpServers: { paperboat: { url } } }, null, 2) },
       },
-      { text: "Restart Cursor." },
     ],
     local: "pb mcp install cursor",
     seeDocs: "Signing in to the server isn't spelled out for this file.",
