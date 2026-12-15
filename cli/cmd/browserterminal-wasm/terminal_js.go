@@ -967,6 +967,25 @@ func (connection *browserTerminal) emit(eventType string, values map[string]any)
 	}
 	values["type"] = eventType
 	values["connection_id"] = connection.id
-	defer func() { _ = recover() }()
+	defer func() {
+		if recovered := recover(); recovered != nil && connection.emitFailed.CompareAndSwap(false, true) {
+			reportPageError(recovered)
+		}
+	}()
 	connection.callback.Invoke(jsObject(values))
+}
+
+// reportPageError hands a failure the page's own code caused (a throwing event callback) to the page's error handler,
+// which its error tracker reports; this module has no tracker and must not stop the connection for it.
+func reportPageError(recovered any) {
+	report := js.Global().Get("reportError")
+	if report.Type() != js.TypeFunction {
+		return
+	}
+	defer func() { _ = recover() }() // a page whose error handler throws is past helping
+	if thrown, ok := recovered.(js.Error); ok {
+		report.Invoke(thrown.Value)
+		return
+	}
+	report.Invoke(js.Global().Get("Error").New("browser terminal event could not be delivered"))
 }

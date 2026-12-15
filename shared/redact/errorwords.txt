@@ -5810,6 +5810,7 @@ recording_native_admissions
 recording_not_archived
 recording_not_found
 recording_policy
+recording_policy_failed
 recording_replay
 recording_replayed
 recording_session_ambiguous

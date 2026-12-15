@@ -387,7 +387,7 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 	go func() {
 		defer safego.Report()
 		defer generation.done.Done()
-		generation.errors <- authority.Run(runCtx, control, nil)
+		generation.errors <- authority.Run(runCtx, control)
 	}()
 	return generation, nil
 }

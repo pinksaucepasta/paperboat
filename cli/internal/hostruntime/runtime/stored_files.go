@@ -13,13 +13,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	clientconfig "github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/environmentkey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
-	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -61,6 +61,8 @@ func (c *storedFileControl) Start(ctx context.Context) error {
 		defer safego.Report()
 		defer close(c.done)
 		failures := 0
+		// Files waiting for this machine are not delivered while pulls fail: reported once per failure streak.
+		streak := errorreport.Streak{Component: "paperboat-daemon", Operation: "inbox", Code: "file_transfer_failed"}
 		for {
 			pass, cancel := context.WithTimeout(run, 15*time.Minute)
 			err := c.pull(pass)
@@ -69,9 +71,12 @@ func (c *storedFileControl) Start(ctx context.Context) error {
 			if err != nil {
 				failures++
 				interval = backoff.Retry(failures, 30*time.Second, 15*time.Minute)
-				diagnosticlog.TryWarn("stored files could not be delivered; retrying")
+				if run.Err() == nil {
+					streak.Fail(run, "delivery", err)
+				}
 			} else {
 				failures = 0
+				streak.Succeed(run)
 			}
 			if !c.events.Wait(run, interval) {
 				return

@@ -41,7 +41,7 @@ func (a *Authority) relayAnswer() {
 // it the same way, from a STUN answer or a DERP reconnect (wgengine/magicsock/magicsock.go ReSTUN, derp.go
 // runDerpReader). Relays answer STUN statelessly; Paperboat's API is never asked.
 func (a *Authority) awaitRelayAnswer(ctx context.Context) bool {
-	socket, err := net.ListenUDP("udp", nil)
+	socket, err := listenRelayProbe()
 	if err != nil {
 		return false
 	}
@@ -97,3 +97,7 @@ func (a *Authority) awaitRelayAnswer(ctx context.Context) bool {
 		}
 	}
 }
+
+// listenRelayProbe opens the probe's socket; tests on fake time (testing/synctest) replace it, since a socket read
+// never counts as durably blocked.
+var listenRelayProbe = func() (*net.UDPConn, error) { return net.ListenUDP("udp", nil) }

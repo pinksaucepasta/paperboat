@@ -499,6 +499,9 @@ func sanitize(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 		}
 	}
 	clean := &sentry.Event{EventID: event.EventID, Timestamp: event.Timestamp, Level: sentry.LevelError, Release: event.Release, Environment: event.Environment, Contexts: safeTraceContext(event.Contexts), Platform: "go", Tags: tags, Fingerprint: fingerprint, Exception: []sentry.Exception{{Type: event.Exception[0].Type, Value: cause, Stacktrace: &sentry.Stacktrace{Frames: frames}}}}
+	if event.Tags["outcome"] == recoveredOutcome && event.Level == sentry.LevelInfo {
+		clean.Tags["outcome"], clean.Level = recoveredOutcome, sentry.LevelInfo
+	}
 	// A log event has no stack of its own: it is titled and grouped by its source line, cause and error type.
 	if tags["code"] == logCode {
 		reporting.FinishLogEvent(clean, event)

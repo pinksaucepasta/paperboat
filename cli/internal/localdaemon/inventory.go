@@ -128,6 +128,8 @@ type Inventory struct {
 	completion        localapi.CompletionSnapshot
 	cachePath         string
 	cached            []byte // the cache file's content as last read or written; guarded by mu after Run starts
+	// cacheFailures reports a cache that cannot be read, saved or removed, once per failure streak.
+	cacheFailures errorreport.Streak
 
 	pendingLocalAccess atomic.Bool // last reconcile still had a local step
 	projectionMachines []api.UserMachine
@@ -178,6 +180,7 @@ func NewInventory(config InventoryConfig) (*Inventory, error) {
 		eventFallback:     config.EventFallback,
 		wake:              make(chan struct{}, 1),
 		cachePath:         config.CachePath,
+		cacheFailures:     errorreport.Streak{Component: "paperboat-daemon", Operation: "machine", Code: "diagnostic_storage_unavailable"},
 	}, nil
 }
 

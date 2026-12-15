@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -68,14 +69,16 @@ type Recorder struct {
 	ids       map[counterIdentity]string
 	idsMinute time.Time
 	flows     flowTable
-	// The flow log's own state file; flowsSent is when an upload last got through, flowsFailing whether the last
-	// one failed (logged once), flowsSaved the bytes last written. Only the flush loop (then Close) uses the last three.
+	// The flow log's own state file; flowsSent is when an upload last got through, flowsSaved the bytes last
+	// written, flowsRefused whether the server refused flows in this upload. Only the flush loop (then Close) uses them.
+	// flowsReport reports flow evidence lost or not delivered, once per failure streak.
 	flowsPath     string
 	flowsSent     time.Time
 	flowsRetryAt  time.Time
 	flowsFailures int
-	flowsFailing  bool
+	flowsRefused  bool
 	flowsSaved    []byte
+	flowsReport   errorreport.Streak
 }
 
 type counterIdentity struct {
@@ -88,7 +91,8 @@ func Open(path string, sink Sink, observeError func(error)) (*Recorder, error) {
 	if sink == nil || path == "" {
 		return nil, errors.New("invalid bandwidth recorder")
 	}
-	r := &Recorder{path: path, flowsPath: flowStatePath(path), sink: sink, observeError: observeError, state: State{Counters: map[string]counter{}}, done: make(chan struct{}), flushPermit: make(chan struct{}, 1)}
+	r := &Recorder{path: path, flowsPath: flowStatePath(path), sink: sink, observeError: observeError, state: State{Counters: map[string]counter{}}, done: make(chan struct{}), flushPermit: make(chan struct{}, 1),
+		flowsReport: errorreport.Streak{Component: "paperboat-daemon", Operation: "bandwidth", Code: "control_request_failed"}}
 	info, err := os.Lstat(path)
 	if err == nil {
 		if !info.Mode().IsRegular() || info.Size() > maxStateBytes {
