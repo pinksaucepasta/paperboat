@@ -376,6 +376,7 @@ arguments
 arguments_sha256
 argv
 arm
+arp
 array
 arrival_date
 artifact
@@ -3464,7 +3465,10 @@ label_value_rejected
 labels
 lacks
 lag
+lan
+lan_requests
 landed_revision
+lanscan
 large
 larger
 last
@@ -3751,6 +3755,7 @@ machine_environment_unavailable
 machine_events
 machine_events_answer
 machine_events_forbidden
+machine_exit
 machine_generation
 machine_grant
 machine_grants
@@ -3780,6 +3785,7 @@ machine_key
 machine_key_changed
 machine_key_invalid
 machine_keys
+machine_lan_service
 machine_lifetime
 machine_limit
 machine_limit_reached
@@ -4013,6 +4019,8 @@ maximum_dirty_delay
 maximum_version
 may
 mbit_s
+mdns
+mdns_services
 mean_bytes_per_second
 meanwhile
 measurable
@@ -4214,6 +4222,7 @@ needs_action
 needs_login
 negative
 negotiate
+neighbour
 neither
 nested
 nesting
@@ -4486,6 +4495,7 @@ only
 opaque
 opaque_native_connection
 open
+open_ports
 open_ssh
 open_streams
 openat
@@ -5436,6 +5446,7 @@ probe_adopted
 probe_attempts
 probe_discarded
 probe_failed
+probe_id
 probe_interval_seconds
 probe_selected
 probe_timeouts
@@ -5653,6 +5664,7 @@ queryex
 queue
 queue_full
 queue_overflow
+queued
 queued_bytes
 quic
 quic_certificate_fingerprint
@@ -6559,6 +6571,7 @@ safe
 safe_metadata
 safego
 safely
+safety
 safety_code
 said
 same
@@ -7251,6 +7264,8 @@ subject_kind
 subject_mismatch
 subjects_digest
 sublayer
+subnet
+subnets
 subprotocol
 subprotocol_mismatch
 subprotocol_required
@@ -8223,6 +8238,7 @@ waiting_for_dns
 waiting_for_parent
 waits
 wake
+wake-on-lan
 wakes
 want
 warm

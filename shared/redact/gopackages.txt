@@ -115,6 +115,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntimeentry
 github.com/pinksaucepasta/paperboat/cli/internal/inbox
 github.com/pinksaucepasta/paperboat/cli/internal/inspector
+github.com/pinksaucepasta/paperboat/cli/internal/lanscan
 github.com/pinksaucepasta/paperboat/cli/internal/liveconnections
 github.com/pinksaucepasta/paperboat/cli/internal/loadsim
 github.com/pinksaucepasta/paperboat/cli/internal/localapi
