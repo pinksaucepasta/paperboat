@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/space.dart';
+import 'copy.dart';
 
 enum ReasonTone { neutral, error, success }
 
@@ -79,6 +80,50 @@ class ReasonCard extends StatelessWidget {
                 ],
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The one way a failure looks: what failed, the core's sentence as it is (it carries the support reference),
+/// Retry when there is something to retry, and Copy details to send the reference on.
+class ProblemCard extends StatelessWidget {
+  const ProblemCard({
+    super.key,
+    required this.title,
+    this.message,
+    this.onRetry,
+    this.retryLabel = 'Retry',
+  });
+
+  final String title;
+  final String? message;
+  final VoidCallback? onRetry;
+  final String retryLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = message == null || message == title ? null : message;
+    return Semantics(
+      liveRegion: true,
+      child: ReasonCard(
+        icon: Icons.error_outline,
+        title: title,
+        fix: detail,
+        tone: ReasonTone.error,
+        action: Wrap(
+          spacing: Space.x2,
+          children: [
+            if (onRetry != null)
+              FilledButton.tonal(onPressed: onRetry, child: Text(retryLabel)),
+            if (detail != null)
+              TextButton.icon(
+                onPressed: () => copyText(context, detail, 'error details'),
+                icon: const Icon(Icons.content_copy),
+                label: const Text('Copy details'),
+              ),
           ],
         ),
       ),

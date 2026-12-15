@@ -56,7 +56,8 @@ Future<bool?> _explain(BuildContext context) => showModalBottomSheet<bool>(
         const SizedBox(height: Space.x2),
         Text(
           'Android asks for permission to set up a VPN connection. '
-          'Paperboat uses it to reach your machines.',
+          'Paperboat uses it to reach your machines. '
+          'Android allows one VPN at a time, so this turns another VPN off.',
           style: Theme.of(sheet).textTheme.bodyMedium
               ?.copyWith(color: Theme.of(sheet).colorScheme.onSurfaceVariant),
         ),
@@ -151,129 +152,161 @@ class _Card extends StatelessWidget {
         horizontal: Space.x4,
         vertical: Space.x2,
       ),
-      child: DefaultTextStyle.merge(
-        style: TextStyle(color: ink),
-        child: Column(
-          children: [
-            Semantics(
-              button: true,
-              toggled: on || phase == VpnPhase.starting,
-              enabled: phase != VpnPhase.stopping,
-              label: 'VPN, ${vpnWord(state)}',
-              hint: on ? 'Double tap to turn off' : 'Double tap to turn on',
-              excludeSemantics: true,
-              onTap: phase == VpnPhase.stopping ? null : onToggle,
-              child: InkWell(
-                key: const ValueKey('vpn-card-toggle'),
+      child: AnimatedSize(
+        duration: Motion.of(context, Motion.short4),
+        alignment: Alignment.topCenter,
+        child: DefaultTextStyle.merge(
+          style: TextStyle(color: ink),
+          child: Column(
+            children: [
+              Semantics(
+                button: true,
+                toggled: on || phase == VpnPhase.starting,
+                enabled: phase != VpnPhase.stopping,
+                label: 'VPN, ${vpnWord(state)}',
+                hint: on ? 'Double tap to turn off' : 'Double tap to turn on',
+                excludeSemantics: true,
                 onTap: phase == VpnPhase.stopping ? null : onToggle,
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 72),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: Space.x4,
-                    vertical: Space.x3,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                StatusDot(on: on, color: dot),
-                                const SizedBox(width: Space.x2),
-                                Text('VPN', style: text.titleMedium),
-                              ],
-                            ),
-                            const SizedBox(height: 2),
-                            Semantics(
-                              liveRegion: true,
-                              child: AnimatedSwitcher(
-                                duration: Motion.of(context, Motion.short4),
-                                child: Text(
-                                  vpnWord(state),
-                                  key: ValueKey(phase),
-                                  style: text.bodyMedium?.copyWith(
-                                    color: failed ? cs.onErrorContainer : ink,
+                child: InkWell(
+                  key: const ValueKey('vpn-card-toggle'),
+                  onTap: phase == VpnPhase.stopping ? null : onToggle,
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 72),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: Space.x4,
+                      vertical: Space.x3,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  StatusDot(on: on, color: dot),
+                                  const SizedBox(width: Space.x2),
+                                  Text('VPN', style: text.titleMedium),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Semantics(
+                                liveRegion: true,
+                                child: AnimatedSwitcher(
+                                  duration: Motion.of(context, Motion.short4),
+                                  child: Text(
+                                    vpnWord(state),
+                                    key: ValueKey(phase),
+                                    style: text.bodyMedium?.copyWith(
+                                      color: failed ? cs.onErrorContainer : ink,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                            if (phase == VpnPhase.starting)
-                              Text(
-                                'Tap to cancel',
-                                style: text.bodySmall?.copyWith(
-                                  color: cs.onSurfaceVariant,
+                              if (phase == VpnPhase.starting)
+                                Text(
+                                  'Tap to cancel',
+                                  style: text.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
+                        ),
+                        if (busy)
+                          SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 3,
+                              color: cs.warning,
+                            ),
+                          )
+                        else
+                          // The card is the control; the switch only shows its state.
+                          IgnorePointer(
+                            child: Switch(value: on, onChanged: (_) {}),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (failed && state.message != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.x4,
+                    0,
+                    Space.x4,
+                    Space.x3,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            state.message!,
+                            style: text.bodyMedium?.copyWith(
+                              color: cs.onErrorContainer,
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: () => copyText(
+                              context,
+                              state.message!,
+                              'error details',
+                            ),
+                            icon: const Icon(Icons.content_copy),
+                            label: const Text('Copy details'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              if (on && state.privateDns != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.x4,
+                    0,
+                    Space.x4,
+                    Space.x3,
+                  ),
+                  child: Text(
+                    'Private DNS is set to ${state.privateDns}, so machine names won’t resolve. '
+                    'Use addresses, or set Private DNS to Automatic in Android settings.',
+                    style: text.bodyMedium?.copyWith(color: ink),
+                  ),
+                ),
+              if (on && address != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: Space.x4),
+                  child: Row(
+                    children: [
+                      Icon(Icons.link, size: 18, color: cs.onSurfaceVariant),
+                      const SizedBox(width: Space.x2),
+                      Expanded(
+                        child: Text(
+                          address,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.mono().copyWith(color: cs.onSurface),
                         ),
                       ),
-                      if (busy)
-                        SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 3,
-                            color: cs.warning,
-                          ),
-                        )
-                      else
-                        // The card is the control; the switch only shows its state.
-                        IgnorePointer(
-                          child: Switch(value: on, onChanged: (_) {}),
-                        ),
+                      IconButton(
+                        tooltip: 'Copy VPN address',
+                        onPressed: () =>
+                            copyText(context, address, 'VPN address'),
+                        icon: const Icon(Icons.content_copy, size: 20),
+                      ),
                     ],
                   ),
                 ),
-              ),
-            ),
-            if (failed && state.message != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Space.x4,
-                  0,
-                  Space.x4,
-                  Space.x3,
-                ),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      state.message!,
-                      style: text.bodyMedium?.copyWith(
-                        color: cs.onErrorContainer,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            if (on && address != null)
-              Padding(
-                padding: const EdgeInsets.only(left: Space.x4),
-                child: Row(
-                  children: [
-                    Icon(Icons.link, size: 18, color: cs.onSurfaceVariant),
-                    const SizedBox(width: Space.x2),
-                    Expanded(
-                      child: Text(
-                        address,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.mono().copyWith(color: cs.onSurface),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Copy VPN address',
-                      onPressed: () =>
-                          copyText(context, address, 'VPN address'),
-                      icon: const Icon(Icons.content_copy, size: 20),
-                    ),
-                  ],
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

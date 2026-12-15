@@ -1,31 +1,16 @@
-import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_models.dart';
 import '../theme/motion.dart';
+import '../theme/space.dart';
 import '../widgets/states.dart';
 import 'files/choose_machine_sheet.dart';
 import 'files/files_screen.dart';
 import 'machines_screen.dart';
 import 'settings_screen.dart';
-import 'vpn_screen.dart';
 
-class _Tab {
-  const _Tab(this.label, this.icon, this.selectedIcon, this.body);
-  final String label;
-  final IconData icon;
-  final IconData selectedIcon;
-  final Widget body;
-}
-
-const _tabs = [
-  _Tab('Machines', Icons.computer_outlined, Icons.computer, MachinesScreen()),
-  _Tab('Files', Icons.folder_outlined, Icons.folder, FilesScreen()),
-  _Tab('VPN', Icons.vpn_lock_outlined, Icons.vpn_lock, VpnScreen()),
-  _Tab('Settings', Icons.settings_outlined, Icons.settings, SettingsScreen()),
-];
-
-/// Bottom navigation on phones, a rail from 600dp (tablets, TV).
+/// The one main screen, as in Tailscale's Android app: the machine list with the VPN switch at its head. The
+/// account menu opens Settings and an icon with a count opens Files; there is no tab bar.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -34,8 +19,6 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _index = 0;
-  int _previous = 0;
   bool _prompting = false;
   late final AppModels _models;
 
@@ -53,96 +36,101 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
-  /// Files shared into the app: show the Files tab and ask which machine gets them.
+  /// Files shared into the app: open Files and ask which machine gets them.
   Future<void> _files() async {
     final files = _models.files;
     if (!mounted || _prompting || files.incoming.isEmpty) return;
     _prompting = true;
-    setState(() => _select(1));
     final incoming = files.takeIncoming();
+    _openFiles();
     await chooseMachineAndSend(context, incoming);
     _prompting = false;
   }
 
-  void _select(int i) {
-    _previous = _index;
-    _index = i;
-  }
+  void _openFiles() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: const Text('Files')),
+        body: const FilesScreen(),
+      ),
+    ),
+  );
+
+  void _openSettings() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: const Text('Settings')),
+        body: const SettingsScreen(),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    final wide = MediaQuery.sizeOf(context).width >= 600;
-    final content = ListenableBuilder(
-      listenable: models.session,
-      builder: (context, _) => Column(
-        children: [
-          AnimatedSize(
-            duration: Motion.of(context, Motion.short4),
-            child: models.session.online
-                ? const SizedBox(width: double.infinity)
-                : const OfflineBanner(),
-          ),
-          Expanded(
-            child: PageTransitionSwitcher(
-              reverse: _index < _previous,
-              duration: Motion.of(context, Motion.medium2),
-              transitionBuilder: (child, primary, secondary) =>
-                  SharedAxisTransition(
-                    animation: primary,
-                    secondaryAnimation: secondary,
-                    transitionType: SharedAxisTransitionType.horizontal,
-                    fillColor: Colors.transparent,
-                    child: child,
-                  ),
-              child: KeyedSubtree(
-                key: ValueKey(_index),
-                child: _tabs[_index].body,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
     return Scaffold(
-      appBar: AppBar(title: Text(_tabs[_index].label)),
-      body: wide
-          ? Row(
-              children: [
-                FocusTraversalGroup(
-                  child: NavigationRail(
-                    selectedIndex: _index,
-                    labelType: NavigationRailLabelType.all,
-                    onDestinationSelected: (i) => setState(() => _select(i)),
-                    destinations: [
-                      for (final t in _tabs)
-                        NavigationRailDestination(
-                          icon: Icon(t.icon),
-                          selectedIcon: Icon(t.selectedIcon),
-                          label: Text(t.label),
-                        ),
-                    ],
+      appBar: AppBar(
+        title: const Text('Machines'),
+        actions: [
+          ListenableBuilder(
+            listenable: models.files,
+            builder: (context, _) {
+              final waiting = models.files.inbox.length;
+              return IconButton(
+                tooltip: 'Files',
+                onPressed: _openFiles,
+                icon: Badge(
+                  isLabelVisible: waiting > 0,
+                  label: Text('$waiting'),
+                  child: const Icon(Icons.folder_outlined),
+                ),
+              );
+            },
+          ),
+          ListenableBuilder(
+            listenable: models.session,
+            builder: (context, _) {
+              final who = models.session.account?.displayName.isNotEmpty == true
+                  ? models.session.account!.displayName
+                  : (models.session.account?.email ?? '');
+              return IconButton(
+                tooltip: 'Account and settings',
+                onPressed: _openSettings,
+                icon: CircleAvatar(
+                  radius: 14,
+                  child: Text(
+                    who.isEmpty
+                        ? '?'
+                        : String.fromCharCode(who.runes.first).toUpperCase(),
                   ),
                 ),
-                const VerticalDivider(width: 1),
-                Expanded(child: content),
-              ],
-            )
-          : content,
-      bottomNavigationBar: wide
-          ? null
-          : NavigationBar(
-              selectedIndex: _index,
-              onDestinationSelected: (i) => setState(() => _select(i)),
-              destinations: [
-                for (final t in _tabs)
-                  NavigationDestination(
-                    icon: Icon(t.icon),
-                    selectedIcon: Icon(t.selectedIcon),
-                    label: t.label,
-                  ),
-              ],
+              );
+            },
+          ),
+          const SizedBox(width: Space.x2),
+        ],
+      ),
+      body: ListenableBuilder(
+        listenable: models.session,
+        builder: (context, _) => Column(
+          children: [
+            AnimatedSize(
+              duration: Motion.of(context, Motion.short4),
+              child: models.session.online
+                  ? const SizedBox(width: double.infinity)
+                  : const OfflineBanner(),
             ),
+            const Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: 720),
+                  child: MachinesScreen(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

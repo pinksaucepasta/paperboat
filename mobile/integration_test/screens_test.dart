@@ -42,7 +42,6 @@ void main() {
             MemorySettingsStore({
               'themeMode': mode,
               'dynamicColor': wallpaper ? 'on' : 'off',
-              'onboarded': 'yes',
               'vpnExplained': 'yes',
               ...stored,
             }),
@@ -64,12 +63,6 @@ void main() {
         }
         await binding.takeScreenshot('$theme-$name');
       }
-
-      // The bottom bar's destination, not a card or header that happens to say the same word.
-      Finder tab(String label) => find.descendant(
-        of: find.byType(NavigationBar),
-        matching: find.text(label),
-      );
 
       Future<void> tap(Finder finder) async {
         await tester.tap(finder.first);
@@ -124,9 +117,7 @@ void main() {
 
       // Sign-in: start, the code, a different server, a failure.
       var core = signedOut();
-      await boot(core, stored: {'onboarded': 'no'});
-      await shot('01-onboarding');
-      await tap(find.text('Skip'));
+      await boot(core);
       await shot('02-sign-in');
       await tap(find.text('Use a different server'));
       await shot('03-sign-in-server');
@@ -154,7 +145,7 @@ void main() {
         const VpnEvent(
           VpnState(
             VpnPhase.error,
-            message: 'The VPN stopped. Turn it on again.',
+            message: 'Android did not allow the VPN. Turn it on again from Paperboat.',
           ),
         ),
       );
@@ -183,19 +174,27 @@ void main() {
       await boot(core);
       await tap(find.byTooltip('Actions for nas'));
       await tap(find.text('Details'));
-      await shot('13-details-nas');
-      await tester.drag(find.byType(ListView).first, const Offset(0, -900));
-      await shot('13b-details-previews-tunnels');
+      await shot('13-details-terminals');
+      await tap(find.textContaining('Previews').first);
+      await shot('13b-details-previews');
+      await tap(find.textContaining('Tunnels').first);
+      await shot('13c-details-tunnels');
+      await tap(find.byTooltip('More'));
+      await tap(find.text('Machine info'));
+      await shot('13d-machine-info');
+      await tester.tapAt(const Offset(5, 5));
+      await settle();
       await tester.pageBack();
       await settle();
       await tap(find.text('desk'));
       await shot('14-details-not-allowed');
       await tester.pageBack();
       await settle();
-      await tap(find.text('pi'));
+      await tap(find.byTooltip('Actions for pi'));
+      await tap(find.text('Details'));
       await shot('15-details-not-set-up');
-      await tester.drag(find.byType(ListView).first, const Offset(0, -900));
-      await shot('15b-details-previews-tunnels-empty');
+      await tap(find.textContaining('Previews').first);
+      await shot('15b-details-previews-empty');
       await tester.pageBack();
       await settle();
       await tap(find.text('laptop'));
@@ -209,8 +208,26 @@ void main() {
       await boot(core);
       await tap(find.byTooltip('Actions for nas'));
       await tap(find.text('Details'));
-      await tester.drag(find.byType(ListView).first, const Offset(0, -900));
-      await shot('16b-details-previews-tunnels-error');
+      await tap(find.textContaining('Previews').first);
+      await shot('16b-details-previews-error');
+
+      core = home()
+        ..onLinks = (_) async => MachineLinks(
+          tunnels: [
+            for (var i = 0; i < 40; i++)
+              TunnelLink(
+                id: 't$i',
+                name: 'service-$i',
+                url: 'https://service-$i.tunnel.example.test',
+                state: i % 3 == 0 ? 'stopped' : 'active',
+              ),
+          ],
+        );
+      await boot(core);
+      await tap(find.byTooltip('Actions for nas'));
+      await tap(find.text('Details'));
+      await tap(find.textContaining('Tunnels').first);
+      await shot('16c-details-tunnels-many');
 
       // Files.
       core = home()
@@ -231,7 +248,7 @@ void main() {
           ),
         ]);
       await boot(core);
-      await tap(tab('Files'));
+      await tap(find.byTooltip('Files'));
       await shot('17-files');
       core.emit(
         const TransferEvent(
@@ -252,22 +269,13 @@ void main() {
       core = FakeCore()
         ..onMachines = () async => MachineList([laptop, desk, pi]);
       await boot(core);
-      await tap(tab('Files'));
+      await tap(find.byTooltip('Files'));
       await shot('20-files-cannot-receive');
-
-      // The VPN tab, with the Chrome nearby-devices help at its foot.
-      core = home();
-      await boot(core);
-      core.emit(vpnOn);
-      await tap(tab('VPN'));
-      await shot('25-vpn');
-      await tester.drag(find.byType(Scrollable).last, const Offset(0, -900));
-      await shot('26-vpn-bottom');
 
       // Settings and the certificate.
       core = home();
       await boot(core);
-      await tap(tab('Settings'));
+      await tap(find.byTooltip('Account and settings'));
       await shot('21-settings');
       await tester.drag(find.byType(ListView).first, const Offset(0, -700));
       await shot('22-settings-bottom');
@@ -276,7 +284,7 @@ void main() {
       await shot('23-certificate-not-installed');
       core = home()..caInstalled = true;
       await boot(core);
-      await tap(tab('Settings'));
+      await tap(find.byTooltip('Account and settings'));
       await tap(find.text('Browser HTTPS'));
       await shot('24-certificate-installed');
     });

@@ -129,7 +129,8 @@ class _BrowserSheet extends StatelessWidget {
                     enabled: vpnOn,
                     onTap: () => _open(context, s, installed),
                   ),
-              if (machine.services.isNotEmpty)
+              // With the VPN off nothing opens, so the scheme and the Chrome notes would only be noise.
+              if (machine.services.isNotEmpty && vpnOn)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
                     Space.x4,
@@ -137,17 +138,30 @@ class _BrowserSheet extends StatelessWidget {
                     Space.x4,
                     Space.x4,
                   ),
-                  child: _Https(
-                    installed: installed,
-                    forced: forced.isNotEmpty,
-                    onSetUp: () {
-                      Navigator.of(context).pop();
-                      Navigator.of(outer).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const CaTutorialScreen(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _Https(
+                        installed: installed,
+                        forced: forced.isNotEmpty,
+                        onSetUp: () {
+                          Navigator.of(context).pop();
+                          Navigator.of(outer).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const CaTutorialScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: Space.x3),
+                      Text(
+                        'If Chrome asks “Connect to nearby devices?”, tap Continue, then Allow. '
+                        'If you said no: Settings > Apps > Chrome > Permissions > Nearby devices > Allow.',
+                        style: text.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
-                      );
-                    },
+                      ),
+                    ],
                   ),
                 ),
               Padding(
@@ -179,43 +193,48 @@ class _ServiceRow extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final ink = enabled ? cs.onSurface : cs.onSurfaceVariant;
-    return TapRow(
-      onTap: enabled ? onTap : null,
-      child: Row(
-        children: [
-          Container(
-            constraints: const BoxConstraints(minWidth: 56),
-            padding: const EdgeInsets.symmetric(vertical: Space.x1),
-            decoration: BoxDecoration(
-              color: cs.secondaryContainer,
-              borderRadius: BorderRadius.circular(8),
+    return Opacity(
+      opacity: enabled ? 1 : 0.5,
+      child: TapRow(
+        onTap: enabled ? onTap : null,
+        child: Row(
+          children: [
+            Container(
+              constraints: const BoxConstraints(minWidth: 56),
+              padding: const EdgeInsets.symmetric(vertical: Space.x1),
+              decoration: BoxDecoration(
+                color: cs.secondaryContainer,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              alignment: Alignment.center,
+              child: Text('${service.port}', style: AppText.mono(size: 13)),
             ),
-            alignment: Alignment.center,
-            child: Text('${service.port}', style: AppText.mono(size: 13)),
-          ),
-          const SizedBox(width: Space.x3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  service.host,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.mono(size: 13).copyWith(color: ink),
-                ),
-                for (final n in service.names)
+            const SizedBox(width: Space.x3),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    n,
+                    service.host,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    style: AppText.mono(size: 13).copyWith(color: ink),
                   ),
-              ],
+                  for (final n in service.names)
+                    Text(
+                      n,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-          Icon(Icons.open_in_new, size: 20, color: cs.onSurfaceVariant),
-        ],
+            Icon(Icons.open_in_new, size: 20, color: cs.onSurfaceVariant),
+          ],
+        ),
       ),
     );
   }

@@ -65,7 +65,7 @@ Future<AppModels> pumpApp(
   FakeCore core, {
   Size size = phone,
   double textScale = 1.0,
-  Map<String, String> stored = const {'onboarded': 'yes'},
+  Map<String, String> stored = const {},
 }) async {
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;

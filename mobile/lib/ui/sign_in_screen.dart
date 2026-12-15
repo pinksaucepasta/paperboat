@@ -189,7 +189,7 @@ class _Idle extends StatelessWidget {
           const SizedBox(height: Space.x4),
         ],
         Text(
-          'You approve this device in your browser.',
+          'Approve this device in your browser.',
           style: text.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
         ),
         if (server.isNotEmpty) ...[
@@ -277,6 +277,7 @@ class _ServerDialogState extends State<_ServerDialog> {
             keyboardType: TextInputType.url,
             autocorrect: false,
             decoration: InputDecoration(
+              border: const OutlineInputBorder(),
               labelText: 'Server address',
               hintText: 'https://paperboat.example.com',
               errorText: _error,
@@ -379,6 +380,11 @@ class _Waiting extends StatelessWidget {
           ),
         ),
         const SizedBox(height: Space.x3),
+        if (code.expiresIn > 0)
+          Text(
+            'This code expires in ${(code.expiresIn / 60).ceil()} min.',
+            style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
         Text(
           'Approve only if the page shows this code.',
           style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
@@ -416,20 +422,11 @@ class _Failed extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          liveRegion: true,
-          child: ReasonCard(
-            icon: Icons.error_outline,
-            title: message,
-            tone: ReasonTone.error,
-          ),
-        ),
-        const SizedBox(height: Space.x6),
-        FilledButton(onPressed: onRetry, child: const Text('Try again')),
-      ],
+    return ProblemCard(
+      title: 'The sign-in did not finish',
+      message: message,
+      onRetry: onRetry,
+      retryLabel: 'Try again',
     );
   }
 }

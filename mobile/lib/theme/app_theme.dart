@@ -25,8 +25,12 @@ abstract final class AppText {
 }
 
 /// The default scheme: Material's tonal palette generated from the brand blue.
-ColorScheme brandScheme(Brightness brightness) =>
-    ColorScheme.fromSeed(seedColor: brandBlue, brightness: brightness);
+ColorScheme brandScheme(Brightness brightness) => ColorScheme.fromSeed(
+  seedColor: brandBlue,
+  brightness: brightness,
+  // Fidelity keeps the primary at the brand's own chroma; the default variant turns it into a dull slate.
+  dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+);
 
 /// Material 3 with the Expressive typography and button variants (material_ui 1.14; navigation, switches and
 /// cards have no Expressive variant there yet, so they stay standard Material 3). Everything else is the

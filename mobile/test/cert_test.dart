@@ -5,7 +5,7 @@ import 'fake_core.dart';
 import 'harness.dart';
 
 Future<void> openBrowserHttps(WidgetTester tester) async {
-  await tester.tap(find.text('Settings'));
+  await tester.tap(find.byTooltip('Account and settings'));
   await settle(tester);
   await tester.tap(find.text('Browser HTTPS'));
   await settle(tester);
@@ -16,7 +16,7 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester, FakeCore());
-    await tester.tap(find.text('Settings'));
+    await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
     expect(find.text('Browser HTTPS'), findsOneWidget);
     expect(find.text('Certificate not installed'), findsOneWidget);
@@ -24,7 +24,7 @@ void main() {
 
   testWidgets('an installed certificate shows as installed', (tester) async {
     await pumpApp(tester, FakeCore()..caInstalled = true);
-    await tester.tap(find.text('Settings'));
+    await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
     expect(find.text('Certificate installed'), findsOneWidget);
   });
@@ -33,7 +33,7 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester, FakeCore()..caInstalled = null);
-    await tester.tap(find.text('Settings'));
+    await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
     expect(find.text('Set up so Chrome trusts machine names'), findsOneWidget);
   });
@@ -65,7 +65,6 @@ void main() {
     await settle(tester);
     expect(core.calls, contains('settings.openSecurity'));
     expect(find.text('Choose CA certificate'), findsOneWidget);
-    expect(find.text('Pick “CA certificate”'), findsOneWidget);
     expect(
       find.textContaining(
         'Not “VPN & app user certificate” and not “Wi-Fi certificate”',

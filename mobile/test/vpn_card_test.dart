@@ -9,7 +9,7 @@ import 'harness.dart';
 
 final toggle = find.byKey(const ValueKey('vpn-card-toggle'));
 
-const remembered = {'onboarded': 'yes', 'vpnExplained': 'yes'};
+const remembered = {'vpnExplained': 'yes'};
 
 void main() {
   testWidgets('the VPN is a switch on the home screen, off at first', (

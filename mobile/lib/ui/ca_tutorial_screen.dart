@@ -129,6 +129,79 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
     );
   }
 
+  List<Widget> _steps(bool? installed) {
+    final done = installed == true;
+    return [
+      _Step(
+        number: 1,
+        title: 'Save the certificate',
+        done: _savedAs != null || done,
+        body: _savedAs == null ? null : 'Saved as $_savedAs in Downloads.',
+        action: done
+            ? OutlinedButton(
+                onPressed: _save,
+                child: const Text('Save certificate'),
+              )
+            : FilledButton(
+                onPressed: _save,
+                child: Text(
+                  _savedAs == null ? 'Save certificate' : 'Save again',
+                ),
+              ),
+      ),
+      _Step(
+        number: 2,
+        title: 'Open Android’s security settings',
+        done: done,
+        body:
+            'Follow this path in Settings. Android 15 says “More security & privacy”. '
+            'If you cannot find it, search Settings for “Install a certificate”.',
+        action: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _Path([
+              'Settings',
+              'Security & privacy',
+              'More security settings',
+              'Encryption & credentials',
+              'Install a certificate',
+              'CA certificate',
+            ]),
+            const SizedBox(height: Space.x3),
+            OutlinedButton(
+              onPressed: _openSettings,
+              child: const Text('Open settings'),
+            ),
+          ],
+        ),
+      ),
+      _Step(
+        number: 3,
+        title: 'Choose CA certificate',
+        done: done,
+        body:
+            'Not “VPN & app user certificate” and not “Wi-Fi certificate”. '
+            'Only CA certificate makes Chrome trust Paperboat’s names.',
+      ),
+      _Step(
+        number: 4,
+        title: 'Tap Install anyway',
+        done: done,
+        body:
+            'Android warns “Your data won’t be private” for every certificate you '
+            'install yourself. That is expected. This certificate can only sign '
+            'Paperboat’s own local names.',
+      ),
+      _Step(
+        number: 5,
+        title: 'Pick the file',
+        done: done,
+        last: true,
+        body: 'Pick Paperboat-local-CA.crt from Downloads. This page then shows it installed.',
+      ),
+    ];
+  }
+
   Widget _content(BuildContext context, CaInfo info) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -138,60 +211,18 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
       padding: const EdgeInsets.only(bottom: Space.x6),
       children: [
         _status(context, installed),
-        SectionHeader(installed == true ? 'Install again' : 'Steps'),
-        _Step(
-          number: 1,
-          title: 'Save the certificate',
-          done: _savedAs != null || installed == true,
-          body: _savedAs == null ? null : 'Saved as $_savedAs in Downloads.',
-          action: FilledButton(
-            onPressed: _save,
-            child: Text(_savedAs == null ? 'Save certificate' : 'Save again'),
-          ),
-        ),
-        _Step(
-          number: 2,
-          title: 'Open Android’s security settings',
-          done: installed == true,
-          body:
-              'Settings, then Security & privacy, then More security settings '
-              '(More security & privacy on Android 15), then Encryption & credentials. '
-              'Phones differ: if you cannot find it, type “Install a certificate” '
-              'or “CA certificate” into the Settings search.',
-          action: OutlinedButton(
-            onPressed: _openSettings,
-            child: const Text('Open settings'),
-          ),
-        ),
-        _Step(
-          number: 3,
-          title: 'Choose CA certificate',
-          done: installed == true,
-          body: 'Tap Install a certificate, then CA certificate.',
-          action: const ReasonCard(
-            icon: Icons.info_outline,
-            title: 'Pick “CA certificate”',
-            fix:
-                'Not “VPN & app user certificate” and not “Wi-Fi certificate”. '
-                'Only CA certificate makes Chrome trust Paperboat’s names.',
-          ),
-        ),
-        _Step(
-          number: 4,
-          title: 'Tap Install anyway',
-          done: installed == true,
-          body:
-              'Android warns “Your data won’t be private” for every certificate you '
-              'install yourself. That is expected. This certificate can only sign '
-              'Paperboat’s own local names.',
-        ),
-        _Step(
-          number: 5,
-          title: 'Pick the file',
-          done: installed == true,
-          last: true,
-          body: 'Pick Paperboat-local-CA.crt from Downloads. This page then shows it installed.',
-        ),
+        if (installed == true)
+          // Done: the steps wait behind a row, so the page is not a to-do list for something already finished.
+          ExpansionTile(
+            title: const Text('Install again'),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            children: _steps(installed),
+          )
+        else ...[
+          const SectionHeader('Steps'),
+          ..._steps(installed),
+        ],
         if (info.fingerprint.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: Space.x4),
@@ -318,6 +349,36 @@ class _Step extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// A path through Android's settings, each place a chip-like word and an arrow between: exact, and quick to follow.
+class _Path extends StatelessWidget {
+  const _Path(this.places);
+
+  final List<String> places;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: Space.x1,
+      runSpacing: Space.x1,
+      children: [
+        for (var i = 0; i < places.length; i++) ...[
+          if (i > 0)
+            Icon(Icons.arrow_forward, size: 16, color: cs.onSurfaceVariant),
+          Text(
+            places[i],
+            style: text.labelLarge?.copyWith(
+              color: i == places.length - 1 ? cs.primary : cs.onSurface,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

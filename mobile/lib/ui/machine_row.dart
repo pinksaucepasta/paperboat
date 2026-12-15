@@ -90,8 +90,10 @@ class _MachineRowState extends State<MachineRow> {
                           ),
                         ],
                       ),
-                      if (machine.platform.isNotEmpty)
+                      if (machine.platform.isNotEmpty) ...[
+                        Text('·', style: muted),
                         Text(platformName(machine.platform), style: muted),
+                      ],
                     ],
                   ),
                   if (name != null)
@@ -110,7 +112,7 @@ class _MachineRowState extends State<MachineRow> {
                       style: text.bodySmall?.copyWith(color: cs.primary),
                     )
                   else if (why != null)
-                    Text(why, style: muted)
+                    Text(why, style: muted?.copyWith(color: cs.warning))
                   else if (machine.shared)
                     Text('Shared with you', style: muted),
                 ],

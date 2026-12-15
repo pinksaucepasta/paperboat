@@ -103,31 +103,30 @@ class _ChooseMachine extends StatelessWidget {
                                 m.alias,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: text.titleMedium?.copyWith(
-                                  color: m.filesReady
-                                      ? null
-                                      : cs.onSurfaceVariant,
-                                ),
+                                style: text.titleMedium,
                               ),
                               if (!m.filesReady)
                                 Text(
                                   filesReason(m),
+                                  // The problem, in full strength: it is the one thing to read on a row you cannot pick.
                                   style: text.bodySmall?.copyWith(
-                                    color: cs.onSurfaceVariant,
+                                    color: cs.onSurface,
                                   ),
                                 ),
                             ],
                           ),
                         ),
-                        const SizedBox(width: Space.x2),
-                        StatusDot(on: m.online),
-                        const SizedBox(width: 6),
-                        Text(
-                          m.online ? 'Connected' : 'Offline',
-                          style: text.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
+                        if (m.filesReady) ...[
+                          const SizedBox(width: Space.x2),
+                          const StatusDot(on: true),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Connected',
+                            style: text.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),

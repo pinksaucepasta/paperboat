@@ -4,23 +4,18 @@ import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../state/machines_model.dart';
-import '../theme/app_theme.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
-import '../widgets/section_header.dart';
-import '../widgets/skeleton.dart';
-import '../widgets/states.dart';
 import '../widgets/status_dot.dart';
-import '../widgets/tap_row.dart';
 import 'browser_sheet.dart';
 import 'files/transfer_row.dart';
 import 'format.dart';
 import 'machine_actions.dart';
 import 'machine_links.dart';
 
-/// One machine: its terminal, files and browser links, its names, and, when something is not available, why
-/// and what to do about it.
+/// One machine, as Termius and Tailscale show a host: a compact header, send file and browser as app-bar icons,
+/// and its terminals, previews and tunnels as tabs, each a list that scales. Names and addresses are in Machine info.
 class MachineDetailScreen extends StatelessWidget {
   const MachineDetailScreen({super.key, required this.machineId});
 
@@ -33,139 +28,330 @@ class MachineDetailScreen extends StatelessWidget {
       listenable: Listenable.merge([models.machines, models.vpn, models.files]),
       builder: (context, _) {
         final machine = models.machines.byId(machineId);
-        return Scaffold(
-          appBar: AppBar(title: Text(machine?.alias ?? '')),
-          body: machine == null
-              ? const Center(child: Text('This machine is no longer listed.'))
-              : FocusTraversalGroup(child: _Body(machine: machine)),
-        );
+        if (machine == null) {
+          return Scaffold(
+            appBar: AppBar(),
+            body: const Center(
+              child: Text('This machine is no longer listed.'),
+            ),
+          );
+        }
+        return _Detail(machine: machine);
       },
     );
   }
 }
 
-class _Body extends StatelessWidget {
-  const _Body({required this.machine});
+enum _Menu { info, copyName }
+
+class _Detail extends StatefulWidget {
+  const _Detail({required this.machine});
 
   final Machine machine;
+
+  @override
+  State<_Detail> createState() => _DetailState();
+}
+
+class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 3, vsync: this)
+    ..addListener(() => setState(() {}));
+
+  LoadState _sessionsState = LoadState.loading;
+  List<TerminalSession> _sessions = const [];
+  String? _sessionsError;
+  LoadState _linksState = LoadState.loading;
+  MachineLinks _links = const MachineLinks();
+  String? _linksError;
+
+  Machine get _m => widget.machine;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchSessions();
+    _fetchLinks();
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  Future<void> _fetchSessions() async {
+    if (!_m.online || _m.terminalWhy != Blocked.none) {
+      setState(() => _sessionsState = LoadState.ready);
+      return;
+    }
+    setState(() => _sessionsState = LoadState.loading);
+    try {
+      final sessions = await AppScope.read(context).core
+          .terminalSessions(_m.id);
+      if (!mounted) return;
+      setState(() {
+        _sessions = sessions;
+        _sessionsState = LoadState.ready;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sessionsError = errorText(e);
+        _sessionsState = LoadState.failed;
+      });
+    }
+  }
+
+  Future<void> _fetchLinks() async {
+    setState(() => _linksState = LoadState.loading);
+    try {
+      final links = await AppScope.read(context).core.machineLinks(_m.id);
+      if (!mounted) return;
+      setState(() {
+        _links = links;
+        _linksState = LoadState.ready;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _linksError = errorText(e);
+        _linksState = LoadState.failed;
+      });
+    }
+  }
+
+  Future<void> _open({String? sessionId, bool newSession = false}) async {
+    await openTerminal(
+      context,
+      _m,
+      sessionId: sessionId,
+      newSession: newSession,
+    );
+    if (mounted) _fetchSessions();
+  }
+
+  Future<void> _openUrl(String url) async {
+    try {
+      await AppScope.of(context).core.openBrowser(url);
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    }
+  }
+
+  void _info() => showModalBottomSheet<void>(
+    context: context,
+    builder: (_) => Padding(
+      padding: const EdgeInsets.only(bottom: Space.x4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_m.dnsName != null) CopyRow(label: 'Name', value: _m.dnsName!),
+          if (_m.address != null) CopyRow(label: 'Address', value: _m.address!),
+          if (_m.localAddress != null)
+            CopyRow(label: 'Local address', value: _m.localAddress!),
+        ],
+      ),
+    ),
+  );
+
+  String _count(int n, bool loaded) => loaded ? ' · $n' : '';
 
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    final m = _m;
     final transfers = [
       for (final tr in models.files.transfers)
-        if (tr.machineId == machine.id) tr,
+        if (tr.machineId == m.id) tr,
     ];
-    const gap = SizedBox(height: Space.x3);
-    return ListView(
-      padding: const EdgeInsets.only(bottom: Space.x8),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            Space.x4,
-            Space.x2,
-            Space.x4,
-            Space.x2,
+    final sessionsLoaded = _sessionsState == LoadState.ready;
+    final linksLoaded = _linksState == LoadState.ready;
+    final canTerminal = m.online && m.terminalWhy == Blocked.none;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(m.alias),
+        actions: [
+          IconButton(
+            tooltip: 'Send files',
+            onPressed: () => sendFilesTo(context, m),
+            icon: const Icon(Icons.send),
           ),
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: Space.x2,
-            children: [
-              StatusDot(on: machine.online),
-              Text(
-                machineStatus(machine, DateTime.now()),
-                style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-              ),
-              if (machine.platform.isNotEmpty)
-                Text(
-                  platformName(machine.platform),
-                  style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-                ),
+          IconButton(
+            tooltip: 'Open in browser',
+            onPressed: () => showBrowserSheet(context, m),
+            icon: const Icon(Icons.public),
+          ),
+          PopupMenuButton<_Menu>(
+            tooltip: 'More',
+            onSelected: (a) => switch (a) {
+              _Menu.info => _info(),
+              _Menu.copyName => copyText(context, m.dnsName ?? m.alias, 'name'),
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: _Menu.info, child: Text('Machine info')),
+              PopupMenuItem(value: _Menu.copyName, child: Text('Copy name')),
             ],
           ),
+        ],
+        bottom: TabBar(
+          controller: _tabs,
+          tabs: [
+            Tab(text: 'Terminals${_count(_sessions.length, sessionsLoaded)}'),
+            Tab(text: 'Previews${_count(_links.previews.length, linksLoaded)}'),
+            Tab(text: 'Tunnels${_count(_links.tunnels.length, linksLoaded)}'),
+          ],
         ),
-        if (!machine.online)
-          Padding(
-            padding: const EdgeInsets.all(Space.x4),
-            child: _Why(machine: machine, why: Blocked.offline, files: false),
-          )
-        else ...[
-          const SectionHeader('Terminal'),
-          if (machine.terminalWhy == Blocked.none) ...[
+      ),
+      floatingActionButton: canTerminal && _tabs.index == 0
+          ? FloatingActionButton.extended(
+              onPressed: () => _open(newSession: true),
+              icon: const Icon(Icons.add),
+              label: const Text('New terminal'),
+            )
+          : null,
+      body: FocusTraversalGroup(
+        child: Column(
+          children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 Space.x4,
-                Space.x2,
+                Space.x3,
                 Space.x4,
-                0,
+                Space.x2,
               ),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: () => openTerminal(context, machine),
-                  icon: const Icon(Icons.terminal, size: 20),
-                  label: const Text('Open terminal'),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: Space.x2,
+                  children: [
+                    StatusDot(on: m.online),
+                    Text(
+                      machineStatus(m, DateTime.now()),
+                      style: text.bodyMedium?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    if (m.platform.isNotEmpty)
+                      Text(
+                        platformName(m.platform),
+                        style: text.bodyMedium?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
-            _Sessions(machine: machine),
-          ] else
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                Space.x4,
-                Space.x2,
-                Space.x4,
-                0,
+            if (!m.online)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Space.x4,
+                  0,
+                  Space.x4,
+                  Space.x2,
+                ),
+                child: _Why(machine: m, why: Blocked.offline, files: false),
+              )
+            else if (m.terminalWhy != Blocked.none)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Space.x4,
+                  0,
+                  Space.x4,
+                  Space.x2,
+                ),
+                child: _Why(machine: m, why: m.terminalWhy, files: false),
               ),
-              child: _Why(
-                machine: machine,
-                why: machine.terminalWhy,
-                files: false,
+            for (final tr in transfers)
+              TransferRow(transfer: tr, machineName: m.alias),
+            Expanded(
+              child: TabBarView(
+                controller: _tabs,
+                children: [
+                  ItemList(
+                    state: _sessionsState,
+                    error: _sessionsError,
+                    onRetry: _fetchSessions,
+                    failedTitle: 'Couldn’t load terminals',
+                    empty: m.online
+                        ? (canTerminal
+                              ? 'No terminals running. Start one with New terminal.'
+                              : 'Terminals are not available on this machine.')
+                        : 'Unavailable while offline.',
+                    items: [
+                      for (final s in _sessions)
+                        ListItem(
+                          title: s.name,
+                          subtitle: s.title ?? '',
+                          note: _note(models, s),
+                          semantics: 'Attach to ${s.name}',
+                          onTap: () => _open(sessionId: s.id),
+                        ),
+                    ],
+                  ),
+                  ItemList(
+                    state: _linksState,
+                    error: _linksError,
+                    onRetry: _fetchLinks,
+                    failedTitle: 'Couldn’t load previews',
+                    openIcon: Icons.open_in_new,
+                    empty: m.online
+                        ? 'No previews are running on this machine.'
+                        : 'Unavailable while offline.',
+                    footer: _links.previews.isEmpty ? null : 'Start or stop previews from a computer or the console.',
+                    items: [
+                      for (final p in _links.previews)
+                        ListItem(
+                          title: bareUrl(p.url),
+                          subtitle: p.target,
+                          state: p.state,
+                          semantics: 'Open preview ${bareUrl(p.url)}',
+                          onTap: () => _openUrl(p.url),
+                        ),
+                    ],
+                  ),
+                  ItemList(
+                    state: _linksState,
+                    error: _linksError,
+                    onRetry: _fetchLinks,
+                    failedTitle: 'Couldn’t load tunnels',
+                    openIcon: Icons.open_in_new,
+                    empty: m.online
+                        ? 'This machine has no tunnels.'
+                        : 'Unavailable while offline.',
+                    footer: _links.tunnels.isEmpty ? null : 'Start or stop tunnels from a computer or the console.',
+                    items: [
+                      for (final tn in _links.tunnels)
+                        ListItem(
+                          title: tn.name.isEmpty ? bareUrl(tn.url) : tn.name,
+                          subtitle: tn.name.isEmpty ? '' : bareUrl(tn.url),
+                          state: tn.state,
+                          semantics:
+                              'Open tunnel ${tn.name.isEmpty ? bareUrl(tn.url) : tn.name}',
+                          // A stopped tunnel has nothing to open.
+                          onTap: isLive(tn.state)
+                              ? () => _openUrl(tn.url)
+                              : null,
+                        ),
+                    ],
+                  ),
+                ],
               ),
             ),
-          const SectionHeader('Files'),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
-            child: machine.filesWhy == Blocked.none
-                ? SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () => sendFilesTo(context, machine),
-                      icon: const Icon(Icons.send, size: 20),
-                      label: const Text('Send files'),
-                    ),
-                  )
-                : _Why(machine: machine, why: machine.filesWhy, files: true),
-          ),
-          if (machine.filesWhy == Blocked.none) gap,
-          for (final tr in transfers)
-            TransferRow(transfer: tr, machineName: machine.alias),
-          const SectionHeader('Browser'),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
-            child: SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => showBrowserSheet(context, machine),
-                icon: const Icon(Icons.public, size: 20),
-                label: const Text('Open in browser'),
-              ),
-            ),
-          ),
-        ],
-        MachineLinksSections(machineId: machine.id),
-        const SectionHeader('Names'),
-        if (machine.dnsName != null)
-          CopyRow(label: 'Name', value: machine.dnsName!),
-        if (machine.address != null)
-          CopyRow(label: 'Address', value: machine.address!),
-        if (machine.localAddress != null)
-          CopyRow(label: 'Local address', value: machine.localAddress!),
-      ],
+          ],
+        ),
+      ),
     );
   }
+
+  /// "Open on this device" and how many are attached; nothing for zero.
+  String _note(AppModels models, TerminalSession s) => [
+    if (models.terminals.isOpen(_m.id, s.id)) 'Open on this device',
+    if (s.attached > 0) '${s.attached} attached',
+  ].join(' · ');
 }
 
 /// A [ReasonCard] for a blocked feature, in the console's words.
@@ -184,148 +370,5 @@ class _Why extends StatelessWidget {
       title: text.title,
       fix: text.fix,
     );
-  }
-}
-
-/// Terminal sessions already running on the machine: open one, or start a new one.
-class _Sessions extends StatefulWidget {
-  const _Sessions({required this.machine});
-
-  final Machine machine;
-
-  @override
-  State<_Sessions> createState() => _SessionsState();
-}
-
-class _SessionsState extends State<_Sessions> {
-  LoadState _state = LoadState.loading;
-  List<TerminalSession> _sessions = const [];
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _fetch();
-  }
-
-  void _reload() {
-    setState(() => _state = LoadState.loading);
-    _fetch();
-  }
-
-  Future<void> _fetch() async {
-    try {
-      final sessions = await AppScope.read(context).core
-          .terminalSessions(widget.machine.id);
-      if (!mounted) return;
-      setState(() {
-        _sessions = sessions;
-        _state = LoadState.ready;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = errorText(e);
-        _state = LoadState.failed;
-      });
-    }
-  }
-
-  Future<void> _open({String? sessionId, bool newSession = false}) async {
-    await openTerminal(
-      context,
-      widget.machine,
-      sessionId: sessionId,
-      newSession: newSession,
-    );
-    if (mounted) _reload();
-  }
-
-  String _note(AppModels models, TerminalSession s) {
-    final open = models.terminals.isOpen(widget.machine.id, s.id);
-    final viewers = s.attached == 1 ? '1 viewing' : '${s.attached} viewing';
-    return open ? 'Open on this device · $viewers' : viewers;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final models = AppScope.of(context);
-    final cs = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return switch (_state) {
-      LoadState.loading => const Padding(
-        padding: EdgeInsets.all(Space.x4),
-        child: Skeleton(height: 16),
-      ),
-      LoadState.failed => SizedBox(
-        height: 160,
-        child: LoadError(what: 'terminals', message: _error, onRetry: _reload),
-      ),
-      LoadState.ready => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.x4, Space.x4, Space.x2, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      _sessions.isEmpty ? 'No sessions running' : 'Sessions',
-                      style: text.titleSmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: () => _open(newSession: true),
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('New terminal'),
-                ),
-              ],
-            ),
-          ),
-          for (final s in _sessions)
-            TapRow(
-              onTap: () => _open(sessionId: s.id),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          s.name,
-                          style: AppText.mono().copyWith(color: cs.onSurface),
-                        ),
-                        if (s.title != null)
-                          Text(
-                            s.title!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.bodySmall,
-                          ),
-                        Text(
-                          _note(models, s),
-                          style: text.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(
-                    Icons.chevron_right,
-                    size: 18,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    };
   }
 }

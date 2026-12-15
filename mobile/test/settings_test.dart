@@ -1,13 +1,14 @@
 import 'package:dynamic_color_testing/dynamic_color_testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:paperboat/core/events.dart';
 import 'package:paperboat/theme/app_theme.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
 
 Future<void> openSettings(WidgetTester tester) async {
-  await tester.tap(find.text('Settings'));
+  await tester.tap(find.byTooltip('Account and settings'));
   await settle(tester);
 }
 
@@ -66,11 +67,7 @@ void main() {
   });
 
   testWidgets('a saved dark theme starts dark', (tester) async {
-    await pumpApp(
-      tester,
-      FakeCore(),
-      stored: const {'onboarded': 'yes', 'themeMode': 'dark'},
-    );
+    await pumpApp(tester, FakeCore(), stored: const {'themeMode': 'dark'});
     expect(scaffoldColor(tester), brandScheme(Brightness.dark).surface);
     expect(find.text('nas'), findsOneWidget);
   });
@@ -80,7 +77,11 @@ void main() {
       final theme = buildTheme(brandScheme(brightness));
       expect(
         theme.colorScheme,
-        ColorScheme.fromSeed(seedColor: brandBlue, brightness: brightness),
+        ColorScheme.fromSeed(
+          seedColor: brandBlue,
+          brightness: brightness,
+          dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+        ),
       );
       expect(theme.useMaterial3, isTrue);
     }
@@ -123,6 +124,18 @@ void main() {
     await pumpApp(tester, FakeCore());
     await openSettings(tester);
     expect(find.text('Use wallpaper colours'), findsNothing);
+  });
+
+  testWidgets('being signed out while Settings is open returns to sign-in', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    await openSettings(tester);
+    expect(find.text('Sign out'), findsWidgets);
+    core.emit(const SessionEvent('This device was signed out. Sign in again.'));
+    await settle(tester);
+    expect(find.text('Sign in to Paperboat'), findsOneWidget);
   });
 
   testWidgets('terminal text size steps and is saved', (tester) async {

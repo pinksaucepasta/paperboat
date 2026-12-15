@@ -103,28 +103,8 @@ void main() {
     );
   });
 
-  testWidgets('onboarding is skippable and shown once', (tester) async {
-    final core = signedOut();
-    final models = await pumpApp(tester, core, stored: const {});
-    expect(find.text('Open a terminal on any machine'), findsOneWidget);
-
-    await tester.tap(find.text('Next'));
-    await settle(tester);
-    expect(find.text('Send and receive files'), findsOneWidget);
-    await tester.tap(find.text('Next'));
-    await settle(tester);
-    expect(find.text('Get started'), findsOneWidget);
-
-    await tester.tap(find.text('Get started'));
-    await settle(tester);
-    expect(find.text('Sign in to Paperboat'), findsOneWidget);
-    expect(models.settings.onboarded, isTrue);
-  });
-
-  testWidgets('Skip goes straight to sign-in', (tester) async {
+  testWidgets('first launch goes straight to sign-in', (tester) async {
     await pumpApp(tester, signedOut(), stored: const {});
-    await tester.tap(find.text('Skip'));
-    await settle(tester);
     expect(find.text('Sign in to Paperboat'), findsOneWidget);
   });
 

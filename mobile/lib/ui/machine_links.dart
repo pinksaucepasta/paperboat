@@ -1,236 +1,244 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../core/models.dart';
-import '../state/app_models.dart';
-import '../state/errors.dart';
 import '../state/machines_model.dart';
 import '../theme/app_theme.dart';
 import '../theme/space.dart';
-import '../widgets/copy.dart';
-import '../widgets/section_header.dart';
+import '../widgets/reason_card.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
 
-String _bare(String url) => url.replaceFirst(RegExp('^https?://'), '');
+String bareUrl(String url) => url.replaceFirst(RegExp('^https?://'), '');
 
-String _stateWord(String state) => state.isEmpty
+String stateWord(String state) => state.isEmpty
     ? ''
     : state[0].toUpperCase() + state.substring(1).replaceAll('_', ' ');
 
-bool _live(String state) =>
+bool isLive(String state) =>
     const {'active', 'online', 'connected', 'running', 'up'}.contains(state);
 
-/// The machine's active previews and tunnels, each opening its https address in the browser. Read only: they
-/// are started and stopped from a computer or the console. Each list has its own empty and error state.
-class MachineLinksSections extends StatefulWidget {
-  const MachineLinksSections({super.key, required this.machineId});
+/// One line of a machine's terminals, previews or tunnels list.
+class ListItem {
+  const ListItem({
+    required this.title,
+    this.subtitle = '',
+    this.state = '',
+    this.note = '',
+    this.onTap,
+    this.semantics = '',
+  });
 
-  final String machineId;
+  final String title;
+  final String subtitle;
+  final String state;
+  final String note;
+  final String semantics;
 
-  @override
-  State<MachineLinksSections> createState() => _MachineLinksSectionsState();
+  /// Null when the item cannot be opened (a stopped tunnel).
+  final VoidCallback? onTap;
+
+  bool get live => isLive(state);
 }
 
-class _MachineLinksSectionsState extends State<MachineLinksSections> {
-  LoadState _state = LoadState.loading;
-  MachineLinks _links = const MachineLinks();
-  String? _error;
+/// Past this many items a list gets search and a status filter; a handful is shorter than the controls.
+const searchFrom = 8;
+
+/// A list that scales: lazy rows, search and a status filter once it is long, and one honest state for loading,
+/// failure and empty. The rows are compact; tapping one opens it.
+class ItemList extends StatefulWidget {
+  const ItemList({
+    super.key,
+    required this.state,
+    required this.items,
+    required this.empty,
+    required this.failedTitle,
+    this.error,
+    this.onRetry,
+    this.header,
+    this.footer,
+    this.openIcon = Icons.chevron_right,
+  });
+
+  final LoadState state;
+  final List<ListItem> items;
+  final String empty;
+  final String failedTitle;
+  final String? error;
+  final VoidCallback? onRetry;
+  final Widget? header;
+  final String? footer;
+  final IconData openIcon;
 
   @override
-  void initState() {
-    super.initState();
-    _fetch();
-  }
+  State<ItemList> createState() => _ItemListState();
+}
 
-  void _reload() {
-    setState(() => _state = LoadState.loading);
-    _fetch();
-  }
+class _ItemListState extends State<ItemList> {
+  String _query = '';
+  String? _status; // null: all; 'live'; 'other'
 
-  Future<void> _fetch() async {
-    try {
-      final links = await AppScope.read(context).core
-          .machineLinks(widget.machineId);
-      if (!mounted) return;
-      setState(() {
-        _links = links;
-        _state = LoadState.ready;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = errorText(e);
-        _state = LoadState.failed;
-      });
-    }
-  }
-
-  Future<void> _open(String url) async {
-    try {
-      await AppScope.of(context).core.openBrowser(url);
-    } catch (e) {
-      if (mounted) showMessage(context, errorText(e));
-    }
+  List<ListItem> get _shown {
+    final q = _query.trim().toLowerCase();
+    return [
+      for (final i in widget.items)
+        if ((_status == null || (_status == 'live') == i.live) &&
+            (q.isEmpty ||
+                '${i.title} ${i.subtitle} ${i.note}'.toLowerCase().contains(q)))
+          i,
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final previews = _links.previews;
-    final tunnels = _links.tunnels;
+    if (widget.state == LoadState.loading) {
+      return const Padding(
+        padding: EdgeInsets.all(Space.x4),
+        child: Skeleton(height: 16),
+      );
+    }
+    if (widget.state == LoadState.failed) {
+      return ListView(
+        padding: const EdgeInsets.all(Space.x4),
+        children: [
+          ProblemCard(
+            title: widget.failedTitle,
+            message: widget.error,
+            onRetry: widget.onRetry,
+          ),
+        ],
+      );
+    }
+    final long = widget.items.length > searchFrom;
+    final shown = _shown;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader('Previews'),
-        ..._list(
-          empty: 'No previews are running on this machine.',
-          items: [
-            for (final p in previews)
-              _LinkRow(
-                title: _bare(p.url),
-                subtitle: p.target,
-                state: p.state,
-                label: 'Open preview ${_bare(p.url)}',
-                onTap: () => _open(p.url),
-              ),
-          ],
-        ),
-        const SectionHeader('Tunnels'),
-        ..._list(
-          empty: 'This machine has no tunnels.',
-          items: [
-            for (final tn in tunnels)
-              _LinkRow(
-                title: tn.name.isEmpty ? _bare(tn.url) : tn.name,
-                subtitle: tn.name.isEmpty ? '' : _bare(tn.url),
-                state: tn.state,
-                label:
-                    'Open tunnel ${tn.name.isEmpty ? _bare(tn.url) : tn.name}',
-                onTap: () => _open(tn.url),
-              ),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Space.x4, Space.x3, Space.x4, 0),
-          child: Text(
-            'Start or stop previews and tunnels from a computer or the console.',
-            style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        ?widget.header,
+        if (long)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              Space.x4,
+              Space.x2,
+              Space.x4,
+              Space.x1,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SearchBar(
+                  hintText: 'Search',
+                  elevation: const WidgetStatePropertyAll(0),
+                  leading: const Icon(Icons.search),
+                  onChanged: (v) => setState(() => _query = v),
+                ),
+                const SizedBox(height: Space.x2),
+                Wrap(
+                  spacing: Space.x2,
+                  children: [
+                    for (final (value, label) in const [
+                      (null, 'All'),
+                      ('live', 'Active'),
+                      ('other', 'Stopped'),
+                    ])
+                      FilterChip(
+                        label: Text(label),
+                        selected: _status == value,
+                        onSelected: (_) => setState(() => _status = value),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
+        Expanded(
+          child: widget.items.isEmpty || shown.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(Space.x4),
+                  child: Text(
+                    widget.items.isEmpty ? widget.empty : 'Nothing matches.',
+                    style: text.bodyMedium?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  itemCount: shown.length + (widget.footer == null ? 0 : 1),
+                  itemBuilder: (context, i) => i == shown.length
+                      ? Padding(
+                          padding: const EdgeInsets.all(Space.x4),
+                          child: Text(
+                            widget.footer!,
+                            style: text.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        )
+                      : _Row(item: shown[i], icon: widget.openIcon),
+                ),
         ),
       ],
     );
   }
-
-  List<Widget> _list({required String empty, required List<Widget> items}) {
-    final cs = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    switch (_state) {
-      case LoadState.loading:
-        return const [
-          Padding(
-            padding: EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
-            child: Skeleton(height: 16),
-          ),
-        ];
-      case LoadState.failed:
-        return [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _error ?? 'Couldn’t load this list.',
-                  style: text.bodyMedium?.copyWith(color: cs.error),
-                ),
-                const SizedBox(height: Space.x2),
-                OutlinedButton(onPressed: _reload, child: const Text('Retry')),
-              ],
-            ),
-          ),
-        ];
-      case LoadState.ready:
-        if (items.isEmpty) {
-          return [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                Space.x4,
-                Space.x2,
-                Space.x4,
-                0,
-              ),
-              child: Text(
-                empty,
-                style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-              ),
-            ),
-          ];
-        }
-        return items;
-    }
-  }
 }
 
-class _LinkRow extends StatelessWidget {
-  const _LinkRow({
-    required this.title,
-    required this.subtitle,
-    required this.state,
-    required this.label,
-    required this.onTap,
-  });
+class _Row extends StatelessWidget {
+  const _Row({required this.item, required this.icon});
 
-  final String title;
-  final String subtitle;
-  final String state;
-  final String label;
-  final VoidCallback onTap;
+  final ListItem item;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final muted = text.bodySmall?.copyWith(color: cs.onSurfaceVariant);
-    return Semantics(
-      hint: label,
-      child: TapRow(
-        onTap: onTap,
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.mono().copyWith(color: cs.onSurface),
-                  ),
-                  if (subtitle.isNotEmpty)
+    final enabled = item.onTap != null;
+    return Opacity(
+      opacity: enabled ? 1 : 0.6,
+      child: Semantics(
+        hint: item.semantics.isEmpty ? null : item.semantics,
+        child: TapRow(
+          onTap: item.onTap,
+          minHeight: 56,
+          child: Row(
+            children: [
+              if (item.state.isNotEmpty) ...[
+                StatusDot(on: item.live),
+                const SizedBox(width: Space.x3),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      subtitle,
+                      item.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: muted,
+                      style: AppText.mono().copyWith(color: cs.onSurface),
                     ),
-                  if (state.isNotEmpty)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        StatusDot(on: _live(state)),
-                        const SizedBox(width: 6),
-                        Text(_stateWord(state), style: muted),
-                      ],
-                    ),
-                ],
+                    if (item.subtitle.isNotEmpty)
+                      Text(
+                        item.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: muted,
+                      ),
+                    if (item.note.isNotEmpty || item.state.isNotEmpty)
+                      Text(
+                        [
+                          if (item.state.isNotEmpty) stateWord(item.state),
+                          if (item.note.isNotEmpty) item.note,
+                        ].join(' · '),
+                        style: muted,
+                      ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: Space.x2),
-            Icon(Icons.open_in_new, size: 20, color: cs.onSurfaceVariant),
-          ],
+              if (enabled) Icon(icon, size: 20, color: cs.onSurfaceVariant),
+            ],
+          ),
         ),
       ),
     );

@@ -7,7 +7,6 @@ import '../theme/motion.dart';
 import '../theme/space.dart';
 import '../widgets/brand_screen.dart';
 import 'home_shell.dart';
-import 'onboarding_screen.dart';
 import 'sign_in_screen.dart';
 
 /// Picks the screen for the session: starting, sign-in or the app.
@@ -23,13 +22,17 @@ class Gate extends StatelessWidget {
         final (String key, Widget screen) = switch (models.session.phase) {
           SessionPhase.starting => ('starting', const _Starting()),
           SessionPhase.failed => ('failed', const _StartFailed()),
-          SessionPhase.signedOut when !models.settings.onboarded => (
-            'onboarding',
-            const OnboardingScreen(),
-          ),
           SessionPhase.signedOut => ('sign-in', const SignInScreen()),
           SessionPhase.signedIn => ('home', const HomeShell()),
         };
+        // Signed out (or revoked) while Settings, Files, a machine or a terminal is open: back to the start.
+        if (models.session.phase != SessionPhase.signedIn) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) {
+              Navigator.of(context).popUntil((route) => route.isFirst);
+            }
+          });
+        }
         return PageTransitionSwitcher(
           duration: Motion.of(context, Motion.medium2),
           transitionBuilder: (child, primary, secondary) =>
