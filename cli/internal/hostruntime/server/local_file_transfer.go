@@ -174,6 +174,8 @@ func (h *LocalFileTransferHandler) matchesNative(transfer store.FileTransfer, in
 
 // destinations answers pb send inside a terminal session with the machines typing into it, from this host's own
 // session manager: no server round trip, so it works with or without an edge. The server still authorizes the send.
+// Its scope is the runtime's OS user, as the agent token's is: every session runs as that user, which can already read
+// every session's environment and the token, so session_id is a selector, not a credential.
 func (h *LocalFileTransferHandler) destinations(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet {
 		methodNotAllowed(writer, http.MethodGet)
