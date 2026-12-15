@@ -22,7 +22,7 @@ func TestCreateTunnelSendsMCPAndRefusesPublic(t *testing.T) {
 	var body map[string]json.RawMessage
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		w.WriteHeader(http.StatusInternalServerError) // the request shape is what is under test
+		w.WriteHeader(http.StatusBadRequest) // the request shape is what is under test
 	}))
 	defer server.Close()
 	client := New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
