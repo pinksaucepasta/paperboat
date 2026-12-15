@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -63,25 +64,7 @@ func newLANDialer(authorize func(context.Context, nativeprivate.Binding) (native
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		},
-		interfaces: interfacePrefixes, dial: productionNativePrivateDial}
-}
-
-func interfacePrefixes() ([]netip.Prefix, error) {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return nil, fmt.Errorf("read this machine's interface addresses: %w", err)
-	}
-	var prefixes []netip.Prefix
-	for _, addr := range addrs {
-		if network, ok := addr.(*net.IPNet); ok {
-			ip, ok := netip.AddrFromSlice(network.IP)
-			bits, _ := network.Mask.Size()
-			if ok {
-				prefixes = append(prefixes, netip.PrefixFrom(ip.Unmap(), bits))
-			}
-		}
-	}
-	return prefixes, nil
+		interfaces: lanscan.InterfacePrefixes, dial: productionNativePrivateDial}
 }
 
 // validate admits a LAN binding for this machine at the server and records its scope for dial.
@@ -226,28 +209,12 @@ func (d *lanDialer) checkedTargets(ctx context.Context, binding nativeprivate.Bi
 // refusedLANTarget names why addr may not be dialed for scope, or returns "".
 func refusedLANTarget(addr netip.Addr, scope lanScope, own []netip.Prefix) string {
 	switch {
-	case nativeprivate.RefusedLANAddress(addr):
-		return "loopback, link-local, metadata, multicast, broadcast or unspecified"
+	case lanscan.Refused(addr, own) != "":
+		return lanscan.Refused(addr, own)
 	case scope.kind == "subnet" && !scope.subnet.Contains(addr):
 		return "outside the published subnet " + scope.subnet.String()
 	case scope.kind == "exit" && nativeprivate.PrivateAddress(addr):
 		return "a private address, which an exit node never reaches"
 	}
-	for _, prefix := range own {
-		if prefix.Addr() == addr {
-			return "this machine's own address"
-		}
-		if addr.Is4() && prefix.Addr().Is4() && prefix.Bits() <= 30 && lastAddr(prefix) == addr {
-			return "the broadcast address of this machine's network"
-		}
-	}
 	return ""
-}
-
-// lastAddr is the highest address of an IPv4 prefix (its directed broadcast).
-func lastAddr(prefix netip.Prefix) netip.Addr {
-	raw := prefix.Masked().Addr().As4()
-	host := uint32(1)<<(32-prefix.Bits()) - 1
-	value := uint32(raw[0])<<24 | uint32(raw[1])<<16 | uint32(raw[2])<<8 | uint32(raw[3]) | host
-	return netip.AddrFrom4([4]byte{byte(value >> 24), byte(value >> 16), byte(value >> 8), byte(value)})
 }

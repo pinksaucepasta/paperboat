@@ -255,11 +255,3 @@ func TestAuthorizeNativePrivateReturnsTheService(t *testing.T) {
 		t.Fatalf("authority=%+v err=%v", authority, err)
 	}
 }
-
-func TestLastAddr(t *testing.T) {
-	for prefix, want := range map[string]string{"192.168.1.10/24": "192.168.1.255", "10.0.0.1/8": "10.255.255.255", "172.16.5.4/30": "172.16.5.7"} {
-		if got := lastAddr(netip.MustParsePrefix(prefix)); got.String() != want {
-			t.Errorf("lastAddr(%s) = %s, want %s", prefix, got, want)
-		}
-	}
-}

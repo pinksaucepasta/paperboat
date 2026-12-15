@@ -99,9 +99,12 @@ func (c *Client) reportMachineCredential(status int, token string) {
 func machineAuthorizedRequest(method, path string) bool {
 	if method == http.MethodPost {
 		switch path {
-		case "/v1/previews", "/v1/tunnels", "/v1/usage/native", "/v1/usage/native-flows", "/v1/machine-peer-network/register", "/v1/machine-peer-network/config", "/v1/machine-peer-network/carrier", "/v1/preview-lease-renewals":
+		case "/v1/previews", "/v1/tunnels", "/v1/usage/native", "/v1/usage/native-flows", "/v1/machine-peer-network/register", "/v1/machine-peer-network/config", "/v1/machine-peer-network/carrier", "/v1/preview-lease-renewals", "/v1/runtime-discoveries":
 			return true
 		}
+	}
+	if method == http.MethodGet && path == "/v1/runtime-lan-requests" {
+		return true
 	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	if len(parts) < 3 || parts[0] != "v1" || parts[2] == "" {
@@ -110,6 +113,8 @@ func machineAuthorizedRequest(method, path string) bool {
 	switch parts[1] {
 	case "machine":
 		return parts[2] == "stored-transfers" && (method == http.MethodGet && len(parts) == 3 || method == http.MethodPost && len(parts) == 5 && (parts[4] == "download-urls" || parts[4] == "received"))
+	case "runtime-wakes":
+		return method == http.MethodPost && len(parts) == 4 && parts[3] == "ack"
 	case "previews":
 		return method == http.MethodDelete && len(parts) == 3 || method == http.MethodPost && (len(parts) == 4 && parts[3] == "readiness" || len(parts) == 5 && parts[3] == "lease" && parts[4] == "renew")
 	case "tunnels":

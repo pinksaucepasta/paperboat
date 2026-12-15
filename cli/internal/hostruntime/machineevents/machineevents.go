@@ -54,6 +54,9 @@ const (
 	TopicStoredFiles     Topic = "stored_files"
 	// TopicRecipe moves when what a machine paired from a recipe applies changed (GET /v1/recipe-machine).
 	TopicRecipe Topic = "recipe"
+	// TopicLANRequests moves when the server queues LAN work for this machine: a discovery, a Wake-on-LAN or a
+	// common-port check of a published host (GET /v1/runtime-lan-requests).
+	TopicLANRequests Topic = "lan_requests"
 )
 
 const (
