@@ -198,7 +198,10 @@ func darwinRules(ctx context.Context, leases []*guardedLease, loopbackCIDR ...st
 // pfNoise is pfctl's ALTQ banner, printed on every call and never the cause.
 var pfNoise = regexp.MustCompile(`(?m)^(No ALTQ support in kernel|ALTQ related functions disabled)\n?`)
 
-func darwinRun(ctx context.Context, input string, program string, args ...string) ([]byte, error) {
+// darwinRun runs pfctl and ifconfig; tests replace it (both need root).
+var darwinRun = darwinExec
+
+func darwinExec(ctx context.Context, input string, program string, args ...string) ([]byte, error) {
 	command := exec.CommandContext(ctx, program, args...)
 	if input != "" {
 		command.Stdin = strings.NewReader(input)

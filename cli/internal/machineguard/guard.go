@@ -128,6 +128,9 @@ type RuntimeStatus struct {
 	Revision     int    `json:"revision,omitempty"`
 	LoopbackCIDR string `json:"loopback_cidr"`
 	Ready        bool   `json:"ready"`
+	// Protection is "" while the guard's firewall policy is installed, else why it is not (another program removed it
+	// and the restore failed). Ready stays true: the guard answers, and clients treat a not-ready status as no guard.
+	Protection   string `json:"protection,omitempty"`
 	ActiveLeases int    `json:"active_leases"`
 	// GatewayRefusals counts gateway connections not handed to a daemon, by reason (a fixed set).
 	GatewayRefusals map[string]uint64 `json:"gateway_refusals,omitempty"`

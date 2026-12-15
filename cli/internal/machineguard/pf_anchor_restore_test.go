@@ -25,7 +25,8 @@ import (
 // `pfctl -a <anchor> -f -` records the anchor as loaded. The test then
 // simulates the external flush and requires the next apply -- the daemon's
 // per-reconcile ApplyPolicy (coordinator_routes.go) -- to load it again.
-// Expected to fail until the apply path re-checks/reloads PF policy.
+// policyIntact stands in for the PF read-back (protectionIntact) that notices
+// the flush.
 func TestPFAnchorRestoredOnNextApplyAfterExternalFlush(t *testing.T) {
 	anchorLoaded := false
 	calls := 0
@@ -40,7 +41,9 @@ func TestPFAnchorRestoredOnNextApplyAfterExternalFlush(t *testing.T) {
 		}
 		return nil
 	}
-	t.Cleanup(func() { applyPolicy = previous })
+	previousIntact := policyIntact
+	policyIntact = func(context.Context, Config, []*guardedLease) (bool, error) { return anchorLoaded, nil }
+	t.Cleanup(func() { applyPolicy, policyIntact = previous, previousIntact })
 
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {

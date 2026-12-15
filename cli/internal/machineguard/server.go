@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -83,14 +84,28 @@ type guardServer struct {
 	// for N peers, not N). Until then the new addresses stay denied (fail closed). One flag for the whole guard:
 	// any connection's apply (or, where revocation needs the rules, release) installs every pending lease.
 	policyPending bool
-	trustMu       sync.Mutex // one CA/trust step at a time (start, pb trust)
+	// protectionProblem is why the installed policy is not the guard's (another program flushed it and the restore
+	// failed); "" while it is in place. RuntimeStatus reports it.
+	protectionProblem string
+	trustMu           sync.Mutex // one CA/trust step at a time (start, pb trust)
 }
 
-// applyPolicy installs the whole access policy and shutdownLease ends one listener; tests replace them.
+// applyPolicy installs the whole access policy, policyIntact reports whether it is still installed as applied, and
+// shutdownLease ends one listener; tests replace them.
 var (
 	applyPolicy   = applyProtection
+	policyIntact  = protectionIntact
 	shutdownLease = shutdownListener
 )
+
+// policyCheckInterval is how often the guard checks that no other program removed its policy (a VPN or firewall app
+// reloading PF, `nft flush ruleset`): the check is a few reads, and a reload only follows a change.
+var policyCheckInterval = 5 * time.Second
+
+// errPolicyMissing is the failure reported once per occurrence through policyReport.
+var errPolicyMissing = errors.New("machine guard protection rules were removed by another program")
+
+var policyReport = errorreport.Streak{Operation: "access", Code: "local_access_failed"}
 
 func Serve(ctx context.Context, cfg Config) (resultErr error) {
 	if cfg.StateDir == "" {
@@ -173,6 +188,15 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 	if len(g.leases) > 0 {
 		defer time.AfterFunc(leaseAdoptionWindow, g.releaseUnclaimed).Stop()
 	}
+	// Stopped before closeOwned (deferred earlier, so it runs later): no check re-applies rules a stop retires.
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	watchDone := make(chan struct{})
+	go func() {
+		defer safego.Report()
+		defer close(watchDone)
+		g.watchPolicy(watchCtx)
+	}()
+	defer func() { stopWatch(); <-watchDone }()
 	acceptErrors := make(chan error, 1)
 	go func() {
 		defer safego.Report()
@@ -463,7 +487,7 @@ func (g *guardServer) runtimeStatus(owner ...string) *RuntimeStatus {
 			}
 		}
 	}
-	return &RuntimeStatus{BrowserDomain: domain, DefaultBrowserDomain: domains.Default, RootRenewalRequired: renewal, TrustReady: trustReady, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot()}
+	return &RuntimeStatus{BrowserDomain: domain, DefaultBrowserDomain: domains.Default, RootRenewalRequired: renewal, TrustReady: trustReady, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot()}
 }
 
 // validName admits exactly one machine label beneath the owner's local access
@@ -594,10 +618,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		if err := g.persist(); err != nil {
 			return nil, err
 		}
-		if !g.policyPending {
-			return nil, nil
-		}
-		return nil, g.applyRules(ctx)
+		return nil, g.ensurePolicy(ctx)
 	case "release":
 		if in.IP == splitdns.BrowserGatewayIP && gatewayRouting {
 			key = gatewayRouteKey(key, uid)
@@ -850,7 +871,58 @@ func (g *guardServer) fail(err error) {
 	}
 }
 
-func (g *guardServer) applyRules(ctx context.Context) error {
+// watchPolicy puts the policy back within policyCheckInterval of another program removing it: the daemon's apply
+// installs only new leases, so nothing else would until a lease changes. Prior art: Mullvad re-asserts PF enable,
+// anchor and rules on every apply_policy (talpid-core/src/firewall/macos.rs:79-82); Tailscale's ensurePFAnchorRef
+// reads the root rules and reloads only when its reference is missing (wgengine/router/osrouter/router_freebsd.go:235).
+func (g *guardServer) watchPolicy(ctx context.Context) {
+	ticker := time.NewTicker(policyCheckInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		checkCtx, cancel := context.WithTimeout(ctx, operationTimeout)
+		g.mu.Lock()
+		// A pending lease waits for its daemon's apply, which makes it durable before it is reachable.
+		if !g.closing && !g.policyPending && g.rulesApplied {
+			_ = g.ensurePolicy(checkCtx)
+		}
+		g.mu.Unlock()
+		cancel()
+	}
+}
+
+// ensurePolicy installs the pending leases' policy, or, with none pending, checks that the installed policy is still
+// the one applied and restores it when another program removed it. Registry lock held.
+func (g *guardServer) ensurePolicy(ctx context.Context) error {
+	if g.policyPending || g.rulesSkipped {
+		return g.applyRules(ctx)
+	}
+	leases := g.sortedLeases()
+	intact, checkErr := policyIntact(ctx, g.cfg, leases)
+	if checkErr == nil && intact {
+		return nil
+	}
+	if g.protectionProblem == "" { // once per occurrence; a failing restore keeps it set until it succeeds
+		slog.Warn("machine guard protection rules are missing; restoring them", "error", checkErr)
+	}
+	g.protectionProblem = "protection rules missing, restoring"
+	policyReport.Fail(ctx, "machine_guard_firewall", errors.Join(errPolicyMissing, checkErr))
+	if err := g.applyRules(ctx); err != nil {
+		g.protectionProblem = "protection rules missing, restore failed: " + err.Error()
+		policyReport.Fail(ctx, "machine_guard_firewall", err)
+		return err
+	}
+	g.protectionProblem = ""
+	slog.Info("machine guard protection rules restored")
+	policyReport.Succeed(ctx)
+	return nil
+}
+
+func (g *guardServer) sortedLeases() []*guardedLease {
 	leases := make([]*guardedLease, 0, len(g.leases))
 	for _, lease := range g.leases {
 		leases = append(leases, lease)
@@ -861,6 +933,11 @@ func (g *guardServer) applyRules(ctx context.Context) error {
 		}
 		return leases[i].port < leases[j].port
 	})
+	return leases
+}
+
+func (g *guardServer) applyRules(ctx context.Context) error {
+	leases := g.sortedLeases()
 	if g.rulesSkipped {
 		return nil
 	}
