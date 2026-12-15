@@ -72,7 +72,7 @@ again with new settings. The new server never replaces the serving one in place:
 4. **The new server starts beside the serving one** (loopback `127.0.0.1:8081` or `:8080`, whichever is free) and must
    answer `/readyz`.
 5. **Traffic steps**, each a reload of pbh's Caddy with no restart and no dropped connection. From the first step,
-   requests carrying `Paperboat-Server: next` go to the new server while it passes its health checks (else to the
+   requests carrying `Paperboat-Route: next` go to the new server while it passes its health checks (else to the
    serving one): a probe device sends it to reach the new version before any user. Everyone else: 5%, 25%, 50% of
    new clients (`--steps`), sticky per client by cookie, then 100%. Each step holds 2 minutes (`--hold`;
    `PAPERBOAT_UPGRADE_HOLD`, `PAPERBOAT_UPGRADE_STEPS`) and moves on only if, at every check (every 5 s), the new

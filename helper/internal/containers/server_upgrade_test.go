@@ -308,7 +308,7 @@ func TestServerRouteSendsNextHeaderToTheNewServerAndSharesTheRest(t *testing.T) 
 	c := testServerConfig()
 	file := caddyfile(c, serverRoute{Serving: serverSlots["a"], Candidate: serverSlots["b"], Share: 5, Key: "k1"})
 	for _, want := range []string{
-		"@next header Paperboat-Server next",
+		"@next header Paperboat-Route next",
 		"reverse_proxy 127.0.0.1:8081 127.0.0.1:8080 {\n\t\t\tlb_policy first\n\t\t\thealth_uri /readyz",
 		"reverse_proxy 127.0.0.1:8080 127.0.0.1:8081 {\n\t\t\tlb_policy cookie pb_server k1 {\n\t\t\t\tfallback weighted_round_robin 95 5\n\t\t\t}\n\t\t\thealth_uri /readyz",
 		"admin " + proxyAdmin,

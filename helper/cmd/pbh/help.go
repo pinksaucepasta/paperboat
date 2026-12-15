@@ -78,7 +78,7 @@ On a server installation the new server starts beside the serving one, with no g
      back to an older server is refused when a post-deployment migration it predates has run, unless a schema-skew
      check passed for the pair (--schema-skew-ok);
   2. the restore point (UTC) is printed and kept in the status, then pre-deployment migrations only;
-  3. the new server starts beside the serving one; requests with the header Paperboat-Server: next reach it
+  3. the new server starts beside the serving one; requests with the header Paperboat-Route: next reach it
      while it is healthy, and 5%, 25%, 50% of new clients, then all (--steps), each step a proxy reload holding
      2m (--hold): a step moves on only when the new server stayed ready and answered no request with a 5xx;
   4. at 100% the previous server drains and stops; only then the post-deployment migrations run.

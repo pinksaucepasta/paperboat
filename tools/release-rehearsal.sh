@@ -5,8 +5,8 @@
 # Caddy with the internal CA, PAPERBOAT_ENV=production), three stand-in edge+relay "regions" (india, eu, us; containers
 # replaced the way pbh install replaces them) and a two-slot console. Three runs, each checked:
 #   1. the good build, with every vantage forced red once pbh routes 5% to it: release.py aborts pbh, which sends every
-#      request back to the current server and stops the new one (`Paperboat-Server: next` reached the new one first)
-#   2. the good build: every step green; while pbh upgrades, `Paperboat-Server: next` reaches the new server, about 5%
+#      request back to the current server and stops the new one (`Paperboat-Route: next` reached the new one first)
+#   2. the good build: every step green; while pbh upgrades, `Paperboat-Route: next` reaches the new server, about 5%
 #      of new clients are placed on it, sticky by cookie; at the end the new server alone serves
 #   3. the good build with EU's new edge broken: red at regions, EU back on the old images, India stays new, US untouched
 # India is a real relay+edge node: pbh from this commit in a throwaway systemd host on this machine, reached over ssh,
@@ -157,12 +157,12 @@ servers() { docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}}
 steps() { python3 -c "import json; print(json.dumps(json.load(open('release-state/$commit.json'))['steps']))"; }
 
 step "run 1: every vantage red during the 5% step, rolled back"
-( split; for _ in $(seq 10); do version -H 'Paperboat-Server: next'; done > next-red.txt; touch broken-server ) &
+( split; for _ in $(seq 10); do version -H 'Paperboat-Route: next'; done > next-red.txt; touch broken-server ) &
 breaker=$!
 release run-red.log paperboat-server:new && fail "a red check passed"
 wait $breaker || true; rm -f broken-server
 steps | grep -q '"server": "red: .*rolled back"' || fail "run 1 did not stop at server with a rollback: $(steps)"
-grep -qx 2026.01.01.2 next-red.txt || fail "run 1: Paperboat-Server: next did not reach the new server: $(sort next-red.txt | uniq -c)"
+grep -qx 2026.01.01.2 next-red.txt || fail "run 1: Paperboat-Route: next did not reach the new server: $(sort next-red.txt | uniq -c)"
 grep -q 'update --abort\|stopped by pbh update --abort' run-red.log || fail "run 1: pbh was not asked to stop"
 [ "$(serving)" = paperboat-server:current ] || fail "run 1 left $(serving) serving"
 [ "$(servers | wc -l)" = 1 ] && servers | grep -q ' paperboat-server:current$' || fail "run 1 left these servers: $(servers)"
@@ -175,7 +175,7 @@ rm -rf release-state
 step "run 2: good build, every step"
 ( split
   sudo cat "$pbh_state/server/Caddyfile" > caddyfile-upgrade.txt
-  for _ in $(seq 20); do version -H 'Paperboat-Server: next'; done | sort | uniq -c > next.txt
+  for _ in $(seq 20); do version -H 'Paperboat-Route: next'; done | sort | uniq -c > next.txt
   for _ in $(seq 400); do
     h=$(curl -s -D - -o body.json "https://$api/v1/server-version")
     printf '%s %s\n' "$(printf '%s' "$h" | sed -n 's/^set-cookie: pb_server=\([^;]*\).*/\1/Ip' | tr -d '\r')" \
@@ -187,8 +187,8 @@ sampler=$!
 release run-good.log paperboat-server:new || fail "the good build did not pass every step: $(steps)"
 wait $sampler || true
 echo "the proxy's Caddyfile during the 5% step:"; cat caddyfile-upgrade.txt
-echo "Paperboat-Server: next (version per answer):"; cat next.txt
-grep -qx ' *20 2026.01.01.2' next.txt || fail "requests with Paperboat-Server: next did not all reach the new server"
+echo "Paperboat-Route: next (version per answer):"; cat next.txt
+grep -qx ' *20 2026.01.01.2' next.txt || fail "requests with Paperboat-Route: next did not all reach the new server"
 echo "traffic split (new clients: cookie, version):"; cat traffic.txt
 new_share=$(awk '$3 == "2026.01.01.2" {print $1}' traffic.txt); total=$(awk '{s+=$1} END {print s}' traffic.txt)
 [ "$(wc -l < traffic.txt)" = 2 ] && [ "${new_share:-0}" -ge 4 ] && [ "$new_share" -le 40 ] && [ "$total" -ge 380 ] ||

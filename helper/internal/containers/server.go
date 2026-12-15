@@ -336,7 +336,7 @@ type serverRoute struct {
 
 // NextServerHeader is the header that, with the value "next", sends a request to the new server of an upgrade
 // when there is one.
-const NextServerHeader = "Paperboat-Server"
+const NextServerHeader = "Paperboat-Route"
 
 // serverCookie names the proxy's sticky upstream cookie.
 const serverCookie = "pb_server"
