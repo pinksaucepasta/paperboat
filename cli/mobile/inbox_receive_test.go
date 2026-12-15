@@ -17,6 +17,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/diskspace"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 )
@@ -70,7 +72,7 @@ func TestCollectionSavesIntoTheInboxReportsEachFileAndEnds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	runCtx, stopRun := context.WithCancel(ctx)
-	counted := &collection{Client: holder, core: c, machineID: "mch_1", want: 2, finished: stopRun, names: map[string]filetransfer.Manifest{}}
+	counted := newCollection(holder, c, api.PhoneDelivery{MachineID: "mch_1", FileCount: 2, TotalBytes: 15}, stopRun)
 	in, err := inbox.New(inbox.Config{Client: counted, MachineID: "cli_phone", SessionID: "delivery_1", Path: c.inboxDir(), PollSeconds: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +107,94 @@ func TestCollectionSavesIntoTheInboxReportsEachFileAndEnds(t *testing.T) {
 	}
 	if done != 2 || inboxEvents != 2 {
 		t.Fatalf("events: %d done, %d inbox; want 2 and 2", done, inboxEvents)
+	}
+}
+
+// hold puts one file on the fake holding machine and returns its transfer id.
+func (h *fakeHolder) hold(name, data string) string {
+	id := "transfer_" + uuid.NewString()
+	digest := sha256.Sum256([]byte(data))
+	h.files[id] = []byte(data)
+	h.pending = append(h.pending, filetransfer.Manifest{TransferID: id, BatchID: "fb_1", SourceMachineID: "mch_1", DestinationMachineID: "cli_phone", InitiatingUserID: "usr_1", SessionID: "delivery_1", Basename: name, Size: int64(len(data)), SHA256: hex.EncodeToString(digest[:]), State: "pending"})
+	return id
+}
+
+// runCollection collects d from holder into the Inbox and reports whether the run ended by itself.
+func runCollection(t *testing.T, c *Core, holder *fakeHolder, d api.PhoneDelivery, prepare func(*collection)) *collection {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	runCtx, stopRun := context.WithCancel(ctx)
+	defer stopRun()
+	counted := newCollection(holder, c, d, stopRun)
+	if prepare != nil {
+		prepare(counted)
+	}
+	in, err := inbox.New(inbox.Config{Client: counted, MachineID: "cli_phone", SessionID: "delivery_1", Path: c.inboxDir(), PollSeconds: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = in.Run(runCtx)
+	if ctx.Err() != nil {
+		t.Fatal("the collection did not end by itself")
+	}
+	return counted
+}
+
+// A holding machine run by someone else serves only what the sender declared to the server: no extra files, no
+// extra bytes.
+func TestCollectionTakesOnlyTheDeclaredFilesAndBytes(t *testing.T) {
+	c, _ := sendCore(t)
+	holder := &fakeHolder{files: map[string][]byte{}, receipts: map[string]string{}}
+	first := holder.hold("first.txt", "12345")
+	holder.hold("big.bin", "1234567890")
+	last := holder.hold("last.txt", "123")
+	holder.hold("extra.txt", "1")
+	runCollection(t, c, holder, api.PhoneDelivery{MachineID: "mch_1", FileCount: 2, TotalBytes: 8}, nil)
+	if holder.receipts[first] != "stored" || holder.receipts[last] != "stored" || len(holder.receipts) != 2 {
+		t.Fatalf("receipts = %v; want only the two declared files", holder.receipts)
+	}
+	for _, name := range []string{"big.bin", "extra.txt"} {
+		if _, err := os.Stat(filepath.Join(c.inboxDir(), name)); !os.IsNotExist(err) {
+			t.Fatalf("%s beyond the declared delivery reached the Inbox: %v", name, err)
+		}
+	}
+}
+
+// Each file is checked against the phone's free space before it is downloaded; the sender learns from the receipt.
+func TestCollectionRefusesAFileWithoutRoom(t *testing.T) {
+	c, p := sendCore(t)
+	t.Cleanup(func() { availableSpace = diskspace.Available })
+	availableSpace = func(string) (uint64, error) { return freeReserve + 4, nil }
+	holder := &fakeHolder{files: map[string][]byte{}, receipts: map[string]string{}}
+	id := holder.hold("video.mp4", "more than four bytes")
+	runCollection(t, c, holder, api.PhoneDelivery{MachineID: "mch_1", FileCount: 1, TotalBytes: 100}, nil)
+	if holder.receipts[id] != "storage_unavailable" {
+		t.Fatalf("receipt = %q; want storage_unavailable", holder.receipts[id])
+	}
+	if _, err := os.Stat(filepath.Join(c.inboxDir(), "video.mp4")); !os.IsNotExist(err) {
+		t.Fatalf("a file without room was saved: %v", err)
+	}
+	failed := false
+	for len(p.events) > 0 {
+		if event := <-p.events; event["type"] == "transfer" && event["state"] == "failed" && event["incoming"] == true {
+			failed = true
+		}
+	}
+	if !failed {
+		t.Fatal("no failed transfer event for the refused file")
+	}
+}
+
+// A delivery with nothing ready gives its collector back instead of holding it until the delivery expires.
+func TestCollectionGivesUpWhenNothingIsReady(t *testing.T) {
+	c, _ := sendCore(t)
+	holder := &fakeHolder{files: map[string][]byte{}, receipts: map[string]string{}}
+	counted := runCollection(t, c, holder, api.PhoneDelivery{MachineID: "mch_1", FileCount: 1, TotalBytes: 1}, func(counted *collection) {
+		counted.active = time.Now().Add(-collectionIdle)
+	})
+	if !counted.idle() {
+		t.Fatal("an idle delivery was not reported idle, so it would not rest")
 	}
 }
 
