@@ -515,10 +515,11 @@ class Reporting(unittest.TestCase):
         got = sr.step_results(steps, {"exec_a_to_b": "exec", "ssh_a_to_b": "ssh"})
         self.assertEqual([(r["unit"], r["ok"], r["ms"]) for r in got], [("exec", True, 2000), ("ssh", False, 45000)])
 
-    def test_a_failed_or_timed_out_runner_fails_every_unit_it_should_have_covered(self):
+    def test_a_failed_or_timed_out_runner_reports_only_the_steps_that_ran_never_a_failure_for_the_rest(self):
         steps = [{"step": "exec_a_to_b", "ok": True, "seconds": 1}, {"step": "probe", "ok": False, "seconds": 120, "error": "probe.sh did not finish"}]
         got = {r["unit"]: r["ok"] for r in sr.step_results(steps, {"exec_a_to_b": "exec", "ssh_a_to_b": "ssh", "send_a_to_b": "send"})}
-        self.assertEqual(got, {"exec": True, "ssh": False, "send": False})
+        self.assertEqual(got, {"exec": True})  # ssh and send are silent: the page shows them delayed, not down
+        self.assertEqual(sr.step_results([{"step": "probe", "ok": False, "seconds": 0, "error": "no access canary run has finished yet"}], {"exec_a_to_b": "exec"}), [])
 
     def test_a_malformed_curl_answer_is_unreachable_not_a_crash(self):
         with patch.object(sr, "curl", side_effect=ValueError("not enough values to unpack")):
