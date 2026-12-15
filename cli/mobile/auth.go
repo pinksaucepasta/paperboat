@@ -21,11 +21,12 @@ const deviceType = "phone"
 
 // session is the signed-in state: the profile, its refreshing credential source and the one peer client.
 type session struct {
-	profile config.Profile
-	source  *auth.Source
-	tunnel  *tunnel.PeerTerminalTunnel
-	private *preview.NativePrivateTCPAccess
-	issuer  string
+	profile  config.Profile
+	source   *auth.Source
+	tunnel   *tunnel.PeerTerminalTunnel
+	private  *preview.NativePrivateTCPAccess
+	issuer   string
+	receiver *receiver // collects files sent to this phone (inbox_receive.go)
 }
 
 func (s *session) account() map[string]any {
@@ -33,6 +34,7 @@ func (s *session) account() map[string]any {
 }
 
 func (s *session) close() {
+	s.receiver.stop() // before the tunnel, and before sign-out removes the Inbox
 	if s.tunnel != nil {
 		_ = s.tunnel.Close()
 	}
@@ -81,6 +83,7 @@ func (c *Core) openSession(profile config.Profile) (*session, error) {
 		_ = peer.Close()
 		return nil, failure("internal", "Paperboat could not start private access on this phone. Restart the app.", err)
 	}
+	s.receiver = c.startReceiving(s)
 	// Register with the peer network in the background, as the daemon does (daemoncmd/main.go:317-323); the first
 	// terminal or connection builds it on demand anyway.
 	go func() {

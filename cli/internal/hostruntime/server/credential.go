@@ -134,6 +134,7 @@ func (a *CredentialAuthorizer) Authorize(ctx context.Context, frame protocol.Fra
 		EnvironmentID:       claims.EnvironmentID,
 		MachineID:           claims.MachineID,
 		SourceMachineID:     claims.SourceMachineID,
+		DeliveryClientID:    claims.DeliveryClientID,
 		UserID:              claims.UserID,
 		AccountID:           accountID,
 		ClientID:            clientID,

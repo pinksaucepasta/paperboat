@@ -495,10 +495,16 @@ func (s *Service) CreateConfiguredTerminalSession(ctx context.Context, userID, u
 }
 
 // CreateConfiguredTerminalSessionInDirectory creates an owner-machine session at
-// the invoking directory. Replays retain the original session and launch directory.
-func (s *Service) CreateConfiguredTerminalSessionInDirectory(ctx context.Context, userID, sourceMachineID, userMachineID, name, idempotencyKey, cwd string) (TerminalSession, error) {
+// the invoking directory. Replays retain the original session and launch directory. A signed-in phone names no
+// source and no directory: it gets a plain session.
+func (s *Service) CreateConfiguredTerminalSessionInDirectory(ctx context.Context, userID, sourceMachineID, cliClientSessionID, userMachineID, name, idempotencyKey, cwd string) (TerminalSession, error) {
 	if sourceMachineID == "" {
-		return TerminalSession{}, ErrNotFound
+		if cwd != "" {
+			return TerminalSession{}, ErrNotFound
+		}
+		if err := s.terminalSourceAllowed(ctx, userID, "", cliClientSessionID); err != nil {
+			return TerminalSession{}, err
+		}
 	}
 	return s.createTerminalSession(ctx, userID, sourceMachineID, userMachineID, name, idempotencyKey, cwd)
 }

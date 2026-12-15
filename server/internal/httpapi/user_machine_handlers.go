@@ -677,7 +677,7 @@ func userMachineConnectionDescriptor(service *usermachines.Service) http.Handler
 					return
 				}
 			}
-			item, err := service.CreateConfiguredTerminalSessionInDirectory(r.Context(), p.User.ID, body.SourceMachineID, r.PathValue("machine_id"), body.CreateSession.Name, body.CreateSession.IdempotencyKey, cwd)
+			item, err := service.CreateConfiguredTerminalSessionInDirectory(r.Context(), p.User.ID, body.SourceMachineID, p.Client.SessionID, r.PathValue("machine_id"), body.CreateSession.Name, body.CreateSession.IdempotencyKey, cwd)
 			if userMachineTerminalSessionError(w, r, err) {
 				return
 			}

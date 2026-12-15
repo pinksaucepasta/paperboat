@@ -69,6 +69,7 @@ type Authorization struct {
 	EnvironmentID       string
 	MachineID           string
 	SourceMachineID     string
+	DeliveryClientID    string // file_transfer spooled for a phone: the phone that collects it (server-signed)
 	UserID              string
 	AccountID           string
 	Offline             bool // admitted from the host's own signed rules while Paperboat was unreachable (F21-11)

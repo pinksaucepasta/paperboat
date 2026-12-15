@@ -1,9 +1,15 @@
 package mobile
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"mime"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,6 +17,14 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
 // The phone's Paperboat Inbox: files received from machines, in the app's private storage (the laptop's is
@@ -70,42 +84,492 @@ func (c *Core) inboxDelete(a arguments) (any, error) {
 	return nil, nil
 }
 
-// transfer is one send from the phone to a machine's Inbox.
+// Sending files from the phone to a machine's Inbox. The flow is `pb send`'s (cli/cmd/pb/send_command.go:45-387)
+// run in-process: prepare (inbox request, mode and descriptor in one call), wait for a teammate's approval, open one
+// native transfer lease on this phone's peer client, and SendBatch, resuming the same batch after a cut and renewing
+// the descriptor when it expires. The phone sends as its own endpoint: the source id is its cli session.
+
+const (
+	maxSendFiles       = 100                    // one pick; the server's policy may allow fewer
+	maxTransfers       = 8                      // sends kept at once, running or failed and waiting for Retry (each holds open files)
+	transferEventEvery = 100 * time.Millisecond // progress events at most 10/s
+	approvalPoll       = 2 * time.Second
+	offlinePoll        = 5 * time.Second
+	sendAttempts       = 5 // resumes of one batch after cuts, each after the client's own 32-minute recovery window
+)
+
+// transfer is one send from the phone to a machine's Inbox. Its batch, request and operation ids stay the same across
+// retries, so a retry resumes the receiver's durable offsets and re-reads the same inbox request.
 type transfer struct {
-	mu     sync.Mutex
-	cancel func()
+	id, machineID, name string
+	batchID, requestID  string
+	operationID         string
+	files               []*os.File
+	sources             []filetransfer.Source
+	size                int64
+
+	mu       sync.Mutex
+	cancel   context.CancelFunc // set while running
+	sent     map[string]int64   // committed bytes per receiver transfer id
+	lastSent time.Time
 }
 
-func (c *Core) receiving() bool { return false }
+type sendFile struct {
+	FD   int    `json:"fd"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
 
+// SendFiles sends files (fds detached by Kotlin; this call owns them from here) to a machine's Inbox and returns the
+// transfer id at once; progress arrives as transfer events.
+func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
+	var picked []sendFile
+	if err := json.Unmarshal([]byte(filesJSON), &picked); err != nil || len(picked) == 0 {
+		closeFDs(picked)
+		return "", encodeError(failure("invalid_request", "Choose at least one file to send.", err))
+	}
+	if machineID == "" || len(picked) > maxSendFiles {
+		closeFDs(picked)
+		return "", encodeError(failure("invalid_request", fmt.Sprintf("Choose a machine and at most %d files.", maxSendFiles), nil))
+	}
+	t := &transfer{id: "x_" + uuid.NewString(), machineID: machineID, sent: map[string]int64{}}
+	t.newRequest()
+	for _, f := range picked {
+		name := strings.TrimSpace(f.Name)
+		if f.FD < 0 || name == "" || name != filepath.Base(name) || strings.HasPrefix(name, ".") || len(name) > 255 {
+			closeFDs(picked)
+			return "", encodeError(failure("invalid_request", "One of the files has a name Paperboat cannot send. Rename it and try again.", nil))
+		}
+	}
+	// Wrapped only once every entry is valid: an *os.File closes its fd when collected, so no fd gets two owners.
+	for _, f := range picked {
+		t.files = append(t.files, os.NewFile(uintptr(f.FD), strings.TrimSpace(f.Name)))
+	}
+	batchID, err := filetransfer.NewBatchID()
+	if err != nil {
+		t.closeFiles()
+		return "", encodeError(failure("internal", "Paperboat could not start this send. Try again.", err))
+	}
+	t.batchID = batchID
+	t.name = t.files[0].Name()
+	if len(t.files) > 1 {
+		t.name = fmt.Sprintf("%s and %d more", t.name, len(t.files)-1)
+	}
+	c.mu.Lock()
+	if len(c.transfers) >= maxTransfers {
+		c.mu.Unlock()
+		t.closeFiles()
+		return "", encodeError(failure("busy", "Too many sends are open. Finish or cancel one first.", nil))
+	}
+	for _, other := range c.transfers {
+		if other.machineID == machineID && other.running() {
+			c.mu.Unlock()
+			t.closeFiles()
+			return "", encodeError(failure("busy", "A send to this machine is still running. Wait for it to finish.", nil))
+		}
+	}
+	c.transfers[t.id] = t
+	c.mu.Unlock()
+	c.startTransfer(t)
+	return t.id, nil
+}
+
+// closeFDs closes fds that were never wrapped: they belong to Go from the call on, sent or not.
+func closeFDs(files []sendFile) {
+	for _, f := range files {
+		if f.FD >= 0 {
+			_ = syscall.Close(f.FD)
+		}
+	}
+}
+
+// newRequest gives the send fresh inbox request ids (the first try, or a retry after the request expired).
+func (t *transfer) newRequest() {
+	t.requestID, t.operationID = "request_"+uuid.NewString(), uuid.NewString()
+}
+
+func (t *transfer) running() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.cancel != nil
+}
+
+func (t *transfer) closeFiles() {
+	for _, f := range t.files {
+		_ = f.Close()
+	}
+}
+
+func (c *Core) startTransfer(t *transfer) {
+	ctx, cancel := context.WithCancel(c.lifetime)
+	t.mu.Lock()
+	t.cancel = cancel
+	t.mu.Unlock()
+	go func() {
+		err := c.runTransfer(ctx, t)
+		cancelled := ctx.Err() != nil
+		cancel()
+		switch {
+		case err == nil:
+			c.forgetTransfer(t)
+			c.transferEvent(t, "done", t.size, "")
+		case cancelled:
+			c.forgetTransfer(t)
+			c.transferEvent(t, "cancelled", t.committed(), "")
+		default:
+			// Kept with its open files so Retry resumes the same batch; Cancel or sign-out frees it.
+			var u *userError
+			message := "The send stopped. Tap Retry to continue where it left off."
+			if errors.As(err, &u) {
+				message = u.message
+			}
+			c.transferEvent(t, "failed", t.committed(), message)
+		}
+		t.mu.Lock()
+		t.cancel = nil // only now may Retry start it again, so its events follow this one
+		t.mu.Unlock()
+	}()
+}
+
+func (c *Core) forgetTransfer(t *transfer) {
+	c.mu.Lock()
+	if c.transfers[t.id] == t {
+		delete(c.transfers, t.id)
+	}
+	c.mu.Unlock()
+	t.closeFiles()
+}
+
+func (c *Core) transferEvent(t *transfer, state string, sent int64, message string) {
+	fields := map[string]any{"transferId": t.id, "machineId": t.machineID, "name": t.name, "sent": sent, "size": t.size, "state": state}
+	if message != "" {
+		fields["message"] = message
+	}
+	c.emit("transfer", fields)
+}
+
+func (t *transfer) committed() int64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var total int64
+	for _, n := range t.sent {
+		total += n
+	}
+	return min(total, t.size)
+}
+
+// progress records one receiver-confirmed offset and reports it at most every transferEventEvery.
+func (c *Core) progress(t *transfer, transferID string, offset int64) {
+	t.mu.Lock()
+	t.sent[transferID] = max(t.sent[transferID], offset)
+	now := time.Now()
+	due := now.Sub(t.lastSent) >= transferEventEvery
+	if due {
+		t.lastSent = now
+	}
+	t.mu.Unlock()
+	if due {
+		c.transferEvent(t, "sending", t.committed(), "")
+	}
+}
+
+func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
+	c.transferEvent(t, "preparing", 0, "")
+	s, err := c.currentSession()
+	if err != nil {
+		return err
+	}
+	client, err := c.client(s)
+	if err != nil {
+		return err
+	}
+	machine, err := client.GetUserMachine(ctx, t.machineID)
+	if err != nil {
+		return apiFailure("Paperboat could not find this machine", err)
+	}
+	if !machine.Capabilities.FileReceive.Configured {
+		return failure("refused", machine.Alias+" is not set up to receive files. Turn on receiving files on that machine.", nil)
+	}
+	if machine.PolicyOff("files") {
+		return failure("forbidden", "Your access rules do not allow sending files to "+machine.Alias+". Ask the workspace owner.", nil)
+	}
+	if err := t.hash(machine.Platform); err != nil {
+		return err
+	}
+	source := s.profile.CLIClientSessionID
+	files := make([]api.TeamInboxFile, len(t.sources))
+	for i, src := range t.sources {
+		files[i] = api.TeamInboxFile{Basename: src.Basename, Size: src.Size, SHA256: hex.EncodeToString(src.SHA256[:])}
+	}
+	var prepared api.SendPrepareResponse
+	err = c.whileOffline(ctx, t, machine.Alias, func() error {
+		if client, err = c.client(s); err != nil {
+			return err
+		}
+		prepared, err = client.PrepareSend(ctx, api.SendPrepareRequest{DestinationMachineID: machine.ID, SourceMachineID: source, RequestID: t.requestID, OperationID: t.operationID, BatchID: t.batchID, Files: files, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), DeclaredBytes: t.size})
+		return err
+	})
+	if err != nil {
+		return sendFailure(machine.Alias, err)
+	}
+	request := prepared.Request
+	if request.Stored {
+		return failure("refused", "This team keeps sent files in its storage, which the phone cannot send to yet. Send from a computer.", nil)
+	}
+	if request.Status == "consumed" {
+		request.Status = "approved" // a retry after a lost answer: the first call consumed the approval
+	}
+	for request.Status == "pending" {
+		c.transferEvent(t, "waiting", 0, "Waiting for the owner of "+machine.Alias+" to accept these files.")
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(approvalPoll):
+		}
+		if client, err = c.client(s); err != nil {
+			return err
+		}
+		if request, err = client.TeamInboxRequest(ctx, request.RequestID); err != nil {
+			return sendFailure(machine.Alias, err)
+		}
+	}
+	switch request.Status {
+	case "approved", "not_required":
+	case "declined":
+		return failure("declined", "The owner of "+machine.Alias+" declined these files.", nil)
+	default:
+		t.newRequest()
+		return failure("expired", "The request to send to "+machine.Alias+" expired. Tap Retry to ask again.", nil)
+	}
+	requestID, digest := request.RequestID, request.ManifestDigest
+	if request.Status == "not_required" {
+		requestID, digest = "", ""
+	}
+	mode := prepared.FileTransferMode
+	if mode == "" {
+		mode = "automatic"
+	}
+	declared := api.TransferDeclaration{Mode: mode, Bytes: t.size}
+	var accessSessions []string
+	defer func() {
+		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if client, err := c.client(s); err == nil && len(accessSessions) > 0 {
+			_ = client.ReleaseFileTransferSessions(releaseCtx, accessSessions)
+		}
+	}()
+	descriptorFor := func(ctx context.Context) (api.FileTransfer, error) {
+		var out api.FileTransfer
+		err := c.whileOffline(ctx, t, machine.Alias, func() error {
+			client, err := c.client(s)
+			if err != nil {
+				return err
+			}
+			out, err = client.MachineFileTransferDescriptorForRequest(ctx, machine.ID, source, "", requestID, digest, declared)
+			return err
+		})
+		return out, err
+	}
+	first := prepared.Descriptor
+	if first == nil {
+		descriptor, err := descriptorFor(ctx)
+		if err != nil {
+			return sendFailure(machine.Alias, err)
+		}
+		first = &descriptor
+	}
+	grantFor := func(ctx context.Context, d api.FileTransfer) (filetransfer.NativeGrant, error) {
+		if d.Endpoint != first.Endpoint || d.SourceMachineID != source || d.DestinationMachineID != machine.ID || d.Policy != first.Policy || d.Auth.Method != "bearer" || d.Auth.Token == "" || !d.Auth.ExpiresAt.After(serverclock.Now()) {
+			return filetransfer.NativeGrant{}, failure("server", "Paperboat returned a different authorization for this send. Tap Retry.", nil)
+		}
+		accessSessions = append(accessSessions, d.Auth.AccessSessionID)
+		info := resolver.ConnectInfo{TargetKind: "machine", MachineID: machine.ID, MachineGeneration: uint64(max(machine.InstallationGeneration, 0)), Terminal: &resolver.TerminalTarget{EnvironmentID: machine.EnvironmentID, Auth: resolver.AuthTarget{Method: "bearer", Token: d.Auth.Token, ExpiresAt: d.Auth.ExpiresAt.UTC().Format(time.RFC3339Nano), ResourceID: d.Auth.AccessSessionID}}}
+		opener, err := s.tunnel.PrepareNativeFileTransfer(ctx, info, t.batchID)
+		if err != nil {
+			return filetransfer.NativeGrant{}, failure("network", "Paperboat could not reach "+machine.Alias+". Tap Retry when the network is back.", err)
+		}
+		lease, ok := opener.(interface {
+			OpenTransferStream(context.Context) (net.Conn, error)
+			Close() error
+		})
+		if !ok {
+			return filetransfer.NativeGrant{}, failure("internal", "Paperboat could not start this send. Restart the app.", nil)
+		}
+		policy := d.Policy
+		return filetransfer.NativeGrant{Endpoint: d.Endpoint, Auth: filetransfer.Auth{Token: d.Auth.Token, ExpiresAt: d.Auth.ExpiresAt}, Binding: filetransfer.Binding{SourceMachineID: d.SourceMachineID, DestinationMachineID: d.DestinationMachineID, InitiatingUserID: d.InitiatingUserID},
+			Policy: filetransfer.Policy{Revision: policy.Revision, MaxBatchFiles: policy.MaxBatchFiles, MaxConcurrentTransfers: policy.MaxConcurrentTransfers, RetentionSeconds: policy.RetentionSeconds, DeliveryTimeoutSeconds: policy.DeliveryTimeoutSeconds, MaxPendingSpoolBytes: policy.MaxPendingSpoolBytes}, Lease: lease}, nil
+	}
+	limits := filetransfer.Limits{MaxFileBytes: 1 << 40, MaxBatchFiles: first.Policy.MaxBatchFiles, MaxBatchBytes: 1 << 40}
+	if mode == "automatic" {
+		bound, _ := first.Policy.Bounds()
+		limits.MaxFileBytes, limits.MaxBatchBytes = min(bound, filetransfer.AutomaticLimit), min(bound, filetransfer.AutomaticLimit)
+	}
+	if err := filetransfer.ValidateSources(t.sources, limits); err != nil {
+		return failure("too_large", "These files are more than "+machine.Alias+" accepts in one send. Send fewer or smaller files.", err)
+	}
+	initial, err := grantFor(ctx, *first)
+	if err != nil {
+		return err
+	}
+	native, err := filetransfer.NewRenewableNativeClient(initial, func(ctx context.Context) (filetransfer.NativeGrant, error) {
+		fresh, err := descriptorFor(ctx)
+		if err != nil {
+			return filetransfer.NativeGrant{}, sendFailure(machine.Alias, err)
+		}
+		return grantFor(ctx, fresh)
+	})
+	if err != nil {
+		_ = initial.Lease.Close()
+		return failure("internal", "Paperboat could not start this send. Try again.", err)
+	}
+	defer native.Close()
+	native.DestinationName = machine.Alias
+	native.Committed = func(id string, offset int64) { c.progress(t, id, offset) }
+	native.Waiting = func(message string) { c.transferEvent(t, "waiting", t.committed(), message) }
+	c.transferEvent(t, "sending", t.committed(), "")
+	for attempt := 1; ; attempt++ {
+		_, err = native.SendBatch(ctx, t.batchID, "", t.sources)
+		var resume *filetransfer.ResumeRequiredError
+		if err == nil || ctx.Err() != nil || !errors.As(err, &resume) || attempt == sendAttempts {
+			break
+		}
+		c.transferEvent(t, "waiting", t.committed(), "The connection to "+machine.Alias+" dropped; resuming.")
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		var u *userError
+		if errors.As(err, &u) {
+			return err
+		}
+		return failure("network", "The send to "+machine.Alias+" stopped. Tap Retry to continue where it left off.", err)
+	}
+	if request.Status == "approved" {
+		if client, err := c.client(s); err == nil {
+			_ = client.CompleteTeamInboxRequest(ctx, request.RequestID, request.ManifestDigest) // the files arrived; a lost receipt only delays the recipient's notice
+		}
+	}
+	return nil
+}
+
+// hash reads each file once for its size and SHA-256 (the receiver checks both) and rewinds it for sending. A retry
+// reuses the result, so the files must not change in between, as with `pb send` (filetransfer.Prepare).
+func (t *transfer) hash(platform string) error {
+	if t.sources != nil {
+		return nil
+	}
+	sources := make([]filetransfer.Source, len(t.files))
+	var total int64
+	for i, f := range t.files {
+		info, err := f.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			return failure("invalid_request", f.Name()+" cannot be read as a file. Pick it again.", err)
+		}
+		digest := sha256.New()
+		size, err := io.Copy(digest, f)
+		if err == nil {
+			_, err = f.Seek(0, io.SeekStart)
+		}
+		if err != nil {
+			return failure("invalid_request", "Paperboat could not read "+f.Name()+". Pick it again.", err)
+		}
+		sources[i] = filetransfer.Source{Basename: transfername.Receivable(platform, f.Name()), Size: size}
+		copy(sources[i].SHA256[:], digest.Sum(nil))
+		sources[i].Reader = f
+		total += size
+	}
+	t.sources, t.size = sources, total
+	return nil
+}
+
+// whileOffline repeats call while the destination is offline, as `pb send` does (retryWhileMachineOffline), telling
+// the screen why it waits; it gives up after ten minutes.
+func (c *Core) whileOffline(ctx context.Context, t *transfer, alias string, call func() error) error {
+	deadline := time.Now().Add(10 * time.Minute)
+	for {
+		err := call()
+		var refused *api.APIError
+		if err == nil || !errors.As(err, &refused) || refused.Code != "machine_offline" || time.Now().After(deadline) {
+			return err
+		}
+		c.transferEvent(t, "waiting", t.committed(), alias+" is offline. The send starts when it is back.")
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(offlinePoll):
+		}
+	}
+}
+
+// sendFailure names what went wrong with a send in words for the screen.
+func sendFailure(alias string, err error) error {
+	var u *userError
+	if errors.As(err, &u) || errors.Is(err, context.Canceled) {
+		return err
+	}
+	var refused *api.APIError
+	if errors.As(err, &refused) {
+		switch refused.Code {
+		case "machine_offline":
+			return failure("offline", alias+" is offline. Tap Retry when it is back.", err)
+		case "transfer_too_large":
+			return failure("too_large", "These files are larger than Automatic sends allow. Send fewer at a time, or turn on Unlimited in the console.", err)
+		case "send_mode_changed":
+			return failure("refused", "This team keeps sent files in its storage, which the phone cannot send to yet. Send from a computer.", err)
+		case "team_inbox_declined":
+			return failure("declined", "The owner of "+alias+" declined these files.", err)
+		}
+	}
+	return apiFailure("Paperboat could not send to "+alias, err)
+}
+
+func (c *Core) transferCancel(a arguments) (any, error) {
+	c.mu.Lock()
+	t := c.transfers[a.str("transferId")]
+	c.mu.Unlock()
+	if t == nil {
+		return nil, nil
+	}
+	t.mu.Lock()
+	cancel := t.cancel
+	t.mu.Unlock()
+	if cancel != nil {
+		cancel() // the runner reports cancelled and frees the files
+		return nil, nil
+	}
+	c.forgetTransfer(t)
+	c.transferEvent(t, "cancelled", t.committed(), "")
+	return nil, nil
+}
+
+func (c *Core) transferRetry(a arguments) (any, error) {
+	c.mu.Lock()
+	t := c.transfers[a.str("transferId")]
+	c.mu.Unlock()
+	if t == nil {
+		return nil, failure("not_found", "This send is gone. Pick the files again.", nil)
+	}
+	if t.running() {
+		return nil, nil
+	}
+	c.startTransfer(t)
+	return nil, nil
+}
+
+// cancelAllTransfers stops every send (sign-out, app close) and frees its files.
 func (c *Core) cancelAllTransfers() {
 	c.mu.Lock()
 	transfers := c.transfers
 	c.transfers = map[string]*transfer{}
 	c.mu.Unlock()
 	for _, t := range transfers {
-		if t.cancel != nil {
-			t.cancel()
+		t.mu.Lock()
+		cancel := t.cancel
+		t.mu.Unlock()
+		if cancel != nil {
+			cancel()
 		}
+		t.closeFiles()
 	}
-}
-
-func (c *Core) transferCancel(arguments) (any, error) {
-	return nil, failure("unavailable", "Sending files is not ready in this build.", nil)
-}
-
-func (c *Core) transferRetry(arguments) (any, error) {
-	return nil, failure("unavailable", "Sending files is not ready in this build.", nil)
-}
-
-// SendFiles sends files (detached fds from Kotlin) to a machine's Inbox.
-func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
-	var files []struct {
-		FD int `json:"fd"`
-	}
-	_ = json.Unmarshal([]byte(filesJSON), &files)
-	for _, f := range files {
-		_ = syscall.Close(f.FD) // the fds are ours from the call on, sent or not
-	}
-	return "", encodeError(failure("unavailable", "Sending files is not ready in this build.", nil))
 }

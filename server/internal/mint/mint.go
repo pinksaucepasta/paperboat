@@ -212,6 +212,7 @@ type CredentialInput struct {
 	MachineID              string
 	SourceMachineID        string
 	TransferDirection      string
+	DeliveryClientID       string // file_transfer to a phone: the only client that may collect the spooled files
 	UserID                 string
 	ActorID                string
 	CLIClientSessionID     string
@@ -307,6 +308,7 @@ type CredentialClaims struct {
 	UserID                 string   `json:"user_id,omitempty"`
 	ActorID                string   `json:"actor_id,omitempty"`
 	CLIClientSessionID     string   `json:"cli_client_session_id,omitempty"`
+	DeliveryClientID       string   `json:"delivery_client_id,omitempty"`
 	BrowserAttachmentID    string   `json:"browser_attachment_id,omitempty"`
 	BrowserPublicKeySHA256 string   `json:"browser_public_key_sha256,omitempty"`
 	SessionID              string   `json:"session_id,omitempty"`
@@ -862,6 +864,13 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		}
 		if input.SessionID != "" {
 			claims["session_id"] = input.SessionID
+		}
+		if input.DeliveryClientID != "" {
+			// A spool for a phone is keyed by its delivery session; the claim names who may collect it.
+			if input.SessionID == "" || input.DeliveryClientID == input.CLIClientSessionID {
+				return "", errors.New("phone delivery bindings are invalid")
+			}
+			claims["delivery_client_id"] = input.DeliveryClientID
 		}
 	}
 	return p.signClaims("paperboat-credential+jwt", claims)
