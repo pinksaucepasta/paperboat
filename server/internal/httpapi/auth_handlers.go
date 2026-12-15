@@ -20,6 +20,9 @@ type principal struct {
 	Client  *auth.ClientPrincipal
 	// APIToken is set when an API token authenticated the request (see apiTokenAuth).
 	APIToken *apitokens.Principal
+	// MCP is set on the requests a hosted MCP tool call replays in-process (mcpReplay). No network request can carry
+	// it: the MCP endpoint's own token is accepted on /v1/mcp alone.
+	MCP bool
 }
 
 func workOSState(service *auth.Service) http.HandlerFunc {
@@ -218,7 +221,7 @@ func requireBrowserSession(service *auth.Service, next http.Handler) http.Handle
 
 func requireAnyAuth(service *auth.Service, machines *auth.DeviceService, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := apiTokenPrincipal(r); ok {
+		if p, ok := principalFromContext(r.Context()); ok && (p.APIToken != nil || p.MCP) {
 			next.ServeHTTP(w, r)
 			return
 		}

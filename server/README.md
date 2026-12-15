@@ -145,7 +145,6 @@ Required in production:
 - `PAPERBOAT_DOMAIN`
 - `PAPERBOAT_DATABASE_DSN`
 - `PAPERBOAT_WORKOS_CLIENT_ID` and `PAPERBOAT_WORKOS_API_KEY` (or `_FILE`; the API key is also the AuthKit code-exchange secret)
-- `PAPERBOAT_MCP_AUTHORIZATION_SERVER`: the AuthKit issuer (`https://...`, no path) that cloud agents sign in with to reach a published MCP server's HTTPS address; register the MCP server addresses as resource indicators there. Unset turns that path off (`pb mcp connect` is unaffected).
 - `PAPERBOAT_STATE_DIRECTORY`: the keys the server makes itself (`session_keys`, `encryption_key`,
   `mint_signing_keys`, `edge_control_credential`) are created there once, mode 0600, and reused on
   every start. A key given as `PAPERBOAT_SESSION_KEYS`, `PAPERBOAT_ENCRYPTION_KEY`,
@@ -163,6 +162,10 @@ Overrides, only where a deployment differs from the derived names:
 - `PAPERBOAT_RELEASE_BASE_URL` (default: the official release feed) and `PAPERBOAT_RELEASE_DIRECTORY` (only a server
   that publishes its own releases)
 - `PAPERBOAT_HTTP_ADDRESS` (default `127.0.0.1:8080`), `PAPERBOAT_TRUSTED_PROXY_CIDRS`
+- `PAPERBOAT_MCP_AUTHORIZATION_SERVER`: the WorkOS AuthKit issuer (`https://<authkit domain>`) that turns on the
+  hosted MCP endpoint `/v1/mcp` for cloud agents; unset, the endpoint is off. Needs the WorkOS API key (to revoke an
+  authorization after `mcp.max_authorization_age`, 30 days). In WorkOS: enable Client ID Metadata Document (and DCR
+  for older clients) under Connect → Configuration, and add `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp` as a Resource Indicator.
 - `PAPERBOAT_DATABASE_DIRECT_DSN` (a connection that bypasses any connection pooler, for advisory locks, LISTEN and migrations; empty uses `PAPERBOAT_DATABASE_DSN`), `PAPERBOAT_DATABASE_REPLICA_DSN`
 - `PAPERBOAT_DATABASE_STARTUP_PARAMS` (default `true`; `false` behind a pooler that rejects startup parameters, after `paperboat-server db-role-defaults` has run as the application role)
 - `PAPERBOAT_CONFIG_SYNC_MODE`, `PAPERBOAT_MINT_WITHDRAWN_KEY_IDS`

@@ -58,7 +58,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
-	"github.com/pinksaucepasta/paperboat/server/internal/mcpoauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpservers"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
@@ -141,6 +141,14 @@ func New(opts Options) (*App, error) {
 		opts.CertificateDistribution = certificateRuntime.Distribution.Handler()
 	}
 	auditWriter := audit.NewWriter(store)
+	// The hosted MCP endpoint and the MCP gateway's HTTPS path are on when an AuthKit issuer is configured (config.MCP);
+	// both check tokens and authorizations with the same verifier and authorizer.
+	var mcpTokens *mcpauth.Verifier
+	var mcpAuthorizations *mcpauth.Authorizer
+	if strings.TrimSpace(opts.Config.MCP.AuthorizationServer) != "" {
+		mcpTokens = mcpauth.NewVerifier(opts.Config.MCP.AuthorizationServer, httpapi.MCPResource(opts.Config), providerHTTPClient("workos", opts.Config.HTTP.RequestTimeout))
+		mcpAuthorizations = &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: workOSVerifier(opts.Config), MaxAge: opts.Config.MCP.MaxAuthorizationAge}
+	}
 	previewTunnelStore, err := previewtunnelstore.New(store)
 	if err != nil {
 		_ = store.Close()
@@ -585,8 +593,9 @@ func New(opts Options) (*App, error) {
 			}
 			browserService.MachineServiceDomain = opts.Config.Preview.BaseDomain
 			browserService.ConfigureBegin(opts.Config.RateLimits)
-			if issuer := opts.Config.Providers.MCPAuthorization.BaseURL; issuer != "" {
-				browserService.SetMCPOAuth(&browseraccess.MCPOAuth{Verifier: &mcpoauth.Verifier{Issuer: issuer}})
+			if mcpTokens != nil {
+				browserService.SetMCPOAuth(&browseraccess.MCPOAuth{Verifier: mcpTokens, Authorizer: mcpAuthorizations,
+					Limiter: ratelimit.New(opts.Config.RateLimits.MCPCallsPerMinute, opts.Config.RateLimits.MCPCallsBurst, opts.Config.RateLimits.MaxClients)})
 			}
 			browserAccessHandlers = &httpapi.BrowserAccessHandlers{Lazy: lazyActivator, Access: browserService, Ingress: &browseringress.Service{DB: store, Access: browserService, Quota: workspaceBilling, Visitor: mintKeys, Issuer: config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL)}, Edge: previewEdgeVerifier, Machine: previewAttachmentMachineVerifier}
 		}
@@ -815,7 +824,14 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
+	var mcpVerifier httpapi.MCPTokenVerifier
+	var mcpAuthorizer httpapi.MCPAuthorizer
+	if mcpTokens != nil {
+		mcpVerifier, mcpAuthorizer = mcpTokens, mcpAuthorizations
+	}
 	router := httpapi.NewRouter(httpapi.Options{
+		MCPVerifier:              mcpVerifier,
+		MCPAuthorizer:            mcpAuthorizer,
 		BreakGlass:               breakGlass,
 		ClientUpdatePolicy:       clientUpdatePolicy,
 		NodeUpdatePolicies:       nodeFloorAPIs,
