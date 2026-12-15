@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -195,6 +196,7 @@ func (g *Gate) refreshInBackground(account string, at time.Time) {
 	g.refreshing[account] = true
 	g.mu.Unlock()
 	go func() {
+		defer safego.Report()
 		ctx, cancel := context.WithTimeout(context.Background(), backgroundTimeout)
 		defer cancel()
 		denied, err := g.lookup(ctx, account, at)
@@ -246,6 +248,7 @@ func (g *Gate) DeniedAmong(ctx context.Context, accounts []string, at time.Time,
 			wg.Add(1)
 			slots <- struct{}{}
 			go func() {
+				defer safego.Report()
 				defer wg.Done()
 				defer func() { <-slots }()
 				if g.Denied(ctx, account, at) {

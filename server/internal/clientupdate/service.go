@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/releases"
 	"github.com/pinksaucepasta/paperboat/shared/clientupdate"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const Schema = clientupdate.Schema
@@ -228,7 +229,7 @@ func scanPolicy(row pgx.Row) (Policy, error) {
 func (s *Service) Get(ctx context.Context) (Policy, error) {
 	if p, fresh, ok := s.cachedPolicy(); ok {
 		if !fresh && s.refreshing.CompareAndSwap(false, true) {
-			go s.refresh()
+			go func() { defer safego.Report(); s.refresh() }()
 		}
 		return p, nil
 	}

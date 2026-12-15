@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -260,7 +261,7 @@ func (s *Activator) Activate(ctx context.Context, in ActivationRequest) (string,
 		}
 	}()
 	if claim.leader {
-		go s.run(claim)
+		go func() { defer safego.Report(); s.run(claim) }()
 	}
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
@@ -453,6 +454,7 @@ func (s *Activator) run(c activationClaim) {
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
+		defer safego.Report()
 		ticker := time.NewTicker(100 * time.Millisecond)
 		defer ticker.Stop()
 		for {

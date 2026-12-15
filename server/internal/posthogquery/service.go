@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var (
@@ -145,6 +147,7 @@ func (s *Service) runJobs(ctx context.Context, jobs []job) (map[string]string, e
 	for i, j := range jobs {
 		wg.Add(1)
 		go func() {
+			defer safego.Report()
 			defer wg.Done()
 			rowsByJob[i], errsByJob[i] = s.query(ctx, j.query)
 		}()

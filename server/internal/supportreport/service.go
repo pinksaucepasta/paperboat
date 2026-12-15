@@ -111,6 +111,7 @@ type Service struct {
 	sdkSubmissionsDropped atomic.Uint64
 	flushStatus           atomic.Uint32
 	deliveryMu            sync.Mutex
+	processing            sync.Mutex
 	deliveryFailed        bool
 	deliveryClass         string
 	storeFailureMu        sync.Mutex
@@ -650,20 +651,28 @@ func (s *Service) Run(ctx context.Context) error {
 
 func (s *Service) drainShutdown() error {
 	s.snapshotMetrics()
-	s.stopAdmission()
 	shutdown, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	defer s.close(shutdown)
-	for shutdown.Err() == nil {
+	s.Flush(shutdown)
+	return nil
+}
+
+// Flush stops admission, sends every queued report before ctx ends and closes the reporter. A crashing process's
+// last report goes through it (safego), even when Run, which otherwise drains the queue, is the goroutine that died.
+func (s *Service) Flush(ctx context.Context) {
+	s.stopAdmission()
+	defer s.close(ctx)
+	for ctx.Err() == nil {
 		select {
 		case value := <-s.queue:
-			s.process(shutdown, value)
+			s.process(ctx, value)
 		default:
-			return nil
+			s.processing.Lock() // the report Run took off the queue is sent before the client closes
+			s.processing.Unlock()
+			return
 		}
 	}
 	s.dropped.Add(uint64(len(s.queue)))
-	return nil
 }
 
 func (s *Service) observeCleanup(ctx context.Context, reference string, failed *bool, err error) {
@@ -688,6 +697,8 @@ func (s *Service) observeCleanup(ctx context.Context, reference string, failed *
 }
 
 func (s *Service) process(ctx context.Context, value item) {
+	s.processing.Lock() // Flush waits for the report Run has taken off the queue
+	defer s.processing.Unlock()
 	c, cancel := context.WithTimeout(ctx, 2*time.Second)
 	err := s.store.Save(c, value.record)
 	cancel()

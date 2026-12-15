@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"net/http"
 	"slices"
 	"sync"
@@ -323,6 +324,7 @@ func (s *EdgeService) Warm(ctx context.Context, parallel int) error {
 		for range parallel {
 			wg.Add(1)
 			go func() {
+				defer safego.Report()
 				defer wg.Done()
 				if _, _, _, _, _, _, err := s.ingressProjection(ctx, n.id, n.epoch, true); err != nil {
 					failures <- err

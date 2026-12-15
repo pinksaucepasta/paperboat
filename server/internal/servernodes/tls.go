@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/shared/certrenewal"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // One certificate for *.<regional_domain> covers every region name. The worker leader issues and renews it with
@@ -155,7 +156,10 @@ func (r *RegionalTLS) Run(ctx context.Context) error {
 	server := &http.Server{Addr: r.Address, Handler: r.Handler, ReadHeaderTimeout: 10 * time.Second,
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: r.getCertificate, NextProtos: []string{"h2", "http/1.1"}}}
 	failed := make(chan error, 1)
-	go func() { failed <- fmt.Errorf("regional HTTPS on %s: %w", r.Address, server.ListenAndServeTLS("", "")) }()
+	go func() {
+		defer safego.Report()
+		failed <- fmt.Errorf("regional HTTPS on %s: %w", r.Address, server.ListenAndServeTLS("", ""))
+	}()
 	if err := MarkActive(ctx, r.DB, r.Node.ID); err != nil {
 		r.Logger.Warn("server node could not mark itself active", "error", err)
 	} else {

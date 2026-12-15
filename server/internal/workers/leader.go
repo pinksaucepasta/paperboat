@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // Leadership gates a Supervisor: Acquire blocks until this instance may run the workers (or ctx ends),
@@ -96,6 +98,7 @@ func (l *PostgresLeader) tryLock(ctx context.Context) (*pgxpool.Conn, error) {
 func (l *PostgresLeader) hold(conn *pgxpool.Conn) (<-chan struct{}, func(), error) {
 	lost, stop, stopped := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(stopped)
 		ticker := time.NewTicker(l.Check)
 		defer ticker.Stop()
