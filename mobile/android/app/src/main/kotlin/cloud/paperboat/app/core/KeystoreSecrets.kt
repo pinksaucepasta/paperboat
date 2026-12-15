@@ -32,14 +32,13 @@ class KeystoreSecrets(context: Context) {
             String(cipher.doFinal(raw, IV_BYTES, raw.size - IV_BYTES), Charsets.UTF_8)
         } catch (e: android.security.keystore.KeyPermanentlyInvalidatedException) {
             forget(ref) // the key is gone (lock screen removed or reset): this sign-in cannot come back
-        } catch (e: java.security.UnrecoverableKeyException) {
-            forget(ref)
         } catch (e: javax.crypto.AEADBadTagException) {
             forget(ref) // damaged or moved value
         } catch (e: IllegalArgumentException) {
             forget(ref) // not Base64, or too short
         }
-        // Any other GeneralSecurityException (Keystore busy, not unlocked yet after boot) is thrown: the core says
+        // Any other GeneralSecurityException (Keystore busy or locked, not unlocked yet after boot; this includes
+        // UnrecoverableKeyException, which Android also raises for a locked Keystore) is thrown: the core says
         // "secure storage is not ready" and keeps the sign-in for the next try.
     }
 

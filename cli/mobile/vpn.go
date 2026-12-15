@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
@@ -328,8 +329,10 @@ func (g *flowGuard) bridgeToMachine(ctx context.Context, s *session, local net.C
 	remote, err := s.private.DialMachine(dialCtx, machineID, port)
 	cancel()
 	if err != nil {
-		if errors.Is(err, preview.ErrPrivateTCPAccessForbidden) || errors.Is(err, preview.ErrPrivateTCPAccessNotFound) {
-			g.refuse(machineID, port) // the server said no: do not ask again for every retry of the app
+		var refused *api.APIError
+		if errors.Is(err, preview.ErrPrivateTCPAccessForbidden) || errors.As(err, &refused) && refused.Code == "service_not_announced" {
+			// The server said no, or nothing listens on that port: do not ask again for every retry (or port scan) of an app.
+			g.refuse(machineID, port)
 		}
 		return
 	}

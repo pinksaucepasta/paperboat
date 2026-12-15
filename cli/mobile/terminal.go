@@ -43,6 +43,7 @@ type terminal struct {
 	queue        *resolver.TerminalInputQueue
 	pending      []byte // input typed while no connection was attached
 	pendingAt    time.Time
+	attached     bool   // a connection was adopted before
 	attachmentID string // InputAttachmentID, stable across redials so the host never runs input twice
 }
 
@@ -409,9 +410,10 @@ func (t *terminal) adopt(info resolver.ConnectInfo, conn tunnel.Conn, resumed bo
 	t.info, t.conn = info, conn
 	cols, rows := t.cols, t.rows
 	pending := t.pending
-	if !resumed || time.Since(t.pendingAt) > pendingInputAge {
-		pending = nil
+	if t.attached && !resumed || time.Since(t.pendingAt) > pendingInputAge {
+		pending = nil // a fresh attach after a drop may show another prompt; the very first attach is where they were typed for
 	}
+	t.attached = true
 	t.pending = nil
 	t.mu.Unlock()
 	_ = conn.Resize(rows, cols)

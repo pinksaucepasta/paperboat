@@ -309,8 +309,9 @@ func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
 		age     time.Duration
 		want    string
 	}{
+		{"first attach", false, 0, "ls\r"},
 		{"quick resume", true, 0, "ls\r"},
-		{"fresh attach", false, 0, ""},
+		{"fresh attach after a drop", false, 0, ""},
 		{"late resume", true, 2 * pendingInputAge, ""},
 	} {
 		term.mu.Lock()

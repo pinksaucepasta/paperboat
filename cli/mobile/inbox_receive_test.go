@@ -72,7 +72,7 @@ func TestCollectionSavesIntoTheInboxReportsEachFileAndEnds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	runCtx, stopRun := context.WithCancel(ctx)
-	counted := newCollection(holder, c, api.PhoneDelivery{MachineID: "mch_1", FileCount: 2, TotalBytes: 15}, stopRun)
+	counted := newCollection(holder, c, api.PhoneDelivery{MachineID: "mch_1", FileCount: 2, TotalBytes: 15}, stopRun, &deliveryProgress{})
 	in, err := inbox.New(inbox.Config{Client: counted, MachineID: "cli_phone", SessionID: "delivery_1", Path: c.inboxDir(), PollSeconds: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func runCollection(t *testing.T, c *Core, holder *fakeHolder, d api.PhoneDeliver
 	defer cancel()
 	runCtx, stopRun := context.WithCancel(ctx)
 	defer stopRun()
-	counted := newCollection(holder, c, d, stopRun)
+	counted := newCollection(holder, c, d, stopRun, &deliveryProgress{})
 	if prepare != nil {
 		prepare(counted)
 	}
@@ -213,5 +213,49 @@ func TestReceiverStopWaitsAndIsNilSafe(t *testing.T) {
 	case <-r.done:
 	default:
 		t.Fatal("stop returned before the loop ended")
+	}
+}
+
+// A file keeps the size it was first listed with: the holding machine cannot list it small (under the cap) and serve
+// it big later.
+func TestCollectionRefusesAFileRelistedWithAnotherSize(t *testing.T) {
+	c, _ := sendCore(t)
+	holder := &fakeHolder{files: map[string][]byte{}, receipts: map[string]string{}}
+	id := holder.hold("a.txt", "1")
+	counted := newCollection(holder, c, api.PhoneDelivery{MachineID: "mch_1", FileCount: 1, TotalBytes: 10}, func() {}, &deliveryProgress{})
+	first, _ := counted.Pending(context.Background(), "delivery_1", 0)
+	if len(first) != 1 {
+		t.Fatalf("first listing accepted %d files, want 1", len(first))
+	}
+	bigger := first[0]
+	bigger.Size = 1 << 30
+	holder.mu.Lock()
+	holder.pending = []filetransfer.Manifest{bigger}
+	holder.mu.Unlock()
+	if again, _ := counted.Pending(context.Background(), "delivery_1", 0); len(again) != 0 {
+		t.Fatalf("%s re-listed at %d bytes was accepted", id, bigger.Size)
+	}
+}
+
+// A retry sees only the files still held; the delivery is complete once every file has a receipt across runs.
+func TestDeliveryCompletesAcrossRetries(t *testing.T) {
+	c, _ := sendCore(t)
+	d := api.PhoneDelivery{MachineID: "mch_1", FileCount: 2, TotalBytes: 100}
+	p := &deliveryProgress{}
+	holder := &fakeHolder{files: map[string][]byte{}, receipts: map[string]string{}}
+	one, two := holder.hold("one.txt", "1"), holder.hold("two.txt", "2")
+	first := newCollection(holder, c, d, func() {}, p)
+	if err := first.Receipt(context.Background(), one, "stored", ""); err != nil {
+		t.Fatal(err)
+	}
+	if first.complete() {
+		t.Fatal("complete after one of two files")
+	}
+	second := newCollection(holder, c, d, func() {}, p) // the retry after the first run went idle
+	if err := second.Receipt(context.Background(), two, "stored", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !second.complete() {
+		t.Fatalf("both files saved across two runs but the delivery is not complete (%d receipts)", p.receipts)
 	}
 }

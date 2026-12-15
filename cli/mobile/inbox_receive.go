@@ -82,6 +82,7 @@ func (c *Core) receiveLoop(ctx context.Context, s *session, r *receiver) {
 	var mu sync.Mutex
 	collecting := map[string]bool{}
 	resting := map[string]time.Time{} // idle deliveries and when the phone looks at them again
+	progress := map[string]*deliveryProgress{}
 	wait := deliveryPoll
 	for {
 		deliveries, err := c.listDeliveries(ctx, s)
@@ -100,30 +101,39 @@ func (c *Core) receiveLoop(ctx context.Context, s *session, r *receiver) {
 				delete(resting, id)
 			}
 		}
+		for id := range progress {
+			if !listed[id] && err == nil && !collecting[id] {
+				delete(progress, id)
+			}
+		}
 		mu.Unlock()
 		for _, d := range deliveries {
 			mu.Lock()
 			start := !collecting[d.ID] && len(collecting) < maxActiveCollections && !time.Now().Before(resting[d.ID])
 			if start {
 				collecting[d.ID] = true
+				if progress[d.ID] == nil {
+					progress[d.ID] = &deliveryProgress{}
+				}
 			}
+			p := progress[d.ID]
 			mu.Unlock()
 			if !start {
 				continue
 			}
 			wg.Add(1)
 			r.active.Add(1)
-			go func(d api.PhoneDelivery) {
+			go func(d api.PhoneDelivery, p *deliveryProgress) {
 				defer wg.Done()
 				defer r.active.Add(-1)
-				idle := c.collect(ctx, s, d)
+				idle := c.collect(ctx, s, d, p)
 				mu.Lock()
 				delete(collecting, d.ID)
 				if idle {
 					resting[d.ID] = time.Now().Add(deliveryRest)
 				}
 				mu.Unlock()
-			}(d)
+			}(d, p)
 		}
 		select {
 		case <-ctx.Done():
@@ -146,7 +156,7 @@ func (c *Core) listDeliveries(ctx context.Context, s *session) ([]api.PhoneDeliv
 // collect downloads one delivery into the Inbox until every file of it has a receipt or it expires, then tells the
 // server it is done. Failures leave it listed, so the next poll tries again. It reports a delivery left idle (nothing
 // ready for collectionIdle), which rests before the next try.
-func (c *Core) collect(parent context.Context, s *session, d api.PhoneDelivery) (idle bool) {
+func (c *Core) collect(parent context.Context, s *session, d api.PhoneDelivery, p *deliveryProgress) (idle bool) {
 	ctx, cancel := context.WithDeadline(parent, d.ExpiresAt)
 	defer cancel()
 	phoneID := s.profile.CLIClientSessionID
@@ -193,7 +203,7 @@ func (c *Core) collect(parent context.Context, s *session, d api.PhoneDelivery) 
 	defer native.Close()
 	runCtx, stopRun := context.WithCancel(ctx)
 	defer stopRun()
-	counted := newCollection(native, c, d, stopRun)
+	counted := newCollection(native, c, d, stopRun, p)
 	in, err := inbox.New(inbox.Config{Client: counted, MachineID: phoneID, SessionID: d.ID, Path: counted.dir, PollSeconds: 30})
 	if err != nil {
 		return false
@@ -223,16 +233,25 @@ type collection struct {
 	finished  context.CancelFunc
 
 	mu       sync.Mutex
-	names    map[string]filetransfer.Manifest // accepted files
-	bytes    int64                            // their total size
-	receipts int
+	progress *deliveryProgress
 	active   time.Time // last file ready or saved
 	gaveUp   bool
 }
 
-func newCollection(client inbox.Client, core *Core, d api.PhoneDelivery, finished context.CancelFunc) *collection {
+// deliveryProgress is what one delivery has given the phone so far. It outlives a collection run: a retry sees only
+// the files still held, so the cap and the receipt count must include the ones already saved.
+type deliveryProgress struct {
+	names    map[string]filetransfer.Manifest // accepted files, as first listed
+	bytes    int64                            // their total size
+	receipts int
+}
+
+func newCollection(client inbox.Client, core *Core, d api.PhoneDelivery, finished context.CancelFunc, p *deliveryProgress) *collection {
+	if p.names == nil {
+		p.names = map[string]filetransfer.Manifest{}
+	}
 	return &collection{Client: client, core: core, dir: core.inboxDir(), machineID: d.MachineID, want: d.FileCount, maxBytes: d.TotalBytes,
-		finished: finished, names: map[string]filetransfer.Manifest{}, active: time.Now()}
+		finished: finished, progress: p, active: time.Now()}
 }
 
 func (c *collection) Pending(ctx context.Context, sessionID string, waitSeconds int) ([]filetransfer.Manifest, error) {
@@ -240,13 +259,18 @@ func (c *collection) Pending(ctx context.Context, sessionID string, waitSeconds 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var accepted []filetransfer.Manifest
+	p := c.progress
 	for _, m := range manifests {
-		if _, known := c.names[m.TransferID]; !known {
-			if len(c.names) >= c.want || m.Size < 0 || m.Size > c.maxBytes-c.bytes {
+		if first, known := p.names[m.TransferID]; known {
+			if m.Size != first.Size || m.SHA256 != first.SHA256 {
+				continue // re-listed as a different file: the cap was checked against the first listing only
+			}
+		} else {
+			if len(p.names) >= c.want || m.Size < 0 || m.Size > c.maxBytes-p.bytes {
 				continue // beyond the declared delivery: never downloaded, it expires on the holding machine
 			}
-			c.names[m.TransferID] = m
-			c.bytes += m.Size
+			p.names[m.TransferID] = m
+			p.bytes += m.Size
 		}
 		accepted = append(accepted, m)
 	}
@@ -278,10 +302,10 @@ func (c *collection) Receipt(ctx context.Context, id, code, path string) error {
 		return err
 	}
 	c.mu.Lock()
-	m := c.names[id]
-	c.receipts++
+	m := c.progress.names[id]
+	c.progress.receipts++
 	c.active = time.Now()
-	done := c.receipts >= c.want
+	done := c.progress.receipts >= c.want
 	c.mu.Unlock()
 	switch code {
 	case "stored":
@@ -301,13 +325,13 @@ func (c *collection) Receipt(ctx context.Context, id, code, path string) error {
 func (c *collection) complete() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.receipts >= c.want
+	return c.progress.receipts >= c.want
 }
 
 func (c *collection) idle() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.gaveUp && c.receipts < c.want
+	return c.gaveUp && c.progress.receipts < c.want
 }
 
 // event reports one incoming file in the transfer event's shape; incoming marks it as received, not sent.
