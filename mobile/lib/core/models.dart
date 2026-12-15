@@ -37,6 +37,50 @@ class Account {
   final String displayName;
 }
 
+/// Why a machine cannot do something, from `terminalBlocked` / `filesBlocked` (CONTRACT.md).
+enum Blocked {
+  none,
+
+  /// The machine is not connected.
+  offline,
+
+  /// The access rules do not allow it; an owner or admin changes them in the console.
+  notAllowed,
+
+  /// Paperboat on the machine does not offer it: install or update Paperboat there.
+  notSetUp;
+
+  static Blocked parse(Object? value) => switch (value) {
+    'offline' => offline,
+    'not_allowed' => notAllowed,
+    'not_set_up' => notSetUp,
+    _ => none,
+  };
+}
+
+/// A published port on a machine, reached at [host] ("<port>.<machine>.<domain>") and any custom [names].
+@immutable
+class MachineService {
+  const MachineService({
+    required this.port,
+    required this.host,
+    this.names = const [],
+  });
+
+  factory MachineService.fromJson(Json j) => MachineService(
+    port: asInt(j['port']),
+    host: asText(j['host']) ?? '',
+    names: [
+      for (final n in j['names'] is List ? j['names'] as List : const [])
+        if (n is String && n.isNotEmpty) n,
+    ],
+  );
+
+  final int port;
+  final String host;
+  final List<String> names;
+}
+
 @immutable
 class Machine {
   const Machine({
@@ -51,7 +95,10 @@ class Machine {
     this.lastSeenAt,
     this.canTerminal = false,
     this.canReceiveFiles = false,
+    this.terminalBlocked = Blocked.none,
+    this.filesBlocked = Blocked.none,
     this.shared = false,
+    this.services = const [],
   });
 
   factory Machine.fromJson(Json j) => Machine(
@@ -66,7 +113,12 @@ class Machine {
     lastSeenAt: DateTime.tryParse(asText(j['lastSeenAt']) ?? ''),
     canTerminal: j['canTerminal'] == true,
     canReceiveFiles: j['canReceiveFiles'] == true,
+    terminalBlocked: Blocked.parse(j['terminalBlocked']),
+    filesBlocked: Blocked.parse(j['filesBlocked']),
     shared: j['shared'] == true,
+    services: [
+      for (final s in asJsonList(j['services'])) MachineService.fromJson(s),
+    ],
   );
 
   final String id;
@@ -86,7 +138,31 @@ class Machine {
   final DateTime? lastSeenAt;
   final bool canTerminal;
   final bool canReceiveFiles;
+  final Blocked terminalBlocked;
+  final Blocked filesBlocked;
   final bool shared;
+
+  /// Published ports, by port.
+  final List<MachineService> services;
+
+  /// A terminal can be opened now.
+  bool get terminalReady => online && canTerminal;
+
+  /// Files can be sent now.
+  bool get filesReady => online && canReceiveFiles;
+
+  /// What stops a terminal, or [Blocked.none] when it can open.
+  Blocked get terminalWhy => _why(canTerminal, terminalBlocked);
+
+  /// What stops files, or [Blocked.none] when they can be sent.
+  Blocked get filesWhy => _why(canReceiveFiles, filesBlocked);
+
+  // An offline machine is first of all offline, whatever else the core says about it.
+  Blocked _why(bool can, Blocked reason) {
+    if (!online) return Blocked.offline;
+    if (can) return Blocked.none;
+    return reason == Blocked.none ? Blocked.notSetUp : reason;
+  }
 }
 
 @immutable
@@ -272,6 +348,7 @@ class CoreState {
     required this.vpn,
     this.serverUrl = '',
     this.customServer = false,
+    this.localDomain = '',
   });
 
   factory CoreState.fromJson(Json j) => CoreState(
@@ -282,11 +359,15 @@ class CoreState {
     vpn: VpnState.fromJson(asJson(j['vpn'])),
     serverUrl: asText(j['serverUrl']) ?? '',
     customServer: j['customServer'] == true,
+    localDomain: asText(j['localDomain']) ?? '',
   );
 
   final bool signedIn;
   final Account? account;
   final VpnState vpn;
+
+  /// The domain machine names live under, empty until the core knows it.
+  final String localDomain;
 
   /// The server this phone signs in to; [customServer] when the user chose it instead of the build's.
   final String serverUrl;
