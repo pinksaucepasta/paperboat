@@ -198,6 +198,9 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb send status](pb_send_status.md) | Inspect a file transfer |
 | [pb service](pb_service.md) | Publish Services, or take this machine online or offline and show the Paperboat service's state |
 | [pb service ls](pb_service_ls.md) | List published services |
+| [pb service ports](pb_service_ports.md) | Add or remove the ports of a published LAN service |
+| [pb service ports add](pb_service_ports_add.md) | Make a published service open these ports |
+| [pb service ports remove](pb_service_ports_remove.md) | Stop a published service opening these ports |
 | [pb service publish](pb_service_publish.md) | Publish a port, a LAN host or a LAN network of a machine |
 | [pb service rename](pb_service_rename.md) | Rename a published service |
 | [pb service restart](pb_service_restart.md) | Restart Paperboat's connection and terminals host on this machine |

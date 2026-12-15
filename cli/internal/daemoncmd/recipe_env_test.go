@@ -27,7 +27,7 @@ func TestRecipeApplyMachineEnvFollowsRecipe(t *testing.T) {
 		{recipe.Recipe{}, false},
 	} {
 		ran = nil
-		if _, err := a.apply(context.Background(), int64(i+1), tc.r); err != nil {
+		if _, err := a.apply(context.Background(), int64(i+1), recipeBody{Recipe: tc.r}); err != nil {
 			t.Fatal(err)
 		}
 		if strings.Join(ran, "\n") != "env hook --install --system" || a.load().SystemHook != tc.want {
