@@ -10,7 +10,7 @@ import (
 // Decision answers one access question.
 type Decision struct {
 	Allowed bool `json:"allowed"`
-	// Reason is owner, rule, denied_by_rule, no_rule, port_not_allowed, private_access_off,
+	// Reason is owner, manager (publish_service), rule, denied_by_rule, no_rule, port_not_allowed, private_access_off,
 	// outside_token_scope, outside_recipe_reach or unknown_subject.
 	Reason string `json:"reason"`
 	// Rules are the JSON Pointers of the rules that decided ("/rules/2"): the deny rules for
@@ -36,9 +36,9 @@ func (c Compiled) Enforced() []Grant {
 }
 
 // owns is the owner default, which only a full-port deny on a machine service takes away: a personal machine's owner may
-// do everything on it in the personal workspace, and the owner of a preview or tunnel, or of
-// the personal machine it runs on, may always inspect and replay it, and the team owner keeps
-// the team ENV.
+// do everything on it in the personal workspace and use it as an exit node in any workspace, the owner of a preview or
+// tunnel, or of the personal machine it runs on, may always inspect and replay it, the publisher of a host or subnet
+// service may reach it, and the team owner keeps the team ENV.
 func (c Compiled) owns(account string, t Target, action string) bool {
 	if slices.Contains(RecordingActions, action) {
 		return false
@@ -47,7 +47,11 @@ func (c Compiled) owns(account string, t Target, action string) bool {
 	switch t.Kind {
 	case "machine":
 		m, ok := c.x.byMachineID[t.ID]
-		return ok && m.PersonalOwner == account && (!c.x.inv.Team || inspector)
+		return ok && m.PersonalOwner == account && (!c.x.inv.Team || inspector || action == ActionExitNode)
+	case "service":
+		// A port service is a name only: reaching the port stays the machine's private_access.
+		s, ok := c.x.serviceIDs[t.ID]
+		return ok && s.Kind != "port" && s.Publisher == account && action == ActionPrivateAccess
 	case "env":
 		// The team owner always keeps the team ENV, as today (a vault needs a key holder).
 		m, ok := c.x.byAccount[account]
@@ -112,10 +116,19 @@ func (c Compiled) Decide(account string, t Target, action string, port int) Deci
 		return Decision{Reason: "denied_by_rule"}
 	}
 	allows, denies := c.matching(c.Allows, account, t, action), c.matching(c.Denies, account, t, action)
+	if action == ActionPublishService && t.Kind == "machine" {
+		// Machine managers may publish (the server checks who manages); a deny in the machine's home policy takes it.
+		// A team policy is not the home policy of a shared personal machine: Off carries that one's deny for everyone.
+		if len(denies) > 0 && !(c.x.inv.Team && c.x.byMachineID[t.ID].PersonalOwner != "") {
+			return Decision{Reason: "denied_by_rule", Rules: rulePaths(denies)}
+		}
+		return Decision{Allowed: true, Reason: "manager"}
+	}
 	denied := len(denies) > 0 && (action != ActionPrivateAccess || (port != 0 && portsContain(ports(denies), port)))
 	// The owner loses a service on their machine to a deny, as the server decides it: private_access on one port to a
-	// deny covering that port (machine_policy_denies_port), any port (port 0) only to one covering every port.
-	ownerDenied := len(denies) > 0 && t.Kind == "machine" && action != ActionInspect && action != ActionReplay &&
+	// deny covering that port (machine_policy_denies_port), any port (port 0) only to one covering every port. The
+	// publisher of a service loses it the same way.
+	ownerDenied := len(denies) > 0 && (t.Kind == "machine" || t.Kind == "service") && action != ActionInspect && action != ActionReplay &&
 		(action != ActionPrivateAccess || (port != 0 && portsContain(ports(denies), port)) || len(subtractPorts(allPorts, ports(denies))) == 0)
 	if c.owns(account, t, action) {
 		if !ownerDenied {
@@ -198,7 +211,7 @@ func RunTests(d Document, c Compiled) Errors {
 		}
 		tg, tok := c.x.target(t.Dst)
 		if !tok {
-			e.add(pointer(p, "dst"), "unknown_target", "%q is not a machine, preview, tunnel or env:team of this workspace", t.Dst)
+			e.add(pointer(p, "dst"), "unknown_target", "%q is not a machine, preview, tunnel, service or env:team of this workspace", t.Dst)
 		}
 		if !ok || !tok {
 			continue
@@ -239,6 +252,8 @@ func describe(d Decision) string {
 	switch d.Reason {
 	case "owner":
 		return "allowed (owner)"
+	case "manager":
+		return "allowed (machine managers may publish)"
 	case "rule":
 		return "allowed by " + strings.Join(d.Rules, ", ")
 	case "no_rule":

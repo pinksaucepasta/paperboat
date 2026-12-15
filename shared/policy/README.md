@@ -24,10 +24,14 @@ to the file. Design: PLAN.md F18.
     {"src": ["group:oncall"], "dst": ["tag:prod"], "allow": ["private_access"], "ports": [5432]},
     {"src": ["user:bo@example.test"], "dst": ["preview:p1"], "allow": ["inspect"]},
     {"src": ["group:oncall"], "dst": ["env:team"], "allow": ["env_read"]},
+    {"src": ["group:oncall"], "dst": ["service:db1/nas"], "allow": ["private_access"]},
+    {"src": ["role:member"], "dst": ["tag:ci"], "deny": ["publish_service"]},
+    {"src": ["group:oncall"], "dst": ["machine:runner"], "allow": ["exit_node"]},
   ],
   "tests": [
     {"src": "user:cy@example.test", "dst": "machine:db1", "allow": ["exec", "private_access:5432"], "deny": ["managed_ssh"]},
     {"src": "user:bo@example.test", "dst": "machine:db1", "deny": ["terminal"]},
+    {"src": "user:cy@example.test", "dst": "service:db1/nas", "allow": ["private_access:445"]},
   ],
 }
 ```
@@ -42,7 +46,9 @@ to the file. Design: PLAN.md F18.
    to turn a service off on a machine: `{"src": ["*"], "dst": ["machine:db"], "deny": ["terminal", "exec"]}`
    in the machine's home policy (its owner's personal policy, or the owning team's) turns it off
    there for everyone, every team included, and the machine closes what runs of it. The owner
-   can always edit the policy, so nobody locks themselves out.
+   can always edit the policy, so nobody locks themselves out. The publisher of a host or subnet
+   service may reach it unless a deny rule on it matches (nobody else may until a rule allows them),
+   and the owner of a personal machine may use it as an exit node in every workspace.
 3. **Deny:** a deny rule that matches decides: denied.
 4. **Allow:** an allow rule that matches decides: allowed.
 5. Otherwise denied.
@@ -67,7 +73,7 @@ its creator may do at that moment. No reach: it reaches nothing.
 | `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. |
 | `rules[]` | `src`, `dst`, exactly one of `allow` / `deny`, optional `ports`, optional `note`. |
 | `config_sync[]` | `dst` (`machine:*` or tags), `repository` (Git URL or absolute path), optional `branch` (default `main`), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. |
-| `tests[]` | `src` (one `user:<email>`), `dst` (one machine, preview, tunnel or `env:team`), `allow` and/or `deny` lists of actions; `private_access:<port>` checks one port. A failing test stops the save. |
+| `tests[]` | `src` (one `user:<email>`), `dst` (one machine, preview, tunnel, `service:<machine>/<name>` or `env:team`), `allow` and/or `deny` lists of actions; `private_access:<port>` checks one port. A failing test stops the save. |
 
 Names after `group:` and `tag:` use lowercase letters, digits, `.`, `_` and `-` (up to 63).
 
@@ -77,8 +83,12 @@ admins), `role:billing` and `role:auditor` (exactly that role), `role:member` (e
 
 **Targets (`dst`):** `machine:<alias>` (or `machine:<owner email>/<alias>` when two machines
 shared into a team have the same alias), `machine:*` (every machine of the workspace),
-`tag:<name>`, `preview:<name>`, `tunnel:<name>`, `env:team` (team ENV). One rule's targets
-are all machines/tags, all previews/tunnels, or `env:team`.
+`tag:<name>`, `preview:<name>`, `tunnel:<name>`, `env:team` (team ENV), and published services:
+`service:<machine>/<name>` (one service), `service:<machine>/*` (every service of that machine) and
+`service:*` (every service of the workspace); the service name is after the last `/`. A `service:`
+rule on a port service means that port of the machine. A `private_access` rule on a machine does
+not reach the LAN hosts and ranges it publishes: only `service:` rules do. One rule's targets are
+all machines/tags, all previews/tunnels, all services, or `env:team`.
 
 **Actions:**
 
@@ -90,12 +100,14 @@ are all machines/tags, all previews/tunnels, or `env:team`.
 | `files` | machines | send files to the machine's Inbox |
 | `preview_manage` | machines | start and stop previews on the machine |
 | `tunnel_manage` | machines | create and change tunnels on the machine |
-| `private_access` | machines | reach the machine's ports privately; `ports` narrows it (an allow defaults to 80, 443 and 1024-65535, a deny to every port) |
+| `private_access` | machines, services | reach the machine's ports, or a published service, privately; `ports` narrows it (an allow on machines defaults to 80, 443 and 1024-65535; an allow on services and a deny default to every port) |
 | `inspect` | machines, previews, tunnels | read captured requests (on a machine: every preview and tunnel it publishes) |
 | `replay` | machines, previews, tunnels | replay a captured request; `inspect` does not imply it |
 | `record` | machines (team, Teams plan) | the subject's Paperboat terminal sessions there are recorded (not ssh, scp, sftp or exec); not part of `*` |
 | `recording_view` | machines (team, Teams plan) | replay recordings made there; not part of `*`, and owner and admins need a rule too |
-| `*` | machines | every machine action above except `record` and `recording_view`, in allow and in deny rules alike (`deny ["*"]` does not stop recording; deny `record` or `recording_view` by name) |
+| `publish_service` | machines | deny only: the machine's managers may publish services on it unless a deny in the machine's home policy (its owner's personal policy, or the owning team's) matches; not part of `*` |
+| `exit_node` | machines | allow only: use the machine as an exit node (browsers and proxy-aware apps) once its managers offer it; the owner of a personal machine always may; not part of `*` |
+| `*` | machines | every machine action above except `record`, `recording_view`, `publish_service` and `exit_node`, in allow and in deny rules alike (`deny ["*"]` does not stop recording; deny `record` or `recording_view` by name) |
 | `env_read`, `env_write` | `env:team` | receive or change the team ENV |
 
 ## Error codes
@@ -125,10 +137,13 @@ are sorted by path, so the same file always gives the same list.
 | `ambiguous_machine` | two machines of the team have that alias; use `machine:<owner email>/<alias>` |
 | `unknown_tag` | the tag is not defined in `tags` |
 | `unknown_preview`, `unknown_tunnel` | no preview / tunnel with that name in this workspace |
+| `unknown_service` | the machine publishes no service with that name |
+| `deny_only` | `publish_service` in an allow rule or a scope (managers may publish already) |
+| `allow_only` | `exit_node` in a deny rule |
 | `unknown_env_scope` | the ENV target is `env:team` |
 | `not_allowed_in_tag` | a tag lists something other than `machine:<alias>` |
 | `team_only` | `allow_private_access`, `env:team`, `record` or `recording_view` in a personal workspace |
-| `mixed_targets` | one rule mixes machines, previews/tunnels and `env:team` |
+| `mixed_targets` | one rule mixes machines, previews/tunnels, services and `env:team` |
 | `unknown_action` | not an action |
 | `action_not_for_target` | the action does not apply to the rule's targets |
 | `ports_need_private_access` | `ports` on a rule whose actions are not exactly `private_access` |
@@ -182,7 +197,7 @@ Version     {version, digest, created_at, author, api_token?, recipe?, message, 
   shared into the team may save a change that only adds, removes or changes rules whose `dst`
   is only their own machines (`can_edit: "own_machines"`; otherwise 403
   `policy_edit_forbidden`). Personal workspace: the owner.
-- **Explain** reasons: `owner`, `rule`, `denied_by_rule`, `no_rule`, `port_not_allowed`,
+- **Explain** reasons: `owner`, `manager` (`publish_service` with no deny), `rule`, `denied_by_rule`, `no_rule`, `port_not_allowed`,
   `private_access_off`, `outside_token_scope`, `outside_recipe_reach`; `guardrail` names a failed guardrail
   (`team_suspended`, `membership_inactive`, `machine_not_in_workspace`, `team_not_entitled`,
   `machine_service_off`). A member asking about someone else is 403 `policy_explain_forbidden`.
