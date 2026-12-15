@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/accessrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
@@ -54,129 +56,85 @@ func routerSource(t *testing.T) []sourceLine {
 	return lines
 }
 
-// previewsWriteRoutes reads the router's source for every route that requires previews:write: the scope written on
-// the registration line, or a wrapper (closure or function) that requires it, directly or through another wrapper,
-// or such a wrapper handed to a register function as a parameter.
-func previewsWriteRoutes(t *testing.T, lines []sourceLine) []string {
-	t.Helper()
-	decl := regexp.MustCompile(`^\s*(?:(\w+) := func\(next http\.Handler\) http\.Handler \{|func (\w+)\()`)
-	calls := func(text string, names map[string]bool) bool {
-		if strings.Contains(text, `requireScope("previews:write"`) {
-			return true
-		}
-		for name := range names {
-			if strings.Contains(text, name+"(") {
-				return true
-			}
-		}
-		return false
-	}
-	wrappers := map[string]bool{}
-	for changed := true; changed; {
-		changed = false
-		for i, line := range lines {
-			m := decl.FindStringSubmatch(line.text)
-			if m == nil || wrappers[m[1]+m[2]] || m[2] == "NewRouter" {
-				continue
-			}
-			end := line.text[:len(line.text)-len(strings.TrimLeft(line.text, " \t"))] + "}" // the closing brace at the declaration's indent
-			for _, next := range lines[i+1:] {
-				if next.text == end || next.file != line.file {
-					break
-				}
-				if calls(next.text, wrappers) {
-					wrappers[m[1]+m[2]], changed = true, true
-					break
-				}
-			}
-		}
-	}
-	// A wrapper passed to registerX(mux, ..., previewWrite) is that function's parameter at the same position.
-	params := map[string]map[string]bool{} // function -> its parameters that are previews:write wrappers
-	call := regexp.MustCompile(`(register\w+)\(mux, ([^)]*)\)`)
-	for _, line := range lines {
-		for _, m := range call.FindAllStringSubmatch(line.text, -1) {
-			for position, argument := range strings.Split(m[2], ", ") {
-				if !wrappers[strings.TrimSpace(argument)] {
-					continue
-				}
-				for _, d := range lines {
-					if !strings.HasPrefix(d.text, "func "+m[1]+"(mux ") {
-						continue
-					}
-					list := strings.TrimSuffix(strings.SplitN(strings.TrimPrefix(d.text, "func "+m[1]+"("), ") {", 2)[0], ")")
-					names := strings.Split(list, ", ")
-					if position+1 < len(names) {
-						if params[m[1]] == nil {
-							params[m[1]] = map[string]bool{}
-						}
-						params[m[1]][strings.Fields(names[position+1])[0]] = true
-					}
-				}
-			}
-		}
-	}
+// registeredRoutes is every "METHOD /path" the router's source registers (the pattern TestOpenAPIMatchesRegisteredRoutes
+// holds against docs/openapi.json in both directions).
+func registeredRoutes(lines []sourceLine) []string {
+	seen := map[string]bool{}
 	var routes []string
-	inside := ""
 	for _, line := range lines {
-		if strings.HasPrefix(line.text, "func ") {
-			inside = strings.SplitN(strings.TrimPrefix(line.text, "func "), "(", 2)[0]
-		}
-		m := registeredRoutePattern.FindStringSubmatch(line.text)
-		if m == nil {
-			continue
-		}
-		if strings.Contains(line.text, `"previews:write"`) || calls(line.text, wrappers) || calls(line.text, params[inside]) {
+		if m := registeredRoutePattern.FindStringSubmatch(line.text); m != nil && !seen[m[1]+" "+m[2]] {
+			seen[m[1]+" "+m[2]] = true
 			routes = append(routes, m[1]+" "+m[2])
 		}
 	}
 	return routes
 }
 
-// The app's inbox:share is honoured on the Inbox share route only: every other previews:write route of the real router
-// refuses an app token with 403 insufficient_scope, and no other handler names the scope.
+// The app's inbox:share changes the answer of the Inbox share route only: the real router gives an app token with it
+// and the same token without it the same answer on every other registered route (a scope refusal stays a scope
+// refusal; nothing it opens is reached only through inbox:share), and no other handler names the scope.
 func TestInboxShareScopeIsAcceptedOnlyOnTheShareRoute(t *testing.T) {
 	lines := routerSource(t)
-	routes := previewsWriteRoutes(t, lines)
-	if !slices.Contains(routes, inboxShareRoute) || len(routes) < 10 {
-		t.Fatalf("previews:write routes read from the router = %v; the source scan no longer finds them", routes)
-	}
 	for _, line := range lines {
-		if strings.Contains(line.text, `"inbox:share"`) && line.file != "inbox_share_handler.go" && !strings.Contains(line.text, `"POST /v1/machines/{machine_id}/inbox/{file_id}/share"`) {
+		if strings.Contains(line.text, `"inbox:share"`) && line.file != "inbox_share_handler.go" && !strings.Contains(line.text, `"`+inboxShareRoute+`"`) {
 			t.Errorf("%s names inbox:share outside the share route: %s", line.file, strings.TrimSpace(line.text))
 		}
 	}
 	router := NewRouter(Options{
 		Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: &auth.Service{}, DeviceAuth: &auth.DeviceService{},
 		PreviewLeases: struct{ PreviewLeaseAPI }{}, PreviewTunnelAPI: struct{ PreviewTunnelAPI }{}, LazyPolicies: struct{ LazyPolicyAPI }{},
-		IPRules: &accessrules.Store{}, PreviewDomains: struct{ previewdomain.API }{},
+		IPRules: &accessrules.Store{}, PreviewDomains: struct{ previewdomain.API }{}, Machines: &usermachines.Service{}, Inbox: &fakeInboxAPI{},
 	})
-	app := principal{User: auth.User{ID: "user_1", Role: auth.Role("user")}, APIToken: &apitokens.Principal{TokenID: "token_1"},
-		Client: &auth.ClientPrincipal{SessionID: "app_1", Scopes: testAppScopes}}
-	param := regexp.MustCompile(`\{(\w+)\}`)
-	for _, route := range routes {
-		if route == inboxShareRoute {
-			continue
-		}
+	param := regexp.MustCompile(`\{[^}]+\}`)
+	// answer is what the router says to an app token holding scopes: status and error code, or that a handler ran
+	// (it panics on the test's empty services, which only happens past every scope check).
+	answer := func(route string, scopes []string) (out string) {
+		defer func() {
+			if recover() != nil {
+				out = "reached a handler"
+			}
+		}()
 		method, path, _ := strings.Cut(route, " ")
 		path = param.ReplaceAllStringFunc(path, func(p string) string {
 			if p == "{file_id}" {
 				return validInboxFile
 			}
-			return strings.Trim(p, "{}") + "_1"
+			return "x_1"
 		})
-		request := httptest.NewRequest(method, path, strings.NewReader("{}"))
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		app := principal{User: auth.User{ID: "user_1", Role: auth.Role("user")}, APIToken: &apitokens.Principal{TokenID: "token_1"},
+			Client: &auth.ClientPrincipal{SessionID: "app_1", Scopes: scopes}}
+		request := httptest.NewRequestWithContext(context.WithValue(ctx, authContextKey{}, app), method, path, strings.NewReader("{}"))
 		request.Header.Set("Content-Type", "application/json")
-		request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, app))
 		recorder := httptest.NewRecorder()
 		router.ServeHTTP(recorder, request)
-		var answer struct {
+		var body struct {
 			Error struct{ Code string } `json:"error"`
 		}
-		_ = json.Unmarshal(recorder.Body.Bytes(), &answer)
-		if recorder.Code != http.StatusForbidden || answer.Error.Code != "insufficient_scope" {
-			t.Errorf("%s with the app token = %d %s, want 403 insufficient_scope", route, recorder.Code, recorder.Body)
+		_ = json.Unmarshal(recorder.Body.Bytes(), &body)
+		return fmt.Sprintf("%d %s", recorder.Code, body.Error.Code)
+	}
+	without := slices.DeleteFunc(slices.Clone(testAppScopes), func(v string) bool { return v == "inbox:share" })
+	const scopeRefusal = "403 insufficient_scope"
+	routes := registeredRoutes(lines)
+	if !slices.Contains(routes, inboxShareRoute) {
+		t.Fatalf("the share route is not among the %d registered routes", len(routes))
+	}
+	for _, route := range routes {
+		with, base := answer(route, testAppScopes), answer(route, without)
+		switch {
+		case route == inboxShareRoute:
+			if base != scopeRefusal || with == scopeRefusal {
+				t.Errorf("share route: without inbox:share %q (want %q), with it %q (want past the scope check)", base, scopeRefusal, with)
+			}
+		case with != base:
+			t.Errorf("%s: inbox:share changed the answer from %q to %q", route, base, with)
 		}
+	}
+	// The preview routes are really registered here, so the comparison above covers them.
+	if got := answer("POST /v1/previews", testAppScopes); got != scopeRefusal {
+		t.Errorf("POST /v1/previews with the app token = %q, want %q", got, scopeRefusal)
 	}
 }
 
