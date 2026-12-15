@@ -12,19 +12,26 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
-// 1000 identical gateway failures send what the shared flood guard allows (its burst for one key), and every page
-// still gets its own support reference, recorded locally so a user who quotes it can be found.
-func TestCaptureGatewayFloodSendsOnlyTheFloodAllowanceAndEveryPageHasAReference(t *testing.T) {
+// 1000 identical gateway failures send what the shared flood guard allows, and every page shows one support
+// reference of that kind, which the local recorder saw first (it drops the repeats within its window, so a repeat's
+// own new reference would be on a page and in no record).
+func TestCaptureGatewayFloodSendsOnlyTheFloodAllowanceAndEveryPageShowsARecordedReference(t *testing.T) {
+	resetGatewayReferences()
+	t.Cleanup(resetGatewayReferences)
 	transport := streakReporter(t)
-	recorded := map[string]bool{}
-	defer InstallFaultObserver(func(_ context.Context, f Fault) { recorded[f.SupportReference] = true })()
-	references := map[string]bool{}
-	for range 1000 {
-		fault := CaptureGateway(context.Background(), GatewayUpstream, "", errors.New("PRIVATE upstream refused"))
-		if fault.Stage != "gateway_upstream" || fault.Code != "gateway_upstream_failed" || !supportref.Valid(fault.SupportReference) {
-			t.Fatalf("fault=%#v", fault)
+	var first string
+	defer InstallFaultObserver(func(_ context.Context, f Fault) {
+		if first == "" {
+			first = f.SupportReference
 		}
-		references[fault.SupportReference] = true
+	})()
+	for range 1000 {
+		// Each page has a reference of its own on its request, as splitdns's proxy mints one.
+		ctx := supportref.WithContext(context.Background(), supportref.New())
+		fault := CaptureGateway(ctx, GatewayUpstream, "", errors.New("PRIVATE upstream refused"))
+		if fault.Stage != "gateway_upstream" || fault.Code != "gateway_upstream_failed" || !supportref.Valid(fault.SupportReference) || fault.SupportReference != first {
+			t.Fatalf("page shows %#v, want the first recorded reference %q", fault, first)
+		}
 	}
 	allowed, guard := 0, reporting.NewFloodGuard("")
 	for range 1000 {
@@ -35,8 +42,20 @@ func TestCaptureGatewayFloodSendsOnlyTheFloodAllowanceAndEveryPageHasAReference(
 	if len(transport.events) != allowed || allowed == 0 {
 		t.Fatalf("1000 identical failures sent %d events, want the flood guard's allowance %d", len(transport.events), allowed)
 	}
-	if len(references) != 1000 || len(recorded) != 1000 {
-		t.Fatalf("pages got %d distinct references, %d recorded locally, want 1000 each", len(references), len(recorded))
+}
+
+// A repeat of the same kind shows the same reference; another kind has its own.
+func TestCaptureGatewayKeepsItsStageAndCodeAndOneReferencePerKind(t *testing.T) {
+	resetGatewayReferences()
+	t.Cleanup(resetGatewayReferences)
+	first := CaptureGateway(context.Background(), GatewayRoute, "not_found", nil)
+	again := CaptureGateway(context.Background(), GatewayRoute, "not_found", nil)
+	other := CaptureGateway(context.Background(), GatewayRoute, "invalid_argument", nil)
+	if first.Stage != "gateway_route" || first.Code != "gateway_route_skipped" || first.Cause != "not_found" || first.SupportReference == "" {
+		t.Fatalf("fault=%#v", first)
+	}
+	if again.SupportReference != first.SupportReference || other.SupportReference == first.SupportReference {
+		t.Fatalf("repeat=%q first=%q other kind=%q", again.SupportReference, first.SupportReference, other.SupportReference)
 	}
 }
 
