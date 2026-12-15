@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -70,19 +71,20 @@ func activeRecording() string {
 	return recordingState.reference
 }
 
-// retryBriefly repeats op a few times: on Windows a rename or removal fails while a process has the lease open for
+// retryBriefly repeats op a few times: on Windows a removal fails while a process has the lease open for
 // its once-a-second read, which lasts microseconds.
 func retryBriefly(op func() error) (err error) {
 	for range 5 {
 		if err = op(); err == nil {
 			return nil
 		}
+		//paperboat:allow-source-policy sleep owner=errorreport reason=bounded-lease-removal-retry
 		time.Sleep(20 * time.Millisecond)
 	}
 	return err
 }
 
-// writeRecordingLease replaces the lease file whole (rename), so a reader never sees half of one.
+// writeRecordingLease replaces the lease file whole (atomicfile), so a reader never sees half of one.
 func writeRecordingLease(reference string) error {
 	expires := time.Now().Add(recordingLeaseTTL)
 	raw, err := json.Marshal(recordingLease{Reference: reference, Expires: expires})
@@ -93,21 +95,7 @@ func writeRecordingLease(reference string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".bugreport-recording-*")
-	if err != nil {
-		return err
-	}
-	_, writeErr := temporary.Write(raw)
-	closeErr := temporary.Close()
-	if writeErr != nil || closeErr != nil {
-		_ = os.Remove(temporary.Name())
-		if writeErr != nil {
-			return writeErr
-		}
-		return closeErr
-	}
-	if err := retryBriefly(func() error { return os.Rename(temporary.Name(), path) }); err != nil {
-		_ = os.Remove(temporary.Name())
+	if err := atomicfile.Write(path, raw, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
 		return err
 	}
 	recordingState.Lock()
