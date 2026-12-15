@@ -1,30 +1,27 @@
-## pb port name list
+## pb exit offer
 
-List the workspace's port names
+Offer a machine as an exit node
 
 ### Synopsis
 
-List the port names of the active workspace: names of its machines' ports, its
-all-machines names and its top-level names. A top-level name whose label is also a
-machine's name is shown as shadowed: that address opens the machine.
+Machine managers only. The machine must be online for the offer to take effect. Who may use it is decided by the exit_node policy action; the machine's owner may always use it.
 
 JSON output is supported with --json.
 
 ```
-pb port name list [flags]
+pb exit offer <machine> [flags]
 ```
 
 ### Examples
 
 ```
-  pb port name list
-  pb port name list --json
+  pb exit offer homelab
 ```
 
 ### Options
 
 ```
-  -h, --help   help for list
+  -h, --help   help for offer
       --json   print JSON
 ```
 
@@ -39,5 +36,5 @@ pb port name list [flags]
 
 ### SEE ALSO
 
-* [pb port name](pb_port_name.md)	 - Name machine ports for browser addresses
+* [pb exit](pb_exit.md)	 - Offer a machine as an exit node and choose one to use
 

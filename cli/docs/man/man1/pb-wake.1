@@ -1,18 +1,19 @@
 .nh
-.TH "PB-PORT-NAME-LIST" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+.TH "PB-WAKE" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-port-name-list - List the workspace's port names
+pb-wake - Wake a published LAN host with Wake-on-LAN
 
 
 .SH SYNOPSIS
-\fBpb port name list [flags]\fP
+\fBpb wake <service> [flags]\fP
 
 
 .SH DESCRIPTION
-List the port names of the active workspace: names of its machines' ports, its
-all-machines names and its top-level names. A top-level name whose label is also a
-machine's name is shown as shadowed: that address opens the machine.
+Ask the machine that published a LAN host to send it a Wake-on-LAN magic packet. The
+machine must be online on the same network as the host, and the host's MAC address must
+be known: it is recorded when you publish a host that pb discover has seen. <service> is
+<name>\&.<machine> or its id.
 
 .PP
 JSON output is supported with --json.
@@ -20,7 +21,7 @@ JSON output is supported with --json.
 
 .SH OPTIONS
 \fB-h\fP, \fB--help\fP[=false]
-	help for list
+	help for wake
 
 .PP
 \fB--json\fP[=false]
@@ -46,10 +47,9 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb port name list
-  pb port name list --json
+  pb wake nas.homelab
 .EE
 
 
 .SH SEE ALSO
-\fBpb-port-name(1)\fP
+\fBpb(1)\fP

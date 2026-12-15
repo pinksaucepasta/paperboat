@@ -4,7 +4,7 @@ Configure the local browser domain
 
 ### Synopsis
 
-Configure the DNS domain this computer uses for private browser addresses such as https://3000.homelab.<domain>. Port names and a machine's front desk are stored on the server and set with `pb port name set` and `pb port front-desk`.
+Configure the DNS domain this computer uses for private browser addresses such as https://3000.homelab.<domain>. Service names and a machine's front desk are stored on the server and set with `pb service publish` and `pb port front-desk`.
 
 With --json, this command group lists its available commands.
 
