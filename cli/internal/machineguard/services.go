@@ -63,12 +63,7 @@ func (g *guardServer) acquireService(ctx context.Context, conn controlConn, uid 
 	if !validServiceName(in.Hostname, domain) || !validServiceAddressText(in.IP) || in.Port < 1 || in.Port > 65535 {
 		return nil, errInvalidService
 	}
-	key := net.JoinHostPort(in.IP, strconv.Itoa(in.Port))
-	for other, aliases := range g.aliases {
-		if _, exists := aliases[in.Hostname]; exists && g.sameNamespace(other, uid) {
-			return nil, errors.New("service name conflicts with an active browser alias")
-		}
-	}
+	key := net.JoinHostPort(in.IP, strconv.Itoa(in.Port)) // its browser alias (same name, the gateway) may exist
 	if lease, exists := g.leases[key]; exists && lease.owner != nil && lease.owner != conn && lease.uid == uid &&
 		g.awaitDeparture(ctx, lease.owner) {
 		return g.acquireService(ctx, conn, uid, in) // the same user's reconnect raced its old connection's withdrawal

@@ -351,6 +351,12 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		return coordinatorOperationFailure("native_listener", err)
 	}
 	conflictedPorts += serviceConflicts
+	_, localCertificates := nameClient.(interface {
+		Certificate(context.Context, string) (machineguard.CertificateBundle, error)
+	})
+	if c.cfg.IssueCertificate != nil || localCertificates {
+		c.addServiceBrowserRoutesLocked(servicePeers, browserRoutes, &aliasSet)
+	}
 	// <name>.<domain> opens the named port unless a machine has that name: the machine wins.
 	for _, named := range topLevel {
 		host := named[0] + "." + c.localDomain()

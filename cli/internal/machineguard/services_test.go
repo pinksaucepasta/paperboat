@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -190,5 +191,32 @@ func TestServiceClaimsReleaseAndHandover(t *testing.T) {
 	g.handingOver = true
 	if g.keeps(&guardedLease{service: "s1"}) {
 		t.Fatal("a service lease was kept for the next guard process")
+	}
+}
+
+// A service's name is also its browser alias (the gateway serves <port>.<service>.<machine> at any port): the alias
+// is accepted next to the service's own listener, authorizes certificates for the service and its machine, and a
+// named alias with any other target stays refused.
+func TestServiceBrowserAliasAuthorizesItsCertificate(t *testing.T) {
+	g := newServiceTestGuard(t)
+	conn := &serviceTestConn{id: 1}
+	g.connections[conn] = "1000"
+	name := "nas.home." + testBrowserDomain
+	g.leases["gateway"] = &guardedLease{hostname: splitdns.BrowserGatewayHostname, ip: splitdns.BrowserGatewayIP, port: 443, owner: conn, uid: "1000"}
+	g.leases["service"] = &guardedLease{hostname: name, ip: "127.100.130.7", port: 22, owner: conn, uid: "1000", service: "svc"}
+	if err := g.replaceAliases(t.Context(), conn, "1000", map[string]string{name: splitdns.BrowserGatewayHostname}); err != nil {
+		t.Fatalf("the service alias: %v", err)
+	}
+	if !g.certificateRequestAuthorizedDomain(conn, "1000", name, "home", testBrowserDomain) {
+		t.Fatal("the service alias does not authorize its certificate")
+	}
+	if base, port, ok := splitdns.ParseServicePortHostname("8123."+name, testBrowserDomain); !ok || base != name || port != 8123 {
+		t.Fatalf("service port host: %q %d %v", base, port, ok)
+	}
+	if g.certificateRequestAuthorizedDomain(conn, "1000", "cam.home."+testBrowserDomain, "home", testBrowserDomain) {
+		t.Fatal("a name that is no alias was authorized")
+	}
+	if err := g.replaceAliases(t.Context(), conn, "1000", map[string]string{name: "other.home." + testBrowserDomain}); err == nil {
+		t.Fatal("a named alias with a non-gateway, non-numeric target was accepted")
 	}
 }

@@ -5,12 +5,14 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
@@ -111,5 +113,45 @@ func (c *Coordinator) replaceServiceClaimsLocked(ctx context.Context, nameClient
 	}
 	if err := client.ReplaceServiceClaims(ctx, c.cfg.AccountID, c.claimServices); err != nil {
 		diagnosticlog.TryWarn("local service address claims were not updated; the guard keeps them", "error", err)
+	}
+}
+
+// webPorts are the ports a service's bare name (<service>.<machine>) opens in the browser, first listed first.
+var webPorts = []int{80, 443, 8080, 8000, 8443, 3000, 5000, 8123, 8888, 9000}
+
+// defaultWebPort is the first listed web port of a service, else 80.
+func defaultWebPort(set portSet) int {
+	for _, port := range set.ports(maxServicePorts) {
+		if slices.Contains(webPorts, port) {
+			return port
+		}
+	}
+	return 80
+}
+
+// addServiceBrowserRoutesLocked routes each service's name through the browser gateway: <service>.<machine> at its
+// default web port and <port>.<service>.<machine> at any port (splitdns.ResolveBrowserRoute), dialed with
+// DialService. The route's address is the service's server address, the unique key the gateway dials by. c.mu held.
+func (c *Coordinator) addServiceBrowserRoutesLocked(peers []*daemonrpc.PeerUpdate, routes map[string]splitdns.BrowserRoute, aliases *browserAliasSet) {
+	if !c.guardServices || c.cfg.DialService == nil {
+		return
+	}
+	for _, peer := range peers {
+		if peer == nil || !peer.GetApproved() || !peer.GetOnline() || peer.GetAlias() == "" {
+			continue
+		}
+		for _, service := range peer.GetServices() {
+			address, addrErr := netip.ParseAddr(service.Address)
+			set, parseErr := parsePorts(service.Ports)
+			name := strings.ToLower(service.Name) + "." + strings.ToLower(peer.GetAlias()) + "." + c.localDomain()
+			if addrErr != nil || parseErr != nil || !machineloopback.ServiceHost(address) || service.ID == "" {
+				continue
+			}
+			if _, exists := routes[name]; exists || !aliases.add(name, splitdns.BrowserGatewayHostname) {
+				continue
+			}
+			port := defaultWebPort(set)
+			routes[name] = splitdns.BrowserRoute{Address: address, Port: port, MachineID: peer.GetPeerId(), ServiceID: service.ID, HTTPS: port == 443}
+		}
 	}
 }
