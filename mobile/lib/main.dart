@@ -1,6 +1,6 @@
 // Throwaway: shows the native terminal fed with a demo string (MainActivity feeds "demo").
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 void main() => runApp(const TerminalDemo());
 
@@ -9,19 +9,19 @@ class TerminalDemo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
-      debugShowCheckedModeBanner: false,
-      home: Scaffold(
-        body: SafeArea(
-          child: AndroidView(
-            viewType: 'paperboat/terminal',
-            creationParams: <String, Object>{
-              'handle': 'demo',
-              'fontSize': 14.0,
-              'dark': true,
-            },
-            creationParamsCodec: StandardMessageCodec(),
-          ),
+    final padding = MediaQueryData.fromView(View.of(context)).padding;
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Padding(
+        padding: padding,
+        child: const AndroidView(
+          viewType: 'paperboat/terminal',
+          creationParams: <String, Object>{
+            'handle': 'demo',
+            'fontSize': 14.0,
+            'dark': true,
+          },
+          creationParamsCodec: StandardMessageCodec(),
         ),
       ),
     );

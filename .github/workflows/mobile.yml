@@ -59,6 +59,10 @@ jobs:
         run: echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
       # Every step below runs even when an earlier one failed; the last step fails the job.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.gradle/caches
+          key: gradle-${{ hashFiles('mobile/android/**/*.gradle.kts', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
       - id: ghostty-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -81,18 +85,33 @@ jobs:
         if: always()
         continue-on-error: true
         working-directory: mobile
-        run: flutter build apk --release --split-per-abi --dart-define=PAPERBOAT_SERVER_URL=${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }}
+        run: |
+          for attempt in 1 2 3; do
+            flutter build apk --release --split-per-abi --dart-define=PAPERBOAT_SERVER_URL=${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }} && exit 0
+            sleep 60
+          done
+          exit 1
       - id: universal
         if: always()
         continue-on-error: true
         working-directory: mobile
-        run: flutter build apk --release --dart-define=PAPERBOAT_SERVER_URL=${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }}
+        run: |
+          for attempt in 1 2 3; do
+            flutter build apk --release --dart-define=PAPERBOAT_SERVER_URL=${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }} && exit 0
+            sleep 60
+          done
+          exit 1
       - id: junit
         if: always()
         continue-on-error: true
         working-directory: mobile/android
-        # gradlew is written by the flutter builds above.
-        run: ./gradlew :app:testReleaseUnitTest --no-daemon
+        # gradlew is written by the flutter builds above. Retries: Maven Central answers 429 on shared runners.
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew :app:testReleaseUnitTest --no-daemon && exit 0
+            sleep 60
+          done
+          exit 1
       - id: collect
         if: always()
         continue-on-error: true
