@@ -125,8 +125,10 @@ type Options struct {
 	ReadinessChecker  ReadinessChecker
 	Auth              *auth.Service
 	// MCPVerifier and MCPAuthorizer turn on the hosted MCP endpoint (/v1/mcp, mcp_handlers.go).
-	MCPVerifier              MCPTokenVerifier
-	MCPAuthorizer            MCPAuthorizer
+	MCPVerifier   MCPTokenVerifier
+	MCPAuthorizer MCPAuthorizer
+	// MCPAgents serves the person's side of it: connected agents, write grants, approvals, and the tool-call audit.
+	MCPAgents                MCPAgents
 	DeviceAuth               *auth.DeviceService
 	WorkspaceBilling         *billing.WorkspaceService
 	WorkspaceBillingRecovery *billing.WorkspaceRecoveryService

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,7 +11,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	mcpsdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -35,9 +35,17 @@ import (
 
 const mcpPath = "/v1/mcp"
 
-// mcpScopes are what a hosted MCP call may do on the routes it replays: read only. A replay that reached a
-// mutating route would be refused by that route's requireScope.
+// mcpScopes are what every hosted MCP call may do on the routes it replays: read. A write tool adds the one scope of
+// its toolset (mcpToolsetScopes) for that call only, and only when the person granted that toolset to this
+// authorization; every other replay that reached a mutating route is refused by that route's requireScope.
 var mcpScopes = []string{"machines:read", "previews:read", "tunnels:read"}
+
+// mcpToolsetScopes maps a write toolset to the scope of the routes its tools replay (the scope the pb command's own
+// route demands of a CLI login).
+var mcpToolsetScopes = map[string]string{
+	"machines": "machines:connect", "sessions": "machines:connect", "teams": "machines:connect",
+	"tunnels": "tunnels:write", "domains": "tunnels:write", "previews": "previews:write",
+}
 
 const mcpInstructions = "Paperboat gives you access to the user's machines, previews and tunnels. This hosted server " +
 	"reads Paperboat's own records. Running commands, terminals, file transfers and every change need `pb mcp` on the " +
@@ -48,9 +56,10 @@ type MCPTokenVerifier interface {
 	Verify(ctx context.Context, token string) (mcpauth.Claims, error)
 }
 
-// MCPAuthorizer maps checked claims to the account they act for, per request (mcpauth.Authorizer).
+// MCPAuthorizer maps checked claims to the account they act for and what the person allowed this authorization to
+// change, per request (mcpauth.Authorizer).
 type MCPAuthorizer interface {
-	Authorize(ctx context.Context, claims mcpauth.Claims) (auth.User, error)
+	Grant(ctx context.Context, claims mcpauth.Claims) (mcpauth.Grant, error)
 }
 
 // MCPResource is the endpoint's canonical URL: the resource the tokens are issued for (RFC 8707 / 9728).
@@ -64,6 +73,13 @@ func mcpMetadataURL(cfg config.Config) string {
 
 // registerMCPRoutes mounts the metadata and the endpoint. routes is the router the tools replay requests on.
 func registerMCPRoutes(mux *http.ServeMux, opts Options, routes http.Handler) {
+	registerMCPEndpoint(mux, opts, routes)
+	if opts.MCPAgents != nil && opts.Auth != nil {
+		registerMCPAgentRoutes(mux, opts, opts.MCPAgents)
+	}
+}
+
+func registerMCPEndpoint(mux *http.ServeMux, opts Options, routes http.Handler) {
 	metadata := mcpsdkauth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 		Resource:               MCPResource(opts.Config),
 		AuthorizationServers:   []string{strings.TrimRight(strings.TrimSpace(opts.Config.MCP.AuthorizationServer), "/")},
@@ -75,7 +91,9 @@ func registerMCPRoutes(mux *http.ServeMux, opts Options, routes http.Handler) {
 		mux.Handle("GET "+path, metadata)
 		mux.Handle("OPTIONS "+path, metadata)
 	}
-	server := newMCPServer(routes)
+	calls := &mcpCalls{agents: opts.MCPAgents, consoleOrigin: config.NormalizeIssuer(opts.Config.HTTP.BrowserLoginOrigin),
+		maxInFlight: opts.Config.MCP.MaxInFlightCalls, inFlight: map[string]int{}}
+	server := newMCPServer(routes, calls)
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: true,
@@ -86,8 +104,8 @@ func registerMCPRoutes(mux *http.ServeMux, opts Options, routes http.Handler) {
 	})
 	limits := opts.Config.RateLimits
 	failures := ratelimit.New(limits.TokenFailuresPerMinute, limits.TokenFailuresBurst, limits.MaxClients)
-	calls := ratelimit.New(limits.MCPCallsPerMinute, limits.MCPCallsBurst, limits.MaxClients)
-	endpoint := mcpAuthenticate(opts, failures, calls, rejectMCPBatches(handler))
+	rate := ratelimit.New(limits.MCPCallsPerMinute, limits.MCPCallsBurst, limits.MaxClients)
+	endpoint := mcpAuthenticate(opts, failures, rate, rejectMCPBatches(opts.MCPAgents, handler))
 	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
 		mux.Handle(method+" "+mcpPath, endpoint)
 	}
@@ -96,7 +114,7 @@ func registerMCPRoutes(mux *http.ServeMux, opts Options, routes http.Handler) {
 // mcpAuthenticate accepts only an AuthKit access token issued for this endpoint, for an active account whose
 // authorization has not ended. No other credential (browser session, CLI or API token) is accepted here, and the
 // principal it sets exists only inside this request: an MCP token works on /v1/mcp alone.
-func mcpAuthenticate(opts Options, failures, calls *ratelimit.Limiter, next http.Handler) http.Handler {
+func mcpAuthenticate(opts Options, failures, rate *ratelimit.Limiter, next http.Handler) http.Handler {
 	challenge := fmt.Sprintf("Bearer resource_metadata=%q", mcpMetadataURL(opts.Config))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, ok := bearerToken(r)
@@ -116,7 +134,7 @@ func mcpAuthenticate(opts Options, failures, calls *ratelimit.Limiter, next http
 		if err == nil {
 			// Limited per signed-in WorkOS user before any database work: AuthKit takes open sign-ups, so a validly
 			// signed token is no proof of a Paperboat account.
-			if ok, wait := calls.Allow("mcp-sub:" + claims.Subject); !ok {
+			if ok, wait := rate.Allow("mcp-sub:" + claims.Subject); !ok {
 				w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
 				writeError(w, r, http.StatusTooManyRequests, "rate_limited", "Too many MCP requests. Wait a moment and try again.")
 				return
@@ -140,16 +158,17 @@ func mcpAuthenticate(opts Options, failures, calls *ratelimit.Limiter, next http
 			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Sign-in checks are temporarily unavailable. Retry in a minute.", err)
 			return
 		}
-		bindSupportOwner(r.Context(), user.ID)
-		client := auth.ClientPrincipal{User: user, Scopes: mcpScopes}
-		ctx := context.WithValue(r.Context(), authContextKey{}, principal{User: user, Client: &client, MCP: true})
+		bindSupportOwner(r.Context(), grant.User.ID)
+		client := auth.ClientPrincipal{User: grant.User, Scopes: mcpScopes}
+		ctx := context.WithValue(r.Context(), authContextKey{}, principal{User: grant.User, Client: &client, MCP: true, MCPGrant: &grant})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
 // rejectMCPBatches refuses JSON-RPC batches: MCP dropped them, and one would run many tool calls for one rate-limited
-// request (netbird mcpapi/server.go rejectBatches).
-func rejectMCPBatches(next http.Handler) http.Handler {
+// request (netbird mcpapi/server.go rejectBatches). The stateless endpoint sees the client's name only in its
+// initialize request, so that request's clientInfo.name is stored on the authorization for the console and the log.
+func rejectMCPBatches(agents MCPAgents, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			next.ServeHTTP(w, r)
@@ -164,6 +183,21 @@ func rejectMCPBatches(next http.Handler) http.Handler {
 			writeError(w, r, http.StatusBadRequest, "batch_unsupported", "JSON-RPC batches are not supported.")
 			return
 		}
+		if p, ok := principalFromContext(r.Context()); ok && agents != nil && p.MCPGrant != nil {
+			var msg struct {
+				Method string `json:"method"`
+				Params struct {
+					ClientInfo struct {
+						Name string `json:"name"`
+					} `json:"clientInfo"`
+				} `json:"params"`
+			}
+			if json.Unmarshal(body, &msg) == nil && msg.Method == "initialize" && msg.Params.ClientInfo.Name != "" {
+				if err := agents.RecordClientName(r.Context(), p.MCPGrant.ConsentID, msg.Params.ClientInfo.Name); err != nil {
+					supportreport.CaptureFromContext(r.Context(), "paperboat-server", "mcp", "client_name", "mcp_client_name_failed", err)
+				}
+			}
+		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		next.ServeHTTP(w, r)
 	})
@@ -171,7 +205,7 @@ func rejectMCPBatches(next http.Handler) http.Handler {
 
 // newMCPServer serves every catalog tool that is not local-only. A catalog tool without a hosted implementation
 // is caught by TestHostedMCPToolsMatchTheCatalog; here it stops the server at start.
-func newMCPServer(routes http.Handler) *mcp.Server {
+func newMCPServer(routes http.Handler, calls *mcpCalls) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "paperboat", Title: "Paperboat", Version: buildinfo.Version}, &mcp.ServerOptions{Instructions: mcpInstructions})
 	tools, err := mcpcatalog.Tools()
 	if err != nil {
@@ -185,41 +219,9 @@ func newMCPServer(routes http.Handler) *mcp.Server {
 		if !ok {
 			panic(fmt.Sprintf("hosted MCP tool %s has no implementation (httpapi/mcp_tools.go)", tool.Name))
 		}
-		server.AddTool(tool.MCP(), mcpToolHandler(tool, run, routes))
+		server.AddTool(tool.MCP(), calls.handler(tool, run, routes))
 	}
 	return server
-}
-
-func mcpToolHandler(tool mcpcatalog.Tool, run hostedMCPTool, routes http.Handler) mcp.ToolHandler {
-	return func(ctx context.Context, req *mcp.CallToolRequest) (result *mcp.CallToolResult, err error) {
-		// The SDK may call tool handlers outside net/http's per-request recovery, where a panic would end the
-		// process (netbird mcpapi/dispatch.go serveContained).
-		defer func() {
-			if p := recover(); p != nil {
-				supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp", "tool", "mcp_tool_panic", fmt.Errorf("hosted MCP tool %s panic: %v", tool.Name, p))
-				result, err = mcpToolError("the tool failed with an internal error"), nil
-			}
-		}()
-		p, ok := principalFromContext(ctx)
-		if !ok || !p.MCP {
-			return nil, errors.New("the MCP caller's identity is missing from the request")
-		}
-		args, err := tool.Arguments(req.Params.Arguments)
-		if err != nil {
-			return mcpToolError(err.Error()), nil
-		}
-		ctx, cancel := context.WithTimeout(ctx, time.Duration(tool.TimeoutSeconds)*time.Second)
-		defer cancel()
-		out, err := run.run(ctx, mcpReplay(routes, p, argString(args, "workspace")), args)
-		if err != nil {
-			return mcpToolError(err.Error()), nil
-		}
-		text, err := marshalMCPResult(out)
-		if err != nil {
-			return nil, err
-		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
-	}
 }
 
 func mcpToolError(message string) *mcp.CallToolResult {

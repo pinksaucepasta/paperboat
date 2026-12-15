@@ -814,13 +814,17 @@ func New(opts Options) (*App, error) {
 	// The hosted MCP endpoint is on when an AuthKit issuer is configured (config.MCP).
 	var mcpVerifier httpapi.MCPTokenVerifier
 	var mcpAuthorizer httpapi.MCPAuthorizer
+	var mcpAgents httpapi.MCPAgents
 	if strings.TrimSpace(opts.Config.MCP.AuthorizationServer) != "" {
 		mcpVerifier = mcpauth.NewVerifier(opts.Config.MCP.AuthorizationServer, httpapi.MCPResource(opts.Config), providerHTTPClient("workos", opts.Config.HTTP.RequestTimeout))
-		mcpAuthorizer = &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: workOSVerifier(opts.Config), MaxAge: opts.Config.MCP.MaxAuthorizationAge}
+		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: workOSVerifier(opts.Config), MaxAge: opts.Config.MCP.MaxAuthorizationAge,
+			ApprovalTTL: opts.Config.MCP.ApprovalTTL, MaxPendingApprovals: opts.Config.MCP.MaxPendingApprovals}
+		mcpAuthorizer, mcpAgents = authorizer, authorizer
 	}
 	router := httpapi.NewRouter(httpapi.Options{
 		MCPVerifier:              mcpVerifier,
 		MCPAuthorizer:            mcpAuthorizer,
+		MCPAgents:                mcpAgents,
 		BreakGlass:               breakGlass,
 		ClientUpdatePolicy:       clientUpdatePolicy,
 		NodeUpdatePolicies:       nodeFloorAPIs,

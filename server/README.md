@@ -330,8 +330,9 @@ Provider contracts: [Send Email](https://resend.com/docs/api-reference/emails/se
 
 Cloud agents (claude.ai, ChatGPT, Cursor, Claude Code) connect to `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp`. WorkOS AuthKit
 is the OAuth authorization server; this server only checks the access tokens AuthKit issues for that URL. The tools are
-the read-only part of `pb mcp` (machines, previews, tunnels, teams); everything else stays in `pb mcp` on the user's
-machine. In the WorkOS dashboard (production environment):
+the tools of `pb mcp` (shared/mcpcatalog) that this server can answer alone: reads, and the writes below. Running
+commands, terminals, file transfers, ENV and tunnel creation stay in `pb mcp` on the user's machine. In the WorkOS
+dashboard (production environment):
 
 1. Domains: note the AuthKit domain (`<phrase>.authkit.app`, or the verified custom AuthKit domain).
 2. Connect → Configuration: turn on **Client ID Metadata Document** (off by default; current MCP clients use it), and
@@ -347,3 +348,28 @@ machine. In the WorkOS dashboard (production environment):
 Then set `PAPERBOAT_MCP_AUTHORIZATION_SERVER=https://<authkit domain>` (the WorkOS API key and client ID must already be
 set) and restart. Check: `GET <PAPERBOAT_PUBLIC_BASE_URL>/.well-known/oauth-protected-resource/v1/mcp` names the AuthKit
 domain, and `POST /v1/mcp` without a token answers 401 with a `WWW-Authenticate: Bearer resource_metadata=…` header.
+
+### What an agent may change
+
+- **Reads** need no grant. **Writes are off when an agent connects.** The person turns on a toolset (machines, tunnels,
+  previews, sessions, teams, domains: the catalog's `toolset` of the hosted write tools) for ONE authorization in the
+  console (`PATCH /v1/mcp-clients/{id}`). That route, `GET`/approve/deny of an approval, take the person's browser session
+  with CSRF only: an MCP token, CLI login or API token is refused, so an agent can never grant itself writes or approve
+  its own call. The grant is read on every call, so turning it off applies to the next call; the refusal names the missing
+  toolset and `<console>/settings/agents`. Only the toolset's own scope is added to the replayed request
+  (`mcpToolsetScopes`), for that call.
+- **Risky tools** (catalog `Destructive` or `OpenWorld`, `mcpcatalog.TierRisky`) also need the person's approval of the
+  exact call: the first call creates a pending `mcp_approvals` row and returns a tool error with
+  `<console>/settings/agents/approvals/<id>`; once approved there, the same tool with the same arguments (canonical JSON
+  hash) runs once. Approvals are bound to the authorization, expire after `mcp.approval_ttl` (10 minutes: long enough to
+  notice the agent's request, too short to leave a standing permission), a denial refuses the call until it expires, and
+  an account has at most `mcp.max_pending_approvals` waiting.
+- **Disconnect** (`DELETE /v1/mcp-clients/{id}`, console or CLI login) ends the authorization at once and revokes at
+  WorkOS. WorkOS revokes per user and client, so the person's other authorizations of the same client end with it.
+- `mcp.max_in_flight_calls` bounds one account's concurrent hosted calls per server (a tool error, audited).
+- **Audit**: every tool call, hosted and local (`POST /v1/mcp-tool-calls`, reported by `pb mcp`), is `mcp.tool.called` in
+  the person's own activity under the `agents` area, with tool, outcome, duration and client name, never arguments or
+  output; so are connect, expiry, disconnect, toolset changes and each approval step (`mcp.*`).
+- **Progress**: none. The endpoint is stateless with JSON responses; the SDK delivers a notification only on a stream
+  that transport does not have, and a hosted call is one or a few API round trips. Tools with `wait` refuse `wait=true`
+  and return the operation as `pb` does without `--wait`.

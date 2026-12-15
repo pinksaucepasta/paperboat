@@ -23,8 +23,8 @@ func (s stubMCPAuth) Verify(context.Context, string) (mcpauth.Claims, error) {
 	return mcpauth.Claims{Subject: "user_mcp", ConsentID: "consent", ClientID: "client"}, nil
 }
 
-func (s stubMCPAuth) Authorize(context.Context, mcpauth.Claims) (auth.User, error) {
-	return auth.User{ID: "user_mcp", Status: "active"}, s.err
+func (s stubMCPAuth) Grant(context.Context, mcpauth.Claims) (mcpauth.Grant, error) {
+	return mcpauth.Grant{User: auth.User{ID: "user_mcp", Status: "active"}, ConsentID: "consent", ClientID: "client"}, s.err
 }
 
 func mcpTestConfig() config.Config {
@@ -159,8 +159,9 @@ func TestHostedMCPToolsMatchTheCatalog(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s reads %v, the catalog declares %v", tool.Name, got, want)
 		}
-		if !tool.ReadOnly || tool.Destructive {
-			t.Errorf("hosted tool %s must be read-only: the hosted endpoint only reads", tool.Name)
+		// A hosted tool above the read tier needs a grantable toolset whose scope the replayed routes demand.
+		if _, ok := mcpToolsetScopes[tool.Toolset]; tool.Tier() != mcpcatalog.TierRead && !ok {
+			t.Errorf("hosted write tool %s is in toolset %q, which has no scope in mcpToolsetScopes", tool.Name, tool.Toolset)
 		}
 	}
 	for name := range hostedMCPTools {

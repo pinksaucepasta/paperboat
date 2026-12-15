@@ -49,11 +49,9 @@ var hostedMCPTools = map[string]hostedMCPTool{
 // the first tag, further tags narrow the set read up to the all bound.
 func mcpMachineList(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
 	caps := clientcaps.Merge(limits.Client())
-	maxItems := argInt(args, "limit", caps.ListDefault)
-	if argBool(args, "all") {
-		maxItems = caps.ListAll
-	} else if maxItems < 1 || maxItems > caps.ListMax {
-		return nil, fmt.Errorf("limit must be between 1 and %d; use all for more", caps.ListMax)
+	maxItems, err := mcpListBound(args)
+	if err != nil {
+		return nil, err
 	}
 	query := mcpInventoryQuery(args)
 	query.Set("sort", "alias")
@@ -225,11 +223,12 @@ const mcpReplayMaxBytes = 8 << 20
 const mcpReplayMaxBody = 256 << 10
 
 // mcpAPI is what a hosted tool may ask of the API, as the MCP caller: reads through Request (the shared clientapi
-// helpers) and every method through Call. Progress reports a step of a long call when the client asked for progress.
+// helpers) and every method through Call. There is no progress reporting: the endpoint is stateless with JSON
+// responses, and the SDK delivers a notification only on a stream the stateless transport does not have (a hosted
+// call is one API round trip, a few at most, so there is nothing long to report).
 type mcpAPI struct {
 	clientapi.Request
-	Call     func(ctx context.Context, call mcpCall) (mcpAnswer, error)
-	Progress func(message string)
+	Call func(ctx context.Context, call mcpCall) (mcpAnswer, error)
 }
 
 // mcpCall is one replayed request, with the headers the pb command sends on writes.
@@ -263,10 +262,14 @@ func (e *mcpAPIError) Error() string {
 // Their handlers refuse an MCP principal too; this keeps a tool bug from ever reaching them.
 var mcpReplayRefused = []string{mcpPath, "/v1/mcp-clients", "/v1/mcp-approvals", "/v1/mcp-tool-calls", "/v1/auth/", "/v1/api-tokens"}
 
+// mcpReplayRefusedSegment is a path segment no tool may reach under any prefix (the API tokens of a workspace live at
+// /v1/workspaces/{id}/api-tokens).
+const mcpReplayRefusedSegment = "api-tokens"
+
 // mcpReplay serves a tool's API requests in-process on routes as the MCP caller p, in the selected workspace, so
 // the routes' own authorization (requireScope against p's scopes, workspace checks) applies unchanged.
 func mcpReplay(routes http.Handler, p principal, workspace string) mcpAPI {
-	api := mcpAPI{Progress: func(string) {}}
+	var api mcpAPI
 	api.Call = func(ctx context.Context, call mcpCall) (mcpAnswer, error) {
 		return mcpServe(ctx, routes, p, workspace, call)
 	}
@@ -291,6 +294,7 @@ func mcpServe(ctx context.Context, routes http.Handler, p principal, workspace s
 	}
 	target, err := url.Parse(call.Path)
 	if err != nil || target.IsAbs() || target.Host != "" || !strings.HasPrefix(target.Path, "/v1/") || path.Clean(target.Path) != target.Path ||
+		slices.Contains(strings.Split(target.Path, "/"), mcpReplayRefusedSegment) ||
 		slices.ContainsFunc(mcpReplayRefused, func(prefix string) bool {
 			return target.Path == prefix || strings.HasPrefix(target.Path, strings.TrimSuffix(prefix, "/")+"/")
 		}) {

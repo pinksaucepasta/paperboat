@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 )
 
 type authContextKey struct{}
@@ -23,6 +24,8 @@ type principal struct {
 	// MCP is set on the requests a hosted MCP tool call replays in-process (mcpReplay). No network request can carry
 	// it: the MCP endpoint's own token is accepted on /v1/mcp alone.
 	MCP bool
+	// MCPGrant is what the person allowed the hosted MCP authorization behind this request (set with MCP).
+	MCPGrant *mcpauth.Grant
 }
 
 func workOSState(service *auth.Service) http.HandlerFunc {

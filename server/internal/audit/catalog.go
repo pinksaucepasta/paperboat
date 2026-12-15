@@ -13,7 +13,7 @@ type Kind struct {
 }
 
 // Areas is the closed set of activity areas. "other" holds every event type the catalog does not name.
-var Areas = []string{"account", "machines", "sessions", "network", "files", "environment", "team", "billing", "support", "other"}
+var Areas = []string{"account", "machines", "sessions", "network", "files", "environment", "team", "agents", "billing", "support", "other"}
 
 // catalog names every event type the server writes, by its full name (families written as "team." + action are
 // expanded to every action the code can produce). audit.Writer refuses an unknown type under test, and
@@ -23,26 +23,38 @@ var catalog = map[string]Kind{}
 func init() {
 	for area, kinds := range map[string]map[string]string{
 		"account": {
-			"auth.login":                  "signed in",
-			"auth.logout":                 "signed out",
-			"auth.client.approved":        "approved a CLI sign-in",
-			"auth.client.revoked":         "signed out a CLI",
-			"auth.client.api_token":       "signed in with an API token",
-			"auth.client.recipe":          "started a recipe session",
-			"mcp.authorization.connected": "connected an MCP client",
-			"mcp.authorization.expired":   "an MCP client's sign-in expired",
-			"auth.device.requested":       "asked to add a computer",
-			"auth.device.completed":       "signed in on a device",
-			"auth.device.approved":        "approved a device sign-in",
-			"auth.device.denied":          "denied a device sign-in",
-			"api_token.created":           "created an API token",
-			"api_token.revoked":           "revoked an API token",
-			"recipe.created":              "created the recipe",
-			"recipe.updated":              "changed the recipe",
-			"recipe.rotated":              "rotated the secret of the recipe",
-			"recipe.revoked":              "revoked the recipe",
-			"account_e2ee.root_created":   "set up end-to-end encryption keys",
-			"github.oauth.connected":      "connected GitHub",
+			"auth.login":                "signed in",
+			"auth.logout":               "signed out",
+			"auth.client.approved":      "approved a CLI sign-in",
+			"auth.client.revoked":       "signed out a CLI",
+			"auth.client.api_token":     "signed in with an API token",
+			"auth.client.recipe":        "started a recipe session",
+			"auth.device.requested":     "asked to add a computer",
+			"auth.device.completed":     "signed in on a device",
+			"auth.device.approved":      "approved a device sign-in",
+			"auth.device.denied":        "denied a device sign-in",
+			"api_token.created":         "created an API token",
+			"api_token.revoked":         "revoked an API token",
+			"recipe.created":            "created the recipe",
+			"recipe.updated":            "changed the recipe",
+			"recipe.rotated":            "rotated the secret of the recipe",
+			"recipe.revoked":            "revoked the recipe",
+			"account_e2ee.root_created": "set up end-to-end encryption keys",
+			"github.oauth.connected":    "connected GitHub",
+		},
+		// "agents" is the person's AI agents (hosted MCP clients and `pb mcp`): connecting, what they may change,
+		// the approvals they ask for, and every tool call they make. Tool calls would drown the account events.
+		"agents": {
+			"mcp.authorization.connected":        "connected an AI agent",
+			"mcp.authorization.expired":          "an AI agent's sign-in expired",
+			"mcp.authorization.disconnected":     "disconnected an AI agent",
+			"mcp.authorization.toolsets_changed": "changed what an AI agent may change",
+			"mcp.approval.requested":             "an AI agent asked for approval of a call",
+			"mcp.approval.approved":              "approved an AI agent's call",
+			"mcp.approval.denied":                "denied an AI agent's call",
+			"mcp.approval.used":                  "an AI agent ran an approved call",
+			"mcp.approval.expired":               "an approval for an AI agent's call expired",
+			"mcp.tool.called":                    "an AI agent called a tool",
 		},
 		"machines": {
 			"machine.setup":                               "set up the machine",

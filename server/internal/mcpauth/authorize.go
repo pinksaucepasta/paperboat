@@ -37,6 +37,10 @@ type Authorizer struct {
 	Revoker Revoker
 	MaxAge  time.Duration
 	Now     func() time.Time
+	// ApprovalTTL is how long a risky call's approval can be decided and used; MaxPendingApprovals bounds the approvals
+	// one account has waiting (approvals.go).
+	ApprovalTTL         time.Duration
+	MaxPendingApprovals int
 
 	revokeFailing atomic.Bool
 }
