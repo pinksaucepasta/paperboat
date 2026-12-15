@@ -257,8 +257,10 @@ func TestSanitizeAdmitsRecoveryAndNothingElseNew(t *testing.T) {
 	if out == nil || out.Level != sentry.LevelInfo || out.Tags["outcome"] != "success" || len(out.Exception) != 1 || len(out.Exception[0].Stacktrace.Frames) != 1 {
 		t.Fatalf("a recovery did not pass with its exception: %+v", out)
 	}
+	logShaped := base("success", sentry.LevelInfo, true)
+	logShaped.Tags["code"] = logCode
 	for _, event := range []*sentry.Event{
-		base("success", sentry.LevelInfo, false), base("success", sentry.LevelError, true), base("success", sentry.LevelWarning, true),
+		logShaped, base("success", sentry.LevelInfo, false), base("success", sentry.LevelError, true), base("success", sentry.LevelWarning, true),
 		base("state_change", sentry.LevelInfo, true), base("state_change", sentry.LevelError, true),
 	} {
 		if out := sanitize(event, "paperboat-edge", "release"); out != nil {

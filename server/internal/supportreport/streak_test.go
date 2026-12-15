@@ -139,4 +139,8 @@ func TestSanitizeLevelsRecoveryOnly(t *testing.T) {
 	if event := NewFaultEvent(fault, sentry.NewStacktrace()); event == nil || event.Level != sentry.LevelError {
 		t.Fatalf("success at error severity changed level: %+v", event)
 	}
+	fault.Severity, fault.Code = "info", logCode
+	if event := NewFaultEvent(fault, sentry.NewStacktrace()); event != nil && event.Level == sentry.LevelInfo {
+		t.Fatalf("a log-shaped success event was made a recovery: %+v", event)
+	}
 }
