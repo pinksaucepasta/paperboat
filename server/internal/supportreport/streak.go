@@ -36,7 +36,7 @@ func CaptureStreak(ctx context.Context, streaks *reporting.Streaks, key, operati
 	stack := sentry.NewStacktrace()
 	fault := sc.service.CaptureFailureWithStack(ctx, "paperboat-server", operation, stage, code, err, stack)
 	sc.service.logFaultFrom(1, ctx, faultLogLevel(fault), "operation failed", fault)
-	if fault.captured && sc.service.client != nil {
+	if fault.sent != nil && sc.service.client != nil {
 		failure.Keep(sentFailure{service: sc.service, fault: fault, stack: stack}, true)
 	}
 	return true
@@ -64,10 +64,11 @@ type sentFailure struct {
 }
 
 // captureRecovery sends the end of a streak as its failure's event again at info level with outcome success: the same
-// exception, stack and fingerprint, so it lands in the failure's issue. It has its own flood key, so it never uses the
-// failure's, and stores no support record: the streak's end is logged.
+// exception, stack and fingerprint, so it lands in the failure's issue. Nothing is sent unless the worker sent that
+// failure's event (dropped, or still queued). It has its own flood key, so it never uses the failure's, and stores no
+// support record: the streak's end is logged.
 func (s *Service) captureRecovery(fault Fault, stack *sentry.Stacktrace) {
-	if !s.beginAdmission() {
+	if fault.sent == nil || !fault.sent.Load() || !s.beginAdmission() {
 		return
 	}
 	defer s.endAdmission()

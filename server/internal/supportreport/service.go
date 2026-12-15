@@ -421,6 +421,9 @@ func (s *Service) CaptureFailureWithStack(ctx context.Context, component, operat
 		return fault
 	}
 	fault.captured = fault.Severity == "error" && fault.Outcome == "failed"
+	if fault.captured {
+		fault.sent = new(atomic.Bool)
+	}
 	return s.enqueueFault(ctx, fault, stack, fault.captured)
 }
 
@@ -738,6 +741,8 @@ func (s *Service) process(ctx context.Context, value item) {
 	}
 	if s.client.CaptureEvent(e, nil, nil) == nil {
 		s.sdkSubmissionsDropped.Add(1)
+	} else if value.fault.sent != nil {
+		value.fault.sent.Store(true)
 	}
 }
 
@@ -894,7 +899,7 @@ func sanitize(e *sentry.Event) *sentry.Event {
 		}
 	}
 	level := sentry.LevelError
-	if e.Tags["outcome"] == "success" && e.Tags["severity"] == "info" && len(e.Exception) > 0 {
+	if e.Tags["outcome"] == "success" && e.Tags["severity"] == "info" && len(e.Exception) > 0 && e.Tags["code"] != logCode {
 		level = sentry.LevelInfo // a streak's recovery (Service.captureRecovery): its failure's event at info level
 	}
 	out := &sentry.Event{EventID: e.EventID, Timestamp: e.Timestamp, Level: level, Platform: "go", Release: e.Release, Environment: e.Environment, Tags: map[string]string{}, Fingerprint: []string{"{{ default }}", "paperboat-server", e.Tags["operation"], e.Tags["stage"], e.Tags["code"], e.Tags["cause"]}}

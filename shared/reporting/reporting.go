@@ -907,7 +907,7 @@ func sanitizeEnvironment(event *sentry.Event, component, release, environment st
 	cause, errorType := event.Tags["cause"], event.Tags["error_type"]
 	operation, outcome := event.Tags["operation"], event.Tags["outcome"]
 	// A streak's recovery (Reporter.captureRecovery) is its failure event again at info level with outcome success.
-	recovery := outcome == "success" && event.Level == sentry.LevelInfo && len(event.Exception) > 0
+	recovery := outcome == "success" && event.Level == sentry.LevelInfo && len(event.Exception) > 0 && event.Tags["code"] != logCode
 	reference, correlationID := event.Tags["support_reference"], event.Tags["correlation_id"]
 	errorChain, errno, httpStatus := event.Tags["error_chain"], event.Tags["errno"], event.Tags["http_status"]
 	sourceFile, sourceFunction, sourceLine := event.Tags["source_file"], event.Tags["source_function"], event.Tags["source_line"]

@@ -183,7 +183,8 @@ func TestStreaksKindsExceptionsAndRecovery(t *testing.T) {
 		t.Fatalf("a streak ends once: %+v", end)
 	}
 	for i := 0; i < streakKinds; i++ {
-		s.Fail("loop", fmt.Sprint("kind_", i), false, true)
+		f := s.Fail("loop", fmt.Sprint("kind_", i), false, true)
+		f.Keep(i, f.Raise)
 	}
 	now = now.Add(streakQuiet)
 	if f := s.Fail("loop", "kind_0", false, true); !f.Record || !f.Raise {
@@ -266,5 +267,21 @@ func TestSanitizeAdmitsRecoveryAndNothingElseNew(t *testing.T) {
 	}
 	if out := sanitize(base("canceled", sentry.LevelInfo, true), "paperboat-edge", "release"); out == nil || len(out.Exception) != 0 {
 		t.Fatalf("a canceled event changed: %+v", out)
+	}
+}
+
+// A loop that ends its streaks by Recover keeps one streak across a backoff longer than the quiet spell.
+func TestStreaksFailUntilRecoveredIgnoresQuietSpell(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	s := &Streaks{now: func() time.Time { return now }}
+	reports := 0
+	for i := 0; i < 1000; i++ {
+		if s.FailUntilRecovered("", "pull", true).Raise {
+			reports++
+		}
+		now = now.Add(15 * time.Minute)
+	}
+	if end := s.Recover(""); reports != 1 || end.Failures != 1000 {
+		t.Fatalf("reports=%d failures=%d, want 1 report of 1000 failures", reports, end.Failures)
 	}
 }

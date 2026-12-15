@@ -2,9 +2,12 @@ package errorreport
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/getsentry/sentry-go"
 
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
@@ -36,7 +39,7 @@ func (s *Streak) Fail(ctx context.Context, stage string, err error) {
 	if f.Code == "" || f.Outcome == "canceled" {
 		return
 	}
-	failure := s.streaks.Fail("", f.Stage+"/"+f.Code+"/"+f.Cause, false, exceptionWorthy(f, false) && !serverAnswer(f))
+	failure := s.streaks.FailUntilRecovered("", f.Stage+"/"+f.Code+"/"+f.Cause, exceptionWorthy(f, false) && !serverAnswer(f))
 	if !failure.Record {
 		return
 	}
@@ -46,9 +49,8 @@ func (s *Streak) Fail(ctx context.Context, stage string, err error) {
 
 // Succeed ends a failure streak; it reports the recovery once.
 func (s *Streak) Succeed(ctx context.Context) {
-	end := s.streaks.Recover("")
-	if first, ok := end.First.(Fault); ok {
-		Current().captureRecovery(ctx, first, end.Sent)
+	if first, ok := s.streaks.Recover("").First.(Fault); ok {
+		Current().captureRecovery(ctx, first)
 	}
 }
 
@@ -67,9 +69,9 @@ func (s *Streak) component(r *Reporter) string {
 // serverAnswer is a failure the server answered (5xx, 429): the server owns its report.
 func serverAnswer(f Fault) bool { return f.HTTPStatus == 429 || f.HTTPStatus >= 500 }
 
-// captureRecovery records the end of the streak that began with f, and sends it as an info event grouped with f's
-// issue when f was sent as an exception.
-func (r *Reporter) captureRecovery(ctx context.Context, f Fault, event bool) {
+// captureRecovery records the end of the streak that began with f, and, when f was sent as an exception, sends f's
+// event again at info level with outcome recovered: the same exception, stack and fingerprint, so it lands in f's issue.
+func (r *Reporter) captureRecovery(ctx context.Context, f Fault) {
 	f.Outcome, f.Severity = "success", "info"
 	if pc, file, line, ok := runtime.Caller(2); ok {
 		f.SourceFile, f.SourceLine = filepath.Base(file), line
@@ -86,13 +88,17 @@ func (r *Reporter) captureRecovery(ctx context.Context, f Fault, event bool) {
 		copy.ErrorChain = append([]string(nil), f.ErrorChain...)
 		observer.observe(ctx, copy)
 	}
-	if !event || !r.beginSubmit(false) {
+	if f.event == nil || !r.beginSubmit(false) {
 		return
 	}
 	defer r.fence.End()
-	admitted, suppressed := r.flood.Admit(f.Component + "/" + f.Stage + "/" + f.Code + "/" + f.Cause + "/recovered")
-	if !admitted || !r.admit(time.Now()) {
+	if admitted, _ := r.flood.Admit(f.Component + "/" + f.Stage + "/" + f.Code + "/" + f.Cause + "/recovered"); !admitted || !r.admit(time.Now()) {
 		return
 	}
-	r.client.CaptureEvent(r.faultEvent(r.context(ctx), f, suppressed, 3), nil, nil)
+	event := *f.event
+	event.EventID, event.Timestamp, event.Level = "", time.Time{}, sentry.LevelInfo
+	event.Tags = maps.Clone(f.event.Tags)
+	event.Tags["outcome"] = recoveredOutcome
+	delete(event.Tags, "suppressed_events")
+	r.client.CaptureEvent(&event, nil, nil)
 }

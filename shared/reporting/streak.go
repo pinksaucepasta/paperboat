@@ -64,10 +64,21 @@ type StreakEnd struct {
 // clears) records nothing until its second. A recorded failure is raised when the caller would send it (raise) and
 // the streak has sent fewer than streakExceptions.
 func (s *Streaks) Fail(key, kind string, expected, raise bool) StreakFailure {
+	return s.fail(key, kind, expected, raise, true)
+}
+
+// FailUntilRecovered is Fail for a loop that ends every streak by Recover: a quiet spell (a backoff longer than
+// streakQuiet) does not start a new streak, so a loop retrying every 15 minutes still reports once. A Streaks is used
+// with one of Fail and FailUntilRecovered, not both.
+func (s *Streaks) FailUntilRecovered(key, kind string, raise bool) StreakFailure {
+	return s.fail(key, kind, false, raise, false)
+}
+
+func (s *Streaks) fail(key, kind string, expected, raise, quiet bool) StreakFailure {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.clock()
-	if st := s.keys[key]; st != nil && now.Sub(st.last) >= streakQuiet {
+	if st := s.keys[key]; st != nil && quiet && now.Sub(st.last) >= streakQuiet {
 		s.drop(key)
 	}
 	st := s.keys[key]

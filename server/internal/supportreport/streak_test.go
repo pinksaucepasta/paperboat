@@ -76,7 +76,7 @@ func TestCaptureStreakOncePerStreak(t *testing.T) {
 // issue (same exception, stack and fingerprint); a second end sends nothing, nor does the end of a streak whose
 // failure had no reporter to send it.
 func TestEndStreakSendsOneRecoveryGroupedWithFailure(t *testing.T) {
-	service, transport, bridge, _ := loggedService(t)
+	service, transport, bridge, logger := loggedService(t)
 	ctx := service.Context(context.Background(), NewReference())
 	var streaks reporting.Streaks
 	broken := errors.New("database refused the lookup")
@@ -101,10 +101,20 @@ func TestEndStreakSendsOneRecoveryGroupedWithFailure(t *testing.T) {
 	if len(recovery.Exception) != 1 || recovery.Exception[0].Type != failure.Exception[0].Type || recovery.Exception[0].Value != failure.Exception[0].Value || len(recovery.Exception[0].Stacktrace.Frames) == 0 || !reflect.DeepEqual(recovery.Exception[0].Stacktrace.Frames, failure.Exception[0].Stacktrace.Frames) {
 		t.Fatalf("recovery does not carry the failure's exception and stack: %+v vs %+v", recovery.Exception, failure.Exception)
 	}
+	// A streak that ends before its failure's event went out sends no recovery.
+	CaptureStreak(ctx, &streaks, "c", "service_lifecycle", "service_error", "service_failed", broken)
+	EndStreak(ctx, &streaks, "c", "service_lifecycle")
+	if got := len(drain(t, service, transport, bridge)); got != 3 {
+		t.Fatalf("a streak ended before its failure was sent: %d events, want its failure only (3)", got)
+	}
+	// Without a bound reporter the failure goes out through the log bridge; its end stays a log record.
+	previous := slog.Default()
+	slog.SetDefault(logger)
+	t.Cleanup(func() { slog.SetDefault(previous) })
 	CaptureStreak(context.Background(), &streaks, "b", "service_lifecycle", "service_error", "service_failed", broken)
 	EndStreak(context.Background(), &streaks, "b", "service_lifecycle")
-	if got := len(drain(t, service, transport, bridge)); got != 2 {
-		t.Fatalf("a streak with no bound reporter sent a recovery: %d events", got)
+	if got := len(drain(t, service, transport, bridge)); got != 4 {
+		t.Fatalf("an unbound streak: %d events, want its log event and no recovery (4)", got)
 	}
 }
 
