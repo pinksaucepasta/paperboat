@@ -2,7 +2,9 @@ package cloud.paperboat.app.core
 
 import android.app.Activity
 import android.content.ContentValues
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -38,6 +40,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private val listener: (String) -> Unit = { line -> events?.success(jsonToDart(JSONObject(line))) }
     private var pendingPick: MethodChannel.Result? = null
     private var pendingVpn: MethodChannel.Result? = null
+    private var afterNotificationAsk: (() -> Unit)? = null
     private val sharedIn = mutableListOf<Map<String, Any?>>()
 
     init {
@@ -132,7 +135,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private fun core(): Core = CoreHolder.current() ?: throw IllegalStateException(ERROR_NOT_STARTED)
 
     /**
-     * Plain http only for this phone's machines: a name under the local-access domain or a VPN address (100.127.x.y),
+     * Plain http only for this device's machines: a name under the local-access domain or a VPN address (100.127.x.y),
      * which travel inside Paperboat's encrypted peer connection; everything else must be https.
      */
     private fun machineHost(host: String): Boolean {
@@ -248,8 +251,32 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
 
     // --- VPN -------------------------------------------------------------------------------------------------------
 
-    /** Asks for VPN consent when needed (Hiddify's MainActivity.prepare order), then starts the foreground service. */
+    /**
+     * The first time the VPN is turned on (not at app start) Android 13+ is asked to allow its notification. Allowed or
+     * not, the VPN goes on: the service runs without the notification being shown (tailscale-android only checks the
+     * permission and posts nothing without it, App.kt:701-713). Android shows the question at most twice.
+     */
     private fun startVpn(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            afterNotificationAsk = { consentAndStart(result) }
+            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+            return
+        }
+        consentAndStart(result)
+    }
+
+    /** The answer to the notification question, whatever it was: carry on turning the VPN on. */
+    fun onPermissionResult(requestCode: Int): Boolean {
+        if (requestCode != REQUEST_NOTIFICATIONS) return false
+        afterNotificationAsk?.invoke()
+        afterNotificationAsk = null
+        return true
+    }
+
+    /** Asks for VPN consent when needed (Hiddify's MainActivity.prepare order), then starts the foreground service. */
+    private fun consentAndStart(result: MethodChannel.Result) {
         val consent = VpnService.prepare(activity)
         if (consent != null) {
             pendingVpn?.error("vpn_denied", "Another VPN request is open.", null)
@@ -313,7 +340,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     }
 
     /**
-     * Whether the user installed this phone's certificate: Android lists user-added roots in AndroidCAStore under
+     * Whether the user installed this device's certificate: Android lists user-added roots in AndroidCAStore under
      * "user:" aliases, the store Chrome reads them from (Chromium X509Util.java getUserAddedRoots). Null when Android
      * cannot tell.
      */
@@ -328,7 +355,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         @Suppress("DEPRECATION")
         val build = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
         val server = runCatching { JSONObject(core().call("core.state", "{}")).optString("serverUrl") }.getOrDefault("")
-        return mapOf("version" to info.versionName, "build" to build, "serverUrl" to server, "phoneName" to "${Build.MANUFACTURER} ${Build.MODEL}")
+        return mapOf("version" to info.versionName, "build" to build, "serverUrl" to server, "deviceName" to "${Build.MANUFACTURER} ${Build.MODEL}")
     }
 
     // --- JSON ------------------------------------------------------------------------------------------------------
@@ -353,7 +380,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             ERROR_RISKY -> "refused" to "Paperboat opens photos, videos, audio, PDFs and text. Use Share to open other files in an app you trust."
             ERROR_FILE_TOO_BIG -> "file" to "This file is over 2 GB and its app does not tell Android its size. Send it from the Files app instead."
             ERROR_SAVE -> "file" to "Android could not save the certificate to Downloads. Free some space and try again."
-            else -> if (e is android.content.ActivityNotFoundException) "unavailable" to "No app on this phone can open this file." else "internal" to platformFailure(method, e)
+            else -> if (e is android.content.ActivityNotFoundException) "unavailable" to "No app on this device can open this file." else "internal" to platformFailure(method, e)
         }
     }
 
@@ -364,6 +391,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private companion object {
         const val REQUEST_PICK = 4101
         const val REQUEST_VPN = 4102
+        const val REQUEST_NOTIFICATIONS = 4103
         const val GENERIC = "Something went wrong in Paperboat. Try again."
         const val ERROR_NOT_STARTED = "core not started"
         const val ERROR_FILE_OPEN = "file open"

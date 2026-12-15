@@ -11,16 +11,21 @@ Future<void> openFiles(WidgetTester tester) async {
   await settle(tester);
 }
 
-Transfer transfer(TransferPhase phase, {int sent = 0, String? message}) =>
-    Transfer(
-      id: 't1',
-      machineId: 'm1',
-      name: 'photo.jpg',
-      sent: sent,
-      size: 2048,
-      phase: phase,
-      message: message,
-    );
+Transfer transfer(
+  TransferPhase phase, {
+  int sent = 0,
+  String? message,
+  ConnectionPath? path,
+}) => Transfer(
+  id: 't1',
+  machineId: 'm1',
+  name: 'photo.jpg',
+  sent: sent,
+  size: 2048,
+  phase: phase,
+  message: message,
+  path: path,
+);
 
 final report = InboxFile(
   id: 'f1',
@@ -34,7 +39,7 @@ void main() {
   testWidgets('an empty Inbox says so', (tester) async {
     await pumpApp(tester, FakeCore());
     await openFiles(tester);
-    expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
+    expect(find.text('This device’s Inbox is empty'), findsOneWidget);
     expect(find.text('Send files'), findsOneWidget);
   });
 
@@ -94,6 +99,14 @@ void main() {
     await settle(tester);
     expect(core.calls, contains('files.cancel t1'));
 
+    core.emit(
+      TransferEvent(
+        transfer(TransferPhase.sending, sent: 1024, path: ConnectionPath.relay),
+      ),
+    );
+    await settle(tester);
+    expect(find.text('Via relay · end-to-end encrypted'), findsOneWidget);
+
     core.emit(TransferEvent(transfer(TransferPhase.cancelled)));
     await settle(tester);
     expect(find.text('To nas · Cancelled'), findsOneWidget);
@@ -146,7 +159,7 @@ void main() {
     await tester.tap(find.text('Delete'));
     await settle(tester);
     expect(find.text('Deleted report.pdf'), findsOneWidget);
-    expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
+    expect(find.text('This device’s Inbox is empty'), findsOneWidget);
     expect(core.calls, isNot(contains('inbox.delete f1')));
 
     await tester.tap(find.text('Undo'));
@@ -170,7 +183,7 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     await settle(tester);
     expect(core.calls, contains('inbox.delete f1'));
-    expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
+    expect(find.text('This device’s Inbox is empty'), findsOneWidget);
   });
 
   testWidgets('the Files tab fits 2.0 text scale', (tester) async {
@@ -196,7 +209,7 @@ void main() {
       );
       expect(
         find.text(
-          'Access rules do not let this phone receive files on desk. '
+          'Access rules do not let this device receive files on desk. '
           'An owner or admin can change the access rules in the console.',
         ),
         findsOneWidget,

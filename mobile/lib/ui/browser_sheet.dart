@@ -12,7 +12,7 @@ import 'ca_tutorial_screen.dart';
 import 'format.dart';
 import 'vpn_card.dart';
 
-/// "Open in browser": one row per published port, each opening a full URL (https once this phone's certificate
+/// "Open in browser": one row per published port, each opening a full URL (https once this device's certificate
 /// is installed, otherwise http). Needs the VPN; says so, and turns it on from here.
 Future<void> showBrowserSheet(BuildContext context, Machine machine) =>
     showModalBottomSheet<void>(
@@ -253,8 +253,8 @@ class _Https extends StatelessWidget {
         Text(
           forced
               ? 'Opens over http. Chrome sends .dev and .app names to https, '
-                    'which needs this phone’s certificate.'
-              : 'Opens over http. Install this phone’s certificate for https.',
+                    'which needs this device’s certificate.'
+              : 'Opens over http. Install this device’s certificate for https.',
           style: muted,
         ),
         const SizedBox(height: Space.x2),

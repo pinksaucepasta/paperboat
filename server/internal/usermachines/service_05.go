@@ -495,7 +495,7 @@ func (s *Service) CreateConfiguredTerminalSession(ctx context.Context, userID, u
 }
 
 // CreateConfiguredTerminalSessionInDirectory creates an owner-machine session at
-// the invoking directory. Replays retain the original session and launch directory. A signed-in phone names no
+// the invoking directory. Replays retain the original session and launch directory. A signed-in app names no
 // source and no directory: it gets a plain session.
 func (s *Service) CreateConfiguredTerminalSessionInDirectory(ctx context.Context, userID, sourceMachineID, cliClientSessionID, userMachineID, name, idempotencyKey, cwd string) (TerminalSession, error) {
 	if sourceMachineID == "" {

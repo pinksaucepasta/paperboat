@@ -91,7 +91,7 @@ func TestUserCodesAreReadableAndNormalizeCaseAndSeparator(t *testing.T) {
 	}
 }
 
-func TestAuthorizeAcceptsPhoneOnlyWithoutEnrollment(t *testing.T) {
+func TestAuthorizeAcceptsAppOnlyWithoutEnrollment(t *testing.T) {
 	cfg := config.Default().CLIAuth
 	cfg.VerificationURL = "dashboard.example.com/cli/authorize" // fails after validation, so reaching it means the input was accepted
 	service := NewDeviceService(nil, nil, cfg, []string{"test-key"})
@@ -100,11 +100,11 @@ func TestAuthorizeAcceptsPhoneOnlyWithoutEnrollment(t *testing.T) {
 		in   DeviceAuthorizationInput
 		want string
 	}{
-		{"phone sign-in", DeviceAuthorizationInput{DeviceType: "phone", Scopes: phoneScopes}, "verification URL is invalid"},
-		{"phone asking for every CLI scope", DeviceAuthorizationInput{DeviceType: "phone", Scopes: cfg.AllowedScopes}, "invalid_scope"},
-		{"desktop asking for phone scopes", DeviceAuthorizationInput{DeviceType: "desktop", Scopes: phoneScopes}, "invalid_scope"},
-		{"phone enrolling", DeviceAuthorizationInput{DeviceType: "phone", Enroll: true, Scopes: phoneScopes}, "validation_failed"},
-		{"phone re-sign-in as machine", DeviceAuthorizationInput{DeviceType: "phone", EnrolledMachineID: "mch_1", Scopes: phoneScopes}, "validation_failed"},
+		{"app sign-in", DeviceAuthorizationInput{DeviceType: "app", Scopes: appScopes}, "verification URL is invalid"},
+		{"app asking for every CLI scope", DeviceAuthorizationInput{DeviceType: "app", Scopes: cfg.AllowedScopes}, "invalid_scope"},
+		{"desktop asking for app scopes", DeviceAuthorizationInput{DeviceType: "desktop", Scopes: appScopes}, "invalid_scope"},
+		{"app enrolling", DeviceAuthorizationInput{DeviceType: "app", Enroll: true, Scopes: appScopes}, "validation_failed"},
+		{"app re-sign-in as machine", DeviceAuthorizationInput{DeviceType: "app", EnrolledMachineID: "mch_1", Scopes: appScopes}, "validation_failed"},
 		{"unknown type", DeviceAuthorizationInput{DeviceType: "tablet", Scopes: cfg.AllowedScopes}, "validation_failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

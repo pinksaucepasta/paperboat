@@ -13,7 +13,7 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-// resolverDNS answers the phone's DNS at 100.127.0.1. Names under the deployment's local-access domain are answered
+// resolverDNS answers the device's DNS at 100.127.0.1. Names under the deployment's local-access domain are answered
 // here — <alias>.<domain> is the machine's 100.127.x.y, any deeper name (<port>.<alias>) is the gateway — like the
 // laptop's names, which the public wildcard answers with 127.100.0.1 (cli/internal/splitdns/browser.go:10-47). Every
 // other name is forwarded to the underlying network's DNS servers, as tailscale-android forwards through its
@@ -138,7 +138,7 @@ func (d *resolverDNS) lookup(ctx context.Context, labels string) (netip.Addr, bo
 	if deeper {
 		return vpnGateway, true
 	}
-	addr, ok := phoneAddress(m.AssignedIP)
+	addr, ok := deviceAddress(m.AssignedIP)
 	return addr, ok
 }
 

@@ -19,16 +19,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// The phone's VPN shows machine slot 127.100.x.y as 100.127.x.y (same x.y), so an address read on a laptop is easy
-// to translate. 100.127.0.1 is the phone's gateway and DNS server (the laptop's 127.100.0.1). Slots are leased per
+// The device's VPN shows machine slot 127.100.x.y as 100.127.x.y (same x.y), so an address read on a laptop is easy
+// to translate. 100.127.0.1 is the device's gateway and DNS server (the laptop's 127.100.0.1). Slots are leased per
 // account by the server (server/internal/machineaddress/address.go:12-14, slots 257..32766).
 var (
 	vpnPrefix  = netip.MustParsePrefix("100.127.0.0/16")
 	vpnGateway = netip.MustParseAddr("100.127.0.1")
 )
 
-// phoneAddress maps a server-leased 127.100.x.y slot to 100.127.x.y; ok is false for anything else.
-func phoneAddress(assigned string) (netip.Addr, bool) {
+// deviceAddress maps a server-leased 127.100.x.y slot to 100.127.x.y; ok is false for anything else.
+func deviceAddress(assigned string) (netip.Addr, bool) {
 	addr, err := netip.ParseAddr(assigned)
 	if err != nil || !addr.Is4() {
 		return netip.Addr{}, false
@@ -59,7 +59,7 @@ func (i *inventory) set(machines []api.UserMachine, services []api.MachineServic
 		if m.State == "revoked" || m.State == "deleted" {
 			continue
 		}
-		if addr, ok := phoneAddress(m.AssignedIP); ok {
+		if addr, ok := deviceAddress(m.AssignedIP); ok {
 			byAddress[addr] = m
 		}
 		// Team and shared machines may share a name with one of yours: a name that means two machines answers for
@@ -98,7 +98,7 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 	for _, alias := range slices.Sorted(maps.Keys(byAlias)) { // sorted: the same routes survive the bound every time
 		m := byAlias[alias]
 		service, found := listed[m.ID]
-		addr, addressed := phoneAddress(m.AssignedIP)
+		addr, addressed := deviceAddress(m.AssignedIP)
 		if !found || !addressed || !m.Online || m.State != "online" || !m.NetworkApproved ||
 			service.InstallationGeneration != int64(m.InstallationGeneration) {
 			continue
@@ -210,7 +210,7 @@ func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.Bro
 		"terminalBlocked": blocked(m, m.Capabilities.TerminalHost, "terminal"),
 		"filesBlocked":    blocked(m, m.Capabilities.FileReceive, "files"),
 	}
-	if addr, ok := phoneAddress(m.AssignedIP); ok {
+	if addr, ok := deviceAddress(m.AssignedIP); ok {
 		row["address"], row["localAddress"] = addr.String(), m.AssignedIP
 	}
 	if domain != "" {
@@ -295,9 +295,9 @@ func (c *Core) refreshInventory(parent context.Context) ([]api.UserMachine, stri
 	return machines, domain, nil
 }
 
-// The local-access domain decides which names the phone answers itself and what its local CA may sign, so it is
+// The local-access domain decides which names the device answers itself and what its local CA may sign, so it is
 // validated (splitdns.NormalizeBrowserDomain: a private suffix, never a public one) and pinned at first use: a later
-// discovery answer cannot move the phone's DNS or CA to another domain. Sign-out clears the pin.
+// discovery answer cannot move the device's DNS or CA to another domain. Sign-out clears the pin.
 func (c *Core) domainFile() string { return filepath.Join(c.dataDir, "local-domain") }
 
 func (c *Core) pinnedDomain() string {
@@ -331,14 +331,17 @@ func apiFailure(step string, err error) error {
 		return failure("network", step+". Check the connection and try again.", err)
 	}
 	u := serverFailure(step, refused, err).(*userError)
-	u.reference = refused.SupportReference
+	switch u.code {
+	case "forbidden", "refused", "server": // the server records these under its reference; the other outcomes are the user's
+		u.reference = refused.SupportReference
+	}
 	return u
 }
 
 func serverFailure(step string, refused *api.APIError, err error) error {
 	switch {
 	case refused.Status == 401:
-		return failure("signed_out", "This phone was signed out of Paperboat. Sign in again.", err)
+		return failure("signed_out", "This device was signed out of Paperboat. Sign in again.", err)
 	case refused.Status == 403:
 		return failure("forbidden", step+": "+refusalText(refused), err)
 	case refused.Status == 404:
@@ -358,11 +361,11 @@ func refusalText(e *api.APIError) string {
 	return "Paperboat refused it."
 }
 
-// maxMachineLinks bounds each list of a machine's previews and tunnels on the phone, as one console page.
+// maxMachineLinks bounds each list of a machine's previews and tunnels on the device, as one console page.
 const maxMachineLinks = 50
 
 // machineLinks lists a machine's active previews and its tunnels with their public addresses, as the console's
-// machine page does (GET /v1/previews and /v1/tunnels filtered by machine_id), so the phone can open them. The phone
+// machine page does (GET /v1/previews and /v1/tunnels filtered by machine_id), so the device can open them. The device
 // only reads them: starting, stopping and changing them stays on computers and the console.
 func (c *Core) machineLinks(a arguments) (any, error) {
 	machineID := a.str("machineId")

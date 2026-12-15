@@ -189,7 +189,7 @@ class _Idle extends StatelessWidget {
           const SizedBox(height: Space.x4),
         ],
         Text(
-          'You approve this phone in your browser.',
+          'You approve this device in your browser.',
           style: text.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
         ),
         if (server.isNotEmpty) ...[
@@ -267,7 +267,7 @@ class _ServerDialogState extends State<_ServerDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'For a self-hosted Paperboat server. Signing out returns this phone to Paperboat’s server.',
+            'For a self-hosted Paperboat server. Signing out returns this device to Paperboat’s server.',
           ),
           const SizedBox(height: Space.x3),
           TextField(

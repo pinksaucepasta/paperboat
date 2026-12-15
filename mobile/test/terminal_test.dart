@@ -40,6 +40,44 @@ void main() {
     expect(find.text('terminal h1'), findsOneWidget);
   });
 
+  testWidgets('the connection path shows under the name, only when said', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await settle(tester);
+    expect(find.textContaining('end-to-end encrypted'), findsNothing);
+
+    for (final (path, word) in [
+      (ConnectionPath.direct, 'Direct'),
+      (ConnectionPath.relay, 'Via relay'),
+      (ConnectionPath.wss, 'Via relay (HTTPS)'),
+    ]) {
+      core.emit(
+        TerminalEvent(handle: 'h1', phase: TerminalPhase.attached, path: path),
+      );
+      await settle(tester);
+      expect(find.text('$word · end-to-end encrypted'), findsOneWidget);
+    }
+
+    core.emit(
+      const TerminalEvent(handle: 'h1', phase: TerminalPhase.reconnecting),
+    );
+    await settle(tester);
+    expect(find.textContaining('end-to-end encrypted'), findsNothing);
+  });
+
+  test('a path the app does not know is not shown', () {
+    final event = CoreEvent.parse({
+      'type': 'terminal',
+      'handle': 'h1',
+      'state': 'attached',
+      'path': 'carrier-pigeon',
+    });
+    expect((event as TerminalEvent).path, isNull);
+    expect(ConnectionPath.parse('wss'), ConnectionPath.wss);
+  });
+
   testWidgets('reconnecting shows the reason and Reconnect now works', (
     tester,
   ) async {

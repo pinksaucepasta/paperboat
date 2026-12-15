@@ -4,13 +4,13 @@ import '../core/models.dart';
 
 enum SessionPhase { starting, signedOut, signedIn, failed }
 
-/// Who is signed in on this phone, and whether the network is up.
+/// Who is signed in on this device, and whether the network is up.
 class SessionModel extends ChangeNotifier {
   SessionPhase phase = SessionPhase.starting;
   Account? account;
   AppInfo? appInfo;
 
-  /// A sentence for the sign-in screen: why the phone was signed out, or why the app could not start.
+  /// A sentence for the sign-in screen: why the device was signed out, or why the app could not start.
   String? notice;
   bool online = true;
 
@@ -32,7 +32,7 @@ class SessionModel extends ChangeNotifier {
     _set(SessionPhase.failed);
   }
 
-  /// The server a signed-out phone will sign in to, when the user chose one (empty: the build's).
+  /// The server a signed-out device will sign in to, when the user chose one (empty: the build's).
   String customServer = '';
 
   void setServer(CoreState state) {

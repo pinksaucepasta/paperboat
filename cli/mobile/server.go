@@ -15,9 +15,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// A self-hosted or test server instead of the build's, chosen on the sign-in screen: the phone's version of pb's
+// A self-hosted or test server instead of the build's, chosen on the sign-in screen: the device's version of pb's
 // --server and Tailscale's "Use an alternate server". It is kept in the app's private storage, used by New, and
-// removed by sign-out, which puts the phone back on the build's server.
+// removed by sign-out, which puts the device back on the build's server.
 const serverFile = "server-url"
 
 // serverAddress accepts an https origin only: no user info, path, query or fragment. Plain http would carry the
@@ -42,7 +42,7 @@ var checkServer = func(ctx context.Context, c *Core, issuer string) error {
 	return err
 }
 
-// serverSet chooses the server for the next sign-in ({url: ""} goes back to the build's). Only a signed-out phone can
+// serverSet chooses the server for the next sign-in ({url: ""} goes back to the build's). Only a signed-out device can
 // change it: the saved sign-in belongs to the server it was made on. Kotlin reopens the core afterwards.
 func (c *Core) serverSet(a arguments) (any, error) {
 	c.mu.Lock()
@@ -87,7 +87,7 @@ func ascii(s string) bool {
 }
 
 // domainAllowed: a server the user chose may only claim local names under its own registrable domain
-// (api.example.com may use boats.example.com). Otherwise a hostile server could make the phone answer, and the local
+// (api.example.com may use boats.example.com). Otherwise a hostile server could make the device answer, and the local
 // CA sign, names of any site. The build's server is trusted with its configured domain.
 func (c *Core) domainAllowed(domain string) bool {
 	if !c.customServer {

@@ -72,6 +72,15 @@ class TransferRow extends StatelessWidget {
                     '${percent == null || tr.phase != TransferPhase.sending ? '' : ' · $percent%'}',
                     style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
+                  if (tr.path != null &&
+                      (tr.phase == TransferPhase.sending ||
+                          tr.phase == TransferPhase.done))
+                    Text(
+                      '${tr.path!.label} · end-to-end encrypted',
+                      style: text.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
                   if (failedText)
                     Text(
                       tr.message!,

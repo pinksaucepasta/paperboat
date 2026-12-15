@@ -396,20 +396,20 @@ class AppInfo {
     required this.version,
     this.build = 0,
     this.serverUrl = '',
-    this.phoneName = '',
+    this.deviceName = '',
   });
 
   factory AppInfo.fromJson(Json j) => AppInfo(
     version: asText(j['version']) ?? '',
     build: asInt(j['build']),
     serverUrl: asText(j['serverUrl']) ?? '',
-    phoneName: asText(j['phoneName']) ?? '',
+    deviceName: asText(j['deviceName']) ?? '',
   );
 
   final String version;
   final int build;
   final String serverUrl;
-  final String phoneName;
+  final String deviceName;
 }
 
 /// The result of `core.init`.
@@ -442,7 +442,7 @@ class CoreState {
   /// The domain machine names live under, empty until the core knows it.
   final String localDomain;
 
-  /// The server this phone signs in to; [customServer] when the user chose it instead of the build's.
+  /// The server this device signs in to; [customServer] when the user chose it instead of the build's.
   final String serverUrl;
   final bool customServer;
 }
@@ -470,6 +470,21 @@ class SignInStart {
   final int expiresIn;
 }
 
+/// The carrier of a terminal or a send; the core says it, and every one is end-to-end encrypted.
+enum ConnectionPath {
+  direct('Direct'),
+  relay('Via relay'),
+  wss('Via relay (HTTPS)');
+
+  const ConnectionPath(this.label);
+
+  final String label;
+
+  /// Null when the core did not say (or said something this app does not know), so nothing is shown.
+  static ConnectionPath? parse(Object? name) =>
+      ConnectionPath.values.where((p) => p.name == name).firstOrNull;
+}
+
 enum TerminalPhase { connecting, attached, reconnecting, closed, ended, failed }
 
 enum TransferPhase { preparing, sending, waiting, done, failed, cancelled }
@@ -486,6 +501,7 @@ class Transfer {
     this.phase = TransferPhase.preparing,
     this.message,
     this.incoming = false,
+    this.path,
   });
 
   factory Transfer.fromJson(Json j) => Transfer(
@@ -497,6 +513,7 @@ class Transfer {
     phase: _named(TransferPhase.values, j['state'], TransferPhase.preparing),
     message: asText(j['message']),
     incoming: j['incoming'] == true,
+    path: ConnectionPath.parse(j['path']),
   );
 
   final String id;
@@ -507,8 +524,11 @@ class Transfer {
   final TransferPhase phase;
   final String? message;
 
-  /// A file this phone is receiving from a machine (shown as the Inbox's "Receiving"), not a send.
+  /// A file this device is receiving from a machine (shown as the Inbox's "Receiving"), not a send.
   final bool incoming;
+
+  /// How a send is travelling; set on `sending` and `done`.
+  final ConnectionPath? path;
 
   /// 0..1 when the size is known, otherwise null (indeterminate).
   double? get progress =>

@@ -31,7 +31,7 @@ func (p *eventPlatform) Event(line string) {
 func sendCore(t *testing.T) (*Core, *eventPlatform) {
 	t.Helper()
 	p := &eventPlatform{events: make(chan map[string]any, 256)}
-	c, err := New(t.TempDir(), "https://api.example.test", "Test phone", p)
+	c, err := New(t.TempDir(), "https://api.example.test", "Test device", p)
 	if err != nil {
 		t.Fatal(err)
 	}

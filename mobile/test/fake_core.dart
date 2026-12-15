@@ -41,7 +41,7 @@ final laptop = Machine(
   canReceiveFiles: true,
 );
 
-/// Online, but the access rules keep this phone out of its terminal and files.
+/// Online, but the access rules keep this device out of its terminal and files.
 const desk = Machine(
   id: 'm3',
   alias: 'desk',
@@ -279,6 +279,6 @@ class FakeCore implements Core {
     version: '0.1.0',
     build: 1,
     serverUrl: 'https://server.example.test',
-    phoneName: 'Pixel 9',
+    deviceName: 'Pixel 9',
   );
 }

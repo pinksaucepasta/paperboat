@@ -13,6 +13,7 @@ sealed class CoreEvent {
         handle: asText(j['handle']) ?? '',
         phase: parseTerminalPhase(j['state']),
         message: asText(j['message']),
+        path: ConnectionPath.parse(j['path']),
       ),
       'transfer' => TransferEvent(Transfer.fromJson(j)),
       'inbox' => const InboxEvent(),
@@ -36,10 +37,12 @@ final class TerminalEvent extends CoreEvent {
     required this.handle,
     required this.phase,
     this.message,
+    this.path,
   });
   final String handle;
   final TerminalPhase phase;
   final String? message;
+  final ConnectionPath? path;
 }
 
 final class TransferEvent extends CoreEvent {
@@ -58,7 +61,7 @@ final class ShareEvent extends CoreEvent {
   final List<LocalFile> files;
 }
 
-/// The server revoked this phone; go back to sign-in.
+/// The server revoked this device; go back to sign-in.
 final class SessionEvent extends CoreEvent {
   const SessionEvent(this.message);
   final String message;

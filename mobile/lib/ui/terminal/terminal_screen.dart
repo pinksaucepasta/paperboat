@@ -187,7 +187,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
         final tab = models.terminals.selectedFor(widget.machineId);
         return Scaffold(
           appBar: AppBar(
-            title: Text(machine?.alias ?? ''),
+            title: _Title(
+              machine?.alias ?? '',
+              tab?.phase == TerminalPhase.attached ? tab?.path : null,
+            ),
             actions: tab == null ? null : _actions(tab, models),
           ),
           body: FocusTraversalGroup(child: _body(context, models, tab)),
@@ -418,6 +421,32 @@ class _TabChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The machine name, and under it, quietly, how this terminal is connected: shown only when the core said.
+class _Title extends StatelessWidget {
+  const _Title(this.name, this.path);
+
+  final String name;
+  final ConnectionPath? path;
+
+  @override
+  Widget build(BuildContext context) {
+    if (path == null) return Text(name);
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(
+          '${path!.label} · end-to-end encrypted',
+          style: text.labelSmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }

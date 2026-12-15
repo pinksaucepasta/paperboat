@@ -26,7 +26,7 @@ class MachineRow extends StatefulWidget {
   final VoidCallback onTap;
   final void Function(MachineAction action) onAction;
 
-  /// Terminals open on this phone for the machine.
+  /// Terminals open on this device for the machine.
   final int openTerminals;
 
   @override

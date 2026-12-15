@@ -9,7 +9,7 @@ import '../widgets/reason_card.dart';
 import '../widgets/section_header.dart';
 import '../widgets/states.dart';
 
-/// Browser HTTPS: whether this phone's certificate is installed, and the steps to install it so Chrome trusts
+/// Browser HTTPS: whether this device's certificate is installed, and the steps to install it so Chrome trusts
 /// machine names. The state comes from Android itself and updates when the person returns from its settings.
 class CaTutorialScreen extends StatefulWidget {
   const CaTutorialScreen({super.key});

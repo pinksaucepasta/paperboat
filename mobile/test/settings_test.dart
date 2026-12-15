@@ -16,14 +16,18 @@ Color scaffoldColor(WidgetTester tester) =>
         .scaffoldBackgroundColor;
 
 void main() {
-  testWidgets('shows the account, phone, server and version', (tester) async {
+  testWidgets('shows the account, device, server and version', (tester) async {
     await pumpApp(tester, FakeCore());
     await openSettings(tester);
     expect(find.text('ada@example.test'), findsOneWidget);
     expect(find.text('Pixel 9'), findsOneWidget);
+    expect(
+      find.text('Signed in on this device as the Paperboat app'),
+      findsOneWidget,
+    );
+    await tester.scrollUntilVisible(find.text('0.1.0 (1)'), 200);
     expect(find.text('https://server.example.test'), findsOneWidget);
     expect(find.text('0.1.0 (1)'), findsOneWidget);
-    expect(find.text('Signed in on this phone as a Phone'), findsOneWidget);
   });
 
   testWidgets('the theme follows the system and can be set', (tester) async {
@@ -153,7 +157,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('Sign out'), 200);
     await tester.tap(find.text('Sign out'));
     await settle(tester);
-    expect(find.text('Sign out of Paperboat on this phone?'), findsOneWidget);
+    expect(find.text('Sign out of Paperboat on this device?'), findsOneWidget);
 
     await tester.tap(find.text('Cancel'));
     await settle(tester);
