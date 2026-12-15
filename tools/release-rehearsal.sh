@@ -55,10 +55,24 @@ docker run -d --name rh-postgres -p 127.0.0.1:55432:5432 -e POSTGRES_DB=paperboa
 for _ in $(seq 60); do docker exec rh-postgres pg_isready -U paperboat -h 127.0.0.1 >/dev/null 2>&1 && break; sleep 1; done
 command -v psql >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends postgresql-client >/dev/null; }
 printf '127.0.0.1 %s get.%s\n' "$api" "$domain" | sudo tee -a /etc/hosts >/dev/null
-sudo pbh install --server --domain "$domain" --email "ops@$domain" --tls internal \
-  --workos-client-id client_rehearsal --workos-api-key-file secrets/workos --dns-token-file secrets/dns --dns-zone-id rehearsalzone \
-  --database-url-file secrets/db --diagnostics-access-key-file secrets/access --diagnostics-secret-key-file secrets/secret \
-  --diagnostics-bucket rehearsal --diagnostics-endpoint "https://objects.$domain" || fail "pbh install --server"
+# The server's one settings file: plain settings, secrets inline and as NAME_FILE (pbh copies them owner-only).
+cat > server.env <<EOF
+PAPERBOAT_DOMAIN=$domain
+PAPERBOAT_OPERATOR_EMAIL=ops@$domain
+PAPERBOAT_DATABASE_DSN_FILE=$work/secrets/db
+PAPERBOAT_WORKOS_CLIENT_ID=client_rehearsal
+PAPERBOAT_WORKOS_API_KEY_FILE=$work/secrets/workos
+PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=rehearsalzone
+PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=$work/secrets/dns
+PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://objects.$domain
+PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=us-east-1
+PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=rehearsal
+PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true
+PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=$work/secrets/access
+PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=$work/secrets/secret
+EOF
+chmod 600 server.env
+sudo pbh install --server --env-file "$work/server.env" --tls internal || fail "pbh install --server"
 sudo cp "$pbh_state/server/internal-ca.crt" /usr/local/share/ca-certificates/release-rehearsal.crt && sudo update-ca-certificates >/dev/null
 version() { curl -fsS "$@" "https://$api/v1/server-version" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["version"])'; }
 [ "$(version)" = 2026.01.01.1 ] || fail "the current server does not answer through pbh's Caddy"

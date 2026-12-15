@@ -1,9 +1,7 @@
 package main
 
 import (
-	"context"
 	"flag"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,25 +57,5 @@ func TestSentryDSNRefusesWhatIsNotADSN(t *testing.T) {
 	}
 	if _, err := sentryFlags(t, "--sentry-dsn", "https://k@h/1", "--remove-sentry-dsn"); err == nil {
 		t.Error("store and remove together accepted")
-	}
-}
-
-func TestServerInstallStoresAndRemovesTheSentryDSN(t *testing.T) {
-	if err := containers.CheckHost(); err != nil {
-		t.Skip("supported installer host required")
-	}
-	dir := filepath.Join(t.TempDir(), "state")
-	args := serverInstallArgs(t, dir, "--sentry-dsn", "https://k@glitchtip.example.test/1")
-	if err := run(context.Background(), args, io.Discard); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, containers.SentryDSNFile)); err != nil {
-		t.Fatal(err)
-	}
-	if err := run(context.Background(), []string{"install", "--no-service", "--state-dir", dir, "--server-image", "example.test/server:2", "--proxy-image", "caddy:2", "--remove-sentry-dsn"}, io.Discard); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, containers.SentryDSNFile)); !os.IsNotExist(err) {
-		t.Fatal("the DSN survived --remove-sentry-dsn")
 	}
 }

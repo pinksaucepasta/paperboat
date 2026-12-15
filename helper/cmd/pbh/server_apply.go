@@ -24,7 +24,6 @@ type serverInstall struct {
 	previous containers.ServerConfig
 	existing bool
 	secrets  map[string]string
-	sentry   sentryChange
 	envFile  envFileChange
 	upgrade  containers.UpgradeRequest
 	// schemaSkewOK: a schema-skew check passed for going back to this older server (--schema-skew-ok)
@@ -81,17 +80,14 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	if err := c.Validate(); err != nil {
 		return usage(err.Error())
 	}
-	if err := checkServerSecrets(in.dir, *c, in.secrets); err != nil {
-		return err
-	}
 	if noService {
 		if err := writeServerSecrets(in.dir, in.secrets); err != nil {
 			return err
 		}
-		if err := in.sentry.apply(in.dir); err != nil {
+		if err := in.envFile.apply(in.dir); err != nil {
 			return err
 		}
-		if err := in.envFile.apply(in.dir); err != nil {
+		if err := in.envFile.pruneSecrets(in.dir); err != nil {
 			return err
 		}
 		return containers.SaveServerConfig(in.dir, *c)
@@ -114,7 +110,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return err
 	}
 	// Before anything changes: what the new server will read, checked by the new server itself.
-	staged, discard, err := containers.StageServerInputs(in.dir, in.secrets, in.envFile.result(in.dir), in.sentry.result(in.dir))
+	staged, discard, err := containers.StageServerInputs(in.dir, in.secrets, in.envFile.result(in.dir))
 	if err != nil {
 		return err
 	}
@@ -157,10 +153,10 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	if err := writeServerSecrets(in.dir, in.secrets); err != nil {
 		return err
 	}
-	if err := in.sentry.apply(in.dir); err != nil {
+	if err := in.envFile.apply(in.dir); err != nil {
 		return err
 	}
-	if err := in.envFile.apply(in.dir); err != nil {
+	if err := in.envFile.pruneSecrets(in.dir); err != nil {
 		return err
 	}
 	if err := containers.SaveServerConfig(in.dir, *c); err != nil {
@@ -335,9 +331,16 @@ func printServerDone(out io.Writer, in serverInstall) {
 type serverFiles map[string][]byte // nil value: the file did not exist
 
 func snapshotServerFiles(dir string, secrets map[string]string) (serverFiles, error) {
-	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir), filepath.Join(dir, containers.SentryDSNFile)}
+	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir)}
 	for name := range secrets {
 		paths = append(paths, filepath.Join(containers.ServerSecretsDir(dir), name))
+	}
+	entries, err := os.ReadDir(containers.ServerSecretsDir(dir)) // a new settings file may drop some
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	for _, entry := range entries {
+		paths = append(paths, filepath.Join(containers.ServerSecretsDir(dir), entry.Name()))
 	}
 	files := serverFiles{}
 	for _, path := range paths {

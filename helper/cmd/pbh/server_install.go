@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -11,48 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/term"
-
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 )
 
 // Official helper packages receive the server-mode images at build time, like the relay and edge images.
 var defaultServerImage, defaultProxyImage string
-
-// serverSecretInput is one secret `pbh install --server` takes as --NAME, --NAME-file or a hidden prompt. It is
-// stored owner-only in the secrets directory and reaches the server by path.
-type serverSecretInput struct {
-	flag, file, label string
-	prompt            bool // asked on a terminal when a fresh install lacks it
-	visible           bool // not secret: echo the answer
-}
-
-var serverSecretInputs = []serverSecretInput{
-	{"workos-client-id", containers.SecretWorkOSClientID, "WorkOS client ID", true, true},
-	{"workos-api-key", containers.SecretWorkOSAPIKey, "WorkOS API key", true, false},
-	{"dns-token", containers.SecretDNSToken, "Cloudflare API token with Zone DNS edit on the zones", true, false},
-	{"database-url", containers.SecretDatabaseURL, "PostgreSQL URL of the server's database", true, false},
-	{"diagnostics-access-key", containers.SecretDiagAccessKey, "object store access key for support diagnostics", true, false},
-	{"diagnostics-secret-key", containers.SecretDiagSecretKey, "object store secret key for support diagnostics", true, false},
-	{"stripe-api-key", containers.SecretStripeAPIKey, "Stripe secret API key (optional billing)", false, false},
-	{"stripe-webhook-secret", containers.SecretStripeWebhook, "Stripe webhook signing secret", false, false},
-	{"resend-api-key", containers.SecretResendAPIKey, "Resend API key (optional email sending)", false, false},
-}
-
-// serverSettings are the plain settings. A rerun keeps the domain and email (existingServerConfig refuses a
-// different one); the others take a new value when given.
-var serverSettings = []struct{ flag, help string }{
-	{"domain", "base domain; the API answers on api.<domain>, which must resolve to this host"},
-	{"email", "email for Let's Encrypt and the first operator account"},
-	{"tls", "acme: Let's Encrypt certificates (api.<domain> and get.<domain> must resolve here, ports 80 and 443 open to the internet); internal: the proxy's own CA, for private or LAN installs (default acme)"},
-	{"dns-zone-id", "Cloudflare zone ID the server issues its certificates in with DNS-01 (required, with --dns-token-file)"},
-	{"public-dns-zone-id", "Cloudflare zone ID of the preview and tunnel names, when it is not the --dns-zone-id zone"},
-	{"diagnostics-bucket", "bucket for support diagnostics in an S3-compatible object store (required; with --diagnostics-access-key-file and --diagnostics-secret-key-file)"},
-	{"diagnostics-region", "region of that bucket (default us-east-1)"},
-	{"diagnostics-endpoint", "https origin of that store (required, no path), such as https://s3.example.com or https://minio.internal:9000"},
-	{"mail-from", "sender address for email (with --resend-api-key)"},
-}
 
 // serverMode reports whether install should take the server path: --server was given, or the state directory
 // already holds a server installation (a rerun or a self-update runs plain `pbh install`).
@@ -78,17 +41,7 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 	for _, name := range []string{"relay", "edge", "both"} { // defined only to refuse them with a reason
 		fs.Bool(name, false, "not on a server host: run it on a separate host")
 	}
-	for _, s := range serverSettings {
-		fs.String(s.flag, "", s.help)
-	}
-	for _, s := range serverSecretInputs {
-		// A secret never goes on the command line (ps, and sudo's log of the elevated re-run); only its file does.
-		if s.visible {
-			fs.String(s.flag, "", s.label)
-		}
-		fs.String(s.flag+"-file", "", "file holding the "+s.label)
-	}
-	addSentryFlags(fs)
+	tls := fs.String("tls", "", "acme: Let's Encrypt certificates (api.<domain> and get.<domain> must resolve here, ports 80 and 443 open to the internet); internal: the proxy's own CA, for private or LAN installs (default acme)")
 	addEnvFileFlags(fs)
 	addUpgradeFlags(fs)
 	dir := fs.String("state-dir", defaultState, "protected installation directory")
@@ -124,15 +77,7 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 	if _, err := selfhost.ReadConfig(*dir); err == nil {
 		return commandError("this host already runs a relay or edge; install the server on its own host (both need port 443)")
 	}
-	secrets, err := serverSecretsFromFlags(fs)
-	if err != nil {
-		return err
-	}
-	sentry, err := sentryFromFlags(fs)
-	if err != nil {
-		return err
-	}
-	envFile, err := envFileFromFlags(fs)
+	envFile, err := envFileFromFlags(fs, *dir)
 	if err != nil {
 		return err
 	}
@@ -140,51 +85,31 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	previous, existing, err := existingServerConfig(*dir, fs)
+	previous, existing, err := existingServerConfig(*dir, envFile)
 	if err != nil {
 		return err
 	}
-	c := serverConfigFromFlags(fs, previous, existing, images)
-	if !existing {
-		if err := promptServerInputs(*dir, &c, secrets, os.Stdin, out, isTerminal(os.Stdin)); err != nil {
-			return err
-		}
+	if !existing && envFile.content == nil {
+		return usage("--env-file is required: the server's settings, KEY=VALUE lines (helper/README.md \"Server\")")
 	}
-	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, secrets: secrets, sentry: sentry, envFile: envFile,
+	c := previous
+	if envFile.content != nil {
+		c.Domain, c.Email = envFile.domain, envFile.email
+	}
+	if *tls != "" || !existing {
+		c.TLS = *tls
+	}
+	if c.TLS == "" {
+		c.TLS = containers.TLSACME
+	}
+	c.Images = images // their defaults are this pbh release's own, so a rerun after a self-update upgrades
+	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, secrets: envFile.secrets, envFile: envFile,
 		upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out)
 }
 
-// serverSecretsFromFlags reads every secret given as --NAME-file (--NAME for the one that is no secret; both is refused).
-func serverSecretsFromFlags(fs *flag.FlagSet) (map[string]string, error) {
-	secrets := map[string]string{}
-	for _, s := range serverSecretInputs {
-		value, path := "", fs.Lookup(s.flag+"-file").Value.String()
-		if plain := fs.Lookup(s.flag); plain != nil {
-			value = plain.Value.String()
-		}
-		if value != "" && path != "" {
-			return nil, usage("give --" + s.flag + " or --" + s.flag + "-file, not both")
-		}
-		if path != "" {
-			data, err := readTrustFile(trustFile{label: s.label}, path)
-			if err != nil {
-				return nil, err
-			}
-			value = string(data)
-		}
-		if value = strings.TrimSpace(value); value != "" {
-			if strings.ContainsAny(value, "\r\n\x00") {
-				return nil, commandError("the " + s.label + " must be a single line")
-			}
-			secrets[s.file] = value
-		}
-	}
-	return secrets, nil
-}
-
-// existingServerConfig loads the installation a rerun upgrades. Its identity (domain, email) is kept: a differing
-// flag is refused before anything changes. Other settings and secrets given again replace theirs.
-func existingServerConfig(dir string, fs *flag.FlagSet) (containers.ServerConfig, bool, error) {
+// existingServerConfig loads the installation a rerun upgrades. Its identity (domain, email) is kept for good: a
+// settings file naming another is refused before anything changes.
+func existingServerConfig(dir string, e envFileChange) (containers.ServerConfig, bool, error) {
 	c, err := containers.LoadServerConfig(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return c, false, nil
@@ -192,110 +117,10 @@ func existingServerConfig(dir string, fs *flag.FlagSet) (containers.ServerConfig
 	if err != nil {
 		return c, false, err
 	}
-	stored := map[string]string{"domain": c.Domain, "email": c.Email}
-	fs.Visit(func(f *flag.Flag) {
-		if want, ok := stored[f.Name]; ok && err == nil && strings.ToLower(strings.TrimSuffix(strings.TrimSpace(f.Value.String()), ".")) != want {
-			err = commandError(fmt.Sprintf("existing --%s is %s; omit that flag to keep the installation's settings", f.Name, want))
-		}
-	})
-	return c, true, err
-}
-
-// serverConfigFromFlags merges the flags over the stored configuration (none on a fresh install). Images always
-// come from the flags: their defaults are this pbh release's own, so a rerun after a self-update upgrades.
-func serverConfigFromFlags(fs *flag.FlagSet, c containers.ServerConfig, existing bool, images containers.ServerImages) containers.ServerConfig {
-	given := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	for name, target := range map[string]*string{"domain": &c.Domain, "email": &c.Email, "tls": &c.TLS, "dns-zone-id": &c.DNSZoneID, "public-dns-zone-id": &c.PublicDNSZoneID, "mail-from": &c.MailFrom, "diagnostics-bucket": &c.DiagnosticsBucket, "diagnostics-region": &c.DiagnosticsRegion, "diagnostics-endpoint": &c.DiagnosticsEndpoint} {
-		if given[name] || !existing {
-			*target = strings.TrimSpace(fs.Lookup(name).Value.String())
-		}
+	if e.content != nil && (e.domain != c.Domain || e.email != c.Email) {
+		return c, true, commandError(fmt.Sprintf("this installation's PAPERBOAT_DOMAIN is %s and PAPERBOAT_OPERATOR_EMAIL %s; they cannot change", c.Domain, c.Email))
 	}
-	c.Domain = strings.ToLower(strings.TrimSuffix(c.Domain, "."))
-	if c.TLS == "" {
-		c.TLS = containers.TLSACME
-	}
-	if c.DiagnosticsRegion == "" {
-		c.DiagnosticsRegion = "us-east-1"
-	}
-	c.Images = images
-	return c
-}
-
-// promptServerInputs asks on a terminal for what a fresh install still lacks. Without a terminal it names the flags.
-func promptServerInputs(dir string, c *containers.ServerConfig, secrets map[string]string, in io.Reader, out io.Writer, terminal bool) error {
-	reader := bufio.NewReader(in)
-	var missing []string
-	ask := func(label string, hidden bool) string {
-		fmt.Fprintf(out, "%s: ", label)
-		if hidden {
-			if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-				answer, _ := term.ReadPassword(int(f.Fd()))
-				fmt.Fprintln(out)
-				return strings.TrimSpace(string(answer))
-			}
-		}
-		answer, _ := reader.ReadString('\n')
-		return strings.TrimSpace(answer)
-	}
-	for _, field := range []struct {
-		flag, label string
-		target      *string
-	}{{"domain", "Base domain (the server answers on api.<domain>)", &c.Domain}, {"email", "Email for certificates and the first operator", &c.Email},
-		{"diagnostics-bucket", "Object store bucket for support diagnostics", &c.DiagnosticsBucket},
-		{"diagnostics-endpoint", "Object store https endpoint, such as https://s3.example.com", &c.DiagnosticsEndpoint},
-		{"dns-zone-id", "Cloudflare zone ID for the server's certificates", &c.DNSZoneID}} {
-		if *field.target == "" && terminal {
-			*field.target = ask(field.label, false)
-		}
-		if *field.target == "" {
-			missing = append(missing, "--"+field.flag)
-		}
-	}
-	c.Domain = strings.ToLower(strings.TrimSuffix(c.Domain, "."))
-	for _, s := range serverSecretInputs {
-		if stored, _ := containers.ReadServerSecret(dir, s.file); !s.prompt || secrets[s.file] != "" || stored != "" {
-			continue // given now, or kept from an install that failed before it served
-		}
-		if terminal {
-			if answer := ask(s.label, !s.visible); answer != "" && !strings.ContainsAny(answer, "\r\n\x00") {
-				secrets[s.file] = answer
-				continue
-			}
-		}
-		if s.visible {
-			missing = append(missing, "--"+s.flag)
-		} else {
-			missing = append(missing, "--"+s.flag+"-file")
-		}
-	}
-	if len(missing) > 0 {
-		return usage("missing " + strings.Join(missing, ", ") + " (pbh install --server asks for them on a terminal)")
-	}
-	return nil
-}
-
-// checkServerSecrets refuses a configuration whose secrets do not add up, before anything is written.
-func checkServerSecrets(dir string, c containers.ServerConfig, secrets map[string]string) error {
-	have := func(name string) bool {
-		if secrets[name] != "" {
-			return true
-		}
-		stored, err := containers.ReadServerSecret(dir, name)
-		return err == nil && stored != ""
-	}
-	for _, s := range serverSecretInputs {
-		if s.prompt && !have(s.file) {
-			return usage("missing --" + s.flag + "-file")
-		}
-	}
-	if have(containers.SecretStripeAPIKey) != have(containers.SecretStripeWebhook) {
-		return usage("Stripe billing needs both --stripe-api-key-file and --stripe-webhook-secret-file")
-	}
-	if have(containers.SecretResendAPIKey) && c.MailFrom == "" {
-		return usage("email sending needs --mail-from with --resend-api-key-file")
-	}
-	return nil
+	return c, true, nil
 }
 
 // writeServerSecrets stores the secrets given to this run, each owner-only.

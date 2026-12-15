@@ -466,14 +466,15 @@ class SentryShell(unittest.TestCase):
         d = tempfile.mkdtemp()
         rc, out = self.read(d)
         self.assertEqual((rc, out.strip()), (0, "disabled"))
-        with open(os.path.join(d, "sentry-dsn"), "w") as f:
+        os.makedirs(os.path.join(d, "server", "secrets"))
+        with open(os.path.join(d, "server", "secrets", "sentry-dsn"), "w") as f:
             f.write(DSN + "\n")
         rc, out = self.read(d)
         self.assertEqual((rc, out.strip()), (0, DSN))
 
     def test_an_unreadable_dsn_is_not_zero(self):
         d = tempfile.mkdtemp()
-        os.mkdir(os.path.join(d, "sentry-dsn"))
+        os.makedirs(os.path.join(d, "server", "secrets", "sentry-dsn"))
         rc, _ = self.read(d)
         self.assertNotEqual(rc, 0)
 

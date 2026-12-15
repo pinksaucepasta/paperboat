@@ -404,8 +404,8 @@ func CheckServer(ctx context.Context, dir string, c ServerConfig, in ServerInput
 }
 
 // StageServerInputs writes a candidate's inputs beside the installation, owner-only, for CheckServer and ServerSpec
-// before install writes them: the installation's secrets with secrets replacing theirs, and env and dsn (nil: none).
-func StageServerInputs(dir string, secrets map[string]string, env, dsn []byte) (ServerInputs, func(), error) {
+// before install writes them: secrets (nil: the installation's own) and the settings env (nil: none).
+func StageServerInputs(dir string, secrets map[string]string, env []byte) (ServerInputs, func(), error) {
 	if err := os.MkdirAll(filepath.Join(dir, "server"), 0o700); err != nil {
 		return ServerInputs{}, nil, err
 	}
@@ -425,6 +425,9 @@ func StageServerInputs(dir string, secrets map[string]string, env, dsn []byte) (
 		return in, nil, err
 	}
 	entries, readErr := os.ReadDir(ServerSecretsDir(dir))
+	if secrets != nil {
+		entries = nil // a new settings file names every secret
+	}
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 		cleanup()
 		return in, nil, readErr
@@ -443,10 +446,6 @@ func StageServerInputs(dir string, secrets map[string]string, env, dsn []byte) (
 	if env != nil {
 		in.EnvFile = filepath.Join(stage, "env")
 		write(in.EnvFile, env)
-	}
-	if dsn != nil {
-		in.DSNFile = filepath.Join(stage, SentryDSNFile)
-		write(in.DSNFile, dsn)
 	}
 	if err != nil {
 		cleanup()

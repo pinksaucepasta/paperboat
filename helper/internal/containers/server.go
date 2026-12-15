@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -43,38 +45,26 @@ type ServerImages struct {
 	Proxy  string `json:"proxy"`
 }
 
-// ServerConfig is what the owner chose at install. Secrets never appear here: they are files in ServerSecretsDir.
+// ServerConfig is what pbh itself needs: the names its proxy serves and asks certificates for (PAPERBOAT_DOMAIN and
+// PAPERBOAT_OPERATOR_EMAIL of the settings file, kept for good at the first install), how it gets them, and the images.
+// Every server setting is in the settings file (ServerEnvFile); its secrets are files in ServerSecretsDir.
 type ServerConfig struct {
-	Domain string `json:"domain"`
-	Email  string `json:"email"`
-	TLS    string `json:"tls,omitempty"` // TLSACME (default) or TLSInternal
-	// The Cloudflare zones the server issues its certificates in with DNS-01 (the server requires managed certificates
-	// in production). PublicDNSZoneID (previews and tunnels) defaults to DNSZoneID. The API token is a secret file.
-	DNSZoneID       string `json:"dns_zone_id"`
-	PublicDNSZoneID string `json:"public_dns_zone_id,omitempty"`
-	MailFrom        string `json:"mail_from,omitempty"`
-	// The S3-compatible object store support diagnostics are uploaded to (the server requires all three in production,
-	// and refuses an endpoint that is not an https origin). Its keys are secrets.
-	DiagnosticsEndpoint string       `json:"diagnostics_endpoint"`
-	DiagnosticsRegion   string       `json:"diagnostics_region"`
-	DiagnosticsBucket   string       `json:"diagnostics_bucket"`
-	Images              ServerImages `json:"images"`
+	Domain string       `json:"domain"`
+	Email  string       `json:"email"`
+	TLS    string       `json:"tls,omitempty"` // TLSACME (default) or TLSInternal
+	Images ServerImages `json:"images"`
 }
 
-// Secret files of a server installation, in ServerSecretsDir.
 const (
-	SecretWorkOSClientID = "workos-client-id"
-	SecretWorkOSAPIKey   = "workos-api-key"
-	SecretDNSToken       = "dns-token"
-	SecretDatabaseURL    = "database-url"
-	SecretStripeAPIKey   = "stripe-api-key"
-	SecretStripeWebhook  = "stripe-webhook-secret"
-	SecretResendAPIKey   = "resend-api-key"
-	SecretDiagAccessKey  = "diagnostics-access-key"
-	SecretDiagSecretKey  = "diagnostics-secret-key"
 	maxServerSecretBytes = 64 << 10
 	maxServerConfigBytes = 64 << 10
 )
+
+// SecretFile is the file in ServerSecretsDir holding the secret the server reads as name (PAPERBOAT_DATABASE_DSN:
+// database-dsn).
+func SecretFile(name string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.TrimPrefix(name, "PAPERBOAT_")), "_", "-")
+}
 
 // serverSlots are the two loopback addresses a server runs on: the serving one, and during an upgrade the new one
 // beside it. The proxy is the only way in, so which slot serves changes only in its configuration.
@@ -88,7 +78,8 @@ func otherSlot(slot string) string {
 	return "a"
 }
 
-// ServerEnvFile holds the operator's extra, non-secret server settings (pbh install --env-file), owner-only.
+// ServerEnvFile holds the server's settings (pbh install --env-file, normalized: every secret as NAME_FILE naming a
+// file in ServerSecretsDir), owner-only.
 func ServerEnvFile(dir string) string { return filepath.Join(dir, "server", "env") }
 
 // ServerSecretsDir holds the owner-only secret files; the server reads them by path (*_FILE), never from env values.
@@ -114,13 +105,7 @@ var ReleasesRoot = "/opt/paperboat/releases"
 // current/ (server/internal/config/domain.go).
 const releasesInContainer = "/srv/paperboat-releases"
 
-var (
-	bucketPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
-	regionPattern   = regexp.MustCompile(`^[a-z0-9-]{1,128}$`)
-	endpointPattern = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
-	domainLabel     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	dnsZonePattern  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-)
+var domainLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // ValidDomain reports whether d is a lowercase DNS name of at least two labels, without port or trailing dot.
 func ValidDomain(d string) bool {
@@ -142,28 +127,16 @@ func ValidEmail(e string) bool {
 	return err == nil && address.Address == e && address.Name == "" && len(e) <= 254 && !strings.ContainsAny(e, " \t\r\n{}\"'#`")
 }
 
-// Validate checks every field that reaches a command line, a file or the server's environment.
+// Validate checks every field that reaches the Caddyfile or a command line. The server checks its own settings.
 func (c ServerConfig) Validate() error {
 	if !ValidDomain(c.Domain) {
-		return errors.New("the domain must be a lowercase DNS name such as paperboat.example.com")
+		return errors.New("PAPERBOAT_DOMAIN must be a lowercase DNS name such as paperboat.example.com")
 	}
 	if !ValidEmail(c.Email) {
-		return errors.New("the email must be a plain address such as ops@example.com")
+		return errors.New("PAPERBOAT_OPERATOR_EMAIL must be a plain address such as ops@example.com")
 	}
 	if c.TLS != TLSACME && c.TLS != TLSInternal {
 		return errors.New("--tls must be acme or internal")
-	}
-	if !dnsZonePattern.MatchString(c.DNSZoneID) || (c.PublicDNSZoneID != "" && !dnsZonePattern.MatchString(c.PublicDNSZoneID)) {
-		return errors.New("the server needs the Cloudflare zone ID its certificates are issued in: give --dns-zone-id (one word) and --dns-token-file")
-	}
-	if !bucketPattern.MatchString(c.DiagnosticsBucket) || !regionPattern.MatchString(c.DiagnosticsRegion) {
-		return errors.New("the server needs an S3-compatible object store for support diagnostics: give --diagnostics-bucket (3-63 lowercase letters, digits, dots, hyphens), --diagnostics-region and the two key files")
-	}
-	if !endpointPattern.MatchString(c.DiagnosticsEndpoint) {
-		return errors.New("--diagnostics-endpoint must be the https origin of the object store (no path), such as https://s3.example.com")
-	}
-	if c.MailFrom != "" && !ValidEmail(c.MailFrom) {
-		return errors.New("the mail sender must be a plain address")
 	}
 	if !imagePattern.MatchString(c.Images.Server) || !imagePattern.MatchString(c.Images.Proxy) {
 		return errors.New("the server and proxy images are missing or invalid")
@@ -260,48 +233,23 @@ func ReadServerSecret(dir, name string) (string, error) {
 	return strings.TrimSpace(string(data)), err
 }
 
-// WriteServerSecret stores one secret owner-only. Empty or multi-line values are refused.
+// WriteServerSecret stores one secret owner-only (a file's content may span lines, such as a key ring).
 func WriteServerSecret(dir, name, value string) error {
 	value = strings.TrimSpace(value)
-	if value == "" || strings.ContainsAny(value, "\r\n\x00") || len(value) > maxServerSecretBytes {
-		return fmt.Errorf("the %s must be one non-empty line", name)
+	if value == "" || strings.ContainsRune(value, 0) || len(value) > maxServerSecretBytes {
+		return fmt.Errorf("the %s must be non-empty text of at most 64 KiB", name)
 	}
 	return WritePrivateFile(filepath.Join(ServerSecretsDir(dir), name), []byte(value+"\n"))
 }
 
-func serverSecretPath(dir, name string) string { return filepath.Join(ServerSecretsDir(dir), name) }
-
-// serverEnvironment is the server container's whole configuration: the few real inputs, and the paths of the secret
-// files. Everything else the server derives from the domain or generates itself on first start.
+// serverEnvironment is what pbh adds to the operator's settings file (passed before it, so these win): the slot's
+// address, the server's own state, the names its proxy serves, and error reporting only with the owner's DSN.
 func serverEnvironment(dir string, c ServerConfig, address string, in ServerInputs) []string {
-	secret := func(name string) string { return serverSecretPath(dir, name) }
 	env := []string{
 		"PAPERBOAT_ENV=production",
 		"PAPERBOAT_HTTP_ADDRESS=" + address,
-		"PAPERBOAT_DOMAIN=" + c.Domain, // the server derives api., app., apps. and its other names from it
 		"PAPERBOAT_STATE_DIRECTORY=" + serverDataDir(dir),
 		"PAPERBOAT_RELEASE_BASE_URL=https://" + c.DownloadHost(), // the host Caddy serves the signed origin on
-		"PAPERBOAT_DATABASE_DSN_FILE=" + secret(SecretDatabaseURL),
-		"PAPERBOAT_WORKOS_CLIENT_ID_FILE=" + secret(SecretWorkOSClientID),
-		"PAPERBOAT_WORKOS_API_KEY_FILE=" + secret(SecretWorkOSAPIKey),
-		"PAPERBOAT_CERTIFICATES_ACCOUNT_EMAIL=" + c.Email,
-		"PAPERBOAT_OPERATOR_EMAIL=" + c.Email,
-		"PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=" + c.DiagnosticsRegion,
-		"PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=" + c.DiagnosticsBucket,
-		"PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=" + secret(SecretDiagAccessKey),
-		"PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=" + secret(SecretDiagSecretKey),
-	}
-	// Path-style addressing works with AWS S3 and with self-hosted stores (MinIO, R2), which have no bucket host names.
-	env = append(env, "PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT="+c.DiagnosticsEndpoint, "PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true")
-	env = append(env, "PAPERBOAT_CERTIFICATES_DNS_ZONE_ID="+c.DNSZoneID, "PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE="+secret(SecretDNSToken))
-	if c.PublicDNSZoneID != "" {
-		env = append(env, "PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID="+c.PublicDNSZoneID)
-	}
-	if fileExists(filepath.Join(in.Secrets, SecretStripeAPIKey)) {
-		env = append(env, "PAPERBOAT_STRIPE_API_KEY_FILE="+secret(SecretStripeAPIKey), "PAPERBOAT_STRIPE_WEBHOOK_SECRET_FILE="+secret(SecretStripeWebhook))
-	}
-	if fileExists(filepath.Join(in.Secrets, SecretResendAPIKey)) {
-		env = append(env, "PAPERBOAT_RESEND_API_KEY_FILE="+secret(SecretResendAPIKey), "PAPERBOAT_MAIL_FROM="+c.MailFrom)
 	}
 	// The signed origin the release workflow publishes (/tuf metadata, client update floors), mounted read-only. Only
 	// once one is published (production): a self-hosted server has none, and would report its metadata unreadable.
@@ -311,14 +259,17 @@ func serverEnvironment(dir string, c ServerConfig, address string, in ServerInpu
 	// The proxy is pbh's own Caddy on loopback and it replaces X-Forwarded-For with its direct peer (no trusted_proxies),
 	// so the server trusts loopback and nothing else; this --env comes after the operator's file, so it wins.
 	env = append(env, "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128")
-	// The image embeds Paperboat's own error-reporting DSN: a self-hosted server reports nothing unless its owner
-	// puts a DSN of their own beside the installation (the same file the relay and edge read).
-	if in.DSNFile != "" {
-		env = append(env, "PAPERBOAT_SENTRY_ENABLED=true", "PAPERBOAT_SENTRY_DSN_FILE="+filepath.Join(dir, SentryDSNFile))
-	} else {
-		env = append(env, "PAPERBOAT_SENTRY_ENABLED=false")
-	}
-	return env
+	// The image embeds Paperboat's own error-reporting DSN: a self-hosted server reports nothing unless its owner's
+	// settings file gives a DSN of their own.
+	return append(env, "PAPERBOAT_SENTRY_ENABLED="+strconv.FormatBool(envFileSets(in.EnvFile, "PAPERBOAT_SENTRY_DSN_FILE")))
+}
+
+// envFileSets reports whether the settings file (pbh's normalized copy, KEY=value lines) sets name.
+func envFileSets(path, name string) bool {
+	data, err := os.ReadFile(path)
+	return err == nil && slices.ContainsFunc(strings.Split(string(data), "\n"), func(line string) bool {
+		return strings.HasPrefix(line, name+"=")
+	})
 }
 
 func fileExists(path string) bool {

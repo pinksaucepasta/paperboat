@@ -300,7 +300,7 @@ func (s *serverRuntime) route(ctx context.Context, r serverRoute, recreate bool)
 // inputs are mounted where the live ones are, so the digest names the live paths either way.
 func (s *serverRuntime) spec(in ServerInputs) string {
 	var pairs []string
-	for staged, live := range map[string]string{in.Secrets: ServerSecretsDir(s.dir), in.EnvFile: ServerEnvFile(s.dir), in.DSNFile: filepath.Join(s.dir, SentryDSNFile)} {
+	for staged, live := range map[string]string{in.Secrets: ServerSecretsDir(s.dir), in.EnvFile: ServerEnvFile(s.dir)} {
 		if staged != "" && staged != live {
 			pairs = append(pairs, staged, live)
 		}
@@ -308,12 +308,10 @@ func (s *serverRuntime) spec(in ServerInputs) string {
 	h := sha256.New()
 	args := strings.Join(serverArgs(s.dir, s.c, s.owner, s.journald, serverRun{slot: "a", in: in}), "\x00")
 	h.Write([]byte(strings.NewReplacer(pairs...).Replace(args)))
-	for _, path := range []string{in.EnvFile, in.DSNFile} {
-		if path != "" {
-			data, _ := os.ReadFile(path)
-			h.Write([]byte{0})
-			h.Write(data)
-		}
+	if in.EnvFile != "" {
+		data, _ := os.ReadFile(in.EnvFile)
+		h.Write([]byte{0})
+		h.Write(data)
 	}
 	entries, _ := os.ReadDir(in.Secrets)
 	for _, entry := range entries { // sorted by name
@@ -548,13 +546,12 @@ func mountBind(src, dst string, readOnly bool) string {
 	return m
 }
 
-// ServerInputs are the files a server container reads besides its image: its secrets directory, the operator's
-// settings file and the error-reporting DSN. The container always sees them at the installation's own paths; a
-// candidate's inputs (StageServerInputs) are mounted there before install writes them.
+// ServerInputs are the files a server container reads besides its image: its secrets directory and the settings
+// file. The container always sees them at the installation's own paths; a candidate's inputs (StageServerInputs) are
+// mounted there before install writes them.
 type ServerInputs struct {
 	Secrets string // the directory mounted as ServerSecretsDir
-	EnvFile string // the operator's settings, "" for none
-	DSNFile string // the error-reporting DSN, "" for none
+	EnvFile string // the settings, "" for none
 }
 
 // LiveServerInputs are the installation's own files.
@@ -562,9 +559,6 @@ func LiveServerInputs(dir string) ServerInputs {
 	in := ServerInputs{Secrets: ServerSecretsDir(dir)}
 	if fileExists(ServerEnvFile(dir)) {
 		in.EnvFile = ServerEnvFile(dir)
-	}
-	if dsn := filepath.Join(dir, SentryDSNFile); fileExists(dsn) {
-		in.DSNFile = dsn
 	}
 	return in
 }
@@ -577,7 +571,7 @@ type serverRun struct {
 }
 
 // serverArgs runs the server (or a one-shot command) on the host network, listening on loopback only, read-only,
-// with no capabilities. It mounts only its secrets and error-reporting DSN (read-only) and its own data.
+// with no capabilities. It mounts only its secrets and the release origin (read-only) and its own data.
 func serverArgs(dir string, c ServerConfig, owner string, journald bool, r serverRun) []string {
 	address, args := serverSlots["a"], []string{"run", "--rm", "--name", ""}
 	if r.slot != "" {
@@ -589,9 +583,6 @@ func serverArgs(dir string, c ServerConfig, owner string, journald bool, r serve
 		"--network", "host", "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m", "--stop-timeout", strconv.Itoa(serverStopSeconds),
 		"--mount", mountBind(r.in.Secrets, ServerSecretsDir(dir), true), "--mount", bindMount(serverDataDir(dir), false))
-	if r.in.DSNFile != "" {
-		args = append(args, "--mount", mountBind(r.in.DSNFile, filepath.Join(dir, SentryDSNFile), true))
-	}
 	args = append(args, "--mount", mountBind(ReleasesRoot, releasesInContainer, true))
 	// The operator's file first, then pbh's own settings: a later --env wins, so a flag beats the file.
 	if r.in.EnvFile != "" {

@@ -19,7 +19,7 @@ func TestServerModeFollowsTheFlagOrTheInstallation(t *testing.T) {
 			t.Errorf("serverMode(%q) = %v", args, got)
 		}
 	}
-	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test", TLS: containers.TLSACME, DNSZoneID: "z", Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
+	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
 		t.Fatal(err)
 	}
 	// A rerun and a self-update run plain `pbh install`.
@@ -36,11 +36,18 @@ func writeInput(t *testing.T, name, value string) string {
 	return path
 }
 
+// serverEnvText is a complete settings file: secrets inline and as NAME_FILE.
+func serverEnvText(t *testing.T, extra ...string) string {
+	return strings.Join(append([]string{"# the server's settings", "PAPERBOAT_DOMAIN=pb.example.test", "PAPERBOAT_OPERATOR_EMAIL=ops@example.test",
+		"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=zone123", "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=pb-diagnostics",
+		"PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.test", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=minioadmin",
+		"PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=" + writeInput(t, "dsk", "minioadmin-secret"), "PAPERBOAT_WORKOS_CLIENT_ID=client_123",
+		"PAPERBOAT_WORKOS_API_KEY_FILE=" + writeInput(t, "workos", "sk_test_1"), "PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=" + writeInput(t, "dns", "cf_token_1"),
+		"PAPERBOAT_DATABASE_DSN_FILE=" + writeInput(t, "dsn", testDatabaseURL)}, extra...), "\n")
+}
+
 func serverInstallArgs(t *testing.T, dir string, extra ...string) []string {
-	args := []string{"install", "--server", "--no-service", "--state-dir", dir, "--domain", "pb.example.test", "--email", "ops@example.test",
-		"--dns-zone-id", "zone123", "--diagnostics-bucket", "pb-diagnostics", "--diagnostics-endpoint", "https://s3.example.test",
-		"--diagnostics-access-key-file", writeInput(t, "dak", "minioadmin"), "--diagnostics-secret-key-file", writeInput(t, "dsk", "minioadmin-secret"), "--workos-client-id", "client_123", "--workos-api-key-file", writeInput(t, "workos", "sk_test_1"),
-		"--dns-token-file", writeInput(t, "dns", "cf_token_1"), "--database-url-file", writeInput(t, "dsn", testDatabaseURL),
+	args := []string{"install", "--server", "--no-service", "--state-dir", dir, "--env-file", writeInput(t, "server.env", serverEnvText(t)),
 		"--server-image", "example.test/server:1", "--proxy-image", "caddy:2"}
 	return append(args, extra...)
 }
@@ -71,17 +78,26 @@ func TestServerInstallWritesConfigAndSecretsApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"sk_test_1", "cf_token_1", "pw@db"} {
-		if strings.Contains(string(raw), secret) {
-			t.Fatalf("secret %q in server.json", secret)
+	env, err := os.ReadFile(containers.ServerEnvFile(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"sk_test_1", "cf_token_1", "pw@db", "minioadmin", "client_123"} {
+		if strings.Contains(string(raw), secret) || strings.Contains(string(env), secret) {
+			t.Fatalf("secret %q in server.json or the settings file", secret)
 		}
 	}
-	if secretValue(t, dir, containers.SecretWorkOSAPIKey) != "sk_test_1" || secretValue(t, dir, containers.SecretWorkOSClientID) != "client_123" || secretValue(t, dir, containers.SecretDatabaseURL) != testDatabaseURL {
-		t.Fatal("inputs not stored")
+	if secretValue(t, dir, "workos-api-key") != "sk_test_1" || secretValue(t, dir, "workos-client-id") != "client_123" || secretValue(t, dir, "database-dsn") != testDatabaseURL ||
+		secretValue(t, dir, "diagnostics-access-key") != "minioadmin" {
+		t.Fatal("secrets not stored")
+	}
+	want := "PAPERBOAT_DATABASE_DSN_FILE=" + filepath.Join(containers.ServerSecretsDir(dir), "database-dsn") + "\n"
+	if !strings.Contains(string(env), want) || !strings.Contains(string(env), "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=pb-diagnostics\n") {
+		t.Fatalf("settings file:\n%s", env)
 	}
 }
 
-func TestServerInstallRerunKeepsIdentityAndTakesNewSecrets(t *testing.T) {
+func TestServerInstallRerunKeepsIdentityAndReplacesTheWholeFile(t *testing.T) {
 	if err := containers.CheckHost(); err != nil {
 		t.Skip("supported installer host required")
 	}
@@ -89,96 +105,62 @@ func TestServerInstallRerunKeepsIdentityAndTakesNewSecrets(t *testing.T) {
 	if err := run(context.Background(), serverInstallArgs(t, dir), io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	// A plain rerun (what a self-update runs) takes the new images and keeps everything else.
-	if err := run(context.Background(), []string{"install", "--no-service", "--state-dir", dir, "--server-image", "example.test/server:2", "--proxy-image", "caddy:2",
-		"--workos-api-key-file", writeInput(t, "rotated", "sk_test_2")}, io.Discard); err != nil {
+	rerun := func(extra ...string) error {
+		return run(context.Background(), append([]string{"install", "--no-service", "--state-dir", dir, "--server-image", "example.test/server:2", "--proxy-image", "caddy:2"}, extra...), io.Discard)
+	}
+	// A plain rerun (what a self-update runs) takes the new images and keeps the settings.
+	before, _ := os.ReadFile(containers.ServerEnvFile(dir))
+	if err := rerun(); err != nil {
 		t.Fatalf("rerun: %v", err)
 	}
-	c, err := containers.LoadServerConfig(dir)
-	if err != nil || c.Images.Server != "example.test/server:2" || c.DNSZoneID != "zone123" || c.DiagnosticsBucket != "pb-diagnostics" || c.Email != "ops@example.test" {
+	if after, _ := os.ReadFile(containers.ServerEnvFile(dir)); string(after) != string(before) {
+		t.Fatal("a rerun without --env-file changed the settings")
+	}
+	if c, err := containers.LoadServerConfig(dir); err != nil || c.Images.Server != "example.test/server:2" || c.Email != "ops@example.test" {
 		t.Fatalf("after rerun %+v %v", c, err)
 	}
-	if secretValue(t, dir, containers.SecretWorkOSAPIKey) != "sk_test_2" || secretValue(t, dir, containers.SecretDatabaseURL) != testDatabaseURL {
-		t.Fatal("a rerun must replace a given secret and keep the others")
+	// A new file replaces the whole file: a rotated secret, and one it no longer names is gone.
+	text := strings.Replace(serverEnvText(t), "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=minioadmin", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=rotated", 1)
+	text = strings.Replace(text, "PAPERBOAT_WORKOS_CLIENT_ID=client_123\n", "", 1)
+	if err := rerun("--env-file", writeInput(t, "next.env", text)); err != nil {
+		t.Fatal(err)
 	}
-	for _, conflict := range [][]string{{"--domain", "other.example.test"}, {"--email", "else@example.test"}} {
-		args := append([]string{"install", "--no-service", "--state-dir", dir, "--server-image", "example.test/server:3", "--proxy-image", "caddy:2"}, conflict...)
-		if err := run(context.Background(), args, io.Discard); err == nil {
-			t.Errorf("rerun accepted %v", conflict)
+	if secretValue(t, dir, "diagnostics-access-key") != "rotated" || secretValue(t, dir, "workos-client-id") != "" || secretValue(t, dir, "database-dsn") != testDatabaseURL {
+		t.Fatal("a new settings file must replace the secrets it names and drop the ones it does not")
+	}
+	for _, conflict := range []string{"PAPERBOAT_DOMAIN=other.example.test", "PAPERBOAT_OPERATOR_EMAIL=else@example.test"} {
+		key := strings.Split(conflict, "=")[0]
+		lines := []string{}
+		for _, line := range strings.Split(serverEnvText(t), "\n") {
+			if !strings.HasPrefix(line, key+"=") {
+				lines = append(lines, line)
+			}
+		}
+		if err := rerun("--env-file", writeInput(t, "conflict.env", strings.Join(append(lines, conflict), "\n"))); err == nil || !strings.Contains(err.Error(), "cannot change") {
+			t.Errorf("rerun accepted %s: %v", conflict, err)
 		}
 	}
-	if c, _ := containers.LoadServerConfig(dir); c.Images.Server != "example.test/server:2" {
+	if c, _ := containers.LoadServerConfig(dir); c.Domain != "pb.example.test" {
 		t.Fatal("a refused rerun changed the installation")
 	}
 }
 
-func TestServerInstallNamesWhatIsMissingWithoutATerminal(t *testing.T) {
+func TestServerInstallNeedsTheSettingsFile(t *testing.T) {
 	if err := containers.CheckHost(); err != nil {
 		t.Skip("supported installer host required")
 	}
 	dir := filepath.Join(t.TempDir(), "state")
-	err := run(context.Background(), []string{"install", "--server", "--no-service", "--state-dir", dir, "--domain", "pb.example.test", "--server-image", "s:1", "--proxy-image", "c:2"}, io.Discard)
-	for _, flag := range []string{"--email", "--workos-client-id", "--workos-api-key-file", "--database-url-file", "--diagnostics-bucket", "--diagnostics-endpoint", "--dns-zone-id", "--dns-token-file", "--diagnostics-access-key-file", "--diagnostics-secret-key-file"} {
-		if err == nil || !strings.Contains(err.Error(), flag) {
-			t.Fatalf("error %v does not name %s", err, flag)
+	err := run(context.Background(), []string{"install", "--server", "--no-service", "--state-dir", dir, "--server-image", "s:1", "--proxy-image", "c:2"}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "--env-file") {
+		t.Fatalf("an install without --env-file: %v", err)
+	}
+	for _, removed := range []string{"--domain", "--email", "--database-url-file", "--sentry-dsn", "--diagnostics-bucket"} {
+		if err := run(context.Background(), append(serverInstallArgs(t, dir), removed, "x"), io.Discard); err == nil {
+			t.Errorf("%s is still a flag", removed)
 		}
 	}
 	if containers.ServerInstalled(dir) {
 		t.Fatal("a refused install wrote a configuration")
-	}
-}
-
-func TestServerInstallPromptsOnATerminal(t *testing.T) {
-	c := containers.ServerConfig{}
-	secrets := map[string]string{}
-	in := strings.NewReader("PB.Example.test.\nops@example.test\npb-diagnostics\nhttps://s3.example.test\nzone9\nclient_1\nsk_1\ncf_1\npostgres://u:p@db.example.test/pb\nakey123\nskey12345\n")
-	if err := promptServerInputs(t.TempDir(), &c, secrets, in, io.Discard, true); err != nil {
-		t.Fatal(err)
-	}
-	if c.Domain != "pb.example.test" || c.Email != "ops@example.test" {
-		t.Fatalf("config %+v", c)
-	}
-	if secrets[containers.SecretWorkOSClientID] != "client_1" || secrets[containers.SecretWorkOSAPIKey] != "sk_1" || secrets[containers.SecretDatabaseURL] != "postgres://u:p@db.example.test/pb" {
-		t.Fatalf("secrets %v", secrets)
-	}
-}
-
-func TestServerSecretsMustAddUp(t *testing.T) {
-	dir := t.TempDir()
-	base := map[string]string{containers.SecretWorkOSClientID: "c", containers.SecretWorkOSAPIKey: "k", containers.SecretDNSToken: "t", containers.SecretDatabaseURL: "postgres://d", containers.SecretDiagAccessKey: "a", containers.SecretDiagSecretKey: "s"}
-	c := containers.ServerConfig{}
-	with := func(extra map[string]string) map[string]string {
-		m := map[string]string{}
-		for k, v := range base {
-			m[k] = v
-		}
-		for k, v := range extra {
-			m[k] = v
-		}
-		return m
-	}
-	if err := checkServerSecrets(dir, c, with(nil)); err != nil {
-		t.Fatal(err)
-	}
-	if checkServerSecrets(dir, c, with(map[string]string{containers.SecretStripeAPIKey: "sk"})) == nil {
-		t.Error("Stripe without its webhook secret accepted")
-	}
-	if checkServerSecrets(dir, c, with(map[string]string{containers.SecretResendAPIKey: "re"})) == nil {
-		t.Error("email sending without --mail-from accepted")
-	}
-	delete(base, containers.SecretDNSToken)
-	if err := checkServerSecrets(dir, c, with(nil)); err == nil || !strings.Contains(err.Error(), "--dns-token-file") {
-		t.Errorf("an install without the Cloudflare token accepted or unnamed: %v", err)
-	}
-	base[containers.SecretDNSToken] = "t"
-	delete(base, containers.SecretDiagAccessKey)
-	if err := checkServerSecrets(dir, c, with(nil)); err == nil || !strings.Contains(err.Error(), "--diagnostics-access-key-file") {
-		t.Errorf("an install without the diagnostics store accepted or unnamed: %v", err)
-	}
-	base[containers.SecretDiagAccessKey] = "a"
-	delete(base, containers.SecretDatabaseURL)
-	if checkServerSecrets(dir, c, with(nil)) == nil {
-		t.Error("an install without a database accepted")
 	}
 }
 
@@ -201,15 +183,11 @@ func TestServerInstallTLSInternalNeedsNoDNSAndACertificateAuthorityOfItsOwn(t *t
 		t.Skip("supported installer host required")
 	}
 	dir := filepath.Join(t.TempDir(), "state")
-	args := []string{"install", "--server", "--no-service", "--state-dir", dir, "--domain", "pb.example.test", "--email", "ops@example.test", "--tls", "internal",
-		"--dns-zone-id", "zone123", "--dns-token-file", writeInput(t, "dns", "cf_token_1"), "--workos-client-id", "client_123", "--workos-api-key-file", writeInput(t, "workos", "sk_test_1"), "--database-url-file", writeInput(t, "dsn", testDatabaseURL),
-		"--diagnostics-bucket", "pb-diagnostics", "--diagnostics-endpoint", "https://minio.example.test:9000",
-		"--diagnostics-access-key-file", writeInput(t, "dak", "minioadmin"), "--diagnostics-secret-key-file", writeInput(t, "dsk", "minioadmin-secret"),
-		"--server-image", "example.test/server:1", "--proxy-image", "caddy:2"}
+	args := serverInstallArgs(t, dir, "--tls", "internal")
 	if err := run(context.Background(), args, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := containers.LoadServerConfig(dir); err != nil || c.TLS != containers.TLSInternal || c.DiagnosticsEndpoint != "https://minio.example.test:9000" || c.DiagnosticsRegion != "us-east-1" {
+	if c, err := containers.LoadServerConfig(dir); err != nil || c.TLS != containers.TLSInternal {
 		t.Fatalf("config %+v %v", c, err)
 	}
 	bad := append([]string{}, args...)
@@ -220,14 +198,6 @@ func TestServerInstallTLSInternalNeedsNoDNSAndACertificateAuthorityOfItsOwn(t *t
 	}
 	if err := run(context.Background(), bad, io.Discard); err == nil {
 		t.Fatal("an unknown --tls accepted")
-	}
-}
-
-func TestServerSecretsAreNeverCommandLineFlags(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "state")
-	err := run(context.Background(), []string{"install", "--server", "--no-service", "--state-dir", dir, "--database-url", "postgres://u:pw@db.example.test/pb"}, io.Discard)
-	if err == nil || strings.Contains(err.Error(), "pw@db") {
-		t.Fatalf("a secret as a plain flag: %v", err)
 	}
 }
 

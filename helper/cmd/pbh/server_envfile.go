@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -15,40 +17,42 @@ import (
 
 var envKeyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
-// envFileChange is what install does to the stored extra settings: nothing, replace them, or remove them.
+// envFileChange is the settings file an install applies; nil content keeps the stored one. The server's settings
+// are one file in the format docker --env-file and systemd EnvironmentFile= read, with the server's own names (prior
+// art: Headscale's one config file whose secrets are a value or a file path, ~/ref/headscale/docs/ref/
+// configuration-options.md "Secrets"; NetBird's one setup.env, ~/ref/netbird/infrastructure_files/setup.env.example).
 type envFileChange struct {
-	content []byte // normalized KEY=VALUE lines
-	remove  bool
+	content       []byte            // normalized KEY=VALUE lines, every secret as NAME_FILE naming its file below
+	secrets       map[string]string // file name in the secrets directory -> value
+	domain, email string            // PAPERBOAT_DOMAIN and PAPERBOAT_OPERATOR_EMAIL, which pbh's proxy needs too
 }
 
 func addEnvFileFlags(fs *flag.FlagSet) {
-	fs.String("env-file", "", "file of extra server settings, KEY=VALUE lines with # comments (docker --env-file / systemd EnvironmentFile format); only plain settings are accepted, your flags win over it, a rerun replaces it")
-	fs.Bool("remove-env-file", false, "delete the stored extra server settings")
+	fs.String("env-file", "", "the server's settings: KEY=VALUE lines with # comments (docker --env-file / systemd EnvironmentFile format), the names the server reads (server/deploy/.env.example); a secret as NAME=value or NAME_FILE=<path>, which pbh copies owner-only. Required at the first install; given again, it replaces the whole file")
 }
 
-func envFileFromFlags(fs *flag.FlagSet) (envFileChange, error) {
-	path, remove := fs.Lookup("env-file").Value.String(), fs.Lookup("remove-env-file").Value.String() == "true"
-	if path != "" && remove {
-		return envFileChange{}, usage("give --env-file or --remove-env-file, not both")
-	}
+func envFileFromFlags(fs *flag.FlagSet, dir string) (envFileChange, error) {
+	path := fs.Lookup("env-file").Value.String()
 	if path == "" {
-		return envFileChange{remove: remove}, nil
+		return envFileChange{}, nil
 	}
 	data, err := readTrustFile(trustFile{label: "server settings file"}, path)
 	if err != nil {
 		return envFileChange{}, err
 	}
-	content, err := parseServerEnvFile(string(data))
+	readSecret := func(p string) ([]byte, error) { return readTrustFile(trustFile{label: "secret file"}, p) }
+	change, err := parseServerEnvFile(string(data), containers.ServerSecretsDir(dir), readSecret)
 	if err != nil {
 		return envFileChange{}, commandError(path + ": " + err.Error())
 	}
-	return envFileChange{content: content}, nil
+	return change, nil
 }
 
-// parseServerEnvFile validates every line against shared/serverenv and returns the normalized file: one KEY=VALUE per
-// line, sorted, without comments or quotes (so docker --env-file reads exactly what systemd would).
-func parseServerEnvFile(text string) ([]byte, error) {
-	values := map[string]string{}
+// parseServerEnvFile checks every line against shared/serverenv and returns the normalized file: one KEY=VALUE per
+// line, sorted, without comments or quotes (so docker --env-file reads exactly what systemd would), and every secret,
+// given inline or as NAME_FILE, moved into secretsDir so the container's environment holds only its path.
+func parseServerEnvFile(text, secretsDir string, readFile func(string) ([]byte, error)) (envFileChange, error) {
+	values, change := map[string]string{}, envFileChange{secrets: map[string]string{}}
 	for i, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -57,22 +61,41 @@ func parseServerEnvFile(text string) ([]byte, error) {
 		key, value, ok := strings.Cut(line, "=")
 		key = strings.TrimSpace(key)
 		if !ok || !envKeyPattern.MatchString(key) {
-			return nil, fmt.Errorf("line %d: expected KEY=VALUE", i+1)
-		}
-		if err := checkServerEnvName(key); err != nil {
-			return nil, fmt.Errorf("line %d: %w", i+1, err)
-		}
-		if _, dup := values[key]; dup {
-			return nil, fmt.Errorf("line %d: %s is set twice", i+1, key)
+			return change, fmt.Errorf("line %d: expected KEY=VALUE", i+1)
 		}
 		value = strings.TrimSpace(value)
 		if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
 			value = value[1 : len(value)-1]
 		}
 		if strings.IndexFunc(value, func(r rune) bool { return unicode.IsControl(r) && r != '\t' }) >= 0 {
-			return nil, fmt.Errorf("line %d: the value of %s has a control character", i+1, key)
+			return change, fmt.Errorf("line %d: the value of %s has a control character", i+1, key)
+		}
+		name, file := strings.CutSuffix(key, "_FILE")
+		switch {
+		case serverenv.Secret(name):
+			if file {
+				data, err := readFile(value)
+				if err != nil {
+					return change, fmt.Errorf("line %d: %s: %w", i+1, key, err)
+				}
+				value = string(data)
+			}
+			if strings.TrimSpace(value) == "" {
+				return change, fmt.Errorf("line %d: %s is empty", i+1, key)
+			}
+			change.secrets[containers.SecretFile(name)] = value
+			key, value = name+"_FILE", filepath.Join(secretsDir, containers.SecretFile(name))
+		case file || !serverenv.Allowed(key):
+			return change, fmt.Errorf("line %d: %w", i+1, refusedServerEnvName(key))
+		}
+		if _, dup := values[key]; dup {
+			return change, fmt.Errorf("line %d: %s is set twice", i+1, strings.TrimSuffix(key, "_FILE"))
 		}
 		values[key] = value
+	}
+	change.domain, change.email = values["PAPERBOAT_DOMAIN"], values["PAPERBOAT_OPERATOR_EMAIL"]
+	if change.domain == "" || change.email == "" {
+		return change, errors.New("PAPERBOAT_DOMAIN and PAPERBOAT_OPERATOR_EMAIL are required (the proxy serves api.<domain> and takes its certificates with that email)")
 	}
 	keys := make([]string, 0, len(values))
 	for k := range values {
@@ -83,48 +106,56 @@ func parseServerEnvFile(text string) ([]byte, error) {
 	for _, k := range keys {
 		out.WriteString(k + "=" + values[k] + "\n")
 	}
-	return []byte(out.String()), nil
+	change.content = []byte(out.String())
+	return change, nil
 }
 
-func checkServerEnvName(key string) error {
-	if serverenv.Allowed(key) {
-		return nil
-	}
+func refusedServerEnvName(key string) error {
 	switch {
-	case strings.HasSuffix(key, "_FILE") || strings.Contains(key, "SECRET") || strings.Contains(key, "TOKEN") || strings.HasSuffix(key, "_KEY") || strings.Contains(key, "DSN") || strings.Contains(key, "PASSWORD") || strings.Contains(key, "CREDENTIAL"):
-		return fmt.Errorf("%s is a secret or a file path: pass secrets with pbh's own --*-file flags, never through this file", key)
-	case strings.Contains(key, "STRIPE") || strings.Contains(key, "BILLING"):
-		return fmt.Errorf("%s: pbh does not configure billing", key)
+	case serverenv.PbhOwned(key):
+		return fmt.Errorf("%s is set by pbh, not the settings file", key)
+	case strings.HasSuffix(key, "_FILE"):
+		return fmt.Errorf("%s: the server reads no secret by that name", key)
 	case strings.HasPrefix(key, "PAPERBOAT_"):
-		return fmt.Errorf("%s is not a setting this file accepts (unknown to the server, or one pbh must own)", key)
+		return fmt.Errorf("%s is not a setting the server reads (server/deploy/.env.example lists them)", key)
 	}
 	return fmt.Errorf("%s is not a PAPERBOAT_ setting", key)
 }
 
 func (e envFileChange) apply(dir string) error {
-	path := containers.ServerEnvFile(dir)
-	switch {
-	case e.content != nil:
-		return containers.WritePrivateFile(path, e.content)
-	case e.remove:
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return err
-		}
+	if e.content == nil {
+		return nil
 	}
-	return nil
+	return containers.WritePrivateFile(containers.ServerEnvFile(dir), e.content)
 }
 
 // result is the settings file's content after apply (nil: none), for checking a server before anything is written.
 func (e envFileChange) result(dir string) []byte {
-	switch {
-	case e.content != nil:
+	if e.content != nil {
 		return e.content
-	case e.remove:
-		return nil
 	}
 	data, err := os.ReadFile(containers.ServerEnvFile(dir))
 	if err != nil {
 		return nil
 	}
 	return data
+}
+
+// pruneSecrets deletes the secret files a new settings file no longer names (an install snapshot keeps them for a
+// rollback).
+func (e envFileChange) pruneSecrets(dir string) error {
+	if e.content == nil {
+		return nil
+	}
+	entries, err := os.ReadDir(containers.ServerSecretsDir(dir))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var errs []error
+	for _, entry := range entries {
+		if _, keep := e.secrets[entry.Name()]; !keep {
+			errs = append(errs, os.Remove(filepath.Join(containers.ServerSecretsDir(dir), entry.Name())))
+		}
+	}
+	return errors.Join(errs...)
 }

@@ -26,30 +26,55 @@ on its own host, against a PostgreSQL you run. The server, edges and relays are 
 needs ports 80 and 443 for itself, so it cannot also run `pbh install --relay/--edge/--both`.
 
 ```sh
-pbh install --server --domain example.com --email ops@example.com \
-  --workos-client-id client_... --workos-api-key-file ./workos-key \
-  --database-url-file ./database-url \
-  --diagnostics-bucket my-diagnostics --diagnostics-endpoint https://s3.example.com --diagnostics-access-key-file ./s3-access --diagnostics-secret-key-file ./s3-secret
+pbh install --server --env-file /root/paperboat-server.env
 ```
 
-On a terminal pbh asks for what is missing; without one it names the missing flags. Secrets are only ever files
-(`*-file`), never command-line values (`ps` and `sudo` logs show those); pbh copies them owner-only into
-`/var/lib/paperboat-selfhost/server/secrets` and passes the server their paths. The API answers on
-`api.<domain>`, release downloads on `get.<domain>`; both names must resolve to the host and ports 80 and 443 be
-open to the internet (Let's Encrypt connects to them).
+The server's settings are one file (prior art: Headscale's one config file whose secrets are a value or a file path,
+`docs/ref/configuration-options.md`; NetBird's `setup.env`; the format is Docker's `--env-file` and systemd's
+`EnvironmentFile=`): `KEY=VALUE` lines with `#` comments, the names the server itself reads
+([server/deploy/.env.example](../server/deploy/.env.example)). For example:
+
+```sh
+PAPERBOAT_DOMAIN=example.com
+PAPERBOAT_OPERATOR_EMAIL=ops@example.com
+PAPERBOAT_DATABASE_DSN_FILE=/root/secrets/database-url
+PAPERBOAT_WORKOS_CLIENT_ID=client_...
+PAPERBOAT_WORKOS_API_KEY_FILE=/root/secrets/workos-key
+PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=0123abcd...
+PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=/root/secrets/cloudflare-token
+PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.com
+PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=us-east-1
+PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=my-diagnostics
+PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true
+PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=/root/secrets/s3-access
+PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
+```
+
+- **Secrets** (the server reads each as `NAME` or `NAME_FILE`): give the value inline or a file path. Either way pbh
+  copies the value owner-only into `/var/lib/paperboat-selfhost/server/secrets` and passes the server only its path,
+  so no secret is in the container's environment or on a command line.
+- **pbh's own settings** are refused in the file: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`,
+  `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_BASE_URL`, `PAPERBOAT_RELEASE_DIRECTORY`,
+  `PAPERBOAT_TRUSTED_PROXY_CIDRS` and `PAPERBOAT_SENTRY_ENABLED` (on only when the file gives `PAPERBOAT_SENTRY_DSN`,
+  your own Sentry or GlitchTip). A name the server does not read is refused too, so a typo stops the install.
+- **Checked before anything changes:** the new server image checks the whole file with the database
+  (`paperboat-server schema`); a missing or invalid setting stops there with the server's own message.
+- `PAPERBOAT_DOMAIN` and `PAPERBOAT_OPERATOR_EMAIL` are kept for good: the API answers on `api.<domain>`, release
+  downloads on `get.<domain>`, and Caddy takes their certificates with that email. Both names must resolve to the
+  host and ports 80 and 443 be open to the internet (Let's Encrypt connects to them).
+- A rerun without `--env-file` keeps the stored file; a new `--env-file` replaces the whole file, and the secret
+  files it no longer names are deleted once the new server serves.
+- The database is external: pbh does not run, back up or restore it (back it up where it runs, with point-in-time
+  recovery); a failed migration stops the start before anything serves.
+
+Flags are pbh's own behaviour only:
 
 | Flag | Meaning |
 |---|---|
-| `--domain`, `--email` | Base domain, and the address for certificates and the first operator account. A rerun cannot change them. |
-| `--workos-client-id`, `--workos-api-key-file` | WorkOS sign-in. |
-| `--database-url-file` | PostgreSQL URL of the external database. pbh does not run, back up or restore the database (back it up where it runs, with point-in-time recovery): a failed migration stops the start before anything serves. |
-| `--diagnostics-bucket`, `--diagnostics-endpoint`, `--diagnostics-region` (default `us-east-1`), `--diagnostics-access-key-file`, `--diagnostics-secret-key-file` | The S3-compatible object store support diagnostics go to (all required: the server refuses to start in production without it). The endpoint must be the store's `https://` origin without a path (AWS S3, MinIO, R2); pbh uses path-style addressing. |
+| `--env-file` | The settings file above. Required at the first install. |
 | `--tls acme` (default) / `--tls internal` | `acme`: Let's Encrypt. `internal`: the proxy's own CA, for private or LAN installs Let's Encrypt cannot reach for the API and download names (the server's own certificates still need the Cloudflare zone). Install copies the CA to `/var/lib/paperboat-selfhost/server/internal-ca.crt`: trust it on every client, and pass it to edges and relays as `pbh install --control-ca`. |
-| `--dns-zone-id`, `--dns-token-file`, `--public-dns-zone-id` | Required: the Cloudflare zone ID and a token file (Zone DNS edit) the server issues its certificates with (DNS-01; production requires managed certificates). `--public-dns-zone-id` is the zone of the preview and tunnel names when it differs (default: the same zone). The server generates its ACME account key, master key and certificate owner ID itself in its state directory. |
-| `--mail-from`, `--resend-api-key-file` | Optional email sending. |
-| `--stripe-api-key-file`, `--stripe-webhook-secret-file` | Optional billing; never asked for. Both or neither. |
-| `--sentry-dsn <url>`, `--remove-sentry-dsn` | Report errors to your own Sentry or GlitchTip (every install mode). Without a DSN nothing is reported; a rerun replaces or removes it. |
 | `--server-image`, `--proxy-image` | Container images; the defaults are this release's own. |
+| `--hold`, `--steps`, `--force`, `--schema-skew-ok` | How an upgrade rolls out (below). |
 
 Edges and relays that enrol with this server must have public IP addresses: a production server refuses to claim a
 node on a private address (a container, a LAN host), and no setting changes that. `--tls internal` only changes the

@@ -89,14 +89,14 @@ func (h *serverHarness) count(prefix string) (n int) {
 }
 
 func (h *serverHarness) install(ctx context.Context, image string, existing bool, previous containers.ServerConfig, secrets map[string]string) error {
-	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, DNSZoneID: "zone123", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test",
+	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
 		Images: containers.ServerImages{Server: image, Proxy: "caddy:2"}}
 	return applyServerInstall(ctx, serverInstall{dir: h.dir, config: c, previous: previous, existing: existing, secrets: secrets, upgrade: containers.DefaultUpgrade}, false, io.Discard)
 }
 
 func installSecrets(workos string) map[string]string {
-	return map[string]string{containers.SecretWorkOSClientID: "client_1", containers.SecretWorkOSAPIKey: workos, containers.SecretDNSToken: "cf_token", containers.SecretDatabaseURL: testDatabaseURL,
-		containers.SecretDiagAccessKey: "access", containers.SecretDiagSecretKey: "secret-key"}
+	return map[string]string{"workos-client-id": "client_1", "workos-api-key": workos, "certificates-dns-token": "cf_token", "database-dsn": testDatabaseURL,
+		"diagnostics-access-key": "access", "diagnostics-secret-key": "secret-key"}
 }
 
 func TestServerFirstInstallThatDoesNotServeLeavesNothingAndDisablesTheService(t *testing.T) {
@@ -114,7 +114,7 @@ func TestServerFirstInstallThatDoesNotServeLeavesNothingAndDisablesTheService(t 
 
 func TestServerFirstInstallThatDoesNotServeRemovesItsEnvFile(t *testing.T) {
 	h := newServerHarness(t)
-	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, DNSZoneID: "zone123", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test",
+	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
 		Images: containers.ServerImages{Server: "example.test/server:bad", Proxy: "caddy:2"}}
 	in := serverInstall{dir: h.dir, config: c, secrets: installSecrets("sk_1"), envFile: envFileChange{content: []byte("PAPERBOAT_MAIL_SITE_URL=https://site.example.test\n")}}
 	if err := applyServerInstall(t.Context(), in, false, io.Discard); err == nil {
@@ -140,7 +140,7 @@ func TestServerUpgradeThatDoesNotServeRestoresThePreviousRelease(t *testing.T) {
 	if c, _ := containers.LoadServerConfig(h.dir); c.Images.Server != "example.test/server:1" {
 		t.Fatalf("the previous release was not put back: %+v", c)
 	}
-	if v, _ := containers.ReadServerSecret(h.dir, containers.SecretWorkOSAPIKey); v != "sk_old" {
+	if v, _ := containers.ReadServerSecret(h.dir, "workos-api-key"); v != "sk_old" {
 		t.Fatalf("the replaced secret was not restored: %q", v)
 	}
 	if h.count("restart") != 3 || h.count("disable") != 0 {
@@ -243,7 +243,7 @@ func TestInstallationFeedFollowsTheInstallationKind(t *testing.T) {
 		t.Fatal("an unclaimed node has a feed")
 	}
 	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
-		DNSZoneID: "zone123", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test", Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
+		Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
 		t.Fatal(err)
 	}
 	previous := defaultReleaseURL

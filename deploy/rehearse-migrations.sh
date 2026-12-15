@@ -8,7 +8,7 @@ set -eu
 [ "$#" -ge 2 ] || { echo "usage: $0 <server image> <commit> [counts.sql]" >&2; exit 64; }
 image=$1 commit=$2 counts=${3:-}
 postgres=${PAPERBOAT_POSTGRES_IMAGE:-postgres:17}
-dsn_file=/var/lib/paperboat-selfhost/server/secrets/database-url # pbh's copy of the server's database URL
+dsn_file=/var/lib/paperboat-selfhost/server/secrets/database-dsn # pbh's copy of PAPERBOAT_DATABASE_DSN
 revision=$(sudo -n docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
 [ "$revision" = "$commit" ] || { echo "$image was built from ${revision:-an unknown commit}, not $commit: a stale tag. Build it again under a new tag; nothing was rehearsed." >&2; exit 1; }
 name=pb-scratch-$$

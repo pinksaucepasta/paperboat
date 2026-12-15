@@ -1,41 +1,69 @@
-// Package serverenv names the server environment settings an operator may pass through pbh's --env-file. The server
-// reads many more names (secrets and file paths, pbh-owned settings): only the ones listed here, plus what pbh itself
-// derives from its flags, are accepted, so a typo or a secret never reaches the container by accident. The server's
-// config tests assert that every name here is a name the server really reads.
+// Package serverenv names what may go in the one settings file of a pbh server installation (pbh install --server
+// --env-file): the names the server itself reads, minus the few pbh sets. A name outside these lists is refused, so a
+// typo never reaches the container unnoticed. The server's config tests assert that every name here is one the
+// server really reads, and that every name production sets fits.
 package serverenv
 
-// Settable are plain settings with no secret in them that no pbh flag owns. None of them points the server at another
-// endpoint (ACME directory, Cloudflare API, DNS write base, resolver, receipt mail, PostHog, Sentry API): the server
-// sends its tokens and events to those, so they are not set through this file.
+// Settable are plain settings: their values go to the server as written.
 var Settable = []string{
-	"PAPERBOAT_ALLOWED_ORIGINS", "PAPERBOAT_BROWSER_LOGIN_ORIGIN", "PAPERBOAT_PUBLIC_BASE_URL",
-	"PAPERBOAT_PREVIEW_BASE_DOMAIN", "PAPERBOAT_TUNNEL_BASE_DOMAIN", "PAPERBOAT_RUNTIME_BASE_DOMAIN",
-	"PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN",
-	"PAPERBOAT_MAIL_ABUSE_MAILBOX", "PAPERBOAT_MAIL_RECORD_ONLY", "PAPERBOAT_MAIL_SITE_URL",
-	"PAPERBOAT_RECEIPT_EMAIL_FROM", "PAPERBOAT_CERTIFICATES_ACCOUNT_KID", "PAPERBOAT_CERTIFICATES_ISSUER",
+	"PAPERBOAT_DOMAIN", "PAPERBOAT_OPERATOR_EMAIL", "PAPERBOAT_PUBLIC_BASE_URL", "PAPERBOAT_ALLOWED_ORIGINS",
+	"PAPERBOAT_BROWSER_LOGIN_ORIGIN", "PAPERBOAT_PREVIEW_BASE_DOMAIN", "PAPERBOAT_TUNNEL_BASE_DOMAIN",
+	"PAPERBOAT_RUNTIME_BASE_DOMAIN", "PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN", "PAPERBOAT_CONFIG_SYNC_MODE",
+	"PAPERBOAT_DATABASE_STARTUP_PARAMS", "PAPERBOAT_MINT_ACTIVE_KEY_ID", "PAPERBOAT_RELEASE_AUTHORITY_THRESHOLD",
+	"PAPERBOAT_REGIONAL_DNS_ZONE_ID",
+	"PAPERBOAT_CERTIFICATES_ENABLED", "PAPERBOAT_CERTIFICATES_ISSUER", "PAPERBOAT_CERTIFICATES_DIRECTORY_URL",
+	"PAPERBOAT_CERTIFICATES_CAA_RESOLVER", "PAPERBOAT_CERTIFICATES_ACCOUNT_EMAIL", "PAPERBOAT_CERTIFICATES_ACCOUNT_KID",
+	"PAPERBOAT_CERTIFICATES_ACCOUNT_KEY_REFERENCE", "PAPERBOAT_CERTIFICATES_MASTER_KEY_REFERENCE",
+	"PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE", "PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE",
+	"PAPERBOAT_CERTIFICATES_DNS_PROVIDER", "PAPERBOAT_CERTIFICATES_DNS_ZONE_ID", "PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID",
 	"PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS", "PAPERBOAT_CERTIFICATES_OWNER_ID",
-	"PAPERBOAT_DATABASE_STARTUP_PARAMS", "PAPERBOAT_CONFIG_SYNC_MODE", "PAPERBOAT_GITHUB_APP_ID", "PAPERBOAT_GITHUB_APP_SLUG",
-	"PAPERBOAT_POSTHOG_PROJECT_ID", "PAPERBOAT_REGIONAL_DNS_ZONE_ID", "PAPERBOAT_RELEASE_AUTHORITY_THRESHOLD",
-	"PAPERBOAT_SENTRY_HEALTH_MONITOR", "PAPERBOAT_SENTRY_INSTANCE",
+	"PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT", "PAPERBOAT_DIAGNOSTICS_OBJECT_REGION", "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET",
+	"PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE",
+	"PAPERBOAT_MAIL_FROM", "PAPERBOAT_MAIL_ABUSE_MAILBOX", "PAPERBOAT_MAIL_RECORD_ONLY", "PAPERBOAT_MAIL_SITE_URL",
+	"PAPERBOAT_RECEIPT_EMAIL_FROM",
+	"PAPERBOAT_GITHUB_APP_ID", "PAPERBOAT_GITHUB_APP_SLUG",
+	"PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID", "PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID",
+	"PAPERBOAT_POSTHOG_HOST", "PAPERBOAT_POSTHOG_CAPTURE_HOST", "PAPERBOAT_POSTHOG_CAPTURE_KEY", "PAPERBOAT_POSTHOG_PROJECT_ID",
+	"PAPERBOAT_SENTRY_API_BASE_URL", "PAPERBOAT_SENTRY_HEALTH_MONITOR", "PAPERBOAT_SENTRY_INSTANCE",
 	"PAPERBOAT_SENTRY_ORGANIZATION", "PAPERBOAT_SENTRY_PROJECTS", "PAPERBOAT_SENTRY_REGION",
 }
 
-// FlagOwned are settings a pbh flag also sets. They may appear in the file; the flag (pbh's own value) wins.
-var FlagOwned = []string{
-	"PAPERBOAT_DOMAIN", "PAPERBOAT_MAIL_FROM", "PAPERBOAT_OPERATOR_EMAIL", "PAPERBOAT_CERTIFICATES_ACCOUNT_EMAIL",
-	"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID", "PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID",
-	"PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT", "PAPERBOAT_DIAGNOSTICS_OBJECT_REGION", "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET",
+// Secrets are read by the server as NAME or NAME_FILE. The file may give either; pbh stores the value owner-only in
+// the installation's secrets directory and passes NAME_FILE, so no secret is in the container's environment.
+var Secrets = []string{
+	"PAPERBOAT_DATABASE_DSN", "PAPERBOAT_WORKOS_CLIENT_ID", "PAPERBOAT_WORKOS_API_KEY", "PAPERBOAT_WORKOS_ACTIONS_SECRET",
+	"PAPERBOAT_CERTIFICATES_DNS_TOKEN", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY", "PAPERBOAT_DIAGNOSTICS_SECRET_KEY",
+	"PAPERBOAT_STRIPE_API_KEY", "PAPERBOAT_STRIPE_WEBHOOK_SECRET", "PAPERBOAT_RESEND_API_KEY", "PAPERBOAT_RECEIPT_EMAIL_TOKEN",
+	"PAPERBOAT_GITHUB_CLIENT_ID", "PAPERBOAT_GITHUB_CLIENT_SECRET", "PAPERBOAT_SENTRY_DSN", "PAPERBOAT_SENTRY_API_TOKEN",
+	"PAPERBOAT_POSTHOG_PERSONAL_API_KEY", "PAPERBOAT_CONSOLE_CLIENT_IP_KEY", "PAPERBOAT_HEALTH_REPORT_TOKEN",
+	"PAPERBOAT_STATUS_NODES_TOKEN", "PAPERBOAT_BACKUP_REPORT_TOKEN", "PAPERBOAT_TEST_FIXTURES_TOKEN",
+	"PAPERBOAT_ENCRYPTION_KEY", "PAPERBOAT_SESSION_KEYS", "PAPERBOAT_MINT_SIGNING_KEYS", "PAPERBOAT_EDGE_CONTROL_CREDENTIAL",
 }
 
-var allowed = func() map[string]bool {
+// Owned are the settings pbh sets itself (its proxy, slots, state and release directories, and error reporting on
+// only with the owner's own DSN); the file may not.
+var Owned = []string{
+	"PAPERBOAT_ENV", "PAPERBOAT_HTTP_ADDRESS", "PAPERBOAT_STATE_DIRECTORY", "PAPERBOAT_RELEASE_BASE_URL",
+	"PAPERBOAT_RELEASE_DIRECTORY", "PAPERBOAT_TRUSTED_PROXY_CIDRS", "PAPERBOAT_SENTRY_ENABLED",
+}
+
+func set(lists ...[]string) map[string]bool {
 	m := map[string]bool{}
-	for _, list := range [][]string{Settable, FlagOwned} {
+	for _, list := range lists {
 		for _, n := range list {
 			m[n] = true
 		}
 	}
 	return m
-}()
+}
 
-// Allowed reports whether name may be set through --env-file.
-func Allowed(name string) bool { return allowed[name] }
+var settable, secrets, owned = set(Settable), set(Secrets), set(Owned)
+
+// Allowed reports whether name is a plain setting the file may hold.
+func Allowed(name string) bool { return settable[name] }
+
+// Secret reports whether name is a secret the file may give as name or name_FILE.
+func Secret(name string) bool { return secrets[name] }
+
+// PbhOwned reports whether pbh sets name itself.
+func PbhOwned(name string) bool { return owned[name] }

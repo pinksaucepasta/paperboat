@@ -63,8 +63,8 @@ at an application database; integration tests can change or remove test data.
 
 The server runs under pbh, for Paperboat's own deployment and for self-hosters alike: `pbh install --server` installs
 it with its Caddy proxy against an external PostgreSQL, and `pbh update` (or `deploy/release.py`) upgrades it beside
-the serving one (helper/README.md, deploy/README.md). `deploy/.env.example` documents the settings; pass the ones
-`shared/serverenv` allows with `pbh install --server --env-file`.
+the serving one (helper/README.md, deploy/README.md). Its settings are one file, `pbh install --server --env-file`,
+with the names the server reads (`deploy/.env.example` documents them; `shared/serverenv` lists what pbh accepts).
 
 Billing products are managed in Postgres through the operator billing API, which
 verifies each Stripe price before writing it. Deployments do not import a billing

@@ -70,7 +70,7 @@ func TestServerUpgradeRefusedByTheNewServersConfigurationCheckChangesNothing(t *
 	if after, _ := os.ReadFile(h.dir + "/" + containers.ServerConfigFile); string(after) != string(before) {
 		t.Fatal("the configuration changed after a refused check")
 	}
-	if v, _ := containers.ReadServerSecret(h.dir, containers.SecretWorkOSAPIKey); v != "sk_old" {
+	if v, _ := containers.ReadServerSecret(h.dir, "workos-api-key"); v != "sk_old" {
 		t.Fatalf("a secret changed after a refused check: %q", v)
 	}
 	if h.count("restart") != restarts {

@@ -50,9 +50,10 @@ SERVED = 4  # pbh install's exit when it failed after the new server took every 
 RESTORE_POINT = re.compile(r"Restore point \(UTC, before the first migration\): (\S+)")
 
 
-# Prints the server's own Sentry DSN (pbh's sentry-dsn file, which the server reads), or "disabled" without one;
+# Prints the server's own Sentry DSN (PAPERBOAT_SENTRY_DSN of its settings file, which pbh keeps in server/secrets), or
+# "disabled" without one;
 # non-zero when unreadable. Placeholders are filled with str.replace, not format.
-READ_SERVER_DSN = ("f={d}/sentry-dsn; sudo -n test -e \"$f\" || { echo disabled; exit 0; }; "
+READ_SERVER_DSN = ("f={d}/server/secrets/sentry-dsn; sudo -n test -e \"$f\" || { echo disabled; exit 0; }; "
                    "sudo -n head -c 4096 \"$f\" || exit 4; echo")
 DSN_RE = r"https://[A-Za-z0-9]+@[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9/_-]+"
 DSN_PATTERN = re.compile(DSN_RE)
@@ -271,14 +272,14 @@ class Release:
             self.state["regions"][region["name"]]["done"] = True
 
     def server_dsn(self):
-        """The server's own Sentry DSN (pbh's sentry-dsn file), read once; None when there is none to use.
+        """The server's own Sentry DSN (PAPERBOAT_SENTRY_DSN of its pbh settings file), read once; None when there is none to use.
         The DSN is never said, logged or put in a command line or the state."""
         if not hasattr(self, "_dsn"):
             self._dsn = None
             rc, out = self.sh(self.c["server_host"], READ_SERVER_DSN.replace("{d}", PBH_STATE))
             lines = out.splitlines()
             if rc == 0 and "disabled" in (line.strip() for line in lines):
-                self.say("WARNING: the server has no Sentry DSN (pbh install --sentry-dsn); regions get none")
+                self.say("WARNING: the server has no Sentry DSN (PAPERBOAT_SENTRY_DSN in its pbh settings file); regions get none")
             else:
                 found = [line.strip() for line in lines if DSN_PATTERN.fullmatch(line.strip())]
                 if rc == 0 and len(found) == 1:

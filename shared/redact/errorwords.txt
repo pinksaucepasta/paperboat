@@ -1775,13 +1775,7 @@ diagnostic_upload_not_found
 diagnostic_upload_unavailable
 diagnosticlog
 diagnostics
-diagnostics-bucket
-diagnostics-endpoint
-diagnostics-region
 diagnostics_access_key
-diagnostics_bucket
-diagnostics_endpoint
-diagnostics_region
 diagnostics_secret_key
 diagnostics_unavailable
 diagnosticuploads
@@ -1878,8 +1872,6 @@ distributions
 distributor
 dns
 dns-or-ip
-dns-token-file
-dns-zone-id
 dns_challenge_pending
 dns_challenge_unavailable
 dns_error
@@ -4832,6 +4824,7 @@ paperboat_mail_record_only
 paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
+paperboat_operator_email
 paperboat_peer_relay_admissions_total
 paperboat_peer_relay_admissions_total_snapshot
 paperboat_peer_relay_allocations

@@ -14,7 +14,7 @@ import (
 )
 
 func testServerConfig() ServerConfig {
-	return ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test", TLS: TLSACME, DNSZoneID: "zone123",
+	return ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: TLSACME,
 		Images: ServerImages{Server: "registry.example.test/server:1", Proxy: "caddy:2"}}
 }
 
@@ -23,24 +23,16 @@ func TestServerConfigValidateRefusesWhatReachesCommandLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*ServerConfig){
-		"uppercase domain":      func(c *ServerConfig) { c.Domain = "PB.example.test" },
-		"single label":          func(c *ServerConfig) { c.Domain = "localhost" },
-		"domain with port":      func(c *ServerConfig) { c.Domain = "pb.example.test:443" },
-		"ip domain":             func(c *ServerConfig) { c.Domain = "10.0.0.1" },
-		"email with brace":      func(c *ServerConfig) { c.Email = "a}@example.test" },
-		"email with name":       func(c *ServerConfig) { c.Email = "Ops <ops@example.test>" },
-		"no bucket":             func(c *ServerConfig) { c.DiagnosticsBucket = "" },
-		"http endpoint":         func(c *ServerConfig) { c.DiagnosticsEndpoint = "http://minio.example.test:9000" },
-		"endpoint with path":    func(c *ServerConfig) { c.DiagnosticsEndpoint = "https://minio.example.test/x" },
-		"no endpoint":           func(c *ServerConfig) { c.DiagnosticsEndpoint = "" },
-		"unknown tls":           func(c *ServerConfig) { c.TLS = "selfsigned" },
-		"empty tls":             func(c *ServerConfig) { c.TLS = "" },
-		"no zone":               func(c *ServerConfig) { c.DNSZoneID = "" },
-		"public zone newline":   func(c *ServerConfig) { c.PublicDNSZoneID = "pub\n" },
-		"zone with newline":     func(c *ServerConfig) { c.DNSZoneID = "zone\n" },
-		"mail sender with name": func(c *ServerConfig) { c.MailFrom = "Ops <ops@example.test>" },
-		"missing server image":  func(c *ServerConfig) { c.Images.Server = "" },
-		"image with space":      func(c *ServerConfig) { c.Images.Proxy = "caddy 2" },
+		"uppercase domain":     func(c *ServerConfig) { c.Domain = "PB.example.test" },
+		"single label":         func(c *ServerConfig) { c.Domain = "localhost" },
+		"domain with port":     func(c *ServerConfig) { c.Domain = "pb.example.test:443" },
+		"ip domain":            func(c *ServerConfig) { c.Domain = "10.0.0.1" },
+		"email with brace":     func(c *ServerConfig) { c.Email = "a}@example.test" },
+		"email with name":      func(c *ServerConfig) { c.Email = "Ops <ops@example.test>" },
+		"unknown tls":          func(c *ServerConfig) { c.TLS = "selfsigned" },
+		"empty tls":            func(c *ServerConfig) { c.TLS = "" },
+		"missing server image": func(c *ServerConfig) { c.Images.Server = "" },
+		"image with space":     func(c *ServerConfig) { c.Images.Proxy = "caddy 2" },
 	} {
 		c := testServerConfig()
 		change(&c)
@@ -50,7 +42,7 @@ func TestServerConfigValidateRefusesWhatReachesCommandLines(t *testing.T) {
 	}
 }
 
-func TestServerConfigTLSInternalUsesItsOwnCAAndTheServerGetsItsCertificateInputs(t *testing.T) {
+func TestServerConfigTLSInternalUsesItsOwnCA(t *testing.T) {
 	c := testServerConfig()
 	c.TLS = TLSInternal
 	if err := c.Validate(); err != nil {
@@ -64,20 +56,6 @@ func TestServerConfigTLSInternalUsesItsOwnCAAndTheServerGetsItsCertificateInputs
 	}
 	if strings.Contains(caddyfile(testServerConfig(), serverRoute{Serving: serverSlots["a"]}), "local_certs") {
 		t.Error("an ACME install uses the internal CA")
-	}
-	dir := t.TempDir()
-	env := strings.Join(serverEnvironment(dir, c, serverSlots["a"], LiveServerInputs(dir)), " ")
-	for _, want := range []string{"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=zone123", "PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=" + serverSecretPath(dir, SecretDNSToken)} {
-		if !strings.Contains(env, want) {
-			t.Errorf("the server lacks %q: %s", want, env)
-		}
-	}
-	if strings.Contains(env, "PUBLIC_DNS_ZONE_ID") || strings.Contains(env, "CERTIFICATES_DNS_PROVIDER") {
-		t.Errorf("a defaulted setting is passed: %s", env)
-	}
-	c.PublicDNSZoneID = "zonepub"
-	if env := strings.Join(serverEnvironment(dir, c, serverSlots["a"], LiveServerInputs(dir)), " "); !strings.Contains(env, "PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID=zonepub") {
-		t.Errorf("the public zone is not passed: %s", env)
 	}
 }
 
@@ -109,13 +87,16 @@ func TestServerConfigAndSecretsAreOwnerOnlyAndApart(t *testing.T) {
 	if err := SaveServerConfig(dir, c); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteServerSecret(dir, SecretWorkOSAPIKey, "sk_test_secret\n"); err != nil {
+	if err := WriteServerSecret(dir, "workos-api-key", "sk_test_secret\n"); err != nil {
 		t.Fatal(err)
 	}
-	if WriteServerSecret(dir, SecretDNSToken, "two\nlines") == nil || WriteServerSecret(dir, SecretDNSToken, " ") == nil {
-		t.Fatal("a multi-line or empty secret was accepted")
+	if WriteServerSecret(dir, "session-keys", " ") == nil || WriteServerSecret(dir, "session-keys", "a\x00b") == nil {
+		t.Fatal("an empty or binary secret was accepted")
 	}
-	for _, path := range []string{filepath.Join(dir, ServerConfigFile), filepath.Join(ServerSecretsDir(dir), SecretWorkOSAPIKey)} {
+	if err := WriteServerSecret(dir, "session-keys", "current:a\nold:b"); err != nil {
+		t.Fatalf("a key ring of several lines: %v", err)
+	}
+	for _, path := range []string{filepath.Join(dir, ServerConfigFile), filepath.Join(ServerSecretsDir(dir), "workos-api-key")} {
 		info, err := os.Stat(path)
 		if err != nil || info.Mode().Perm() != 0o600 {
 			t.Fatalf("%s: %v %v", path, info.Mode(), err)
@@ -125,10 +106,10 @@ func TestServerConfigAndSecretsAreOwnerOnlyAndApart(t *testing.T) {
 	if err != nil || got.Domain != c.Domain || got.Images != c.Images {
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
-	if secret, err := ReadServerSecret(dir, SecretWorkOSAPIKey); err != nil || secret != "sk_test_secret" {
+	if secret, err := ReadServerSecret(dir, "workos-api-key"); err != nil || secret != "sk_test_secret" {
 		t.Fatalf("secret %q %v", secret, err)
 	}
-	if missing, err := ReadServerSecret(dir, SecretStripeAPIKey); err != nil || missing != "" {
+	if missing, err := ReadServerSecret(dir, "stripe-api-key"); err != nil || missing != "" {
 		t.Fatalf("an absent secret: %q %v", missing, err)
 	}
 	if err := os.Chmod(filepath.Join(dir, ServerConfigFile), 0o644); err != nil {
@@ -150,49 +131,43 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := testServerConfig()
-	for name, value := range map[string]string{SecretWorkOSAPIKey: "sk_live_value", SecretDNSToken: "cf_token_value", SecretStripeAPIKey: "sk_stripe_value",
-		SecretStripeWebhook: "whsec_value", SecretDatabaseURL: "postgres://paperboat:pgpassvalue@db.example.test/paperboat",
-		SecretDiagAccessKey: "diagaccessvalue", SecretDiagSecretKey: "diagsecretvalue"} {
+	for name, value := range map[string]string{"workos-api-key": "sk_live_value", "certificates-dns-token": "cf_token_value",
+		"database-dsn": "postgres://paperboat:pgpassvalue@db.example.test/paperboat", "diagnostics-access-key": "diagaccessvalue"} {
 		if err := WriteServerSecret(dir, name, value); err != nil {
 			t.Fatal(err)
 		}
 	}
+	settings := func(lines ...string) {
+		t.Helper()
+		if err := WritePrivateFile(ServerEnvFile(dir), []byte(strings.Join(lines, "\n")+"\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settings("PAPERBOAT_DATABASE_DSN_FILE="+filepath.Join(ServerSecretsDir(dir), "database-dsn"), "PAPERBOAT_DOMAIN=pb.example.test")
 	server := strings.Join(serverArgs(dir, c, "owner", false, serverRun{slot: "a", in: LiveServerInputs(dir)}), " ")
 	migrate := strings.Join(serverArgs(dir, c, "owner", false, serverRun{command: []string{"migrate"}, in: LiveServerInputs(dir)}), " ")
 	proxy := strings.Join(proxyArgs(dir, c, "owner", false), " ")
 	for _, args := range []string{server, migrate, proxy} {
-		for _, value := range []string{"sk_live_value", "cf_token_value", "sk_stripe_value", "whsec_value", "pgpassvalue", "diagaccessvalue", "diagsecretvalue"} {
+		for _, value := range []string{"sk_live_value", "cf_token_value", "pgpassvalue", "diagaccessvalue"} {
 			if strings.Contains(args, value) {
 				t.Fatalf("secret %q on a command line: %s", value, args)
 			}
 		}
 	}
-	for _, want := range []string{"PAPERBOAT_WORKOS_API_KEY_FILE=" + filepath.Join(ServerSecretsDir(dir), SecretWorkOSAPIKey), "PAPERBOAT_STRIPE_API_KEY_FILE=", "PAPERBOAT_DATABASE_DSN_FILE=", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=", "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=pb-diagnostics",
-		"PAPERBOAT_DOMAIN=pb.example.test", "PAPERBOAT_RELEASE_BASE_URL=https://get.pb.example.test", "PAPERBOAT_RELEASE_DIRECTORY=/srv/paperboat-releases/current", "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128", "PAPERBOAT_SENTRY_ENABLED=false", "--cap-drop ALL", "--read-only",
+	for _, want := range []string{"--env-file " + ServerEnvFile(dir), "PAPERBOAT_RELEASE_BASE_URL=https://get.pb.example.test", "PAPERBOAT_RELEASE_DIRECTORY=/srv/paperboat-releases/current",
+		"PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128", "PAPERBOAT_SENTRY_ENABLED=false", "--cap-drop ALL", "--read-only",
 		"src=" + ServerSecretsDir(dir) + ",dst=" + ServerSecretsDir(dir) + ",readonly", "/usr/local/bin/paperboat-server serve"} {
 		if !strings.Contains(server, want) {
 			t.Errorf("server args lack %q: %s", want, server)
 		}
 	}
-	if !strings.Contains(server, "OBJECT_ENDPOINT=https://s3.example.test") || !strings.Contains(server, "FORCE_PATH_STYLE=true") {
-		t.Errorf("the object store is not passed by https endpoint and path style: %s", server)
-	}
-	if strings.Contains(server, "RESEND") {
-		t.Errorf("email sending is configured without its key: %s", server)
-	}
 	if !strings.Contains(migrate, "run --rm") || !strings.HasSuffix(migrate, "paperboat-server migrate") {
 		t.Errorf("migrate args: %s", migrate)
 	}
-	if strings.Contains(server, SentryDSNFile) {
-		t.Errorf("an error-reporting DSN is mounted without the owner's file: %s", server)
-	}
-	dsn := filepath.Join(dir, SentryDSNFile)
-	if err := os.WriteFile(dsn, []byte("https://k@sentry.example.test/1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	server = strings.Join(serverArgs(dir, c, "owner", false, serverRun{slot: "a", in: LiveServerInputs(dir)}), " ")
-	if !strings.Contains(server, "PAPERBOAT_SENTRY_DSN_FILE="+dsn) || !strings.Contains(server, "src="+dsn+",dst="+dsn+",readonly") {
-		t.Errorf("the owner's DSN file is not passed by path: %s", server)
+	// Error reporting is on only with the owner's own DSN in the settings file.
+	settings("PAPERBOAT_DOMAIN=pb.example.test", "PAPERBOAT_SENTRY_DSN_FILE="+filepath.Join(ServerSecretsDir(dir), "sentry-dsn"))
+	if server := strings.Join(serverArgs(dir, c, "owner", false, serverRun{slot: "a", in: LiveServerInputs(dir)}), " "); !strings.Contains(server, "PAPERBOAT_SENTRY_ENABLED=true") {
+		t.Errorf("the owner's DSN does not turn reporting on: %s", server)
 	}
 	if err := os.RemoveAll(filepath.Join(ReleasesRoot, "current", "tuf")); err != nil {
 		t.Fatal(err)

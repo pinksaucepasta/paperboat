@@ -3,10 +3,9 @@
 The control-plane server runs on a host of its own under pbh, exactly as a self-hoster runs it: `pbh install --server`
 (below, "Installing the server with pbh", and [helper/README.md](../helper/README.md)); `deploy/release.py` and
 `pbh update` upgrade it beside the serving one. There is no other way to run or upgrade it. The database is external
-(below). Configuration is the flags of `pbh install --server` and an owner-only settings file passed with `--env-file`
-(the names `shared/serverenv` allows: `PAPERBOAT_PUBLIC_BASE_URL`, `PAPERBOAT_BROWSER_LOGIN_ORIGIN`,
-`PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN` and the rest; pbh checks it with the new server
-before anything changes). pbh keeps the provider secrets in owner-only files under
+(below). Configuration is one owner-only settings file, `pbh install --server --env-file` (the names the server reads,
+`shared/serverenv`; secrets inline or as `NAME_FILE`; the new server checks it before anything changes; helper/README.md
+"Install the server"). pbh keeps the secrets in owner-only files under
 `/var/lib/paperboat-selfhost/server/secrets` and the keys the server creates once in `server/data` (mode 0600; back
 both up: losing `encryption_key` loses what it sealed). Never print the settings file or a secret.
 
@@ -51,7 +50,7 @@ set `PAPERBOAT_DIAGNOSTICS_MODULE` to the upstream module and
 as Docker build arguments. The pinned builder/runtime images and upstream license
 are included; no unavailable upstream container tag is required. The entrypoint reads the
 mounted credential files and refuses missing or empty credentials. The store runs on a host of its own (pbh's proxy
-holds 80 and 443 on the server host); the server reaches it through `pbh install --server --diagnostics-endpoint`.
+holds 80 and 443 on the server host); the server reaches it through `PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT` in its settings file.
 
 Install the distribution's `python3-boto3` on the managed VPS and run
 `verify-diagnostics.py --endpoint <configured-HTTPS-endpoint> --region <region>
@@ -89,14 +88,14 @@ test server in development mode with `PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS`,
 
 Moving production from the former Compose stack onto pbh happens once, only on the owner's go:
 
-1. Put the WorkOS API key, the database URL, the Cloudflare token and the S3 keys into owner-only files on the new
-   server host, and the settings of the old `server.env` that `shared/serverenv` allows into an owner-only settings
-   file.
+1. Copy the old `server.env` into an owner-only settings file on the new server host, its `/run/secrets/*` files
+   beside it, and point each `*_FILE` at its copy. Drop the names production no longer needs
+   (`productionDerived` in `server/internal/config/production_env_test.go`) and pbh's own (`PAPERBOAT_ENV`,
+   `PAPERBOAT_HTTP_ADDRESS`, `PAPERBOAT_RELEASE_*`, `PAPERBOAT_TRUSTED_PROXY_CIDRS`, `PAPERBOAT_SENTRY_ENABLED`);
+   `TestEveryProductionNameFitsPbhsSettingsFile` checks that everything else fits.
 2. Give the diagnostics store (MinIO, above) a host of its own and its HTTPS name.
-3. `pbh install --server` with the production domain, email, WorkOS client ID, `--database-url-file`, the
-   `--diagnostics-*` flags, `--dns-zone-id`, `--dns-token-file`, `--env-file`, the Stripe and Resend files, and
-   `--sentry-dsn`. Copy the old `state/` keys into `/var/lib/paperboat-selfhost/server/data` and the old `releases/current` into
-   `/opt/paperboat/releases/current` first.
+3. Copy the old `state/` keys into `/var/lib/paperboat-selfhost/server/data` and the old `releases/current` into
+   `/opt/paperboat/releases/current`, then `pbh install --server --env-file <file>`.
 4. Point `api.` and `get.` at it once it reports ready; stop the old stack after its streams drained.
 
 ## Building and deploying images
@@ -141,7 +140,7 @@ Edge and relay report to Sentry only when the host holds `/var/lib/paperboat-sel
 mode 0600, the project DSN); `pbh` passes its path to the containers it starts, the image build supplies the
 release (`paperboat-edge:<version>`). The optional `/var/lib/paperboat-selfhost/sentry-environment` names the Sentry
 environment (`production` when absent or not a lowercase name). `release.py` writes both files on each region node
-without an `install` override, before its `pbh install`: the DSN is the server's own (pbh's `/var/lib/paperboat-selfhost/sentry-dsn` on the server host),
+without an `install` override, before its `pbh install`: the DSN is the server's own (`PAPERBOAT_SENTRY_DSN` of its settings file, which pbh keeps in `/var/lib/paperboat-selfhost/server/secrets/sentry-dsn` on the server host),
 passed on stdin only, and the environment is the region's `sentry_environment` (`production`
 by default, or `canary`). With no usable server DSN or a failed write it warns and the release goes on. For a manual
 install, write both files by hand before the `pbh install` of the new images: a container whose image did not change
