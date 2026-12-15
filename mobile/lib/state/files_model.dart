@@ -83,6 +83,13 @@ class FilesModel extends ChangeNotifier {
   }
 
   void onTransfer(Transfer next) {
+    if (next.incoming) {
+      // Received files land in the Inbox (an inbox event reloads it); they have no Cancel or Retry.
+      receiving = next.active;
+      if (next.phase == TransferPhase.done) _haptics.light();
+      notifyListeners();
+      return;
+    }
     final index = transfers.indexWhere((t) => t.id == next.id);
     final wasDone = index >= 0 && transfers[index].phase == TransferPhase.done;
     if (index < 0) {

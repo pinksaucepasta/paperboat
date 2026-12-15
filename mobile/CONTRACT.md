@@ -73,7 +73,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 
 - `vpn` → `VpnState`
 - `terminal` → `{handle, state: "connecting"|"attached"|"reconnecting"|"closed"|"ended"|"failed", message?: String}`
-- `transfer` → `{transferId, machineId, name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String}`
+- `transfer` → `{transferId, machineId, name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String, incoming?: bool}`; `incoming: true` is a file this phone is receiving (no cancel or retry)
 - `inbox` → `{}` (the inbox changed; reload)
 - `share` → `{files: [LocalFile]}` (files shared into the running app)
 - `session` → `{signedIn: false, message: String}` (the server revoked this phone; go to sign-in)
@@ -85,8 +85,11 @@ Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fo
 Native side attaches the view to the terminal model for `handle` (model survives view recreation).
 Method channel `paperboat/terminal/<viewId>` for view-local calls: `setFontSize {size}`, `setDark {dark}`,
 `focus {}`, `copy {}` (copies selection, returns `{copied: bool}`), `paste {}` (pastes clipboard as bracketed paste
-when the app enabled it), `selectAll {}`. Pinch zoom handled natively; it reports `{type:"fontSize", size}` on the view
-channel so Dart can persist it.
+when the app enabled it), `selectAll {}`, `setModifiers {ctrl, alt}` (one-shot latch for the next typed key),
+`sendKey {key}` (a named key: `up`, `down`, `left`, `right`, `home`, `end`, `pageUp`, `pageDown`, `esc`, `tab`;
+encoded with the terminal's cursor mode and the latch), `sendText {text}`. The view calls Dart's `event` method with
+`{type:"fontSize", size}` after a pinch zoom (Dart persists it) and `{type:"modifiers", ctrl, alt}` when a key used
+the latch up.
 
 ## 2. Kotlin ↔ Go (gomobile, package `cloud.paperboat.core.Mobile`)
 
