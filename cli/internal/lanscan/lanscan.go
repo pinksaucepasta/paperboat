@@ -5,6 +5,7 @@ package lanscan
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -20,6 +21,8 @@ const (
 	MaxNames      = 8                // name hints per neighbour
 	maxNameLength = 253              // bytes per name hint
 	MaxDuration   = 20 * time.Second // one whole scan
+	MaxReport     = 240 << 10        // JSON bytes of the items, under the server's 256 KiB body limit
+	warmBudget    = 5 * time.Second  // of MaxDuration; a slow warm still leaves time to read the table
 	mdnsWait      = 3 * time.Second  // how long mDNS answers are collected
 	warmSettle    = time.Second      // after a warm, for ARP replies to land in the table
 	warmInterval  = 2 * time.Millisecond
@@ -57,7 +60,10 @@ func Scan(ctx context.Context, warm bool) ([]Neighbor, error) {
 		return nil, err
 	}
 	if warm {
-		if err := warmARP(ctx, warmTargets(own)); err != nil {
+		warmCtx, stop := context.WithTimeout(ctx, warmBudget)
+		err := warmARP(warmCtx, warmTargets(own))
+		stop()
+		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 			return nil, err
 		}
 		select {
@@ -75,7 +81,9 @@ func Scan(ctx context.Context, warm bool) ([]Neighbor, error) {
 }
 
 // merge joins table rows and mDNS hints by IP, drops what Services can never publish (this machine, loopback,
-// link-local, multicast, broadcast, metadata) and bounds the result.
+// link-local, multicast, broadcast, metadata) and bounds the result. An mDNS answer only names hosts on this
+// machine's own subnets: a spoofed record cannot add a far address. The result stays within MaxItems and
+// MaxReport bytes.
 func merge(table []neighbor, hints map[netip.Addr]*mdnsHint, own []netip.Prefix, now time.Time) []Neighbor {
 	byIP := map[netip.Addr]*Neighbor{}
 	get := func(ip netip.Addr) *Neighbor {
@@ -102,6 +110,9 @@ func merge(table []neighbor, hints map[netip.Addr]*mdnsHint, own []netip.Prefix,
 		}
 	}
 	for ip, hint := range hints {
+		if !onOwnSubnet(ip.Unmap(), own) {
+			continue
+		}
 		n := get(ip)
 		if n == nil {
 			continue
@@ -121,7 +132,18 @@ func merge(table []neighbor, hints map[netip.Addr]*mdnsHint, own []netip.Prefix,
 	slices.SortFunc(out, func(a, b Neighbor) int {
 		return netip.MustParseAddr(a.IP).Compare(netip.MustParseAddr(b.IP))
 	})
+	size := 0
+	for index, n := range out {
+		encoded, _ := json.Marshal(n)
+		if size += len(encoded) + 1; size > MaxReport {
+			return out[:index]
+		}
+	}
 	return out
+}
+
+func onOwnSubnet(ip netip.Addr, own []netip.Prefix) bool {
+	return slices.ContainsFunc(own, func(prefix netip.Prefix) bool { return prefix.Bits() > 0 && prefix.Masked().Contains(ip) })
 }
 
 func ownAddress(ip netip.Addr, own []netip.Prefix) bool {

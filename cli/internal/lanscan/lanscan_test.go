@@ -3,6 +3,7 @@ package lanscan
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/netip"
@@ -156,7 +157,8 @@ func TestMergeFiltersAndBounds(t *testing.T) {
 	mac, _ := net.ParseMAC("aa:bb:cc:dd:ee:01")
 	table := []neighbor{{netip.MustParseAddr("192.168.1.20"), mac}, {netip.MustParseAddr("192.168.1.10"), mac}, {netip.MustParseAddr("192.168.1.255"), mac},
 		{netip.MustParseAddr("169.254.169.254"), mac}, {netip.MustParseAddr("fe80::1"), mac}, {netip.MustParseAddr("127.0.0.1"), mac}}
-	hints := map[netip.Addr]*mdnsHint{netip.MustParseAddr("192.168.1.20"): {names: []string{"nas"}, services: []MDNSService{{"_ssh._tcp", 22}}}, netip.MustParseAddr("192.168.1.5"): {names: []string{"tv"}}}
+	hints := map[netip.Addr]*mdnsHint{netip.MustParseAddr("192.168.1.20"): {names: []string{"nas"}, services: []MDNSService{{"_ssh._tcp", 22}}}, netip.MustParseAddr("192.168.1.5"): {names: []string{"tv"}},
+		netip.MustParseAddr("203.0.113.7"): {names: []string{"spoofed"}}} // off this machine's subnets: dropped
 	now := time.Now().UTC()
 	got := merge(table, hints, own, now)
 	if len(got) != 2 || got[0].IP != "192.168.1.5" || got[1].IP != "192.168.1.20" || got[1].MAC != "aa:bb:cc:dd:ee:01" ||
@@ -169,6 +171,20 @@ func TestMergeFiltersAndBounds(t *testing.T) {
 	}
 	if got := merge(many, nil, own, now); len(got) != MaxItems {
 		t.Fatalf("merge kept %d items, want %d", len(got), MaxItems)
+	}
+	// Hostile long names cannot push the report past the server's body limit.
+	wide := map[netip.Addr]*mdnsHint{}
+	for addr := netip.MustParseAddr("10.0.0.1"); len(wide) < MaxItems; addr = addr.Next() {
+		var names []string
+		for index := range MaxNames {
+			names = append(names, strings.Repeat(string(rune('a'+index)), 250))
+		}
+		wide[addr] = &mdnsHint{names: names}
+	}
+	got = merge(nil, wide, []netip.Prefix{netip.MustParsePrefix("10.0.0.254/16")}, now)
+	encoded, _ := json.Marshal(got)
+	if len(got) == 0 || len(got) == MaxItems || len(encoded) > MaxReport+len(got)+2 {
+		t.Fatalf("report of %d items is %d bytes", len(got), len(encoded))
 	}
 }
 

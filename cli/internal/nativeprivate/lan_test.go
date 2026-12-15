@@ -17,6 +17,7 @@ var refusedLiterals = []string{
 	"169.254.169.254:22", "169.254.1.1:22", "[fe80::1]:22", "[fe80::1%25eth0]:22", "[fd00:ec2::254]:22", "100.100.100.200:22",
 	"224.0.0.251:22", "239.1.1.1:22", "[ff02::1]:22", "255.255.255.255:22", "240.0.0.1:22",
 	"[::ffff:127.0.0.1]:22", "[::ffff:169.254.169.254]:22", "[64:ff9b::a9fe:a9fe]:22", "[::127.0.0.1]:22",
+	"168.63.129.16:22", "[2002:a9fe:a9fe::1]:22", "[2002:7f00:1::1]:22", "[64:ff9b:1::a9fe:a9fe]:22",
 }
 
 func TestLANBindingAcceptsLANTargets(t *testing.T) {
@@ -71,7 +72,7 @@ func TestLoopbackKindsRefuseLANTargets(t *testing.T) {
 
 func TestPrivateAddress(t *testing.T) {
 	for addr, want := range map[string]bool{"10.1.2.3": true, "172.16.0.1": true, "192.168.0.1": true, "100.64.0.1": true, "100.127.255.255": true, "fd00::1": true, "fc00::1": true,
-		"::ffff:10.0.0.1": true, "64:ff9b::c0a8:1": true, "8.8.8.8": false, "100.128.0.1": false, "2001:db8::1": false, "172.32.0.1": false} {
+		"::ffff:10.0.0.1": true, "64:ff9b::c0a8:1": true, "2002:c0a8:101::1": true, "8.8.8.8": false, "100.128.0.1": false, "2001:db8::1": false, "172.32.0.1": false} {
 		if got := PrivateAddress(netip.MustParseAddr(addr)); got != want {
 			t.Errorf("PrivateAddress(%s) = %v, want %v", addr, got, want)
 		}

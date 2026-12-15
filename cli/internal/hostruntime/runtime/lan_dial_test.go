@@ -225,6 +225,26 @@ func TestLANDialRequiresAdmissionAndThisMachine(t *testing.T) {
 	}
 }
 
+// One access session cannot fill the machine's admission table; other sessions still get in.
+func TestLANDialScopesAreBoundedPerAccessSession(t *testing.T) {
+	var dialed []string
+	d := lanTestDialer(&lanAuthorityAnswer{kind: "subnet", target: "192.168.0.0/16"}, nil, &dialed)
+	for index := range lanScopesPerGrant {
+		target := netip.AddrPortFrom(netip.AddrFrom4([4]byte{192, 168, 2, byte(index + 1)}), 22).String()
+		if err := d.validate(context.Background(), lanDialBinding(nativeprivate.KindLANService, target)); err != nil {
+			t.Fatalf("admission %d: %v", index, err)
+		}
+	}
+	if err := d.validate(context.Background(), lanDialBinding(nativeprivate.KindLANService, "192.168.3.1:22")); err == nil || errors.Is(err, admission.ErrRevoked) {
+		t.Fatalf("admission past the per-session bound: %v", err)
+	}
+	other := lanDialBinding(nativeprivate.KindLANService, "192.168.3.1:22")
+	other.AccessSessionID = "access_b"
+	if err := d.validate(context.Background(), other); err != nil {
+		t.Fatalf("another session was locked out: %v", err)
+	}
+}
+
 // Loopback kinds dial their signed target unchanged.
 func TestLANDialLeavesLoopbackKindsAlone(t *testing.T) {
 	var dialed []string

@@ -17,6 +17,7 @@ import (
 	clientconfig "github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
+	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -69,7 +70,7 @@ func (s *lanRequestService) Start(ctx context.Context) error {
 		defer close(s.done)
 		failures := 0
 		for {
-			pass, stop := context.WithTimeout(run, 2*time.Minute)
+			pass, stop := context.WithTimeout(run, 5*time.Minute) // ≥ 16 wakes, 4 probes, one scan and their reports
 			err := s.pull(pass)
 			stop()
 			interval := lanRequestPoll
@@ -152,6 +153,9 @@ func (s *lanRequestService) runWake(ctx context.Context, wake api.MachineWake) e
 		return fmt.Errorf("the service's MAC address %q is not valid", wake.MAC)
 	}
 	target, err := netip.ParseAddr(wake.Target)
+	if err != nil && !nativeprivate.HostName(wake.Target) {
+		return fmt.Errorf("%w: %q is not an IP address or a host name Paperboat resolves", lanscan.ErrRefusedTarget, wake.Target)
+	}
 	if err != nil {
 		resolveCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		addrs, lookupErr := s.lookup(resolveCtx, wake.Target)

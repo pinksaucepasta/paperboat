@@ -25,6 +25,8 @@ const (
 	lanResolveTimeout = 5 * time.Second
 	lanDialTimeout    = 10 * time.Second // resolve and connect, all addresses together
 	lanScopeLimit     = 4096             // live LAN admissions remembered between validation and dial
+	lanScopesPerGrant = 64               // per access session, so one viewer cannot fill the machine's table
+	lanDialAddresses  = 4                // resolved addresses tried per flow
 )
 
 // errLANTargetRefused is a LAN or exit target the remote machine will not dial (reply byte "blocked").
@@ -100,8 +102,21 @@ func (d *lanDialer) validate(ctx context.Context, binding nativeprivate.Binding)
 		}
 	}
 	key := lanScopeKey{binding.AccessSessionID, binding.ResourceKind, binding.TargetAddress}
-	if _, known := d.scopes[key]; !known && len(d.scopes) >= lanScopeLimit {
-		return errors.New("too many LAN flows are being admitted on this machine; retry shortly")
+	if known, ok := d.scopes[key]; ok {
+		// Another binding of the same session and target must not shorten a running flow's window.
+		if known.until.After(scope.until) {
+			scope.until = known.until
+		}
+	} else {
+		sameGrant := 0
+		for other := range d.scopes {
+			if other.access == key.access {
+				sameGrant++
+			}
+		}
+		if sameGrant >= lanScopesPerGrant || len(d.scopes) >= lanScopeLimit {
+			return errors.New("too many LAN flows are being admitted for this access; retry shortly")
+		}
 	}
 	d.scopes[key] = scope
 	return nil
@@ -157,6 +172,7 @@ func (d *lanDialer) Dial(ctx context.Context, binding nativeprivate.Binding) (ne
 		return nil, err
 	}
 	var failures error
+	addrs = addrs[:min(len(addrs), lanDialAddresses)] // every answer was checked; only the first few are tried
 	for index, addr := range addrs {
 		// Each address gets an even share of the time left, as net.Dialer splits its deadline.
 		deadline, _ := ctx.Deadline()

@@ -21,23 +21,30 @@ func LAN(kind string) bool { return kind == KindLANService || kind == KindExit }
 func Fenced(kind string) bool { return kind == "machine_service" || LAN(kind) }
 
 var (
-	// Cloud metadata services: AWS/GCP/Azure/OCI (169.254.169.254, also link-local), AWS IPv6, Alibaba.
-	metadataAddrs = []netip.Addr{netip.MustParseAddr("169.254.169.254"), netip.MustParseAddr("fd00:ec2::254"), netip.MustParseAddr("100.100.100.200")}
+	// Cloud metadata services: AWS/GCP/Azure/OCI (169.254.169.254, also link-local), AWS IPv6, Alibaba, Azure
+	// WireServer.
+	metadataAddrs = []netip.Addr{netip.MustParseAddr("169.254.169.254"), netip.MustParseAddr("fd00:ec2::254"), netip.MustParseAddr("100.100.100.200"), netip.MustParseAddr("168.63.129.16")}
 	refusedRanges = []netip.Prefix{
-		netip.MustParsePrefix("0.0.0.0/8"),   // "this network": Linux connects 0.0.0.0 to itself
-		netip.MustParsePrefix("240.0.0.0/4"), // reserved, includes the limited broadcast 255.255.255.255
-		netip.MustParsePrefix("::/96"),       // unspecified, loopback and IPv4-compatible forms
+		netip.MustParsePrefix("0.0.0.0/8"),      // "this network": Linux connects 0.0.0.0 to itself
+		netip.MustParsePrefix("240.0.0.0/4"),    // reserved, includes the limited broadcast 255.255.255.255
+		netip.MustParsePrefix("::/96"),          // unspecified, loopback and IPv4-compatible forms
+		netip.MustParsePrefix("64:ff9b:1::/48"), // local-use NAT64: the embedded IPv4 position varies
 	}
 	privateRanges = []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10")} // CGNAT; RFC 1918 and fc00::/7 are IsPrivate
 	nat64         = netip.MustParsePrefix("64:ff9b::/96")
+	sixToFour     = netip.MustParsePrefix("2002::/16")
 )
 
-// embedded returns the IPv4 address an IPv4-mapped or NAT64 (64:ff9b::/96) address reaches, else addr.
+// embedded returns the IPv4 address an IPv4-mapped, NAT64 (64:ff9b::/96) or 6to4 (2002::/16) address reaches,
+// else addr.
 func embedded(addr netip.Addr) netip.Addr {
 	addr = addr.Unmap()
-	if addr.Is6() && nat64.Contains(addr) {
-		raw := addr.As16()
+	raw := addr.As16()
+	switch {
+	case addr.Is6() && nat64.Contains(addr):
 		return netip.AddrFrom4([4]byte(raw[12:]))
+	case addr.Is6() && sixToFour.Contains(addr):
+		return netip.AddrFrom4([4]byte(raw[2:6]))
 	}
 	return addr
 }
