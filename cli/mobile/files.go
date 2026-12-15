@@ -57,7 +57,13 @@ func (c *Core) inboxList(arguments) (any, error) {
 		files = append(files, file)
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i]["receivedAt"].(string) > files[j]["receivedAt"].(string) })
-	return map[string]any{"files": files, "receiving": c.receiving()}, nil
+	out := map[string]any{"files": files, "receiving": c.receiving()}
+	c.mu.Lock()
+	if c.receiveFailure != "" {
+		out["error"] = c.receiveFailure
+	}
+	c.mu.Unlock()
+	return out, nil
 }
 
 // inboxFile resolves an inbox id to its path, refusing anything outside the inbox.
@@ -392,7 +398,7 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 		info := resolver.ConnectInfo{TargetKind: "machine", MachineID: machine.ID, MachineGeneration: uint64(max(machine.InstallationGeneration, 0)), Terminal: &resolver.TerminalTarget{EnvironmentID: machine.EnvironmentID, Auth: resolver.AuthTarget{Method: "bearer", Token: d.Auth.Token, ExpiresAt: d.Auth.ExpiresAt.UTC().Format(time.RFC3339Nano), ResourceID: d.Auth.AccessSessionID}}}
 		opener, err := s.tunnel.PrepareNativeFileTransfer(ctx, info, t.batchID)
 		if err != nil {
-			return filetransfer.NativeGrant{}, unreachable(s, machine.Alias, "Tap Retry when the network is back.", err)
+			return filetransfer.NativeGrant{}, unreachable(s, machine.ID, machine.Alias, "Tap Retry when the network is back.", err)
 		}
 		lease, ok := opener.(interface {
 			OpenTransferStream(context.Context) (net.Conn, error)
@@ -449,7 +455,7 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 		if errors.As(err, &u) {
 			return err
 		}
-		return failure("network", "The send to "+machine.Alias+" stopped. Tap Retry to continue where it left off.", err)
+		return failure("network", "The send to "+machine.Alias+" stopped: "+pathFailure(s, machine.ID)+". Tap Retry to continue where it left off.", err)
 	}
 	if request.Status == "approved" {
 		if client, err := c.client(s); err == nil {

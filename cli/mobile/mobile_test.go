@@ -320,7 +320,7 @@ func TestShownErrorsNameTheStepAndCarryAReference(t *testing.T) {
 		t.Fatalf("refusal: %q", refused.text())
 	}
 	// A native connection that failed names the last path tried (here only direct: no relay is usable).
-	native := c.shown("terminal", unreachable(&session{}, "box", "It retries when the network is back.", syscall.ETIMEDOUT))
+	native := c.shown("terminal", unreachable(&session{}, "m_box", "box", "It retries when the network is back.", syscall.ETIMEDOUT))
 	if !strings.HasPrefix(native.text(), "Paperboat could not connect to box: the direct connection failed and no relay is reachable from this phone.") || !strings.Contains(native.text(), "Support reference: support_") {
 		t.Fatalf("native connection failure: %q", native.text())
 	}
@@ -681,5 +681,24 @@ func TestVPNStateNamesPrivateDNS(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("turning Private DNS off while on was not announced")
+	}
+}
+
+// Receiving runs in the background, so a failed collection shows in the inbox: the path that failed and its support
+// reference, gone once a collection starts again.
+func TestReceiveFailureShowsInTheInboxWithItsStep(t *testing.T) {
+	c := testCore(t)
+	c.receiveFailed(t.Context(), unreachable(&session{}, "m_box", "box", "The phone tries again on its own.", syscall.ETIMEDOUT))
+	listed, err := c.inboxList(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _ := listed.(map[string]any)["error"].(string)
+	if !strings.HasPrefix(text, "Paperboat could not connect to box: the direct connection failed and no relay is reachable from this phone.") || !strings.Contains(text, "Support reference: support_") {
+		t.Fatalf("inbox error = %q", text)
+	}
+	c.receiveFailed(t.Context(), nil)
+	if listed, _ := c.inboxList(nil); listed.(map[string]any)["error"] != nil {
+		t.Fatalf("a started collection left the error: %v", listed)
 	}
 }

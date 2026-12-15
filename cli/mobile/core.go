@@ -68,6 +68,9 @@ type Core struct {
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so.
 	privateDNS string
 	failing    map[string]failureStreak // area -> the failure already reported for its current streak
+	// receiveFailure is the last failed collection of files sent to this phone, as inbox.list shows it ("" once one
+	// starts again): receiving runs in the background, so nothing else would show it.
+	receiveFailure string
 	// signingOut is set while signOut stops and wipes: no call may load the saved sign-in into a new session then.
 	signingOut bool
 }
@@ -328,15 +331,29 @@ func (c *Core) carrier(machineID string) string {
 
 // unreachable is the error for a native connection to a machine that failed. It names the last path tried (direct,
 // relay or wss), and shown adds the support reference.
-func unreachable(s *session, alias, then string, err error) error {
-	why := "the direct connection and the relay both failed"
-	switch s.tunnel.NativeTransport().FailedStep() {
+func unreachable(s *session, machineID, alias, then string, err error) error {
+	return failure("network", "Paperboat could not connect to "+alias+": "+pathFailure(s, machineID)+". "+then, err)
+}
+
+// pathFailure names the native path a connection to machineID broke on: the carrier still in use when there is one
+// (the machine stopped answering on it), else the last path tried.
+func pathFailure(s *session, machineID string) string {
+	native := s.tunnel.NativeTransport()
+	switch native.PathTo(machineID) {
 	case "direct":
-		why = "the direct connection failed and no relay is reachable from this phone"
+		return "the direct connection dropped"
+	case "relay":
+		return "the relay connection dropped"
 	case "wss":
-		why = "the direct connection and the relay over HTTPS (WSS, port 443) both failed"
+		return "the relay connection over HTTPS (WSS, port 443) dropped"
 	}
-	return failure("network", "Paperboat could not connect to "+alias+": "+why+". "+then, err)
+	switch native.FailedStep() {
+	case "direct":
+		return "the direct connection failed and no relay is reachable from this phone"
+	case "wss":
+		return "the direct connection and the relay over HTTPS (WSS, port 443) both failed"
+	}
+	return "the direct connection and the relay both failed"
 }
 
 // emit sends one event to Dart. Events never carry secrets or terminal bytes.
