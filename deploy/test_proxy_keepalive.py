@@ -52,7 +52,7 @@ class ProxyKeepAlive(unittest.TestCase):
         # pbh's Caddy in front of the server (helper/internal/containers/server.go reverseProxy, every upstream block).
         idle = server_idle_timeout()
         source = (ROOT / "helper/internal/containers/server.go").read_text()
-        keepalives = re.findall(r"\bkeepalive (\d+[hms])", source)
+        keepalives = re.findall(r"keepalive (\d+[hms])", source)
         self.assertEqual(len(keepalives), 1, keepalives)
         self.assertLess(seconds(keepalives[0]), idle, "Caddy's keepalive outlives the server's idle timeout")
 
