@@ -201,8 +201,8 @@ func decodeCursor(cursor string) (*time.Time, *string, error) {
 
 // RecordToolCalls writes the tools/call audit events a machine reports for the MCP servers it publishes (who, which
 // server, which tool, allowed or refused; never arguments or results). A malformed call refuses the batch; a call
-// naming a server this machine does not publish (any more), or a caller that is gone, is skipped: the machine is
-// trusted only for its own servers.
+// naming a server this machine does not publish (any more), or a caller who cannot see that server (any more), is
+// skipped: the machine is trusted only for its own servers and their users.
 func (s *Service) RecordToolCalls(ctx context.Context, accountID, machineID string, calls []runtimewire.MCPToolCall) error {
 	now := s.now()
 	for _, call := range calls {
@@ -215,8 +215,9 @@ func (s *Service) RecordToolCalls(ctx context.Context, accountID, machineID stri
 	return s.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		for _, call := range calls {
 			var ok bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.mcp_servers s JOIN paperboat.tunnels t ON t.id=s.tunnel_id WHERE s.tunnel_id=$1 AND t.created_by_host_id=$2 AND t.account_id=$3)
- AND EXISTS(SELECT 1 FROM paperboat.users WHERE id=$4)`, call.ServerID, machineID, accountID, call.PrincipalID).Scan(&ok); err != nil {
+			// The caller must be someone the server is visible to, so a machine cannot attribute calls to strangers.
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.mcp_servers s JOIN paperboat.tunnels t ON t.id=s.tunnel_id
+ WHERE s.tunnel_id=$2 AND t.created_by_host_id=$3 AND t.account_id=$4 AND t.deleted_at IS NULL AND `+visible+`)`, call.PrincipalID, call.ServerID, machineID, accountID).Scan(&ok); err != nil {
 				return err
 			}
 			if !ok {

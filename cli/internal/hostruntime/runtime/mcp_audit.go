@@ -81,6 +81,11 @@ func (a *mcpAudit) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			// One bounded last upload, so calls made just before the daemon stops are not lost.
+			final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			for a.flush(final) {
+			}
+			cancel()
 			return
 		case <-ticker.C:
 		case <-a.wake:
