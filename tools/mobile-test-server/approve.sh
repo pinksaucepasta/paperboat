@@ -15,6 +15,8 @@ code=${2:?$usage}
 [[ $code =~ ^[A-Za-z0-9-]{4,32}$ ]] || { echo "approve.sh: the code holds letters, digits and '-' only" >&2; exit 2; }
 
 user=usr_mobile_test
+# The console's origin, which the server checks on browser requests: pbh serves it at app.<domain>.
+origin=${ORIGIN:-$(sed -E 's#^https://api\.#https://app.#; s#/+$##' <<<"$api")}
 # A database with any other account is not a throwaway one: refuse before writing anything.
 others=$($PSQL -tAq -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM paperboat.users WHERE id <> '$user'")
 [[ $others == 0 ]] || { echo "approve.sh: the database has $others other accounts; refusing (throwaway test databases only)" >&2; exit 3; }
@@ -22,7 +24,8 @@ others=$($PSQL -tAq -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM paperboat.users 
 state=${XDG_STATE_HOME:-$HOME/.local/state}/pb-mobile-test
 mkdir -p "$state" && chmod 700 "$state"
 if [[ ! -s $state/session ]]; then
-	(umask 077; for _ in 1 2; do tr -dc a-f0-9 </dev/urandom | head -c 64; echo; done >"$state/session")
+	# head -c on the device, not tr|head: under pipefail tr dies of SIGPIPE.
+	(umask 077; for _ in 1 2; do head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; echo; done >"$state/session")
 fi
 { read -r session; read -r csrf; } <"$state/session"
 hash() { printf %s "$1" | sha256sum | cut -d' ' -f1; }
@@ -31,12 +34,12 @@ $PSQL -q -v ON_ERROR_STOP=1 -v user="$user" -v s="$(hash "$session")" -v c="$(ha
 INSERT INTO paperboat.users(id,workos_subject,primary_email,status)
 	VALUES (:'user','mobile_test','phone-test@example.test','active') ON CONFLICT (id) DO NOTHING;
 INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at)
-	VALUES ('session_mobile_test',:'user',:'s',:'c',now()+interval '7 days','session_mobile_test',now()+interval '7 days')
+	VALUES ('session_mobile_test',:'user',:'s',:'c',now()+interval '7 days','session_mobiletest',now()+interval '7 days')
 	ON CONFLICT (id) DO UPDATE SET session_hash=EXCLUDED.session_hash, csrf_hash=EXCLUDED.csrf_hash,
 		expires_at=EXCLUDED.expires_at, workos_access_expires_at=EXCLUDED.workos_access_expires_at;
 SQL
 
 curl -sS --fail-with-body --max-time 20 -X POST "${api%/}/v1/auth/device/requests/$code/approve" \
-	-H "Cookie: __Host-pb-session=$session; __Host-pb-csrf=$csrf" -H "X-CSRF-Token: $csrf" -o /dev/null \
+	-H "Cookie: __Host-pb-session=$session; __Host-pb-csrf=$csrf" -H "X-CSRF-Token: $csrf" -H "Origin: $origin" -o /dev/null \
 	|| { echo "approve.sh: the server refused code $code (expired, already used, or mistyped)" >&2; exit 4; }
 echo "approved $code for the test account"
