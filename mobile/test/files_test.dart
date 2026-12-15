@@ -76,7 +76,10 @@ void main() {
     expect(find.text('Send photo.jpg to'), findsOneWidget);
     expect(find.text('nas'), findsOneWidget);
     expect(find.text('laptop'), findsOneWidget);
-    expect(find.text('Offline'), findsOneWidget);
+    expect(
+      find.text('Turn it on and connect it to the internet, then try again.'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('nas'));
     await settle(tester);

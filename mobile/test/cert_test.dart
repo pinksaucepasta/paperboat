@@ -110,7 +110,8 @@ void main() {
     expect(find.text('Certificate not installed'), findsOneWidget);
 
     core.caInstalled = true;
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    // Away and back, in the order the framework allows.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await settle(tester);
     expect(find.text('Certificate installed'), findsOneWidget);

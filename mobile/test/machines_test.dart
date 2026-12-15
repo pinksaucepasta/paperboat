@@ -148,8 +148,8 @@ void main() {
     await pumpApp(tester, FakeCore());
     await tester.enterText(find.byType(TextField), 'nas');
     await settle(tester);
-    expect(find.text('nas'), findsOneWidget);
-    expect(find.text('laptop'), findsNothing);
+    expect(find.byTooltip('Actions for nas'), findsOneWidget);
+    expect(find.byTooltip('Actions for laptop'), findsNothing);
   });
 
   testWidgets('the drawer is the console sidebar, entry for entry', (
@@ -572,7 +572,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await settle(tester);
       expect(core.calls, contains('tunnels.list m1 "svc111" '));
-      expect(find.text('svc111'), findsOneWidget);
+      // The row, not the search text that holds the same word.
+      expect(
+        find.descendant(
+          of: find.byType(ListView),
+          matching: find.text('svc111'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('svc3'), findsNothing);
     });
 

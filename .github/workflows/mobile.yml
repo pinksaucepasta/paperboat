@@ -25,17 +25,15 @@ jobs:
       - if: steps.app.outputs.present == 'true'
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with: {channel: stable, flutter-version: 3.50.3}
-      - name: Analyze and test
+      - name: Get packages
         if: steps.app.outputs.present == 'true'
         working-directory: mobile
-        run: |
-          set -euo pipefail
-          flutter pub get
-          status=0
-          dart format --output=none --set-exit-if-changed lib test integration_test test_driver || status=1
-          flutter analyze || status=1
-          flutter test || status=1
-          exit "$status"
+        run: flutter pub get
+      # The screen renders run on their own and upload whatever they wrote, so a failing unit test never costs the PNGs.
+      - name: Render screens
+        if: steps.app.outputs.present == 'true'
+        working-directory: mobile
+        run: flutter test test/screens_render_test.dart
       - if: always() && steps.app.outputs.present == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -43,6 +41,16 @@ jobs:
           path: mobile/build/screens/
           if-no-files-found: ignore
           retention-days: 14
+      - name: Analyze and test
+        if: always() && steps.app.outputs.present == 'true'
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          status=0
+          dart format --output=none --set-exit-if-changed lib test integration_test test_driver || status=1
+          flutter analyze || status=1
+          flutter test -x render || status=1
+          exit "$status"
 
   apk:
     name: Android APK

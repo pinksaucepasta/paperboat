@@ -133,7 +133,7 @@ void main() {
     final core = FakeCore();
     await pumpApp(tester, core);
     await openSettings(tester);
-    expect(find.text('Sign out'), findsWidgets);
+    expect(find.text('Appearance'), findsOneWidget);
     core.emit(const SessionEvent('This device was signed out. Sign in again.'));
     await settle(tester);
     expect(find.text('Sign in to Paperboat'), findsOneWidget);
