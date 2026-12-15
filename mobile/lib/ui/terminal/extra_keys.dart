@@ -113,12 +113,12 @@ class ExtraKeys extends StatelessWidget {
           ),
           IconButton(
             tooltip: 'Paste',
-            onPressed: widget.onPaste,
+            onPressed: onPaste,
             icon: const Icon(PhIcons.clipboardText, size: 22),
           ),
           IconButton(
             tooltip: 'Show keyboard',
-            onPressed: widget.onKeyboard,
+            onPressed: onKeyboard,
             icon: const Icon(PhIcons.keyboard, size: 22),
           ),
         ],
