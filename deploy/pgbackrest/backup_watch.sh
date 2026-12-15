@@ -2,14 +2,14 @@
 # Runs on the canary host (paperboat-backup-watch.timer). Checks the database host's pgBackRest backups, verify, restore test and WAL archiving; alerts once per change on the canary channel
 # (same as canary.py send_alert: alerts.log + t3 thread send $CANARY_ALERT_THREAD).
 set -u
-: "${BACKUP_DB_HOST:?set BACKUP_DB_HOST (the database host) in the EnvironmentFile}"
-state=$HOME/.local/state/paperboat-backup-watch; mkdir -p "$state"
 send() {
   echo "$(date -u +%FT%TZ) $1" >> "$HOME/.local/state/paperboat-canary/alerts.log" 2>/dev/null
   [ -n "${CANARY_ALERT_THREAD:-}" ] && timeout 30 t3 thread send "$CANARY_ALERT_THREAD" "$1" >/dev/null 2>&1
 }
 # --test: one message through the alert path, to prove delivery after install.
 [ "${1:-}" = --test ] && { send "db backup watch test (no action needed)"; exit 0; }
+: "${BACKUP_DB_HOST:?set BACKUP_DB_HOST (the database host) in the EnvironmentFile}"
+state=$HOME/.local/state/paperboat-backup-watch; mkdir -p "$state"
 problems=$(timeout 40 ssh -o BatchMode=yes -o ConnectTimeout=10 "$BACKUP_DB_HOST" '
   for u in pgbackrest-backup@full pgbackrest-backup@diff pgbackrest-verify paperboat-restore-test; do
     systemctl is-failed -q $u.service && echo "$u.service failed: journalctl -u $u.service on db"; done

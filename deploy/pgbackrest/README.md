@@ -40,7 +40,7 @@ process-max=2, async archive-push (spool `/var/spool/pgbackrest`, keep it). Logs
 - `pgbackrest-diff.timer`: Mon-Sat 01:00 UTC -> `pgbackrest-backup@diff.service`
 - `pgbackrest-verify.timer`: Wed 04:00 UTC -> `pgbackrest-verify.service` (`pgbackrest verify`: every backup and WAL file
   in the repository is readable and its checksum matches)
-- `paperboat-restore-test.timer`: the 1st of each month 04:00 UTC -> `paperboat-restore-test.service` (below)
+- `paperboat-restore-test.timer`: the 1st of each month 05:00 UTC -> `paperboat-restore-test.service` (below)
 
 ## Alerts
 `paperboat-backup-watch.timer` + `.service`: user units on the canary host (next to `paperboat-canary.timer`), every
@@ -75,8 +75,8 @@ of the live data directory (5 GB of data on a 38 GB disk fits). Monthly by its t
 ## Restore
 Never restore into the live data directory while a server writes to it.
 
-**The restore point.** `deploy/release.py` prints `restore point: <UTC time>` before the canary runs the first pre-deploy
-migration, and `pbh server upgrade` logs the same before its first migration: that time is the target. Any other time
+**The restore point.** `deploy/release.py` prints `restore point: <YYYY-MM-DD HH:MM:SS> UTC` before the canary runs the
+first pre-deploy migration, and `pbh server upgrade` logs the same before its first migration: that time is the target. Any other time
 in the window works the same way. A named point (`select pg_create_restore_point('<name>')` on the live database) is
 restored with `--type=name --target=<name>` instead of the time options below; no `--type` restores to the end of the
 archived WAL.
@@ -84,7 +84,8 @@ archived WAL.
 1. **Check the point first** (changes nothing live): `sudo -u postgres paperboat-restore-test '<YYYY-MM-DD HH:MM:SS>'`
    restores that UTC time into the scratch directory and prints its table count, migration and users, then deletes it.
 2. **Stop every writer**: on the server host every server container (`server-rollout.json`'s active and retired ones,
-   and `paperboat-server-canary`).
+   and `paperboat-server-canary`). Then `sudo -u postgres pgbackrest --stanza=paperboat check`: it switches WAL and waits
+   until everything written so far is in the repository (replay needs a commit after the target there).
 3. **Restore** on the database host. Keep the current cluster when the disk has room for a second copy:
 
         systemctl stop postgresql@17-main
@@ -95,7 +96,8 @@ archived WAL.
         systemctl start postgresql@17-main   # replays WAL to the target, then promotes on a new timeline;
                                              # progress in /var/log/postgresql/postgresql-17-main.log
 
-4. **Check**: `sudo -u postgres psql -d paperboat -Atc 'select pg_is_in_recovery()'` is `f`;
+4. **Check**: wait until `sudo -u postgres psql -d paperboat -Atc 'select pg_is_in_recovery()'` is `f` (it can return
+   `t` while replay runs);
    `select max(version_id) from paperboat.goose_db_version where is_applied` is the migration you expect;
    `sudo -u postgres pgbackrest --stanza=paperboat check` passes (archiving goes on, on the new timeline). Then take a
    full backup: `systemctl start --no-block pgbackrest-backup@full.service`.
@@ -104,7 +106,8 @@ archived WAL.
 
 **Disaster restore on a fresh host**: install postgresql-17 and pgbackrest from PGDG, place pgbackrest.conf (rendered
 from the template with the saved passphrase), the SFTP key and known_hosts for postgres, stop Postgres, empty the data
-directory, then step 3's `pgbackrest restore` (no `--type` for the newest data) and start Postgres. Point the server's
+directory, then `sudo -u postgres pgbackrest --stanza=paperboat restore` (the newest data: no `--type`, `--target` or
+`--target-action`; a point in time: step 3's options) and start Postgres. Point the server's
 DSN at the new host.
 
 ## Host checklist: pgBackRest only (once, on the operator's go)

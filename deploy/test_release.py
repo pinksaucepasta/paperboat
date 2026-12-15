@@ -122,8 +122,13 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("the newest backup ended", said)
         self.assertFalse(any("migration_check.py" in s for _, s in fake.calls))
         now = 1_000_000
-        self.assertIn("no backup", release.stale_backup('[{"status": {"code": 0}, "backup": []}]', now))
-        self.assertIn("no backup", release.stale_backup("ERROR: [055]: unable to load info file", now))
+        self.assertIn("no good backup", release.stale_backup('[{"status": {"code": 0}, "backup": []}]', now))
+        self.assertIn("no good backup", release.stale_backup("ERROR: [055]: unable to load info file", now))
+        errored = '[{"status": {"code": 0}, "backup": [{"error": true, "timestamp": {"stop": 999999}}]}]'
+        self.assertIn("no good backup", release.stale_backup(errored, now))
+        self.assertEqual(release.stale_backup('WARN: noise\n[{"status": {"code": 0}, "backup": [{"timestamp": {"stop": 999999}}]}]', now), "")
+        self.assertEqual(release.stale_backup('[{"status": {"code": 3, "message": "missing stanza data"}, "backup": []}]', now),
+                         "stanza status: missing stanza data")
         bad = '[{"status": {"code": 2, "message": "no valid backups"}, "backup": [{"timestamp": {"stop": 999999}}]}]'
         self.assertEqual(release.stale_backup(bad, now), "stanza status: no valid backups")
         self.assertEqual(release.stale_backup(bad.replace('"code": 2', '"code": 0'), now), "")
@@ -180,7 +185,7 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(any("--canary-stop" in s for _, s in fake.calls), canary_stopped)
                 later = release.STEPS[release.STEPS.index(step) + 1:]
                 self.assertFalse(set(later) & set(state["steps"]))
-                self.assertEqual("point-in-time restore to 1970-01-12T13:46:40Z" in said, canary_stopped)
+                self.assertEqual("point-in-time restore to 1970-01-12 13:46:40 UTC" in said, canary_stopped)
 
     def test_a_red_region_is_rolled_back_and_later_regions_are_untouched(self):
         fake = Fake()

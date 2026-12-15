@@ -48,10 +48,10 @@ if [ -z "$at" ]; then
   tables=$(live_sql "$q_tables") version=$(live_sql "$q_version") users=$(live_sql "$q_users")
   target=$(live_sql "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')")
   live_sql 'select pg_current_xact_id()' >/dev/null  # a commit after the target: replay stops at it
-  timeout 600 pgbackrest --stanza=paperboat check  # switches WAL and waits until the target is in the repository
 else
   target=$at
 fi
+timeout 600 pgbackrest --stanza=paperboat check  # switches WAL and waits until the target is in the repository
 
 echo "restore-test: restoring to $target UTC into $dir"
 install -d -m 700 "$dir"
@@ -61,7 +61,7 @@ touch "$dir/postgresql.conf"  # Debian keeps the configuration in /etc; settings
 # hot_standby=off: no connections before the promote, and no check against the live max_connections.
 timeout 4h "$bin/pg_ctl" -D "$dir" -l "$dir/server.log" -w -t 14000 -o "-p $port -c listen_addresses='' \
   -c unix_socket_directories=$dir -c archive_mode=off -c hot_standby=off \
-  -c hba_file=$etc/pg_hba.conf -c ident_file=$etc/pg_ident.conf" start
+  -c hba_file=$etc/pg_hba.conf -c ident_file=$etc/pg_ident.conf" start 9>&-  # the server must not hold the lock
 restored_sql() { timeout 300 psql -X -Atq -v ON_ERROR_STOP=1 -h "$dir" -p "$port" -d paperboat -c "$1"; }
 # pg_ctl -w returns before recovery ends when hot standby is off: wait for the promote (connections open only then).
 deadline=$(( $(date +%s) + 14400 ))

@@ -138,7 +138,7 @@ class Release:
         self.must(rc, out, f"pulling {self.a.server_image} on {self.c['server_host']}")
         self.migrated = True  # from here a failure leaves pre-deploy migrations applied
         self.since = self.state["since"] = iso(self.wall())  # server 5xx count from the pre-deploy migrations on
-        self.say(f"restore point: {self.since} (pgBackRest point-in-time target before the migrations)")
+        self.say(f"restore point: {restore_point(self.since)} UTC (pgBackRest point-in-time target before the migrations)")
         rc, out = self.server(f"--canary --image {shlex.quote(self.a.server_image)} --commit {self.a.commit}")
         self.must(rc, out, "starting the canary")
 
@@ -322,7 +322,7 @@ class Release:
             self.say(f"rollback: {region['name']} back to {before} (exit {rc})")
             ok = rc == 0
         if self.migrated:
-            self.say(restore_advice(self.c["database_host"], self.since))
+            self.say(restore_advice(self.c["database_host"], restore_point(self.since)))
         return ok
 
     def run(self):
@@ -409,21 +409,26 @@ def as_pbt(ct, command):
 def stale_backup(info, now):
     """Why `pgbackrest info --output=json` shows no recent good backup of the stanza, or "" when it does."""
     try:
-        stanza = json.loads(info)[0]
-        newest = max(b["timestamp"]["stop"] for b in stanza["backup"])
+        stanza = json.loads(info[info.find("["):])[0]  # log lines on stderr come back before the JSON
+        if stanza["status"]["code"] != 0:
+            return f"stanza status: {stanza['status'].get('message', stanza['status']['code'])}"
+        newest = max(b["timestamp"]["stop"] for b in stanza["backup"] if not b.get("error"))
     except (ValueError, LookupError, TypeError):
-        return "no backup in the repository (or unreadable info)"
-    if stanza["status"]["code"] != 0:
-        return f"stanza status: {stanza['status']['message']}"
+        return "no good backup in the repository (or unreadable info)"
     if now - newest > BACKUP_MAX_AGE:
         return f"the newest backup ended {iso(newest)}, over {BACKUP_MAX_AGE // 3600} h ago"
     return ""
 
 
+def restore_point(since):
+    """The release's ISO time as restore-test.sh and pgbackrest --target take it: 'YYYY-MM-DD HH:MM:SS' (UTC)."""
+    return since.replace("T", " ").rstrip("Z")
+
+
 def restore_advice(db, since):
     return (f"Pre-deploy migrations may have run. The previous server keeps serving on them (they are additive). Restore only "
             f"if it fails because of them, and only after every server is stopped: on {db}, a pgBackRest point-in-time "
-            f"restore to {since} (deploy/pgbackrest/README.md 'Restore'). Never restore while a server serves.")
+            f"restore to {since} UTC (deploy/pgbackrest/README.md 'Restore'). Never restore while a server serves.")
 
 
 def shell(target, script, stdin=None, timeout=1800):
