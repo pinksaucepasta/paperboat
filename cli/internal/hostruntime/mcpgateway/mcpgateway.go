@@ -45,8 +45,20 @@ type Recorder interface {
 // returns the JSON-RPC answer to send instead (and the request must not be forwarded); otherwise it replaces the
 // body with exactly what was checked.
 func Gate(request *http.Request, policy Policy, principal string, recorder Recorder) ([]byte, error) {
-	if request.Body == nil {
+	// Streamable HTTP sends JSON-RPC only in POST bodies; GET (the server's SSE stream) and DELETE (session end)
+	// carry none, and a body on them is refused rather than forwarded unchecked.
+	// An upgraded connection (WebSocket) would carry JSON-RPC past this check.
+	if len(request.Header.Values("Upgrade")) > 0 {
+		return mcpgate.InvalidResponse(), nil
+	}
+	if request.Method != http.MethodPost {
+		if request.ContentLength != 0 {
+			return mcpgate.InvalidResponse(), nil
+		}
 		return nil, nil
+	}
+	if request.Body == nil {
+		return mcpgate.InvalidResponse(), nil
 	}
 	body, err := boundedread.All(request.Body, mcpgate.MaxRequestBytes)
 	_ = request.Body.Close()
