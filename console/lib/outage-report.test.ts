@@ -5,14 +5,6 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
 mock.module("server-only", () => ({}))
 mock.module("next/server", () => ({ connection: async () => {} }))
 const events: { error: Error; tags: Record<string, string> }[] = []
-let scopeTags: Record<string, string> = {}
-mock.module("@sentry/core", () => ({
-  withScope: (callback: (scope: { setTag: (key: string, value: string) => void }) => void) => {
-    scopeTags = {}
-    callback({ setTag: (key, value) => (scopeTags[key] = value) })
-  },
-  captureException: (error: Error) => events.push({ error, tags: scopeTags }),
-}))
 process.env.PAPERBOAT_SERVER_URL = "http://control.example.test"
 process.env.WORKOS_REDIRECT_URI = "https://console.example.test/auth/callback"
 process.env.WORKOS_CLIENT_ID = "client_test"
@@ -20,7 +12,7 @@ process.env.WORKOS_CLIENT_ID = "client_test"
 const relay = await import("@/app/api/v1/[...path]/route")
 const signIn = await import("@/app/auth/sign-in/route")
 const callback = await import("@/app/auth/callback/route")
-const { outageOver, reportOutage } = await import("@/lib/outage-report")
+const { outageOver, reportOutage, useOutageSink } = await import("@/lib/outage-report")
 
 const realFetch = globalThis.fetch
 let answer: () => Promise<Response>
@@ -35,10 +27,12 @@ const get = () => relay.GET(new Request("https://console.example.test/api/v1/mac
 
 beforeEach(() => {
   events.length = 0
+  useOutageSink((error, tags) => events.push({ error, tags }))
   for (const site of ["relay-csrf", "relay-upstream", "auth-sign-in", "auth-callback", "x"]) outageOver(site)
-  globalThis.fetch = (() => answer()) as typeof fetch
+  globalThis.fetch = (() => answer()) as unknown as typeof fetch
 })
 afterEach(() => {
+  useOutageSink()
   globalThis.fetch = realFetch
 })
 

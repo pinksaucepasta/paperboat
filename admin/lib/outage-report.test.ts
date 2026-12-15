@@ -4,14 +4,6 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
 // one event per streak, never the network error's text, and the operator still gets an honest 502 with a reference.
 mock.module("server-only", () => ({}))
 const events: { error: Error; tags: Record<string, string> }[] = []
-let scopeTags: Record<string, string> = {}
-mock.module("@sentry/core", () => ({
-  withScope: (callback: (scope: { setTag: (key: string, value: string) => void }) => void) => {
-    scopeTags = {}
-    callback({ setTag: (key, value) => (scopeTags[key] = value) })
-  },
-  captureException: (error: Error) => events.push({ error, tags: scopeTags }),
-}))
 process.env.ADMIN_PAPERBOAT_SERVER_URL = "http://control.example.test"
 process.env.ADMIN_ORIGIN = "https://admin.example.test"
 process.env.STATUS_API_URL = "https://status.example.test"
@@ -19,23 +11,27 @@ process.env.STATUS_ADMIN_TOKEN = "status-token"
 
 const relay = await import("@/app/api/v1/[...path]/route")
 const status = await import("@/app/api/status/[...path]/route")
-const { outageOver, reportOutage } = await import("@/lib/outage-report")
+const { outageOver, reportOutage, useOutageSink } = await import("@/lib/outage-report")
 
 const realFetch = globalThis.fetch
 let answer: (url: string) => Promise<Response>
 const refused = () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED", message: "connect 10.0.0.7:8080" } }))
 const context = (path: string[]) => ({ params: Promise.resolve({ path }) })
 const cookie = { cookie: "pb-operator-session=s" }
-const relayGet = () => relay.GET(new Request("https://admin.example.test/api/v1/operator/me", { headers: cookie }) as never, context(["operator", "me"]))
-const statusState = () => status.GET(new Request("https://admin.example.test/api/status/state", { headers: cookie }) as never, context(["state"]))
+// The routes read `nextUrl` as Next's NextRequest does.
+const asNext = (url: string) => Object.assign(new Request(url, { headers: cookie }), { nextUrl: new URL(url) }) as never
+const relayGet = () => relay.GET(asNext("https://admin.example.test/api/v1/operator/me"), context(["operator", "me"]))
+const statusState = () => status.GET(asNext("https://admin.example.test/api/status/state"), context(["state"]))
 const signedIn = () => Response.json({ data: { role: "admin", mfa: "verified" } })
 
 beforeEach(() => {
   events.length = 0
+  useOutageSink((error, tags) => events.push({ error, tags }))
   for (const site of ["admin-relay", "admin-status-me", "admin-status-provider", "x"]) outageOver(site)
-  globalThis.fetch = ((input: Request | URL | string) => answer(String(input))) as typeof fetch
+  globalThis.fetch = ((input: Request | URL | string) => answer(String(input))) as unknown as typeof fetch
 })
 afterEach(() => {
+  useOutageSink()
   globalThis.fetch = realFetch
 })
 

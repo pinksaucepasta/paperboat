@@ -13,6 +13,18 @@ export class UpstreamUnavailable extends Error {
   }
 }
 
+type Sink = (error: Error, tags: Record<string, string>) => void
+const toTracker: Sink = (error, tags) =>
+  withScope((scope) => {
+    for (const [key, value] of Object.entries(tags)) scope.setTag(key, value)
+    captureException(error)
+  })
+let sink: Sink = toTracker
+/** Tests collect the events instead of sending them; no code does this in production. */
+export function useOutageSink(next?: Sink): void {
+  sink = next ?? toTracker
+}
+
 const failing = new Set<string>()
 /** The errno-style name of a network failure (ECONNREFUSED, UND_ERR_CONNECT_TIMEOUT): upper-case words only, never text. */
 const causeCode = /^[A-Z][A-Z0-9_]{2,40}$/
@@ -26,12 +38,10 @@ export function reportOutage(site: string, error: unknown, reference?: string): 
   if (failing.has(site)) return
   failing.add(site)
   const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code
-  withScope((scope) => {
-    scope.setTag("site", site)
-    if (reference) scope.setTag("support_reference", reference)
-    if (typeof code === "string" && causeCode.test(code)) scope.setTag("cause_code", code)
-    captureException(new UpstreamUnavailable(site))
-  })
+  const tags: Record<string, string> = { site }
+  if (reference) tags.support_reference = reference
+  if (typeof code === "string" && causeCode.test(code)) tags.cause_code = code
+  sink(new UpstreamUnavailable(site), tags)
 }
 
 /** `site` worked: its next failure starts a new streak. */
