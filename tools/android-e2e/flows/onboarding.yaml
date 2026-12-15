@@ -1,0 +1,13 @@
+appId: cloud.paperboat.app
+---
+# First run: every onboarding page (light, the system theme at first start).
+- clearState
+- launchApp
+- extendedWaitUntil: {visible: "Skip", timeout: 60000}
+- takeScreenshot: ${SHOTS}/00-onboarding-1
+- tapOn: "Next"
+- takeScreenshot: ${SHOTS}/00-onboarding-2
+- tapOn: "Next"
+- takeScreenshot: ${SHOTS}/00-onboarding-3
+- tapOn: {text: "Next", optional: true}
+- takeScreenshot: ${SHOTS}/00-onboarding-4

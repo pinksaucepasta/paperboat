@@ -1,0 +1,7 @@
+appId: cloud.paperboat.app
+---
+- launchApp
+- runFlow: _vpn-off.yaml
+- runFlow:
+    file: _send-file.yaml
+    env: {TAG: "10b", FILE: "e2e-send-10b.txt"}

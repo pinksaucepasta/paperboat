@@ -1,0 +1,17 @@
+appId: cloud.paperboat.app
+---
+# A terminal on e2e-a from the app: connected, then a command whose output is the sum of A and B (written to a file too).
+- launchApp
+- extendedWaitUntil: {visible: "e2e-a", timeout: 60000}
+- tapOn: "e2e-a"
+- runFlow:
+    when:
+      visible: "Open terminal"
+    commands:
+      - tapOn: "Open terminal"
+- extendedWaitUntil: {visible: ".*, Connected", timeout: 90000}
+- takeScreenshot: ${SHOTS}/${TAG}-terminal-connected
+- tapOn: {point: "50%,40%"}
+- inputText: "echo e2e-$((${A}+${B})) | tee /tmp/e2e-term-${TAG}.txt"
+- pressKey: Enter
+- takeScreenshot: ${SHOTS}/${TAG}-terminal

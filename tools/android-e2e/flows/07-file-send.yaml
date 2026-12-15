@@ -1,0 +1,5 @@
+appId: cloud.paperboat.app
+---
+- runFlow:
+    file: _send-file.yaml
+    env: {TAG: "07", FILE: "e2e-send-07.txt"}

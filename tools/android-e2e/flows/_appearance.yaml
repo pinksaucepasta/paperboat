@@ -1,0 +1,15 @@
+appId: cloud.paperboat.app
+---
+# Settings > appearance: THEME (Light or Dark) and the wallpaper colours switch (WALLPAPER: on or off).
+- launchApp
+- extendedWaitUntil: {visible: "Settings", timeout: 60000}
+- tapOn: "Settings"
+- scrollUntilVisible: {element: {text: "Use wallpaper colours"}}
+- tapOn: "${THEME}"
+- runFlow:
+    when:
+      visible:
+        text: "Use wallpaper colours"
+        checked: true
+    commands:
+      - tapOn: {text: "Use wallpaper colours", optional: true}

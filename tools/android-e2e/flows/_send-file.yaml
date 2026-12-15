@@ -1,0 +1,19 @@
+appId: cloud.paperboat.app
+---
+# A file from Downloads to e2e-a, through the system picker.
+- launchApp
+- extendedWaitUntil: {visible: "e2e-a", timeout: 60000}
+- tapOn: "Actions for e2e-a"
+- tapOn: "Send files"
+- extendedWaitUntil: {visible: ".*(${FILE}|Recent|Downloads|Show roots).*", timeout: 30000}
+- runFlow:
+    when:
+      notVisible: "${FILE}"
+    commands:
+      - tapOn: {text: "Show roots", optional: true}
+      - tapOn: {text: "Downloads", optional: true}
+- extendedWaitUntil: {visible: "${FILE}", timeout: 20000}
+- takeScreenshot: ${SHOTS}/${TAG}-file-picker
+- tapOn: "${FILE}"
+- extendedWaitUntil: {visible: ".*(Sending|Done|Sent|sent).*", timeout: 60000}
+- takeScreenshot: ${SHOTS}/${TAG}-file-sent

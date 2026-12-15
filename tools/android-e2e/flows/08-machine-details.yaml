@@ -1,0 +1,14 @@
+appId: cloud.paperboat.app
+---
+# A machine's details list its terminal sessions, previews and tunnels.
+- launchApp
+- extendedWaitUntil: {visible: "e2e-a", timeout: 60000}
+- tapOn: "Actions for e2e-a"
+- tapOn: "Details"
+- extendedWaitUntil: {visible: "Previews", timeout: 30000}
+- takeScreenshot: ${SHOTS}/08-machine-details
+- assertVisible: ".*\\.public\\.example\\.test.*"
+- scrollUntilVisible: {element: {text: "Tunnels"}}
+- takeScreenshot: ${SHOTS}/08-machine-details-links
+- assertVisible: "Open preview .*"
+- assertVisible: "Open tunnel .*"

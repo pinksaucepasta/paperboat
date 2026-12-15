@@ -1,0 +1,13 @@
+appId: cloud.paperboat.app
+---
+# Signed-out screens in the mode MODE.
+- launchApp
+- tapOn: "Settings"
+- scrollUntilVisible: {element: {text: "Sign out"}}
+- tapOn: "Sign out"
+- tapOn: "Sign out"
+- extendedWaitUntil: {visible: "Sign in", timeout: 30000}
+- takeScreenshot: ${SHOTS}/${MODE}-sign-in
+- tapOn: "Use a different server|Change server"
+- takeScreenshot: ${SHOTS}/${MODE}-server-dialog
+- tapOn: "Cancel"

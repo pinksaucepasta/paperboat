@@ -31,6 +31,13 @@ build signed with a release key cannot update it in place.
 - `flutter test` (widget and unit tests, `test/`), `dart format`, `flutter analyze`: the `flutter` job.
 - Go core: `go test -race ./mobile/` in `cli/`: the `go` job, plus vet for `GOOS=android`.
 - Kotlin terminal JVM tests (`android/app/src/test/`): the `apk` job.
+- End to end and screenshots: the `e2e` job runs the release APK on an emulator (reactivecircus/android-emulator-runner)
+  against a real server, managed edge and two machines (`server/internal/app` `TestE2EAndroidStack`), drives the app and
+  Chrome with Maestro flows (`tools/android-e2e/flows`) and writes `flows.md`: sign-in, VPN and its notification and tile, the
+  gateway page, machine ports, the CA, a terminal, a file send, machine details, the error page, the same with the VPN off
+  and with the edge stopped. The same flows take one screenshot per screen in light, dark and wallpaper colours: artifact
+  `paperboat-android-screens-<sha>` (all of them, with the flow table in `paperboat-android-e2e`). Android's Settings
+  certificate install is driven; when it does not finish, adb installs the saved CA and the row says "emulator shortcut".
 - Screens on an emulator: `integration_test/screens_test.dart` runs the app on the fake core (`test/fake_core.dart`),
   visits every redesigned screen in light, dark and wallpaper colours and screenshots it (`flutter drive
   --driver=test_driver/integration_test.dart --target=integration_test/screens_test.dart`). The `apk` job uploads the

@@ -1,0 +1,5 @@
+appId: cloud.paperboat.app
+---
+- runFlow:
+    file: _terminal.yaml
+    env: {TAG: "06", A: "1234", B: "4321"}
