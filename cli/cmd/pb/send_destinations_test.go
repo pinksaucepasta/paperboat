@@ -13,7 +13,7 @@ import (
 )
 
 // pb send inside a terminal session learns which machines are typing into it from this host's runtime (no server
-// round trip, so no edge is needed), and keeps only machines the machine API shows the caller.
+// round trip, so no edge is needed), and keeps only machines the machine API shows the caller may send files to.
 func TestSendDestinationsComeFromTheLocalRuntime(t *testing.T) {
 	token := strings.Repeat("t", 40)
 	runtime := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -22,13 +22,17 @@ func TestSendDestinationsComeFromTheLocalRuntime(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"machine_ids":["machine_laptop","machine_hidden"]}`))
+		_, _ = w.Write([]byte(`{"machine_ids":["machine_laptop","machine_hidden","machine_nofiles","machine_released"]}`))
 	}))
 	defer runtime.Close()
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/machines/machine_laptop":
-			writeAPIData(t, w, api.UserMachine{ID: "machine_laptop", Alias: "laptop"})
+			writeAPIData(t, w, api.UserMachine{ID: "machine_laptop", Alias: "laptop", State: "online", SeatState: "occupied", Permissions: []string{"terminal", "files"}})
+		case "/v1/machines/machine_nofiles":
+			writeAPIData(t, w, api.UserMachine{ID: "machine_nofiles", Alias: "viewer", State: "online", SeatState: "occupied", Permissions: []string{"terminal"}})
+		case "/v1/machines/machine_released":
+			writeAPIData(t, w, api.UserMachine{ID: "machine_released", Alias: "old", State: "offline", SeatState: "released", Permissions: []string{"files"}})
 		case "/v1/machines/machine_hidden":
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusNotFound)
@@ -54,7 +58,7 @@ func TestSendDestinationsComeFromTheLocalRuntime(t *testing.T) {
 	t.Setenv("PAPERBOAT_RUNTIME_AGENT_TOKEN_FILE", tokenFile)
 	machines, err := sessionWriterMachines(t.Context(), client, "ses_live")
 	if err != nil || len(machines) != 1 || machines[0].ID != "machine_laptop" {
-		t.Fatalf("destinations = %+v, %v; want only the visible laptop", machines, err)
+		t.Fatalf("destinations = %+v, %v; want only the laptop, the one the caller may send files to", machines, err)
 	}
 	// A session this host does not run has no attached machines here.
 	if machines, err := sessionWriterMachines(t.Context(), client, "ses_elsewhere"); err != nil || len(machines) != 0 {

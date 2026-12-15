@@ -548,7 +548,16 @@ func sessionWriterMachines(ctx context.Context, client *api.Client, sessionID st
 		if lookupErr != nil {
 			return nil, lookupErr
 		}
-		machines = append(machines, machine)
+		if sendable(machine) {
+			machines = append(machines, machine)
+		}
 	}
 	return machines, nil
+}
+
+// sendable is whether the caller may send files to machine: the files permission there and a live seat. The send's
+// descriptor decides; this keeps the prompt to machines it would allow.
+func sendable(machine api.UserMachine) bool {
+	return slices.Contains(machine.Permissions, "files") && machine.SeatState == "occupied" &&
+		machine.State != "revoked" && machine.State != "disconnected" && machine.State != "deleted"
 }
