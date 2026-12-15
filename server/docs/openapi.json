@@ -35662,6 +35662,424 @@
         ]
       }
     },
+    "/v1/phones": {
+      "get": {
+        "operationId": "list_phones",
+        "summary": "List the account's signed-in phones as send destinations",
+        "description": "Phones signed in to this account with the Paperboat app, newest first. online means Paperboat was open on it in the last three minutes; a send to an offline phone is refused with phone_offline.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "responses": {
+          "200": {
+            "description": "Phones.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "phones"
+                      ],
+                      "properties": {
+                        "phones": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "label",
+                              "online",
+                              "last_seen_at"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "The phone's signed-in session id: the send destination."
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "online": {
+                                "type": "boolean",
+                                "description": "Seen in the last three minutes: Paperboat is open on it."
+                              },
+                              "last_seen_at": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/phones/{phone_id}/file-transfer-descriptor": {
+      "post": {
+        "operationId": "create_phone_send_descriptor",
+        "summary": "Send files to a phone through this machine",
+        "description": "A phone never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the phone collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The phone must be this account's and online (409 phone_offline). Repeating the call for the same batch renews its descriptor and keeps its delivery.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "phone_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source_machine_id",
+                  "batch_id",
+                  "file_count",
+                  "transfer_mode",
+                  "declared_bytes"
+                ],
+                "properties": {
+                  "source_machine_id": {
+                    "type": "string"
+                  },
+                  "batch_id": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "file_count": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "transfer_mode": {
+                    "type": "string",
+                    "enum": [
+                      "automatic",
+                      "unlimited"
+                    ]
+                  },
+                  "declared_bytes": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Upload descriptor for the held delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "delivery_id",
+                        "environment_id",
+                        "machine_generation",
+                        "descriptor"
+                      ],
+                      "properties": {
+                        "delivery_id": {
+                          "type": "string"
+                        },
+                        "environment_id": {
+                          "type": "string"
+                        },
+                        "machine_generation": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "descriptor": {
+                          "$ref": "#/components/schemas/FileTransfer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/phone-deliveries": {
+      "get": {
+        "operationId": "list_phone_deliveries",
+        "summary": "List the sends waiting for this phone",
+        "description": "For the calling phone session only: sends held on the account's machines until this phone collects them. Expired ones are dropped.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "responses": {
+          "200": {
+            "description": "Deliveries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "deliveries"
+                      ],
+                      "properties": {
+                        "deliveries": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "machine_id",
+                              "machine_name",
+                              "file_count",
+                              "total_bytes",
+                              "expires_at"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "machine_id": {
+                                "type": "string"
+                              },
+                              "machine_name": {
+                                "type": "string"
+                              },
+                              "file_count": {
+                                "type": "integer"
+                              },
+                              "total_bytes": {
+                                "type": "integer",
+                                "format": "int64"
+                              },
+                              "expires_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/phone-deliveries/{delivery_id}/descriptor": {
+      "post": {
+        "operationId": "create_phone_delivery_descriptor",
+        "summary": "Collect a send held for this phone",
+        "description": "Mints the calling phone's collection from the machine holding the delivery: list pending transfers with session_id set to delivery_id, download each and post its receipt.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "delivery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Collection descriptor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "delivery_id",
+                        "environment_id",
+                        "machine_generation",
+                        "descriptor"
+                      ],
+                      "properties": {
+                        "delivery_id": {
+                          "type": "string"
+                        },
+                        "environment_id": {
+                          "type": "string"
+                        },
+                        "machine_generation": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "descriptor": {
+                          "$ref": "#/components/schemas/FileTransfer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/phone-deliveries/{delivery_id}": {
+      "delete": {
+        "operationId": "delete_phone_delivery",
+        "summary": "Forget a send this phone collected",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "delivery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Forgotten."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/sends/prepare": {
       "post": {
         "summary": "Prepare a file send in one call",

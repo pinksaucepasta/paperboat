@@ -84,8 +84,6 @@ func (c *Core) inboxDelete(a arguments) (any, error) {
 	return nil, nil
 }
 
-func (c *Core) receiving() bool { return false }
-
 // Sending files from the phone to a machine's Inbox. The flow is `pb send`'s (cli/cmd/pb/send_command.go:45-387)
 // run in-process: prepare (inbox request, mode and descriptor in one call), wait for a teammate's approval, open one
 // native transfer lease on this phone's peer client, and SendBatch, resuming the same batch after a cut and renewing

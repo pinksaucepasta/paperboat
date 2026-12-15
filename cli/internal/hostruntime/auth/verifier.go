@@ -71,6 +71,7 @@ type Claims struct {
 	MachineID              string   `json:"machine_id,omitempty"`
 	InstallationGeneration int64    `json:"installation_generation,omitempty"`
 	SourceMachineID        string   `json:"source_machine_id,omitempty"`
+	DeliveryClientID       string   `json:"delivery_client_id,omitempty"`
 	SessionID              string   `json:"session_id,omitempty"`
 	OperationID            string   `json:"operation_id,omitempty"`
 	PreviewID              string   `json:"preview_id,omitempty"`

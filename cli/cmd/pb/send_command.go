@@ -68,6 +68,16 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	var destination api.UserMachine
 	if strings.TrimSpace(destinationRef) != "" {
 		destination, err = resolveUserMachine(ctx.Context, client, destinationRef)
+		if errors.Is(err, resolver.ErrMachineNotFound) && dependencies.peerLocal != nil {
+			// Not a machine: one of the account's phones may carry that name.
+			if phones, listErr := client.ListPhones(ctx.Context); listErr == nil {
+				if phone, phoneErr := resolvePhoneIn(phones, strings.TrimSpace(destinationRef)); phoneErr == nil {
+					return runSendToPhone(ctx.Context, cobraCommand, client, dependencies.peerLocal, sourceMachineID, phone, paths, jsonOutput)
+				} else if !errors.Is(phoneErr, errPhoneNotFound) {
+					return phoneErr
+				}
+			}
+		}
 		if err != nil {
 			return friendlyCommandError(err)
 		}
