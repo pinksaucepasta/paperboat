@@ -166,11 +166,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return runWithReporter(ctx, args, stdout, stderr, nil)
 }
 
-func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Writer, reporter *errorreport.Reporter) (exitCode int) {
+func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Writer, reporter *errorreport.Reporter) int {
+	return runWithInput(ctx, args, nil, stdout, stderr, reporter)
+}
+
+// runWithInput is runWithReporter with the command's standard input given: nil means the process stdin. `pb mcp` passes
+// an empty reader so a tool call can never read the stdin that carries its own JSON-RPC frames.
+func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, reporter *errorreport.Reporter) (exitCode int) {
 	if supportref.FromContext(ctx) == "" {
 		ctx = supportref.WithContext(ctx, supportref.New())
 	}
 	root := newRootCommand()
+	if stdin != nil {
+		root.SetIn(stdin)
+	}
 	operation := "command"
 	if resolved, _, err := root.Find(args); err == nil && resolved != nil {
 		for resolved.Parent() != nil && resolved.Parent() != root {
@@ -573,6 +582,7 @@ recovery instructions before retrying an operation that may have created resourc
 	root.AddCommand(freshEnrollmentResetCommand())
 	root.AddCommand(manualInstallCommand())
 	root.AddCommand(sendCommand())
+	root.AddCommand(mcpCommand())
 	root.AddCommand(statusCommand())
 	root.AddCommand(waitCommand())
 	root.AddCommand(bugreportCommand())
