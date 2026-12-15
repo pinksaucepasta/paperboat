@@ -155,9 +155,9 @@ func browserRouteTable(explicit map[string]BrowserRoute, deniedHosts map[string]
 		denied[host] = true
 	}
 	machines := make(map[string][]string)
-	for host := range routes {
-		if _, label, _ := ParseBrowserHostname(host, domain); strings.HasPrefix(host, "*.") || label == "" {
-			continue // a top-level name is no machine's service
+	for host, route := range routes {
+		if _, label, _ := ParseBrowserHostname(host, domain); strings.HasPrefix(host, "*.") || label == "" || route.ServiceID != "" {
+			continue // a top-level name is no machine's service; a LAN service is no port of its machine
 		}
 		_, base, _ := strings.Cut(host, ".")
 		machines[base] = append(machines[base], host)
@@ -306,7 +306,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// The error's own stage (grant, peer connect, target connect) wins over the gateway one, for the message too.
 		fault := errorreport.CaptureGateway(r.Context(), errorreport.GatewayUpstream, "", err)
 		w.Header().Set(supportref.Header, fault.SupportReference)
-		http.Error(w, gatewayFailureMessage(fault.Stage)+" Support reference: "+fault.SupportReference, http.StatusBadGateway)
+		message := gatewayFailureMessage(fault.Stage)
+		if route.ServiceID != "" && fault.Stage == "target_connect" {
+			message = serviceNotAnsweringMessage(host, p.domain, targetPort)
+		}
+		http.Error(w, message+" Support reference: "+fault.SupportReference, http.StatusBadGateway)
 	}
 
 	proxy.ErrorLog = log.New(gatewayServerLog{}, "", 0) // a response cut off after its headers
@@ -359,6 +363,15 @@ func gatewayFailureMessage(stage string) string {
 	default:
 		return "Paperboat could not complete the service request. Retry; if this continues, run `pb doctor`."
 	}
+}
+
+// serviceNotAnsweringMessage names the port and the service (<service>.<machine>) nothing answered on.
+func serviceNotAnsweringMessage(host, domain string, port int) string {
+	if base, _, ok := ParseServicePortHostname(host, domain); ok {
+		host = base
+	}
+	service, machine, _ := strings.Cut(strings.TrimSuffix(host, "."+domain), ".")
+	return "Nothing is answering on port " + strconv.Itoa(port) + " of " + service + " (through " + machine + "). Check that the service listens on this port, then retry."
 }
 
 // GetCertificate serves a locally trusted certificate only for an active route.

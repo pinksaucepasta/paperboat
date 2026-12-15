@@ -118,11 +118,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 		return c.awaitBrowserRoute(ctx, state, hostname)
 	}, DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
 		_, addresses, _ := state.get()
-		machineID, ok := addresses[address]
-		if !ok {
-			return nil, errors.New("unregistered browser service address")
-		}
-		_, rawPort, err := net.SplitHostPort(address)
+		host, rawPort, err := net.SplitHostPort(address)
 		if err != nil {
 			return nil, err
 		}
@@ -130,7 +126,15 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 		if err != nil {
 			return nil, err
 		}
-		return c.cfg.DialMachine(ctx, machineID, port)
+		if machineID, ok := addresses[address]; ok {
+			return c.cfg.DialMachine(ctx, machineID, port)
+		}
+		// A LAN service is keyed by its address alone: <port>.<service>.<machine> reaches any port of it.
+		if service, ok := addresses[host]; ok && c.cfg.DialService != nil {
+			machineID, serviceID, _ := strings.Cut(service, "\x00")
+			return c.cfg.DialService(ctx, machineID, serviceID, port)
+		}
+		return nil, errors.New("unregistered browser service address")
 	}})
 	if err == nil {
 		var plain net.Listener // nil while another program owns :80
@@ -218,6 +222,14 @@ func browserGatewayRoutes(routes map[string]splitdns.BrowserRoute, aliases map[s
 	for _, route := range routes {
 		if route.MachineID == "" {
 			return nil, nil, localAccessReason("a browser service has no authenticated machine identity")
+		}
+		if route.ServiceID != "" { // any port: keyed by the service's address alone, valued machine NUL service
+			key, value := route.Address.String(), route.MachineID+"\x00"+route.ServiceID
+			if prior, exists := byAddress[key]; exists && prior != value {
+				return nil, nil, localAccessReason("two services claim one browser service address")
+			}
+			byAddress[key] = value
+			continue
 		}
 		address := net.JoinHostPort(route.Address.String(), strconv.Itoa(route.Port))
 		if prior, exists := byAddress[address]; exists && prior != route.MachineID {

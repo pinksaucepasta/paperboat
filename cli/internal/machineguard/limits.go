@@ -25,29 +25,21 @@ const (
 	maxFrame = 2 << 20
 	// maxUserConnections bounds the control connections of one OS user.
 	maxUserConnections = 4
-	// maxUserListeners adds the browser gateway's own ports to one user's machine listeners.
-	maxUserListeners = MaxMachineListeners + MaxRoutedMachines
+	// MaxRoutedServices is how many published LAN services one daemon serves locally, and MaxServiceListeners
+	// their ports: two per service on average (the coordinator trims to both; each is a root descriptor).
+	MaxRoutedServices   = MaxRoutedMachines
+	MaxServiceListeners = 2 * MaxRoutedServices
+	// maxUserListeners adds the browser gateway's own ports and the services' to one user's machine listeners.
+	maxUserListeners = MaxMachineListeners + MaxRoutedMachines + MaxServiceListeners
 	maxHostListeners = 4 * maxUserListeners
 	// maxUserNames: every machine name and browser alias of one user.
 	maxUserNames = MaxRoutedMachines + MaxBrowserAliases + MaxRoutedServices
 	maxHostNames = 4 * maxUserNames
 	// maxUserClaims leaves room for the machines whose addresses are still held (claimHold) after they left.
-	maxUserClaims = 2 * MaxRoutedMachines
-	maxHostClaims = 127 * 254 // every address machineloopback.MachineHost admits
-	// MaxRoutedServices is how many published LAN services one daemon serves locally.
-	MaxRoutedServices = MaxRoutedMachines
-	// maxUserServiceClaims leaves room for held claims, as for machines; the host bound stays below the /17's 32512.
-	maxUserServiceClaims = 2 * MaxRoutedServices
-	maxHostServiceClaims = 4 * maxUserServiceClaims
-	// maxUserServiceListeners: one listener per known port, four per service on average (the coordinator trims).
-	// Exported for the coordinator as MaxServiceListeners.
-	MaxServiceListeners     = 4 * MaxRoutedServices
-	maxUserServiceListeners = MaxServiceListeners
-	maxHostServiceListeners = 4 * maxUserServiceListeners
-	// maxClaimServices bounds the service inventory of one "service_claims" request.
-	maxClaimServices = 4 * MaxRoutedServices
+	maxUserClaims = 2 * (MaxRoutedMachines + MaxRoutedServices)
+	maxHostClaims = 255 * 254 // every address machineloopback.MachineHost and ServiceHost admit
 	// maxClaimMachines bounds the inventory of one "claims" request, offline machines included.
-	maxClaimMachines = 4 * MaxRoutedMachines
+	maxClaimMachines = 4 * (MaxRoutedMachines + MaxRoutedServices)
 	// maxClaimField bounds the account and machine ids of a claim.
 	maxClaimField = 128
 	// maxCachedCertificates bounds the leaf keys kept per connection; above it a certificate is issued per request.

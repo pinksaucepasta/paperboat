@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -57,10 +58,6 @@ type Coordinator struct {
 	// claimMachines is every machine of the last complete inventory read, online or not (guarded by mu);
 	// the guard releases claims only against it. Nil until the first complete read.
 	claimMachines []string
-	// claimServices is every published LAN host service of the last complete service list (nil: none read yet);
-	// guardServices is the guard's FeatureServices (both guarded by mu).
-	claimServices []string
-	guardServices bool
 	// portNames is each listed machine's server port names and front desk, and machineAliases the name of every
 	// inventory machine, from the last ApplyMachines (guarded by mu): browser routes read both.
 	portNames       map[string]api.MachineServicesMachine
@@ -275,11 +272,10 @@ func (c *Coordinator) ApplyMachines(ctx context.Context, machines []api.UserMach
 			byID[service.MachineID] = service
 		}
 	}
-	claimServices := []string{}
-	for _, service := range services {
+	for _, service := range services { // a published LAN host service holds a claim like a machine
 		for _, lan := range service.LANServices {
 			if lan.Kind == "host" && lan.ID != "" {
-				claimServices = append(claimServices, lan.ID)
+				claimMachines = append(claimMachines, machineguard.ServiceClaimPrefix+lan.ID)
 			}
 		}
 	}
@@ -289,7 +285,6 @@ func (c *Coordinator) ApplyMachines(ctx context.Context, machines []api.UserMach
 	}
 	c.mu.Lock()
 	c.claimMachines = claimMachines
-	c.claimServices = claimServices
 	c.portNames, c.machineAliases = byID, machineAliases
 	c.mu.Unlock()
 	peers := make([]*daemonrpc.PeerUpdate, 0, len(machines))

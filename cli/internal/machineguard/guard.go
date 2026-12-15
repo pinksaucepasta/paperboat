@@ -104,11 +104,6 @@ type request struct {
 	// PAC is the private-preview PAC this daemon's browser gets from the guard's PAC endpoint ("preview_pac");
 	// empty withdraws it.
 	PAC string `json:"pac,omitempty"`
-	// Service names the published LAN service an acquire is for (FeatureServices): the address comes from the
-	// service claim book (127.100.128.0/17), one listener per port. Services is the complete service set for
-	// "service_claims".
-	Service  string   `json:"service,omitempty"`
-	Services []string `json:"services,omitempty"`
 }
 type response struct {
 	TCPListeners []TCPListener      `json:"tcp_listeners,omitempty"`
@@ -150,10 +145,6 @@ const FeatureAddressClaims = "address_claims"
 // FeatureGatewayRouting means the guard owns the browser gateway ports for every OS user and routes each connection
 // to its uid's daemon; a gateway acquire must set Handoff.
 const FeatureGatewayRouting = "gateway_routing"
-
-// FeatureServices means acquire takes Service (published LAN service listeners at claimed /17 addresses), names
-// takes their <service>.<machine>.<domain> names, and "service_claims" releases absent services.
-const FeatureServices = "services"
 
 // CertificateBundle contains only a leaf private key; the privileged CA key is never returned.
 type CertificateBundle struct {

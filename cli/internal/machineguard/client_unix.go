@@ -207,19 +207,6 @@ func (c *Client) ReplaceClaims(ctx context.Context, account string, machines []s
 	return err
 }
 
-// AcquireService opens a listener for one published LAN service of one account (FeatureServices); the guard assigns
-// the address from its service claims (the preferred server address when free on this host). Port 0 asks for one
-// listener per port.
-func (c *Client) AcquireService(ctx context.Context, account, service, hostname string, preferred netip.Addr, port int) (net.Listener, netip.Addr, error) {
-	return c.acquire(ctx, request{Operation: "acquire", Hostname: hostname, IP: preferred.String(), Port: port, Account: account, Service: service})
-}
-
-// ReplaceServiceClaims sends the complete service set of account; the guard releases the rest into its hold.
-func (c *Client) ReplaceServiceClaims(ctx context.Context, account string, services []string) error {
-	_, _, err := c.exchange(ctx, request{Operation: "service_claims", Account: account, Services: services})
-	return err
-}
-
 func (c *Client) acquire(ctx context.Context, in request) (net.Listener, netip.Addr, error) {
 	out, file, err := c.exchange(ctx, in)
 	if err != nil {

@@ -104,6 +104,9 @@ func (d *localDNS) serve(ctx context.Context) {
 			}
 		}
 		if err == nil {
+			d.mu.Lock()
+			d.serveFailure = ""
+			d.mu.Unlock()
 			err = d.server.Serve(ctx, udp, tcp)
 		}
 		if ctx.Err() != nil {
@@ -131,7 +134,7 @@ func (d *localDNS) configure(ctx context.Context) {
 			return
 		case domain = <-d.domain:
 			d.mu.Lock()
-			unchanged := domain == d.applied && d.configFailure == ""
+			unchanged := domain == d.applied // a failed Apply is retried by its timer, not by every publish
 			d.mu.Unlock()
 			if unchanged {
 				continue

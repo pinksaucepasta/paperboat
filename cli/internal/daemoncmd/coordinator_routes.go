@@ -77,7 +77,6 @@ func (c *Coordinator) resolveLocalDomainLocked(ctx context.Context, nameClient g
 		return coordinatorFailure("This computer has no local access domain; run pb install again.", err)
 	}
 	c.domain.Store(&domain)
-	c.guardServices = slices.Contains(status.Features, machineguard.FeatureServices)
 	return nil
 }
 
@@ -219,7 +218,6 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		}
 	}
 	c.replaceClaimsLocked(ctx, nameClient)
-	c.replaceServiceClaimsLocked(ctx, nameClient)
 	wanted := make(map[string]*guardedRoute)
 	wantedWeb := make(map[string]guardedWebRoute)
 	names := make(map[string]netip.Addr)
@@ -351,6 +349,12 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		return coordinatorOperationFailure("native_listener", err)
 	}
 	conflictedPorts += serviceConflicts
+	_, localCertificates := nameClient.(interface {
+		Certificate(context.Context, string) (machineguard.CertificateBundle, error)
+	})
+	if c.cfg.IssueCertificate != nil || localCertificates {
+		c.addServiceBrowserRoutesLocked(servicePeers, browserRoutes, &aliasSet)
+	}
 	// <name>.<domain> opens the named port unless a machine has that name: the machine wins.
 	for _, named := range topLevel {
 		host := named[0] + "." + c.localDomain()

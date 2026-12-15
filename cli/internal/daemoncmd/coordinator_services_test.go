@@ -7,52 +7,17 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
-
-// serviceNameClientFake is the guard of the coordinator tests with services: every listener of one service gets one
-// claimed address (the preferred one, or 127.100.128.1 when the preferred one is not in the /17).
-type serviceNameClientFake struct {
-	coordinatorNameClient
-	smu      sync.Mutex
-	acquired []string // service:port@address
-	claimed  []string
-}
-
-func (c *serviceNameClientFake) Status(ctx context.Context) (machineguard.RuntimeStatus, error) {
-	status, err := c.coordinatorNameClient.Status(ctx)
-	status.Features = []string{machineguard.FeatureAddressClaims, machineguard.FeatureServices}
-	return status, err
-}
-
-func (c *serviceNameClientFake) AcquireService(ctx context.Context, _, service, hostname string, preferred netip.Addr, port int) (net.Listener, netip.Addr, error) {
-	listener, err := c.Acquire(ctx, hostname, preferred, port)
-	if preferred.As4()[2] < 128 || preferred.As4()[3] == 0 {
-		preferred = netip.MustParseAddr("127.100.128.1")
-	}
-	c.smu.Lock()
-	c.acquired = append(c.acquired, service+":"+strconv.Itoa(port)+"@"+preferred.String())
-	c.smu.Unlock()
-	return listener, preferred, err
-}
-
-func (c *serviceNameClientFake) ReplaceServiceClaims(_ context.Context, _ string, services []string) error {
-	c.smu.Lock()
-	defer c.smu.Unlock()
-	c.claimed = slices.Clone(services)
-	return nil
-}
 
 // A published LAN host service gets one listener per known port at one claimed address and its
 // <service>.<machine>.<domain> name; a connection is forwarded with DialService to (machine, service, port); a
 // service with no ports yet listens nowhere; withdrawing the service closes its listeners.
 func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
-	names := &serviceNameClientFake{}
+	names := &coordinatorNameClient{}
 	dialed := make(chan string, 4)
 	coordinator, err := NewCoordinator(CoordinatorConfig{
 		AccountID: "acct", NameClient: names, ReconcileTimeout: 5 * time.Second,
@@ -66,33 +31,26 @@ func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	coordinator.ctx = t.Context()
-	coordinator.claimServices = []string{"svc_nas", "svc_cam", "svc_new"}
 	peer := &daemonrpc.PeerUpdate{PeerId: "m_home", Alias: "Home", AssignedIp: "127.100.1.22", Approved: true, Online: true, Services: []daemonrpc.ServiceUpdate{
 		{ID: "svc_nas", Name: "nas", Address: "127.100.130.7", Ports: "22,445"},
-		{ID: "svc_cam", Name: "cam", Address: "127.100.1.9", Ports: "554"}, // not a /17 address: the guard picks one
-		{ID: "svc_new", Name: "new", Address: "127.100.130.8", Ports: ""},  // no ports yet
-		{ID: "svc_bad", Name: "bad", Ports: "all"},                         // not a known port list
+		{ID: "svc_cam", Name: "cam", Address: "127.100.1.9", Ports: "554"},  // not a /17 address: the guard picks one (the fake echoes)
+		{ID: "svc_new", Name: "new", Address: "127.100.130.8", Ports: ""},   // no ports yet
+		{ID: "svc_bad", Name: "bad", Ports: "all"},                          // not a known port list
+		{ID: "svc_num", Name: "123", Address: "127.100.130.9", Ports: "22"}, // a port, not a name: left out alone
+		{ID: "svc_und", Name: "my_db", Address: "127.100.130.10", Ports: "22"},
 	}}
 	if err := coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
 	}
-	names.smu.Lock()
-	acquired, claimed := slices.Clone(names.acquired), slices.Clone(names.claimed)
-	names.smu.Unlock()
-	slices.Sort(acquired)
-	if want := []string{"svc_cam:554@127.100.128.1", "svc_nas:22@127.100.130.7", "svc_nas:445@127.100.130.7"}; !slices.Equal(acquired, want) {
-		t.Fatalf("acquired %v, want %v", acquired, want)
-	}
-	if !slices.Equal(claimed, []string{"svc_nas", "svc_cam", "svc_new"}) {
-		t.Fatalf("claims %v", claimed)
-	}
 	names.mu.Lock()
+	acquires := names.acquires
 	nas, cam := names.names["nas.home."+testBrowserDomain], names.names["cam.home."+testBrowserDomain]
 	_, empty := names.names["new.home."+testBrowserDomain]
 	address := names.addresses[445]
 	names.mu.Unlock()
-	if nas != netip.MustParseAddr("127.100.130.7") || cam != netip.MustParseAddr("127.100.128.1") || empty {
-		t.Fatalf("names nas=%v cam=%v new=%v", nas, cam, empty)
+	// nas 22 and 445, cam 554 (the fake guard echoes the preferred address; the real one claims a /17 one).
+	if acquires != 3 || nas != netip.MustParseAddr("127.100.130.7") || cam != netip.MustParseAddr("127.100.128.0") || empty {
+		t.Fatalf("acquires=%d names nas=%v cam=%v new=%v", acquires, nas, cam, empty)
 	}
 	conn, err := net.Dial("tcp", address)
 	if err != nil {
@@ -119,27 +77,6 @@ func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
 	}
 	if _, err := net.DialTimeout("tcp", address, time.Second); err == nil {
 		t.Fatal("a withdrawn service still listens")
-	}
-}
-
-// A guard without FeatureServices serves no services (and is never asked for them).
-func TestCoordinatorSkipsServicesWithoutGuardSupport(t *testing.T) {
-	names := &coordinatorNameClient{}
-	coordinator, err := NewCoordinator(CoordinatorConfig{
-		AccountID: "acct", NameClient: names, ReconcileTimeout: 5 * time.Second,
-		DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, errors.New("unused") },
-		DialService: func(context.Context, string, string, int) (net.Conn, error) { return nil, errors.New("unused") },
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	coordinator.ctx = t.Context()
-	peer := &daemonrpc.PeerUpdate{PeerId: "m", Alias: "home", AssignedIp: "127.100.1.22", Approved: true, Online: true, Services: []daemonrpc.ServiceUpdate{{ID: "s", Name: "nas", Ports: "22"}}}
-	if err := coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
-		t.Fatal(err)
-	}
-	if names.acquires != 0 || len(coordinator.routes) != 0 {
-		t.Fatalf("acquires=%d routes=%d", names.acquires, len(coordinator.routes))
 	}
 }
 
