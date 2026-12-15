@@ -1,7 +1,5 @@
-# Throwaway scaffold from the terminal/CI writer so the APK builds on feat/mobile-app-terminal.
-# The Flutter UI writer replaces this file, lib/ and test/.
 name: paperboat
-description: Paperboat Android app.
+description: Paperboat for Android.
 publish_to: none
 version: 0.1.0+1
 
@@ -11,10 +9,30 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  animations: 3.0.0
+  material_ui: 1.14.0
+  shared_preferences: 2.5.6
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_lints: 6.0.0
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: Geist
+      fonts:
+        - asset: assets/fonts/Geist.ttf
+    - family: Figtree
+      fonts:
+        - asset: assets/fonts/Figtree.ttf
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono.ttf
+    - family: Phosphor
+      fonts:
+        - asset: assets/fonts/Phosphor.ttf
+    - family: PhosphorFill
+      fonts:
+        - asset: assets/fonts/Phosphor-Fill.ttf

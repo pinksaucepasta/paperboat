@@ -1,0 +1,132 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import '../core/core.dart';
+import '../core/events.dart';
+import '../core/models.dart';
+import '../theme/motion.dart';
+import '../ui/terminal/terminal_view.dart';
+import 'errors.dart';
+import 'files_model.dart';
+import 'machines_model.dart';
+import 'session_model.dart';
+import 'settings.dart';
+import 'terminal_hub.dart';
+import 'vpn_model.dart';
+
+/// Everything the screens read, wired to one [Core] and its event stream.
+class AppModels {
+  AppModels({
+    required this.core,
+    required this.settings,
+    required this.serverUrl,
+    this.terminalView = androidTerminalView,
+  }) : haptics = Haptics(settings) {
+    vpn = VpnModel(core, haptics);
+    files = FilesModel(core, haptics);
+    machines = MachinesModel(core);
+    terminals = TerminalHub(core);
+    _events = core.events.listen(_onEvent);
+  }
+
+  final Core core;
+  final Settings settings;
+  final String serverUrl;
+  final TerminalViewBuilder terminalView;
+  final Haptics haptics;
+  final SessionModel session = SessionModel();
+  late final VpnModel vpn;
+  late final FilesModel files;
+  late final MachinesModel machines;
+  late final TerminalHub terminals;
+  late final StreamSubscription<CoreEvent> _events;
+
+  Future<void> start() async {
+    session.starting();
+    try {
+      final state = await core.init(serverUrl);
+      vpn.set(state.vpn);
+      final account = state.account;
+      if (state.signedIn && account != null) {
+        enter(account);
+      } else {
+        session.signedOut();
+      }
+    } catch (e) {
+      session.failed(errorText(e));
+    }
+  }
+
+  /// Shows the signed-in app and loads what it shows.
+  void enter(Account account) {
+    session.signedIn(account);
+    unawaited(machines.load());
+    unawaited(files.loadInbox());
+    unawaited(files.loadPending());
+    unawaited(
+      core.appInfo().then(session.setAppInfo).catchError((Object _) {}),
+    );
+  }
+
+  Future<void> signOut() async {
+    await core.signOut();
+    _reset();
+    session.signedOut();
+  }
+
+  /// The app came back to the foreground.
+  void resumed() {
+    if (session.phase != SessionPhase.signedIn) return;
+    unawaited(machines.load(silent: true));
+    unawaited(files.loadInbox());
+    terminals.reconnectLost();
+    unawaited(core.vpnState().then(vpn.set).catchError((Object _) {}));
+  }
+
+  void _onEvent(CoreEvent event) {
+    switch (event) {
+      case final VpnEvent e:
+        vpn.set(e.state);
+      case final TerminalEvent e:
+        terminals.onEvent(e);
+      case final TransferEvent e:
+        files.onTransfer(e.transfer);
+      case InboxEvent():
+        unawaited(files.loadInbox());
+      case final ShareEvent e:
+        files.addIncoming(e.files);
+      case final SessionEvent e:
+        _reset();
+        session.signedOut(notice: e.message);
+      case final NetworkEvent e:
+        session.setOnline(e.online);
+    }
+  }
+
+  void _reset() {
+    terminals.clear();
+    machines.clear();
+    files.clear();
+    vpn.set(VpnState.off);
+  }
+
+  void dispose() => unawaited(_events.cancel());
+}
+
+/// Gives the widget tree its [AppModels].
+class AppScope extends InheritedWidget {
+  const AppScope({super.key, required this.models, required super.child});
+
+  final AppModels models;
+
+  static AppModels of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppScope>()!.models;
+
+  /// For `initState` and callbacks, where depending on the scope is not allowed or not wanted.
+  static AppModels read(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AppScope>()!.models;
+
+  @override
+  bool updateShouldNotify(AppScope oldWidget) => models != oldWidget.models;
+}

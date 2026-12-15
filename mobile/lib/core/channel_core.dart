@@ -1,0 +1,153 @@
+import 'package:flutter/services.dart';
+
+import 'core.dart';
+import 'events.dart';
+import 'models.dart';
+
+/// [Core] over the `paperboat/core` method channel and `paperboat/events` event channel.
+class ChannelCore implements Core {
+  ChannelCore();
+
+  static const _methods = MethodChannel('paperboat/core');
+  static const _eventChannel = EventChannel('paperboat/events');
+
+  @override
+  late final Stream<CoreEvent> events = _eventChannel
+      .receiveBroadcastStream()
+      .map(CoreEvent.parse)
+      .where((e) => e != null)
+      .cast<CoreEvent>();
+
+  Future<Json> _call(String method, [Json args = const {}]) async =>
+      await _methods.invokeMapMethod<String, Object?>(method, args) ?? {};
+
+  @override
+  Future<CoreState> init(String serverUrl) async =>
+      CoreState.fromJson(await _call('core.init', {'serverUrl': serverUrl}));
+
+  @override
+  Future<SignInStart> signInStart() async =>
+      SignInStart.fromJson(await _call('signIn.start'));
+
+  @override
+  Future<Account> signInWait() async =>
+      Account.fromJson(asJson((await _call('signIn.wait'))['account']));
+
+  @override
+  Future<void> signInCancel() => _call('signIn.cancel');
+
+  @override
+  Future<void> signOut() => _call('signOut');
+
+  @override
+  Future<MachineList> machines() async =>
+      MachineList.fromJson(await _call('machines.list'));
+
+  @override
+  Future<List<TerminalSession>> terminalSessions(String machineId) async => [
+    for (final s in asJsonList(
+      (await _call('terminal.sessions', {'machineId': machineId}))['sessions'],
+    ))
+      TerminalSession.fromJson(s),
+  ];
+
+  @override
+  Future<TerminalOpen> terminalOpen(
+    String machineId, {
+    String? sessionId,
+    String? name,
+  }) async => TerminalOpen.fromJson(
+    await _call('terminal.open', {
+      'machineId': machineId,
+      'sessionId': ?sessionId,
+      'name': ?name,
+    }),
+  );
+
+  @override
+  Future<void> terminalReconnect(String handle) =>
+      _call('terminal.reconnect', {'handle': handle});
+
+  @override
+  Future<void> terminalClose(String handle) =>
+      _call('terminal.close', {'handle': handle});
+
+  @override
+  Future<void> terminalEnd(String handle) =>
+      _call('terminal.end', {'handle': handle});
+
+  @override
+  Future<void> terminalInput(String handle, Uint8List data) =>
+      _call('terminal.input', {'handle': handle, 'data': data});
+
+  @override
+  Future<List<LocalFile>> filesPick() async =>
+      _files(await _call('files.pick'));
+
+  @override
+  Future<String> filesSend(String machineId, List<LocalFile> files) async =>
+      asText(
+        (await _call('files.send', {
+          'machineId': machineId,
+          'files': [for (final f in files) f.toJson()],
+        }))['transferId'],
+      ) ??
+      '';
+
+  @override
+  Future<void> filesCancel(String transferId) =>
+      _call('files.cancel', {'transferId': transferId});
+
+  @override
+  Future<void> filesRetry(String transferId) =>
+      _call('files.retry', {'transferId': transferId});
+
+  @override
+  Future<InboxList> inboxList() async =>
+      InboxList.fromJson(await _call('inbox.list'));
+
+  @override
+  Future<void> inboxOpen(String id) => _call('inbox.open', {'id': id});
+
+  @override
+  Future<void> inboxShare(String id) => _call('inbox.share', {'id': id});
+
+  @override
+  Future<void> inboxDelete(String id) => _call('inbox.delete', {'id': id});
+
+  @override
+  Future<VpnState> vpnStart() async =>
+      VpnState.fromJson(await _call('vpn.start'));
+
+  @override
+  Future<VpnState> vpnStop() async =>
+      VpnState.fromJson(await _call('vpn.stop'));
+
+  @override
+  Future<VpnState> vpnState() async =>
+      VpnState.fromJson(await _call('vpn.state'));
+
+  @override
+  Future<CaInfo> caInfo() async => CaInfo.fromJson(await _call('ca.info'));
+
+  @override
+  Future<String> caSave() async =>
+      asText((await _call('ca.save'))['fileName']) ?? '';
+
+  @override
+  Future<void> openSecuritySettings() => _call('settings.openSecurity');
+
+  @override
+  Future<void> openBrowser(String url) => _call('browser.open', {'url': url});
+
+  @override
+  Future<List<LocalFile>> sharePending() async =>
+      _files(await _call('share.pending'));
+
+  @override
+  Future<AppInfo> appInfo() async => AppInfo.fromJson(await _call('app.info'));
+
+  List<LocalFile> _files(Json result) => [
+    for (final f in asJsonList(result['files'])) LocalFile.fromJson(f),
+  ];
+}

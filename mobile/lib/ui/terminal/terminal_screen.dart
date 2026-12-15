@@ -1,0 +1,404 @@
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../theme/icons.dart';
+
+import '../../core/models.dart';
+import '../../state/app_models.dart';
+import '../../state/errors.dart';
+import '../../state/settings.dart';
+import '../../state/terminal_hub.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/tokens.dart';
+import '../../widgets/copy.dart';
+import '../../widgets/states.dart';
+import '../../widgets/status_dot.dart';
+import 'extra_keys.dart';
+import 'terminal_overlay.dart';
+import 'terminal_view.dart';
+
+enum _Action { selectAll, larger, smaller, close, end }
+
+/// A machine's terminals: tabs, the native terminal, a state overlay and the extra-keys row.
+/// Sessions stay open in [TerminalHub] when this screen closes.
+class TerminalScreen extends StatefulWidget {
+  const TerminalScreen({
+    super.key,
+    required this.machineId,
+    this.sessionId,
+    this.newSession = false,
+  });
+
+  final String machineId;
+  final String? sessionId;
+  final bool newSession;
+
+  @override
+  State<TerminalScreen> createState() => _TerminalScreenState();
+}
+
+class _TerminalScreenState extends State<TerminalScreen> {
+  TerminalSurfaceController? _controller;
+  bool _opening = false;
+  String? _openError;
+
+  @override
+  void initState() {
+    super.initState();
+    final hub = AppScope.read(context).terminals;
+    _opening =
+        widget.newSession ||
+        widget.sessionId != null ||
+        hub.tabsFor(widget.machineId).isEmpty;
+    if (_opening) _openSession();
+  }
+
+  Future<void> _openSession() async {
+    final models = AppScope.read(context);
+    final machine = models.machines.byId(widget.machineId);
+    String? error;
+    try {
+      if (machine == null) throw StateError('machine missing');
+      await models.terminals.open(
+        machine,
+        sessionId: widget.newSession ? null : widget.sessionId,
+      );
+    } catch (e) {
+      error = errorText(e);
+    }
+    if (mounted) {
+      setState(() {
+        _opening = false;
+        _openError = error;
+      });
+    }
+  }
+
+  void _retry() {
+    setState(() {
+      _opening = true;
+      _openError = null;
+    });
+    _openSession();
+  }
+
+  Future<void> _newTab() async {
+    final models = AppScope.of(context);
+    final machine = models.machines.byId(widget.machineId);
+    if (machine == null) return;
+    try {
+      await models.terminals.open(machine);
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    }
+  }
+
+  Future<void> _send(String handle, Uint8List bytes) async {
+    try {
+      await AppScope.of(context).terminals.input(handle, bytes);
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    }
+  }
+
+  Future<void> _reconnect(TerminalTab tab) async {
+    try {
+      await AppScope.of(context).terminals.reconnect(tab.handle);
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    }
+  }
+
+  Future<void> _copy() async {
+    final models = AppScope.of(context);
+    final copied = await _controller?.copy() ?? false;
+    if (!mounted || !copied) return;
+    models.haptics.light();
+    showMessage(context, 'Copied');
+  }
+
+  Future<void> _closeTab(TerminalTab tab, {required bool end}) async {
+    final hub = AppScope.of(context).terminals;
+    final machineId = widget.machineId;
+    try {
+      await (end ? hub.end(tab.handle) : hub.close(tab.handle));
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    }
+    if (mounted && hub.tabsFor(machineId).isEmpty) Navigator.of(context).pop();
+  }
+
+  Future<void> _confirmEnd(TerminalTab tab) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('End this session?'),
+        content: const Text('Programs running in it stop.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('End session'),
+          ),
+        ],
+      ),
+    );
+    if (sure == true && mounted) await _closeTab(tab, end: true);
+  }
+
+  void _menu(_Action action, TerminalTab tab, Settings settings) {
+    switch (action) {
+      case _Action.selectAll:
+        _controller?.selectAll();
+      case _Action.larger:
+        settings.setFontSize(settings.fontSize + 1);
+      case _Action.smaller:
+        settings.setFontSize(settings.fontSize - 1);
+      case _Action.close:
+        _closeTab(tab, end: false);
+      case _Action.end:
+        _confirmEnd(tab);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final models = AppScope.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        models.terminals,
+        models.settings,
+        models.session,
+        models.machines,
+      ]),
+      builder: (context, _) {
+        final machine = models.machines.byId(widget.machineId);
+        final tab = models.terminals.selectedFor(widget.machineId);
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(machine?.alias ?? ''),
+            actions: tab == null ? null : _actions(tab, models),
+          ),
+          body: FocusTraversalGroup(child: _body(context, models, tab)),
+        );
+      },
+    );
+  }
+
+  List<Widget> _actions(TerminalTab tab, AppModels models) => [
+    IconButton(
+      tooltip: 'Copy',
+      onPressed: _copy,
+      icon: const Icon(PhIcons.copy),
+    ),
+    IconButton(
+      tooltip: 'Paste',
+      onPressed: () => _controller?.paste(),
+      icon: const Icon(PhIcons.clipboardText),
+    ),
+    PopupMenuButton<_Action>(
+      tooltip: 'More',
+      onSelected: (a) => _menu(a, tab, models.settings),
+      itemBuilder: (context) => const [
+        PopupMenuItem(value: _Action.selectAll, child: Text('Select all')),
+        PopupMenuItem(value: _Action.larger, child: Text('Larger text')),
+        PopupMenuItem(value: _Action.smaller, child: Text('Smaller text')),
+        PopupMenuItem(value: _Action.close, child: Text('Close terminal')),
+        PopupMenuItem(value: _Action.end, child: Text('End session')),
+      ],
+    ),
+  ];
+
+  Widget _body(BuildContext context, AppModels models, TerminalTab? tab) {
+    if (tab == null) {
+      if (_openError != null) {
+        return LoadError(
+          what: 'terminal',
+          message: _openError,
+          onRetry: _retry,
+        );
+      }
+      return const Center(child: CircularProgressIndicator());
+    }
+    final t = Tokens.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Column(
+      children: [
+        _Tabs(
+          tabs: models.terminals.tabsFor(widget.machineId),
+          selected: tab,
+          onSelect: (h) => models.terminals.select(widget.machineId, h),
+          onNew: _newTab,
+        ),
+        Expanded(
+          child: Container(
+            color: t.terminalBackground,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: KeyedSubtree(
+                      key: ValueKey(tab.handle),
+                      child: models.terminalView(
+                        context,
+                        TerminalViewRequest(
+                          handle: tab.handle,
+                          fontSize: models.settings.fontSize,
+                          dark: dark,
+                          onCreated: (c) => _controller = c,
+                          onFontSize: models.settings.setFontSize,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  child: TerminalOverlay(
+                    phase: tab.phase,
+                    message: tab.message,
+                    online: models.session.online,
+                    onReconnect: () => _reconnect(tab),
+                    onClose: () => _closeTab(tab, end: false),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: ExtraKeys(
+            onBytes: (bytes) => _send(tab.handle, bytes),
+            onModifiers: (ctrl, alt) => _controller
+                ?.setModifiers(ctrl: ctrl, alt: alt)
+                .catchError((Object _) {}),
+            onPaste: () => _controller?.paste(),
+            onKeyboard: () => _controller?.focus(),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+String _phaseWord(TerminalPhase phase) => switch (phase) {
+  TerminalPhase.attached => 'Connected',
+  TerminalPhase.connecting => 'Connecting',
+  TerminalPhase.reconnecting => 'Reconnecting',
+  TerminalPhase.closed => 'Closed',
+  TerminalPhase.ended => 'Ended',
+  TerminalPhase.failed => 'Connection lost',
+};
+
+class _Tabs extends StatelessWidget {
+  const _Tabs({
+    required this.tabs,
+    required this.selected,
+    required this.onSelect,
+    required this.onNew,
+  });
+
+  final List<TerminalTab> tabs;
+  final TerminalTab selected;
+  final void Function(String handle) onSelect;
+  final VoidCallback onNew;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    return Container(
+      height: 48,
+      decoration: BoxDecoration(
+        color: t.background,
+        border: Border(bottom: BorderSide(color: t.divider)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final tab in tabs)
+                  _TabChip(
+                    tab: tab,
+                    selected: tab.handle == selected.handle,
+                    onTap: () => onSelect(tab.handle),
+                  ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'New terminal',
+            onPressed: onNew,
+            icon: const Icon(PhIcons.plus, size: 20),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TabChip extends StatelessWidget {
+  const _TabChip({
+    required this.tab,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final TerminalTab tab;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final dot = switch (tab.phase) {
+      TerminalPhase.attached => t.success,
+      TerminalPhase.connecting || TerminalPhase.reconnecting => t.amber,
+      TerminalPhase.failed => t.destructive,
+      _ => t.mutedForeground.withValues(alpha: 0.35),
+    };
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${tab.name}, ${_phaseWord(tab.phase)}',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: Space.x3),
+          decoration: BoxDecoration(
+            color: selected ? t.accent : null,
+            border: selected
+                ? Border(bottom: BorderSide(color: t.brandInk, width: 2))
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              StatusDot(on: true, color: dot),
+              const SizedBox(width: Space.x2),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 140),
+                child: Text(
+                  tab.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.mono(size: 13).copyWith(
+                    color: selected ? t.foreground : t.mutedForeground,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

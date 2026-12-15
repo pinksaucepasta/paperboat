@@ -1,29 +1,23 @@
-// Throwaway: shows the native terminal fed with a demo string (MainActivity feeds "demo").
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-void main() => runApp(const TerminalDemo());
+import 'app.dart';
+import 'core/channel_core.dart';
+import 'state/app_models.dart';
+import 'state/settings.dart';
 
-class TerminalDemo extends StatelessWidget {
-  const TerminalDemo({super.key});
+/// The control plane address, set by the build (`--dart-define=PAPERBOAT_SERVER_URL=...`).
+const _serverUrl = String.fromEnvironment('PAPERBOAT_SERVER_URL');
 
-  @override
-  Widget build(BuildContext context) {
-    final padding = MediaQueryData.fromView(View.of(context)).padding;
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: Padding(
-        padding: padding,
-        child: const AndroidView(
-          viewType: 'paperboat/terminal',
-          creationParams: <String, Object>{
-            'handle': 'demo',
-            'fontSize': 14.0,
-            'dark': true,
-          },
-          creationParamsCodec: StandardMessageCodec(),
-        ),
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final settings = await Settings.load(PrefsSettingsStore());
+  runApp(
+    PaperboatApp(
+      models: AppModels(
+        core: ChannelCore(),
+        settings: settings,
+        serverUrl: _serverUrl,
       ),
-    );
-  }
+    ),
+  );
 }
