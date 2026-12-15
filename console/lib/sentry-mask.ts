@@ -57,7 +57,6 @@ const frames = (list: Frame): Frame =>
     debug_id: frame.debug_id,
   }))
 
-/** The console's own error sentences (ApiError, DeletionError) carry a string `code`; no engine error does. */
 /** Node system errors (ECONNREFUSED, ENOTFOUND) carry an upper-case `code` and a message with hosts and addresses: not authored. */
 const authored = (error: unknown) => /^[a-z][a-z0-9_]*$/.test(String((error as { code?: unknown } | undefined)?.code ?? ""))
 
@@ -99,8 +98,8 @@ export function maskEvent(event: ErrorEvent, hint?: EventHint): ErrorEvent {
   }
 }
 
-/** A route pattern's segments: lower-case words, Next's `[param]`, `:param`, `*`. Anything else (an id, a name) is `[id]`. */
-const routeSegment = /^(?:[a-z][a-z0-9_-]{0,40}|\[[.\w-]{1,40}\]|:\w{1,40}|\*)$/
+/** A route pattern's segments: lower-case words (digits only in `v1`), Next's `[param]`, `:param`, `*`. Anything else (an id, a name) is `[id]`. */
+const routeSegment = /^(?:v\d{1,2}|[a-z][a-z_-]{0,40}|\[[.\w-]{1,40}\]|:\w{1,40}|\*)$/
 
 /** The transaction's name: its route pattern (`GET /machines/[id]`); a name taken from the raw URL is not sent at all. */
 export function routeName(name: string | undefined, source?: string): string | undefined {

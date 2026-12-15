@@ -41,9 +41,9 @@ const causeCode = /^[A-Z][A-Z0-9_]{2,40}$/
  */
 export function reportOutage(site: string, error: unknown, reference?: string): void {
   if (failing.has(site)) return
-  failing.add(site)
   const at = now()
-  if (at - (lastSent.get(site) ?? -cooldownMs) < cooldownMs) return
+  if (at - (lastSent.get(site) ?? -cooldownMs) < cooldownMs) return // not marked failing: the next failure after the cooldown still reports
+  failing.add(site)
   lastSent.set(site, at)
   const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code
   const tags: Record<string, string> = { site }

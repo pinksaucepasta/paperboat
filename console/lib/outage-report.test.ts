@@ -140,4 +140,14 @@ describe("flapping", () => {
     reportOutage("x", new Error("a"))
     expect(events).toHaveLength(2)
   })
+  test("a real outage right after a blip is reported once the cooldown has passed", () => {
+    reportOutage("x", new Error("a")) // the blip
+    outageOver("x")
+    clock += 10_000
+    reportOutage("x", new Error("a")) // the outage starts inside the cooldown: not sent, not marked failing
+    expect(events).toHaveLength(1)
+    clock += 61_000
+    for (let i = 0; i < 200; i++) reportOutage("x", new Error("a"))
+    expect(events).toHaveLength(2)
+  })
 })

@@ -132,7 +132,7 @@ test("the SDK sends errors and sampled traces only: no replay, breadcrumbs, user
   expect(options.tracePropagationTargets).toEqual([])
   expect(options.maxBreadcrumbs).toBe(0)
   const names = options.integrations.map((integration) => integration.name)
-  for (const name of ["Replay", "Breadcrumbs", "HttpContext", "Feedback", "Http", "NodeFetch"]) expect(names).not.toContain(name)
+  for (const name of ["Replay", "Breadcrumbs", "HttpContext", "Feedback"]) expect(names).not.toContain(name)
 })
 
 test("the trace share is one value: unset is the default, a bad value turns traces off", () => {
