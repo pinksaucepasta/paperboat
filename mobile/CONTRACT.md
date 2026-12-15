@@ -40,6 +40,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `signOut` | `{}` | `null` (revokes this phone's session on the server, stops VPN, closes terminals, wipes keys) |
 | `machines.list` | `{}` | `{machines: [Machine], localDomain: String?}` |
 | `terminal.sessions` | `{machineId}` | `{sessions: [TerminalSession]}` |
+| `machines.links` | `{machineId}` | `{previews: [{id, url, target, state}], tunnels: [{id, name, url, state}]}`: the machine's active previews and its tunnels, `url` always https (open with `browser.open`); read only, at most 50 each |
 | `terminal.open` | `{machineId, sessionId?: String, name?: String}` | `{handle, sessionId, sessionName}` — starts streaming into the native terminal model for `handle`; state via events |
 | `terminal.reconnect` | `{handle}` | `null` |
 | `terminal.close` | `{handle}` | `null` (detach; the session keeps running on the machine) |
