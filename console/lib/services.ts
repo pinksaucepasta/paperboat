@@ -223,5 +223,9 @@ export function openUrl(service: Service): string | undefined {
   return undefined
 }
 
+/** Any port opens in a browser as `<port>.<name>.<machine>.<domain>`; for hosts only (a range has no name). */
+export const openPortUrl = (service: Service, port: number): string | undefined =>
+  service.kind === "host" && validPort(port) ? `${port === 443 ? "https" : "http"}://${port}.${service.fqdn}` : undefined
+
 export const sshCommand = (service: Service): string | undefined =>
   service.kind !== "subnet" && servesPort(service, 22) ? `ssh ${service.fqdn}` : undefined

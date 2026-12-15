@@ -15,12 +15,14 @@ import { toast } from "sonner"
 import { useApiQuery, type Machine } from "@/lib/api"
 import { copyWithToast } from "@/lib/clipboard"
 import {
+  openPortUrl,
   openUrl,
   renameService,
   serviceNamePattern,
   servicesQuery,
   sshCommand,
   unpublishService,
+  validPort,
   wakeService,
   type Service,
 } from "@/lib/services"
@@ -127,6 +129,7 @@ function Row({ service, showMachine }: { service: Service; showMachine: boolean 
   const queryClient = useQueryClient()
   const [renaming, setRenaming] = useState(false)
   const [removing, setRemoving] = useState(false)
+  const [openingPort, setOpeningPort] = useState(false)
   const url = openUrl(service)
   const ssh = sshCommand(service)
   const entries: Entry[] = [
@@ -158,6 +161,16 @@ function Row({ service, showMachine }: { service: Service; showMachine: boolean 
             label: "Open",
             icon: ArrowSquareOutIcon,
             onSelect: () => window.open(url, "_blank", "noopener"),
+          } satisfies Entry,
+        ]
+      : []),
+    ...(service.kind === "host"
+      ? [
+          {
+            kind: "item",
+            label: "Open on port…",
+            icon: ArrowSquareOutIcon,
+            onSelect: () => setOpeningPort(true),
           } satisfies Entry,
         ]
       : []),
@@ -230,6 +243,7 @@ function Row({ service, showMachine }: { service: Service; showMachine: boolean 
       row={row}
       dialogs={
         <>
+          {openingPort && <OpenPortDialog service={service} onClose={() => setOpeningPort(false)} />}
           {renaming && <RenameDialog service={service} onClose={() => setRenaming(false)} />}
           <ConfirmAction
             open={removing}
@@ -249,6 +263,62 @@ function Row({ service, showMachine }: { service: Service; showMachine: boolean 
         </>
       }
     />
+  )
+}
+
+/** Any port of a host opens in a browser; the listed ports only decide which ones other apps can connect to. */
+function OpenPortDialog({ service, onClose }: { service: Service; onClose: () => void }) {
+  const [text, setText] = useState("")
+  const port = Number(text)
+  const problem = text && !validPort(port) ? "A port is a number from 1 to 65535." : undefined
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="gap-4 sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Open {service.fqdn} on a port</DialogTitle>
+        </DialogHeader>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const url = openPortUrl(service, port)
+            if (!url) return
+            window.open(url, "_blank", "noopener")
+            onClose()
+          }}
+        >
+          <Field data-invalid={Boolean(problem)} className="gap-1.5">
+            <FieldLabel htmlFor="open-port">Port</FieldLabel>
+            <Input
+              id="open-port"
+              autoFocus
+              inputMode="numeric"
+              placeholder="8096"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              aria-invalid={Boolean(problem)}
+              autoComplete="off"
+              className="font-mono"
+            />
+            {problem ? (
+              <FieldError>{problem}</FieldError>
+            ) : (
+              validPort(port) && (
+                <span className="truncate font-mono text-xs text-muted-foreground">{port}.{service.fqdn}</span>
+              )
+            )}
+          </Field>
+          <DialogFooter>
+            <Button type="button" variant="secondary" size="lg" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" size="lg" disabled={!validPort(port)}>
+              Open
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

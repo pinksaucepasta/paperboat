@@ -279,7 +279,12 @@ export function PublishDialog({
                     <FieldError>{addProblem}</FieldError>
                   ) : (
                     <span className="text-xs text-muted-foreground">
-                      After saving, the machine also checks the host for common ports.
+                      After saving, the machine also checks the host for common ports. Listed ports are for apps that
+                      connect by address. In a browser any port works:{" "}
+                      <span className="font-mono">
+                        {"<port>"}.{serviceAddress("machine", name || "<name>", picked?.alias, domain || "<domain>")}
+                      </span>
+                      .
                     </span>
                   )}
                 </Field>

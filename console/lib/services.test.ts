@@ -3,6 +3,7 @@ import {
   canonicalPorts,
   defaultName,
   neighborPorts,
+  openPortUrl,
   openUrl,
   portEntries,
   serviceAddress,
@@ -92,6 +93,15 @@ test("a service answers on a port only if it lists it, and none lists nothing", 
   expect(portEntries("22,80,8000-8100")).toEqual(["22", "80", "8000-8100"])
   expect(openUrl(service({ ports: undefined }))).toBeUndefined()
   expect(sshCommand(service({ ports: "" }))).toBeUndefined()
+})
+
+test("any port opens in a browser through the host's name", () => {
+  expect(openPortUrl(service({ ports: "22" }), 5498)).toBe("http://5498.nas.home.example.test")
+  expect(openPortUrl(service({ ports: undefined }), 443)).toBe("https://443.nas.home.example.test")
+  expect(openPortUrl(service({}), 0)).toBeUndefined()
+  expect(openPortUrl(service({}), 70000)).toBeUndefined()
+  expect(openPortUrl(service({ kind: "subnet", target: "192.168.1.0/24" }), 80)).toBeUndefined()
+  expect(openPortUrl(service({ kind: "port", port: 8096, ports: undefined, target: undefined }), 80)).toBeUndefined()
 })
 
 test("ssh and browser actions appear only where they can work", () => {
