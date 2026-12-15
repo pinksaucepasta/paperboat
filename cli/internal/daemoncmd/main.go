@@ -27,6 +27,7 @@ import (
 	previewruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
@@ -355,6 +356,9 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	if accessErr != nil {
 		return accessErr
 	}
+	// The one LAN route table (published LAN services, subnets, exit node) behind the PAC + proxy and ssh. The
+	// viewer snapshot fills its services, the exit selection its exit rule; streams open through its dialer.
+	lan := lanroute.NewRouter(nil)
 	coordinatorConfig.ReportReconcileError = func(err error) {
 		if _, writeErr := fmt.Fprintf(command.ErrOrStderr(), "Paperboat could not reconcile local machine access: %s. Run `pb doctor`, then retry.\n", localdaemon.LocalAccessCause(err)); writeErr != nil {
 			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "connect", "lifecycle", "local_access_failed", writeErr)
@@ -453,6 +457,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 				return ended
 			},
 			Paths: paths, Source: source, ManagedSSH: managedConfig, IssuePeerStream: source.IssuePeerStream,
+			LAN:      lan,
 			OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(),
 			SharedSSHMachines: teamShared.sshMachines,
 			ReconcileMachines: func(ctx context.Context, machines []api.UserMachine) error {

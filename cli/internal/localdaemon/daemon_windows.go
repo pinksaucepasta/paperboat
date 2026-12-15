@@ -185,6 +185,7 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 		InspectorRequests:    inspectorBroker(config.InspectorRequest),
 		RecordingControl:     RecordingControl,
 		RelayInventory:       config.RelayInventory,
+		LAN:                  config.LAN,
 		WorkerOpenSSH:        config.WorkerOpenSSH,
 		HostFileTransfers:    config.HostFileTransfers,
 		UpdateGate:           config.UpdateGate,
