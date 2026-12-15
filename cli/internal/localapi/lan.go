@@ -41,7 +41,8 @@ const (
 // Error codes a LAN request answers with; the client maps them back to lanroute's errors.
 const (
 	lanCodeNotRouted    = "lan_not_routed"
-	lanCodePortRefused  = "lan_port_not_published"
+	lanCodeNoAccess     = "lan_no_access"
+	lanCodeNotAnswering = "lan_not_answering"
 	lanCodeUnavailable  = "lan_unavailable"
 	lanCodeStreamFailed = "lan_stream_unavailable"
 )
@@ -95,11 +96,14 @@ func (s *Server) lanStream(writer http.ResponseWriter, request *http.Request, re
 		if stream != nil {
 			_ = stream.Close()
 		}
+		var refusal *lanroute.Refusal
 		switch {
 		case errors.Is(err, lanroute.ErrNotRouted):
 			writeError(writer, http.StatusForbidden, requestID, lanCodeNotRouted, lanroute.ErrNotRouted.Error())
-		case errors.Is(err, lanroute.ErrPortNotPublished):
-			writeError(writer, http.StatusForbidden, requestID, lanCodePortRefused, lanroute.ErrPortNotPublished.Error())
+		case errors.As(err, &refusal) && errors.Is(refusal, lanroute.ErrNoAccess) && safeText(refusal.Message):
+			writeError(writer, http.StatusForbidden, requestID, lanCodeNoAccess, refusal.Message)
+		case errors.As(err, &refusal) && errors.Is(refusal, lanroute.ErrNotAnswering) && safeText(refusal.Message):
+			writeError(writer, http.StatusBadGateway, requestID, lanCodeNotAnswering, refusal.Message)
 		case errors.Is(err, lanroute.ErrUnavailable):
 			writeError(writer, http.StatusServiceUnavailable, requestID, lanCodeUnavailable, lanroute.ErrUnavailable.Error())
 		default:
@@ -216,8 +220,10 @@ func lanRemoteError(err error) error {
 	switch remote.Code {
 	case lanCodeNotRouted:
 		return errors.Join(lanroute.ErrNotRouted, err)
-	case lanCodePortRefused:
-		return errors.Join(lanroute.ErrPortNotPublished, err)
+	case lanCodeNoAccess:
+		return &lanroute.Refusal{Err: lanroute.ErrNoAccess, Message: remote.Message}
+	case lanCodeNotAnswering:
+		return &lanroute.Refusal{Err: lanroute.ErrNotAnswering, Message: remote.Message}
 	case lanCodeUnavailable:
 		return errors.Join(lanroute.ErrUnavailable, err)
 	}

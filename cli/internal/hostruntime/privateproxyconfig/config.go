@@ -506,3 +506,22 @@ func allProxyLeaves(err error, match func(error) bool) bool {
 	}
 	return leaves > 0
 }
+
+// InstalledPAC reports, for `pb doctor`, the PAC URL Paperboat has installed in this user's proxy setting
+// (journal at journalPath, as NewPlatformManager places it): "" when none is installed or an install is not
+// finished (the next start restores it).
+func InstalledPAC(journalPath string) (string, error) {
+	j, err := (&Manager{journalPath: journalPath}).read()
+	if proxyMissingOnly(err) {
+		return "", nil
+	}
+	if err != nil || j.Phase != "applied" {
+		return "", err
+	}
+	return j.PACURL, nil
+}
+
+// JournalPath is where NewPlatformManager keeps the journal under a runtime state root.
+func JournalPath(stateRoot string) string {
+	return filepath.Join(stateRoot, "private-access", "system-proxy.json")
+}

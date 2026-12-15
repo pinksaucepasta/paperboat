@@ -38,6 +38,7 @@ const (
 	defaultAccessIdleTimeout        = 2 * time.Minute
 	defaultAccessOpenTimeout        = 15 * time.Second
 	maximumAccessHeaderBytes        = 32 << 10
+	maximumLANPACBytes              = 24 << 10
 )
 
 var (
@@ -133,7 +134,12 @@ func (o *accessRequestFailureOwner) writeFailure(writer http.ResponseWriter, res
 	if err != nil && !quietAccessFailure(err) {
 		reference = supportref.FromContext(o.ctx)
 	}
-	if writeErr := writeAccessProxyErrorWithReference(writer, responseStatus, reference); writeErr != nil {
+	message := ""
+	var answer *lanAnswer
+	if errors.As(err, &answer) {
+		message = "Paperboat: " + answer.message + "\n"
+	}
+	if writeErr := writeAccessProxyMessage(writer, responseStatus, reference, message); writeErr != nil {
 		o.fail(writeErr)
 	}
 }
@@ -154,7 +160,7 @@ func (o *accessRequestFailureOwner) finish() {
 
 func quietAccessFailure(err error) bool {
 	return onlyAccessLeavesMatch(err, func(current error) bool {
-		if current == ErrAccessAuthentication || current == ErrAccessForbidden || current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed {
+		if current == ErrAccessAuthentication || current == ErrAccessForbidden || current == errLANNotAnswering || current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed {
 			return true
 		}
 		remote, ok := current.(interface{ GRPCStatus() *status.Status })
@@ -557,8 +563,14 @@ func renderPAC(proxyAddress string, routes []AccessRoute, lan lanroute.Routes) (
 			return nil, ErrAccessProxyInvalid
 		}
 	}
-	if err := renderLANPAC(&builder, lan); err != nil || builder.Len()+len(trailer) > connectorprotocol.MaximumSnapshotBytes {
-		return nil, ErrAccessProxyInvalid
+	previews := builder.Len()
+	renderLANPAC(&builder, lan)
+	if builder.Len()-previews > maximumLANPACBytes || builder.Len()+len(trailer) > connectorprotocol.MaximumSnapshotBytes {
+		// Too many LAN routes for one PAC (macOS's guard takes 32 KiB in all): keep the preview rules rather than
+		// lose every route. The proxy itself still routes them for clients that use it directly.
+		text := builder.String()[:previews]
+		builder.Reset()
+		builder.WriteString(text)
 	}
 	builder.WriteString(trailer)
 	return []byte(builder.String()), nil
@@ -566,6 +578,8 @@ func renderPAC(proxyAddress string, routes []AccessRoute, lan lanroute.Routes) (
 
 func accessHTTPStatus(err error) int {
 	switch {
+	case onlyAccessCause(err, errLANNotAnswering):
+		return http.StatusBadGateway
 	case onlyAccessCause(err, ErrAccessAuthentication):
 		return http.StatusUnauthorized
 	case onlyAccessCause(err, ErrAccessForbidden):
@@ -633,6 +647,11 @@ func writeAccessProxyError(writer http.ResponseWriter, status int) error {
 }
 
 func writeAccessProxyErrorWithReference(writer http.ResponseWriter, status int, reference string) error {
+	return writeAccessProxyMessage(writer, status, reference, "")
+}
+
+// writeAccessProxyMessage writes the status's standard text, or message when one is given.
+func writeAccessProxyMessage(writer http.ResponseWriter, status int, reference, override string) error {
 	message := "Paperboat private access is unavailable.\n"
 	switch status {
 	case http.StatusUnauthorized:
@@ -643,6 +662,9 @@ func writeAccessProxyErrorWithReference(writer http.ResponseWriter, status int, 
 		message = "Invalid proxy request.\n"
 	case http.StatusMethodNotAllowed:
 		message = "Proxy method is not allowed.\n"
+	}
+	if override != "" {
+		message = override
 	}
 	if supportref.Valid(reference) {
 		writer.Header().Set(supportref.Header, reference)

@@ -116,6 +116,7 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 	}
 	privateService, err := privatepreviewproxy.NewAccessService(privatepreviewproxy.AccessServiceConfig{
 		Proxy: privatepreviewproxy.AccessProxyConfig{Source: privateSource, LAN: daemonLANSource()}, Configurator: privatePAC,
+		NoDesktop: privateproxyconfig.UnsupportedOnly,
 	})
 	if err != nil {
 		_ = runtime.Close(context.WithoutCancel(config.RunContext))

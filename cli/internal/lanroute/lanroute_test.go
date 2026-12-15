@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -20,23 +21,31 @@ func (testExit) PAC() string { return "  return proxy;\n" }
 
 func testRouter(local ...string) *Router {
 	r := NewRouter(nil)
-	r.local = func() []netip.Prefix {
+	r.local = func() ([]netip.Prefix, bool) {
 		var prefixes []netip.Prefix
 		for _, text := range local {
 			prefixes = append(prefixes, netip.MustParsePrefix(text))
 		}
-		return prefixes
+		return prefixes, true
 	}
 	r.SetServices([]Service{
-		{ID: "svc_nas", MachineID: "machine_home", Host: "NAS.home.example.test.", Kind: "host", Target: "192.168.1.5", Ports: "22,80,8000-8100"},
-		{ID: "svc_lan", MachineID: "machine_home", Host: "net.home.example.test", Kind: "subnet", Target: "192.168.0.0/16", Ports: "all"},
-		{ID: "svc_cams", MachineID: "machine_office", Host: "cams.office.example.test", Kind: "subnet", Target: "192.168.7.0/24", Ports: "554"},
-		{ID: "svc_v6", MachineID: "machine_home", Host: "v6.home.example.test", Kind: "subnet", Target: "fd00:1::/48", Ports: "all"},
-		{ID: "svc_office", MachineID: "machine_office", Host: "lan.office.example.test", Kind: "subnet", Target: "10.20.0.0/16", Ports: "all"},
-		// Left out: a range that is not canonical, a port set that does not parse, no ID.
-		{ID: "svc_bad1", MachineID: "machine_home", Kind: "subnet", Target: "10.1.2.3/16", Ports: "all"},
-		{ID: "svc_bad2", MachineID: "machine_home", Host: "bad.home.example.test", Kind: "host", Target: "10.0.0.9", Ports: "0-5"},
-		{MachineID: "machine_home", Host: "noid.home.example.test", Kind: "host", Target: "10.0.0.9", Ports: "all"},
+		{ID: "svc_nas", MachineID: "machine_home", Host: "NAS.home.example.test.", Kind: "host", Target: "192.168.1.5"},
+		{ID: "svc_new", MachineID: "machine_home", Host: "new.home.example.test", Kind: "host", Target: "printer.lan.example.test"},
+		{ID: "svc_lan", MachineID: "machine_home", Host: "net.home.example.test", Kind: "subnet", Target: "192.168.0.0/16"},
+		{ID: "svc_cams", MachineID: "machine_office", Host: "cams.office.example.test", Kind: "subnet", Target: "192.168.7.0/24"},
+		{ID: "svc_v6", MachineID: "machine_home", Host: "v6.home.example.test", Kind: "subnet", Target: "fd00:1::/48"},
+		{ID: "svc_office", MachineID: "machine_office", Host: "lan.office.example.test", Kind: "subnet", Target: "10.20.0.0/16"},
+		// Left out: a range that is not canonical, loopback/link-local/everything ranges, an IPv4-mapped range, a
+		// host with no target, a name a browser's PAC would refuse, a numeric name, no ID.
+		{ID: "svc_loop", MachineID: "machine_home", Kind: "subnet", Target: "127.0.0.0/8"},
+		{ID: "svc_ll", MachineID: "machine_home", Kind: "subnet", Target: "169.254.0.0/16"},
+		{ID: "svc_all", MachineID: "machine_home", Kind: "subnet", Target: "0.0.0.0/0"},
+		{ID: "svc_mapped", MachineID: "machine_home", Kind: "subnet", Target: "::ffff:192.168.9.0/120"},
+		{ID: "svc_under", MachineID: "machine_home", Host: "my_db.home.example.test", Kind: "host", Target: "10.0.0.9"},
+		{ID: "svc_num", MachineID: "machine_home", Host: "2130706433", Kind: "host", Target: "10.0.0.9"},
+		{ID: "svc_bad1", MachineID: "machine_home", Kind: "subnet", Target: "10.1.2.3/16"},
+		{ID: "svc_bad2", MachineID: "machine_home", Host: "bad.home.example.test", Kind: "host"},
+		{MachineID: "machine_home", Host: "noid.home.example.test", Kind: "host", Target: "10.0.0.9"},
 	})
 	return r
 }
@@ -51,10 +60,17 @@ func TestResolvePicksServiceNameThenMostSpecificSubnet(t *testing.T) {
 	}{
 		{"nas.home.example.test", 8080, Target{KindLANService, "machine_home", "svc_nas", "192.168.1.5:8080"}, nil},
 		{"NAS.home.example.test.", 22, Target{KindLANService, "machine_home", "svc_nas", "192.168.1.5:22"}, nil},
-		{"nas.home.example.test", 443, Target{}, ErrPortNotPublished},
+		{"nas.home.example.test", 61000, Target{KindLANService, "machine_home", "svc_nas", "192.168.1.5:61000"}, nil}, // any port
 		{"192.168.3.4", 443, Target{KindLANService, "machine_home", "svc_lan", "192.168.3.4:443"}, nil},
-		{"192.168.7.9", 554, Target{KindLANService, "machine_office", "svc_cams", "192.168.7.9:554"}, nil},
-		{"192.168.7.9", 80, Target{}, ErrPortNotPublished}, // the most specific range decides
+		{"192.168.7.9", 554, Target{KindLANService, "machine_office", "svc_cams", "192.168.7.9:554"}, nil},     // most specific
+		{"192.168.7.9", 61000, Target{KindLANService, "machine_office", "svc_cams", "192.168.7.9:61000"}, nil}, // any port
+		{"new.home.example.test", 80, Target{KindLANService, "machine_home", "svc_new", "printer.lan.example.test:80"}, nil},
+		{"[fd00:1::5%eth0]", 22, Target{}, ErrNotRouted},
+		{"127.0.0.1", 5432, Target{}, ErrNotRouted},
+		{"169.254.169.254", 80, Target{}, ErrNotRouted},
+		{"my_db.home.example.test", 22, Target{}, ErrNotRouted},
+		{"2130706433", 22, Target{}, ErrNotRouted},
+		{"010.0.0.1", 22, Target{}, ErrNotRouted},
 		{"::ffff:192.168.3.4", 22, Target{KindLANService, "machine_home", "svc_lan", "192.168.3.4:22"}, nil},
 		{"[fd00:1::5]", 22, Target{KindLANService, "machine_home", "svc_v6", "[fd00:1::5]:22"}, nil},
 		{"10.20.9.9", 22, Target{}, ErrNotRouted}, // overlaps this computer's own network
@@ -100,15 +116,24 @@ func TestLANRoutesSkipsRangesOverlappingThisComputer(t *testing.T) {
 	r := testRouter("192.168.7.0/25")
 	r.SetExit(testExit{})
 	routes, _ := r.LANRoutes(context.Background())
-	want := Routes{Hosts: []string{"nas.home.example.test"}, Subnets: []string{"fd00:1::/48", "10.20.0.0/16"}, Exit: "  return proxy;\n"}
+	want := Routes{Hosts: []string{"nas.home.example.test", "new.home.example.test"}, Subnets: []string{"fd00:1::/48", "10.20.0.0/16"}, Skipped: []string{"192.168.7.0/24", "192.168.0.0/16"}, Exit: "  return proxy;\n"}
 	if !reflect.DeepEqual(routes, want) {
 		t.Fatalf("routes = %+v\nwant %+v", routes, want)
 	}
 	// The network goes away: the ranges come back at the next read.
-	r.local = func() []netip.Prefix { return nil }
+	r.local = func() ([]netip.Prefix, bool) { return nil, true }
 	routes, _ = r.LANRoutes(context.Background())
-	if len(routes.Subnets) != 4 {
-		t.Fatalf("subnets = %v", routes.Subnets)
+	if len(routes.Subnets) != 4 || len(routes.Skipped) != 0 {
+		t.Fatalf("subnets = %v skipped = %v", routes.Subnets, routes.Skipped)
+	}
+	// This computer's networks cannot be read: no range is routed (fail closed).
+	r.local = func() ([]netip.Prefix, bool) { return nil, false }
+	routes, _ = r.LANRoutes(context.Background())
+	if len(routes.Subnets) != 0 || len(routes.Skipped) != 4 {
+		t.Fatalf("unknown networks: subnets = %v skipped = %v", routes.Subnets, routes.Skipped)
+	}
+	if _, err := r.Resolve("10.20.1.1", 22); !errors.Is(err, ErrNotRouted) {
+		t.Fatalf("unknown networks routed: %v", err)
 	}
 }
 
@@ -138,13 +163,33 @@ func TestOpenLANDialsTheResolvedTarget(t *testing.T) {
 	}
 }
 
-func TestPortSets(t *testing.T) {
-	for spec, valid := range map[string]bool{"all": true, "22": true, "22,80,8000-8100": true, "": false, "0": false, "80-22": false, "70000": false, "a": false, "22,": false} {
-		if validPorts(spec) != valid {
-			t.Errorf("validPorts(%q) != %v", spec, valid)
+func TestOpenLANNamesThePortAndHostWhenRefusedOrUnanswered(t *testing.T) {
+	r := testRouter()
+	r.dial = func(_ context.Context, target Target) (net.Conn, error) {
+		if strings.HasSuffix(target.Address, ":5432") {
+			return nil, errors.Join(ErrNoAccess, errors.New("server: 403"))
 		}
+		return nil, errors.Join(ErrNotAnswering, errors.New("remote: connection refused"))
 	}
-	if !portAllowed("22,8000-8100", 8050) || portAllowed("22,8000-8100", 8101) || !portAllowed("all", 1) {
-		t.Fatal("portAllowed")
+	_, err := r.OpenLAN(context.Background(), "NAS.home.example.test.", 5432)
+	var refusal *Refusal
+	if !errors.As(err, &refusal) || !errors.Is(err, ErrNoAccess) || refusal.Message != "No access to port 5432 of nas.home.example.test: an access rule must allow it." {
+		t.Fatalf("no access = %v", err)
+	}
+	_, err = r.OpenLAN(context.Background(), "192.168.3.4", 8080)
+	if !errors.As(err, &refusal) || !errors.Is(err, ErrNotAnswering) || refusal.Message != "Nothing is answering on port 8080 of 192.168.3.4." {
+		t.Fatalf("not answering = %v", err)
+	}
+}
+
+func TestLocalPrefixesReadsThisComputer(t *testing.T) {
+	prefixes, ok := LocalPrefixes()
+	if !ok {
+		t.Fatal("interfaces unreadable")
+	}
+	for _, prefix := range prefixes {
+		if prefix.Addr().IsLoopback() || prefix.Addr().IsLinkLocalUnicast() || prefix != prefix.Masked() {
+			t.Fatalf("unexpected local prefix %v", prefix)
+		}
 	}
 }

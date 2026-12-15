@@ -45,9 +45,30 @@ func (p *AccessProxy) lanRoutes(ctx context.Context) lanroute.Routes {
 	return routes
 }
 
+// errLANNotAnswering: the publishing machine reached nothing at the address (a 502, not our failure).
+var errLANNotAnswering = errors.New("nothing is answering at the LAN address")
+
+// lanAnswer is a LAN refusal or dial failure carrying the sentence the browser shows ("No access to port 5432 of
+// nas.home…", "Nothing is answering on port 8080 of 192.168.1.5.").
+type lanAnswer struct {
+	base    error // ErrAccessForbidden or errLANNotAnswering
+	message string
+}
+
+func (e *lanAnswer) Error() string { return e.message }
+func (e *lanAnswer) Unwrap() error { return e.base }
+
 // lanError maps the route table's refusals to the proxy's own access errors.
 func lanError(err error) error {
-	if errors.Is(err, lanroute.ErrNotRouted) || errors.Is(err, lanroute.ErrPortNotPublished) {
+	var refusal *lanroute.Refusal
+	if errors.As(err, &refusal) && refusal.Message != "" && !strings.ContainsAny(refusal.Message, "\r\n") {
+		base := ErrAccessForbidden
+		if errors.Is(refusal, lanroute.ErrNotAnswering) {
+			base = errLANNotAnswering
+		}
+		return &lanAnswer{base: base, message: refusal.Message}
+	}
+	if errors.Is(err, lanroute.ErrNotRouted) {
 		return ErrAccessForbidden
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -85,12 +106,13 @@ func normalizeLANAuthority(authority string) (string, uint16, error) {
 
 // renderLANPAC writes the PAC statements for LAN routes: exact service names, IPv4 ranges with isInNet and IPv6
 // ranges with isInNetEx (where the browser has it), each only for IP-literal hosts so no rule makes the browser
-// resolve a name, then the exit rule's statements. They follow the preview rules, before the final DIRECT.
-func renderLANPAC(builder *strings.Builder, routes lanroute.Routes) error {
+// resolve a name, then the exit rule's statements. They follow the preview rules, before the final DIRECT. An
+// entry that is not a valid name or canonical range is left out (that name goes DIRECT), never the whole PAC.
+func renderLANPAC(builder *strings.Builder, routes lanroute.Routes) {
 	for _, host := range routes.Hosts {
 		normalized, err := normalizeAccessHost(host)
 		if err != nil {
-			return ErrAccessProxyInvalid
+			continue
 		}
 		encoded, _ := json.Marshal(normalized)
 		fmt.Fprintf(builder, "  if (host === %s) return proxy;\n", encoded)
@@ -100,8 +122,8 @@ func renderLANPAC(builder *strings.Builder, routes lanroute.Routes) error {
 	}
 	for _, text := range routes.Subnets {
 		prefix, err := netip.ParsePrefix(text)
-		if err != nil || prefix != prefix.Masked() {
-			return ErrAccessProxyInvalid
+		if err != nil || prefix != prefix.Masked() || prefix.Addr().Is4In6() {
+			continue
 		}
 		if prefix.Addr().Is4() {
 			mask := net.CIDRMask(prefix.Bits(), 32)
@@ -116,7 +138,6 @@ func renderLANPAC(builder *strings.Builder, routes lanroute.Routes) error {
 			builder.WriteString("\n")
 		}
 	}
-	return nil
 }
 
 // openLAN opens one LAN or exit stream within the proxy's open bound.
@@ -149,8 +170,12 @@ func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Req
 		_ = writeAccessProxyError(writer, http.StatusBadRequest)
 		return
 	}
-	if p.previewHost(request.Context(), host) {
-		_ = writeAccessProxyError(writer, http.StatusBadRequest)
+	if preview, err := p.previewHost(request.Context(), host); err != nil || preview {
+		status := http.StatusBadRequest // preview hosts are HTTPS only
+		if err != nil {
+			status = http.StatusServiceUnavailable // unknown whether it is a preview host: fail closed
+		}
+		_ = writeAccessProxyError(writer, status)
 		return
 	}
 	forward := &httputil.ReverseProxy{
@@ -182,7 +207,10 @@ func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Req
 		ErrorHandler: func(writer http.ResponseWriter, _ *http.Request, err error) {
 			// The transport may wrap the stream's refusal; keep it a quiet 403 like a refused CONNECT.
 			status := http.StatusBadGateway
+			var answer *lanAnswer
 			switch {
+			case errors.As(err, &answer):
+				status, err = accessHTTPStatus(answer), answer
 			case errors.Is(err, ErrAccessForbidden):
 				status, err = http.StatusForbidden, ErrAccessForbidden
 			case errors.Is(err, ErrAccessAuthentication):
@@ -197,13 +225,13 @@ func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Req
 }
 
 // previewHost reports whether host is one of the current preview routes, which keep their HTTPS-only rule.
-func (p *AccessProxy) previewHost(ctx context.Context, host string) bool {
+func (p *AccessProxy) previewHost(ctx context.Context, host string) (bool, error) {
 	routes, err := p.snapshot(ctx)
 	if err != nil {
-		return false
+		return false, err
 	}
 	normalized, err := normalizeAccessRoutes(routes)
-	return err == nil && accessHostAllowed(host, normalized)
+	return err == nil && accessHostAllowed(host, normalized), err
 }
 
 // trackedConn leaves the proxy's active set when the request's stream closes.

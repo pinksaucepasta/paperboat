@@ -5,11 +5,10 @@ package privateproxyconfig
 import (
 	"errors"
 	"os"
-	"path/filepath"
 )
 
 func NewPlatformManager(stateRoot string) (*Manager, error) {
-	return New(filepath.Join(stateRoot, "private-access", "system-proxy.json"), NewLinuxAdapter(ExecRunner{}, os.Getenv))
+	return New(JournalPath(stateRoot), NewLinuxAdapter(ExecRunner{}, os.Getenv))
 }
 
 func validateProxyJournal(_ *os.File, info os.FileInfo) error {

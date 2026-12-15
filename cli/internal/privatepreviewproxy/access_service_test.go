@@ -566,3 +566,53 @@ func TestFailedPrivateAccessPollsBackOffAndRecover(t *testing.T) {
 		t.Fatalf("a success returned to %v, want %v", got, base)
 	}
 }
+
+// A Linux host whose user has no desktop session yet: the proxy serves anyway (ssh and explicit proxy users need
+// no PAC), and installing is retried, after a recovery, until the session appears.
+func TestAccessServiceServesWithoutADesktopAndInstallsWhenOneAppears(t *testing.T) {
+	noDesktop := errors.New("no desktop session")
+	configurator := &accessConfiguratorStub{recoverErr: noDesktop, installErr: noDesktop}
+	service, err := NewAccessService(AccessServiceConfig{
+		Proxy: AccessProxyConfig{Source: &accessTestSource{}}, Configurator: configurator, PollInterval: 10 * time.Millisecond,
+		NoDesktop: func(err error) bool { return errors.Is(err, noDesktop) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := service.Start(ctx); err != nil {
+		t.Fatalf("start error = %v", err)
+	}
+	if _, ok := service.PACURL(); ok {
+		t.Fatal("PAC reported installed without a desktop")
+	}
+	service.mu.Lock()
+	proxy := service.proxy
+	service.mu.Unlock()
+	if response, err := http.Get(proxy.PACURL); err != nil {
+		t.Fatalf("proxy not serving: %v", err)
+	} else {
+		_ = response.Body.Close()
+	}
+	configurator.mu.Lock()
+	configurator.recoverErr, configurator.installErr = nil, nil
+	configurator.mu.Unlock()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if pacURL, ok := service.PACURL(); ok {
+			calls := configurator.snapshot()
+			if calls[len(calls)-2] != "recover" || calls[len(calls)-1] != "install:"+pacURL {
+				t.Fatalf("install was not preceded by a recovery: %v", calls)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("PAC never installed: %v", configurator.snapshot())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := service.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}

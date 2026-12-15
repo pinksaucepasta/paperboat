@@ -407,3 +407,29 @@ func TestManagerPreservesPrivateParserCausesAndRecovery(t *testing.T) {
 		t.Fatal("untrusted PAC exposed")
 	}
 }
+
+func TestInstalledPACReadsTheAppliedJournalOnly(t *testing.T) {
+	root := t.TempDir()
+	path := JournalPath(root)
+	if pac, err := InstalledPAC(path); pac != "" || err != nil {
+		t.Fatalf("no journal: %q %v", pac, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeAdapter{state: "http://previous.example/proxy.pac"}
+	m, _ := New(path, f)
+	pac := "http://127.0.0.1:37491/proxy-a.pac"
+	if err := m.Install(context.Background(), pac); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := InstalledPAC(path); got != pac || err != nil {
+		t.Fatalf("installed: %q %v", got, err)
+	}
+	if err := m.Remove(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := InstalledPAC(path); got != "" || err != nil {
+		t.Fatalf("removed: %q %v", got, err)
+	}
+}
