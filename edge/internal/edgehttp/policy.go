@@ -80,6 +80,9 @@ type Config struct {
 	// PreviewOwnerOffline, when set, reports a preview host whose lease is active while its owner machine is
 	// offline or asleep: without a carrier its requests get the "machine offline" page (503), never a 404.
 	PreviewOwnerOffline func(host string) bool
+	// ServerWithheld, when set, reports a host whose route the server withheld for its own failure: with or without
+	// a carrier its requests get 503 control_unavailable with a support reference, never a 404.
+	ServerWithheld func(host string) bool
 	// RouteUnavailable, when set, reports a host whose route is known but failed its probe: it gets the
 	// "could not reach the app" page (502) instead of a 404.
 	RouteUnavailable func(host string) bool
@@ -381,6 +384,10 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 			writeBlockedRefusal(writer, request, blocked.Legal)
 			return
 		}
+		if errors.Is(err, control.ErrServerWithheld) {
+			writeServerWithheld(writer, request)
+			return
+		}
 		if errors.Is(err, datacarrier.ErrStreamLimit) {
 			// The machine's carrier stayed full for its whole permit wait: busy, not broken.
 			writeRefusal(writer, request, http.StatusServiceUnavailable, "carrier_stream_limit", busyTitle, busyMessage, 2*time.Second)
@@ -526,6 +533,12 @@ func writeIPRestricted(w http.ResponseWriter, r *http.Request) {
 	writeRefusal(w, r, http.StatusForbidden, "ip_restricted", "Access restricted", "Access to this link is restricted.", 0)
 }
 
+// writeServerWithheld answers a route the server withheld for its own failure (control.ErrServerWithheld): the
+// server reported it; the visitor gets an honest 503 that reloads itself, never the 404 of a name that does not exist.
+func writeServerWithheld(w http.ResponseWriter, r *http.Request) {
+	writeRefusal(w, r, http.StatusServiceUnavailable, "control_unavailable", "Paperboat couldn't look up this address", retryMessage, 5*time.Second)
+}
+
 // writeBlockedRefusal answers a hostname an operator took down: the fixed page, never the origin. A
 // legal takedown is 451 (RFC 7725), any other 403.
 func writeBlockedRefusal(w http.ResponseWriter, r *http.Request, legal bool) {
@@ -646,6 +659,10 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if acquireErr != nil {
 			// The preview's lease persists while its owner machine sleeps (the server lists it as owner-offline): its page
 			// comes before browser sign-in, which would send a visitor of a public preview to a login (and ask control).
+			if errors.Is(acquireErr, route.ErrNoMatch) && p.config.ServerWithheld != nil && p.config.ServerWithheld(candidateHost) {
+				writeServerWithheld(w, r)
+				return
+			}
 			if errors.Is(acquireErr, route.ErrNoMatch) && p.config.PreviewOwnerOffline != nil && p.config.PreviewOwnerOffline(candidateHost) {
 				w.Header().Set("X-Paperboat-Error", "preview_owner_offline")
 				w.Header().Set("Retry-After", "30")

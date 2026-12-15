@@ -211,8 +211,11 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 	}
 	// A preview whose owner machine is asleep gets TLS for its "machine offline" page. Its carrier is gone, so the
 	// route matcher no longer names it (https is false): the server's offline list is the authority for the name.
+	// A route the server withheld for its own failure gets TLS the same way, for its 503 page instead of a close.
 	if !authorizedHTTPS {
 		if offline, ok := l.authority.(interface{ OwnerOffline(string) bool }); ok && offline.OwnerOffline(host) {
+			authorizedHTTPS = true
+		} else if failed, ok := l.authority.(interface{ Unavailable(string) bool }); ok && failed.Unavailable(host) {
 			authorizedHTTPS = true
 		}
 	}

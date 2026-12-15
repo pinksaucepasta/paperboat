@@ -156,7 +156,7 @@ func (s SQLIngressSource) projectPreviews(ctx context.Context, node, epoch strin
 		if b.OriginScheme != "unix" && b.OriginScheme != "file" {
 			host, port, err := net.SplitHostPort(b.OriginAddress)
 			if err != nil {
-				if err = s.rowFailed(ctx, "preview_origin", b.RouteID, wire.ErrIngressDenied); err != nil {
+				if err = s.rowFailed(ctx, "preview_origin", b.RouteID, b.Hostname, wire.ErrIngressDenied); err != nil {
 					return nil, err
 				}
 				continue
@@ -182,7 +182,7 @@ func (s SQLIngressSource) projectPreviews(ctx context.Context, node, epoch strin
 			}
 		}
 		if err := d.Validate(now); err != nil {
-			if err = s.rowFailed(ctx, "preview_projection", b.RouteID, err); err != nil {
+			if err = s.rowFailed(ctx, "preview_projection", b.RouteID, b.Hostname, err); err != nil {
 				return nil, err
 			}
 			continue
@@ -220,7 +220,7 @@ func (s SQLIngressSource) projectPreviews(ctx context.Context, node, epoch strin
 				*s.Throttled = append(*s.Throttled, wire.IngressThrottle{Hostname: b.Hostname, Workspace: t.Workspace, ResetsAt: t.ResetsAt})
 			}
 		} else if err != nil {
-			if err = s.rowFailed(ctx, "preview_accounting", b.RouteID, err); err != nil {
+			if err = s.rowFailed(ctx, "preview_accounting", b.RouteID, b.Hostname, err); err != nil {
 				return nil, err
 			}
 			continue

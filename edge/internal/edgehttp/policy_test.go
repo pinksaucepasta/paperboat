@@ -1430,3 +1430,39 @@ func TestAdmittedPreviewWaitsAreBounded(t *testing.T) {
 		t.Fatalf("overall bound reached: status %d after %s, want an immediate 503", code, took)
 	}
 }
+
+// A name the server withheld for its own failure answers 503 control_unavailable, before the offline page and
+// sign-in, never the 404 of a name that does not exist; an unlisted name still gets its 404.
+func TestServerWithheldNameAnswersUnavailableNotNotFound(t *testing.T) {
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Close()
+	policy, err := New(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
+		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewPreviewCarrierRouteMatcher(registry),
+		ServerWithheld:      func(host string) bool { return host == "app.preview.example.test" },
+		PreviewOwnerOffline: func(host string) bool { return host == "app.preview.example.test" },
+		BrowserAccess:       &BrowserAccess{Authority: refusingBrowserAuthority{t}},
+	}, http.NotFoundHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"app.preview.example.test", "gone.preview.example.test"} {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		request.Host = host
+		request.Header.Set("Sec-Fetch-Mode", "navigate")
+		request.Header.Set("Sec-Fetch-Dest", "document")
+		policy.ServeHTTP(recorder, request)
+		if host == "gone.preview.example.test" {
+			if recorder.Code != http.StatusNotFound {
+				t.Fatalf("unlisted name: status %d", recorder.Code)
+			}
+			continue
+		}
+		if recorder.Code != http.StatusServiceUnavailable || recorder.Header().Get("X-Paperboat-Error") != "control_unavailable" {
+			t.Fatalf("server-withheld name: status %d %q body %q", recorder.Code, recorder.Header().Get("X-Paperboat-Error"), recorder.Body.String())
+		}
+	}
+}
