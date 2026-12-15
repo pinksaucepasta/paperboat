@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
@@ -221,23 +222,37 @@ func (s *Service) phoneDeliveryMachine(ctx context.Context, userID, machineID st
 	return machine, nil
 }
 
-// holdPhoneDelivery records (or, for a renewal of the same batch, extends) where the phone collects the batch.
+// holdPhoneDelivery records (or, for a renewal of the same batch, extends) where the phone collects the batch. A
+// per-phone advisory lock makes the count-then-insert limit exact under concurrent sends.
 func (s *Service) holdPhoneDelivery(ctx context.Context, userID, phoneID, machineID, batchID string, fileCount int, totalBytes int64, now time.Time) (string, error) {
 	expires := now.Add(phoneDeliveryLifetime)
 	var id string
-	err := s.db.SQL().QueryRowContext(ctx, `UPDATE phone_deliveries SET expires_at=$5,file_count=$6,total_bytes=$7
+	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		id = ""
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('phone_delivery:'||$1))`, phoneID); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `UPDATE phone_deliveries SET expires_at=$5,file_count=$6,total_bytes=$7
  WHERE phone_session_id=$1 AND user_id=$2 AND source_machine_id=$3 AND batch_id=$4 RETURNING id`, phoneID, userID, machineID, batchID, expires, fileCount, totalBytes).Scan(&id)
-	if err == nil || !errors.Is(err, sql.ErrNoRows) {
-		return id, err
+		if err == nil || !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var waiting int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM phone_deliveries WHERE phone_session_id=$1 AND expires_at>$2`, phoneID, now).Scan(&waiting); err != nil {
+			return err
+		}
+		if waiting >= maxPhoneDeliveries {
+			return ErrPhoneDeliveryLimit
+		}
+		id = newID("delivery")
+		_, err = tx.Exec(ctx, `INSERT INTO phone_deliveries(id,user_id,phone_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, userID, phoneID, machineID, batchID, fileCount, totalBytes, now, expires)
+		return err
+	})
+	if err != nil {
+		return "", err
 	}
-	err = s.db.SQL().QueryRowContext(ctx, `INSERT INTO phone_deliveries(id,user_id,phone_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
- SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9 WHERE (SELECT count(*) FROM phone_deliveries WHERE phone_session_id=$3 AND expires_at>$8)<$10
- ON CONFLICT (phone_session_id,source_machine_id,batch_id) DO UPDATE SET expires_at=EXCLUDED.expires_at RETURNING id`,
-		newID("delivery"), userID, phoneID, machineID, batchID, fileCount, totalBytes, now, expires, maxPhoneDeliveries).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrPhoneDeliveryLimit
-	}
-	return id, err
+	return id, nil
 }
 
 // phoneDeliveryGrant signs one file-transfer credential on the holding machine for the delivery's session and opens

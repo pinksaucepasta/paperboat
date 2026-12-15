@@ -3,6 +3,8 @@ package usermachines
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -131,5 +133,50 @@ func TestPhoneDeliveryHeldForTheAccountsOnlinePhonePostgres(t *testing.T) {
 	var left int
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.phone_deliveries WHERE id=$1`, expired.DeliveryID).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("expired delivery kept: %d %v", left, err)
+	}
+}
+
+// The per-phone limit holds when sends race: with one place left, exactly one of many concurrent new deliveries gets
+// it. The account's rows cascade through an index on user_id.
+func TestPhoneDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	phone := "phone_limit_" + f.suffix
+	addCLISession(t, f, phone, f.account, "phone")
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.phone_deliveries WHERE user_id=$1`, f.account)
+	})
+	now := time.Now().UTC()
+	if _, err := f.store.SQL().ExecContext(f.ctx, `INSERT INTO paperboat.phone_deliveries(id,user_id,phone_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
+ SELECT 'delivery_fill_'||$4||'_'||n,$1,$2,$3,'fb_fill_'||n,1,1,$5,$5+interval '30 minutes' FROM generate_series(1,$6::int-1) n`, f.account, phone, f.machine, f.suffix, now, maxPhoneDeliveries); err != nil {
+		t.Fatal(err)
+	}
+	const racers = 8
+	errs := make(chan error, racers)
+	var start sync.WaitGroup
+	start.Add(1)
+	for i := range racers {
+		go func() {
+			start.Wait()
+			_, err := f.service.holdPhoneDelivery(f.ctx, f.account, phone, f.machine, fmt.Sprintf("fb_race_%d", i), 1, 1, now)
+			errs <- err
+		}()
+	}
+	start.Done()
+	held := 0
+	for range racers {
+		switch err := <-errs; {
+		case err == nil:
+			held++
+		case !errors.Is(err, ErrPhoneDeliveryLimit):
+			t.Fatal(err)
+		}
+	}
+	var waiting int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.phone_deliveries WHERE phone_session_id=$1`, phone).Scan(&waiting); err != nil || held != 1 || waiting != maxPhoneDeliveries {
+		t.Fatalf("held %d of %d racers, %d waiting (%v); want exactly the one free place taken", held, racers, waiting, err)
+	}
+	var indexed bool
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='paperboat' AND tablename='phone_deliveries' AND indexdef LIKE '%(user_id)')`).Scan(&indexed); err != nil || !indexed {
+		t.Fatalf("phone_deliveries has no user_id index for the users cascade: %v", err)
 	}
 }
