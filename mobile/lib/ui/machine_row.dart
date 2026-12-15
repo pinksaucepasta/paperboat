@@ -1,49 +1,87 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/icons.dart';
-
 import '../core/models.dart';
 import '../theme/app_theme.dart';
+import '../theme/icons.dart';
 import '../theme/tokens.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
 import 'format.dart';
 
-/// Alias, status dot and word, then the name and address in mono. No OS icons.
-class MachineRow extends StatelessWidget {
-  const MachineRow({super.key, required this.machine, required this.onTap});
+/// What the ⋮ menu (and a long press) offers on a machine.
+enum MachineAction { terminal, browser, files, details, copyName }
+
+/// A machine: tap opens its terminal at once (ConnectBot, Termius); the ⋮ menu or a long press holds the rest
+/// (Tailscale). The leading tile says a terminal is ready; a line under the name says why one is not.
+class MachineRow extends StatefulWidget {
+  const MachineRow({
+    super.key,
+    required this.machine,
+    required this.onTap,
+    required this.onAction,
+    this.openTerminals = 0,
+  });
 
   final Machine machine;
   final VoidCallback onTap;
+  final void Function(MachineAction action) onAction;
+
+  /// Terminals open on this phone for the machine.
+  final int openTerminals;
+
+  @override
+  State<MachineRow> createState() => _MachineRowState();
+}
+
+class _MachineRowState extends State<MachineRow> {
+  final _menu = GlobalKey<PopupMenuButtonState<MachineAction>>();
 
   @override
   Widget build(BuildContext context) {
+    final machine = widget.machine;
     final t = Tokens.of(context);
     final text = Theme.of(context).textTheme;
     final muted = text.bodySmall?.copyWith(color: t.mutedForeground);
-    final name = machine.dnsName;
-    final address = machine.address;
+    final ready = machine.terminalReady;
+    final name = machine.dnsName ?? machine.address;
+    final why = machine.online ? blockedWord(machine.terminalWhy) : null;
     return Semantics(
-      hint: 'Opens machine',
+      hint: ready ? 'Opens terminal' : 'Opens details',
       child: TapRow(
-        onTap: onTap,
+        onTap: widget.onTap,
+        onLongPress: () => _menu.currentState?.showButtonMenu(),
+        minHeight: 72,
         child: Row(
           children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: ready ? t.brandInk.withValues(alpha: 0.1) : t.surface,
+                borderRadius: BorderRadius.circular(Radii.md),
+              ),
+              child: Icon(
+                PhIcons.terminalWindow,
+                size: 22,
+                color: ready ? t.brandInk : t.mutedForeground,
+              ),
+            ),
+            const SizedBox(width: Space.x3),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Text(
+                    machine.alias,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleMedium,
+                  ),
                   Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,
                     spacing: Space.x2,
                     children: [
-                      Text(
-                        machine.alias,
-                        style: text.titleMedium,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -57,6 +95,8 @@ class MachineRow extends StatelessWidget {
                           ),
                         ],
                       ),
+                      if (machine.platform.isNotEmpty)
+                        Text(platformName(machine.platform), style: muted),
                     ],
                   ),
                   if (name != null)
@@ -64,23 +104,52 @@ class MachineRow extends StatelessWidget {
                       name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.mono().copyWith(color: t.foreground),
+                      style: AppText.mono(size: 13)
+                          .copyWith(color: t.mutedForeground),
                     ),
-                  if (address != null)
+                  if (widget.openTerminals > 0)
                     Text(
-                      address,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.mono(size: 13).copyWith(
-                        color: name == null ? t.foreground : t.mutedForeground,
-                      ),
-                    ),
-                  if (machine.shared) Text('Shared with you', style: muted),
+                      widget.openTerminals == 1
+                          ? '1 terminal open'
+                          : '${widget.openTerminals} terminals open',
+                      style: text.bodySmall?.copyWith(color: t.brandInk),
+                    )
+                  else if (why != null)
+                    Text(why, style: muted)
+                  else if (machine.shared)
+                    Text('Shared with you', style: muted),
                 ],
               ),
             ),
-            const SizedBox(width: Space.x2),
-            Icon(PhIcons.caretRight, size: 18, color: t.mutedForeground),
+            PopupMenuButton<MachineAction>(
+              key: _menu,
+              tooltip: 'Actions for ${machine.alias}',
+              icon: const Icon(PhIcons.dotsThreeVertical),
+              onSelected: widget.onAction,
+              itemBuilder: (context) => [
+                const PopupMenuItem(
+                  value: MachineAction.terminal,
+                  child: Text('Open terminal'),
+                ),
+                const PopupMenuItem(
+                  value: MachineAction.browser,
+                  child: Text('Open in browser'),
+                ),
+                const PopupMenuItem(
+                  value: MachineAction.files,
+                  child: Text('Send files'),
+                ),
+                const PopupMenuItem(
+                  value: MachineAction.details,
+                  child: Text('Details'),
+                ),
+                if (name != null)
+                  const PopupMenuItem(
+                    value: MachineAction.copyName,
+                    child: Text('Copy name'),
+                  ),
+              ],
+            ),
           ],
         ),
       ),
@@ -88,7 +157,7 @@ class MachineRow extends StatelessWidget {
   }
 }
 
-/// A row-shaped placeholder while the list loads: same height, same two lines.
+/// A row-shaped placeholder while the list loads: same height, same lines.
 class MachineRowSkeleton extends StatelessWidget {
   const MachineRowSkeleton({super.key, required this.widthFactor});
 
@@ -97,17 +166,26 @@ class MachineRowSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TapRow(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      minHeight: 72,
+      child: Row(
         children: [
-          FractionallySizedBox(
-            widthFactor: 0.4 * widthFactor,
-            child: const Skeleton(height: 16),
-          ),
-          const SizedBox(height: Space.x2),
-          FractionallySizedBox(
-            widthFactor: 0.6 * widthFactor,
-            child: const Skeleton(height: 14),
+          const Skeleton(width: 40, height: 40),
+          const SizedBox(width: Space.x3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FractionallySizedBox(
+                  widthFactor: 0.4 * widthFactor,
+                  child: const Skeleton(height: 16),
+                ),
+                const SizedBox(height: Space.x2),
+                FractionallySizedBox(
+                  widthFactor: 0.6 * widthFactor,
+                  child: const Skeleton(height: 14),
+                ),
+              ],
+            ),
           ),
         ],
       ),

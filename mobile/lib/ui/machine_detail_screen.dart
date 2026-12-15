@@ -1,22 +1,26 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/icons.dart';
-
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../state/machines_model.dart';
+import '../theme/app_theme.dart';
+import '../theme/icons.dart';
 import '../theme/tokens.dart';
 import '../widgets/copy.dart';
+import '../widgets/reason_card.dart';
+import '../widgets/section_header.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/states.dart';
 import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
+import 'browser_sheet.dart';
 import 'files/transfer_row.dart';
 import 'format.dart';
-import 'terminal/terminal_screen.dart';
+import 'machine_actions.dart';
 
-/// One machine: its terminals, sending files, and its names to copy.
+/// One machine: its terminal, files and browser links, its names, and, when something is not available, why
+/// and what to do about it.
 class MachineDetailScreen extends StatelessWidget {
   const MachineDetailScreen({super.key, required this.machineId});
 
@@ -54,158 +58,145 @@ class _Body extends StatelessWidget {
       for (final tr in models.files.transfers)
         if (tr.machineId == machine.id) tr,
     ];
+    const gap = SizedBox(height: Space.x3);
     return ListView(
+      padding: const EdgeInsets.only(bottom: Space.x8),
       children: [
         Padding(
-          padding: const EdgeInsets.all(Space.x4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.fromLTRB(
+            Space.x4,
+            Space.x2,
+            Space.x4,
+            Space.x2,
+          ),
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: Space.x2,
             children: [
-              Text(machine.alias, style: text.headlineSmall),
-              const SizedBox(height: Space.x2),
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: Space.x2,
-                children: [
-                  StatusDot(on: machine.online),
-                  Text(
-                    machineStatus(machine, DateTime.now()),
-                    style: text.bodyMedium?.copyWith(color: t.mutedForeground),
-                  ),
-                  if (machine.platform.isNotEmpty)
-                    Text(
-                      platformName(machine.platform),
-                      style: text.bodyMedium?.copyWith(
-                        color: t.mutedForeground,
-                      ),
-                    ),
-                ],
+              StatusDot(on: machine.online),
+              Text(
+                machineStatus(machine, DateTime.now()),
+                style: text.bodyMedium?.copyWith(color: t.mutedForeground),
               ),
+              if (machine.platform.isNotEmpty)
+                Text(
+                  platformName(machine.platform),
+                  style: text.bodyMedium?.copyWith(color: t.mutedForeground),
+                ),
             ],
           ),
         ),
-        if (machine.canTerminal) _Terminals(machine: machine),
-        if (machine.canReceiveFiles) ...[
-          _Heading('Files'),
+        if (!machine.online)
           Padding(
             padding: const EdgeInsets.all(Space.x4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: FilledButton.icon(
-                onPressed: machine.online
-                    ? () => _send(context, machine)
-                    : null,
-                icon: const Icon(PhIcons.paperPlaneTilt, size: 20),
-                label: const Text('Send files'),
+            child: _Why(machine: machine, why: Blocked.offline, files: false),
+          )
+        else ...[
+          const SectionHeader('Terminal'),
+          if (machine.terminalWhy == Blocked.none) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Space.x4,
+                Space.x2,
+                Space.x4,
+                0,
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => openTerminal(context, machine),
+                  icon: const Icon(PhIcons.terminalWindow, size: 20),
+                  label: const Text('Open terminal'),
+                ),
+              ),
+            ),
+            _Sessions(machine: machine),
+          ] else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Space.x4,
+                Space.x2,
+                Space.x4,
+                0,
+              ),
+              child: _Why(
+                machine: machine,
+                why: machine.terminalWhy,
+                files: false,
+              ),
+            ),
+          const SectionHeader('Files'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
+            child: machine.filesWhy == Blocked.none
+                ? SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => sendFilesTo(context, machine),
+                      icon: const Icon(PhIcons.paperPlaneTilt, size: 20),
+                      label: const Text('Send files'),
+                    ),
+                  )
+                : _Why(machine: machine, why: machine.filesWhy, files: true),
+          ),
+          if (machine.filesWhy == Blocked.none) gap,
+          for (final tr in transfers)
+            TransferRow(transfer: tr, machineName: machine.alias),
+          const SectionHeader('Browser'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => showBrowserSheet(context, machine),
+                icon: const Icon(PhIcons.globe, size: 20),
+                label: const Text('Open in browser'),
               ),
             ),
           ),
-          for (final tr in transfers)
-            TransferRow(transfer: tr, machineName: machine.alias),
         ],
-        _Heading('Names'),
+        const SectionHeader('Names'),
         if (machine.dnsName != null)
           CopyRow(label: 'Name', value: machine.dnsName!),
         if (machine.address != null)
           CopyRow(label: 'Address', value: machine.address!),
         if (machine.localAddress != null)
           CopyRow(label: 'Local address', value: machine.localAddress!),
-        if (machine.dnsName != null) _Browser(machine: machine),
-        const SizedBox(height: Space.x8),
       ],
     );
   }
-
-  Future<void> _send(BuildContext context, Machine machine) async {
-    final models = AppScope.of(context);
-    try {
-      final files = await models.files.pick();
-      if (files.isEmpty || !context.mounted) return;
-      await models.files.send(machine, files);
-      if (context.mounted) showMessage(context, 'Sending to ${machine.alias}');
-    } catch (e) {
-      if (context.mounted) showMessage(context, errorText(e));
-    }
-  }
 }
 
-class _Heading extends StatelessWidget {
-  const _Heading(this.title);
+/// A [ReasonCard] for a blocked feature, in the console's words.
+class _Why extends StatelessWidget {
+  const _Why({required this.machine, required this.why, required this.files});
 
-  final String title;
+  final Machine machine;
+  final Blocked why;
+  final bool files;
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
-    return Container(
-      width: double.infinity,
-      color: t.surface,
-      padding: const EdgeInsets.symmetric(
-        horizontal: Space.x4,
-        vertical: Space.x3,
-      ),
-      child: Semantics(
-        header: true,
-        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
-      ),
+    final text = blockedText(machine, why, what: files ? 'files' : 'terminal');
+    return ReasonCard(
+      icon: why == Blocked.offline ? PhIcons.cloudSlash : PhIcons.lock,
+      title: text.title,
+      fix: text.fix,
     );
   }
 }
 
-/// "Open in browser" for the machine's name, available while the VPN is on.
-class _Browser extends StatelessWidget {
-  const _Browser({required this.machine});
-
-  final Machine machine;
-
-  Future<void> _open(BuildContext context, AppModels models) async {
-    try {
-      await models.core.openBrowser('http://${machine.dnsName}');
-    } catch (e) {
-      if (context.mounted) showMessage(context, errorText(e));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final models = AppScope.of(context);
-    final on = models.vpn.state.phase == VpnPhase.on;
-    final t = Tokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.all(Space.x4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          OutlinedButton.icon(
-            onPressed: on ? () => _open(context, models) : null,
-            icon: const Icon(PhIcons.globe, size: 20),
-            label: const Text('Open in browser'),
-          ),
-          if (!on) ...[
-            const SizedBox(height: Space.x2),
-            Text(
-              'Turn on the VPN to open this machine in a browser.',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: t.mutedForeground),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// Terminal sessions on the machine: open one or start a new one.
-class _Terminals extends StatefulWidget {
-  const _Terminals({required this.machine});
+/// Terminal sessions already running on the machine: open one, or start a new one.
+class _Sessions extends StatefulWidget {
+  const _Sessions({required this.machine});
 
   final Machine machine;
 
   @override
-  State<_Terminals> createState() => _TerminalsState();
+  State<_Sessions> createState() => _SessionsState();
 }
 
-class _TerminalsState extends State<_Terminals> {
+class _SessionsState extends State<_Sessions> {
   LoadState _state = LoadState.loading;
   List<TerminalSession> _sessions = const [];
   String? _error;
@@ -216,22 +207,12 @@ class _TerminalsState extends State<_Terminals> {
     _fetch();
   }
 
-  @override
-  void didUpdateWidget(_Terminals old) {
-    super.didUpdateWidget(old);
-    if (!old.machine.online && widget.machine.online) {
-      _state = LoadState.loading;
-      _fetch();
-    }
-  }
-
   void _reload() {
     setState(() => _state = LoadState.loading);
     _fetch();
   }
 
   Future<void> _fetch() async {
-    if (!widget.machine.online) return;
     try {
       final sessions = await AppScope.read(context).core
           .terminalSessions(widget.machine.id);
@@ -249,99 +230,90 @@ class _TerminalsState extends State<_Terminals> {
     }
   }
 
-  Future<void> _openTerminal({String? sessionId}) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => TerminalScreen(
-          machineId: widget.machine.id,
-          sessionId: sessionId,
-          newSession: sessionId == null,
-        ),
-      ),
+  Future<void> _open({String? sessionId, bool newSession = false}) async {
+    await openTerminal(
+      context,
+      widget.machine,
+      sessionId: sessionId,
+      newSession: newSession,
     );
     if (mounted) _reload();
+  }
+
+  String _note(AppModels models, TerminalSession s) {
+    final open = models.terminals.isOpen(widget.machine.id, s.id);
+    final viewers = s.attached == 1 ? '1 viewing' : '${s.attached} viewing';
+    return open ? 'Open on this phone · $viewers' : viewers;
   }
 
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    final machine = widget.machine;
     final t = Tokens.of(context);
     final text = Theme.of(context).textTheme;
-    final muted = text.bodyMedium?.copyWith(color: t.mutedForeground);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _Heading('Terminal'),
-        Padding(
-          padding: const EdgeInsets.all(Space.x4),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton.icon(
-              onPressed: machine.online ? () => _openTerminal() : null,
-              icon: const Icon(PhIcons.terminalWindow, size: 20),
-              label: const Text('New terminal'),
+    return switch (_state) {
+      LoadState.loading => const Padding(
+        padding: EdgeInsets.all(Space.x4),
+        child: Skeleton(height: 16),
+      ),
+      LoadState.failed => SizedBox(
+        height: 160,
+        child: LoadError(what: 'terminals', message: _error, onRetry: _reload),
+      ),
+      LoadState.ready => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.x4, Space.x4, Space.x2, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      _sessions.isEmpty ? 'No sessions running' : 'Sessions',
+                      style: text.titleSmall?.copyWith(
+                        color: t.mutedForeground,
+                      ),
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => _open(newSession: true),
+                  icon: const Icon(PhIcons.plus, size: 18),
+                  label: const Text('New terminal'),
+                ),
+              ],
             ),
           ),
-        ),
-        if (!machine.online)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x4),
-            child: Text('${machine.alias} is offline', style: muted),
-          )
-        else
-          switch (_state) {
-            LoadState.loading => const Padding(
-              padding: EdgeInsets.all(Space.x4),
-              child: Skeleton(height: 16),
-            ),
-            LoadState.failed => SizedBox(
-              height: 160,
-              child: LoadError(
-                what: 'terminals',
-                message: _error,
-                onRetry: _reload,
-              ),
-            ),
-            LoadState.ready => Column(
-              children: [
-                for (final s in _sessions)
-                  TapRow(
-                    onTap: () => _openTerminal(sessionId: s.id),
-                    child: Row(
+          for (final s in _sessions)
+            TapRow(
+              onTap: () => _open(sessionId: s.id),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(s.name, style: text.titleMedium),
-                              Text(
-                                _sessionNote(models, s),
-                                style: text.bodySmall?.copyWith(
-                                  color: t.mutedForeground,
-                                ),
-                              ),
-                            ],
-                          ),
+                        Text(
+                          s.name,
+                          style: AppText.mono().copyWith(color: t.foreground),
                         ),
-                        Icon(
-                          PhIcons.caretRight,
-                          size: 18,
-                          color: t.mutedForeground,
+                        Text(
+                          _note(models, s),
+                          style: text.bodySmall?.copyWith(
+                            color: t.mutedForeground,
+                          ),
                         ),
                       ],
                     ),
                   ),
-              ],
+                  Icon(PhIcons.caretRight, size: 18, color: t.mutedForeground),
+                ],
+              ),
             ),
-          },
-      ],
-    );
-  }
-
-  String _sessionNote(AppModels models, TerminalSession s) {
-    final open = models.terminals.isOpen(widget.machine.id, s.id);
-    final viewers = s.attached == 1 ? '1 viewing' : '${s.attached} viewing';
-    return open ? 'Open on this phone · $viewers' : viewers;
+        ],
+      ),
+    };
   }
 }

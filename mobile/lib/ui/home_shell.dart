@@ -10,7 +10,6 @@ import 'files/choose_machine_sheet.dart';
 import 'files/files_screen.dart';
 import 'machines_screen.dart';
 import 'settings_screen.dart';
-import 'vpn_screen.dart';
 
 class _Tab {
   const _Tab(this.label, this.icon, this.selectedIcon, this.body);
@@ -23,7 +22,6 @@ class _Tab {
 const _tabs = [
   _Tab('Machines', PhIcons.desktop, PhIconsFill.desktop, MachinesScreen()),
   _Tab('Files', PhIcons.folderSimple, PhIconsFill.folderSimple, FilesScreen()),
-  _Tab('VPN', PhIcons.shieldCheck, PhIconsFill.shieldCheck, VpnScreen()),
   _Tab('Settings', PhIcons.gear, PhIconsFill.gear, SettingsScreen()),
 ];
 

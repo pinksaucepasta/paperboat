@@ -11,12 +11,10 @@ import 'harness.dart';
 
 const wide = Size(1400, 800);
 
-/// Opens a new terminal on the `nas` machine and returns the app's models.
+/// Taps the `nas` machine, which opens its terminal at once, and returns the app's models.
 Future<AppModels> openTerminal(WidgetTester tester, {Size size = phone}) async {
   final models = await pumpApp(tester, FakeCore(), size: size);
   await tester.tap(find.text('nas'));
-  await settle(tester);
-  await tester.tap(find.text('New terminal'));
   await settle(tester);
   return models;
 }
@@ -204,13 +202,16 @@ void main() {
     final core = coreOf(await openTerminal(tester));
     await tester.pageBack();
     await settle(tester);
-    await tester.tap(find.text('New terminal'));
+    await tester.tap(find.text('nas'));
     await settle(tester);
-    expect(core.calls.where((c) => c == 'terminal.open new').length, 2);
+    expect(core.calls.where((c) => c == 'terminal.open new').length, 1);
     expect(find.text('shell 1'), findsOneWidget);
+    expect(find.text('terminal h1'), findsOneWidget);
   });
 
-  testWidgets('an existing session opens by id', (tester) async {
+  testWidgets('a running session is resumed by id when a machine is tapped', (
+    tester,
+  ) async {
     final core = FakeCore()
       ..onSessions = (_) async => const [
         TerminalSession(id: 'work', name: 'work', attached: 1),
@@ -218,12 +219,26 @@ void main() {
     await pumpApp(tester, core);
     await tester.tap(find.text('nas'));
     await settle(tester);
-    expect(find.text('work'), findsOneWidget);
-    expect(find.text('1 viewing'), findsOneWidget);
-
-    await tester.tap(find.text('work'));
-    await settle(tester);
     expect(core.calls, contains('terminal.open work'));
+    expect(core.calls, isNot(contains('terminal.open new')));
+    expect(find.text('terminal h1'), findsOneWidget);
+  });
+
+  testWidgets('New terminal on the details starts another session', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..onSessions = (_) async => const [
+        TerminalSession(id: 'work', name: 'work', attached: 1),
+      ];
+    await pumpApp(tester, core);
+    await tester.tap(find.byTooltip('Actions for nas'));
+    await settle(tester);
+    await tester.tap(find.text('Details'));
+    await settle(tester);
+    await tester.tap(find.text('New terminal'));
+    await settle(tester);
+    expect(core.calls, contains('terminal.open new'));
     expect(find.text('terminal h1'), findsOneWidget);
   });
 

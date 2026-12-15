@@ -108,6 +108,116 @@ abstract final class PhIcons {
     fontFamily: 'Phosphor',
     matchTextDirection: true,
   );
+  static const arrowSquareOut = IconData(
+    0xe5de,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const certificate = IconData(
+    0xe766,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const checkCircle = IconData(
+    0xe184,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const circleHalf = IconData(
+    0xe18c,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const cloudSlash = IconData(
+    0xe1b6,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const dotsThreeVertical = IconData(
+    0xe208,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const downloadSimple = IconData(
+    0xe20c,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const file = IconData(
+    0xe230,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const filePdf = IconData(
+    0xe702,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const fileText = IconData(
+    0xe23a,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const fileZip = IconData(
+    0xe958,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const image = IconData(
+    0xe2ca,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const link = IconData(
+    0xe2e2,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const lock = IconData(
+    0xe2fa,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const moon = IconData(
+    0xe330,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const plugsConnected = IconData(
+    0xeb5a,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const shieldWarning = IconData(
+    0xe412,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const sun = IconData(
+    0xe472,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const tray = IconData(
+    0xe4aa,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const userCircle = IconData(
+    0xe4c4,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const warning = IconData(
+    0xe4e0,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
+  static const warningCircle = IconData(
+    0xe4e2,
+    fontFamily: 'Phosphor',
+    matchTextDirection: true,
+  );
 }
 
 abstract final class PhIconsFill {

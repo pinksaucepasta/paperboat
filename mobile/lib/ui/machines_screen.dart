@@ -10,8 +10,9 @@ import '../state/machines_model.dart';
 import '../theme/tokens.dart';
 import '../widgets/animated_keyed_list.dart';
 import '../widgets/states.dart';
-import 'machine_detail_screen.dart';
+import 'machine_actions.dart';
 import 'machine_row.dart';
+import 'vpn_card.dart';
 
 /// The Machines tab: search, pull to refresh, the list, and its empty, loading and error states.
 class MachinesScreen extends StatefulWidget {
@@ -54,39 +55,33 @@ class _MachinesScreenState extends State<MachinesScreen> {
     ];
   }
 
-  void _open(Machine machine) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => MachineDetailScreen(machineId: machine.id),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
-    final machines = AppScope.of(context).machines;
+    final models = AppScope.of(context);
+    final machines = models.machines;
     return ListenableBuilder(
-      listenable: machines,
+      listenable: Listenable.merge([machines, models.terminals]),
       builder: (context, _) {
         final showSearch =
             machines.state == LoadState.ready && machines.machines.isNotEmpty;
-        return Column(
-          children: [
-            if (showSearch) _SearchField(controller: _search),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: machines.load,
-                child: CustomScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  slivers: _slivers(machines),
-                ),
-              ),
-            ),
-          ],
+        return RefreshIndicator(
+          onRefresh: machines.load,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              const SliverToBoxAdapter(child: VpnCard()),
+              if (showSearch)
+                SliverToBoxAdapter(child: _SearchField(controller: _search)),
+              ..._slivers(models),
+            ],
+          ),
         );
       },
     );
   }
 
-  List<Widget> _slivers(MachinesModel machines) {
+  List<Widget> _slivers(AppModels models) {
+    final machines = models.machines;
     switch (machines.state) {
       case LoadState.loading:
         return [
@@ -144,8 +139,12 @@ class _MachinesScreenState extends State<MachinesScreen> {
           AnimatedKeyedSliver<Machine>(
             items: shown,
             idOf: (m) => m.id,
-            itemBuilder: (context, m) =>
-                MachineRow(machine: m, onTap: () => _open(m)),
+            itemBuilder: (context, m) => MachineRow(
+              machine: m,
+              openTerminals: models.terminals.tabsFor(m.id).length,
+              onTap: () => openMachine(context, m),
+              onAction: (a) => runMachineAction(context, m, a),
+            ),
           ),
         ];
     }
