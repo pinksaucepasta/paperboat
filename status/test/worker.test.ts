@@ -96,7 +96,7 @@ test("a silent probe host (no internet, results discarded) never turns anything 
 
 test("a vantage whose own internet is down sends a heartbeat but its results are discarded", async () => {
   const now = T0 + 40 * 60_000
-  await saveReport(db, "device", now, now, false, "test", report("device", ["api_health"]))
+  await saveReport(db, "device", now, now, false, "test", report("device", ["exec"]))
   const row = await db.prepare("SELECT net_ok, results FROM reports WHERE vantage = 'device' AND bucket = ?").bind(minute(now)).first<{ net_ok: number; results: string }>()
   assert.deepEqual(row, { net_ok: 0, results: "{}" })
 })
@@ -307,7 +307,7 @@ test("a device-only unit: three failed minutes are red, five passes recover it; 
   for (let i = 0; i < 4; i++) q = await minuteQ({}, ["device"]) // the device is gone: its data goes stale
   assert.equal(q.units["exec"], "delayed")
   assert.equal(q.units["api_health"], "operational") // the public page does not depend on it
-  assert.ok(q.comps.every((c) => c.state === "operational"))
+  assert.ok(q.comps.filter((c) => c.units.length > 0).every((c) => c.state === "operational")) // (the edges have no node in this fixture)
   for (let i = 0; i < 6; i++) q = await minuteQ()
   assert.equal(q.units["exec"], "operational")
 })
@@ -528,6 +528,22 @@ test("state alerts: the Worker mails the operator when a unit turns red and when
   assert.deepEqual(rows.map((r) => [r.vantage, r.kind, r.step, r.mailed]), [["status", "red", "api_health", 1], ["status", "recovered", "api_health", 1], ["status", "red", "exec", 1]])
 })
 
+test("state alerts: a red unit that went silent and came back counts as recovered; more than 20 changes are all mailed, in chunks", async () => {
+  await db.prepare("DELETE FROM alerts").run()
+  const c = (unit: string, from: Change["from"], to: Change["to"]): Change => ({ unit, name: unit, from, to })
+  await withMail(async (sent) => {
+    await alertChanges(MAILENV(), [c("some_unit", "operational", "major")], T0)
+    await alertChanges(MAILENV(), [c("some_unit", "major", "delayed")], T0 + 60_000) // silent: nothing to say
+    await alertChanges(MAILENV(), [c("some_unit", "delayed", "operational")], T0 + 120_000)
+    await alertChanges(MAILENV(), [c("some_unit", "operational", "major")], T0 + 180_000) // the next outage is mailed again
+    assert.equal(sent.length, 3)
+    assert.deepEqual((await db.prepare("SELECT kind FROM alerts ORDER BY seq").all<{ kind: string }>()).results.map((r) => r.kind), ["red", "recovered", "red"])
+    await alertChanges(MAILENV(), Array.from({ length: 45 }, (_, i) => c(`node_unit_${i}`, "operational", "major")), T0 + 240_000)
+    assert.equal(sent.length, 3 + 3) // 20 + 20 + 5
+  })
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM alerts").first<{ n: number }>())!.n, 3 + 45)
+})
+
 test("alerts: one vantage may add 120 new lines an hour; resending known lines is never limited", async () => {
   await db.prepare("DELETE FROM alerts").run()
   const e = { ...MAILENV(), ALERT_MAIL_TO: undefined } as Env
@@ -587,7 +603,7 @@ test("an admin write refreshes incident text but never makes old decisions look 
 test("freshness is judged on the unrounded receipt time", async () => {
   const base = minute(Date.UTC(2026, 10, 19, 3, 0, 0))
   await db.prepare("DELETE FROM reports").run() // earlier tests post reports stamped with the real clock, which is later than this fixed date once the day has passed
-  for (let i = 4; i >= 0; i--) for (const v of ["device"]) await saveReport(db, v, base - i * 60_000 + 59_000, base - i * 60_000 + 59_000, true, "t", report(v))
+  for (let i = 4; i >= 0; i--) for (const v of ["cloudflare"]) await saveReport(db, v, base - i * 60_000 + 59_000, base - i * 60_000 + 59_000, true, "t", report(v))
   await evaluate(db, base + 59_000 + 170_000) // 170 s after the last receipt (a floored timestamp would read 229 s)
   const comps = (await buildSnapshot(db, base + 229_000)).public.components
   assert.equal(comps.find((c) => c.id === "api")!.state, "operational")

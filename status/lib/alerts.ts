@@ -72,20 +72,20 @@ export const STATUS_ALERTS = "status"
 
 /**
  * Mail the operator when a unit the Worker decided turns red (major) and when it is green again: public units from the Worker's own
- * checks and the admin units from the probe device alike. A unit that flaps between red and degraded is mailed once, until it is green.
+ * checks and the admin units from the probe device alike. A unit that flaps between red and degraded is mailed once, until it is green (a red unit that went silent and came back counts as green again).
  * It runs in the cron, so it needs no chat session and no probe host.
  */
 export async function alertChanges(env: Env, changes: Change[], now: number): Promise<void> {
-  const worth = changes.filter((c) => c.to === "major" || (c.to === "operational" && (c.from === "degraded" || c.from === "major")))
+  const worth = changes.filter((c) => c.to === "major" || (c.to === "operational" && (c.from === "degraded" || c.from === "major" || c.from === "delayed")))
   if (worth.length === 0) return
   const last = new Map((await env.DB.prepare("SELECT step, kind FROM alerts WHERE vantage = ? AND seq IN (SELECT MAX(seq) FROM alerts WHERE vantage = ? GROUP BY step)")
     .bind(STATUS_ALERTS, STATUS_ALERTS).all<{ step: string; kind: string }>()).results.map((r) => [r.step, r.kind]))
   const at = new Date(now).toISOString()
   const lines = worth.flatMap((c): AlertLine[] => {
-    const step = c.unit.slice(0, 64), kind = c.to === "major" ? "red" : "recovered"
+    const step = c.unit, kind = c.to === "major" ? "red" : "recovered"
     if ((last.get(step) === "red") === (kind === "red")) return [] // red while already red, or back while never red
-    const id = `${kind}-${Math.floor(now / 60_000)}-${c.unit.replace(/[^\w-]/g, "_")}`.slice(0, 64)
+    const id = `${kind}-${Math.floor(now / 60_000)}-${c.unit.replace(/[^\w-]/g, "_")}`
     return [{ id, kind, step, text: `${c.name} is ${kind === "red" ? "down" : "back"}`.slice(0, 300).replace(/[\r\n]/g, " "), at }]
-  }).slice(0, ALERT_MAX_LINES)
-  if (lines.length > 0) await record(env, STATUS_ALERTS, lines, now)
+  })
+  for (let i = 0; i < lines.length; i += ALERT_MAX_LINES) await record(env, STATUS_ALERTS, lines.slice(i, i + ALERT_MAX_LINES), now) // one mail per 20 lines, none dropped
 }

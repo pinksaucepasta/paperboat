@@ -3,7 +3,7 @@
 
 A vantage point checks its own internet first and again after any failure; if that fails, it sends a heartbeat with no results,
 so a broken probe host can never make a service look down. Config (JSON, path in STATUS_PROBE_CONFIG; never committed):
-  url        the Worker's /api/probe endpoint        vantage   this host's name in status/config/components.json
+  url        the Worker's /api/probe endpoint        vantage   this host's name in status/config/components.ts
   key_file   file holding the vantage's signing key  net_urls  two or more URLs that must answer for "my internet works"
   checks     [{unit, kind: http|relay|tuf|tcp|carrier_tunnel, url|host+port, expect?, redirect? (a 3xx is healthy), resolve_all? (every DNS address),
               pin? (sha256//<base64 public key hash> for one check)}]; a carrier_tunnel url is the server-advertised tunnel URL, copied, never built
@@ -329,11 +329,11 @@ def internet_ok(net_urls):
 
 
 def step_results(steps, mapping):
-    """probe.sh steps (JSON lines already parsed) -> results for the units they stand for. The public page says whether
+    """probe.sh steps (JSON lines already parsed) -> results for the units they stand for. The admin view says whether
     a path works: a preview whose first visit failed but a retry served ("recovered") passes here, and fails only the
     canary and its deploy gate. When the runner itself failed or timed out ("probe"/"account" step) the steps it did not
     run are left out, not failed: with one probe device no second vantage point can tell a broken runner from a broken
-    service, so those units go delayed on the page and the canary alert names the runner."""
+    service, so those units go delayed in the admin view and the canary alert names the runner."""
     out = []
     for s in steps:
         if s["step"] in mapping:

@@ -21,7 +21,7 @@ export async function tick(env: Env, now = Date.now()): Promise<void> {
   }
   const changes: Change[] = []
   await evaluate(env.DB, now, changes) // if this throws the cron run fails visibly and the page goes 'delayed' by itself; nothing refreshes `at`
+  try { await alertChanges(env, changes, now) } catch (e) { console.error("status state alerts", e instanceof Error ? e.message : e) } // before the snapshot: the state change is already committed, a failing snapshot must not lose its mail
   await buildSnapshot(env.DB, now)
-  try { await alertChanges(env, changes, now) } catch (e) { console.error("status state alerts", e instanceof Error ? e.message : e) }
   try { await deliverDue(env, now) } catch (e) { console.error("status webhook retries", e instanceof Error ? e.message : e) }
 }

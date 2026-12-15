@@ -41,6 +41,7 @@ On the new host (Docker with the compose plugin; run as root; a checkout of this
 kept (its identity lives in its filesystem), every file is rewritten, the controllers are recreated. It writes `/etc/paperboat-probe` and
 `/var/lib/paperboat-probe`, makes the docker network (`network.sh`: IPv6 when the host has a default IPv6 route), makes the
 three machines with `canary-setup.sh` (the canary tunnel included), and runs `docker compose -f tools/probe/device/compose.yaml up -d --build`.
+It also sets every pb on the device to the next route and refuses to run until `ROUTE_SET` (the pb command of `feat/pb-route-switch`) is set: see Route below.
 
 ### Config
 
@@ -121,9 +122,9 @@ vantage key); lines it did not take are sent again next run.
 Not a script and not part of any product: these are the exact commands, read from what runs on anvit, eu-1 and us-west-1 on 2026-12-15 (compose project
 `pb-probe` built from `~/probe-build-8fd53819` (anvit: `/home/ubuntu/...`, eu-1 and us-west-1: `/root/...`); no systemd timers, no cron entries). Run them
 only when the device is live and green: the Worker is deployed with the `device` vantage and its key, `status.json`'s `vantage` is `device`, the admin Status
-section shows the device's last report under a minute old with its internet up, every unit on the page is operational, and one release `canary` run is green
+section shows the device's last report under a minute old with its internet up, every probe-device check there is operational, and one release `canary` run is green
 (`deploy/gated-deploy.py --canary-host <probe device>`). Cutover order: deploy the Worker (`status/deploy.sh`) and start the device in the same session
-(`install.sh`); the page says "Status data delayed" until the device's first report; then update `canary_host`/`vantages`/`canary_machines` in the release config
+(`install.sh`); the device's checks show "delayed" in the admin view until its first report (the public page does not depend on it); then update `canary_host`/`vantages`/`canary_machines` in the release config
 (`deploy/release.example.json`). Edge and relay (`paperboat-pbh-*` containers, `ghcr.io/pinksaucepasta/paperboat/*` and `paperboat-{edge,relay}:*` images)
 are never touched.
 
