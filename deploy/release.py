@@ -20,7 +20,7 @@ Steps, in order; a red step rolls back that step and stops, nothing goes further
               the new server (2026.12.05.2: the account canary's pair, right after promote)
   promote     canary share off, rollout-server.py --image: drained handover, then post-deploy migrations; the canary
               container keeps running as the next release's canary slot
-  regions     each region in order: pbh install of the new relay and edge, then the other regions' vantages are retried
+  regions     each region in order: pbh install of the new relay and edge, then the probes outside it (every vantage but the region's own, if it has one) are retried
               until one round is green (settle_seconds) and then stay green for region_seconds; red rolls that region back
   console     the console command (tools/console-prod.sh at this commit), which keeps the old slot when the new one fails
 Exit: 0 done, 1 a step was red and rolled back, 2 a rollback failed or the post-deploy migrations failed (act by hand),
@@ -259,8 +259,8 @@ class Release:
             rc, out = self.sh(host, install(region, self.a.relay_image, self.a.edge_image))
             try:
                 self.must(rc, out, f"installing on {region['name']}")
-                others = [v for v in self.c["vantages"] if v["name"] != region["vantage"]]
-                what = f"{region['name']}: the other regions' probes"
+                others = [v for v in self.c["vantages"] if v["name"] != region.get("vantage")]  # no "vantage": the probe device sits in no region
+                what = f"{region['name']}: the probes outside it"
                 self.settle(self.c.get("settle_seconds", 300), what + " (waiting for the new node to reach them)", others)
                 self.hold(self.c.get("region_seconds", 600), what, vantages=others)
             except Red:

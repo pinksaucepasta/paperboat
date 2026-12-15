@@ -102,6 +102,16 @@ class ReleaseTest(unittest.TestCase):
         self.assertNotIn("--canary-stop", " ".join(s for _, s in fake.calls))
         self.assertIn("rm -f /opt/paperboat/deploy.lock", fake.calls[-1][1])
 
+    def test_one_probe_device_outside_every_region_judges_each_region_after_its_install(self):
+        fake = Fake()
+        code, _, _ = run(fake, vantages=[{"name": "device", "host": "v-device", "check": "check-device"}],
+                         regions=[{"name": n, "host": f"edge-{n}"} for n in ("india", "eu", "us")])
+        self.assertEqual(code, 0)
+        installs = [i for i, (_, s) in enumerate(fake.calls) if "install --relay-image relay:new" in s]
+        self.assertEqual(len(installs), 3)
+        for first, nxt in zip(installs, installs[1:] + [len(fake.calls)]):
+            self.assertEqual({h for h, s in fake.calls[first:nxt] if h.startswith("v-")}, {"v-device"})
+
     def rerun(self, fake, steps, regions=None, **extra):
         """A second run on the state an earlier one left: steps are {step: result}, regions {name: {"done": True}}."""
         with tempfile.TemporaryDirectory() as d:
