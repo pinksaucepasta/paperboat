@@ -19,11 +19,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/getsentry/sentry-go"
 	"golang.org/x/net/dns/dnsmessage"
 	"tailscale.com/net/netmon"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
@@ -341,6 +343,46 @@ func TestShownErrorsNameTheStepAndCarryAReference(t *testing.T) {
 	_, err := c.Call("terminal.open", `{"machineId":""}`)
 	if err == nil || strings.Contains(err.Error(), "Something went wrong") {
 		t.Fatalf("a failed call: %v", err)
+	}
+}
+
+type sentEvents struct {
+	mu     sync.Mutex
+	events []*sentry.Event
+}
+
+func (s *sentEvents) Configure(sentry.ClientOptions) {}
+func (s *sentEvents) SendEvent(e *sentry.Event) {
+	s.mu.Lock()
+	s.events = append(s.events, e)
+	s.mu.Unlock()
+}
+func (s *sentEvents) Flush(time.Duration) bool              { return true }
+func (s *sentEvents) FlushWithContext(context.Context) bool { return true }
+func (s *sentEvents) Close()                                {}
+
+// Phone test 2026-12-16: a terminal and a file send to a machine that could not be reached showed a support
+// reference that was in neither the server nor GlitchTip, because the reporter drops timeouts and resets as expected
+// faults. Every reference the screen shows must be on an event; a server refusal keeps the server's own reference.
+func TestEveryShownReferenceHasAnEvent(t *testing.T) {
+	sent := &sentEvents{}
+	defer errorreport.Install(errorreport.NewReporterOn(sent))()
+	c := testCore(t)
+	for _, area := range []string{"terminal", "files"} {
+		shown := c.shown(area, connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "Retry.", syscall.ETIMEDOUT))
+		if shown.reference == "" {
+			t.Fatalf("%s: no reference shown", area)
+		}
+		sent.mu.Lock()
+		found := slices.ContainsFunc(sent.events, func(e *sentry.Event) bool { return e.Tags["support_reference"] == shown.reference })
+		sent.mu.Unlock()
+		if !found {
+			t.Fatalf("%s: reference %s shown but no event carries it", area, shown.reference)
+		}
+	}
+	server := c.shown("machines", apiFailure("Paperboat could not list machines", &api.APIError{Status: 500, SupportReference: "support_server1"}))
+	if server.reference != "support_server1" {
+		t.Fatalf("server refusal shows %q, want the server's own reference", server.reference)
 	}
 }
 
@@ -720,12 +762,22 @@ type stagedFailure string
 func (s stagedFailure) Error() string           { return "peer operation failed at " + string(s) }
 func (s stagedFailure) DiagnosticStage() string { return string(s) }
 
+// outerUnknown is the terminal tunnel's wrapper: it names no stage of its own.
+type outerUnknown struct{ inner error }
+
+func (o outerUnknown) Error() string           { return "native terminal transport unavailable" }
+func (o outerUnknown) Unwrap() error           { return o.inner }
+func (o outerUnknown) DiagnosticStage() string { return "unknown" }
+
 // A shown connection error names a path only when the connection failed for want of one and the runtime knows which
 // path that was; an authorization refusal, a non-network error or an unknown relay state gets the plain sentence.
 func TestConnectFailureNamesOnlyAKnownPath(t *testing.T) {
 	const plain = "Paperboat could not connect to box. Retry."
 	wss := tunnel.NativeTransport{Relay: tailnet.RegionalStatus{NodeID: "n1", LocalTransport: "derp_wss"}}
 	active := tunnel.NativeTransport{Paths: map[string]string{"m_box": "direct"}}
+	relay := tailnet.RegionalStatus{NodeID: "n1", LocalTransport: "derp_udp"}
+	offRelay := tunnel.NativeTransport{Relay: relay, NoRelay: map[string]bool{"m_box": true}}
+	otherOffRelay := tunnel.NativeTransport{Relay: relay, NoRelay: map[string]bool{"m_other": true}}
 	for _, tc := range []struct {
 		name   string
 		native tunnel.NativeTransport
@@ -735,6 +787,11 @@ func TestConnectFailureNamesOnlyAKnownPath(t *testing.T) {
 		{"relays unusable", relaysUnusable, syscall.ETIMEDOUT, "Paperboat could not connect to box: the direct connection failed and no relay is reachable from this device. Retry."},
 		{"wss tried last", wss, stagedFailure("peer_connect"), "Paperboat could not connect to box: the direct connection and the relay over HTTPS (WSS, port 443) both failed. Retry."},
 		{"active path dropped", active, context.DeadlineExceeded, "Paperboat could not connect to box: the direct connection dropped. Retry."},
+		// Phone test 2026-12-16: the phone reached the relay; the machine never did (private addresses only).
+		{"machine not on the relay", offRelay, stagedFailure("peer_connect"), "Paperboat could not connect to box: the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it. Retry."},
+		{"terminal wrapper hides the stage", offRelay, outerUnknown{stagedFailure("peer_connect")}, "Paperboat could not connect to box: the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it. Retry."},
+		{"another machine is off the relay", otherOffRelay, stagedFailure("peer_connect"), "Paperboat could not connect to box: the direct connection and the relay both failed. Retry."},
+		{"wrapper over an authorization refusal", offRelay, outerUnknown{stagedFailure("peer_authority")}, plain},
 		{"authorization refusal", relaysUnusable, stagedFailure("peer_authority"), plain},
 		{"not a network error", relaysUnusable, errors.New("bad grant"), plain},
 		{"relay state unknown", tunnel.NativeTransport{}, syscall.ETIMEDOUT, plain},
