@@ -577,7 +577,7 @@ test_application_pairs() {
   for source in "${TLIST[@]}"; do
     for target in "${TLIST[@]}"; do
       case "$kind" in
-        transfer-multi|exec-repeat|ssh-port-change|ssh-tools|transfer-manage|exec-cancel|ssh-doctor|inbox-manage|transfer-resume|transfer-errors|transfer-large|port-names)
+        transfer-multi|exec-repeat|ssh-port-change|ssh-tools|transfer-manage|exec-cancel|ssh-doctor|inbox-manage|transfer-resume|transfer-errors|transfer-large|service-names)
           [ "$source" != "$target" ] || continue ;;
         preview-manage|preview-inspect|send-self|preview-access) [ "$source" = "$target" ] || continue ;;
       esac
@@ -1616,7 +1616,7 @@ test_application_pairs preview-manage preview_manage.py
 test_application_pairs preview-inspect preview_inspect.py
 test_application_pairs send-self send_self.py
 test_application_pairs preview-access preview_access.py
-test_application_pairs port-names port_names.py
+test_application_pairs service-names service_names.py
 test_team_checks
 test_device_application tunnel-manage tunnel_manage.py
 test_device_application tunnel-public-protocols tunnel_public_protocols.py

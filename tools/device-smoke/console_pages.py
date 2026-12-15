@@ -514,7 +514,7 @@ def team_inbox(m, state, team, member_id, own, member):
 
 def console_team(m):
     """One paid throwaway team (owner, one member, Stripe sandbox): the Teams screens (F12-07), the default access line while
-    enrolling (F12-04), team file requests approved and declined in the console (F6-06), port names and the front desk
+    enrolling (F12-04), team file requests approved and declined in the console (F6-06), Services and the front desk
     (F27-01, W-15), team ENV vaults in the browser (F10-08) and the refusal to delete an account that owns a team with
     other members (F2-09)."""
     f = fx()
@@ -531,7 +531,7 @@ def console_team(m):
     results = team_inbox(m, owner_state, team, member_id, own, member)
     results.append(paste(m, 'check-teams.js', '/team', owner_state, {'__team': team}, timeout=900))
     results.append(paste(m, 'check-team-enroll.js', '/', owner_state))
-    results.append(node_check(m, 'check-port-names.mjs', state=owner_state, timeout=900))
+    results.append(node_check(m, 'check-services.mjs', state=owner_state, timeout=900))
     results.append(node_check(m, 'check-env-team-vault.mjs', state=owner_state, env={'STATE_A': owner_state, 'STATE_B': member_state}, timeout=1500))
     # a fresh sign-in first: the server refuses a stale one whatever the account owns
     m.node('fresh_account.mjs', 'reauth', os.path.dirname(owner_state), state=owner_state, timeout=900)

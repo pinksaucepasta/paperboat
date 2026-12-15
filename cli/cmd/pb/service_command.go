@@ -17,15 +17,23 @@ import (
 // serviceScopes maps the --scope words to the server's scope values (port services only).
 var serviceScopes = map[string]string{"machine": api.ServiceScopeMachine, "all-machines": api.ServiceScopeAllMachines, "top-level": api.ServiceScopeTopLevel}
 
-// serviceCobraCommand publishes names on a machine: one of its ports, a host on its LAN, or a LAN network.
+// serviceCommands are the Services commands of pb service (publish a name on a machine: one of its ports, a
+// host on its LAN, or a LAN network); main.go adds them to the group that already holds the unit's start/stop.
 // A service never grants access: only the publisher reaches it until a policy rule allows others.
-func serviceCobraCommand() *cobra.Command {
-	service := &cobra.Command{Use: "service", Short: "Publish and manage Services: names for ports and LAN hosts", Long: `A Service is a name on a machine: one of its own ports, a host on its LAN, or a LAN
-network. <name>.<machine>.<domain> then opens it from every computer that is allowed to
-reach it. Anyone who may manage the machine can publish; a new service is reachable only
-by its publisher until a policy rule allows others.`}
-	service.AddCommand(servicePublishCommand(), serviceListCommand(), serviceRenameCommand(), serviceUnpublishCommand())
-	return service
+func serviceCommands() []*cobra.Command {
+	return []*cobra.Command{servicePublishCommand(), serviceListCommand(), serviceRenameCommand(), serviceUnpublishCommand()}
+}
+
+// isServicesCommand tells a Services command from the unit's start/stop/restart/status under pb service.
+func isServicesCommand(command *cobra.Command) bool {
+	if command == nil || command.Parent() == nil || command.Parent().Name() != "service" {
+		return false
+	}
+	switch command.Name() {
+	case "publish", "ls", "list", "rename", "unpublish":
+		return true
+	}
+	return false
 }
 
 func servicePublishCommand() *cobra.Command {

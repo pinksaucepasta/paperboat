@@ -56,7 +56,7 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing 
 - **PL-48** access: policy tags, capabilities, grants, favorites: `access_checks.py`, `access_machine_command`, `machine_tags.py`
 - **PL-49** tunnel advanced: domains, TLS pins, routes, policies, replay: `tunnel_domain.py`, `tunnel_origin_rows.py`, `tunnel_command_rows.py`, `xpc_tunnel.py`
 - **PL-50** preview advanced: teams, allowlists, headers, inspect, replay: `preview_manage.py`, `preview_access.py`, `preview_host_header.py`
-- **PL-51** domain, port, edge, relay ping, wait, resolve: `ip_rules_rows.py`, `port_names.py`, `region_drain.py`, `relay_latency_test`
+- **PL-51** domain, port, edge, relay ping, wait, resolve: `ip_rules_rows.py`, `service_names.py`, `region_drain.py`, `relay_latency_test`
 - **PL-52** recording recipe: create, rotate, revoke, schema, lifetimes: `recipe_checks.py`, `recipe_devices.py`, `recordings_lifecycle.py`
 - **PL-53** Team full lifecycle: SSO, SCIM, export, bucket: `team_commands.py`, `team_business.py`, `team_two_account.py`
 - **PL-54** auth login, logout, switch, token isolation, expiry: `auth_lifecycle.py`, `signin_extras.py`, `test_ported_login_lifecycle` [wip]

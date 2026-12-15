@@ -115,6 +115,8 @@ func adminCommand(command *cobra.Command, args []string) bool {
 			}
 		}
 		return false
+	case "service":
+		return !isServicesCommand(command) // pb service publish/ls/rename/unpublish are the account's, not the unit's
 	}
 	return adminCommands[top.Name()]
 }

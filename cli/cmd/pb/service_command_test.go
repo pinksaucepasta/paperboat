@@ -348,3 +348,27 @@ func TestExitOfferAndStop(t *testing.T) {
 		t.Fatalf("bodies = %v", got)
 	}
 }
+
+// pb service holds the unit's commands (start, stop, restart, status: administrator, local) and the Services
+// commands (the signed-in account's, in the selected workspace): sudo and --workspace treat them apart.
+func TestServiceGroupSeparatesTheUnitFromServices(t *testing.T) {
+	root := newRootCommand()
+	for _, tc := range []struct {
+		name     string
+		services bool
+	}{{"publish", true}, {"ls", true}, {"rename", true}, {"unpublish", true}, {"start", false}, {"stop", false}, {"restart", false}, {"status", false}} {
+		command, _, err := root.Find([]string{"service", tc.name})
+		if err != nil || command.Name() != tc.name {
+			t.Fatalf("pb service %s: %v", tc.name, err)
+		}
+		if got := isServicesCommand(command); got != tc.services {
+			t.Errorf("isServicesCommand(%s) = %v", tc.name, got)
+		}
+		if got := adminCommand(command, nil); got == tc.services {
+			t.Errorf("adminCommand(%s) = %v: sudo must run the unit's commands as root and Services as the login user", tc.name, got)
+		}
+		if got := workspaceIndependentCommand(command); got == tc.services {
+			t.Errorf("workspaceIndependentCommand(%s) = %v", tc.name, got)
+		}
+	}
+}

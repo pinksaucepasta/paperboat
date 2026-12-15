@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Port names (`pb port name`, `pb port front-desk`): run on the HOST machine; VIEWER is another machine of the account.
+"""Port services (`pb service publish/ls/unpublish` of a port, `pb port front-desk`): run on the HOST machine; VIEWER is another machine of the account.
 
-  python3 port_names.py VIEWER [--shadow-machine NAME] [--late-machine NAME]
+  python3 service_names.py VIEWER [--shadow-machine NAME] [--late-machine NAME]
 
 The host serves two synthetic pages, names them from the host, and the viewer (nothing configured there) fetches each
 address over HTTPS with normal certificate verification through `pb exec VIEWER -- curl`. Unix or Windows host (PB_SMOKE_WINDOWS_PB set: run from the
@@ -118,7 +118,7 @@ def main():
     domain = pb_ok('config', 'local-access', 'show', '--json')['domain']
     prefix = 'pn' + uuid.uuid4().hex[:6]
     steps, created, failure, renamed = {}, [], None, None
-    root = tempfile.mkdtemp(prefix='pb-port-names-')
+    root = tempfile.mkdtemp(prefix='pb-service-names-')
 
     def step(name, action):
         try:
@@ -128,21 +128,23 @@ def main():
             steps[name] = 'FAIL: ' + str(error)[:300]
             raise
 
-    def set_name(name, port, *scope):
-        pb_ok('port', 'name', 'set', name, str(port), *scope, '--json')
-        created.append((name, scope))
+    def publish(name, port, scope='machine'):
+        """publish a port service on the host (scope: machine, all-machines or top-level); returns its id"""
+        record = pb_ok('service', 'publish', host, str(port), '--name', name, '--scope', scope, '--json')
+        created.append(record['id'])
+        return record
 
     try:
         with page(root, 'portA') as a, page(root, 'portB') as b:
             def names():
-                set_name('app', a, '--machine', host)
-                set_name(prefix + 'all', a, '--all-machines')
-                set_name(prefix + 'all', b, '--machine', host)
-                set_name(prefix + 'top', a, '--top-level', '--machine', host)
+                publish('app', a)
+                publish(prefix + 'all', a, 'all-machines')
+                publish(prefix + 'all', b)
+                publish(prefix + 'top', a, 'top-level')
                 pb_ok('port', 'front-desk', host, str(a), 'http')
-                status, _, code, _ = pb('port', 'name', 'set', args.viewer, str(a), '--top-level', '--machine', host, '--json')
+                status, record, code, _ = pb('service', 'publish', host, str(a), '--name', args.viewer, '--scope', 'top-level', '--json')
                 if status == 0:
-                    created.append((args.viewer, ('--top-level',)))
+                    created.append(record['id'])
                 assert status != 0 and code == 'name_is_machine', 'a top-level name equal to a machine was not refused (%s)' % code
             step('set_names', names)
             for name, address, expected in [
@@ -154,8 +156,8 @@ def main():
                 step('viewer_' + name, lambda address=address, expected=expected: fetch(args.viewer, address, expected))
 
             def listing():
-                records = pb_ok('port', 'name', 'list', '--json')
-                records = records.get('names', records) if isinstance(records, dict) else records
+                records = pb_ok('service', 'ls', '--json')
+                records = records.get('items', records) if isinstance(records, dict) else records
                 top = [r for r in records if r['name'] == prefix + 'top']
                 assert len(top) == 1 and top[0]['shadowed'] is False, 'the top-level record is missing or shadowed'
             step('list', listing)
@@ -163,9 +165,9 @@ def main():
                 def shadow():
                     name = args.shadow_machine
                     assert any(m['alias'] == name for m in machines), 'the shadow machine is not in the account'
-                    status, _, code, _ = pb('port', 'name', 'set', name, str(a), '--top-level', '--machine', host, '--json')
+                    status, record, code, _ = pb('service', 'publish', host, str(a), '--name', name, '--scope', 'top-level', '--json')
                     if status == 0:
-                        created.append((name, ('--top-level',)))
+                        created.append(record['id'])
                     assert status != 0 and code == 'name_is_machine', 'a machine-named top-level name was accepted'
                 step('shadow_refused', shadow)
             if args.late_machine:
@@ -176,22 +178,21 @@ def main():
                     name = prefix + 'top'
                     pb_ok('machine', 'rename', spare['id'], name, '--json')
                     renamed = spare
-                    records = pb_ok('port', 'name', 'list', '--json')
-                    records = records.get('names', records) if isinstance(records, dict) else records
+                    records = pb_ok('service', 'ls', '--json')
+                    records = records.get('items', records) if isinstance(records, dict) else records
                     top = [r for r in records if r['name'] == name]
                     assert len(top) == 1 and top[0]['shadowed'] is True, 'the top-level record is not shadowed by the machine'
                     fetch(args.viewer, '%s.%s' % (name, domain), lambda body: name in body and 'portA' not in body, path='/')
                 step('late_machine_takes_address', late)
     except Exception as error:
         failure = error
-        print('port-names: %s' % error, file=sys.stderr)
+        print('service-names: %s' % error, file=sys.stderr)
     finally:
         cleanup = []
-        for name, scope in reversed(created):
-            where = ('--top-level',) if '--top-level' in scope else scope
-            status, _, _, _ = pb('port', 'name', 'unset', name, *where)
+        for service_id in reversed(created):
+            status, _, _, _ = pb('service', 'unpublish', service_id)
             if status:
-                cleanup.append(name)
+                cleanup.append(service_id)
         if renamed:
             status, _, _, _ = pb('machine', 'rename', renamed['id'], renamed['alias'], '--json')
             if status:
@@ -202,7 +203,7 @@ def main():
         shutil.rmtree(root, ignore_errors=True)
     steps['cleanup'] = 'PASS' if not cleanup else 'FAIL: ' + ', '.join(cleanup)
     ok = failure is None and not cleanup and registration() == before
-    print(json.dumps({'check': 'port-names', 'target': args.viewer, 'status': 'PASS' if ok else 'FAIL', 'steps': steps,
+    print(json.dumps({'check': 'service-names', 'target': args.viewer, 'status': 'PASS' if ok else 'FAIL', 'steps': steps,
                       'versions': {'host': version(), 'viewer': version(args.viewer)}, 'enrollment_unchanged': registration() == before}))
     sys.exit(0 if ok else 1)
 
