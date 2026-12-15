@@ -10,7 +10,11 @@ import cloud.paperboat.app.terminal.TerminalSink
 import cloud.paperboat.core.mobile.Core
 import cloud.paperboat.core.mobile.Mobile
 import cloud.paperboat.core.mobile.Platform
+import java.net.NetworkInterface
+import java.util.Collections
 import java.util.concurrent.CopyOnWriteArraySet
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * The one Go core of the app process, shared by the Flutter UI and the VPN service (both run in this process, so the
@@ -79,6 +83,30 @@ object CoreHolder {
         override fun event(json: String) = emit(json)
         override fun terminalOutput(handle: String, data: ByteArray) = TerminalRegistry.model(handle).feed(data)
         override fun terminalReset(handle: String) = TerminalRegistry.model(handle).reset()
+
+        /**
+         * Android denies Go's interface listing to apps, so the core asks here (cli/mobile/interfaces.go); as
+         * tailscale-android's App.getInterfacesAsJson (android/src/main/java/com/tailscale/ipn/App.kt:390).
+         */
+        override fun interfaces(): String {
+            val out = JSONArray()
+            for (nif in Collections.list(NetworkInterface.getNetworkInterfaces() ?: return "[]")) {
+                runCatching {
+                    val addrs = JSONArray()
+                    for (ia in nif.interfaceAddresses) {
+                        val host = ia.address?.hostAddress ?: continue
+                        addrs.put(JSONObject().put("ip", host).put("prefixLen", ia.networkPrefixLength.toInt()))
+                    }
+                    out.put(
+                        JSONObject().put("name", nif.name).put("index", nif.index).put("mtu", nif.mtu)
+                            .put("up", nif.isUp).put("broadcast", nif.supportsMulticast()).put("loopback", nif.isLoopback)
+                            .put("pointToPoint", nif.isPointToPoint).put("multicast", nif.supportsMulticast())
+                            .put("addrs", addrs),
+                    )
+                }
+            }
+            return out.toString()
+        }
     }
 
     /** Routes a terminal view's typed input and grid size to the core. */

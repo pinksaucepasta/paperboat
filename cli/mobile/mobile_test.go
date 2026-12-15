@@ -4,15 +4,18 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+	"tailscale.com/net/netmon"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -39,7 +42,10 @@ func TestPhoneAddressKeepsTheLaptopSlot(t *testing.T) {
 	}
 }
 
-type fakePlatform struct{ events []string }
+type fakePlatform struct {
+	events     []string
+	interfaces string // JSON as the app sends it; empty lists this host's own interfaces
+}
 
 func (f *fakePlatform) SecretGet(string) (string, error) { return "", nil }
 func (f *fakePlatform) SecretSet(string, string) error   { return nil }
@@ -47,6 +53,52 @@ func (f *fakePlatform) SecretDelete(string) error        { return nil }
 func (f *fakePlatform) Event(line string)                { f.events = append(f.events, line) }
 func (f *fakePlatform) TerminalOutput(string, []byte)    {}
 func (f *fakePlatform) TerminalReset(string)             {}
+func (f *fakePlatform) Interfaces() (string, error) {
+	if f.interfaces != "" {
+		return f.interfaces, nil
+	}
+	var out []interfaceJSON
+	list, err := net.Interfaces()
+	for _, nif := range list {
+		it := interfaceJSON{Name: nif.Name, Index: nif.Index, MTU: nif.MTU, Up: nif.Flags&net.FlagUp != 0, Loopback: nif.Flags&net.FlagLoopback != 0}
+		addrs, _ := nif.Addrs()
+		for _, a := range addrs {
+			if prefix, err := netip.ParsePrefix(a.String()); err == nil {
+				it.Addrs = append(it.Addrs, struct {
+					IP        string `json:"ip"`
+					PrefixLen int    `json:"prefixLen"`
+				}{prefix.Addr().String(), prefix.Bits()})
+			}
+		}
+		out = append(out, it)
+	}
+	raw, _ := json.Marshal(out)
+	return string(raw), err
+}
+
+// Android denies net.Interfaces to apps, so a phone published no endpoint and machines on its Wi-Fi could never reach
+// it (pbvm2 test 2026-12-15: endpoints_n=0). The core must take the app's list.
+func TestAndroidInterfacesReachThePeerTransport(t *testing.T) {
+	platform := &fakePlatform{interfaces: `[{"name":"wlan0","index":30,"mtu":1500,"up":true,"broadcast":true,"multicast":true,
+		"addrs":[{"ip":"192.0.2.50","prefixLen":24},{"ip":"fe80::1%wlan0","prefixLen":64},{"ip":"bogus","prefixLen":8}]},{"name":"","addrs":[]}]`}
+	c, err := New(t.TempDir(), "https://api.example.test", "Test phone", platform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var seen []string
+	if err := netmon.ForeachInterfaceAddress(func(nif netmon.Interface, prefix netip.Prefix) {
+		seen = append(seen, nif.Name+" "+prefix.String())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"wlan0 192.0.2.50/24", "wlan0 fe80::1/128"}; !slices.Equal(seen, want) {
+		t.Fatalf("netmon saw %q; want %q from the app's list", seen, want)
+	}
+	if _, err := parseInterfaces([]byte("not json")); err == nil {
+		t.Fatal("a broken list must fail, not read as no interfaces")
+	}
+}
 
 func testCore(t *testing.T) *Core {
 	t.Helper()
@@ -56,10 +108,10 @@ func testCore(t *testing.T) *Core {
 	}
 	t.Cleanup(c.Close)
 	c.inventory.set([]api.UserMachine{
-		{ID: "mch_1", Alias: "Homelab", State: "active", Online: true, AssignedIP: "127.100.1.7"},
+		{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, AssignedIP: "127.100.1.7"},
 		{ID: "mch_2", Alias: "old", State: "revoked", AssignedIP: "127.100.1.8"},
-		{ID: "mch_3", Alias: "twin", State: "active", AssignedIP: "127.100.1.9"},
-		{ID: "mch_4", Alias: "Twin", State: "active", AssignedIP: "127.100.1.10"},
+		{ID: "mch_3", Alias: "twin", State: "online", AssignedIP: "127.100.1.9"},
+		{ID: "mch_4", Alias: "Twin", State: "online", AssignedIP: "127.100.1.10"},
 	}, "example.test.")
 	return c
 }
@@ -393,5 +445,35 @@ func TestChosenServerOnlyPinsItsOwnDomain(t *testing.T) {
 	}
 	if got := c.pinDomain("boats.selfhost.test"); got != "boats.selfhost.test" {
 		t.Fatalf("pinDomain under the server's own domain = %q", got)
+	}
+}
+
+// The server's machine states are pending|online|offline|disconnected|revoked|deleted (user_machines_state_check);
+// the phone once compared with "active", so no machine ever offered a terminal or took files (pbvm2, 2026-12-15).
+func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
+	// One machine exactly as the test server listed it to its account.
+	const listed = `{"permissions":["terminal","exec","managed_ssh","files","preview_manage","tunnel_manage","private_access"],
+		"id":"machine_83d685c7","alias":"mobiletest-m1","state":"online","online":true,"platform":"linux",
+		"capabilities":{"file_receive":{"configured":true,"observed":true},"terminal_host":{"configured":true,"observed":true}},
+		"assigned_ip":"127.100.1.1"}`
+	for _, tc := range []struct {
+		name           string
+		edit           func(*api.UserMachine)
+		terminal, file bool
+	}{
+		{"online", func(*api.UserMachine) {}, true, true},
+		{"offline", func(m *api.UserMachine) { m.State, m.Online = "offline", false }, false, false},
+		{"no terminal host", func(m *api.UserMachine) { m.Capabilities.TerminalHost.Observed = false }, false, true},
+		{"policy off", func(m *api.UserMachine) { m.Permissions = []string{"files"} }, false, true},
+	} {
+		var m api.UserMachine
+		if err := json.Unmarshal([]byte(listed), &m); err != nil {
+			t.Fatal(err)
+		}
+		tc.edit(&m)
+		row := machineRow(m, "local.example.test")
+		if row["canTerminal"] != tc.terminal || row["canReceiveFiles"] != tc.file {
+			t.Errorf("%s: canTerminal=%v canReceiveFiles=%v; want %v %v", tc.name, row["canTerminal"], row["canReceiveFiles"], tc.terminal, tc.file)
+		}
 	}
 }

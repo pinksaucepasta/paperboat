@@ -104,6 +104,7 @@ type Platform interface {          // implemented in Kotlin
     Event(json string)                      // forwarded to the Dart events stream as is
     TerminalOutput(handle string, data []byte)
     TerminalReset(handle string)            // before a full replay
+    Interfaces() (string, error)            // JSON list of java.net.NetworkInterface: Android denies Go its own
 }
 func StartErrorReporting(dsn, release, dataDir string) // once, before New
 func New(dataDir, serverURL, phoneName string, p Platform) (*Core, error)

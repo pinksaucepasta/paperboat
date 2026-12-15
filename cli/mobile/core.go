@@ -35,6 +35,8 @@ type Platform interface {
 	Event(json string)
 	TerminalOutput(handle string, data []byte)
 	TerminalReset(handle string)
+	// Interfaces lists the network interfaces as JSON (interfaces.go): Android denies Go's own listing to apps.
+	Interfaces() (string, error)
 }
 
 // Core is the one process-wide Paperboat client. Kotlin keeps a single instance for the app's lifetime.
@@ -97,6 +99,7 @@ func New(dataDir, serverURL, phoneName string, platform Platform) (*Core, error)
 	if c.phoneName == "" {
 		c.phoneName = "Android phone"
 	}
+	useInterfacesFrom(platform)
 	return c, nil
 }
 
