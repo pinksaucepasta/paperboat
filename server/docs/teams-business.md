@@ -172,7 +172,6 @@ Every action is `<namespace>.<verb>`. The namespaces, which a test keeps equal t
 | `abuse_report` | Paperboat operations: triage of reports about public preview and tunnel hostnames. |
 | `api_token` | API tokens created and revoked. |
 | `auth` | Sign-in, sign-out, CLI device approval and revocation. |
-| `backup` | Paperboat operations: database backup reports. |
 | `billing` | Plan, seats, top-ups, Customer Portal sessions, bandwidth exhaustion. |
 | `client_update_policy` | Paperboat operations: the CLI update policy. |
 | `config` | Config sync: assignments, consents, conflicts, credentials. |
