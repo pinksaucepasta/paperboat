@@ -40,7 +40,7 @@ var localPrefixes = []netip.Prefix{
 // RFC 6761 .localhost, and the common router names). Single-label names are local too.
 var localSuffixes = []string{"localhost", "local", "lan", "home.arpa", "internal"}
 
-// maximumInterfacePrefixes bounds the PAC body and the matcher.
+// maximumInterfacePrefixes bounds the PAC body.
 const maximumInterfacePrefixes = 64
 
 // Excluded reports whether host stays on this computer's network instead of going through the exit node:
@@ -88,51 +88,11 @@ func numericLastLabel(host string) bool {
 	return label != "" && strings.Trim(label, "0123456789") == ""
 }
 
-// InterfacePrefixes lists the subnets of this computer's network interfaces (masked, at most
-// maximumInterfacePrefixes): addresses on them are the user's own network even when public.
-func InterfacePrefixes() ([]netip.Prefix, error) {
-	addresses, err := net.InterfaceAddrs()
-	if err != nil {
-		return nil, fmt.Errorf("list this computer's network interfaces: %w", err)
-	}
-	return interfacePrefixes(addresses), nil
-}
-
-func interfacePrefixes(addresses []net.Addr) []netip.Prefix {
-	var result []netip.Prefix
-	seen := map[netip.Prefix]bool{}
-	for _, address := range addresses {
-		network, ok := address.(*net.IPNet)
-		if !ok {
-			continue
-		}
-		ip, ok := netip.AddrFromSlice(network.IP)
-		bits, size := network.Mask.Size()
-		if !ok || size == 0 || bits == 0 {
-			continue
-		}
-		ip = ip.Unmap()
-		if ip.Is4() && bits > 32 {
-			bits -= 96
-		}
-		prefix, err := ip.Prefix(bits)
-		if err != nil || ip.IsLoopback() || seen[prefix] {
-			continue
-		}
-		seen[prefix] = true
-		result = append(result, prefix)
-		if len(result) == maximumInterfacePrefixes {
-			break
-		}
-	}
-	return result
-}
-
-// PACRules is the JavaScript the one PAC places after Paperboat's own routes while an exit node is
-// selected and reachable: excluded hosts return DIRECT, every other host returns proxy (for example
-// "PROXY 127.0.0.1:1234") with no DIRECT fallback, so a failing exit never silently becomes direct.
+// pacRules is the JavaScript the one PAC places after Paperboat's own routes while an exit node is
+// selected and reachable (lanroute.ExitRule.PAC): excluded hosts return DIRECT, every other host returns the
+// PAC's proxy variable with no DIRECT fallback, so a failing exit never silently becomes direct.
 // The rules never resolve a name (isInNet runs only on IPv4 literals).
-func PACRules(proxy string, interfaces []netip.Prefix, domain string) string {
+func pacRules(interfaces []netip.Prefix, domain string) string {
 	quote := func(value string) string { encoded, _ := json.Marshal(value); return string(encoded) }
 	var b strings.Builder
 	b.WriteString("  var exitHost = host.toLowerCase().replace(/\\.+$/, '').replace(/^\\[|\\]$/g, '');\n")
@@ -166,7 +126,7 @@ func PACRules(proxy string, interfaces []netip.Prefix, domain string) string {
 		fmt.Fprintf(&b, "    if (exitHost === %s || dnsDomainIs(exitHost, %s)) return 'DIRECT';\n", quote(suffix), quote("."+suffix))
 	}
 	b.WriteString("  }\n")
-	fmt.Fprintf(&b, "  return %s;\n", quote(proxy))
+	b.WriteString("  return proxy;\n")
 	return b.String()
 }
 

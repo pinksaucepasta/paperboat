@@ -2,7 +2,6 @@ package exitnode
 
 import (
 	"errors"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -50,31 +49,8 @@ func TestExcludedKeepsLocalTrafficOffTheExit(t *testing.T) {
 	}
 }
 
-func TestInterfacePrefixesMasksDropsLoopbackAndBounds(t *testing.T) {
-	addresses := []net.Addr{
-		&net.IPNet{IP: net.ParseIP("192.168.1.23"), Mask: net.CIDRMask(24, 32)},
-		&net.IPNet{IP: net.ParseIP("192.168.1.24").To16(), Mask: net.CIDRMask(120, 128)},
-		&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)},
-		&net.IPNet{IP: net.ParseIP("::1"), Mask: net.CIDRMask(128, 128)},
-		&net.IPNet{IP: net.ParseIP("2001:db8::5"), Mask: net.CIDRMask(64, 128)},
-		&net.IPAddr{IP: net.ParseIP("8.8.8.8")},
-	}
-	got := interfacePrefixes(addresses)
-	want := []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24"), netip.MustParsePrefix("2001:db8::/64")}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
-		t.Fatalf("interface prefixes = %v, want %v", got, want)
-	}
-	var many []net.Addr
-	for i := 0; i < 200; i++ {
-		many = append(many, &net.IPNet{IP: net.IPv4(198, 18, byte(i), 1), Mask: net.CIDRMask(24, 32)})
-	}
-	if len(interfacePrefixes(many)) != maximumInterfacePrefixes {
-		t.Fatal("interface prefixes are not bounded")
-	}
-}
-
 func TestPACRulesProxyEverythingElseWithoutDirectFallback(t *testing.T) {
-	rules := PACRules("PROXY 127.0.0.1:4567", []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8:1::/64")}, "Example.Test")
+	rules := pacRules([]netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8:1::/64")}, "Example.Test")
 	for _, want := range []string{
 		`isInNet(exitHost, "10.0.0.0", "255.0.0.0")`,
 		`isInNet(exitHost, "100.64.0.0", "255.192.0.0")`,
@@ -97,7 +73,7 @@ func TestPACRulesProxyEverythingElseWithoutDirectFallback(t *testing.T) {
 			t.Errorf("PAC rules miss %s:\n%s", want, rules)
 		}
 	}
-	if !strings.HasSuffix(rules, "  return \"PROXY 127.0.0.1:4567\";\n") || strings.Contains(rules, "PROXY 127.0.0.1:4567; DIRECT") {
+	if !strings.HasSuffix(rules, "  }\n  return proxy;\n") || strings.Count(rules, "return proxy") != 1 {
 		t.Fatalf("PAC rules do not end in the exit proxy alone:\n%s", rules)
 	}
 	// isInNet resolves names: it must only ever see an IPv4 literal.
