@@ -1,5 +1,5 @@
 // Package mcpservers serves the MCP servers a caller may use (GET /v1/mcp-servers) and their tool allowlists. An MCP
-// server is a tunnel with an mcp_servers row (migration 571): the tunnel engine owns access, routes, lifetime and plan
+// server is a tunnel with an mcp_servers row (migration 572): the tunnel engine owns access, routes, lifetime and plan
 // limits; this package owns only the list view and the allowlist, which the publishing machine enforces on every
 // tools/call (shared/mcpgate). Prior art: Cloudflare MCP server portals list every MCP server a user may reach in one
 // place; Teleport MCP access keeps the per-tool allow rule next to the resource.

@@ -9,12 +9,12 @@ import (
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
-// mcpPath is migration 571's mcp_servers_path_check.
+// mcpPath is migration 572's mcp_servers_path_check.
 var mcpPath = regexp.MustCompile(`^/[A-Za-z0-9._~/-]{0,255}$`)
 
 // validateMCP checks a tunnel create's mcp block. An MCP server is never public (the edge asks every caller for an
 // OAuth token, the peer network for a pb identity), and its origin is plain HTTP on the machine's loopback, the
-// address the peer network's machine-service grants reach (migration 571, machine_service_authorities).
+// address the peer network's machine-service grants reach (migration 572, machine_service_authorities).
 func validateMCP(server *tunnelshared.MCP, accessMode string, origin OriginRequest) error {
 	if server == nil {
 		return nil

@@ -133,5 +133,5 @@ $$;
 
 -- +goose Down
 -- +goose StatementBegin
-DO $$ BEGIN RAISE EXCEPTION '571 is forward-only'; END $$;
+DO $$ BEGIN RAISE EXCEPTION '572 is forward-only'; END $$;
 -- +goose StatementEnd
