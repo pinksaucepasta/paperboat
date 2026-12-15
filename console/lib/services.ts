@@ -2,6 +2,7 @@
 
 import { queryOptions } from "@tanstack/react-query"
 import { api, apiAction, type Data, type Machine } from "@/lib/api"
+import { cursorPage } from "@/lib/cursor-pages"
 
 /*
  * Services (GET/POST /v1/services): a name on a machine that points at one of its own ports, a host on its
@@ -22,7 +23,10 @@ export type Service = {
   scope: ServiceScope
   port?: number
   target?: string
+  /** Canonical list ("22,80,8000-8100"); empty until the user or the check of the host gives one. */
   ports?: string
+  /** The machine is still trying the common ports of this host. */
+  ports_checking?: boolean
   address?: string
   mac?: string
   created_by: { id: string; display_name: string }
@@ -44,7 +48,7 @@ export type Neighbor = {
 }
 
 export type Discovered = {
-  state: "pending" | "done" | "failed"
+  state: "idle" | "pending" | "done" | "failed"
   requested_at?: string
   finished_at?: string
   error?: string
@@ -68,18 +72,27 @@ export type ServicePublish = {
 const json = { "content-type": "application/json" }
 const enc = encodeURIComponent
 
-export const servicesQuery = (machineId?: string) =>
+/** One server page (cursor/limit and `total`, like the machines list); re-read every two seconds while a host's ports are being checked. */
+export const servicesQuery = (machineId: string | undefined, q: string, page: number) =>
   queryOptions({
-    queryKey: ["services", machineId ?? "all"],
-    queryFn: async ({ signal }) =>
-      (await api<{ items: Service[] }>(`services${machineId ? `?machine_id=${enc(machineId)}` : ""}`, { signal })).items,
+    queryKey: ["services", "list", machineId ?? "all", q, page],
+    queryFn: ({ signal }) =>
+      cursorPage<Service>("services", { ...(machineId && { machine_id: machineId }), ...(q && { q }) }, page, signal),
+    placeholderData: (previous) => previous,
+    refetchInterval: (query) => (query.state.data?.items.some((service) => service.ports_checking) ? 2_000 : false),
   })
 
 export const publishService = (body: ServicePublish) =>
   api<Service>("services", { method: "POST", headers: json, body: JSON.stringify(body) })
 
-export const renameService = (id: string, name: string) =>
-  api<Service>(`services/${enc(id)}`, { method: "PATCH", headers: json, body: JSON.stringify({ name }) })
+const patchService = (id: string, body: object) =>
+  api<Service>(`services/${enc(id)}`, { method: "PATCH", headers: json, body: JSON.stringify(body) })
+
+export const renameService = (id: string, name: string) => patchService(id, { name })
+
+/** Adds or removes single ports (numbers); a range set from the command line can only be removed there. */
+export const changePorts = (id: string, change: { add_ports: number[] } | { remove_ports: number[] }) =>
+  patchService(id, change)
 
 export const unpublishService = (id: string) => apiAction(`services/${enc(id)}`, { method: "DELETE" })
 
@@ -154,16 +167,18 @@ export function canonicalPorts(text: string): string | undefined {
   return merged.map(([from, to]) => (from === to ? String(from) : `${from}-${to}`)).join(",")
 }
 
-const hasPort = (ports: string, port: number) =>
-  ports === "all" ||
-  ports.split(",").some((range) => {
+/** The canonical list as its entries: single ports and ranges ("22", "8000-8100"). */
+export const portEntries = (ports: string | undefined) => (ports ? ports.split(",") : [])
+
+const hasPort = (ports: string | undefined, port: number) =>
+  portEntries(ports).some((range) => {
     const [from, to = from] = range.split("-").map(Number)
     return port >= from && port <= to
   })
 
 /** Whether the service answers on this port (a port service has exactly one). */
 export const servesPort = (service: Service, port: number) =>
-  service.kind === "port" ? service.port === port : hasPort(service.ports ?? "", port)
+  service.kind === "port" ? service.port === port : hasPort(service.ports, port)
 
 const ipv4 = /^\d{1,3}(\.\d{1,3}){3}$/
 
@@ -196,15 +211,13 @@ export function defaultName(neighbor: Neighbor): string {
   return `host-${neighbor.ip.split(".").at(-1) ?? "1"}`
 }
 
-/** The ports a neighbor announced for itself, ready to publish; all ports when it announced none. */
+/** The ports a neighbor announced for itself, sorted; empty when it announced none. */
 export const neighborPorts = (neighbor: Neighbor) =>
-  canonicalPorts(neighbor.mdns_services.map((service) => service.port).join(",")) ?? "all"
+  [...new Set(neighbor.mdns_services.map((service) => service.port))].sort((a, b) => a - b)
 
 /** A browser address for services that serve web pages; undefined for ranges and anything else. */
 export function openUrl(service: Service): string | undefined {
   if (service.kind === "subnet") return undefined
-  // "All ports" opens as plain http: the browser can't know which of them speaks https.
-  if (service.ports === "all") return `http://${service.fqdn}`
   if (servesPort(service, 443)) return `https://${service.fqdn}`
   if (service.kind === "port" ? service.port !== 22 : servesPort(service, 80)) return `http://${service.fqdn}`
   return undefined

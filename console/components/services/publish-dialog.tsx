@@ -24,9 +24,10 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { PortChip } from "@/components/services/ports-cell"
 
 /** What a "Publish" button opens the dialog with; a discovered host fills every field. */
-export type PublishDraft = { machineId?: string; kind?: ServiceKind; name?: string; target?: string; ports?: string }
+export type PublishDraft = { machineId?: string; kind?: ServiceKind; name?: string; target?: string; ports?: number[] }
 
 const kinds: { value: ServiceKind; label: string }[] = [
   { value: "port", label: "This machine’s port" },
@@ -65,11 +66,9 @@ export function PublishDialog({
   const [nameText, setNameText] = useShellState("services/publish-dialog.tsx:name", draft?.name ?? "")
   const [portText, setPortText] = useShellState("services/publish-dialog.tsx:port", "")
   const [targetText, setTargetText] = useShellState("services/publish-dialog.tsx:target", draft?.target ?? "")
-  const [allPorts, setAllPorts] = useShellState("services/publish-dialog.tsx:allPorts", draft?.ports ? draft.ports === "all" : true)
-  const [portsText, setPortsText] = useShellState(
-    "services/publish-dialog.tsx:ports",
-    draft?.ports && draft.ports !== "all" ? draft.ports : "",
-  )
+  // A discovered host brings the ports it announced; the machine tries the common ones after saving.
+  const [ports, setPorts] = useShellState<number[]>("services/publish-dialog.tsx:ports", draft?.ports ?? [])
+  const [addText, setAddText] = useShellState("services/publish-dialog.tsx:addPort", "")
   const picked = useMachine(machine ? null : machineId).data ?? machine
   const lan = kind !== "port"
   const effectiveScope = lan ? "machine" : scope
@@ -78,19 +77,24 @@ export function PublishDialog({
   const name = nameText.trim().toLowerCase()
   const port = Number(portText)
   const target = targetText.trim()
-  const ports = allPorts ? "all" : canonicalPorts(portsText)
+  const addPort = Number(addText)
   const nameProblem =
     name && !serviceNamePattern.test(name) ? "Use lowercase letters, digits and dashes. Not only digits." : undefined
   const portProblem = portText && !validPort(port) ? "A port is a number from 1 to 65535." : undefined
   const hostProblem = lan ? targetProblem(kind as "host" | "subnet", target) : undefined
-  const portsProblem = !allPorts && portsText && !ports ? "Use ports like 22, 80, 8000-8100. Up to 32 ranges." : undefined
+  const addProblem = addText && !validPort(addPort) ? "A port is a number from 1 to 65535." : undefined
+  const add = () => {
+    if (!validPort(addPort)) return
+    setPorts((current) => [...new Set([...current, addPort])].sort((a, b) => a - b))
+    setAddText("")
+  }
   const denied = picked && !wide && !picked.can_manage ? "You can’t manage this machine." : undefined
   const ready =
     name &&
     !nameProblem &&
     (!needsMachine || machineId) &&
     !denied &&
-    (lan ? target && !hostProblem && ports : portText && !portProblem)
+    (lan ? target && !hostProblem : portText && !portProblem)
 
   const publish = useMutation({
     mutationFn: () =>
@@ -98,7 +102,9 @@ export function PublishDialog({
         name,
         kind,
         ...(needsMachine && machineId ? { machine_id: machineId } : {}),
-        ...(kind === "port" ? { port, scope } : { target, ports }),
+        ...(kind === "port"
+          ? { port, scope }
+          : { target, ...(kind === "host" && ports.length ? { ports: canonicalPorts(ports.join(",")) } : {}) }),
       } satisfies ServicePublish),
     onSuccess: async (service) => {
       await queryClient.invalidateQueries({ queryKey: ["services"] })
@@ -111,7 +117,7 @@ export function PublishDialog({
   const reaches =
     kind === "port"
       ? portText && !portProblem && `port ${port} on ${picked?.alias ?? "the machine"}`
-      : target && !hostProblem && `${target}, ${allPorts ? "all ports" : ports ? `ports ${ports}` : "some ports"}`
+      : target && !hostProblem && `${target}${kind === "host" && ports.length ? `, ports ${ports.join(", ")}` : ""}`
   const problem = denied ?? (nameTaken ? undefined : publish.isError ? <ErrorMessage error={publish.error} /> : undefined)
 
   return (
@@ -234,31 +240,50 @@ export function PublishDialog({
                   )
                 )}
               </Field>
-              <Field data-invalid={Boolean(portsProblem)} className="gap-1.5">
-                <FieldLabel>Ports</FieldLabel>
-                <ToggleGroup
-                  value={[allPorts ? "all" : "some"]}
-                  onValueChange={(next) => next[0] && setAllPorts(next[0] === "all")}
-                  variant="outline"
-                  spacing={0}
-                >
-                  <ToggleGroupItem value="all">All ports</ToggleGroupItem>
-                  <ToggleGroupItem value="some">Some ports</ToggleGroupItem>
-                </ToggleGroup>
-                {!allPorts && (
-                  <Input
-                    aria-label="Ports"
-                    placeholder="22, 80, 8000-8100"
-                    value={portsText}
-                    onChange={(event) => setPortsText(event.target.value)}
-                    aria-invalid={Boolean(portsProblem)}
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="font-mono"
-                  />
-                )}
-                {portsProblem && <FieldError>{portsProblem}</FieldError>}
-              </Field>
+              {kind === "host" && (
+                <Field data-invalid={Boolean(addProblem)} className="gap-1.5">
+                  <FieldLabel htmlFor="service-add-port">Ports</FieldLabel>
+                  {ports.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {ports.map((entry) => (
+                        <PortChip
+                          key={entry}
+                          label={String(entry)}
+                          onRemove={() => setPorts((current) => current.filter((p) => p !== entry))}
+                        />
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <Input
+                      id="service-add-port"
+                      inputMode="numeric"
+                      placeholder="22"
+                      value={addText}
+                      onChange={(event) => setAddText(event.target.value)}
+                      // Enter adds the port; it must not save the whole form.
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter") return
+                        event.preventDefault()
+                        add()
+                      }}
+                      aria-invalid={Boolean(addProblem)}
+                      autoComplete="off"
+                      className="font-mono"
+                    />
+                    <Button type="button" variant="outline" onClick={add} disabled={!validPort(addPort)}>
+                      Add port
+                    </Button>
+                  </div>
+                  {addProblem ? (
+                    <FieldError>{addProblem}</FieldError>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">
+                      After saving, the machine also checks the host for common ports.
+                    </span>
+                  )}
+                </Field>
+              )}
             </>
           )}
           <div className="flex flex-col gap-1 border-t border-divider pt-4 text-sm">

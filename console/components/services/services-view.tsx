@@ -36,9 +36,9 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   const [search, setSearch] = useShellState("services/services-view.tsx:search", "")
   const [publishing, setPublishing] = useShellState<PublishDraft | null>("services/services-view.tsx:publishing", null)
   const q = useDeferredValue(search.trim())
-  const services = useApiQuery(servicesQuery(machine?.id))
+  const services = useApiQuery(servicesQuery(machine?.id, "", 1))
   // With nothing published the empty state carries the one primary button.
-  const none = services.data?.length === 0
+  const none = services.data?.total === 0
 
   return (
     <div className="flex flex-col gap-3">
@@ -52,7 +52,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           value={view}
           onChange={setView}
           views={[
-            { value: "published", label: "Published", count: services.data?.length },
+            { value: "published", label: "Published", count: services.data?.total },
             { value: "discovered", label: "Discovered" },
           ]}
         />

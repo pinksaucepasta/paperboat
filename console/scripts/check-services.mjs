@@ -68,13 +68,23 @@ try {
   log((await dialog.locator("[data-slot=field-error]").count()) > 0 && (await dialog.isVisible()), "a taken name is refused inline")
   await dialog.getByRole("button", { name: "Cancel" }).click()
 
-  // A host on the machine's network: all ports, with a client address; a bad range is refused before saving.
+  // A host on the machine's network: a client address and a port list (the machine checks common ports itself);
+  // a bad range is refused before saving.
   dialog = await publish("A host on its network", names[1], (d) => d.getByLabel("Host", { exact: true }).fill("192.168.1.20"))
   await dialog.getByRole("button", { name: "Save" }).click()
   await dialog.waitFor({ state: "hidden", timeout: 15000 }).catch(() => {})
   const listed = (await call("GET", "services")).data.items
   const host = listed.find((i) => i.name === names[1])
   log(host?.kind === "host" && /^127\.100\.(1[2-9]\d|2\d\d)\./.test(host.address ?? ""), "a host service gets a 127.100.128.x address", host?.address)
+  const hostRow = row(`${names[1]}.`)
+  await hostRow.getByText(/^(Checking ports…|No ports yet\. Add the port this service uses\.|\d)/).first().waitFor({ timeout: 15000 }).catch(() => {})
+  log(await hostRow.getByRole("button", { name: "Add port" }).isVisible(), "a host service offers Add port")
+  await call("PATCH", `services/${host.id}`, { add_ports: [5498] })
+  await page.reload({ waitUntil: "networkidle" })
+  log(await row(`${names[1]}.`).getByText("5498", { exact: true }).isVisible(), "an added port shows as a chip")
+  await row(`${names[1]}.`).getByRole("button", { name: "Remove port 5498" }).click()
+  await row(`${names[1]}.`).getByRole("button", { name: "Remove port 5498" }).waitFor({ state: "detached", timeout: 15000 }).catch(() => {})
+  log(!((await call("GET", "services")).data.items.find((i) => i.id === host.id)?.ports ?? "").split(",").includes("5498"), "Remove port removes only that port")
   dialog = await publish("A whole network range", names[2], (d) => d.getByLabel("Range", { exact: true }).fill("192.168.1.0"))
   log(await dialog.getByRole("button", { name: "Save" }).isDisabled(), "a range without a length cannot be saved")
   await dialog.getByRole("button", { name: "Cancel" }).click()

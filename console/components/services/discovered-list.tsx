@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useApiQuery, useMachine, type Machine } from "@/lib/api"
 import { defaultName, discoveredQuery, neighborPorts, scanMachine, type Neighbor } from "@/lib/services"
+import { cursorPageSize as servicesPageSize } from "@/lib/cursor-pages"
 import { usePageParam } from "@/lib/use-page-param"
 import { useShellState } from "@/lib/use-shell-state"
 import { ErrorMessage } from "@/components/error-reference"
@@ -14,7 +15,6 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { ServicesEmpty } from "@/components/services/services-empty"
 import type { PublishDraft } from "@/components/services/publish-dialog"
-import { servicesPageSize } from "@/components/services/published-list"
 
 const matches = (item: Neighbor, q: string) =>
   [item.ip, item.mac ?? "", item.vendor ?? "", ...item.names].some((text) => text.toLowerCase().includes(q))

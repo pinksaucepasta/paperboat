@@ -4,8 +4,10 @@ import {
   defaultName,
   neighborPorts,
   openUrl,
+  portEntries,
   serviceAddress,
   serviceNamePattern,
+  servesPort,
   sshCommand,
   targetProblem,
   type Neighbor,
@@ -21,7 +23,7 @@ const service = (over: Partial<Service>): Service => ({
   kind: "host",
   scope: "machine",
   target: "192.168.1.20",
-  ports: "all",
+  ports: "22",
   created_by: { id: "u1", display_name: "A" },
   created_at: "2026-12-15T00:00:00Z",
   shadowed: false,
@@ -78,19 +80,28 @@ test("a discovered host is published under its own name, else its address", () =
   expect(defaultName(neighbor({ names: ["Living-Room TV.local"] }))).toBe("living-room-tv")
   expect(defaultName(neighbor({ names: [] }))).toBe("host-20")
   expect(defaultName(neighbor({ names: ["1234.local"] }))).toBe("host-20")
-  expect(neighborPorts(neighbor({ mdns_services: [{ type: "_ssh._tcp", port: 22 }, { type: "_http._tcp", port: 80 }] }))).toBe("22,80")
-  expect(neighborPorts(neighbor({}))).toBe("all")
+  expect(neighborPorts(neighbor({ mdns_services: [{ type: "_ssh._tcp", port: 22 }, { type: "_http._tcp", port: 80 }] }))).toEqual([22, 80])
+  expect(neighborPorts(neighbor({}))).toEqual([])
+})
+
+test("a service answers on a port only if it lists it, and none lists nothing", () => {
+  expect(servesPort(service({ ports: "22,8000-8100" }), 8050)).toBe(true)
+  expect(servesPort(service({ ports: "22,8000-8100" }), 80)).toBe(false)
+  expect(servesPort(service({ ports: undefined }), 22)).toBe(false)
+  expect(portEntries(undefined)).toEqual([])
+  expect(portEntries("22,80,8000-8100")).toEqual(["22", "80", "8000-8100"])
+  expect(openUrl(service({ ports: undefined }))).toBeUndefined()
+  expect(sshCommand(service({ ports: "" }))).toBeUndefined()
 })
 
 test("ssh and browser actions appear only where they can work", () => {
   expect(sshCommand(service({ ports: "22,80" }))).toBe("ssh nas.home.example.test")
   expect(sshCommand(service({ ports: "8000-8100" }))).toBeUndefined()
-  expect(sshCommand(service({ kind: "subnet", target: "192.168.1.0/24", ports: "all" }))).toBeUndefined()
+  expect(sshCommand(service({ kind: "subnet", target: "192.168.1.0/24", ports: "443" }))).toBeUndefined()
   expect(sshCommand(service({ kind: "port", port: 22, ports: undefined, target: undefined }))).toBe("ssh nas.home.example.test")
   expect(openUrl(service({ ports: "22" }))).toBeUndefined()
   expect(openUrl(service({ ports: "80,443" }))).toBe("https://nas.home.example.test")
   expect(openUrl(service({ ports: "80" }))).toBe("http://nas.home.example.test")
-  expect(openUrl(service({ ports: "all" }))).toBe("http://nas.home.example.test")
   expect(openUrl(service({ kind: "port", port: 8096, ports: undefined, target: undefined }))).toBe("http://nas.home.example.test")
   expect(openUrl(service({ kind: "subnet", target: "192.168.1.0/24" }))).toBeUndefined()
 })

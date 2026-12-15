@@ -24,6 +24,7 @@ import {
   wakeService,
   type Service,
 } from "@/lib/services"
+import { cursorPageSize } from "@/lib/cursor-pages"
 import { usePageParam } from "@/lib/use-page-param"
 import { CopyText } from "@/components/copy-button"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
@@ -37,21 +38,14 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { PortsCell } from "@/components/services/ports-cell"
 import { PublishButton, ServicesEmpty } from "@/components/services/services-empty"
 
-export const servicesPageSize = 25
-
-const hostPorts = (service: Service) =>
-  service.kind === "port" ? String(service.port) : service.ports === "all" ? "All" : (service.ports ?? "")
 const target = (service: Service) => (service.kind === "port" ? "This machine" : (service.target ?? ""))
-const matches = (service: Service, q: string) =>
-  [service.fqdn, service.name, service.machine_alias, service.target ?? "", service.created_by.display_name].some((text) =>
-    text.toLowerCase().includes(q),
-  )
 
 /**
  * The services people may see: everything published on every machine (Network), or on one machine (its Services tab,
- * where the Machine column would only repeat it). The server answers with the whole list, so the pages are cut here.
+ * where the Machine column would only repeat it). The server pages and searches the list.
  */
 export function PublishedList({
   machine,
@@ -62,22 +56,20 @@ export function PublishedList({
   q: string
   onPublish: () => void
 }) {
-  const list = useApiQuery(servicesQuery(machine?.id))
   const pages = usePageParam(`published|${q}|${machine?.id ?? ""}`)
+  const list = useApiQuery(servicesQuery(machine?.id, q, pages.page))
   if (list.isError) return <LoadError what="services" error={list.error} retry={() => list.refetch()} />
-  const all = list.data
-  if (all && all.length === 0) return <ServicesEmpty action={<PublishButton onClick={onPublish} />} />
-  const found = (all ?? []).filter((service) => !q || matches(service, q.toLowerCase()))
-  const shown = found.slice((pages.page - 1) * servicesPageSize, pages.page * servicesPageSize)
+  if (list.data && list.data.total === 0 && !q) return <ServicesEmpty action={<PublishButton onClick={onPublish} />} />
+  const shown = list.data?.items ?? []
   const showMachine = !machine
   return (
     <div>
       <table className="w-full table-fixed text-sm">
         <colgroup>
           <col />
-          <col className="hidden w-[14%] xl:table-column" />
-          <col className="hidden w-[16%] md:table-column" />
-          <col className="hidden w-[10%] lg:table-column" />
+          <col className="hidden w-[12%] xl:table-column" />
+          <col className="hidden w-[14%] md:table-column" />
+          <col className="hidden w-[20%] lg:table-column" />
           {showMachine && <col className="hidden w-[12%] lg:table-column" />}
           <col className="hidden w-[12%] xl:table-column" />
           <col className="hidden w-[14%] sm:table-column" />
@@ -103,7 +95,7 @@ export function PublishedList({
                 { bar: "w-48", second: "w-24" },
                 { className: "hidden xl:table-cell", bar: "w-24" },
                 { className: "hidden md:table-cell", bar: "w-24" },
-                { className: "hidden lg:table-cell", bar: "w-12" },
+                { className: "hidden lg:table-cell", bar: "w-16" },
                 showMachine && { className: "hidden lg:table-cell", bar: "w-16" },
                 { className: "hidden xl:table-cell", bar: "w-20" },
                 { className: "hidden sm:table-cell", bar: "w-12", dot: true },
@@ -126,7 +118,7 @@ export function PublishedList({
           </tbody>
         )}
       </table>
-      <ListPager page={pages.page} size={servicesPageSize} total={found.length} go={pages.go} />
+      <ListPager page={pages.page} size={cursorPageSize} total={list.data?.total ?? 0} go={pages.go} />
     </div>
   )
 }
@@ -202,14 +194,16 @@ function Row({ service, showMachine }: { service: Service; showMachine: boolean 
             </span>
           ) : (
             <span className="truncate text-xs text-muted-foreground md:hidden">
-              {target(service)} · {hostPorts(service)}
+              {target(service)}
             </span>
           )}
         </div>
       </td>
       <td className="hidden truncate font-mono text-code text-muted-foreground xl:table-cell">{service.address}</td>
       <td className="hidden truncate font-mono text-code md:table-cell">{target(service)}</td>
-      <td className="hidden truncate font-mono text-code lg:table-cell">{hostPorts(service)}</td>
+      <td className="hidden lg:table-cell">
+        <PortsCell service={service} />
+      </td>
       {showMachine && (
         <td className="hidden truncate lg:table-cell">
           <Link href={`/machines/${service.machine_id}`} className="relative z-10 hover:underline">
