@@ -128,3 +128,44 @@ func TestPhoneTerminalDescriptorNeedsNoSourceMachinePostgres(t *testing.T) {
 		t.Fatalf("revoked phone: %v", err)
 	}
 }
+
+// A phone sends files as itself: the descriptor binds its session id as the source endpoint, so the sender client
+// and the host's file-transfer.v1 service (both need distinct non-empty ids) accept it.
+func TestPhoneFileTransferDescriptorBindsThePhoneAsSourcePostgres(t *testing.T) {
+	f, source, signer := newWorkspaceDescriptorFixture(t)
+	ctx := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
+	phone, desktop, otherPhone := "phone_files_"+f.suffix, "desktop_files_"+f.suffix, "phone_other_"+f.suffix
+	addCLISession(t, f, phone, f.account, "phone")
+	addCLISession(t, f, desktop, f.account, "desktop")
+	mate := addTeammate(t, f)
+	addCLISession(t, f, otherPhone, mate, "phone")
+	for _, query := range []string{
+		`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`,
+		`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`,
+	} {
+		if _, err := f.store.SQL().ExecContext(ctx, query, f.machine); err != nil {
+			t.Fatal(err)
+		}
+	}
+	descriptor, err := f.service.FileTransferDescriptor(ctx, f.account, phone, f.machine, phone, "", TransferIntent{Mode: "automatic", DeclaredBytes: 1})
+	if err != nil {
+		t.Fatalf("phone file descriptor: %v", err)
+	}
+	claims, err := signer.VerifyCredential(descriptor.Auth.Token, "https://api.paperboat.test", "file_transfer", time.Now().UTC())
+	if err != nil || claims.SourceMachineID != phone || claims.CLIClientSessionID != phone || claims.MachineID != f.machine || descriptor.SourceMachineID != phone || descriptor.DestinationMachineID != f.machine || claims.MaxBytes != 1 {
+		t.Fatalf("phone file credential lost its exact binding: %v", err)
+	}
+	for _, test := range []struct{ name, account, source, cli string }{
+		{"desktop naming its session", f.account, desktop, desktop},
+		{"phone without source", f.account, "", phone},
+		{"phone naming another session", f.account, desktop, phone},
+		{"another account's phone", mate, phone, phone},
+		{"phone naming a foreign machine", mate, source, otherPhone},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if d, err := f.service.FileTransferDescriptor(ctx, test.account, test.source, f.machine, test.cli, "", TransferIntent{Mode: "automatic", DeclaredBytes: 1}); !errors.Is(err, ErrNotFound) || d.Auth.Token != "" {
+				t.Fatalf("got %v, want not found", err)
+			}
+		})
+	}
+}
