@@ -952,12 +952,8 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !found || kind != expectedKind || state != "ready" {
 			logUnserved("route_state", host, "found", found, "kind", kind, "state", state, "reason", reason, "observed", matched.Rule.ObservedState != "")
 		}
-		if !found {
+		if !found || kind != expectedKind { // a route of another kind does not exist under this typed domain
 			writeErrorPage(w, http.StatusNotFound, "")
-			return
-		}
-		if kind != expectedKind {
-			answerInternalFailure(w, r, p.config.OnFailure, "route_kind", "", fmt.Errorf("route kind %q, host kind %q", kind, expectedKind))
 			return
 		}
 		if kind == "runtime_https_wss" && state != "ready" {
