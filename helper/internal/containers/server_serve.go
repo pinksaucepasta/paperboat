@@ -21,7 +21,7 @@ import (
 // Server-mode timeouts. A migration may rewrite a large table, so it is bounded generously but not forever.
 const (
 	serverStopSeconds  = 30 // the server answers held waits, then drains (deploy/compose.yaml stop_grace_period)
-	migrateTimeout     = 30 * time.Minute
+	MigrateTimeout     = 30 * time.Minute
 	serverReadyTimeout = 2 * time.Minute
 )
 
@@ -41,7 +41,7 @@ func slotContainer(owner, slot string) string { return serverContainer(owner, "s
 // is the one in the serving slot.
 func ServerContainer(dir, role string) string {
 	if role == "server" {
-		return slotContainer(installationOwner(dir), servingSlot(dir))
+		return slotContainer(installationOwner(dir), ServingSlot(dir))
 	}
 	return serverContainer(installationOwner(dir), role)
 }
@@ -51,7 +51,7 @@ func proxyVolume(owner string) string { return "paperboat-pbh-" + owner + "-prox
 func slotPath(dir string) string { return filepath.Join(dir, "server", "slot") }
 
 // servingSlot is the slot whose server the proxy sends traffic to; only an upgrade's promote changes it.
-func servingSlot(dir string) string {
+func ServingSlot(dir string) string {
 	data, err := readPrivateFile(slotPath(dir), 16)
 	if slot := strings.TrimSpace(string(data)); err == nil && serverSlots[slot] != "" {
 		return slot
@@ -118,7 +118,7 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 	if err := prepareServerFiles(dir); err != nil {
 		return err
 	}
-	s := &serverRuntime{dir: dir, c: c, owner: installationOwner(dir), journald: journaldAvailable(ctx), slot: servingSlot(dir), out: out}
+	s := &serverRuntime{dir: dir, c: c, owner: installationOwner(dir), journald: journaldAvailable(ctx), slot: ServingSlot(dir), out: out}
 	s.status("starting", c.Images.Server, "")
 	defer func() {
 		if ctx.Err() != nil {
@@ -358,7 +358,7 @@ func prepareServerFiles(dir string) error {
 // runMigrate runs the server image's migrate command to completion (preDeploy: only the migrations the previous
 // release can run beside). Its output goes to the service journal.
 func runMigrate(ctx context.Context, dir string, c ServerConfig, owner string, out io.Writer, preDeploy bool) error {
-	bounded, cancel := context.WithTimeout(ctx, migrateTimeout)
+	bounded, cancel := context.WithTimeout(ctx, MigrateTimeout)
 	defer cancel()
 	command := []string{"migrate"}
 	if preDeploy {

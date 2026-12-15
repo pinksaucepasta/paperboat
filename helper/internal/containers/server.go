@@ -329,6 +329,9 @@ type serverRoute struct {
 	Serving   string // loopback address of the serving server
 	Candidate string // the new server's, "" without an upgrade
 	Share     int    // percent of new clients placed on the candidate, 1 to 99
+	// Key signs the sticky cookie, new for each upgrade: with two fixed slots, a cookie from an earlier upgrade names
+	// the port this upgrade's new server runs on, and would send its holder there unweighted.
+	Key string
 }
 
 // NextServerHeader, with the value "next", sends a request to the new server of an upgrade when there is one.
@@ -354,7 +357,7 @@ func (r serverRoute) upstream() string {
 	if r.Candidate == "" {
 		return reverseProxy([]string{r.Serving}, "")
 	}
-	users := reverseProxy([]string{r.Serving, r.Candidate}, fmt.Sprintf("lb_policy cookie %s {\n\tfallback weighted_round_robin %d %d\n}", serverCookie, 100-r.Share, r.Share))
+	users := reverseProxy([]string{r.Serving, r.Candidate}, fmt.Sprintf("lb_policy cookie %s %s {\n\tfallback weighted_round_robin %d %d\n}", serverCookie, r.Key, 100-r.Share, r.Share))
 	next := reverseProxy([]string{r.Candidate, r.Serving}, "lb_policy first")
 	indent := func(s string) string { return "\t" + strings.ReplaceAll(s, "\n", "\n\t") }
 	return "@next header " + NextServerHeader + " next\nhandle @next {\n" + indent(next) + "\n}\nhandle {\n" + indent(users) + "\n}"

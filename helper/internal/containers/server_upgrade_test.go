@@ -188,8 +188,8 @@ func TestServerUpgradeRollsOutBesideTheServingServerAndMigratesPostDeployLast(t 
 	if reloads < 4 { // adopt, 5%, 50%, 100%
 		t.Fatalf("%d proxy reloads, want one per traffic step: %q", reloads, lines)
 	}
-	if servingSlot(dir) != "b" {
-		t.Fatalf("serving slot %s, want b", servingSlot(dir))
+	if ServingSlot(dir) != "b" {
+		t.Fatalf("serving slot %s, want b", ServingSlot(dir))
 	}
 	if _, err := os.Stat(filepath.Join(state, slotContainer(owner, "a")+".run")); !os.IsNotExist(err) {
 		t.Fatal("the previous server still runs")
@@ -227,7 +227,7 @@ func TestServerUpgradeRollsBackOnAnyServerErrorDuringAHold(t *testing.T) {
 	if i := indexOf(lines, func(l string) bool { return strings.Contains(l, "SIGUSR1") }); i >= 0 {
 		t.Fatalf("the serving server was retired: %q", lines[i])
 	}
-	if servingSlot(dir) != "a" {
+	if ServingSlot(dir) != "a" {
 		t.Fatal("the serving slot moved")
 	}
 	if _, err := os.Stat(filepath.Join(state, slotContainer(owner, "b")+".run")); !os.IsNotExist(err) {
@@ -252,8 +252,26 @@ func TestServerUpgradeStopsOnAbort(t *testing.T) {
 		}
 	}()
 	status := serveUntil(t, dir, func(s ServerStatus) bool { return s.State == "ready" || s.State == "failed" })
-	if status.State != "failed" || !strings.Contains(status.Detail, "abort") || servingSlot(dir) != "a" {
-		t.Fatalf("status %+v slot %s, want failed by the abort on slot a", status, servingSlot(dir))
+	if status.State != "failed" || !strings.Contains(status.Detail, "abort") || ServingSlot(dir) != "a" {
+		t.Fatalf("status %+v slot %s, want failed by the abort on slot a", status, ServingSlot(dir))
+	}
+}
+
+// An abort sent while install hands the upgrade to the service (release.py's red check can come that early) is not
+// lost: no new server starts and no request reaches one.
+func TestServerUpgradeAbortBeforeItStartsKeepsEveryRequestOnTheServingServer(t *testing.T) {
+	log, _, dir, _ := upgradeSetup(t, []int{5})
+	var errors5xx atomic.Int64
+	fakeSlots(t, &errors5xx)
+	if err := RequestUpgradeAbort(dir); err != nil {
+		t.Fatal(err)
+	}
+	status := serveUntil(t, dir, func(s ServerStatus) bool { return s.State == "ready" || s.State == "failed" })
+	if status.State != "failed" || !strings.Contains(status.Detail, "abort") || ServingSlot(dir) != "a" {
+		t.Fatalf("status %+v slot %s, want failed by the abort on slot a", status, ServingSlot(dir))
+	}
+	if i := indexOf(calls(t, log), func(l string) bool { return strings.HasPrefix(l, "run -d") && strings.Contains(l, "-server-b") }); i >= 0 {
+		t.Fatal("the new server started after an abort")
 	}
 }
 
@@ -288,11 +306,11 @@ func TestServerServiceRestartAdoptsTheServingServer(t *testing.T) {
 // placed 95/5 and kept by a cookie. Without an upgrade there is one upstream and no rule.
 func TestServerRouteSendsNextHeaderToTheNewServerAndSharesTheRest(t *testing.T) {
 	c := testServerConfig()
-	file := caddyfile(c, serverRoute{Serving: serverSlots["a"], Candidate: serverSlots["b"], Share: 5})
+	file := caddyfile(c, serverRoute{Serving: serverSlots["a"], Candidate: serverSlots["b"], Share: 5, Key: "k1"})
 	for _, want := range []string{
 		"@next header Paperboat-Server next",
 		"reverse_proxy 127.0.0.1:8081 127.0.0.1:8080 {\n\t\t\tlb_policy first\n\t\t\thealth_uri /readyz",
-		"reverse_proxy 127.0.0.1:8080 127.0.0.1:8081 {\n\t\t\tlb_policy cookie pb_server {\n\t\t\t\tfallback weighted_round_robin 95 5\n\t\t\t}\n\t\t\thealth_uri /readyz",
+		"reverse_proxy 127.0.0.1:8080 127.0.0.1:8081 {\n\t\t\tlb_policy cookie pb_server k1 {\n\t\t\t\tfallback weighted_round_robin 95 5\n\t\t\t}\n\t\t\thealth_uri /readyz",
 		"admin " + proxyAdmin,
 	} {
 		if !strings.Contains(file, want) {

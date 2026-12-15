@@ -117,8 +117,7 @@ var (
 )
 
 func (s *serverRuntime) upgrade(ctx context.Context) error {
-	req := takeUpgradeRequest(s.dir)
-	_ = os.Remove(upgradeAbortPath(s.dir)) // an abort of an earlier upgrade must not stop this one
+	req := takeUpgradeRequest(s.dir) // an abort sent before this point counts: WriteUpgradeRequest cleared older ones
 	next, image := otherSlot(s.slot), s.c.Images.Server
 	name := slotContainer(s.owner, next)
 	progress := func(detail string) {
@@ -133,23 +132,36 @@ func (s *serverRuntime) upgrade(ctx context.Context) error {
 	if err := s.migrate(ctx, true); err != nil {
 		return err
 	}
+	if err := s.aborted(); err != nil {
+		return err
+	}
 	progress("starting the new server beside the serving one")
 	if err := s.startServer(ctx, next); err != nil {
 		return errors.Join(err, s.rollBack(name))
+	}
+	// One count for the whole rollout: any 5xx from the new server, in any step or between two, is red.
+	base, err := serverErrors(ctx, s.address(next))
+	if err != nil {
+		return errors.Join(fmt.Errorf("read the new server's request counts: %w", err), s.rollBack(name))
 	}
 	steps := append(append([]int{}, req.Steps...), 100)
 	if req.Force {
 		steps = []int{100}
 	}
+	key := strconv.FormatInt(time.Now().UnixNano(), 36)
 	for _, share := range steps {
-		route, what := serverRoute{Serving: s.address(s.slot), Candidate: s.address(next), Share: share}, fmt.Sprintf("%d%% of new clients and requests asking for it", share)
+		route := serverRoute{Serving: s.address(s.slot), Candidate: s.address(next), Share: share, Key: key}
+		what := fmt.Sprintf("%d%% of new clients and requests asking for it", share)
 		if share == 100 {
 			route, what = serverRoute{Serving: s.address(next)}, "every request"
 		}
 		progress(fmt.Sprintf("%s on the new server, holding %s", what, req.Hold))
-		err := s.route(ctx, route, false)
+		err := s.aborted()
+		if err == nil {
+			err = s.route(ctx, route, false)
+		}
 		if err == nil && !req.Force {
-			err = s.hold(ctx, next, req.Hold)
+			err = s.hold(ctx, next, req.Hold, base)
 		}
 		if err != nil {
 			return errors.Join(fmt.Errorf("%s on the new server: %w; every request went back to the previous server", what, err), s.rollBack(name))
@@ -199,19 +211,23 @@ func (s *serverRuntime) rollBack(name string) error {
 	return errors.Join(s.route(ctx, serverRoute{Serving: s.address(s.slot)}, true), stopOwned(ctx, name, s.owner, serverStopSeconds))
 }
 
+// aborted is red once pbh update --abort asked the running upgrade to stop.
+func (s *serverRuntime) aborted() error {
+	if fileExists(upgradeAbortPath(s.dir)) {
+		return errors.New("stopped by pbh update --abort")
+	}
+	return nil
+}
+
 // hold is one traffic step's gate, deploy/release.py's hold (every check round green, and the server 5xx count since
 // the step began 0, release.py:142-160): for d, every upgradeTick, the new server must run and answer /readyz, the
-// serving one must run, and the new server must have answered no request with a 5xx since the step began. An abort
+// serving one must run, and the new server's 5xx count must still be base, its count when it started. An abort
 // request or a stop of the service ends it red.
-func (s *serverRuntime) hold(ctx context.Context, slot string, d time.Duration) error {
-	base, err := serverErrors(ctx, s.address(slot))
-	if err != nil {
-		return fmt.Errorf("read the new server's request counts: %w", err)
-	}
+func (s *serverRuntime) hold(ctx context.Context, slot string, d time.Duration, base uint64) error {
 	deadline := time.Now().Add(d)
 	for {
-		if fileExists(upgradeAbortPath(s.dir)) {
-			return errors.New("stopped by pbh update --abort")
+		if err := s.aborted(); err != nil {
+			return err
 		}
 		if err := s.running(ctx, slotContainer(s.owner, slot), "new server"); err != nil {
 			return err
@@ -261,7 +277,7 @@ func serverErrors(ctx context.Context, address string) (uint64, error) {
 	}
 	var body struct {
 		Data struct {
-			Typed []struct {
+			Typed *[]struct {
 				Name   string `json:"name"`
 				Labels []struct {
 					Name  string `json:"name"`
@@ -274,8 +290,11 @@ func serverErrors(ctx context.Context, address string) (uint64, error) {
 	if err := json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(&body); err != nil {
 		return 0, errors.New("the metrics are not the server's JSON")
 	}
+	if body.Data.Typed == nil {
+		return 0, errors.New("the metrics have no request counts")
+	}
 	var total uint64
-	for _, sample := range body.Data.Typed {
+	for _, sample := range *body.Data.Typed {
 		if sample.Name != "paperboat_server_http_requests_total" {
 			continue
 		}
@@ -365,12 +384,16 @@ func CheckServer(ctx context.Context, dir string, c ServerConfig, in ServerInput
 	}
 	check, cancel := context.WithTimeout(ctx, ServerCheckTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(check, "docker", serverArgs(dir, c, installationOwner(dir), false, serverRun{command: []string{"schema"}, in: in})...)
+	owner := installationOwner(dir)
+	cmd := exec.CommandContext(check, "docker", serverArgs(dir, c, owner, false, serverRun{command: []string{"schema"}, in: in})...)
 	var stdout bytes.Buffer
 	tail := &lineTail{}
 	cmd.Stdout, cmd.Stderr = &stdout, tail
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Run(); err != nil {
+		cleanup, stop := context.WithTimeout(context.Background(), commandTimeout) // a killed client leaves its container
+		defer stop()
+		_, _ = docker(cleanup, "rm", "--force", serverContainer(owner, "schema"))
 		return schema, &ChildExit{Err: err, LastLine: tail.explainingLine()}
 	}
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
@@ -441,7 +464,7 @@ func ServerSpec(ctx context.Context, dir string, c ServerConfig, in ServerInputs
 
 // ServingServerSpec returns the serving server's spec label, "" when it does not run.
 func ServingServerSpec(ctx context.Context, dir string) string {
-	info, exists, err := inspectContainer(ctx, slotContainer(installationOwner(dir), servingSlot(dir)))
+	info, exists, err := inspectContainer(ctx, slotContainer(installationOwner(dir), ServingSlot(dir)))
 	if err != nil || !exists || !info.Running {
 		return ""
 	}
