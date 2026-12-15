@@ -170,6 +170,7 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	if cfg.DeploymentPath == "" {
 		return errors.New("deployment-config is required")
 	}
+	edgehttp.SetNodeName(cfg.NodeID)
 	deployment, err := config.LoadDeployment(cfg.DeploymentPath)
 	if err != nil {
 		return serviceFailure{error: err, definition: "service_build"}

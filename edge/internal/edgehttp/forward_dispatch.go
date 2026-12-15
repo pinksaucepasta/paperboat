@@ -83,7 +83,8 @@ func (l *SharedTLSListener) forwardVisitor(hooks *ForwardHooks, conn, replay net
 	if hooks == nil || hooks.Forwarder == nil {
 		return false
 	}
-	if len(hooks.Forwarder.Holders(host)) == 0 {
+	holders := hooks.Forwarder.Holders(host)
+	if len(holders) == 0 {
 		// A fresh node may not know the holder yet: wait briefly for its first load, then look again.
 		if !forwarderStarting(hooks) {
 			return false
@@ -91,10 +92,11 @@ func (l *SharedTLSListener) forwardVisitor(hooks *ForwardHooks, conn, replay net
 		ctx, cancel := context.WithTimeout(l.ctx, startupSeedWait)
 		hooks.Forwarder.(startingForwarder).AwaitSeeded(ctx)
 		cancel()
-		if len(hooks.Forwarder.Holders(host)) == 0 {
+		if holders = hooks.Forwarder.Holders(host); len(holders) == 0 {
 			return false
 		}
 	}
+	logForwarded(host, holders)
 	// Not a listener worker: run waits for its workers when the listener closes, and a forwarded visitor must outlive a
 	// drain (the mesh ends it, not the listener).
 	go func() {
