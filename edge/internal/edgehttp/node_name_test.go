@@ -48,8 +48,11 @@ func TestErrorPageNamesTheAnsweringNode(t *testing.T) {
 	if strings.Contains(w.Body.String(), testNodeID) || strings.Contains(fmt.Sprint(w.Header()), testNodeID) {
 		t.Fatal("the internal node id reached the visitor")
 	}
-	var line struct{ Reference, Node, Node_id string }
-	if err := json.Unmarshal(logged.Bytes(), &line); err != nil || line.Reference != ref || line.Node != "europe-helsinki-1" || line.Node_id != testNodeID {
+	var line struct {
+		Reference, Node string
+		NodeID          string `json:"node_id"`
+	}
+	if err := json.Unmarshal(logged.Bytes(), &line); err != nil || line.Reference != ref || line.Node != "europe-helsinki-1" || line.NodeID != testNodeID {
 		t.Fatalf("log line %q (err %v) lacks reference %s and node europe-helsinki-1", logged.String(), err, ref)
 	}
 }
@@ -96,8 +99,11 @@ func TestForwardedVisitorLeavesALogLine(t *testing.T) {
 	if !listener.forwardVisitor(&ForwardHooks{Forwarder: dir}, server, server, "app.example.test") {
 		t.Fatal("visitor was not forwarded")
 	}
-	var line struct{ Msg, Node, Node_id, Holders, Name string }
-	if err := json.Unmarshal(logged.Bytes(), &line); err != nil || line.Msg != "preview_forwarded" || line.Node != "europe-helsinki-1" || line.Node_id != testNodeID || line.Holders != "peer" || line.Name == "" {
+	var line struct {
+		Msg, Node, Holders, Name string
+		NodeID                   string `json:"node_id"`
+	}
+	if err := json.Unmarshal(logged.Bytes(), &line); err != nil || line.Msg != "preview_forwarded" || line.Node != "europe-helsinki-1" || line.NodeID != testNodeID || line.Holders != "peer" || line.Name == "" {
 		t.Fatalf("log line %q (err %v)", logged.String(), err)
 	}
 	if strings.Contains(logged.String(), "app.example.test") {
