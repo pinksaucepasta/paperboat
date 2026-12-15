@@ -125,6 +125,7 @@ func protectionRules(leases []*guardedLease) (string, error) {
 	// Replies can target the protected gateway address itself. Only a marked
 	// broker socket in an already admitted connection may bypass the UID check.
 	fmt.Fprintf(&script, "meta mark %d ct mark %d ct state established,related accept\n", guardMark, guardMark)
+	script.WriteString(localDNSAccept)
 	for _, cidr := range protectedLoopbackCIDRs() {
 		fmt.Fprintf(&script, "ip daddr %s reject\n", cidr)
 	}
@@ -139,12 +140,19 @@ func protectionRules(leases []*guardedLease) (string, error) {
 	}
 	// Return traffic inherits the connection mark installed on an owned SYN.
 	fmt.Fprintf(&script, "ct mark %d ct state established,related accept\n", guardMark)
+	script.WriteString(localDNSAccept)
 	for _, cidr := range protectedLoopbackCIDRs() {
 		fmt.Fprintf(&script, "ip daddr %s reject\n", cidr)
 	}
 	script.WriteString("}\n}\n")
 	return script.String(), nil
 }
+
+// localDNSAccept admits DNS to and from the guard's local DNS server for every uid: systemd-resolved (its own uid)
+// asks it for the local access domain. Only from lo: the input chain rejects the range arriving elsewhere first.
+var localDNSAccept = fmt.Sprintf("ip daddr %[1]s meta l4proto { tcp, udp } th dport %[2]d accept\nip saddr %[1]s meta l4proto { tcp, udp } th sport %[2]d accept\n",
+	machineloopback.LocalDNS.Addr(), machineloopback.LocalDNS.Port())
+
 func shutdownListener(listener net.Listener) error {
 	if route, ok := listener.(*gatewayRoute); ok {
 		return route.release()

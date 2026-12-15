@@ -172,6 +172,10 @@ func darwinRules(ctx context.Context, leases []*guardedLease, loopbackCIDR ...st
 	for _, prefix := range prefixes {
 		fmt.Fprintf(&b, "block drop quick on ! lo0 inet from any to %s\n", prefix)
 	}
+	// The guard's local DNS server, for every uid (mDNSResponder asks it for the local access domain).
+	dns := machineloopback.LocalDNS
+	fmt.Fprintf(&b, "pass quick on lo0 inet proto { tcp, udp } from any to %s port %d no state\n", dns.Addr(), dns.Port())
+	fmt.Fprintf(&b, "pass quick on lo0 inet proto { tcp, udp } from %s port %d to any no state\n", dns.Addr(), dns.Port())
 	for _, lease := range leases {
 		uid, err := strconv.ParseUint(lease.uid, 10, 32)
 		if err != nil {

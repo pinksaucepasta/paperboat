@@ -77,6 +77,7 @@ func (c *Coordinator) resolveLocalDomainLocked(ctx context.Context, nameClient g
 		return coordinatorFailure("This computer has no local access domain; run pb install again.", err)
 	}
 	c.domain.Store(&domain)
+	c.guardServices = slices.Contains(status.Features, machineguard.FeatureServices)
 	return nil
 }
 
@@ -218,6 +219,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		}
 	}
 	c.replaceClaimsLocked(ctx, nameClient)
+	c.replaceServiceClaimsLocked(ctx, nameClient)
 	wanted := make(map[string]*guardedRoute)
 	wantedWeb := make(map[string]guardedWebRoute)
 	names := make(map[string]netip.Addr)
@@ -225,6 +227,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 	aliases, aliasesRefused := aliasSet.names, false
 	browserRoutes := make(map[string]splitdns.BrowserRoute)
 	conflictedPorts, firstConflictedPort := 0, 0
+	servicePeers := peers // a machine with services and no ports of its own still serves them
 	peers, skippedMachines, skippedPorts := routableWithinLimits(peers)
 	var topLevel [][2]string // top-level name, numeric hostname of its port
 	for _, peer := range peers {
@@ -342,6 +345,12 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 			go c.serveRoute(route)
 		}
 	}
+	serviceConflicts, err := c.acquireServicesLocked(ctx, nameClient, servicePeers, wanted, names)
+	if err != nil {
+		c.resetNameGenerationLocked(ctx)
+		return coordinatorOperationFailure("native_listener", err)
+	}
+	conflictedPorts += serviceConflicts
 	// <name>.<domain> opens the named port unless a machine has that name: the machine wins.
 	for _, named := range topLevel {
 		host := named[0] + "." + c.localDomain()
@@ -532,11 +541,14 @@ func (c *Coordinator) cutWithdrawnDrainingLocked(ctx context.Context, peers []*d
 		for _, port := range peer.GetExportedPorts() {
 			authorized[peer.GetPeerId()+"\x00"+strconv.Itoa(int(port))] = true
 		}
+		for _, service := range peer.GetServices() {
+			authorized["service\x00"+peer.GetPeerId()+"\x00"+service.ID] = true
+		}
 	}
 	var cut []*guardedRoute
 	kept := c.draining[:0]
 	for _, route := range c.draining {
-		if route.idle() || !authorized[route.machineID+"\x00"+strconv.Itoa(route.port)] {
+		if route.idle() || !authorized[route.authorization()] {
 			cut = append(cut, route)
 		} else {
 			kept = append(kept, route)
