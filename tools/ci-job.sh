@@ -9,7 +9,7 @@
 #                                         (LINT_ONLY=1: only gofmt, vet, policy checks and extras; the shards run the tests)
 #   console admin                         bun run check
 #   smoke                                 the device harness's and quick-update's Python unit tests
-#   policy                                the repository's own checks (tools, deploy, probe, migration numbers, domains, doc links)
+#   policy                                the repository's own checks (tools, deploy, probe, status, migration numbers, domains, doc links)
 #   e2e | e2e-multi                       the end-to-end core / three server instances
 #   release                               tools/release-rehearsal.sh (the whole release deploy on one machine; only when named)
 #   skew                                  the previous release's pb/edge/relay/pbh and server against this commit, client and schema skew
@@ -254,6 +254,12 @@ smoke_job() {
   check python3 -m unittest discover -s tools/quick-update -p 'test_*.py' -v -b
 }
 
+status_tests() { # the status Worker's own tests and type check (status/lib/decide.ts holds the rules); a workspace of the root bun.lock
+  local v; v=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' status/package.json)
+  [ -n "${CIRCLECI:-}" ] && curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null
+  step "status: bun install, test, check"; check bun install --frozen-lockfile; in_dir status bun run test; in_dir status bun run check
+}
+
 policy_job() {
   export PATH=/usr/bin:$PATH
   install_go; apt_install python3-yaml python3-cryptography ripgrep
@@ -274,6 +280,7 @@ policy_job() {
   [ -z "$d" ] || { echo "duplicate migration numbers: $d"; failed=1; }
   check python3 -m unittest discover -s tools/probe -p 'test_*.py'; check bash tools/probe/test_probe.sh
   in_dir tools python3 -m unittest test_progress
+  status_tests
 }
 
 e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is set) or e2e-multi (tools/e2e/run.sh)
