@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"os/exec"
-	"sync"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -24,16 +22,6 @@ var (
 	GatewayAccept      = GatewayFailure{"gateway_serve", "gateway_accept_failed"}
 )
 
-// gatewayInterval is how often one kind (stage and cause) is recorded again: route builds repeat
-// every few seconds. The kinds are finite, so the table is too.
-const gatewayInterval = 10 * time.Minute
-
-var (
-	gatewayMu   sync.Mutex
-	gatewaySeen = map[string]Fault{}
-	gatewayAt   = map[string]time.Time{}
-)
-
 // gatewayCause is a failure that has no error value of its own.
 type gatewayCause string
 
@@ -42,8 +30,8 @@ func (c gatewayCause) DiagnosticCause() string { return string(c) }
 func (c gatewayCause) DiagnosticErrno() int    { return 0 }
 
 // CaptureGateway is the final owner of a gateway failure: err, or a finite cause when there is none. No names,
-// addresses or payload are kept. Within the interval a repeat returns the first record, so the support reference
-// shown to the user is one that was reported.
+// addresses or payload are kept. Every call records its own support reference locally (the bundle `pb bugreport`
+// uploads is found by it); the shared flood guard in CaptureFailure decides how many become events.
 func CaptureGateway(ctx context.Context, kind GatewayFailure, cause string, err error) Fault {
 	if err == nil {
 		err = gatewayCause(cause)
@@ -58,12 +46,6 @@ func CaptureGateway(ctx context.Context, kind GatewayFailure, cause string, err 
 	if projected.Outcome == "canceled" {
 		return projected
 	}
-	key := projected.Stage + "/" + projected.Code + "/" + projected.Cause
-	gatewayMu.Lock()
-	defer gatewayMu.Unlock()
-	if at, ok := gatewayAt[key]; ok && time.Since(at) < gatewayInterval {
-		return gatewaySeen[key]
-	}
 	// A locally explained wait (a browser-store write deferred to the next retry) is no failure to report; a
 	// certutil the bound killed, joined with it or not, is ours and stays captured.
 	var killed *exec.ExitError
@@ -74,15 +56,5 @@ func CaptureGateway(ctx context.Context, kind GatewayFailure, cause string, err 
 	if fault.SupportReference == "" {
 		fault = projected
 	}
-	gatewayAt[key], gatewaySeen[key] = time.Now(), fault
 	return fault
-}
-
-// ResetGatewayReports forgets which kinds were recorded, so a test that repeats (-count) starts from the same state.
-// Tests only.
-func ResetGatewayReports() {
-	gatewayMu.Lock()
-	defer gatewayMu.Unlock()
-	clear(gatewaySeen)
-	clear(gatewayAt)
 }
