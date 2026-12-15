@@ -2685,7 +2685,7 @@ the peer-network delta work (contract v3) it extends.
    document stays the second path; its unfiltered LIMIT 10000 (maintainer #3) is fixed first.
 7. **Monotonic across restores.** Versions are `(issuer_epoch, generation)`: the daemon refuses a lower pair, so old state can't
    be replayed, and accepts a snapshot under a higher epoch. Restoring a database backup bumps the epoch
-   (deploy/verify-backup.sh restore path); test: restore, refresh, daemon recovers. Relay grants follow the same rule: the
+   (the pgBackRest restore path, deploy/pgbackrest/README.md "Restore"); test: restore, refresh, daemon recovers. Relay grants follow the same rule: the
    relay keeps its last grant while unreachable and drops it on revocation.
 8. **Tests.** PG: a revoke issued while a host is offline is in its first answer after reconnect; session scopes equal the
    descriptor decision for every (account, capability) on a seeded team; each item in point 6; every descriptor denial is
@@ -2770,7 +2770,7 @@ run the PG suites and `TestPerformanceBudgetsOnSeededPostgres` against it from t
 first**: without it, a DB window longer than 2 min stops native access fleet-wide; (3) maintenance window: stop
 the server, final dump, restore, ALTER ROLE defaults, switch both DSNs, start, then the smoke checks; (4) keep the
 Hetzner DB read-only for rollback for 7 days. Deploy changes (maintainer): compose drops the postgres service;
-`backup-database.sh`/`verify-backup.sh` move to PlanetScale backups/PITR (or run pg_dump over the direct port);
+pgBackRest (`deploy/pgbackrest/`) moves to PlanetScale backups/PITR;
 the migrate service uses the direct DSN.
 
 #### Full codebase audit (maintainer, from 2026-10-23; replaces the narrow DB review, which is folded in as D1–D10)

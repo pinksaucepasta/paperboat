@@ -50,18 +50,9 @@ that address on `tailscale0` (set `tailscale set --netfilter-mode=nodivert` ther
 tailnet peer before ufw sees them). SSH takes keys only; unattended-upgrades is on. The server host needs the
 distribution's `postgresql-client`: `rollout-server.py` reads the applied migration version with `psql`, passing the
 server's DSN as libpq variables. Preserve the named volumes and protected secret files during upgrades; do not use
-`down --volumes` for ordinary teardown. Back up the database and test a restore before
-calling this deployment complete. The self-host installer manages relay/edge
+`down --volumes` for ordinary teardown. Back up the database with pgBackRest and pass its restore test before
+calling this deployment complete ([pgbackrest/README.md](pgbackrest/README.md): the only database backup). The self-host installer manages relay/edge
 nodes separately; this stack does not provide a self-hostable server.
-
-On the database host, install `backup-database.sh` as `/usr/local/sbin/paperboat-backup-database` and
-`paperboat-backup.service` + `paperboat-backup.timer` into systemd, and enable the timer. It publishes a mode-0600 custom
-dump atomically into `/var/backups/paperboat` daily, preserving previous backups on failure, and removes dumps older
-than 7 days only after a new one succeeded. Take one before a deploy with `ssh <database host> systemctl start paperboat-backup`.
-
-Run `verify-backup.sh <dump-file>` on the database host to restore into a new
-`paperboat_restore_test`, verify schema count and migration version, and remove
-only the scratch database it created. It refuses an existing scratch database.
 
 Build the diagnostics image from its official source using `diagnostics.Dockerfile`:
 set `PAPERBOAT_DIAGNOSTICS_MODULE` to the upstream module and
@@ -169,9 +160,9 @@ checkout (step 6).
 **Never build or compile on the server host while a deploy gate or watch runs** (2026-11-16: a server image build on deployment-host ran while `/v1/edge/*` answered in 2-9 s during an edge gate): build the amd64 server image on an x86_64 Docker host (linux-test-vm-2) and move it with `docker save <image> | ssh root@<server host> docker load`; build the arm64 edge and relay images on database-test-host.
 
 `PAPERBOAT_COMMIT` is also the commit that the server's
-`GET /v1/server-version` reports, and the image build refuses anything that is not 40 hex. Take a database backup
-(`systemctl start paperboat-backup` on the database host) and rehearse any new migration against a restored copy in the isolated
-test PostgreSQL before rolling out. Never run test suites against the production database.
+`GET /v1/server-version` reports, and the image build refuses anything that is not 40 hex. Note the UTC time before the migration runs (the
+pgBackRest restore point) and rehearse any new migration against a copy in a scratch PostgreSQL (`deploy/rehearse-migrations.sh`)
+before rolling out. Never run test suites against the production database.
 
 Edges are `pbh`-managed. Run, one host at a time, `/usr/local/lib/paperboat-selfhost/pbh install
 -relay-image ghcr.io/pinksaucepasta/paperboat/relay:<release> -edge-image
@@ -215,7 +206,7 @@ A count of 0 means the container started before the file existed: `pbh restart r
 at a time. Neither component sends an event at startup, so a quiet Sentry project does not show that
 reporting works; this check does.
 
-**Error logs become events.** Every Error-level log record of the server, edge, relay, `pbh`, `paperboat-backup`,
+**Error logs become events.** Every Error-level log record of the server, edge, relay, `pbh`,
 `paperboat-watchdog` and `pb` becomes an error event (`shared/logging`), as do the edge's failed requests and data
 carrier streams, unless the code already reported that failure itself. The same off switch as other error reports
 turns these off. An event carries no text of the log record: not its message and no attribute value. It is titled
@@ -223,7 +214,7 @@ and grouped by source file, line and function, plus the error's cause and type n
 sends 3 events at once and then one per 10 minutes, with the number held back (`suppressed_events`) on the next one.
 All log events together are at most 10 in any hour and explicit failure reports at most 20, so 30 error events in
 all. `pb`, edge, relay and `pbh` keep these limits across restarts in `sentry-flood.json` beside their state; the
-server, `paperboat-backup` and `paperboat-watchdog` keep them for the life of the process.
+server and `paperboat-watchdog` keep them for the life of the process.
 
 **Every failure report names its cause.** Error events and failure records carry `error_message`: the error's own
 text with its values replaced (`shared/redact.ErrorText`), for example `sync durable: lease conflict` or
@@ -295,12 +286,12 @@ call puts the file directly in `<dir>`), the files `release-publication` later s
 compare them with the published SHA256SUMS after the CLI publish.
 
 It takes the deploy lock, then runs these steps in order. A red step rolls back that step and stops; nothing goes further.
-The state (each step's result, the backup's path, each region's previous images) is kept in
+The state (each step's result, the restore point, each region's previous images) is kept in
 `~/.local/state/paperboat-release/<sha>.json`.
 
 | Step | What it does | Red means |
 |---|---|---|
-| backup | the `backup` command on the database host (it prints the new dump's path last: `systemctl start paperboat-backup` and the newest dump), then `verify-backup.sh` restores it into a scratch database | stop, nothing changed |
+| backup | the `pgbackrest` command on the database host: `check` (WAL archiving reaches the off-site repository now), then `info`: the stanza is ok and its newest backup ended under 48 h ago, so the restore point can be restored | stop, nothing changed |
 | migrations | `migration_check.py <serving commit> <release commit>` on the migrations new since the serving server's commit | stop, nothing changed |
 | canary | `rollout-server.py --canary`: pre-deploy migrations, then `paperboat-server-canary` beside the serving server, at the canary host | canary removed |
 | probes | every vantage runs its checks of the API host against the canary host (`status_report.py --check <api> <canary>`), each `interval`, for `probe_seconds` | canary removed |
@@ -322,14 +313,12 @@ table or column, row DML, a column type change, an added constraint without `NOT
 numbered after a post-deploy one. Prior art: [GitLab post-deployment migrations](https://docs.gitlab.com/development/database/post_deployment_migrations/),
 [strong_migrations](https://github.com/ankane/strong_migrations), [squawk](https://squawkhq.com).
 
-**Restore from the release backup.** Never automatic, never while a server serves. When a red canary leaves pre-deploy
-migrations behind, the previous server keeps serving on them (they are additive), and the release prints the backup's
-path. Restore only if the previous server fails because of them: stop every server container on the server host
-(`server-rollout.json`'s active and retired ones, and `paperboat-server-canary`), then on the database host run
-`restore-database.sh <dump>` (install it as `/usr/local/sbin/paperboat-restore-database`). It refuses while the
-application role (`PAPERBOAT_DATABASE_ROLE`, default `paperboat`) holds a connection, restores into a scratch database,
-and swaps both names in one transaction, keeping the old one as `<database>_before_<time>`. Then start the previous
-image with `rollout-server.py --rollback --schema-skew-ok --image <previous>` (the restored schema is that server's own).
+**Restore to before the release.** Never automatic, never while a server serves. The canary step prints `restore point:
+<UTC time>` before the first pre-deploy migration. When a red canary leaves pre-deploy migrations behind, the previous
+server keeps serving on them (they are additive), and the release repeats that time. Restore only if the previous server
+fails because of them: a pgBackRest point-in-time restore to that time ([pgbackrest/README.md](pgbackrest/README.md)
+"Restore": check the point, stop every server, restore, check, then start the previous image with
+`rollout-server.py --rollback --schema-skew-ok --image <previous>`; the restored schema is that server's own).
 
 ### Server setup for releases (once per server host)
 
@@ -343,8 +332,8 @@ image with `rollout-server.py --rollback --schema-skew-ok --image <previous>` (t
    weighted_round_robin <100-N> <N> }`: a client with the cookie stays on its server, a new one is placed by weight, and a
    WebSocket stays on the server it opened on ([Caddy load balancing](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#load-balancing)).
    Clients without a cookie jar (the CLI) are placed per request; their requests are stateless against one database.
-3. **Database host.** Install `backup-database.sh`, `verify-backup.sh` and `restore-database.sh` as
-   `/usr/local/sbin/paperboat-{backup,verify-backup,restore}-database` (the backup service as in "Database host").
+3. **Database host.** pgBackRest set up and its restore test green ([pgbackrest/README.md](pgbackrest/README.md)); the
+   release config's `pgbackrest` command runs it as postgres.
 4. **Probes.** Each vantage's status probe config already holds HTTP checks of the API host; `status_report.py --check
    <api host> <canary host>` runs those against the canary without posting to the status page, and `--check` alone runs
    every check of that vantage. The release config's `vantages` hold the ssh target and that command per vantage.
@@ -386,7 +375,7 @@ C=$(python3 deploy/main_commit.py check origin/main) || exit 1   # the commit yo
 D=$(mktemp -d); python3 <your clone>/deploy/main_commit.py archive $C | tar x -C $D
 docker build --build-arg PAPERBOAT_VERSION=$V --build-arg PAPERBOAT_COMMIT=$C \
   -t paperboat-server:$V -f $D/server/deploy/Dockerfile $D        # or copy the archive to deployment-host first
-ssh <database host> systemctl start paperboat-backup              # always, before the migration runs
+date -u '+restore point: %F %T'                                   # always, before the migration runs (pgBackRest target)
 # new migration? rehearse it first in the isolated test PostgreSQL (goose up on build-host's pb-test-pg)
 docker inspect --format '{{.Config.Image}}' $(python3 -c "import json;print(json.load(open('server-rollout.json'))['active'])")   # PREVIOUS image: note it
 python3 rollout-server.py --directory /opt/paperboat --image paperboat-server:$V --commit <the commit it was built from>
@@ -732,8 +721,8 @@ the Compose services, reconnect the server, canary and other containers, then re
 
 ## Shared endpoint engine: rehearsal plan and chaos-test spec (PLAN.md 3a; no code yet)
 
-**Migration rehearsal (every migration of the series).** Run `paperboat-backup` on the database host; restore the newest dump into a new
-database in the isolated test PostgreSQL (`pg_restore --no-owner --no-privileges`); run `db.Migrate` against it and assert:
+**Migration rehearsal (every migration of the series).** Copy production into a scratch PostgreSQL
+(`deploy/rehearse-migrations.sh`: a fresh dump restored with `--no-owner`); run `db.Migrate` against it and assert:
 goose version, row counts of `tunnels`, `tunnel_routes`, `tunnel_domains`, `tunnel_config_generations` equal the
 `endpoints`/`endpoint_routes`/`endpoint_hostnames` counts for kind=tunnel, ids unchanged, every live
 `edge_dns_publications` hostname still maps to exactly one endpoint, no orphan certificate distribution, live preview leases

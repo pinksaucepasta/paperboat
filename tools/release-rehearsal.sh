@@ -31,9 +31,8 @@ for role in relay edge; do
 done
 
 step "stack"
-rm -rf "$work"; mkdir -p "$work"/{secrets,releases,backups,dbscripts,probe,console}; chmod 700 "$work"; cd "$work"
+rm -rf "$work"; mkdir -p "$work"/{secrets,releases,probe,console}; chmod 700 "$work"; cd "$work"
 cp "$repo"/deploy/{compose.yaml,Caddyfile,canary-route.caddy,rollout-server.py} .
-cp "$repo"/deploy/{backup-database.sh,verify-backup.sh,restore-database.sh} dbscripts/
 cp "$repo"/tools/probe/status_report.py probe/
 rand() { python3 -c 'import secrets; print(secrets.token_urlsafe(32))'; }
 pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
@@ -43,7 +42,7 @@ services:
   postgres:
     image: postgres:17
     environment: {POSTGRES_DB: paperboat, POSTGRES_USER: paperboat, POSTGRES_PASSWORD_FILE: /run/secrets/pg}
-    volumes: [./backups:/var/backups/paperboat, ./dbscripts:/dbscripts:ro, ./secrets/pg:/run/secrets/pg:ro]
+    volumes: [./secrets/pg:/run/secrets/pg:ro]
     healthcheck: {test: [CMD-SHELL, "pg_isready -U paperboat"], interval: 2s, retries: 30}
   migrate:
     depends_on: {postgres: {condition: service_healthy}}
@@ -104,18 +103,21 @@ serve \$new
 for _ in \$(seq 15); do curl -fsS -o /dev/null http://127.0.0.1:3100/ 2>/dev/null && { echo \$new > \$dir/slot; echo "console: serving \$new"; exit 0; }; sleep 1; done
 serve \$old; echo "console: \$new did not answer; back on \$old" >&2; exit 1
 EOF
-chmod +x vantage.sh region.sh console.sh
+# pgBackRest stand-in: the rehearsal's database has no backup repository; a healthy stanza with a backup that just ended.
+cat > pgbackrest.sh <<'EOF'
+#!/bin/sh
+case "$*" in *info*) printf '[{"status":{"code":0,"message":"ok"},"backup":[{"timestamp":{"stop":%s}}]}]\n' "$(date +%s)" ;; esac
+EOF
+chmod +x vantage.sh region.sh console.sh pgbackrest.sh
 mkdir -p console/a && echo previous > console/a/index.html && echo a > console/slot && ./console.sh previous >/dev/null
 for r in india eu us; do ./region.sh $r rehearsal-relay:old rehearsal-edge:old; done
 
-pgexec="docker exec -e PGUSER=paperboat paperboat-postgres-1"
-python3 - "$work" "$pgexec" <<'EOF'
+python3 - "$work" <<'EOF'
 import json, sys
-work, pg = sys.argv[1], sys.argv[2]
+work = sys.argv[1]
 cfg = {"require_main": False, "server_host": "local", "directory": work, "api_host": "api.localhost",
        "canary_host": "canary-api.localhost", "database_host": "local",
-       "backup": pg + " sh -c '/dbscripts/backup-database.sh >&2 && ls -1t /var/backups/paperboat/database-*.dump | head -n 1'",
-       "verify_backup": pg + " /dbscripts/verify-backup.sh",
+       "pgbackrest": f"{work}/pgbackrest.sh",
        "sql": "docker exec -i paperboat-postgres-1 psql -U paperboat -XAt -d paperboat",
        "console": f"{work}/console.sh {{commit}}", "share": 5, "probe_seconds": 30, "traffic_seconds": 60,
        "canary_machines": [], "region_seconds": 20, "settle_seconds": 20, "interval": 10, "state_dir": f"{work}/state",
@@ -145,7 +147,7 @@ steps | grep -q '"canary": "red: .*rolled back"' || fail "run 1 did not stop at 
 grep -q '^# canary off' canary-route.caddy || fail "run 1 left a canary share"
 [ -z "$(image_of paperboat-server-canary)" ] || fail "run 1 left the canary running"
 curl -fsS https://$api:$port/readyz >/dev/null || fail "run 1: the current server does not answer"
-grep -q 'restore-database.sh' run-bad.log || fail "run 1 did not print the restore advice"
+grep -q 'point-in-time restore to' run-bad.log || fail "run 1 did not print the restore advice"
 rm -rf state
 
 step "run 2: good build, every step"
@@ -187,8 +189,4 @@ answered=false; for _ in $(seq 15); do curl -fsS -o /dev/null http://127.0.0.1:3
 [ "$(cat console/slot)" = "$before" ] && $answered || fail "the console did not fall back to $before"
 rm -f console/break
 
-step "restore runbook: refused while the application role is connected"
-dump=$(sudo ls -1t backups | grep "^database-.*\.dump$" | head -n1)
-docker exec -e PGUSER=paperboat -e PAPERBOAT_DATABASE_ROLE=paperboat paperboat-postgres-1 /dbscripts/restore-database.sh "/var/backups/paperboat/${dump##*/}" &&
-  fail "restore ran while a server was connected"
 echo "REHEARSAL PASSED: bad build stopped at canary, good build through every step, EU red rolled back alone, console fell back"

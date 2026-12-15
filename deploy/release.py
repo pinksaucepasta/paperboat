@@ -7,8 +7,8 @@
                            only the deploy steps below (what the rehearsal runs)
 
 Steps, in order; a red step rolls back that step and stops, nothing goes further:
-  backup      full database dump on the database host, restored into a scratch database to verify it; its path is kept in
-              the release state for a restore (restore-database.sh, never automatic)
+  backup      pgBackRest on the database host: `check` (WAL archiving reaches the repository now) and the newest backup is
+              under BACKUP_MAX_AGE old, so the restore point logged before the migrations can be restored (never automatic)
   migrations  migration_check.py on the migrations new since the serving server's commit: unsafe ones must be post-deploy
   canary      rollout-server.py --canary: the new server beside the serving one, pre-deploy migrations only, at canary_host
   probes      every vantage runs its API checks against canary_host (status_report.py --check) for probe_seconds
@@ -40,6 +40,7 @@ _spec.loader.exec_module(gate)
 
 STEPS = ("backup", "migrations", "canary", "probes", "traffic", "clients", "promote", "regions", "console")
 ARCH = {"x86_64": "amd64", "aarch64": "arm64"}  # `uname -m` in a canary container -> the release's pb-linux-<arch>
+BACKUP_MAX_AGE = 48 * 3600  # a daily differential or weekly full (deploy/pgbackrest) ends within this
 POST_DEPLOY_FAILED = 4  # rollout-server.py: serving the new build, post-deploy migrations failed
 SERVER_5XX = ("select count(*) from paperboat.support_report_groups where last_seen >= '{since}' and http_status >= 500 "
               "and code <> 'edge_error_page' and stage <> 'http_unreported';")  # check-edges.sh's server5xx
@@ -92,7 +93,7 @@ class Release:
                     self.state = earlier
             except ValueError:
                 pass
-        self.migrated = False  # pre-deploy migrations may have run: a restore needs the backup
+        self.migrated = False  # pre-deploy migrations may have run: say the restore point
         self.since = ""
         self.regions_before = {}
 
@@ -112,13 +113,14 @@ class Release:
 
     # Steps: each returns nothing or raises Red.
     def backup(self):
-        db = self.c["database_host"]
-        rc, out = self.sh(db, self.c["backup"])  # prints the new dump's path (stdout and stderr come back together)
-        path = next((line.strip() for line in reversed(out.splitlines()) if line.strip().endswith(".dump")), "")
-        self.must(rc if path.endswith(".dump") else 1, out, "the database backup")
-        rc, out = self.sh(db, f"{self.c['verify_backup']} {shlex.quote(path)}")
-        self.must(rc, out, f"verifying backup {path}")
-        self.state["backup"] = {"host": db, "path": path}
+        db, pgbackrest = self.c["database_host"], self.c["pgbackrest"]
+        rc, out = self.sh(db, f"{pgbackrest} check")
+        self.must(rc, out, "pgbackrest check (WAL archiving to the backup repository)")
+        rc, out = self.sh(db, f"{pgbackrest} --log-level-console=error info --output=json")
+        self.must(rc, out, "pgbackrest info")
+        stale = stale_backup(out, self.wall())
+        if stale:
+            raise Red(f"pgbackrest info: {stale}")
 
     def migrations(self):
         rc, image = self.sh(self.c["server_host"], SERVING_IMAGE.format(d=shlex.quote(self.c["directory"])))
@@ -136,6 +138,7 @@ class Release:
         self.must(rc, out, f"pulling {self.a.server_image} on {self.c['server_host']}")
         self.migrated = True  # from here a failure leaves pre-deploy migrations applied
         self.since = self.state["since"] = iso(self.wall())  # server 5xx count from the pre-deploy migrations on
+        self.say(f"restore point: {self.since} (pgBackRest point-in-time target before the migrations)")
         rc, out = self.server(f"--canary --image {shlex.quote(self.a.server_image)} --commit {self.a.commit}")
         self.must(rc, out, "starting the canary")
 
@@ -318,8 +321,8 @@ class Release:
             rc, out = self.sh(region["host"], install(region, before["relay"], before["edge"]))
             self.say(f"rollback: {region['name']} back to {before} (exit {rc})")
             ok = rc == 0
-        if self.migrated and "backup" in self.state:
-            self.say(restore_advice(self.state["backup"], self.c))
+        if self.migrated:
+            self.say(restore_advice(self.c["database_host"], self.since))
         return ok
 
     def run(self):
@@ -403,11 +406,24 @@ def as_pbt(ct, command):
     return f"sudo -n docker exec -i -u pbt -e HOME=/home/pbt -w /home/pbt {ct} {command}"
 
 
-def restore_advice(backup, cfg):
+def stale_backup(info, now):
+    """Why `pgbackrest info --output=json` shows no recent good backup of the stanza, or "" when it does."""
+    try:
+        stanza = json.loads(info)[0]
+        newest = max(b["timestamp"]["stop"] for b in stanza["backup"])
+    except (ValueError, LookupError, TypeError):
+        return "no backup in the repository (or unreadable info)"
+    if stanza["status"]["code"] != 0:
+        return f"stanza status: {stanza['status']['message']}"
+    if now - newest > BACKUP_MAX_AGE:
+        return f"the newest backup ended {iso(newest)}, over {BACKUP_MAX_AGE // 3600} h ago"
+    return ""
+
+
+def restore_advice(db, since):
     return (f"Pre-deploy migrations may have run. The previous server keeps serving on them (they are additive). Restore only "
-            f"if it fails because of them, and only after it is stopped: on {backup['host']}, "
-            f"restore-database.sh {backup['path']} (deploy/README.md 'Restore from the release backup'). "
-            "Never restore while a server serves: it refuses while the application role is connected.")
+            f"if it fails because of them, and only after every server is stopped: on {db}, a pgBackRest point-in-time "
+            f"restore to {since} (deploy/pgbackrest/README.md 'Restore'). Never restore while a server serves.")
 
 
 def shell(target, script, stdin=None, timeout=1800):

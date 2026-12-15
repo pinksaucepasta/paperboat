@@ -18,7 +18,7 @@ class Fake:
 
     def __init__(self, red="", code=1):
         self.calls, self.red, self.code, self.now = [], red, code, 1_000_000
-        self.server_env, self.stdins = "", []
+        self.server_env, self.stdins, self.backup_age = "", [], 3600
 
     def sh(self, host, script, stdin=None):
         self.calls.append((host, script))
@@ -36,8 +36,9 @@ class Fake:
             return 0, json.dumps({"ok": True, "data": {"version": "2026.12.05.3", "commit": COMMIT}}) + "\n"
         if "support_report_groups" in script:
             return 0, "0\n"
-        if "paperboat-backup" in script:
-            return 0, "/var/backups/paperboat/database-1.dump\nDatabase backup completed.\n"
+        if "pgbr" in script and "info --output=json" in script:
+            return 0, json.dumps([{"name": "paperboat", "status": {"code": 0, "message": "ok"},
+                                   "backup": [{"timestamp": {"start": self.now - 7200, "stop": self.now - self.backup_age}}]}])
         if "server-rollout.json" in script:
             return 0, "paperboat-server:old\n"
         if "image.revision" in script:
@@ -56,8 +57,7 @@ class Fake:
         self.now += seconds
 
 
-CFG = {"server_host": "srv", "directory": "/opt/paperboat", "database_host": "db", "backup": "systemctl start paperboat-backup && ls -1t /b/database-*.dump | head -n 1",
-       "verify_backup": "verify-backup.sh", "api_host": "api.example.test", "canary_host": "canary-api.example.test",
+CFG = {"server_host": "srv", "directory": "/opt/paperboat", "database_host": "db", "pgbackrest": "pgbr", "api_host": "api.example.test", "canary_host": "canary-api.example.test",
        "sql": "psql-ro", "console": "PB_CONSOLE_COMMIT={commit} console-prod.sh", "share": 5,
        "probe_seconds": 120, "traffic_seconds": 120, "region_seconds": 60, "interval": 60,
        "vantages": [{"name": n, "host": f"v-{n}", "check": f"check-{n}"} for n in ("india", "eu", "us")],
@@ -85,8 +85,7 @@ class ReleaseTest(unittest.TestCase):
         code, state, _ = run(fake)
         self.assertEqual(code, 0)
         self.assertEqual(list(state["steps"]), list(release.STEPS))
-        self.assertEqual(state["backup"], {"host": "db", "path": "/var/backups/paperboat/database-1.dump"})
-        order = [index(fake, f) for f in ("paperboat-backup", "verify-backup.sh", "migration_check.py", "--canary --image",
+        order = [index(fake, f) for f in ("pgbr check", "pgbr --log-level-console=error info --output=json", "migration_check.py", "--canary --image",
                                           "check-india api.example.test canary-api.example.test", "--canary-weight 5",
                                           "./pb install", "--canary-weight 0", "paperboat --image srv:new", "install --relay-image relay:new",
                                           "console-prod.sh")]
@@ -105,7 +104,7 @@ class ReleaseTest(unittest.TestCase):
     def rerun(self, fake, steps, regions=None, **extra):
         """A second run on the state an earlier one left: steps are {step: result}, regions {name: {"done": True}}."""
         with tempfile.TemporaryDirectory() as d:
-            state = {"commit": COMMIT, "steps": steps, "backup": {"host": "db", "path": "/b/database-1.dump"}, **extra}
+            state = {"commit": COMMIT, "steps": steps, **extra}
             if regions:
                 state["regions"] = regions
             (release.Path(d) / f"{COMMIT}.json").write_text(json.dumps(state))
@@ -115,13 +114,27 @@ class ReleaseTest(unittest.TestCase):
                                 fake.sh, fake.local, wall=fake.wall, sleep=fake.sleep, say=out.append, require_main=lambda c: None)
             return r.run(), "\n".join(out)
 
+    def test_a_stale_or_unhealthy_backup_is_red_before_anything_changes(self):
+        fake = Fake()
+        fake.backup_age = release.BACKUP_MAX_AGE + 1
+        code, state, said = run(fake)
+        self.assertEqual((code, list(state["steps"])), (1, ["backup"]))
+        self.assertIn("the newest backup ended", said)
+        self.assertFalse(any("migration_check.py" in s for _, s in fake.calls))
+        now = 1_000_000
+        self.assertIn("no backup", release.stale_backup('[{"status": {"code": 0}, "backup": []}]', now))
+        self.assertIn("no backup", release.stale_backup("ERROR: [055]: unable to load info file", now))
+        bad = '[{"status": {"code": 2, "message": "no valid backups"}, "backup": [{"timestamp": {"stop": 999999}}]}]'
+        self.assertEqual(release.stale_backup(bad, now), "stanza status: no valid backups")
+        self.assertEqual(release.stale_backup(bad.replace('"code": 2', '"code": 0'), now), "")
+
     def test_a_rerun_after_the_promote_resumes_at_the_regions_that_are_not_done(self):
         fake = Fake()
         ok = {s: "ok" for s in release.STEPS[: release.STEPS.index("promote") + 1]}
         code, out = self.rerun(fake, {**ok, "regions": "red: eu"}, {"india": {"done": True}})
         self.assertEqual(code, 0)
         text = "\n".join(s for _, s in fake.calls)
-        for skipped in ("paperboat-backup", "--canary --image", "--canary-weight", "./pb install"):
+        for skipped in ("pgbr check", "--canary --image", "--canary-weight", "./pb install"):
             self.assertNotIn(skipped, text)
         self.assertEqual([h for h, s in fake.calls if "install --relay-image relay:new" in s], ["edge-eu", "edge-us"])
         self.assertIn("console-prod.sh", text)
@@ -131,7 +144,7 @@ class ReleaseTest(unittest.TestCase):
         fake = Fake()
         code, _ = self.rerun(fake, {"backup": "ok", "migrations": "ok", "canary": "ok", "probes": "red: x; rolled back"})
         self.assertEqual(code, 0)
-        self.assertTrue(any("paperboat-backup" in s for _, s in fake.calls))
+        self.assertTrue(any("pgbr check" in s for _, s in fake.calls))
         self.assertTrue(any("--canary --image" in s for _, s in fake.calls))
 
     def test_a_rerun_after_a_failed_post_deploy_migration_is_refused(self):
@@ -152,7 +165,7 @@ class ReleaseTest(unittest.TestCase):
 
     def test_each_red_step_rolls_back_that_step_and_stops(self):
         cases = {
-            "paperboat-backup": ("backup", False), "migration_check.py": ("migrations", False),
+            "pgbr check": ("backup", False), "migration_check.py": ("migrations", False),
             "--canary --image": ("canary", True), "check-eu api.example.test": ("probes", True),
             "psql-ro": ("traffic", True), "./pb install": ("clients", True), "paperboat --image srv:new": ("promote", True),
             "install --relay-image relay:new": ("regions", False), "console-prod.sh": ("console", False),
@@ -167,7 +180,7 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(any("--canary-stop" in s for _, s in fake.calls), canary_stopped)
                 later = release.STEPS[release.STEPS.index(step) + 1:]
                 self.assertFalse(set(later) & set(state["steps"]))
-                self.assertEqual("restore-database.sh" in said, canary_stopped)
+                self.assertEqual("point-in-time restore to 1970-01-12T13:46:40Z" in said, canary_stopped)
 
     def test_a_red_region_is_rolled_back_and_later_regions_are_untouched(self):
         fake = Fake()
@@ -275,7 +288,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertTrue(state["steps"]["promote"].startswith("stopped"))
         self.assertFalse(any("--canary-stop" in s for _, s in fake.calls))
-        self.assertNotIn("restore-database.sh", said)
+        self.assertNotIn("point-in-time restore", said)
 
     def test_a_failed_rollout_that_already_switched_is_not_called_rolled_back(self):
         fake = Fake(red="paperboat --image srv:new")
@@ -284,7 +297,7 @@ class ReleaseTest(unittest.TestCase):
         code, state, said = run(fake)
         self.assertEqual(code, 2)
         self.assertTrue(state["steps"]["promote"].startswith("stopped"))
-        self.assertNotIn("restore-database.sh", said)
+        self.assertNotIn("point-in-time restore", said)
 
     def test_an_interrupt_during_traffic_takes_the_share_off(self):
         fake = Fake()
@@ -331,7 +344,7 @@ class ReleaseTest(unittest.TestCase):
         code, state, said = run(fake)
         self.assertEqual(code, 3)
         self.assertEqual(state["steps"], {})
-        self.assertFalse(any("paperboat-backup" in s for _, s in fake.calls))
+        self.assertFalse(any("pgbr" in s for _, s in fake.calls))
 
 
 DSN = "https://0123abcdef@o1.ingest.example.test/42"
