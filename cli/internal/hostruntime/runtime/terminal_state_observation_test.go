@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,9 +21,18 @@ import (
 
 type fakeTerminalList []session.Snapshot
 
-func (f *fakeTerminalList) List() []session.Snapshot { return *f }
+// fakeTerminalMu guards the fakes: the host applies orders in parallel, as session.Manager allows.
+var fakeTerminalMu sync.Mutex
+
+func (f *fakeTerminalList) List() []session.Snapshot {
+	fakeTerminalMu.Lock()
+	defer fakeTerminalMu.Unlock()
+	return slices.Clone(*f)
+}
 
 func (f *fakeTerminalList) Close(_ context.Context, id string) (session.Snapshot, error) {
+	fakeTerminalMu.Lock()
+	defer fakeTerminalMu.Unlock()
 	for i := range *f {
 		if (*f)[i].ID == id {
 			(*f)[i].State, (*f)[i].Participants = session.Closed, nil
@@ -33,6 +43,8 @@ func (f *fakeTerminalList) Close(_ context.Context, id string) (session.Snapshot
 }
 
 func (f *fakeTerminalList) Delete(id string) error {
+	fakeTerminalMu.Lock()
+	defer fakeTerminalMu.Unlock()
 	at := slices.IndexFunc(*f, func(s session.Snapshot) bool { return s.ID == id })
 	if at < 0 {
 		return session.ErrSessionUnknown
