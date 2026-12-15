@@ -92,17 +92,22 @@ func (s *Service) Phones(ctx context.Context, userID string) ([]Phone, error) {
 // SendToPhone mints the sender's upload of one batch into its own machine's spool, held for the phone. The sender
 // runs on sourceMachineID; the phone must be the same account's and open (online); the machine must receive files.
 func (s *Service) SendToPhone(ctx context.Context, userID, sourceMachineID, phoneID, cliClientSessionID, batchID string, fileCount int, intent TransferIntent) (PhoneDeliveryGrant, error) {
-	if s.controlSigner == nil || phoneID == "" || cliClientSessionID == "" || phoneID == cliClientSessionID || batchID == "" || len(batchID) > maxPhoneBatchIDBytes || fileCount < 1 ||
+	if s.controlSigner == nil || sourceMachineID == "" || phoneID == "" || cliClientSessionID == "" || phoneID == cliClientSessionID || batchID == "" || len(batchID) > maxPhoneBatchIDBytes || fileCount < 1 ||
 		s.fileTransferPolicy.MaxBatchFiles > 0 && fileCount > s.fileTransferPolicy.MaxBatchFiles || intent.Direction != "" {
 		return PhoneDeliveryGrant{}, ErrInvalidTransferIntent
 	}
 	if err := s.checkTransferIntent(intent); err != nil {
 		return PhoneDeliveryGrant{}, err
 	}
-	if allowed, err := s.sourceMachineAllowed(ctx, userID, sourceMachineID); err != nil {
+	// A phone holds nothing, so it never sends to another phone; every other caller passes the descriptor routes' own
+	// source gate (a token or recipe session only from the machine it is bound to).
+	if phone, err := s.phoneSession(ctx, userID, cliClientSessionID); err != nil {
 		return PhoneDeliveryGrant{}, err
-	} else if !allowed {
+	} else if phone {
 		return PhoneDeliveryGrant{}, ErrNotFound
+	}
+	if err := s.descriptorSourceAllowed(ctx, userID, sourceMachineID, cliClientSessionID, phoneID, "files"); err != nil {
+		return PhoneDeliveryGrant{}, err
 	}
 	var lastSeen sql.NullTime
 	err := s.db.SQL().QueryRowContext(ctx, `SELECT last_used_at FROM cli_client_sessions WHERE `+phoneSessionWhere, phoneID, userID).Scan(&lastSeen)

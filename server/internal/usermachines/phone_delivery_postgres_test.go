@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -65,6 +66,24 @@ func TestPhoneDeliveryHeldForTheAccountsOnlinePhonePostgres(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if g, err := f.service.SendToPhone(ctx, test.account, test.machine, test.to, test.cli, "fb_rx_refused", 1, intent); !errors.Is(err, test.want) || g.Descriptor.Auth.Token != "" {
+				t.Fatalf("got %v, want %v", err, test.want)
+			}
+		})
+	}
+
+	// A phone never sends to a phone, and a token or recipe session sends only from the machine it is bound to; these
+	// sessions are bound to none.
+	for name, test := range map[string]struct {
+		ctx  context.Context
+		cli  string
+		want error
+	}{
+		"another phone of the account":             {ctx, stale, ErrNotFound},
+		"an API token session bound to no machine": {auth.WithAPIToken(ctx, "tok_rx_"+f.suffix), desktop, auth.ErrOutsideTokenScope},
+		"a recipe session bound to no machine":     {auth.WithRecipe(ctx, "rcp_rx_"+f.suffix, ""), desktop, auth.ErrOutsideReach},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if g, err := f.service.SendToPhone(test.ctx, f.account, f.machine, phone, test.cli, "fb_rx_scope", 1, intent); !errors.Is(err, test.want) || g.Descriptor.Auth.Token != "" {
 				t.Fatalf("got %v, want %v", err, test.want)
 			}
 		})
