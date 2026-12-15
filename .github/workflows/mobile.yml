@@ -1,0 +1,38 @@
+name: mobile
+
+# The Paperboat Android app (mobile/) and its Go core (cli/mobile). Runs only for the mobile branches.
+on:
+  push:
+    branches: ['feat/mobile-app', 'feat/mobile-app-**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flutter:
+    name: Flutter analyze and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: app
+        run: test -f mobile/pubspec.yaml && echo present=true >> "$GITHUB_OUTPUT" || echo present=false >> "$GITHUB_OUTPUT"
+      - if: steps.app.outputs.present == 'true'
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with: {channel: stable, flutter-version: 3.50.3}
+      - name: Analyze and test
+        if: steps.app.outputs.present == 'true'
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          flutter pub get
+          status=0
+          dart format --output=none --set-exit-if-changed lib test || status=1
+          flutter analyze || status=1
+          flutter test || status=1
+          exit "$status"
