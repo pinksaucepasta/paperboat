@@ -90,6 +90,7 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 	}
 	addSentryFlags(fs)
 	addEnvFileFlags(fs)
+	addUpgradeFlags(fs)
 	dir := fs.String("state-dir", defaultState, "protected installation directory")
 	noService := fs.Bool("no-service", false, "write the configuration without starting anything (isolated testing)")
 	images := containers.ServerImages{}
@@ -135,6 +136,10 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	upgrade, err := upgradeFromFlags(fs)
+	if err != nil {
+		return err
+	}
 	previous, existing, err := existingServerConfig(*dir, fs)
 	if err != nil {
 		return err
@@ -145,7 +150,8 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 	}
-	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, secrets: secrets, sentry: sentry, envFile: envFile}, *noService, out)
+	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, secrets: secrets, sentry: sentry, envFile: envFile,
+		upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out)
 }
 
 // serverSecretsFromFlags reads every secret given as --NAME-file (--NAME for the one that is no secret; both is refused).

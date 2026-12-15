@@ -113,3 +113,18 @@ func (e envFileChange) apply(dir string) error {
 	}
 	return nil
 }
+
+// result is the settings file's content after apply (nil: none), for checking a server before anything is written.
+func (e envFileChange) result(dir string) []byte {
+	switch {
+	case e.content != nil:
+		return e.content
+	case e.remove:
+		return nil
+	}
+	data, err := os.ReadFile(containers.ServerEnvFile(dir))
+	if err != nil {
+		return nil
+	}
+	return data
+}

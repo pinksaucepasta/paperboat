@@ -163,7 +163,9 @@ func updateStepsFor(ctx context.Context, feed releaseFeed, dir, target string, r
 		},
 		extract: func(bundle string) (string, error) { return extractPBH(bundle, filepath.Join(work, "release")) },
 		backup:  func() (func() error, error) { return backupInstallation(ctx, dir) },
-		install: func(ctx context.Context, binary string) error { return installRelease(ctx, binary) },
+		install: func(ctx context.Context, binary string) error {
+			return installRelease(ctx, binary, nil, installReleaseTimeout)
+		},
 	}, nil
 }
 
@@ -296,9 +298,9 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	return os.Rename(temporary, path)
 }
 
-// installRelease swaps in the new pbh and runs its install over the existing installation, which upgrades the
-// images and waits until every component is ready again (its own failure restores the previous images).
-func installRelease(ctx context.Context, binary string) error {
+// installRelease swaps in the new pbh and runs its install over the existing installation (with args), which upgrades
+// the images and waits until every component is ready again (its own failure restores the previous images).
+func installRelease(ctx context.Context, binary string, args []string, timeout time.Duration) error {
 	data, err := os.ReadFile(binary)
 	if err != nil {
 		return err
@@ -308,9 +310,9 @@ func installRelease(ctx context.Context, binary string) error {
 			return err
 		}
 	}
-	install, cancel := context.WithTimeout(ctx, installReleaseTimeout)
+	install, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	output, err := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), "install").CombinedOutput()
+	output, err := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), append([]string{"install"}, args...)...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("pbh install: %w: %s", err, lastLine(string(output)))
 	}

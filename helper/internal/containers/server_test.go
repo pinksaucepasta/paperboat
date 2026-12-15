@@ -56,17 +56,17 @@ func TestServerConfigTLSInternalUsesItsOwnCAAndTheServerGetsItsCertificateInputs
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	file := caddyfile(c)
-	for _, want := range []string{"local_certs", "skip_install_trust", "admin off"} {
+	file := caddyfile(c, serverRoute{Serving: serverSlots["a"]})
+	for _, want := range []string{"local_certs", "skip_install_trust", "admin " + proxyAdmin} {
 		if !strings.Contains(file, want) {
 			t.Errorf("internal Caddyfile lacks %q:\n%s", want, file)
 		}
 	}
-	if strings.Contains(caddyfile(testServerConfig()), "local_certs") {
+	if strings.Contains(caddyfile(testServerConfig(), serverRoute{Serving: serverSlots["a"]}), "local_certs") {
 		t.Error("an ACME install uses the internal CA")
 	}
 	dir := t.TempDir()
-	env := strings.Join(serverEnvironment(dir, c), " ")
+	env := strings.Join(serverEnvironment(dir, c, serverSlots["a"], LiveServerInputs(dir)), " ")
 	for _, want := range []string{"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=zone123", "PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=" + serverSecretPath(dir, SecretDNSToken)} {
 		if !strings.Contains(env, want) {
 			t.Errorf("the server lacks %q: %s", want, env)
@@ -76,7 +76,7 @@ func TestServerConfigTLSInternalUsesItsOwnCAAndTheServerGetsItsCertificateInputs
 		t.Errorf("a defaulted setting is passed: %s", env)
 	}
 	c.PublicDNSZoneID = "zonepub"
-	if env := strings.Join(serverEnvironment(dir, c), " "); !strings.Contains(env, "PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID=zonepub") {
+	if env := strings.Join(serverEnvironment(dir, c, serverSlots["a"], LiveServerInputs(dir)), " "); !strings.Contains(env, "PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID=zonepub") {
 		t.Errorf("the public zone is not passed: %s", env)
 	}
 }
@@ -151,8 +151,8 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	server := strings.Join(serverArgs(dir, c, "owner", false, false), " ")
-	migrate := strings.Join(serverArgs(dir, c, "owner", false, true), " ")
+	server := strings.Join(serverArgs(dir, c, "owner", false, serverRun{slot: "a", in: LiveServerInputs(dir)}), " ")
+	migrate := strings.Join(serverArgs(dir, c, "owner", false, serverRun{command: []string{"migrate"}, in: LiveServerInputs(dir)}), " ")
 	proxy := strings.Join(proxyArgs(dir, c, "owner", false), " ")
 	for _, args := range []string{server, migrate, proxy} {
 		for _, value := range []string{"sk_live_value", "cf_token_value", "sk_stripe_value", "whsec_value", "pgpassvalue", "diagaccessvalue", "diagsecretvalue"} {
@@ -184,7 +184,7 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 	if err := os.WriteFile(dsn, []byte("https://k@sentry.example.test/1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	server = strings.Join(serverArgs(dir, c, "owner", false, false), " ")
+	server = strings.Join(serverArgs(dir, c, "owner", false, serverRun{slot: "a", in: LiveServerInputs(dir)}), " ")
 	if !strings.Contains(server, "PAPERBOAT_SENTRY_DSN_FILE="+dsn) || !strings.Contains(server, "src="+dsn+",dst="+dsn+",readonly") {
 		t.Errorf("the owner's DSN file is not passed by path: %s", server)
 	}
@@ -194,8 +194,8 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 	if !strings.Contains(server, "src="+ReleasesRoot+",dst=/srv/paperboat-releases,readonly") || !strings.Contains(proxy, "src="+ReleasesRoot+",dst=/srv/paperboat-releases,readonly") {
 		t.Errorf("the release origin is not mounted read-only: %s %s", server, proxy)
 	}
-	if file := caddyfile(c); !strings.Contains(file, "api.pb.example.test {") || !strings.Contains(file, "get.pb.example.test {") || !strings.Contains(file, "root * /srv/paperboat-releases/current") ||
-		!strings.Contains(file, "email ops@example.test") || strings.Count(file, "reverse_proxy "+serverHTTPAddress) != 2 {
+	if file := caddyfile(c, serverRoute{Serving: serverSlots["a"]}); !strings.Contains(file, "api.pb.example.test {") || !strings.Contains(file, "get.pb.example.test {") || !strings.Contains(file, "root * /srv/paperboat-releases/current") ||
+		!strings.Contains(file, "email ops@example.test") || strings.Count(file, "reverse_proxy "+serverSlots["a"]+" {") != 2 || strings.Contains(file, "lb_policy") {
 		t.Errorf("Caddyfile:\n%s", file)
 	}
 }
@@ -251,9 +251,9 @@ func indexOf(lines []string, match func(string) bool) int {
 func healthyServer(t *testing.T) {
 	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") }))
 	t.Cleanup(health.Close)
-	previous := healthURL
-	healthURL = health.URL + "/healthz"
-	t.Cleanup(func() { healthURL = previous })
+	previous := serverURL
+	serverURL = func(_, path string) string { return health.URL + path }
+	t.Cleanup(func() { serverURL = previous })
 }
 
 func TestServeServerStartsNothingWhenTheMigrationFails(t *testing.T) {
@@ -327,7 +327,7 @@ func TestServeServerOrdersDatabaseMigrationServerProxy(t *testing.T) {
 		}
 		last = i
 	}
-	if data, err := os.ReadFile(caddyfilePath(dir)); err != nil || string(data) != caddyfile(c) {
+	if data, err := os.ReadFile(caddyfilePath(dir)); err != nil || string(data) != caddyfile(c, serverRoute{Serving: serverSlots["a"]}) {
 		t.Fatalf("Caddyfile not written: %v", err)
 	}
 }
@@ -335,14 +335,18 @@ func TestServeServerOrdersDatabaseMigrationServerProxy(t *testing.T) {
 // The operator's settings file is read first and pbh's own --env after it, so a flag beats the file.
 func TestServerEnvFileComesBeforePbhsOwnSettings(t *testing.T) {
 	dir, c := t.TempDir(), testServerConfig()
-	if strings.Contains(strings.Join(serverArgs(dir, c, "owner", false, false), " "), "--env-file") {
+	if strings.Contains(strings.Join(serverArgs(dir, c, "owner", false, serverRun{slot: "a", in: LiveServerInputs(dir)}), " "), "--env-file") {
 		t.Fatal("an env file is passed without the operator's file")
 	}
 	if err := WritePrivateFile(ServerEnvFile(dir), []byte("PAPERBOAT_ISSUER=x\n")); err != nil {
 		t.Fatal(err)
 	}
 	for _, migrate := range []bool{false, true} {
-		args := serverArgs(dir, c, "owner", false, migrate)
+		run := serverRun{slot: "a", in: LiveServerInputs(dir)}
+		if migrate {
+			run = serverRun{command: []string{"migrate"}, in: LiveServerInputs(dir)}
+		}
+		args := serverArgs(dir, c, "owner", false, run)
 		file, first := indexOf(args, func(a string) bool { return a == "--env-file" }), indexOf(args, func(a string) bool { return a == "--env" })
 		if file < 0 || first < 0 || file > first || args[file+1] != ServerEnvFile(dir) {
 			t.Fatalf("migrate=%v: --env-file must precede --env: %v", migrate, args)

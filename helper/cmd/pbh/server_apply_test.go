@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -34,16 +35,29 @@ func newServerHarness(t *testing.T) *serverHarness {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	releases, unit, journal, check, probe, systemctl := containers.ReleasesRoot, serviceUnitFile, setupJournal, hostCheck, serverProbe, systemctlCommand
+	releases, unit, journal, check, probe, systemctl, schema := containers.ReleasesRoot, serviceUnitFile, setupJournal, hostCheck, serverProbe, systemctlCommand, checkServer
 	containers.ReleasesRoot, serviceUnitFile = t.TempDir(), filepath.Join(t.TempDir(), "unit.service")
+	checkServer = h.checkServer
 	setupJournal = func(context.Context, io.Writer) (bool, error) { return false, nil }
 	hostCheck = func(containers.ServerConfig, bool) error { return nil }
 	serverProbe = func(context.Context, string, *x509.CertPool) error { return nil }
 	systemctlCommand = h.systemctl
 	t.Cleanup(func() {
-		containers.ReleasesRoot, serviceUnitFile, setupJournal, hostCheck, serverProbe, systemctlCommand = releases, unit, journal, check, probe, systemctl
+		containers.ReleasesRoot, serviceUnitFile, setupJournal, hostCheck, serverProbe, systemctlCommand, checkServer = releases, unit, journal, check, probe, systemctl, schema
 	})
 	return h
+}
+
+// checkServer plays `paperboat-server schema`: an image named "refuse" fails its configuration check; every check is
+// recorded.
+func (h *serverHarness) checkServer(_ context.Context, _ string, c containers.ServerConfig, _ containers.ServerInputs) (containers.ServerSchema, error) {
+	h.mu.Lock()
+	h.calls = append(h.calls, "schema "+c.Images.Server)
+	h.mu.Unlock()
+	if strings.Contains(c.Images.Server, "refuse") {
+		return containers.ServerSchema{}, &containers.ChildExit{Err: errors.New("exit status 1"), LastLine: "PAPERBOAT_DOMAIN is required in production"}
+	}
+	return containers.ServerSchema{Database: 7, Image: 7}, nil
 }
 
 func (h *serverHarness) systemctl(_ context.Context, _ string, args ...string) (string, error) {
@@ -77,7 +91,7 @@ func (h *serverHarness) count(prefix string) (n int) {
 func (h *serverHarness) install(ctx context.Context, image string, existing bool, previous containers.ServerConfig, secrets map[string]string) error {
 	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, DNSZoneID: "zone123", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test",
 		Images: containers.ServerImages{Server: image, Proxy: "caddy:2"}}
-	return applyServerInstall(ctx, serverInstall{dir: h.dir, config: c, previous: previous, existing: existing, secrets: secrets}, false, io.Discard)
+	return applyServerInstall(ctx, serverInstall{dir: h.dir, config: c, previous: previous, existing: existing, secrets: secrets, upgrade: containers.DefaultUpgrade}, false, io.Discard)
 }
 
 func installSecrets(workos string) map[string]string {
@@ -250,7 +264,7 @@ func TestInstallationFeedFollowsTheInstallationKind(t *testing.T) {
 }
 
 func TestInstallReleaseBudgetCoversTheStepsItBounds(t *testing.T) {
-	if min := 2*serverPullTimeout + serverInstallTimeout + serverHTTPSTimeout + serverRollbackTimeout + serviceCommandTimeout; installReleaseTimeout < min {
+	if min := 2*serverPullTimeout + 2*containers.ServerCheckTimeout + serverWait(containers.DefaultUpgrade) + serverHTTPSTimeout + serverRollbackTimeout + serviceCommandTimeout; installReleaseTimeout < min {
 		t.Fatalf("budget %v does not cover the steps (%v)", installReleaseTimeout, min)
 	}
 }

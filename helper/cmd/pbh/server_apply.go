@@ -26,6 +26,9 @@ type serverInstall struct {
 	secrets  map[string]string
 	sentry   sentryChange
 	envFile  envFileChange
+	upgrade  containers.UpgradeRequest
+	// schemaSkewOK: a schema-skew check passed for going back to this older server (--schema-skew-ok)
+	schemaSkewOK bool
 }
 
 // Install waits this long for the service to report the new server ready (a first migration, image start), and
@@ -35,8 +38,10 @@ const (
 	serverHTTPSTimeout    = 5 * time.Minute
 	serverPullTimeout     = 5 * time.Minute // per image
 	serverRollbackTimeout = 3 * time.Minute
-	// installReleaseTimeout bounds the `pbh install` an update runs; it covers the step timeouts above, which TestInstallReleaseBudgetCoversTheStepsItBounds sums (28.5 min here; CI reported 31m5s with one more step).
-	installReleaseTimeout = 35 * time.Minute
+	// installReleaseTimeout bounds the `pbh install` an update runs with the default traffic steps (installBudget adds
+	// longer ones); it covers the step timeouts above and an upgrade's drain, which
+	// TestInstallReleaseBudgetCoversTheStepsItBounds sums.
+	installReleaseTimeout = 60 * time.Minute
 )
 
 // setupJournal is replaced by tests (it writes host journald settings).
@@ -102,6 +107,30 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 			return err
 		}
 	}
+	// The release workflow publishes into it; until a release does, the server serves no release metadata. Every
+	// server container mounts it, the configuration check below too.
+	if err := os.MkdirAll(filepath.Join(containers.ReleasesRoot, "current"), 0o755); err != nil {
+		return err
+	}
+	// Before anything changes: what the new server will read, checked by the new server itself.
+	staged, discard, err := containers.StageServerInputs(in.dir, in.secrets, in.envFile.result(in.dir), in.sentry.result(in.dir))
+	if err != nil {
+		return err
+	}
+	defer discard()
+	rollout := containers.ServingServerSpec(ctx, in.dir) != containers.ServerSpec(ctx, in.dir, *c, staged)
+	if rollout {
+		next, err := checkServer(ctx, in.dir, *c, staged)
+		if err != nil {
+			return serverRefusal(err)
+		}
+		serving := func() (containers.ServerSchema, error) {
+			return checkServer(ctx, in.dir, in.previous, containers.LiveServerInputs(in.dir))
+		}
+		if err := checkServerUpgrade(in, next, serving); err != nil {
+			return err
+		}
+	}
 	snapshot, err := snapshotServerFiles(in.dir, in.secrets)
 	if err != nil {
 		return err
@@ -109,8 +138,9 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	started := time.Now()
 	served := false
 	defer func() {
+		_ = containers.RemoveUpgradeRequest(in.dir) // taken by the service, or never needed
 		if err == nil || served {
-			return // once ready, the post-deploy migration has run: the previous image could not read that schema
+			return // the new server serves: the previous image may not read its schema (post-deployment migrations)
 		}
 		// A first install that never served leaves nothing; a failed upgrade puts the previous files back.
 		recovery, cancel := context.WithTimeout(context.Background(), serverRollbackTimeout)
@@ -129,18 +159,19 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	if err := containers.SaveServerConfig(in.dir, *c); err != nil {
 		return err
 	}
-	// The release workflow publishes into it; until a release does, the server serves no release metadata.
-	if err := os.MkdirAll(filepath.Join(containers.ReleasesRoot, "current"), 0o755); err != nil {
-		return err
+	if rollout && in.existing {
+		if err := containers.WriteUpgradeRequest(in.dir, in.upgrade); err != nil {
+			return err
+		}
 	}
 	fmt.Fprintln(out, "Starting the Paperboat server (migrations, server, HTTPS proxy).")
 	if err := installService(ctx); err != nil {
 		return err
 	}
-	if err := waitServerReady(ctx, in.dir, c.Images.Server, started, out); err != nil {
+	served, err = waitServerReady(ctx, in.dir, c.Images.Server, started, serverWait(in.upgrade), out)
+	if err != nil {
 		return err
 	}
-	served = true
 	timeout := serverHTTPSTimeout
 	if in.existing {
 		timeout = time.Minute
@@ -150,6 +181,14 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	}
 	printServerDone(out, in)
 	return nil
+}
+
+// checkServer is replaced by tests (it runs the server image).
+var checkServer = containers.CheckServer
+
+// serverWait is how long install waits for the service: a start, the traffic steps and the previous server's drain.
+func serverWait(r containers.UpgradeRequest) time.Duration {
+	return serverInstallTimeout + r.Duration() + containers.ServerDrainTimeout
 }
 
 func ensureServerImages(ctx context.Context, c containers.ServerConfig, out io.Writer) error {
@@ -168,7 +207,7 @@ func ensureServerImages(ctx context.Context, c containers.ServerConfig, out io.W
 // checkServerHost runs before a first install changes anything: the ports Caddy and the server bind are free, and
 // the API name resolves (Let's Encrypt reaches this host through it).
 func checkServerHost(c containers.ServerConfig, public bool) error {
-	for _, address := range []string{":80", ":443", "127.0.0.1:8080"} {
+	for _, address := range []string{":80", ":443", "127.0.0.1:8080", "127.0.0.1:8081"} { // 8081: an upgrade's new server
 		listener, err := net.Listen("tcp", address)
 		if err != nil {
 			return commandError(fmt.Sprintf("port %s is in use on this host; the server's HTTPS proxy and API need it, stop what holds it (ss -ltnp) and rerun", strings.TrimPrefix(address, ":")))
@@ -188,23 +227,37 @@ func checkServerHost(c containers.ServerConfig, public bool) error {
 	return nil
 }
 
-// waitServerReady waits for the service to report this server image ready, and fails as soon as it reports a failure.
-func waitServerReady(ctx context.Context, dir, image string, since time.Time, out io.Writer) error {
-	wait, cancel := context.WithTimeout(ctx, serverInstallTimeout)
+// waitServerReady waits for the service to report this server image ready, printing an upgrade's steps, and fails as
+// soon as it reports a failure. served is true once the image serves: from then on nothing is rolled back.
+func waitServerReady(ctx context.Context, dir, image string, since time.Time, timeout time.Duration, out io.Writer) (served bool, err error) {
+	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	said, restore := "", time.Time{}
 	for {
 		status, err := containers.ReadServerStatus(dir)
 		if err == nil && !status.At.Before(since) && status.ServerImage == image {
+			if !status.RestorePoint.IsZero() && !status.RestorePoint.Equal(restore) {
+				restore = status.RestorePoint
+				fmt.Fprintln(out, "Restore point (UTC, before the first migration):", restore.Format(time.RFC3339))
+			}
 			switch status.State {
 			case "ready":
-				return nil
+				return true, nil
 			case "failed":
-				return commandError("the server did not start: " + status.Detail + " (pbh logs server shows more)")
+				return false, commandError("the server did not start: " + status.Detail + " (pbh logs server shows more)")
+			case "migrate_failed":
+				return true, commandError("the new server serves every request, but its post-deployment migrations did not run: " + status.Detail +
+					". Nothing was rolled back (the previous server would not read the schema); fix forward with a new build")
+			case "upgrading":
+				if status.Detail != said {
+					said = status.Detail
+					fmt.Fprintln(out, "Upgrade:", said)
+				}
 			}
 		}
 		select {
 		case <-wait.Done():
-			return commandError("the server did not report ready within " + serverInstallTimeout.String() + "; check pbh status and pbh logs server")
+			return false, commandError("the server did not report ready within " + timeout.String() + "; check pbh status and pbh logs server")
 		case <-time.After(time.Second):
 		}
 	}
@@ -274,7 +327,7 @@ func printServerDone(out io.Writer, in serverInstall) {
 type serverFiles map[string][]byte // nil value: the file did not exist
 
 func snapshotServerFiles(dir string, secrets map[string]string) (serverFiles, error) {
-	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir)}
+	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir), filepath.Join(dir, containers.SentryDSNFile)}
 	for name := range secrets {
 		paths = append(paths, filepath.Join(containers.ServerSecretsDir(dir), name))
 	}
@@ -300,6 +353,9 @@ func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFi
 		// Its secret files stay owner-only in the state directory; a rerun replaces them. Disabled, so a reboot does
 		// not start a service that has no configuration.
 		_, stop := systemctlCommand(ctx, "systemctl", "disable", "--now", "paperboat-selfhost.service")
+		if stop == nil { // a stopped service leaves its containers for the next one to adopt: none will
+			stop = containers.TeardownServer(ctx, in.dir, false)
+		}
 		// The env file goes too: a rerun without --env-file must not reuse a setting that kept the server from serving.
 		var removed []error
 		for _, name := range []string{filepath.Join(in.dir, containers.ServerConfigFile), containers.ServerEnvFile(in.dir)} {
@@ -309,7 +365,7 @@ func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFi
 		}
 		return errors.Join(append(removed, stop)...)
 	}
-	fmt.Fprintln(out, "Upgrade failed; restoring the previous server release.")
+	fmt.Fprintln(out, "Upgrade failed; restoring the previous server release's files (it kept serving).")
 	var errs []error
 	for path, data := range files {
 		if data == nil {
@@ -327,7 +383,7 @@ func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFi
 	if err := installService(ctx); err != nil {
 		return err
 	}
-	if err := waitServerReady(ctx, in.dir, in.previous.Images.Server, since, out); err != nil {
+	if _, err := waitServerReady(ctx, in.dir, in.previous.Images.Server, since, serverInstallTimeout, out); err != nil {
 		return fmt.Errorf("%w: %w", commandError("the previous release did not come back either"), err)
 	}
 	fmt.Fprintln(out, "The previous server release serves again.")

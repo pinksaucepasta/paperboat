@@ -52,3 +52,18 @@ func (s sentryChange) apply(dir string) error {
 	}
 	return nil
 }
+
+// result is the DSN file's content after apply (nil: none), for checking a server before anything is written.
+func (s sentryChange) result(dir string) []byte {
+	switch {
+	case s.dsn != "":
+		return []byte(s.dsn + "\n")
+	case s.remove:
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(dir, containers.SentryDSNFile))
+	if err != nil {
+		return nil
+	}
+	return data
+}

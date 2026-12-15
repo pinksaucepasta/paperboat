@@ -18,7 +18,7 @@ Commands:
   logs            show the relay and edge logs (--follow, --since, --lines)
   journal         size the host journal that keeps the logs (install runs it too)
   restart         restart the service, or only the relay or the edge
-  update          update pbh and the relay and edge to the latest signed release
+  update          update pbh and its node or server to the latest (or --to) signed release
   update-apply    run an update the dashboard requested (its Update button starts this)
   doctor          check that this host can serve public tunnel ports
   uninstall       remove the service and containers
@@ -43,7 +43,7 @@ With --server it installs the Paperboat server instead: the server container aga
 (--database-url-file), and Caddy for HTTPS on api.<domain>. It asks on a terminal for the domain, email, WorkOS
 keys, Cloudflare zone and token and database URL (or take them as flags; secrets as --NAME-file), runs the
 database migrations before the server starts, and waits until https://api.<domain>/healthz answers. Re-running
-pbh install upgrades it in place.
+pbh install with a new image or settings upgrades it beside the serving server (see pbh update --help).
 Examples:
   pbh install --both --endpoint-host edge.example.com
   pbh install --server --domain example.com --email ops@example.com --database-url-file /root/dsn`,
@@ -71,7 +71,23 @@ Examples:
 	"update": `Update this host to the newest signed release, the same way the dashboard's Update button does: the
 release is downloaded and verified against the signed release metadata before anything changes, and the
 previous version is restored (with the exact error shown) when the new one fails its health check. Shows
-current → latest and asks to confirm on a terminal; --yes skips the question. Needs root (it re-runs itself with sudo).`,
+current → latest and asks to confirm on a terminal; --yes skips the question; --to VERSION takes that signed
+release instead (an older one goes back). Needs root (it re-runs itself with sudo).
+On a server installation the new server starts beside the serving one, with no gap for users:
+  1. the new server's own configuration check with the new settings (--env-file), before anything changes; going
+     back to an older server is refused when a post-deployment migration it predates has run, unless a schema-skew
+     check passed for the pair (--schema-skew-ok);
+  2. the restore point (UTC) is printed and kept in the status, then pre-deployment migrations only;
+  3. the new server starts beside the serving one; requests with the header Paperboat-Server: next reach it
+     while it is healthy, and 5%, 25%, 50% of new clients, then all (--steps), each step a proxy reload holding
+     2m (--hold): a step moves on only when the new server stayed ready and answered no request with a 5xx;
+  4. at 100% the previous server drains and stops; only then the post-deployment migrations run.
+A red step sends every request back to the previous server, stops the new one and restores the files.
+--force skips the steps; --abort stops a running upgrade; --server-image REF rolls out a build that is not a
+signed release. PAPERBOAT_UPGRADE_HOLD and PAPERBOAT_UPGRADE_STEPS set the defaults.
+Examples:
+  pbh update --to 2026.12.20.0
+  pbh update --server-image registry.example.com/paperboat/server:test --hold 10m`,
 	"update-apply": `Run the update the dashboard requested for this node, reporting each step to it. The service starts this in
 its own systemd unit; run pbh update to update by hand.`,
 	"selfhost code": `Print this installation's claim address and a fresh single-use code (valid for 15 minutes) for

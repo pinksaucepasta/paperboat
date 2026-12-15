@@ -74,8 +74,19 @@ const (
 	SecretDiagSecretKey  = "diagnostics-secret-key"
 	maxServerSecretBytes = 64 << 10
 	maxServerConfigBytes = 64 << 10
-	serverHTTPAddress    = "127.0.0.1:8080"
 )
+
+// serverSlots are the two loopback addresses a server runs on: the serving one, and during an upgrade the new one
+// beside it. The proxy is the only way in, so which slot serves changes only in its configuration.
+var serverSlots = map[string]string{"a": "127.0.0.1:8080", "b": "127.0.0.1:8081"}
+
+// otherSlot is the slot an upgrade starts the new server in.
+func otherSlot(slot string) string {
+	if slot == "a" {
+		return "b"
+	}
+	return "a"
+}
 
 // ServerEnvFile holds the operator's extra, non-secret server settings (pbh install --env-file), owner-only.
 func ServerEnvFile(dir string) string { return filepath.Join(dir, "server", "env") }
@@ -260,18 +271,13 @@ func WriteServerSecret(dir, name, value string) error {
 
 func serverSecretPath(dir, name string) string { return filepath.Join(ServerSecretsDir(dir), name) }
 
-func hasServerSecret(dir, name string) bool {
-	value, err := ReadServerSecret(dir, name)
-	return err == nil && value != ""
-}
-
 // serverEnvironment is the server container's whole configuration: the few real inputs, and the paths of the secret
 // files. Everything else the server derives from the domain or generates itself on first start.
-func serverEnvironment(dir string, c ServerConfig) []string {
+func serverEnvironment(dir string, c ServerConfig, address string, in ServerInputs) []string {
 	secret := func(name string) string { return serverSecretPath(dir, name) }
 	env := []string{
 		"PAPERBOAT_ENV=production",
-		"PAPERBOAT_HTTP_ADDRESS=" + serverHTTPAddress,
+		"PAPERBOAT_HTTP_ADDRESS=" + address,
 		"PAPERBOAT_DOMAIN=" + c.Domain, // the server derives api., app., apps. and its other names from it
 		"PAPERBOAT_STATE_DIRECTORY=" + serverDataDir(dir),
 		"PAPERBOAT_RELEASE_BASE_URL=https://" + c.DownloadHost(), // the host Caddy serves the signed origin on
@@ -291,16 +297,16 @@ func serverEnvironment(dir string, c ServerConfig) []string {
 	if c.PublicDNSZoneID != "" {
 		env = append(env, "PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID="+c.PublicDNSZoneID)
 	}
-	if hasServerSecret(dir, SecretStripeAPIKey) {
+	if fileExists(filepath.Join(in.Secrets, SecretStripeAPIKey)) {
 		env = append(env, "PAPERBOAT_STRIPE_API_KEY_FILE="+secret(SecretStripeAPIKey), "PAPERBOAT_STRIPE_WEBHOOK_SECRET_FILE="+secret(SecretStripeWebhook))
 	}
-	if hasServerSecret(dir, SecretResendAPIKey) {
+	if fileExists(filepath.Join(in.Secrets, SecretResendAPIKey)) {
 		env = append(env, "PAPERBOAT_RESEND_API_KEY_FILE="+secret(SecretResendAPIKey), "PAPERBOAT_MAIL_FROM="+c.MailFrom)
 	}
 	// The image embeds Paperboat's own error-reporting DSN: a self-hosted server reports nothing unless its owner
 	// puts a DSN of their own beside the installation (the same file the relay and edge read).
-	if dsn := filepath.Join(dir, SentryDSNFile); fileExists(dsn) {
-		env = append(env, "PAPERBOAT_SENTRY_ENABLED=true", "PAPERBOAT_SENTRY_DSN_FILE="+dsn)
+	if in.DSNFile != "" {
+		env = append(env, "PAPERBOAT_SENTRY_ENABLED=true", "PAPERBOAT_SENTRY_DSN_FILE="+filepath.Join(dir, SentryDSNFile))
 	} else {
 		env = append(env, "PAPERBOAT_SENTRY_ENABLED=false")
 	}
@@ -312,19 +318,55 @@ func fileExists(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+// serverRoute is where the proxy sends API and download requests: the serving server alone, or during an upgrade
+// both. A request with NextServerHeader asks for the new version: it goes to the new server while it is healthy
+// (lb_policy first over active /readyz checks), else to the serving one; a probe device sends it to reach the new
+// server before any user. Everyone else is placed by weight and kept there by a cookie, so a browser stays on one
+// version (lb_policy cookie with a weighted fallback, which also places a client again when its server fails the
+// checks): deploy/rollout-server.py's canary route, which this replaces.
+// https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#load-balancing
+type serverRoute struct {
+	Serving   string // loopback address of the serving server
+	Candidate string // the new server's, "" without an upgrade
+	Share     int    // percent of new clients placed on the candidate, 1 to 99
+}
+
+// NextServerHeader, with the value "next", sends a request to the new server of an upgrade when there is one.
+const NextServerHeader = "Paperboat-Server"
+
+// serverCookie names the proxy's sticky upstream cookie.
+const serverCookie = "pb_server"
+
+// proxyAdmin is Caddy's admin endpoint: a socket on the container's own tmpfs, so only `docker exec` (root) reaches it
+// to reload the configuration; on the host network a TCP admin would let any local process reconfigure the proxy.
+const proxyAdmin = "unix//config/caddy-admin.sock"
+
+func reverseProxy(upstreams []string, policy string) string {
+	block := "reverse_proxy " + strings.Join(upstreams, " ") + " {\n"
+	if policy != "" {
+		block += "\t" + strings.ReplaceAll(policy, "\n", "\n\t") + "\n\thealth_uri /readyz\n\thealth_interval 2s\n\thealth_timeout 2s\n"
+	}
+	return block + "\tstream_close_delay 10m\n\ttransport http {\n\t\tkeepalive 50s\n\t}\n}"
+}
+
+// upstream is the routing of one site, indented for its block.
+func (r serverRoute) upstream() string {
+	if r.Candidate == "" {
+		return reverseProxy([]string{r.Serving}, "")
+	}
+	users := reverseProxy([]string{r.Serving, r.Candidate}, fmt.Sprintf("lb_policy cookie %s {\n\tfallback weighted_round_robin %d %d\n}", serverCookie, 100-r.Share, r.Share))
+	next := reverseProxy([]string{r.Candidate, r.Serving}, "lb_policy first")
+	indent := func(s string) string { return "\t" + strings.ReplaceAll(s, "\n", "\n\t") }
+	return "@next header " + NextServerHeader + " next\nhandle @next {\n" + indent(next) + "\n}\nhandle {\n" + indent(users) + "\n}"
+}
+
 // caddyfile is the proxy's whole configuration: automatic HTTPS (HTTP-01/TLS-ALPN, so both names must resolve to this
 // host) for the API, forwarded to the server on loopback, and for the download host, whose signed release targets
 // come straight from the published origin. The rules are production's (deploy/Caddyfile): long edge streams outlive
 // a reload, and Caddy drops an idle upstream connection before the server's 60 s idle timeout does.
-func caddyfile(c ServerConfig) string {
-	upstream := fmt.Sprintf(`reverse_proxy %s {
-		stream_close_delay 10m
-		transport http {
-			keepalive 50s
-		}
-	}`, serverHTTPAddress)
-	// The admin API would listen on the host network, where any local process could reconfigure the proxy.
-	global := "email " + c.Email + "\n\tadmin off"
+func caddyfile(c ServerConfig, route serverRoute) string {
+	upstream := strings.ReplaceAll(route.upstream(), "\n", "\n\t")
+	global := "email " + c.Email + "\n\tadmin " + proxyAdmin
 	if c.TLS == TLSInternal {
 		// Caddy's own CA signs every site; the container has no trust store to install it into.
 		global += "\n\tlocal_certs\n\tskip_install_trust"

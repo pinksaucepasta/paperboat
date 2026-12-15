@@ -70,7 +70,7 @@ func elevated(ctx context.Context, args []string, out io.Writer) error {
 	if os.Getenv(debugVariable) == "1" {
 		command = append([]string{debugVariable + "=1"}, command...)
 	}
-	for _, name := range []string{containers.MaxSizeEnv, containers.KeepFreeEnv} {
+	for _, name := range append([]string{containers.MaxSizeEnv, containers.KeepFreeEnv}, upgradeEnv...) {
 		if value := os.Getenv(name); value != "" {
 			command = append([]string{name + "=" + value}, command...)
 		}
