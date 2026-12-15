@@ -1,0 +1,184 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/models.dart';
+
+import 'fake_core.dart';
+import 'harness.dart';
+
+Future<void> openFiles(WidgetTester tester) async {
+  await tester.tap(find.text('Files'));
+  await settle(tester);
+}
+
+Transfer transfer(TransferPhase phase, {int sent = 0, String? message}) =>
+    Transfer(
+      id: 't1',
+      machineId: 'm1',
+      name: 'photo.jpg',
+      sent: sent,
+      size: 2048,
+      phase: phase,
+      message: message,
+    );
+
+final report = InboxFile(
+  id: 'f1',
+  name: 'report.pdf',
+  size: 1536,
+  receivedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+  fromMachine: 'nas',
+);
+
+void main() {
+  testWidgets('an empty Inbox says so', (tester) async {
+    await pumpApp(tester, FakeCore());
+    await openFiles(tester);
+    expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
+    expect(find.text('Send files'), findsOneWidget);
+  });
+
+  testWidgets('the Inbox lists received files', (tester) async {
+    final core = FakeCore()..onInbox = () async => InboxList([report]);
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    expect(find.text('report.pdf'), findsOneWidget);
+    expect(find.text('1.5 KB · 5 min ago · from nas'), findsOneWidget);
+
+    await tester.tap(find.text('report.pdf'));
+    await settle(tester);
+    expect(core.calls, contains('inbox.open f1'));
+  });
+
+  testWidgets('an Inbox that cannot load offers Retry', (tester) async {
+    final core = FakeCore()
+      ..onInbox = () async =>
+          throw failure('internal', 'The Inbox could not be read.');
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    expect(find.text('Couldn’t load the Inbox.'), findsOneWidget);
+    expect(find.text('The Inbox could not be read.'), findsOneWidget);
+  });
+
+  testWidgets('send: pick, choose a machine, watch progress, cancel, retry', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    await openFiles(tester);
+
+    await tester.tap(find.text('Send files'));
+    await settle(tester);
+    expect(find.text('Send photo.jpg to'), findsOneWidget);
+    expect(find.text('nas'), findsOneWidget);
+    expect(find.text('laptop'), findsOneWidget);
+    expect(find.text('Offline'), findsOneWidget);
+
+    await tester.tap(find.text('nas'));
+    await settle(tester);
+    expect(core.calls, contains('files.send m1'));
+    expect(find.text('Sending to nas'), findsOneWidget);
+    expect(find.text('To nas · Preparing'), findsOneWidget);
+
+    core.emit(TransferEvent(transfer(TransferPhase.sending, sent: 1024)));
+    await settle(tester);
+    expect(find.text('To nas · Sending · 50%'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      0.5,
+    );
+
+    await tester.tap(find.byTooltip('Cancel transfer'));
+    await settle(tester);
+    expect(core.calls, contains('files.cancel t1'));
+
+    core.emit(TransferEvent(transfer(TransferPhase.cancelled)));
+    await settle(tester);
+    expect(find.text('To nas · Cancelled'), findsOneWidget);
+    await tester.tap(find.byTooltip('Retry transfer'));
+    await settle(tester);
+    expect(core.calls, contains('files.retry t1'));
+
+    core.emit(TransferEvent(transfer(TransferPhase.done, sent: 2048)));
+    await settle(tester);
+    expect(find.text('To nas · Sent'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+  });
+
+  testWidgets('a failed transfer shows why', (tester) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    core.emit(
+      TransferEvent(transfer(TransferPhase.failed, message: 'nas is offline.')),
+    );
+    await settle(tester);
+    expect(find.text('To a machine · Failed'), findsNothing);
+    expect(find.text('nas is offline.'), findsOneWidget);
+  });
+
+  testWidgets('files shared into the app ask which machine gets them', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    core.emit(
+      const ShareEvent([
+        LocalFile(uri: 'content://s', name: 'shared.txt', size: 10),
+      ]),
+    );
+    await settle(tester);
+    expect(find.text('Send shared.txt to'), findsOneWidget);
+    await tester.tap(find.text('nas'));
+    await settle(tester);
+    expect(core.calls, contains('files.send m1'));
+  });
+
+  testWidgets('deleting an Inbox file can be undone', (tester) async {
+    final core = FakeCore()..onInbox = () async => InboxList([report]);
+    await pumpApp(tester, core);
+    await openFiles(tester);
+
+    await tester.tap(find.byTooltip('Actions for report.pdf'));
+    await settle(tester);
+    await tester.tap(find.text('Delete'));
+    await settle(tester);
+    expect(find.text('Deleted report.pdf'), findsOneWidget);
+    expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
+    expect(core.calls, isNot(contains('inbox.delete f1')));
+
+    await tester.tap(find.text('Undo'));
+    await settle(tester);
+    expect(find.text('report.pdf'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    expect(core.calls, isNot(contains('inbox.delete f1')));
+  });
+
+  testWidgets('a delete that is not undone happens when the message goes', (
+    tester,
+  ) async {
+    final core = FakeCore()..onInbox = () async => InboxList([report]);
+    await pumpApp(tester, core);
+    await openFiles(tester);
+
+    await tester.tap(find.byTooltip('Actions for report.pdf'));
+    await settle(tester);
+    await tester.tap(find.text('Delete'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    expect(core.calls, contains('inbox.delete f1'));
+    expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
+  });
+
+  testWidgets('the Files tab fits 2.0 text scale', (tester) async {
+    final core = FakeCore()..onInbox = () async => InboxList([report]);
+    await pumpApp(tester, core, textScale: 2.0);
+    await openFiles(tester);
+    core.emit(TransferEvent(transfer(TransferPhase.sending, sent: 10)));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+  });
+}
