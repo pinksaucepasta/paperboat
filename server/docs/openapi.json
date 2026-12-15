@@ -23032,7 +23032,7 @@
           "id",
           "client_id",
           "connected_at",
-          "write_enabled"
+          "write_toolsets"
         ],
         "properties": {
           "id": {
@@ -23054,16 +23054,27 @@
             ],
             "format": "date-time"
           },
-          "write_enabled": {
-            "type": "boolean",
-            "description": "Make changes: the agent may call write tools. Off when connected."
+          "write_toolsets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "Toolsets (shared MCP catalog areas such as machines, tunnels, previews, sessions, teams, domains) whose write tools this agent may call. Empty when connected: read only."
           },
-          "write_enabled_at": {
+          "write_updated_at": {
             "type": [
               "string",
               "null"
             ],
             "format": "date-time"
+          },
+          "client_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the client gave (MCP clientInfo), when known."
           }
         }
       },
@@ -69222,7 +69233,7 @@
     "/v1/mcp-clients/{id}": {
       "patch": {
         "operationId": "patch_v1_mcp_client",
-        "summary": "Turn Make changes on or off for a connected AI agent",
+        "summary": "Choose which toolsets a connected AI agent may change",
         "description": "Browser session only (never a CLI or API token, so an agent cannot grant itself writes).",
         "security": [
           {
@@ -69249,11 +69260,16 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "write_enabled"
+                  "write_toolsets"
                 ],
                 "properties": {
-                  "write_enabled": {
-                    "type": "boolean"
+                  "write_toolsets": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    }
                   }
                 }
               }
@@ -69565,6 +69581,78 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-tool-calls": {
+      "post": {
+        "operationId": "post_v1_mcp_tool_call",
+        "summary": "Record one local MCP tool call (pb mcp) in the activity log",
+        "description": "pb mcp reports each tool call it ran on the person's machine, so local and hosted calls share one audit trail. Never carries arguments or output.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool",
+                  "outcome",
+                  "duration_ms"
+                ],
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "client_name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "error",
+                      "denied",
+                      "timeout"
+                    ]
+                  },
+                  "duration_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 86400000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
             "$ref": "#/components/responses/Error"
           },
           "503": {
