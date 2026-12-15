@@ -121,3 +121,11 @@ test("an exception in the API is a 500 'internal error' and at most one event pe
   assert.equal(events.length, 1)
   assert.ok(!events[0].body.includes("secret-url-text"))
 })
+
+test("a loop of 200 identical failures sends one event, in memory and through the database streak alike", async () => {
+  for (let i = 0; i < 200; i++) await reportFailure("status-site", new Error("a"))
+  assert.equal(sent.length, 1)
+  // an isolate that does not know the streak (rearmMs skips the memory shortcut) is stopped by the row in D1
+  for (let i = 0; i < 200; i++) await reportFailure("status-api", new Error("a"), { rearmMs: 10 * 60_000 })
+  assert.equal(sent.filter((s) => JSON.parse(s.body).tags.site === "status-api").length, 1)
+})
