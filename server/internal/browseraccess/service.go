@@ -328,6 +328,7 @@ func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, erro
 	now := s.now()
 	var out IssueResult
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		out = IssueResult{} // a replayed attempt never returns an earlier attempt's uncommitted handoff
 		var host, returnPath, kind, resourceID, routeID string
 		var expires time.Time
 		var raw []byte

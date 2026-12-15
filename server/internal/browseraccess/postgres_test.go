@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -154,6 +155,7 @@ func TestBrowserAccessPostgres(t *testing.T) {
 	if wins != 1 {
 		t.Fatalf("redeem winners=%d errors=%v", wins, redemptionErrors)
 	}
+	issueRedeemRace(t, ctx, store, svc, host, auth.Session{ID: session, UserID: owner})
 	if a, e := svc.Authorize(ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route}); e != nil || a.RouteGeneration != 7 || a.ExpiresAt.Sub(now) > 10*time.Second {
 		t.Fatalf("authorize=%#v %v", a, e)
 	}
@@ -261,6 +263,7 @@ func TestBrowserAccessPostgres(t *testing.T) {
 	if a, e := svc.Authorize(ctx, AuthorizeRequest{Token: teamSession.Token, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route}); e != nil || a.AccessMode != "private" || a.TeamID != team {
 		t.Fatalf("team-owned private session: %#v %v", a, e)
 	}
+	deniedGrantedRepeats(t, ctx, svc, exec, host, auth.Session{ID: session + "_viewer", UserID: viewer}, team)
 	exec(`UPDATE paperboat.team_members SET active=false,membership_generation=membership_generation+1 WHERE team_id=$1 AND account_id=$2`, team, owner)
 	if _, err = svc.IssueMachineCredential(ctx, MachineCredentialRequest{AccountID: owner, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route, Action: "use", TTL: time.Minute}); !errors.Is(err, ErrNotAuthorized) {
 		t.Fatalf("removed private publisher authorized: %v", err)
@@ -300,4 +303,124 @@ func TestBrowserAccessPostgres(t *testing.T) {
 	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.browser_machine_credentials WHERE credential_id=$1`, machine.CredentialID).Scan(&retained); err != nil || retained != 1 {
 		t.Fatalf("cleanup removed unrevoked admission authority: count=%d err=%v", retained, err)
 	}
+}
+
+// issueRedeemRace: the console repeating issue for one session while the edge redeems. Exactly one handoff ever
+// redeems, and no issue lands after the redemption (it would replace handoff_hash).
+func issueRedeemRace(t *testing.T, ctx context.Context, store *db.DB, svc *Service, host string, session auth.Session) {
+	t.Helper()
+	begin, err := svc.Begin(ctx, BeginRequest{Host: host, ReturnPath: "/race"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := svc.Issue(ctx, IssueRequest{TransactionID: begin.TransactionID, Principal: session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const issuers, repeats = 8, 4
+	handoffs := make(chan string, issuers*repeats+1)
+	handoffs <- first.Handoff
+	var mu sync.Mutex
+	var redeemed []string
+	var failures []error
+	fail := func(e error) { mu.Lock(); failures = append(failures, e); mu.Unlock() }
+	redeem := func(h string) {
+		_, e := svc.Redeem(ctx, RedeemRequest{TransactionID: begin.TransactionID, State: begin.State, Handoff: h, Host: host, Origin: begin.LoginOrigin})
+		switch {
+		case e == nil:
+			mu.Lock()
+			redeemed = append(redeemed, h)
+			mu.Unlock()
+		case !errors.Is(e, ErrNotAuthorized) && !errors.Is(e, ErrAlreadyRedeemed) && !serializationFailure(e):
+			fail(fmt.Errorf("redeem: %w", e))
+		}
+	}
+	var issuing, redeeming sync.WaitGroup
+	redeeming.Add(1)
+	go func() { // the edge: tries every handoff the console got, as it gets them
+		defer redeeming.Done()
+		for h := range handoffs {
+			redeem(h)
+		}
+	}()
+	for i := 0; i < issuers; i++ {
+		issuing.Add(1)
+		go func() {
+			defer issuing.Done()
+			for j := 0; j < repeats; j++ {
+				out, e := svc.Issue(ctx, IssueRequest{TransactionID: begin.TransactionID, Principal: session})
+				switch {
+				case e == nil:
+					handoffs <- out.Handoff
+				case out.Handoff != "":
+					fail(fmt.Errorf("failed issue returned a handoff: %w", e))
+				case !errors.Is(e, ErrNotAuthorized) && !serializationFailure(e): // ErrNotAuthorized: already redeemed
+					fail(fmt.Errorf("issue: %w", e))
+				}
+			}
+		}()
+	}
+	issuing.Wait()
+	close(handoffs)
+	redeeming.Wait()
+	if len(failures) != 0 {
+		t.Fatalf("issue/redeem race: %v", failures)
+	}
+	// The redeemer tries each handoff after its issue committed; the newest has nothing replacing it, so 0 wins is a bug.
+	if len(redeemed) != 1 {
+		t.Fatalf("%d handoffs redeemed, want exactly 1", len(redeemed))
+	}
+	var hash []byte
+	var redeemedAt *time.Time
+	if err := store.SQL().QueryRowContext(ctx, `SELECT handoff_hash,redeemed_at FROM paperboat.browser_access_transactions WHERE transaction_id=$1`, begin.TransactionID).Scan(&hash, &redeemedAt); err != nil {
+		t.Fatal(err)
+	}
+	if want := digest(redeemed[0]); redeemedAt == nil || string(hash) != string(want[:]) {
+		t.Fatal("an issue replaced the handoff after it was redeemed")
+	}
+	if out, e := svc.Issue(ctx, IssueRequest{TransactionID: begin.TransactionID, Principal: session}); e == nil || out.Handoff != "" {
+		t.Fatal("issue after redemption succeeded")
+	}
+}
+
+// deniedGrantedRepeats: one transaction repeated while the viewer's team grant is revoked, restored, revoked and
+// restored. Each repeat answers the current access, and only the newest handoff works.
+func deniedGrantedRepeats(t *testing.T, ctx context.Context, svc *Service, exec func(string, ...any), host string, viewer auth.Session, team string) {
+	t.Helper()
+	setGrant := func(active bool) {
+		exec(`UPDATE paperboat.team_resource_grants SET active=$3,generation=generation+1 WHERE team_id=$1 AND account_id=$2`, team, viewer.UserID, active)
+	}
+	begin, err := svc.Begin(ctx, BeginRequest{Host: host, ReturnPath: "/switch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var handoffs []string
+	for i, granted := range []bool{false, true, false, true} {
+		setGrant(granted)
+		out, e := svc.Issue(ctx, IssueRequest{TransactionID: begin.TransactionID, Principal: viewer})
+		if e != nil || out.Denied == granted || out.Handoff == "" {
+			t.Fatalf("repeat %d (granted=%v): denied=%v err=%v", i, granted, out.Denied, e)
+		}
+		handoffs = append(handoffs, out.Handoff)
+		if i == 2 { // the newest handoff is a denied one: the edge shows No access, never a session
+			if _, e := svc.Redeem(ctx, RedeemRequest{TransactionID: begin.TransactionID, State: begin.State, Handoff: out.Handoff, Host: host, Origin: begin.LoginOrigin}); !errors.Is(e, ErrAccessDenied) {
+				t.Fatalf("current denied handoff: %v, want ErrAccessDenied", e)
+			}
+		}
+	}
+	for i, h := range handoffs[:len(handoffs)-1] {
+		if _, e := svc.Redeem(ctx, RedeemRequest{TransactionID: begin.TransactionID, State: begin.State, Handoff: h, Host: host, Origin: begin.LoginOrigin}); !errors.Is(e, ErrNotAuthorized) {
+			t.Fatalf("stale handoff %d: %v, want ErrNotAuthorized", i, e)
+		}
+	}
+	if _, e := svc.Redeem(ctx, RedeemRequest{TransactionID: begin.TransactionID, State: begin.State, Handoff: handoffs[len(handoffs)-1], Host: host, Origin: begin.LoginOrigin}); e != nil {
+		t.Fatalf("newest granted handoff: %v", e)
+	}
+}
+
+// serializationFailure: a race PostgreSQL resolved by failing one side after the store's own retries; the console
+// retries that answer (503) like any other transient failure.
+func serializationFailure(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && (pg.Code == "40001" || pg.Code == "40P01")
 }
