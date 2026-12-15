@@ -194,7 +194,7 @@ func runMigrate(args []string, stdout, stderr io.Writer) error {
 // version, the newest one this binary knows and its post-deployment migrations. It changes nothing: pbh runs it with a
 // candidate image and its settings before an upgrade touches anything, and with the serving image to tell whether a
 // rollback would put a server onto a post-deployment migration it predates (refused without a passing schema-skew
-// check, deploy/rollout-server.py's rule).
+// check: pbh's rule, helper/cmd/pbh/server_upgrade.go).
 func runSchema(args []string, stdout, stderr io.Writer) error {
 	cfg, err := loadCommandConfig(args, stderr)
 	if err != nil {

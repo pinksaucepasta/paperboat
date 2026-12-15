@@ -49,12 +49,12 @@ def server_idle_timeout():
 
 class ProxyKeepAlive(unittest.TestCase):
     def test_api_caddy_drops_idle_server_connections_before_the_server(self):
+        # pbh's Caddy in front of the server (helper/internal/containers/server.go reverseProxy, every upstream block).
         idle = server_idle_timeout()
-        servers = [(u, k) for u, k in proxies((HERE / "Caddyfile").read_text()) if u.endswith(":8080")]
-        self.assertEqual(len(servers), 3, servers)  # API, canary API, installer
-        for upstream, keepalive in servers:
-            self.assertIsNotNone(keepalive, f"{upstream}: Caddy's 2 min default outlives the server's {idle} s")
-            self.assertLess(keepalive, idle, upstream)
+        source = (ROOT / "helper/internal/containers/server.go").read_text()
+        keepalives = re.findall(r"\bkeepalive (\d+[hms])", source)
+        self.assertEqual(len(keepalives), 1, keepalives)
+        self.assertLess(seconds(keepalives[0]), idle, "Caddy's keepalive outlives the server's idle timeout")
 
     def test_console_host_hops(self):
         caddy = (HERE / "console-host/Caddyfile").read_text()

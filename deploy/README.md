@@ -1,35 +1,20 @@
 # Managed control-plane deployment
 
-Run this stack only on the managed VPS. Set immutable image references in the
-owner-only `.env`: `PAPERBOAT_POSTGRES_IMAGE` (PostgreSQL 17, the scratch database of `rehearse-migrations.sh`),
-`PAPERBOAT_SERVER_IMAGE`, `PAPERBOAT_DIAGNOSTICS_IMAGE` (MinIO), and
-`PAPERBOAT_PROXY_IMAGE` (Caddy), and `PAPERBOAT_SERVER_MEMORY_LIMIT` (each server container's memory limit, e.g. `1g`;
-unset is no limit; rollout candidates and the release canary get it too). Configure `PAPERBOAT_API_HOST`,
-`PAPERBOAT_DOWNLOAD_HOST` and `PAPERBOAT_DIAGNOSTICS_HOST` there too. The proxy container reads these names when it is created: adding
-one to a running stack means recreating the proxy (`docker compose up -d --no-deps proxy`), a short cut of every long-lived
-stream, so do it in a quiet window and not as part of a server rollout.
+The control-plane server runs on a host of its own under pbh, exactly as a self-hoster runs it: `pbh install --server`
+(below, "Installing the server with pbh", and [helper/README.md](../helper/README.md)); `deploy/release.py` and
+`pbh update` upgrade it beside the serving one. There is no other way to run or upgrade it. The database is external
+(below). Configuration is the flags of `pbh install --server` and an owner-only settings file passed with `--env-file`
+(the names `shared/serverenv` allows: `PAPERBOAT_PUBLIC_BASE_URL`, `PAPERBOAT_BROWSER_LOGIN_ORIGIN`,
+`PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`, `PAPERBOAT_TRUSTED_PROXY_CIDRS` and the rest; pbh checks it with the new server
+before anything changes). pbh keeps the provider secrets in owner-only files under
+`/var/lib/paperboat-selfhost/server/secrets` and the keys the server creates once in `server/data` (mode 0600; back
+both up: losing `encryption_key` loses what it sealed). Never print the settings file or a secret.
 
-Restore owner-only secret files into `secrets/` and the generated keys into `state/` (mounted at
-`/var/lib/paperboat-server`, `PAPERBOAT_STATE_DIRECTORY`; keys missing there and in `server.env` are created once,
-mode 0600, so back `state/` up with `secrets/`: losing `encryption_key` loses what it sealed); keep `server.env`
-owner-only. Configure the server's database DSN (`PAPERBOAT_DATABASE_DSN`) with the database host's Tailscale
-address, the `paperboat` role and database, `PAPERBOAT_DOMAIN` (the preview and tunnel domain; every other
-public name derives from it, see server/README.md 'Configuration'), the overrides where production differs
-(`PAPERBOAT_PUBLIC_BASE_URL`, `PAPERBOAT_BROWSER_LOGIN_ORIGIN`, `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`,
-`PAPERBOAT_RELEASE_BASE_URL`, `PAPERBOAT_RELEASE_DIRECTORY`), every provider secret file,
-and certificate reference. Tuning values are not environment settings: a stale line for one is ignored. Set its
-listener to `0.0.0.0:8080`. Its diagnostic
-object endpoint uses the configured diagnostics HTTPS host. Create the configured
-private diagnostics bucket before admitting uploads. Never print Compose's resolved
-environment or server secrets.
-
-`docker compose config --quiet` validates composition without printing values.
-For initial bootstrap only, `docker compose up -d` migrates the (external) database from the repository schema, and
-starts the server only after migrations succeed. Caddy owns API/download/object-store
-TLS; the server certificate coordinator owns the public/runtime edge wildcards.
-Configure DNS before starting the proxy. The release workflow publishes the three
+pbh's Caddy owns API and download TLS; the server certificate coordinator owns the public/runtime edge wildcards.
+Configure DNS before installing. The release workflow publishes the three
 native-qualified CLI binaries to public GitHub Releases, then atomically activates
-signed TUF metadata and the product-pinned installer in `releases/current/`.
+signed TUF metadata and the product-pinned installer in `/opt/paperboat/releases/current/`, which pbh mounts read-only
+into the server (`PAPERBOAT_RELEASE_DIRECTORY`) and its proxy.
 Installer and metadata requests reach the server; binary URLs in the signed metadata
 point to GitHub. The origin bundle keeps an empty `tuf/targets/` directory. Pairing
 custom builds is independent of this publication and needs no server release record.
@@ -47,12 +32,8 @@ the `console_host` development target.
 PostgreSQL 17 (PGDG packages) runs on its own host, not in this stack. It listens on loopback and its Tailscale address
 only; `pg_hba.conf` admits the `paperboat` role from the server host's Tailscale address only, and ufw allows 5432 only from
 that address on `tailscale0` (set `tailscale set --netfilter-mode=nodivert` there, or Tailscale's own rules accept every
-tailnet peer before ufw sees them). SSH takes keys only; unattended-upgrades is on. The server host needs the
-distribution's `postgresql-client`: `rollout-server.py` reads the applied migration version with `psql`, passing the
-server's DSN as libpq variables. Preserve the named volumes and protected secret files during upgrades; do not use
-`down --volumes` for ordinary teardown. Back up the database and test a restore before
-calling this deployment complete. The self-host installer manages relay/edge
-nodes separately; this stack does not provide a self-hostable server.
+tailnet peer before ufw sees them). SSH takes keys only; unattended-upgrades is on. Back up the database and test a restore before
+calling this deployment complete.
 
 On the database host, install `backup-database.sh` as `/usr/local/sbin/paperboat-backup-database` and
 `paperboat-backup.service` + `paperboat-backup.timer` into systemd, and enable the timer. It publishes a mode-0600 custom
@@ -67,9 +48,9 @@ Build the diagnostics image from its official source using `diagnostics.Dockerfi
 set `PAPERBOAT_DIAGNOSTICS_MODULE` to the upstream module and
 `PAPERBOAT_DIAGNOSTICS_COMMIT` to its reviewed 40-character commit, then supply both
 as Docker build arguments. The pinned builder/runtime images and upstream license
-are included; no unavailable upstream container tag is required. Set the resulting
-image reference in the protected deployment environment. The entrypoint reads the
-mounted credential files and refuses missing or empty credentials.
+are included; no unavailable upstream container tag is required. The entrypoint reads the
+mounted credential files and refuses missing or empty credentials. The store runs on a host of its own (pbh's proxy
+holds 80 and 443 on the server host); the server reaches it through `pbh install --server --diagnostics-endpoint`.
 
 Install the distribution's `python3-boto3` on the managed VPS and run
 `verify-diagnostics.py --endpoint <configured-HTTPS-endpoint> --region <region>
@@ -94,54 +75,28 @@ v6-only host: `getent ahostsv6 <name>` returns a `64:ff9b::` address, `pb ping` 
 ## Installing the server with pbh
 
 `pbh install --server` (see [helper/README.md](../helper/README.md#install-the-server) for the flags) runs the
-server and its Caddy proxy as one systemd service, `paperboat-selfhost.service`, on a host of its own. It follows the
-rollout order of `rollout-server.py`: `paperboat-server migrate --pre-deploy` must succeed before the server starts,
-the full `migrate` runs once the server answers `/healthz`, and the proxy starts last. Caddy serves `api.<domain>`
-and `get.<domain>` (signed release targets from `/opt/paperboat/releases/current`, mounted read-only) with the
-rules of `deploy/Caddyfile`. The database is external; edges and relays stay on their own hosts (`pbh install
+server and its Caddy proxy as one systemd service, `paperboat-selfhost.service`, on a host of its own:
+`paperboat-server migrate --pre-deploy` must succeed before the server starts, the full `migrate` runs once the server
+answers, and the proxy starts last. Caddy serves `api.<domain>` and `get.<domain>` (signed release targets from
+`/opt/paperboat/releases/current`, mounted read-only), compresses only the read-only lists, logs `/v1/edge/*` (below)
+and trusts nothing but its own loopback hop (`PAPERBOAT_TRUSTED_PROXY_CIDRS`, unless the settings file names the
+proxies in front, loopback included). Upgrades: helper/README.md "Upgrades". The database is external; edges and relays stay on their own hosts (`pbh install
 --both`). `--tls internal` gives a private install its own CA instead of Let's Encrypt.
 
 Nodes enrolling with such a server need public IP addresses: a production server refuses to claim a node on a
 private address (container or LAN), including with `--tls internal`. The end-to-end claim test therefore runs the
 test server in development mode with `PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS`, labelled as that override.
 
-Moving production onto it replaces `rollout-server.py` for the server host and happens only on the owner's go:
+Moving production from the former Compose stack onto pbh happens once, only on the owner's go:
 
-1. Put the WorkOS API key, the database URL and the S3 keys into files on the server host (owner-only).
-2. `pbh install --server` with the production domain, email, WorkOS client ID, `--database-url-file`, the
-   `--diagnostics-*` flags `--dns-zone-id`, `--dns-token-file` and, as today, the Stripe and Resend files.
-3. Stop the old compose stack only after the new service reports ready on a second port or host; point `api.` and
-   `get.` at it; `pbh update` takes over later upgrades.
-
-## Managed server upgrades
-
-Use `python3 rollout-server.py --directory /opt/paperboat --image <qualified-image> --commit <sha>` (the image must carry that revision label; `--rollback` is exempt)
-for upgrades. Do not replace the serving server with `compose up` or restart the
-proxy. The controller runs additive migrations and starts a separate candidate,
-checks `/readyz`, then reloads only Caddy's API/download upstreams. Database,
-configuration, secrets, certificate state and existing server processes remain.
-A failed candidate leaves the serving process untouched; interrupted switching
-restores the previous route before retiring anything.
-
-The controller records the serving container in protected `server-rollout.json`.
-Old containers stay alive while their namespace has accepted live TCP connections,
-including long HTTP responses and control streams. Run `--reap` periodically and
-before the next upgrade; it removes an old container only after those connections
-finish. Install `paperboat-server-reap.service` and `.timer` in `/etc/systemd/system/`
-and enable the timer to perform this check every minute. Each check is bounded;
-it retains live connections for the next check. There is no session-killing
-retirement deadline. Two retained generations
-block the next rollout with an actionable message instead of accumulating processes;
-`--rollback --image <previous>` (what `gated-deploy.py` runs) never waits on them.
-Caddy retains in-flight HTTP responses during reload; server browser WebSocket
-endpoints would additionally need explicit proxy stream preservation before use.
-Use `server-rollout.json`'s `active` container for logs/exec after the first rollout,
-rather than assuming the bootstrap Compose container still exists.
-
-Changes that remove schema or change wire contracts must preserve the prior serving
-version for the drain window. Back up the database before rollout as described above.
-This controller upgrades the control plane; edge carrier rolling replacement is a
-separate lifecycle and must also retain its admitted streams.
+1. Put the WorkOS API key, the database URL, the Cloudflare token and the S3 keys into owner-only files on the new
+   server host, and the settings of the old `server.env` that `shared/serverenv` allows into an owner-only settings
+   file; `PAPERBOAT_TRUSTED_PROXY_CIDRS` lists the CDN ranges in front and `127.0.0.1/32,::1/128`.
+2. Give the diagnostics store (MinIO, above) a host of its own and its HTTPS name.
+3. `pbh install --server` with the production domain, email, WorkOS client ID, `--database-url-file`, the
+   `--diagnostics-*` flags, `--dns-zone-id`, `--dns-token-file`, `--env-file`, the Stripe and Resend files, and
+   `--sentry-dsn`. Copy the old `state/` keys into `/var/lib/paperboat-selfhost/server/data` first.
+4. Point `api.` and `get.` at it once it reports ready; stop the old stack after its streams drained.
 
 ## Building and deploying images
 
@@ -163,7 +118,7 @@ cd "$dir" && docker build --build-arg PAPERBOAT_VERSION=<YYYY.MM.DD.N> --build-a
 
 The same check runs in the release workflows and in
 `helper/deploy/package-selfhost.sh` (which also refuses a checkout with uncommitted changes). The server and edge hosts
-have no git clone, so `rollout-server.py` and `pbh install` cannot run it there: `gated-deploy.py` does, from this
+have no git clone, so pbh cannot run it there: `gated-deploy.py` does, from this
 checkout (step 6).
 
 **Never build or compile on the server host while a deploy gate or watch runs** (2026-11-16: a server image build on deployment-host ran while `/v1/edge/*` answered in 2-9 s during an edge gate): build the amd64 server image on an x86_64 Docker host (linux-test-vm-2) and move it with `docker save <image> | ssh root@<server host> docker load`; build the arm64 edge and relay images on database-test-host.
@@ -185,8 +140,8 @@ Edge and relay report to Sentry only when the host holds `/var/lib/paperboat-sel
 mode 0600, the project DSN); `pbh` passes its path to the containers it starts, the image build supplies the
 release (`paperboat-edge:<version>`). The optional `/var/lib/paperboat-selfhost/sentry-environment` names the Sentry
 environment (`production` when absent or not a lowercase name). `release.py` writes both files on each region node
-without an `install` override, before its `pbh install`: the DSN is the server's own (`server.env`: the `PAPERBOAT_SENTRY_DSN_FILE` secret, else
-`PAPERBOAT_SENTRY_DSN`), passed on stdin only, and the environment is the region's `sentry_environment` (`production`
+without an `install` override, before its `pbh install`: the DSN is the server's own (pbh's `/var/lib/paperboat-selfhost/sentry-dsn` on the server host),
+passed on stdin only, and the environment is the region's `sentry_environment` (`production`
 by default, or `canary`). With no usable server DSN or a failed write it warns and the release goes on. For a manual
 install, write both files by hand before the `pbh install` of the new images: a container whose image did not change
 is adopted as it is and would keep running without them. `PAPERBOAT_SENTRY_ENVIRONMENT` is passed only by a node
@@ -364,9 +319,8 @@ ssh tester@deployment-host rm /opt/paperboat/deploy.lock             # always re
 ```
 
 A lock older than 45 minutes whose owner worktree is not answering may be removed after checking
-`docker ps` on deployment-host and `python3 /opt/paperboat/rollout-server.py --directory /opt/paperboat --reap`
-show no rollout in progress. `rollout-server.py` also holds its own `server-rollout.lock`, so two
-rollouts cannot switch traffic together even if this file is ignored.
+`sudo cat /var/lib/paperboat-selfhost/server/status.json` on deployment-host shows no upgrade in progress. pbh runs one upgrade at a time itself, so two
+upgrades cannot switch traffic together even if this file is ignored.
 
 **3. Server.** On deployment-host, from a clean checkout of the exact pushed commit (never the working tree):
 
@@ -378,14 +332,13 @@ docker build --build-arg PAPERBOAT_VERSION=$V --build-arg PAPERBOAT_COMMIT=$C \
   -t paperboat-server:$V -f $D/server/deploy/Dockerfile $D        # or copy the archive to deployment-host first
 ssh <database host> systemctl start paperboat-backup              # always, before the migration runs
 # new migration? rehearse it first in the isolated test PostgreSQL (goose up on build-host's pb-test-pg)
-docker inspect --format '{{.Config.Image}}' $(python3 -c "import json;print(json.load(open('server-rollout.json'))['active'])")   # PREVIOUS image: note it
-python3 rollout-server.py --directory /opt/paperboat --image paperboat-server:$V --commit <the commit it was built from>
-# rehearse first: deploy/rehearse-migrations.sh $V <commit> (refuses a stale tag)
-python3 rollout-server.py --directory /opt/paperboat --reap        # before the next deploy
+sudo cat /var/lib/paperboat-selfhost/server.json  # PREVIOUS image (images.server): note it
+# rehearse first: deploy/rehearse-migrations.sh paperboat-server:$V <commit> (refuses a stale tag)
+sudo pbh update --server-image paperboat-server:$V   # steps and hold: helper/README.md "Upgrades"
 ```
 
-The rollout runs additive migrations, starts a candidate, waits for `/readyz` and only then switches
-Caddy; a failed candidate leaves the serving process untouched. Check the result:
+pbh runs the pre-deployment migrations, starts the new server beside the serving one and moves traffic step by step;
+a red step sends every request back and leaves the serving server untouched. Check the result:
 `curl -fsS https://api.pprbt.dev/v1/server-version` must report `$C`, and `/readyz` must be 200.
 
 **4. Edges** (only when `edge/`, `relay/`, `helper/` or shared edge code changed). build-host builds
@@ -404,8 +357,9 @@ start and drops new fields. The current tags are in `docker ps` on each edge and
 
 **5. Roll back** at once, without asking, when the new build breaks anything that worked before
 (`gated-deploy.py` does this by itself; by hand only for a break it did not see):
-`python3 rollout-server.py --directory /opt/paperboat --image paperboat-server:<previous>` (migrations are
-additive, so the previous server still runs on the new schema; a migration that removes or renames
+`sudo pbh update --server-image paperboat-server:<previous> --force` (pre-deployment migrations are
+additive, so the previous server still runs on the new schema; pbh refuses one older than a post-deployment migration
+that ran, below; a migration that removes or renames
 anything must not be deployed in the same step as the code that needs it). Edges: the same `pbh install`
 with the previous tags; roll edges back only after the server is back on the matching version (an edge older than the server is refused: the edge limits heartbeat answer changed in 643706cc4, so a previous edge never becomes ready against a newer server). Release the lock, then tell the worktree that was waiting what happened.
 
@@ -456,7 +410,7 @@ is rolled back like a failed deploy. It refuses (exit 3) when the production can
 and writes the reason into the lock. It notes the serving server image and both edges' relay/edge images,
 runs the command (check-edges.sh keeps the 5xx, preview and offline checks), then triggers canary runs
 until one that started after the switch passes, for up to `--wait` (420) seconds. A failed command or no
-green run rolls back every image that changed, server first (after `--reap`), then each edge with
+green run rolls back every image that changed, server first (`pbh update --server-image <noted> --force`), then each edge with
 `pbh install` of the noted images, runs the canary again and reports (exit 1 green again, 2 still red or a
 rollback step failed; 0 kept). After a roll passes its readiness gate, pbh removes every relay/edge image except the running one and
 the previous one (rollback), never one a container uses and never another repository's image, then runs
@@ -471,7 +425,7 @@ rolled back): read the labels by hand (`docker image inspect <image> --format '{
 and decide. When `git fetch origin main` fails the gate refuses (exit 8): wait for GitHub, never deploy around it.
 
 **Emergency rollback (direct path, no main check).** The gate's own rollback and these commands never check a label:
-server `python3 /opt/paperboat/rollout-server.py --directory /opt/paperboat --rollback --image <previous image>`; edge
+server `sudo pbh update --server-image <previous image> --force`; edge
 or relay host `sudo pbh install --relay-image <image> --edge-image <image>`.
 
 ### Migrations and rollback
@@ -482,9 +436,9 @@ migrations](https://docs.gitlab.com/development/database/post_deployment_migrati
 [strong_migrations](https://github.com/ankane/strong_migrations)). 2026-11-21 07:54 IST: the gate rolled the
 server back to .917 after migrations 477-490 had run; .917 could not serve on 490 (503s, edge 401s).
 
-- `rollout-server.py` records the applied goose version before and after `migrate` in `server-rollout.json`
-  (`schema`, and `migrated_from` when the deploy changed it). `--rollback` of a server whose deploy migrated
-  refuses (exit 3, nothing changed) unless `--schema-skew-ok` is given.
+- `pbh update --server-image <older>` asks both images for their schema (`paperboat-server schema`) and refuses
+  (exit 3, nothing changed) when the database holds a post-deployment migration the older server predates, unless
+  `--schema-skew-ok` is given.
 - `gated-deploy.py` passes `--schema-skew-ok` only when the commit status `paperboat/schema-skew/<previous
   commit, 12 chars>` on the new server's commit is `success`. Otherwise the new server keeps serving, edges still
   roll back, an alert goes to the canary's `alerts.log` and `CANARY_ALERT_THREAD`, and the gate exits 6:
@@ -504,13 +458,11 @@ function, tighten `NOT NULL`, or change a type only in a later deploy, after the
 (the previous release no longer reads it). Seeded rows the previous server inserts must satisfy every new
 constraint.
 
-**Edge control access log.** The API site logs every `/v1/edge/*` request at the proxy (`deploy/Caddyfile`, `log edge_control`):
-JSON in the proxy's data volume, `/data/access/edge-control.log` inside `paperboat-proxy-1`
-(`/var/lib/docker/volumes/paperboat_proxy_data/_data/access/` on the host), rotated at 20 MiB, 5 files, 7 days; request and response headers and
-TLS fields are dropped. When an edge logs `edge_control_request_failed` and the server has no line for it, this log shows
+**Edge control access log.** The API site logs every `/v1/edge/*` request at the proxy (pbh's Caddyfile, `log edge_control`):
+JSON in the proxy's data volume, `/data/access/edge-control.log` inside the `paperboat-pbh-*-proxy` container,
+rotated at 20 MiB, 100 files, 7 days; request and response headers and TLS fields are dropped. When an edge logs `edge_control_request_failed` and the server has no line for it, this log shows
 whether Caddy answered (status, upstream, duration) or the request never arrived:
-`docker exec paperboat-proxy-1 sh -c 'tail -n 200 /data/access/edge-control.log' | grep -v '"status":200'`.
-The live `/opt/paperboat/Caddyfile` carries the same block; `rollout-server.py` only rewrites its upstream names.
+`sudo docker exec <proxy container> sh -c 'tail -n 200 /data/access/edge-control.log' | grep -v '"status":200'`.
 
 ## Production canary
 
@@ -652,19 +604,14 @@ value fails the command and changes nothing. pbh warns when a later journald dro
   self-host installer passes both variables through to it (`PAPERBOAT_LOG_MAX_SIZE=20G` in front of `sh`). To change a
   size later: `sudo PAPERBOAT_LOG_MAX_SIZE=20G pbh journal`; the cap applies at once. `pbh uninstall` removes both files
   and restarts journald; the logs already written stay, under journald's defaults.
-- **Server:** each `rollout-server.py` run calls `pbh journal server`, which does the same setup and prints the server's
-  Docker logging as JSON; the rollout writes it into `compose.logging.yaml` and starts the server with it. The server
-  host therefore needs the pbh binary at `/usr/local/lib/paperboat-selfhost/pbh`, the binary only: copy `pbh` from
-  the release's self-host package (the self-host installer would also run `pbh install`, which starts a relay). Without
-  pbh, or when it fails, the rollout goes on with compose.yaml's json files (`50m` x 5, hours of history, lost with the
-  container) and prints a warning that names the fix.
+- **Server:** `pbh install --server` sets the journal up the same way before it starts the server, and runs every
+  server container with the journald driver.
 - **Without journald** (or when journald refuses the setting) every container keeps those json files.
 
 Read history, also of replaced containers, with `journalctl -t paperboat-server` (or `-t paperboat-edge`,
 `-t paperboat-relay`, `CONTAINER_NAME=<name>`; `IMAGE_NAME` and `CONTAINER_ID` are fields too) and `--since/--until`;
 `docker logs` and `pbh logs` still show the current container (Docker 20.10+ dual logging). `sudo pbh journal` prints
-the cap, the floor and how much the journal may hold now. A journald container's lines are not copied to
-`rollout-logs/` when the rollout retires it. A container picks up a new driver when it is next created.
+the cap, the floor and how much the journal may hold now. A container picks up a new driver when it is next created.
 
 Prior art: NetBird's installer caps every container with `json-file` `max-size`
 (`infrastructure_files/docker-compose.yml.tmpl`), Coolify sets `json-file` `10m` x 3 daemon-wide
@@ -711,14 +658,9 @@ browsers isolate each name, and Safe Browsing and other blocklists list one name
 
 Checking by hand: `control_tunnel_nodes` (state, `last_heartbeat_at`), `workspace_edge_sets`
 (the set per workspace), `edge_dns_publications` (what DNS holds; `failed` rows carry a
-`failure_code`). The server trusts forwarded client addresses only from `trusted_proxy_cidrs`; if the
-proxy's Docker network address changes (a new Compose network), update that CIDR (today `172.18.0.0/16` and
-`fd7d:5062:6f61::/64`, `compose.yaml` `networks`) and redeploy the server with a changed image label so the container is
-actually replaced.
-
-**Changing the network.** `docker compose up` never changes an existing `paperboat_default`: after editing
-`networks.default`, disconnect its members (`docker network disconnect`), `docker network rm paperboat_default`, `up -d`
-the Compose services, reconnect the server, canary and other containers, then redeploy the server as above.
+`failure_code`). The server trusts forwarded client addresses only from `trusted_proxy_cidrs`: pbh's own proxy on
+loopback, plus the CDN ranges the settings file names (`PAPERBOAT_TRUSTED_PROXY_CIDRS`, which then lists loopback
+too); a change is applied by `pbh update --env-file`.
 
 ## Shared endpoint engine: rehearsal plan and chaos-test spec (PLAN.md 3a; no code yet)
 

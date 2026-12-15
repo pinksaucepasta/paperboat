@@ -493,14 +493,6 @@ class Files(unittest.TestCase):
         read = set(re.findall(r'self\.c(?:\.get\(|\[)"(\w+)"', (here / "release.py").read_text())) - {"state_dir"}
         self.assertEqual(read - set(example), set())
 
-    def test_the_caddyfile_imports_the_canary_route_and_keeps_two_rollout_upstreams(self):
-        import pathlib, re
-        caddy = (pathlib.Path(release.__file__).parent / "Caddyfile").read_text()
-        api = caddy.split("{$PAPERBOAT_DOWNLOAD_HOST}")[0].split("{$PAPERBOAT_CANARY_API_HOST}")[0]
-        self.assertIn("import canary-route.caddy", api)
-        self.assertEqual(len(re.findall(r"reverse_proxy server:8080\b", caddy)), 2)
-        self.assertIn("reverse_proxy paperboat-server-canary:8080", caddy)
-
 
 if __name__ == "__main__":
     unittest.main()

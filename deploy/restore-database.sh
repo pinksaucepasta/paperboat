@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs on the database host: replaces the database with a release backup (deploy/README.md "Restore from the release
 # backup"). Never automatic. It refuses while the application role holds a connection to the database: stop every server
-# first (rollout-server.py's active, retired and canary containers). The current database is kept, renamed
+# first (`systemctl stop paperboat-selfhost` and every paperboat-pbh-*-server-* container on the server host). The current database is kept, renamed
 # <database>_before_<time>, so the restore itself loses nothing; drop it by hand once the restored one serves.
 set -eu
 [ "$#" = 1 ] && [ -f "$1" ] && [ ! -L "$1" ] || { echo 'Provide one regular database dump file.' >&2; exit 2; }

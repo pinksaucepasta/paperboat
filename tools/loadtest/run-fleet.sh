@@ -36,7 +36,7 @@ server_pid=$!
 for _ in $(seq 1 600); do curl -fs "http://$LISTEN/healthz" >/dev/null 2>&1 && break; sleep 1; done
 curl -fs "http://$LISTEN/healthz" >/dev/null || { echo "server did not become ready" >&2; tail -20 "$OUT/server.log" >&2; exit 1; }
 export PAPERBOAT_FLEET_SERVER_PID=$server_pid
-# PAPERBOAT_FLEET_PROXY=1: the machines reach the server through Caddy with deploy/Caddyfile's API-host block (the
+# PAPERBOAT_FLEET_PROXY=1: the machines reach the server through Caddy with pbh's API-site rules (helper/internal/containers/server.go apiRules: the
 # compressible-list encoding and stream_close_delay; the edge-control log is only for /v1/edge/* and is omitted), on
 # host networking with its internal CA, as the production proxy fronts the server. Its cgroup CPU is reported per step.
 if [ -n "${PAPERBOAT_FLEET_PROXY:-}" ]; then

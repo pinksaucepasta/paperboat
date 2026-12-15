@@ -44,12 +44,8 @@ SERVER_5XX = ("select count(*) from paperboat.support_report_groups where last_s
               "and code <> 'edge_error_page' and stage <> 'http_unreported';")  # check-edges.sh's server5xx
 
 
-# The server host runs pbh (helper/README.md "Server"): the image of the server container in its serving slot, as it
-# runs (server.json is what pbh wants, which an unfinished upgrade has already changed).
-PBH_STATE = "/var/lib/paperboat-selfhost"
-SERVING_IMAGE = ("s=$(sudo -n cat " + PBH_STATE + "/server/slot 2>/dev/null || echo a); "
-                 "sudo -n docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | "
-                 "awk -v s=\"-server-$s\" 'substr($1, length($1) - length(s) + 1) == s {print $2}'")
+PBH_STATE = gate.PBH_STATE
+SERVING_IMAGE = gate.SERVER_IMAGE  # the image the server host's serving container runs
 SERVED = 4  # pbh install's exit when it failed after the new server took every request: fix forward, never roll back
 RESTORE_POINT = re.compile(r"Restore point \(UTC, before the first migration\): (\S+)")
 

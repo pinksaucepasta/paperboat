@@ -32,7 +32,7 @@ class Fake:
         self.after = list(canary_after_deploy)  # canary results (ok bools) for runs after the switch
         self.deploy_rc = deploy_rc
         self.rollout_error = ''  # when set, the server rollback command fails with this output
-        self.migrated = False  # the deploy applied migrations: rollout-server.py refuses a rollback without --schema-skew-ok
+        self.migrated = False  # a post-deployment migration ran: pbh refuses a rollback without --schema-skew-ok
         self.skew = {}  # (commit, context) -> GitHub status state
         self.alerts = []
         self.published = []  # (commit, version) pushed as origin's deployed/<version>
@@ -50,19 +50,19 @@ class Fake:
         if script.startswith('rm -f') and 'deploy.lock' in script:
             self.lock = None
             return 0, ''
-        if 'server-rollout.json' in script:
+        if 'server/slot' in script:  # gated.SERVER_IMAGE: the serving container's image
             return 0, self.images['server'] + '\n'
         if 'docker ps' in script:
             relay, tunnel = self.images[target]
             return 0, f'paperboat-pbh-x-relay {relay}\npaperboat-pbh-x-edge {tunnel}\n'
         if 'image inspect' in script:
             return 0, ('1' if 'server:1' in script else '2') * 40 + '\n'
-        if '--image' in script:
+        if '--server-image' in script:
             if self.migrated and '--schema-skew-ok' not in script:
-                return 3, 'Draining servers retained: 0\nRefused to roll back: the serving server\'s deploy migrated the schema'
+                return 3, 'pbh: refused: the database is at migration 9 and a post-deployment migration newer than it has run'
             if self.rollout_error:
-                return 1, 'Draining servers retained: 1\n' + self.rollout_error
-            self.images['server'] = script.rsplit('--image ', 1)[1].strip()
+                return 1, 'pbh: ' + self.rollout_error
+            self.images['server'] = script.split('--server-image ', 1)[1].split()[0]
             return 0, ''
         if 'pbh install' in script:
             parts = script.split()
@@ -111,7 +111,7 @@ class GatedDeployTest(unittest.TestCase):
         code, out = gate(fake, self.status)
         self.assertEqual(code, 0)
         self.assertEqual(fake.images['server'], 'paperboat-server:2')
-        self.assertFalse(any('--image' in s or 'pbh install' in s for _, s in fake.calls))
+        self.assertFalse(any('--server-image' in s or 'pbh install' in s for _, s in fake.calls))
         self.assertIsNone(fake.lock)
         self.assertTrue(out[-1].startswith('kept'))
         self.assertEqual([(s, p['rolled_back']) for s, p in fake.reports], [('deploy', False)])  # clears the panel alert
@@ -138,7 +138,7 @@ class GatedDeployTest(unittest.TestCase):
         code, out = gate(fake, self.status, publish=lambda c, v: (False, 'deployed/2 already exists at abc, not the deployed commit'))
         self.assertEqual(code, 7)
         self.assertEqual(fake.images['server'], 'paperboat-server:2')  # kept
-        self.assertFalse(any('--image' in s for _, s in fake.calls))
+        self.assertFalse(any('--server-image' in s for _, s in fake.calls))
         self.assertEqual(len(fake.alerts), 1)
         self.assertIn('already exists', out[-2])
         self.assertIsNone(fake.lock)
@@ -147,7 +147,7 @@ class GatedDeployTest(unittest.TestCase):
         fake = Fake([True])
         fake.sh_orig = fake.sh
         def sh(target, script):
-            return (0, 'paperboat-server@sha256:abc\n') if 'server-rollout.json' in script and fake.deployed else fake.sh_orig(target, script)
+            return (0, 'paperboat-server@sha256:abc\n') if 'server/slot' in script and fake.deployed else fake.sh_orig(target, script)
         fake.sh = sh
         code, out = gate(fake, self.status)
         self.assertEqual((code, fake.published), (7, []))
@@ -185,7 +185,7 @@ class GatedDeployTest(unittest.TestCase):
         fake.canary = with_cut_hold
         code, out = gate(fake, self.status)
         self.assertEqual((code, pending, fake.images['server']), (0, [], 'paperboat-server:2'))
-        self.assertFalse(any('--image' in s or 'pbh install' in s for _, s in fake.calls))
+        self.assertFalse(any('--server-image' in s or 'pbh install' in s for _, s in fake.calls))
         # With no run from after the switch, the rollback reason does not blame the cut run's steps.
         fake = Fake([True])
         canary = fake.canary
@@ -212,29 +212,27 @@ class GatedDeployTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(fake.images, {'server': 'paperboat-server:1',
                                        'local': ('paperboat-relay:1', 'paperboat-edge:1')})
-        rollback = [s for _, s in fake.calls if '--image' in s or 'pbh install' in s]
+        rollback = [s for _, s in fake.calls if '--server-image' in s or 'pbh install' in s]
         self.assertEqual(len(rollback), 2)
         (source, early), (_, report) = fake.reports  # the admin panel shows the rollback before and after the canary verdict
         self.assertNotIn('green_after', early)
         self.assertEqual((source, report['rolled_back'], report['green_after'], report['rollback_ok'], report['what']),
                          ('deploy', True, True, True, 'W4 server 2'))
         self.assertIn('no green canary run', report['reason'])
-        self.assertIn('--reap', rollback[0])  # server first, reaped so retained generations never block it
-        self.assertIn('--rollback --image', rollback[0])  # two draining servers never refuse a rollback
+        # server first, through pbh, replaced outright (no traffic steps for a rollback)
+        self.assertIn('pbh update --server-image paperboat-server:1 --force', rollback[0])
         self.assertIsNone(fake.lock)
         self.assertTrue(any('no green canary run within 300 s' in line for line in out))
 
-    def test_server_rollback_that_fails_on_a_retained_draining_server_is_loud_and_exits_2(self):
-        # 2026-11-12: 'Draining servers retained: 1 / Replacement container name already exists' left prod on the failed build.
+    def test_a_server_rollback_that_fails_is_loud_and_exits_2(self):
+        # 2026-11-12: a failed server rollback left prod on the failed build; it must be said and exit 2.
         fake = Fake([False] * 5 + [True])
-        fake.rollout_error = 'Replacement container name already exists; nothing was removed.'
+        fake.rollout_error = 'the server did not start: Replacement container name already exists'
         code, out = gate(fake, self.status)
         self.assertEqual(code, 2)
         self.assertEqual(fake.images['server'], 'paperboat-server:2')  # still on the failed build, said so below
         self.assertTrue(any('rollback: server rollout failed (exit 1)' in line and 'name already exists' in line for line in out))
         self.assertTrue(any('a rollback step failed' in line for line in out))
-        rollout = [s for _, s in fake.calls if '--image' in s or '--reap' in s]
-        self.assertIn('--reap', rollout[0])  # the draining servers are reaped first; a retained one is reported, never forced
 
     def test_red_after_migrations_without_schema_skew_pass_keeps_the_server_and_alerts(self):
         # 2026-11-21 07:54 IST: the rollback put .917 on the migrated schema (503s, edge 401s).

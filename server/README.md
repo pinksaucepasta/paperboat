@@ -61,11 +61,10 @@ at an application database; integration tests can change or remove test data.
 
 ## Deployment
 
-The repo includes a Compose-based production stack under `deploy/`. It runs one-shot
-migration job and the backend server on loopback. PostgreSQL is
-external: set `PAPERBOAT_DATABASE_DSN` to its connection string. Start from
-`deploy/.env.example`, provide the required values and mounted secret files, then run
-`docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d`.
+The server runs under pbh, for Paperboat's own deployment and for self-hosters alike: `pbh install --server` installs
+it with its Caddy proxy against an external PostgreSQL, and `pbh update` (or `deploy/release.py`) upgrades it beside
+the serving one (helper/README.md, deploy/README.md). `deploy/.env.example` documents the settings; pass the ones
+`shared/serverenv` allows with `pbh install --server --env-file`.
 
 Billing products are managed in Postgres through the operator billing API, which
 verifies each Stripe price before writing it. Deployments do not import a billing
@@ -74,14 +73,8 @@ catalog file.
 Release container tags use `YYYY.MM.DD.X`. Run `tools/release-version.sh next` (repository root), create
 that exact tag without a `v` prefix, and push it.
 
-The server image contains only `paperboat-server`. `PAPERBOAT_RELEASES_ROOT_PATH` is the
-host release root and defaults to `/opt/paperboat/releases`. Compose mounts that parent
-directory read-only at `/srv/paperboat-releases`; the server reads the active release from
-the fixed Compose value `PAPERBOAT_RELEASE_DIRECTORY=/srv/paperboat-releases/current`.
-Existing deployments may temporarily keep the legacy variable name
-`PAPERBOAT_RELEASES_PATH`, but its value must be changed to the parent
-`/opt/paperboat/releases`, not the old `/opt/paperboat/releases/current` child. The
-canonical variable is `PAPERBOAT_RELEASES_ROOT_PATH` and it takes precedence.
+The server image contains only `paperboat-server`. pbh mounts the host release root `/opt/paperboat/releases`
+read-only at `/srv/paperboat-releases` and points `PAPERBOAT_RELEASE_DIRECTORY` at its `current` child.
 
 The release publisher validates the parent mount and atomically exchanges the complete
 `current` directory only after staged consumer verification. Because the server resolves
