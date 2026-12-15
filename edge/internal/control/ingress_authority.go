@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"net/netip"
@@ -26,10 +27,6 @@ type IngressAuthority struct {
 	Client       *HTTPClient
 	NodeID       string
 	ProcessEpoch string
-	// Grace, when set and positive, is the remaining window after a handover takeover: a preview miss is asked
-	// again after previewRecheckInGrace instead of IngressRefreshInterval, because the server issues the
-	// replacement's decision a moment after the host's carrier attaches there.
-	Grace func() time.Duration
 	// OnThrottled, when set, receives every applied snapshot's throttle list (the edge's byte limiter follows it).
 	OnThrottled   func([]connectorprotocol.IngressThrottle)
 	mu            sync.RWMutex // AdmitsPreview, asked on every missed request, only reads
@@ -57,7 +54,8 @@ type IngressAuthority struct {
 	stop          context.CancelFunc
 	done          chan struct{}
 	previewMisses map[previewAuthorityKey]*previewMiss
-	lastForced    time.Time // the last forced fetch a preview miss caused, for the grace's global rate limit
+	lastForced    time.Time // when the last forced fetch was sent, for the global rate limit
+	asked         time.Time // when the fetch whose answer is held was sent
 }
 
 // previewMiss is one refresh for a publication the edge has not heard of; done closes when it ends.
@@ -66,28 +64,37 @@ type IngressAuthority struct {
 const maximumPreviewMisses = 4096
 
 type previewMiss struct {
-	at     time.Time
+	at     time.Time // when its fetch answered
+	first  time.Time // the first miss of this publication in the current run of misses
 	done   chan struct{}
 	streak int   // consecutive misses for this publication; each one doubles how long the next is not rechecked
 	err    error // set before done closes when the fetch failed without an answer: waiters ask again, never deny
 }
 
-// previewRecheckInGrace is how long a preview miss is remembered during a takeover grace; from the third miss of the
-// same publication on it doubles, up to previewMissMaxStreak (0.5 s, 0.5 s, 1 s, 2 s): a decision issued a moment late
-// is still found quickly, a name that never comes back stops costing fetches. It is also the
-// least time between two forced fetches for all publications together: one fetch answers every name, so held
-// connections of many names must not each cause their own.
+// previewRecheck is how long a preview miss is remembered; from the third miss of the same publication on it doubles,
+// up to previewMissMaxStreak (0.5 s, 0.5 s, 1 s, 2 s): the server issues a preview's decision a moment after its
+// carrier attaches here (first attach or a takeover), so a late decision is still found quickly, and a name that never
+// comes back stops costing fetches. It is also the least time between the starts of two forced fetches for all
+// publications together: one fetch answers every name, so held connections of many names must not each cause their own;
+// a forced refresh asked sooner waits for the next fetch instead of reading an older answer.
+// previewPendingWindow is how long misses of one publication are answered as pending (the TLS listener's
+// carrierAuthorityWait): a decision still not listed after it is refused, and a miss not asked again for that long is
+// forgotten.
 const (
-	previewRecheckInGrace = 500 * time.Millisecond
-	previewMissMaxStreak  = 3
+	previewRecheck       = 500 * time.Millisecond
+	previewMissMaxStreak = 3
+	previewPendingWindow = 10 * time.Second
 )
 
 func (a *IngressAuthority) previewMissTTL(streak int) time.Duration {
-	if a.Grace != nil && a.Grace() > 0 {
-		return previewRecheckInGrace << max(0, min(streak, previewMissMaxStreak)-1)
-	}
-	return connectorprotocol.IngressRefreshInterval
+	return previewRecheck << max(0, min(streak, previewMissMaxStreak)-1)
 }
+
+// ErrPreviewPending is a fetched answer that lists no decision at all for the name of a preview whose carrier is
+// attached here. The server publishes that decision only after this edge's own report of the attached route
+// (preview_routes observed_ready) and the host's readiness, so it is still a denial for a request, but the TLS listener
+// waits for it (bounded by previewPendingWindow).
+var ErrPreviewPending = fmt.Errorf("%w: preview decision not published yet", connectorprotocol.ErrIngressDenied)
 
 // ingressRetryMaximum bounds the backoff between failed refreshes.
 const ingressRetryMaximum = 30 * time.Second
@@ -191,7 +198,9 @@ func (a *IngressAuthority) Start(ctx context.Context) error {
 			case <-wake:
 			}
 			a.mu.Lock()
-			stale := !a.fetched.IsZero() && time.Since(a.fetched) >= connectorprotocol.IngressRefreshInterval
+			// Out of sync: retry as soon as the backoff allows (refresh honours retryAt); a forced preview miss is
+			// refused meanwhile, so waiting for the 5 s age refused new previews longer than the failure lasted.
+			stale := !a.fetched.IsZero() && time.Since(a.fetched) >= connectorprotocol.IngressRefreshInterval || !a.outOfSync.IsZero()
 			a.mu.Unlock()
 			_, _ = a.refresh(runCtx, stale)
 		}
@@ -312,9 +321,24 @@ func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connector
 				return timedOut(ctx.Err())
 			}
 		}
+		if force {
+			if wait := time.Until(a.lastForced.Add(previewRecheck)); wait > 0 {
+				a.mu.Unlock()
+				timer := time.NewTimer(wait)
+				select {
+				case <-timer.C:
+					continue
+				case <-ctx.Done():
+					timer.Stop()
+					return timedOut(ctx.Err())
+				}
+			}
+			a.lastForced = time.Now()
+		}
 		done := make(chan struct{})
 		a.inflight = done
 		generation := a.invalidations
+		sent := time.Now()
 		a.mu.Unlock()
 		// The fetch is shared, so it keeps its own bound, never the starting caller's: a 2 s public TCP reconcile
 		// cancelled 2-3 s answers and counted a control failure for every waiter (server deploys 2026-11-12 19:54Z).
@@ -324,6 +348,9 @@ func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connector
 			cancel()
 			a.mu.Lock()
 			a.recordLocked(time.Now().UTC(), snapshot, err, generation == a.invalidations)
+			if err == nil && a.lastErr == nil {
+				a.asked = sent
+			}
 			a.inflight = nil
 			close(done)
 			a.mu.Unlock()
@@ -739,15 +766,16 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 	keyOpen.RequestID = ""
 	key := previewAuthorityKey{publication: publication, hostname: hostname, revision: revision, open: keyOpen}
 	a.mu.Lock()
-	now := time.Now().UTC()
+	arrival := time.Now()
+	now := arrival.UTC()
 	for k, miss := range a.previewMisses {
-		if now.Sub(miss.at) >= a.previewMissTTL(previewMissMaxStreak) {
+		if !miss.at.IsZero() && now.Sub(miss.at) >= previewPendingWindow {
 			delete(a.previewMisses, k)
 		}
 	}
-	streak := 0
-	if miss, checked := a.previewMisses[key]; checked && now.Sub(miss.at) >= a.previewMissTTL(miss.streak) {
-		streak = miss.streak + 1 // stale: recheck, but wait longer next time
+	streak, first := 0, now
+	if miss, checked := a.previewMisses[key]; checked && !miss.at.IsZero() && now.Sub(miss.at) >= a.previewMissTTL(miss.streak) {
+		streak, first = miss.streak+1, miss.first // stale: recheck, but wait longer next time
 	} else if checked {
 		a.mu.Unlock()
 		// Another request is refreshing for this publication: share its answer, never a second fetch.
@@ -760,16 +788,24 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 			if d, ok := selectDecision(decisions); ok {
 				return d, nil
 			}
+		} else if miss.err == nil {
+			return connectorprotocol.IngressDecision{}, err
 		}
 		// The fetcher left before the answer (its 2 s bound ran out, or its client went): that is no answer, and a denial
 		// was a 404 for the first visitors of a new preview (anvit 2026-12-14 07:40Z). Its entry is gone, so asking again
 		// joins the still-running fetch under this caller's own bound: the answer, or this caller's own timeout.
 		if miss.err != nil {
 			logPreviewResolve(hostname, "shared_miss", "fetch_failed", true)
+			if err := ctx.Err(); err != nil {
+				return connectorprotocol.IngressDecision{}, err
+			}
 			return a.ResolvePreview(ctx, publication, hostname, revision, open)
 		}
 		logPreviewResolve(hostname, "shared_miss", "held", len(decisions))
-		return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
+		if err := a.withheldError(hostname); err != nil {
+			return connectorprotocol.IngressDecision{}, err
+		}
+		return connectorprotocol.IngressDecision{}, a.absentError(decisions, hostname, miss.first)
 	}
 	if len(a.previewMisses) >= maximumPreviewMisses {
 		a.mu.Unlock()
@@ -778,20 +814,8 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 	if a.previewMisses == nil {
 		a.previewMisses = make(map[previewAuthorityKey]*previewMiss)
 	}
-	miss := &previewMiss{at: now, done: make(chan struct{}), streak: streak}
+	miss := &previewMiss{done: make(chan struct{}), streak: streak, first: first}
 	a.previewMisses[key] = miss
-	force := true
-	if a.Grace != nil && a.Grace() > 0 {
-		if now.Sub(a.lastForced) < previewRecheckInGrace {
-			// Another name's miss fetched just now; its snapshot is as fresh as a new one would be. A fetch still running
-			// is joined instead: the held snapshot predates it.
-			if a.inflight == nil {
-				force = false
-			}
-		} else {
-			a.lastForced = now
-		}
-	}
 	a.mu.Unlock()
 	defer close(miss.done)
 	// Only a fetched-and-absent answer is remembered; found or failed, the next arrival asks again.
@@ -803,21 +827,63 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 		}
 		a.mu.Unlock()
 	}
-	if decisions, err = a.snapshotFor(ctx, force, hostname); err != nil {
-		logPreviewResolve(hostname, "fetch_failed", "forced", force)
+	decisions, err = a.snapshotFor(ctx, true, hostname)
+	if _, ok := selectDecision(decisions); err == nil && !ok && a.synced() {
+		a.mu.RLock()
+		early := a.asked.Before(arrival)
+		a.mu.RUnlock()
+		if early {
+			// The forced refresh joined a fetch sent before this request arrived, maybe before the decision was
+			// published: not an answer for it (anvit 2026-12-15 04:00Z: miss listed=5 in 35 ms, then a 404). Ask again.
+			decisions, err = a.snapshotFor(ctx, true, hostname)
+		}
+	}
+	if _, ok := selectDecision(decisions); err == nil && !ok && !a.synced() {
+		err = ErrControlUnavailable // the fetch failed and the held set answered: no answer, so not remembered as a miss
+	}
+	if err != nil {
+		logPreviewResolve(hostname, "fetch_failed")
 		forget(err)
 		return connectorprotocol.IngressDecision{}, err
 	}
+	a.mu.Lock()
+	miss.at = time.Now().UTC()
+	a.mu.Unlock()
 	if d, ok := selectDecision(decisions); ok {
 		forget(nil)
 		return d, nil
 	}
 	// Present but not this carrier's (another process, route generation or identity) versus not listed at all.
-	logPreviewResolve(hostname, "miss", "listed", len(decisions), "forced", force)
+	logPreviewResolve(hostname, "miss", "listed", len(decisions))
 	if err := a.withheldError(hostname); err != nil {
 		return connectorprotocol.IngressDecision{}, err
 	}
-	return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
+	return connectorprotocol.IngressDecision{}, a.absentError(decisions, hostname, first)
+}
+
+// absentError is why a preview miss is not served: unavailable when the last fetch failed and the held snapshot answered
+// instead; a denial when a decision for the name is listed but not this carrier's (another publication, generation,
+// identity or audience), or when nothing has been listed for previewPendingWindow; otherwise pending.
+func (a *IngressAuthority) absentError(decisions []connectorprotocol.IngressDecision, hostname string, first time.Time) error {
+	if !a.synced() {
+		return ErrControlUnavailable
+	}
+	for _, d := range decisions {
+		if d.Binding.Hostname == hostname {
+			return connectorprotocol.ErrIngressDenied
+		}
+	}
+	if time.Since(first) >= previewPendingWindow {
+		return connectorprotocol.ErrIngressDenied
+	}
+	return ErrPreviewPending
+}
+
+// synced: the last refresh answered (the held set is the server's latest answer, not kept through a failure).
+func (a *IngressAuthority) synced() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.outOfSync.IsZero() && a.lastErr == nil
 }
 
 var previewResolveLines struct {

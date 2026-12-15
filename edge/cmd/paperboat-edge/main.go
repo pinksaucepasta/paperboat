@@ -529,7 +529,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	// A request for a host whose carrier is still on the replaced process waits, bounded by that process's drain
 	// deadline (it gets the host's GOAWAY then), for the host to re-attach here.
 	routeGrace := func() time.Duration { return handover.RemainingAfterTakeover(drainWindowFor(cfg.ShutdownTimeout)) }
-	ingressAuthority = &control.IngressAuthority{Client: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch, Grace: routeGrace}
+	ingressAuthority = &control.IngressAuthority{Client: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}
 	freeRequests := edgehttp.NewFreeRequestLimits()
 	durableRoutes, err := edgehttp.NewDataCarrierRouteRegistry(edgehttp.DataCarrierRouteRegistryConfig{Usage: meter, IngressAuthority: ingressAuthority.Resolve, PublicTCPIdleTimeout: deployment.PublicTCPIdle(), AddressAllowed: ingressAuthority.AddressAllowed})
 	if err != nil {

@@ -106,7 +106,7 @@ func (h *holdSet) acquire(name string, known bool) (release func(), ok bool) {
 }
 
 // carrierAuthorityWait bounds the wait for the server to confirm a name whose carrier is attached here after
-// its first lookup timed out.
+// its first lookup timed out or did not list it yet.
 const carrierAuthorityWait = 10 * time.Second
 
 // takeoverHoldMax, takeoverHoldPerName and takeoverHoldReserve size the TLS holds: 256 at once, at most 16 per
@@ -238,7 +238,7 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	if !authorizedHTTPS && !infrastructureHTTPS {
-		if l.awaitAdmission(conn, host, hostInDecisions(decisions, host), https && adm.authority == "timeout") {
+		if l.awaitAdmission(conn, host, hostInDecisions(decisions, host), adm.awaitsAuthority()) {
 			authorizedHTTPS = true
 		} else {
 			if l.holdableName != nil && l.holdableName(host) {
@@ -269,9 +269,10 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 // awaitAdmission waits, within the takeover grace, for host to be authorized for HTTPS: admitted by its attached
 // carrier, or a public preview whose attachment the server confirms with a current ingress decision (the same two
 // ways dispatch authorizes a name; the first only covers restricted routes). A name whose carrier is attached here
-// and whose server lookup timed out (carrierHere) waits up to carrierAuthorityWait outside a takeover too: the
-// lookup can outlast the 2 s dispatch bound on a far edge (12-03 us-west-1, authority=timeout). A server that
-// answered (denied, withdrawn, unavailable) is final: no wait.
+// and whose server lookup timed out or whose decision is not published yet (carrierHere) waits up to
+// carrierAuthorityWait outside a takeover too: the lookup can outlast the 2 s dispatch bound on a far edge (12-03
+// us-west-1, authority=timeout), and the server lists a new preview only after this edge reported its carrier (anvit
+// 2026-12-15 04:00Z, authority=denied). Any other answer (denied without a carrier, withheld, unavailable) is final.
 func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, carrierHere bool) bool {
 	grace := time.Duration(0)
 	if l.routeGrace != nil {
@@ -292,7 +293,24 @@ func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, ca
 	defer cancel()
 	gone, stopWatching := watchClient(conn)
 	defer stopWatching()
-	for !(l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)) && !l.previewDecisionExists(ctx, host) {
+	// A visitor who leaves ends a lookup still running, so its hold is released at once.
+	go func() {
+		select {
+		case <-gone:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	for !(l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)) {
+		err := l.previewDecision(ctx, host)
+		if err == nil {
+			break
+		}
+		if carrierHere && !errors.Is(err, control.ErrPreviewPending) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+			// A final answer ends the wait: a takedown or an asleep owner is served its page over TLS, as dispatch
+			// does; a denial or a withdrawn carrier is refused now, not at the bound.
+			return l.withheldOrOffline(host)
+		}
 		select {
 		case <-ctx.Done():
 			return false
@@ -340,25 +358,37 @@ func (l *SharedTLSListener) previewSignIn(host string) bool {
 	return ok && marked.PreviewSignIn(host)
 }
 
-// previewDecisionExists: the public preview's exact authority refreshes and the current snapshot holds its valid
-// http decision.
-func (l *SharedTLSListener) previewDecisionExists(ctx context.Context, host string) bool {
-	if l.previewHTTPSAuthority == nil || l.previewHTTPSAuthority(ctx, host) != nil {
-		return false
+// previewDecision is nil when the public preview's exact authority refreshes and the current snapshot holds its valid
+// http decision (or marks it sign-in only); otherwise why not (ErrPreviewPending while the snapshot lacks it).
+func (l *SharedTLSListener) previewDecision(ctx context.Context, host string) error {
+	if l.previewHTTPSAuthority == nil {
+		return connectorprotocol.ErrIngressDenied
+	}
+	if err := l.previewHTTPSAuthority(ctx, host); err != nil {
+		return err
 	}
 	if l.previewSignIn(host) {
-		return true
+		return nil
 	}
 	decisions, err := l.authority.SnapshotForHost(ctx, host)
 	if err != nil {
-		return false
+		return err
 	}
 	for _, decision := range decisions {
 		if decision.Binding.Protocol == "http" && decision.Binding.Hostname == host {
-			return decision.Validate(time.Now().UTC()) == nil
+			return decision.Validate(time.Now().UTC())
 		}
 	}
-	return false
+	return control.ErrPreviewPending
+}
+
+// withheldOrOffline: host gets TLS for its takedown or "machine offline" page (resolveHost's rule).
+func (l *SharedTLSListener) withheldOrOffline(host string) bool {
+	if taken, ok := l.authority.(interface{ Withheld(string) bool }); ok && taken.Withheld(host) {
+		return true
+	}
+	offline, ok := l.authority.(interface{ OwnerOffline(string) bool })
+	return ok && offline.OwnerOffline(host)
 }
 
 func (l *SharedTLSListener) Accept() (net.Conn, error) {

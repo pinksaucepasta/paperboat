@@ -452,6 +452,12 @@ func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 			previewHTTPSAuthority := func(ctx context.Context, hostname string) error {
 				return matcher.AuthorizePublicHTTPS(ctx, hostname, func(ctx context.Context, admission DataCarrierPreviewRoute) (connectorprotocol.IngressDecision, error) {
 					decision, err := authority.ResolvePreview(ctx, admission.PreviewID, admission.Hostname, admission.Revision, connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: admission.Identity.AccountID, TunnelID: admission.Identity.TunnelID, ConnectorID: admission.Identity.ConnectorID, SessionID: admission.Identity.SessionID, ProcessGeneration: admission.Identity.ProcessGeneration, Generation: admission.Identity.Generation, RouteID: admission.RouteID, RequestID: "preview-authority", Kind: "http"})
+					// The server dropped the publication: its carrier is withdrawn here too, which ends the wait for a decision.
+					if mode == "withdrawn" && err != nil {
+						if err := previews.Detach(admission.RouteID, admission.Identity, admission.Revision); err != nil {
+							t.Fatal(err)
+						}
+					}
 					if (mode == "replaced admission" || mode == "replaced once" && !replaced.Swap(true)) && err == nil {
 						if err := previews.Detach(admission.RouteID, admission.Identity, admission.Revision); err != nil {
 							t.Fatal(err)

@@ -263,6 +263,12 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 	return hostAdmission{decisions: decisions, https: https, infrastructureHTTPS: infrastructureHTTPS, authorizedHTTPS: authorizedHTTPS, decisionOnly: decisionOnly, selected: selected, authority: authority}, true
 }
 
+// awaitsAuthority: the carrier is attached here and the server has not answered for it yet (its lookup timed out, or its
+// decision is not published yet), so dispatch waits for that answer instead of a 404.
+func (a hostAdmission) awaitsAuthority() bool {
+	return a.https && (a.authority == "timeout" || a.authority == "pending")
+}
+
 // authorityOutcome names an exact preview authority answer for the preview_unserved line, never its text.
 func authorityOutcome(err error) string {
 	switch {
@@ -270,6 +276,8 @@ func authorityOutcome(err error) string {
 		return "ok"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
+	case errors.Is(err, control.ErrPreviewPending):
+		return "pending"
 	case errors.Is(err, connectorprotocol.ErrIngressDenied):
 		return "denied"
 	case errors.Is(err, control.ErrControlInvalid):
@@ -294,9 +302,9 @@ func (l *SharedTLSListener) Admit(host string) error {
 		return forward.ErrDraining // as Inject: an ended listener is draining, not a holder that lost the name
 	}
 	adm, ok := l.resolveHost(host)
-	// The carrier is attached here but the server's answer timed out: take the visitor, dispatch waits for that
-	// answer (awaitAdmission); refusing gave the forwarding node's 503 (12-03 anvit 17:36Z, us-west-1 authority=timeout).
-	if ok && adm.https && adm.authority == "timeout" {
+	// The carrier is attached here but the server's answer timed out or does not list it yet: take the visitor, dispatch
+	// waits for that answer (awaitAdmission); refusing gave the forwarding node's 503 (12-03 anvit 17:36Z, us-west-1 authority=timeout).
+	if ok && adm.awaitsAuthority() {
 		return nil
 	}
 	if !ok || !(adm.selected != nil || adm.authorizedHTTPS || adm.infrastructureHTTPS) {
