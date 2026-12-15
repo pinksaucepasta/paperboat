@@ -25,7 +25,7 @@ void main() {
   group('status words', () {
     Machine machine({
       bool online = false,
-      String state = 'active',
+      String state = 'online',
       DateTime? seen,
     }) => Machine(
       id: 'm',

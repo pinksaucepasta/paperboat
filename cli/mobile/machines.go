@@ -100,24 +100,33 @@ func (c *Core) listMachines(arguments) (any, error) {
 		if m.State == "deleted" {
 			continue
 		}
-		row := map[string]any{
-			"id": m.ID, "alias": m.Alias, "online": m.Online, "state": m.State, "platform": m.Platform, "shared": m.Shared,
-			"canTerminal":     m.State == "active" && !m.PolicyOff("terminal"),
-			"canReceiveFiles": m.State == "active" && m.Capabilities.FileReceive.Configured && !m.PolicyOff("files"),
-		}
-		if addr, ok := phoneAddress(m.AssignedIP); ok {
-			row["address"], row["localAddress"] = addr.String(), m.AssignedIP
-		}
-		if domain != "" {
-			row["dnsName"] = strings.ToLower(m.Alias) + "." + domain
-		}
-		out = append(out, row)
+		out = append(out, machineRow(m, domain))
 	}
 	result := map[string]any{"machines": out}
 	if domain != "" {
 		result["localDomain"] = domain
 	}
 	return result, nil
+}
+
+// machineRow is one machine as the app shows it.
+func machineRow(m api.UserMachine, domain string) map[string]any {
+	row := map[string]any{
+		"id": m.ID, "alias": m.Alias, "online": m.Online, "state": m.State, "platform": m.Platform, "shared": m.Shared,
+		// As the console decides (console/components/terminal/new-terminal.tsx:16 canHostTerminal and
+		// components/files/file-dialogs.tsx:20): the machine is online and runs the host that serves it.
+		"canTerminal": m.Online && m.State == "online" && m.Capabilities.TerminalHost.Configured &&
+			m.Capabilities.TerminalHost.Observed && !m.PolicyOff("terminal"),
+		"canReceiveFiles": m.Online && m.Capabilities.FileReceive.Configured && m.Capabilities.FileReceive.Observed &&
+			!m.PolicyOff("files"),
+	}
+	if addr, ok := phoneAddress(m.AssignedIP); ok {
+		row["address"], row["localAddress"] = addr.String(), m.AssignedIP
+	}
+	if domain != "" {
+		row["dnsName"] = strings.ToLower(m.Alias) + "." + domain
+	}
+	return row
 }
 
 // refreshInventory reads the account's machines and the deployment's local-access domain (server discovery, never a

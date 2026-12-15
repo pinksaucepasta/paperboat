@@ -385,7 +385,7 @@ func (t *terminal) attach(s *session, first bool) (tunnel.Conn, error) {
 	cfg.Connect.ReadyTimeoutSeconds, cfg.Connect.PollIntervalSeconds = config.DefaultReadyTimeoutSeconds, config.DefaultPollIntervalSeconds
 	request := resolver.ConnectRequest{Machine: t.machineID, TerminalSessionID: t.sessionID}
 	if t.generation > 0 {
-		request.ResolvedMachine = &resolver.ResolvedMachine{ID: t.machineID, Name: t.machineName, State: "active", Generation: t.generation}
+		request.ResolvedMachine = &resolver.ResolvedMachine{ID: t.machineID, Name: t.machineName, State: "online", Generation: t.generation}
 	}
 	info, err := resolver.NewAPIResolver(client, cfg).Resolve(ctx, request)
 	if err != nil {

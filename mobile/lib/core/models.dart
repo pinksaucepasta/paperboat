@@ -43,7 +43,7 @@ class Machine {
     required this.id,
     required this.alias,
     this.online = false,
-    this.state = 'active',
+    this.state = 'online',
     this.platform = '',
     this.address,
     this.localAddress,
@@ -58,7 +58,7 @@ class Machine {
     id: asText(j['id']) ?? '',
     alias: asText(j['alias']) ?? '',
     online: j['online'] == true,
-    state: asText(j['state']) ?? 'active',
+    state: asText(j['state']) ?? 'online',
     platform: asText(j['platform']) ?? '',
     address: asText(j['address']),
     localAddress: asText(j['localAddress']),
@@ -73,7 +73,7 @@ class Machine {
   final String alias;
   final bool online;
 
-  /// "active", "pending", "revoked", ...
+  /// "online", "offline", "pending", "disconnected", "revoked"
   final String state;
   final String platform;
 
