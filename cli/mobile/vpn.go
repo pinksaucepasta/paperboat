@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"gvisor.dev/gvisor/pkg/tcpip"
@@ -38,6 +39,7 @@ const (
 )
 
 type vpnStack struct {
+	fd      int // the TUN; Android keeps the VPN up until it is closed
 	stack   *stack.Stack
 	flows   chan struct{} // bounds concurrent flows
 	ctx     context.Context
@@ -60,19 +62,21 @@ func (c *Core) vpnState() map[string]any {
 func (c *Core) StartVPN(fd int) error {
 	s, err := c.currentSession()
 	if err != nil {
-		return err
+		_ = syscall.Close(fd)
+		return encodeError(err)
 	}
 	if _, _, err := c.refreshInventory(c.lifetime); err != nil && c.inventory.localDomain() == "" {
 		// Addresses still work from the last list; only refuse when there was never one.
 		var u *userError
 		if errors.As(err, &u) && u.code == "signed_out" {
-			return err
+			_ = syscall.Close(fd)
+			return encodeError(err)
 		}
 	}
 	c.StopVPN()
 	v, err := c.newVPNStack(fd, s)
 	if err != nil {
-		return failure("vpn", "Paperboat could not start the VPN on this phone. Turn it off and on again.", err)
+		return encodeError(failure("vpn", "Paperboat could not start the VPN on this phone. Turn it off and on again.", err))
 	}
 	c.mu.Lock()
 	c.vpn = v
@@ -93,7 +97,9 @@ func (c *Core) StopVPN() {
 	v.cancel()
 	v.gateway.close()
 	v.stack.Close()
+	v.stack.Wait() // the fd's readers have stopped before it is closed (fdbased does not own it)
 	v.wg.Wait()
+	_ = syscall.Close(v.fd)
 	c.emit("vpn", c.vpnState())
 }
 
@@ -127,25 +133,29 @@ func (c *Core) newVPNStack(fd int, s *session) (*vpnStack, error) {
 	endpoint, err := fdbased.New(&fdbased.Options{FDs: []int{fd}, MTU: vpnMTU, RXChecksumOffload: true})
 	if err != nil {
 		st.Close()
+		_ = syscall.Close(fd)
 		return nil, err
 	}
 	if err := st.CreateNIC(vpnNIC, endpoint); err != nil {
 		st.Close()
+		_ = syscall.Close(fd)
 		return nil, errors.New(err.String())
 	}
 	// Promiscuous + spoofing: the stack accepts packets for every 100.127.x.y and answers as that address.
 	if err := st.SetPromiscuousMode(vpnNIC, true); err != nil {
 		st.Close()
+		_ = syscall.Close(fd)
 		return nil, errors.New(err.String())
 	}
 	if err := st.SetSpoofing(vpnNIC, true); err != nil {
 		st.Close()
+		_ = syscall.Close(fd)
 		return nil, errors.New(err.String())
 	}
 	st.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: vpnNIC}, {Destination: header.IPv6EmptySubnet, NIC: vpnNIC}})
 
 	ctx, cancel := context.WithCancel(c.lifetime)
-	v := &vpnStack{stack: st, flows: make(chan struct{}, maxVPNFlows), ctx: ctx, cancel: cancel}
+	v := &vpnStack{fd: fd, stack: st, flows: make(chan struct{}, maxVPNFlows), ctx: ctx, cancel: cancel}
 	v.dns = &resolverDNS{core: c}
 	v.gateway = newGateway(c, s)
 	tcpForwarder := tcp.NewForwarder(st, 0, maxVPNFlows, func(r *tcp.ForwarderRequest) { v.acceptTCP(c, s, r) })

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vpn_channel">VPN</string>
+    <string name="vpn_on_title">Paperboat VPN is on</string>
+    <string name="vpn_on_text">Other apps can reach your machines at their 100.127 addresses.</string>
+    <string name="vpn_turn_off">Turn off</string>
+</resources>

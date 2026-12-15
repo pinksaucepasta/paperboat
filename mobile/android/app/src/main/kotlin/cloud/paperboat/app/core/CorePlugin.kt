@@ -1,0 +1,288 @@
+package cloud.paperboat.app.core
+
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
+import android.net.VpnService
+import android.os.Build
+import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import cloud.paperboat.app.vpn.PaperboatVpnService
+import cloud.paperboat.core.mobile.Core
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * The Dart <-> core bridge (CONTRACT.md §1). Calls run on a small pool, never the main thread; most go to Go's Core.call
+ * as JSON, the OS-shaped ones (consent, pickers, files, settings) are handled here. Errors reach Dart as
+ * PlatformException(code, message) with the core's stable code and user sentence.
+ */
+class CorePlugin(private val activity: Activity, engine: FlutterEngine) : MethodChannel.MethodCallHandler {
+    private val pool = Executors.newFixedThreadPool(4)
+    private val methods = MethodChannel(engine.dartExecutor.binaryMessenger, "paperboat/core")
+    private var events: EventChannel.EventSink? = null
+    private val listener: (String) -> Unit = { line -> events?.success(jsonToDart(JSONObject(line))) }
+    private var pendingPick: MethodChannel.Result? = null
+    private var pendingVpn: MethodChannel.Result? = null
+    private val sharedIn = mutableListOf<Map<String, Any?>>()
+
+    init {
+        methods.setMethodCallHandler(this)
+        EventChannel(engine.dartExecutor.binaryMessenger, "paperboat/events").setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
+                events = sink
+                CoreHolder.addListener(listener)
+            }
+
+            override fun onCancel(arguments: Any?) {
+                CoreHolder.removeListener(listener)
+                events = null
+            }
+        })
+    }
+
+    fun dispose() {
+        CoreHolder.removeListener(listener)
+        methods.setMethodCallHandler(null)
+        pool.shutdown()
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any?>()
+        when (call.method) {
+            "files.pick" -> pick(result)
+            "vpn.start" -> startVpn(result)
+            "settings.openSecurity" -> ui(result) { activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+            "browser.open" -> ui(result) { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(args["url"] as String)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+            "share.pending" -> {
+                val files = synchronized(sharedIn) { sharedIn.toList().also { sharedIn.clear() } }
+                result.success(mapOf("files" to files))
+            }
+            else -> pool.execute { run(call.method, args, result) }
+        }
+    }
+
+    private fun run(method: String, args: Map<*, *>, result: MethodChannel.Result) {
+        try {
+            val value: Any? = when (method) {
+                "core.init" -> {
+                    val core = CoreHolder.open(activity, args["serverUrl"] as String)
+                    NetworkWatcher.start(activity.applicationContext)
+                    parse(core.call("core.state", "{}"))
+                }
+                "signOut" -> {
+                    stopVpnService()
+                    val out = runCatching { parse(core().call("signOut", "{}")) }
+                    CoreHolder.wipeSecrets()
+                    out.getOrThrow()
+                }
+                "terminal.input" -> core().terminalWrite(args["handle"] as String, args["data"] as ByteArray).let { null }
+                "files.send" -> parse(core().sendFiles(args["machineId"] as String, detachFiles(args["files"] as List<*>)))
+                "inbox.open" -> inboxIntent(args["id"] as String, Intent.ACTION_VIEW).let { null }
+                "inbox.share" -> inboxIntent(args["id"] as String, Intent.ACTION_SEND).let { null }
+                "vpn.stop" -> { stopVpnService(); parse(core().call("vpn.state", "{}")) }
+                "ca.save" -> saveCertificate()
+                "app.info" -> appInfo()
+                else -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString()))
+            }
+            activity.runOnUiThread { result.success(value) }
+        } catch (e: Exception) {
+            val (code, message) = coreError(e)
+            activity.runOnUiThread { result.error(code, message, null) }
+        }
+    }
+
+    private fun core(): Core = CoreHolder.current() ?: throw IllegalStateException(ERROR_NOT_STARTED)
+
+    private fun ui(result: MethodChannel.Result, action: () -> Unit) {
+        try {
+            action()
+            result.success(null)
+        } catch (e: Exception) {
+            result.error("unavailable", "Android could not open this screen. Open it from Settings instead.", null)
+        }
+    }
+
+    // --- files -----------------------------------------------------------------------------------------------------
+
+    private fun pick(result: MethodChannel.Result) {
+        pendingPick?.success(mapOf("files" to emptyList<Any>()))
+        pendingPick = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        activity.startActivityForResult(intent, REQUEST_PICK)
+    }
+
+    /** Called by MainActivity for every share-in intent (ACTION_SEND / SEND_MULTIPLE). */
+    fun onShared(uris: List<Uri>) {
+        val files = uris.mapNotNull { describe(it) }
+        if (files.isEmpty()) return
+        synchronized(sharedIn) { sharedIn.addAll(files) }
+        events?.success(mapOf("type" to "share", "files" to files))
+    }
+
+    private fun describe(uri: Uri): Map<String, Any?>? = runCatching {
+        activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return null
+            val name = c.getString(0)?.takeIf { it.isNotBlank() } ?: (uri.lastPathSegment ?: "file")
+            val size = if (c.isNull(1)) -1L else c.getLong(1)
+            mapOf("uri" to uri.toString(), "name" to name, "size" to size)
+        }
+    }.getOrNull()
+
+    /** Opens each picked or shared file and hands Go its detached fd; a stream that cannot seek is copied first. */
+    private fun detachFiles(files: List<*>): String {
+        val out = JSONArray()
+        for (entry in files) {
+            val file = entry as Map<*, *>
+            val uri = Uri.parse(file["uri"] as String)
+            val name = File(file["name"] as String).name.ifBlank { "file" }
+            var pfd = activity.contentResolver.openFileDescriptor(uri, "r") ?: throw IllegalStateException(ERROR_FILE_OPEN)
+            if (pfd.statSize < 0) {
+                pfd.close()
+                pfd = copyToCache(uri, name)
+            }
+            out.put(JSONObject().put("fd", pfd.detachFd()).put("name", name).put("size", file["size"])) // Go owns and closes the fd
+        }
+        return out.toString()
+    }
+
+    private fun copyToCache(uri: Uri, name: String): ParcelFileDescriptor {
+        val dir = File(activity.cacheDir, "send").apply { mkdirs() }
+        val copy = File.createTempFile("send", null, dir)
+        activity.contentResolver.openInputStream(uri)?.use { input -> copy.outputStream().use { input.copyTo(it) } } ?: throw IllegalStateException(ERROR_FILE_OPEN)
+        val pfd = ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY)
+        copy.delete() // the open fd keeps the bytes until Go closes it
+        return pfd
+    }
+
+    private fun inboxIntent(id: String, action: String) {
+        val path = JSONObject(core().call("inbox.path", "{}")).getString("path")
+        val file = File(path, File(id).name)
+        if (!file.isFile) throw IllegalStateException(ERROR_INBOX_GONE)
+        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
+        val type = activity.contentResolver.getType(uri) ?: "application/octet-stream"
+        val intent = Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (action == Intent.ACTION_SEND) intent.setType(type).putExtra(Intent.EXTRA_STREAM, uri) else intent.setDataAndType(uri, type)
+        activity.runOnUiThread {
+            activity.startActivity(if (action == Intent.ACTION_SEND) Intent.createChooser(intent, null) else intent)
+        }
+    }
+
+    // --- VPN -------------------------------------------------------------------------------------------------------
+
+    /** Asks for VPN consent when needed (Hiddify's MainActivity.prepare order), then starts the foreground service. */
+    private fun startVpn(result: MethodChannel.Result) {
+        val consent = VpnService.prepare(activity)
+        if (consent != null) {
+            pendingVpn?.error("vpn_denied", "Another VPN request is open.", null)
+            pendingVpn = result
+            activity.startActivityForResult(consent, REQUEST_VPN)
+            return
+        }
+        PaperboatVpnService.start(activity)
+        result.success(mapOf("state" to "starting"))
+    }
+
+    private fun stopVpnService() = PaperboatVpnService.stop(activity)
+
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        when (requestCode) {
+            REQUEST_VPN -> {
+                val pending = pendingVpn ?: return true
+                pendingVpn = null
+                if (resultCode == Activity.RESULT_OK) {
+                    PaperboatVpnService.start(activity)
+                    pending.success(mapOf("state" to "starting"))
+                } else {
+                    pending.error("vpn_denied", "Android did not allow the VPN. Turn it on again and tap OK.", null)
+                }
+            }
+            REQUEST_PICK -> {
+                val pending = pendingPick ?: return true
+                pendingPick = null
+                val uris = buildList {
+                    data?.clipData?.let { clip -> for (i in 0 until clip.itemCount) add(clip.getItemAt(i).uri) }
+                    if (isEmpty()) data?.data?.let { add(it) }
+                }
+                pending.success(mapOf("files" to if (resultCode == Activity.RESULT_OK) uris.mapNotNull { describe(it) } else emptyList()))
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    // --- certificate -----------------------------------------------------------------------------------------------
+
+    /** Writes the local CA to Downloads so Android's "Install a certificate" picker can find it. */
+    private fun saveCertificate(): Map<String, Any?> {
+        val pem = core().caCertificatePEM().toByteArray(Charsets.US_ASCII)
+        val name = "Paperboat-local-CA.crt"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = activity.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, "application/x-x509-ca-cert")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException(ERROR_SAVE)
+            resolver.openOutputStream(uri)?.use { it.write(pem) } ?: throw IllegalStateException(ERROR_SAVE)
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        } else {
+            @Suppress("DEPRECATION")
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), name).writeBytes(pem)
+        }
+        return mapOf("fileName" to name)
+    }
+
+    private fun appInfo(): Map<String, Any?> {
+        val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
+        @Suppress("DEPRECATION")
+        val build = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+        return mapOf("version" to info.versionName, "build" to build, "phoneName" to "${Build.MANUFACTURER} ${Build.MODEL}")
+    }
+
+    // --- JSON ------------------------------------------------------------------------------------------------------
+
+    private fun parse(json: String): Any? = if (json == "null" || json.isEmpty()) null else jsonToDart(org.json.JSONTokener(json).nextValue())
+
+    private fun jsonToDart(value: Any?): Any? = when (value) {
+        is JSONObject -> value.keys().asSequence().associateWith { jsonToDart(value.get(it)) }
+        is JSONArray -> (0 until value.length()).map { jsonToDart(value.get(it)) }
+        JSONObject.NULL -> null
+        else -> value
+    }
+
+    /** The core's errors are JSON {"code","message"}; anything else is a local failure with a plain sentence. */
+    private fun coreError(e: Exception): Pair<String, String> {
+        val text = e.message ?: ""
+        runCatching { JSONObject(text) }.getOrNull()?.let { return it.optString("code", "internal") to it.optString("message", GENERIC) }
+        return when (text) {
+            ERROR_NOT_STARTED -> "internal" to "Paperboat is still starting. Try again."
+            ERROR_FILE_OPEN -> "file" to "Android could not open this file. Pick it again."
+            ERROR_INBOX_GONE -> "not_found" to "This file is no longer in the Inbox."
+            ERROR_SAVE -> "file" to "Android could not save the certificate to Downloads. Free some space and try again."
+            else -> if (e is android.content.ActivityNotFoundException) "unavailable" to "No app on this phone can open this file." else "internal" to GENERIC
+        }
+    }
+
+    private companion object {
+        const val REQUEST_PICK = 4101
+        const val REQUEST_VPN = 4102
+        const val GENERIC = "Something went wrong in Paperboat. Try again."
+        const val ERROR_NOT_STARTED = "core not started"
+        const val ERROR_FILE_OPEN = "file open"
+        const val ERROR_INBOX_GONE = "inbox gone"
+        const val ERROR_SAVE = "save failed"
+    }
+}
