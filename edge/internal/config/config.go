@@ -100,6 +100,28 @@ func Parse(args []string) (Config, error) {
 	return cfg, nil
 }
 
+// NodeName is the name a visitor and support see for this node. A Paperboat global node is installed with its server
+// name, <region>-<label>.<domain> (server/internal/selfhost NodeName), as connector_advertise_host, so the name is that
+// host's first label, for example europe-helsinki-1. A self-hosted node has no such name (its host is the operator's
+// own), so it is the name the operator gave the installation (-relay-name). -node-id is an internal id, never shown.
+func NodeName(cfg Config, d Deployment) string {
+	if d.SelfHosted {
+		// The operator's name is free text (spaces, any Unicode): the visible name is its printable ASCII, so it is
+		// safe as a header value on HTTP/1.1, 2 and 3.
+		return strings.TrimSpace(strings.Map(func(r rune) rune {
+			if r >= 0x20 && r < 0x7f {
+				return r
+			}
+			return -1
+		}, cfg.RelayName))
+	}
+	if net.ParseIP(d.ConnectorAdvertiseHost) != nil { // an address has no name; the first octet is not one
+		return ""
+	}
+	label, _, _ := strings.Cut(d.ConnectorAdvertiseHost, ".")
+	return label
+}
+
 func validatePrivateAddress(address string) error {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {

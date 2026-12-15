@@ -174,6 +174,7 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	if err != nil {
 		return serviceFailure{error: err, definition: "service_build"}
 	}
+	edgehttp.SetNode(config.NodeName(cfg, deployment), cfg.NodeID)
 	var reporter *reporting.Reporter
 	if len(reporters) > 0 {
 		reporter = reporters[0]
