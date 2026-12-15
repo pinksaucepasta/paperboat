@@ -514,7 +514,8 @@ for directory in "$next/tuf/metadata" "$next/tuf/targets"; do
 done
 [[ -z "$(find "$next/tuf/targets" -mindepth 1 -print -quit)" ]] || { echo "release bundle must not contain TUF target blobs" >&2; exit 1; }
 
-chown -R 501:root "$next"
+# Root-owned: pbh runs the server and Caddy as root with every capability dropped, so they read only what root owns.
+chown -R 0:0 "$next"
 chmod 0700 "$next"
 verify_live_mount_contract "$release_root"
 

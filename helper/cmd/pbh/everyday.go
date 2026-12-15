@@ -97,9 +97,8 @@ func requireContainer(ctx context.Context, component, container string) error {
 	return nil
 }
 
-// journalCommand is `pbh journal`: the log setup pbh install runs, for a host whose containers pbh does not start
-// (our control-plane server's rollout runs `pbh journal server`). Named a component, it prints that container's
-// Docker logging as JSON on out, and its report goes to stderr.
+// journalCommand is `pbh journal`: the log setup pbh install runs, on its own. Named a component, it prints that
+// container's Docker logging as JSON on out, and its report goes to stderr.
 func journalCommand(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("journal", flag.ContinueOnError)
 	if done, err := parseFlags(fs, args, out); done {

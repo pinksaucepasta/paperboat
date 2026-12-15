@@ -97,10 +97,17 @@ func execute(ctx context.Context, reporter *reporting.Reporter, args []string, o
 			return usageExitCode
 		}
 		fault := reporter.CaptureFailure(ctx, "selfhost_command", err)
+		code := 1
+		if errors.As(err, new(servedError)) {
+			code = servedExitCode
+		} else if errors.As(err, new(skewRefusal)) {
+			code = skewRefusedExitCode
+		}
 		// A refusal carries no underlying error: its message is everything there is to say.
-		if refusal, ok := err.(commandError); ok {
-			fmt.Fprintf(diagnostic, "pbh: %s\n", refusal.Error())
-			return 1
+		switch err.(type) {
+		case commandError, skewRefusal:
+			fmt.Fprintf(diagnostic, "pbh: %s\n", err.Error())
+			return code
 		}
 		message := "operation failed; state retained for retry"
 		var owned commandError
@@ -108,7 +115,7 @@ func execute(ctx context.Context, reporter *reporting.Reporter, args []string, o
 			message = owned.Error()
 		}
 		fmt.Fprintf(diagnostic, "pbh: %s (%s); support reference %s\n", message, fault.Cause, fault.SupportReference)
-		return 1
+		return code
 	}
 	return 0
 }

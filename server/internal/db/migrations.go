@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io/fs"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +34,42 @@ func Migrate(ctx context.Context, d *DB) error { return migrate(ctx, d, false) }
 
 // MigratePreDeploy applies pending migrations up to, not including, the first post-deployment one.
 func MigratePreDeploy(ctx context.Context, d *DB) error { return migrate(ctx, d, true) }
+
+// ImageSchema is what this binary knows of the schema: its newest embedded migration, and which embedded migrations
+// are post-deployment ones (a server older than one of those must not run after it).
+func ImageSchema() (newest int64, postDeploy []int64, err error) {
+	names, err := fs.Glob(migrationsFS, migrationsDir+"/*.sql")
+	if err != nil {
+		return 0, nil, err
+	}
+	for _, name := range names {
+		prefix, _, _ := strings.Cut(strings.TrimPrefix(name, migrationsDir+"/"), "_")
+		version, err := strconv.ParseInt(prefix, 10, 64)
+		if err != nil {
+			return 0, nil, fmt.Errorf("migration %s has no numeric version", name)
+		}
+		newest = max(newest, version)
+		body, err := fs.ReadFile(migrationsFS, name)
+		if err != nil {
+			return 0, nil, err
+		}
+		if strings.HasPrefix(string(body), postDeployMarker) {
+			postDeploy = append(postDeploy, version)
+		}
+	}
+	return newest, postDeploy, nil
+}
+
+// DatabaseSchemaVersion is the newest migration applied to the database, 0 before the first one. It only reads.
+func DatabaseSchemaVersion(ctx context.Context, d *DB) (int64, error) {
+	var exists bool
+	if err := d.Direct().QueryRow(ctx, `SELECT to_regclass('paperboat.goose_db_version') IS NOT NULL`).Scan(&exists); err != nil || !exists {
+		return 0, err
+	}
+	var version int64
+	err := d.Direct().QueryRow(ctx, `SELECT COALESCE(max(version_id), 0) FROM paperboat.goose_db_version WHERE is_applied`).Scan(&version)
+	return version, err
+}
 
 // postDeployPending is true when the next migration after version is a post-deployment migration.
 func postDeployPending(fsys fs.FS, version int64) (bool, error) {

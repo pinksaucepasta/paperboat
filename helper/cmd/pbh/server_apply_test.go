@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -34,16 +35,29 @@ func newServerHarness(t *testing.T) *serverHarness {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	releases, unit, journal, check, probe, systemctl := containers.ReleasesRoot, serviceUnitFile, setupJournal, hostCheck, serverProbe, systemctlCommand
+	releases, unit, journal, check, probe, systemctl, schema := containers.ReleasesRoot, serviceUnitFile, setupJournal, hostCheck, serverProbe, systemctlCommand, checkServer
 	containers.ReleasesRoot, serviceUnitFile = t.TempDir(), filepath.Join(t.TempDir(), "unit.service")
+	checkServer = h.checkServer
 	setupJournal = func(context.Context, io.Writer) (bool, error) { return false, nil }
 	hostCheck = func(containers.ServerConfig, bool) error { return nil }
 	serverProbe = func(context.Context, string, *x509.CertPool) error { return nil }
 	systemctlCommand = h.systemctl
 	t.Cleanup(func() {
-		containers.ReleasesRoot, serviceUnitFile, setupJournal, hostCheck, serverProbe, systemctlCommand = releases, unit, journal, check, probe, systemctl
+		containers.ReleasesRoot, serviceUnitFile, setupJournal, hostCheck, serverProbe, systemctlCommand, checkServer = releases, unit, journal, check, probe, systemctl, schema
 	})
 	return h
+}
+
+// checkServer plays `paperboat-server schema`: an image named "refuse" fails its configuration check; every check is
+// recorded.
+func (h *serverHarness) checkServer(_ context.Context, _ string, c containers.ServerConfig, _ containers.ServerInputs) (containers.ServerSchema, error) {
+	h.mu.Lock()
+	h.calls = append(h.calls, "schema "+c.Images.Server)
+	h.mu.Unlock()
+	if strings.Contains(c.Images.Server, "refuse") {
+		return containers.ServerSchema{}, &containers.ChildExit{Err: errors.New("exit status 1"), LastLine: "PAPERBOAT_DOMAIN is required in production"}
+	}
+	return containers.ServerSchema{Database: 7, Image: 7}, nil
 }
 
 func (h *serverHarness) systemctl(_ context.Context, _ string, args ...string) (string, error) {
@@ -75,14 +89,18 @@ func (h *serverHarness) count(prefix string) (n int) {
 }
 
 func (h *serverHarness) install(ctx context.Context, image string, existing bool, previous containers.ServerConfig, secrets map[string]string) error {
-	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, DNSZoneID: "zone123", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test",
+	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
 		Images: containers.ServerImages{Server: image, Proxy: "caddy:2"}}
-	return applyServerInstall(ctx, serverInstall{dir: h.dir, config: c, previous: previous, existing: existing, secrets: secrets}, false, io.Discard)
+	in := serverInstall{dir: h.dir, config: c, previous: previous, existing: existing, upgrade: containers.DefaultUpgrade}
+	if secrets != nil { // a settings file naming exactly these secrets; nil keeps the installation's own
+		in.envFile = envFileChange{content: []byte("PAPERBOAT_DOMAIN=pb.example.test\n"), secrets: secrets}
+	}
+	return applyServerInstall(ctx, in, false, io.Discard)
 }
 
 func installSecrets(workos string) map[string]string {
-	return map[string]string{containers.SecretWorkOSClientID: "client_1", containers.SecretWorkOSAPIKey: workos, containers.SecretDNSToken: "cf_token", containers.SecretDatabaseURL: testDatabaseURL,
-		containers.SecretDiagAccessKey: "access", containers.SecretDiagSecretKey: "secret-key"}
+	return map[string]string{"workos-client-id": "client_1", "workos-api-key": workos, "certificates-dns-token": "cf_token", "database-dsn": testDatabaseURL,
+		"diagnostics-access-key": "access", "diagnostics-secret-key": "secret-key"}
 }
 
 func TestServerFirstInstallThatDoesNotServeLeavesNothingAndDisablesTheService(t *testing.T) {
@@ -100,9 +118,9 @@ func TestServerFirstInstallThatDoesNotServeLeavesNothingAndDisablesTheService(t 
 
 func TestServerFirstInstallThatDoesNotServeRemovesItsEnvFile(t *testing.T) {
 	h := newServerHarness(t)
-	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, DNSZoneID: "zone123", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test",
+	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
 		Images: containers.ServerImages{Server: "example.test/server:bad", Proxy: "caddy:2"}}
-	in := serverInstall{dir: h.dir, config: c, secrets: installSecrets("sk_1"), envFile: envFileChange{content: []byte("PAPERBOAT_MAIL_SITE_URL=https://site.example.test\n")}}
+	in := serverInstall{dir: h.dir, config: c, envFile: envFileChange{content: []byte("PAPERBOAT_MAIL_SITE_URL=https://site.example.test\n"), secrets: installSecrets("sk_1")}}
 	if err := applyServerInstall(t.Context(), in, false, io.Discard); err == nil {
 		t.Fatal("a server that reports failed was installed")
 	}
@@ -120,13 +138,18 @@ func TestServerUpgradeThatDoesNotServeRestoresThePreviousRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.install(t.Context(), "example.test/server:bad", true, previous, installSecrets("sk_new")); err == nil {
+	next := installSecrets("sk_new")
+	delete(next, "diagnostics-secret-key") // the new settings file drops it: pruned before the new server starts
+	if err := h.install(t.Context(), "example.test/server:bad", true, previous, next); err == nil {
 		t.Fatal("a failed upgrade reported success")
+	}
+	if v, _ := containers.ReadServerSecret(h.dir, "diagnostics-secret-key"); v != "secret-key" {
+		t.Fatalf("a secret the failed upgrade pruned was not put back: %q", v)
 	}
 	if c, _ := containers.LoadServerConfig(h.dir); c.Images.Server != "example.test/server:1" {
 		t.Fatalf("the previous release was not put back: %+v", c)
 	}
-	if v, _ := containers.ReadServerSecret(h.dir, containers.SecretWorkOSAPIKey); v != "sk_old" {
+	if v, _ := containers.ReadServerSecret(h.dir, "workos-api-key"); v != "sk_old" {
 		t.Fatalf("the replaced secret was not restored: %q", v)
 	}
 	if h.count("restart") != 3 || h.count("disable") != 0 {
@@ -145,8 +168,12 @@ func TestServerUpgradeThatServedIsNotRolledBackWhenHTTPSIsLate(t *testing.T) {
 	serverProbe = func(context.Context, string, *x509.CertPool) error { return io.ErrUnexpectedEOF }
 	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 	defer cancel()
-	if err := h.install(ctx, "example.test/server:2", true, previous, nil); err == nil {
+	err := h.install(ctx, "example.test/server:2", true, previous, nil)
+	if err == nil {
 		t.Fatal("an unreachable HTTPS endpoint reported success")
+	}
+	if !errors.As(err, new(servedError)) { // pbh exits servedExitCode, so pbh update and release.py keep it too
+		t.Fatalf("a failure after the switch is not marked served: %v", err)
 	}
 	if c, _ := containers.LoadServerConfig(h.dir); c.Images.Server != "example.test/server:2" {
 		t.Fatalf("a release that served was rolled back: %+v", c)
@@ -225,7 +252,7 @@ func TestInstallationFeedFollowsTheInstallationKind(t *testing.T) {
 		t.Fatal("an unclaimed node has a feed")
 	}
 	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
-		DNSZoneID: "zone123", DiagnosticsRegion: "us-east-1", DiagnosticsBucket: "pb-diagnostics", DiagnosticsEndpoint: "https://s3.example.test", Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
+		Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
 		t.Fatal(err)
 	}
 	previous := defaultReleaseURL
@@ -250,7 +277,7 @@ func TestInstallationFeedFollowsTheInstallationKind(t *testing.T) {
 }
 
 func TestInstallReleaseBudgetCoversTheStepsItBounds(t *testing.T) {
-	if min := 2*serverPullTimeout + serverInstallTimeout + serverHTTPSTimeout + serverRollbackTimeout + serviceCommandTimeout; installReleaseTimeout < min {
+	if min := 2*serverPullTimeout + 2*containers.ServerCheckTimeout + serverWait(containers.DefaultUpgrade) + serverHTTPSTimeout + serverRollbackTimeout + serviceCommandTimeout; installReleaseTimeout < min {
 		t.Fatalf("budget %v does not cover the steps (%v)", installReleaseTimeout, min)
 	}
 }

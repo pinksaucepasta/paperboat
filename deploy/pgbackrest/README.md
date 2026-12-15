@@ -76,16 +76,16 @@ of the live data directory (5 GB of data on a 38 GB disk fits). Monthly by its t
 ## Restore
 Never restore into the live data directory while a server writes to it.
 
-**The restore point.** `deploy/release.py` prints `restore point: <YYYY-MM-DD HH:MM:SS> UTC` before the canary runs the
-first pre-deploy migration, and `pbh server upgrade` logs the same before its first migration: that time is the target. Any other time
+**The restore point.** `pbh update --server-image` prints `Restore point (UTC, before the first migration): <time>` before
+its first migration, and `deploy/release.py`'s restore advice repeats it as `<YYYY-MM-DD HH:MM:SS>`: that time is the target. Any other time
 in the window works the same way. A named point (`select pg_create_restore_point('<name>')` on the live database) is
 restored with `--type=name --target=<name>` instead of the time options below; no `--type` restores to the end of the
 archived WAL.
 
 1. **Check the point first** (changes nothing live): `sudo -u postgres paperboat-restore-test '<YYYY-MM-DD HH:MM:SS>'`
    restores that UTC time into the scratch directory and prints its table count, migration and users, then deletes it.
-2. **Stop every writer**: on the server host every server container (`server-rollout.json`'s active and retired ones,
-   and `paperboat-server-canary`). Then `sudo -u postgres pgbackrest --stanza=paperboat check`: it switches WAL and waits
+2. **Stop every writer**: on the server host `sudo systemctl stop paperboat-selfhost` and stop every
+   `paperboat-pbh-*-server-*` container. Then `sudo -u postgres pgbackrest --stanza=paperboat check`: it switches WAL and waits
    until everything written so far is in the repository (replay needs a commit after the target there).
 3. **Restore** on the database host. Keep the current cluster when the disk has room for a second copy:
 
@@ -107,8 +107,8 @@ archived WAL.
    hold; without this they refuse the restored server's peer configurations, relay grants and managed-SSH CA sets as
    stale, and are not woken for its changes, until the counters climb back. With it they take them as newer on their next refresh (PLAN 3b point 7).
    Then take a full backup: `systemctl start --no-block pgbackrest-backup@full.service`.
-6. **Swap the server in**: start the server image whose schema that is (`rollout-server.py --rollback --schema-skew-ok
-   --image <previous>`, deploy/README.md). Remove `main.before-restore` once it serves.
+6. **Swap the server in**: start the server whose schema that is (after a red upgrade, the previous one pbh kept:
+   `sudo systemctl start paperboat-selfhost`; deploy/README.md). Remove `main.before-restore` once it serves.
 
 **Disaster restore on a fresh host**: install postgresql-17 and pgbackrest from PGDG, place pgbackrest.conf (rendered
 from the template with the saved passphrase), the SFTP key and known_hosts for postgres, stop Postgres, empty the data

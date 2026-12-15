@@ -16,6 +16,27 @@ import (
 // usageExitCode is what a mistyped command line exits with, as pb does.
 const usageExitCode = 2
 
+// servedError is a server install that failed after the new server took every request (its post-deployment
+// migrations or HTTPS did not finish): nothing is rolled back, and pbh exits servedExitCode so pbh update and
+// deploy/release.py do not roll back either; the previous server may not read the schema.
+type servedError struct{ error }
+
+func (e servedError) Unwrap() error { return e.error }
+
+const servedExitCode = 4
+
+// skewRefusal is pbh declining to run a server older than a post-deployment migration that ran, without a passing
+// schema-skew check: nothing changed. pbh exits skewRefusedExitCode, so deploy/gated-deploy.py keeps the new server
+// and asks for a roll-forward instead of reporting a failed rollback.
+type skewRefusal struct{ commandError }
+
+func (e skewRefusal) Unwrap() error { return e.commandError }
+
+const skewRefusedExitCode = 3
+
+// errServed is installRelease's error when the install it ran exited servedExitCode.
+var errServed = errors.New("the new server serves every request")
+
 // debugVariable set to 1 prints the structured diagnostic record on a command run by hand.
 const debugVariable = "PAPERBOAT_DEBUG"
 
@@ -70,7 +91,7 @@ func elevated(ctx context.Context, args []string, out io.Writer) error {
 	if os.Getenv(debugVariable) == "1" {
 		command = append([]string{debugVariable + "=1"}, command...)
 	}
-	for _, name := range []string{containers.MaxSizeEnv, containers.KeepFreeEnv} {
+	for _, name := range append([]string{containers.MaxSizeEnv, containers.KeepFreeEnv}, upgradeEnv...) {
 		if value := os.Getenv(name); value != "" {
 			command = append([]string{name + "=" + value}, command...)
 		}

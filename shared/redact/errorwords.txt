@@ -1,5 +1,6 @@
 a
 abandoned_enrollments
+abort
 abort_maintenance
 aborted
 above
@@ -1474,6 +1475,7 @@ couldn't
 count
 counter
 counter_epoch
+counts
 cover
 coverage_percent
 cpu_percent
@@ -1754,13 +1756,7 @@ diagnostic_upload_not_found
 diagnostic_upload_unavailable
 diagnosticlog
 diagnostics
-diagnostics-bucket
-diagnostics-endpoint
-diagnostics-region
 diagnostics_access_key
-diagnostics_bucket
-diagnostics_endpoint
-diagnostics_region
 diagnostics_secret_key
 diagnostics_unavailable
 diagnosticuploads
@@ -1857,8 +1853,6 @@ distributions
 distributor
 dns
 dns-or-ip
-dns-token-file
-dns-zone-id
 dns_challenge_pending
 dns_challenge_unavailable
 dns_error
@@ -2540,6 +2534,7 @@ folder
 folders
 follow
 followed
+follows
 for
 forbidden
 force
@@ -3042,6 +3037,7 @@ incomplete_expired
 incomplete_ssh_target
 inconsistent
 incorrect
+increasing
 independent
 index
 indexed
@@ -4056,6 +4052,7 @@ mfa_unavailable
 mib
 middle
 migrate
+migrate_failed
 migration
 migration_before_commit
 migrations
@@ -4799,6 +4796,7 @@ paperboat_mail_record_only
 paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
+paperboat_operator_email
 paperboat_peer_relay_admissions_total
 paperboat_peer_relay_admissions_total_snapshot
 paperboat_peer_relay_allocations
@@ -4974,6 +4972,7 @@ pb-update
 pb_github_return_to
 pb_quic
 pb_recipe
+pb_server
 pb_wss
 pbat
 pbh
@@ -5058,6 +5057,7 @@ per_page
 per_publication
 per_second
 percent_off
+percentages
 perf
 period
 period_end
@@ -5182,6 +5182,8 @@ positional
 positive
 posix
 post
+post-deployment
+post_deploy
 postgres
 postgres_authentication
 postgres_check_violation
@@ -6237,6 +6239,7 @@ responsive
 restart
 restart_event_stream
 restart_pagination
+restarted
 restarting
 restarts
 restoration
@@ -7133,6 +7136,7 @@ stdin_to_socket
 stdout
 step
 step_id
+steps
 still
 stop
 stop_active
@@ -8204,6 +8208,7 @@ websocket_ticket
 weekly_active
 welcome
 welcome_invalid
+went
 were
 wfp
 when
@@ -8390,6 +8395,7 @@ wsasend
 wss
 x509
 xn
+xx
 yaml
 year
 yes

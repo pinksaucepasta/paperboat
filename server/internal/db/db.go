@@ -141,8 +141,8 @@ func Open(cfg config.Database) (*DB, error) {
 	return d, nil
 }
 
-// RolloutInstances is the most servers that can hold connections at once: the active one, the two retired ones still
-// draining (deploy/rollout-server.py refuses a forward deploy at two) and a rollback's candidate, which never waits.
+// RolloutInstances is the most servers that can hold connections at once: pbh's upgrade runs the serving one, the new
+// one and a migration (helper/internal/containers/server_upgrade.go), with one to spare.
 const RolloutInstances = 4
 
 // migrationConns is the migration pool's size: Migrate holds one connection for its lock and runs on the other, so one

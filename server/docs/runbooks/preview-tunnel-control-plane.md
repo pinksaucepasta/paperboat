@@ -220,28 +220,11 @@ distribution handler, and edge broker must all be composed together.
    then inspect the certificate worker and distribution-handler health without
    sending a mutation. A `404` or `5xx` on a distribution path, an absent
    worker, or a credential-mismatch startup error fails this gate.
-2. Apply baseline migration 1 before starting the serving path, and wait for the
-   migration service to finish successfully:
+2. The server runs under pbh (`pbh install --server`, `pbh update`; helper/README.md): pbh applies the
+   migrations before the server starts. Start the server and edge only with the platform certificate and private
+   distribution path available, then run step 3's read-only query after both are running.
 
-   ```sh
-   docker compose --env-file deploy/.env -f deploy/docker-compose.yml \
-     up -d migrate
-   docker compose --env-file deploy/.env -f deploy/docker-compose.yml \
-     wait migrate
-   ```
-
-   Start the server and edge only with the platform certificate and private
-   distribution path available. From the paperboat-server repository,
-   run the deterministic, read-only gate after both services are running:
-
-   ```sh
-   ./deploy/certificate-preflight.sh \
-     --env-file deploy/.env \
-     --compose-file deploy/docker-compose.yml \
-     --wait-seconds 300
-   ```
-
-   The gate waits for baseline migration 1, both durable platform targets
+   The gate is baseline migration 1, both durable platform targets
    (`platform_cert_public_v1` and `platform_cert_runtime_v1`), and active edge
    distributions for every current ready edge process. A distribution counts
    only when `edge.state = 'active'` and its observed certificate generation
@@ -319,7 +302,7 @@ DNS, firewall, keys, or certificate volumes by hand.
 
 If composition was incomplete, restore the matching server image/config and
 runtime references first. Wait for baseline migration 1, both platform target rows,
-and active edge distributions by rerunning `certificate-preflight.sh`; then
+and active edge distributions by rerunning step 3's query; then
 verify worker health, edge distribution generations, and both public TLS
 probes before reopening the edge rollout. Record only bounded status/error
 categories, resource IDs, and timings. Never put secret values, certificate
