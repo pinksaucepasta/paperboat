@@ -85,7 +85,7 @@ type MCP struct {
 	From       string   `json:"from,omitempty" minLength:"1" maxLength:"253" pattern:"^(https?|h2c|unix):" doc:"An origin URL of the MCP server on this machine, like http://localhost:3000, instead of a port; an MCP server has port or from, not both." examples:"[\"http://localhost:3000\"]"`
 	Path       string   `json:"path,omitempty" maxLength:"253" pattern:"^/[^\\s?#]*$" default:"\"/mcp\"" doc:"The server's Streamable HTTP path on its origin." examples:"[\"/mcp\"]"`
 	Team       bool     `json:"team,omitempty" doc:"Whether the members of the workspace's team you give access can use the server; only you can when left out." examples:"[true]"`
-	AllowTools []string `json:"allow_tools,omitempty" pattern:"^[!-~]{1,128}$" maxItems:"256" unique:"true" doc:"The tool names agents may call; every tool is allowed when left out." examples:"[[\"search\", \"fetch\"]]"`
+	AllowTools []string `json:"allow_tools,omitempty" pattern:"^[!-~]{1,128}$" minItems:"1" maxItems:"256" unique:"true" doc:"The tool names agents may call; every tool is allowed when left out." examples:"[[\"search\", \"fetch\"]]"`
 }
 
 // Canonical is the JSON the client sends and the server stores.

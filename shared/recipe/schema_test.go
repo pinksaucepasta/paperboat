@@ -88,6 +88,7 @@ func TestSchemaAgreesWithParse(t *testing.T) {
 		{`{"mcp": [{"port": 1, "path": "/mcp?x=1"}]}`, `path starts with /`},
 		{`{"mcp": [{"port": 1, "allow_tools": ["a b"]}]}`, `allow_tools has at most`},
 		{`{"mcp": [{"port": 1, "allow_tools": ["a", "a"]}]}`, `allow_tools has at most`},
+		{`{"mcp": [{"port": 1, "allow_tools": []}]}`, `allow_tools lists at least one tool`},
 		{`{"mcp": [{"port": 1, "private": true}]}`, `unknown key "private"`},
 	}
 	for _, doc := range valid {

@@ -224,7 +224,11 @@ func (c *checker) mcp(path []string, t map[string]any) MCP {
 	}
 	x.Team = c.boolean(t, path, "team")
 	if tools, ok := c.strings(t, path, "allow_tools"); ok {
-		if mcpgate.ValidTools(tools) != nil {
+		switch {
+		case len(tools) == 0:
+			// Publishing passes no list on as "every tool": an empty one must not silently mean that.
+			c.at(append(path, "allow_tools"), true, "allow_tools lists at least one tool; leave it out to allow every tool.")
+		case mcpgate.ValidTools(tools) != nil:
 			c.at(append(path, "allow_tools"), true, "allow_tools has at most %d different tool names of 1-%d characters without spaces.", mcpgate.MaxTools, mcpgate.MaxToolName)
 		}
 		x.AllowTools = tools
