@@ -144,6 +144,12 @@ func validateTunnelCreateInput(in TunnelCreateInput) error {
 	if in.ExpiresAt != nil && in.ExpiresAt.IsZero() {
 		return errors.New("expiry is invalid")
 	}
+	if in.MCP != nil {
+		if in.AccessMode == "public" {
+			return errors.New("an MCP server is private or team, never public")
+		}
+		return validateMCP(in.MCP)
+	}
 	return nil
 }
 

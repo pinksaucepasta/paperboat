@@ -83,7 +83,7 @@ func (r *daemonAccessMachineRuntime) DialMachine(ctx context.Context, machineID 
 
 func (r *daemonAccessMachineRuntime) Close() error { return r.locator.Close() }
 
-func newProductionAccessMachineRuntime(command *cobra.Command, selector string) (accessMachineRuntime, string, error) {
+func newProductionAccessMachineRuntime(command *cobra.Command, selector string, port int) (accessMachineRuntime, string, error) {
 	commandContext := actionContext(command, []string{selector})
 	commandContext.Context = command.Context()
 	dependencies, err := buildDeps(commandContext)
@@ -108,7 +108,6 @@ func newProductionAccessMachineRuntime(command *cobra.Command, selector string) 
 	if err != nil {
 		return nil, "", err
 	}
-	port, _ := command.Flags().GetInt("port")
 	accountID, err := daemoncmd.CurrentAccountID(command)
 	if err != nil {
 		return nil, "", &accessMachineStepError{step: "reading the signed-in account", action: "Run `pb status`; sign in with `pb login` if no account is shown.", cause: err}
@@ -160,23 +159,22 @@ func (e *accessMachineStepError) Error() string {
 
 func (e *accessMachineStepError) Unwrap() error { return e.cause }
 
-func runAccessMachine(command *cobra.Command, args []string) error {
-	port, _ := command.Flags().GetInt("port")
-	if port < 1 || port > 65535 {
-		return usageError{err: fmt.Errorf("%w: --port must be between 1 and 65535", errAccessMachineInvalid), publicMessage: "--port must be between 1 and 65535"}
-	}
+// accessListenAddress is the checked --listen of a command that opens a local listener; a LAN address is warned about.
+func accessListenAddress(command *cobra.Command) (string, error) {
 	listen, _ := command.Flags().GetString("listen")
 	listen, err := literalListenAddress(listen)
 	if err != nil {
 		// The refusal names its reason: a generic failure left users unable to tell which flag was wrong (X-19).
-		return usageError{err: fmt.Errorf("%w: --listen must be an IP address and port", errAccessMachineInvalid),
+		return "", usageError{err: fmt.Errorf("%w: --listen must be an IP address and port", errAccessMachineInvalid),
 			publicMessage: "--listen must be an IP address and port such as 127.0.0.1:8080, [::1]:8080 or 0.0.0.0:8080"}
 	}
 	listenWarning(command, listen)
-	runtime, machineID, err := accessDependenciesOf(command.Context()).machineRuntime(command, args[0])
-	if err != nil {
-		return err
-	}
+	return listen, nil
+}
+
+// serveMachinePort forwards a local listener to one port of a machine until the command is cancelled. announce runs once
+// the listener is open and receives its host:port; what names the target in a failure.
+func serveMachinePort(command *cobra.Command, runtime accessMachineRuntime, machineID string, port int, listen, what string, announce func(endpoint string) error) error {
 	proxy, err := privatepreviewproxy.Start(command.Context(), privatepreviewproxy.Config{
 		ListenAddress: listen, MaximumConnections: accessMachineMaximumConnections,
 		Failed: func(reference string) {
@@ -187,15 +185,13 @@ func runAccessMachine(command *cobra.Command, args []string) error {
 		},
 	})
 	if err != nil {
-		return errors.Join(&accessMachineStepError{step: fmt.Sprintf("opening authorized access to %s port %d", args[0], port), action: "Run `pb doctor` and retry; include the support reference if it continues.", cause: err}, runtime.Close())
+		return errors.Join(&accessMachineStepError{step: fmt.Sprintf("opening authorized access to %s port %d", what, port), action: "Run `pb doctor` and retry; include the support reference if it continues.", cause: err}, runtime.Close())
 	}
 	endpoint := strings.TrimPrefix(proxy.URL, "http://")
 	if parsed, parseErr := url.Parse(proxy.URL); parseErr == nil && parsed.Host != "" {
 		endpoint = parsed.Host
 	}
-	result := accessMachineResult{Schema: "paperboat.machine-access/v1", Kind: "machine_access", MachineID: machineID, RemotePort: port, ListenAddress: endpoint}
-	human := fmt.Sprintf("Machine access to %s port %s is listening on %s", args[0], strconv.Itoa(port), endpoint)
-	if err = tunnelOutput(command, result, human); err != nil {
+	if err = announce(endpoint); err != nil {
 		return errors.Join(err, proxy.Close(), runtime.Close())
 	}
 	if err := errors.Join(proxy.Wait(), proxy.Close(), runtime.Close()); err != nil {
@@ -203,6 +199,25 @@ func runAccessMachine(command *cobra.Command, args []string) error {
 	}
 	// Ctrl-C ends the session as a cancellation (exit 130), as `pb access tunnel` does; a cleanup failure outranks it.
 	return command.Context().Err()
+}
+
+func runAccessMachine(command *cobra.Command, args []string) error {
+	port, _ := command.Flags().GetInt("port")
+	if port < 1 || port > 65535 {
+		return usageError{err: fmt.Errorf("%w: --port must be between 1 and 65535", errAccessMachineInvalid), publicMessage: "--port must be between 1 and 65535"}
+	}
+	listen, err := accessListenAddress(command)
+	if err != nil {
+		return err
+	}
+	runtime, machineID, err := accessDependenciesOf(command.Context()).machineRuntime(command, args[0], port)
+	if err != nil {
+		return err
+	}
+	return serveMachinePort(command, runtime, machineID, port, listen, args[0], func(endpoint string) error {
+		result := accessMachineResult{Schema: "paperboat.machine-access/v1", Kind: "machine_access", MachineID: machineID, RemotePort: port, ListenAddress: endpoint}
+		return tunnelOutput(command, result, fmt.Sprintf("Machine access to %s port %s is listening on %s", args[0], strconv.Itoa(port), endpoint))
+	})
 }
 
 // A just-started service is reachable only once the daemon publishes its forward. Wait on the

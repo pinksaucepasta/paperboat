@@ -107,39 +107,11 @@ func tunnelStateCommand(action string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		current, err := retryTunnelRead(ctx, func() (api.Tunnel, error) {
-			return client.GetTunnelV1(ctx, tunnelID)
+		out, status, err := changeTunnelState(command, client, tunnelID, action, func(current api.Tunnel) string {
+			return fmt.Sprintf("Delete tunnel %s (%s)? Endpoints, routes and domain bindings will be removed. User-owned DNS records and audit history remain.", current.Name, current.ID)
 		})
 		if err != nil {
 			return err
-		}
-		if action == "delete" {
-			if err := confirmMutation(command, "tunnel-delete:"+current.ID+":"+current.ETag, fmt.Sprintf("Delete tunnel %s (%s)? Endpoints, routes and domain bindings will be removed. User-owned DNS records and audit history remain.", current.Name, current.ID)); err != nil {
-				return err
-			}
-		}
-		key, err := tunnelKey(ctx)
-		if err != nil {
-			return err
-		}
-		out, err := retryTunnelRead(ctx, func() (api.TunnelMutation, error) {
-			return client.ChangeTunnelStateV1(tunnelHostProof(ctx, client, current), tunnelID, action, current.ETag, key)
-		})
-		if err != nil {
-			return err
-		}
-		status := out.Tunnel.DesiredState
-		if out.Operation.Schema != "" {
-			out.Operation, err = waitForTunnelOperation(command, client, out.Operation)
-			if err != nil {
-				return err
-			}
-			status = tunnelOperationHuman(out.Operation)
-		} else {
-			expected := map[string]string{"delete": "deleted", "pause": "paused", "resume": "active"}[action]
-			if out.Tunnel.ID != current.ID || out.Tunnel.DesiredState != expected {
-				return api.ErrUnsafeTunnelResponse
-			}
 		}
 		return tunnelOutput(command, out, fmt.Sprintf("%s tunnel %s; status: %s", tunnelActionPastTense(action), out.Tunnel.ID, status))
 	})
@@ -149,6 +121,47 @@ func tunnelStateCommand(action string) *cobra.Command {
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)
 	return command
+}
+
+// changeTunnelState pauses, resumes or deletes one tunnel and waits for its operation; confirm words the question asked
+// before a delete. It returns the mutation and the status to show.
+func changeTunnelState(command *cobra.Command, client *api.Client, tunnelID, action string, confirm func(api.Tunnel) string) (api.TunnelMutation, string, error) {
+	ctx := command.Context()
+	current, err := retryTunnelRead(ctx, func() (api.Tunnel, error) {
+		return client.GetTunnelV1(ctx, tunnelID)
+	})
+	if err != nil {
+		return api.TunnelMutation{}, "", err
+	}
+	if action == "delete" {
+		if err := confirmMutation(command, "tunnel-delete:"+current.ID+":"+current.ETag, confirm(current)); err != nil {
+			return api.TunnelMutation{}, "", err
+		}
+	}
+	key, err := tunnelKey(ctx)
+	if err != nil {
+		return api.TunnelMutation{}, "", err
+	}
+	out, err := retryTunnelRead(ctx, func() (api.TunnelMutation, error) {
+		return client.ChangeTunnelStateV1(tunnelHostProof(ctx, client, current), tunnelID, action, current.ETag, key)
+	})
+	if err != nil {
+		return api.TunnelMutation{}, "", err
+	}
+	status := out.Tunnel.DesiredState
+	if out.Operation.Schema != "" {
+		out.Operation, err = waitForTunnelOperation(command, client, out.Operation)
+		if err != nil {
+			return api.TunnelMutation{}, "", err
+		}
+		status = tunnelOperationHuman(out.Operation)
+	} else {
+		expected := map[string]string{"delete": "deleted", "pause": "paused", "resume": "active"}[action]
+		if out.Tunnel.ID != current.ID || out.Tunnel.DesiredState != expected {
+			return api.TunnelMutation{}, "", api.ErrUnsafeTunnelResponse
+		}
+	}
+	return out, status, nil
 }
 
 func tunnelActionPastTense(action string) string {
