@@ -1,0 +1,117 @@
+# Paperboat Android app: layer contract
+
+Every layer change updates this file with its producers and consumers in the same commit.
+
+| Layer | Path |
+|---|---|
+| Go core (gomobile) | `cli/mobile/` (package `mobile`, Java package `cloud.paperboat.core`) |
+| Android native: core plugin, VPN service, Keystore, share-in, manifest | `mobile/android/app/src/main/kotlin/cloud/paperboat/app/{MainActivity.kt,core/,vpn/}`, `AndroidManifest.xml` |
+| Android native: terminal view (libghostty-vt + JNI + Canvas) | `mobile/android/app/src/main/kotlin/cloud/paperboat/app/terminal/`, `mobile/android/app/src/main/cpp/`, `mobile/native/libghostty-vt/` |
+| Build and CI | `mobile/android/**/*.gradle.kts`, `mobile/tool/`, `.github/workflows/mobile.yml` |
+| Flutter UI | `mobile/lib/`, `mobile/test/`, `mobile/pubspec.yaml`, `mobile/assets/` |
+
+applicationId / namespace: `cloud.paperboat.app`. App name: `Paperboat`. minSdk 26 (VpnService + Keystore AES/GCM
+behave uniformly from 26; gomobile `-androidapi 26`, as tailscale-android does), targetSdk/compileSdk 36.
+Toolchain pins (in `.github/workflows/mobile.yml` and `mobile/android/`): Flutter 3.50.3, AGP 9.3.1, Gradle 9.5.0, Kotlin
+2.4.20, JDK 17, NDK 28.2.13676358, zig 0.17.0, gomobile v0.0.0-20261210021432-8278c22f72ca.
+Server URL: build-time `--dart-define=PAPERBOAT_SERVER_URL=...` from the workflow's `vars.PAPERBOAT_DEFAULT_SERVER_URL`;
+no domain literal anywhere in code (tools/check_domains.py). Dart passes it to native in `core.init`.
+
+## 1. Dart ↔ Kotlin
+
+MethodChannel `paperboat/core`. Every call: `invokeMethod(name, Map args)` → `Map` result (or `null`).
+Errors: `PlatformException(code, message)` where `code` is a stable string (below) and `message` is a
+user-facing sentence that names the step that failed and what to do (console wording rules: say "machine",
+≤20 words, no raw server codes). Dart shows `message` as is.
+
+EventChannel `paperboat/events`: stream of `Map` with key `type`.
+
+### Methods
+
+| Name | Args | Result |
+|---|---|---|
+| `core.init` | `{serverUrl, reportingDsn, release}` (both from `--dart-define=PAPERBOAT_MOBILE_DSN`/`PAPERBOAT_RELEASE`; empty = no reporting) | `{signedIn: bool, account?: Account, vpn: VpnState}` |
+| `signIn.start` | `{}` | `{userCode, verificationUri, verificationUriComplete, expiresIn: int}` — Dart opens `verificationUriComplete` with `browser.open` |
+| `signIn.wait` | `{}` | `{account: Account}` when approved. Errors: `access_denied`, `expired`, `cancelled`, `network` |
+| `signIn.cancel` | `{}` | `null` |
+| `signOut` | `{}` | `null` (revokes this phone's session on the server, stops VPN, closes terminals, wipes keys) |
+| `machines.list` | `{}` | `{machines: [Machine], localDomain: String?}` |
+| `terminal.sessions` | `{machineId}` | `{sessions: [TerminalSession]}` |
+| `terminal.open` | `{machineId, sessionId?: String, name?: String}` | `{handle, sessionId, sessionName}` — starts streaming into the native terminal model for `handle`; state via events |
+| `terminal.reconnect` | `{handle}` | `null` |
+| `terminal.close` | `{handle}` | `null` (detach; the session keeps running on the machine) |
+| `terminal.end` | `{handle}` | `null` (ends the session on the machine) |
+| `terminal.input` | `{handle, data: Uint8List}` | `null` (extra-keys row; the native view sends typed keys itself) |
+| `files.pick` | `{}` | `{files: [LocalFile]}` (system picker; empty list if cancelled) |
+| `files.send` | `{machineId, files: [LocalFile]}` | `{transferId}`; progress via events |
+| `files.cancel` | `{transferId}` | `null` |
+| `files.retry` | `{transferId}` | `null` |
+| `inbox.list` | `{}` | `{files: [InboxFile], receiving: bool}` |
+| `inbox.open` | `{id}` | `null` (system viewer) |
+| `inbox.share` | `{id}` | `null` (system share sheet) |
+| `inbox.delete` | `{id}` | `null` |
+| `vpn.start` | `{}` | `VpnState` (Kotlin shows the system consent dialog first if needed; error `vpn_denied`) |
+| `vpn.stop` | `{}` | `VpnState` |
+| `vpn.state` | `{}` | `VpnState` |
+| `ca.info` | `{}` | `{domain: String?, fingerprint: String, installed: bool?}` (`installed` null when unknown) |
+| `ca.save` | `{}` | `{fileName}` — writes `Paperboat-local-CA.crt` to Downloads |
+| `settings.openSecurity` | `{}` | `null` (opens Android "Encryption & credentials" / security settings) |
+| `browser.open` | `{url}` | `null` (Custom Tab / ACTION_VIEW) |
+| `share.pending` | `{}` | `{files: [LocalFile]}` files shared into the app from another app, then cleared |
+| `app.info` | `{}` | `{version, build, serverUrl, phoneName}` |
+
+### Types (all Maps, snake-free camelCase keys)
+
+- `Account {id, email, displayName}`
+- `Machine {id, alias, online: bool, state: String ("active"|"pending"|"revoked"|...), platform: String, address: String? ("100.127.x.y"), localAddress: String? ("127.100.x.y"), dnsName: String?, lastSeenAt: String? (RFC3339), canTerminal: bool, canReceiveFiles: bool, shared: bool}`
+- `TerminalSession {id, name, createdAt: String?, attached: int (viewers)}`
+- `LocalFile {uri, name, size: int}`
+- `InboxFile {id, name, size: int, receivedAt: String, fromMachine: String?, mime: String?}`
+- `VpnState {state: "off"|"starting"|"on"|"stopping"|"error", message?: String, address?: "100.127.0.1"}`
+
+### Events (`type`)
+
+- `vpn` → `VpnState`
+- `terminal` → `{handle, state: "connecting"|"attached"|"reconnecting"|"closed"|"ended"|"failed", message?: String}`
+- `transfer` → `{transferId, machineId, name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String}`
+- `inbox` → `{}` (the inbox changed; reload)
+- `share` → `{files: [LocalFile]}` (files shared into the running app)
+- `session` → `{signedIn: false, message: String}` (the server revoked this phone; go to sign-in)
+- `network` → `{online: bool}`
+
+### Native terminal view
+
+Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize: double, dark: bool})`.
+Native side attaches the view to the terminal model for `handle` (model survives view recreation).
+Method channel `paperboat/terminal/<viewId>` for view-local calls: `setFontSize {size}`, `setDark {dark}`,
+`focus {}`, `copy {}` (copies selection, returns `{copied: bool}`), `paste {}` (pastes clipboard as bracketed paste
+when the app enabled it), `selectAll {}`. Pinch zoom handled natively; it reports `{type:"fontSize", size}` on the view
+channel so Dart can persist it.
+
+## 2. Kotlin ↔ Go (gomobile, package `cloud.paperboat.core.Mobile`)
+
+Go owns everything that touches the account, keys and the network; Kotlin owns OS objects (fds, consent, Keystore).
+
+```go
+type Platform interface {          // implemented in Kotlin
+    SecretGet(ref string) (string, error)   // "" + nil when missing
+    SecretSet(ref, value string) error
+    SecretDelete(ref string) error
+    Event(json string)                      // forwarded to the Dart events stream as is
+    TerminalOutput(handle string, data []byte)
+    TerminalReset(handle string)            // before a full replay
+}
+func StartErrorReporting(dsn, release, dataDir string) // once, before New
+func New(dataDir, serverURL, phoneName string, p Platform) (*Core, error)
+func (c *Core) Call(method, argsJSON string) (string, error)   // the JSON methods of §1 handled in Go
+func (c *Core) TerminalWrite(handle string, data []byte) error
+func (c *Core) TerminalResize(handle string, cols, rows int) error
+func (c *Core) SendFiles(machineID string, filesJSON string) (string, error) // files carry detached fds: [{fd,name,size}]
+func (c *Core) StartVPN(fd int) error   // TUN fd already established by Kotlin (routes 100.127.0.0/16, dns 100.127.0.1)
+func (c *Core) StopVPN()
+func (c *Core) NetworkChanged(dnsServersCSV string)  // underlying (non-VPN) network DNS, for forwarding
+func (c *Core) CACertificatePEM() (string, error)
+```
+Kotlin `TerminalModel` (terminal writer) exposes: `TerminalRegistry.model(handle): TerminalModel`,
+`model.feed(ByteArray)`, `model.reset()`, and calls back `TerminalSink.write(ByteArray)` / `TerminalSink.resize(cols, rows)`,
+which the core plugin routes to `Core.TerminalWrite/TerminalResize`.

@@ -2,7 +2,7 @@
 //
 // The phone is a signed-in cli identity: it signs in with the device-code flow without becoming a machine, opens
 // terminals and private connections to machines over the peer network, and sends files. The layer contract with the
-// Kotlin side is in the app's CONTRACT (mobile/CONTRACT.md). Prior art for the binding shape: tailscale-android's
+// Kotlin side is in mobile/CONTRACT.md. Prior art for the binding shape: tailscale-android's
 // libtailscale (~/ref/tailscale-android/libtailscale/interfaces.go:88-123: a narrow Go<->Kotlin interface, the OS objects
 // stay on the Kotlin side).
 package mobile
