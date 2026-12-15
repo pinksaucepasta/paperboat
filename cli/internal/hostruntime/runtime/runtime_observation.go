@@ -364,6 +364,10 @@ type runtimeObservationSender struct {
 		Close(context.Context, string) (session.Snapshot, error)
 		Delete(string) error
 	}
+	// ordering holds the sessions whose order is still being applied: a session stuck past one observation is not
+	// ordered again until it finishes, so stragglers stay at most one per session.
+	orderingMu             sync.Mutex
+	ordering               map[string]bool
 	capabilities           []string
 	capabilitiesController *machineCapabilityController
 	environmentFaultMu     sync.Mutex
@@ -380,8 +384,8 @@ type observationSnapshot struct {
 	body   []byte
 	digest [32]byte
 	now    time.Time
-	// terminals are the sessions the body lists; the server's orders are applied only to these.
-	terminals map[string]bool
+	// terminals are the sessions the body lists, with their states; the server's orders are applied only to these.
+	terminals map[string]session.State
 }
 
 // snapshot reads the local state an observation carries; the port scan it reuses is at most within old.
@@ -405,9 +409,9 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		}
 	}
 	terminalStates := s.terminalStates()
-	listed := make(map[string]bool, len(terminalStates))
+	listed := make(map[string]session.State, len(terminalStates))
 	for _, state := range terminalStates {
-		listed[state.ID] = true
+		listed[state.ID] = state.State
 	}
 	body, err := json.Marshal(struct {
 		MachineServices    *clientapi.MachineServicesSnapshot `json:"machine_services,omitempty"`
@@ -577,8 +581,11 @@ func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendFo
 	}
 	// Last and never fatal: a shell slow to end must not hold back the policies above. A session the orders closed or
 	// deleted is reported once more now, so the server settles it at once instead of at the next poll.
+	// The re-send is a courtesy: this observation was accepted, and the next state poll reports the change anyway.
 	if s.applyTerminalSessionOrders(ctx, responseBody, snapshot.terminals) && resendForOrders && ctx.Err() == nil {
-		return s.sendObservation(ctx, false)
+		if err := s.sendObservation(ctx, false); err != nil {
+			reportRuntimeObservationAttempt(ctx, err)
+		}
 	}
 	return nil
 }
@@ -675,9 +682,12 @@ func (s *runtimeObservationSender) terminalStates() []terminalStateObservation {
 
 // applyTerminalSessionOrders closes or deletes the sessions the server's answer names (a user closed or deleted them;
 // the server asks no edge to do it), among those the observation listed. Orders run in parallel, at most
-// maxParallelTerminalOrders at a time, all bounded by ctx (the observation's timeout); a failure is reported, and the
-// server orders it again in its next answer. It reports whether any session changed.
-func (s *runtimeObservationSender) applyTerminalSessionOrders(ctx context.Context, body []byte, listed map[string]bool) bool {
+// maxParallelTerminalOrders at a time, and the wait ends with ctx (the observation's timeout): an order still running
+// then finishes on its own, and its session is not ordered again meanwhile. A session that is starting or restarting
+// is left for a later answer (Close refuses it). A failure is reported, and the server orders it again in its next
+// answer; a session that changes later is reported by the next state poll. It reports whether any session changed
+// within the wait.
+func (s *runtimeObservationSender) applyTerminalSessionOrders(ctx context.Context, body []byte, listed map[string]session.State) bool {
 	if s.terminals == nil {
 		return false
 	}
@@ -697,34 +707,64 @@ func (s *runtimeObservationSender) applyTerminalSessionOrders(ctx context.Contex
 		mu      sync.Mutex
 		wg      sync.WaitGroup
 		applied bool
-		errs    []error
 	)
 	slots := make(chan struct{}, maxParallelTerminalOrders)
+dispatch:
 	for _, order := range answer.Data.Orders {
-		if !listed[order.ID] {
-			continue // only a session this observation listed: the server ordered it from that list
+		state, found := listed[order.ID]
+		if !found || state == session.Creating || state == session.Restarting || !s.startOrdering(order.ID) {
+			continue // only a listed session that Close accepts, and not one whose last order still runs
 		}
-		slots <- struct{}{}
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			s.finishOrdering(order.ID)
+			break dispatch
+		}
 		wg.Add(1)
 		go func() {
-			defer func() { <-slots; wg.Done() }()
+			defer func() { <-slots; s.finishOrdering(order.ID); wg.Done() }()
 			err := s.applyTerminalSessionOrder(ctx, order.ID, order.Action)
-			mu.Lock()
-			defer mu.Unlock()
 			switch {
 			case errors.Is(err, session.ErrSessionUnknown): // already gone: what the server wants is true
 			case err != nil:
-				errs = append(errs, fmt.Errorf("%s terminal session %s the server ordered: %w", order.Action, order.ID, err))
+				errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "runtime_observation", "reconciliation", "internal_failure", fmt.Errorf("%s terminal session %s the server ordered: %w", order.Action, order.ID, err))
 			default:
+				mu.Lock()
 				applied = true
+				mu.Unlock()
 			}
 		}()
 	}
-	wg.Wait()
-	if len(errs) > 0 {
-		errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "runtime_observation", "reconciliation", "internal_failure", errors.Join(errs...))
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	return applied
+}
+
+// startOrdering claims id for one order; it is false while an earlier order of id still runs.
+func (s *runtimeObservationSender) startOrdering(id string) bool {
+	s.orderingMu.Lock()
+	defer s.orderingMu.Unlock()
+	if s.ordering[id] {
+		return false
+	}
+	if s.ordering == nil {
+		s.ordering = map[string]bool{}
+	}
+	s.ordering[id] = true
+	return true
+}
+
+func (s *runtimeObservationSender) finishOrdering(id string) {
+	s.orderingMu.Lock()
+	defer s.orderingMu.Unlock()
+	delete(s.ordering, id)
 }
 
 // applyTerminalSessionOrder closes the session first, bounded by ctx, also for a delete: Delete itself would close a
