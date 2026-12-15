@@ -23,6 +23,9 @@ abstract class Core {
   Future<MachineList> machines();
 
   Future<List<TerminalSession>> terminalSessions(String machineId);
+
+  /// The machine's active previews and tunnels (read only here).
+  Future<MachineLinks> machineLinks(String machineId);
   Future<TerminalOpen> terminalOpen(
     String machineId, {
     String? sessionId,

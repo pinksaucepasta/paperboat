@@ -1,3 +1,4 @@
+import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'state/app_models.dart';
@@ -40,13 +41,23 @@ class _PaperboatAppState extends State<PaperboatApp>
       models: widget.models,
       child: ListenableBuilder(
         listenable: widget.models.settings,
-        builder: (context, _) => MaterialApp(
-          title: 'Paperboat',
-          debugShowCheckedModeBanner: false,
-          theme: buildTheme(Brightness.light),
-          darkTheme: buildTheme(Brightness.dark),
-          themeMode: widget.models.settings.themeMode,
-          home: const Gate(),
+        // The dynamic schemes are null before Android 12, off Android, and until the OS answers.
+        builder: (context, _) => DynamicColorBuilder(
+          builder: (lightDynamic, darkDynamic) {
+            final settings = widget.models.settings;
+            ColorScheme scheme(Brightness b, ColorScheme? dynamic) =>
+                settings.dynamicColor && dynamic != null
+                ? dynamic
+                : brandScheme(b);
+            return MaterialApp(
+              title: 'Paperboat',
+              debugShowCheckedModeBanner: false,
+              theme: buildTheme(scheme(Brightness.light, lightDynamic)),
+              darkTheme: buildTheme(scheme(Brightness.dark, darkDynamic)),
+              themeMode: settings.themeMode,
+              home: const Gate(),
+            );
+          },
         ),
       ),
     );

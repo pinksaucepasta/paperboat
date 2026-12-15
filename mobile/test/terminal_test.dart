@@ -11,12 +11,10 @@ import 'harness.dart';
 
 const wide = Size(1400, 800);
 
-/// Opens a new terminal on the `nas` machine and returns the app's models.
+/// Taps the `nas` machine, which opens its terminal at once, and returns the app's models.
 Future<AppModels> openTerminal(WidgetTester tester, {Size size = phone}) async {
   final models = await pumpApp(tester, FakeCore(), size: size);
   await tester.tap(find.text('nas'));
-  await settle(tester);
-  await tester.tap(find.text('New terminal'));
   await settle(tester);
   return models;
 }
@@ -40,6 +38,44 @@ void main() {
     expect(find.text('Connecting'), findsNothing);
     expect(find.byType(TerminalOverlay), findsOneWidget);
     expect(find.text('terminal h1'), findsOneWidget);
+  });
+
+  testWidgets('the connection path shows under the name, only when said', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await settle(tester);
+    expect(find.textContaining('end-to-end encrypted'), findsNothing);
+
+    for (final (path, word) in [
+      (ConnectionPath.direct, 'Direct'),
+      (ConnectionPath.relay, 'Via relay'),
+      (ConnectionPath.wss, 'Via relay (HTTPS)'),
+    ]) {
+      core.emit(
+        TerminalEvent(handle: 'h1', phase: TerminalPhase.attached, path: path),
+      );
+      await settle(tester);
+      expect(find.text('$word · end-to-end encrypted'), findsOneWidget);
+    }
+
+    core.emit(
+      const TerminalEvent(handle: 'h1', phase: TerminalPhase.reconnecting),
+    );
+    await settle(tester);
+    expect(find.textContaining('end-to-end encrypted'), findsNothing);
+  });
+
+  test('a path the app does not know is not shown', () {
+    final event = CoreEvent.parse({
+      'type': 'terminal',
+      'handle': 'h1',
+      'state': 'attached',
+      'path': 'carrier-pigeon',
+    });
+    expect((event as TerminalEvent).path, isNull);
+    expect(ConnectionPath.parse('wss'), ConnectionPath.wss);
   });
 
   testWidgets('reconnecting shows the reason and Reconnect now works', (
@@ -204,13 +240,16 @@ void main() {
     final core = coreOf(await openTerminal(tester));
     await tester.pageBack();
     await settle(tester);
-    await tester.tap(find.text('New terminal'));
+    await tester.tap(find.text('nas'));
     await settle(tester);
-    expect(core.calls.where((c) => c == 'terminal.open new').length, 2);
+    expect(core.calls.where((c) => c == 'terminal.open new').length, 1);
     expect(find.text('shell 1'), findsOneWidget);
+    expect(find.text('terminal h1'), findsOneWidget);
   });
 
-  testWidgets('an existing session opens by id', (tester) async {
+  testWidgets('a running session is resumed by id when a machine is tapped', (
+    tester,
+  ) async {
     final core = FakeCore()
       ..onSessions = (_) async => const [
         TerminalSession(id: 'work', name: 'work', attached: 1),
@@ -218,12 +257,26 @@ void main() {
     await pumpApp(tester, core);
     await tester.tap(find.text('nas'));
     await settle(tester);
-    expect(find.text('work'), findsOneWidget);
-    expect(find.text('1 viewing'), findsOneWidget);
-
-    await tester.tap(find.text('work'));
-    await settle(tester);
     expect(core.calls, contains('terminal.open work'));
+    expect(core.calls, isNot(contains('terminal.open new')));
+    expect(find.text('terminal h1'), findsOneWidget);
+  });
+
+  testWidgets('New terminal on the details starts another session', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..onSessions = (_) async => const [
+        TerminalSession(id: 'work', name: 'work', attached: 1),
+      ];
+    await pumpApp(tester, core);
+    await tester.tap(find.byTooltip('Actions for nas'));
+    await settle(tester);
+    await tester.tap(find.text('Details'));
+    await settle(tester);
+    await tester.tap(find.text('New terminal'));
+    await settle(tester);
+    expect(core.calls, contains('terminal.open new'));
     expect(find.text('terminal h1'), findsOneWidget);
   });
 

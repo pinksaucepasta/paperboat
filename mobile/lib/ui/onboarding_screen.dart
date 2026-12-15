@@ -1,10 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/icons.dart';
-
 import '../state/app_models.dart';
 import '../theme/motion.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/brand_mark.dart';
 
 class _Page {
@@ -16,17 +14,17 @@ class _Page {
 
 const _pages = [
   _Page(
-    PhIcons.terminalWindow,
+    Icons.terminal,
     'Open a terminal on any machine',
     'Your sessions keep running on the machine when you close the app.',
   ),
   _Page(
-    PhIcons.paperPlaneTilt,
+    Icons.send,
     'Send and receive files',
     'Send files to a machine. Files it sends arrive in this device’s Inbox.',
   ),
   _Page(
-    PhIcons.shieldCheck,
+    Icons.vpn_lock_outlined,
     'Reach machines by name',
     'Turn on the VPN to open your machines in any app on this device.',
   ),
@@ -65,7 +63,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final last = _index == _pages.length - 1;
     return Scaffold(
       body: SafeArea(
@@ -105,9 +103,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       height: 8,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(4),
-                        color: i == _index
-                            ? t.foreground
-                            : t.mutedForeground.withValues(alpha: 0.35),
+                        color: i == _index ? cs.primary : cs.outlineVariant,
                       ),
                     ),
                 ],
@@ -137,7 +133,7 @@ class _PageView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Center(
       child: SingleChildScrollView(
@@ -152,22 +148,26 @@ class _PageView extends StatelessWidget {
                 width: 72,
                 height: 72,
                 decoration: BoxDecoration(
-                  color: t.surface,
-                  borderRadius: BorderRadius.circular(Radii.xl),
+                  color: cs.primaryContainer,
+                  borderRadius: BorderRadius.circular(24),
                 ),
                 child: Center(
-                  child: Icon(page.icon, size: 36, color: t.brandInk),
+                  child: Icon(
+                    page.icon,
+                    size: 36,
+                    color: cs.onPrimaryContainer,
+                  ),
                 ),
               ),
               const SizedBox(height: Space.x6),
               Semantics(
                 header: true,
-                child: Text(page.title, style: text.headlineSmall),
+                child: Text(page.title, style: text.headlineMedium),
               ),
               const SizedBox(height: Space.x2),
               Text(
                 page.body,
-                style: text.bodyLarge?.copyWith(color: t.mutedForeground),
+                style: text.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
               ),
             ],
           ),

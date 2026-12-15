@@ -11,16 +11,21 @@ Future<void> openFiles(WidgetTester tester) async {
   await settle(tester);
 }
 
-Transfer transfer(TransferPhase phase, {int sent = 0, String? message}) =>
-    Transfer(
-      id: 't1',
-      machineId: 'm1',
-      name: 'photo.jpg',
-      sent: sent,
-      size: 2048,
-      phase: phase,
-      message: message,
-    );
+Transfer transfer(
+  TransferPhase phase, {
+  int sent = 0,
+  String? message,
+  ConnectionPath? path,
+}) => Transfer(
+  id: 't1',
+  machineId: 'm1',
+  name: 'photo.jpg',
+  sent: sent,
+  size: 2048,
+  phase: phase,
+  message: message,
+  path: path,
+);
 
 final report = InboxFile(
   id: 'f1',
@@ -93,6 +98,14 @@ void main() {
     await tester.tap(find.byTooltip('Cancel transfer'));
     await settle(tester);
     expect(core.calls, contains('files.cancel t1'));
+
+    core.emit(
+      TransferEvent(
+        transfer(TransferPhase.sending, sent: 1024, path: ConnectionPath.relay),
+      ),
+    );
+    await settle(tester);
+    expect(find.text('Via relay · end-to-end encrypted'), findsOneWidget);
 
     core.emit(TransferEvent(transfer(TransferPhase.cancelled)));
     await settle(tester);
@@ -180,6 +193,89 @@ void main() {
     core.emit(TransferEvent(transfer(TransferPhase.sending, sent: 10)));
     await settle(tester);
     expect(tester.takeException(), isNull);
+  });
+
+  group('when no machine can receive', () {
+    FakeCore blockedCore() =>
+        FakeCore()..onMachines = () async => MachineList([laptop, desk, pi]);
+
+    testWidgets('each machine says why and what to do', (tester) async {
+      await pumpApp(tester, blockedCore());
+      await openFiles(tester);
+      expect(find.text('No machine can receive files'), findsOneWidget);
+      expect(
+        find.text('Turn it on and connect it to the internet, then try again.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Access rules do not let this device receive files on desk. '
+          'An owner or admin can change the access rules in the console.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Paperboat on pi cannot receive files yet. '
+          'Install or update Paperboat on pi.',
+        ),
+        findsOneWidget,
+      );
+      final send = tester.widget<FilledButton>(
+        find.ancestor(
+          of: find.text('Send files'),
+          matching: find.bySubtype<FilledButton>(),
+        ),
+      );
+      expect(send.onPressed, isNull);
+    });
+
+    testWidgets('a shared file lists every machine with its reason', (
+      tester,
+    ) async {
+      final core = blockedCore();
+      await pumpApp(tester, core);
+      core.emit(
+        const ShareEvent([
+          LocalFile(uri: 'content://s', name: 'shared.txt', size: 10),
+        ]),
+      );
+      await settle(tester);
+      expect(find.text('Send shared.txt to'), findsOneWidget);
+      final inSheet = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('desk'),
+      );
+      expect(inSheet, findsOneWidget);
+      await tester.tap(inSheet);
+      await settle(tester);
+      expect(core.calls.where((c) => c.startsWith('files.send')), isEmpty);
+    });
+
+    testWidgets('no machines at all says to add one', (tester) async {
+      final core = FakeCore()..onMachines = () async => const MachineList([]);
+      await pumpApp(tester, core);
+      await openFiles(tester);
+      expect(find.text('No machines yet'), findsOneWidget);
+      expect(find.text('Add a machine first.'), findsOneWidget);
+    });
+  });
+
+  testWidgets('machines that can receive are listed before those that cannot', (
+    tester,
+  ) async {
+    final core = FakeCore()..onMachines = () async => MachineList([desk, nas]);
+    await pumpApp(tester, core);
+    core.emit(
+      const ShareEvent([
+        LocalFile(uri: 'content://s', name: 'shared.txt', size: 10),
+      ]),
+    );
+    await settle(tester);
+    expect(
+      tester.getTopLeft(find.text('nas')).dy,
+      lessThan(tester.getTopLeft(find.text('desk')).dy),
+    );
   });
 
   testWidgets('a file being received shows as Receiving, not as a send', (

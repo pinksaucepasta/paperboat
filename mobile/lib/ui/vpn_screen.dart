@@ -1,107 +1,23 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/icons.dart';
-
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../theme/motion.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/copy.dart';
+import '../widgets/reason_card.dart';
 import '../widgets/tap_row.dart';
 import 'ca_tutorial_screen.dart';
-
-String vpnWord(VpnState s) => switch (s.phase) {
-  VpnPhase.off => 'Off',
-  VpnPhase.starting => 'Turning on',
-  VpnPhase.on => 'On',
-  VpnPhase.stopping => 'Turning off',
-  VpnPhase.error => 'Couldn’t turn on',
-};
+import 'vpn_card.dart';
 
 /// The VPN tab: one big switch, what it does, and the addresses to use while it is on.
 class VpnScreen extends StatelessWidget {
   const VpnScreen({super.key});
 
-  Future<void> _toggle(BuildContext context) async {
-    final models = AppScope.of(context);
-    final vpn = models.vpn;
-    final turningOn =
-        vpn.state.phase == VpnPhase.off || vpn.state.phase == VpnPhase.error;
-    models.haptics.selection();
-    if (turningOn && !models.settings.vpnExplained) {
-      final go = await _explain(context);
-      if (go != true || !context.mounted) return;
-      models.settings.markVpnExplained();
-    }
-    final failure = await vpn.toggle();
-    if (failure == null || !context.mounted) return;
-    if (failure.denied) {
-      await _denied(context, failure.message);
-    } else {
-      showMessage(context, failure.message);
-    }
-  }
-
-  Future<bool?> _explain(BuildContext context) => showModalBottomSheet<bool>(
-    context: context,
-    builder: (sheet) => Padding(
-      padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x6),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Turn on the VPN',
-              style: Theme.of(sheet).textTheme.titleMedium,
-            ),
-          ),
-          const SizedBox(height: Space.x2),
-          Text(
-            'Android asks for permission to set up a VPN connection. '
-            'Paperboat uses it to reach your machines.',
-            style: Theme.of(sheet).textTheme.bodyMedium
-                ?.copyWith(color: Tokens.of(sheet).mutedForeground),
-          ),
-          const SizedBox(height: Space.x4),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: () => Navigator.of(sheet).pop(true),
-              child: const Text('Connect'),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  Future<void> _denied(BuildContext context, String message) async {
-    final again = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('VPN permission needed'),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: const Text('Try again'),
-          ),
-        ],
-      ),
-    );
-    if (again == true && context.mounted) await _toggle(context);
-  }
-
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return ListenableBuilder(
       listenable: Listenable.merge([models.vpn, models.machines]),
@@ -119,7 +35,7 @@ class VpnScreen extends StatelessWidget {
               Center(
                 child: _PowerButton(
                   state: state,
-                  onTap: () => _toggle(context),
+                  onTap: () => toggleVpn(context),
                 ),
               ),
               const SizedBox(height: Space.x4),
@@ -147,7 +63,7 @@ class VpnScreen extends StatelessWidget {
                   child: Text(
                     state.message!,
                     textAlign: TextAlign.center,
-                    style: text.bodyMedium?.copyWith(color: t.destructive),
+                    style: text.bodyMedium?.copyWith(color: cs.error),
                   ),
                 ),
               if (state.phase == VpnPhase.starting)
@@ -156,7 +72,7 @@ class VpnScreen extends StatelessWidget {
                   child: Text(
                     'Tap to cancel',
                     textAlign: TextAlign.center,
-                    style: text.bodySmall?.copyWith(color: t.mutedForeground),
+                    style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
                 ),
               Padding(
@@ -164,7 +80,7 @@ class VpnScreen extends StatelessWidget {
                 child: Text(
                   'The VPN lets this device reach your machines by name and address.',
                   textAlign: TextAlign.center,
-                  style: text.bodyMedium?.copyWith(color: t.mutedForeground),
+                  style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                 ),
               ),
               if (on && state.privateDns != null)
@@ -178,7 +94,7 @@ class VpnScreen extends StatelessWidget {
                   child: Text(
                     'Private DNS is set to ${state.privateDns}, so machine names won’t resolve. '
                     'Use addresses, or set Private DNS to Automatic in Android settings.',
-                    style: text.bodyMedium?.copyWith(color: t.amber),
+                    style: text.bodyMedium?.copyWith(color: cs.warning),
                   ),
                 ),
               if (on && state.address != null)
@@ -187,11 +103,21 @@ class VpnScreen extends StatelessWidget {
                 for (final m in withAddress)
                   CopyRow(label: m.alias, value: m.dnsName ?? m.address!),
               const _BrowserHttps(),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(Space.x4, Space.x4, Space.x4, 0),
+                child: ReasonCard(
+                  icon: Icons.info_outline,
+                  title: 'If Chrome asks “Connect to nearby devices?”',
+                  fix:
+                      'Tap Continue, then Allow. Android asks once for all of Chrome. '
+                      'If you said no: Settings > Apps > Chrome > Permissions > Nearby devices > Allow.',
+                ),
+              ),
               Padding(
                 padding: const EdgeInsets.all(Space.x4),
                 child: Text(
                   'Android allows one VPN at a time. Turning this on turns another VPN off.',
-                  style: text.bodySmall?.copyWith(color: t.mutedForeground),
+                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                 ),
               ),
             ],
@@ -203,66 +129,47 @@ class VpnScreen extends StatelessWidget {
 }
 
 /// The big round control. Looks and reads differently in every state, never by colour alone.
-class _PowerButton extends StatefulWidget {
+class _PowerButton extends StatelessWidget {
   const _PowerButton({required this.state, required this.onTap});
 
   final VpnState state;
   final VoidCallback onTap;
 
   @override
-  State<_PowerButton> createState() => _PowerButtonState();
-}
-
-class _PowerButtonState extends State<_PowerButton> {
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
-    final phase = widget.state.phase;
+    final cs = Theme.of(context).colorScheme;
+    final phase = state.phase;
     final on = phase == VpnPhase.on;
     final busy = phase == VpnPhase.starting || phase == VpnPhase.stopping;
     final fill = on
-        ? Tokens.brand
+        ? cs.primary
         : phase == VpnPhase.error
-        ? t.destructive.withValues(alpha: 0.12)
-        : t.surface;
+        ? cs.errorContainer
+        : cs.surfaceContainerHighest;
     final ink = on
-        ? t.primaryForeground
+        ? cs.onPrimary
         : phase == VpnPhase.error
-        ? t.destructive
-        : t.mutedForeground;
+        ? cs.onErrorContainer
+        : cs.onSurfaceVariant;
     return Semantics(
       button: true,
       toggled: on,
       enabled: phase != VpnPhase.stopping,
-      label: 'VPN, ${vpnWord(widget.state)}',
+      label: 'VPN, ${vpnWord(state)}',
       hint: on ? 'Double tap to turn off' : 'Double tap to turn on',
       excludeSemantics: true,
-      onTap: phase == VpnPhase.stopping ? null : widget.onTap,
+      onTap: phase == VpnPhase.stopping ? null : onTap,
       child: RepaintBoundary(
         child: InkResponse(
           key: const ValueKey('vpn-toggle'),
-          onTap: phase == VpnPhase.stopping ? null : widget.onTap,
-          onFocusChange: (f) => setState(() => _focused = f),
+          onTap: phase == VpnPhase.stopping ? null : onTap,
           containedInkWell: true,
           customBorder: const CircleBorder(),
           child: AnimatedContainer(
             duration: Motion.of(context, Motion.short4),
             width: 144,
             height: 144,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: fill,
-              border: Border.all(
-                color: _focused
-                    ? t.brandInk
-                    : busy
-                    ? t.amber
-                    : t.border,
-                width: _focused || busy ? 3 : 1,
-              ),
-            ),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: fill),
             child: Center(
               child: AnimatedSwitcher(
                 duration: Motion.of(context, Motion.medium1),
@@ -271,13 +178,10 @@ class _PowerButtonState extends State<_PowerButton> {
                         key: const ValueKey('busy'),
                         width: 40,
                         height: 40,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 3,
-                          color: t.amber,
-                        ),
+                        child: const CircularProgressIndicator(strokeWidth: 3),
                       )
                     : Icon(
-                        PhIcons.power,
+                        Icons.power_settings_new,
                         key: ValueKey(phase),
                         size: 56,
                         color: ink,
@@ -310,13 +214,9 @@ class _BrowserHttpsState extends State<_BrowserHttps> {
   }
 
   Future<void> _check() async {
-    try {
-      final info = await AppScope.read(context).core.caInfo();
-      if (mounted) setState(() => _installed = info.installed);
-    } catch (_) {
-      // Unknown: the card stays, and the steps show their own error.
-      if (mounted) setState(() => _installed = null);
-    }
+    final cert = AppScope.read(context).cert;
+    await cert.refresh();
+    if (mounted) setState(() => _installed = cert.installed);
   }
 
   Future<void> _open() async {
@@ -328,31 +228,27 @@ class _BrowserHttpsState extends State<_BrowserHttps> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     if (_installed == true) {
       return TapRow(
         onTap: _open,
         child: Row(
           children: [
-            Icon(PhIcons.check, size: 18, color: t.success),
+            Icon(Icons.check, size: 18, color: cs.success),
             const SizedBox(width: Space.x3),
             Expanded(
               child: Text('Browser HTTPS is set up', style: text.titleMedium),
             ),
-            Icon(PhIcons.caretRight, size: 18, color: t.mutedForeground),
+            Icon(Icons.chevron_right, size: 18, color: cs.onSurfaceVariant),
           ],
         ),
       );
     }
     return Padding(
       padding: const EdgeInsets.fromLTRB(Space.x4, Space.x4, Space.x4, 0),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: t.card,
-          border: Border.all(color: t.border),
-          borderRadius: BorderRadius.circular(Radii.lg),
-        ),
+      child: Card.filled(
+        margin: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(Space.x4),
           child: Column(
@@ -366,7 +262,7 @@ class _BrowserHttpsState extends State<_BrowserHttps> {
               Text(
                 'Install this device’s certificate so machine names open in Chrome over https. '
                 'Everything else works without it.',
-                style: text.bodyMedium?.copyWith(color: t.mutedForeground),
+                style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
               ),
               const SizedBox(height: Space.x4),
               FilledButton(onPressed: _open, child: const Text('Set up')),

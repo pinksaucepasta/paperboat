@@ -1,7 +1,7 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:dynamic_color_testing/dynamic_color_testing.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/theme/app_theme.dart';
-import 'package:paperboat/theme/tokens.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -21,24 +21,48 @@ void main() {
     await openSettings(tester);
     expect(find.text('ada@example.test'), findsOneWidget);
     expect(find.text('Pixel 9'), findsOneWidget);
+    expect(
+      find.text('Signed in on this device as the Paperboat app'),
+      findsOneWidget,
+    );
+    await tester.scrollUntilVisible(find.text('0.1.0 (1)'), 200);
     expect(find.text('https://server.example.test'), findsOneWidget);
     expect(find.text('0.1.0 (1)'), findsOneWidget);
-    expect(find.text('Signed in on this device as the Paperboat app'), findsOneWidget);
   });
 
   testWidgets('the theme follows the system and can be set', (tester) async {
     final models = await pumpApp(tester, FakeCore());
-    expect(scaffoldColor(tester), Tokens.light.background);
+    expect(scaffoldColor(tester), brandScheme(Brightness.light).surface);
 
     await openSettings(tester);
     await tester.tap(find.text('Dark'));
     await settle(tester);
-    expect(scaffoldColor(tester), Tokens.dark.background);
+    expect(scaffoldColor(tester), brandScheme(Brightness.dark).surface);
     expect(models.settings.themeMode, ThemeMode.dark);
 
     await tester.tap(find.text('Light'));
     await settle(tester);
-    expect(scaffoldColor(tester), Tokens.light.background);
+    expect(scaffoldColor(tester), brandScheme(Brightness.light).surface);
+  });
+
+  testWidgets('the theme choices show the current one and apply at once', (
+    tester,
+  ) async {
+    final models = await pumpApp(tester, FakeCore());
+    await openSettings(tester);
+    Set<ThemeMode> chosen() => tester
+        .widget<SegmentedButton<ThemeMode>>(
+          find.byType(SegmentedButton<ThemeMode>),
+        )
+        .selected;
+    expect(chosen(), {ThemeMode.system});
+    await tester.tap(find.text('Light'));
+    await settle(tester);
+    expect(models.settings.themeMode, ThemeMode.light);
+    expect(chosen(), {ThemeMode.light});
+    await tester.tap(find.text('System'));
+    await settle(tester);
+    expect(models.settings.themeMode, ThemeMode.system);
   });
 
   testWidgets('a saved dark theme starts dark', (tester) async {
@@ -47,18 +71,58 @@ void main() {
       FakeCore(),
       stored: const {'onboarded': 'yes', 'themeMode': 'dark'},
     );
-    expect(scaffoldColor(tester), Tokens.dark.background);
+    expect(scaffoldColor(tester), brandScheme(Brightness.dark).surface);
     expect(find.text('nas'), findsOneWidget);
   });
 
-  test('both themes use the console tokens', () {
-    final light = buildTheme(Brightness.light);
-    final dark = buildTheme(Brightness.dark);
-    expect(light.colorScheme.primary, Tokens.brand);
-    expect(dark.colorScheme.surface, Tokens.dark.background);
-    expect(light.colorScheme.onSurface, Tokens.light.foreground);
-    expect(light.textTheme.bodyMedium?.fontFamily, 'Geist');
-    expect(light.textTheme.titleLarge?.fontFamily, 'Figtree');
+  test('the default scheme is generated from the brand blue', () {
+    for (final brightness in Brightness.values) {
+      final theme = buildTheme(brandScheme(brightness));
+      expect(
+        theme.colorScheme,
+        ColorScheme.fromSeed(seedColor: brandBlue, brightness: brightness),
+      );
+      expect(theme.useMaterial3, isTrue);
+    }
+  });
+
+  testWidgets('wallpaper colours are offered on Android 12+ and applied', (
+    tester,
+  ) async {
+    DynamicColorTestingUtils.setMockDynamicColors(
+      corePalette: SampleCorePalettes.green,
+    );
+    final models = await pumpApp(tester, FakeCore());
+    expect(scaffoldColor(tester), brandScheme(Brightness.light).surface);
+    final brandPrimary = Theme.of(tester.element(find.byType(Scaffold).first))
+        .colorScheme
+        .primary;
+
+    await openSettings(tester);
+    expect(find.text('Use wallpaper colours'), findsOneWidget);
+    await tester.tap(find.text('Use wallpaper colours'));
+    await settle(tester);
+    expect(models.settings.dynamicColor, isTrue);
+    expect(
+      Theme.of(tester.element(find.byType(Scaffold).first)).colorScheme.primary,
+      isNot(brandPrimary),
+    );
+
+    await tester.tap(find.text('Use wallpaper colours'));
+    await settle(tester);
+    expect(models.settings.dynamicColor, isFalse);
+    expect(
+      Theme.of(tester.element(find.byType(Scaffold).first)).colorScheme.primary,
+      brandPrimary,
+    );
+  });
+
+  testWidgets('wallpaper colours are hidden where the OS has none', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeCore());
+    await openSettings(tester);
+    expect(find.text('Use wallpaper colours'), findsNothing);
   });
 
   testWidgets('terminal text size steps and is saved', (tester) async {

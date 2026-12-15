@@ -20,6 +20,14 @@ final nas = Machine(
   dnsName: 'nas.example.test',
   canTerminal: true,
   canReceiveFiles: true,
+  services: const [
+    MachineService(
+      port: 3000,
+      host: '3000.nas.example.test',
+      names: ['grafana.example.test'],
+    ),
+    MachineService(port: 8080, host: '8080.nas.example.test'),
+  ],
 );
 
 final laptop = Machine(
@@ -31,6 +39,30 @@ final laptop = Machine(
   lastSeenAt: DateTime.now().subtract(const Duration(hours: 3)),
   canTerminal: true,
   canReceiveFiles: true,
+);
+
+/// Online, but the access rules keep this device out of its terminal and files.
+const desk = Machine(
+  id: 'm3',
+  alias: 'desk',
+  online: true,
+  platform: 'windows',
+  address: '100.127.0.7',
+  dnsName: 'desk.example.test',
+  terminalBlocked: Blocked.notAllowed,
+  filesBlocked: Blocked.notAllowed,
+);
+
+/// Online, with a Paperboat that does not offer files yet.
+const pi = Machine(
+  id: 'm4',
+  alias: 'pi',
+  online: true,
+  platform: 'linux',
+  address: '100.127.0.8',
+  dnsName: 'pi.example.test',
+  canTerminal: true,
+  filesBlocked: Blocked.notSetUp,
 );
 
 /// A [Core] for tests: every call is recorded in [calls] and answers from a field you can replace.
@@ -57,6 +89,8 @@ class FakeCore implements Core {
   Future<List<TerminalSession>> Function(String machineId) onSessions = (
     _,
   ) async => const [];
+  Future<MachineLinks> Function(String machineId) onLinks = (_) async =>
+      const MachineLinks();
   Future<List<LocalFile>> Function() onPick = () async => const [
     LocalFile(uri: 'content://a', name: 'photo.jpg', size: 2048),
   ];
@@ -129,6 +163,12 @@ class FakeCore implements Core {
   Future<List<TerminalSession>> terminalSessions(String machineId) {
     calls.add('terminal.sessions');
     return onSessions(machineId);
+  }
+
+  @override
+  Future<MachineLinks> machineLinks(String machineId) {
+    calls.add('machines.links $machineId');
+    return onLinks(machineId);
   }
 
   @override

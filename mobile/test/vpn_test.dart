@@ -7,7 +7,9 @@ import 'fake_core.dart';
 import 'harness.dart';
 
 Future<void> openVpn(WidgetTester tester) async {
-  await tester.tap(find.text('VPN'));
+  await tester.tap(
+    find.descendant(of: find.byType(NavigationBar), matching: find.text('VPN')),
+  );
   await settle(tester);
 }
 
@@ -26,11 +28,21 @@ void main() {
       ),
       findsOneWidget,
     );
+    await tester.scrollUntilVisible(find.text('Set up browser HTTPS'), 200);
+    expect(find.text('Set up browser HTTPS'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('Android allows one VPN at a time'),
+      200,
+    );
     expect(
       find.textContaining('Android allows one VPN at a time'),
       findsOneWidget,
     );
-    expect(find.text('Set up browser HTTPS'), findsOneWidget);
+    expect(
+      find.text('If Chrome asks “Connect to nearby devices?”'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Nearby devices > Allow'), findsOneWidget);
   });
 
   testWidgets('browser HTTPS is a step until the certificate is installed', (
@@ -180,7 +192,6 @@ void main() {
     await tester.tap(find.text('Set up'));
     await settle(tester);
     expect(find.text('Save the certificate'), findsOneWidget);
-    expect(find.text('AB:CD:EF'), findsOneWidget);
 
     await tester.tap(find.text('Save certificate'));
     await settle(tester);
@@ -190,10 +201,14 @@ void main() {
       findsOneWidget,
     );
 
+    await tester.ensureVisible(find.text('Open settings'));
+    await tester.pump();
     await tester.tap(find.text('Open settings'));
     await settle(tester);
     expect(core.calls, contains('settings.openSecurity'));
 
+    await tester.scrollUntilVisible(find.text('AB:CD:EF'), 200);
+    expect(find.text('AB:CD:EF'), findsOneWidget);
     await tester.scrollUntilVisible(find.textContaining('Private DNS'), 300);
     expect(
       find.textContaining('Chrome trusts the certificate'),

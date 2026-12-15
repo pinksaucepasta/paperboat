@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/app_models.dart';
 import '../state/session_model.dart';
 import '../theme/motion.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/brand_screen.dart';
 import 'home_shell.dart';
 import 'onboarding_screen.dart';
@@ -54,10 +54,7 @@ class _Starting extends StatelessWidget {
     return BrandScreen(
       child: Semantics(
         label: 'Starting Paperboat',
-        child: const LinearProgressIndicator(
-          color: Colors.white,
-          backgroundColor: Color(0x33FFFFFF),
-        ),
+        child: const LoadingIndicator(),
       ),
     );
   }
@@ -74,21 +71,11 @@ class _StartFailed extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Paperboat could not start',
-            style: text.headlineSmall?.copyWith(color: Colors.white),
-          ),
+          Text('Paperboat could not start', style: text.headlineSmall),
           const SizedBox(height: Space.x2),
-          Text(
-            models.session.notice ?? '',
-            style: text.bodyLarge?.copyWith(color: Colors.white),
-          ),
+          Text(models.session.notice ?? '', style: text.bodyLarge),
           const SizedBox(height: Space.x6),
-          FilledButton(
-            style: OnBrand.primary,
-            onPressed: models.start,
-            child: const Text('Try again'),
-          ),
+          FilledButton(onPressed: models.start, child: const Text('Try again')),
         ],
       ),
     );

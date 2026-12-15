@@ -1,14 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../theme/icons.dart';
-
 import '../../core/models.dart';
 import '../../state/app_models.dart';
 import '../../state/errors.dart';
 import '../../theme/motion.dart';
-import '../../theme/tokens.dart';
+import '../../theme/space.dart';
 import '../../widgets/copy.dart';
 import '../format.dart';
+import 'file_icon.dart';
 
 String transferWord(Transfer t) => switch (t.phase) {
   TransferPhase.preparing => 'Preparing',
@@ -41,7 +40,7 @@ class TransferRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final tr = transfer;
     final percent = tr.progress == null ? null : (tr.progress! * 100).round();
@@ -53,11 +52,10 @@ class TransferRow extends StatelessWidget {
         top: Space.x2,
         bottom: Space.x2,
       ),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: t.divider)),
-      ),
       child: Row(
         children: [
+          FileTile(name: tr.name),
+          const SizedBox(width: Space.x3),
           Expanded(
             child: MergeSemantics(
               child: Column(
@@ -72,12 +70,21 @@ class TransferRow extends StatelessWidget {
                   Text(
                     'To $machineName · ${transferWord(tr)}'
                     '${percent == null || tr.phase != TransferPhase.sending ? '' : ' · $percent%'}',
-                    style: text.bodySmall?.copyWith(color: t.mutedForeground),
+                    style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
+                  if (tr.path != null &&
+                      (tr.phase == TransferPhase.sending ||
+                          tr.phase == TransferPhase.done))
+                    Text(
+                      '${tr.path!.label} · end-to-end encrypted',
+                      style: text.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
                   if (failedText)
                     Text(
                       tr.message!,
-                      style: text.bodySmall?.copyWith(color: t.destructive),
+                      style: text.bodySmall?.copyWith(color: cs.error),
                     ),
                   if (tr.active) ...[
                     const SizedBox(height: Space.x2),
@@ -88,8 +95,6 @@ class TransferRow extends StatelessWidget {
                         child: LinearProgressIndicator(
                           key: ValueKey(tr.progress == null),
                           value: tr.progress,
-                          minHeight: 6,
-                          borderRadius: BorderRadius.circular(3),
                         ),
                       ),
                     ),
@@ -97,7 +102,9 @@ class TransferRow extends StatelessWidget {
                   if (tr.size >= 0 && tr.phase == TransferPhase.done)
                     Text(
                       formatBytes(tr.size),
-                      style: text.bodySmall?.copyWith(color: t.mutedForeground),
+                      style: text.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
                     ),
                 ],
               ),
@@ -107,13 +114,13 @@ class TransferRow extends StatelessWidget {
             IconButton(
               tooltip: 'Cancel transfer',
               onPressed: () => _run(context, () => models.files.cancel(tr.id)),
-              icon: const Icon(PhIcons.x, size: 20),
+              icon: const Icon(Icons.close, size: 20),
             )
           else if (tr.canRetry)
             IconButton(
               tooltip: 'Retry transfer',
               onPressed: () => _run(context, () => models.files.retry(tr.id)),
-              icon: const Icon(PhIcons.arrowClockwise, size: 20),
+              icon: const Icon(Icons.refresh, size: 20),
             )
           else
             const SizedBox(width: Space.x4),

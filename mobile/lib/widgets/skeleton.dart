@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/motion.dart';
-import '../theme/tokens.dart';
 
 /// Placeholder bars that shimmer while data loads. Still when animations are off.
 class Skeleton extends StatefulWidget {
@@ -39,7 +38,7 @@ class _SkeletonState extends State<Skeleton>
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     return ExcludeSemantics(
       child: RepaintBoundary(
         child: AnimatedBuilder(
@@ -50,11 +49,15 @@ class _SkeletonState extends State<Skeleton>
               width: widget.width,
               height: widget.height,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(Radii.sm),
+                borderRadius: BorderRadius.circular(8),
                 gradient: LinearGradient(
                   begin: Alignment(x - 1, 0),
                   end: Alignment(x + 1, 0),
-                  colors: [t.accent, t.border, t.accent],
+                  colors: [
+                    cs.surfaceContainerHigh,
+                    cs.surfaceContainerHighest,
+                    cs.surfaceContainerHigh,
+                  ],
                   stops: const [0.2, 0.5, 0.8],
                 ),
               ),
