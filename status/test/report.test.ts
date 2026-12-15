@@ -75,7 +75,7 @@ test("an event holds the site, the error type and frames, and no cause text, rel
 })
 
 test("frames are oldest first with only the file's last path part", () => {
-  const frames = framesOf("Error: x\n    at inner (file:///opt/app/lib/a.ts:10:5)\n    at async outer (/opt/app/lib/b.ts:20:7?v=1)\n    at /opt/c.js:3:1")
+  const frames = framesOf("Error: x\n    at inner (file:///opt/app/lib/a.ts:10:5)\n    at async outer (/opt/app/lib/b.ts?v=1:20:7)\n    at /opt/c.js:3:1")
   assert.deepEqual(frames.map((f) => [f.function, f.filename, f.lineno]), [[undefined, "c.js", 3], ["outer", "b.ts", 20], ["inner", "a.ts", 10]])
 })
 
@@ -86,7 +86,9 @@ test("without a DSN nothing is sent and nothing throws", async () => {
 })
 
 test("a cron vantage that fails is reported once across minutes, and the tick still completes", async () => {
-  const e = env({ NET_CHECK_URL: "https://net.example.test/" })
+  other = () => Promise.resolve(new Response("ok"))
+  const failingWrite = { prepare: (sql: string) => { if (/INTO reports/.test(sql)) throw new Error("db down"); return db.prepare(sql) }, batch: (s: D1PreparedStatement[]) => db.batch(s), exec: (q: string) => db.exec(q) } as unknown as D1Database
+  const e = env({ NET_CHECK_URL: "https://net.example.test/", DB: failingWrite })
   await tick(e, Date.UTC(2026, 11, 15, 12, 0, 0))
   await tick(e, Date.UTC(2026, 11, 15, 12, 1, 0))
   const vantage = sent.filter((s) => JSON.parse(s.body).tags.site === "status-cron-vantage")
