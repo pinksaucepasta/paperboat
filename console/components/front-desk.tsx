@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useApiQuery, type Machine } from "@/lib/api"
-import { frontDeskQuery, saveFrontDesk, validPort, type FrontDesk as Desk } from "@/lib/port-names"
+import { frontDeskQuery, saveFrontDesk, validPort, type FrontDesk as Desk } from "@/lib/services"
 import { Choice } from "@/components/choice"
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
 import { SectionHeading } from "@/components/section"
@@ -19,7 +19,7 @@ const schemes = [
 ]
 
 /**
- * Where a name that matches no port name goes on this machine (a reverse proxy such as Traefik or
+ * Where a name that matches no service name goes on this machine (a reverse proxy such as Traefik or
  * Caddy). Those who manage the machine change it; others see it.
  */
 export function FrontDesk() {

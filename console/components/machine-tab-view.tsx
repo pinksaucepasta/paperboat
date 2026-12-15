@@ -11,12 +11,14 @@ import { MachineTerminals } from "@/components/terminal/terminal-list"
 import { MachinePreviews } from "@/components/tunnels/preview-list"
 import { MachineTunnels } from "@/components/tunnels/tunnel-list"
 import { MachineRecordings } from "@/components/recordings/recording-list"
+import { MachineServices } from "@/components/services/machine-services"
 
 const views: Record<string, () => React.ReactNode> = {
   "": MachineOverview,
   terminals: MachineTerminals,
   previews: MachinePreviews,
   tunnels: MachineTunnels,
+  services: MachineServices,
   files: MachineFiles,
   environment: MachineEnvironment,
   config: MachineConfigSync,

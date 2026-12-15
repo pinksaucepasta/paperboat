@@ -3,9 +3,9 @@
 import { useWorkspace } from "@/lib/api"
 import { DomainList } from "@/components/domains/domain-list"
 import { EdgesSection } from "@/components/network/edges-section"
-import { PortNames } from "@/components/network/port-names"
 import { RegionsSection } from "@/components/network/regions-section"
 import { RelaysSection } from "@/components/network/relays-section"
+import { ServicesSection } from "@/components/services/services-view"
 import { scopeOf } from "@/lib/network"
 
 /*
@@ -28,7 +28,7 @@ export function NetworkPage() {
 
       <DomainList />
 
-      <PortNames />
+      <ServicesSection />
 
       <RegionsSection workspace={workspace} />
     </div>

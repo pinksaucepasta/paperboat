@@ -64,6 +64,7 @@ export const machineTabs: { slug: string; title: string }[] = [
   { slug: "terminals", title: "Terminals" },
   { slug: "previews", title: "Previews" },
   { slug: "tunnels", title: "Tunnels" },
+  { slug: "services", title: "Services" },
   { slug: "files", title: "Files" },
   { slug: "environment", title: "Environment" },
   { slug: "config", title: "Config sync" },
