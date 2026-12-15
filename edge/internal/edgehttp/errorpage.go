@@ -117,14 +117,24 @@ const referenceHeader = "X-Paperboat-Reference"
 // cf-ray header ends in the data-center code (<id>-<colo>) and its error pages show it beside the Ray ID.
 const nodeHeader = "X-Paperboat-Node"
 
-var nodeName atomic.Value // string: this process's edge node id, set once at start
+var nodeIdentity atomic.Pointer[[2]string] // {name, id}, set once at start
 
-// SetNodeName sets the edge node id the error pages, their headers and the 4xx/5xx log lines name.
-func SetNodeName(name string) { nodeName.Store(name) }
+// SetNode sets the node name the error pages and their headers show (config.NodeName: <region>-<label>, for example
+// europe-helsinki-1) and the node id the log lines carry beside it (an internal id, never shown to a visitor).
+func SetNode(name, id string) { nodeIdentity.Store(&[2]string{name, id}) }
 
 func currentNode() string {
-	name, _ := nodeName.Load().(string)
-	return name
+	if n := nodeIdentity.Load(); n != nil {
+		return n[0]
+	}
+	return ""
+}
+
+func currentNodeID() string {
+	if n := nodeIdentity.Load(); n != nil {
+		return n[1]
+	}
+	return ""
 }
 
 // readRandom is crypto/rand.Read; a variable so a test can make it fail.
@@ -224,13 +234,13 @@ func noteErrorPageRef(status int, ref string) string {
 	switch {
 	case status >= http.StatusInternalServerError:
 		// Every 5xx the edge itself answers is a user-visible failure; the deploy gate counts these.
-		edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityWarn, "edge_http_5xx", sharedtelemetry.OutcomeFailed, "status", status, "reference", ref, "node", currentNode())
+		edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityWarn, "edge_http_5xx", sharedtelemetry.OutcomeFailed, "status", status, "reference", ref, "node", currentNode(), "node_id", currentNodeID())
 		edgetelemetry.NoteErrorPage(ref, status)
 	case status >= http.StatusBadRequest:
 		// A 4xx flood (a scanner, a dead link in a page) must not become a log flood: sampled, 5xx never are. The same
 		// sample decides which 4xx references go to the server's support_reports.
 		if ok, suppressed := fourxxSample.allow(time.Now()); ok {
-			edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityInfo, "edge_http_4xx", sharedtelemetry.OutcomeRejected, "status", status, "reference", ref, "node", currentNode(), "suppressed", suppressed)
+			edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityInfo, "edge_http_4xx", sharedtelemetry.OutcomeRejected, "status", status, "reference", ref, "node", currentNode(), "node_id", currentNodeID(), "suppressed", suppressed)
 			edgetelemetry.NoteErrorPage(ref, status)
 		}
 	}

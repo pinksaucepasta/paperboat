@@ -55,7 +55,7 @@ func logForwarded(host string, holders []string) {
 		return
 	}
 	digest := sha256.Sum256([]byte(host))
-	slog.Info("preview_forwarded", "node", currentNode(), "name", hex.EncodeToString(digest[:6]), "holders", strings.Join(holders, ","), "suppressed", suppressed)
+	slog.Info("preview_forwarded", "node", currentNode(), "node_id", currentNodeID(), "name", hex.EncodeToString(digest[:6]), "holders", strings.Join(holders, ","), "suppressed", suppressed)
 }
 
 // syncAge is how old the authority's ingress snapshot is, in milliseconds; -1 when it cannot say.
