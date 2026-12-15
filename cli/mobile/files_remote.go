@@ -25,11 +25,15 @@ import (
 const (
 	maxInboxDeletes     = 200              // one selection; the console deletes as many
 	maxDownloads        = 2                // Inbox downloads running at once; more wait for a slot
-	downloadIdle        = 30 * time.Second // a download with no byte for this long has stalled
+	downloadMinProgress = 64 << 10         // bytes a download must bring per downloadIdle, or it has stalled
+	staleStaging        = 10 * time.Minute // a staging file untouched this long was left by a killed app
 	maxTeamInboxRows    = 1000             // requests or transfers read across pages
 	deleteTimeout       = 15 * time.Second
 	removedMachineLabel = "a removed machine" // console aliasOf
 )
+
+// downloadIdle is the window in which a download must bring downloadMinProgress bytes (a var so tests can shorten it).
+var downloadIdle = 30 * time.Second
 
 // remoteFailure is filesFailure for the server's Files routes: the server's error code first, then its status.
 func remoteFailure(step string, err error) error {
@@ -172,7 +176,9 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 		return stalled(remoteFailure(step, err))
 	}
 	defer body.Close()
+	t.mu.Lock()
 	t.size = size
+	t.mu.Unlock()
 	dir := c.inboxDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return failure("inbox", "Paperboat could not prepare this device's Inbox. Restart the app.", err)
@@ -189,14 +195,13 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 	if free, err := availableSpace(dir); err != nil || free < uint64(others+size)+freeReserve {
 		return failure("refused", "This device has no room for "+t.name+". Free some space, then tap Retry.", err)
 	}
-	//paperboat:allow-source-policy atomic-replacement owner=mobile reason=hidden-download-staged-then-published-by-inbox.Publish
-	temp, err := os.CreateTemp(dir, ".download-*")
+	temp, err := inbox.StageFile(dir) // an owned name: RemoveStaleStaging sweeps it if the app is killed
 	if err != nil {
 		return failure("inbox", "Paperboat could not write to this device's Inbox. Restart the app.", err)
 	}
 	defer os.Remove(temp.Name())
 	c.transferEvent(t, "sending", 0, "")
-	reader := &progressBody{ReadCloser: idleBody{body, idle}, report: func(n int64) { c.transferProgress(t, n) }}
+	reader := &progressBody{ReadCloser: &idleBody{ReadCloser: body, timer: idle}, report: func(n int64) { c.transferProgress(t, n) }}
 	written, copyErr := io.Copy(temp, io.LimitReader(reader, size+1))
 	closeErr := errors.Join(temp.Sync(), temp.Close())
 	switch {
@@ -216,15 +221,18 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 	return nil
 }
 
-// idleBody pushes the stall deadline back on every byte that arrives.
+// idleBody pushes the stall deadline back each time downloadMinProgress more bytes arrive, so a trickle that keeps
+// the connection open cannot hold a download slot for hours.
 type idleBody struct {
 	io.ReadCloser
 	timer *time.Timer
+	since int64 // bytes since the deadline last moved
 }
 
-func (b idleBody) Read(p []byte) (int, error) {
+func (b *idleBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
-	if n > 0 {
+	if b.since += int64(n); b.since >= downloadMinProgress {
+		b.since = 0
 		b.timer.Reset(downloadIdle)
 	}
 	return n, err
@@ -472,6 +480,22 @@ func (c *Core) filesSetTransferMode(a arguments) (any, error) {
 	return map[string]any{"mode": mode}, nil
 }
 
+// shareFailure is remoteFailure for the share route, whose own refusals read differently: its size cap is the
+// server's shared-file limit (a few MB, not the 2 GiB download cap), and an app signed in before inbox:share
+// existed has to sign in again to get it.
+func shareFailure(step string, err error) error {
+	var refused *api.APIError
+	if errors.As(err, &refused) {
+		switch refused.Code {
+		case "file_too_large":
+			return failure("file_too_large", step+": only small files can be shared as a link. Download this one instead.", err)
+		case "insufficient_scope":
+			return failure("forbidden", step+": sign out and sign in again on this device to share files.", err)
+		}
+	}
+	return remoteFailure(step, err)
+}
+
 const (
 	shareReadyWait = 30 * time.Second // the console's Share dialog shows the link once the edge routes it
 	shareReadyPoll = time.Second
@@ -499,7 +523,7 @@ func (c *Core) machineInboxShare(a arguments) (any, error) {
 	expires := serverclock.Now().Add(time.Duration(hours) * time.Hour).UTC()
 	id, err := client.ShareMachineInboxFile(ctx, machineID, fileID, access, expires)
 	if err != nil {
-		return nil, remoteFailure(step, err)
+		return nil, shareFailure(step, err)
 	}
 	for deadline := time.Now().Add(shareReadyWait); ; {
 		lease, err := client.GetPreviewLease(ctx, id)

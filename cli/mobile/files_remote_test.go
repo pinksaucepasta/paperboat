@@ -212,7 +212,7 @@ func TestInboxDownloadSavesUnderACleanNameAndLeavesNoTemp(t *testing.T) {
 
 func assertNoTemps(t *testing.T, c *Core) {
 	t.Helper()
-	if temps, _ := filepath.Glob(filepath.Join(c.inboxDir(), ".download-*")); len(temps) > 0 {
+	if temps, _ := filepath.Glob(filepath.Join(c.inboxDir(), ".paperboat-delivery-*")); len(temps) > 0 {
 		t.Fatalf("temp files left: %v", temps)
 	}
 }
@@ -540,10 +540,20 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 	if out["url"] != "https://quiet-river-7.preview.example.test" || out["accessMode"] != "private" || out["expiresAt"] != deadline.Format(time.RFC3339) || gets.Load() != 2 {
 		t.Fatalf("machines.inboxShare = %v after %d reads", out, gets.Load())
 	}
-	for code, want := range map[string]string{"file_too_large": "file_too_large", "machine_offline": "machine_offline", "insufficient_scope": "forbidden", "inbox_file_not_found": "not_found"} {
+	for code, want := range map[string][2]string{
+		"file_too_large":       {"file_too_large", "only small files"}, // the shared-file cap, not the 2 GiB download cap
+		"machine_offline":      {"machine_offline", "offline"},
+		"insufficient_scope":   {"forbidden", "sign in again"}, // an app signed in before inbox:share
+		"inbox_file_not_found": {"not_found", "removed"},
+	} {
 		refusal.Store(code)
-		if got := callCode(c, "machines.inboxShare", `{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"public","lifetimeHours":1}`); got != want {
-			t.Errorf("%s = %q, want %q", code, got, want)
+		_, err := c.Call("machines.inboxShare", `{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"public","lifetimeHours":1}`)
+		var shown struct{ Code, Message string }
+		if err != nil {
+			_ = json.Unmarshal([]byte(err.Error()), &shown)
+		}
+		if shown.Code != want[0] || !strings.Contains(shown.Message, want[1]) || strings.Contains(shown.Message, "2 GiB") {
+			t.Errorf("%s = %+v, want %s saying %q", code, shown, want[0], want[1])
 		}
 	}
 	for _, bad := range []string{
@@ -554,5 +564,67 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 		if code := callCode(c, "machines.inboxShare", bad); code != "invalid_request" {
 			t.Errorf("machines.inboxShare %s = %q", bad, code)
 		}
+	}
+}
+
+// A server that keeps the connection open with a byte now and then must not hold a download slot: each window has
+// to bring downloadMinProgress bytes.
+func TestInboxDownloadStallsOnATrickle(t *testing.T) {
+	saved := downloadIdle
+	downloadIdle = 300 * time.Millisecond
+	t.Cleanup(func() { downloadIdle = saved })
+	c, p := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100000")
+		for {
+			if _, err := io.WriteString(w, "x"); err != nil {
+				return
+			}
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	})
+	call(t, c, "machines.inboxDownload", `{"machineId":"mch_1","fileId":"0123456789abcdef","name":"slow.bin"}`)
+	if failed := waitTransfer(t, &p.eventPlatform, "failed"); !strings.Contains(failed["message"].(string), "stalled") {
+		t.Fatalf("failed = %v", failed)
+	}
+	cancelAll(t, c)
+	assertNoTemps(t, c)
+}
+
+// Starting the core removes the staging files a killed app left, and nothing a download still writes or the user owns.
+func TestCoreStartSweepsOnlyStaleStaging(t *testing.T) {
+	dir := t.TempDir()
+	inbox := filepath.Join(dir, "Inbox")
+	if err := os.MkdirAll(inbox, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	for name, stale := range map[string]bool{".paperboat-delivery-0123456789abcdef": true, ".paperboat-delivery-fedcba9876543210": false, "notes.txt": true, ".paperboat-delivery-mine": true} {
+		path := filepath.Join(inbox, name)
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if stale {
+			if err := os.Chtimes(path, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	c, err := New(dir, "https://api.example.test", "Test device", &fakePlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	entries, _ := os.ReadDir(inbox)
+	var left []string
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if strings.Join(left, ",") != ".paperboat-delivery-fedcba9876543210,.paperboat-delivery-mine,notes.txt" {
+		t.Fatalf("Inbox after start = %v", left)
 	}
 }

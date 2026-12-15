@@ -73,12 +73,14 @@ func windowsRefusal(name string) string {
 
 // Portable is the name a browser on any OS saves a downloaded Inbox file under without changing it: the characters Windows
 // does not allow become "_", a trailing dot or space becomes "_", and a reserved device name gets a leading "_" (what Chrome
-// on Windows does on its own; Linux and macOS browsers keep that result as it is). The Inbox keeps the original name; only
+// on Windows does on its own; Linux and macOS browsers keep that result as it is). Invisible format characters (such as
+// U+202E, which shows "exe.txt" for "txt.exe") become "_" too, as Taildrop refuses non-graphic runes, and a name cut to
+// MaxBytes keeps its extension. The Inbox keeps the original name; only
 // the download name is made portable, so the same item is saved under the same name on every OS.
 func Portable(name string) string {
 	var b strings.Builder
 	for _, r := range name {
-		if unicode.IsControl(r) || strings.ContainsRune(`\:*?"<>|/`, r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune(`\:*?"<>|/`, r) {
 			r = '_'
 		}
 		b.WriteRune(r)
@@ -90,9 +92,20 @@ func Portable(name string) string {
 	if out != "" && windowsRefusal(out) != "" {
 		out = "_" + out
 	}
-	for len(out) > MaxBytes { // the prefix can push a 255-byte name over the limit
-		_, size := utf8.DecodeLastRuneInString(out)
-		out = out[:len(out)-size]
+	if len(out) > MaxBytes { // the prefix can push a 255-byte name over the limit
+		extension := filepath.Ext(out)
+		if len(extension) > MaxBytes/2 {
+			extension = ""
+		}
+		stem := strings.TrimSuffix(out, extension)
+		for len(stem)+len(extension) > MaxBytes {
+			_, size := utf8.DecodeLastRuneInString(stem)
+			stem = stem[:len(stem)-size]
+		}
+		if n := len(stem); extension == "" && n > 0 && (stem[n-1] == ' ' || stem[n-1] == '.') {
+			stem = stem[:n-1] + "_" // the cut must not leave what Windows strips
+		}
+		out = stem + extension
 	}
 	return out
 }
