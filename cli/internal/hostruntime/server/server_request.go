@@ -195,7 +195,7 @@ func terminalCleanupRequest(frame protocol.Frame) bool {
 // A read or an attach may run again after a host runtime restart: the attach ends with its connection.
 func repeatableTerminalRequest(frame protocol.Frame) bool {
 	switch terminalAction(frame) {
-	case "list", "get", "snapshot", "cursor", "transfer-destinations", "attach", "replay":
+	case "list", "get", "snapshot", "cursor", "attach", "replay":
 		return true
 	}
 	return false

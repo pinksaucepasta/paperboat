@@ -537,41 +537,6 @@ func terminalSessionTransferDestination(service *usermachines.Service) http.Hand
 	}
 }
 
-func terminalSessionTransferDestinations(service *usermachines.Service) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		p, ok := principalFromContext(r.Context())
-		if !ok || p.Client == nil {
-			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "CLI authentication is required.")
-			return
-		}
-		sessionID := r.PathValue("session_id")
-		var items []usermachines.UserMachine
-		var err error
-		items, err = service.EligibleTerminalSessionTransferDestinations(r.Context(), p.User.ID, p.Client.SessionID, sessionID)
-		if errors.Is(err, usermachines.ErrTerminalSessionNotFound) {
-			writeError(w, r, http.StatusNotFound, "terminal_session_not_found", "Terminal session was not found.")
-			return
-		}
-		if errors.Is(err, access.ErrTunnelUnavailable) || errors.Is(err, access.ErrTerminalRuntimeUnavailable) {
-			writeError(w, r, http.StatusConflict, "machine_offline", "Session host is offline.")
-			return
-		}
-		if errors.Is(err, usermachines.ErrNoEdgeForAccount) {
-			writeNoEdgeForAccount(w, r)
-			return
-		}
-		if errors.Is(err, usermachines.ErrProvisioningUnavailable) {
-			writeError(w, r, http.StatusConflict, "machine_offline", "Session host is offline.")
-			return
-		}
-		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "transfer_destinations_unavailable", "Eligible transfer destinations are unavailable.", err)
-			return
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": items}})
-	}
-}
-
 func userMachineGet(service *usermachines.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
@@ -873,10 +838,6 @@ func userMachineFileTransferDescriptor(service *usermachines.Service) http.Handl
 		}
 		if errors.Is(err, access.ErrTunnelUnavailable) || errors.Is(err, access.ErrTerminalRuntimeUnavailable) {
 			writeError(w, r, http.StatusConflict, "machine_offline", "Session host is offline.")
-			return
-		}
-		if errors.Is(err, usermachines.ErrNoEdgeForAccount) {
-			writeNoEdgeForAccount(w, r)
 			return
 		}
 		if errors.Is(err, usermachines.ErrProvisioningUnavailable) {

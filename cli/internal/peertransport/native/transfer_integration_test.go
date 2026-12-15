@@ -376,7 +376,7 @@ func testNativeTransferResume(t *testing.T, relayed bool) {
 			return "", errors.New("recipient unavailable")
 		}
 		return "cli_transfer", nil
-	}})
+	}, EligibleDestinations: func(string) ([]string, error) { return nil, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}

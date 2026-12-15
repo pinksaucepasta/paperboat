@@ -2864,25 +2864,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/terminal-sessions/{session_id}/transfer-destinations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        /** List live machine destinations attached to a terminal session */
-        get: operations["get_v1_terminal_session_transfer_destinations"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/terminal-sessions/{session_id}/transfer-destination": {
         parameters: {
             query?: never;
@@ -11673,7 +11654,9 @@ export interface components {
             terminal_sessions?: {
                 id: string;
                 /** @enum {unknown} */
-                state: "creating" | "running" | "exited" | "restarting" | "closing" | "closed";
+                state: "creating" | "running" | "exited" | "restarting" | "closing" | "closed" | "deleted";
+                /** @description The session's process generation; a share made at another generation ends. */
+                generation: number;
             }[];
         };
         /** @description Join-only metadata; it cannot be mixed with presence, diagnostics, availability, relay, update, lazy-runtime, machine-capability, or ENV observations. */
@@ -22511,32 +22494,6 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-        };
-    };
-    get_v1_terminal_session_transfer_destinations: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Eligible attached machine destinations. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };

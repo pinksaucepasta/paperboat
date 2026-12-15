@@ -390,20 +390,6 @@ func (s *Service) transferSessionHost(ctx context.Context, userID, sessionID str
 	return boundContext, host, nil
 }
 
-func (s *Service) transferDestinationMachine(ctx context.Context, userID, machineID string) (UserMachine, bool, error) {
-	row, err := s.machineForCapability(ctx, s.db.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: machineID, UserID: userID, Capability: "files"})
-	if errors.Is(err, sql.ErrNoRows) {
-		return UserMachine{}, false, nil
-	}
-	if err != nil {
-		return UserMachine{}, false, err
-	}
-	if row.State == "revoked" || row.State == "disconnected" || row.State == "deleted" || row.SeatState != "occupied" {
-		return UserMachine{}, false, nil
-	}
-	return mapMachine(row), true, nil
-}
-
 // lockTransferSession applies the selected scope (or the scope derived from
 // the persisted terminal session) while holding the team mutation lock.
 func lockTransferSession(ctx context.Context, tx *db.Tx, userID, sessionID string) (string, error) {

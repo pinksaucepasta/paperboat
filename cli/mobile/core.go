@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -68,6 +70,9 @@ type Core struct {
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so.
 	privateDNS string
 	failing    map[string]failureStreak // area -> the failure already reported for its current streak
+	// receiveFailure is the last failed collection of files sent to this device, as inbox.list shows it ("" once one
+	// starts again): receiving runs in the background, so nothing else would show it.
+	receiveFailure string
 	// signingOut is set while signOut stops and wipes: no call may load the saved sign-in into a new session then.
 	signingOut bool
 }
@@ -328,15 +333,52 @@ func (c *Core) carrier(machineID string) string {
 
 // unreachable is the error for a native connection to a machine that failed. It names the last path tried (direct,
 // relay or wss), and shown adds the support reference.
-func unreachable(s *session, alias, then string, err error) error {
-	why := "the direct connection and the relay both failed"
-	switch s.tunnel.NativeTransport().FailedStep() {
-	case "direct":
-		why = "the direct connection failed and no relay is reachable from this phone"
-	case "wss":
-		why = "the direct connection and the relay over HTTPS (WSS, port 443) both failed"
+func unreachable(s *session, machineID, alias, then string, err error) error {
+	return connectFailure(s.tunnel.NativeTransport(), machineID, "Paperboat could not connect to "+alias, then, err)
+}
+
+// connectFailure is what failed and then what to do, with the path that broke when one can be named.
+func connectFailure(native tunnel.NativeTransport, machineID, what, then string, err error) error {
+	if why := pathFailure(native, machineID, err); why != "" {
+		what += ": " + why
 	}
-	return failure("network", "Paperboat could not connect to "+alias+": "+why+". "+then, err)
+	return failure("network", what+". "+then, err)
+}
+
+// pathError reports whether a native connection failed for want of a working path (the dial's peer_connect stage, or
+// the network itself). An authorization or policy refusal is not one, so it names no path.
+func pathError(err error) bool {
+	var staged interface{ DiagnosticStage() string }
+	if errors.As(err, &staged) {
+		return staged.DiagnosticStage() == "peer_connect"
+	}
+	var network net.Error
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &network)
+}
+
+// pathFailure names the native path a connection to machineID broke on: the carrier still in use when there is one
+// (the machine stopped answering on it), else the last path tried; "" when err is no path failure or nothing is known.
+func pathFailure(native tunnel.NativeTransport, machineID string, err error) string {
+	if !pathError(err) {
+		return ""
+	}
+	switch native.PathTo(machineID) {
+	case "direct":
+		return "the direct connection dropped"
+	case "relay":
+		return "the relay connection dropped"
+	case "wss":
+		return "the relay connection over HTTPS (WSS, port 443) dropped"
+	}
+	switch native.FailedStep() {
+	case "direct":
+		return "the direct connection failed and no relay is reachable from this device"
+	case "wss":
+		return "the direct connection and the relay over HTTPS (WSS, port 443) both failed"
+	case "relay":
+		return "the direct connection and the relay both failed"
+	}
+	return ""
 }
 
 // emit sends one event to Dart. Events never carry secrets or terminal bytes.

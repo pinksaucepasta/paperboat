@@ -410,7 +410,7 @@ func (t *terminal) attach(s *session, first bool) (tunnel.Conn, error) {
 	}
 	conn, err := s.tunnel.Dial(ctx, info)
 	if err != nil {
-		return nil, unreachable(s, t.machineName, "It retries when the network is back.", err)
+		return nil, unreachable(s, t.machineID, t.machineName, "It retries when the network is back.", err)
 	}
 	return t.adopt(info, conn, false), nil
 }

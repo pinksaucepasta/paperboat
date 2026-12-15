@@ -16,7 +16,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"slices"
 	"strings"
-	"time"
 )
 
 func (s *Service) fileTransferDescriptor(ctx context.Context, userID, sourceMachineID, destinationMachineID, cliClientSessionID, sessionID, requestID, manifestDigest string, intent TransferIntent) (FileTransferDescriptor, error) {
@@ -239,49 +238,11 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 		response.Status, response.Reason = "machine_offline", "terminal_host_unavailable"
 		return response, nil
 	}
-	// The join fences the grant on the host's current process generation, which the server reads from the host through
-	// the edge (controlRuntime): without an edge route that check cannot run, so the join waits for one. The terminal
-	// itself runs natively like any other.
-	route, err := s.db.Queries().GetActiveHelperRouteForEnvironment(ctx, row.EnvironmentID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return response, nil
-	}
-	if err != nil {
-		return ConnectionDescriptor{}, err
-	}
+	// No server-to-host round trip: the grant is signed for the process generation it was shared at
+	// (ExpectedGeneration), and the host refuses an attach at any other one. The host's own report ends a share whose
+	// process restarted (RecordTerminalStates), so this works with or without an edge.
 	if s.controlSigner == nil {
 		return ConnectionDescriptor{}, errors.New("user-machine credential issuer is unavailable")
-	}
-	now := s.now().UTC()
-	snapshotToken, err := s.signProcessCredential(ctx, mint.CredentialInput{Issuer: s.issuer, Audience: "paperboat-machine", Subject: decision.OwnerAccount, JTI: newID("token"), IssuedAt: now, ExpiresAt: now.Add(time.Minute), CredentialClass: "terminal_operation", Scopes: []string{"terminal:operate"}, EnvironmentID: row.EnvironmentID, MachineID: row.ID, UserID: decision.OwnerAccount, CLIClientSessionID: "control-plane", SessionID: sessionID})
-	if err != nil {
-		return ConnectionDescriptor{}, err
-	}
-	httpIngressURL, ingressErr := s.runtimeIngressURL(ctx, row.EnvironmentID, route.PublicHost)
-	if ingressErr != nil {
-		return ConnectionDescriptor{}, ingressErr
-	}
-	snapshot, err := s.controlRuntime.Terminal(ctx, httpIngressURL, snapshotToken, "snapshot", sessionID, newID("operation"))
-	if err != nil {
-		return ConnectionDescriptor{}, err
-	}
-	if _, err = s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_sessions SET runtime_state=$2,closed_at=CASE WHEN $2 IN ('closed','exited','deleted') THEN coalesce(closed_at,now()) ELSE NULL END,closed_reason=`+terminalSnapshotClosedReasonSQL+`,launch_cwd=coalesce(nullif($3,''),launch_cwd),last_runtime_sync_at=now(),last_runtime_sequence=$4,last_activity_at=CASE WHEN $5::timestamptz IS NULL THEN last_activity_at ELSE greatest(coalesce(last_activity_at,$5),$5) END,updated_at=now() WHERE id=$1`, sessionID, snapshot.State, cleanTerminalMetadata(snapshot.CWD, 1024), int64(snapshot.LatestSequence), snapshot.LastActiveAt); err != nil {
-		return ConnectionDescriptor{}, err
-	}
-	if snapshot.State == "closed" || snapshot.State == "exited" || snapshot.State == "deleted" {
-		return ConnectionDescriptor{}, ErrTerminalSessionNotFound
-	}
-	if snapshot.Generation != decision.ProcessGeneration {
-		if fenceErr := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			if err := teams.LockFor(ctx, tx, decision.TeamID); err != nil {
-				return err
-			}
-			_, err := tx.Exec(ctx, `UPDATE team_resource_bindings SET active=false,generation=generation+1 WHERE team_id=$1 AND resource_kind='terminal_session' AND resource_id=$2 AND active AND terminal_process_generation=$3`, decision.TeamID, sessionID, decision.ProcessGeneration)
-			return err
-		}); fenceErr != nil {
-			return ConnectionDescriptor{}, fenceErr
-		}
-		return ConnectionDescriptor{}, ErrTerminalSessionNotFound
 	}
 	var cwd string
 	if decision.TargetKind != "machine" {
@@ -293,6 +254,9 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	}
 	if e != nil {
 		return ConnectionDescriptor{}, e
+	}
+	if session.DesiredState != "open" || terminalSessionRuntimeClosed(session.RuntimeState) {
+		return ConnectionDescriptor{}, ErrTerminalSessionNotFound
 	}
 	cwd = session.LaunchCwd
 	accessID, jti := newID("session"), newID("token")

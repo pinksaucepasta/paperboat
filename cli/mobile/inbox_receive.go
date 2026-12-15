@@ -176,7 +176,7 @@ func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p 
 		info := resolver.ConnectInfo{TargetKind: "machine", MachineID: d.MachineID, MachineGeneration: uint64(max(grant.MachineGeneration, 0)), Terminal: &resolver.TerminalTarget{EnvironmentID: grant.EnvironmentID, Auth: resolver.AuthTarget{Method: "bearer", Token: desc.Auth.Token, ExpiresAt: desc.Auth.ExpiresAt.UTC().Format(time.RFC3339Nano), ResourceID: desc.Auth.AccessSessionID}}}
 		opener, err := s.tunnel.PrepareNativeFileTransfer(ctx, info, d.ID)
 		if err != nil {
-			return filetransfer.NativeGrant{}, err
+			return filetransfer.NativeGrant{}, unreachable(s, d.MachineID, d.MachineName, "This device tries again on its own.", err)
 		}
 		lease, ok := opener.(interface {
 			OpenTransferStream(context.Context) (net.Conn, error)
@@ -193,8 +193,10 @@ func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p 
 	initial, err := grantFor(startCtx)
 	startCancel()
 	if err != nil {
+		c.receiveFailed(parent, err)
 		return false
 	}
+	c.receiveFailed(parent, nil)
 	native, err := filetransfer.NewRenewableNativeClient(initial, grantFor)
 	if err != nil {
 		_ = initial.Lease.Close()
@@ -208,7 +210,9 @@ func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p 
 	if err != nil {
 		return false
 	}
-	_ = in.Run(runCtx)
+	if runErr := in.Run(runCtx); runErr != nil && !counted.complete() && runCtx.Err() == nil {
+		c.receiveFailed(parent, connectFailure(s.tunnel.NativeTransport(), d.MachineID, "Receiving files from "+d.MachineName+" stopped", "This device tries again on its own.", runErr))
+	}
 	if counted.complete() && parent.Err() == nil {
 		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(parent), 15*time.Second)
 		defer finishCancel()
@@ -217,6 +221,27 @@ func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p 
 		}
 	}
 	return counted.idle()
+}
+
+// receiveFailed records how the last collection ended for inbox.list: err's sentence with its step and support
+// reference, or nothing once a collection starts. A stopped core (parent cancelled) records nothing.
+func (c *Core) receiveFailed(parent context.Context, err error) {
+	if parent.Err() != nil {
+		return
+	}
+	text := ""
+	if err != nil {
+		text = c.shown("inbox", err).text()
+	} else {
+		c.succeeded("inbox")
+	}
+	c.mu.Lock()
+	changed := c.receiveFailure != text
+	c.receiveFailure = text
+	c.mu.Unlock()
+	if changed {
+		c.emit("inbox", map[string]any{})
+	}
 }
 
 // collection is inbox.Client over the holding machine that reports each file to the app and ends the run once every

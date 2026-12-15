@@ -160,8 +160,9 @@ stable launch directory `started_in`, `state`, nullable `attached_count`, termin
 closed rows are hidden, their server metadata is scrubbed, and a host record-deletion
 operation is queued in bounded worker batches. The operation remains pending while the host
 is offline. State is
-`attached` or `detached` after a successful live observation, `closed` for an ended process,
-and `unavailable` when live metadata cannot be established; unavailable data is never guessed.
+`attached` or `detached` after a successful live observation, `running` when the host reported
+the process alive but no live look was taken, `closed` for an ended process, and `unavailable`
+when live metadata cannot be established; unavailable data is never guessed.
 
 `title` comes from the running application's OSC 0/2 output. Optional `foreground_process`
 provides a process-name fallback when the application has not supplied a title. Optional

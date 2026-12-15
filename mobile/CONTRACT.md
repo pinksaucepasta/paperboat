@@ -50,7 +50,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `files.send` | `{machineId, files: [LocalFile]}` | `{transferId}`; progress via events |
 | `files.cancel` | `{transferId}` | `null` |
 | `files.retry` | `{transferId}` | `null` |
-| `inbox.list` | `{}` | `{files: [InboxFile], receiving: bool}` |
+| `inbox.list` | `{}` | `{files: [InboxFile], receiving: bool, error?: String}`; `error` is why the last collection of files sent to this device failed (the path that failed and a support reference), gone once one starts again |
 | `inbox.open` | `{id}` | `null` (system viewer) |
 | `inbox.share` | `{id}` | `null` (system share sheet) |
 | `inbox.delete` | `{id}` | `null` |
@@ -65,7 +65,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `app.info` | `{}` | `{version, build, serverUrl, deviceName}` |
 
 While the VPN is on, `PaperboatVpnService` shows an ongoing notification (title "Paperboat VPN is on", text "<account email> · Connected|Reconnecting", tap opens the app, action "Disconnect") and
-`PaperboatTileService` is a Quick Settings tile. Both read `VpnStatus`, fed by the `vpn` and `network` events (reconnecting = the phone's own network is
+`PaperboatTileService` is a Quick Settings tile. Both read `VpnStatus`, fed by the `vpn` and `network` events (reconnecting = the device's own network is
 down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`; no new Dart or core surface.
 
 ### Types (all Maps, snake-free camelCase keys)

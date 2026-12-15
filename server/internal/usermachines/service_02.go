@@ -728,55 +728,6 @@ func (s *Service) ClearTerminalSessionTransferDestination(ctx context.Context, u
 	})
 }
 
-func (s *Service) EligibleTerminalSessionTransferDestinations(ctx context.Context, userID, cliClientSessionID, sessionID string) ([]UserMachine, error) {
-	if s.controlSigner == nil || cliClientSessionID == "" {
-		return nil, ErrProvisioningUnavailable
-	}
-	boundContext, host, err := s.transferSessionHost(ctx, userID, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	route, err := s.db.Queries().GetActiveHelperRouteForEnvironment(boundContext, host.EnvironmentID)
-	if errors.Is(err, sql.ErrNoRows) {
-		if !host.Online {
-			return nil, ErrProvisioningUnavailable // an offline host is "Session host is offline", whatever edges exist
-		}
-		return nil, s.noRouteError(boundContext, host.UserID, host.OwnerTeamID)
-	}
-	if err != nil {
-		return nil, err
-	}
-	now := s.now().UTC()
-	expires := now.Add(2 * time.Minute)
-	token, err := s.signProcessCredential(ctx, mint.CredentialInput{
-		Issuer: s.issuer, Audience: "paperboat-machine", Subject: userID, JTI: newID("token"),
-		IssuedAt: now, ExpiresAt: expires, CredentialClass: "terminal_operation", Scopes: []string{"terminal:operate"},
-		EnvironmentID: host.EnvironmentID, MachineID: host.ID, UserID: userID, CLIClientSessionID: cliClientSessionID, SessionID: sessionID,
-	})
-	if err != nil {
-		return nil, err
-	}
-	httpIngressURL, ingressErr := s.runtimeIngressURL(boundContext, host.EnvironmentID, route.PublicHost)
-	if ingressErr != nil {
-		return nil, ingressErr
-	}
-	snapshot, err := s.controlRuntime.Terminal(boundContext, httpIngressURL, token, "transfer-destinations", sessionID, newID("operation"))
-	if err != nil {
-		return nil, err
-	}
-	result := make([]UserMachine, 0, len(snapshot.EligibleTransferDestinationMachineIDs))
-	for _, machineID := range snapshot.EligibleTransferDestinationMachineIDs {
-		machine, allowed, lookupErr := s.transferDestinationMachine(boundContext, userID, machineID)
-		if lookupErr != nil {
-			return nil, lookupErr
-		}
-		if allowed {
-			result = append(result, machine)
-		}
-	}
-	return result, nil
-}
-
 func (s *Service) OwnedEligibleMachines(ctx context.Context, userID string, machineIDs []string) ([]UserMachine, error) {
 	result := make([]UserMachine, 0, len(machineIDs))
 	for _, machineID := range machineIDs {

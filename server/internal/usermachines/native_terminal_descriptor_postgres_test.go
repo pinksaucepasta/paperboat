@@ -101,12 +101,15 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 		t.Fatalf("before the host reports it, the session lists as %q", state)
 	}
 	running := []TerminalStateObservation{{ID: created.ID, State: "running"}}
-	// Another machine cannot report this session.
+	// Another machine cannot report this session, nor can this machine id under another environment.
 	if err := f.service.RecordTerminalStates(f.ctx, "env_other", "um_other", running); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.service.RecordTerminalStates(f.ctx, "env_other", f.machine, running); err != nil {
+		t.Fatal(err)
+	}
 	if state := listed(); state != "unavailable" {
-		t.Fatalf("another machine's report changed the session to %q", state)
+		t.Fatalf("a report from the wrong machine or environment changed the session to %q", state)
 	}
 	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, running); err != nil {
 		t.Fatal(err)
@@ -130,10 +133,72 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: created.ID, State: "bogus"}}); !errors.Is(err, ErrTerminalStatesInvalid) {
 		t.Fatalf("an unknown state = %v, want ErrTerminalStatesInvalid", err)
 	}
-	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: created.ID, State: "exited"}}); err != nil {
-		t.Fatal(err)
+	// A session being deleted is part of the host's list; the rest of the report still counts.
+	other := "native_other_" + f.suffix
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd) VALUES($1,$2,$3,'other','/workspace')`, other, f.machine, f.account)
+	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: other, State: "deleted"}, {ID: created.ID, State: "exited"}}); err != nil {
+		t.Fatalf("a report listing a deleted session = %v", err)
 	}
 	if state := listed(); state != "closed" {
 		t.Fatalf("a host-reported exited session lists as %q, want closed", state)
+	}
+	// A session someone closed stays closed whatever the host reports; one the server only presumed gone (desired
+	// still open) shows running again, as the host still runs it.
+	exec(`UPDATE paperboat.user_machine_terminal_sessions SET desired_state='closed' WHERE id=$1`, created.ID)
+	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, running); err != nil {
+		t.Fatal(err)
+	}
+	var reopened string
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT runtime_state FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, created.ID).Scan(&reopened); err != nil || reopened != "exited" {
+		t.Fatalf("a closed session after a live report: runtime %s, %v", reopened, err)
+	}
+	exec(`UPDATE paperboat.user_machine_terminal_sessions SET desired_state='open',runtime_state='closed',closed_reason='host_gone' WHERE id=$1`, created.ID)
+	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, running); err != nil {
+		t.Fatal(err)
+	}
+	if state := listed(); state != "running" {
+		t.Fatalf("a session the host still runs lists as %q after the server presumed it gone", state)
+	}
+}
+
+// A browser-created session on a machine with no edge, that no native client starts, does not wait for an edge
+// forever: after terminalCreateEdgeWait its create ends and the session shows failed.
+func TestNoEdgeCreateEndsAfterItsWaitPostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.store.SQL().ExecContext(f.ctx, query, args...); err != nil {
+			t.Fatalf("%v: %s", err, query)
+		}
+	}
+	exec(`DELETE FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1`, f.machine)
+	exec(`DELETE FROM paperboat.control_routes WHERE environment_id=(SELECT environment_id FROM paperboat.user_machines WHERE id=$1)`, f.machine)
+	personal := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
+	created, err := f.service.CreateConfiguredTerminalSession(personal, f.account, f.machine, "waiting", "waiting_"+f.suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := func() {
+		t.Helper()
+		exec(`UPDATE paperboat.user_machine_terminal_session_operations SET next_attempt_at=now() WHERE terminal_session_id=$1`, created.ID)
+		if err := f.service.processDueTerminalSessionOperations(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func() (operation, lastError, runtime string) {
+		t.Helper()
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT o.state,coalesce(o.last_error,''),s.runtime_state FROM paperboat.user_machine_terminal_session_operations o JOIN paperboat.user_machine_terminal_sessions s ON s.id=o.terminal_session_id WHERE s.id=$1 AND o.operation='create'`, created.ID).Scan(&operation, &lastError, &runtime); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	due()
+	if operation, lastError, runtime := state(); operation != "pending" || lastError != "no_edge_route" || runtime == "failed" {
+		t.Fatalf("waiting create: %s %s %s", operation, lastError, runtime)
+	}
+	exec(`UPDATE paperboat.user_machine_terminal_session_operations SET created_at=now()-interval '11 minutes' WHERE terminal_session_id=$1`, created.ID)
+	due()
+	if operation, lastError, runtime := state(); operation != "failed" || lastError != "no_edge_route_timeout" || runtime != "failed" {
+		t.Fatalf("create past its edge wait: %s %s %s; want failed, no_edge_route_timeout, failed", operation, lastError, runtime)
 	}
 }
