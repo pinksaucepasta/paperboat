@@ -14,7 +14,7 @@ const MaximumBundleFailureReferences = 64
 // failureReferences lists the support references of the failure records a bundle carries: error events with a
 // valid support_reference, from the persisted tail and the memory ring, distinct and newest last. They come from
 // the records' own structured field, never from free text; the server indexes the upload under each of them so a
-// reference printed for a client-only failure finds the bundle (`pb bugreport --upload`).
+// reference printed for a client-only failure finds the bundle (`pb bugreport`).
 func failureReferences(persisted []byte, recent []Event) []string {
 	var references []string
 	add := func(severity, reference string) {

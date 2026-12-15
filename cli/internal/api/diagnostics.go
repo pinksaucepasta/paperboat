@@ -180,7 +180,7 @@ func (b *diagnosticUploadBody) Close() error {
 type diagnosticUploadFailure struct{ cause error }
 
 func (*diagnosticUploadFailure) Error() string {
-	return "diagnostic bundle upload failed; retry pb bugreport --upload"
+	return "diagnostic bundle upload failed; retry pb bugreport"
 }
 func (e *diagnosticUploadFailure) Unwrap() error {
 	if e == nil {

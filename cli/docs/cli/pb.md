@@ -68,7 +68,7 @@ pb [environment] [new] [flags]
 * [pb api-token](pb_api-token.md)	 - Create, list and revoke workspace API tokens
 * [pb approve](pb_approve.md)	 - Approve a peer machine for local access
 * [pb auth](pb_auth.md)	 - Manage Paperboat sign-in
-* [pb bugreport](pb_bugreport.md)	 - Create a redacted Paperboat diagnostic bundle
+* [pb bugreport](pb_bugreport.md)	 - Upload a redacted diagnostic bundle and print its support reference
 * [pb completion](pb_completion.md)	 - Generate the autocompletion script for the specified shell
 * [pb config](pb_config.md)	 - Inspect the local CLI config
 * [pb connect](pb_connect.md)	 - Create and attach to an environment terminal session

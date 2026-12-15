@@ -33,7 +33,7 @@ const (
 	flushLimit       = 2 * time.Second
 )
 
-// DefaultTracesSampleRate is 0: pb sends no transactions unless PB_SENTRY_TRACES_SAMPLE_RATE is set. Routine control requests are
+// DefaultTracesSampleRate is 0 (a bug report recording raises it to 1 for its duration, recording.go): pb sends no transactions unless PB_SENTRY_TRACES_SAMPLE_RATE is set. Routine control requests are
 // started sampled whatever the rate (signals.go start), 1 in DefaultSuccessSampleEvery of them kept, so every daemon would send about
 // 0.06 tx/s and a fleet of thousands would exceed GlitchTip's 0.2 tx/s on its own. The failures, support references, logs and metrics
 // do not need a transaction: the operation's outcome and duration are already in its metrics.
@@ -169,7 +169,8 @@ func newSignalReporter(dsn, release string, transport sentry.Transport, logs, me
 	r.hold = &exitHold{next: offGate{next: sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures, refusal: &r.refusal}, off: &r.disabled}}
 	client, err := sentry.NewClient(sentry.ClientOptions{
 		Dsn: dsn, Release: release, Environment: environment(), Transport: transport,
-		AttachStacktrace: false, EnableTracing: rate > 0, TracesSampleRate: rate, MaxSpans: 64, BeforeSendLog: sanitizeLog, BeforeSendMetric: r.sanitizeMetric, BeforeSendTransaction: sanitizeTransaction, MaxBreadcrumbs: 0,
+		AttachStacktrace: false, EnableTracing: true, TracesSampleRate: rate, // spans start only when the rate or a recording window asks (start)
+		MaxSpans: 64, BeforeSendLog: sanitizeLog, BeforeSendMetric: r.sanitizeMetric, BeforeSendTransaction: sanitizeTransaction, MaxBreadcrumbs: 0,
 		BeforeSend: sanitize, DisableTelemetryBuffer: true,
 		DataCollection: &sentry.DataCollection{
 			UserInfo: sentry.Set(false), HTTPBodies: []sentry.BodyType{},

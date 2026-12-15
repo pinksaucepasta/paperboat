@@ -130,8 +130,8 @@ func TestTracesAreOffUnlessTheEnvironmentSetsARate(t *testing.T) {
 	t.Setenv("PB_SENTRY_TRACES_SAMPLE_RATE", "")
 	off := FromEnvironment()
 	defer off.Flush(context.Background())
-	if off.client == nil || off.rate != 0 || off.client.Options().EnableTracing || off.client.Options().TracesSampleRate != 0 {
-		t.Fatalf("default rate=%v tracing=%v", off.rate, off.client != nil && off.client.Options().EnableTracing)
+	if off.client == nil || off.rate != 0 || off.client.Options().TracesSampleRate != 0 {
+		t.Fatalf("default rate=%v tracing=%v", off.rate, off.client != nil)
 	}
 	t.Setenv("PB_SENTRY_TRACES_SAMPLE_RATE", "0.25")
 	on := FromEnvironment()

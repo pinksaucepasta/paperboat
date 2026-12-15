@@ -6,8 +6,8 @@ import (
 )
 
 func TestRewritePBCommandsNamesTheInstalledPath(t *testing.T) {
-	got := rewritePBCommands("Machine pairing failed. Run pb doctor, then retry. Run `pb bugreport --upload` and share it.", "/Users/a/.local/bin/pb")
-	want := "Machine pairing failed. Run /Users/a/.local/bin/pb doctor, then retry. Run `/Users/a/.local/bin/pb bugreport --upload` and share it."
+	got := rewritePBCommands("Machine pairing failed. Run pb doctor, then retry. Run `pb bugreport` and share it.", "/Users/a/.local/bin/pb")
+	want := "Machine pairing failed. Run /Users/a/.local/bin/pb doctor, then retry. Run `/Users/a/.local/bin/pb bugreport` and share it."
 	if got != want {
 		t.Fatalf("got %q\nwant %q", got, want)
 	}

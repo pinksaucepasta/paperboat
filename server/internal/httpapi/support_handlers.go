@@ -226,7 +226,7 @@ func supportLookup(service *supportreport.Service, uploads supportUploadLookup, 
 				state = "recorded"
 				reporting = records[0].Reporting
 			} else if uploads != nil {
-				// A bundle uploaded by `pb bugreport --upload` is recorded although it is not a fault.
+				// A bundle uploaded by `pb bugreport` is recorded although it is not a fault.
 				uploaded, uploadErr := uploads.Uploaded(r.Context(), p.User.ID, ref)
 				if uploadErr != nil {
 					writeError(w, r, 503, "support_unavailable", "Support evidence is unavailable. Keep the reference and try again later.", uploadErr)
@@ -260,7 +260,7 @@ func supportLookup(service *supportreport.Service, uploads supportUploadLookup, 
 			searchURL = issueURL + "?query=" + url.QueryEscape("support_reference:"+ref)
 		}
 		// A failure that happened only on the client (an install, a command before any request) is on the
-		// server only when the user uploaded its bundle (`pb bugreport --upload`): show that too.
+		// server only when the user uploaded its bundle (`pb bugreport`): show that too.
 		bundle := false
 		if uploads != nil && owner != "" {
 			bundle, err = uploads.Uploaded(r.Context(), owner, ref)

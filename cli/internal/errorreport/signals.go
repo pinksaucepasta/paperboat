@@ -189,9 +189,11 @@ func (r *Reporter) start(ctx context.Context, component, operation string, routi
 	started := time.Now()
 	ctx = r.context(ctx)
 	var span *sentry.Span
-	if r.rate > 0 && operation != "daemon" && r.admitSignal(2) {
+	// A bug report recording (recording.go) traces everything, within the same per-minute span limit as any rate.
+	recording := activeRecording()
+	if (r.rate > 0 || recording != "") && operation != "daemon" && r.admitSignal(2) {
 		var sampled []sentry.SpanOption
-		if routine {
+		if routine || recording != "" {
 			sampled = []sentry.SpanOption{sentry.WithSpanSampled(sentry.SampledTrue)}
 		}
 		if sentry.SpanFromContext(ctx) != nil {
@@ -201,6 +203,9 @@ func (r *Reporter) start(ctx context.Context, component, operation string, routi
 		}
 		span.SetTag("component", component)
 		span.SetTag("operation", operation)
+		if recording != "" {
+			span.SetTag("bugreport_reference", recording)
+		}
 		if ref := supportref.FromContext(ctx); ref != "" {
 			span.SetTag("support_reference", ref)
 		}
@@ -222,7 +227,7 @@ func (r *Reporter) start(ctx context.Context, component, operation string, routi
 				return
 			}
 			defer r.fence.End()
-			if !keep {
+			if !keep && recording == "" {
 				span.Sampled = sentry.SampledFalse
 			}
 			span.SetTag("outcome", outcome)
@@ -527,7 +532,7 @@ func sanitizeTransaction(e *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			tags[k] = Operation(v)
 		case "outcome":
 			tags[k] = Outcome(v)
-		case "support_reference":
+		case "support_reference", "bugreport_reference":
 			if supportref.Valid(v) {
 				tags[k] = v
 			}

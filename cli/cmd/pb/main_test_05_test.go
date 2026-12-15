@@ -481,7 +481,7 @@ func TestBugreportCommandUsesDaemonBundleAndStableJSON(t *testing.T) {
 	command.SetIn(bytes.NewBufferString("\n"))
 	command.SetOut(&stdout)
 	command.SetErr(&stderr)
-	command.SetArgs([]string{"bugreport", "--record", "--json"})
+	command.SetArgs([]string{"bugreport", "--record", "--local", "--json"})
 	if err := command.ExecuteContext(ctx); err != nil {
 		t.Fatalf("execute error=%T %v stdout=%q stderr=%q", err, err, stdout.String(), stderr.String())
 	}
