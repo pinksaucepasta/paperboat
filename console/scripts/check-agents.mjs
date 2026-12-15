@@ -245,7 +245,7 @@ try {
   const approvalPage = (id) => page.goto(`${origin}/settings/agents/approvals/${id}`, { timeout: 120_000 })
   await approvalPage("ap_pending")
   await page.getByRole("heading", { name: "Delete a tunnel" }).waitFor(slow)
-  const body = await text(page.locator("main"))
+  const body = await text(page.locator("main").last())
   check("approval: the agent, the tool and the exact arguments", body.includes("Cursor") && body.includes("tunnel_delete") && body.includes("workspace") && body.includes("personal"))
   check("approval: a long value is shown whole, not cut", body.includes(longValue))
   check("approval: when it expires", /Expires\s+in/i.test(body), body.slice(0, 200))
