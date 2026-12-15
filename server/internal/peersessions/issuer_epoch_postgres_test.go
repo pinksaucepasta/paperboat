@@ -87,11 +87,25 @@ func TestRestoreRaisesIssuerEpochOnPostgres(t *testing.T) {
 		t.Fatalf("second restore issued %d, not above %d", again, next)
 	}
 
-	var setVersion, addresses int64
+	var setVersion, addresses, topics int64
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.managed_ssh_ca_fetches(machine_id,fetched_at,set_version) VALUES($1,now(),7)`, machine); err != nil {
 		t.Fatal(err)
 	}
+	// What hosts are woken by (machineevents: the sum of both > what the host knows).
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.machine_topic_generations(machine_id,topic,generation) VALUES($1,'config',3) ON CONFLICT (machine_id,topic) DO UPDATE SET generation=3`, machine); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.account_topic_generations(account_id,topic,generation) VALUES($1,'config',3) ON CONFLICT (account_id,topic) DO UPDATE SET generation=3`, account); err != nil {
+		t.Fatal(err)
+	}
 	raise()
+	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT generation FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='config')
+ + (SELECT generation FROM paperboat.account_topic_generations WHERE account_id=$2 AND topic='config')`, machine, account).Scan(&topics); err != nil {
+		t.Fatal(err)
+	}
+	if topics < 2*epochFloor {
+		t.Fatalf("topic generations %d were not raised to the epoch", topics)
+	}
 	if err := store.SQL().QueryRowContext(ctx, `SELECT set_version FROM paperboat.managed_ssh_ca_fetches WHERE machine_id=$1`, machine).Scan(&setVersion); err != nil {
 		t.Fatal(err)
 	}

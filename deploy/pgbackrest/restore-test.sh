@@ -72,7 +72,7 @@ until [ "$(restored_sql 'select pg_is_in_recovery()' 2>/dev/null)" = f ]; do
 done
 r_tables=$(restored_sql "$q_tables") r_version=$(restored_sql "$q_version") r_users=$(restored_sql "$q_users")
 echo "restore-test: restored to $target UTC: $r_tables tables, migration $r_version, $r_users users"
-# The issuer epoch a real restore runs (README "Restore" step 4) applies to this schema; the copy is deleted anyway.
+# The issuer epoch a real restore runs (README "Restore" step 5) applies to this schema; the copy is deleted anyway.
 timeout 300 psql -X -q -v ON_ERROR_STOP=1 -h "$dir" -p "$port" -d paperboat -f /usr/local/share/paperboat/issuer-epoch.sql
 [ -z "$at" ] || exit 0
 [ "$r_tables" = "$tables" ] || { echo "restore-test: $r_tables tables restored, live has $tables" >&2; exit 1; }

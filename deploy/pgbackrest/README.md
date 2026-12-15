@@ -105,7 +105,7 @@ archived WAL.
    `sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d paperboat -f /usr/local/share/paperboat/issuer-epoch.sql`
    (prints `issuer epoch raised to <n>`). The restore rolled back the generations that machines, relays and hosts
    hold; without this they refuse the restored server's peer configurations, relay grants and managed-SSH CA sets as
-   stale until the counters climb back. With it they take them as newer on their next refresh (PLAN 3b point 7).
+   stale, and are not woken for its changes, until the counters climb back. With it they take them as newer on their next refresh (PLAN 3b point 7).
    Then take a full backup: `systemctl start --no-block pgbackrest-backup@full.service`.
 6. **Swap the server in**: start the server image whose schema that is (`rollout-server.py --rollback --schema-skew-ok
    --image <previous>`, deploy/README.md). Remove `main.before-restore` once it serves.
@@ -119,7 +119,9 @@ checkout until setup.sh has run on that host), then point the server's DSN at th
 **What a restore does to what the server issued after the point.** Sessions, CLI and API tokens, device codes,
 pairing and enrolment tokens, inspector credentials and endpoint certificates are checked against their database row,
 so the ones issued after the point are refused: those users sign in again, and machines paired after the point pair
-again. Signed credentials outlive the restore only until they expire (operation credentials 5 min; machine control
+again. So does a machine whose first peer registration, peer key rotation or first managed-SSH CA fetch came after
+the point: its local state is ahead of the restored rows. ENV vault heads are signed by the clients, so the epoch
+cannot raise them; a vault changed after the point is not handled here. Signed credentials outlive the restore only until they expire (operation credentials 5 min; machine control
 1 h, and still checked against the restored machine row) or until the next refresh replaces them (peer configurations, relay grants
 and CA sets, above the old ones after step 5). What was revoked or removed after the point (machines, members, keys,
 sessions) is back: do it again.
