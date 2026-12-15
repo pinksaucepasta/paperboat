@@ -42,8 +42,11 @@ func serviceTargetHolds(kind, target, address string) bool {
 		}
 		return host == target
 	case "subnet":
+		// The contract's widest ranges (IPv4 /16, IPv6 /48) hold here too, so a stored range can never stand in for
+		// an exit node.
 		prefix, err := netip.ParsePrefix(target)
-		return err == nil && ipErr == nil && prefix.Contains(ip.Unmap())
+		wide := prefix.Bits() < 16 || (prefix.Addr().Is6() && prefix.Bits() < 48)
+		return err == nil && !wide && ipErr == nil && prefix.Contains(ip.Unmap())
 	}
 	return false
 }

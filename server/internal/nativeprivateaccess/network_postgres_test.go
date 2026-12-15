@@ -139,7 +139,21 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 		t.Fatalf("the switch does not take the publisher's own service: %v", err)
 	}
 	exec(`UPDATE paperboat.workspace_policies SET allow_private_access=true WHERE team_id=$1`, team)
+	revoked := func(session string) bool {
+		t.Helper()
+		var state string
+		if err := store.SQL().QueryRowContext(ctx, `SELECT state FROM paperboat.user_machine_access_sessions WHERE id=$1`, session).Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		return state == "revoked"
+	}
+	if revoked(target.AccessSessionID) {
+		t.Fatal("session revoked while its service is published")
+	}
 	exec(`DELETE FROM paperboat.machine_port_names WHERE id=$1`, host)
+	if !revoked(target.AccessSessionID) {
+		t.Fatal("unpublishing kept the session active")
+	}
 	if err := current(target); !errors.Is(err, ErrDenied) {
 		t.Fatalf("unpublished service stayed current: %v", err)
 	}
@@ -165,6 +179,9 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 		t.Fatalf("exit current: %v", err)
 	}
 	exec(`UPDATE paperboat.user_machines SET exit_node_offered=false WHERE id=$1`, machine)
+	if !revoked(memberExit.AccessSessionID) {
+		t.Fatal("ending the offer kept the exit session active")
+	}
 	if err := current(memberExit); !errors.Is(err, ErrDenied) {
 		t.Fatalf("exit stayed current after the offer ended: %v", err)
 	}
