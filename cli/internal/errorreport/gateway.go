@@ -48,9 +48,9 @@ func (c gatewayCause) DiagnosticCause() string { return string(c) }
 func (c gatewayCause) DiagnosticErrno() int    { return 0 }
 
 // CaptureGateway is the final owner of a gateway failure: err, or a finite cause when there is none. No names,
-// addresses or payload are kept. Every call records its own support reference locally (the bundle `pb bugreport`
-// uploads is found by it) or the first one of its kind within gatewayReferenceWindow; the shared flood guard in
-// CaptureFailure decides how many become events.
+// addresses or payload are kept. A kind shows the support reference of its first failure for gatewayReferenceWindow
+// (the bundle `pb bugreport` uploads is found by it); the recorder and the shared flood guard in CaptureFailure
+// decide what is recorded and sent.
 func CaptureGateway(ctx context.Context, kind GatewayFailure, cause string, err error) Fault {
 	if err == nil {
 		err = gatewayCause(cause)
