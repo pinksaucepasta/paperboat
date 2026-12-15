@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"runtime"
 	"slices"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -41,7 +42,50 @@ func Apply(leases []Lease, loopbackCIDR string, protectedValues ...string) error
 		return err
 	}
 	defer fwpmEngineClose0(engine)
-	return runTransaction(engine, policy)
+	appliedMu.Lock()
+	defer appliedMu.Unlock()
+	applied = nil
+	if err := runTransaction(engine, policy); err != nil {
+		return err
+	}
+	keys, err := sublayerFilterKeys(context.Background(), engine, []windows.GUID{sublayerKey})
+	if err != nil {
+		return fmt.Errorf("read back the installed filters: %w", err)
+	}
+	applied = keys
+	return nil
+}
+
+// applied is the sublayer's filters after the last Apply; nil when none succeeded.
+var (
+	appliedMu sync.Mutex
+	applied   []windows.GUID
+)
+
+// Intact reports whether the sublayer still holds exactly the filters the last Apply installed: another program
+// deleting the sublayer or one of its filters (a firewall or VPN app's cleanup) removes one. One enumeration, no
+// transaction.
+func Intact(ctx context.Context) (_ bool, resultErr error) {
+	appliedMu.Lock()
+	defer appliedMu.Unlock()
+	if applied == nil {
+		return false, nil
+	}
+	var engine uintptr
+	if err := fwpmEngineOpen0(nil, cRPC_C_AUTHN_WINNT, nil, nil, unsafe.Pointer(&engine)); err != nil {
+		return false, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, fwpmEngineClose0(engine)) }()
+	keys, err := sublayerFilterKeys(ctx, engine, []windows.GUID{sublayerKey})
+	if err != nil || len(keys) != len(applied) {
+		return false, err
+	}
+	for _, key := range keys {
+		if !slices.Contains(applied, key) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // desiredPolicy validates the ranges and returns the whole policy as one transaction operation, so a test can read

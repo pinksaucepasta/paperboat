@@ -28,6 +28,7 @@ var darwinPlatform struct {
 	aliases  map[string]bool
 	retiring bool            // darwinRetireLater is scheduled
 	active   map[string]bool // addresses the last applied policy serves
+	applied  string          // the anchor's rules as pfctl printed them after the last apply; "" when none succeeded
 }
 
 func darwinLoadAliases(cfg Config) error {
@@ -109,6 +110,105 @@ func darwinEnsureAliasLocked(ctx context.Context, address string) error {
 func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) error {
 	darwinPlatform.Lock()
 	defer darwinPlatform.Unlock()
+	darwinPlatform.applied = ""
+	if err := darwinApplyLocked(ctx, cfg, leases); err != nil {
+		return err
+	}
+	applied, err := darwinAnchorRules(ctx)
+	if err != nil {
+		return darwinStep("read back the Paperboat PF anchor", err)
+	}
+	darwinPlatform.applied = applied
+	return nil
+}
+
+// protectionIntact reports whether the policy the last apply installed is still in force, without changing PF: the
+// anchor's rules as applied, the root filter and translation rules reaching it, PF enabled, and every lease's and
+// managed SSH source's lo0 alias. Another program reloading PF (pfctl -f /etc/pf.conf, -F all, -d) changes one of them.
+func protectionIntact(ctx context.Context, _ Config, leases []*guardedLease) (bool, error) {
+	darwinPlatform.Lock()
+	defer darwinPlatform.Unlock()
+	if darwinPlatform.applied == "" {
+		return false, nil
+	}
+	anchor, err := darwinAnchorRules(ctx)
+	if err != nil || anchor != darwinPlatform.applied {
+		return false, err
+	}
+	root, err := darwinRun(ctx, "", "/sbin/pfctl", "-sr")
+	if err != nil {
+		return false, err
+	}
+	if hook, _, err := parseDarwinRoot(string(root), darwinAnchor); err != nil || hook == "" {
+		return false, err
+	}
+	nat, err := darwinRun(ctx, "", "/sbin/pfctl", "-s", "nat")
+	if err != nil || !darwinReachesRdr(string(nat), darwinAnchor) {
+		return false, err
+	}
+	info, err := darwinRun(ctx, "", "/sbin/pfctl", "-s", "info")
+	if err != nil || !strings.Contains(string(info), "Status: Enabled") {
+		return false, err
+	}
+	for _, address := range darwinServedAddresses(leases) {
+		if exists, err := darwinAliasExists(address); err != nil || !exists {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// darwinAnchorRules is the guard anchor's filter and translation rules as PF holds them.
+func darwinAnchorRules(ctx context.Context) (string, error) {
+	filter, err := darwinRun(ctx, "", "/sbin/pfctl", "-a", darwinAnchor, "-sr")
+	if err != nil {
+		return "", err
+	}
+	nat, err := darwinRun(ctx, "", "/sbin/pfctl", "-a", darwinAnchor, "-s", "nat")
+	if err != nil {
+		return "", err
+	}
+	return pfNoise.ReplaceAllString(string(filter)+"\x00"+string(nat), ""), nil
+}
+
+// darwinServedAddresses is every address the policy needs on lo0: the leases' and the managed SSH sources'.
+func darwinServedAddresses(leases []*guardedLease) []string {
+	var addresses []string
+	for _, lease := range leases {
+		addresses = append(addresses, lease.ip)
+	}
+	for _, source := range wire.LoopbackSources() {
+		addresses = append(addresses, source.String())
+	}
+	return addresses
+}
+
+// darwinRestoreLeaseAliasesLocked re-adds a lease's lo0 alias that another program removed (ifconfig lo0 -alias, an
+// interface reset): its listener stays bound, but macOS routes no traffic to an address that is not configured.
+func darwinRestoreLeaseAliasesLocked(ctx context.Context, leases []*guardedLease) error {
+	for _, lease := range leases {
+		if lease.ip == "127.0.0.1" {
+			continue
+		}
+		exists, err := darwinAliasExists(lease.ip)
+		if err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+		darwinPlatform.aliases[lease.ip] = true
+		if err = darwinSaveAliases(); err != nil {
+			return err
+		}
+		if _, err = darwinRun(ctx, "", "/sbin/ifconfig", "lo0", "alias", lease.ip, "netmask", "255.255.255.255"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func darwinApplyLocked(ctx context.Context, cfg Config, leases []*guardedLease) error {
 	if err := darwinLoadAliases(cfg); err != nil {
 		return darwinStep("read the alias journal", err)
 	}
@@ -163,6 +263,9 @@ func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) er
 	}
 	if err = darwinEnsureSSHSourcesLocked(ctx, active); err != nil {
 		return darwinStep("add the managed SSH source addresses", err)
+	}
+	if err = darwinRestoreLeaseAliasesLocked(ctx, leases); err != nil {
+		return darwinStep("restore the machine addresses on lo0", err)
 	}
 	darwinPlatform.active = active
 	return darwinRetireLocked(ctx, len(leases) == 0)

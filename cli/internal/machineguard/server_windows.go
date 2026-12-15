@@ -290,6 +290,11 @@ func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) er
 	return wfp.Apply(values, cfg.LoopbackCIDR, protectedLoopbackCIDRs()...)
 }
 
+// protectionIntact reports whether the Paperboat sublayer still holds the filters the last apply installed.
+func protectionIntact(ctx context.Context, _ Config, _ []*guardedLease) (bool, error) {
+	return wfp.Intact(ctx)
+}
+
 func NotifyReady() error    { return nil }
 func retirePlatform(Config) {}
 

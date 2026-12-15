@@ -3,6 +3,7 @@
 package machineguard
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 )
 
@@ -82,12 +84,36 @@ func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) er
 		fmt.Fprintf(&script, "delete table inet %s\n", guardTable)
 	}
 	script.WriteString(rules)
+	nftApplied.Store(nil)
 	command := exec.CommandContext(ctx, "nft", "-f", "-")
 	command.Stdin = strings.NewReader(script.String())
 	if output, err := command.CombinedOutput(); err != nil {
 		return fmt.Errorf("install protected listener rules: %w: %s", err, strings.TrimSpace(string(output)))
 	}
+	applied, err := exec.CommandContext(ctx, "nft", "list", "table", "inet", guardTable).Output()
+	if err != nil {
+		return fmt.Errorf("read back protected listener rules: %w", err)
+	}
+	nftApplied.Store(&applied)
 	return nil
+}
+
+// nftApplied is the owned table as nft listed it after the last apply; nil when none succeeded.
+var nftApplied atomic.Pointer[[]byte]
+
+// protectionIntact reports whether the owned table is still the one the last apply installed: `nft flush ruleset`
+// (the first line of Debian's /etc/nftables.conf, so `systemctl restart nftables`) deletes it, and any change to it
+// lists differently. One read, no reload.
+func protectionIntact(ctx context.Context, _ Config, _ []*guardedLease) (bool, error) {
+	applied := nftApplied.Load()
+	if applied == nil {
+		return false, nil
+	}
+	current, err := exec.CommandContext(ctx, "nft", "list", "table", "inet", guardTable).Output()
+	if err != nil {
+		return false, fmt.Errorf("read protected listener rules: %w", err)
+	}
+	return bytes.Equal(current, *applied), nil
 }
 
 // protectionRules is the owned nft table for the leases. A gateway port moved to a high port (a web server holds
