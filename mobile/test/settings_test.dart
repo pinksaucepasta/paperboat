@@ -13,6 +13,13 @@ Future<void> openSettings(WidgetTester tester) async {
   await settle(tester);
 }
 
+/// Scrolls the settings list until [finder] is on the screen, as a person would.
+Future<void> reveal(WidgetTester tester, Finder finder) async {
+  await tester.scrollUntilVisible(finder, 200);
+  await tester.ensureVisible(finder);
+  await settle(tester);
+}
+
 Color scaffoldColor(WidgetTester tester) =>
     Theme.of(tester.element(find.byType(Scaffold).first))
         .scaffoldBackgroundColor;
@@ -142,6 +149,7 @@ void main() {
   testWidgets('terminal text size steps and is saved', (tester) async {
     final models = await pumpApp(tester, FakeCore());
     await openSettings(tester);
+    await reveal(tester, find.text('14'));
     expect(find.text('14'), findsOneWidget);
     await tester.tap(find.byTooltip('Larger terminal text'));
     await settle(tester);
@@ -157,6 +165,7 @@ void main() {
     final models = await pumpApp(tester, FakeCore());
     await openSettings(tester);
     expect(models.settings.haptics, isTrue);
+    await reveal(tester, find.text('Vibration feedback'));
     await tester.tap(find.text('Vibration feedback'));
     await settle(tester);
     expect(models.settings.haptics, isFalse);
@@ -168,7 +177,7 @@ void main() {
     final core = FakeCore();
     await pumpApp(tester, core);
     await openSettings(tester);
-    await tester.scrollUntilVisible(find.text('Sign out'), 200);
+    await reveal(tester, find.text('Sign out'));
     await tester.tap(find.text('Sign out'));
     await settle(tester);
     expect(find.text('Sign out of Paperboat on this device?'), findsOneWidget);
@@ -195,7 +204,7 @@ void main() {
       );
     await pumpApp(tester, core);
     await openSettings(tester);
-    await tester.scrollUntilVisible(find.text('Sign out'), 200);
+    await reveal(tester, find.text('Sign out'));
     await tester.tap(find.text('Sign out'));
     await settle(tester);
     await tester.tap(find.widgetWithText(TextButton, 'Sign out'));

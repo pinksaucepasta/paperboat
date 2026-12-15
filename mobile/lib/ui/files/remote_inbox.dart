@@ -453,6 +453,15 @@ class _ShareDialogState extends State<_ShareDialog> {
     }
   }
 
+  Future<void> _open(String url) async {
+    final core = AppScope.of(context).core;
+    try {
+      await core.openBrowser(url);
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final link = _link;
@@ -554,9 +563,7 @@ class _ShareDialogState extends State<_ShareDialog> {
               label: const Text('Copy link'),
             ),
             OutlinedButton.icon(
-              onPressed: () => AppScope.of(context).core
-                  .openBrowser(link.url)
-                  .catchError((Object e) => showMessage(context, errorText(e))),
+              onPressed: () => _open(link.url),
               icon: const Icon(Icons.open_in_new),
               label: const Text('Open'),
             ),
