@@ -231,3 +231,22 @@ func TestGatewayPageIsTheProxyPage(t *testing.T) {
 		t.Fatal("a machine with no published port got a page")
 	}
 }
+
+// The pages are one shared template for laptops and phones: a phone gets its layout from the viewport, not from
+// another page. These are the pieces that make it fit 360 dp without sideways scrolling.
+func TestPagesFitPhoneWidths(t *testing.T) {
+	long := "3000.a-very-long-machine-name-for-a-phone." + testBrowserDomain
+	machine := renderPage(t, machinePageData("a-very-long-machine-name-for-a-phone."+testBrowserDomain, testBrowserDomain, []string{long}, nil), "machine")
+	root := renderPage(t, rootPageData(testBrowserDomain, "", map[string][]string{"a-very-long-machine-name-for-a-phone." + testBrowserDomain: {long}}, nil), "root")
+	for name, body := range map[string]string{"machine": machine, "root": root} {
+		for _, want := range []string{
+			`<meta name="viewport" content="width=device-width,initial-scale=1">`,
+			"text-size-adjust:100%", "@media (max-width:640px)", "min-height:56px", "overflow-wrap:anywhere",
+			`title="` + long + `"`, "prefers-color-scheme:dark",
+		} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("%s page lacks %q for phone widths", name, want)
+			}
+		}
+	}
+}

@@ -266,3 +266,45 @@ jobs:
           go vet ./mobile/ || status=1
           go test -race -count=1 ./mobile/ || status=1
           exit "$status"
+
+  pages:
+    name: Gateway pages fit a phone (tests and screenshots)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with: {go-version-file: .go-version, cache: true, cache-dependency-path: cli/go.sum}
+      - name: Page tests, saving the rendered HTML
+        working-directory: cli
+        run: |
+          mkdir -p "$RUNNER_TEMP/pages"
+          PB_PAGE_FIXTURE_DIR="$RUNNER_TEMP/pages" go test -race -count=1 -run '^(TestMachinePage|TestRootPage|TestPages|TestGatewayPage|TestProxyAdmitsTheBareDomain)' ./internal/splitdns/
+      - name: Screenshots at phone and laptop width, light and dark
+        if: always()
+        run: |
+          set -uo pipefail
+          out="$GITHUB_WORKSPACE/page-shots"; mkdir -p "$out"
+          for f in "$RUNNER_TEMP"/pages/*.html; do
+            n=$(basename "$f" .html)
+            sed 's/<details>/<details open>/g' "$f" > "$RUNNER_TEMP/pages/$n-open.html.tmp"
+            for variant in "$f" "$RUNNER_TEMP/pages/$n-open.html.tmp"; do
+              v=$(basename "$variant" .html.tmp); v=${v%.html}
+              for scheme in light dark; do
+                dark=0; [ "$scheme" = dark ] && dark=1
+                for size in 390,844 1280,800; do
+                  google-chrome --headless=new --no-sandbox --disable-gpu --hide-scrollbars --force-device-scale-factor=2 \
+                    --blink-settings=preferredColorScheme=$dark --window-size=$size --virtual-time-budget=4000 \
+                    --screenshot="$out/$v-$scheme-${size%,*}.png" "file://$variant" >/dev/null 2>&1 || echo "failed: $v $scheme $size"
+                done
+              done
+            done
+          done
+          ls "$out" | head -80
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: paperboat-gateway-pages
+          path: page-shots/
+          if-no-files-found: error
+          retention-days: 14
