@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"sync"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -22,6 +24,22 @@ var (
 	GatewayAccept      = GatewayFailure{"gateway_serve", "gateway_accept_failed"}
 )
 
+// gatewayReferenceWindow is how long one kind (stage, code, cause) shows the same support reference. The local
+// recorder (diagnostics repeatWindow) and the flood guard drop repeats of a kind, so a repeat's own new reference
+// would be on a page but in no record; the first one was recorded, so the repeats show it. The kinds are finite, so
+// the table is too. Sending is not limited here: every call goes through CaptureFailure.
+const gatewayReferenceWindow = 10 * time.Minute
+
+type gatewayReference struct {
+	reference string
+	at        time.Time
+}
+
+var (
+	gatewayMu         sync.Mutex
+	gatewayReferences = map[string]gatewayReference{}
+)
+
 // gatewayCause is a failure that has no error value of its own.
 type gatewayCause string
 
@@ -31,7 +49,8 @@ func (c gatewayCause) DiagnosticErrno() int    { return 0 }
 
 // CaptureGateway is the final owner of a gateway failure: err, or a finite cause when there is none. No names,
 // addresses or payload are kept. Every call records its own support reference locally (the bundle `pb bugreport`
-// uploads is found by it); the shared flood guard in CaptureFailure decides how many become events.
+// uploads is found by it) or the first one of its kind within gatewayReferenceWindow; the shared flood guard in
+// CaptureFailure decides how many become events.
 func CaptureGateway(ctx context.Context, kind GatewayFailure, cause string, err error) Fault {
 	if err == nil {
 		err = gatewayCause(cause)
@@ -46,6 +65,15 @@ func CaptureGateway(ctx context.Context, kind GatewayFailure, cause string, err 
 	if projected.Outcome == "canceled" {
 		return projected
 	}
+	key := projected.Stage + "/" + projected.Code + "/" + projected.Cause
+	gatewayMu.Lock()
+	if seen, ok := gatewayReferences[key]; ok && time.Since(seen.at) < gatewayReferenceWindow {
+		ctx = supportref.WithContext(ctx, seen.reference)
+		projected.SupportReference = seen.reference
+	} else {
+		gatewayReferences[key] = gatewayReference{projected.SupportReference, time.Now()}
+	}
+	gatewayMu.Unlock()
 	// A locally explained wait (a browser-store write deferred to the next retry) is no failure to report; a
 	// certutil the bound killed, joined with it or not, is ours and stays captured.
 	var killed *exec.ExitError
