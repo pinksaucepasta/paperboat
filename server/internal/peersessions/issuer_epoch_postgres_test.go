@@ -95,7 +95,7 @@ func TestRestoreRaisesIssuerEpochOnPostgres(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.machine_topic_generations(machine_id,topic,generation) VALUES($1,'config',3) ON CONFLICT (machine_id,topic) DO UPDATE SET generation=3`, machine); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.account_topic_generations(account_id,topic,generation) VALUES($1,'config',3) ON CONFLICT (account_id,topic) DO UPDATE SET generation=3`, account); err != nil {
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.account_topic_base(account_id,topic,generation) VALUES($1,'config',3) ON CONFLICT (account_id,topic) DO UPDATE SET generation=3`, account); err != nil {
 		t.Fatal(err)
 	}
 	raise()

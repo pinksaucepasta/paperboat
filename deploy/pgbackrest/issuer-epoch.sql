@@ -19,7 +19,8 @@ BEGIN
  -- Peer-network configurations, relay grants and regional candidates all carry this generation.
  UPDATE paperboat.peer_network_identities SET config_generation = GREATEST(config_generation + 1, base);
  UPDATE paperboat.machine_topic_generations SET generation = GREATEST(generation + 1, base);
- UPDATE paperboat.account_topic_generations SET generation = GREATEST(generation + 1, base);
+ -- account_topic_generations is a view: base row + bumps (migration 450), so the base carries the epoch.
+ UPDATE paperboat.account_topic_base SET generation = GREATEST(generation + 1, base);
  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'paperboat'
    AND table_name = 'managed_ssh_ca_fetches' AND column_name = 'set_version') THEN  -- migration 564
   UPDATE paperboat.managed_ssh_ca_fetches SET set_version = GREATEST(set_version + 1, base);
