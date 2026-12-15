@@ -392,8 +392,9 @@ func errorStage(err error) string {
 	return ""
 }
 
-// pathFailure names the native path a connection to machineID broke on: the carrier still in use when there is one
-// (the machine stopped answering on it), else the last path tried; "" when err is no path failure or nothing is known.
+// pathFailure names what is known to have failed for machineID: the carrier still in use when there is one (the machine
+// stopped answering on it), or that the machine itself reported no relay. The relay status of this device describes the
+// machine last dialed, not this one, so it is never used; "" when err is no path failure or nothing is known.
 func pathFailure(native tunnel.NativeTransport, machineID string, err error) string {
 	if !pathError(err) {
 		return ""
@@ -408,14 +409,6 @@ func pathFailure(native tunnel.NativeTransport, machineID string, err error) str
 	}
 	if native.NoRelay[machineID] { // the machine's own signed entry: it never reported a relay, whatever this device reached
 		return "the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it"
-	}
-	switch native.FailedStep() {
-	case "direct":
-		return "the direct connection failed and no relay is reachable from this device"
-	case "wss":
-		return "the direct connection and the relay over HTTPS (WSS, port 443) both failed"
-	case "relay":
-		return "the direct connection and the relay both failed"
 	}
 	return ""
 }
