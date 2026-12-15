@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/theme/app_theme.dart';
 
+import 'app_icon_preview.dart';
 import 'screens_flow.dart';
 
 /// Renders every redesigned screen to a PNG in light and dark, on the fake core, at a phone's size, with the app's own
@@ -54,10 +55,22 @@ Future<void> loadFonts() async {
   }
 }
 
-void main() {
-  final out = Directory(Platform.environment['SCREENS_DIR'] ?? 'build/screens')
-    ..createSync(recursive: true);
+final out = Directory(Platform.environment['SCREENS_DIR'] ?? 'build/screens')
+  ..createSync(recursive: true);
 
+/// Writes what [key]'s boundary shows to `<name>.png`.
+Future<void> save(WidgetTester tester, GlobalKey key, String name) async {
+  final boundary =
+      key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  final bytes = await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: _ratio);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    return data!.buffer.asUint8List();
+  });
+  File('${out.path}/$name.png').writeAsBytesSync(bytes!);
+}
+
+void main() {
   setUpAll(loadFonts);
 
   for (final mode in ['light', 'dark']) {
@@ -71,18 +84,33 @@ void main() {
         mode: mode,
         wallpaper: false,
         wrap: (app) => RepaintBoundary(key: key, child: app),
-        capture: (name) async {
-          final boundary =
-              key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-          final bytes = await tester.runAsync(() async {
-            final image = await boundary.toImage(pixelRatio: _ratio);
-            final data = await image.toByteData(format: ui.ImageByteFormat.png);
-            return data!.buffer.asUint8List();
-          });
-          File('${out.path}/$name-$mode.png').writeAsBytesSync(bytes!);
-        },
+        capture: (name) async => save(tester, key, '$name-$mode'),
       );
       expect(failures, isEmpty);
     }, timeout: const Timeout(Duration(minutes: 10)));
+  }
+
+  for (final mode in ['light', 'dark']) {
+    testWidgets('the app icon renders in $mode', (tester) async {
+      tester.view.physicalSize = _phone * _ratio;
+      tester.view.devicePixelRatio = _ratio;
+      addTearDown(tester.view.reset);
+      final key = GlobalKey();
+      final scheme = brandScheme(
+        mode == 'dark' ? Brightness.dark : Brightness.light,
+      );
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: MaterialApp(
+            theme: buildTheme(scheme),
+            debugShowCheckedModeBanner: false,
+            home: const IconSheet(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await save(tester, key, '30-app-icon-$mode');
+    });
   }
 }

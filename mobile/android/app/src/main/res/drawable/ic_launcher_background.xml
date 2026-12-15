@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Brand gradient of the console icon (console/app/icon.svg:5): sky #4275f8, cobalt #1d52eb, deep #0f3dd8. -->
+<!-- Brand gradient, top to bottom (brand/styles/brand.css --brand-gradient, console/app/icon.svg:4): sky #4275f8 0%, cobalt #1d52eb 55%, deep #0f3dd8 100%. test/app_icon_test.dart keeps this in step with brand.css. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
     <path android:pathData="M0,0 H108 V108 H0 Z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="108" android:endY="108">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="108">
                 <item android:offset="0" android:color="#FF4275F8" />
                 <item android:offset="0.55" android:color="#FF1D52EB" />
                 <item android:offset="1" android:color="#FF0F3DD8" />
