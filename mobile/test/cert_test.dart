@@ -1,0 +1,93 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fake_core.dart';
+import 'harness.dart';
+
+Future<void> openBrowserHttps(WidgetTester tester) async {
+  await tester.tap(find.text('Settings'));
+  await settle(tester);
+  await tester.tap(find.text('Browser HTTPS'));
+  await settle(tester);
+}
+
+void main() {
+  testWidgets('Settings says whether the certificate is installed', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeCore());
+    await tester.tap(find.text('Settings'));
+    await settle(tester);
+    expect(find.text('Browser HTTPS'), findsOneWidget);
+    expect(find.text('Certificate not installed'), findsOneWidget);
+  });
+
+  testWidgets('an installed certificate shows as installed', (tester) async {
+    await pumpApp(tester, FakeCore()..caInstalled = true);
+    await tester.tap(find.text('Settings'));
+    await settle(tester);
+    expect(find.text('Certificate installed'), findsOneWidget);
+  });
+
+  testWidgets('when Android cannot tell, Settings says to set it up', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeCore()..caInstalled = null);
+    await tester.tap(find.text('Settings'));
+    await settle(tester);
+    expect(find.text('Set up so Chrome trusts machine names'), findsOneWidget);
+  });
+
+  testWidgets('the steps start with the status, then save, open, install', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    await openBrowserHttps(tester);
+    expect(find.text('Certificate not installed'), findsOneWidget);
+    expect(
+      find.text('Machine names open over http until you install it.'),
+      findsOneWidget,
+    );
+    expect(find.text('Save the certificate'), findsOneWidget);
+    expect(find.text('AB:CD:EF'), findsOneWidget);
+
+    await tester.tap(find.text('Save certificate'));
+    await settle(tester);
+    expect(core.calls, contains('ca.save'));
+    expect(
+      find.text('Saved as Paperboat-local-CA.crt in Downloads.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Open settings'));
+    await settle(tester);
+    expect(core.calls, contains('settings.openSecurity'));
+    expect(find.text('Install the certificate'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.textContaining('Private DNS'), 300);
+    expect(
+      find.textContaining('Chrome trusts the certificate'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('coming back from Android settings shows it installed', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    await openBrowserHttps(tester);
+    expect(find.text('Certificate not installed'), findsOneWidget);
+
+    core.caInstalled = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect(find.text('Certificate installed'), findsOneWidget);
+    expect(
+      find.text('Machine names open over https in Chrome.'),
+      findsOneWidget,
+    );
+  });
+}

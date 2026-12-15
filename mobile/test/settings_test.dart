@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/theme/app_theme.dart';
+import 'package:paperboat/theme/icons.dart';
 import 'package:paperboat/theme/tokens.dart';
 
 import 'fake_core.dart';
@@ -39,6 +40,35 @@ void main() {
     await tester.tap(find.text('Light'));
     await settle(tester);
     expect(scaffoldColor(tester), Tokens.light.background);
+  });
+
+  testWidgets('the theme choices show the current one and apply at once', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final models = await pumpApp(tester, FakeCore());
+    await openSettings(tester);
+    expect(find.bySemanticsLabel('System theme'), findsOneWidget);
+    expect(find.byIcon(PhIcons.check), findsOneWidget); // the chosen card
+    await tester.tap(find.text('Light'));
+    await settle(tester);
+    expect(models.settings.themeMode, ThemeMode.light);
+    expect(find.bySemanticsLabel('Light theme'), findsOneWidget);
+    await tester.tap(find.text('System'));
+    await settle(tester);
+    expect(models.settings.themeMode, ThemeMode.system);
+    handle.dispose();
+  });
+
+  testWidgets('every theme keeps readable status and navigation bar icons', (
+    tester,
+  ) async {
+    final dark = buildTheme(Brightness.dark).appBarTheme.systemOverlayStyle!;
+    final light = buildTheme(Brightness.light).appBarTheme.systemOverlayStyle!;
+    expect(dark.statusBarIconBrightness, Brightness.light);
+    expect(light.statusBarIconBrightness, Brightness.dark);
+    expect(dark.systemNavigationBarColor, Tokens.dark.background);
+    expect(light.systemNavigationBarColor, Tokens.light.background);
   });
 
   testWidgets('a saved dark theme starts dark', (tester) async {
