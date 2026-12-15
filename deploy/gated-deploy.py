@@ -46,6 +46,8 @@ SERVER_IMAGE = ("s=$(sudo -n cat " + PBH_STATE + "/server/slot 2>/dev/null || ec
                 "awk -v s=\"-server-$s\" 'substr($1, length($1) - length(s) + 1) == s {print $2}'")
 REVISION = "docker image inspect --format '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' {}"
 SCHEMA_REFUSED = 3  # pbh: no going back across a post-deployment migration without a schema-skew pass
+# A forced pbh rollback is bounded by pbh at ~81 min (install 10m, two migrations 30m each, stream drain 10m30s).
+ROLLBACK_TIMEOUT = 100 * 60
 REPO = Path(__file__).resolve().parent.parent
 EDGE_IMAGES = "sudo -n docker ps --filter name=paperboat-pbh- --format '{{.Names}} {{.Image}}'"
 
@@ -167,7 +169,8 @@ class Gate:
             skew = " --schema-skew-ok" if self.schema_skew_passed(before["server"], now["server"]) else ""
             self.say(f"rollback: server {now['server']} -> {before['server']}")
             # --force: the previous server replaces the red one outright, no traffic steps.
-            rc, out = self.sh(self.a.server_host, f"sudo -n {PBH} update --server-image {shlex.quote(before['server'])} --force{skew}")
+            rc, out = self.sh(self.a.server_host, f"sudo -n {PBH} update --server-image {shlex.quote(before['server'])} --force{skew}",
+                              timeout=ROLLBACK_TIMEOUT)
             if rc == SCHEMA_REFUSED:
                 kept = True
                 message = (f"DEPLOY RED, SERVER KEPT: {self.a.what}: server {now['server']} stays on the migrated schema "
@@ -205,7 +208,9 @@ class Gate:
         if red:
             self.say(f"forced past a red canary: {self.a.force}")
         owner = f"{self.a.what} {iso(self.wall())}" + (f" forced: {self.a.force}" if red else "")
-        rc, out = self.sh(self.a.server_host, f"set -o noclobber; echo {shlex.quote(owner)} > {self.a.directory}/deploy.lock")
+        # pbh made the directory, root-owned.
+        lock = f"set -o noclobber; echo {shlex.quote(owner)} > {self.a.directory}/deploy.lock"
+        rc, out = self.sh(self.a.server_host, f"sudo -n sh -c {shlex.quote(lock)}")
         if rc != 0:
             _, holder = self.sh(self.a.server_host, f"cat {self.a.directory}/deploy.lock")
             self.say(f"deploy lock is held: {holder.strip()}; wait for it, do not remove it")
@@ -261,7 +266,7 @@ class Gate:
                      + ("; the server was kept on the migrated schema: roll forward" if kept else ""))
             return 6 if kept else 1 if ok and green else 2
         finally:
-            self.sh(self.a.server_host, f"rm -f {self.a.directory}/deploy.lock")
+            self.sh(self.a.server_host, f"sudo -n rm -f {self.a.directory}/deploy.lock")
 
 
 def publish_deployed(commit, version):
@@ -326,10 +331,10 @@ def parse_iso(text):
         return 0
 
 
-def shell(target, script):
+def shell(target, script, timeout=900):
     command = ["sh", "-c", script] if target == "local" else ["ssh", "-o", "BatchMode=yes", target, script]
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=900)
+        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
         return done.returncode, done.stdout + done.stderr
     except subprocess.TimeoutExpired:
         return 124, f"timed out: {script[:120]}"

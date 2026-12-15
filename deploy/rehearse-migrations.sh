@@ -46,7 +46,9 @@ echo "goose before: $($P -At -c "select max(version_id) from paperboat.goose_db_
 s=$(date +%s)
 # The image's own migrate on the scratch database's network: nothing but the database setting.
 sudo -n docker run --rm --network "container:$name" -e "PAPERBOAT_DATABASE_DSN=postgres://postgres:scratch@127.0.0.1:5432/paperboat?sslmode=disable" \
-  "$image" /usr/local/bin/paperboat-server migrate 2>&1 | tee /tmp/rehearse-migrate.log | tail -n 60 | cut -c1-250
+  "$image" /usr/local/bin/paperboat-server migrate > /tmp/rehearse-migrate.log 2>&1 || rc=$?
+tail -n 60 /tmp/rehearse-migrate.log | cut -c1-250
+[ "${rc:-0}" -eq 0 ] || { echo "rehearse: migrate failed (exit $rc); full output: /tmp/rehearse-migrate.log" >&2; exit 1; }
 echo "full migrate output: /tmp/rehearse-migrate.log"
 echo "migrate seconds: $(( $(date +%s) - s ))"
 echo "goose after: $($P -At -c "select max(version_id) from paperboat.goose_db_version")"

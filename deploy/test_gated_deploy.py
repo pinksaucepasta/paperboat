@@ -38,7 +38,7 @@ class Fake:
         self.published = []  # (commit, version) pushed as origin's deployed/<version>
         self.reports = []  # (source, payload) pushed to the admin panel
 
-    def sh(self, target, script):
+    def sh(self, target, script, timeout=None):
         self.calls.append((target, script))
         if 'noclobber' in script:
             if self.lock:
@@ -47,7 +47,7 @@ class Fake:
             return 0, ''
         if script.startswith('cat ') and 'deploy.lock' in script:
             return 0, 'W4 other deploy\n'
-        if script.startswith('rm -f') and 'deploy.lock' in script:
+        if 'rm -f' in script and 'deploy.lock' in script:
             self.lock = None
             return 0, ''
         if 'server/slot' in script:  # gated.SERVER_IMAGE: the serving container's image
@@ -146,8 +146,8 @@ class GatedDeployTest(unittest.TestCase):
     def test_unnameable_version_or_commit_fails_visibly(self):
         fake = Fake([True])
         fake.sh_orig = fake.sh
-        def sh(target, script):
-            return (0, 'paperboat-server@sha256:abc\n') if 'server/slot' in script and fake.deployed else fake.sh_orig(target, script)
+        def sh(target, script, **k):
+            return (0, 'paperboat-server@sha256:abc\n') if 'server/slot' in script and fake.deployed else fake.sh_orig(target, script, **k)
         fake.sh = sh
         code, out = gate(fake, self.status)
         self.assertEqual((code, fake.published), (7, []))
@@ -306,7 +306,7 @@ class GatedDeployTest(unittest.TestCase):
         fake = Fake([True])
         fake.images['local'] = ('', '')
         fake.sh_orig = fake.sh
-        fake.sh = lambda t, s: (0, '') if 'docker ps' in s else fake.sh_orig(t, s)
+        fake.sh = lambda t, s, **k: (0, '') if 'docker ps' in s else fake.sh_orig(t, s, **k)
         with self.assertRaises(RuntimeError):
             gate(fake, self.status)
         self.assertIsNone(fake.lock)
@@ -336,13 +336,13 @@ class GatedDeployTest(unittest.TestCase):
         fake = Fake([True, True])
         deploy, sh = fake.deploy, fake.sh
         fake.deploy = lambda: (deploy(), fake.images.update(server='paperboat-server:1'))[0]
-        fake.sh = lambda t, s: (fake.calls.append((t, s)) or (0, '\n')) if 'image inspect' in s else sh(t, s)
+        fake.sh = lambda t, s, **k: (fake.calls.append((t, s)) or (0, '\n')) if 'image inspect' in s else sh(t, s, **k)
         code, out = gate(fake, self.status)
         self.assertEqual(code, 9)
         self.assertEqual(fake.images['local'], ('paperboat-relay:1', 'paperboat-edge:2'))  # not rolled back
         self.assertTrue(any(t == 'local' and s.startswith('sudo -n docker image inspect') for t, s in fake.calls))
         self.assertEqual(sum('image inspect' in s for _, s in fake.calls), gated.LABEL_TRIES)
-        self.assertFalse(any('pbh install' in s or '--rollback' in s for _, s in fake.calls))
+        self.assertFalse(any('pbh install' in s or '--server-image' in s for _, s in fake.calls))
         self.assertTrue(any(line.startswith('DEPLOY HELD') for line in out))
         self.assertEqual(len(fake.alerts), 1)
         self.assertEqual(fake.lock, None)
@@ -350,7 +350,7 @@ class GatedDeployTest(unittest.TestCase):
     def test_a_label_read_that_fails_once_is_retried_and_a_declared_label_keeps(self):
         fake, failures = Fake([True, True]), [1]
         sh = fake.sh
-        fake.sh = lambda t, s: (failures.pop(), 'ssh: connection reset') if 'image inspect' in s and failures else sh(t, s)
+        fake.sh = lambda t, s, **k: (failures.pop(), 'ssh: connection reset') if 'image inspect' in s and failures else sh(t, s, **k)
         code, out = gate(fake, self.status)
         self.assertEqual(code, 0)
         self.assertEqual(fake.images['server'], 'paperboat-server:2')
@@ -358,7 +358,7 @@ class GatedDeployTest(unittest.TestCase):
     def test_a_docker_ps_gap_after_the_switch_is_retried_not_rolled_back(self):
         fake, gaps = Fake([True, True]), [1]
         sh = fake.sh
-        fake.sh = lambda t, s: (gaps.pop(), '') if 'docker ps' in s and fake.deployed and gaps else sh(t, s)
+        fake.sh = lambda t, s, **k: (gaps.pop(), '') if 'docker ps' in s and fake.deployed and gaps else sh(t, s, **k)
         code, out = gate(fake, self.status)
         self.assertEqual(code, 0)
         self.assertFalse(any('pbh install' in s for _, s in fake.calls))

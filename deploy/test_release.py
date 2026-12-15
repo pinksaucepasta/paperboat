@@ -248,7 +248,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertTrue(state["steps"]["clients"].endswith("rolled back"))
         self.assertIn("2026.12.02.1", said)
         self.assertIn("tuf: invalid metadata", said)
-        self.assertFalse(any("paperboat --image srv:new" in s for _, s in fake.calls))
+        self.assertFalse(any("update --server-image srv:new" in s for _, s in fake.calls))
 
     def test_an_unknown_canary_arch_is_red_before_any_copy(self):
         fake = Fake()
@@ -258,7 +258,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("no release pb for arch riscv64", said)
         self.assertEqual([h for h, s in fake.calls if "./pb install" in s], ["local"])
-        self.assertFalse(any("paperboat --image srv:new" in s for _, s in fake.calls))
+        self.assertFalse(any("update --server-image srv:new" in s for _, s in fake.calls))
 
     def test_a_wrong_digest_after_the_copy_is_red_and_names_upgraded_machines(self):
         fake = Fake()

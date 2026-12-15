@@ -271,7 +271,7 @@ class Release:
             self.state["regions"][region["name"]]["done"] = True
 
     def server_dsn(self):
-        """The server's own Sentry DSN (server.env: DSN_FILE wins over DSN), read once; None when there is none to use.
+        """The server's own Sentry DSN (pbh's sentry-dsn file), read once; None when there is none to use.
         The DSN is never said, logged or put in a command line or the state."""
         if not hasattr(self, "_dsn"):
             self._dsn = None
@@ -340,7 +340,8 @@ class Release:
                      "did not finish): act by hand (deploy/README.md), then clear the state file; nothing was changed")
             return 2
         owner = shlex.quote(f"release {self.a.commit[:12]} {iso(self.wall())}")
-        rc, holder = self.sh(self.c["server_host"], f"set -o noclobber; echo {owner} > {d}/deploy.lock")
+        lock = shlex.quote(f"set -o noclobber; echo {owner} > {d}/deploy.lock")  # pbh made the directory, root-owned
+        rc, holder = self.sh(self.c["server_host"], f"sudo -n sh -c {lock}")
         if rc != 0:
             self.say(f"refused: the deploy lock is held ({holder.strip()[-200:]}); nothing was changed")
             return 3
@@ -379,7 +380,7 @@ class Release:
             return 0
         finally:
             self.save()
-            self.sh(self.c["server_host"], f"rm -f {d}/deploy.lock")
+            self.sh(self.c["server_host"], f"sudo -n rm -f {d}/deploy.lock")
 
 
 class Fatal(Exception):
