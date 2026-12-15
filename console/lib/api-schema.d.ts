@@ -9443,6 +9443,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/mcp-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List MCP servers
+         * @description Returns the MCP servers the caller may use (their own, and a team's they were given access to) in stable cursor order. Each is a tunnel that publishes an MCP server.
+         */
+        get: operations["get_v1_mcp_servers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-servers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get an MCP server
+         * @description Returns one MCP server. The ETag is the validator for PATCH.
+         */
+        get: operations["get_v1_mcp_servers_id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change an MCP server's allowed tools
+         * @description Sets the tools agents may call: a list of names, or null for every tool. Needs If-Match; a stale ETag answers 412. Rename and delete use /v1/tunnels/{tunnel_id} with the same id.
+         */
+        patch: operations["patch_v1_mcp_servers_id"];
+        trace?: never;
+    };
     "/v1/admin/node-notices": {
         parameters: {
             query?: never;
@@ -11079,6 +11125,7 @@ export interface components {
              * @description Console Billing page that makes it fully public. Only with effective_access signin_required_free.
              */
             upgrade_url?: string;
+            mcp?: components["schemas"]["TunnelMCP"];
         } & (unknown & unknown);
         TunnelPage: {
             items: components["schemas"]["Tunnel"][];
@@ -11111,6 +11158,7 @@ export interface components {
             expires_at?: string | null;
             /** @description personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection. */
             workspace?: string;
+            mcp?: components["schemas"]["TunnelMCP"];
         };
         TunnelPatchRequest: {
             name?: string;
@@ -11121,6 +11169,64 @@ export interface components {
             subdomain?: string;
         };
         TunnelStateMutationRequest: Record<string, never>;
+        /** @description Present when the tunnel publishes an MCP server (pb mcp publish). */
+        TunnelMCP: {
+            /** @description The server's Streamable HTTP path on the origin. */
+            path: string;
+            /** @description Tool names an agent may call (tools/call). null lets every tool through; a list lets only those through. */
+            allowed_tools: string[] | null;
+        };
+        /** @description One MCP server the caller may use: the tunnel underneath plus what an agent needs. Counts toward the plan's tunnel limit. */
+        MCPServer: {
+            /** @constant */
+            schema: "paperboat.mcp-server/v1";
+            /** @description The tunnel's id: tunnel changes (rename, delete, team attach) use /v1/tunnels/{tunnel_id} with this id. */
+            id: string;
+            name: string;
+            account_id: string;
+            /** @description The machine that runs the server. */
+            machine_id: string;
+            /**
+             * @description private: only you. team: you and the team members who were given access. Never public.
+             * @enum {string}
+             */
+            access_mode: "private" | "team";
+            /** @enum {string} */
+            desired_state: "active" | "paused" | "deleted";
+            summary_code: string;
+            /** @description The HTTPS address for cloud agents, with OAuth sign-in. It goes through Paperboat's edge, which terminates TLS. */
+            url: string;
+            path: string;
+            origin_port: number;
+            /** @description Tool names an agent may call (tools/call). null lets every tool through; a list lets only those through. */
+            allowed_tools: string[] | null;
+            /** @description Whether the caller may change the allowed tools, rename or delete the server. */
+            can_manage: boolean;
+            /** Format: int64 */
+            generation: number;
+            /** @description Strong validator: the If-Match of the next change, here and on /v1/tunnels/{tunnel_id}. */
+            etag: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        MCPServerPage: {
+            items: components["schemas"]["MCPServer"][];
+            next_cursor?: string;
+            /** @description Every MCP server the cursor pages through with these filters (workspace, q, machine_id), counted by the same access rules as the items. */
+            total: number;
+        };
+        MCPServerResponse: {
+            data: components["schemas"]["MCPServer"];
+        };
+        MCPServerPageResponse: {
+            data: components["schemas"]["MCPServerPage"];
+        };
+        MCPServerPatchRequest: {
+            /** @description Tool names an agent may call (tools/call). null lets every tool through; a list lets only those through. */
+            allowed_tools: string[] | null;
+        };
         PreviewTunnelEventActor: {
             /** @enum {string} */
             type: "user" | "host" | "system" | "edge";
@@ -38781,6 +38887,106 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             429: components["responses"]["Error"];
+        };
+    };
+    get_v1_mcp_servers: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["EventCursor"];
+                limit?: components["parameters"]["PageLimit"];
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+                /** @description Search text, at most 160 UTF-8 bytes; NUL is rejected. */
+                q?: string;
+                /** @description Only the MCP servers this machine runs (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters. */
+                machine_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description MCP server page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerPageResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    get_v1_mcp_servers_id: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description MCP server. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerResponse"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    patch_v1_mcp_servers_id: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPServerPatchRequest"];
+            };
+        };
+        responses: {
+            /** @description MCP server updated. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            412: components["responses"]["Error"];
+            428: components["responses"]["Error"];
         };
     };
     admin_get_node_notices: {
