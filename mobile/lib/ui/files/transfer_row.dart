@@ -71,7 +71,7 @@ class TransferRow extends StatelessWidget {
                   ),
                   Text(
                     'To $machineName · ${transferWord(tr)}'
-                    '${percent == null || !tr.active ? '' : ' · $percent%'}',
+                    '${percent == null || tr.phase != TransferPhase.sending ? '' : ' · $percent%'}',
                     style: text.bodySmall?.copyWith(color: t.mutedForeground),
                   ),
                   if (failedText)

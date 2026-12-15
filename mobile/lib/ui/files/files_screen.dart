@@ -176,6 +176,7 @@ class _InboxRow extends StatelessWidget {
         .showSnackBar(
           SnackBar(
             content: Text('Deleted ${file.name}'),
+            persist: false,
             action: SnackBarAction(
               label: 'Undo',
               onPressed: () => files.unhide(file.id),

@@ -49,9 +49,11 @@ class MachineRow extends StatelessWidget {
                         children: [
                           StatusDot(on: machine.online),
                           const SizedBox(width: 6),
-                          Text(
-                            machineStatus(machine, DateTime.now()),
-                            style: muted,
+                          Flexible(
+                            child: Text(
+                              machineStatus(machine, DateTime.now()),
+                              style: muted,
+                            ),
                           ),
                         ],
                       ),

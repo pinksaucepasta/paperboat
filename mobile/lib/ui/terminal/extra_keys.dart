@@ -108,7 +108,7 @@ class _ExtraKeysState extends State<ExtraKeys> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(
                 horizontal: Space.x2,
-                vertical: 4,
+                vertical: 3,
               ),
               children: [
                 for (final k in _keys.take(2)) _chip(k),

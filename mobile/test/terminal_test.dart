@@ -157,13 +157,14 @@ void main() {
     tester,
   ) async {
     await openTerminal(tester);
-    await tester.tap(find.byTooltip('Copy'));
-    await settle(tester);
+    // Copy last: its message floats over the extra-keys row.
     await tester.tap(find.byTooltip('Paste').first);
     await settle(tester);
     await tester.tap(find.byTooltip('More'));
     await settle(tester);
     await tester.tap(find.text('Select all'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Copy'));
     await settle(tester);
     expect(
       terminalControllers['h1']!.calls,

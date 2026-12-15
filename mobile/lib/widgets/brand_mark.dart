@@ -105,6 +105,7 @@ class BrandLockup extends StatelessWidget {
           SizedBox(width: size * 2 / 3),
           Text(
             'paperboat',
+            textScaler: TextScaler.noScaling,
             style: AppText.wordmark(
               size,
               reversed: reversed,

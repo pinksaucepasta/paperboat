@@ -239,9 +239,11 @@ class _Waiting extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: Space.x3),
-              Text(
-                'Waiting for approval',
-                style: text.bodyMedium?.copyWith(color: Colors.white),
+              Expanded(
+                child: Text(
+                  'Waiting for approval',
+                  style: text.bodyMedium?.copyWith(color: Colors.white),
+                ),
               ),
             ],
           ),

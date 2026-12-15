@@ -212,7 +212,7 @@ class _FontSize extends StatelessWidget {
                 ? null
                 : () {
                     models.haptics.selection();
-                    settings.setFontSize(size - 1);
+                    settings.setFontSize(settings.fontSize - 1);
                   },
             icon: const Text('A−'),
           ),
@@ -230,7 +230,7 @@ class _FontSize extends StatelessWidget {
                 ? null
                 : () {
                     models.haptics.selection();
-                    settings.setFontSize(size + 1);
+                    settings.setFontSize(settings.fontSize + 1);
                   },
             icon: const Text('A+'),
           ),
