@@ -117,6 +117,15 @@ root (`.dockerignore` next to each Dockerfile keeps them small). The browser can
 Alerts (red and recovery lines) go to `/state/alerts.log` and, through the spool `/state/alerts.spool`, to the status Worker (`alert_url`, signed with the
 vantage key); lines it did not take are sent again next run.
 
+**The status page itself.** After every access run the canary reads the public page's own data (`/api/page` at the origin of `status.json`'s `url`) and fails the
+step `statuspage` when its newest decision (`at`, the Worker's last cron run, judged against the `now` in the same answer) is more than 5 minutes old, when the
+page cannot be read, or when it has no decision. Like the browser canary it alerts after two runs in a row (about 7 to 9 minutes after the cron stops), says
+`RECOVERED` when the page is fresh again, shows in the admin panel's canary health, and never sets the canary's `red` (the deploy gate reads that: a dead
+status page must not refuse the deploy that fixes it). The Worker has no dependency on this check. **Limit:** the alert line travels the device's usual
+path (`alerts.log`, then the Worker's alert endpoint, then the relay): a cron that throws on every run still leaves the API able to take and mail it, but a
+Worker that is down, over its free-tier cap or without its D1 database cannot, and then the line waits in `alerts.log`/`alerts.spool` until it can. A channel
+that does not pass through the Worker needs `CANARY_ALERT_THREAD` and the `t3` CLI on the device, which the container does not have.
+
 ## Moving the probes off the region nodes (one time, by hand)
 
 Not a script and not part of any product: these are the exact commands, read from what runs on anvit, eu-1 and us-west-1 on 2026-12-15 (compose project

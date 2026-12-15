@@ -70,6 +70,74 @@ class BrowserSteps(unittest.TestCase):
         self.assertEqual(out, [{"unit": "previews", "ok": False, "ms": 0, "error": "not Live"}])
 
 
+class StatusPage(unittest.TestCase):
+    """The public status page's own freshness: a dead cron leaves the last green results up, so the device alerts on a stale `at`."""
+    CFG = {"url": "https://status.example.test/api/probe"}
+
+    def page(self, body=None, error=None):
+        asked = []
+
+        class Answer:
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+            def read(self, n): return json.dumps(body).encode()
+
+        def urlopen(request, timeout):
+            asked.append(request.full_url)
+            if error:
+                raise error
+            return Answer()
+        with patch("status_report.load_config", return_value=self.CFG):
+            return canary.status_page_step(urlopen), asked
+
+    def test_a_fresh_page_passes_and_a_stale_one_fails(self):
+        now = 1_800_000_000_000
+        ok, asked = self.page({"now": now, "at": now - 61_000, "delayed": False})
+        self.assertTrue(ok["ok"]); self.assertEqual(asked, ["https://status.example.test/api/page"])
+        self.assertTrue(self.page({"now": now, "at": now - 300_000})[0]["ok"])
+        stale, _ = self.page({"now": now, "at": now - 301_000, "delayed": True})
+        self.assertFalse(stale["ok"]); self.assertIn("301 s old", stale["error"])
+
+    def test_an_unreadable_page_or_one_without_a_decision_fails(self):
+        self.assertIn("could not be read", self.page(error=OSError("timed out"))[0]["error"])
+        self.assertIn("could not be read", self.page({"now": 1})[0]["error"])  # no `at`
+        self.assertIn("no decision yet", self.page({"now": 1, "at": None, "delayed": True})[0]["error"])
+        self.assertIn("no decision yet", self.page({"now": "x", "at": 1})[0]["error"])
+
+    def test_the_check_after_an_access_run_records_a_statuspage_run_and_never_raises(self):
+        recorded = []
+        step = {"step": "statuspage", "ok": False, "seconds": 1, "error": "stale"}
+        with patch.object(canary, "status_page_step", return_value=step), patch.object(canary, "record", side_effect=lambda run, alert: recorded.append((run["group"], run["ok"], run["steps"]))):
+            canary.check_status_page(print)
+        self.assertEqual(recorded, [("statuspage", False, [step])])
+        recorded.clear()
+        with patch.object(canary, "status_page_step", return_value=None), patch.object(canary, "record", side_effect=lambda *a: recorded.append(a)):
+            canary.check_status_page(print)  # no Worker configured
+        with patch.object(canary, "status_page_step", side_effect=RuntimeError("boom")), patch.object(canary, "record", side_effect=lambda *a: recorded.append(a)):
+            canary.check_status_page(print)
+        self.assertEqual(recorded, [])
+
+    def test_no_worker_in_the_config_checks_nothing(self):
+        with patch("status_report.load_config", return_value=None):
+            self.assertIsNone(canary.status_page_step())
+
+    def test_two_stale_runs_in_a_row_alert_once_and_never_make_the_canary_red(self):
+        stale = {"step": "statuspage", "ok": False, "seconds": 1, "error": "the status page's newest decision is 400 s old: its cron has stopped"}
+        fresh = {"step": "statuspage", "ok": True, "seconds": 1}
+        run = lambda step, at: {"started": at, "finished": at, "seconds": 1, "ok": step["ok"], "steps": [step], "group": "statuspage"}
+        status, lines = canary.advance({}, run(stale, "2026-12-15T10:00:00Z"))
+        self.assertEqual(lines, [])
+        status, lines = canary.advance(status, run(stale, "2026-12-15T10:02:00Z"))
+        self.assertEqual(len(lines), 1); self.assertIn("canary RED: statuspage failed 2 runs in a row", lines[0])
+        self.assertTrue(status["statuspage_red"]); self.assertFalse(status["red"])  # the deploy gate reads "red"
+        self.assertTrue(canary.health_payload({**status, "last": None})["red"])  # the admin panel still shows it
+        status, lines = canary.advance(status, run(stale, "2026-12-15T10:04:00Z"))
+        self.assertEqual(lines, [])
+        status, lines = canary.advance(status, run(fresh, "2026-12-15T10:06:00Z"))
+        self.assertEqual(lines, ["canary RECOVERED: statuspage passes again (2026-12-15T10:06:00Z)"])
+        self.assertFalse(status["statuspage_red"])
+
+
 class Account(unittest.TestCase):
     def test_account_step_alerts_on_its_first_failure_others_on_the_second(self):
         step_run = lambda step, ok: {"started": "t", "finished": "t", "ok": ok, "steps": [{"step": step, "ok": ok}]}
