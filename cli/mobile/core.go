@@ -57,7 +57,8 @@ type Core struct {
 	transfers map[string]*transfer
 	vpn       *vpnStack
 	inventory inventory
-	dns       []string // the underlying network's DNS servers, for forwarding
+	dns       []string          // the underlying network's DNS servers, for forwarding
+	failing   map[string]string // area -> the failure already reported for its current streak
 }
 
 // New opens the core over the app's private files directory. serverURL is the build's configured Paperboat API
@@ -103,10 +104,14 @@ func (c *Core) Call(method, argsJSON string) (string, error) {
 		return "", encodeError(failure("invalid_request", "This app version asked for something the core does not know. Update the app.", nil))
 	}
 	result, err := handler(arguments(args))
+	area, _, _ := strings.Cut(method, ".")
 	if err != nil {
-		c.report(method, err)
+		c.report(area, err)
 		return "", encodeError(err)
 	}
+	c.mu.Lock()
+	delete(c.failing, area) // a success ends the area's failure streak
+	c.mu.Unlock()
 	if result == nil {
 		return "null", nil
 	}
@@ -184,18 +189,32 @@ func StartErrorReporting(dsn, release, dataDir string) {
 	errorreport.Install(reporter)
 }
 
-// report records a failure that reached the user. Outcomes the user caused or must act on (denied, expired, signed
-// out, not allowed) are not failures of the app and are not sent.
-func (c *Core) report(method string, err error) {
+// report records a failure that reached the user, once per streak: the same failure in the same area is not sent
+// again until a call in that area succeeds (a retry loop on a dead network is one event, not one per tap). The
+// reporter's flood guard still bounds everything else. Outcomes the user caused or must act on (denied, expired,
+// signed out, not allowed) are not failures of the app and are not sent.
+func (c *Core) report(area string, err error) (sent bool) {
 	var u *userError
+	userCode := ""
 	if errors.As(err, &u) {
 		switch u.code {
 		case "cancelled", "access_denied", "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request":
-			return
+			return false
 		}
+		userCode = u.code
+	}
+	c.mu.Lock()
+	if c.failing == nil {
+		c.failing = map[string]string{}
+	}
+	previous, streak := c.failing[area]
+	c.failing[area] = userCode
+	c.mu.Unlock()
+	if streak && previous == userCode {
+		return false
 	}
 	operation, code := "session", "unexpected_failure"
-	switch area, _, _ := strings.Cut(method, "."); area {
+	switch area {
 	case "signIn", "signOut":
 		operation, code = "login", "command_failed"
 	case "machines":
@@ -208,6 +227,7 @@ func (c *Core) report(method string, err error) {
 		operation, code = "access", "native_private_failed"
 	}
 	errorreport.Current().CaptureFailure(c.lifetime, "paperboat-mobile", operation, "command", code, err)
+	return true
 }
 
 // emit sends one event to Dart. Events never carry secrets or terminal bytes.
