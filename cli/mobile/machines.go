@@ -143,6 +143,13 @@ func (i *inventory) lastServices() []api.MachineServicesMachine {
 	return i.services
 }
 
+// routeSnapshot is the domain and routes of one listing, and when it was taken.
+func (i *inventory) routeSnapshot() (string, map[string]splitdns.BrowserRoute, time.Time) {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.domain, i.routes, i.loaded
+}
+
 func (i *inventory) browserRoutes() map[string]splitdns.BrowserRoute {
 	i.mu.RLock()
 	defer i.mu.RUnlock()

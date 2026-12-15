@@ -12,7 +12,9 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -487,40 +489,57 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 	}
 }
 
-// The phone gateway serves the laptop's names and pages from the published services (phone test 2026-12-15:
-// http://100.127.0.1 showed one line where a laptop lists machines and ports).
+// The phone gateway is the laptop's proxy over the published services (phone test 2026-12-15: http://100.127.0.1
+// showed one line where a laptop lists machines and ports).
 func TestGatewayRoutesAndPagesLikeTheLaptop(t *testing.T) {
 	c := testCore(t)
-	g := &gateway{core: c}
-	var got route
-	proxy := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = r.Context().Value(routeKey{}).(route) })
-	serve := func(host string) *httptest.ResponseRecorder {
-		got = route{}
-		w := httptest.NewRecorder()
-		g.route(w, httptest.NewRequest(http.MethodGet, "http://"+host+"/", nil), proxy)
-		return w
-	}
-	for host, want := range map[string]route{
-		"8000.homelab.example.test":   {machineID: "mch_1", port: 8000},
-		"photos.homelab.example.test": {machineID: "mch_1", port: 8000}, // a port's name
-		"app.homelab.example.test":    {machineID: "mch_1", port: 9000}, // any other name: the front desk
-		"8001.homelab.example.test":   {machineID: "mch_1", port: 8001}, // started since the listing: the server decides
+	g, dialed := testGateway(t, c)
+	for host, want := range map[string]string{
+		"8000.homelab.example.test":   "mch_1:8000",
+		"photos.homelab.example.test": "mch_1:8000", // a port's name
+		"app.homelab.example.test":    "mch_1:9000", // any other name: the front desk
 	} {
-		if serve(host); got != want {
-			t.Errorf("%s routed to %+v; want %+v", host, got, want)
+		if w := serveGateway(g, host, ""); w.Code != http.StatusOK || dialed() != want {
+			t.Errorf("%s: status %d, dialed %q; want %q", host, w.Code, dialed(), want)
 		}
 	}
 	for _, host := range []string{"100.127.0.1", "example.test", "homelab.example.test"} {
-		w := serve(host)
-		if w.Code != http.StatusOK || got != (route{}) || !strings.Contains(w.Body.String(), "8000") || !strings.Contains(w.Body.String(), "photos") {
-			t.Errorf("%s: status %d, routed %+v; want the page listing homelab's ports", host, w.Code, got)
+		w := serveGateway(g, host, "")
+		if w.Code != http.StatusOK || dialed() != "" || !strings.Contains(w.Body.String(), "8000") || !strings.Contains(w.Body.String(), "photos") {
+			t.Errorf("%s: status %d, dialed %q; want the page listing homelab's ports", host, w.Code, dialed())
 		}
 	}
-	for _, host := range []string{"twin.example.test", "8000.twin.example.test", "nobody.example.test"} {
-		if w := serve(host); w.Code != http.StatusNotFound || got != (route{}) {
-			t.Errorf("%s: status %d, routed %+v; want 404", host, w.Code, got)
+	for _, host := range []string{"8001.homelab.example.test", "twin.example.test", "8000.twin.example.test", "nobody.example.test"} {
+		if w := serveGateway(g, host, ""); w.Code < 400 || dialed() != "" {
+			t.Errorf("%s: status %d, dialed %q; want refused without a dial, as the laptop", host, w.Code, dialed())
 		}
 	}
+}
+
+// testGateway is a gateway whose machines are one local web server: each dial records "<machine>:<port>".
+func testGateway(t *testing.T, c *Core) (*gateway, func() string) {
+	t.Helper()
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "service") }))
+	t.Cleanup(service.Close)
+	var mu sync.Mutex
+	last := ""
+	g := &gateway{core: c, certs: map[string]*tls.Certificate{}, dialMachine: func(ctx context.Context, machineID string, port int) (net.Conn, error) {
+		mu.Lock()
+		last = machineID + ":" + strconv.Itoa(port)
+		mu.Unlock()
+		return (&net.Dialer{}).DialContext(ctx, "tcp", service.Listener.Addr().String())
+	}}
+	return g, func() string { mu.Lock(); defer mu.Unlock(); d := last; last = ""; return d }
+}
+
+func serveGateway(g *gateway, host, sni string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "http://"+host+"/", nil)
+	if sni != "" {
+		r.TLS = &tls.ConnectionState{ServerName: sni}
+	}
+	g.serveHTTP(w, r)
+	return w
 }
 
 // A machine lists its published ports with full host names, so the app opens a real URL (phone test 2026-12-15:
@@ -538,32 +557,30 @@ func TestMachineRowListsPublishedServices(t *testing.T) {
 	}
 }
 
-// Review of the gateway (2026-12-15): routes follow the laptop's rules, and requests stay with the right machine.
+// Review of the gateway (2026-12-15): routes follow the laptop's rules, and a connection never carries a request to a
+// machine that no longer holds the address.
 func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 	c := testCore(t)
-	g := &gateway{core: c}
-	status := func(host string, sni string) int {
-		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodGet, "https://"+host+"/", nil)
-		if sni != "" {
-			r.TLS = &tls.ConnectionState{ServerName: sni}
-		}
-		g.route(w, r, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
-		return w.Code
+	g, dialed := testGateway(t, c)
+	if w := serveGateway(g, "8000.homelab.example.test", "8000.homelab.example.test"); w.Code != http.StatusOK || dialed() != "mch_1:8000" {
+		t.Fatalf("matching SNI: %d", w.Code)
 	}
-	if got := status("8000.homelab.example.test", "8000.homelab.example.test"); got != http.StatusTeapot {
-		t.Fatalf("matching SNI: %d", got)
-	}
-	if got := status("8000.homelab.example.test", "photos.homelab.example.test"); got != http.StatusMisdirectedRequest {
-		t.Fatalf("Host and SNI differ: %d; want 421 as the laptop", got)
+	if w := serveGateway(g, "8000.homelab.example.test", "photos.homelab.example.test"); w.Code != http.StatusMisdirectedRequest {
+		t.Fatalf("Host and SNI differ: %d; want 421 as the laptop", w.Code)
 	}
 	if route := c.inventory.browserRoutes()["photos.homelab.example.test"]; route.Port != 8000 {
 		t.Fatalf("a name listed twice keeps its first port, as the laptop: %+v", route)
 	}
-	machines := []api.UserMachine{{ID: "mch_1", Alias: "Homelab", State: "offline", AssignedIP: "127.100.1.7", NetworkApproved: true}}
-	c.inventory.set(machines, c.inventory.lastServices(), "example.test")
-	if got := status("8000.homelab.example.test", ""); got != http.StatusServiceUnavailable {
-		t.Fatalf("offline machine: %d; want 503 naming it", got)
+	// homelab's address now belongs to another machine: the kept connection to mch_1 must not carry the request.
+	moved := []api.UserMachine{{ID: "mch_9", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}}
+	services := []api.MachineServicesMachine{{MachineID: "mch_9", Services: []api.MachineServicePort{{Port: 8000}}, ExpiresAt: time.Now().Add(time.Hour)}}
+	c.inventory.set(moved, services, "example.test")
+	if w := serveGateway(g, "8000.homelab.example.test", ""); w.Code != http.StatusOK || dialed() != "mch_9:8000" {
+		t.Fatalf("after the address moved: status %d, dialed %q; want a new dial to mch_9", w.Code, dialed())
+	}
+	c.inventory.set([]api.UserMachine{{ID: "mch_9", Alias: "Homelab", State: "offline", AssignedIP: "127.100.1.7", NetworkApproved: true}}, services, "example.test")
+	if w := serveGateway(g, "8000.homelab.example.test", ""); w.Code < 400 || dialed() != "" {
+		t.Fatalf("offline machine: status %d, dialed %q; want refused", w.Code, dialed())
 	}
 	for name, edit := range map[string]func(*api.UserMachine, *api.MachineServicesMachine){
 		"unapproved":      func(m *api.UserMachine, _ *api.MachineServicesMachine) { m.NetworkApproved = false },

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"slices"
 	"sort"
@@ -61,7 +62,7 @@ type Proxy struct {
 	httpServer       *http.Server
 	httpsServer      *http.Server
 	certCacheMu      sync.RWMutex
-	transport        *http.Transport
+	transport        *http.Transport // replaced, with httpsTransports, when an address changes machine (SetRoutes)
 	dialContext      func(context.Context, string, string) (net.Conn, error)
 	httpsTransports  map[string]*http.Transport // by SNI host, bounded by maxHTTPSTransports
 	issueCertificate func(context.Context, string) (tls.Certificate, error)
@@ -106,7 +107,7 @@ func NewProxy(cfg ProxyConfig) (*Proxy, error) {
 		revocationList:   cfg.RevocationList,
 		httpAddr:         httpAddr,
 		httpsAddr:        httpsAddr,
-		transport:        &http.Transport{DialContext: cfg.DialContext, ForceAttemptHTTP2: false, MaxIdleConns: 64, MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * time.Second, ResponseHeaderTimeout: 15 * time.Second},
+		transport:        newPlainTransport(cfg.DialContext),
 		dialContext:      cfg.DialContext,
 		httpsTransports:  make(map[string]*http.Transport),
 		issueCertificate: cfg.IssueCertificate,
@@ -168,6 +169,26 @@ func browserRouteTable(explicit map[string]BrowserRoute, deniedHosts map[string]
 	return routes, denied, machines, nil
 }
 
+func newPlainTransport(dial func(context.Context, string, string) (net.Conn, error)) *http.Transport {
+	return &http.Transport{DialContext: dial, ForceAttemptHTTP2: false, MaxIdleConns: 64, MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * time.Second, ResponseHeaderTimeout: 15 * time.Second}
+}
+
+// addressesMoved reports whether a machine address of before now leads to another machine or to none. The pools are
+// keyed by the service's address and port, so a kept connection would otherwise carry the next request for that
+// address to the machine it led to before.
+func addressesMoved(before, after map[string]BrowserRoute) bool {
+	owner := make(map[netip.Addr]string, len(after))
+	for _, route := range after {
+		owner[route.Address] = route.MachineID
+	}
+	for _, route := range before {
+		if machine, ok := owner[route.Address]; !ok || machine != route.MachineID {
+			return true
+		}
+	}
+	return false
+}
+
 // SetRoutes replaces the routes and denied hostnames of a running proxy without stopping its listeners,
 // so a service that just started is reachable at once instead of after a gateway restart (// private-https to a fresh port saw TLS internal errors and refused connections during the rebuild).
 // Cached certificates are issued per request, so names no longer routed are refused at the next hello.
@@ -177,8 +198,20 @@ func (p *Proxy) SetRoutes(explicit map[string]BrowserRoute, deniedHosts map[stri
 		return err
 	}
 	p.certCacheMu.Lock()
+	var retired []*http.Transport
+	if addressesMoved(p.routes, routes) {
+		// New pools: no connection made toward the old machine, idle or still busy, is ever handed out again.
+		retired = append(retired, p.transport)
+		for _, t := range p.httpsTransports {
+			retired = append(retired, t)
+		}
+		p.transport, p.httpsTransports = newPlainTransport(p.dialContext), make(map[string]*http.Transport)
+	}
 	p.routes, p.deniedHosts, p.machines = routes, denied, machines
 	p.certCacheMu.Unlock()
+	for _, t := range retired {
+		t.CloseIdleConnections()
+	}
 	return nil
 }
 
@@ -222,6 +255,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	p.certCacheMu.RLock()
 	route, found := ResolveBrowserRoute(p.routes, routeHost, p.domain)
+	plain := p.transport
 	if p.deniedHosts[routeHost] {
 		found = false
 	}
@@ -277,7 +311,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	targetURL := &url.URL{Scheme: "http", Host: net.JoinHostPort(targetIP.String(), strconv.Itoa(targetPort))}
 
-	proxy := &httputil.ReverseProxy{Transport: p.transport}
+	proxy := &httputil.ReverseProxy{Transport: plain}
 	if route.HTTPS {
 		targetURL.Scheme = "https"
 		proxy.Transport = p.httpsTransport(host)
@@ -636,8 +670,8 @@ func (p *Proxy) Stop(ctx context.Context) error {
 		record(listener.Close())
 	}
 	p.portServers, p.portListeners, p.portNumbers = nil, nil, nil
-	p.transport.CloseIdleConnections()
 	p.certCacheMu.Lock()
+	p.transport.CloseIdleConnections()
 	for name, t := range p.httpsTransports {
 		t.CloseIdleConnections()
 		delete(p.httpsTransports, name)
