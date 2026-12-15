@@ -127,7 +127,7 @@ func (c *Core) newVPNStack(fd int, s *session) (*vpnStack, error) {
 	endpoint, err := fdbased.New(&fdbased.Options{FDs: []int{fd}, MTU: vpnMTU, RXChecksumOffload: true})
 	if err != nil {
 		st.Close()
-		return nil, errors.New(err.String())
+		return nil, err
 	}
 	if err := st.CreateNIC(vpnNIC, endpoint); err != nil {
 		st.Close()

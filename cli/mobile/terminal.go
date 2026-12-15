@@ -33,15 +33,15 @@ type terminal struct {
 	cancel context.CancelFunc
 	kick   chan struct{} // reconnect now (network back, app foregrounded, user tapped)
 
-	mu      sync.Mutex
-	conn    tunnel.Conn
-	info    resolver.ConnectInfo
-	cols    uint16
-	rows    uint16
-	lastSeq atomic.Int64
-	ended   bool
-	queue   *resolver.TerminalInputQueue
-	attach  string // InputAttachmentID, stable across redials so the host never runs input twice
+	mu           sync.Mutex
+	conn         tunnel.Conn
+	info         resolver.ConnectInfo
+	cols         uint16
+	rows         uint16
+	lastSeq      atomic.Int64
+	ended        bool
+	queue        *resolver.TerminalInputQueue
+	attachmentID string // InputAttachmentID, stable across redials so the host never runs input twice
 }
 
 const (
@@ -408,13 +408,13 @@ func (t *terminal) prepare(target *resolver.TerminalTarget, first bool) {
 	target.Env = map[string]string{"TERM": "xterm-256color", "COLORTERM": "truecolor"}
 	target.Cols, target.Rows = t.cols, t.rows
 	target.InputQueue = t.queue
-	if t.attach != "" {
-		target.InputAttachmentID = t.attach
+	if t.attachmentID != "" {
+		target.InputAttachmentID = t.attachmentID
 	}
 	if target.InputAttachmentID == "" {
 		target.InputAttachmentID = "phone_" + uuid.NewString()
 	}
-	t.attach = target.InputAttachmentID
+	t.attachmentID = target.InputAttachmentID
 }
 
 func reconnectReason(err error) string {
