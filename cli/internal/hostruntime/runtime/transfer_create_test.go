@@ -47,3 +47,23 @@ func TestTransferCreateHoldsForTheSignedPhoneOnly(t *testing.T) {
 		t.Fatalf("own Inbox delivery client = %q, %v", client, err)
 	}
 }
+
+// The phone's collection credential only downloads: it cannot upload into the holding machine's own Inbox, which
+// would skip the send checks (team approval, mode, size bound).
+func TestTransferCreateRefusesAPhoneCollection(t *testing.T) {
+	const machine, phone = "mch_host", "cli_phone"
+	collect := server.Authorization{MachineID: machine, SourceMachineID: phone, UserID: "usr_1", ClientID: phone, SessionID: "delivery_1", TransferDirection: "receive"}
+	for _, request := range []server.CreateFileTransferRequest{
+		{BatchID: "fb_1", SourceMachineID: phone, DestinationMachineID: machine, InitiatingUserID: "usr_1", SessionID: "delivery_1"},
+		{BatchID: "fb_2", SourceMachineID: phone, DestinationMachineID: "cli_other", InitiatingUserID: "usr_1", SessionID: "delivery_1"},
+	} {
+		if transferCreateAllowed(machine, collect, request) {
+			t.Errorf("a collection credential created a batch for %s", request.DestinationMachineID)
+		}
+		send := collect
+		send.TransferDirection = ""
+		if request.DestinationMachineID == machine && !transferCreateAllowed(machine, send, request) {
+			t.Error("the same binding as a send was refused; the test no longer isolates the direction")
+		}
+	}
+}

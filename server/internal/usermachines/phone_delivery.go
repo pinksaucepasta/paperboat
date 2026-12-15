@@ -187,7 +187,7 @@ func (s *Service) CollectPhoneDelivery(ctx context.Context, userID, phoneID, del
 	if err != nil {
 		return PhoneDeliveryGrant{}, err
 	}
-	return s.phoneDeliveryGrant(ctx, userID, machine, deliveryID, phoneID, mint.CredentialInput{SourceMachineID: phoneID, CLIClientSessionID: phoneID})
+	return s.phoneDeliveryGrant(ctx, userID, machine, deliveryID, phoneID, mint.CredentialInput{SourceMachineID: phoneID, CLIClientSessionID: phoneID, TransferDirection: "receive"})
 }
 
 // FinishPhoneDelivery forgets a delivery the phone has collected.

@@ -106,7 +106,7 @@ func TestPhoneDeliveryHeldForTheAccountsOnlinePhonePostgres(t *testing.T) {
 		t.Fatalf("collect: %v", err)
 	}
 	pull, err := signer.VerifyCredential(collect.Descriptor.Auth.Token, "https://api.paperboat.test", "file_transfer", time.Now().UTC())
-	if err != nil || pull.MachineID != f.machine || pull.SourceMachineID != phone || pull.CLIClientSessionID != phone || pull.SessionID != grant.DeliveryID || pull.DeliveryClientID != "" {
+	if err != nil || pull.MachineID != f.machine || pull.SourceMachineID != phone || pull.CLIClientSessionID != phone || pull.SessionID != grant.DeliveryID || pull.DeliveryClientID != "" || pull.TransferDirection != "receive" {
 		t.Fatalf("collection credential lost its exact binding: %v", err)
 	}
 	if err := f.service.FinishPhoneDelivery(ctx, f.account, matePhone, grant.DeliveryID); !errors.Is(err, ErrNotFound) {

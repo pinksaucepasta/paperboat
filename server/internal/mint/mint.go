@@ -841,7 +841,9 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		if input.MachineID == "" || input.UserID == "" || input.CLIClientSessionID == "" || !validFileSource(input.SourceMachineID, input.TransferDirection, input.TransferMode, input.OperationID, input.MaxBytes) {
 			return "", errors.New("machine transfer bindings are required")
 		}
-		if input.TransferDirection != "" {
+		if input.TransferDirection == "receive" {
+			claims["transfer_direction"] = input.TransferDirection
+		} else if input.TransferDirection != "" {
 			if input.TransferDirection != "send" {
 				return "", errors.New("file transfer direction is invalid")
 			}
@@ -1500,7 +1502,11 @@ func validProcessContext(class string, scopes []string, workspaceID, actorAccoun
 
 // Session-sourced file credentials are send-only and bind an explicit operation and byte policy.
 func validFileSource(machine, direction, mode, operation string, maxBytes int64) bool {
-	if direction != "" && direction != "send" {
+	switch direction {
+	case "", "send":
+	case "receive": // a phone's collection: it only downloads what is held for it, from a named source
+		return machine != ""
+	default:
 		return false
 	}
 	return machine != "" || direction == "send" && ValidOperationID(operation) && validTransferMode(mode, maxBytes)

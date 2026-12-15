@@ -1120,9 +1120,10 @@ func init() {
 
 // transferCreateAllowed is the host's rule for a new incoming batch: the signed credential names this machine, the
 // sender and source; the batch lands here, or is held for a terminal session's client or for the one phone the
-// credential names (a phone never listens, so it collects the files itself).
+// credential names (a phone never listens, so it collects the files itself). A phone's collection credential only
+// downloads: it never creates a batch here.
 func transferCreateAllowed(machineID string, authorization server.Authorization, request server.CreateFileTransferRequest) bool {
-	return authorization.MachineID == machineID && authorization.UserID != "" &&
+	return authorization.MachineID == machineID && authorization.UserID != "" && authorization.TransferDirection != "receive" &&
 		request.SourceMachineID == authorization.SourceMachineID && request.InitiatingUserID == authorization.UserID &&
 		(request.DestinationMachineID == machineID || request.SessionID != "" && authorization.SessionID == request.SessionID) &&
 		(authorization.DeliveryClientID == "" || request.DestinationMachineID == authorization.DeliveryClientID) &&
