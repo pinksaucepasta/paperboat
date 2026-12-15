@@ -1,6 +1,7 @@
 package reporting
 
 import (
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -9,16 +10,22 @@ import (
 // Streak bounds. A key quiet for streakQuiet starts a new streak: a path with no success signal (a visitor's request)
 // still reports again after an outage that ended unseen. streakKeys bounds the keys remembered; once they are all in
 // a streak, further keys share one overflow streak, so many failing keys at once still report once, not once per key.
+// Within one streak, streakKinds bounds the kinds of failure recorded (further kinds share one overflow kind, recorded
+// once) and streakExceptions the kinds sent as exceptions.
 const (
-	streakQuiet    = 10 * time.Minute
-	streakKeys     = 256
-	streakOverflow = "\x00overflow"
+	streakQuiet      = 10 * time.Minute
+	streakKeys       = 256
+	streakKinds      = 16
+	streakExceptions = 4
+	streakOverflow   = "\x00overflow"
 )
 
-// Streaks tells the first failure of a repeating failure (a loop's retries, a dependency every request needs) from
-// its repeats, so the tracker gets one event per streak, not one per attempt: Tailscale's per-format rate limit
-// (types/logger/logger.go RateLimitedFnWithClock) and cloudflared's ignoredErrors keep a retry loop out of their logs
-// and tracker the same way. The zero value is ready.
+// Streaks tells the first failure of each kind in a repeating failure (a loop's retries, a dependency every request
+// needs) from its repeats, so the tracker gets one event per kind and streak, not one per attempt, and the streak's
+// end one recovery grouped with the failure that was sent: Tailscale's per-format rate limit (types/logger/logger.go
+// RateLimitedFnWithClock) and cloudflared's ignoredErrors keep a retry loop out of their logs and tracker the same
+// way, and Tailscale's health Tracker.SetUnhealthy/SetHealthy raises a warnable once and clears it on recovery. It is
+// the one owner of every streak's state. The zero value is ready.
 type Streaks struct {
 	mu      sync.Mutex
 	failing atomic.Int32 // keys in a streak: Recover on a success path is one atomic load when nothing fails
@@ -30,12 +37,33 @@ type Streaks struct {
 type streak struct {
 	failures    uint64
 	since, last time.Time
-	reported    bool
+	kinds       []string // kinds recorded in this streak
+	raised      int      // kinds sent as exceptions
+	first       any      // the failure the recovery is grouped with (StreakFailure.Keep)
+	sent        bool     // first was sent as an event: its recovery is one too
 }
 
-// Fail counts one failure of key and reports whether it is the streak's report: its first failure, or, while every
-// failure so far was expected (a cause the network makes, which the next attempt often clears), its second.
-func (s *Streaks) Fail(key string, expected bool) bool {
+// StreakFailure is what to do with one failure (Streaks.Fail).
+type StreakFailure struct {
+	Record bool // the streak's first failure of this kind: record it; the others are repeats
+	Raise  bool // and send it as an exception
+	owner  *Streaks
+	streak *streak
+}
+
+// StreakEnd is a streak that Recover ended: Failures is 0 when the key was not failing.
+type StreakEnd struct {
+	Failures uint64
+	Since    time.Time
+	First    any  // the failure kept for the recovery (StreakFailure.Keep), nil when none was
+	Sent     bool // First was sent as an event: the recovery is one too
+}
+
+// Fail counts one failure of key and returns what to do with it. It is recorded when it is the streak's first of
+// kind, except that a streak whose first failure is expected (a cause the network makes, which the next attempt often
+// clears) records nothing until its second. A recorded failure is raised when the caller would send it (raise) and
+// the streak has sent fewer than streakExceptions.
+func (s *Streaks) Fail(key, kind string, expected, raise bool) StreakFailure {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.clock()
@@ -62,22 +90,44 @@ func (s *Streaks) Fail(key string, expected bool) bool {
 	}
 	st.failures++
 	st.last = now
-	if st.reported || expected && st.failures < 2 {
-		return false
+	if expected && st.failures < 2 {
+		return StreakFailure{}
 	}
-	st.reported = true
-	return true
+	if len(st.kinds) >= streakKinds && !slices.Contains(st.kinds, kind) {
+		kind = streakOverflow
+	}
+	if slices.Contains(st.kinds, kind) {
+		return StreakFailure{}
+	}
+	st.kinds = append(st.kinds, kind)
+	raise = raise && st.raised < streakExceptions
+	if raise {
+		st.raised++
+	}
+	return StreakFailure{Record: true, Raise: raise, owner: s, streak: st}
+}
+
+// Keep holds failure as the one the streak's recovery is grouped with: its first recorded failure, replaced by its
+// first sent one. A streak that ended meanwhile is not changed.
+func (f StreakFailure) Keep(failure any, sent bool) {
+	if f.streak == nil {
+		return
+	}
+	f.owner.mu.Lock()
+	defer f.owner.mu.Unlock()
+	if f.streak.first == nil || sent && !f.streak.sent {
+		f.streak.first, f.streak.sent = failure, sent
+	}
 }
 
 // Failing reports whether any key is in a streak.
 func (s *Streaks) Failing() bool { return s != nil && s.failing.Load() > 0 }
 
-// Recover ends key's streak and returns how many failures it held and when it began; failures is 0 when key was not
-// failing. Keys left quiet (a failure that stopped with no success to end it) are forgotten here, at most once per
-// streakQuiet, so they do not keep every success path on the lock.
-func (s *Streaks) Recover(key string) (failures uint64, since time.Time) {
+// Recover ends key's streak. Keys left quiet (a failure that stopped with no success to end it) are forgotten here,
+// at most once per streakQuiet, so they do not keep every success path on the lock.
+func (s *Streaks) Recover(key string) StreakEnd {
 	if !s.Failing() {
-		return 0, time.Time{}
+		return StreakEnd{}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -87,10 +137,10 @@ func (s *Streaks) Recover(key string) (failures uint64, since time.Time) {
 		if now.Sub(s.pruned) >= streakQuiet {
 			s.prune(now)
 		}
-		return 0, time.Time{}
+		return StreakEnd{}
 	}
 	s.drop(key)
-	return st.failures, st.since
+	return StreakEnd{Failures: st.failures, Since: st.since, First: st.first, Sent: st.sent}
 }
 
 // prune forgets keys quiet for streakQuiet; s.mu is held.

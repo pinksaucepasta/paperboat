@@ -4,8 +4,6 @@ import (
 	"context"
 	"path/filepath"
 	"runtime"
-	"slices"
-	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
@@ -13,29 +11,18 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
-// maxStreakExceptions bounds the kinds one streak sends as exceptions, maxStreakKinds the kinds it records at all;
-// further kinds wait for the next streak.
-const (
-	maxStreakExceptions = 4
-	maxStreakKinds      = 16
-)
-
-// Streak reports one retry loop's failures. The first failure of each kind (stage, code, cause) in a failure streak
-// goes through CaptureFailure, so an unexpected one is an exception with its stack and failing step; repeats are not
-// reported again however long the loop retries; the first success after a reported failure sends one recovery event,
-// grouped with that failure. An answer the server gave (HTTP 5xx or 429) is recorded but is no exception here: the
-// server reports its own, and an outage must not send one event per machine. Tailscale raises a health warnable once
-// and clears it on recovery the same way (health/health.go, Tracker.SetUnhealthy/SetHealthy).
+// Streak reports one retry loop's failures through one reporting.Streaks key, which owns the streak's state: the
+// first failure of each kind (stage, code, cause) goes through CaptureFailure, so an unexpected one is an exception
+// with its stack and failing step; repeats are not reported again however long the loop retries; at most 16 kinds
+// are recorded (then one overflow record) and 4 raised per streak; the first success after a reported failure sends
+// one recovery event, grouped with that failure. An answer the server gave (HTTP 5xx or 429) is recorded but is no
+// exception here: the server reports its own, and an outage must not send one event per machine.
 //
 // The zero value with its labels set is ready and safe for concurrent use. An empty Component is the process's own.
 type Streak struct {
 	Component, Operation, Code string
 
-	mu       sync.Mutex
-	kinds    []string
-	raised   int   // kinds of this streak sent as exceptions
-	first    Fault // the streak's first sent exception, else its first record: its recovery is reported on Succeed
-	recovers bool  // first was sent: its recovery is an event too
+	streaks reporting.Streaks
 }
 
 // Fail records one failed attempt at stage.
@@ -49,36 +36,19 @@ func (s *Streak) Fail(ctx context.Context, stage string, err error) {
 	if f.Code == "" || f.Outcome == "canceled" {
 		return
 	}
-	kind := f.Stage + "/" + f.Code + "/" + f.Cause
-	raise := exceptionWorthy(f, false) && !serverAnswer(f)
-	s.mu.Lock()
-	if len(s.kinds) >= maxStreakKinds || slices.Contains(s.kinds, kind) {
-		s.mu.Unlock()
+	failure := s.streaks.Fail("", f.Stage+"/"+f.Code+"/"+f.Cause, false, exceptionWorthy(f, false) && !serverAnswer(f))
+	if !failure.Record {
 		return
 	}
-	s.kinds = append(s.kinds, kind)
-	if raise && s.raised >= maxStreakExceptions {
-		raise = false
-	} else if raise {
-		s.raised++
-	}
-	s.mu.Unlock()
-	f, sent := r.captureFault(ctx, f, raise, false)
-	s.mu.Lock()
-	if s.first.Code == "" || sent && !s.recovers {
-		s.first, s.recovers = f, sent
-	}
-	s.mu.Unlock()
+	f, sent := r.captureFault(ctx, f, failure.Raise, false)
+	failure.Keep(f, sent)
 }
 
 // Succeed ends a failure streak; it reports the recovery once.
 func (s *Streak) Succeed(ctx context.Context) {
-	s.mu.Lock()
-	first, recovers := s.first, s.recovers
-	s.kinds, s.raised, s.first, s.recovers = nil, 0, Fault{}, false
-	s.mu.Unlock()
-	if first.Code != "" {
-		Current().captureRecovery(ctx, first, recovers)
+	end := s.streaks.Recover("")
+	if first, ok := end.First.(Fault); ok {
+		Current().captureRecovery(ctx, first, end.Sent)
 	}
 }
 

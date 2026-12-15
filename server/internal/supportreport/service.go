@@ -893,7 +893,11 @@ func sanitize(e *sentry.Event) *sentry.Event {
 			}
 		}
 	}
-	out := &sentry.Event{EventID: e.EventID, Timestamp: e.Timestamp, Level: sentry.LevelError, Platform: "go", Release: e.Release, Environment: e.Environment, Tags: map[string]string{}, Fingerprint: []string{"{{ default }}", "paperboat-server", e.Tags["operation"], e.Tags["stage"], e.Tags["code"], e.Tags["cause"]}}
+	level := sentry.LevelError
+	if e.Tags["outcome"] == "success" && e.Tags["severity"] == "info" && len(e.Exception) > 0 {
+		level = sentry.LevelInfo // a streak's recovery (Service.captureRecovery): its failure's event at info level
+	}
+	out := &sentry.Event{EventID: e.EventID, Timestamp: e.Timestamp, Level: level, Platform: "go", Release: e.Release, Environment: e.Environment, Tags: map[string]string{}, Fingerprint: []string{"{{ default }}", "paperboat-server", e.Tags["operation"], e.Tags["stage"], e.Tags["code"], e.Tags["cause"]}}
 	if trace := safeTraceContext(e.Contexts["trace"]); len(trace) > 0 {
 		out.Contexts = map[string]sentry.Context{"trace": trace}
 	}

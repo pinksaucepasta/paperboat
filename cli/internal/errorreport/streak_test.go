@@ -79,13 +79,13 @@ func TestStreakSendsNothingForServerAnswersAndNetworkCauses(t *testing.T) {
 	}
 }
 
-// One streak records at most maxStreakKinds kinds and raises at most maxStreakExceptions of them, however many
-// different failures a loop produces; expected kinds do not use up the exceptions a later defect needs.
+// One streak records at most 16 kinds plus one overflow record and raises at most 4 of them, however many different
+// failures a loop produces; expected kinds do not use up the exceptions a later defect needs.
 func TestStreakBoundsKindsPerStreak(t *testing.T) {
+	transport := streakReporter(t)
 	var recorded int
 	restore := InstallFaultObserver(func(context.Context, Fault) { recorded++ })
 	defer restore()
-	defer Install(nil)()
 	streak := Streak{Component: "paperboat-daemon", Operation: "tunnel", Code: "service_failed"}
 	for range 100 {
 		streak.Fail(t.Context(), "control_request", syscall.ECONNREFUSED)
@@ -97,7 +97,7 @@ func TestStreakBoundsKindsPerStreak(t *testing.T) {
 			streak.Fail(t.Context(), stage, errors.New("PRIVATE"))
 		}
 	}
-	if recorded != maxStreakKinds || streak.raised != maxStreakExceptions {
-		t.Fatalf("recorded %d kinds and raised %d, want %d and %d", recorded, streak.raised, maxStreakKinds, maxStreakExceptions)
+	if recorded != 16+1 || len(transport.events) != 4 {
+		t.Fatalf("recorded %d kinds and raised %d, want 16 and one overflow record, and 4", recorded, len(transport.events))
 	}
 }
