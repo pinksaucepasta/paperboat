@@ -14,6 +14,7 @@ import (
 const claimHold = 7 * 24 * time.Hour
 
 var errClaimsExhausted = listenerRefusal{reason: "no free local machine address on this computer"}
+var errServiceClaimsExhausted = listenerRefusal{reason: "no free local service address on this computer, or this OS user holds the most it may"}
 
 // claimKey names one machine of one account for one OS user incarnation.
 type claimKey struct {
@@ -45,6 +46,28 @@ type claimBook struct {
 	Claims map[string]claim `json:"claims"`
 	// bound reports whether a listener is bound at an address (registry lock held); nil: assume it is.
 	bound func(ip string) bool `json:"-"`
+	// service makes this the book of published LAN services: addresses in the /17, its own bounds (serviceBook).
+	service bool `json:"-"`
+}
+
+// serviceBook is the claim book of published LAN services: one address in 127.100.128.0/17 per (uid, account,
+// service), the key's Machine field holding the service id. Same hold and preferred-address rules as machines.
+func serviceBook(claims map[string]claim, bound func(string) bool) *claimBook {
+	return &claimBook{Claims: claims, bound: bound, service: true}
+}
+
+func (b *claimBook) admits(address netip.Addr) bool {
+	if b.service {
+		return validServiceAddress(address)
+	}
+	return validClaimAddress(address)
+}
+
+func (b *claimBook) limits() (user, host int, exhausted error) {
+	if b.service {
+		return maxUserServiceClaims, maxHostServiceClaims, errServiceClaimsExhausted
+	}
+	return maxUserClaims, maxHostClaims, errClaimsExhausted
 }
 
 func (b *claimBook) isBound(ip string) bool { return b.bound == nil || b.bound(ip) }
@@ -76,7 +99,7 @@ func (b *claimBook) assign(key claimKey, preferred netip.Addr, now time.Time) (s
 	if existing, ok := b.Claims[key.String()]; ok {
 		// A claim that took another address moves to the server's once that is free and nothing is bound at
 		// either (a daemon restart re-acquires every listener).
-		if _, held := b.holder(want); existing.IP != want && !held && validClaimAddress(preferred) && !b.isBound(existing.IP) && !b.isBound(want) {
+		if _, held := b.holder(want); existing.IP != want && !held && b.admits(preferred) && !b.isBound(existing.IP) && !b.isBound(want) {
 			existing.IP = want
 		}
 		existing.HeldUntil = time.Time{}
@@ -89,10 +112,11 @@ func (b *claimBook) assign(key claimKey, preferred netip.Addr, now time.Time) (s
 			owned++
 		}
 	}
-	if owned >= maxUserClaims || len(b.Claims) >= maxHostClaims {
-		return "", errClaimsExhausted
+	userLimit, hostLimit, exhausted := b.limits()
+	if owned >= userLimit || len(b.Claims) >= hostLimit {
+		return "", exhausted
 	}
-	if _, held := b.holder(want); !held && validClaimAddress(preferred) {
+	if _, held := b.holder(want); !held && b.admits(preferred) {
 		b.Claims[key.String()] = claim{IP: want}
 		return want, nil
 	}
@@ -103,13 +127,13 @@ func (b *claimBook) assign(key claimKey, preferred netip.Addr, now time.Time) (s
 	for x := 0; x < 256; x++ {
 		for y := 1; y < 255; y++ {
 			candidate := netip.AddrFrom4([4]byte{127, 100, byte(x), byte(y)})
-			if validClaimAddress(candidate) && !used[candidate.String()] {
+			if b.admits(candidate) && !used[candidate.String()] {
 				b.Claims[key.String()] = claim{IP: candidate.String()}
 				return candidate.String(), nil
 			}
 		}
 	}
-	return "", errClaimsExhausted
+	return "", exhausted
 }
 
 // releaseAbsent holds every active claim of (uid, account) whose machine is not in present. The caller sends
@@ -147,4 +171,8 @@ func (b *claimBook) expire(now time.Time) {
 
 func validClaimAddress(address netip.Addr) bool {
 	return machineloopback.MachineHost(address) && address.As4()[0] == 127 && address.As4()[1] == 100
+}
+
+func validServiceAddress(address netip.Addr) bool {
+	return machineloopback.ServiceHost(address) && address.As4()[0] == 127 && address.As4()[1] == 100
 }
