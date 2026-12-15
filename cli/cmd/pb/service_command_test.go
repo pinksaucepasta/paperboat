@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -103,7 +104,7 @@ func TestParseServiceTarget(t *testing.T) {
 
 func TestCanonicalPorts(t *testing.T) {
 	for in, want := range map[string]string{
-		"all": "all", "ALL": "all", "80": "80", "443,80,22": "22,80,443", "8000-8100, 22,80,81": "22,80-81,8000-8100",
+		"80": "80", "443,80,22": "22,80,443", "8000-8100, 22,80,81": "22,80-81,8000-8100",
 		"1-10,5-20,21": "1-21", "80,80": "80", "7-7": "7",
 	} {
 		if got, err := canonicalPorts(in); err != nil || got != want {
@@ -114,7 +115,7 @@ func TestCanonicalPorts(t *testing.T) {
 	for i := 0; i <= maxPortRanges; i++ {
 		many = append(many, strconv.Itoa(100+2*i))
 	}
-	for _, bad := range []string{"", "0", "65536", "9-3", "a", "22,,80", "all,22", "1-", strings.Join(many, ",")} {
+	for _, bad := range []string{"", "0", "65536", "9-3", "a", "22,,80", "1-", "all", "ALL", strings.Join(many, ",")} {
 		if got, err := canonicalPorts(bad); err == nil {
 			t.Errorf("%q should be refused, got %q", bad, got)
 		}
@@ -126,7 +127,7 @@ func TestCanonicalPorts(t *testing.T) {
 		set  string
 		port int
 		in   bool
-	}{{"all", 9, true}, {"22,80-81", 81, true}, {"22,80-81", 82, false}, {"22", 22, true}} {
+	}{{"", 9, false}, {"22,80-81", 81, true}, {"22,80-81", 82, false}, {"22", 22, true}} {
 		if portSetHas(tc.set, tc.port) != tc.in {
 			t.Errorf("portSetHas(%q, %d) != %v", tc.set, tc.port, tc.in)
 		}
@@ -177,7 +178,7 @@ func TestServicePublishHostPrintsAddressAndCommands(t *testing.T) {
 func TestServicePublishPortAndSubnetBodies(t *testing.T) {
 	fake, url := newServiceFake(t)
 	fake.on("POST /v1/services", 200, `{"data":{"id":"svc_2","machine_id":"m_1","machine_alias":"homelab","name":"app","fqdn":"app.homelab.example.test","kind":"port","scope":"top_level","port":3000,"created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
-	fake.on("POST /v1/services", 200, `{"data":{"id":"svc_3","machine_id":"m_1","machine_alias":"homelab","name":"net-10-1-0-0-16","fqdn":"net-10-1-0-0-16.homelab.example.test","kind":"subnet","scope":"machine","target":"10.1.0.0/16","ports":"all","created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
+	fake.on("POST /v1/services", 200, `{"data":{"id":"svc_3","machine_id":"m_1","machine_alias":"homelab","name":"net-10-1-0-0-16","fqdn":"net-10-1-0-0-16.homelab.example.test","kind":"subnet","scope":"machine","target":"10.1.0.0/16","ports":"","created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
 	if code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "3000", "--name", "app", "--scope", "top-level"); code != 0 || !strings.Contains(out, "port 3000") || !strings.Contains(out, "open http://app.homelab.example.test") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
@@ -188,7 +189,7 @@ func TestServicePublishPortAndSubnetBodies(t *testing.T) {
 	if len(sent) != 2 || sent[0]["kind"] != "port" || sent[0]["port"] != float64(3000) || sent[0]["scope"] != "top_level" || sent[0]["target"] != nil || sent[0]["ports"] != nil {
 		t.Fatalf("port body = %v", sent)
 	}
-	if sent[1]["kind"] != "subnet" || sent[1]["target"] != "10.1.0.0/16" || sent[1]["ports"] != "all" || sent[1]["name"] != "net-10-1-0-0-16" {
+	if sent[1]["kind"] != "subnet" || sent[1]["target"] != "10.1.0.0/16" || sent[1]["ports"] != nil || sent[1]["name"] != "net-10-1-0-0-16" {
 		t.Fatalf("subnet body (default name, canonical CIDR, ports default all) = %v", sent[1])
 	}
 }
@@ -356,10 +357,11 @@ func TestServiceGroupSeparatesTheUnitFromServices(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		services bool
-	}{{"publish", true}, {"ls", true}, {"rename", true}, {"unpublish", true}, {"start", false}, {"stop", false}, {"restart", false}, {"status", false}} {
-		command, _, err := root.Find([]string{"service", tc.name})
-		if err != nil || command.Name() != tc.name {
-			t.Fatalf("pb service %s: %v", tc.name, err)
+	}{{"publish", true}, {"ls", true}, {"rename", true}, {"unpublish", true}, {"ports add", true}, {"ports remove", true}, {"start", false}, {"stop", false}, {"restart", false}, {"status", false}} {
+		path := append([]string{"service"}, strings.Fields(tc.name)...)
+		command, _, err := root.Find(path)
+		if err != nil || command.Name() != path[len(path)-1] {
+			t.Fatalf("pb %s: %v", strings.Join(path, " "), err)
 		}
 		if got := isServicesCommand(command); got != tc.services {
 			t.Errorf("isServicesCommand(%s) = %v", tc.name, got)
@@ -370,5 +372,83 @@ func TestServiceGroupSeparatesTheUnitFromServices(t *testing.T) {
 		if got := workspaceIndependentCommand(command); got == tc.services {
 			t.Errorf("workspaceIndependentCommand(%s) = %v", tc.name, got)
 		}
+	}
+}
+
+// A new host is checked for common ports by its machine: pb waits for it (up to 10 s), prints what was found,
+// and with no ports says what to do. pb service ports add/remove change the list.
+func TestServicePublishWaitsForThePortCheckAndSaysWhenThereAreNoPorts(t *testing.T) {
+	setPortCheckTimings(t, 2*time.Second, time.Millisecond)
+	checking := strings.Replace(nasService, `"ports":"22,80"`, `"ports":"","ports_checking":true`, 1)
+	found := strings.Replace(nasService, `"ports":"22,80"`, `"ports":"22,5000"`, 1)
+	fake, url := newServiceFake(t)
+	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"done","warm":false,"items":[]}}`)
+	fake.on("POST /v1/services", 200, `{"data":`+checking+`}`)
+	fake.on("GET /v1/services", 200, `{"data":{"items":[`+checking+`]}}`)
+	fake.on("GET /v1/services", 200, `{"data":{"items":[`+found+`]}}`)
+	code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas")
+	if code != 0 || !strings.Contains(out, "ports 22,5000") || !strings.Contains(out, "ssh user@nas.homelab.example.test") || !strings.Contains(errOut, "Checking ports") {
+		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
+	}
+	if got := fake.sent("POST /v1/services"); got[0]["ports"] != nil {
+		t.Fatalf("no --ports sends none (never all): %v", got[0])
+	}
+
+	empty := strings.Replace(nasService, `"ports":"22,80"`, `"ports":""`, 1)
+	fake, url = newServiceFake(t)
+	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"done","warm":false,"items":[]}}`)
+	fake.on("POST /v1/services", 200, `{"data":`+strings.Replace(empty, `"ports":""`, `"ports":"","ports_checking":true`, 1)+`}`)
+	fake.on("GET /v1/services", 200, `{"data":{"items":[`+empty+`]}}`)
+	code, out, errOut = runServiceCLI(t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas")
+	if code != 0 || !strings.Contains(out, "No ports yet. Add the port this service uses: pb service ports add <svc> <port>\n") || strings.Contains(out, "Try:") {
+		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
+	}
+
+	// the check outlasting the wait is said, not hidden
+	setPortCheckTimings(t, 30*time.Millisecond, 5*time.Millisecond)
+	fake, url = newServiceFake(t)
+	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"done","warm":false,"items":[]}}`)
+	fake.on("POST /v1/services", 200, `{"data":`+checking+`}`)
+	fake.on("GET /v1/services", 200, `{"data":{"items":[`+checking+`]}}`)
+	if code, out, errOut = runServiceCLI(t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas"); code != 0 || !strings.Contains(out, "port check is still running") {
+		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
+	}
+}
+
+func setPortCheckTimings(t *testing.T, wait, poll time.Duration) {
+	t.Helper()
+	oldWait, oldPoll := portCheckWait, portCheckPoll
+	portCheckWait, portCheckPoll = wait, poll
+	t.Cleanup(func() { portCheckWait, portCheckPoll = oldWait, oldPoll })
+}
+
+func TestServicePortsAddRemoveAndListShowsNoneYet(t *testing.T) {
+	fake, url := newServiceFake(t)
+	empty := strings.Replace(nasService, `"ports":"22,80"`, `"ports":""`, 1)
+	for i := 0; i < 5; i++ {
+		fake.on("GET /v1/services", 200, `{"data":{"items":[`+empty+`]}}`)
+	}
+	fake.on("PATCH /v1/services/svc_1", 200, `{"data":`+strings.Replace(nasService, `"ports":"22,80"`, `"ports":"5000,8080"`, 1)+`}`)
+	fake.on("PATCH /v1/services/svc_1", 200, `{"data":`+strings.Replace(nasService, `"ports":"22,80"`, `"ports":"5000"`, 1)+`}`)
+	if code, out, errOut := runServiceCLI(t, url, "service", "ls"); code != 0 || !strings.Contains(out, "ports none yet") {
+		t.Fatalf("ls code=%d out=%s err=%s", code, out, errOut)
+	}
+	if code, out, errOut := runServiceCLI(t, url, "service", "ports", "add", "nas.homelab", "8080", "5000"); code != 0 || !strings.Contains(out, "now has ports 5000,8080") {
+		t.Fatalf("add code=%d out=%s err=%s", code, out, errOut)
+	}
+	if code, _, errOut := runServiceCLI(t, url, "service", "ports", "remove", "svc_1", "8080"); code != 0 {
+		t.Fatalf("remove code=%d err=%s", code, errOut)
+	}
+	sent := fake.sent("PATCH /v1/services/svc_1")
+	if len(sent) != 2 || fmt.Sprint(sent[0]["add_ports"]) != "[8080 5000]" || sent[0]["remove_ports"] != nil || fmt.Sprint(sent[1]["remove_ports"]) != "[8080]" || sent[1]["add_ports"] != nil {
+		t.Fatalf("bodies = %v", sent)
+	}
+	for _, bad := range [][]string{{"add", "nas.homelab", "0"}, {"add", "nas.homelab", "70000"}, {"add", "nas.homelab", "x"}, {"add", "nas.homelab"}, {"remove", "nas.homelab", "all"}} {
+		if code, out, _ := runServiceCLI(t, url, append([]string{"service", "ports"}, bad...)...); code == 0 || out != "" {
+			t.Errorf("%v should be refused (code %d)", bad, code)
+		}
+	}
+	if got := fake.sent("PATCH /v1/services/svc_1"); len(got) != 2 {
+		t.Fatalf("a refused argument reached the server: %v", got)
 	}
 }

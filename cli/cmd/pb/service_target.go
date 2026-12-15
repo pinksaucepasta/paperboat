@@ -60,13 +60,9 @@ func parseServiceTarget(value string) (serviceTarget, error) {
 	return serviceTarget{kind: api.ServiceKindHost, target: host}, nil
 }
 
-// canonicalPorts turns "all" or a list like "8000-8100, 22,80,81" into the sorted, merged form the server
-// stores ("22,80-81,8000-8100").
+// canonicalPorts turns a list like "8000-8100, 22,80,81" into the sorted, merged form the server stores
+// ("22,80-81,8000-8100"). There is no "all": a service's ports are always a known list.
 func canonicalPorts(value string) (string, error) {
-	value = strings.ToLower(strings.TrimSpace(value))
-	if value == "all" {
-		return value, nil
-	}
 	var ranges [][2]int
 	for _, item := range strings.Split(value, ",") {
 		low, high, found := strings.Cut(strings.TrimSpace(item), "-")
@@ -76,7 +72,7 @@ func canonicalPorts(value string) (string, error) {
 			last, err = strconv.Atoi(strings.TrimSpace(high))
 		}
 		if err != nil || first < 1 || last > 65535 || first > last {
-			return "", localArgumentError("--ports is all, or ports and ranges from 1 to 65535 such as 22,80,8000-8100")
+			return "", localArgumentError("--ports is a list of ports and ranges from 1 to 65535 such as 22,80,8000-8100")
 		}
 		ranges = append(ranges, [2]int{first, last})
 	}
@@ -90,7 +86,7 @@ func canonicalPorts(value string) (string, error) {
 		}
 	}
 	if len(merged) > maxPortRanges {
-		return "", localArgumentError(fmt.Sprintf("--ports allows at most %d ranges; use all or merge them", maxPortRanges))
+		return "", localArgumentError(fmt.Sprintf("--ports allows at most %d ranges; merge them", maxPortRanges))
 	}
 	parts := make([]string, len(merged))
 	for i, r := range merged {
@@ -102,10 +98,10 @@ func canonicalPorts(value string) (string, error) {
 	return strings.Join(parts, ","), nil
 }
 
-// portSetHas reports whether a canonical port set ("all" or "22,80-81") includes port.
+// portSetHas reports whether a canonical port set ("22,80-81"; "" is none yet) includes port.
 func portSetHas(set string, port int) bool {
-	if set == "all" {
-		return true
+	if set == "" {
+		return false
 	}
 	for _, item := range strings.Split(set, ",") {
 		low, high, found := strings.Cut(item, "-")

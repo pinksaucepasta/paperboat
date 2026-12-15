@@ -1128,6 +1128,7 @@ and the open review lows; Windows-only and macOS-only findings have `n/a` on the
 | C310 | `pb wake` | Wake a published LAN host with Wake-on-LAN | [ ] | [ ] | [ ] | |
 | C311 | `pb exit offer` | Offer a machine as an exit node | [ ] | [ ] | [ ] | |
 | C312 | `pb exit stop` | Stop offering a machine as an exit node | [ ] | [ ] | [ ] | |
+| C313 | `pb service ports` | Add or remove the ports of a published LAN service | [ ] | [ ] | [ ] | |
 
 ## F26. Recipes (replace API tokens)
 

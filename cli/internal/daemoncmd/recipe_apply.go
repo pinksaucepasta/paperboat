@@ -64,7 +64,7 @@ type recipeApplyState struct {
 type recipeService struct {
 	Target string `json:"target"`
 	Name   string `json:"name,omitempty"`
-	Ports  string `json:"ports,omitempty"`
+	Ports  []int  `json:"ports,omitempty"`
 }
 
 // recipeBody is the recipe as the daemon applies it: the shared sections plus the Services and exit-node
@@ -431,8 +431,12 @@ func serviceSpecs(services []recipeService, machine string) map[string][]string 
 		if v.Name != "" {
 			args = append(args, "--name", v.Name)
 		}
-		if v.Ports != "" {
-			args = append(args, "--ports", v.Ports)
+		if len(v.Ports) > 0 {
+			list := make([]string, len(v.Ports))
+			for i, port := range v.Ports {
+				list[i] = strconv.Itoa(port)
+			}
+			args = append(args, "--ports", strings.Join(list, ","))
 		}
 		out[specKey("service", v)] = args
 	}

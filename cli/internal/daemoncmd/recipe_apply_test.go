@@ -97,7 +97,7 @@ func TestRecipeApplyPublishesServicesAndOffersExitNode(t *testing.T) {
 	}
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, run: run}
 	var r recipeBody
-	if err := json.Unmarshal([]byte(`{"services":[{"target":"192.168.1.20","name":"nas","ports":"22,80"},{"target":"3000","name":"app"}],"exit_node":true}`), &r); err != nil {
+	if err := json.Unmarshal([]byte(`{"services":[{"target":"192.168.1.20","name":"nas","ports":[22,80]},{"target":"3000","name":"app"}],"exit_node":true}`), &r); err != nil {
 		t.Fatal(err)
 	}
 	sections, err := a.apply(context.Background(), 1, r)

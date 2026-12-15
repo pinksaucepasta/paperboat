@@ -38,16 +38,19 @@ type ServiceCreator struct {
 
 // Service is a name on a machine for one of its ports, a LAN host or a LAN CIDR.
 type Service struct {
-	ID             string         `json:"id"`
-	MachineID      string         `json:"machine_id"`
-	MachineAlias   string         `json:"machine_alias"`
-	Name           string         `json:"name"`
-	FQDN           string         `json:"fqdn"`
-	Kind           string         `json:"kind"`
-	Scope          string         `json:"scope"`
-	Port           int            `json:"port,omitempty"`
-	Target         string         `json:"target,omitempty"`
-	Ports          string         `json:"ports,omitempty"`
+	ID           string `json:"id"`
+	MachineID    string `json:"machine_id"`
+	MachineAlias string `json:"machine_alias"`
+	Name         string `json:"name"`
+	FQDN         string `json:"fqdn"`
+	Kind         string `json:"kind"`
+	Scope        string `json:"scope"`
+	Port         int    `json:"port,omitempty"`
+	Target       string `json:"target,omitempty"`
+	Ports        string `json:"ports,omitempty"`
+	// PortsChecking is true while the publishing machine tries the common ports of a new host; Ports
+	// grows by what answers. Ports is "" (none yet) until a port is detected or added.
+	PortsChecking  bool           `json:"ports_checking,omitempty"`
 	Address        string         `json:"address,omitempty"`
 	MAC            string         `json:"mac,omitempty"`
 	CreatedBy      ServiceCreator `json:"created_by"`
@@ -123,6 +126,19 @@ func (c *Client) PublishService(ctx context.Context, in ServicePublish) (out Ser
 
 func (c *Client) RenameService(ctx context.Context, id, name string) (out Service, err error) {
 	err = c.do(ctx, http.MethodPatch, "/v1/services/"+url.PathEscape(id), map[string]string{"name": name}, &out)
+	return out, err
+}
+
+// ChangeServicePorts adds and removes ports of a LAN service and returns it with its new port set.
+func (c *Client) ChangeServicePorts(ctx context.Context, id string, add, remove []int) (out Service, err error) {
+	body := map[string][]int{}
+	if len(add) > 0 {
+		body["add_ports"] = add
+	}
+	if len(remove) > 0 {
+		body["remove_ports"] = remove
+	}
+	err = c.do(ctx, http.MethodPatch, "/v1/services/"+url.PathEscape(id), body, &out)
 	return out, err
 }
 
