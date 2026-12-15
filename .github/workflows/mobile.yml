@@ -122,6 +122,25 @@ jobs:
             sleep 60
           done
           exit 1
+      # Upload the APK the moment it is built, so it can be downloaded before symbols and unit tests finish.
+      - id: collect
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p apk-out
+          cp mobile/build/app/outputs/flutter-apk/app-*release.apk apk-out/
+          cd apk-out
+          sha256sum -- *.apk > SHA256SUMS
+          cat SHA256SUMS
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: paperboat-android-apk
+          path: apk-out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
       - id: symbols
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -158,24 +177,6 @@ jobs:
             sleep 60
           done
           exit 1
-      - id: collect
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          mkdir -p apk-out
-          cp mobile/build/app/outputs/flutter-apk/app-*release.apk apk-out/
-          cd apk-out
-          sha256sum -- *.apk > SHA256SUMS
-          cat SHA256SUMS
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: paperboat-android-apk
-          path: apk-out/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
