@@ -34,7 +34,7 @@ void main() {
   testWidgets('an empty Inbox says so', (tester) async {
     await pumpApp(tester, FakeCore());
     await openFiles(tester);
-    expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
+    expect(find.text('This device’s Inbox is empty'), findsOneWidget);
     expect(find.text('Send files'), findsOneWidget);
   });
 
@@ -146,7 +146,7 @@ void main() {
     await tester.tap(find.text('Delete'));
     await settle(tester);
     expect(find.text('Deleted report.pdf'), findsOneWidget);
-    expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
+    expect(find.text('This device’s Inbox is empty'), findsOneWidget);
     expect(core.calls, isNot(contains('inbox.delete f1')));
 
     await tester.tap(find.text('Undo'));
@@ -170,7 +170,7 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     await settle(tester);
     expect(core.calls, contains('inbox.delete f1'));
-    expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
+    expect(find.text('This device’s Inbox is empty'), findsOneWidget);
   });
 
   testWidgets('the Files tab fits 2.0 text scale', (tester) async {

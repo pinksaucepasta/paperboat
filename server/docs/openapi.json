@@ -5175,7 +5175,7 @@
               "desktop",
               "server",
               "container",
-              "phone"
+              "app"
             ]
           },
           "os": {
@@ -5375,7 +5375,7 @@
               "desktop",
               "server",
               "container",
-              "phone"
+              "app"
             ]
           },
           "os": {
@@ -5892,7 +5892,7 @@
               "desktop",
               "server",
               "container",
-              "phone"
+              "app"
             ]
           },
           "os": {
@@ -35662,11 +35662,11 @@
         ]
       }
     },
-    "/v1/phones": {
+    "/v1/apps": {
       "get": {
-        "operationId": "list_phones",
-        "summary": "List the account's signed-in phones as send destinations",
-        "description": "Phones signed in to this account with the Paperboat app, newest first. online means Paperboat was open on it in the last three minutes; a send to an offline phone is refused with phone_offline.",
+        "operationId": "list_apps",
+        "summary": "List the account's signed-in Paperboat apps as send destinations",
+        "description": "Devices signed in to this account with the Paperboat app, newest first. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.",
         "security": [
           {
             "bearerAccess": []
@@ -35677,7 +35677,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Phones.",
+            "description": "Paperboat apps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -35690,10 +35690,10 @@
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "phones"
+                        "apps"
                       ],
                       "properties": {
-                        "phones": {
+                        "apps": {
                           "type": "array",
                           "items": {
                             "type": "object",
@@ -35707,7 +35707,7 @@
                             "properties": {
                               "id": {
                                 "type": "string",
-                                "description": "The phone's signed-in session id: the send destination."
+                                "description": "The app's signed-in session id: the send destination."
                               },
                               "label": {
                                 "type": "string"
@@ -35742,11 +35742,11 @@
         }
       }
     },
-    "/v1/phones/{phone_id}/file-transfer-descriptor": {
+    "/v1/apps/{app_id}/file-transfer-descriptor": {
       "post": {
-        "operationId": "create_phone_send_descriptor",
-        "summary": "Send files to a phone through this machine",
-        "description": "A phone never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the phone collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The phone must be this account's and online (409 phone_offline). Repeating the call for the same batch renews its descriptor and keeps its delivery.",
+        "operationId": "create_app_send_descriptor",
+        "summary": "Send files to an app through this machine",
+        "description": "An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's and online (409 app_offline). Repeating the call for the same batch renews its descriptor and keeps its delivery.",
         "security": [
           {
             "bearerAccess": []
@@ -35757,7 +35757,7 @@
         ],
         "parameters": [
           {
-            "name": "phone_id",
+            "name": "app_id",
             "in": "path",
             "required": true,
             "schema": {
@@ -35873,11 +35873,11 @@
         }
       }
     },
-    "/v1/phone-deliveries": {
+    "/v1/app-deliveries": {
       "get": {
-        "operationId": "list_phone_deliveries",
-        "summary": "List the sends waiting for this phone",
-        "description": "For the calling phone session only: sends held on the account's machines until this phone collects them. Expired ones are dropped.",
+        "operationId": "list_app_deliveries",
+        "summary": "List the sends waiting for this app",
+        "description": "For the calling app session only: sends held on the account's machines until this app collects them. Expired ones are dropped.",
         "security": [
           {
             "bearerAccess": []
@@ -35960,11 +35960,11 @@
         }
       }
     },
-    "/v1/phone-deliveries/{delivery_id}/descriptor": {
+    "/v1/app-deliveries/{delivery_id}/descriptor": {
       "post": {
-        "operationId": "create_phone_delivery_descriptor",
-        "summary": "Collect a send held for this phone",
-        "description": "Mints the calling phone's collection from the machine holding the delivery: list pending transfers with session_id set to delivery_id, download each and post its receipt.",
+        "operationId": "create_app_delivery_descriptor",
+        "summary": "Collect a send held for this app",
+        "description": "Mints the calling app's collection from the machine holding the delivery: list pending transfers with session_id set to delivery_id, download each and post its receipt.",
         "security": [
           {
             "bearerAccess": []
@@ -36042,10 +36042,10 @@
         }
       }
     },
-    "/v1/phone-deliveries/{delivery_id}": {
+    "/v1/app-deliveries/{delivery_id}": {
       "delete": {
-        "operationId": "delete_phone_delivery",
-        "summary": "Forget a send this phone collected",
+        "operationId": "delete_app_delivery",
+        "summary": "Forget a send this app collected",
         "security": [
           {
             "bearerAccess": []

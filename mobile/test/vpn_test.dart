@@ -22,7 +22,7 @@ void main() {
     expect(find.text('Off'), findsOneWidget);
     expect(
       find.text(
-        'The VPN lets this phone reach your machines by name and address.',
+        'The VPN lets this device reach your machines by name and address.',
       ),
       findsOneWidget,
     );

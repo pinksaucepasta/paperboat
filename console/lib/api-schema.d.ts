@@ -3029,7 +3029,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/phones": {
+    "/v1/apps": {
         parameters: {
             query?: never;
             header?: never;
@@ -3037,10 +3037,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the account's signed-in phones as send destinations
-         * @description Phones signed in to this account with the Paperboat app, newest first. online means Paperboat was open on it in the last three minutes; a send to an offline phone is refused with phone_offline.
+         * List the account's signed-in Paperboat apps as send destinations
+         * @description Devices signed in to this account with the Paperboat app, newest first. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.
          */
-        get: operations["list_phones"];
+        get: operations["list_apps"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3049,7 +3049,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/phones/{phone_id}/file-transfer-descriptor": {
+    "/v1/apps/{app_id}/file-transfer-descriptor": {
         parameters: {
             query?: never;
             header?: never;
@@ -3059,17 +3059,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Send files to a phone through this machine
-         * @description A phone never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the phone collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The phone must be this account's and online (409 phone_offline). Repeating the call for the same batch renews its descriptor and keeps its delivery.
+         * Send files to an app through this machine
+         * @description An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's and online (409 app_offline). Repeating the call for the same batch renews its descriptor and keeps its delivery.
          */
-        post: operations["create_phone_send_descriptor"];
+        post: operations["create_app_send_descriptor"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/phone-deliveries": {
+    "/v1/app-deliveries": {
         parameters: {
             query?: never;
             header?: never;
@@ -3077,10 +3077,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the sends waiting for this phone
-         * @description For the calling phone session only: sends held on the account's machines until this phone collects them. Expired ones are dropped.
+         * List the sends waiting for this app
+         * @description For the calling app session only: sends held on the account's machines until this app collects them. Expired ones are dropped.
          */
-        get: operations["list_phone_deliveries"];
+        get: operations["list_app_deliveries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3089,7 +3089,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/phone-deliveries/{delivery_id}/descriptor": {
+    "/v1/app-deliveries/{delivery_id}/descriptor": {
         parameters: {
             query?: never;
             header?: never;
@@ -3099,17 +3099,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Collect a send held for this phone
-         * @description Mints the calling phone's collection from the machine holding the delivery: list pending transfers with session_id set to delivery_id, download each and post its receipt.
+         * Collect a send held for this app
+         * @description Mints the calling app's collection from the machine holding the delivery: list pending transfers with session_id set to delivery_id, download each and post its receipt.
          */
-        post: operations["create_phone_delivery_descriptor"];
+        post: operations["create_app_delivery_descriptor"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/phone-deliveries/{delivery_id}": {
+    "/v1/app-deliveries/{delivery_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -3119,8 +3119,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Forget a send this phone collected */
-        delete: operations["delete_phone_delivery"];
+        /** Forget a send this app collected */
+        delete: operations["delete_app_delivery"];
         options?: never;
         head?: never;
         patch?: never;
@@ -11297,7 +11297,7 @@ export interface components {
             client_id: "paperboat";
             client_label: string;
             /** @enum {string} */
-            device_type: "desktop" | "server" | "container" | "phone";
+            device_type: "desktop" | "server" | "container" | "app";
             os: string;
             scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "previews:read" | "previews:write" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
             /** @description The device is not a machine yet: approving the login also enrolls it. */
@@ -11349,7 +11349,7 @@ export interface components {
             user_code: string;
             client_label: string;
             /** @enum {string} */
-            device_type: "desktop" | "server" | "container" | "phone";
+            device_type: "desktop" | "server" | "container" | "app";
             os: string;
             scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "previews:read" | "previews:write" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
             /** Format: date-time */
@@ -11483,7 +11483,7 @@ export interface components {
             client_id: "paperboat";
             client_label: string;
             /** @enum {string} */
-            device_type: "desktop" | "server" | "container" | "phone";
+            device_type: "desktop" | "server" | "container" | "app";
             os: string;
             scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "previews:read" | "previews:write" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
             /** @enum {string} */
@@ -22844,7 +22844,7 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    list_phones: {
+    list_apps: {
         parameters: {
             query?: never;
             header?: never;
@@ -22853,7 +22853,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Phones. */
+            /** @description Paperboat apps. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -22861,8 +22861,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            phones: {
-                                /** @description The phone's signed-in session id: the send destination. */
+                            apps: {
+                                /** @description The app's signed-in session id: the send destination. */
                                 id: string;
                                 label: string;
                                 /** @description Seen in the last three minutes: Paperboat is open on it. */
@@ -22878,12 +22878,12 @@ export interface operations {
             403: components["responses"]["Error"];
         };
     };
-    create_phone_send_descriptor: {
+    create_app_send_descriptor: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                phone_id: string;
+                app_id: string;
             };
             cookie?: never;
         };
@@ -22927,7 +22927,7 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    list_phone_deliveries: {
+    list_app_deliveries: {
         parameters: {
             query?: never;
             header?: never;
@@ -22963,7 +22963,7 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
-    create_phone_delivery_descriptor: {
+    create_app_delivery_descriptor: {
         parameters: {
             query?: never;
             header?: never;
@@ -22998,7 +22998,7 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    delete_phone_delivery: {
+    delete_app_delivery: {
         parameters: {
             query?: never;
             header?: never;

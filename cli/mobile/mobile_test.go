@@ -28,7 +28,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
 
-func TestPhoneAddressKeepsTheLaptopSlot(t *testing.T) {
+func TestDeviceAddressKeepsTheLaptopSlot(t *testing.T) {
 	for _, tc := range []struct {
 		in, want string
 		ok       bool
@@ -41,9 +41,9 @@ func TestPhoneAddressKeepsTheLaptopSlot(t *testing.T) {
 		{"10.0.0.1", "", false},
 		{"", "", false},
 	} {
-		got, ok := phoneAddress(tc.in)
+		got, ok := deviceAddress(tc.in)
 		if ok != tc.ok || (ok && got.String() != tc.want) {
-			t.Errorf("phoneAddress(%q) = %v, %v; want %q, %v", tc.in, got, ok, tc.want, tc.ok)
+			t.Errorf("deviceAddress(%q) = %v, %v; want %q, %v", tc.in, got, ok, tc.want, tc.ok)
 		}
 	}
 }
@@ -82,12 +82,12 @@ func (f *fakePlatform) Interfaces() (string, error) {
 	return string(raw), err
 }
 
-// Android denies net.Interfaces to apps, so a phone published no endpoint and machines on its Wi-Fi could never reach
+// Android denies net.Interfaces to apps, so a device published no endpoint and machines on its Wi-Fi could never reach
 // it (pbvm2 test 2026-12-15: endpoints_n=0). The core must take the app's list.
 func TestAndroidInterfacesReachThePeerTransport(t *testing.T) {
 	platform := &fakePlatform{interfaces: `[{"name":"wlan0","index":30,"mtu":1500,"up":true,"broadcast":true,"multicast":true,
 		"addrs":[{"ip":"192.0.2.50","prefixLen":24},{"ip":"fe80::1%wlan0","prefixLen":64},{"ip":"bogus","prefixLen":8}]},{"name":"","addrs":[]}]`}
-	c, err := New(t.TempDir(), "https://api.example.test", "Test phone", platform)
+	c, err := New(t.TempDir(), "https://api.example.test", "Test device", platform)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestAndroidInterfacesReachThePeerTransport(t *testing.T) {
 
 func testCore(t *testing.T) *Core {
 	t.Helper()
-	c, err := New(t.TempDir(), "https://api.example.test", "Test phone", &fakePlatform{})
+	c, err := New(t.TempDir(), "https://api.example.test", "Test device", &fakePlatform{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +363,7 @@ func TestFailureStreakIsReportedOnce(t *testing.T) {
 	}
 }
 
-func TestSignedInPhoneRefusesASecondSignIn(t *testing.T) {
+func TestSignedInDeviceRefusesASecondSignIn(t *testing.T) {
 	c := testCore(t)
 	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1"}
 	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer"}); err != nil {
@@ -372,7 +372,7 @@ func TestSignedInPhoneRefusesASecondSignIn(t *testing.T) {
 	_, err := c.signInStart(nil)
 	var u *userError
 	if !errors.As(err, &u) || u.code != "invalid_request" {
-		t.Fatalf("signInStart on a signed-in phone = %v, want invalid_request", err)
+		t.Fatalf("signInStart on a signed-in device = %v, want invalid_request", err)
 	}
 }
 
@@ -450,7 +450,7 @@ func TestServerChoiceIsHTTPSOnlySavedAndClearedBySignOut(t *testing.T) {
 	if checked != "https://pb.example.test:8443" {
 		t.Fatalf("checked %q", checked)
 	}
-	reopened, err := New(c.dataDir, "https://api.example.test", "Test phone", &fakePlatform{})
+	reopened, err := New(c.dataDir, "https://api.example.test", "Test device", &fakePlatform{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,24 +461,24 @@ func TestServerChoiceIsHTTPSOnlySavedAndClearedBySignOut(t *testing.T) {
 	if _, err := reopened.signOut(nil); err != nil {
 		t.Fatal(err)
 	}
-	again, err := New(c.dataDir, "https://api.example.test", "Test phone", &fakePlatform{})
+	again, err := New(c.dataDir, "https://api.example.test", "Test device", &fakePlatform{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer again.Close()
 	if again.issuer != "https://api.example.test" || again.customServer {
-		t.Fatalf("after sign-out the phone is on %q, want the build's server", again.issuer)
+		t.Fatalf("after sign-out the device is on %q, want the build's server", again.issuer)
 	}
 }
 
-func TestServerChoiceNeedsASignedOutPhone(t *testing.T) {
+func TestServerChoiceNeedsASignedOutDevice(t *testing.T) {
 	c := testCore(t)
 	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1"}
 	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Call("server.set", `{"url":"https://pb.example.test"}`); err == nil {
-		t.Fatal("a signed-in phone changed its server")
+		t.Fatal("a signed-in device changed its server")
 	}
 }
 
@@ -494,7 +494,7 @@ func TestChosenServerOnlyPinsItsOwnDomain(t *testing.T) {
 }
 
 // The server's machine states are pending|online|offline|disconnected|revoked|deleted (user_machines_state_check);
-// the phone once compared with "active", so no machine ever offered a terminal or took files (pbvm2, 2026-12-15).
+// the device once compared with "active", so no machine ever offered a terminal or took files (pbvm2, 2026-12-15).
 func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 	// One machine exactly as the test server listed it to its account.
 	const listed = `{"permissions":["terminal","exec","managed_ssh","files","preview_manage","tunnel_manage","private_access"],
@@ -611,7 +611,7 @@ func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 	if route := c.inventory.browserRoutes()["photos.homelab.example.test"]; route.Port != 8000 {
 		t.Fatalf("a name listed twice keeps its first port, as the laptop: %+v", route)
 	}
-	// The phone's CA signs only for names the gateway routes: not another domain, not a machine nobody published.
+	// The device's CA signs only for names the gateway routes: not another domain, not a machine nobody published.
 	p, err := g.currentProxy()
 	if err != nil {
 		t.Fatal(err)
@@ -652,7 +652,7 @@ func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 // The VPN state names it while the VPN is on, and a change while on is announced.
 func TestVPNStateNamesPrivateDNS(t *testing.T) {
 	platform := &eventPlatform{events: make(chan map[string]any, 16)}
-	c, err := New(t.TempDir(), "https://api.example.test", "Test phone", platform)
+	c, err := New(t.TempDir(), "https://api.example.test", "Test device", platform)
 	if err != nil {
 		t.Fatal(err)
 	}

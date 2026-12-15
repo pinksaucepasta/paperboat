@@ -96,7 +96,7 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// A quiet strip across the top of the app while the phone has no network.
+/// A quiet strip across the top of the app while the device has no network.
 class OfflineBanner extends StatelessWidget {
   const OfflineBanner({super.key});
 

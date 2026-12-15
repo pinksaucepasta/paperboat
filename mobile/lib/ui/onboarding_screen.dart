@@ -23,16 +23,16 @@ const _pages = [
   _Page(
     PhIcons.paperPlaneTilt,
     'Send and receive files',
-    'Send files to a machine. Files it sends arrive in this phone’s Inbox.',
+    'Send files to a machine. Files it sends arrive in this device’s Inbox.',
   ),
   _Page(
     PhIcons.shieldCheck,
     'Reach machines by name',
-    'Turn on the VPN to open your machines in any app on this phone.',
+    'Turn on the VPN to open your machines in any app on this device.',
   ),
 ];
 
-/// A few calm pages on what Paperboat does on a phone. Skippable.
+/// A few calm pages on what Paperboat does on this device. Skippable.
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
 
