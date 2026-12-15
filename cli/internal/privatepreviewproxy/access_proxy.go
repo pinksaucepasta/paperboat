@@ -133,7 +133,11 @@ func (o *accessRequestFailureOwner) writeFailure(writer http.ResponseWriter, res
 	if err != nil && !quietAccessFailure(err) {
 		reference = supportref.FromContext(o.ctx)
 	}
-	if writeErr := writeAccessProxyErrorWithReference(writer, responseStatus, reference); writeErr != nil {
+	message := ""
+	if errors.Is(err, errAccessPortNotPublished) {
+		message = portNotPublishedMessage
+	}
+	if writeErr := writeAccessProxyMessage(writer, responseStatus, reference, message); writeErr != nil {
 		o.fail(writeErr)
 	}
 }
@@ -633,6 +637,11 @@ func writeAccessProxyError(writer http.ResponseWriter, status int) error {
 }
 
 func writeAccessProxyErrorWithReference(writer http.ResponseWriter, status int, reference string) error {
+	return writeAccessProxyMessage(writer, status, reference, "")
+}
+
+// writeAccessProxyMessage writes the status's standard text, or message when one is given.
+func writeAccessProxyMessage(writer http.ResponseWriter, status int, reference, override string) error {
 	message := "Paperboat private access is unavailable.\n"
 	switch status {
 	case http.StatusUnauthorized:
@@ -643,6 +652,9 @@ func writeAccessProxyErrorWithReference(writer http.ResponseWriter, status int, 
 		message = "Invalid proxy request.\n"
 	case http.StatusMethodNotAllowed:
 		message = "Proxy method is not allowed.\n"
+	}
+	if override != "" {
+		message = override
 	}
 	if supportref.Valid(reference) {
 		writer.Header().Set(supportref.Header, reference)

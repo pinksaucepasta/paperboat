@@ -265,6 +265,19 @@ func TestAbsoluteURIRequestsGoThroughALANStream(t *testing.T) {
 		t.Fatalf("default port: status=%d opened %v", response.StatusCode, got)
 	}
 
+	lan.mu.Lock()
+	lan.refuse["printer.home.example.test"] = &lanroute.PortError{Service: "printer.home", Port: 80}
+	lan.mu.Unlock()
+	response, err = client.Get("http://printer.home.example.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusForbidden || !strings.Contains(string(body), "pb service ports add") {
+		t.Fatalf("port refusal: status=%d body=%q", response.StatusCode, body)
+	}
+
 	response, err = client.Get("http://example.org/")
 	if err != nil {
 		t.Fatal(err)

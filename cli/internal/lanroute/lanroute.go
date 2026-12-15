@@ -26,8 +26,8 @@ var (
 	// ErrNotRouted: the host is neither a published service nor inside a published subnet this computer may use
 	// (or the subnet overlaps one of this computer's own networks), and no exit node takes it.
 	ErrNotRouted = errors.New("this address is not a published service or subnet you can reach from this computer")
-	// ErrPortNotPublished: the service is routed, but not on this port.
-	ErrPortNotPublished = errors.New("this port is not published for the service")
+	// ErrPortNotPublished: the host service is routed, but this port is not in its list (PortError says which).
+	ErrPortNotPublished = errors.New("this port is not published for the service; add it with `pb service ports add <service> <port>`")
 	// ErrUnavailable: this daemon has no way to open LAN streams (no dialer configured).
 	ErrUnavailable = errors.New("LAN access through Paperboat is not available on this computer")
 )
@@ -39,8 +39,19 @@ type Service struct {
 	Host      string // <name>.<machine>.<domain>
 	Kind      string // "host" or "subnet"
 	Target    string // host: IP literal or DNS name; subnet: canonical CIDR
-	Ports     string // "all" or "22,80,8000-8100"
+	Ports     string // host: "22,80,8000-8100", "" while none are known yet; subnet: not used (any port)
 }
+
+// PortError is a host service reached on a port outside its list.
+type PortError struct {
+	Service string // <name>.<machine>
+	Port    uint16
+}
+
+func (e *PortError) Error() string {
+	return "port " + strconv.Itoa(int(e.Port)) + " is not published for " + e.Service + "; add it with `pb service ports add " + e.Service + " " + strconv.Itoa(int(e.Port)) + "`"
+}
+func (e *PortError) Is(target error) bool { return target == ErrPortNotPublished }
 
 // Target is what one stream asks the publishing machine to dial: the grant kind, the machine, the service (LAN
 // services only) and the host:port it dials after its own checks (CONTRACT §4).
@@ -98,13 +109,13 @@ func (r *Router) SetServices(services []Service) {
 	byHost := make(map[string]route, len(services))
 	var nets []route
 	for _, service := range services {
-		if service.ID == "" || service.MachineID == "" || !validPorts(service.Ports) {
+		if service.ID == "" || service.MachineID == "" {
 			continue
 		}
 		switch service.Kind {
 		case "host":
 			host, ok := normalizeName(service.Host)
-			if ok && service.Target != "" {
+			if ok && service.Target != "" && validPorts(service.Ports) {
 				byHost[host] = route{service: service}
 			}
 		case "subnet":
@@ -163,11 +174,9 @@ func (r *Router) Resolve(host string, port uint16) (Target, error) {
 		addr = addr.Unmap()
 		host = addr.String()
 		for _, n := range r.nets {
+			// Subnets take any port: the publishing machine's own checks govern the address.
 			if !n.prefix.Contains(addr) || overlapsAny(n.prefix, local) {
 				continue
-			}
-			if !portAllowed(n.service.Ports, port) {
-				return Target{}, ErrPortNotPublished
 			}
 			return Target{Kind: KindLANService, MachineID: n.service.MachineID, ServiceID: n.service.ID, Address: net.JoinHostPort(host, strconv.Itoa(int(port)))}, nil
 		}
@@ -175,7 +184,7 @@ func (r *Router) Resolve(host string, port uint16) (Target, error) {
 		host = name
 		if found, ok := r.byHost[name]; ok {
 			if !portAllowed(found.service.Ports, port) {
-				return Target{}, ErrPortNotPublished
+				return Target{}, &PortError{Service: serviceLabel(name), Port: port}
 			}
 			return Target{Kind: KindLANService, MachineID: found.service.MachineID, ServiceID: found.service.ID, Address: net.JoinHostPort(found.service.Target, strconv.Itoa(int(port)))}, nil
 		}
@@ -219,13 +228,22 @@ func normalizeName(host string) (string, bool) {
 	return host, true
 }
 
-// validPorts accepts the canonical port set: "all" or up to 32 comma-separated ports or low-high ranges.
+// serviceLabel is the `<name>.<machine>` form of a service host name, as pb service commands take it.
+func serviceLabel(host string) string {
+	if labels := strings.SplitN(host, ".", 3); len(labels) == 3 {
+		return labels[0] + "." + labels[1]
+	}
+	return host
+}
+
+// validPorts accepts the canonical port set: "" (none known yet) or up to 32 comma-separated ports or
+// low-high ranges. There is no "all".
 func validPorts(spec string) bool {
-	if spec == "all" {
+	if spec == "" {
 		return true
 	}
 	parts := strings.Split(spec, ",")
-	if spec == "" || len(parts) > 32 {
+	if len(parts) > 32 {
 		return false
 	}
 	for _, part := range parts {
@@ -237,8 +255,8 @@ func validPorts(spec string) bool {
 }
 
 func portAllowed(spec string, port uint16) bool {
-	if spec == "all" {
-		return true
+	if spec == "" {
+		return false
 	}
 	for _, part := range strings.Split(spec, ",") {
 		if low, high, ok := portRange(part); ok && port >= low && port <= high {

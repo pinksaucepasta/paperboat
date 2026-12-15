@@ -99,7 +99,7 @@ func (s *Server) lanStream(writer http.ResponseWriter, request *http.Request, re
 		case errors.Is(err, lanroute.ErrNotRouted):
 			writeError(writer, http.StatusForbidden, requestID, lanCodeNotRouted, lanroute.ErrNotRouted.Error())
 		case errors.Is(err, lanroute.ErrPortNotPublished):
-			writeError(writer, http.StatusForbidden, requestID, lanCodePortRefused, lanroute.ErrPortNotPublished.Error())
+			writeError(writer, http.StatusForbidden, requestID, lanCodePortRefused, err.Error()) // names the service and `pb service ports add`
 		case errors.Is(err, lanroute.ErrUnavailable):
 			writeError(writer, http.StatusServiceUnavailable, requestID, lanCodeUnavailable, lanroute.ErrUnavailable.Error())
 		default:

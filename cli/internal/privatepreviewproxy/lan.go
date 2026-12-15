@@ -45,9 +45,17 @@ func (p *AccessProxy) lanRoutes(ctx context.Context) lanroute.Routes {
 	return routes
 }
 
+// errAccessPortNotPublished is a host service reached on a port outside its list; the answer says how to add it.
+var errAccessPortNotPublished = fmt.Errorf("%w: the port is not published", ErrAccessForbidden)
+
+const portNotPublishedMessage = "Paperboat: this port is not published for the service.\nAdd it with `pb service ports add <service> <port>`, or in the console's Services tab.\n"
+
 // lanError maps the route table's refusals to the proxy's own access errors.
 func lanError(err error) error {
-	if errors.Is(err, lanroute.ErrNotRouted) || errors.Is(err, lanroute.ErrPortNotPublished) {
+	if errors.Is(err, lanroute.ErrPortNotPublished) {
+		return errAccessPortNotPublished
+	}
+	if errors.Is(err, lanroute.ErrNotRouted) {
 		return ErrAccessForbidden
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -183,6 +191,8 @@ func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Req
 			// The transport may wrap the stream's refusal; keep it a quiet 403 like a refused CONNECT.
 			status := http.StatusBadGateway
 			switch {
+			case errors.Is(err, errAccessPortNotPublished):
+				status, err = http.StatusForbidden, errAccessPortNotPublished
 			case errors.Is(err, ErrAccessForbidden):
 				status, err = http.StatusForbidden, ErrAccessForbidden
 			case errors.Is(err, ErrAccessAuthentication):
