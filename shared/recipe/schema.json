@@ -291,6 +291,45 @@
       },
       "type": "object"
     },
+    "service": {
+      "additionalProperties": false,
+      "description": "One service published from each machine.",
+      "properties": {
+        "name": {
+          "description": "The service's name, <name>.<machine>.<domain>: lowercase letters, digits and -, not a number; derived from the target when left out, required for a port.",
+          "examples": [
+            "nas"
+          ],
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+          "type": "string"
+        },
+        "ports": {
+          "description": "The ports of a LAN host or range, like 22,80,8000-8100; left out, a host gets the common ports its machine finds open and you add the rest.",
+          "examples": [
+            "22,443",
+            "8000-8100"
+          ],
+          "maxLength": 253,
+          "minLength": 1,
+          "type": "string"
+        },
+        "target": {
+          "description": "What the service points at: one of the machine's ports, a LAN IP address or DNS name, or a LAN range in CIDR form.",
+          "examples": [
+            "192.168.1.10",
+            "10.0.0.0/24",
+            "3000"
+          ],
+          "maxLength": 253,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "type": "object"
+    },
     "target": {
       "description": "What a rule covers: machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name> or env:team.",
       "examples": [
@@ -455,6 +494,13 @@
         }
       ]
     },
+    "exit_node": {
+      "description": "Whether each machine is offered as an exit node when it pairs; policy decides who may use it.",
+      "examples": [
+        true
+      ],
+      "type": "boolean"
+    },
     "expires": {
       "$ref": "#/$defs/durationExpires",
       "default": "90d",
@@ -526,6 +572,23 @@
         "30m",
         "7d"
       ]
+    },
+    "services": {
+      "description": "Services each machine publishes when it pairs: one of its ports, a LAN host or a LAN range reached through it.",
+      "examples": [
+        [
+          {
+            "target": "192.168.1.10",
+            "name": "nas",
+            "ports": "22,443"
+          }
+        ]
+      ],
+      "items": {
+        "$ref": "#/$defs/service"
+      },
+      "maxItems": 16,
+      "type": "array"
     },
     "tags": {
       "description": "Tags every machine paired from this recipe gets, which a reach entry or policy rule can name as tag:<name>.",
