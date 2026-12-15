@@ -83,7 +83,9 @@ func assertPageSecurity(t *testing.T, recorder *httptest.ResponseRecorder) strin
 	lower := strings.ToLower(body)
 	for _, banned := range []string{"<script", " on", "javascript:", "http://", "//fonts", "<img", "url(h", "url(/", "url('", `url("`} {
 		if banned == " on" {
-			if regexp.MustCompile(`<[^>]*\son[a-z]+=`).MatchString(lower) {
+			// Quoted attribute values are escaped text, not handlers: drop them before looking for ` onxxx=`.
+			unquoted := regexp.MustCompile(`"[^"]*"`).ReplaceAllString(lower, `""`)
+			if regexp.MustCompile(`<[^>]*\son[a-z]+=`).MatchString(unquoted) {
 				t.Fatalf("page has an inline event handler: %s", body)
 			}
 			continue
