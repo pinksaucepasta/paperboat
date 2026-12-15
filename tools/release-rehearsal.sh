@@ -80,7 +80,9 @@ inside 'install -D -m 0755 /tmp/pbh /usr/local/lib/paperboat-selfhost/pbh && ins
 docker save rehearsal-relay:old rehearsal-relay:new rehearsal-edge:old rehearsal-edge:new | docker exec -i rh-india docker load >/dev/null
 ssh rh-india "pbh install --both --endpoint-host $india_ip --relay-image rehearsal-relay:old --edge-image rehearsal-edge:old" > india-install.log 2>&1 ||
   { tail -30 india-install.log; fail "pbh install --both on India"; }
-india_images() { ssh rh-india "docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}'" | sort; }
+# An unclaimed node runs no relay or edge container yet (the claim starts them): pbh's images.json is what it runs.
+india_read="python3 -c \"import json; d = json.load(open('/var/lib/paperboat-selfhost/images.json')); print('india-relay', d['relay']); print('india-edge', d['tunnel'])\""
+india_images() { ssh rh-india "$india_read"; }
 india_images
 
 cat > probe/status.json <<EOF
@@ -124,11 +126,12 @@ mkdir -p console/a && echo previous > console/a/index.html && echo a > console/s
 for r in eu us; do ./region.sh $r rehearsal-relay:old rehearsal-edge:old; done
 
 pgexec="docker exec -e PGUSER=paperboat rh-postgres"
-python3 - "$work" "$pgexec" <<'EOF'
+python3 - "$work" "$pgexec" "$india_read" <<'EOF'
 import json, sys
-work, pg = sys.argv[1], sys.argv[2]
+work, pg, india = sys.argv[1], sys.argv[2], sys.argv[3]
 # India is a real pbh node: release.py's own image read, Sentry files and pbh install; only the pull is skipped (the
-# images were loaded there, there is no registry). EU and US are stand-ins.
+# images were loaded there, there is no registry) and its images are read from images.json (unclaimed, it runs no
+# container). EU and US are stand-ins.
 revision = "docker image inspect --format '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' {}"
 cfg = {"require_main": False, "server_host": "local", "directory": work, "api_host": "api.rehearsal.test", "database_host": "local",
        "backup": pg + " sh -c '/dbscripts/backup-database.sh >&2 && ls -1t /var/backups/paperboat/database-*.dump | head -n 1'",
@@ -137,7 +140,7 @@ cfg = {"require_main": False, "server_host": "local", "directory": work, "api_ho
        "console": f"{work}/console.sh {{commit}}", "upgrade_steps": "5,50", "upgrade_hold_seconds": 40,
        "canary_machines": [], "region_seconds": 20, "settle_seconds": 20, "interval": 10, "state_dir": f"{work}/release-state",
        "vantages": [{"name": n, "host": "local", "check": f"{work}/vantage.sh {n}"} for n in ("india", "eu", "us")],
-       "regions": [{"name": "india", "host": "rh-india", "vantage": "india", "revision": "sudo -n " + revision}] +
+       "regions": [{"name": "india", "host": "rh-india", "vantage": "india", "revision": "sudo -n " + revision, "images": india}] +
                   [{"name": n, "host": "local", "vantage": n, "revision": revision,
                     "images": f"docker ps --filter name=rh-{n}- --format '{{{{.Names}}}} {{{{.Image}}}}'",
                     "install": f"{work}/region.sh {n} {{relay}} {{edge}}"} for n in ("eu", "us")]}
@@ -201,7 +204,7 @@ grep -qx ' *50 2026.01.01.2' sticky.txt || fail "a client with the new server's 
 [ "$(version)" = 2026.01.01.2 ] || fail "run 2: the new server does not answer"
 sudo grep -q lb_policy "$pbh_state/server/Caddyfile" && fail "run 2 left an upgrade route"
 for r in eu us; do [ "$(image_of rh-$r-edge)" = rehearsal-edge:new ] || fail "run 2: $r is not on the new edge"; done
-echo "India's containers after pbh install of the new images:"; india_images
+echo "India's images after pbh install of the new ones:"; india_images
 india_images | grep -q -- '-relay rehearsal-relay:new$' && india_images | grep -q -- '-edge rehearsal-edge:new$' ||
   fail "run 2: India's pbh did not move to the new relay and edge"
 ssh rh-india 'systemctl is-active --quiet paperboat-selfhost.service' || fail "run 2: India's pbh is not active"
