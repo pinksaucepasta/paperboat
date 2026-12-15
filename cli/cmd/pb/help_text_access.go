@@ -34,9 +34,6 @@ your provider are not touched; delete them there.
 		Example: `
   pb domain remove dev.example.com
   pb domain remove dev.example.com --yes`},
-	"pb port name list": {Example: `
-  pb port name list
-  pb port name list --json`},
 	"pb ssh": {Example: `
   pb ssh homelab
   pb ssh deploy@homelab

@@ -87,7 +87,7 @@ func TestEveryResponseTypeIgnoresFieldsAddedByANewerServer(t *testing.T) {
 		EnvironmentVariableCollection{}, EnvVault{}, GitHubNativeLink{}, InspectorCredential{}, IPRules{}, LazyPolicy{},
 		MachineServicesMachine{}, MachineLatency{}, PasswordVaultHead{}, PeerNetworkRegistrationResult{},
 		PeerNetworkConfigurationResult{}, Policy{}, PolicyValidation{}, PolicyExplanation{}, PolicyVersionPage{},
-		APITokenCreated{}, APITokenPage{}, APIToken{}, MachineTagsView{}, PortNameRecord{}, FrontDesk{}, Recipe{},
+		APITokenCreated{}, APITokenPage{}, APIToken{}, MachineTagsView{}, Service{}, Discovered{}, Neighbor{}, FrontDesk{}, Recipe{},
 		RecipeMachine{}, RecipeUpdated{}, RecipeRevoked{}, RecipeMachineState{}, SelfhostInstallation{}, SelfhostPool{},
 		ActivityPage{}, TeamIdentity{}, TeamInboxPolicy{}, TeamInboxRequest{}, Team{}, TeamCheckout{}, TeamInvitation{},
 		TeamPage[TeamMember]{}, TeamPage[TeamGrant]{}, TeamPage[TeamMachineBinding]{}, SharedTerminalSession{},
