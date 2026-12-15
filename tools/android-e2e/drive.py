@@ -28,6 +28,8 @@ except (OSError, ValueError):
 LOGCAT = os.path.join(OUT, "logs", "logcat.txt")
 FLOWS = []
 NAMES = {}  # machine alias -> its DNS name, as the app shows it
+ADDRESSES = {}  # machine alias -> its 100.127.x.y address, as the app shows it
+LNA = {}  # kind of address -> what Chrome's Local Network Access prompt did for it
 
 
 class Fail(Exception):
@@ -185,10 +187,37 @@ def open_machine(alias):
 
 def browser():
     installed = sh("pm list packages")
-    for pkg in ("com.android.chrome", "com.chrome.beta", "org.chromium.chrome", "com.android.browser"):
+    # org.chromium.chrome is there only when run.sh replaced an image Chrome too old for the Local Network Access prompt
+    for pkg in ("org.chromium.chrome", "com.android.chrome", "com.chrome.beta", "com.android.browser"):
         if f"package:{pkg}" in installed:
             return pkg
     raise Fail("no browser on the emulator image")
+
+
+def browser_version():
+    try:
+        pkg = browser()
+    except Fail:
+        return "none"
+    return f"{pkg} " + (re.search(r"versionName=(\S+)", sh(f"dumpsys package {pkg}")) or [0, "unknown"])[1]
+
+
+def local_network_prompt(ns, kind):
+    """Chrome's Local Network Access prompt ("Connect to nearby devices?", Chrome 142+) or its error page for a request
+    to a private address: noted for this kind of address with a screenshot, then accepted (Continue, then Android's Allow)."""
+    entry = LNA.setdefault(kind, {"prompt": False, "error": False, "screenshot": ""})
+    ask = find(r"Connect to nearby devices|Local network access", ns)
+    err = find(r"ERR_LOCAL_NETWORK_ACCESS|LOCAL_NETWORK_PERMISSION", ns)
+    if not (ask or err):
+        return False
+    entry["prompt" if ask else "error"] = True
+    if not entry["screenshot"]:
+        entry["screenshot"] = f"lna-{kind}.png"
+        shot(entry["screenshot"])
+    target = find(r"^Continue$", ns) if ask else find(r"^Reload$", ns)
+    if target:
+        tap(target)
+    return True
 
 
 def open_url(url):
@@ -207,14 +236,19 @@ def open_url(url):
         tap(hit)
 
 
-def page(pattern, timeout=45):
-    """Waits for Chrome to show pattern; a certificate interstitial fails at once."""
+def page(pattern, timeout=45, kind=None):
+    """Waits for Chrome to show pattern; a certificate interstitial fails at once. kind names the kind of address being
+    opened (gateway, machine-ip, http-name, https-name): the Local Network Access prompt is recorded and accepted for it."""
     end = time.time() + timeout
     while time.time() < end:
         ns = nodes()
+        if prompts(ns) or (kind and local_network_prompt(ns, kind)):
+            continue
         warn = find(r"Your connection is not private|NET::ERR|ERR_CERT|Not secure", ns)
         hit = find(pattern, ns)
         if hit:
+            if kind:
+                LNA.setdefault(kind, {"prompt": False, "error": False, "screenshot": ""})
             return hit
         if warn and find(r"Your connection is not private|NET::ERR|ERR_CERT", ns):
             raise Fail(f"Chrome shows a certificate warning: {warn.label[:80]}")
@@ -325,6 +359,9 @@ def sign_in(ev):
         name = re.search(rf"{re.escape(alias)}\.[a-z0-9.-]+", row.label)
         if name:
             NAMES[alias] = name.group(0)
+        address = re.search(r"100\.127\.\d+\.\d+", row.label)
+        if address:
+            ADDRESSES[alias] = address.group(0)
     ev.append(f"machine list shows {', '.join(READY['machines'])}; names {NAMES}")
     if len(NAMES) < len(READY["machines"]):
         raise Fail(f"the machine rows show no DNS name for every machine: {NAMES}")
@@ -404,20 +441,20 @@ def vpn_notification(ev):
 @flow("3", "gateway-page")
 def gateway(ev):
     open_url("http://100.127.0.1")
-    page(r"e2e-a")
+    page(r"e2e-a", kind="gateway")
     page(r"e2e-b")
-    text = " ".join(n.label for n in nodes())
+    text =" ".join(n.label for n in nodes())
     ev.append("gateway page lists " + ", ".join(a for a in READY["machines"] if a in text) + "; port 8000 listed: " + str("8000" in text))
     if "8000" not in text:
         raise Fail("the gateway page lists the machines but not port 8000")
 
 
-def machine_page(scheme, alias):
+def machine_page(scheme, alias, kind):
     if alias not in NAMES:
         raise Fail(f"no DNS name known for {alias} (sign-in did not read it)")
     url = f"{scheme}://8000.{NAMES[alias]}"
     open_url(url)
-    page(rf"^{re.escape(alias)}$")
+    page(rf"^{re.escape(alias)}$", kind=kind)
     return url
 
 
@@ -426,9 +463,17 @@ def ports(ev):
     failed = []
     for alias in READY["machines"]:
         try:
-            ev.append(f"{machine_page('http', alias)} answered {alias}")
+            ev.append(f"{machine_page('http', alias, 'http-name')} answered {alias}")
         except Fail as err:
             failed.append(f"{alias}: {err}")
+    try:
+        if "e2e-a" not in ADDRESSES:
+            raise Fail("no 100.127.x.y address known for e2e-a (sign-in did not read it)")
+        open_url(f"http://{ADDRESSES['e2e-a']}:8000")
+        page(r"^e2e-a$", kind="machine-ip")
+        ev.append(f"http://{ADDRESSES['e2e-a']}:8000 answered e2e-a")
+    except Fail as err:
+        failed.append(f"address of e2e-a: {err}")
     if failed:
         raise Fail("; ".join(failed))
 
@@ -462,48 +507,60 @@ def ca(ev):
        f"chown system:system /data/misc/user/0/cacerts-added /data/misc/user/0/cacerts-added/{digest}.0 && "
        f"chmod 644 /data/misc/user/0/cacerts-added/{digest}.0 && restorecon -R /data/misc/user/0/cacerts-added")
     ev.append(f"emulator shortcut: installed as user certificate {digest}.0 with adb (Settings picker not driven)")
-    url = machine_page("https", "e2e-a")
+    url = machine_page("https", "e2e-a", "https-name")
     ev.append(f"{url} loaded in Chrome without a warning")
+
+
+def terminal_session(ev, tag, a, b):
+    """A new terminal on e2e-a from the app: a shell prompt, then a command whose output (a + b) proves the shell ran it."""
+    marker, total = f"/tmp/e2e-term-{tag}.txt", a + b
+    machine("e2e-a", "rm", "-f", marker)
+    open_machine("e2e-a")
+    tap_on(r"^New terminal$", 20)
+    time.sleep(15)
+    shot(f"{tag}-terminal-opened.png")
+    width, height = (int(v) for v in re.search(r"(\d+)x(\d+)", sh("wm size")).groups())
+    sh(f"input tap {width // 2} {height // 3}")
+    time.sleep(1)
+    type_text(f"echo e2e-$(({a}+{b})) | tee {marker}")
+    sh("input keyevent 66")
+    time.sleep(4)
+    path = shot(f"{tag}-terminal.png")
+    seen = ocr(path)
+    prompt = re.search(r"pbt@e2e-a|e2e-a:", seen) is not None
+    echoed = f"e2e-{total}" in seen.replace(" ", "")
+    arrived = machine("e2e-a", "cat", marker).strip()
+    ev.append(f"screen shows a shell prompt: {prompt}; screen shows the output e2e-{total}: {echoed}; the file the command wrote on the machine holds: {arrived!r}")
+    if arrived != f"e2e-{total}":
+        raise Fail("the command typed in the app's terminal did not run on e2e-a")
 
 
 @flow("6", "terminal")
 def terminal(ev):
-    machine("e2e-a", "rm", "-f", "/tmp/e2e-term.txt")
-    open_machine("e2e-a")
-    tap_on(r"^New terminal$", 20)
-    time.sleep(15)
-    shot("6-terminal-opened.png")
-    width, height = (int(v) for v in re.search(r"(\d+)x(\d+)", sh("wm size")).groups())
-    sh(f"input tap {width // 2} {height // 3}")
-    time.sleep(1)
-    type_text("echo e2e-$((1234+4321)) | tee /tmp/e2e-term.txt")
-    sh("input keyevent 66")
-    time.sleep(4)
-    path = shot("6-terminal.png")
-    seen = ocr(path)
-    prompt = re.search(r"pbt@e2e-a|e2e-a:", seen) is not None
-    echoed = "e2e-5555" in seen.replace(" ", "")
-    arrived = machine("e2e-a", "cat", "/tmp/e2e-term.txt").strip()
-    ev.append(f"screen shows a shell prompt: {prompt}; screen shows the output e2e-5555: {echoed}; the file the command wrote on the machine holds: {arrived!r}")
-    if arrived != "e2e-5555":
-        raise Fail("the command typed in the app's terminal did not run on e2e-a")
+    terminal_session(ev, "6", 1234, 4321)
 
 
 @flow("7", "file-send")
 def file_send(ev):
-    token = f"android-e2e-{int(time.time())}"
-    local = os.path.join(OUT, "logs", "e2e-send.txt")
+    send_file(ev, "7")
+
+
+def send_file(ev, tag):
+    """Sends a file from the app to e2e-a and finds it in the machine's Paperboat inbox."""
+    token = f"android-e2e-{tag}-{int(time.time())}"
+    name = f"e2e-send-{tag}.txt"
+    local = os.path.join(OUT, "logs", name)
     with open(local, "w") as f:
         f.write(token)
-    adb("push", local, "/sdcard/Download/e2e-send.txt")
-    sh("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/e2e-send.txt")
+    adb("push", local, f"/sdcard/Download/{name}")
+    sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/{name}")
     open_machine("e2e-a")
     scroll_to(r"^Send files$")
     tap(find(r"^Send files$", nodes()))
     picked = False
     for _ in range(3):
         ns = nodes()
-        hit = find(r"e2e-send\.txt", ns, "com.android.documentsui")
+        hit = find(re.escape(name), ns, "com.android.documentsui")
         if hit:
             tap(hit)
             picked = True
@@ -515,9 +572,9 @@ def file_send(ev):
         if downloads:
             tap(downloads)
         time.sleep(2)
-    shot("7-file-picker.png")
+    shot(f"{tag}-file-picker.png")
     if not picked:
-        raise Fail("the file picker did not list e2e-send.txt (saw: " + summary(nodes()) + ")")
+        raise Fail(f"the file picker did not list {name} (saw: " + summary(nodes()) + ")")
     time.sleep(8)
     inbox = machine("e2e-a", "/usr/local/bin/pb", "inbox", "path").strip()
     found = ""
@@ -563,6 +620,72 @@ def error_page(ev):
     ev.append(f"GET /v1/support/{reference} with the seeded session: {status} {body[:100]!r}")
 
 
+def vpn_off():
+    start_app()
+    tap_on(r"^VPN$")
+    if present(r"VPN, off"):
+        return
+    tap_on(r"VPN, on")
+    wait_for(r"VPN, off", 30)
+
+
+def with_vpn_off(ev, work):
+    """work() with the app's VPN off; the VPN is on again afterwards for the next flows."""
+    try:
+        vpn_off()
+        ev.append("VPN off in the app; route to 100.127.0.1: " + sh("ip route get 100.127.0.1").strip()[:70])
+        work()
+    finally:
+        try:
+            vpn_on()
+        except Fail as err:
+            ev.append(f"could not turn the VPN on again: {err}")
+
+
+@flow("10a", "vpn-off-terminal")
+def vpn_off_terminal(ev):
+    with_vpn_off(ev, lambda: terminal_session(ev, "10a", 2000, 3456))
+
+
+@flow("10b", "vpn-off-file-send")
+def vpn_off_file_send(ev):
+    with_vpn_off(ev, lambda: send_file(ev, "10b"))
+
+
+def stop_edge(ev):
+    """Ends the e2e edge (the installation supervisor and its edge and relay processes) and checks it no longer answers."""
+    pid = READY.get("edge_pid")
+    if pid:
+        subprocess.run(["kill", "-TERM", str(pid)], capture_output=True)
+        for _ in range(30):
+            if subprocess.run(["kill", "-0", str(pid)], capture_output=True).returncode != 0:
+                break
+            time.sleep(2)
+        else:
+            subprocess.run(["kill", "-KILL", str(pid)], capture_output=True)
+    subprocess.run(["pkill", "-f", "paperboat-edge|paperboat-relay"], capture_output=True)
+    time.sleep(3)
+    import socket
+    try:
+        socket.create_connection((READY["gateway"], 443), timeout=5).close()
+    except OSError:
+        ev.append(f"the edge is stopped: {READY['gateway']}:443 refuses connections")
+        return
+    raise Fail(f"the edge still answers on {READY['gateway']}:443 after it was stopped")
+
+
+@flow("11a", "edge-stopped-terminal")
+def edge_stopped_terminal(ev):
+    stop_edge(ev)
+    terminal_session(ev, "11a", 3000, 4567)
+
+
+@flow("11b", "edge-stopped-file-send")
+def edge_stopped_file_send(ev):
+    stop_edge(ev)  # each row stands alone: stopping an edge that is already stopped only checks it
+    send_file(ev, "11b")
+
+
 # ---------------------------------------------------------------- run
 
 def excerpt(offset, path):
@@ -602,9 +725,16 @@ def main():
         print(f"[{status}] {number} {name}: {'; '.join(ev)}", flush=True)
         rows.append((number, name, status, picture, "; ".join(ev)))
     with open(os.path.join(OUT, "flows.md"), "w") as f:
+        f.write(f"Browser: {browser_version()}\n\n")
         f.write("| # | flow | result | screenshot | evidence |\n|---|---|---|---|---|\n")
         for number, name, status, picture, evidence in rows:
             f.write(f"| {number} | {name} | {status} | shots/{picture} | {evidence.replace('|', '/')[:600]} |\n")
+        f.write("\nChrome's Local Network Access prompt (\"Connect to nearby devices?\", Chrome 142 and later), by kind of address:\n\n")
+        f.write("| address | prompt | error page | screenshot |\n|---|---|---|---|\n")
+        for kind in ("gateway", "machine-ip", "http-name", "https-name"):
+            seen = LNA.get(kind)
+            f.write(f"| {kind} | {'appeared' if seen and seen['prompt'] else 'not seen' if seen else 'not reached'} | "
+                    f"{'appeared' if seen and seen['error'] else 'no'} | {'shots/' + seen['screenshot'] if seen and seen['screenshot'] else ''} |\n")
     with open(os.path.join(OUT, "flows.json"), "w") as f:
         json.dump([dict(zip(("number", "flow", "result", "screenshot", "evidence"), r)) for r in rows], f, indent=1)
     sys.exit(1 if any(r[2] != "PASS" for r in rows) else 0)

@@ -101,7 +101,7 @@ func TestE2EAndroidStack(t *testing.T) {
 	ready, _ := json.Marshal(map[string]any{
 		"host": e.host, "port": e.port, "gateway": e.gateway, "dir": dir, "ca": filepath.Join(dir, "ca.pem"),
 		"roots": filepath.Join(dir, "server-roots.pem"), "machines": e.machines, "containers": containers,
-		"session": e2eSession, "csrf": e2eCSRF,
+		"session": e2eSession, "csrf": e2eCSRF, "edge_pid": e.edge.Process.Pid, // the edge-stopped flows end it
 	})
 	if err := os.WriteFile(filepath.Join(dir, "ready.json.tmp"), ready, 0o600); err != nil {
 		t.Fatal(err)

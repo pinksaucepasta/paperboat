@@ -55,6 +55,25 @@ emulator_pid=$!
 wait "$emulator_pid"; emulator_ok=$?
 echo "emulator setup exit $emulator_ok"; tail -5 "$out/logs/emulator-setup.log"
 
+# --- Chrome 142 and later asks before a page reaches a private address (Local Network Access, "Connect to nearby devices?").
+# The image's Chrome is older: replace it with a recent Chromium snapshot (org.chromium.chrome), and say which one ran.
+chrome_update() {
+  local version major base rev
+  version=$(adb shell dumpsys package com.android.chrome | sed -n 's/.*versionName=//p' | head -1 | tr -d '\r')
+  major=${version%%.*}
+  echo "image Chrome: ${version:-none}"
+  if [ "${major:-0}" -ge 142 ] 2>/dev/null; then return 0; fi
+  base=https://storage.googleapis.com/chromium-browser-snapshots/Android
+  rev=$(curl -fsS --max-time 30 "$base/LAST_CHANGE") || { echo "no Chromium snapshot revision"; return 1; }
+  curl -fsS --max-time 900 -o "$out/chrome-android.zip" "$base/$rev/chrome-android.zip" || return 1
+  unzip -o -j -q "$out/chrome-android.zip" '*ChromePublic.apk' -d "$out/chromium" || return 1
+  adb install -r "$out/chromium/ChromePublic.apk" || return 1
+  echo "replaced with Chromium snapshot r$rev: $(adb shell dumpsys package org.chromium.chrome | sed -n 's/.*versionName=//p' | head -1)"
+}
+step "browser version"
+if [ "$emulator_ok" = 0 ]; then chrome_update 2>&1 | tee "$out/logs/chrome-update.log" | tail -6; fi
+rm -rf "$out/chrome-android.zip" "$out/chromium"
+
 # --- wait for the stack (a failed step writes failed.txt)
 step "wait for the stack"
 for _ in $(seq 2700); do
