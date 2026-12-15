@@ -573,6 +573,19 @@ func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 	if route := c.inventory.browserRoutes()["photos.homelab.example.test"]; route.Port != 8000 {
 		t.Fatalf("a name listed twice keeps its first port, as the laptop: %+v", route)
 	}
+	// The phone's CA signs only for names the gateway routes: not another domain, not a machine nobody published.
+	p, err := g.currentProxy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"www.bank.test", "8000.nobody.example.test"} {
+		if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: name}); err == nil {
+			t.Errorf("%s: the gateway issued a certificate", name)
+		}
+	}
+	if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: "8000.homelab.example.test"}); err != nil {
+		t.Errorf("a routed name got no certificate: %v", err)
+	}
 	// homelab's address now belongs to another machine: the kept connection to mch_1 must not carry the request.
 	moved := []api.UserMachine{{ID: "mch_9", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}}
 	services := []api.MachineServicesMachine{{MachineID: "mch_9", Services: []api.MachineServicePort{{Port: 8000}}, ExpiresAt: time.Now().Add(time.Hour)}}

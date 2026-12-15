@@ -40,6 +40,7 @@ type gateway struct {
 
 	proxyMu  sync.Mutex
 	proxy    *splitdns.Proxy
+	domain   string    // the proxy's local domain
 	routesAt time.Time // the inventory listing the proxy's routes came from
 
 	certMu   sync.Mutex
@@ -77,11 +78,11 @@ func newGateway(c *Core, s *session, guard *flowGuard) *gateway {
 // currentProxy is the laptop proxy over the latest listing: made once the local domain is known, and given new routes
 // whenever the inventory changed (SetRoutes retires connections toward any address that moved).
 func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
-	domain, routes, at := g.core.inventory.routeSnapshot()
 	g.proxyMu.Lock()
 	defer g.proxyMu.Unlock()
+	domain, routes, at := g.core.inventory.routeSnapshot() // under proxyMu: an older listing never replaces a newer one
 	switch {
-	case g.proxy == nil:
+	case g.proxy == nil || domain != g.domain:
 		if domain == "" {
 			return nil, errNotLoaded
 		}
@@ -90,7 +91,8 @@ func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
 		if err != nil {
 			return nil, err
 		}
-		g.proxy, g.routesAt = p, at
+		g.stopProxy()
+		g.proxy, g.domain, g.routesAt = p, domain, at
 	case !at.Equal(g.routesAt):
 		if err := g.proxy.SetRoutes(routes, nil); err != nil {
 			return nil, err
@@ -114,18 +116,25 @@ func (g *gateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	p.ServeHTTP(w, r)
 }
 
-// dial reaches the service the proxy asks for at <machine address>:<port>, over the peer connection to whichever
-// machine holds that address now.
+// dial reaches the service the proxy asks for at <machine address>:<port>, over the peer connection to the machine of
+// the route the request matched, as the laptop's dial does.
 func (g *gateway) dial(ctx context.Context, _, address string) (net.Conn, error) {
+	machineID, ok := splitdns.RouteMachine(ctx)
+	if !ok {
+		return nil, errors.New("browser service dial without a matched route")
+	}
 	target, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return nil, err
 	}
-	m, ok := g.core.inventory.machineAt(target.Addr())
-	if !ok {
-		return nil, errors.New("no machine holds " + target.Addr().String() + " any more")
+	return g.dialMachine(ctx, machineID, int(target.Port()))
+}
+
+// stopProxy closes the kept connections of the proxy being replaced or shut down. The caller holds proxyMu.
+func (g *gateway) stopProxy() {
+	if g.proxy != nil {
+		_ = g.proxy.Stop(context.Background()) // no listeners of its own: this only closes idle connections
 	}
-	return g.dialMachine(ctx, m.ID, int(target.Port()))
 }
 
 // awaitRoute lets a TLS hello for a port started since the last listing wait for a fresh one, as the laptop's does.
@@ -158,6 +167,9 @@ func (g *gateway) close() {
 		if g.server.Shutdown(ctx) != nil {
 			_ = g.server.Close() // in-flight proxied requests end now, not when their peers give up
 		}
+		g.proxyMu.Lock()
+		g.stopProxy()
+		g.proxyMu.Unlock()
 	})
 }
 
