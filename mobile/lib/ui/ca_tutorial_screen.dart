@@ -18,7 +18,8 @@ class CaTutorialScreen extends StatefulWidget {
   State<CaTutorialScreen> createState() => _CaTutorialScreenState();
 }
 
-class _CaTutorialScreenState extends State<CaTutorialScreen> {
+class _CaTutorialScreenState extends State<CaTutorialScreen>
+    with WidgetsBindingObserver {
   LoadState _state = LoadState.loading;
   CaInfo? _info;
   String? _error;
@@ -27,7 +28,20 @@ class _CaTutorialScreenState extends State<CaTutorialScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _fetch();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Back from Android's settings: show whether the certificate is now installed.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _fetch();
   }
 
   Future<void> _fetch() async {

@@ -30,7 +30,17 @@ void main() {
       find.textContaining('Android allows one VPN at a time'),
       findsOneWidget,
     );
-    expect(find.text('Trust machine names in browsers'), findsOneWidget);
+    expect(find.text('Set up browser HTTPS'), findsOneWidget);
+  });
+
+  testWidgets('browser HTTPS is a step until the certificate is installed', (
+    tester,
+  ) async {
+    final core = FakeCore()..caInstalled = true;
+    await pumpApp(tester, core);
+    await openVpn(tester);
+    expect(find.text('Browser HTTPS is set up'), findsOneWidget);
+    expect(find.text('Set up browser HTTPS'), findsNothing);
   });
 
   testWidgets('the first start explains the permission, then goes on', (
@@ -142,7 +152,7 @@ void main() {
     final core = FakeCore();
     await pumpApp(tester, core);
     await openVpn(tester);
-    await tester.tap(find.text('Trust machine names in browsers'));
+    await tester.tap(find.text('Set up'));
     await settle(tester);
     expect(find.text('Save the certificate'), findsOneWidget);
     expect(find.text('AB:CD:EF'), findsOneWidget);

@@ -212,9 +212,11 @@ class FakeCore implements Core {
   @override
   Future<VpnState> vpnState() async => VpnState.off;
 
+  bool? caInstalled = false;
+
   @override
   Future<CaInfo> caInfo() async =>
-      const CaInfo(fingerprint: 'AB:CD:EF', installed: false);
+      CaInfo(fingerprint: 'AB:CD:EF', installed: caInstalled);
 
   @override
   Future<String> caSave() async {

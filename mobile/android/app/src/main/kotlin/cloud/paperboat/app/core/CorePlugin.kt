@@ -22,6 +22,8 @@ import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
 import java.util.concurrent.Executors
 
 /**
@@ -113,6 +115,9 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 "inbox.share" -> inboxIntent(args["id"] as String, Intent.ACTION_SEND).let { null }
                 "vpn.stop" -> { stopVpnService(); parse(core().call("vpn.state", "{}")) }
                 "ca.save" -> saveCertificate()
+                "ca.info" -> (parse(core().call(method, "{}")) as Map<*, *>).let { info ->
+                    if (info["created"] == true) info + ("installed" to caInstalled()) else info
+                }
                 "app.info" -> appInfo()
                 else -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString()))
             }
@@ -294,6 +299,17 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         }
         return mapOf("fileName" to name)
     }
+
+    /**
+     * Whether the user installed this phone's certificate: Android lists user-added roots in AndroidCAStore under
+     * "user:" aliases, the store Chrome reads them from (Chromium X509Util.java getUserAddedRoots). Null when Android
+     * cannot tell.
+     */
+    private fun caInstalled(): Boolean? = runCatching {
+        val ours = CertificateFactory.getInstance("X.509").generateCertificate(core().caCertificatePEM().byteInputStream())
+        val store = KeyStore.getInstance("AndroidCAStore").apply { load(null) }
+        store.aliases().toList().any { it.startsWith("user:") && store.getCertificate(it) == ours }
+    }.getOrNull()
 
     private fun appInfo(): Map<String, Any?> {
         val info = activity.packageManager.getPackageInfo(activity.packageName, 0)

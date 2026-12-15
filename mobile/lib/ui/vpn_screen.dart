@@ -172,33 +172,12 @@ class VpnScreen extends StatelessWidget {
               if (on)
                 for (final m in withAddress)
                   CopyRow(label: m.alias, value: m.dnsName ?? m.address!),
+              const _BrowserHttps(),
               Padding(
                 padding: const EdgeInsets.all(Space.x4),
                 child: Text(
                   'Android allows one VPN at a time. Turning this on turns another VPN off.',
                   style: text.bodySmall?.copyWith(color: t.mutedForeground),
-                ),
-              ),
-              TapRow(
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const CaTutorialScreen(),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Trust machine names in browsers',
-                        style: text.titleMedium,
-                      ),
-                    ),
-                    Icon(
-                      PhIcons.caretRight,
-                      size: 18,
-                      color: t.mutedForeground,
-                    ),
-                  ],
                 ),
               ),
             ],
@@ -291,6 +270,95 @@ class _PowerButtonState extends State<_PowerButton> {
                       ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Browser HTTPS as a step, like `pb install` asks for it on a computer: until this phone's certificate is installed,
+/// a card says what it gives and opens the steps; then one row says it is set up. Everything else works without it.
+class _BrowserHttps extends StatefulWidget {
+  const _BrowserHttps();
+
+  @override
+  State<_BrowserHttps> createState() => _BrowserHttpsState();
+}
+
+class _BrowserHttpsState extends State<_BrowserHttps> {
+  bool? _installed;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  Future<void> _check() async {
+    try {
+      final info = await AppScope.read(context).core.caInfo();
+      if (mounted) setState(() => _installed = info.installed);
+    } catch (_) {
+      if (mounted)
+        setState(
+          () => _installed = null,
+        ); // the steps still open; they show their own error
+    }
+  }
+
+  Future<void> _open() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const CaTutorialScreen()));
+    _check();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final text = Theme.of(context).textTheme;
+    if (_installed == true) {
+      return TapRow(
+        onTap: _open,
+        child: Row(
+          children: [
+            Icon(PhIcons.check, size: 18, color: t.success),
+            const SizedBox(width: Space.x3),
+            Expanded(
+              child: Text('Browser HTTPS is set up', style: text.titleMedium),
+            ),
+            Icon(PhIcons.caretRight, size: 18, color: t.mutedForeground),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.x4, Space.x4, Space.x4, 0),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: t.card,
+          border: Border.all(color: t.border),
+          borderRadius: BorderRadius.circular(Radii.lg),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(Space.x4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text('Set up browser HTTPS', style: text.titleMedium),
+              ),
+              const SizedBox(height: Space.x2),
+              Text(
+                'Install this phone’s certificate so machine names open in Chrome over https. '
+                'Everything else works without it.',
+                style: text.bodyMedium?.copyWith(color: t.mutedForeground),
+              ),
+              const SizedBox(height: Space.x4),
+              FilledButton(onPressed: _open, child: const Text('Set up')),
+            ],
           ),
         ),
       ),
