@@ -156,8 +156,10 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
           title: 'Open Android’s security settings',
           done: installed == true,
           body:
-              'Go to Security & privacy, then More security settings, '
-              'then Encryption & credentials.',
+              'Settings, then Security & privacy, then More security settings '
+              '(More security & privacy on Android 15), then Encryption & credentials. '
+              'Phones differ: if you cannot find it, type “Install a certificate” '
+              'or “CA certificate” into the Settings search.',
           action: OutlinedButton(
             onPressed: _openSettings,
             child: const Text('Open settings'),
@@ -165,12 +167,32 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
         ),
         _Step(
           number: 3,
-          title: 'Install the certificate',
+          title: 'Choose CA certificate',
+          done: installed == true,
+          body: 'Tap Install a certificate, then CA certificate.',
+          action: const ReasonCard(
+            icon: PhIcons.info,
+            title: 'Pick “CA certificate”',
+            fix:
+                'Not “VPN & app user certificate” and not “Wi-Fi certificate”. '
+                'Only CA certificate makes Chrome trust Paperboat’s names.',
+          ),
+        ),
+        _Step(
+          number: 4,
+          title: 'Tap Install anyway',
+          done: installed == true,
+          body:
+              'Android warns “Your data won’t be private” for every certificate you '
+              'install yourself. That is expected. This certificate can only sign '
+              'Paperboat’s own local names.',
+        ),
+        _Step(
+          number: 5,
+          title: 'Pick the file',
           done: installed == true,
           last: true,
-          body:
-              'Choose Install a certificate, then CA certificate, then Install anyway. '
-              'Pick Paperboat-local-CA.crt from Downloads.',
+          body: 'Pick Paperboat-local-CA.crt from Downloads. This page then shows it installed.',
         ),
         if (info.fingerprint.isNotEmpty)
           Padding(

@@ -50,7 +50,6 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Save the certificate'), findsOneWidget);
-    expect(find.text('AB:CD:EF'), findsOneWidget);
 
     await tester.tap(find.text('Save certificate'));
     await settle(tester);
@@ -63,8 +62,25 @@ void main() {
     await tester.tap(find.text('Open settings'));
     await settle(tester);
     expect(core.calls, contains('settings.openSecurity'));
-    expect(find.text('Install the certificate'), findsOneWidget);
+    expect(find.text('Choose CA certificate'), findsOneWidget);
+    expect(find.text('Pick “CA certificate”'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'Not “VPN & app user certificate” and not “Wi-Fi certificate”',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('More security settings'), findsOneWidget);
+    expect(find.textContaining('Install a certificate'), findsWidgets);
+    await tester.scrollUntilVisible(find.text('Tap Install anyway'), 200);
+    expect(find.text('Tap Install anyway'), findsOneWidget);
+    expect(
+      find.textContaining('only sign Paperboat’s own local names'),
+      findsOneWidget,
+    );
 
+    await tester.scrollUntilVisible(find.text('AB:CD:EF'), 200);
+    expect(find.text('AB:CD:EF'), findsOneWidget);
     await tester.scrollUntilVisible(find.textContaining('Private DNS'), 300);
     expect(
       find.textContaining('Chrome trusts the certificate'),

@@ -182,7 +182,6 @@ void main() {
     await tester.tap(find.text('Set up'));
     await settle(tester);
     expect(find.text('Save the certificate'), findsOneWidget);
-    expect(find.text('AB:CD:EF'), findsOneWidget);
 
     await tester.tap(find.text('Save certificate'));
     await settle(tester);
@@ -196,6 +195,8 @@ void main() {
     await settle(tester);
     expect(core.calls, contains('settings.openSecurity'));
 
+    await tester.scrollUntilVisible(find.text('AB:CD:EF'), 200);
+    expect(find.text('AB:CD:EF'), findsOneWidget);
     await tester.scrollUntilVisible(find.textContaining('Private DNS'), 300);
     expect(
       find.textContaining('Chrome trusts the certificate'),
