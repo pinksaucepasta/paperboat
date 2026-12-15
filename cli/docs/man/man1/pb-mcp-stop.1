@@ -1,0 +1,76 @@
+.nh
+.TH "PB-MCP-STOP" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-mcp-stop - Stop publishing an MCP server
+
+
+.SH SYNOPSIS
+\fBpb mcp stop <name|id> [flags]\fP
+
+
+.SH DESCRIPTION
+Stop publishing an MCP server, selected by name or ID. Agents lose access at once and the tunnel
+underneath is deleted, which frees its place in your plan's tunnel limit. The server on your machine
+keeps running. Only someone who may manage the server can stop it.
+
+.PP
+Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
+the command needs --yes.
+
+.PP
+A change returns once the request is accepted, and the tunnel may still be connecting. Pass
+--wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
+status.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for stop
+
+.PP
+\fB--json\fP[=false]
+	print canonical JSON
+
+.PP
+\fB--timeout\fP=2m0s
+	maximum time to wait for operation completion
+
+.PP
+\fB--wait\fP[=false]
+	wait for the operation to reach a terminal state
+
+.PP
+\fB--yes\fP[=false]
+	do not ask for confirmation
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb mcp stop docs
+  pb mcp stop docs --yes --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-mcp(1)\fP

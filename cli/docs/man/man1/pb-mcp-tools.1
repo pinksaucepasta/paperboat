@@ -1,0 +1,65 @@
+.nh
+.TH "PB-MCP-TOOLS" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-mcp-tools - Show or change the tools agents may call on an MCP server
+
+
+.SH SYNOPSIS
+\fBpb mcp tools <name|id> [flags]\fP
+
+
+.SH DESCRIPTION
+Show or change which tools agents may call on an MCP server, selected by name or ID. With no flag
+the command shows the allowlist. --allow replaces it with exactly the tools named (repeat it for more);
+--allow-all lets every tool through. The machine that runs the server enforces the list, so a change
+applies to every agent, local or cloud. Only someone who may manage the server can change it.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB--allow\fP=[]
+	allow only this tool name; repeat for more (replaces the list)
+
+.PP
+\fB--allow-all\fP[=false]
+	allow every tool
+
+.PP
+\fB-h\fP, \fB--help\fP[=false]
+	help for tools
+
+.PP
+\fB--json\fP[=false]
+	print canonical JSON
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb mcp tools docs
+  pb mcp tools docs --allow search --allow fetch
+  pb mcp tools docs --allow-all --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-mcp(1)\fP

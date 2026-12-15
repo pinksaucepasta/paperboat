@@ -1,0 +1,67 @@
+.nh
+.TH "PB-MCP-CONNECT" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-mcp-connect - Open a local URL for an MCP server over end-to-end encrypted access
+
+
+.SH SYNOPSIS
+\fBpb mcp connect <name|id> [flags]\fP
+
+
+.SH DESCRIPTION
+Open a local URL for an MCP server, selected by name or ID, and keep it open until Ctrl-C (exit
+status 130). Point your agent's MCP client at the URL the command prints. The connection runs over the
+end-to-end encrypted peer network with this computer's pb sign-in, so the agent needs no other login;
+the server's tool allowlist and audit still apply. This is the local way in: it never goes through
+Paperboat's edge.
+
+.PP
+--listen is an IP address with an optional port; the default 127.0.0.1:0 picks a free loopback port.
+0.0.0.0 or a LAN address opens the URL to your network (with a warning). The machine that runs the
+server must be online, and for a team machine you need its private_access grant.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for connect
+
+.PP
+\fB--json\fP[=false]
+	print canonical JSON
+
+.PP
+\fB--listen\fP="127.0.0.1:0"
+	IP address and port to listen on (default: loopback, a free port); 0.0.0.0 opens it to your network
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb mcp connect docs
+  pb mcp connect docs --listen 127.0.0.1:8808
+  pb mcp connect docs --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-mcp(1)\fP
