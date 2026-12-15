@@ -313,6 +313,9 @@ type authority struct {
 	td                         teams.Decision
 }
 
+// Issue answers a transaction not yet issued, or one issued to this same console session and not yet
+// redeemed. A repeat issue (the console retrying after a lost response) replaces handoff_hash, so the
+// earlier handoff stops working: one valid handoff at a time, and a redeemed one is never issued again. Prior art: headscale rotates an unredeemed AuthID (hscontrol/auth.go).
 func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, error) {
 	if in.TransactionID == "" || in.Principal.ID == "" || in.Principal.UserID == "" {
 		return IssueResult{}, ErrInvalid
@@ -358,7 +361,7 @@ func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, erro
 		}
 		if err == ErrNotAuthorized { // a joined storage error stays a storage error
 			end := minTime(now.Add(handoffTTL), sessionExpiry)
-			result, e := tx.Exec(ctx, `UPDATE browser_access_transactions SET account_id=$2,denied=true,handoff_hash=$3,handoff_expires_at=$4,issued_at=$5 WHERE transaction_id=$1 AND issued_at IS NULL`, in.TransactionID, in.Principal.UserID, hh[:], end, now)
+			result, e := tx.Exec(ctx, `UPDATE browser_access_transactions SET account_id=$2,denied=true,handoff_hash=$3,handoff_expires_at=$4,issued_at=$5,trusted_session_id=$6 WHERE transaction_id=$1 AND (issued_at IS NULL OR (redeemed_at IS NULL AND trusted_session_id=$6))`, in.TransactionID, in.Principal.UserID, hh[:], end, now, in.Principal.ID)
 			if e != nil {
 				return e
 			}
@@ -384,7 +387,7 @@ func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, erro
 			return ErrNotAuthorized
 		}
 		end := minTime(now.Add(handoffTTL), sessionExpiry, a.expires)
-		result, err := tx.Exec(ctx, `UPDATE browser_access_transactions SET account_id=$2,resource_kind=$3,resource_id=$4,resource_generation=$5,preview_owner_session_id=$6,owner_account_id=$7,access_mode=$8,team_id=$9,team_generation=$10,membership_generation=$11,binding_generation=$12,grant_generation=$13,trusted_session_id=$14,trusted_session_version=$15,trusted_session_expires_at=$16,handoff_hash=$17,handoff_expires_at=$18,viewer_policy_generation=$19,issued_at=$20,route_id=$21,viewer_policy_team_id=$25,viewer_policy_team_generation=$26,viewer_policy_membership_generation=$27,viewer_policy_binding_generation=$28 WHERE transaction_id=$1 AND issued_at IS NULL AND resource_kind=$22 AND resource_id=$23 AND route_id=$24`, in.TransactionID, in.Principal.UserID, a.kind, a.id, a.sessionGeneration(), nullString(a.previewOwnerSession), a.owner, a.mode, nullString(a.team), nullUint(a.td.TeamGeneration), nullUint(a.td.MembershipGeneration), nullUint(a.td.BindingGeneration), nullUint(a.td.GrantGeneration), in.Principal.ID, sessionVersion, sessionExpiry, hh[:], end, a.policyGeneration, now, a.route, kind, resourceID, routeID, nullString(a.policyTeam), nullInt64(a.policyTeamGeneration), nullInt64(a.policyMembershipGeneration), nullInt64(a.policyBindingGeneration))
+		result, err := tx.Exec(ctx, `UPDATE browser_access_transactions SET account_id=$2,resource_kind=$3,resource_id=$4,resource_generation=$5,preview_owner_session_id=$6,owner_account_id=$7,access_mode=$8,team_id=$9,team_generation=$10,membership_generation=$11,binding_generation=$12,grant_generation=$13,trusted_session_id=$14,trusted_session_version=$15,trusted_session_expires_at=$16,handoff_hash=$17,handoff_expires_at=$18,viewer_policy_generation=$19,issued_at=$20,route_id=$21,viewer_policy_team_id=$25,viewer_policy_team_generation=$26,viewer_policy_membership_generation=$27,viewer_policy_binding_generation=$28,denied=false WHERE transaction_id=$1 AND (issued_at IS NULL OR (redeemed_at IS NULL AND trusted_session_id=$14)) AND resource_kind=$22 AND resource_id=$23 AND route_id=$24`, in.TransactionID, in.Principal.UserID, a.kind, a.id, a.sessionGeneration(), nullString(a.previewOwnerSession), a.owner, a.mode, nullString(a.team), nullUint(a.td.TeamGeneration), nullUint(a.td.MembershipGeneration), nullUint(a.td.BindingGeneration), nullUint(a.td.GrantGeneration), in.Principal.ID, sessionVersion, sessionExpiry, hh[:], end, a.policyGeneration, now, a.route, kind, resourceID, routeID, nullString(a.policyTeam), nullInt64(a.policyTeamGeneration), nullInt64(a.policyMembershipGeneration), nullInt64(a.policyBindingGeneration))
 		if err != nil {
 			return err
 		}

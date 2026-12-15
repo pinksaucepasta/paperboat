@@ -75,12 +75,29 @@ func TestBrowserAccessPostgres(t *testing.T) {
 	if begin.LoginOrigin != "https://login.example.test" {
 		t.Fatalf("Begin login origin %q, want the configured one", begin.LoginOrigin)
 	}
-	if _, err = svc.Issue(ctx, IssueRequest{TransactionID: begin.TransactionID, Principal: auth.Session{ID: session, UserID: owner, ExpiresAt: now.Add(2 * time.Hour)}}); err != nil {
+	first, err := svc.Issue(ctx, IssueRequest{TransactionID: begin.TransactionID, Principal: auth.Session{ID: session, UserID: owner, ExpiresAt: now.Add(2 * time.Hour)}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	var issue IssueResult // a second issue must fail and cannot mint another handoff.
-	if issue, err = svc.Issue(ctx, IssueRequest{TransactionID: begin.TransactionID, Principal: auth.Session{ID: session, UserID: owner}}); err == nil || issue.Handoff != "" {
-		t.Fatal("duplicate issue succeeded")
+	// The console retrying after a lost response: the same session gets a new handoff and the first one dies.
+	repeat, err := svc.Issue(ctx, IssueRequest{TransactionID: begin.TransactionID, Principal: auth.Session{ID: session, UserID: owner}})
+	if err != nil || repeat.Handoff == "" || repeat.Handoff == first.Handoff {
+		t.Fatalf("repeat issue by the same session: %v, want a new handoff", err)
+	}
+	// Another session, even of the same account, cannot take over an issued transaction.
+	exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at) VALUES($1,$2,$3,$4,$5)`, session+"_other", owner, "hash_other_"+suffix, "csrf_other_"+suffix, now.Add(2*time.Hour))
+	if issue, e := svc.Issue(ctx, IssueRequest{TransactionID: begin.TransactionID, Principal: auth.Session{ID: session + "_other", UserID: owner}}); e == nil || issue.Handoff != "" {
+		t.Fatal("another session re-issued an issued transaction")
+	}
+	if _, e := svc.Redeem(ctx, RedeemRequest{TransactionID: begin.TransactionID, State: begin.State, Handoff: first.Handoff, Host: host, Origin: begin.LoginOrigin}); !errors.Is(e, ErrNotAuthorized) {
+		t.Fatalf("replaced handoff: %v, want ErrNotAuthorized", e)
+	}
+	if _, e := svc.Redeem(ctx, RedeemRequest{TransactionID: begin.TransactionID, State: begin.State, Handoff: repeat.Handoff, Host: host, Origin: begin.LoginOrigin}); e != nil {
+		t.Fatalf("current handoff: %v", e)
+	}
+	// Once redeemed, no session can issue it again.
+	if issue, e := svc.Issue(ctx, IssueRequest{TransactionID: begin.TransactionID, Principal: auth.Session{ID: session, UserID: owner}}); e == nil || issue.Handoff != "" {
+		t.Fatal("issue after redemption succeeded")
 	}
 	// A signed-in account without access is refused as such (403 "no access"), not as an unknown or expired link or a
 	// name that does not exist, though the tunnel's machine is offline.
@@ -89,6 +106,11 @@ func TestBrowserAccessPostgres(t *testing.T) {
 	deniedIssue, err := svc.Issue(ctx, IssueRequest{TransactionID: refused.TransactionID, Principal: auth.Session{ID: session + "_viewer", UserID: viewer}})
 	if err != nil || !deniedIssue.Denied || deniedIssue.Handoff == "" {
 		t.Fatalf("viewer without access: %+v %v, want a denied handoff", deniedIssue, err)
+	}
+	if again, e := svc.Issue(ctx, IssueRequest{TransactionID: refused.TransactionID, Principal: auth.Session{ID: session + "_viewer", UserID: viewer}}); e != nil || !again.Denied || again.Handoff == deniedIssue.Handoff {
+		t.Fatalf("repeat denied issue: %v, want a new denied handoff", e)
+	} else {
+		deniedIssue = again
 	}
 	if _, err = svc.Redeem(ctx, RedeemRequest{TransactionID: refused.TransactionID, State: refused.State, Handoff: deniedIssue.Handoff, Host: host, Origin: refused.LoginOrigin}); !errors.Is(err, ErrAccessDenied) {
 		t.Fatalf("denied handoff exchange: %v, want ErrAccessDenied", err)

@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
 import { BrandScreen, Heading, Outcome, brandPrimary } from "@/components/brand-screen"
 import { Button } from "@/components/ui/button"
+import { ErrorReference } from "@/components/error-reference"
 
 /**
  * POST /v1/browser-access/issue: a one-use handoff for the preview or tunnel host. `denied`: the account
@@ -49,16 +50,53 @@ function SwitchAccount({ returnTo }: { returnTo: string }) {
   )
 }
 
-/** The handoff may take this long. A POST has no deadline of its own (api.ts `send`), so without one an unanswered request left the spinner up for good. */
+/** The handoff may take this long, retries included. A POST has no deadline of its own (api.ts `send`), so without one an unanswered request left the spinner up for good. */
 export const handoffTimeoutMs = 30_000
+/** Waits before each retry of a transient failure; issue is safe to repeat (server browseraccess.Service.Issue rotates the handoff). */
+export const handoffRetryDelaysMs = [500, 1_500, 4_000]
 
-export const issueHandoff = (transaction: string, timeoutMs = handoffTimeoutMs) =>
-  api<Issue>("browser-access/issue", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ transaction_id: transaction }),
-    signal: AbortSignal.timeout(timeoutMs),
-  })
+/** No answer, a reset proxy connection (502, 15 Dec), or a busy or restarting server: worth another try. */
+const transient = (error: unknown): error is ApiError =>
+  error instanceof ApiError &&
+  (error.code === "network" || ([429, 502, 503, 504].includes(error.status) && error.code !== "invalid_response"))
+
+/** A sign-in that ended on the error page after its retries: always reported (sentry-report.ts drops a bare 502 as an outage). */
+export class HandoffFailed extends Error {
+  readonly code = "handoff_failed"
+  readonly reference?: string
+  readonly requestId?: string
+  constructor(readonly last: ApiError, attempts: number) {
+    super(`Sign-in handoff failed after ${attempts} attempts: ${last.status} ${last.code}`, { cause: last })
+    this.reference = last.reference
+    this.requestId = last.requestId
+  }
+}
+
+export async function issueHandoff(transaction: string, timeoutMs = handoffTimeoutMs, delays = handoffRetryDelaysMs) {
+  const signal = AbortSignal.timeout(timeoutMs)
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await api<Issue>("browser-access/issue", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ transaction_id: transaction }),
+        signal,
+      })
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "timeout") throw new HandoffFailed(error, attempt + 1)
+      if (!transient(error)) throw error
+      // The budget can run out while a failed answer is read (api() swallows a body-read abort): no wait then.
+      if (attempt >= delays.length || signal.aborted) throw new HandoffFailed(error, attempt + 1)
+      const wait = Math.max(delays[attempt], error.retryAfterMs ?? 0)
+      // The wait ends early when the budget does (a Retry-After can be longer than what is left).
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, wait)
+        signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true })
+      })
+      if (signal.aborted) throw new HandoffFailed(error, attempt + 1)
+    }
+  }
+}
 
 const Spinner = () => <CircleNotchIcon className="mx-auto size-5 animate-spin text-white/75" />
 
@@ -112,7 +150,7 @@ function callbackUrl(origin: string): string | undefined {
   }
 }
 
-function Problem({ error }: { error: Error }) {
+export function Problem({ error }: { error: Error }) {
   const status = error instanceof ApiError ? error.status : 0
   // An ended console session is already on its way to sign-in (confirmSession), back to this page.
   if (status === 401) return <Spinner />
@@ -120,6 +158,9 @@ function Problem({ error }: { error: Error }) {
   return (
     <Outcome icon={<XCircleIcon className="size-8 text-white" />} title="Couldn’t sign you in">
       Paperboat couldn’t sign you in right now. Try again.
+      <span className="mt-2 block [&>span]:justify-center [&>span]:text-white/75">
+        <ErrorReference error={error} />
+      </span>
     </Outcome>
   )
 }
