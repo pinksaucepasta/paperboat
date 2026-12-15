@@ -294,8 +294,10 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	if _, err = service.EndTerminalSessionSharing(personal, owner, session, "end_all_owned_"+suffix, shared.Sharing.Generation); err != nil {
 		t.Fatalf("ending the all-members share: %v", err)
 	}
-	// A host that does not answer the live snapshot is unavailable, not a missing session (it said 404 before).
+	// A host that does not answer the live snapshot, with no fresh report of its own, is unavailable, not a missing
+	// session (it said 404 before). A fresh report would let the share bind its generation (peersessions network test).
 	runtime.unavailable = true
+	insert(`UPDATE paperboat.user_machine_terminal_sessions SET last_runtime_sync_at=now()-interval '20 minutes' WHERE id=$1`, session)
 	unreachable := everyone
 	unreachable.OperationID = "unreachable_" + suffix
 	if err = store.SQL().QueryRowContext(ctx, `SELECT generation FROM paperboat.teams WHERE team_id=$1`, ownedElsewhere).Scan(&unreachable.ExpectedGeneration); err != nil {
