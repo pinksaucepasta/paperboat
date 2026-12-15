@@ -91,6 +91,11 @@ v_recv() { # pb send returns once the app has collected the file
   echo "pb send says: $(tr '\n' ' ' <"$out/logs/send-to-app.log" | cut -c1-200)"
   grep -q 'delivered to' "$out/logs/send-to-app.log"
 }
+serve_http() { # e2e-a answers on its port 80 (root: a port under 1024), the default front desk a bare address falls back to
+  docker exec -u root "$ctr_a" bash -c 'mkdir -p /tmp/80 && printf %s e2e-a-http >/tmp/80/index.html && cd /tmp/80 && (setsid python3 -m http.server 80 --bind 127.0.0.1 >/dev/null 2>&1 &)' || return 1
+  sleep 3 # the machine announces a new listener within one fast scan (about 2 s)
+  echo "e2e-a serves e2e-a-http on 127.0.0.1:80"
+}
 stop_edge() { # the e2e edge (supervisor, edge and relay) ends; the gateway's 443 must refuse
   local pid; pid=$(j edge_pid)
   kill -TERM "$pid" 2>/dev/null
@@ -155,6 +160,7 @@ flow 02d vpn-notification-opens-app 02d-vpn-notification-opens-app.yaml
 flow 02e vpn-tile 02e-vpn-tile.yaml
 flow 03 gateway-page 03-gateway-page.yaml
 flow 04 machine-ports 04-machine-ports.yaml
+PRE=serve_http flow 04b bare-address 04b-bare-address.yaml
 PRE=pin_on flow 05 ca-install 05-ca-and-https.yaml v_ca; pin_off
 flow 05b https-name 05b-https-name.yaml
 flow 06 terminal 06-terminal.yaml v_term 06 1234 4321

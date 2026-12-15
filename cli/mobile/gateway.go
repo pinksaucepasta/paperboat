@@ -30,7 +30,6 @@ import (
 // server still authorizes each connection's exact port when it issues the grant.
 type gateway struct {
 	core        *Core
-	session     *session
 	guard       *flowGuard
 	dialMachine func(ctx context.Context, machineID string, port int) (net.Conn, error)
 	server      *http.Server
@@ -57,7 +56,7 @@ const (
 var errNotLoaded = errors.New("the local machine domain is not known yet")
 
 func newGateway(c *Core, s *session, guard *flowGuard) *gateway {
-	g := &gateway{core: c, session: s, guard: guard, dialMachine: s.private.DialMachine, conns: make(chan net.Conn),
+	g := &gateway{core: c, guard: guard, dialMachine: s.private.DialMachine, conns: make(chan net.Conn),
 		closed: make(chan struct{}), certs: map[string]*tls.Certificate{}}
 	g.server = &http.Server{
 		Handler:           http.HandlerFunc(g.serveHTTP),
@@ -194,8 +193,10 @@ func (g *gateway) serve(conn net.Conn, secure bool) {
 }
 
 // serveMachineTLS looks at the TLS hello on a machine address's 443: a hello for <alias>.<domain> is the laptop's
-// front-desk name and is answered here; anything else goes to the machine's own 443 untouched.
-func (g *gateway) serveMachineTLS(ctx context.Context, conn net.Conn, machineID string) {
+// front-desk name and is answered here; anything else goes to the machine's own 443 untouched, or is reset when the
+// machine serves no 443 or cannot be reached, so a browser's upgraded https attempt falls back to http at once
+// (chromium https_upgrades_interceptor.cc: every net error but a few transient ones falls back).
+func (g *gateway) serveMachineTLS(ctx context.Context, conn net.Conn, machineID string, serves bool, reset func()) {
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	var seen bytes.Buffer
 	serverName := helloServerName(io.TeeReader(conn, &seen))
@@ -207,7 +208,19 @@ func (g *gateway) serveMachineTLS(ctx context.Context, conn net.Conn, machineID 
 		g.serve(replay, true)
 		return
 	}
-	g.guard.bridgeToMachine(ctx, g.session, replay, machineID, 443)
+	defer g.guard.done(machineID)
+	if !serves {
+		reset()
+		return
+	}
+	remote, err := g.guard.dial(ctx, g.dialMachine, machineID, 443)
+	if err != nil {
+		reset()
+		return
+	}
+	defer remote.Close()
+	defer replay.Close()
+	bridge(ctx, replay, remote)
 }
 
 // helloServerName reads a TLS ClientHello and returns its SNI ("" when it is not TLS or names nothing). The handshake is

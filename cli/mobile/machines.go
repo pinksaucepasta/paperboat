@@ -171,6 +171,18 @@ func (i *inventory) machineNamed(alias string) (api.UserMachine, bool) {
 	return m, ok
 }
 
+// announces says whether the machine's live listing names port; known is false when there is no live listing for it.
+func (i *inventory) announces(machineID string, port int) (listed, known bool) {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	for _, s := range i.services {
+		if s.MachineID == machineID && s.ExpiresAt.After(serverclock.Now()) {
+			return slices.ContainsFunc(s.Services, func(p api.MachineServicePort) bool { return p.Port == port }), true
+		}
+	}
+	return false, false
+}
+
 func (i *inventory) localDomain() string {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
