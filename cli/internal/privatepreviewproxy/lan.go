@@ -45,15 +45,28 @@ func (p *AccessProxy) lanRoutes(ctx context.Context) lanroute.Routes {
 	return routes
 }
 
-// errAccessPortNotPublished is a host service reached on a port outside its list; the answer says how to add it.
-var errAccessPortNotPublished = fmt.Errorf("%w: the port is not published", ErrAccessForbidden)
+// errLANNotAnswering: the publishing machine reached nothing at the address (a 502, not our failure).
+var errLANNotAnswering = errors.New("nothing is answering at the LAN address")
 
-const portNotPublishedMessage = "Paperboat: this port is not published for the service.\nAdd it with `pb service ports add <service> <port>`, or in the console's Services tab.\n"
+// lanAnswer is a LAN refusal or dial failure carrying the sentence the browser shows ("No access to port 5432 of
+// nas.home…", "Nothing is answering on port 8080 of 192.168.1.5.").
+type lanAnswer struct {
+	base    error // ErrAccessForbidden or errLANNotAnswering
+	message string
+}
+
+func (e *lanAnswer) Error() string { return e.message }
+func (e *lanAnswer) Unwrap() error { return e.base }
 
 // lanError maps the route table's refusals to the proxy's own access errors.
 func lanError(err error) error {
-	if errors.Is(err, lanroute.ErrPortNotPublished) {
-		return errAccessPortNotPublished
+	var refusal *lanroute.Refusal
+	if errors.As(err, &refusal) && refusal.Message != "" && !strings.ContainsAny(refusal.Message, "\r\n") {
+		base := ErrAccessForbidden
+		if errors.Is(refusal, lanroute.ErrNotAnswering) {
+			base = errLANNotAnswering
+		}
+		return &lanAnswer{base: base, message: refusal.Message}
 	}
 	if errors.Is(err, lanroute.ErrNotRouted) {
 		return ErrAccessForbidden
@@ -190,9 +203,10 @@ func (p *AccessProxy) serveForward(writer http.ResponseWriter, request *http.Req
 		ErrorHandler: func(writer http.ResponseWriter, _ *http.Request, err error) {
 			// The transport may wrap the stream's refusal; keep it a quiet 403 like a refused CONNECT.
 			status := http.StatusBadGateway
+			var answer *lanAnswer
 			switch {
-			case errors.Is(err, errAccessPortNotPublished):
-				status, err = http.StatusForbidden, errAccessPortNotPublished
+			case errors.As(err, &answer):
+				status, err = accessHTTPStatus(answer), answer
 			case errors.Is(err, ErrAccessForbidden):
 				status, err = http.StatusForbidden, ErrAccessForbidden
 			case errors.Is(err, ErrAccessAuthentication):

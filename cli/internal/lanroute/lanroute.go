@@ -26,32 +26,34 @@ var (
 	// ErrNotRouted: the host is neither a published service nor inside a published subnet this computer may use
 	// (or the subnet overlaps one of this computer's own networks), and no exit node takes it.
 	ErrNotRouted = errors.New("this address is not a published service or subnet you can reach from this computer")
-	// ErrPortNotPublished: the host service is routed, but this port is not in its list (PortError says which).
-	ErrPortNotPublished = errors.New("this port is not published for the service; add it with `pb service ports add <service> <port>`")
 	// ErrUnavailable: this daemon has no way to open LAN streams (no dialer configured).
 	ErrUnavailable = errors.New("LAN access through Paperboat is not available on this computer")
+	// ErrNoAccess: the server refused the grant: no access rule allows this user this port (Dialer returns it).
+	ErrNoAccess = errors.New("no access rule allows this port")
+	// ErrNotAnswering: the publishing machine could not reach the address: refused, timed out or unreachable
+	// (Dialer returns it, with the remote machine's reason).
+	ErrNotAnswering = errors.New("nothing is answering on this port")
 )
 
-// Service is one LAN service the viewer snapshot says this user may reach (`lan_services`, CONTRACT §2).
+// Refusal is a refused or failed LAN stream with the sentence to show the user. Err is ErrNoAccess or
+// ErrNotAnswering.
+type Refusal struct {
+	Err     error
+	Message string
+}
+
+func (r *Refusal) Error() string { return r.Message }
+func (r *Refusal) Unwrap() error { return r.Err }
+
+// Service is one LAN service the viewer snapshot says this user may reach (`lan_services`, CONTRACT §2). Any TCP
+// port is routed (CONTRACT v1.3): the grant and the publishing machine decide each one.
 type Service struct {
 	ID        string
 	MachineID string
 	Host      string // <name>.<machine>.<domain>
 	Kind      string // "host" or "subnet"
 	Target    string // host: IP literal or DNS name; subnet: canonical CIDR
-	Ports     string // host: "22,80,8000-8100", "" while none are known yet; subnet: not used (any port)
 }
-
-// PortError is a host service reached on a port outside its list.
-type PortError struct {
-	Service string // <name>.<machine>
-	Port    uint16
-}
-
-func (e *PortError) Error() string {
-	return "port " + strconv.Itoa(int(e.Port)) + " is not published for " + e.Service + "; add it with `pb service ports add " + e.Service + " " + strconv.Itoa(int(e.Port)) + "`"
-}
-func (e *PortError) Is(target error) bool { return target == ErrPortNotPublished }
 
 // Target is what one stream asks the publishing machine to dial: the grant kind, the machine, the service (LAN
 // services only) and the host:port it dials after its own checks (CONTRACT §4).
@@ -72,14 +74,17 @@ type ExitRule interface {
 }
 
 // Routes is the table as the PAC and ssh need it now: service names, subnet ranges without those overlapping
-// this computer's own networks, and the exit rule's PAC statements ("" when no exit node is selected).
+// this computer's own networks, the ranges left out for that overlap (to say so), and the exit rule's PAC
+// statements ("" when no exit node is selected).
 type Routes struct {
 	Hosts   []string `json:"hosts"`
 	Subnets []string `json:"subnets"`
+	Skipped []string `json:"skipped,omitempty"`
 	Exit    string   `json:"exit,omitempty"`
 }
 
-// Dialer opens one authorized stream to a Target (a fresh grant per stream).
+// Dialer opens one authorized stream to a Target (a fresh grant per stream). It returns ErrNoAccess when the grant
+// is refused and ErrNotAnswering when the publishing machine cannot reach the address.
 type Dialer func(context.Context, Target) (net.Conn, error)
 
 type route struct {
@@ -98,7 +103,7 @@ type Router struct {
 	exit   ExitRule
 }
 
-// NewRouter returns an empty table. A nil dial makes Open answer ErrUnavailable.
+// NewRouter returns an empty table. A nil dial makes OpenLAN answer ErrUnavailable.
 func NewRouter(dial Dialer) *Router {
 	return &Router{dial: dial, local: LocalPrefixes, byHost: map[string]route{}}
 }
@@ -115,7 +120,7 @@ func (r *Router) SetServices(services []Service) {
 		switch service.Kind {
 		case "host":
 			host, ok := normalizeName(service.Host)
-			if ok && service.Target != "" && validPorts(service.Ports) {
+			if ok && service.Target != "" {
 				byHost[host] = route{service: service}
 			}
 		case "subnet":
@@ -151,7 +156,9 @@ func (r *Router) LANRoutes(context.Context) (Routes, error) {
 	}
 	sort.Strings(result.Hosts)
 	for _, n := range r.nets {
-		if !overlapsAny(n.prefix, local) {
+		if overlapsAny(n.prefix, local) {
+			result.Skipped = append(result.Skipped, n.prefix.String())
+		} else {
 			result.Subnets = append(result.Subnets, n.prefix.String())
 		}
 	}
@@ -162,7 +169,7 @@ func (r *Router) LANRoutes(context.Context) (Routes, error) {
 }
 
 // Resolve picks the route for host:port: a published service name, then the most specific published subnet
-// holding an IP literal, then the exit node.
+// holding an IP literal, then the exit node. Every port is routed; the grant decides it.
 func (r *Router) Resolve(host string, port uint16) (Target, error) {
 	if port == 0 {
 		return Target{}, ErrNotRouted
@@ -171,21 +178,19 @@ func (r *Router) Resolve(host string, port uint16) (Target, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if addr, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		if addr.Zone() != "" {
+			return Target{}, ErrNotRouted
+		}
 		addr = addr.Unmap()
 		host = addr.String()
 		for _, n := range r.nets {
-			// Subnets take any port: the publishing machine's own checks govern the address.
-			if !n.prefix.Contains(addr) || overlapsAny(n.prefix, local) {
-				continue
+			if n.prefix.Contains(addr) && !overlapsAny(n.prefix, local) {
+				return Target{Kind: KindLANService, MachineID: n.service.MachineID, ServiceID: n.service.ID, Address: net.JoinHostPort(host, strconv.Itoa(int(port)))}, nil
 			}
-			return Target{Kind: KindLANService, MachineID: n.service.MachineID, ServiceID: n.service.ID, Address: net.JoinHostPort(host, strconv.Itoa(int(port)))}, nil
 		}
 	} else if name, ok := normalizeName(host); ok {
 		host = name
 		if found, ok := r.byHost[name]; ok {
-			if !portAllowed(found.service.Ports, port) {
-				return Target{}, &PortError{Service: serviceLabel(name), Port: port}
-			}
 			return Target{Kind: KindLANService, MachineID: found.service.MachineID, ServiceID: found.service.ID, Address: net.JoinHostPort(found.service.Target, strconv.Itoa(int(port)))}, nil
 		}
 	} else {
@@ -197,7 +202,8 @@ func (r *Router) Resolve(host string, port uint16) (Target, error) {
 	return Target{}, ErrNotRouted
 }
 
-// OpenLAN resolves host:port and opens one authorized stream to it.
+// OpenLAN resolves host:port and opens one authorized stream to it. A refused grant or an address nobody answers
+// on comes back as a Refusal naming the port and host.
 func (r *Router) OpenLAN(ctx context.Context, host string, port uint16) (net.Conn, error) {
 	target, err := r.Resolve(host, port)
 	if err != nil {
@@ -206,7 +212,18 @@ func (r *Router) OpenLAN(ctx context.Context, host string, port uint16) (net.Con
 	if r.dial == nil {
 		return nil, ErrUnavailable
 	}
-	return r.dial(ctx, target)
+	conn, err := r.dial(ctx, target)
+	if err == nil {
+		return conn, nil
+	}
+	where := "port " + strconv.Itoa(int(port)) + " of " + strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
+	switch {
+	case errors.Is(err, ErrNoAccess):
+		return nil, &Refusal{Err: ErrNoAccess, Message: "No access to " + where + ": an access rule must allow it."}
+	case errors.Is(err, ErrNotAnswering):
+		return nil, &Refusal{Err: ErrNotAnswering, Message: "Nothing is answering on " + where + "."}
+	}
+	return nil, err
 }
 
 // normalizeName lowercases a DNS name and drops one trailing dot; anything that is not a plain DNS name fails.
@@ -226,57 +243,6 @@ func normalizeName(host string) (string, bool) {
 		}
 	}
 	return host, true
-}
-
-// serviceLabel is the `<name>.<machine>` form of a service host name, as pb service commands take it.
-func serviceLabel(host string) string {
-	if labels := strings.SplitN(host, ".", 3); len(labels) == 3 {
-		return labels[0] + "." + labels[1]
-	}
-	return host
-}
-
-// validPorts accepts the canonical port set: "" (none known yet) or up to 32 comma-separated ports or
-// low-high ranges. There is no "all".
-func validPorts(spec string) bool {
-	if spec == "" {
-		return true
-	}
-	parts := strings.Split(spec, ",")
-	if len(parts) > 32 {
-		return false
-	}
-	for _, part := range parts {
-		if _, _, ok := portRange(part); !ok {
-			return false
-		}
-	}
-	return true
-}
-
-func portAllowed(spec string, port uint16) bool {
-	if spec == "" {
-		return false
-	}
-	for _, part := range strings.Split(spec, ",") {
-		if low, high, ok := portRange(part); ok && port >= low && port <= high {
-			return true
-		}
-	}
-	return false
-}
-
-func portRange(part string) (uint16, uint16, bool) {
-	lowText, highText, isRange := strings.Cut(part, "-")
-	if !isRange {
-		highText = lowText
-	}
-	low, lowErr := strconv.ParseUint(lowText, 10, 16)
-	high, highErr := strconv.ParseUint(highText, 10, 16)
-	if lowErr != nil || highErr != nil || low == 0 || high < low {
-		return 0, 0, false
-	}
-	return uint16(low), uint16(high), true
 }
 
 func overlapsAny(prefix netip.Prefix, local []netip.Prefix) bool {

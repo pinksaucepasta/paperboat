@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -28,17 +29,16 @@ func testRouter(local ...string) *Router {
 		return prefixes
 	}
 	r.SetServices([]Service{
-		{ID: "svc_nas", MachineID: "machine_home", Host: "NAS.home.example.test.", Kind: "host", Target: "192.168.1.5", Ports: "22,80,8000-8100"},
+		{ID: "svc_nas", MachineID: "machine_home", Host: "NAS.home.example.test.", Kind: "host", Target: "192.168.1.5"},
 		{ID: "svc_new", MachineID: "machine_home", Host: "new.home.example.test", Kind: "host", Target: "printer.lan.example.test"},
 		{ID: "svc_lan", MachineID: "machine_home", Host: "net.home.example.test", Kind: "subnet", Target: "192.168.0.0/16"},
 		{ID: "svc_cams", MachineID: "machine_office", Host: "cams.office.example.test", Kind: "subnet", Target: "192.168.7.0/24"},
 		{ID: "svc_v6", MachineID: "machine_home", Host: "v6.home.example.test", Kind: "subnet", Target: "fd00:1::/48"},
 		{ID: "svc_office", MachineID: "machine_office", Host: "lan.office.example.test", Kind: "subnet", Target: "10.20.0.0/16"},
-		// Left out: a range that is not canonical, a port set that does not parse (no "all"), no ID.
+		// Left out: a range that is not canonical, a host with no target, no ID.
 		{ID: "svc_bad1", MachineID: "machine_home", Kind: "subnet", Target: "10.1.2.3/16"},
-		{ID: "svc_bad2", MachineID: "machine_home", Host: "bad.home.example.test", Kind: "host", Target: "10.0.0.9", Ports: "0-5"},
-		{ID: "svc_all", MachineID: "machine_home", Host: "all.home.example.test", Kind: "host", Target: "10.0.0.9", Ports: "all"},
-		{MachineID: "machine_home", Host: "noid.home.example.test", Kind: "host", Target: "10.0.0.9", Ports: "22"},
+		{ID: "svc_bad2", MachineID: "machine_home", Host: "bad.home.example.test", Kind: "host"},
+		{MachineID: "machine_home", Host: "noid.home.example.test", Kind: "host", Target: "10.0.0.9"},
 	})
 	return r
 }
@@ -53,12 +53,12 @@ func TestResolvePicksServiceNameThenMostSpecificSubnet(t *testing.T) {
 	}{
 		{"nas.home.example.test", 8080, Target{KindLANService, "machine_home", "svc_nas", "192.168.1.5:8080"}, nil},
 		{"NAS.home.example.test.", 22, Target{KindLANService, "machine_home", "svc_nas", "192.168.1.5:22"}, nil},
-		{"nas.home.example.test", 443, Target{}, ErrPortNotPublished},
+		{"nas.home.example.test", 61000, Target{KindLANService, "machine_home", "svc_nas", "192.168.1.5:61000"}, nil}, // any port
 		{"192.168.3.4", 443, Target{KindLANService, "machine_home", "svc_lan", "192.168.3.4:443"}, nil},
 		{"192.168.7.9", 554, Target{KindLANService, "machine_office", "svc_cams", "192.168.7.9:554"}, nil},     // most specific
 		{"192.168.7.9", 61000, Target{KindLANService, "machine_office", "svc_cams", "192.168.7.9:61000"}, nil}, // any port
-		{"new.home.example.test", 80, Target{}, ErrPortNotPublished},                                           // no ports known yet
-		{"all.home.example.test", 22, Target{}, ErrNotRouted},
+		{"new.home.example.test", 80, Target{KindLANService, "machine_home", "svc_new", "printer.lan.example.test:80"}, nil},
+		{"[fd00:1::5%eth0]", 22, Target{}, ErrNotRouted},
 		{"::ffff:192.168.3.4", 22, Target{KindLANService, "machine_home", "svc_lan", "192.168.3.4:22"}, nil},
 		{"[fd00:1::5]", 22, Target{KindLANService, "machine_home", "svc_v6", "[fd00:1::5]:22"}, nil},
 		{"10.20.9.9", 22, Target{}, ErrNotRouted}, // overlaps this computer's own network
@@ -104,15 +104,15 @@ func TestLANRoutesSkipsRangesOverlappingThisComputer(t *testing.T) {
 	r := testRouter("192.168.7.0/25")
 	r.SetExit(testExit{})
 	routes, _ := r.LANRoutes(context.Background())
-	want := Routes{Hosts: []string{"nas.home.example.test", "new.home.example.test"}, Subnets: []string{"fd00:1::/48", "10.20.0.0/16"}, Exit: "  return proxy;\n"}
+	want := Routes{Hosts: []string{"nas.home.example.test", "new.home.example.test"}, Subnets: []string{"fd00:1::/48", "10.20.0.0/16"}, Skipped: []string{"192.168.7.0/24", "192.168.0.0/16"}, Exit: "  return proxy;\n"}
 	if !reflect.DeepEqual(routes, want) {
 		t.Fatalf("routes = %+v\nwant %+v", routes, want)
 	}
 	// The network goes away: the ranges come back at the next read.
 	r.local = func() []netip.Prefix { return nil }
 	routes, _ = r.LANRoutes(context.Background())
-	if len(routes.Subnets) != 4 {
-		t.Fatalf("subnets = %v", routes.Subnets)
+	if len(routes.Subnets) != 4 || len(routes.Skipped) != 0 {
+		t.Fatalf("subnets = %v skipped = %v", routes.Subnets, routes.Skipped)
 	}
 }
 
@@ -142,17 +142,21 @@ func TestOpenLANDialsTheResolvedTarget(t *testing.T) {
 	}
 }
 
-func TestPortSets(t *testing.T) {
-	for spec, valid := range map[string]bool{"all": false, "22": true, "22,80,8000-8100": true, "": true, "0": false, "80-22": false, "70000": false, "a": false, "22,": false} {
-		if validPorts(spec) != valid {
-			t.Errorf("validPorts(%q) != %v", spec, valid)
+func TestOpenLANNamesThePortAndHostWhenRefusedOrUnanswered(t *testing.T) {
+	r := testRouter()
+	r.dial = func(_ context.Context, target Target) (net.Conn, error) {
+		if strings.HasSuffix(target.Address, ":5432") {
+			return nil, errors.Join(ErrNoAccess, errors.New("server: 403"))
 		}
+		return nil, errors.Join(ErrNotAnswering, errors.New("remote: connection refused"))
 	}
-	if !portAllowed("22,8000-8100", 8050) || portAllowed("22,8000-8100", 8101) || portAllowed("", 22) || portAllowed("all", 1) {
-		t.Fatal("portAllowed")
+	_, err := r.OpenLAN(context.Background(), "NAS.home.example.test.", 5432)
+	var refusal *Refusal
+	if !errors.As(err, &refusal) || !errors.Is(err, ErrNoAccess) || refusal.Message != "No access to port 5432 of nas.home.example.test: an access rule must allow it." {
+		t.Fatalf("no access = %v", err)
 	}
-	_, err := testRouter().Resolve("nas.home.example.test", 443)
-	if err == nil || err.Error() != "port 443 is not published for nas.home; add it with `pb service ports add nas.home 443`" {
-		t.Fatalf("refusal = %v", err)
+	_, err = r.OpenLAN(context.Background(), "192.168.3.4", 8080)
+	if !errors.As(err, &refusal) || !errors.Is(err, ErrNotAnswering) || refusal.Message != "Nothing is answering on port 8080 of 192.168.3.4." {
+		t.Fatalf("not answering = %v", err)
 	}
 }

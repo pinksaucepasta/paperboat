@@ -7,7 +7,6 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"os"
-	"path/filepath"
 	"runtime"
 	"syscall"
 	"unsafe"
@@ -138,7 +137,7 @@ func (currentUserRegistry) BroadcastInternetSettingsChanged(context.Context) err
 }
 
 func NewPlatformManager(stateRoot string) (*Manager, error) {
-	return New(filepath.Join(stateRoot, "private-access", "system-proxy.json"), NewWindowsAdapter(currentUserRegistry{}))
+	return New(JournalPath(stateRoot), NewWindowsAdapter(currentUserRegistry{}))
 }
 
 func validateProxyJournal(file *os.File, _ os.FileInfo) error {

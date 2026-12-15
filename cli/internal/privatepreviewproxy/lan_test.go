@@ -170,13 +170,15 @@ func TestConnectRoutesLANHostsOnAnyPortAndStreamsBytes(t *testing.T) {
 func TestConnectRefusals(t *testing.T) {
 	lan := &lanTestSource{refuse: map[string]error{
 		"example.org":            lanroute.ErrNotRouted,
-		"nas.home.example.test":  errors.Join(lanroute.ErrPortNotPublished, errors.New("remote detail")),
+		"nas.home.example.test":  &lanroute.Refusal{Err: lanroute.ErrNoAccess, Message: "No access to port 9999 of nas.home.example.test: an access rule must allow it."},
+		"tv.home.example.test":   &lanroute.Refusal{Err: lanroute.ErrNotAnswering, Message: "Nothing is answering on port 81 of tv.home.example.test."},
 		"down.home.example.test": lanroute.ErrUnavailable,
 	}}
 	proxy := startLANProxy(t, lan, AccessRoute{MatchType: AccessMatchExact, Hostname: "app.preview.example.test"})
 	cases := map[string]int{
 		"example.org:443":             http.StatusForbidden,
 		"nas.home.example.test:9999":  http.StatusForbidden,
+		"tv.home.example.test:81":     http.StatusBadGateway,
 		"down.home.example.test:22":   http.StatusServiceUnavailable,
 		"app.preview.example.test:80": http.StatusBadRequest, // preview hosts keep their HTTPS-only rule
 		"192.168.1.1:0":               http.StatusBadRequest,
@@ -266,16 +268,25 @@ func TestAbsoluteURIRequestsGoThroughALANStream(t *testing.T) {
 	}
 
 	lan.mu.Lock()
-	lan.refuse["printer.home.example.test"] = &lanroute.PortError{Service: "printer.home", Port: 80}
+	lan.refuse["printer.home.example.test"] = &lanroute.Refusal{Err: lanroute.ErrNoAccess, Message: "No access to port 631 of printer.home.example.test: an access rule must allow it."}
+	lan.refuse["tv.home.example.test"] = &lanroute.Refusal{Err: lanroute.ErrNotAnswering, Message: "Nothing is answering on port 8008 of tv.home.example.test."}
 	lan.mu.Unlock()
-	response, err = client.Get("http://printer.home.example.test/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ = io.ReadAll(response.Body)
-	_ = response.Body.Close()
-	if response.StatusCode != http.StatusForbidden || !strings.Contains(string(body), "pb service ports add") {
-		t.Fatalf("port refusal: status=%d body=%q", response.StatusCode, body)
+	for target, want := range map[string]struct {
+		status int
+		text   string
+	}{
+		"http://printer.home.example.test:631/": {http.StatusForbidden, "No access to port 631 of printer.home.example.test"},
+		"http://tv.home.example.test:8008/":     {http.StatusBadGateway, "Nothing is answering on port 8008 of tv.home.example.test."},
+	} {
+		response, err = client.Get(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ = io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if response.StatusCode != want.status || !strings.Contains(string(body), want.text) {
+			t.Fatalf("%s: status=%d body=%q", target, response.StatusCode, body)
+		}
 	}
 
 	response, err = client.Get("http://example.org/")

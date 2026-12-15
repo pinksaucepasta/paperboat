@@ -134,8 +134,9 @@ func (o *accessRequestFailureOwner) writeFailure(writer http.ResponseWriter, res
 		reference = supportref.FromContext(o.ctx)
 	}
 	message := ""
-	if errors.Is(err, errAccessPortNotPublished) {
-		message = portNotPublishedMessage
+	var answer *lanAnswer
+	if errors.As(err, &answer) {
+		message = "Paperboat: " + answer.message + "\n"
 	}
 	if writeErr := writeAccessProxyMessage(writer, responseStatus, reference, message); writeErr != nil {
 		o.fail(writeErr)
@@ -158,7 +159,7 @@ func (o *accessRequestFailureOwner) finish() {
 
 func quietAccessFailure(err error) bool {
 	return onlyAccessLeavesMatch(err, func(current error) bool {
-		if current == ErrAccessAuthentication || current == ErrAccessForbidden || current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed {
+		if current == ErrAccessAuthentication || current == ErrAccessForbidden || current == errLANNotAnswering || current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed {
 			return true
 		}
 		remote, ok := current.(interface{ GRPCStatus() *status.Status })
@@ -570,6 +571,8 @@ func renderPAC(proxyAddress string, routes []AccessRoute, lan lanroute.Routes) (
 
 func accessHTTPStatus(err error) int {
 	switch {
+	case onlyAccessCause(err, errLANNotAnswering):
+		return http.StatusBadGateway
 	case onlyAccessCause(err, ErrAccessAuthentication):
 		return http.StatusUnauthorized
 	case onlyAccessCause(err, ErrAccessForbidden):
