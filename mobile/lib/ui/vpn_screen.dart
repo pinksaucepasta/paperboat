@@ -314,10 +314,8 @@ class _BrowserHttpsState extends State<_BrowserHttps> {
       final info = await AppScope.read(context).core.caInfo();
       if (mounted) setState(() => _installed = info.installed);
     } catch (_) {
-      if (mounted)
-        setState(
-          () => _installed = null,
-        ); // the steps still open; they show their own error
+      // Unknown: the card stays, and the steps show their own error.
+      if (mounted) setState(() => _installed = null);
     }
   }
 
