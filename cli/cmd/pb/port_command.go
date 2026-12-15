@@ -10,8 +10,9 @@ import (
 
 // portCobraCommand holds the machine's front desk; names for ports are Services (pb service publish).
 func portCobraCommand() *cobra.Command {
-	port := &cobra.Command{Use: "port", Short: "Set a machine's front desk", Long: `Choose where unnamed addresses of a machine go. Names for ports are published with
-pb service publish <machine> <port> --name <name>.`}
+	port := &cobra.Command{Use: "port", Short: "Set a machine's front desk", Long: `Choose where unnamed addresses of a machine go: its front desk, usually a reverse proxy.
+Names for single ports are published as Services with pb service publish <machine> <port> --name <name>;
+this group only holds the front-desk setting.`}
 	port.AddCommand(frontDeskCommand())
 	return port
 }

@@ -24,7 +24,8 @@ func exitOfferCommand(offer bool) *cobra.Command {
 	}
 	long := `Machine managers only. The machine must be online for the offer to take effect. Who may use it is decided by the exit_node policy action; the machine's owner may always use it.`
 	if !offer {
-		long = `Machine managers only. Everyone using the machine as their exit node leaves it at once. The machine itself is not touched.`
+		long = `Machine managers only. Withdraw the machine's offer as an exit node: everyone who was using it as
+their exit node leaves it at once and goes back to their normal network. The machine itself is not touched, and you can offer it again later.`
 	}
 	command := &cobra.Command{Use: use, Short: short, Long: long, Example: "  pb exit " + strings.Fields(use)[0] + " homelab",
 		Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
