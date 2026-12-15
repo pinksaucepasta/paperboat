@@ -262,6 +262,9 @@ class CommandTests(unittest.TestCase):
                           '-timeout=45s', '-count=1', '-run', '^TestA$', 'm/p', '-args', '-run', 'z'])
         self.assertEqual([wrapper.attempt_timeout(t) for t in (0, 40, 1000)], [30, 60, 1500])
         self.assertEqual([wrapper.attempt_timeout(t, 10) for t in (0, 40)], [10, 10])  # never longer than the caller's own -timeout
+        floor = subprocess.run([sys.executable, '-c', f'import sys; sys.path.insert(0, {str(WRAPPER.parent)!r}); import testwrapper as w; print(w.attempt_timeout(700))'],
+                               env={**os.environ, 'PB_TESTWRAPPER_ATTEMPT_FLOOR': '2400'}, capture_output=True, text=True, check=True)
+        self.assertEqual(floor.stdout.strip(), '2400')  # the e2e job's floor outlasts 1.5 x a 700 s failure (1050 s)
         self.assertEqual([wrapper.go_duration(t) for t in ('15m', '1h30m', '500ms', '0', 'x', '')], [900, 5400, 0.5, 0, None, None])
         items, tail = wrapper.parse(['-timeout', '10m', './...', '-args', '-test.timeout=5m', '-test.run', 'X'])
         self.assertEqual(wrapper.caller_timeout(items, tail), 300)

@@ -291,7 +291,7 @@ func (e *e2eCore) updateFromStopped(machine, peer string) error {
 	})
 }
 
-// updateFromRevoked (S5): the same on a fresh machine (e2e-c, the spare enrollment token) that is taken offline and
+// updateFromRevoked (S5): the same on a fresh machine (e2e-c, an enrollment token minted when the step starts) that is taken offline and
 // then revoked by owner. A revoked machine is unreachable, so only the machine's own state is checked. The machine
 // stays in e.machines for diagnose and cleanup until the step that removes it.
 func (e *e2eCore) updateFromRevoked(owner string) error {
@@ -300,7 +300,12 @@ func (e *e2eCore) updateFromRevoked(owner string) error {
 	if err := e.startMachine(name); err != nil {
 		return err
 	}
-	if err := e.pair(name); err != nil {
+	// Minted now, not at seed time: the seed token's 10 min lifetime ran out when earlier steps were slow.
+	token, err := e.mintToken(&mxAuth{session: e2eSession, csrf: e2eCSRF})
+	if err != nil {
+		return err
+	}
+	if err := e.pairWith(name, token); err != nil {
 		return err
 	}
 	if err := e.putBuild(name, "pb-cand-ok2"); err != nil {

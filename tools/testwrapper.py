@@ -45,7 +45,7 @@ MAX_RETRIES = int(os.environ.get('PB_TESTWRAPPER_MAX_RETRIES', 10))
 MIN_RETRIES = int(os.environ.get('PB_TESTWRAPPER_MIN_RETRIES', 2))
 RETRY_BUDGET = float(os.environ.get('PB_TESTWRAPPER_BUDGET', 600))   # seconds of retrying one test
 RETRY_TOTAL = float(os.environ.get('PB_TESTWRAPPER_TOTAL', 600))     # seconds of retrying in the whole run
-ATTEMPT_FLOOR = 30                                                    # seconds: the least a retry's go test -timeout is, unless the caller's is smaller
+ATTEMPT_FLOOR = int(os.environ.get('PB_TESTWRAPPER_ATTEMPT_FLOOR', 30))  # seconds: the least a retry's go test -timeout is, unless the caller's is smaller
 OUTPUT_KEPT = 6000                                                    # characters of a flaky test's failing output kept
 # Both lines mean a data race: the race detector's own report (a whole line, as Tailscale matches it, so a test printing captured
 # race output does not count) and what testing says of the test.

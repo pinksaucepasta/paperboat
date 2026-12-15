@@ -904,6 +904,11 @@ func (m *mx) cleanup() {
 
 // api calls the server as the matrix account's console session: the status and the response's data object.
 func (e *e2eCore) api(method, path, body string) (int, map[string]any, error) {
+	return e.apiAs(e.matrixAuth, method, path, body)
+}
+
+// apiAs calls the server as the console session a.
+func (e *e2eCore) apiAs(a *mxAuth, method, path, body string) (int, map[string]any, error) {
 	key := make([]byte, 16)
 	if _, err := rand.Read(key); err != nil {
 		return 0, nil, err
@@ -916,11 +921,11 @@ func (e *e2eCore) api(method, path, body string) (int, map[string]any, error) {
 	}
 	// The server rotates an old session's cookies on a request (the old ones then answer 401): one request at a
 	// time, each response's new cookies replace the stored ones.
-	e.matrixAuth.mu.Lock()
-	defer e.matrixAuth.mu.Unlock()
-	request.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: e.matrixAuth.session})
-	request.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: e.matrixAuth.csrf})
-	request.Header.Set(auth.CSRFHeaderName, e.matrixAuth.csrf)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	request.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: a.session})
+	request.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: a.csrf})
+	request.Header.Set(auth.CSRFHeaderName, a.csrf)
 	request.Header.Set("Origin", e.serverURL())
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Idempotency-Key", hex.EncodeToString(key))
@@ -932,9 +937,9 @@ func (e *e2eCore) api(method, path, body string) (int, map[string]any, error) {
 	for _, c := range response.Cookies() {
 		switch c.Name {
 		case auth.SessionCookieName:
-			e.matrixAuth.session = c.Value
+			a.session = c.Value
 		case auth.CSRFCookieName:
-			e.matrixAuth.csrf = c.Value
+			a.csrf = c.Value
 		}
 	}
 	var out struct{ Data map[string]any }
@@ -942,8 +947,11 @@ func (e *e2eCore) api(method, path, body string) (int, map[string]any, error) {
 	return response.StatusCode, out.Data, nil
 }
 
-func (m *mx) mintToken() (string, error) {
-	status, data, err := m.api(http.MethodPost, "/v1/machine-enrollments", `{}`)
+func (m *mx) mintToken() (string, error) { return m.e2eCore.mintToken(m.matrixAuth) }
+
+// mintToken issues an enrollment token (10 min lifetime) for the account of session a, right before its use.
+func (e *e2eCore) mintToken(a *mxAuth) (string, error) {
+	status, data, err := e.apiAs(a, http.MethodPost, "/v1/machine-enrollments", `{}`)
 	token, _ := data["bootstrap_token"].(string)
 	if err != nil || status >= 300 || token == "" {
 		return "", fmt.Errorf("enrollment token: status %d: %v", status, err)

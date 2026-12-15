@@ -141,7 +141,7 @@ func TestE2EServe(t *testing.T) {
 	}
 	// A signed-in console session for a seeded account, as perf_budgets does, plus a paid entitlement.
 	hash := func(value string) string { sum := sha256.Sum256([]byte(value)); return hex.EncodeToString(sum[:]) }
-	account, session, csrf := "usr_e2e", "e2e-session", "e2e-csrf"
+	account, session, csrf := "usr_e2e", e2eSession, e2eCSRF
 	for _, statement := range []string{
 		`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('usr_e2e','workos_e2e','e2e@example.test','active')`,
 		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e','usr_e2e','sub_e2e','connected-test','active',7,1073741824,now()-interval '1 hour',now()+interval '1 day')`,
@@ -220,6 +220,9 @@ func TestE2EServe(t *testing.T) {
 	}
 	waitForStop()
 }
+
+// e2eSession and e2eCSRF are the seeded console session of usr_e2e, the account TestE2ECore's machines belong to.
+const e2eSession, e2eCSRF = "e2e-session", "e2e-csrf"
 
 // e2eTeam is the seeded paid team TestE2ECore transfers e2e-t to (a team-owned machine).
 const e2eTeam = "e2e-team"
