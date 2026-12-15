@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/icons.dart';
@@ -8,88 +6,73 @@ import '../../state/app_models.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/motion.dart';
 import '../../theme/tokens.dart';
-import 'key_encoder.dart';
 
-typedef _Make = Uint8List Function(bool ctrl, bool alt);
-
+/// A key of the row. [key] is a name the native view encodes like the same hardware key
+/// (esc, tab, up, down, left, right, home, end, pageUp, pageDown); [text] is typed as text.
 class _Key {
-  const _Key(this.label, this.semantics, this.make);
+  const _Key(this.label, this.semantics, {this.key, this.text});
   final String label;
   final String semantics;
-  final _Make make;
+  final String? key;
+  final String? text;
 }
 
-Uint8List _named(NamedKey k, bool ctrl, bool alt) =>
-    encodeNamed(k, ctrl: ctrl, alt: alt);
-Uint8List _text(String c, bool ctrl, bool alt) =>
-    encodeText(c, ctrl: ctrl, alt: alt);
-
-final _keys = [
-  _Key('Esc', 'Escape', (c, a) => _named(NamedKey.esc, c, a)),
-  _Key('Tab', 'Tab', (c, a) => _named(NamedKey.tab, c, a)),
+const _keys = [
+  _Key('Esc', 'Escape', key: 'esc'),
+  _Key('Tab', 'Tab', key: 'tab'),
   // Ctrl and Alt sit here, between Tab and the arrows.
-  _Key('←', 'Left arrow', (c, a) => _named(NamedKey.left, c, a)),
-  _Key('↑', 'Up arrow', (c, a) => _named(NamedKey.up, c, a)),
-  _Key('↓', 'Down arrow', (c, a) => _named(NamedKey.down, c, a)),
-  _Key('→', 'Right arrow', (c, a) => _named(NamedKey.right, c, a)),
-  _Key('|', 'Pipe', (c, a) => _text('|', c, a)),
-  _Key('~', 'Tilde', (c, a) => _text('~', c, a)),
-  _Key('/', 'Slash', (c, a) => _text('/', c, a)),
-  _Key('Home', 'Home', (c, a) => _named(NamedKey.home, c, a)),
-  _Key('End', 'End', (c, a) => _named(NamedKey.end, c, a)),
-  _Key('PgUp', 'Page up', (c, a) => _named(NamedKey.pageUp, c, a)),
-  _Key('PgDn', 'Page down', (c, a) => _named(NamedKey.pageDown, c, a)),
+  _Key('←', 'Left arrow', key: 'left'),
+  _Key('↑', 'Up arrow', key: 'up'),
+  _Key('↓', 'Down arrow', key: 'down'),
+  _Key('→', 'Right arrow', key: 'right'),
+  _Key('|', 'Pipe', text: '|'),
+  _Key('~', 'Tilde', text: '~'),
+  _Key('/', 'Slash', text: '/'),
+  _Key('Home', 'Home', key: 'home'),
+  _Key('End', 'End', key: 'end'),
+  _Key('PgUp', 'Page up', key: 'pageUp'),
+  _Key('PgDn', 'Page down', key: 'pageDown'),
 ];
 
 /// Esc, Tab, Ctrl, Alt, arrows and the symbols a phone keyboard hides. Ctrl and Alt latch
-/// for the next key; the native view is told so the next key typed on Android's keyboard
-/// carries them too.
-class ExtraKeys extends StatefulWidget {
+/// for the next key typed on the row or on Android's keyboard; the native view owns the
+/// latch and says when a key used it up, so [ctrl] and [alt] only show it.
+class ExtraKeys extends StatelessWidget {
   const ExtraKeys({
     super.key,
-    required this.onBytes,
+    required this.ctrl,
+    required this.alt,
+    required this.onKey,
+    required this.onText,
     required this.onModifiers,
     required this.onPaste,
     required this.onKeyboard,
   });
 
-  final void Function(Uint8List bytes) onBytes;
+  final bool ctrl;
+  final bool alt;
+  final void Function(String key) onKey;
+  final void Function(String text) onText;
   final void Function(bool ctrl, bool alt) onModifiers;
   final VoidCallback onPaste;
   final VoidCallback onKeyboard;
 
-  @override
-  State<ExtraKeys> createState() => _ExtraKeysState();
-}
-
-class _ExtraKeysState extends State<ExtraKeys> {
-  bool _ctrl = false;
-  bool _alt = false;
-
-  void _press(_Make make) {
+  void _press(BuildContext context, _Key k) {
     AppScope.of(context).haptics.selection();
-    widget.onBytes(make(_ctrl, _alt));
-    if (_ctrl || _alt) _setModifiers(false, false);
+    final key = k.key;
+    key != null ? onKey(key) : onText(k.text!);
   }
 
-  void _setModifiers(bool ctrl, bool alt) {
-    setState(() {
-      _ctrl = ctrl;
-      _alt = alt;
-    });
-    widget.onModifiers(ctrl, alt);
-  }
-
-  void _latch({required bool ctrl}) {
+  void _latch(BuildContext context, {required bool toggleCtrl}) {
     final haptics = AppScope.of(context).haptics;
-    final nextCtrl = ctrl ? !_ctrl : _ctrl;
-    final nextAlt = ctrl ? _alt : !_alt;
-    if (ctrl ? nextCtrl : nextAlt) {
+    final nextCtrl = toggleCtrl ? !ctrl : ctrl;
+    final nextAlt = toggleCtrl ? alt : !alt;
+    if (toggleCtrl ? nextCtrl : nextAlt) {
       haptics.light();
     } else {
       haptics.selection();
     }
-    _setModifiers(nextCtrl, nextAlt);
+    onModifiers(nextCtrl, nextAlt);
   }
 
   @override
@@ -111,20 +94,20 @@ class _ExtraKeysState extends State<ExtraKeys> {
                 vertical: 3,
               ),
               children: [
-                for (final k in _keys.take(2)) _chip(k),
+                for (final k in _keys.take(2)) _chip(context, k),
                 _KeyChip(
                   label: 'Ctrl',
                   semantics: 'Control',
-                  active: _ctrl,
-                  onTap: () => _latch(ctrl: true),
+                  active: ctrl,
+                  onTap: () => _latch(context, toggleCtrl: true),
                 ),
                 _KeyChip(
                   label: 'Alt',
                   semantics: 'Alt',
-                  active: _alt,
-                  onTap: () => _latch(ctrl: false),
+                  active: alt,
+                  onTap: () => _latch(context, toggleCtrl: false),
                 ),
-                for (final k in _keys.skip(2)) _chip(k),
+                for (final k in _keys.skip(2)) _chip(context, k),
               ],
             ),
           ),
@@ -143,10 +126,10 @@ class _ExtraKeysState extends State<ExtraKeys> {
     );
   }
 
-  Widget _chip(_Key k) => _KeyChip(
+  Widget _chip(BuildContext context, _Key k) => _KeyChip(
     label: k.label,
     semantics: k.semantics,
-    onTap: () => _press(k.make),
+    onTap: () => _press(context, k),
   );
 }
 

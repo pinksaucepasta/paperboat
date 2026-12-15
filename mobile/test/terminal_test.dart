@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/app_models.dart';
+import 'package:paperboat/ui/terminal/extra_keys.dart';
 import 'package:paperboat/ui/terminal/terminal_overlay.dart';
 
 import 'fake_core.dart';
@@ -109,48 +110,44 @@ void main() {
     expect(find.text('terminal h1'), findsNothing);
   });
 
-  testWidgets('extra keys send Esc, Tab and arrows', (tester) async {
-    final core = coreOf(await openTerminal(tester, size: wide));
-    await tester.tap(find.text('Esc'));
-    await tester.tap(find.text('Tab'));
-    await tester.tap(find.text('↑'));
-    await tester.tap(find.text('PgDn'));
+  testWidgets('extra keys go to the native view by name', (tester) async {
+    await openTerminal(tester, size: wide);
+    for (final label in ['Esc', 'Tab', '↑', 'PgDn', '/']) {
+      await tester.tap(find.text(label));
+    }
     await settle(tester);
-    expect(core.inputs, [
-      [0x1b],
-      [0x09],
-      [0x1b, 0x5b, 0x41],
-      '\x1b[6~'.codeUnits,
+    expect(terminalControllers['h1']!.calls, [
+      'key esc',
+      'key tab',
+      'key up',
+      'key pageDown',
+      'text /',
     ]);
   });
 
-  testWidgets('Ctrl latches for the next key, then lets go', (tester) async {
-    final core = coreOf(await openTerminal(tester, size: wide));
+  testWidgets('Ctrl latches in the native view until it reports it used up', (
+    tester,
+  ) async {
+    await openTerminal(tester, size: wide);
+    final view = terminalControllers['h1']!;
+    bool lit() => tester.widget<ExtraKeys>(find.byType(ExtraKeys)).ctrl;
     await tester.tap(find.text('Ctrl'));
     await settle(tester);
-    expect(terminalControllers['h1']!.calls, contains('modifiers true false'));
+    expect(view.calls, contains('modifiers true false'));
+    expect(lit(), isTrue);
 
-    await tester.tap(find.text('/'));
-    await tester.tap(find.text('/'));
+    // A key typed on Android's keyboard used the latch: the chip lets go.
+    view.request.onModifiers(false, false);
     await settle(tester);
-    expect(core.inputs, [
-      [0x1f],
-      [0x2f],
-    ]);
-    expect(terminalControllers['h1']!.calls.last, 'modifiers false false');
+    expect(lit(), isFalse);
   });
 
-  testWidgets('Alt latches and sends Escape first', (tester) async {
-    final core = coreOf(await openTerminal(tester, size: wide));
+  testWidgets('Alt and Ctrl latch together', (tester) async {
+    await openTerminal(tester, size: wide);
     await tester.tap(find.text('Alt'));
-    await tester.tap(find.text('↑'));
+    await tester.tap(find.text('Ctrl'));
     await settle(tester);
-    expect(core.inputs.single, '\x1b[1;3A'.codeUnits);
-
-    await tester.tap(find.text('Alt'));
-    await tester.tap(find.text('~'));
-    await settle(tester);
-    expect(core.inputs.last, [0x1b, 0x7e]);
+    expect(terminalControllers['h1']!.calls.last, 'modifiers true true');
   });
 
   testWidgets('copy, paste and select all go to the native view', (

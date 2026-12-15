@@ -10,6 +10,21 @@ internal object TerminalKeyEncoder {
   private const val ESC = "\u001b"
   private val FUNCTION_TILDE = intArrayOf(15, 17, 18, 19, 20, 21, 23, 24) // F5..F12
 
+  /** The key the extra-keys row names (Dart sends these names), null for any other name. */
+  fun keyCode(name: String): Int? = when (name) {
+    "esc" -> KeyEvent.KEYCODE_ESCAPE
+    "tab" -> KeyEvent.KEYCODE_TAB
+    "up" -> KeyEvent.KEYCODE_DPAD_UP
+    "down" -> KeyEvent.KEYCODE_DPAD_DOWN
+    "left" -> KeyEvent.KEYCODE_DPAD_LEFT
+    "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
+    "home" -> KeyEvent.KEYCODE_MOVE_HOME
+    "end" -> KeyEvent.KEYCODE_MOVE_END
+    "pageUp" -> KeyEvent.KEYCODE_PAGE_UP
+    "pageDown" -> KeyEvent.KEYCODE_PAGE_DOWN
+    else -> null
+  }
+
   /** xterm modifier parameter: 1 + shift 1 + alt 2 + ctrl 4 + meta 8. */
   fun modifierParam(meta: Int): Int {
     var param = 1
