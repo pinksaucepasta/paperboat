@@ -852,6 +852,47 @@ PY
   test ! -e "$transaction"
   test "$live_before_stale" = "$(snapshot)"
 
+  # A next release goes live beside stable, then a pause (tuf-rollout.yml) re-signs both channels' deployment policy
+  # at the same versions; a policy change that does not advance the revision is refused.
+  activate() { # activate <name> <requested version> <metadata version>: the channel candidate must go live
+    set_metadata_versions "$channel/tuf/metadata" "$3"
+    tar -C "$channel" -czf "$temporary/$1.tgz" tuf
+    if ! PATH="$temporary/bin:$PATH" PAPERBOAT_TEST_DOCKER_MODE=good PAPERBOAT_TEST_RELEASE_ROOT="$release_root" run_test_publisher "$temporary/$1.tgz" "$release_root" "$2" "$(run_checksum "$checksum_backend" "$temporary/$1.tgz" | awk '{print $1}')" >"$temporary/$1.log" 2>&1; then
+      cat "$temporary/$1.log" >&2
+      echo "publisher refused $1" >&2
+      exit 1
+    fi
+    cmp "$channel/tuf/metadata/targets.json" "$release_root/current/tuf/metadata/targets.json"
+  }
+  rollout_policy() { # rollout_policy <state> <revision step>: re-sign every pb target's deployment policy
+    python3 - "$channel/tuf/metadata/targets.json" "$1" "$2" <<'PY_POLICY'
+import hashlib, json, pathlib, sys
+path, state, step = pathlib.Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+document = json.loads(path.read_text())
+for name, target in document["signed"]["targets"].items():
+    if "selfhost/" in name:
+        continue
+    index = target["custom"]["release_index"]
+    plan = index["deployment_plan"]
+    plan["rollout_state"], plan["policy_revision"] = state, plan["policy_revision"] + step
+    index["rollout_policy_revision"] = plan["policy_revision"]
+    index["deployment_plan_sha256"] = hashlib.sha256((json.dumps(plan, separators=(",", ":"), ensure_ascii=True) + "\n").encode()).hexdigest()
+path.write_text(json.dumps(document) + "\n")
+PY_POLICY
+  }
+  channel="$temporary/channel"
+  mkdir -p "$channel/tuf/targets"
+  cp -R "$release_root/current/tuf/metadata" "$channel/tuf/metadata"
+  next_target "$channel/tuf/metadata/targets.json" add 2026.08.22.11
+  activate channel-next 2026.08.22.11 5
+  rollout_policy paused 1
+  activate channel-pause 2026.08.22.10 6
+  rollout_policy quarantined 0
+  set_metadata_versions "$channel/tuf/metadata" 7
+  candidate="$channel"
+  before=$(snapshot)
+  expect_candidate_rejection channel-policy-no-advance "selected TUF target version does not advance the live target"
+
   # The initial release has no signed predecessor. Empty deployment-created
   # TUF directories are also fresh; partial or unsafe trees are never fresh.
   previous="$temporary/previous-initialized-current"

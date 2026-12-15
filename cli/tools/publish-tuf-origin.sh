@@ -396,6 +396,17 @@ def validate_target(name, target):
         raise SystemExit(f"TUF release index deployment-plan digest does not match for {name}")
     return target_version_parts, target_version, repository, url, digest, length
 
+POLICY_FIELDS = ("deployment_plan", "deployment_plan_sha256", "rollout_policy_revision")
+
+def policy_only_change(name):
+    """A rollout pause or quarantine (tuf-rollout.yml): the same signed release, only a newer deployment policy."""
+    old, new = live_targets.get(name), candidate_targets.get(name)
+    if old is None or new is None:
+        return False
+    old_index, new_index = old["custom"]["release_index"], new["custom"]["release_index"]
+    without_policy = lambda target, index: {**target, "custom": {**target["custom"], "release_index": {key: value for key, value in index.items() if key not in POLICY_FIELDS}}}
+    return without_policy(old, old_index) == without_policy(new, new_index) and new_index["rollout_policy_revision"] > old_index["rollout_policy_revision"]
+
 def require_equal(actual, wanted, message):
     if type(actual) is not type(wanted) or actual != wanted:
         raise SystemExit(message)
@@ -428,6 +439,9 @@ for name in expected:
     live_version_parts, _, _, _, _, _ = live_metadata[name]
     if not refresh and candidate_targets[name] == live_targets[name]:
         continue  # kept as is: a self-host publication of the same release tag re-signs pb's targets unchanged
+    if not refresh and policy_only_change(name):
+        selected.append(name)
+        continue
     if candidate_version_parts == requested_version_parts:
         if not refresh and compare_versions(candidate_version_parts, live_version_parts) <= 0:
             raise SystemExit(f"selected TUF target version does not advance the live target for {name}")
@@ -448,6 +462,9 @@ for name in {name for name in set(candidate_targets) | set(live_targets) if name
     if compare_versions(parts, stable_parts) <= 0:
         raise SystemExit(f"next TUF target is not newer than stable: {name}")
     if candidate_targets[name] == live_targets.get(name):
+        continue
+    if policy_only_change(name):
+        selected.append(name)
         continue
     if parts != requested_version_parts or name in live_metadata and compare_versions(parts, live_metadata[name][0]) <= 0:
         raise SystemExit(f"next TUF target is not the requested version or does not advance the live target: {name}")
