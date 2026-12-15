@@ -145,6 +145,7 @@ void main() {
   testWidgets('Alt and Ctrl latch together', (tester) async {
     await openTerminal(tester, size: wide);
     await tester.tap(find.text('Alt'));
+    await tester.pump(); // a frame between taps, as on a device: the row shows the latch it is given
     await tester.tap(find.text('Ctrl'));
     await settle(tester);
     expect(terminalControllers['h1']!.calls.last, 'modifiers true true');

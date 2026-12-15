@@ -97,9 +97,11 @@ jobs:
         working-directory: mobile
         run: |
           DART_DEFINES=(--dart-define=PAPERBOAT_SERVER_URL=${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }} --dart-define=PAPERBOAT_MOBILE_DSN=${{ vars.SENTRY_DSN_MOBILE }} --dart-define=PAPERBOAT_RELEASE=dev-${GITHUB_SHA::10})
-          OBFUSCATE=(--obfuscate --split-debug-info=build/symbols --extra-gen-snapshot-options=--save-obfuscation-map=build/symbols/obfuscation.map.json)
+          # Not --obfuscate: GlitchTip cannot read Dart obfuscation maps (sentry-cli dart-symbol-map upload is refused),
+          # so names stay readable; the split debug info still makes the Dart stack frames symbolicated.
+          DEBUG_INFO=(--split-debug-info=build/symbols)
           for attempt in 1 2 3; do
-            flutter build apk --release --target-platform android-arm64,android-x64 "${DART_DEFINES[@]}" "${OBFUSCATE[@]}" && exit 0
+            flutter build apk --release --target-platform android-arm64,android-x64 "${DART_DEFINES[@]}" "${DEBUG_INFO[@]}" && exit 0
             sleep 60
           done
           exit 1
@@ -107,7 +109,7 @@ jobs:
         if: always()
         continue-on-error: true
         working-directory: mobile
-        # Dart symbols, the Dart obfuscation map and the R8 map go to GlitchTip project "mobile", so its stack traces
+        # Dart debug symbols and the R8 map go to GlitchTip project "mobile", so its stack traces
         # read as source. sentry-cli is the release binary pinned and checked like tools/console-sourcemaps.sh.
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_MOBILE_UPLOAD_TOKEN }}
@@ -125,7 +127,6 @@ jobs:
           chmod 755 sentry-cli
           status=0
           ./sentry-cli debug-files upload build/symbols || status=1
-          ./sentry-cli dart-symbol-map upload build/symbols/obfuscation.map.json build/symbols/app.android-arm64.symbols || status=1
           ./sentry-cli upload-proguard --uuid '${{ steps.debugmeta.outputs.uuid }}' build/app/outputs/mapping/release/mapping.txt || status=1
           rm -f sentry-cli
           exit "$status"

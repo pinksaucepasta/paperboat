@@ -15,8 +15,8 @@ branches and by hand with workflow_dispatch); never on shared or production host
 
 1. builds `libghostty-vt.so` for each ABI (`tool/build-libghostty-android.sh`, zig),
 2. builds the Go core into `android/app/libs/core.aar` (`tool/build-core.sh`, gomobile, stamped `dev-<sha>`),
-3. builds one obfuscated universal release APK with the build-time values below,
-4. uploads Dart symbols, the obfuscation map and the R8 map to GlitchTip project `mobile`,
+3. builds one universal release APK (arm64 and x86_64) with the build-time values below,
+4. uploads the Dart debug symbols and the R8 map to GlitchTip project `mobile`,
 5. runs the Kotlin JVM tests and publishes artifact `paperboat-android-apk` (`app-release.apk` + `SHA256SUMS`).
 
 Build-time values (`--dart-define`), from repository variables, never from code:
