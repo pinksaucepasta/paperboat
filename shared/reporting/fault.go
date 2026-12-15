@@ -48,6 +48,9 @@ type Fault struct {
 	SourceFile     string `json:"source_file,omitempty"`
 	SourceFunction string `json:"source_function,omitempty"`
 	SourceLine     int    `json:"source_line,omitempty"`
+	// StreakFailures and StreakSeconds describe a streak that ended (RecoverStreak): its failures and how long it lasted.
+	StreakFailures uint64 `json:"streak_failures,omitempty"`
+	StreakSeconds  int64  `json:"streak_seconds,omitempty"`
 }
 
 // Definition is one named failure a service reports: where it happened and the bounded labels it carries.
@@ -104,13 +107,61 @@ func SupportReference(ctx context.Context) string {
 // local event and Sentry envelope. Unknown definition keys collapse to a
 // producer-owned safe bucket.
 func (r *Reporter) CaptureFailure(ctx context.Context, definition string, err error) Fault {
-	return r.observeFailure(ctx, definition, err, true)
+	return r.observeFailure(ctx, definition, err, true, "")
 }
 
 // ObserveFailure records a recoverable attempt locally and as structured SDK
 // telemetry. The final service owner alone decides whether to capture an exception.
 func (r *Reporter) ObserveFailure(ctx context.Context, definition string, err error) Fault {
-	return r.observeFailure(ctx, definition, err, false)
+	return r.observeFailure(ctx, definition, err, false, "")
+}
+
+// FailStreak reports a failure that repeats until it recovers (a loop's retries, a dependency every request needs):
+// every failure is observed, and the streak's report (Streaks.Fail) is captured as an exception whatever its cause,
+// since a dependency of ours that keeps failing is ours to fix even when the network is the cause. A canceled or
+// refused attempt is only observed and does not count. key names the streak within definition.
+func (r *Reporter) FailStreak(ctx context.Context, key, definition string, err error) Fault {
+	return r.observeFailure(ctx, definition, err, true, definition+"/"+key)
+}
+
+// ControlFailure is FailStreak for a failed control-plane request: one streak per call (its fixed API path or name),
+// which a success of the same call ends (ControlRecovered).
+func (r *Reporter) ControlFailure(ctx context.Context, call, reference string, err error) {
+	r.observeFailure(WithSupportReference(ctx, reference), "control_request", err, true, "control_request/"+call)
+}
+
+// ControlRecovered ends call's control request streak (RecoverStreak).
+func (r *Reporter) ControlRecovered(call string) { r.RecoverStreak(call, "control_request") }
+
+// RecoverStreak ends key's streak with one local info record of how many failures it held and for how long. It costs
+// one atomic load when nothing is failing.
+func (r *Reporter) RecoverStreak(key, definition string) {
+	if r == nil || !r.streaks.Failing() {
+		return
+	}
+	failures, since := r.streaks.Recover(definition + "/" + key)
+	if failures == 0 {
+		return
+	}
+	d, ok := failureDefinitions[definition]
+	if !ok {
+		d = Definition{Operation: "service_lifecycle", Stage: "unknown", Name: "%s_failure", Code: "internal_failure"}
+	}
+	component := "paperboat-relay"
+	if components[r.component] {
+		component = r.component
+	}
+	fault := Fault{
+		Schema: "paperboat.edge_event.v1", At: time.Now().UTC(), Severity: "info", Component: component,
+		Operation: d.Operation, Stage: d.Stage, Name: serviceName(component, d.Name) + "_recovered", Code: d.Code,
+		Cause: "none", ErrorType: "none", Outcome: "success",
+		StreakFailures: failures, StreakSeconds: int64(time.Since(since) / time.Second),
+	}
+	if r.localFault != nil {
+		r.localFault(fault)
+	} else {
+		writeLocalFault(fault)
+	}
 }
 
 // ExpectedCause reports whether cause is the network's or a caller's doing (a reset, a timeout, a lookup that failed,
@@ -125,7 +176,9 @@ func ExpectedCause(cause string) bool {
 	return false
 }
 
-func (r *Reporter) observeFailure(ctx context.Context, definition string, err error, capture bool) Fault {
+// observeFailure records err and, when capture is set, may send it as an exception. A non-empty streak key captures
+// only the streak's report (Streaks.Fail), and then whatever its cause.
+func (r *Reporter) observeFailure(ctx context.Context, definition string, err error, capture bool, streakKey string) Fault {
 	if err == nil {
 		return Fault{}
 	}
@@ -162,6 +215,20 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 			fault.SourceFunction = safeSourceFunction(function.Name())
 		}
 	}
+	streakReport := false
+	if streakKey != "" && capture {
+		// Counted before the submit check: a disabled reporter still ends and restarts streaks the same way.
+		if r != nil && fault.Outcome == "failed" {
+			streaks := &r.streaks
+			if definition == "http_5xx" {
+				// A wrapper sees no success, so these keys end only by a quiet spell: kept apart, they never make
+				// RecoverStreak's success path take the lock.
+				streaks = &r.httpStreaks
+			}
+			streakReport = streaks.Fail(streakKey, fault.expectedOnly && ExpectedCause(fault.Cause))
+		}
+		capture = streakReport
+	}
 	if r != nil && r.localFault != nil {
 		r.localFault(fault)
 	} else {
@@ -181,7 +248,7 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 	// Startup and build failures are the tracker's whatever their cause: a service that cannot reach its database at
 	// boot is a setup failure, not a network blip.
 	setup := definition == "service_start" || definition == "service_build"
-	if !capture || fault.Outcome == "canceled" || fault.Outcome == "rejected" || fault.expectedOnly && ExpectedCause(fault.Cause) && !setup {
+	if !capture || fault.Outcome == "canceled" || fault.Outcome == "rejected" || fault.expectedOnly && ExpectedCause(fault.Cause) && !setup && !streakReport {
 		return fault
 	}
 	admitted, suppressed := r.flood.Admit(fault.Component + "/" + fault.Stage + "/" + fault.Code + "/" + fault.Cause)
@@ -513,6 +580,9 @@ func writeLocalFault(fault Fault) {
 	}
 	if fault.Responder != "" || fault.ResponseBody != "" {
 		attrs = append(attrs, slog.String("responder", fault.Responder), slog.String("response_body", fault.ResponseBody))
+	}
+	if fault.StreakFailures > 0 {
+		attrs = append(attrs, slog.Uint64("streak_failures", fault.StreakFailures), slog.Int64("streak_seconds", fault.StreakSeconds))
 	}
 	localLogger.LogAttrs(context.Background(), level, fault.Name, attrs...)
 }

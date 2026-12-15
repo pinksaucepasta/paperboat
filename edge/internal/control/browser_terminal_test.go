@@ -262,7 +262,7 @@ func TestBrowserTerminalLiveAdmissionEndRecordsOnlyUnexplainedDrops(t *testing.T
 			var mu sync.Mutex
 			failures := 0
 			httpClient, err := NewHTTPClient(HTTPConfig{BaseURL: server.URL, Credential: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Timeout: 3 * time.Second, Client: server.Client(),
-				ControlFailure: func(context.Context, string, error) { mu.Lock(); failures++; mu.Unlock() }})
+				ControlFailure: func(context.Context, string, string, error) { mu.Lock(); failures++; mu.Unlock() }})
 			if err != nil {
 				t.Fatal(err)
 			}

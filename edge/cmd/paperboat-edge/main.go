@@ -38,6 +38,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	edgediagnostics "github.com/pinksaucepasta/paperboat/edge/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
+	"github.com/pinksaucepasta/paperboat/edge/internal/forward"
 	"github.com/pinksaucepasta/paperboat/edge/internal/handover"
 	"github.com/pinksaucepasta/paperboat/edge/internal/node"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
@@ -329,9 +330,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	nodeReady := make(chan struct{})
 	// Empty when this node has no tunnel name (an address as its host, or no runtime domain): no tunnel then.
 	tunnelHost, _ := carrierTunnelHost(deployment.ConnectorAdvertiseHost, deployment.RuntimeBaseDomain)
-	client, err := control.NewHTTPClient(control.HTTPConfig{CarrierTunnelHost: tunnelHost, NodeReady: nodeReady, BaseURL: deployment.ControlURL, Credential: credential, Timeout: deployment.ControlTimeout, TLS: tlsConfig, ControlTrace: controlTrace, ControlFailure: func(ctx context.Context, reference string, err error) {
-		reporter.ObserveFailure(reporting.WithSupportReference(ctx, reference), "control_request", err)
-	}})
+	client, err := control.NewHTTPClient(control.HTTPConfig{CarrierTunnelHost: tunnelHost, NodeReady: nodeReady, BaseURL: deployment.ControlURL, Credential: credential, Timeout: deployment.ControlTimeout, TLS: tlsConfig, ControlTrace: controlTrace, ControlFailure: reporter.ControlFailure, ControlRecovered: reporter.ControlRecovered})
 	if err != nil {
 		return nil, fmt.Errorf("create control client: %w", err)
 	}
@@ -560,12 +559,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		}
 		return false
 	}
-	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{RouteGrace: routeGrace, HoldableName: holdableName, OnFailure: func(ctx context.Context, phase string, cause error) {
-		switch phase {
-		case "public_tcp_reconcile", "public_tcp_listener", "public_tcp_stream", "tls_dispatch":
-			reporter.ObserveFailure(ctx, phase, cause)
-		}
-	}, PreviewHTTPSAuthority: func(ctx context.Context, host string) error {
+	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{RouteGrace: routeGrace, HoldableName: holdableName, OnFailure: reportPublicTCPFailure(reporter), PreviewHTTPSAuthority: func(ctx context.Context, host string) error {
 		if ingressAuthority.PreviewSignIn(host) && !ingressAuthority.Withheld(host) {
 			// A listed public preview has no public decision; its live public carrier route owns the name, and
 			// every request then signs in.
@@ -1374,7 +1368,9 @@ func readCredential(path string) (string, error) {
 // SDK drain is local completion of export attempts; receipt remains unconfirmed.
 func reportCertificateStore(reporter *reporting.Reporter, operation string, err error) {
 	if reporter != nil {
-		reporter.ObserveFailure(context.Background(), "certificate_distribution", fmt.Errorf("%s the persisted TLS certificates: %w", operation, err))
+		// Once a process (load) or once a streak (save): names served from this store fail TLS after a restart until
+		// the server delivers them again.
+		reporter.FailStreak(context.Background(), operation, "certificate_distribution", fmt.Errorf("%s the persisted TLS certificates: %w", operation, err))
 	}
 }
 
@@ -1468,4 +1464,18 @@ func portEightyHandler() http.Handler {
 		}
 		http.Redirect(writer, request, "https://"+host+request.URL.RequestURI(), http.StatusPermanentRedirect)
 	})
+}
+
+// reportPublicTCPFailure is the public TCP listeners' failure hook. A visitor this node could not pass to the peer edge
+// that holds the name got a 503 (forward_dispatch.go forwardFailed): one event per streak of that peer failure; a
+// forward with no holder is the name not existing, no failure.
+func reportPublicTCPFailure(reporter *reporting.Reporter) func(context.Context, string, error) {
+	return func(ctx context.Context, phase string, cause error) {
+		switch phase {
+		case "public_tcp_reconcile", "public_tcp_listener", "public_tcp_stream", "tls_dispatch":
+			reporter.ObserveFailure(ctx, phase, cause)
+		case forward.StageDial, forward.StageOpen:
+			reporter.FailStreak(ctx, "", phase, cause)
+		}
+	}
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var version = "development"
@@ -65,11 +66,25 @@ func main() {
 	// Error records become events too; the log output itself is unchanged.
 	logging.SetDefault()
 	stopLogReports := logging.Start(reporter)
+	reportGoroutinePanics(ctx, reporter)
 	code := execute(ctx, reporter, os.Args[1:], os.Stdout, os.Stderr)
+	safego.Hold() // a goroutine's panic is being reported with this reporter, and ends the process
 	stop()
 	stopLogReports()
 	reporter.Close()
+	safego.Hold()
 	os.Exit(code)
+}
+
+// reportGoroutinePanics reports a panic in a long-lived goroutine (the self-host supervisor's, see safego). The panic
+// then ends the process as it always did, printing its own stack.
+func reportGoroutinePanics(ctx context.Context, reporter *reporting.Reporter) {
+	safego.SetReporter(func() {
+		fault := reporter.CaptureFailure(ctx, "process_panic", reporting.PanicFailure{})
+		if fault.CorrelationID != "" {
+			fmt.Fprintf(os.Stderr, "pbh stopped after an internal process panic; support reference %s\n", fault.CorrelationID)
+		}
+	}, reporter.CloseContext)
 }
 func execute(ctx context.Context, reporter *reporting.Reporter, args []string, out, diagnostic io.Writer) (code int) {
 	defer func() {
@@ -83,7 +98,7 @@ func execute(ctx context.Context, reporter *reporting.Reporter, args []string, o
 		reporter.DiscardLocalFaults()
 	}
 	observe := func(ctx context.Context, definition string, err error) {
-		reporter.ObserveFailure(ctx, definition, err)
+		observeSelfhost(ctx, reporter, definition, err)
 		reportChildExit(diagnostic, ctx, definition, err)
 	}
 	if err := runObserved(ctx, args, out, observe); err != nil {
@@ -111,6 +126,19 @@ func execute(ctx context.Context, reporter *reporting.Reporter, args []string, o
 		return 1
 	}
 	return 0
+}
+
+// observeSelfhost records a self-host failure. A runtime child (relay, edge) that keeps exiting is one event per
+// streak; nil for selfhost_child is a child that stayed up (relay/selfhost supervise) and ends the streak.
+func observeSelfhost(ctx context.Context, reporter *reporting.Reporter, definition string, err error) {
+	switch {
+	case definition != "selfhost_child":
+		reporter.ObserveFailure(ctx, definition, err)
+	case err == nil:
+		reporter.RecoverStreak("", definition)
+	default:
+		reporter.FailStreak(ctx, "", definition, err)
+	}
 }
 
 // reportChildExit writes the stopped runtime container's last output line next

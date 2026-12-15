@@ -62,6 +62,9 @@ type MeshConfig struct {
 	Cert tls.Certificate
 	// RetryBase and RetryMax bound the reconnect backoff (shared/backoff, jittered); zero means 1 s and 30 s.
 	RetryBase, RetryMax time.Duration
+	// LinkResult, when set, receives each dial of a peer: its error, or nil once a link to it was up. Cross-relay
+	// sessions through that peer fail while it errs.
+	LinkResult func(peer string, err error)
 }
 
 // Memory bounds of one Mesh, constants of the mesh itself: maxMeshHolders is the remote route keys a relay keeps (each a
@@ -77,6 +80,7 @@ type Mesh struct {
 	self                string
 	cert                tls.Certificate
 	retryBase, retryMax time.Duration
+	linkResult          func(string, error)
 	serverTLS           *tls.Config
 	peerSet             atomic.Pointer[nodemesh.PeerSet]
 
@@ -125,7 +129,7 @@ func NewMesh(cfg MeshConfig) (*Mesh, error) {
 	if len(cfg.Cert.Certificate) == 0 || cfg.RetryBase < 0 || cfg.RetryMax < 0 {
 		return nil, ErrProtocol
 	}
-	m := &Mesh{cert: cfg.Cert, retryBase: cfg.RetryBase, retryMax: cfg.RetryMax, links: make(map[string]*meshLink), holders: make(map[key.NodePublic][]*meshLink),
+	m := &Mesh{cert: cfg.Cert, retryBase: cfg.RetryBase, retryMax: cfg.RetryMax, linkResult: cfg.LinkResult, links: make(map[string]*meshLink), holders: make(map[key.NodePublic][]*meshLink),
 		holderLimit: maxMeshHolders, remote: newRemoteCache(maxRemoteGrants), needed: make(map[key.NodePublic]time.Time), dialers: make(map[string]*meshDialer)}
 	if m.retryBase == 0 {
 		m.retryBase = defaultRetryBase
@@ -270,6 +274,10 @@ func (m *Mesh) dialLoop(ctx context.Context, peer nodemesh.Peer) {
 		}
 		if err != nil {
 			slog.Warn("relay mesh link failed", "peer", peer.NodeID, "error", err)
+		}
+		// A link that was up but dropped within meshStableAfter is a flap: it neither ends nor starts a streak.
+		if m.linkResult != nil && (err != nil || time.Since(began) >= meshStableAfter) {
+			m.linkResult(peer.NodeID, err)
 		}
 		timer := time.NewTimer(backoff.Retry(attempt, m.retryBase, m.retryMax))
 		attempt++

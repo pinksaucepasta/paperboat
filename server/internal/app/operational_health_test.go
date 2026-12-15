@@ -68,9 +68,9 @@ func TestOperationalHealthFailureIsDeduplicatedAndSamplingRecovers(t *testing.T)
 	private := errors.Join(syscall.EIO, context.Canceled, errors.New("PRIVATE_DATABASE_DETAIL"))
 	unavailable := backupreport.HealthSnapshot{Backup: backupreport.EvidenceHealth{State: backupreport.HealthUnavailable}, Restore: backupreport.EvidenceHealth{State: backupreport.HealthUnavailable}}
 	current := backupreport.HealthSnapshot{Backup: backupreport.EvidenceHealth{State: backupreport.HealthCurrent}, Restore: backupreport.EvidenceHealth{State: backupreport.HealthCurrent}}
-	worker := operationalHealthWorkerWithCheck(5*time.Millisecond, func(context.Context) (backupreport.HealthSnapshot, error) {
+	worker := operationalHealthWorkerWithCheck(time.Millisecond, func(context.Context) (backupreport.HealthSnapshot, error) {
 		calls++
-		if calls < 3 {
+		if calls <= 1000 {
 			return unavailable, private
 		}
 		cancel()
@@ -83,11 +83,11 @@ func TestOperationalHealthFailureIsDeduplicatedAndSamplingRecovers(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("health worker did not continue through failure and recovery")
 	}
-	if calls != 3 {
-		t.Fatalf("continued health samples=%d, want failure, repeated failure, recovery", calls)
+	if calls != 1001 {
+		t.Fatalf("continued health samples=%d, want 1000 failures, recovery", calls)
 	}
 
 	var observed [2]supportreport.Record
@@ -98,7 +98,7 @@ func TestOperationalHealthFailureIsDeduplicatedAndSamplingRecovers(t *testing.T)
 			t.Fatalf("missing local health observation %d", index)
 		}
 	}
-	if observed[0].Code != "service_failed" || observed[0].Cause != "system_error" || observed[0].Errno != int(syscall.EIO) || observed[0].Outcome != "failed" || observed[0].Severity != "warning" || observed[0].Reference == "" {
+	if observed[0].Code != "service_failed" || observed[0].Cause != "system_error" || observed[0].Errno != int(syscall.EIO) || observed[0].Outcome != "failed" || observed[0].Severity != "error" || observed[0].Reference == "" {
 		t.Fatalf("health failure lost safe cause or support reference: %+v", observed[0])
 	}
 	if observed[1].Code != "worker_recovered" || observed[1].Outcome != "success" || observed[1].Severity != "info" || observed[1].Reference != observed[0].Reference {

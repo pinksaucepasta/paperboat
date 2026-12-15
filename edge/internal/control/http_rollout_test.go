@@ -200,7 +200,7 @@ func TestHTTPClientRequestsSurviveRolloutCut(t *testing.T) {
 				var failure error
 				client, err := NewHTTPClient(HTTPConfig{
 					BaseURL: server.URL, Credential: testControlCredential, Timeout: time.Minute, Client: server.Client(),
-					ControlFailure: func(_ context.Context, _ string, err error) { failures.Add(1); failure = err },
+					ControlFailure: func(_ context.Context, _, _ string, err error) { failures.Add(1); failure = err },
 				})
 				if err != nil {
 					t.Fatal(err)

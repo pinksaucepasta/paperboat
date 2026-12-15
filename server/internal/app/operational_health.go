@@ -75,8 +75,9 @@ func observeBackupHealthResult(reporter *supportreport.Service, ctx context.Cont
 		if observation.active && class == observation.class {
 			return
 		}
-		fault := reporter.ObserveFailureWithStack(faultCtx, component, operation, stage, code, err, sentry.NewStacktrace())
-		reporter.LogFault(faultCtx, slog.LevelWarn, "backup health check failed", fault)
+		// Backup or restore staleness accumulates silently while this fails: captured, once per failure class.
+		fault := reporter.CaptureFailureWithStack(faultCtx, component, operation, stage, code, err, sentry.NewStacktrace())
+		reporter.LogFault(fault.LogContext(faultCtx), slog.LevelWarn, "backup health check failed", fault)
 		observation.class, observation.active = class, true
 		return
 	}

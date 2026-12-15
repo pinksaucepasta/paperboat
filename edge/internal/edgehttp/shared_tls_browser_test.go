@@ -372,7 +372,8 @@ func assertSharedTLSCarrierAuthority(t *testing.T, raw net.Listener, shared net.
 func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 	// "replaced once": the host attaches the route again while its first authorization runs (F7-08: a preview's first
 	// visit then got 404); the current entry is authorized and served. "replaced admission" keeps replacing it: refused.
-	for _, mode := range []string{"ready", "withdrawn", "outage", "opaque conflict", "replaced admission", "replaced once", "unknown"} {
+	// "outage page": the same outage on an edge that serves pages for names it does not serve: a 503, never the 404.
+	for _, mode := range []string{"ready", "withdrawn", "outage", "outage page", "opaque conflict", "replaced admission", "replaced once", "unknown"} {
 		t.Run(mode, func(t *testing.T) {
 			var replaced atomic.Bool
 			const host = "cold.preview.example.test"
@@ -414,7 +415,7 @@ func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 				n := calls.Add(1)
 				decisions := []connectorprotocol.IngressDecision{}
 				if n > 1 {
-					if mode == "outage" {
+					if strings.HasPrefix(mode, "outage") {
 						w.WriteHeader(503)
 						return
 					}
@@ -474,6 +475,22 @@ func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 			clientTLS.ServerName = host
 			server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })}
 			defer server.Close()
+			if mode == "outage page" {
+				shared.ServeUnknownNamesWithPage(serverTLS)
+				go server.ServeTLS(shared, "", "")
+				client := &http.Client{Timeout: exchangeBudget, Transport: &http.Transport{TLSClientConfig: clientTLS, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					return (&net.Dialer{}).DialContext(ctx, "tcp", raw.Addr().String())
+				}}}
+				response, err := client.Get("https://" + host + "/")
+				if err != nil {
+					t.Fatal(err)
+				}
+				response.Body.Close()
+				if response.StatusCode != http.StatusServiceUnavailable || response.Header.Get("X-Paperboat-Error") != "control_unavailable" || response.Header.Get(referenceHeader) == "" {
+					t.Fatalf("lookup failure answered %d %q, want 503 control_unavailable with a reference", response.StatusCode, response.Header.Get("X-Paperboat-Error"))
+				}
+				return
+			}
 			go server.ServeTLS(shared, "", "")
 			conn, err := dialTLS(raw.Addr().String(), clientTLS)
 			if err == nil {

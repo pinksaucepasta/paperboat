@@ -225,6 +225,7 @@ func (s SQLIngressSource) projectPreviews(ctx context.Context, node, epoch strin
 			}
 			continue
 		}
+		admittedRoute(ctx, b.RouteID)
 		admitted = append(admitted, d)
 	}
 	return admitted, nil

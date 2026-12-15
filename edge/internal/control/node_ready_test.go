@@ -19,7 +19,7 @@ func TestUnreadyNodeSendsNoReadyGatedRequest(t *testing.T) {
 	client, err := NewHTTPClient(HTTPConfig{BaseURL: "https://control.test", Credential: testControlCredential, Timeout: time.Second, NodeReady: ready, Client: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		sent.Add(1)
 		return response(http.StatusNoContent, ""), nil
-	})}, ControlFailure: func(context.Context, string, error) { failures.Add(1) }})
+	})}, ControlFailure: func(context.Context, string, string, error) { failures.Add(1) }})
 	if err != nil {
 		t.Fatal(err)
 	}

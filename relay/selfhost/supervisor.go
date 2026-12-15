@@ -151,7 +151,19 @@ func supervise(ctx context.Context, launcher RuntimeLauncher, capability, dir st
 	delay := time.Second
 	for ctx.Err() == nil {
 		started := time.Now()
+		// A child up for a minute ends its failure streak (observe with no error); an exit after that starts a new one.
+		var up *time.Timer
+		if observe != nil {
+			up = time.AfterFunc(time.Minute, func() {
+				if ctx.Err() == nil {
+					observe(ctx, "selfhost_child", nil)
+				}
+			})
+		}
 		err := launcher.Run(ctx, capability, dir, output)
+		if up != nil {
+			up.Stop()
+		}
 		if ctx.Err() != nil {
 			return
 		}

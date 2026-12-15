@@ -18,6 +18,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 // SQLIngressSource projects current publication authority and retains its minimal
@@ -51,8 +53,22 @@ func (s SQLIngressSource) rowFailed(ctx context.Context, stage, routeID string, 
 		slog.WarnContext(ctx, "ingress snapshot failed", "component", "paperboat-server", "operation", "edge_ingress", "stage", stage, "route_id", routeID, "cause", err.Error())
 		return err
 	}
+	// A denial or invalid route is the route's own data. Accounting that cannot retain its binding, or a payer row the
+	// projection cannot find, is ours: every visitor of that one route gets a 404 meanwhile, so it reaches the tracker,
+	// once per streak of that route (withheldRoutes), which the route's next admission ends.
+	if errors.Is(err, accountingauthority.ErrUnavailable) || errors.Is(err, sql.ErrNoRows) {
+		supportreport.CaptureStreak(ctx, &withheldRoutes, routeID, "http_edge", "edge_route_assignment", "edge_admission_unavailable", err)
+	}
 	slog.WarnContext(ctx, "ingress decision withheld", "component", "paperboat-server", "operation", "edge_ingress", "stage", stage, "route_id", routeID, "cause", err.Error())
 	return nil
+}
+
+// withheldRoutes holds the streaks of routes withheld for an internal failure, one per route id.
+var withheldRoutes reporting.Streaks
+
+// admittedRoute ends routeID's withheld streak.
+func admittedRoute(ctx context.Context, routeID string) {
+	supportreport.EndStreak(ctx, &withheldRoutes, routeID, "http_edge")
 }
 
 func (s SQLIngressSource) Edge(ctx context.Context, nodeID, epoch string) ([]wire.IngressDecision, error) {
@@ -458,6 +474,7 @@ JOIN tunnel_routes r ON r.id=q.route JOIN tunnels t ON t.id=r.tunnel_id`, hosts,
 				*s.Throttled = append(*s.Throttled, wire.IngressThrottle{Hostname: b.Hostname, Workspace: t.Workspace, ResetsAt: t.ResetsAt})
 			}
 		}
+		admittedRoute(ctx, b.RouteID)
 		admitted = append(admitted, d)
 	}
 	return admitted, nil

@@ -109,8 +109,9 @@ FROM paperboat.control_server_nodes WHERE state <> 'removed' AND id > $2 ORDER B
 var ErrInvalidPage = errors.New("server node page is invalid")
 
 // Run heartbeats until ctx ends. Every node runs it (not a leader job). A failed beat is retried at the next
-// tick; a removed node stops beating; drained is called once when an operator drains the node.
-func Run(ctx context.Context, d *db.DB, n Node, failed func(error), drained func()) {
+// tick; a removed node stops beating; drained is called once when an operator drains the node. result receives each
+// beat's outcome: nil for a recorded beat, else the failure (ErrRemoved last).
+func Run(ctx context.Context, d *db.DB, n Node, result func(error), drained func()) {
 	ticker := time.NewTicker(HeartbeatInterval)
 	defer ticker.Stop()
 	var drainOnce sync.Once
@@ -120,12 +121,14 @@ func Run(ctx context.Context, d *db.DB, n Node, failed func(error), drained func
 		cancel()
 		switch {
 		case errors.Is(err, ErrRemoved):
-			failed(err)
+			result(err)
 			return
 		case errors.Is(err, ErrDraining):
 			drainOnce.Do(drained)
-		case err != nil && ctx.Err() == nil:
-			failed(err)
+		case err == nil:
+			result(nil)
+		case ctx.Err() == nil:
+			result(err)
 		}
 		select {
 		case <-ctx.Done():

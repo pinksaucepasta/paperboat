@@ -9,6 +9,7 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
+	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
 // One route whose decision cannot be issued must not fail an edge's whole ingress snapshot (prod
@@ -29,4 +30,30 @@ func TestIngressRowFailureWithholdsOneRouteOnlyInAnEdgeSnapshot(t *testing.T) {
 	if got := edge.rowFailed(ctx, "accounting", "route_01", outage); got != outage {
 		t.Fatalf("edge snapshot withheld a route on an outage: %v", got)
 	}
+}
+
+// A route withheld for an internal failure (accounting, a missing payer row) is one tracker report per streak while
+// every pull withholds it again, and its next admission ends the streak; a route's own denial is never reported.
+func TestWithheldRouteReportsOncePerStreak(t *testing.T) {
+	ctx := context.Background()
+	edge := SQLIngressSource{edge: true}
+	streaksBefore := func(route string) uint64 { return supportreport.EndStreak(ctx, &withheldRoutes, route, "http_edge") }
+	for i := 0; i < 1000; i++ {
+		edge.rowFailed(ctx, "accounting", "route_streak", accountingauthority.ErrUnavailable)
+		edge.rowFailed(ctx, "projection", "route_denied", wire.ErrIngressDenied)
+	}
+	if got := streaksBefore("route_denied"); got != 0 {
+		t.Fatalf("a denied route started a failure streak (%d)", got)
+	}
+	if !supportreport.CaptureStreak(ctx, &withheldRoutes, "route_other", "http_edge", "edge_route_assignment", "edge_admission_unavailable", sql.ErrNoRows) {
+		t.Fatal("another route's failure was held back")
+	}
+	if supportreport.CaptureStreak(ctx, &withheldRoutes, "route_streak", "http_edge", "edge_route_assignment", "edge_admission_unavailable", accountingauthority.ErrUnavailable) {
+		t.Fatal("the 1001st withhold of one route was reported again")
+	}
+	admittedRoute(ctx, "route_streak")
+	if streaksBefore("route_streak") != 0 {
+		t.Fatal("admission did not end the route's streak")
+	}
+	streaksBefore("route_other")
 }

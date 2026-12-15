@@ -73,7 +73,7 @@ func (c *BrowserTerminalClient) admit(ctx context.Context, ticket, origin, host 
 	if ctx == nil || c == nil || c.HTTP == nil || connectorprotocol.ValidateIdentifier(c.NodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(c.ProcessEpoch) != nil || ticket == "" || origin == "" || host == "" {
 		return BrowserTerminalAdmission{}, ErrControlInvalid
 	}
-	ctx, finish := c.HTTP.startRequest(ctx, "connector_admission")
+	ctx, finish := c.HTTP.startRequest(ctx, "connector_admission", "browser_terminal")
 	defer func() { finish(resultErr) }()
 	connection, reply, err := c.openControl(ctx, ticket, origin, host, "")
 	if err != nil {
@@ -137,7 +137,7 @@ func (c *BrowserTerminalClient) admit(ctx context.Context, ticket, origin, host 
 			}
 			if resumeErr != nil {
 				if !isClosing() && ctx.Err() == nil && c.HTTP.controlFailure != nil {
-					c.HTTP.controlFailure(ctx, controlReference(ctx), c.failure(ctx, "resume", 0, errors.Join(err, resumeErr)))
+					c.HTTP.controlFailure(ctx, "browser_terminal", controlReference(ctx), c.failure(ctx, "resume", 0, errors.Join(err, resumeErr)))
 				}
 				return
 			}

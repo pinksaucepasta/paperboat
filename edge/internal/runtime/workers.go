@@ -665,8 +665,16 @@ func (w *RouteWorker) recordReconcile(ctx context.Context, err error) {
 	if err != nil {
 		slog.Warn("route_reconcile_failed", "error", err.Error())
 	}
-	if reportRouteReconcileFailure(ctx, err, w.Quiet != nil && w.Quiet()) && w.Reporter != nil {
-		w.Reporter.ObserveFailure(ctx, "route_reconcile", err)
+	// Routes and previews served here go stale or missing while this fails: one exception per streak, not per pass. A
+	// sole control request failure is the control client's streak (ControlFailure), observed here only.
+	if err == nil {
+		w.Reporter.RecoverStreak("", "route_reconcile")
+	} else if reportRouteReconcileFailure(ctx, err, w.Quiet != nil && w.Quiet()) && w.Reporter != nil {
+		if httpOwnedFailure(err) {
+			w.Reporter.ObserveFailure(ctx, "route_reconcile", err)
+		} else {
+			w.Reporter.FailStreak(ctx, "", "route_reconcile", err)
+		}
 	}
 }
 

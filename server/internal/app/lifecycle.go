@@ -187,7 +187,7 @@ func (a *App) Run(ctx context.Context) error {
 	if r := a.cfg.Reporting; r.Region != "" {
 		// Every node heartbeats its own row (not a leader job), so the shared record lists all equal nodes.
 		node := servernodes.Node{ID: r.Region + "-" + r.Instance, Region: r.Region, Version: buildinfo.Version, Commit: buildinfo.Commit, StartedAt: a.telemetryStartedAt}
-		go servernodes.Run(runContext, a.db, node, func(err error) { a.logger.Warn("server node heartbeat failed", "error", err) },
+		go servernodes.Run(runContext, a.db, node, reportHeartbeat(runContext, a.logger),
 			func() { a.logger.Info("server node draining: shutting down gracefully"); close(nodeDrained) })
 		if a.cfg.RegionalDomain != "" {
 			regional := &servernodes.RegionalTLS{DB: a.db, Node: node, Domain: a.cfg.RegionalDomain, Key: a.cfg.Secrets.EncryptionKey,
@@ -421,5 +421,23 @@ func setWorkerMode(metrics *sharedmetrics.Metrics, mode string) {
 			value = 1
 		}
 		_ = metrics.SetGauge(telemetry.MetricWorkerMode, sharedmetrics.Labels{"mode": m}, value)
+	}
+}
+
+// reportHeartbeat handles each server node heartbeat. A node whose heartbeat keeps failing looks stale or dead to the
+// orchestrator: one tracker report per streak of failures, which the next recorded beat ends. A removed node is an
+// operator's action, not a failure.
+func reportHeartbeat(ctx context.Context, logger *slog.Logger) func(error) {
+	var streak reporting.Streaks
+	return func(err error) {
+		switch {
+		case err == nil:
+			supportreport.EndStreak(ctx, &streak, "", "service_lifecycle")
+		case errors.Is(err, servernodes.ErrRemoved):
+			logger.Warn("server node removed by an operator; heartbeat stopped")
+		default:
+			supportreport.CaptureStreak(ctx, &streak, "", "service_lifecycle", "service_error", "server_nodes_unavailable", fmt.Errorf("server node heartbeat: %w", err))
+			logger.Warn("server node heartbeat failed", "error", err)
+		}
 	}
 }

@@ -63,7 +63,7 @@ func (c *PrivateAccessGrantClient) authorize(ctx context.Context, grant string, 
 	if err := c.http.awaitNodeReady(ctx); err != nil {
 		return PrivateAccessGrantDecision{}, err
 	}
-	ctx, finish := c.http.startRequest(ctx, "connector_admission")
+	ctx, finish := c.http.startRequest(ctx, "connector_admission", "private_access_grant")
 	defer func() { finish(resultErr) }()
 	failure := func(category string, status int, sentinel, cause error) error {
 		return &RequestFailure{Path: PrivateAccessGrantAuthorizePath, Category: category, Status: status, SupportReference: controlReference(ctx), Err: sentinel, Cause: cause}
