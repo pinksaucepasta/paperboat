@@ -120,6 +120,31 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsNothing);
   });
 
+  testWidgets('a receiving error shows what failed and can be copied', (
+    tester,
+  ) async {
+    const reason =
+        'Could not save /sdcard/Download/report.pdf. Support reference: support_ab12';
+    final core = FakeCore()
+      ..onInbox = () async => const InboxList([], error: reason);
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    expect(find.text('Receiving files failed'), findsOneWidget);
+    expect(find.text(reason), findsOneWidget);
+    await tester.tap(find.text('Copy details'));
+    await settle(tester);
+    expect(find.text('Copied error details'), findsOneWidget);
+  });
+
+  testWidgets('no receiving error, no card', (tester) async {
+    await pumpApp(
+      tester,
+      FakeCore()..onInbox = () async => InboxList([report]),
+    );
+    await openFiles(tester);
+    expect(find.text('Receiving files failed'), findsNothing);
+  });
+
   testWidgets('a failed transfer shows why', (tester) async {
     final core = FakeCore();
     await pumpApp(tester, core);

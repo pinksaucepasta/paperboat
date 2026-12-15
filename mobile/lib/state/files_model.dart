@@ -19,6 +19,9 @@ class FilesModel extends ChangeNotifier {
   List<InboxFile> _inbox = const [];
   bool receiving = false;
   String? inboxError;
+
+  /// Why receiving files failed, as the core says it; null when it did not.
+  String? receiveError;
   List<LocalFile> incoming = const [];
   final Set<String> _hidden = {};
 
@@ -33,6 +36,7 @@ class FilesModel extends ChangeNotifier {
       final list = await _core.inboxList();
       _inbox = list.files;
       receiving = list.receiving;
+      receiveError = list.error;
       inboxState = LoadState.ready;
       inboxError = null;
     } catch (e) {

@@ -59,6 +59,8 @@ class FilesScreen extends StatelessWidget {
                 'Inbox',
                 trailing: files.receiving ? const _Receiving() : null,
               ),
+              if (files.receiveError != null)
+                _ReceiveError(message: files.receiveError!),
               ..._inbox(context, files),
             ],
           ),
@@ -100,6 +102,39 @@ class FilesScreen extends StatelessWidget {
         }
         return [for (final f in files.inbox) _InboxRow(file: f)];
     }
+  }
+}
+
+/// Receiving files failed: what the core says (the path and the support reference), copyable to send to support.
+class _ReceiveError extends StatelessWidget {
+  const _ReceiveError({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        Space.x4,
+        Space.x2,
+        Space.x4,
+        Space.x2,
+      ),
+      child: Semantics(
+        liveRegion: true,
+        child: ReasonCard(
+          icon: Icons.error_outline,
+          title: 'Receiving files failed',
+          fix: message,
+          tone: ReasonTone.error,
+          action: TextButton.icon(
+            onPressed: () => copyText(context, message, 'error details'),
+            icon: const Icon(Icons.content_copy),
+            label: const Text('Copy details'),
+          ),
+        ),
+      ),
+    );
   }
 }
 

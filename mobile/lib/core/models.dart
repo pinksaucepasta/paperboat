@@ -338,14 +338,19 @@ class InboxFile {
 
 @immutable
 class InboxList {
-  const InboxList(this.files, {this.receiving = false});
+  const InboxList(this.files, {this.receiving = false, this.error});
 
-  factory InboxList.fromJson(Json j) => InboxList([
-    for (final f in asJsonList(j['files'])) InboxFile.fromJson(f),
-  ], receiving: j['receiving'] == true);
+  factory InboxList.fromJson(Json j) => InboxList(
+    [for (final f in asJsonList(j['files'])) InboxFile.fromJson(f)],
+    receiving: j['receiving'] == true,
+    error: asText(j['error']),
+  );
 
   final List<InboxFile> files;
   final bool receiving;
+
+  /// Why the last collection of files sent to this device failed (the path and a support reference); null when none.
+  final String? error;
 }
 
 enum VpnPhase { off, starting, on, stopping, error }
