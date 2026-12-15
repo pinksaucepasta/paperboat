@@ -1,4 +1,5 @@
 -- +goose Up
+-- small-table: the table is created in this migration, so it is empty while its indexes are built.
 -- Sends to an app are held on the sender's machine until the app collects them; this records where to look.
 -- A new, empty table: its foreign keys take only brief share locks on the parents. Rows expire after 30 minutes and
 -- are deleted when the app lists its deliveries or collects one; parent deletes cascade.
