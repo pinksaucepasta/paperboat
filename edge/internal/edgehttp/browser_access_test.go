@@ -37,7 +37,10 @@ func (a *browserAuthorityTest) Redeem(_ context.Context, tx, state, handoff, hos
 		return control.BrowserSession{}, control.ErrControlUnavailable
 	}
 	if handoff == "bah_denied" { // control's answer for an account the resource does not admit
-		return control.BrowserSession{}, &control.RequestFailure{Status: http.StatusForbidden, Err: control.ErrBrowserDenied}
+		return control.BrowserSession{}, &control.RequestFailure{Status: http.StatusForbidden, Err: control.ErrBrowserNoAccess}
+	}
+	if handoff == "bah_nothing" { // control's answer for a denied sign-in at a name no resource owns
+		return control.BrowserSession{}, &control.RequestFailure{Status: http.StatusNotFound, Err: control.ErrBrowserDenied}
 	}
 	if handoff == "bah_busy" { // control's 429 browser_access_busy
 		return control.BrowserSession{}, &control.RequestFailure{Status: http.StatusTooManyRequests, Err: control.ErrBrowserCapacity}
@@ -288,19 +291,32 @@ func TestBrowserCookieRequestsFromSiblingHostsAreRefused(t *testing.T) {
 	}
 }
 
+// A name that exists answers a signed-in account it does not admit "no access" with the switch-account link, live or
+// offline (user decision 2026-12-15: offline answered "not found", read as broken); only a name no resource owns is
+// "not found", with the same link.
 func TestBrowserCallbackDeniedAnswersNoAccessWithSwitchAccountLink(t *testing.T) {
-	a := &browserAuthorityTest{}
-	b := BrowserAccess{Authority: a}
-	r := httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff=bah_denied"))
-	r.Header.Set("Origin", "https://login.example.test")
-	r.Header.Set("Cookie", "__Host-pb-handoff=bat_test.nonce")
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
-	b.callback(w, r, true)
-	body := w.Body.String()
-	if w.Code != 403 || !strings.Contains(body, noAccessMessage) || !strings.Contains(body, "Use a different account") ||
-		!strings.Contains(body, "https://login.example.test/.paperboat/access/login?switch=1&amp;transaction_id=bat_test") {
-		t.Fatalf("status=%d body=%s", w.Code, body)
+	for _, c := range []struct {
+		name, handoff string
+		live          bool
+		status        int
+		message       string
+	}{
+		{"live name", "bah_denied", true, 403, noAccessMessage},
+		{"offline name", "bah_denied", false, 403, noAccessMessage},
+		{"no such name", "bah_nothing", false, 404, notFoundMessage},
+	} {
+		b := BrowserAccess{Authority: &browserAuthorityTest{}}
+		r := httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff="+c.handoff))
+		r.Header.Set("Origin", "https://login.example.test")
+		r.Header.Set("Cookie", "__Host-pb-handoff=bat_test.nonce")
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		b.callback(w, r, c.live)
+		body := w.Body.String()
+		if w.Code != c.status || !strings.Contains(body, c.message) || !strings.Contains(body, "Use a different account") ||
+			!strings.Contains(body, "https://login.example.test/.paperboat/access/login?switch=1&amp;transaction_id=bat_test") {
+			t.Fatalf("%s: status=%d body=%s", c.name, w.Code, body)
+		}
 	}
 }
 

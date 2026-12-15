@@ -729,8 +729,8 @@ func TestSharedTLSUnknownNameCompletesTLSWithNotFoundPageOnly(t *testing.T) {
 	}
 }
 
-// A signed-in visitor of a name that completes TLS only on the unknown-name page gets the page a denied private app
-// gets (the same link), and a signed-out page load starts sign-in like any name behind it.
+// A signed-in visitor of a name that completes TLS only on the unknown-name page gets the not-found page with the
+// switch-account link, and a signed-out page load starts sign-in like any name behind it.
 func TestSharedTLSUnknownNameIsTheDeniedPage(t *testing.T) {
 	match, _ := browserTestMatch()
 	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
@@ -769,18 +769,21 @@ func TestSharedTLSUnknownNameIsTheDeniedPage(t *testing.T) {
 	if response.StatusCode != 404 || !strings.Contains(body, notFoundMessage) || !strings.Contains(body, "Use a different account") || response.Header.Get("Set-Cookie") == "" {
 		t.Fatalf("signed-in: %d %q", response.StatusCode, body)
 	}
-	// The sign-in callback runs on this page too: a refused handoff ends on the same 404 with the link.
-	callback, _ := http.NewRequest("POST", "https://"+match.Host+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff=bah_denied"))
-	callback.Header.Set("Origin", "https://login.example.test")
-	callback.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	callback.AddCookie(&http.Cookie{Name: browserHandoffCookie, Value: "bat_test.nonce"})
-	if response, err = client.Do(callback); err != nil {
-		t.Fatal(err)
-	}
-	callbackBody, _ := io.ReadAll(response.Body)
-	response.Body.Close()
-	if response.StatusCode != 404 || !strings.Contains(string(callbackBody), "Use a different account") {
-		t.Fatalf("callback: %d %q", response.StatusCode, callbackBody)
+	// The sign-in callback runs on this page too: a name control says exists (403) ends on "no access", one it says does
+	// not exist (404) on the same 404, both with the link.
+	for handoff, want := range map[string]int{"bah_denied": 403, "bah_nothing": 404} {
+		callback, _ := http.NewRequest("POST", "https://"+match.Host+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff="+handoff))
+		callback.Header.Set("Origin", "https://login.example.test")
+		callback.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		callback.AddCookie(&http.Cookie{Name: browserHandoffCookie, Value: "bat_test.nonce"})
+		if response, err = client.Do(callback); err != nil {
+			t.Fatal(err)
+		}
+		callbackBody, _ := io.ReadAll(response.Body)
+		response.Body.Close()
+		if response.StatusCode != want || !strings.Contains(string(callbackBody), "Use a different account") {
+			t.Fatalf("callback %s: %d %q", handoff, response.StatusCode, callbackBody)
+		}
 	}
 	if response, _ = get(false); response.StatusCode != 303 || !strings.HasPrefix(response.Header.Get("Location"), "https://login.example.test/.paperboat/access/login?transaction_id=") {
 		t.Fatalf("signed-out: %d %q", response.StatusCode, response.Header.Get("Location"))

@@ -191,8 +191,8 @@ var (
 	expiresMask = regexp.MustCompile(`Expires=[^;\]]*`)
 )
 
-// Anyone can sign up, so a signed-in visitor must not tell a name that does not exist from a private app they may not
-// open: same status, headers and body (reference and time aside), whether the name is a lazy preview or any other host.
+// A session control does not admit at a name the edge does not serve answers exactly like a name that does not exist
+// (reference and time aside), lazy preview or any other host: only control's 403 at sign-in says "no access".
 func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 	const denied = "secret.custom.example.test"
 	const lazy = "p3000-abcdefghijklmnop.preview.example.test"

@@ -58,10 +58,11 @@ func resolveBeginTarget(ctx context.Context, tx *db.Tx, host, path string, now t
 	return decoyTarget(host), nil
 }
 
-// decoyTarget lets Begin answer a name no resource owns exactly as it answers one a signed-in account may not open: the
-// edge shows both the same page, and a 404 here would tell any visitor (anyone can sign up) which names exist. Issue
-// finds no authority for it and marks the transaction denied, so Redeem refuses it with the one answer a denied
-// account gets. Names under the machine-service domain, whose policy is created once an owner signs in, are the same.
+// decoyTarget lets Begin start a sign-in for a name no resource owns (Begin stays host-blind: a signed-out visitor
+// learns nothing before signing in). Issue finds no authority for it and marks the transaction denied; Redeem then
+// answers "not found" (ErrNotAuthorized), where a name a resource owns is "no access" (ErrAccessDenied). Revoked apps
+// are decoys too, and so are machine-service names whose policy is created once an owner signs in (redeemDenied
+// answers those "no access").
 func decoyTarget(host string) requestTarget {
 	return requestTarget{kind: "machine_service_pending", id: host, route: host}
 }
