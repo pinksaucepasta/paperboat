@@ -189,6 +189,7 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 	if free, err := availableSpace(dir); err != nil || free < uint64(others+size)+freeReserve {
 		return failure("refused", "This device has no room for "+t.name+". Free some space, then tap Retry.", err)
 	}
+	//paperboat:allow-source-policy atomic-replacement owner=mobile reason=hidden-download-staged-then-published-by-inbox.Publish
 	temp, err := os.CreateTemp(dir, ".download-*")
 	if err != nil {
 		return failure("inbox", "Paperboat could not write to this device's Inbox. Restart the app.", err)
