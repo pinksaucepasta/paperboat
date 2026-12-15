@@ -173,7 +173,8 @@ try {
   // 3. Three agents.
   state.clients = [{ ...claudeCode }, { ...cursor }, { ...chatgpt }]
   await page.goto(`${origin}/settings/agents`, { timeout: 120_000 })
-  await page.locator('[data-agent="c1"]').waitFor(slow)
+  // The static shell and the streamed page can both be in the DOM for a moment; wait until exactly the three rows are.
+  await page.waitForFunction(() => document.querySelectorAll("[data-agent]").length === 3, null, slow)
   const row = (id) => page.locator(`[data-agent="${id}"]`)
   check("list: three rows, no tiles", (await page.locator("[data-agent]").count()) === 3 && (await page.locator("[data-connect]").count()) === 0)
   check("list: read only agent", (await text(row("c1"))).includes("Claude Code") && (await text(row("c1"))).includes("Read only"))
@@ -229,7 +230,7 @@ try {
   await page.getByRole("button", { name: "Disconnect chatgpt.com" }).click()
   await alert.getByRole("button", { name: "Disconnect" }).click()
   await alert.waitFor({ state: "detached" })
-  await row("c3").waitFor({ state: "detached" })
+  await page.waitForFunction(() => !document.querySelector('[data-agent="c3"]'), null, slow)
   check("disconnect: DELETE sent and the row is gone", state.calls.delete.join() === "c3" && (await page.locator("[data-agent]").count()) === 2)
 
   // 6. The approval page, in every state.
@@ -282,7 +283,7 @@ try {
 
   // 7. Activity: the area exists and each event reads in words.
   await page.goto(`${origin}/logs?area=agents`, { timeout: 120_000 })
-  await page.locator("[data-log-row]").first().waitFor(slow)
+  await page.getByText("Connected Claude Code").first().waitFor(slow)
   const rows = await page.locator("[data-log-row]").allInnerTexts()
   const joined = rows.join("\n")
   check("activity: the area filter reads AI agents", (await page.getByText("AI agents").count()) >= 1)
