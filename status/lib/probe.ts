@@ -1,5 +1,6 @@
 import type { Catalog, Env } from "./types.ts"
 import { loadCatalog, unitIds, type Reported } from "./store.ts"
+import { loadNodes, nodeUnitId } from "./nodes.ts"
 
 const SKEW_MS = 120_000
 const hex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (b) => parseInt(b, 16))
@@ -78,8 +79,28 @@ async function bodyHead(res: Response): Promise<string> {
   return new TextDecoder().decode(await new Blob(chunks as BlobPart[]).arrayBuffer()).slice(0, MAX_BODY)
 }
 
-/** The cron Worker's own vantage point: plain HTTP fetches of the CHECKS targets, after its own internet check (rule 2). */
-export async function cloudflareReport(env: Env): Promise<Parsed> {
+/** Something accepts TCP connections at host:port, or this rejects. */
+export type Tcp = (host: string, port: number) => Promise<void>
+const TCP_TIMEOUT_MS = 5000
+const workerTcp: Tcp = async (host, port) => {
+  const { connect } = await import("cloudflare:sockets") // only the Workers runtime has it
+  const socket = connect({ hostname: host, port })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([socket.opened, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), TCP_TIMEOUT_MS) })])
+  } finally {
+    clearTimeout(timer)
+    await socket.close().catch(() => undefined)
+  }
+}
+
+/**
+ * The cron Worker's own vantage point, after its own internet check (rule 2): plain HTTP fetches of the CHECKS targets, and a TCP
+ * connect to every managed node (the server's inventory). A Worker cannot honestly say more about a node: a relay's certificate is
+ * private (pinned by the probe device, which also checks the 401 body) and an edge answers only for the names it serves, so
+ * "the port accepts connections" is what this vantage votes on; the probe device's full check votes beside it.
+ */
+export async function cloudflareReport(env: Env, tcp: Tcp = workerTcp): Promise<Parsed> {
   const netOk = await fetch(env.NET_CHECK_URL ?? "", { signal: AbortSignal.timeout(5000) }).then((r) => { void r.body?.cancel(); return r.ok }, () => false)
   const results: Reported = {}
   if (netOk) {
@@ -95,6 +116,15 @@ export async function cloudflareReport(env: Env): Promise<Parsed> {
         results[c.unit] = [ok ? 1 : 0, Date.now() - start, ok ? undefined : `status ${res.status}`]
       } catch (e) {
         results[c.unit] = [0, Date.now() - start, e instanceof Error ? e.name : "error"]
+      }
+    }))
+    await Promise.all((await loadNodes(env.DB)).map(async (n) => {
+      const start = Date.now()
+      try {
+        await tcp(n.host, n.tcp_port)
+        results[nodeUnitId(n)] = [1, Date.now() - start]
+      } catch (e) {
+        results[nodeUnitId(n)] = [0, Date.now() - start, e instanceof Error ? e.message.slice(0, 160) : "error"]
       }
     }))
   }

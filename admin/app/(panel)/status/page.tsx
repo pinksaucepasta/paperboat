@@ -61,7 +61,7 @@ function Loaded({ s, refresh }: { s: Snapshot; refresh: () => void }) {
               </button>
               {open === c.id && (
                 <ul className="mb-2 flex flex-col gap-1 pl-3 text-xs text-muted-foreground">
-                  {c.units.map((u) => (
+                  {[...c.units, ...s.admin.hosts.filter((h) => h.component === c.id)].map((u) => ( // the public page shows one row per region; the hosts are listed here only
                     <li key={u.id} className="flex flex-wrap items-center gap-x-3" data-status-unit={u.id}>
                       <span className="w-40 shrink-0 text-foreground">{u.name}</span>
                       <StateWord state={u.state} />

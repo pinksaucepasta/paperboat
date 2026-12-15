@@ -47,7 +47,7 @@ export const PROBES = "@probes"
 /**
  * The static catalog with `@probes` expanded, plus one unit per listed node role named by the node's region and site label.
  * One probe device (outside every region it checks) judges every node, so no node is excluded from its own judge; `cloudflare`, the
- * Worker's own vantage, is listed by name where wanted.
+ * Worker's own vantage (a TCP connect to each node, lib/probe.ts), is listed by name where wanted.
  */
 export function withNodes(base: Catalog, nodes: StatusNode[]): Catalog {
   const probes = base.vantages.filter((v) => v !== "cloudflare")
@@ -63,6 +63,7 @@ export function withNodes(base: Catalog, nodes: StatusNode[]): Catalog {
         name: `${n.region_name} · ${n.site || n.id}`,
         vantages: expand(spec.vantages),
         slowMs: spec.slowMs,
+        host: { region: n.region, region_name: n.region_name },
       }))
       return { ...c, units: [...units, ...mine] }
     }),

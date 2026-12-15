@@ -29,7 +29,8 @@ export interface Env {
   PUBLIC_ORIGIN?: string
 }
 
-export interface UnitSpec { id: string; name?: string; vantages: string[]; slowMs: number }
+/** `host`: set on a unit that is one managed node (lib/nodes.ts): the public page folds those into one row per region, only the admin view lists the host. */
+export interface UnitSpec { id: string; name?: string; vantages: string[]; slowMs: number; host?: { region: string; region_name: string } }
 /** `nodes`: one unit per managed node of that role, from the server's inventory (lib/nodes.ts), after the fixed `units`. */
 export interface NodeUnits { role: "edge" | "relay"; vantages: string[]; slowMs: number }
 export interface ComponentSpec { id: string; name: string; note: string; units: UnitSpec[]; nodes?: NodeUnits }
@@ -54,6 +55,8 @@ export interface Snapshot {
   admin: {
     evidence: Record<string, Evidence[]>
     vantages: { vantage: string; last: number | null; net_ok: boolean | null; build: string }[]
+    /** every managed node's own unit (the public page shows one row per region instead) */
+    hosts: { component: string; id: string; name: string; state: UnitState }[]
     subscribers: number
   }
 }

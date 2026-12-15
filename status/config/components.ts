@@ -49,7 +49,7 @@ export default {
     },
     {
       "id": "coordination",
-      "name": "Machine connections",
+      "name": "Terminal & exec",
       "note": "New terminal, exec and ssh sessions. Open ones keep running.",
       "units": [
         {
@@ -72,15 +72,15 @@ export default {
     },
     {
       "id": "relays",
-      "name": "Relays",
-      "note": "Only used when machines can't connect directly.",
+      "name": "Machines connect",
+      "note": "Machines reach each other directly, or through a relay in their region when they can't.",
       "units": [],
-      "nodes": { "role": "relay", "vantages": ["@probes"], "slowMs": 3000 }
+      "nodes": { "role": "relay", "vantages": ["@probes", "cloudflare"], "slowMs": 3000 }
     },
     {
       "id": "edges",
-      "name": "Edges",
-      "note": "Public ingress for previews and tunnels.",
+      "name": "Previews & tunnels",
+      "note": "Public previews and tunnels, served by an edge in each region.",
       "units": [
         {
           "id": "previews",
@@ -89,15 +89,7 @@ export default {
             "@probes"
           ],
           "slowMs": 15000
-        }
-      ],
-      "nodes": { "role": "edge", "vantages": ["@probes"], "slowMs": 5000 }
-    },
-    {
-      "id": "tunnels",
-      "name": "Tunnels",
-      "note": "Public HTTP tunnels to your machines.",
-      "units": [
+        },
         {
           "id": "tunnel_url",
           "name": "Public tunnel",
@@ -106,11 +98,12 @@ export default {
           ],
           "slowMs": 8000
         }
-      ]
+      ],
+      "nodes": { "role": "edge", "vantages": ["@probes", "cloudflare"], "slowMs": 5000 }
     },
     {
       "id": "transfers",
-      "name": "File transfers",
+      "name": "File transfer",
       "note": "Sending files between machines.",
       "units": [
         {

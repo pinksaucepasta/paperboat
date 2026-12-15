@@ -25,6 +25,12 @@ export const ALERT_KEEP = 1000, ALERT_KEEP_MS = 30 * DAY // the alert log (lib/a
 /** How long a unit with no decision yet may show as "new / collecting data" before it is "delayed": a node that no probe ever reports must still show up. */
 export const NEW_MS = 30 * 60_000
 
+/** A region's row from its nodes' units: all down is major, some down or slow is degraded; a region of only new nodes is new. */
+const regionState = (states: UnitState[]): UnitState => {
+  const decided = states.filter((s): s is State => s !== "new")
+  return decided.length === 0 ? "new" : decideComponent(decided)
+}
+
 export type Reported = Record<string, [number, number, string?]> // unit -> [ok 0/1, ms, error]
 
 /**
@@ -176,14 +182,26 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
   const state = new Map(states.results.map((r) => [r.unit, r]))
   const maintenance: Maintenance[] = maint.results.map((m) => ({ ...m, components: JSON.parse(m.components) }))
   const active = (id: string) => maintenance.some((m) => m.starts <= now && m.ends > now && m.components.includes(id))
+  const stateOf = (id: string) => state.get(id)?.state ?? ("delayed" as UnitState)
+  const hosts: Snapshot["admin"]["hosts"] = []
   const components = cat.components.map((c) => {
     const mine = days.filter((d) => d.component === c.id).map(({ day, up, degraded, down, delayed }) => ({ day, up, degraded, down, delayed }))
     const comp = state.get(`comp:${c.id}`)
+    const regions = new Map<string, { name: string; states: UnitState[] }>()
+    for (const u of c.units) {
+      if (!u.host) continue
+      hosts.push({ component: c.id, id: u.id, name: u.name ?? u.id, state: stateOf(u.id) })
+      const r = regions.get(u.host.region) ?? { name: u.host.region_name, states: [] }
+      regions.set(u.host.region, { ...r, states: [...r.states, stateOf(u.id)] })
+    }
     return {
       id: c.id, name: c.name, note: c.note,
       state: active(c.id) ? ("maintenance" as const) : (comp?.state ?? "delayed"),
       since: comp?.since ?? now,
-      units: c.units.map((u) => ({ id: u.id, name: u.name ?? u.id, state: state.get(u.id)?.state ?? ("delayed" as UnitState) })),
+      units: [
+        ...c.units.filter((u) => !u.host).map((u) => ({ id: u.id, name: u.name ?? u.id, state: stateOf(u.id) })),
+        ...[...regions].map(([region, r]) => ({ id: `${c.id}:region:${region}`, name: r.name, state: regionState(r.states) })), // one row per region, not per host
+      ],
       days: mine, uptime: uptimePercent(mine),
     }
   })
@@ -202,6 +220,7 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
         const h = heart.results.find((r) => r.vantage === v)
         return { vantage: v, last: h?.last ?? null, net_ok: h ? h.net_ok === 1 : null, build: h?.build ?? "" }
       }),
+      hosts,
       subscribers: subs?.n ?? 0,
     },
   }
