@@ -57,6 +57,7 @@ export const buildSentryOptions = (
     beforeBreadcrumb: () => null,
     beforeSend: (event, hint) => (errors() ? maskEvent(event, hint) : null),
     beforeSendTransaction: (event) => (transactions() ? maskTransaction(event) : null),
+    traceLifecycle: "static", // the SDK's default 'stream' ignores beforeSendTransaction: no mask, no budget, and GlitchTip takes transactions
     tracesSampleRate: tracesSampleRate > 0 ? tracesSampleRate : undefined,
     tracePropagationTargets: [],
     // A cancelled request is not a failure.
