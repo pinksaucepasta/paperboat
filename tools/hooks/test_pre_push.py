@@ -180,14 +180,15 @@ class PrePushTest(unittest.TestCase):
         return subprocess.run([str(hook)], cwd=self.repo, input=f"refs/heads/main {local} refs/heads/main {remote}\n",
                               capture_output=True, text=True, env=env)
 
-    # What circle-test.sh does for the prepush job: unpack the commit it was given, run the hook's own --check-tree
-    # with the plan from -run, and keep the job's output as $TMPDIR/circle-test-<sha>-<pid>/prepush.log.
+    # What circle-test.sh does for the prepush job: unpack the commit it was given with the plan file added as
+    # .pb-prepush-plan.json, run the hook's own --check-tree on it, and keep the job's output as
+    # $TMPDIR/circle-test-<sha>-<pid>/prepush.log. The plan never rides on the command line.
     CI_STAND_IN = """
-[ "$1" = prepush ] && [ "$2" = -run ] || { echo "unexpected arguments: $*" >&2; exit 2; }
+[ "$*" = prepush ] || { echo "unexpected arguments: $*" >&2; exit 2; }
 echo "$CIRCLE_TEST_COMMIT" > "$FAKE_REMOTE/ci-commit"
-tree=$(mktemp -d); git archive "$CIRCLE_TEST_COMMIT" | tar x -C "$tree"
+tree=$(mktemp -d); git archive "$CIRCLE_TEST_COMMIT" | tar x -C "$tree"; cp "$CIRCLE_TEST_PLAN" "$tree/.pb-prepush-plan.json"
 log=$TMPDIR/circle-test-x-$$; mkdir -p "$log"
-(cd "$tree" && python3 "$(dirname "$0")/hooks/pre-push" --check-tree "$3") > "$log/prepush.log" 2>&1; code=$?
+(cd "$tree" && python3 "$(dirname "$0")/hooks/pre-push" --check-tree @.pb-prepush-plan.json) > "$log/prepush.log" 2>&1; code=$?
 echo "circle-test: prepush: $( [ $code = 0 ] && echo success || echo failed ) https://circleci.example.test/jobs/1" >&2
 exit $code
 """
@@ -201,6 +202,20 @@ exit $code
         self.assertIn("on a new CircleCI job", result.stderr)
         self.assertEqual((REMOTE / "ci-commit").read_text().strip(), head)
         self.assertEqual(self.contacted(), [])  # no ssh to any host
+
+    def test_a_plan_far_over_a_pipeline_parameter_limit_reaches_the_job_as_a_file(self):
+        # CircleCI answered HTTP 400 to a long -run value: a branch with a big diff could not be pushed.
+        for n in range(2500):
+            self.write(f"cli/{'long_package_directory_name_' * 2}{n}/p.go", "package p\n")
+        head = self.commit("many packages")
+        hook = self.ci_hook("""
+[ "$*" = prepush ] || { echo "unexpected arguments: $*" >&2; exit 2; }
+size=$(wc -c < "$CIRCLE_TEST_PLAN"); [ "$size" -gt 100000 ] || { echo "plan is only $size bytes" >&2; exit 2; }
+log=$TMPDIR/circle-test-x-$$; mkdir -p "$log"
+printf 'pre-push-remote: checking\\npre-push-remote: ok cli\\npre-push-remote: passed\\n' > "$log/prepush.log"
+""")
+        result = self.push_ci(hook, head, self.base)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_a_failed_ci_check_refuses_the_push_and_names_the_job_link(self):
         self.write("cli/a/b.go", "package a\n\nfunc B() int { return Missing() }\n")
