@@ -330,7 +330,7 @@ function AddMachine({
   )
 }
 
-function OptionalLabel({ htmlFor, children }: { htmlFor: string; children: React.ReactNode }) {
+export function OptionalLabel({ htmlFor, children }: { htmlFor: string; children: React.ReactNode }) {
   return (
     <FieldLabel htmlFor={htmlFor} className="flex items-baseline justify-between">
       {children}

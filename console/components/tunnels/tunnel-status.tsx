@@ -7,7 +7,7 @@ import { StatusDot } from "@/components/machine-status"
  * A tunnel's state in a few words, from what the list already carries: whether it's paused,
  * and the server's summary of its health (the same codes `/status` expands on).
  */
-export function tunnelState(tunnel: Tunnel): { healthy: boolean; label: string } {
+export function tunnelState(tunnel: Pick<Tunnel, "desired_state" | "summary_code">): { healthy: boolean; label: string } {
   if (tunnel.desired_state === "paused") return { healthy: false, label: "Paused" }
   switch (tunnel.summary_code) {
     case "ready":
@@ -28,7 +28,7 @@ export function tunnelState(tunnel: Tunnel): { healthy: boolean; label: string }
   }
 }
 
-export function TunnelStatus({ tunnel }: { tunnel: Tunnel }) {
+export function TunnelStatus({ tunnel }: { tunnel: Pick<Tunnel, "desired_state" | "summary_code"> }) {
   const { healthy, label } = tunnelState(tunnel)
   return (
     <span className="flex items-center gap-2">
