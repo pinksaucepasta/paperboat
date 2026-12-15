@@ -5,6 +5,7 @@
 package tunnelv1
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
@@ -47,7 +48,18 @@ type Tunnel struct {
 // (the publishing machine refuses and audits the rest).
 type MCP struct {
 	Path         string   `json:"path"`
-	AllowedTools []string `json:"allowed_tools"`
+	AllowedTools ToolList `json:"allowed_tools"`
+}
+
+// ToolList is a tool allowlist. nil (every tool) and empty (no tool) differ, so nil is sent as null, never as the
+// [] that API responses otherwise use for a missing list.
+type ToolList []string
+
+func (l ToolList) MarshalJSON() ([]byte, error) {
+	if l == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal([]string(l))
 }
 
 // MCPServer is one MCP server the caller may use, from GET /v1/mcp-servers: the tunnel underneath plus what an
@@ -65,7 +77,7 @@ type MCPServer struct {
 	URL          string    `json:"url"`
 	Path         string    `json:"path"`
 	OriginPort   int       `json:"origin_port"`
-	AllowedTools []string  `json:"allowed_tools"`
+	AllowedTools ToolList  `json:"allowed_tools"`
 	CanManage    bool      `json:"can_manage"`
 	Generation   int64     `json:"generation"`
 	ETag         string    `json:"etag"`

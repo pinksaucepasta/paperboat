@@ -4,13 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+
+	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // MCPGate is the tool allowlist a machine applies to a peer-network connection to one of its loopback ports that an
 // MCP server publishes (pb mcp connect). AllowedTools nil lets every tool through.
 type MCPGate struct {
-	ServerID     string   `json:"server_id"`
-	AllowedTools []string `json:"allowed_tools"`
+	ServerID     string                `json:"server_id"`
+	AllowedTools tunnelshared.ToolList `json:"allowed_tools"`
 }
 
 // MCPGateAt is the gate for a loopback port of machine, or nil when no MCP server publishes it. It is answered with

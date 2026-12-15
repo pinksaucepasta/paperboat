@@ -357,8 +357,8 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("GET /v1/tunnels/{tunnel_id}/status", tunnelRead(tunnelStatus(opts.Tunnels)))
 			if opts.MCPServers != nil {
 				mux.Handle("GET /v1/mcp-servers", tunnelRead(requireWorkspaceSelection(opts.Workspaces, mcpServerList(opts.MCPServers))))
-				mux.Handle("GET /v1/mcp-servers/{id}", tunnelRead(mcpServerGet(opts.MCPServers)))
-				mux.Handle("PATCH /v1/mcp-servers/{id}", tunnelWrite(mcpServerPatch(opts.MCPServers)))
+				mux.Handle("GET /v1/mcp-servers/{id}", tunnelRead(requireWorkspaceSelection(opts.Workspaces, mcpServerGet(opts.MCPServers))))
+				mux.Handle("PATCH /v1/mcp-servers/{id}", tunnelWrite(requireWorkspaceSelection(opts.Workspaces, mcpServerPatch(opts.MCPServers))))
 			}
 			if opts.IPRules != nil {
 				mux.Handle("GET /v1/tunnels/{tunnel_id}/ip-rules", tunnelRead(ipRules(opts.IPRules, "tunnel", "tunnel_id", false)))

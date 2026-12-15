@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
+	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/mcpgate"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
@@ -51,7 +52,7 @@ const selectServer = `SELECT t.id,t.name,t.account_id,t.created_by_host_id,t.acc
  s.path,s.allowed_tools,coalesce(r.origin_address,''),paperboat.tunnel_management_allowed($1,t.id),t.generation,s.generation,t.created_at,greatest(t.updated_at,s.updated_at)
 FROM paperboat.mcp_servers s JOIN paperboat.tunnels t ON t.id=s.tunnel_id
 LEFT JOIN LATERAL (SELECT x.origin_address FROM paperboat.tunnel_routes x WHERE x.tunnel_id=t.id AND x.protocol='http'
- AND x.desired_state='active' AND x.deleted_at IS NULL ORDER BY x.priority,x.id LIMIT 1) r ON true
+ AND x.deleted_at IS NULL ORDER BY x.priority,x.id LIMIT 1) r ON true
 WHERE t.deleted_at IS NULL AND ` + visible
 
 func scan(row pgx.Row) (tunnelshared.MCPServer, error) {
@@ -64,15 +65,11 @@ func scan(row pgx.Row) (tunnelshared.MCPServer, error) {
 		return out, err
 	}
 	out.Schema, out.URL = tunnelshared.MCPServerSchema, endpoint+out.Path
-	out.ETag = etag(out.Generation, mcpGeneration)
+	out.ETag = previewtunnelapi.ETag("tunnel", out.ID, out.Generation)
 	if _, port, splitErr := net.SplitHostPort(origin); splitErr == nil {
 		out.OriginPort, _ = strconv.Atoi(port)
 	}
 	return out, nil
-}
-
-func etag(tunnelGeneration, mcpGeneration int64) string {
-	return fmt.Sprintf(`"%d.%d"`, tunnelGeneration, mcpGeneration)
 }
 
 // ListRequest filters GET /v1/mcp-servers; the workspace comes from the request context.
@@ -82,7 +79,8 @@ type ListRequest struct {
 }
 
 func (s *Service) List(ctx context.Context, actor string, request ListRequest) (tunnelshared.MCPServerPage, error) {
-	if actor == "" || request.Limit < 1 || request.Limit > MaxPageLimit || len(request.Q) > 200 || len(request.MachineID) > 200 {
+	if actor == "" || request.Limit < 1 || request.Limit > MaxPageLimit || len(request.Q) > 160 || len(request.MachineID) > 128 ||
+		strings.ContainsAny(request.MachineID, " \t\r\n\x00") {
 		return tunnelshared.MCPServerPage{}, ErrInvalid
 	}
 	after, afterID, err := decodeCursor(request.Cursor)
@@ -148,7 +146,7 @@ func (s *Service) SetTools(ctx context.Context, actor, id, ifMatch string, tools
 		var tunnelGeneration, mcpGeneration int64
 		var machine string
 		err := tx.QueryRow(ctx, `SELECT paperboat.tunnel_management_allowed($1,t.id),t.generation,s.generation,t.created_by_host_id
-FROM paperboat.mcp_servers s JOIN paperboat.tunnels t ON t.id=s.tunnel_id WHERE t.id=$2 AND t.deleted_at IS NULL AND `+visible+` FOR UPDATE OF s`, actor, id).Scan(&manage, &tunnelGeneration, &mcpGeneration, &machine)
+FROM paperboat.mcp_servers s JOIN paperboat.tunnels t ON t.id=s.tunnel_id WHERE t.id=$2 AND t.deleted_at IS NULL AND `+visible+` FOR UPDATE OF t, s`, actor, id).Scan(&manage, &tunnelGeneration, &mcpGeneration, &machine)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -158,10 +156,14 @@ FROM paperboat.mcp_servers s JOIN paperboat.tunnels t ON t.id=s.tunnel_id WHERE 
 		if !manage {
 			return ErrForbidden
 		}
-		if ifMatch != etag(tunnelGeneration, mcpGeneration) {
+		// The tunnel's own ETag, so the same value also renames and deletes the server through /v1/tunnels.
+		if ifMatch != previewtunnelapi.ETag("tunnel", id, tunnelGeneration) {
 			return ErrPrecondition
 		}
 		if _, err := tx.Exec(ctx, `UPDATE paperboat.mcp_servers SET allowed_tools=$2,generation=generation+1,updated_at=now() WHERE tunnel_id=$1`, id, tools); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE paperboat.tunnels SET generation=generation+1,updated_at=now() WHERE id=$1`, id); err != nil {
 			return err
 		}
 		metadata := map[string]any{"all_tools": tools == nil, "allowed_tools": len(tools)}
@@ -187,7 +189,7 @@ func decodeCursor(cursor string) (*time.Time, *string, error) {
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
 	at, id, found := strings.Cut(string(raw), "|")
-	if err != nil || len(cursor) > 512 || !found || id == "" {
+	if err != nil || len(cursor) > 2048 || !found || id == "" {
 		return nil, nil, ErrInvalid
 	}
 	parsed, err := time.Parse(time.RFC3339Nano, at)
