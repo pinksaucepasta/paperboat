@@ -3072,7 +3072,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	}
 	service.ConfigureTerminalSessions(signer, nil)
 
-	created, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, userMachineID, "bench-run", "pb-mc-key", "/tmp/local project")
+	created, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, "", userMachineID, "bench-run", "pb-mc-key", "/tmp/local project")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3080,13 +3080,13 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if err := store.SQL().QueryRowContext(ctx, `SELECT launch_cwd FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, created.ID).Scan(&persistedCWD); err != nil || persistedCWD != "/tmp/local project" {
 		t.Fatalf("persisted launch directory = %q, %v", persistedCWD, err)
 	}
-	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, sourceMachineID, userMachineID, "other-source", "other-source-key", "/tmp/other"); !errors.Is(err, ErrNotFound) {
+	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, sourceMachineID, "", userMachineID, "other-source", "other-source-key", "/tmp/other"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-machine launch directory = %v", err)
 	}
-	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, "unauthorized-user", userMachineID, userMachineID, "unauthorized", "unauthorized-key", "/tmp/other"); !errors.Is(err, ErrNotFound) {
+	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, "unauthorized-user", userMachineID, "", userMachineID, "unauthorized", "unauthorized-key", "/tmp/other"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unauthorized launch directory = %v", err)
 	}
-	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, userMachineID, "invalid-cwd", "invalid-cwd-key", "relative"); !errors.Is(err, ErrTerminalSessionInvalidCWD) {
+	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, "", userMachineID, "invalid-cwd", "invalid-cwd-key", "relative"); !errors.Is(err, ErrTerminalSessionInvalidCWD) {
 		t.Fatalf("invalid launch directory = %v", err)
 	}
 	terminalUUID, err := uuid.Parse(strings.TrimPrefix(created.ID, "terminal_"))
@@ -3118,7 +3118,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if err := store.SQL().QueryRowContext(ctx, `SELECT o.state='applied' AND o.operation='create' AND s.runtime_state='running' FROM paperboat.user_machine_terminal_session_operations o JOIN paperboat.user_machine_terminal_sessions s ON s.id=o.terminal_session_id WHERE o.id=$1 AND s.id=$2`, runtime.operationID, created.ID).Scan(&applied); err != nil || !applied {
 		t.Fatalf("durable terminal create acknowledgment = %v, %v", applied, err)
 	}
-	replay, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, userMachineID, "bench-run", "pb-mc-key", "/tmp/changed")
+	replay, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, "", userMachineID, "bench-run", "pb-mc-key", "/tmp/changed")
 	if err != nil || replay.ID != created.ID || replay.StartedIn != "/tmp/local project" {
 		t.Fatalf("idempotent replay = %+v, %v", replay, err)
 	}

@@ -377,13 +377,8 @@ func (s *Service) Connect(ctx context.Context, userID, sourceMachineID, userMach
 }
 
 func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMachineID, userMachineID, cliClientSessionID, terminalSessionID string) (ConnectionDescriptor, error) {
-	if sourceMachineID == "" {
-		return ConnectionDescriptor{}, ErrNotFound
-	}
-	if allowed, err := s.sourceMachineAllowed(ctx, userID, sourceMachineID); err != nil {
+	if err := s.terminalSourceAllowed(ctx, userID, sourceMachineID, cliClientSessionID); err != nil {
 		return ConnectionDescriptor{}, err
-	} else if !allowed {
-		return ConnectionDescriptor{}, ErrNotFound
 	}
 	row, err := s.machineForCapability(ctx, s.db.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: userMachineID, UserID: userID, Capability: "terminal"})
 	if errors.Is(err, sql.ErrNoRows) {
