@@ -13,8 +13,16 @@ abstract class TerminalSurfaceController {
   Future<void> setFontSize(double size);
   Future<void> setDark(bool dark);
 
-  /// Latched Ctrl/Alt for the next key typed on Android's keyboard.
+  /// Latched Ctrl/Alt for the next key; the view clears it after one key and says so through
+  /// [TerminalViewRequest.onModifiers].
   Future<void> setModifiers({required bool ctrl, required bool alt});
+
+  /// A named key of the extra-keys row (esc, tab, up, down, left, right, home, end, pageUp,
+  /// pageDown), encoded like the same hardware key: it follows the terminal's cursor-key mode.
+  Future<void> sendKey(String key);
+
+  /// Text typed on the extra-keys row; the latch applies to it like to the keyboard's.
+  Future<void> sendText(String text);
 }
 
 class TerminalViewRequest {
@@ -24,6 +32,7 @@ class TerminalViewRequest {
     required this.dark,
     required this.onCreated,
     required this.onFontSize,
+    required this.onModifiers,
   });
 
   final String handle;
@@ -33,6 +42,9 @@ class TerminalViewRequest {
 
   /// The person pinched to a new text size.
   final void Function(double size) onFontSize;
+
+  /// A key used up the latched Ctrl/Alt: the new latch (both false today).
+  final void Function(bool ctrl, bool alt) onModifiers;
 }
 
 typedef TerminalViewBuilder = Widget Function(
@@ -75,12 +87,14 @@ class _AndroidTerminalState extends State<_AndroidTerminal> {
   void _created(int id) {
     final channel = MethodChannel('paperboat/terminal/$id');
     channel.setMethodCallHandler((call) async {
+      if (call.method != 'event') return null;
       final args = asJson(call.arguments);
       final size = args['size'];
-      if ((call.method == 'fontSize' || args['type'] == 'fontSize') &&
-          size is num) {
+      if (args['type'] == 'fontSize' && size is num) {
         _fontSize = size.toDouble();
         widget.request.onFontSize(_fontSize);
+      } else if (args['type'] == 'modifiers') {
+        widget.request.onModifiers(args['ctrl'] == true, args['alt'] == true);
       }
       return null;
     });
@@ -130,6 +144,14 @@ class _ChannelController implements TerminalSurfaceController {
   @override
   Future<void> setDark(bool dark) =>
       _channel.invokeMethod<void>('setDark', {'dark': dark});
+
+  @override
+  Future<void> sendKey(String key) =>
+      _channel.invokeMethod<void>('sendKey', {'key': key});
+
+  @override
+  Future<void> sendText(String text) =>
+      _channel.invokeMethod<void>('sendText', {'text': text});
 
   @override
   Future<void> setModifiers({required bool ctrl, required bool alt}) =>

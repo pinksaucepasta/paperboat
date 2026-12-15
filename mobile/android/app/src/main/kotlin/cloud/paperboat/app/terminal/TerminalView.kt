@@ -34,10 +34,12 @@ internal class TerminalView(
   private val model: TerminalModel,
   fontSize: Float,
   dark: Boolean,
-  private val onFontSize: (Float) -> Unit
+  private val onFontSize: (Float) -> Unit,
+  onLatchChanged: (ctrl: Boolean, alt: Boolean) -> Unit
 ) : FrameLayout(context) {
   private val canvas = TerminalCanvasView(context)
   private val sentText = TerminalSentText()
+  private val keys = TerminalKeys(model::appCursorKeys, onLatchChanged)
   private val renderPending = AtomicBoolean(false)
   private var measuredCols = 0
   private var measuredRows = 0
@@ -108,6 +110,13 @@ internal class TerminalView(
 
   fun focusInput() = requestKeyboardFocus()
 
+  fun setModifiers(ctrl: Boolean, alt: Boolean) = keys.latch(ctrl, alt)
+
+  /** A named key of the extra-keys row, encoded like the same hardware key. */
+  fun sendKey(name: String): Boolean = keys.rowKey(name)?.also(model::input) != null
+
+  fun sendText(text: String) = model.input(keys.commit(text))
+
   fun copy(): Boolean = canvas.copySelection()
 
   fun paste() {
@@ -175,7 +184,7 @@ internal class TerminalView(
           if (start < end) {
             val inserted = s.subSequence(start, end).toString()
             sentText.append(inserted)
-            model.input(inserted)
+            model.input(keys.commit(inserted))
           }
         }
 
@@ -193,9 +202,9 @@ internal class TerminalView(
   private fun onHardwareKey(keyCode: Int, event: KeyEvent): Boolean {
     val withoutModifiers = event.getUnicodeChar(event.metaState and ALT_AND_CTRL.inv())
     val unicode = if (withoutModifiers and KeyCharacterMap.COMBINING_ACCENT != 0) 0 else withoutModifiers
-    val sequence = TerminalKeyEncoder.encode(keyCode, event.metaState, unicode, model.appCursorKeys())
-      ?: return false
-    if (event.action == KeyEvent.ACTION_DOWN) {
+    val down = event.action == KeyEvent.ACTION_DOWN
+    val sequence = keys.hardwareKey(keyCode, event.metaState, unicode, down) ?: return false
+    if (down) {
       if (keyCode == KeyEvent.KEYCODE_DEL) sentText.removeCodePoints(1)
       model.input(sequence)
     }
