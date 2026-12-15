@@ -452,6 +452,30 @@ func TestSignalConfigurationIsIndependentAndBounded(t *testing.T) {
 	}
 }
 
+func TestTraceRateDefaultsToTheBudgetedValueAndTheEnvironmentOverridesIt(t *testing.T) {
+	t.Setenv("PAPERBOAT_SENTRY_ENABLED", "true")
+	t.Setenv("PAPERBOAT_SENTRY_DSN", "https://public@example.invalid/1")
+	t.Setenv("PAPERBOAT_SENTRY_RELEASE", "2026.09.19.1")
+	t.Setenv("PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE", "")
+	def, err := New("paperboat-relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer def.Close()
+	if got := def.client.Options().TracesSampleRate; got != DefaultTracesSampleRate || DefaultTracesSampleRate > 0.01 {
+		t.Fatalf("default rate %v", got)
+	}
+	t.Setenv("PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE", "0.5")
+	set, err := New("paperboat-relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer set.Close()
+	if got := set.client.Options().TracesSampleRate; got != 0.5 {
+		t.Fatalf("env rate %v", got)
+	}
+}
+
 func TestRejectsInvalidSignalConfiguration(t *testing.T) {
 	t.Setenv("PAPERBOAT_SENTRY_ENABLED", "true")
 	t.Setenv("PAPERBOAT_SENTRY_DSN", "https://public@example.invalid/1")

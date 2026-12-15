@@ -8,7 +8,7 @@ certificate expiry risk, or a node that remains registered but not ready.
 Sentry failure reporting is disabled by default. Enable it only with all three runtime
 variables: `PAPERBOAT_SENTRY_ENABLED=true`, `PAPERBOAT_SENTRY_DSN`, and
 `PAPERBOAT_SENTRY_RELEASE`. Logs and metrics default on while sampled traces default to
-`0.1`; independently configure `PAPERBOAT_SENTRY_LOGS_ENABLED`,
+`0.005` (`reporting.DefaultTracesSampleRate`); independently configure `PAPERBOAT_SENTRY_LOGS_ENABLED`,
 `PAPERBOAT_SENTRY_METRICS_ENABLED`, and `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` (0 through
 1). Hosted deployments set both `PAPERBOAT_SENTRY_REGION` (a public lowercase region)
 and `PAPERBOAT_SENTRY_INSTANCE` (`slot-01` through `slot-64`); invalid or partial pairs

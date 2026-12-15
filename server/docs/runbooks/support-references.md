@@ -165,12 +165,23 @@ every component**; each component has one sampling value, and the numbers below 
 | server | `reporting.traces_sample_rate` (`config.DefaultTracesSampleRate`) | 0.0005 | 135 req/s today (PLAN.md PR-03): 0.07 tx/s, 5.8k a day. Ten times the traffic needs a rate ten times lower |
 | console, server and browser | `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | 0.01 | about 2 req/s plus as many page loads: 3.5k a day |
 | admin panel | `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | 0.1 | a few operators, about 0.1 req/s: under 1k a day |
+| relay, edge | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` (`reporting.DefaultTracesSampleRate`) | 0.005 | a process starts at most 128 spans a minute (`maxTraces`), so 128/60 x 0.005 = 0.011 tx/s per process however busy; with six relay and edge processes (an assumption: three regions, one relay and one edge each) that is under 0.07 tx/s, under 6k a day |
+| pb (every machine) | `PB_SENTRY_TRACES_SAMPLE_RATE` (`errorreport.DefaultTracesSampleRate`) | 0 (off) | see below |
 
 The console and admin also drop everything past 10 error events and 60 transactions a minute per process
 (`console/lib/sentry-options.ts` `budget`, `admin/lib/sentry-options.ts`), and their transactions carry the route pattern, ids,
 operation names and timings only (`maskTransaction`): no span descriptions, URLs, queries or headers, no outgoing-request
-spans, no trace headers to the control plane. Relay, edge and the CLI still sample 10% (`PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE`,
-`PB_SENTRY_TRACES_SAMPLE_RATE`); with fleet-sized traffic that is far above this budget and is to be lowered.
+spans, no trace headers to the control plane. Relay and edge send a transaction only for an `Observe` or `ControlTrace` call (an admission, a stream close, a control POST),
+never per packet, and the per-process cap of 128 a minute bounds them whatever the traffic; the rate only picks how many of those
+reach GlitchTip. They have no per-process budget left over for more: the sum is the server 0.07 + console 0.04 + admin 0.01 + relay
+and edge under 0.07 = under 0.2 tx/s.
+
+pb is off by default. A daemon's routine control requests (inventory and revocation every 15 s, heartbeat every 10 s, PLAN.md) start
+their span sampled whatever the rate (`cli/internal/errorreport/signals.go` `start`) and keep one success in ten plus every failure:
+about 0.06 tx/s a machine, so 10 machines already reach the whole budget and 10,000 would send 500 tx/s. No rate per machine can
+keep an unbounded fleet inside a fixed budget, and a pb transaction holds only the operation name, outcome and duration, which its
+metrics, logs and failure events (with the support reference) already carry. `PB_SENTRY_TRACES_SAMPLE_RATE` still turns them on for
+one machine under investigation; any value above 0 also sends the kept routine requests, so use it on a single machine only.
 
 Structured logs stay off: the servers already write their logs to journald, and the log bridge sends their Error records as
 events, so GlitchTip logs would duplicate both and grow with every error loop.

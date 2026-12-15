@@ -333,8 +333,9 @@ These defaults are not an attestation mechanism: client reports remain untrusted
 When enabled, safe operational logs and
 metrics default on; `PB_SENTRY_LOGS_ENABLED=false` and
 `PB_SENTRY_METRICS_ENABLED=false` independently disable them.
-`PB_SENTRY_TRACES_SAMPLE_RATE` defaults to `0.1`; use `0` to disable sampled
-traces. Values must be finite numbers from zero through one.
+`PB_SENTRY_TRACES_SAMPLE_RATE` defaults to `0`: pb sends no transactions. Set it above `0` on
+one machine under investigation (not fleet-wide: see support-references.md, "Trace sampling"). Values must be
+finite numbers from zero through one.
 Routine daemon polls and other control requests export their success logs and traces
 1 in `PB_SENTRY_SUCCESS_SAMPLE_EVERY` (default `10`; `1` exports all; a whole number
 of at least 1). The first success after a failure, every failed, rejected or canceled

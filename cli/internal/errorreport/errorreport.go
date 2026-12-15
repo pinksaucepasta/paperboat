@@ -33,6 +33,12 @@ const (
 	flushLimit       = 2 * time.Second
 )
 
+// DefaultTracesSampleRate is 0: pb sends no transactions unless PB_SENTRY_TRACES_SAMPLE_RATE is set. Routine control requests are
+// started sampled whatever the rate (signals.go start), 1 in DefaultSuccessSampleEvery of them kept, so every daemon would send about
+// 0.06 tx/s and a fleet of thousands would exceed GlitchTip's 0.2 tx/s on its own. The failures, support references, logs and metrics
+// do not need a transaction: the operation's outcome and duration are already in its metrics.
+const DefaultTracesSampleRate = 0
+
 type Reporter struct {
 	// buildDSN is the build's reporting address (buildinfo.DefaultSentryDSN) when the reporter was built: its sampler
 	// tick re-reads the choice (ApplyChoice) and must not read the package variable from its goroutine.
@@ -139,7 +145,7 @@ func FromEnvironment() *Reporter {
 	transport := sentry.NewHTTPTransport()
 	transport.BufferSize = queueCapacity
 	transport.Timeout = flushLimit
-	rate := 0.1
+	rate := float64(DefaultTracesSampleRate)
 	if raw := os.Getenv("PB_SENTRY_TRACES_SAMPLE_RATE"); raw != "" {
 		value, err := strconv.ParseFloat(raw, 64)
 		if err != nil || value < 0 || value > 1 || math.IsNaN(value) {
