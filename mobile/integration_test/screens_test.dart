@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -82,7 +84,7 @@ void main() {
       await tap(find.text('Use a different server'));
       await shot('03-sign-in-server');
       await tap(find.text('Cancel'));
-      core = signedOut()..onSignInWait = () => Future<Account>.any([]);
+      core = signedOut()..onSignInWait = () => Completer<Account>().future;
       await boot(core);
       await tap(find.text('Sign in'));
       await shot('04-sign-in-code');

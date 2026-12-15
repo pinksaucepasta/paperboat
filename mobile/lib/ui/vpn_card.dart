@@ -162,7 +162,7 @@ class _Card extends StatelessWidget {
               excludeSemantics: true,
               onTap: phase == VpnPhase.stopping ? null : onToggle,
               child: InkWell(
-                key: const ValueKey('vpn-toggle'),
+                key: const ValueKey('vpn-card-toggle'),
                 borderRadius: BorderRadius.circular(Radii.xl),
                 onTap: phase == VpnPhase.stopping ? null : onToggle,
                 child: Container(

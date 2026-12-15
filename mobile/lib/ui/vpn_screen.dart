@@ -9,94 +9,11 @@ import '../theme/tokens.dart';
 import '../widgets/copy.dart';
 import '../widgets/tap_row.dart';
 import 'ca_tutorial_screen.dart';
-
-String vpnWord(VpnState s) => switch (s.phase) {
-  VpnPhase.off => 'Off',
-  VpnPhase.starting => 'Turning on',
-  VpnPhase.on => 'On',
-  VpnPhase.stopping => 'Turning off',
-  VpnPhase.error => 'Couldn’t turn on',
-};
+import 'vpn_card.dart';
 
 /// The VPN tab: one big switch, what it does, and the addresses to use while it is on.
 class VpnScreen extends StatelessWidget {
   const VpnScreen({super.key});
-
-  Future<void> _toggle(BuildContext context) async {
-    final models = AppScope.of(context);
-    final vpn = models.vpn;
-    final turningOn =
-        vpn.state.phase == VpnPhase.off || vpn.state.phase == VpnPhase.error;
-    models.haptics.selection();
-    if (turningOn && !models.settings.vpnExplained) {
-      final go = await _explain(context);
-      if (go != true || !context.mounted) return;
-      models.settings.markVpnExplained();
-    }
-    final failure = await vpn.toggle();
-    if (failure == null || !context.mounted) return;
-    if (failure.denied) {
-      await _denied(context, failure.message);
-    } else {
-      showMessage(context, failure.message);
-    }
-  }
-
-  Future<bool?> _explain(BuildContext context) => showModalBottomSheet<bool>(
-    context: context,
-    builder: (sheet) => Padding(
-      padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x6),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Turn on the VPN',
-              style: Theme.of(sheet).textTheme.titleMedium,
-            ),
-          ),
-          const SizedBox(height: Space.x2),
-          Text(
-            'Android asks for permission to set up a VPN connection. '
-            'Paperboat uses it to reach your machines.',
-            style: Theme.of(sheet).textTheme.bodyMedium
-                ?.copyWith(color: Tokens.of(sheet).mutedForeground),
-          ),
-          const SizedBox(height: Space.x4),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: () => Navigator.of(sheet).pop(true),
-              child: const Text('Connect'),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  Future<void> _denied(BuildContext context, String message) async {
-    final again = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('VPN permission needed'),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: const Text('Try again'),
-          ),
-        ],
-      ),
-    );
-    if (again == true && context.mounted) await _toggle(context);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -119,7 +36,7 @@ class VpnScreen extends StatelessWidget {
               Center(
                 child: _PowerButton(
                   state: state,
-                  onTap: () => _toggle(context),
+                  onTap: () => toggleVpn(context),
                 ),
               ),
               const SizedBox(height: Space.x4),
@@ -310,13 +227,9 @@ class _BrowserHttpsState extends State<_BrowserHttps> {
   }
 
   Future<void> _check() async {
-    try {
-      final info = await AppScope.read(context).core.caInfo();
-      if (mounted) setState(() => _installed = info.installed);
-    } catch (_) {
-      // Unknown: the card stays, and the steps show their own error.
-      if (mounted) setState(() => _installed = null);
-    }
+    final cert = AppScope.read(context).cert;
+    await cert.refresh();
+    if (mounted) setState(() => _installed = cert.installed);
   }
 
   Future<void> _open() async {

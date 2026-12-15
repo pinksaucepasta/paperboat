@@ -58,7 +58,7 @@ enum Blocked {
   };
 }
 
-/// A published port on a machine, reached at [host] ("<port>.<machine>.<domain>") and any custom [names].
+/// A published port on a machine, reached at [host] (`<port>.<machine>.<domain>`) and any custom [names].
 @immutable
 class MachineService {
   const MachineService({

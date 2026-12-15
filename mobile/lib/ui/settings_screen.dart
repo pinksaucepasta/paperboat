@@ -423,10 +423,10 @@ class _Preview extends StatelessWidget {
             ),
             child: Row(
               children: [
-                bar(18, tokens.mutedForeground),
+                Flexible(child: bar(18, tokens.mutedForeground)),
                 const Spacer(),
                 Container(
-                  width: 14,
+                  width: 10,
                   height: 8,
                   decoration: BoxDecoration(
                     color: Tokens.brand,

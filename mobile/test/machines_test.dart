@@ -137,21 +137,12 @@ void main() {
     expect(find.byType(NavigationBar), findsNothing);
   });
 
-  testWidgets('a phone gets the bottom bar with three tabs, no VPN tab', (
-    tester,
-  ) async {
+  testWidgets('a phone gets the bottom bar with four tabs', (tester) async {
     await pumpApp(tester, FakeCore());
     expect(find.byType(NavigationBar), findsOneWidget);
-    for (final label in ['Machines', 'Files', 'Settings']) {
+    for (final label in ['Machines', 'Files', 'VPN', 'Settings']) {
       expect(find.text(label), findsWidgets);
     }
-    expect(
-      find.descendant(
-        of: find.byType(NavigationBar),
-        matching: find.text('VPN'),
-      ),
-      findsNothing,
-    );
   });
 
   testWidgets('tapping a machine opens its terminal at once', (tester) async {
@@ -244,7 +235,9 @@ void main() {
   ) async {
     final core = FakeCore()..onMachines = () async => MachineList([pi]);
     await pumpApp(tester, core);
-    await tester.tap(find.text('pi'));
+    await tester.tap(find.byTooltip('Actions for pi'));
+    await settle(tester);
+    await tester.tap(find.text('Details'));
     await settle(tester);
     expect(find.text('Open terminal'), findsOneWidget);
     expect(

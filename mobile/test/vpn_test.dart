@@ -7,7 +7,9 @@ import 'fake_core.dart';
 import 'harness.dart';
 
 Future<void> openVpn(WidgetTester tester) async {
-  await tester.tap(find.text('VPN'));
+  await tester.tap(
+    find.descendant(of: find.byType(NavigationBar), matching: find.text('VPN')),
+  );
   await settle(tester);
 }
 
