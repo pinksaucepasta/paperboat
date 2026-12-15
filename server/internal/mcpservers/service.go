@@ -198,8 +198,9 @@ func decodeCursor(cursor string) (*time.Time, *string, error) {
 }
 
 // RecordToolCalls writes the tools/call audit events a machine reports for the MCP servers it publishes (who, which
-// server, which tool, allowed or refused; never arguments or results). A call naming a server the machine does not
-// publish, or an unknown caller, is refused whole: the machine is trusted only for its own servers.
+// server, which tool, allowed or refused; never arguments or results). A malformed call refuses the batch; a call
+// naming a server this machine does not publish (any more), or a caller that is gone, is skipped: the machine is
+// trusted only for its own servers.
 func (s *Service) RecordToolCalls(ctx context.Context, accountID, machineID string, calls []runtimewire.MCPToolCall) error {
 	now := s.now()
 	for _, call := range calls {
@@ -217,7 +218,9 @@ func (s *Service) RecordToolCalls(ctx context.Context, accountID, machineID stri
 				return err
 			}
 			if !ok {
-				return ErrInvalid
+				// The server was deleted or moved, or the caller's account is gone, since the call: it cannot be
+				// attributed to this machine any more. Refusing the batch would lose the other calls in it.
+				continue
 			}
 			result, reason := audit.ResultSuccess, ""
 			if call.Outcome == "refused" {
