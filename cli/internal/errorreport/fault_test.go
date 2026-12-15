@@ -422,7 +422,7 @@ func TestCrashLoopingProcessesShareTheFloodLimit(t *testing.T) {
 	}
 }
 
-// The phone app reports through the same path and the same flood limit as pb: a failure repeated many times sends
+// The Paperboat app reports through the same path and the same flood limit as pb: a failure repeated many times sends
 // the burst (reporting floodBurst = 3) and no more, tagged as the mobile component. The app itself sends a streak once
 // (cli/mobile TestFailureStreakIsReportedOnce); this is the backstop when it does not.
 func TestMobileFailuresShareTheFloodLimit(t *testing.T) {

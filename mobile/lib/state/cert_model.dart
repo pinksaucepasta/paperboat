@@ -4,7 +4,7 @@ import '../core/core.dart';
 import '../core/models.dart';
 import 'errors.dart';
 
-/// Whether this phone has the machine certificate installed. One owner: the browser links, the Settings row and
+/// Whether this device has the machine certificate installed. One owner: the browser links, the Settings row and
 /// the certificate steps all read it here.
 class CertModel extends ChangeNotifier {
   CertModel(this._core);

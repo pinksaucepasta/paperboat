@@ -17,7 +17,7 @@ import (
 )
 
 // deviceType is the server's device-code type for this app (server/internal/auth/device.go Authorize).
-const deviceType = "phone"
+const deviceType = "app"
 
 // session is the signed-in state: the profile, its refreshing credential source and the one peer client.
 type session struct {
@@ -26,7 +26,7 @@ type session struct {
 	tunnel   *tunnel.PeerTerminalTunnel
 	private  *preview.NativePrivateTCPAccess
 	issuer   string
-	receiver *receiver // collects files sent to this phone (inbox_receive.go)
+	receiver *receiver // collects files sent to this device (inbox_receive.go)
 }
 
 func (s *session) account() map[string]any {
@@ -45,12 +45,12 @@ func (c *Core) client(s *session) (*api.Client, error) {
 	credential, err := s.source.Credential()
 	if err != nil {
 		if errors.Is(err, config.ErrSecretNotFound) {
-			return nil, failure("signed_out", "This phone is signed out. Sign in again.", err)
+			return nil, failure("signed_out", "This device is signed out. Sign in again.", err)
 		}
 		if errors.Is(err, errSecretUnreadable) {
-			return nil, failure("busy", "This phone's secure storage is not ready. Unlock the phone and try again.", err)
+			return nil, failure("busy", "This device's secure storage is not ready. Unlock the device and try again.", err)
 		}
-		return nil, failure("network", "Paperboat could not renew this phone's sign-in. Check the connection and try again.", err)
+		return nil, failure("network", "Paperboat could not renew this device's sign-in. Check the connection and try again.", err)
 	}
 	return api.New(c.issuer, credential, c.http), nil
 }
@@ -63,7 +63,7 @@ func (c *Core) currentSession() (*session, error) {
 		return c.session, nil
 	}
 	if c.signingOut {
-		return nil, failure("signed_out", "This phone is signing out.", nil)
+		return nil, failure("signed_out", "This device is signing out.", nil)
 	}
 	profile, err := c.store.Load(c.issuer)
 	if err != nil || profile.CLIClientSessionID == "" {
@@ -81,13 +81,13 @@ func (c *Core) openSession(profile config.Profile) (*session, error) {
 	source := (&auth.Source{Store: c.store, Issuer: c.issuer}).WithContext(c.lifetime)
 	peer, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: c.issuer, Store: c.store, Auth: source, TLS: c.tls.Clone(), HTTPClient: c.http})
 	if err != nil {
-		return nil, failure("internal", "Paperboat could not start its network on this phone. Restart the app.", err)
+		return nil, failure("internal", "Paperboat could not start its network on this device. Restart the app.", err)
 	}
 	s := &session{profile: profile, source: source, tunnel: peer, issuer: c.issuer}
 	s.private, err = preview.NewNativePrivateTCPAccess(preview.NativePrivateTCPAccessConfig{Grants: grantIssuer{c, s}, DialSession: peer.DialPrivateSession})
 	if err != nil {
 		_ = peer.Close()
-		return nil, failure("internal", "Paperboat could not start private access on this phone. Restart the app.", err)
+		return nil, failure("internal", "Paperboat could not start private access on this device. Restart the app.", err)
 	}
 	s.receiver = c.startReceiving(s)
 	// Register with the peer network in the background, as the daemon does (daemoncmd/main.go:317-323); the first
@@ -133,14 +133,14 @@ type pendingSignIn struct {
 }
 
 func (c *Core) signInStart(arguments) (any, error) {
-	// One account per phone at a time: switching goes through sign-out, which stops everything and wipes the Inbox,
+	// One account per device at a time: switching goes through sign-out, which stops everything and wipes the Inbox,
 	// so nothing of the first account runs under, or is shown to, the second.
 	if profile, err := c.store.Load(c.issuer); err == nil && profile.CLIClientSessionID != "" {
-		return nil, failure("invalid_request", "This phone is already signed in. Sign out first to use another account.", nil)
+		return nil, failure("invalid_request", "This device is already signed in. Sign out first to use another account.", nil)
 	}
 	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
-	authorization, err := api.DeviceAuthorize(ctx, c.issuer, c.phoneName, deviceType, "android", api.DeviceJoin{}, c.http)
+	authorization, err := api.DeviceAuthorize(ctx, c.issuer, c.deviceName, deviceType, "android", api.DeviceJoin{}, c.http)
 	if err != nil {
 		return nil, failure("network", "Paperboat could not start sign-in. Check the connection and try again.", err)
 	}
@@ -177,7 +177,7 @@ func (c *Core) signInCancel(arguments) (any, error) {
 }
 
 // signInWait polls until the approval in the browser, as `pb login` does (cli/cmd/pb/auth_browser_login.go:215-286),
-// then activates the session (auth.CompleteLogin also enrolls this phone's peer identity).
+// then activates the session (auth.CompleteLogin also enrolls this device's peer identity).
 func (c *Core) signInWait(arguments) (any, error) {
 	c.mu.Lock()
 	pending := c.signIn
@@ -228,14 +228,14 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 	defer cancel()
 	profile, err := auth.CompleteLogin(ctx, auth.LoginCompletion{Store: c.store, Client: api.New(c.issuer, credential, c.http), Issuer: c.issuer, Credential: credential, SessionID: sessionID, AllowAccountChange: true})
 	if err != nil {
-		return nil, failure("network", "This phone was approved but could not finish signing in. Try again.", err)
+		return nil, failure("network", "This device was approved but could not finish signing in. Try again.", err)
 	}
 	s, err := c.openSession(profile)
 	if err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
-	old := c.session // only a session this same sign-in already loaded (signInStart refuses a signed-in phone)
+	old := c.session // only a session this same sign-in already loaded (signInStart refuses a signed-in device)
 	c.session, c.signIn = s, nil
 	c.mu.Unlock()
 	if old != nil {
@@ -244,7 +244,7 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 	return map[string]any{"account": s.account()}, nil
 }
 
-// signOut revokes this phone's session on the server, then removes its credentials, peer keys, received files and the
+// signOut revokes this device's session on the server, then removes its credentials, peer keys, received files and the
 // pinned local domain. The local CA stays: it is per domain, not per account, and may still be installed in Android.
 func (c *Core) signOut(arguments) (any, error) {
 	c.mu.Lock()
@@ -271,7 +271,7 @@ func (c *Core) signOut(arguments) (any, error) {
 	}
 	_, removeErr := c.store.Remove(c.issuer)
 	if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) && !errors.Is(removeErr, config.ErrSecretNotFound) && !errors.Is(removeErr, config.ErrNoCredentials) {
-		return nil, failure("internal", "This phone could not remove its sign-in. Clear the app's storage in Android settings.", removeErr)
+		return nil, failure("internal", "This device could not remove its sign-in. Clear the app's storage in Android settings.", removeErr)
 	}
 	// Peer identity keys and network state sit beside the profile; a new sign-in makes fresh ones.
 	_ = os.RemoveAll(filepath.Join(c.dataDir, "profiles"))
@@ -284,7 +284,7 @@ func (c *Core) signOut(arguments) (any, error) {
 		if c.customServer {
 			where = "your server's console"
 		}
-		return nil, failure("network", "This phone is signed out, but its server was unreachable. Sign it out in "+where+" under Account.", revokeErr)
+		return nil, failure("network", "This device is signed out, but its server was unreachable. Sign it out in "+where+" under Account.", revokeErr)
 	}
 	return nil, nil
 }

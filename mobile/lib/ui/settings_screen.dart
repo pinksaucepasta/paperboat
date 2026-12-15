@@ -21,7 +21,7 @@ class SettingsScreen extends StatelessWidget {
     final sure = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Sign out of Paperboat on this phone?'),
+        title: const Text('Sign out of Paperboat on this device?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialog).pop(false),
@@ -66,8 +66,8 @@ class SettingsScreen extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: Space.x8),
             children: [
               if (account != null) _AccountCard(account: account),
-              if (info != null && info.phoneName.isNotEmpty)
-                _Value(label: 'This phone', value: info.phoneName),
+              if (info != null && info.deviceName.isNotEmpty)
+                _Value(label: 'This device', value: info.deviceName),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   Space.x4,
@@ -76,7 +76,7 @@ class SettingsScreen extends StatelessWidget {
                   0,
                 ),
                 child: Text(
-                  'Signed in on this phone as a Phone',
+                  'Signed in on this device as the Paperboat app',
                   style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                 ),
               ),
@@ -160,7 +160,7 @@ class _AccountCard extends StatelessWidget {
   }
 }
 
-/// Browser HTTPS: whether this phone's certificate is installed; opens the steps.
+/// Browser HTTPS: whether this device's certificate is installed; opens the steps.
 class _CertRow extends StatelessWidget {
   const _CertRow({required this.installed});
 

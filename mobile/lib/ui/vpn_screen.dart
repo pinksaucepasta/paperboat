@@ -78,7 +78,7 @@ class VpnScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(Space.x6),
                 child: Text(
-                  'The VPN lets this phone reach your machines by name and address.',
+                  'The VPN lets this device reach your machines by name and address.',
                   textAlign: TextAlign.center,
                   style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                 ),
@@ -195,7 +195,7 @@ class _PowerButton extends StatelessWidget {
   }
 }
 
-/// Browser HTTPS as a step, like `pb install` asks for it on a computer: until this phone's certificate is installed,
+/// Browser HTTPS as a step, like `pb install` asks for it on a computer: until this device's certificate is installed,
 /// a card says what it gives and opens the steps; then one row says it is set up. Everything else works without it.
 class _BrowserHttps extends StatefulWidget {
   const _BrowserHttps();
@@ -260,7 +260,7 @@ class _BrowserHttpsState extends State<_BrowserHttps> {
               ),
               const SizedBox(height: Space.x2),
               Text(
-                'Install this phone’s certificate so machine names open in Chrome over https. '
+                'Install this device’s certificate so machine names open in Chrome over https. '
                 'Everything else works without it.',
                 style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
               ),

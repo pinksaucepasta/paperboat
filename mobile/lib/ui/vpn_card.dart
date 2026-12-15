@@ -146,6 +146,7 @@ class _Card extends StatelessWidget {
       color: wash,
       elevation: 0,
       clipBehavior: Clip.antiAlias,
+      semanticContainer: false,
       margin: const EdgeInsets.symmetric(
         horizontal: Space.x4,
         vertical: Space.x2,

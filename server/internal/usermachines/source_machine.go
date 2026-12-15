@@ -25,26 +25,26 @@ func (s *Service) sourceMachineAllowed(ctx context.Context, userID, machineID st
 	return allowed, err
 }
 
-// phoneSession reports whether session is the user's active signed-in phone (device-code type "phone"). A phone
+// appSession reports whether session is the user's active signed-in app (device-code type "app"). An app
 // hosts nothing and is never a machine, so its peer endpoint id (the session id) is its source; a desktop pb always
 // runs on an enrolled machine and keeps naming that machine.
-func (s *Service) phoneSession(ctx context.Context, userID, session string) (bool, error) {
+func (s *Service) appSession(ctx context.Context, userID, session string) (bool, error) {
 	if session == "" {
 		return false, nil
 	}
-	var phone bool
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions WHERE id=$1 AND user_id=$2 AND device_type='phone'
- AND state='active' AND revoked_at IS NULL AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL)`, session, userID).Scan(&phone)
-	return phone, err
+	var app bool
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions WHERE id=$1 AND user_id=$2 AND device_type='app'
+ AND state='active' AND revoked_at IS NULL AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL)`, session, userID).Scan(&app)
+	return app, err
 }
 
 // terminalSourceAllowed is the terminal descriptor's source rule: an enrolled source machine the user may act from,
-// or no source from the user's signed-in phone.
+// or no source from the user's signed-in app.
 func (s *Service) terminalSourceAllowed(ctx context.Context, userID, source, session string) error {
 	var allowed bool
 	var err error
 	if source == "" {
-		allowed, err = s.phoneSession(ctx, userID, session)
+		allowed, err = s.appSession(ctx, userID, session)
 	} else {
 		allowed, err = s.sourceMachineAllowed(ctx, userID, source)
 	}
@@ -58,7 +58,7 @@ func (s *Service) terminalSourceAllowed(ctx context.Context, userID, source, ses
 }
 
 // descriptorSourceAllowed accepts either an enrolled source, an API token or recipe session's own CLI peer endpoint,
-// or a signed-in phone naming its own endpoint (its session id) as the source.
+// or a signed-in app naming its own endpoint (its session id) as the source.
 func (s *Service) descriptorSourceAllowed(ctx context.Context, user, source, session, target, capability string) error {
 	if tokenID, token := auth.APITokenFromContext(ctx); token {
 		if err := planlimits.AllowSDKRequest(user, tokenID, "descriptors"); err != nil {
@@ -98,11 +98,11 @@ func (s *Service) descriptorSourceAllowed(ctx context.Context, user, source, ses
 		return ErrNotFound
 	}
 	if source == session {
-		phone, err := s.phoneSession(ctx, user, session)
+		app, err := s.appSession(ctx, user, session)
 		if err != nil {
 			return err
 		}
-		if !phone {
+		if !app {
 			return ErrNotFound
 		}
 		return nil

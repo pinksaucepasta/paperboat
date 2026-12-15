@@ -96,8 +96,8 @@ var policies = []policy{
 	{"control_config_repository_access_operations", batchOf("control_config_repository_access_operations",
 		`expires_at < now()-make_interval(secs=>$2) AND NOT (revoked_at IS NOT NULL AND provider_revoked_at IS NULL AND access_ciphertext IS NOT NULL)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
-	// A send held for a phone that never collected it (the phone deletes the ones it lists or collects).
-	{"phone_deliveries", batchOf("phone_deliveries", `expires_at < now()-make_interval(secs=>$2)`),
+	// A send held for an app that never collected it (the app deletes the ones it lists or collects).
+	{"app_deliveries", batchOf("app_deliveries", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	{"client_refresh_redemptions", batchOf("client_refresh_redemptions", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},

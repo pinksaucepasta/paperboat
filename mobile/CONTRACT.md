@@ -37,7 +37,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `signIn.start` | `{}` | `{userCode, verificationUri, verificationUriComplete, expiresIn: int}` — Dart opens `verificationUriComplete` with `browser.open` |
 | `signIn.wait` | `{}` | `{account: Account}` when approved. Errors: `access_denied`, `expired`, `cancelled`, `network` |
 | `signIn.cancel` | `{}` | `null` |
-| `signOut` | `{}` | `null` (revokes this phone's session on the server, stops VPN, closes terminals, wipes keys) |
+| `signOut` | `{}` | `null` (revokes this device's session on the server, stops VPN, closes terminals, wipes keys) |
 | `machines.list` | `{}` | `{machines: [Machine], localDomain: String?}` |
 | `terminal.sessions` | `{machineId}` | `{sessions: [TerminalSession]}` |
 | `machines.links` | `{machineId}` | `{previews: [{id, url, target, state}], tunnels: [{id, name, url, state}]}`: the machine's active previews and its tunnels, `url` always https (open with `browser.open`); read only, at most 50 each |
@@ -54,7 +54,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `inbox.open` | `{id}` | `null` (system viewer) |
 | `inbox.share` | `{id}` | `null` (system share sheet) |
 | `inbox.delete` | `{id}` | `null` |
-| `vpn.start` | `{}` | `VpnState` (Kotlin shows the system consent dialog first if needed; error `vpn_denied`) |
+| `vpn.start` | `{}` | `VpnState` (Android 13+: Kotlin first asks to allow notifications, once per tap, and goes on whatever the answer; then the system consent dialog if needed; error `vpn_denied`) |
 | `vpn.stop` | `{}` | `VpnState` |
 | `vpn.state` | `{}` | `VpnState` |
 | `ca.info` | `{}` | `{domain: String?, fingerprint: String, installed: bool?}` (`installed` null when unknown) |
@@ -62,7 +62,11 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `settings.openSecurity` | `{}` | `null` (opens Android "Encryption & credentials" / security settings) |
 | `browser.open` | `{url}` | `null` (ACTION_VIEW). https anywhere; plain http only to a machine: a name under `localDomain` or a 100.127.x.y address |
 | `share.pending` | `{}` | `{files: [LocalFile]}` files shared into the app from another app, then cleared |
-| `app.info` | `{}` | `{version, build, serverUrl, phoneName}` |
+| `app.info` | `{}` | `{version, build, serverUrl, deviceName}` |
+
+While the VPN is on, `PaperboatVpnService` shows an ongoing notification (title "Paperboat VPN is on", text "<account email> · Connected|Reconnecting", tap opens the app, action "Disconnect") and
+`PaperboatTileService` is a Quick Settings tile. Both read `VpnStatus`, fed by the `vpn` and `network` events (reconnecting = the phone's own network is
+down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`; no new Dart or core surface.
 
 ### Types (all Maps, snake-free camelCase keys)
 
@@ -77,10 +81,10 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 
 - `vpn` → `VpnState`
 - `terminal` → `{handle, state: "connecting"|"attached"|"reconnecting"|"closed"|"ended"|"failed", message?: String}`
-- `transfer` → `{transferId, machineId, name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String, incoming?: bool}`; `incoming: true` is a file this phone is receiving (no cancel or retry)
+- `transfer` → `{transferId, machineId, name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String, incoming?: bool}`; `incoming: true` is a file this device is receiving (no cancel or retry)
 - `inbox` → `{}` (the inbox changed; reload)
 - `share` → `{files: [LocalFile]}` (files shared into the running app)
-- `session` → `{signedIn: false, message: String}` (the server revoked this phone; go to sign-in)
+- `session` → `{signedIn: false, message: String}` (the server revoked this device; go to sign-in)
 - `network` → `{online: bool}`
 
 ### Native terminal view
@@ -110,7 +114,7 @@ type Platform interface {          // implemented in Kotlin
     Interfaces() (string, error)            // JSON list of java.net.NetworkInterface: Android denies Go its own
 }
 func StartErrorReporting(dsn, release, dataDir string) // once, before New
-func New(dataDir, serverURL, phoneName string, p Platform) (*Core, error)
+func New(dataDir, serverURL, deviceName string, p Platform) (*Core, error)
 func (c *Core) Call(method, argsJSON string) (string, error)   // the JSON methods of §1 handled in Go
 func (c *Core) TerminalWrite(handle string, data []byte) error
 func (c *Core) TerminalResize(handle string, cols, rows int) error
@@ -119,6 +123,7 @@ func (c *Core) StartVPN(fd int) error   // TUN fd already established by Kotlin 
 func (c *Core) StopVPN()
 func (c *Core) NetworkChanged(dnsServersCSV, privateDNS string)  // underlying (non-VPN) network DNS, for forwarding; Private DNS hostname or ""
 func (c *Core) CACertificatePEM() (string, error)
+func (c *Core) PlatformFailure(method, detail string) string // an unexpected Kotlin exception (detail = its class name only): reports it, returns the sentence with step + support reference
 ```
 Kotlin `TerminalModel` (terminal writer) exposes: `TerminalRegistry.model(handle): TerminalModel`,
 `model.feed(ByteArray)`, `model.reset()`, and calls back `TerminalSink.write(ByteArray)` / `TerminalSink.resize(cols, rows)`,

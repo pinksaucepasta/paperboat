@@ -35,7 +35,7 @@ object CoreHolder {
             .putString(SERVER_URL, serverUrl).putString(REPORTING_DSN, reportingDsn).putString(RELEASE, release).apply()
         Mobile.startErrorReporting(reportingDsn, release, app.filesDir.absolutePath)
         secrets = KeystoreSecrets(app)
-        val opened = Mobile.new_(app.filesDir.absolutePath, serverUrl, phoneName(app), platform)
+        val opened = Mobile.new_(app.filesDir.absolutePath, serverUrl, deviceName(app), platform)
         core = opened
         return opened
     }
@@ -120,8 +120,8 @@ object CoreHolder {
         }
     }
 
-    /** The name the console shows for this phone: the user's device name, else the model. */
-    private fun phoneName(context: Context): String {
+    /** The name the console shows for this device: the user's device name, else the model. */
+    private fun deviceName(context: Context): String {
         val named = runCatching { Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull()
         return (named?.trim()?.takeIf { it.isNotEmpty() } ?: "${Build.MANUFACTURER} ${Build.MODEL}".trim()).take(60)
     }

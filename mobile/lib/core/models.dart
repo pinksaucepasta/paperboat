@@ -396,20 +396,20 @@ class AppInfo {
     required this.version,
     this.build = 0,
     this.serverUrl = '',
-    this.phoneName = '',
+    this.deviceName = '',
   });
 
   factory AppInfo.fromJson(Json j) => AppInfo(
     version: asText(j['version']) ?? '',
     build: asInt(j['build']),
     serverUrl: asText(j['serverUrl']) ?? '',
-    phoneName: asText(j['phoneName']) ?? '',
+    deviceName: asText(j['deviceName']) ?? '',
   );
 
   final String version;
   final int build;
   final String serverUrl;
-  final String phoneName;
+  final String deviceName;
 }
 
 /// The result of `core.init`.
@@ -442,7 +442,7 @@ class CoreState {
   /// The domain machine names live under, empty until the core knows it.
   final String localDomain;
 
-  /// The server this phone signs in to; [customServer] when the user chose it instead of the build's.
+  /// The server this device signs in to; [customServer] when the user chose it instead of the build's.
   final String serverUrl;
   final bool customServer;
 }
@@ -507,7 +507,7 @@ class Transfer {
   final TransferPhase phase;
   final String? message;
 
-  /// A file this phone is receiving from a machine (shown as the Inbox's "Receiving"), not a send.
+  /// A file this device is receiving from a machine (shown as the Inbox's "Receiving"), not a send.
   final bool incoming;
 
   /// 0..1 when the size is known, otherwise null (indeterminate).

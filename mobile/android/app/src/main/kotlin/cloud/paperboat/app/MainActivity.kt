@@ -46,6 +46,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        if (core?.onPermissionResult(requestCode) != true) super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
     private fun shared(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val uris: List<Uri> = runCatching {

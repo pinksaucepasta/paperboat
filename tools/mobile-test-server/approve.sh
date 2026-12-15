@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Throwaway test servers only: signs one fixed test user in without WorkOS, so a phone (or pb) can be tested
+# Throwaway test servers only: signs one fixed test user in without WorkOS, so the Paperboat app (or pb) can be tested
 # against a server that has no identity provider. It seeds the user and a signed-in browser session in the
 # test database, as TestE2EServe does (server/internal/app/e2e_postgres_test.go), then approves a device code
 # through the server's own route (POST /v1/auth/device/requests/{code}/approve), as the console's approval page
 # does. Never compiled into the server, pb or the app.
 #
 #   PSQL='docker exec -i pbtest-pg psql -U postgres -d paperboat' tools/mobile-test-server/approve.sh API_URL CODE [WORKSPACE]
-# A phone signs in with no workspace; a computer enrolling (pb login) joins one, such as `personal`.
+# The Paperboat app signs in with no workspace; a computer enrolling (pb login) joins one, such as `personal`.
 set -euo pipefail
 usage="usage: PSQL='<psql for the throwaway test database>' approve.sh API_URL USER_CODE [WORKSPACE]"
 api=${1:?$usage}
@@ -35,7 +35,7 @@ hash() { printf %s "$1" | sha256sum | cut -d' ' -f1; }
 
 $PSQL -q -v ON_ERROR_STOP=1 -v user="$user" -v s="$(hash "$session")" -v c="$(hash "$csrf")" <<'SQL'
 INSERT INTO paperboat.users(id,workos_subject,primary_email,status)
-	VALUES (:'user','mobile_test','phone-test@example.test','active') ON CONFLICT (id) DO NOTHING;
+	VALUES (:'user','mobile_test','app-test@example.test','active') ON CONFLICT (id) DO NOTHING;
 INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at)
 	VALUES ('session_mobile_test',:'user',:'s',:'c',now()+interval '7 days','session_mobiletest',now()+interval '7 days')
 	ON CONFLICT (id) DO UPDATE SET session_hash=EXCLUDED.session_hash, csrf_hash=EXCLUDED.csrf_hash,

@@ -67,13 +67,13 @@ func TestCollectionSavesIntoTheInboxReportsEachFileAndEnds(t *testing.T) {
 		id := "transfer_" + uuid.NewString()
 		digest := sha256.Sum256([]byte(f.data))
 		holder.files[id] = []byte(f.data)
-		holder.pending = append(holder.pending, filetransfer.Manifest{TransferID: id, BatchID: "fb_1", SourceMachineID: "mch_1", DestinationMachineID: "cli_phone", InitiatingUserID: "usr_1", SessionID: "delivery_1", Basename: f.name, Size: int64(len(f.data)), SHA256: hex.EncodeToString(digest[:]), State: "pending"})
+		holder.pending = append(holder.pending, filetransfer.Manifest{TransferID: id, BatchID: "fb_1", SourceMachineID: "mch_1", DestinationMachineID: "cli_app", InitiatingUserID: "usr_1", SessionID: "delivery_1", Basename: f.name, Size: int64(len(f.data)), SHA256: hex.EncodeToString(digest[:]), State: "pending"})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	runCtx, stopRun := context.WithCancel(ctx)
-	counted := newCollection(holder, c, api.PhoneDelivery{MachineID: "mch_1", FileCount: 2, TotalBytes: 15}, stopRun, &deliveryProgress{})
-	in, err := inbox.New(inbox.Config{Client: counted, MachineID: "cli_phone", SessionID: "delivery_1", Path: c.inboxDir(), PollSeconds: 1})
+	counted := newCollection(holder, c, api.AppDelivery{MachineID: "mch_1", FileCount: 2, TotalBytes: 15}, stopRun, &deliveryProgress{})
+	in, err := inbox.New(inbox.Config{Client: counted, MachineID: "cli_app", SessionID: "delivery_1", Path: c.inboxDir(), PollSeconds: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,12 +115,12 @@ func (h *fakeHolder) hold(name, data string) string {
 	id := "transfer_" + uuid.NewString()
 	digest := sha256.Sum256([]byte(data))
 	h.files[id] = []byte(data)
-	h.pending = append(h.pending, filetransfer.Manifest{TransferID: id, BatchID: "fb_1", SourceMachineID: "mch_1", DestinationMachineID: "cli_phone", InitiatingUserID: "usr_1", SessionID: "delivery_1", Basename: name, Size: int64(len(data)), SHA256: hex.EncodeToString(digest[:]), State: "pending"})
+	h.pending = append(h.pending, filetransfer.Manifest{TransferID: id, BatchID: "fb_1", SourceMachineID: "mch_1", DestinationMachineID: "cli_app", InitiatingUserID: "usr_1", SessionID: "delivery_1", Basename: name, Size: int64(len(data)), SHA256: hex.EncodeToString(digest[:]), State: "pending"})
 	return id
 }
 
 // runCollection collects d from holder into the Inbox and reports whether the run ended by itself.
-func runCollection(t *testing.T, c *Core, holder *fakeHolder, d api.PhoneDelivery, prepare func(*collection)) *collection {
+func runCollection(t *testing.T, c *Core, holder *fakeHolder, d api.AppDelivery, prepare func(*collection)) *collection {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -130,7 +130,7 @@ func runCollection(t *testing.T, c *Core, holder *fakeHolder, d api.PhoneDeliver
 	if prepare != nil {
 		prepare(counted)
 	}
-	in, err := inbox.New(inbox.Config{Client: counted, MachineID: "cli_phone", SessionID: "delivery_1", Path: c.inboxDir(), PollSeconds: 1})
+	in, err := inbox.New(inbox.Config{Client: counted, MachineID: "cli_app", SessionID: "delivery_1", Path: c.inboxDir(), PollSeconds: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestCollectionTakesOnlyTheDeclaredFilesAndBytes(t *testing.T) {
 	holder.hold("big.bin", "1234567890")
 	last := holder.hold("last.txt", "123")
 	holder.hold("extra.txt", "1")
-	runCollection(t, c, holder, api.PhoneDelivery{MachineID: "mch_1", FileCount: 2, TotalBytes: 8}, nil)
+	runCollection(t, c, holder, api.AppDelivery{MachineID: "mch_1", FileCount: 2, TotalBytes: 8}, nil)
 	if holder.receipts[first] != "stored" || holder.receipts[last] != "stored" || len(holder.receipts) != 2 {
 		t.Fatalf("receipts = %v; want only the two declared files", holder.receipts)
 	}
@@ -161,14 +161,14 @@ func TestCollectionTakesOnlyTheDeclaredFilesAndBytes(t *testing.T) {
 	}
 }
 
-// Each file is checked against the phone's free space before it is downloaded; the sender learns from the receipt.
+// Each file is checked against the device's free space before it is downloaded; the sender learns from the receipt.
 func TestCollectionRefusesAFileWithoutRoom(t *testing.T) {
 	c, p := sendCore(t)
 	t.Cleanup(func() { availableSpace = diskspace.Available })
 	availableSpace = func(string) (uint64, error) { return freeReserve + 4, nil }
 	holder := &fakeHolder{files: map[string][]byte{}, receipts: map[string]string{}}
 	id := holder.hold("video.mp4", "more than four bytes")
-	runCollection(t, c, holder, api.PhoneDelivery{MachineID: "mch_1", FileCount: 1, TotalBytes: 100}, nil)
+	runCollection(t, c, holder, api.AppDelivery{MachineID: "mch_1", FileCount: 1, TotalBytes: 100}, nil)
 	if holder.receipts[id] != "storage_unavailable" {
 		t.Fatalf("receipt = %q; want storage_unavailable", holder.receipts[id])
 	}
@@ -190,7 +190,7 @@ func TestCollectionRefusesAFileWithoutRoom(t *testing.T) {
 func TestCollectionGivesUpWhenNothingIsReady(t *testing.T) {
 	c, _ := sendCore(t)
 	holder := &fakeHolder{files: map[string][]byte{}, receipts: map[string]string{}}
-	counted := runCollection(t, c, holder, api.PhoneDelivery{MachineID: "mch_1", FileCount: 1, TotalBytes: 1}, func(counted *collection) {
+	counted := runCollection(t, c, holder, api.AppDelivery{MachineID: "mch_1", FileCount: 1, TotalBytes: 1}, func(counted *collection) {
 		counted.active = time.Now().Add(-collectionIdle)
 	})
 	if !counted.idle() {
@@ -222,7 +222,7 @@ func TestCollectionRefusesAFileRelistedWithAnotherSize(t *testing.T) {
 	c, _ := sendCore(t)
 	holder := &fakeHolder{files: map[string][]byte{}, receipts: map[string]string{}}
 	id := holder.hold("a.txt", "1")
-	counted := newCollection(holder, c, api.PhoneDelivery{MachineID: "mch_1", FileCount: 1, TotalBytes: 10}, func() {}, &deliveryProgress{})
+	counted := newCollection(holder, c, api.AppDelivery{MachineID: "mch_1", FileCount: 1, TotalBytes: 10}, func() {}, &deliveryProgress{})
 	first, _ := counted.Pending(context.Background(), "delivery_1", 0)
 	if len(first) != 1 {
 		t.Fatalf("first listing accepted %d files, want 1", len(first))
@@ -240,7 +240,7 @@ func TestCollectionRefusesAFileRelistedWithAnotherSize(t *testing.T) {
 // A retry sees only the files still held; the delivery is complete once every file has a receipt across runs.
 func TestDeliveryCompletesAcrossRetries(t *testing.T) {
 	c, _ := sendCore(t)
-	d := api.PhoneDelivery{MachineID: "mch_1", FileCount: 2, TotalBytes: 100}
+	d := api.AppDelivery{MachineID: "mch_1", FileCount: 2, TotalBytes: 100}
 	p := &deliveryProgress{}
 	holder := &fakeHolder{files: map[string][]byte{}, receipts: map[string]string{}}
 	one, two := holder.hold("one.txt", "1"), holder.hold("two.txt", "2")

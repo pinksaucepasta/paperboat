@@ -22,9 +22,9 @@ var ClientScopes = []string{
 	"previews:read", "previews:write", "tunnels:read", "tunnels:write", "operations:read", "operations:write",
 }
 
-// PhoneScopes is what the mobile app asks for: the server refuses a phone that asks for more
-// (server/internal/auth/device.go phoneScopes).
-var PhoneScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read"}
+// AppScopes is what the mobile app asks for: the server refuses an app that asks for more
+// (server/internal/auth/device.go appScopes).
+var AppScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read"}
 
 type DeviceAuthorization struct {
 	DeviceCode              string `json:"device_code"`
@@ -45,7 +45,7 @@ type DeviceJoin struct {
 }
 
 // Validate refuses an approval link the browser should not open: https only, no credentials or fragment, the same
-// page as verification_uri carrying this login's code, and bounded timings. pb and the phone app both call it.
+// page as verification_uri carrying this login's code, and bounded timings. pb and the Paperboat app both call it.
 func (a DeviceAuthorization) Validate() error {
 	u, e := url.Parse(a.VerificationURIComplete)
 	base, b := url.Parse(a.VerificationURI)
@@ -58,8 +58,8 @@ func (a DeviceAuthorization) Validate() error {
 func DeviceAuthorize(ctx context.Context, baseURL, label, deviceType, osName string, join DeviceJoin, hc *http.Client) (DeviceAuthorization, error) {
 	var out DeviceAuthorization
 	scopes := ClientScopes
-	if deviceType == "phone" {
-		scopes = PhoneScopes
+	if deviceType == "app" {
+		scopes = AppScopes
 	}
 	body := map[string]any{"client_id": ClientID, "client_label": label, "device_type": deviceType, "os": osName, "scopes": scopes}
 	if join.Enroll {

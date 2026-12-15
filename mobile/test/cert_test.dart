@@ -59,6 +59,8 @@ void main() {
       findsOneWidget,
     );
 
+    await tester.ensureVisible(find.text('Open settings'));
+    await tester.pump();
     await tester.tap(find.text('Open settings'));
     await settle(tester);
     expect(core.calls, contains('settings.openSecurity'));

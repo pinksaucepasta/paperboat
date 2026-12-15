@@ -50,19 +50,19 @@ func addTeammate(t *testing.T, f workspaceMachineFixture) string {
 	return mate
 }
 
-func TestPhoneTerminalDescriptorNeedsNoSourceMachinePostgres(t *testing.T) {
+func TestAppTerminalDescriptorNeedsNoSourceMachinePostgres(t *testing.T) {
 	f, source, signer := newWorkspaceDescriptorFixture(t)
 	personal := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
 	team := workspace.WithContext(f.ctx, workspace.Scope{ID: f.teamOne, TeamID: f.teamOne})
 	mate := addTeammate(t, f)
-	ownerPhone, matePhone, desktop := "phone_owner_"+f.suffix, "phone_mate_"+f.suffix, "desktop_"+f.suffix
-	addCLISession(t, f, ownerPhone, f.account, "phone")
-	addCLISession(t, f, matePhone, mate, "phone")
+	ownerApp, mateApp, desktop := "app_owner_"+f.suffix, "app_mate_"+f.suffix, "desktop_"+f.suffix
+	addCLISession(t, f, ownerApp, f.account, "app")
+	addCLISession(t, f, mateApp, mate, "app")
 	addCLISession(t, f, desktop, f.account, "desktop")
 
 	session := func(ctx context.Context, account, name string) string {
 		t.Helper()
-		created, err := f.service.CreateTerminalSession(ctx, account, f.machine, name, "phone_"+name+f.suffix)
+		created, err := f.service.CreateTerminalSession(ctx, account, f.machine, name, "app_"+name+f.suffix)
 		if err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
@@ -74,25 +74,25 @@ func TestPhoneTerminalDescriptorNeedsNoSourceMachinePostgres(t *testing.T) {
 	}
 	own, shared := session(personal, f.account, "own"), session(team, mate, "team")
 
-	for _, test := range []struct{ name, account, phone, terminal string }{
-		{"own machine", f.account, ownerPhone, own},
-		{"team machine", mate, matePhone, shared},
+	for _, test := range []struct{ name, account, app, terminal string }{
+		{"own machine", f.account, ownerApp, own},
+		{"team machine", mate, mateApp, shared},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := personal
 			if test.account == mate {
 				ctx = team
 			}
-			descriptor, err := f.service.ConnectTerminalSession(ctx, test.account, "", f.machine, test.phone, test.terminal)
+			descriptor, err := f.service.ConnectTerminalSession(ctx, test.account, "", f.machine, test.app, test.terminal)
 			if err != nil {
-				t.Fatalf("phone descriptor: %v", err)
+				t.Fatalf("app descriptor: %v", err)
 			}
 			claims, err := signer.VerifyCredential(descriptor.Terminal.Auth.Token, "https://api.paperboat.test", "terminal_operation", time.Now().UTC())
-			if err != nil || claims.SourceMachineID != test.phone || claims.CLIClientSessionID != test.phone || claims.MachineID != f.machine || claims.UserID != test.account {
-				t.Fatalf("phone terminal credential lost its exact binding: %v", err)
+			if err != nil || claims.SourceMachineID != test.app || claims.CLIClientSessionID != test.app || claims.MachineID != f.machine || claims.UserID != test.account {
+				t.Fatalf("app terminal credential lost its exact binding: %v", err)
 			}
-			if files := descriptor.FileTransfer; files != nil && (files.SourceMachineID != test.phone || files.DestinationMachineID != f.machine) {
-				t.Fatal("in-terminal upload is not bound to the phone as its source")
+			if files := descriptor.FileTransfer; files != nil && (files.SourceMachineID != test.app || files.DestinationMachineID != f.machine) {
+				t.Fatal("in-terminal upload is not bound to the app as its source")
 			}
 		})
 	}
@@ -102,9 +102,9 @@ func TestPhoneTerminalDescriptorNeedsNoSourceMachinePostgres(t *testing.T) {
 		ctx                                  context.Context
 	}{
 		{"desktop without source", f.account, "", desktop, own, personal},
-		{"phone of another account", mate, "", ownerPhone, shared, team},
-		{"phone naming another account's machine", mate, source, matePhone, shared, team},
-		{"phone naming its own session as a machine", f.account, ownerPhone, ownerPhone, own, personal},
+		{"app of another account", mate, "", ownerApp, shared, team},
+		{"app naming another account's machine", mate, source, mateApp, shared, team},
+		{"app naming its own session as a machine", f.account, ownerApp, ownerApp, own, personal},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if _, err := f.service.ConnectTerminalSession(test.ctx, test.account, test.source, f.machine, test.cli, test.terminal); !errors.Is(err, ErrNotFound) {
@@ -113,35 +113,35 @@ func TestPhoneTerminalDescriptorNeedsNoSourceMachinePostgres(t *testing.T) {
 		})
 	}
 
-	// Create-and-connect: a phone gets a plain session; a desktop without source and a phone with a directory do not.
-	if _, err := f.service.CreateConfiguredTerminalSessionInDirectory(personal, f.account, "", ownerPhone, f.machine, "made", "phone_made_"+f.suffix, ""); err != nil {
-		t.Fatalf("phone create-and-connect: %v", err)
+	// Create-and-connect: an app gets a plain session; a desktop without source and an app with a directory do not.
+	if _, err := f.service.CreateConfiguredTerminalSessionInDirectory(personal, f.account, "", ownerApp, f.machine, "made", "app_made_"+f.suffix, ""); err != nil {
+		t.Fatalf("app create-and-connect: %v", err)
 	}
-	for _, test := range []struct{ cli, cwd string }{{desktop, ""}, {ownerPhone, "/tmp"}} {
-		if _, err := f.service.CreateConfiguredTerminalSessionInDirectory(personal, f.account, "", test.cli, f.machine, "refused", "phone_refused_"+test.cli+test.cwd, test.cwd); !errors.Is(err, ErrNotFound) {
+	for _, test := range []struct{ cli, cwd string }{{desktop, ""}, {ownerApp, "/tmp"}} {
+		if _, err := f.service.CreateConfiguredTerminalSessionInDirectory(personal, f.account, "", test.cli, f.machine, "refused", "app_refused_"+test.cli+test.cwd, test.cwd); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("create without source for %s cwd %q: %v", test.cli, test.cwd, err)
 		}
 	}
 
-	// A signed-out phone is no source either.
-	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.cli_client_sessions SET state='revoked',revoked_at=now() WHERE id=$1`, ownerPhone); err != nil {
+	// A signed-out app is no source either.
+	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.cli_client_sessions SET state='revoked',revoked_at=now() WHERE id=$1`, ownerApp); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.ConnectTerminalSession(personal, f.account, "", f.machine, ownerPhone, own); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("revoked phone: %v", err)
+	if _, err := f.service.ConnectTerminalSession(personal, f.account, "", f.machine, ownerApp, own); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoked app: %v", err)
 	}
 }
 
-// A phone sends files as itself: the descriptor binds its session id as the source endpoint, so the sender client
+// An app sends files as itself: the descriptor binds its session id as the source endpoint, so the sender client
 // and the host's file-transfer.v1 service (both need distinct non-empty ids) accept it.
-func TestPhoneFileTransferDescriptorBindsThePhoneAsSourcePostgres(t *testing.T) {
+func TestAppFileTransferDescriptorBindsTheAppAsSourcePostgres(t *testing.T) {
 	f, source, signer := newWorkspaceDescriptorFixture(t)
 	ctx := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
-	phone, desktop, otherPhone := "phone_files_"+f.suffix, "desktop_files_"+f.suffix, "phone_other_"+f.suffix
-	addCLISession(t, f, phone, f.account, "phone")
+	app, desktop, otherApp := "app_files_"+f.suffix, "desktop_files_"+f.suffix, "app_other_"+f.suffix
+	addCLISession(t, f, app, f.account, "app")
 	addCLISession(t, f, desktop, f.account, "desktop")
 	mate := addTeammate(t, f)
-	addCLISession(t, f, otherPhone, mate, "phone")
+	addCLISession(t, f, otherApp, mate, "app")
 	for _, query := range []string{
 		`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`,
 		`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`,
@@ -150,20 +150,20 @@ func TestPhoneFileTransferDescriptorBindsThePhoneAsSourcePostgres(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	descriptor, err := f.service.FileTransferDescriptor(ctx, f.account, phone, f.machine, phone, "", TransferIntent{Mode: "automatic", DeclaredBytes: 1})
+	descriptor, err := f.service.FileTransferDescriptor(ctx, f.account, app, f.machine, app, "", TransferIntent{Mode: "automatic", DeclaredBytes: 1})
 	if err != nil {
-		t.Fatalf("phone file descriptor: %v", err)
+		t.Fatalf("app file descriptor: %v", err)
 	}
 	claims, err := signer.VerifyCredential(descriptor.Auth.Token, "https://api.paperboat.test", "file_transfer", time.Now().UTC())
-	if err != nil || claims.SourceMachineID != phone || claims.CLIClientSessionID != phone || claims.MachineID != f.machine || descriptor.SourceMachineID != phone || descriptor.DestinationMachineID != f.machine || claims.MaxBytes != 1 {
-		t.Fatalf("phone file credential lost its exact binding: %v", err)
+	if err != nil || claims.SourceMachineID != app || claims.CLIClientSessionID != app || claims.MachineID != f.machine || descriptor.SourceMachineID != app || descriptor.DestinationMachineID != f.machine || claims.MaxBytes != 1 {
+		t.Fatalf("app file credential lost its exact binding: %v", err)
 	}
 	for _, test := range []struct{ name, account, source, cli string }{
 		{"desktop naming its session", f.account, desktop, desktop},
-		{"phone without source", f.account, "", phone},
-		{"phone naming another session", f.account, desktop, phone},
-		{"another account's phone", mate, phone, phone},
-		{"phone naming a foreign machine", mate, source, otherPhone},
+		{"app without source", f.account, "", app},
+		{"app naming another session", f.account, desktop, app},
+		{"another account's app", mate, app, app},
+		{"app naming a foreign machine", mate, source, otherApp},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if d, err := f.service.FileTransferDescriptor(ctx, test.account, test.source, f.machine, test.cli, "", TransferIntent{Mode: "automatic", DeclaredBytes: 1}); !errors.Is(err, ErrNotFound) || d.Auth.Token != "" {

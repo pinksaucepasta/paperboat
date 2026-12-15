@@ -9,10 +9,10 @@ import android.net.NetworkRequest
 import android.os.Build
 
 /**
- * Tells the core when the phone's real (non-VPN) network changes: its DNS servers, for names outside the local domain,
+ * Tells the core when the device's real (non-VPN) network changes: its DNS servers, for names outside the local domain,
  * and a nudge to reconnect terminals at once. Copied from tailscale-android's NetworkChangeCallback
  * (~/ref/tailscale-android/android/src/main/java/com/tailscale/ipn/NetworkChangeCallback.kt:95-149), reduced to the
- * phone's default network.
+ * device's default network.
  */
 object NetworkWatcher {
     @Volatile private var started = false
@@ -36,7 +36,7 @@ object NetworkWatcher {
 
     @Volatile private var lastDns = ""
 
-    // Only the phone's default network: the app is excluded from its own VPN (PaperboatVpnService
+    // Only the device's default network: the app is excluded from its own VPN (PaperboatVpnService
     // addDisallowedApplication), so for this process that is the real network, not ours, and a second Wi-Fi or a
     // hotspot in the background cannot hand the core its DNS servers. Link-local and loopback servers are skipped.
     private fun report(manager: ConnectivityManager) {

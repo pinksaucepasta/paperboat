@@ -32,7 +32,7 @@ String machineStatus(Machine m, DateTime now) {
       fix: 'Turn it on and connect it to the internet, then try again.',
     ),
     Blocked.notAllowed => (
-      title: 'Access rules do not let this phone $noun on ${m.alias}',
+      title: 'Access rules do not let this device $noun on ${m.alias}',
       fix: 'An owner or admin can change the access rules in the console.',
     ),
     Blocked.notSetUp || Blocked.none => (
@@ -49,7 +49,7 @@ String? blockedWord(Blocked why) => switch (why) {
   Blocked.notSetUp => 'Paperboat needs an update',
 };
 
-/// The full URL for [host]: https once this phone's certificate is installed, otherwise http.
+/// The full URL for [host]: https once this device's certificate is installed, otherwise http.
 /// Chrome sends .dev and .app names to https whatever is typed (HSTS preload); [forcedHttps] says so.
 String browserUrl(String host, {required bool? certInstalled}) =>
     '${certInstalled == true ? 'https' : 'http'}://$host';

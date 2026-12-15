@@ -154,7 +154,7 @@ jobs:
           adb shell settings put secure theme_customization_overlay_packages '{"android.theme.customization.system_palette":"2E7D32","android.theme.customization.accent_color":"2E7D32","android.theme.customization.color_source":"preset"}' || true
           sleep 20
           rm -rf screenshots
-          flutter drive --driver=test_driver/integration_test.dart --target=integration_test/screens_test.dart -d emulator-5554 --no-pub
+          flutter drive --driver=test_driver/integration_test.dart --target=integration_test/screens_test.dart -d emulator-5554
           ls screenshots
       - id: junit
         if: always()

@@ -24,15 +24,20 @@ void main() {
     expect(find.text('Off'), findsOneWidget);
     expect(
       find.text(
-        'The VPN lets this phone reach your machines by name and address.',
+        'The VPN lets this device reach your machines by name and address.',
       ),
       findsOneWidget,
+    );
+    await tester.scrollUntilVisible(find.text('Set up browser HTTPS'), 200);
+    expect(find.text('Set up browser HTTPS'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('Android allows one VPN at a time'),
+      200,
     );
     expect(
       find.textContaining('Android allows one VPN at a time'),
       findsOneWidget,
     );
-    expect(find.text('Set up browser HTTPS'), findsOneWidget);
     expect(
       find.text('If Chrome asks “Connect to nearby devices?”'),
       findsOneWidget,
@@ -196,7 +201,8 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.scrollUntilVisible(find.text('Open settings'), 200);
+    await tester.ensureVisible(find.text('Open settings'));
+    await tester.pump();
     await tester.tap(find.text('Open settings'));
     await settle(tester);
     expect(core.calls, contains('settings.openSecurity'));

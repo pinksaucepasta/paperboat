@@ -17,7 +17,7 @@ import 'choose_machine_sheet.dart';
 import 'file_icon.dart';
 import 'transfer_row.dart';
 
-/// The Files tab: send files, running transfers, and this phone's Inbox.
+/// The Files tab: send files, running transfers, and this device's Inbox.
 class FilesScreen extends StatelessWidget {
   const FilesScreen({super.key});
 
@@ -117,13 +117,13 @@ class _EmptyInbox extends StatelessWidget {
           Icon(Icons.inbox_outlined, size: 32, color: cs.onSurfaceVariant),
           const SizedBox(height: Space.x3),
           Text(
-            'This phone’s Inbox is empty',
+            'This device’s Inbox is empty',
             style: text.titleMedium,
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: Space.x1),
           Text(
-            'Files a machine sends to this phone arrive here.',
+            'Files a machine sends to this device arrive here.',
             style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
