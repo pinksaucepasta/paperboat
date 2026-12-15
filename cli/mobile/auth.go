@@ -280,7 +280,11 @@ func (c *Core) signOut(arguments) (any, error) {
 	_ = os.Remove(c.domainFile())
 	_ = os.Remove(filepath.Join(c.dataDir, serverFile)) // back to the build's server; Kotlin reopens the core
 	if revokeErr != nil {
-		return nil, failure("network", "This phone is signed out, but Paperboat was unreachable. Sign it out in the console under Account.", revokeErr)
+		where := "the console"
+		if c.customServer {
+			where = "your server's console"
+		}
+		return nil, failure("network", "This phone is signed out, but its server was unreachable. Sign it out in "+where+" under Account.", revokeErr)
 	}
 	return nil, nil
 }

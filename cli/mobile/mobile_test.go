@@ -342,7 +342,7 @@ func TestServerChoiceIsHTTPSOnlySavedAndClearedBySignOut(t *testing.T) {
 	original := checkServer
 	t.Cleanup(func() { checkServer = original })
 	checkServer = func(_ context.Context, _ *Core, issuer string) error { checked = issuer; return nil }
-	for _, bad := range []string{"http://pb.example.test", "https://user@pb.example.test", "https://pb.example.test/api", "https://pb.example.test/?x=1", "ftp://pb.example.test"} {
+	for _, bad := range []string{"http://pb.example.test", "https://user@pb.example.test", "https://pb.example.test/api", "https://pb.example.test/?x=1", "ftp://pb.example.test", "https://pb.example.test.", "https://pаypal.example.test"} {
 		if _, err := c.Call("server.set", `{"url":"`+bad+`"}`); err == nil {
 			t.Errorf("server.set accepted %q", bad)
 		}
@@ -382,5 +382,16 @@ func TestServerChoiceNeedsASignedOutPhone(t *testing.T) {
 	}
 	if _, err := c.Call("server.set", `{"url":"https://pb.example.test"}`); err == nil {
 		t.Fatal("a signed-in phone changed its server")
+	}
+}
+
+func TestChosenServerOnlyPinsItsOwnDomain(t *testing.T) {
+	c := testCore(t)
+	c.issuer, c.customServer = "https://api.selfhost.test", true
+	if got := c.pinDomain("bank.example"); got != "" {
+		t.Fatalf("a chosen server pinned %q outside its own domain", got)
+	}
+	if got := c.pinDomain("boats.selfhost.test"); got != "boats.selfhost.test" {
+		t.Fatalf("pinDomain under the server's own domain = %q", got)
 	}
 }

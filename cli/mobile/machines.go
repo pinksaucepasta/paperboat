@@ -166,7 +166,7 @@ func (c *Core) pinnedDomain() string {
 
 func (c *Core) pinDomain(raw string) string {
 	domain, err := splitdns.NormalizeBrowserDomain(strings.TrimSuffix(strings.TrimSpace(raw), "."))
-	if err != nil {
+	if err != nil || !c.domainAllowed(domain) {
 		return ""
 	}
 	if err := os.WriteFile(c.domainFile(), []byte(domain+"\n"), 0o600); err != nil {

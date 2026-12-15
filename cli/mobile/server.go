@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/publicsuffix"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
@@ -26,8 +28,9 @@ func serverAddress(raw string) (string, error) {
 		raw = "https://" + raw
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
-		return "", errors.New("not an https server address")
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" ||
+		strings.HasSuffix(u.Hostname(), ".") || !ascii(u.Hostname()) {
+		return "", errors.New("not an https server address") // non-ASCII: type the punycode form, so lookalikes show as such
 	}
 	return config.NormalizeIssuer(u.Scheme + "://" + u.Host)
 }
@@ -42,9 +45,15 @@ var checkServer = func(ctx context.Context, c *Core, issuer string) error {
 // serverSet chooses the server for the next sign-in ({url: ""} goes back to the build's). Only a signed-out phone can
 // change it: the saved sign-in belongs to the server it was made on. Kotlin reopens the core afterwards.
 func (c *Core) serverSet(a arguments) (any, error) {
-	if profile, err := c.store.Load(c.issuer); err == nil && profile.CLIClientSessionID != "" {
-		return nil, failure("invalid_request", "Sign out before choosing another server.", nil)
+	c.mu.Lock()
+	busy := c.session != nil || c.signIn != nil
+	c.mu.Unlock()
+	if _, err := c.store.Load(c.issuer); busy || !errors.Is(err, config.ErrNoCredentials) && !errors.Is(err, os.ErrNotExist) {
+		// A sign-in in progress or saved (or one that cannot be read) belongs to this server: tokens on it must not be
+		// left behind unrevoked.
+		return nil, failure("invalid_request", "Sign out before choosing another server.", err)
 	}
+	_ = os.Remove(c.domainFile()) // the local domain is the server's
 	path := filepath.Join(c.dataDir, serverFile)
 	raw := strings.TrimSpace(a.str("url"))
 	if raw == "" {
@@ -66,4 +75,28 @@ func (c *Core) serverSet(a arguments) (any, error) {
 		return nil, failure("internal", "Paperboat could not save the server address. Restart the app.", err)
 	}
 	return map[string]any{"serverUrl": issuer}, nil
+}
+
+func ascii(s string) bool {
+	for _, r := range s {
+		if r > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// domainAllowed: a server the user chose may only claim local names under its own registrable domain
+// (api.example.com may use boats.example.com). Otherwise a hostile server could make the phone answer, and the local
+// CA sign, names of any site. The build's server is trusted with its configured domain.
+func (c *Core) domainAllowed(domain string) bool {
+	if !c.customServer {
+		return true
+	}
+	u, err := url.Parse(c.issuer)
+	if err != nil {
+		return false
+	}
+	own, err := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(u.Hostname()))
+	return err == nil && (domain == own || strings.HasSuffix(domain, "."+own))
 }

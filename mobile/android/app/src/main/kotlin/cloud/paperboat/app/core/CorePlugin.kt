@@ -86,14 +86,15 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     NetworkWatcher.start(activity.applicationContext)
                     parse(core.call("core.state", "{}"))
                 }
-                "signOut" -> {
+                // Both close and reopen the core: one at a time, so neither answers from a core the other closed.
+                "signOut" -> synchronized(CoreHolder) {
                     stopVpnService()
                     val out = runCatching { parse(core().call("signOut", "{}")) }
                     CoreHolder.wipeSecrets()
                     CoreHolder.reopen(activity) // back on the build's server
                     out.getOrThrow()
                 }
-                "server.set" -> {
+                "server.set" -> synchronized(CoreHolder) {
                     core().call("server.set", JSONObject(args.mapKeys { it.key.toString() }).toString())
                     val reopened = CoreHolder.reopen(activity) ?: throw IllegalStateException(ERROR_NOT_STARTED)
                     parse(reopened.call("core.state", "{}"))
