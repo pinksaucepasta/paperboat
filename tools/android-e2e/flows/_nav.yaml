@@ -1,0 +1,9 @@
+appId: cloud.paperboat.app
+---
+# The hamburger drawer is the console's sidebar: SECTION is one of Machines, Terminals, Previews, Tunnels, Files, Settings.
+# "Open navigation menu" is Flutter's own drawer-button label; the section names are the console's (console/lib/sections.ts).
+- launchApp:
+    stopApp: false
+- tapOn: "Open navigation menu"
+- extendedWaitUntil: {visible: "${SECTION}", timeout: 15000}
+- tapOn: "${SECTION}"

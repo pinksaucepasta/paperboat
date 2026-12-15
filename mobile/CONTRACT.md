@@ -7,7 +7,7 @@ Every layer change updates this file with its producers and consumers in the sam
 | Go core (gomobile) | `cli/mobile/` (package `mobile`, Java package `cloud.paperboat.core`) |
 | Android native: core plugin, VPN service, Keystore, share-in, manifest | `mobile/android/app/src/main/kotlin/cloud/paperboat/app/{MainActivity.kt,core/,vpn/}`, `AndroidManifest.xml` |
 | Android native: terminal view (libghostty-vt + JNI + Canvas) | `mobile/android/app/src/main/kotlin/cloud/paperboat/app/terminal/`, `mobile/android/app/src/main/cpp/`, `mobile/native/libghostty-vt/` |
-| Build and CI | `mobile/android/**/*.gradle.kts`, `mobile/tool/`, `.github/workflows/mobile.yml` |
+| Build and CI | `mobile/android/**/*.gradle.kts`, `mobile/tool/`, `.github/workflows/mobile.yml`, `tools/android-e2e/` (the emulator job: Maestro flows read the UI by the labels Flutter exposes, so renaming a button or a tab changes a flow) |
 | Flutter UI | `mobile/lib/`, `mobile/test/`, `mobile/pubspec.yaml`, `mobile/assets/` |
 
 applicationId / namespace: `cloud.paperboat.app`. App name: `Paperboat`. minSdk 26 (VpnService + Keystore AES/GCM

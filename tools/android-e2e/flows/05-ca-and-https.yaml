@@ -1,0 +1,33 @@
+appId: cloud.paperboat.app
+---
+# The app's own certificate steps, Android's Settings install (a PIN is set around this flow), then https in Chrome.
+- launchApp:
+    stopApp: false
+- runFlow: _vpn-on.yaml
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-a"}
+- tapOn: "Open in browser"
+- extendedWaitUntil: {visible: "Set up HTTPS", timeout: 30000}
+- tapOn: "Set up HTTPS"
+- extendedWaitUntil: {visible: "Save certificate", timeout: 20000}
+- takeScreenshot: ${SHOTS}/05-ca-tutorial
+- tapOn: "Save certificate"
+- extendedWaitUntil: {visible: "Save again|Saved as.*", timeout: 20000}
+- takeScreenshot: ${SHOTS}/05-ca-saved
+- tapOn: "Open settings"
+- extendedWaitUntil: {visible: ".*(Encryption|credentials|security|Security).*", timeout: 20000}
+- takeScreenshot: ${SHOTS}/05-android-security-settings
+- tapOn: {text: "More security.*", optional: true}
+- tapOn: {text: "Encryption & credentials", optional: true}
+- tapOn: {text: "Install a certificate", optional: true}
+- tapOn: {text: "CA certificate", optional: true}
+- tapOn: {text: "Install anyway", optional: true}
+- runFlow:
+    when:
+      visible: ".*(PIN|Confirm your|screen lock).*"
+    commands:
+      - inputText: "1234"
+      - pressKey: Enter
+- tapOn: {text: "Paperboat-local-CA.crt", optional: true}
+- takeScreenshot: ${SHOTS}/05-ca-installed

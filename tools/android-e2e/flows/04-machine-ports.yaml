@@ -1,0 +1,39 @@
+appId: cloud.paperboat.app
+---
+# Each machine's port 8000 through the names the app gives (its "Open in browser" sheet), and a machine's 100.127.x.y address.
+- launchApp:
+    stopApp: false
+- runFlow: _vpn-on.yaml
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-a"}
+- tapOn: "Open in browser"
+- extendedWaitUntil: {visible: "Open e2e-a in the browser", timeout: 30000}
+- takeScreenshot: ${SHOTS}/04-browser-sheet
+- tapOn: "8000"
+- extendedWaitUntil: {visible: "e2e-a", timeout: 90000}
+- takeScreenshot: ${SHOTS}/04-port-e2e-a
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-b"}
+- tapOn: "Open in browser"
+- extendedWaitUntil: {visible: "Open e2e-b in the browser", timeout: 30000}
+- tapOn: "8000"
+- extendedWaitUntil: {visible: "e2e-b", timeout: 90000}
+- takeScreenshot: ${SHOTS}/04-port-e2e-b
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-a"}
+- extendedWaitUntil: {visible: "Terminals.*", timeout: 30000}
+- tapOn: "More"
+- tapOn: "Machine info"
+- extendedWaitUntil: {visible: "Address", timeout: 20000}
+- takeScreenshot: ${SHOTS}/04-machine-info
+- copyTextFrom: "100\\.127\\.\\d+\\.\\d+"
+- openLink: http://${maestro.copiedText}:8000
+- extendedWaitUntil: {visible: "e2e-a", timeout: 90000}
+- takeScreenshot: ${SHOTS}/04-machine-address

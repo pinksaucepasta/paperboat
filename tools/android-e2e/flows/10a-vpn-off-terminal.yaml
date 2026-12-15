@@ -1,0 +1,9 @@
+appId: cloud.paperboat.app
+---
+- launchApp:
+    stopApp: false
+- runFlow: _vpn-off.yaml
+- takeScreenshot: ${SHOTS}/10a-vpn-off
+- runFlow:
+    file: _terminal.yaml
+    env: {TAG: "10a", A: "2000", B: "3456"}

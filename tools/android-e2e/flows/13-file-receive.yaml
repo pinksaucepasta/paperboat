@@ -1,0 +1,10 @@
+appId: cloud.paperboat.app
+---
+# A file sent from e2e-a to this app (pb send, started by run-flows.sh) arrives in Files: the Inbox lists it.
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Files"}
+- extendedWaitUntil: {visible: "Inbox", timeout: 30000}
+- takeScreenshot: ${SHOTS}/13-files-before
+- extendedWaitUntil: {visible: "e2e-recv.txt", timeout: 150000}
+- takeScreenshot: ${SHOTS}/13-inbox-received

@@ -1,0 +1,12 @@
+appId: cloud.paperboat.app
+---
+# VPN on: an ongoing notification names the VPN, the account and the state, with a Disconnect action.
+- launchApp:
+    stopApp: false
+- runFlow: _vpn-on.yaml
+- runFlow: _shade.yaml
+- extendedWaitUntil: {visible: "Paperboat VPN is on", timeout: 15000}
+- takeScreenshot: ${SHOTS}/02b-vpn-notification
+- assertVisible: ".*Connected.*"
+- assertVisible: ".*e2e@example.test.*"
+- assertVisible: "Disconnect"

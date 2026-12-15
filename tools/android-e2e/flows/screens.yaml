@@ -1,0 +1,49 @@
+appId: cloud.paperboat.app
+---
+# Every screen of the signed-in app in the mode MODE (light, dark or wallpaper): one screenshot each.
+- launchApp:
+    stopApp: false
+- extendedWaitUntil: {visible: "e2e-a", timeout: 60000}
+- runFlow: _vpn-on.yaml
+- takeScreenshot: ${SHOTS}/${MODE}-home-machines-vpn-on
+- runFlow: _shade.yaml
+- extendedWaitUntil: {visible: "Paperboat VPN is on", timeout: 15000, optional: true}
+- takeScreenshot: ${SHOTS}/${MODE}-notification
+- pressKey: Back
+- tapOn: "Open navigation menu"
+- takeScreenshot: ${SHOTS}/${MODE}-drawer
+- pressKey: Back
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-a"}
+- takeScreenshot: ${SHOTS}/${MODE}-machine-terminals
+- tapOn: "Previews.*"
+- takeScreenshot: ${SHOTS}/${MODE}-machine-previews
+- tapOn: "Tunnels.*"
+- takeScreenshot: ${SHOTS}/${MODE}-machine-tunnels
+- tapOn: "More"
+- tapOn: "Machine info"
+- extendedWaitUntil: {visible: "Address", timeout: 20000}
+- takeScreenshot: ${SHOTS}/${MODE}-machine-info
+- pressKey: Back
+- tapOn: "Open in browser"
+- extendedWaitUntil: {visible: "Open e2e-a in the browser", timeout: 20000}
+- takeScreenshot: ${SHOTS}/${MODE}-browser-sheet
+- tapOn: {text: "Set up HTTPS", optional: true}
+- takeScreenshot: ${SHOTS}/${MODE}-ca-install-step
+- pressKey: Back
+- runFlow:
+    file: 12-drawer-sections.yaml
+    env: {PREFIX: "${MODE}"}
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-a"}
+- tapOn: "Quick terminal|New terminal"
+- extendedWaitUntil: {visible: "(.*, )?Connected", timeout: 90000, optional: true}
+- takeScreenshot: ${SHOTS}/${MODE}-terminal
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Settings"}
+- extendedWaitUntil: {visible: "Appearance", timeout: 20000}
+- scrollUntilVisible: {element: {text: "Sign out"}}
+- takeScreenshot: ${SHOTS}/${MODE}-settings-more

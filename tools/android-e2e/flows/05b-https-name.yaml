@@ -1,0 +1,17 @@
+appId: cloud.paperboat.app
+---
+# With the certificate installed the app opens its names over https: Chrome shows the page with no warning.
+- launchApp:
+    stopApp: false
+- runFlow: _vpn-on.yaml
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-a"}
+- tapOn: "Open in browser"
+- extendedWaitUntil: {visible: "Open e2e-a in the browser", timeout: 30000}
+- takeScreenshot: ${SHOTS}/05b-browser-sheet-https
+- assertVisible: "Opens over https"
+- tapOn: "8000"
+- extendedWaitUntil: {visible: "e2e-a", timeout: 90000}
+- assertNotVisible: ".*(Your connection is not private|NET::ERR|ERR_CERT|Not secure).*"
+- takeScreenshot: ${SHOTS}/05b-https-name
