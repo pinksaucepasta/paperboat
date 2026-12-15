@@ -35,6 +35,8 @@ type Fault struct {
 	ExpectedOnly bool
 	// ReadinessProbe names the pairing readiness probe that never came up (ReadinessProbe vocabulary), or "".
 	ReadinessProbe string
+	// event is the exception event captureFault sent for this fault, which a streak's recovery sends again.
+	event *sentry.Event
 }
 
 // ReadinessProbe returns value when it is one of the pairing readiness probes, else "".
@@ -267,7 +269,11 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture, setup boo
 	if !admitted || !r.admit(time.Now()) {
 		return f, false
 	}
-	r.client.CaptureEvent(r.faultEvent(ctx, f, suppressed, 3), nil, nil)
+	event := r.faultEvent(ctx, f, suppressed, 3)
+	if r.client.CaptureEvent(event, nil, nil) == nil {
+		return f, false
+	}
+	f.event = event
 	return f, true
 }
 

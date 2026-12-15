@@ -3,6 +3,7 @@ package reporting
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -133,14 +134,14 @@ func (r *Reporter) ControlFailure(ctx context.Context, call, reference string, e
 // ControlRecovered ends call's control request streak (RecoverStreak).
 func (r *Reporter) ControlRecovered(call string) { r.RecoverStreak(call, "control_request") }
 
-// RecoverStreak ends key's streak with one local info record of how many failures it held and for how long. It costs
-// one atomic load when nothing is failing.
+// RecoverStreak ends key's streak with one local info record of how many failures it held and for how long, and,
+// when the streak's failure was sent, one info event grouped with it. It costs one atomic load when nothing is failing.
 func (r *Reporter) RecoverStreak(key, definition string) {
 	if r == nil || !r.streaks.Failing() {
 		return
 	}
-	failures, since := r.streaks.Recover(definition + "/" + key)
-	if failures == 0 {
+	end := r.streaks.Recover(definition + "/" + key)
+	if end.Failures == 0 {
 		return
 	}
 	d, ok := failureDefinitions[definition]
@@ -155,13 +156,44 @@ func (r *Reporter) RecoverStreak(key, definition string) {
 		Schema: "paperboat.edge_event.v1", At: time.Now().UTC(), Severity: "info", Component: component,
 		Operation: d.Operation, Stage: d.Stage, Name: serviceName(component, d.Name) + "_recovered", Code: d.Code,
 		Cause: "none", ErrorType: "none", Outcome: "success",
-		StreakFailures: failures, StreakSeconds: int64(time.Since(since) / time.Second),
+		StreakFailures: end.Failures, StreakSeconds: int64(time.Since(end.Since) / time.Second),
 	}
 	if r.localFault != nil {
 		r.localFault(fault)
 	} else {
 		writeLocalFault(fault)
 	}
+	if sent, ok := end.First.(sentFailure); ok && end.Sent {
+		r.captureRecovery(sent)
+	}
+}
+
+// sentFailure is a streak's failure event as it was sent, kept for its recovery (StreakFailure.Keep).
+type sentFailure struct {
+	flood string
+	event *sentry.Event
+}
+
+// captureRecovery sends the end of a streak as its failure's event again at info level with outcome success: the same
+// exception and stack, so it lands in the failure's issue. It has its own flood key, so it never uses the failure's.
+func (r *Reporter) captureRecovery(failure sentFailure) {
+	if !r.beginSubmit() {
+		return
+	}
+	defer r.fence.End()
+	if admitted, _ := r.flood.Admit(failure.flood + "/recovered"); !admitted {
+		r.droppedErrors.Add(1)
+		return
+	}
+	if !r.permit(&r.sent, &r.droppedErrors, maxEvents) {
+		return
+	}
+	event := *failure.event
+	event.EventID, event.Timestamp, event.Level = "", time.Time{}, sentry.LevelInfo
+	event.Tags = maps.Clone(failure.event.Tags)
+	event.Tags["outcome"] = "success"
+	delete(event.Tags, "suppressed_events")
+	r.client.CaptureEvent(&event, nil, nil)
 }
 
 // ExpectedCause reports whether cause is the network's or a caller's doing (a reset, a timeout, a lookup that failed,
@@ -216,6 +248,7 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 		}
 	}
 	streakReport := false
+	var streak StreakFailure
 	if streakKey != "" && capture {
 		// Counted before the submit check: a disabled reporter still ends and restarts streaks the same way.
 		if r != nil && fault.Outcome == "failed" {
@@ -225,7 +258,8 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 				// RecoverStreak's success path take the lock.
 				streaks = &r.httpStreaks
 			}
-			streakReport = streaks.Fail(streakKey, fault.expectedOnly && ExpectedCause(fault.Cause))
+			streak = streaks.Fail(streakKey, "", fault.expectedOnly && ExpectedCause(fault.Cause), true)
+			streakReport = streak.Raise
 		}
 		capture = streakReport
 	}
@@ -251,7 +285,8 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 	if !capture || fault.Outcome == "canceled" || fault.Outcome == "rejected" || fault.expectedOnly && ExpectedCause(fault.Cause) && !setup && !streakReport {
 		return fault
 	}
-	admitted, suppressed := r.flood.Admit(fault.Component + "/" + fault.Stage + "/" + fault.Code + "/" + fault.Cause)
+	flood := fault.Component + "/" + fault.Stage + "/" + fault.Code + "/" + fault.Cause
+	admitted, suppressed := r.flood.Admit(flood)
 	if !admitted {
 		r.droppedErrors.Add(1)
 		return fault
@@ -273,7 +308,9 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 	if suppressed > 0 {
 		event.Tags["suppressed_events"] = strconv.FormatUint(uint64(suppressed), 10)
 	}
-	r.client.CaptureEvent(event, nil, nil)
+	if r.client.CaptureEvent(event, nil, nil) != nil {
+		streak.Keep(sentFailure{flood: flood, event: event}, true)
+	}
 	return fault
 }
 

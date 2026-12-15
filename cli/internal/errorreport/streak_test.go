@@ -79,25 +79,29 @@ func TestStreakSendsNothingForServerAnswersAndNetworkCauses(t *testing.T) {
 	}
 }
 
-// One streak records at most maxStreakKinds kinds and raises at most maxStreakExceptions of them, however many
-// different failures a loop produces; expected kinds do not use up the exceptions a later defect needs.
+// One streak records at most 16 kinds plus one overflow record and raises at most 4 of them, however many different
+// failures a loop produces; expected kinds do not use up the exceptions a later defect needs.
 func TestStreakBoundsKindsPerStreak(t *testing.T) {
+	transport := streakReporter(t)
 	var recorded int
 	restore := InstallFaultObserver(func(context.Context, Fault) { recorded++ })
 	defer restore()
-	defer Install(nil)()
 	streak := Streak{Component: "paperboat-daemon", Operation: "tunnel", Code: "service_failed"}
 	for range 100 {
 		streak.Fail(t.Context(), "control_request", syscall.ECONNREFUSED)
 		streak.Fail(t.Context(), "control_request", syscall.ETIMEDOUT)
 	}
 	stages := []string{"uninstall_prepare", "uninstall_lock", "uninstall_recover", "uninstall_sessions", "uninstall_activator", "uninstall_services", "uninstall_power", "uninstall_journal", "uninstall_files", "uninstall_lock_close", "native_uninstall", "account_sweep", "machine_guard", "machine_guard_stop", "machine_guard_files", "machine_guard_addresses", "machine_guard_proxy", "machine_guard_trust", "machine_guard_firewall", "machine_guard_account"}
+	reporter := Current()
 	for _, stage := range stages {
+		reporter.mu.Lock()
+		reporter.count = 0 // the per-minute event allowance is not what this test bounds
+		reporter.mu.Unlock()
 		for range 100 {
 			streak.Fail(t.Context(), stage, errors.New("PRIVATE"))
 		}
 	}
-	if recorded != maxStreakKinds || streak.raised != maxStreakExceptions {
-		t.Fatalf("recorded %d kinds and raised %d, want %d and %d", recorded, streak.raised, maxStreakKinds, maxStreakExceptions)
+	if recorded != 16+1 || len(transport.events) != 4 {
+		t.Fatalf("recorded %d kinds and raised %d, want 16 and one overflow record, and 4", recorded, len(transport.events))
 	}
 }

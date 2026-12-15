@@ -9,7 +9,7 @@ import (
 )
 
 // NewRecordingReporter is an enabled reporter with the production filters and limits that sends nothing: events
-// returns the exception events it would have sent, and local, when set, receives each local fault. It is for tests
+// returns the exception events it would have sent (not a streak's info-level recovery), and local, when set, receives each local fault. It is for tests
 // in other modules, which count what reaches the tracker.
 func NewRecordingReporter(component string, local func(Fault)) (reporter *Reporter, events func() []*sentry.Event, err error) {
 	recorder := &eventRecorder{}
@@ -44,7 +44,7 @@ func (r *eventRecorder) exceptions() []*sentry.Event {
 	defer r.mu.Unlock()
 	var out []*sentry.Event
 	for _, event := range r.events {
-		if len(event.Exception) > 0 {
+		if len(event.Exception) > 0 && event.Level != sentry.LevelInfo {
 			out = append(out, event)
 		}
 	}

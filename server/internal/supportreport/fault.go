@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync/atomic"
 
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 )
@@ -52,6 +53,8 @@ type Fault struct {
 	Dispatch map[string]string `json:"dispatch,omitempty"`
 	// captured is set when the failure was queued as an exception event, so its log record must not make another.
 	captured bool
+	// sent is set once the worker handed that event to the SDK: a streak's recovery is sent only after it.
+	sent *atomic.Bool
 }
 
 // LogContext is the context to log the fault with: for a fault already reported as an exception it keeps the log

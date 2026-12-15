@@ -77,7 +77,7 @@ func runEnrollNode(args []string, stdout, stderr io.Writer) error {
 func claimFailureReporter(reports *jobmonitor.Monitor) func(context.Context, httpaccess.Failure) {
 	var streaks reporting.Streaks
 	return func(_ context.Context, failure httpaccess.Failure) {
-		if streaks.Fail(strconv.Itoa(failure.Status)+"/"+failure.Code, false) {
+		if streaks.Fail(strconv.Itoa(failure.Status)+"/"+failure.Code, "", false, true).Raise {
 			reports.Capture("service_lifecycle", "service_error", "service_failed", failure)
 		}
 	}
