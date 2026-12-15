@@ -253,7 +253,7 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 		// Counted before the submit check: a disabled reporter still ends and restarts streaks the same way.
 		if r != nil && fault.Outcome == "failed" {
 			streaks := &r.streaks
-			if definition == "http_5xx" {
+			if definition == "http_5xx" || definition == "error_page" {
 				// A wrapper sees no success, so these keys end only by a quiet spell: kept apart, they never make
 				// RecoverStreak's success path take the lock.
 				streaks = &r.httpStreaks

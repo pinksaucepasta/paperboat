@@ -335,7 +335,9 @@ type problem struct {
 func answerInternalFailure(w http.ResponseWriter, r *http.Request, report func(context.Context, error), stage, message string, err error) {
 	if report != nil && r.Context().Err() == nil {
 		report(r.Context(), reporting.InternalFailure{Stage: stage, Err: err})
-		w = reportedPage{w} // its page is not reported again
+	}
+	if report != nil {
+		w = reportedPage{w} // reported above, or the visitor left: the page is not reported again
 	}
 	writeErrorPage(w, http.StatusServiceUnavailable, message)
 }

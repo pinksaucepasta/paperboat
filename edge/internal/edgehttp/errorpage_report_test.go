@@ -31,9 +31,12 @@ func TestErrorPage5xxIsOneTrackerEventPerStreak(t *testing.T) {
 		writeErrorPage(w, status, "")
 		return w.Header().Get(referenceHeader)
 	}
-	first := page(http.StatusServiceUnavailable)
-	for i := 1; i < 1000; i++ {
-		page(http.StatusServiceUnavailable)
+	var first string
+	for i := 0; i < 1000; i++ {
+		// One call line: the streak key is the call-site chain, this test's line included.
+		if ref := page(http.StatusServiceUnavailable); i == 0 {
+			first = ref
+		}
 	}
 	got := events()
 	if len(got) != 1 {
