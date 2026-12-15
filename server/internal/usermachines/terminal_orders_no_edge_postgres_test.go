@@ -131,10 +131,10 @@ func TestNoEdgeParticipantsComeFromTheHostReportPostgres(t *testing.T) {
 		}
 		return item
 	}
-	if item := shared(viewer); !item.ParticipantsAvailable || len(item.Participants) != 1 || item.Participants[0].AttachmentID != viewer.AttachmentID || item.State != "attached" {
+	if item := shared(viewer); !item.ParticipantsAvailable || len(item.Participants) != 1 || item.Participants[0].AttachmentID != viewer.AttachmentID || item.State != "running" {
 		t.Fatalf("an attached session with no edge: available=%v participants=%+v state=%s", item.ParticipantsAvailable, item.Participants, item.State)
 	}
-	if item := shared(); !item.ParticipantsAvailable || len(item.Participants) != 0 || item.State != "detached" {
+	if item := shared(); !item.ParticipantsAvailable || len(item.Participants) != 0 || item.State != "running" {
 		t.Fatalf("after the viewer left: available=%v participants=%+v state=%s", item.ParticipantsAvailable, item.Participants, item.State)
 	}
 	// A report is bounded.

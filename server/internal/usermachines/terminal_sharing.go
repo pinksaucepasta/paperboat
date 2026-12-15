@@ -589,10 +589,10 @@ func (s *Service) describeTerminalSession(ctx context.Context, account string, i
 	}
 	httpIngressURL, found := page.ingress[item.Target.EnvironmentID]
 	if _, launched := page.launch[item.ID]; !found || !launched || s.controlSigner == nil {
-		// No edge to look through: the host's fresh signed report says who is attached.
+		// No edge to look through: the host's fresh signed report says who is attached (the state stays the
+		// report's "running").
 		if item.reportedParticipants != nil {
 			s.setParticipants(ctx, account, &item, item.reportedParticipants)
-			item.State = terminalDisplayState(item.DesiredState, item.RuntimeState, true, len(item.Participants))
 		}
 		return item, nil
 	}
