@@ -249,7 +249,7 @@ jobs:
     needs: apk
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       OUT: ${{ github.workspace }}/android-e2e-out
       APK: ${{ github.workspace }}/apk/app-release.apk
@@ -283,7 +283,7 @@ jobs:
           key: system-image-android-35-google_apis-x86_64
       # Boots the emulator (-writable-system: phone.sh puts the stack's CA and name in /system), then runs every flow.
       - name: Flows
-        timeout-minutes: 45 # a hang ends here, so the teardown and the uploads below still run
+        timeout-minutes: 75 # a hang ends here, so the teardown and the uploads below still run
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35

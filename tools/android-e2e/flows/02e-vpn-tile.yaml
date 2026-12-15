@@ -14,10 +14,10 @@ appId: cloud.paperboat.app
     end: 50%, 60%
     duration: 500
 - extendedWaitUntil: {visible: "Paperboat VPN.*", timeout: 15000}
-- takeScreenshot: ${SHOTS}/02e-vpn-tile-on
+- takeScreenshot: 02e-vpn-tile-on
 - tapOn: "Paperboat VPN.*"
 - extendedWaitUntil: {visible: "Paperboat VPN.*Off.*|Paperboat VPN", timeout: 15000}
-- takeScreenshot: ${SHOTS}/02e-vpn-tile-off
+- takeScreenshot: 02e-vpn-tile-off
 - tapOn: "Paperboat VPN.*"
 - launchApp:
     stopApp: false

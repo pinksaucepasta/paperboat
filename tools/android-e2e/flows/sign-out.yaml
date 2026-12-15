@@ -11,7 +11,7 @@ appId: cloud.paperboat.app
 - extendedWaitUntil: {visible: "Sign out of Paperboat on this device?", timeout: 15000}
 - tapOn: {text: "Sign out", index: 1}
 - extendedWaitUntil: {visible: "Sign in", timeout: 30000}
-- takeScreenshot: ${SHOTS}/${MODE}-sign-in
+- takeScreenshot: ${MODE}-sign-in
 - tapOn: "Use a different server|Change server"
-- takeScreenshot: ${SHOTS}/${MODE}-server-dialog
+- takeScreenshot: ${MODE}-server-dialog
 - tapOn: "Cancel"
