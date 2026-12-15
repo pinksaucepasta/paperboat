@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"encoding/json"
 	"errors"
 	"mime"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -98,5 +100,12 @@ func (c *Core) transferRetry(arguments) (any, error) {
 
 // SendFiles sends files (detached fds from Kotlin) to a machine's Inbox.
 func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
+	var files []struct {
+		FD int `json:"fd"`
+	}
+	_ = json.Unmarshal([]byte(filesJSON), &files)
+	for _, f := range files {
+		_ = syscall.Close(f.FD) // the fds are ours from the call on, sent or not
+	}
 	return "", encodeError(failure("unavailable", "Sending files is not ready in this build.", nil))
 }

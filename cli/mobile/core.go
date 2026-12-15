@@ -264,10 +264,14 @@ func (a arguments) integer(key string) int64 {
 // platformSecrets is the config.SecretStore over the Kotlin Keystore-backed store.
 type platformSecrets struct{ platform Platform }
 
+// errSecretUnreadable: the Keystore could not open a stored secret (key lost after a reset or lock-screen change). The
+// sign-in cannot be recovered from it, so the app treats the phone as signed out instead of retrying forever.
+var errSecretUnreadable = errors.New("the phone's secure storage could not be read")
+
 func (s platformSecrets) Get(ref string) (string, error) {
 	value, err := s.platform.SecretGet(ref)
 	if err != nil {
-		return "", fmt.Errorf("read the phone's secure storage: %w", err)
+		return "", fmt.Errorf("%w: %w", errSecretUnreadable, err)
 	}
 	if value == "" {
 		return "", config.ErrSecretNotFound

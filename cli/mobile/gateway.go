@@ -30,13 +30,16 @@ import (
 type gateway struct {
 	core    *Core
 	session *session
+	guard   *flowGuard
 	server  *http.Server
 	conns   chan net.Conn
 	closed  chan struct{}
 	once    sync.Once
 
-	certMu sync.Mutex
-	certs  map[string]*tls.Certificate
+	certMu   sync.Mutex
+	certs    map[string]*tls.Certificate
+	ca       *splitdns.CA
+	caDomain string
 }
 
 type routeKey struct{}
@@ -46,10 +49,13 @@ type route struct {
 	port      int
 }
 
-const maxCachedLeaves = 256
+const (
+	maxCachedLeaves = 256
+	handshakeLimit  = 15 * time.Second
+)
 
-func newGateway(c *Core, s *session) *gateway {
-	g := &gateway{core: c, session: s, conns: make(chan net.Conn), closed: make(chan struct{}), certs: map[string]*tls.Certificate{}}
+func newGateway(c *Core, s *session, guard *flowGuard) *gateway {
+	g := &gateway{core: c, session: s, guard: guard, conns: make(chan net.Conn), closed: make(chan struct{}), certs: map[string]*tls.Certificate{}}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			r, ok := ctx.Value(routeKey{}).(route)
@@ -144,14 +150,24 @@ func (g *gateway) close() {
 		close(g.closed)
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		_ = g.server.Shutdown(ctx)
+		if g.server.Shutdown(ctx) != nil {
+			_ = g.server.Close() // in-flight proxied requests end now, not when their peers give up
+		}
 	})
 }
 
 // serve hands one VPN connection to the http server, wrapped in TLS for port 443.
 func (g *gateway) serve(conn net.Conn, secure bool) {
 	if secure {
-		conn = tls.Server(conn, g.server.TLSConfig)
+		// net/http times nothing before the request header, so the handshake gets its own bound here.
+		secured := tls.Server(conn, g.server.TLSConfig)
+		_ = secured.SetDeadline(time.Now().Add(handshakeLimit))
+		if err := secured.Handshake(); err != nil {
+			_ = secured.Close()
+			return
+		}
+		_ = secured.SetDeadline(time.Time{})
+		conn = secured
 	}
 	select {
 	case g.conns <- conn:
@@ -170,10 +186,11 @@ func (g *gateway) serveMachineTLS(ctx context.Context, conn net.Conn, machineID 
 	replay := &replayConn{Conn: conn, prefix: seen.Bytes()}
 	domain := g.core.inventory.localDomain()
 	if m, ok := g.core.inventory.machineNamed(strings.TrimSuffix(serverName, "."+domain)); ok && m.ID == machineID && domain != "" && strings.HasSuffix(serverName, "."+domain) {
+		g.guard.done(machineID) // answered here; the proxy dials the front desk under its own bounds
 		g.serve(replay, true)
 		return
 	}
-	bridgeToMachine(ctx, g.session, replay, machineID, 443)
+	g.guard.bridgeToMachine(ctx, g.session, replay, machineID, 443)
 }
 
 // helloServerName reads a TLS ClientHello and returns its SNI ("" when it is not TLS or names nothing). The handshake is
@@ -224,9 +241,9 @@ func (c *replayConn) CloseWrite() error {
 func (g *gateway) certificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	name := strings.ToLower(hello.ServerName)
 	domain := g.core.inventory.localDomain()
-	machine, _, err := splitdns.ParseBrowserHostname(name, domain)
-	if err != nil || machine == "" {
-		return nil, errors.New("not a Paperboat machine name")
+	machine, label, err := splitdns.ParseBrowserHostname(name, domain)
+	if err != nil || machine == "" || (label != "" && !splitdns.NumericBrowserLabel(label)) {
+		return nil, errors.New("not a Paperboat machine name") // only names the gateway routes get a leaf
 	}
 	if _, ok := g.core.inventory.machineNamed(machine); !ok {
 		return nil, errors.New("unknown machine")
@@ -236,11 +253,13 @@ func (g *gateway) certificate(hello *tls.ClientHelloInfo) (*tls.Certificate, err
 	if cert, ok := g.certs[name]; ok && cert.Leaf != nil && time.Until(cert.Leaf.NotAfter) > 24*time.Hour {
 		return cert, nil
 	}
-	ca, err := g.core.localCA(domain)
-	if err != nil {
-		return nil, err
+	if g.ca == nil || g.caDomain != domain {
+		if g.ca, err = g.core.localCA(domain); err != nil {
+			return nil, err
+		}
+		g.caDomain = domain
 	}
-	certPEM, keyPEM, err := ca.IssueCertificate([]string{name})
+	certPEM, keyPEM, err := g.ca.IssueCertificate([]string{name})
 	if err != nil {
 		return nil, err
 	}

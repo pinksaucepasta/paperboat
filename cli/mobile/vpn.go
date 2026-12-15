@@ -6,8 +6,10 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -35,18 +37,25 @@ const (
 	vpnMTU          = 1280
 	vpnNIC          = tcpip.NICID(1)
 	maxVPNFlows     = 512
+	maxDNSFlows     = 64 // DNS has its own pool: a burst of lookups never starves machine connections
+	maxMachineFlows = 16 // per machine, so one app's port scan cannot hold every slot or flood grant requests
 	flowDialTimeout = 30 * time.Second
+	refusalMemory   = 10 * time.Second // a refused machine port answers at once for this long
+	flowIdle        = 10 * time.Minute
+	halfCloseWait   = time.Minute
 )
 
 type vpnStack struct {
-	fd      int // the TUN; Android keeps the VPN up until it is closed
-	stack   *stack.Stack
-	flows   chan struct{} // bounds concurrent flows
-	ctx     context.Context
-	cancel  context.CancelFunc
-	gateway *gateway
-	dns     *resolverDNS
-	wg      sync.WaitGroup
+	fd       int // the TUN; Android keeps the VPN up until it is closed
+	stack    *stack.Stack
+	flows    chan struct{} // bounds concurrent flows
+	dnsSlots chan struct{}
+	guard    *flowGuard
+	ctx      context.Context
+	cancel   context.CancelFunc
+	gateway  *gateway
+	dns      *resolverDNS
+	wg       sync.WaitGroup
 }
 
 func (c *Core) vpnState() map[string]any {
@@ -155,9 +164,9 @@ func (c *Core) newVPNStack(fd int, s *session) (*vpnStack, error) {
 	st.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: vpnNIC}, {Destination: header.IPv6EmptySubnet, NIC: vpnNIC}})
 
 	ctx, cancel := context.WithCancel(c.lifetime)
-	v := &vpnStack{fd: fd, stack: st, flows: make(chan struct{}, maxVPNFlows), ctx: ctx, cancel: cancel}
+	v := &vpnStack{fd: fd, stack: st, flows: make(chan struct{}, maxVPNFlows), dnsSlots: make(chan struct{}, maxDNSFlows), guard: newFlowGuard(), ctx: ctx, cancel: cancel}
 	v.dns = &resolverDNS{core: c}
-	v.gateway = newGateway(c, s)
+	v.gateway = newGateway(c, s, v.guard)
 	tcpForwarder := tcp.NewForwarder(st, 0, maxVPNFlows, func(r *tcp.ForwarderRequest) { v.acceptTCP(c, s, r) })
 	st.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
 	udpForwarder := udp.NewForwarder(st, func(r *udp.ForwarderRequest) bool { return v.acceptUDP(r) })
@@ -195,6 +204,11 @@ func (v *vpnStack) acceptTCP(c *Core, s *session, r *tcp.ForwarderRequest) {
 			return
 		}
 		machineID = m.ID
+		if !v.guard.admit(machineID, port) {
+			v.release()
+			r.Complete(true)
+			return
+		}
 	default:
 		v.release()
 		r.Complete(true)
@@ -204,6 +218,9 @@ func (v *vpnStack) acceptTCP(c *Core, s *session, r *tcp.ForwarderRequest) {
 	ep, err := r.CreateEndpoint(&wq)
 	if err != nil {
 		v.release()
+		if machineID != "" {
+			v.guard.done(machineID)
+		}
 		r.Complete(true)
 		return
 	}
@@ -222,30 +239,87 @@ func (v *vpnStack) acceptTCP(c *Core, s *session, r *tcp.ForwarderRequest) {
 		case port == 443:
 			// https://<alias>.<domain> on the machine's address is the laptop's front desk name: terminate it with
 			// the local CA when the hello names it, otherwise carry the bytes to the machine's own 443.
-			v.gateway.serveMachineTLS(v.ctx, conn, machineID)
+			v.gateway.serveMachineTLS(v.ctx, conn, machineID) // releases the machine slot through the guard
 		default:
-			bridgeToMachine(v.ctx, s, conn, machineID, port)
+			v.guard.bridgeToMachine(v.ctx, s, conn, machineID, port)
 		}
 	}()
 }
 
-// bridgeToMachine carries one app connection to the machine's port (coordinator_forward.go:143-170).
-func bridgeToMachine(ctx context.Context, s *session, local net.Conn, machineID string, port int) {
+// flowGuard bounds what apps on the phone can make the core do per machine: at most maxMachineFlows connections at
+// once, and a port the server just refused is refused locally for refusalMemory instead of asking for a grant again.
+type flowGuard struct {
+	mu      sync.Mutex
+	active  map[string]int
+	refused map[string]time.Time
+}
+
+func newFlowGuard() *flowGuard {
+	return &flowGuard{active: map[string]int{}, refused: map[string]time.Time{}}
+}
+
+func refusalKey(machineID string, port int) string { return machineID + ":" + strconv.Itoa(port) }
+
+// admit takes a machine slot; the caller hands it back with done.
+func (g *flowGuard) admit(machineID string, port int) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if until, ok := g.refused[refusalKey(machineID, port)]; ok {
+		if time.Now().Before(until) {
+			return false
+		}
+		delete(g.refused, refusalKey(machineID, port))
+	}
+	if g.active[machineID] >= maxMachineFlows {
+		return false
+	}
+	g.active[machineID]++
+	return true
+}
+
+func (g *flowGuard) done(machineID string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.active[machineID]--; g.active[machineID] <= 0 {
+		delete(g.active, machineID)
+	}
+}
+
+func (g *flowGuard) refuse(machineID string, port int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.refused) > 4096 {
+		clear(g.refused)
+	}
+	g.refused[refusalKey(machineID, port)] = time.Now().Add(refusalMemory)
+}
+
+// bridgeToMachine carries one app connection to the machine's port (coordinator_forward.go:143-170) and hands back
+// the machine slot taken by admit.
+func (g *flowGuard) bridgeToMachine(ctx context.Context, s *session, local net.Conn, machineID string, port int) {
+	defer g.done(machineID)
 	defer local.Close()
 	dialCtx, cancel := context.WithTimeout(ctx, flowDialTimeout)
 	remote, err := s.private.DialMachine(dialCtx, machineID, port)
 	cancel()
 	if err != nil {
+		if ctx.Err() == nil {
+			g.refuse(machineID, port)
+		}
 		return
 	}
 	defer remote.Close()
 	bridge(ctx, local, remote)
 }
 
+// bridge copies both ways until both halves end, the flow sits idle for flowIdle, or one half has ended and the other
+// does not follow within halfCloseWait.
 func bridge(ctx context.Context, a, b net.Conn) {
+	var last atomic.Int64
+	last.Store(time.Now().UnixNano())
 	done := make(chan struct{}, 2)
 	copyHalf := func(dst, src net.Conn) {
-		_, _ = io.Copy(dst, src)
+		_, _ = io.Copy(dst, activityReader{src, &last})
 		if half, ok := dst.(interface{ CloseWrite() error }); ok {
 			_ = half.CloseWrite()
 		} else {
@@ -255,13 +329,40 @@ func bridge(ctx context.Context, a, b net.Conn) {
 	}
 	go copyHalf(a, b)
 	go copyHalf(b, a)
-	select {
-	case <-done:
-		<-done
-	case <-ctx.Done():
-		_ = a.Close()
-		_ = b.Close()
+	closeBoth := func() { _ = a.Close(); _ = b.Close() }
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	var halfDeadline <-chan time.Time
+	for finished := 0; finished < 2; {
+		select {
+		case <-done:
+			finished++
+			if finished == 1 {
+				halfDeadline = time.After(halfCloseWait)
+			}
+		case <-halfDeadline:
+			closeBoth()
+		case <-ticker.C:
+			if time.Since(time.Unix(0, last.Load())) > flowIdle {
+				closeBoth()
+			}
+		case <-ctx.Done():
+			closeBoth()
+		}
 	}
+}
+
+type activityReader struct {
+	r    io.Reader
+	last *atomic.Int64
+}
+
+func (a activityReader) Read(p []byte) (int, error) {
+	n, err := a.r.Read(p)
+	if n > 0 {
+		a.last.Store(time.Now().UnixNano())
+	}
+	return n, err
 }
 
 func (v *vpnStack) acceptUDP(r *udp.ForwarderRequest) bool {
@@ -269,20 +370,23 @@ func (v *vpnStack) acceptUDP(r *udp.ForwarderRequest) bool {
 	if id.LocalAddress.Len() != 4 || netip.AddrFrom4(id.LocalAddress.As4()) != vpnGateway || id.LocalPort != 53 {
 		return false // only DNS is answered over UDP
 	}
-	if !v.acquire() {
-		return true
+	select {
+	case v.dnsSlots <- struct{}{}:
+	default:
+		return true // the resolver retries; machine connections keep their own pool
 	}
+	release := func() { <-v.dnsSlots }
 	var wq waiter.Queue
 	ep, err := r.CreateEndpoint(&wq)
 	if err != nil {
-		v.release()
+		release()
 		return true
 	}
 	conn := gonet.NewUDPConn(&wq, ep)
 	v.wg.Add(1)
 	go func() {
 		defer v.wg.Done()
-		defer v.release()
+		defer release()
 		v.dns.serveUDP(v.ctx, conn)
 	}()
 	return true

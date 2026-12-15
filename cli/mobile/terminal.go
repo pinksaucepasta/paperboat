@@ -41,6 +41,7 @@ type terminal struct {
 	lastSeq      atomic.Int64
 	ended        bool
 	queue        *resolver.TerminalInputQueue
+	pending      []byte // input typed while no connection was attached
 	attachmentID string // InputAttachmentID, stable across redials so the host never runs input twice
 }
 
@@ -48,6 +49,7 @@ const (
 	resumeBudget     = 10 * time.Second // the host keeps a detached attachment resumable for about this long
 	reconnectMaxWait = 30 * time.Second
 	terminalReadSize = 32 << 10
+	maxPendingInput  = 64 << 10
 )
 
 func (c *Core) terminalSessions(a arguments) (any, error) {
@@ -141,7 +143,13 @@ func (c *Core) TerminalWrite(handle string, data []byte) error {
 		conn := t.conn
 		t.mu.Unlock()
 		if conn == nil {
-			return failure("reconnecting", "The terminal is reconnecting; type again in a moment.", nil)
+			// Keys typed while reconnecting wait here (bounded) and are sent once the terminal is back.
+			t.mu.Lock()
+			if len(t.pending)+len(data) <= maxPendingInput {
+				t.pending = append(t.pending, data...)
+			}
+			t.mu.Unlock()
+			return nil
 		}
 		_, err := conn.Write(append([]byte(nil), data...))
 		return err
@@ -388,8 +396,13 @@ func (t *terminal) adopt(info resolver.ConnectInfo, conn tunnel.Conn) tunnel.Con
 	t.mu.Lock()
 	t.info, t.conn = info, conn
 	cols, rows := t.cols, t.rows
+	pending := t.pending
+	t.pending = nil
 	t.mu.Unlock()
 	_ = conn.Resize(rows, cols)
+	if len(pending) > 0 {
+		_, _ = conn.Write(pending)
+	}
 	return conn
 }
 

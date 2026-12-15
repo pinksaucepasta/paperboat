@@ -53,6 +53,8 @@ func testCore(t *testing.T) *Core {
 	c.inventory.set([]api.UserMachine{
 		{ID: "mch_1", Alias: "Homelab", State: "active", Online: true, AssignedIP: "127.100.1.7"},
 		{ID: "mch_2", Alias: "old", State: "revoked", AssignedIP: "127.100.1.8"},
+		{ID: "mch_3", Alias: "twin", State: "active", AssignedIP: "127.100.1.9"},
+		{ID: "mch_4", Alias: "Twin", State: "active", AssignedIP: "127.100.1.10"},
 	}, "example.test.")
 	return c
 }
@@ -119,6 +121,7 @@ func TestLocalNamesAnswerMachineOrGateway(t *testing.T) {
 		{"homelab.example.test.", dnsmessage.TypeAAAA, dnsmessage.RCodeSuccess, ""},
 		{"old.example.test.", dnsmessage.TypeA, dnsmessage.RCodeNameError, ""},
 		{"nobody.example.test.", dnsmessage.TypeA, dnsmessage.RCodeNameError, ""},
+		{"twin.example.test.", dnsmessage.TypeA, dnsmessage.RCodeNameError, ""},  // two machines share it: answer neither
 		{"elsewhere.test.", dnsmessage.TypeA, dnsmessage.RCodeServerFailure, ""}, // no upstream known
 	} {
 		code, addrs := parseAnswer(t, d.answer(ctx, query(t, tc.name, tc.kind), "udp"))
@@ -188,5 +191,46 @@ func TestCallReturnsStableErrorJSON(t *testing.T) {
 	out, err := c.Call("core.state", "")
 	if err != nil || !bytes.Contains([]byte(out), []byte(`"signedIn":false`)) {
 		t.Fatalf("state = %s, %v", out, err)
+	}
+}
+
+func TestLocalDomainIsValidatedAndPinned(t *testing.T) {
+	c := testCore(t)
+	for _, bad := range []string{"", "com", "co.uk", "*.example.test", "203.0.113.1", "https://example.test"} {
+		if got := c.pinDomain(bad); got != "" || c.pinnedDomain() != "" {
+			t.Fatalf("pinDomain(%q) = %q, pinned %q; want refused", bad, got, c.pinnedDomain())
+		}
+	}
+	if got := c.pinDomain("Boats.Example.Test."); got != "boats.example.test" || c.pinnedDomain() != got {
+		t.Fatalf("pinDomain = %q, pinned %q", got, c.pinnedDomain())
+	}
+	if _, err := c.signOut(nil); err != nil {
+		t.Fatal(err)
+	}
+	if c.pinnedDomain() != "" {
+		t.Fatal("sign-out kept the pinned domain")
+	}
+}
+
+func TestFlowGuardCapsMachineAndRemembersRefusals(t *testing.T) {
+	g := newFlowGuard()
+	for i := range maxMachineFlows {
+		if !g.admit("mch_1", 80) {
+			t.Fatalf("flow %d refused under the cap", i)
+		}
+	}
+	if g.admit("mch_1", 80) {
+		t.Fatal("flow over the per-machine cap admitted")
+	}
+	if !g.admit("mch_2", 80) {
+		t.Fatal("another machine's flow refused")
+	}
+	g.done("mch_1")
+	if !g.admit("mch_1", 80) {
+		t.Fatal("slot not handed back by done")
+	}
+	g.refuse("mch_2", 22)
+	if g.admit("mch_2", 22) {
+		t.Fatal("refused port admitted again inside refusalMemory")
 	}
 }
