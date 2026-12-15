@@ -44,4 +44,6 @@ type MachineServicesMachine struct {
 	PortNames     []PortName `json:"port_names"`
 	TopLevelNames []PortName `json:"top_level_names"`
 	FrontDesk     FrontDesk  `json:"front_desk"`
+	// ExitNode: the machine is offered as an exit node and the viewer may use it (policy action exit_node).
+	ExitNode bool `json:"exit_node"`
 }
