@@ -55,7 +55,6 @@ type Zone struct {
 type Server struct {
 	zone    atomic.Pointer[Zone]
 	limiter limiter
-	tcp     chan struct{}
 }
 
 // Update replaces the zone at once; queries in flight finish with the old one.
@@ -78,24 +77,26 @@ func (s *Server) Update(zone Zone) {
 	s.zone.Store(&clean)
 }
 
-// Serve answers on udp and tcp until ctx ends or both fail; it closes them.
+// Serve answers on udp and tcp until ctx ends or either side fails; it closes both before it returns, so the caller
+// can bind again.
 func (s *Server) Serve(ctx context.Context, udp net.PacketConn, tcp net.Listener) error {
-	s.tcp = make(chan struct{}, maxTCPConnections)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	stop := context.AfterFunc(ctx, func() { udp.Close(); tcp.Close() })
 	defer stop()
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
 	wg.Add(2)
-	go func() { defer safego.Report(); defer wg.Done(); errs <- s.serveUDP(udp) }()
-	go func() { defer safego.Report(); defer wg.Done(); errs <- s.serveTCP(ctx, tcp) }()
+	go func() { defer safego.Report(); defer wg.Done(); errs <- s.serveUDP(udp); cancel() }()
+	go func() { defer safego.Report(); defer wg.Done(); errs <- s.serveTCP(ctx, tcp); cancel() }()
 	wg.Wait()
 	close(errs)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
 	var joined error
 	for err := range errs {
 		joined = errors.Join(joined, err)
+	}
+	if joined == nil {
+		return context.Cause(ctx)
 	}
 	return joined
 }
@@ -124,6 +125,7 @@ func (s *Server) serveUDP(conn net.PacketConn) error {
 }
 
 func (s *Server) serveTCP(ctx context.Context, listener net.Listener) error {
+	slots := make(chan struct{}, maxTCPConnections)
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -137,14 +139,14 @@ func (s *Server) serveTCP(ctx context.Context, listener net.Listener) error {
 			return err
 		}
 		select {
-		case s.tcp <- struct{}{}:
+		case slots <- struct{}{}:
 		default:
 			conn.Close() // at the bound: the client retries
 			continue
 		}
 		go func() {
 			defer safego.Report()
-			defer func() { <-s.tcp }()
+			defer func() { <-slots }()
 			s.serveStream(conn)
 		}()
 	}

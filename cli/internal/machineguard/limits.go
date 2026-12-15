@@ -26,9 +26,9 @@ const (
 	// maxUserConnections bounds the control connections of one OS user.
 	maxUserConnections = 4
 	// MaxRoutedServices is how many published LAN services one daemon serves locally, and MaxServiceListeners
-	// their ports: four per service on average (the coordinator trims to both).
+	// their ports: two per service on average (the coordinator trims to both; each is a root descriptor).
 	MaxRoutedServices   = MaxRoutedMachines
-	MaxServiceListeners = 4 * MaxRoutedServices
+	MaxServiceListeners = 2 * MaxRoutedServices
 	// maxUserListeners adds the browser gateway's own ports and the services' to one user's machine listeners.
 	maxUserListeners = MaxMachineListeners + MaxRoutedMachines + MaxServiceListeners
 	maxHostListeners = 4 * maxUserListeners

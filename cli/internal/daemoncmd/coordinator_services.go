@@ -44,7 +44,8 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 		for _, service := range peer.GetServices() {
 			set, parseErr := parsePorts(service.Ports)
 			hostname := strings.ToLower(service.Name) + "." + strings.ToLower(peer.GetAlias()) + "." + c.localDomain()
-			if parseErr != nil || service.ID == "" || service.Name == "" {
+			label := strings.ToLower(service.Name)
+			if parseErr != nil || service.ID == "" || !splitdns.ValidBrowserLabel(label) || splitdns.NumericBrowserLabel(label) {
 				diagnosticlog.TryWarn("a published service the server listed is invalid; it is left out", "error", parseErr)
 				continue
 			}

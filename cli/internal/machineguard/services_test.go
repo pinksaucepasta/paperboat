@@ -142,6 +142,12 @@ func TestServiceNamesArePublishedAndAnsweredByTheLocalDNS(t *testing.T) {
 	if got := answerA(t, g, name); !slices.Equal(got, []string{"127.100.128.9"}) {
 		t.Fatalf("after withdrawal: %v", got)
 	}
+	// Another OS user routes the same name as a named port: it keeps the gateway answer for everyone.
+	g.aliases = map[controlConn]map[string]string{&serviceTestConn{id: 3}: {name: "8080.home." + testBrowserDomain}}
+	g.publishDNS()
+	if got := answerA(t, g, name); !slices.Equal(got, []string{"127.100.0.1"}) {
+		t.Fatalf("a service took over another user's named port: %v", got)
+	}
 }
 
 func answerA(t *testing.T, g *guardServer, name string) []string {
