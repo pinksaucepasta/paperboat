@@ -35,7 +35,7 @@ j() { python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]
 if [ -n "$ready" ]; then
   host=$(j host); port=$(j port); gateway=$(j gateway); internal=$(j internal)
   ctr_a=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["containers"]["e2e-a"])' "$stack/ready.json")
-  menv=(-e "SERVER_URL=https://$host:$port" -e "SERVER_HOST=$host" -e "SHOTS=$out/shots" -e "INTERNAL=http://$internal"
+  menv=(-e "SERVER_URL=https://$host:$port" -e "SERVER_HOST=$host" -e "INTERNAL=http://$internal"
         -e "SESSION=$(j session)" -e "CSRF=$(j csrf)" -e "ORIGIN=https://$host:$port" -e "LOCAL_DOMAIN=$(j local_domain)")
 fi
 
@@ -124,6 +124,13 @@ table() {
   } >"$out/flows.md"
 }
 
+row() { # ID NAME STATUS SHOT EVIDENCE: a row that is not one maestro run (the reconnect matrix)
+  [ "$3" = PASS ] || failed=1
+  printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >>"$rows"
+  echo "[$3] $1 $2: $5"
+  table
+}
+
 # ---------------------------------------------------------------- running a flow
 extra=()
 flow() { # ID NAME FILE [CHECK ARGS...]: one row; PRE=function runs before, CHECK is a function above
@@ -136,7 +143,9 @@ flow() { # ID NAME FILE [CHECK ARGS...]: one row; PRE=function runs before, CHEC
   else
     if [ -n "${PRE:-}" ]; then ev=$($PRE 2>&1) || status=FAIL; fi
     maestro test "${menv[@]}" "${extra[@]}" --test-output-dir "$dir" "$flows/$file" >"$dir/maestro.log" 2>&1 || {
-      status=FAIL; line=$(grep -E '❌|Assertion|not found|Failed|Error' "$dir/maestro.log" | head -2 | tr '\n' ' ' | cut -c1-260); ev="$ev; maestro: ${line:-see maestro.log}"; }
+      status=FAIL; line=$(grep -E '❌|Assertion|not found|Failed|Error|FAILED|Invalid' "$dir/maestro.log" | head -2 | tr '\n' ' ' | cut -c1-260); ev="$ev; maestro: ${line:-see maestro.log}"; }
+    # Maestro 2.14 saves a flow's takeScreenshot (a bare name) under its own output folder; step-* are its failure shots
+    find "$dir" -path '*/screenshots/*.png' ! -name 'step-*' -exec cp {} "$out/shots/" \; 2>/dev/null
     if [ -n "$check" ]; then
       line=$($check "$@" 2>&1); [ $? = 0 ] || status=FAIL
       ev="$ev; $(echo "$line" | tr '\n' ' ')"
@@ -153,6 +162,8 @@ quiet() { # a helper flow (sign in again, a mode, sign out): no row
   [ -n "$ready" ] && maestro test "${menv[@]}" "${extra[@]}" --test-output-dir "$out/maestro/helper-${1%.yaml}" "$flows/$1" >"$out/maestro/helper-${1%.yaml}.log" 2>&1
   return 0
 }
+
+source "$root/tools/android-e2e/reconnect.sh"
 
 # ---------------------------------------------------------------- the flows
 extra=()
@@ -173,6 +184,7 @@ flow 08 machine-details 08-machine-details.yaml
 flow 09 error-page 09-error-page.yaml v_error_page
 flow 12 drawer 12-drawer.yaml
 PRE=send_to_app flow 13 file-receive 13-file-receive.yaml v_recv
+reconnect_matrix
 prep_file 10b
 flow 10a vpn-off-terminal 10a-vpn-off-terminal.yaml v_term 10a 2000 3456
 flow 10b vpn-off-file-send 10b-vpn-off-file-send.yaml v_send 10b

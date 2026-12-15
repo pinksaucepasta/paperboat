@@ -6,7 +6,7 @@ appId: cloud.paperboat.app
 - runFlow: _vpn-on.yaml
 - runFlow: _shade.yaml
 - extendedWaitUntil: {visible: "Paperboat VPN is on", timeout: 15000}
-- takeScreenshot: ${SHOTS}/02b-vpn-notification
+- takeScreenshot: 02b-vpn-notification
 - assertVisible: ".*Connected.*"
 - assertVisible: ".*e2e@example.test.*"
 - assertVisible: "Disconnect"

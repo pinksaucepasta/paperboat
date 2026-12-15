@@ -5,6 +5,6 @@ appId: cloud.paperboat.app
     file: _nav.yaml
     env: {SECTION: "Files"}
 - extendedWaitUntil: {visible: "Inbox", timeout: 30000}
-- takeScreenshot: ${SHOTS}/13-files-before
+- takeScreenshot: 13-files-before
 - extendedWaitUntil: {visible: "e2e-recv.txt", timeout: 150000}
-- takeScreenshot: ${SHOTS}/13-inbox-received
+- takeScreenshot: 13-inbox-received

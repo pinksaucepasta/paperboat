@@ -7,4 +7,4 @@ appId: cloud.paperboat.app
 - extendedWaitUntil: {visible: ".*e2e-a.*", timeout: 90000}
 - assertVisible: ".*e2e-b.*"
 - assertVisible: ".*8000.*"
-- takeScreenshot: ${SHOTS}/03-gateway-page
+- takeScreenshot: 03-gateway-page
