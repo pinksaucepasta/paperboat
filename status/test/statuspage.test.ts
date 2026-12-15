@@ -35,7 +35,7 @@ async function healthy() {
   for (let k = 4; k >= 0; k--) {
     const t = Date.now() - k * 60_000
     for (const v of catalog.vantages) {
-      const r: Reported = Object.fromEntries(units.filter((u) => u.vantages.includes(v)).map((u) => [u.id, [1, 100] as [number, number]]))
+      const r: Reported = Object.fromEntries(units.filter((u) => u.vantage === v).map((u) => [u.id, [1, 100] as [number, number]]))
       await saveReport(db, v, t, t, true, "test", r)
     }
     await evaluate(db, t)

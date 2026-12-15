@@ -1,12 +1,12 @@
-import type { Catalog, ComponentSpec, Env, StatusNode, UnitSpec } from "./types.ts"
+import { WORKER, type Catalog, type ComponentSpec, type Env, type StatusNode, type UnitSpec } from "./types.ts"
 
 const MAX_NODES = 200
 const ROLES = ["edge", "relay"]
 const short = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/ // a DNS name or an IPv4 address: never a URL, a path or credentials
 
-/** A unit id for one role of one node. The probe hosts build the same id (tools/probe/status_report.py node_checks). */
-export const nodeUnitId = (n: Pick<StatusNode, "role" | "id">) => `${n.role}:${n.id}`
+/** A unit id for one role of one node as one vantage judges it: the Worker's TCP check is `relay:<id>`, the probe device's full check `<vantage>:relay:<id>` (tools/probe/status_report.py node_checks builds the same id). */
+export const nodeUnitId = (n: Pick<StatusNode, "role" | "id">, vantage = WORKER) => `${vantage === WORKER ? "" : `${vantage}:`}${n.role}:${n.id}`
 
 /** The server's answer, kept only when every node in it is well formed: a half-valid list must not drop components from the page. */
 export function parseNodes(body: unknown): StatusNode[] | null {
@@ -41,31 +41,21 @@ export async function loadNodes(db: D1Database): Promise<StatusNode[]> {
   try { return row ? (parseNodes({ data: { nodes: JSON.parse(row.v) } }) ?? []) : [] } catch { return [] }
 }
 
-/** In a unit's vantage list: every probe device (config/components.ts). */
-export const PROBES = "@probes"
-
-/**
- * The static catalog with `@probes` expanded, plus one unit per listed node role named by the node's region and site label.
- * One probe device (outside every region it checks) judges every node, so no node is excluded from its own judge; `cloudflare`, the
- * Worker's own vantage (a TCP connect to each node, lib/probe.ts), is listed by name where wanted.
- */
+/** The static catalog plus one unit per listed node role, named by the node's region and site label. */
 export function withNodes(base: Catalog, nodes: StatusNode[]): Catalog {
-  const probes = base.vantages.filter((v) => v !== "cloudflare")
-  const expand = (vs: string[]) => vs.flatMap((v) => (v === PROBES ? probes : [v]))
   return {
     ...base,
     components: base.components.map((c): ComponentSpec => {
-      const units = c.units.map((u) => ({ ...u, vantages: expand(u.vantages) }))
       const spec = c.nodes
-      if (!spec) return { ...c, units }
+      if (!spec) return c
       const mine: UnitSpec[] = nodes.filter((n) => n.role === spec.role).map((n) => ({
-        id: nodeUnitId(n),
+        id: nodeUnitId(n, spec.vantage),
         name: `${n.region_name} · ${n.site || n.id}`,
-        vantages: expand(spec.vantages),
+        vantage: spec.vantage,
         slowMs: spec.slowMs,
         host: { region: n.region, region_name: n.region_name },
       }))
-      return { ...c, units: [...units, ...mine] }
+      return { ...c, units: [...c.units, ...mine] }
     }),
   }
 }

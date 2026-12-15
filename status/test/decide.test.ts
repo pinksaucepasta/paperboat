@@ -13,68 +13,37 @@ function series(vantage: string, pattern: string, newestAgoMs = 5000): Series {
   }))
   return { vantage, samples }
 }
-const decide = (prev: "operational" | "degraded" | "major" | "delayed", ...s: Series[]) => decideUnit(prev, NOW, s, SLOW).state
+const decide = (prev: "operational" | "degraded" | "major" | "delayed", s: Series) => decideUnit(prev, NOW, s, SLOW).state
 
-test("one vantage failing three times is not red", () => {
-  assert.equal(decide("operational", series("vantage-a", "..xxx"), series("vantage-b", ".....")), "operational")
+test("red needs three failed checks in a row; two are not enough", () => {
+  assert.equal(decide("operational", series("cloudflare", "..xxx")), "major")
+  assert.equal(decide("operational", series("cloudflare", "...xx")), "operational")
 })
-test("two vantages failing three in a row is red", () => {
-  assert.equal(decide("operational", series("vantage-a", "..xxx"), series("vantage-b", "xxx")), "major")
+test("failures that are not consecutive samples do not count", () => {
+  assert.equal(decide("operational", series("cloudflare", "x.x.x")), "operational")
 })
-test("two failures in a row are not enough", () => {
-  assert.equal(decide("operational", series("vantage-a", "...xx"), series("vantage-b", "...xx")), "operational")
+test("latency over the threshold three times is degraded, never red", () => {
+  assert.equal(decide("operational", series("cloudflare", "sss")), "degraded")
+  assert.equal(decide("operational", series("cloudflare", "ss")), "operational")
 })
-test("three failures from vantages that are not consecutive samples do not count", () => {
-  assert.equal(decide("operational", series("vantage-a", "x.x.x"), series("vantage-b", "x.x.x")), "operational")
+test("a vantage with no result for 3 minutes is delayed, never green or red", () => {
+  assert.equal(decide("operational", series("cloudflare", ".....", 200_000)), "delayed")
+  assert.equal(decide("operational", series("cloudflare", "xxx", 200_000)), "delayed")
+  assert.equal(decideUnit("operational", NOW, { vantage: "cloudflare", samples: [] }, SLOW).state, "delayed")
 })
-test("a vantage with no result for 3 minutes does not count towards red, and its lone witness is degraded, not green", () => {
-  assert.equal(decide("operational", series("vantage-a", "xxx"), series("vantage-b", "xxx", 200_000)), "degraded")
-  assert.equal(decide("operational", series("vantage-a", "....."), series("vantage-b", "xxx", 200_000)), "operational")
-})
-test("latency over the threshold on two vantages is degraded", () => {
-  assert.equal(decide("operational", series("vantage-a", "sss"), series("vantage-b", "sss")), "degraded")
-})
-test("one failing and one slow vantage is degraded, not red", () => {
-  assert.equal(decide("operational", series("vantage-a", "xxx"), series("vantage-b", "sss")), "degraded")
-})
-test("all vantages stale is delayed, never green", () => {
-  assert.equal(decide("operational", series("vantage-a", ".....", 200_000), series("vantage-b", ".....", 400_000)), "delayed")
-  assert.equal(decide("operational"), "delayed")
-})
-test("red stays until five passes in a row on two vantages", () => {
-  // four passes since the failures: not green yet
-  assert.equal(decide("major", series("vantage-a", "xxx...."), series("vantage-b", "xxx....")), "degraded")
-  assert.equal(decide("major", series("vantage-a", "xxx....."), series("vantage-b", "xxx.....")), "operational")
-})
-test("red recovering on one vantage only is not green", () => {
-  assert.equal(decide("major", series("vantage-a", "....."), series("vantage-b", "xxx")), "degraded")
+test("red stays until five passes in a row", () => {
+  assert.equal(decide("major", series("cloudflare", "xxx....")), "degraded")
+  assert.equal(decide("major", series("cloudflare", "xxx.....")), "operational")
 })
 test("degraded needs five passes too", () => {
-  assert.equal(decide("degraded", series("vantage-a", "ssss."), series("vantage-b", "ssss.")), "degraded")
-  assert.equal(decide("degraded", series("vantage-a", "....."), series("vantage-b", ".....")), "operational")
+  assert.equal(decide("degraded", series("cloudflare", "ssss.")), "degraded")
+  assert.equal(decide("degraded", series("cloudflare", ".....")), "operational")
 })
-test("a unit with one declared vantage: three or four failures are degraded, five in a row are red, five passes recover it", () => {
-  assert.equal(decide("operational", series("device", "..xxx")), "degraded")
-  assert.equal(decide("operational", series("device", ".xxxx")), "degraded")
-  assert.equal(decide("operational", series("device", "xxxxx")), "major")
-  assert.equal(decide("operational", series("device", "x.xxx")), "degraded") // not consecutive
-  assert.equal(decide("major", series("device", "xxxxx.")), "degraded")
-  assert.equal(decide("major", series("device", "xxxx.....")), "operational")
-  assert.equal(decide("operational", series("device", "sssss")), "degraded") // slow is never red
-  assert.equal(decide("operational", series("device", ".....", 200_000)), "delayed") // silent: unknown, never green or red
-})
-test("a unit with two declared vantages never falls back to one: the silent one keeps the other from making it red", () => {
-  assert.equal(decide("operational", series("device", "xxxxx"), series("cloudflare", "xxx", 400_000)), "degraded")
-  assert.equal(decide("operational", series("device", "xxx"), series("cloudflare", "xxx")), "major")
-})
-test("a delayed unit that returns healthy is green only after its first view is healthy", () => {
-  assert.equal(decide("delayed", series("vantage-a", "....."), series("vantage-b", ".....")), "operational")
-})
-test("a delayed unit is not green on unconfirmed data: it stays delayed until five passes, or is degraded when a witness fails", () => {
-  assert.equal(decide("delayed", series("vantage-a", "x"), series("vantage-b", "x")), "delayed")
-  assert.equal(decide("delayed", series("vantage-a", "..."), series("vantage-b", "...")), "delayed")
-  assert.equal(decide("delayed", series("vantage-a", "xxx"), series("vantage-b", "xxx")), "major")
-  assert.equal(decide("delayed", series("vantage-a", "xxx"), series("vantage-b", "xxx", 400_000)), "degraded")
+test("a delayed unit is green only after five passes; unconfirmed data leaves it delayed", () => {
+  assert.equal(decide("delayed", series("cloudflare", ".....")), "operational")
+  assert.equal(decide("delayed", series("cloudflare", "x")), "delayed")
+  assert.equal(decide("delayed", series("cloudflare", "...")), "delayed")
+  assert.equal(decide("delayed", series("cloudflare", "xxx")), "major")
 })
 test("component: all units down is major, some down is degraded", () => {
   assert.equal(decideComponent(["major", "major"]), "major")

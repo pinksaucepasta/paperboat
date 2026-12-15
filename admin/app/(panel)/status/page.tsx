@@ -23,7 +23,7 @@ function StateWord({ state }: { state: State | string }) {
   )
 }
 
-/** The public status page's state, the evidence behind each unit, probe health, incidents and maintenance. */
+/** The public status page's state, the evidence behind each unit, the probe device's own checks (admin only), probe health, incidents and maintenance. */
 export default function StatusPage() {
   const query = useApiQuery<Snapshot & { configured: boolean }>(["status"], "/status/state", 30_000)
   const client = useQueryClient()
@@ -75,6 +75,19 @@ function Loaded({ s, refresh }: { s: Snapshot; refresh: () => void }) {
             </div>
           ))}
         </div>
+      </Panel>
+      <Panel title="Probe device checks">
+        <ul className="divide-y divide-divider border-y border-divider text-sm">
+          {s.admin.checks.map((u) => (
+            <li key={u.id} className="flex flex-wrap items-center gap-x-3 py-2" data-status-unit={u.id}>
+              <span className="w-56 shrink-0 font-medium">{u.name}</span>
+              <StateWord state={u.state} />
+              <span className="text-xs text-muted-foreground">
+                {(s.admin.evidence[u.id] ?? []).map((e) => `${e.vantage} ${view[e.view] ?? e.view}${e.last ? ` (${e.last.ms} ms)` : ""}`).join(" · ")}
+              </span>
+            </li>
+          ))}
+        </ul>
       </Panel>
       <Panel title="Probe hosts">
         <div className="divide-y divide-divider border-y border-divider text-sm">

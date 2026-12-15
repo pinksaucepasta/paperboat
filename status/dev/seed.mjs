@@ -10,7 +10,7 @@ const out = [`INSERT OR REPLACE INTO kv (k, v) VALUES ('nodes', ${q(JSON.stringi
 let n = 7
 const rnd = () => ((n = (n * 1103515245 + 12345) % 2147483648) / 2147483648)
 const fresh = process.argv.includes("fresh") // a new deployment: only today has data
-for (const c of catalog.components) {
+for (const c of catalog.components.filter((c) => !c.admin)) {
   for (let i = fresh ? 0 : 89; i >= 0; i--) {
     const day = new Date(now - i * DAY).toISOString().slice(0, 10)
     const r = rnd()
@@ -35,12 +35,12 @@ inc("inc-c", "Previews returned errors for some tunnels", "resolved", ["edges"],
   ["investigating", "Some preview and tunnel URLs return a 502 error.", 0],
   ["identified", "One edge was out of memory. We restarted it.", 40],
   ["resolved", "Previews and tunnels are working again.", 120]])
-if (process.argv[2] === "open") inc("inc-open", "File transfers are slower than usual", "monitoring", ["transfers"], 0.04, 1, [
-  ["investigating", "Sending files between machines is slower than usual. Transfers still complete.", 0],
+if (process.argv[2] === "open") inc("inc-open", "The console is slower than usual", "monitoring", ["console"], 0.04, 1, [
+  ["investigating", "Pages in the console load slower than usual. Everything still works.", 0],
   ["monitoring", "We have added capacity and are watching the recovery.", 30]])
 out.push(`INSERT INTO maintenance (id, title, body, components, starts, ends, created) VALUES ('m1', 'Relay upgrade', 'Machines that need a relay may reconnect once. Direct connections are not affected.', ${q(JSON.stringify(["relays"]))}, ${now + 2 * DAY}, ${now + 2 * DAY + 2 * 3600_000}, ${now});`)
 for (let i = 5; i >= 0; i--) for (const v of catalog.vantages) {
-  const results = Object.fromEntries(catalog.components.flatMap((c) => c.units).filter((u) => u.vantages.includes(v)).map((u) => [u.id, [process.argv[2] === "degraded" && u.id === "relay:eu-1" ? 0 : 1, 120]]))
+  const results = Object.fromEntries(catalog.components.flatMap((c) => c.units).filter((u) => u.vantage === v).map((u) => [u.id, [process.argv[2] === "degraded" && u.id === "relay:eu-1" ? 0 : 1, 120]]))
   const ts = now - i * 60_000 - 5000
   out.push(`INSERT OR REPLACE INTO reports (vantage, bucket, ts, probe_ts, net_ok, build, results) VALUES (${q(v)}, ${Math.floor(ts / 60000) * 60000}, ${ts}, ${ts}, 1, 'seed', ${q(JSON.stringify(results))});`)
 }

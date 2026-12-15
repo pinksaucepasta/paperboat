@@ -14,8 +14,9 @@ test("the device's example config reports as a declared vantage, and every unit 
   for (const unit of [...example.checks.map((c) => c.unit), ...Object.values(example.steps)]) assert.ok(known.has(unit), unit)
 })
 
-test("every fixed unit is fed by the device's checks or steps, or by the Worker's own CHECKS", () => {
+test("every device unit of the catalog is fed by the device's checks or steps, and the device feeds no unit the Worker decides", () => {
   const device = new Set([...example.checks.map((c) => c.unit), ...Object.values(example.steps)])
-  const fixed = catalog.components.flatMap((c) => c.units).filter((u) => u.vantages.includes("@probes")).map((u) => u.id)
-  for (const unit of fixed) assert.ok(device.has(unit), `${unit} has no feeder in status.example.json`)
+  const mine = catalog.components.flatMap((c) => c.units).filter((u) => u.vantage === example.vantage).map((u) => u.id)
+  for (const unit of mine) assert.ok(device.has(unit), `${unit} has no feeder in status.example.json`)
+  for (const unit of device) assert.ok(mine.includes(unit), `${unit} is fed by the device but decided by another vantage`)
 })

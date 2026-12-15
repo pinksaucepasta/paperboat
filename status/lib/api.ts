@@ -36,7 +36,7 @@ async function incidentRow(db: D1Database, id: string): Promise<Incident | null>
 }
 
 const componentIds = (v: unknown): string[] | null =>
-  Array.isArray(v) && v.every((x) => typeof x === "string" && catalog.components.some((c) => c.id === x)) ? (v as string[]) : null
+  Array.isArray(v) && v.every((x) => typeof x === "string" && catalog.components.some((c) => !c.admin && c.id === x)) ? (v as string[]) : null
 const text = (v: unknown, max: number) => (typeof v === "string" && v.trim().length > 0 && v.length <= max ? v.trim() : null)
 
 const MAIL_LIMIT = 500

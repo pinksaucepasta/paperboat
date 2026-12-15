@@ -1,5 +1,6 @@
 import { alertMailEnabled, sendAlertMail, type AlertLine } from "./mail.ts"
 import { verifySigned } from "./probe.ts"
+import type { Change } from "./store.ts"
 import type { Env } from "./types.ts"
 
 export const ALERT_MAX_BODY = 8192
@@ -13,6 +14,19 @@ function wellFormed(l: unknown): l is AlertLine {
   const x = l as Record<string, unknown> | null
   return !!x && typeof x.id === "string" && ID.test(x.id) && (x.kind === "red" || x.kind === "recovered") && typeof x.step === "string" && STEP.test(x.step) &&
     typeof x.text === "string" && x.text.length > 0 && x.text.length <= 300 && !/[\r\n]/.test(x.text) && typeof x.at === "string" && x.at.length <= 40 && !Number.isNaN(Date.parse(x.at))
+}
+
+/** Store the lines once by (vantage, id) and send one mail for the ones this call added; a failed mail leaves them stored (the pull endpoint has them). */
+async function record(env: Env, vantage: string, lines: AlertLine[], now: number): Promise<"sent" | "failed" | "off"> {
+  const db = env.DB
+  const inserted = await db.batch(lines.map((l) => db.prepare("INSERT OR IGNORE INTO alerts (vantage, id, kind, step, text, at, received) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(vantage, l.id, l.kind, l.step, l.text, l.at, now)))
+  const fresh = lines.filter((_, i) => inserted[i].meta.changes === 1) // a concurrent post of the same id inserted it first: that post mails it
+  if (fresh.length === 0 || !alertMailEnabled(env)) return "off"
+  try {
+    await sendAlertMail(env, vantage, fresh)
+    await db.batch(fresh.map((l) => db.prepare("UPDATE alerts SET mailed = 1 WHERE vantage = ? AND id = ?").bind(vantage, l.id)))
+    return "sent"
+  } catch (e) { console.error("status alert mail", e instanceof Error ? e.message : e); return "failed" }
 }
 
 /** POST /api/probe/alert: signed like a probe report (same vantage key). Every valid line is stored once by (vantage, id) and one mail covers the new ones. */
@@ -40,16 +54,7 @@ export async function postAlerts(env: Env, request: Request, body: string, now: 
   if (added.length === 0) return { status: 200, body: { accepted, rejected, mail: "off" } }
   const recent = (await db.prepare("SELECT COUNT(*) AS n FROM alerts WHERE vantage = ? AND received > ?").bind(vantage, now - 3_600_000).first<{ n: number }>())?.n ?? 0
   if (recent + added.length > ALERT_RATE_PER_HOUR) return { status: 429, body: { error: "too many alerts" }, retryAfter: 60 }
-  const inserted = await db.batch(added.map((l) => db.prepare("INSERT OR IGNORE INTO alerts (vantage, id, kind, step, text, at, received) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(vantage, l.id, l.kind, l.step, l.text, l.at, now)))
-  const fresh = added.filter((_, i) => inserted[i].meta.changes === 1) // a concurrent post of the same id inserted it first: that post mails it
-  let mail = "off"
-  if (fresh.length > 0 && alertMailEnabled(env)) {
-    try {
-      await sendAlertMail(env, vantage, fresh)
-      await db.batch(fresh.map((l) => db.prepare("UPDATE alerts SET mailed = 1 WHERE vantage = ? AND id = ?").bind(vantage, l.id)))
-      mail = "sent"
-    } catch (e) { mail = "failed"; console.error("status alert mail", e instanceof Error ? e.message : e) } // stored either way: the pull endpoint still has it
-  }
+  const mail = await record(env, vantage, added, now)
   return { status: 200, body: { accepted, rejected, mail } }
 }
 
@@ -60,4 +65,27 @@ export async function listAlerts(env: Env, url: URL): Promise<Answer> {
   const limit = Math.min(100, Math.max(1, num(url.searchParams.get("limit"), 100)))
   const rows = (await env.DB.prepare("SELECT seq, vantage, id, kind, step, text, at, received, mailed FROM alerts WHERE seq > ? ORDER BY seq LIMIT ?").bind(after, limit).all<{ seq: number }>()).results
   return { status: 200, body: { alerts: rows, next: rows.length ? rows[rows.length - 1].seq : after } }
+}
+
+/** The vantage the Worker's own state-change alerts are stored under. */
+export const STATUS_ALERTS = "status"
+
+/**
+ * Mail the operator when a unit the Worker decided turns red (major) and when it is green again: public units from the Worker's own
+ * checks and the admin units from the probe device alike. A unit that flaps between red and degraded is mailed once, until it is green.
+ * It runs in the cron, so it needs no chat session and no probe host.
+ */
+export async function alertChanges(env: Env, changes: Change[], now: number): Promise<void> {
+  const worth = changes.filter((c) => c.to === "major" || (c.to === "operational" && (c.from === "degraded" || c.from === "major")))
+  if (worth.length === 0) return
+  const last = new Map((await env.DB.prepare("SELECT step, kind FROM alerts WHERE vantage = ? AND seq IN (SELECT MAX(seq) FROM alerts WHERE vantage = ? GROUP BY step)")
+    .bind(STATUS_ALERTS, STATUS_ALERTS).all<{ step: string; kind: string }>()).results.map((r) => [r.step, r.kind]))
+  const at = new Date(now).toISOString()
+  const lines = worth.flatMap((c): AlertLine[] => {
+    const step = c.unit.slice(0, 64), kind = c.to === "major" ? "red" : "recovered"
+    if ((last.get(step) === "red") === (kind === "red")) return [] // red while already red, or back while never red
+    const id = `${kind}-${Math.floor(now / 60_000)}-${c.unit.replace(/[^\w-]/g, "_")}`.slice(0, 64)
+    return [{ id, kind, step, text: `${c.name} is ${kind === "red" ? "down" : "back"}`.slice(0, 300).replace(/[\r\n]/g, " "), at }]
+  }).slice(0, ALERT_MAX_LINES)
+  if (lines.length > 0) await record(env, STATUS_ALERTS, lines, now)
 }
