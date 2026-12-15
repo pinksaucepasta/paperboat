@@ -17,20 +17,26 @@ import 'choose_machine_sheet.dart';
 import 'file_icon.dart';
 import 'transfer_row.dart';
 
-/// The Files tab: send files, running transfers, and this device's Inbox.
+/// Picks files and asks which machine gets them: the Send files action in the app bar, where the console puts it.
+Future<void> pickAndSend(BuildContext context) async {
+  final models = AppScope.of(context);
+  try {
+    final files = await models.files.pick();
+    if (files.isEmpty || !context.mounted) return;
+    await chooseMachineAndSend(context, files);
+  } catch (e) {
+    if (context.mounted) showMessage(context, errorText(e));
+  }
+}
+
+/// True once the machines are known and none can take files: Send files is off and the page says why.
+bool noMachineTakesFiles(MachinesModel machines) =>
+    machines.state == LoadState.ready &&
+    !machines.machines.any((m) => m.filesReady);
+
+/// The Files page: running transfers, then this device's Inbox. Sending is the app bar's action.
 class FilesScreen extends StatelessWidget {
   const FilesScreen({super.key});
-
-  Future<void> _send(BuildContext context) async {
-    final models = AppScope.of(context);
-    try {
-      final files = await models.files.pick();
-      if (files.isEmpty || !context.mounted) return;
-      await chooseMachineAndSend(context, files);
-    } catch (e) {
-      if (context.mounted) showMessage(context, errorText(e));
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +50,8 @@ class FilesScreen extends StatelessWidget {
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
-              _SendCard(onSend: () => _send(context)),
+              if (noMachineTakesFiles(models.machines))
+                _NoMachineCard(machines: models.machines.machines),
               if (files.transfers.isNotEmpty) ...[
                 const SectionHeader('Transfers'),
                 for (final tr in files.transfers)
@@ -197,70 +204,49 @@ class _Receiving extends StatelessWidget {
   }
 }
 
-/// The way in: Send files, or, when no machine can take them, why and what to do about each.
-class _SendCard extends StatelessWidget {
-  const _SendCard({required this.onSend});
+/// No machine can take files: why, per machine, and what to do about it.
+class _NoMachineCard extends StatelessWidget {
+  const _NoMachineCard({required this.machines});
 
-  final VoidCallback onSend;
+  final List<Machine> machines;
 
   @override
   Widget build(BuildContext context) {
-    final machines = AppScope.of(context).machines;
-    final loaded = machines.state == LoadState.ready;
-    final list = machines.machines;
-    final anyReady = list.any((m) => m.filesReady);
-    final blocked = loaded && !anyReady;
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.all(Space.x4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: blocked ? null : onSend,
-              icon: const Icon(Icons.send, size: 20),
-              label: const Text('Send files'),
-            ),
-          ),
-          if (blocked) ...[
-            const SizedBox(height: Space.x3),
-            ReasonCard(
-              icon: Icons.error_outline,
-              title: list.isEmpty
-                  ? 'No machines yet'
-                  : 'No machine can receive files',
-              fix: list.isEmpty ? 'Add a machine first.' : null,
-              action: list.isEmpty
-                  ? null
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final m in list)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: Space.x3),
-                            child: MergeSemantics(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(m.alias, style: text.titleSmall),
-                                  Text(
-                                    filesReason(m),
-                                    style: text.bodyMedium?.copyWith(
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
+      child: ReasonCard(
+        icon: Icons.error_outline,
+        title: machines.isEmpty
+            ? 'No machines yet'
+            : 'No machine can receive files',
+        fix: machines.isEmpty ? 'Add a machine first.' : null,
+        action: machines.isEmpty
+            ? null
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final m in machines)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: Space.x3),
+                      child: MergeSemantics(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(m.alias, style: text.titleSmall),
+                            Text(
+                              filesReason(m),
+                              style: text.bodyMedium?.copyWith(
+                                color: cs.onSurfaceVariant,
                               ),
                             ),
-                          ),
-                      ],
+                          ],
+                        ),
+                      ),
                     ),
-            ),
-          ],
-        ],
+                ],
+              ),
       ),
     );
   }

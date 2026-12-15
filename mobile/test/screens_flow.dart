@@ -351,7 +351,7 @@ Future<List<String>> screensFlow(
       ),
     );
     await shot('18-files-sending');
-    await tap(find.text('Send files'));
+    await tap(find.byTooltip('Send files'));
     await shot('19-files-choose-machine');
   });
 
