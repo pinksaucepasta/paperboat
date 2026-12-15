@@ -475,6 +475,52 @@ func TestIngressAuthorityPreviewMissIsRecheckedSoon(t *testing.T) {
 	}
 }
 
+// A visitor of a just-published preview whose forced refresh finds a fetch already running (the background tick or
+// another name's miss) does not take that fetch's answer as "not listed": it was sent before the visitor arrived, maybe
+// before the decision existed. Before, the visitor got ErrPreviewPending (a 404 before the pending hold) from a
+// snapshot older than the request (anvit 2026-12-15 04:00Z: miss listed=5 in 35 ms, while a fresh fetch from India to
+// the server takes longer than that).
+func TestIngressAuthorityPreviewMissDoesNotTakeAnOlderFetch(t *testing.T) {
+	now := time.Now().UTC()
+	d := ingressAuthorityTestDecision(now)
+	d.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		decisions := []connectorprotocol.IngressDecision{d}
+		if calls.Add(1) == 1 {
+			close(entered)
+			<-release
+			decisions = nil // read before the preview was published
+		}
+		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": decisions})
+	}))
+	defer server.Close()
+	client, err := NewHTTPClient(HTTPConfig{BaseURL: server.URL, Client: server.Client(), Credential: strings.Repeat("x", 32), Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &IngressAuthority{Client: client, NodeID: d.EdgeNodeID, ProcessEpoch: d.EdgeProcessEpoch, fetched: now}
+	go a.refresh(context.Background(), true)
+	<-entered
+	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "preview-authority", Kind: "http"}
+	result := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second) // dispatch's bound
+		defer cancel()
+		_, err := a.ResolvePreview(ctx, d.Binding.PublicationID, d.Binding.Hostname, d.Binding.RouteGeneration, open)
+		result <- err
+	}()
+	time.Sleep(100 * time.Millisecond) // the visitor is waiting on the running fetch
+	close(release)
+	if err := <-result; err != nil {
+		t.Fatalf("visitor of a published preview: %v, want its decision", err)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("%d control fetches, want 2 (the older one and the visitor's own)", got)
+	}
+}
+
 // Held connections of many names must not each cost their own forced fetch: one answered fetch answers every
 // name, so 20 publications rechecked every 50 ms for 1.2 s cause a handful of fetches, not dozens; and one name that
 // keeps missing is asked again less and less often.

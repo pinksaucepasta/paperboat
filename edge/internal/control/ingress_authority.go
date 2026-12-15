@@ -54,7 +54,8 @@ type IngressAuthority struct {
 	stop          context.CancelFunc
 	done          chan struct{}
 	previewMisses map[previewAuthorityKey]*previewMiss
-	lastForced    time.Time // the start of the last forced fetch a preview miss caused that answered, for the global rate limit
+	lastForced    time.Time // when the last forced fetch was sent, for the global rate limit
+	asked         time.Time // when the fetch whose answer is held was sent
 }
 
 // previewMiss is one refresh for a publication the edge has not heard of; done closes when it ends.
@@ -73,8 +74,9 @@ type previewMiss struct {
 // previewRecheck is how long a preview miss is remembered; from the third miss of the same publication on it doubles,
 // up to previewMissMaxStreak (0.5 s, 0.5 s, 1 s, 2 s): the server issues a preview's decision a moment after its
 // carrier attaches here (first attach or a takeover), so a late decision is still found quickly, and a name that never
-// comes back stops costing fetches. It is also the least time between two answered forced fetches for all publications
-// together: one fetch answers every name, so held connections of many names must not each cause their own.
+// comes back stops costing fetches. It is also the least time between the starts of two forced fetches for all
+// publications together: one fetch answers every name, so held connections of many names must not each cause their own;
+// a forced refresh asked sooner waits for the next fetch instead of reading an older answer.
 // previewPendingWindow is how long misses of one publication are answered as pending (the TLS listener's
 // carrierAuthorityWait): a decision still not listed after it is refused, and a miss not asked again for that long is
 // forgotten.
@@ -317,9 +319,24 @@ func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connector
 				return timedOut(ctx.Err())
 			}
 		}
+		if force {
+			if wait := time.Until(a.lastForced.Add(previewRecheck)); wait > 0 {
+				a.mu.Unlock()
+				timer := time.NewTimer(wait)
+				select {
+				case <-timer.C:
+					continue
+				case <-ctx.Done():
+					timer.Stop()
+					return timedOut(ctx.Err())
+				}
+			}
+			a.lastForced = time.Now()
+		}
 		done := make(chan struct{})
 		a.inflight = done
 		generation := a.invalidations
+		sent := time.Now()
 		a.mu.Unlock()
 		// The fetch is shared, so it keeps its own bound, never the starting caller's: a 2 s public TCP reconcile
 		// cancelled 2-3 s answers and counted a control failure for every waiter (server deploys 2026-11-12 19:54Z).
@@ -329,6 +346,9 @@ func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connector
 			cancel()
 			a.mu.Lock()
 			a.recordLocked(time.Now().UTC(), snapshot, err, generation == a.invalidations)
+			if err == nil && a.lastErr == nil {
+				a.asked = sent
+			}
 			a.inflight = nil
 			close(done)
 			a.mu.Unlock()
@@ -744,7 +764,8 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 	keyOpen.RequestID = ""
 	key := previewAuthorityKey{publication: publication, hostname: hostname, revision: revision, open: keyOpen}
 	a.mu.Lock()
-	now := time.Now().UTC()
+	arrival := time.Now()
+	now := arrival.UTC()
 	for k, miss := range a.previewMisses {
 		if !miss.at.IsZero() && now.Sub(miss.at) >= previewPendingWindow {
 			delete(a.previewMisses, k)
@@ -787,9 +808,6 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 	}
 	miss := &previewMiss{done: make(chan struct{}), streak: streak, first: first}
 	a.previewMisses[key] = miss
-	// Another name's forced fetch started just now and answered: its snapshot is as fresh as a new one would be. A fetch
-	// still running is joined instead (the held snapshot predates it), and one that failed is no answer.
-	force := a.inflight != nil || now.Sub(a.lastForced) >= previewRecheck
 	a.mu.Unlock()
 	defer close(miss.done)
 	// Only a fetched-and-absent answer is remembered; found or failed, the next arrival asks again.
@@ -801,23 +819,29 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 		}
 		a.mu.Unlock()
 	}
-	if decisions, err = a.snapshotFor(ctx, force, hostname); err != nil {
-		logPreviewResolve(hostname, "fetch_failed", "forced", force)
+	decisions, err = a.snapshotFor(ctx, true, hostname)
+	a.mu.RLock()
+	early := a.asked.Before(arrival)
+	a.mu.RUnlock()
+	if _, ok := selectDecision(decisions); err == nil && !ok && early {
+		// The forced refresh joined a fetch sent before this request arrived, maybe before the decision was published:
+		// not an answer for it (anvit 2026-12-15 04:00Z: miss listed=5 in 35 ms, then a 404). Ask once more.
+		decisions, err = a.snapshotFor(ctx, true, hostname)
+	}
+	if err != nil {
+		logPreviewResolve(hostname, "fetch_failed")
 		forget(err)
 		return connectorprotocol.IngressDecision{}, err
 	}
 	a.mu.Lock()
 	miss.at = time.Now().UTC()
-	if force && a.outOfSync.IsZero() && a.lastErr == nil && now.After(a.lastForced) {
-		a.lastForced = now
-	}
 	a.mu.Unlock()
 	if d, ok := selectDecision(decisions); ok {
 		forget(nil)
 		return d, nil
 	}
 	// Present but not this carrier's (another process, route generation or identity) versus not listed at all.
-	logPreviewResolve(hostname, "miss", "listed", len(decisions), "forced", force)
+	logPreviewResolve(hostname, "miss", "listed", len(decisions))
 	if err := a.withheldError(hostname); err != nil {
 		return connectorprotocol.IngressDecision{}, err
 	}
