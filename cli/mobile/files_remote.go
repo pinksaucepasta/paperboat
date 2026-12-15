@@ -1,0 +1,472 @@
+package mobile
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+)
+
+// The console's Files page (console/components/files/) on the device: a machine's Inbox (list, download into this
+// device's Inbox, delete), the requests waiting for the user's answer, the transfers running between the user's
+// machines, and the account's transfer mode. Every name and id from the server is untrusted: names are cleaned before
+// they touch the file system, ids are checked before they go into a path.
+
+const (
+	maxInboxDeletes     = 200              // one selection; the console deletes as many
+	maxDownloads        = 2                // Inbox downloads running at once; more wait for a slot
+	downloadIdle        = 30 * time.Second // a download with no byte for this long has stalled
+	maxTeamInboxRows    = 1000             // requests or transfers read across pages
+	deleteTimeout       = 15 * time.Second
+	removedMachineLabel = "a removed machine" // console aliasOf
+)
+
+// remoteFailure is filesFailure for the server's Files routes: the server's error code first, then its status.
+func remoteFailure(step string, err error) error {
+	var refused *api.APIError
+	if errors.As(err, &refused) {
+		switch refused.Code {
+		case "machine_offline", "machine_unreachable":
+			return failure("machine_offline", step+": the machine is offline. Try again when it is back.", err)
+		case "machine_update_required":
+			return failure("machine_update_required", step+": the machine runs an older Paperboat. Update Paperboat on it, then try again.", err)
+		case "file_too_large":
+			return failure("file_too_large", step+": the file is over 2 GiB, the most Paperboat moves from an Inbox. Copy it from the machine.", err)
+		case "team_inbox_conflict":
+			return failure("conflict", step+": the request changed or was already answered. Refresh and try again.", err)
+		case "team_inbox_expired":
+			return failure("expired", step+": the request expired. Ask the sender to send again.", err)
+		case "team_inbox_revoked", "team_inbox_forbidden":
+			return failure("forbidden", step+": you can no longer answer this request.", err)
+		case "user_machine_not_found", "inbox_file_not_found", "team_inbox_request_not_found":
+			return failure("not_found", step+". It was removed; refresh and try again.", err)
+		}
+	}
+	if errors.Is(err, api.ErrMachineInboxTooLarge) {
+		return failure("file_too_large", step+": the file is over 2 GiB, the most Paperboat moves from an Inbox. Copy it from the machine.", err)
+	}
+	if errors.Is(err, api.ErrMachineInboxInvalid) {
+		return failure("server", step+". The server's answer was not valid; try again, and update the app if it repeats.", err)
+	}
+	return apiFailure(step, err)
+}
+
+// machineInbox lists a machine's Inbox (the server's newest 200) and filters it by name; truncated says the machine
+// holds more than the server listed, so a search may miss older files.
+func (c *Core) machineInbox(a arguments) (any, error) {
+	machineID, q := a.str("machineId"), a.str("q")
+	if machineID == "" || len(q) > maxSearchBytes || strings.ContainsRune(q, 0) {
+		return nil, failure("invalid_request", "Choose a machine, and keep the search short.", nil)
+	}
+	client, ctx, cancel, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	files, total, err := client.MachineInbox(ctx, machineID)
+	if err != nil {
+		return nil, remoteFailure("Paperboat could not read this machine's Inbox", err)
+	}
+	q = strings.ToLower(q)
+	items := make([]map[string]any, 0, len(files))
+	for _, f := range files {
+		if q == "" || strings.Contains(strings.ToLower(f.Name), q) {
+			items = append(items, map[string]any{"id": f.ID, "name": f.Name, "size": f.Size, "receivedAt": f.ReceivedAt.UTC().Format(time.RFC3339)})
+		}
+	}
+	return map[string]any{"items": items, "total": total, "truncated": total > len(files)}, nil
+}
+
+// inboxName is the local name for a file named name on the server: its last path element only, no leading dot (the
+// device Inbox hides those), and the portable form a browser saves a download under (console download names).
+func inboxName(name string) string {
+	name = strings.TrimSpace(strings.ToValidUTF8(name, "_"))
+	name = name[strings.LastIndexAny(name, `/\`)+1:]
+	name = transfername.Portable(strings.TrimLeft(name, ". "))
+	if name == "" {
+		return "file"
+	}
+	return name
+}
+
+// machineInboxDownload streams one file of a machine's Inbox into this device's Inbox in the background; progress
+// arrives as transfer events (incoming) and files.cancel and files.retry take its transferId.
+func (c *Core) machineInboxDownload(a arguments) (any, error) {
+	machineID, fileID := a.str("machineId"), a.str("fileId")
+	if machineID == "" || !api.ValidMachineInboxFileID(fileID) {
+		return nil, failure("invalid_request", "This file cannot be downloaded. Refresh the machine's Inbox.", nil)
+	}
+	if _, err := c.currentSession(); err != nil {
+		return nil, err
+	}
+	t := &transfer{id: "x_" + uuid.NewString(), machineID: machineID, fileID: fileID, name: inboxName(a.str("name")), incoming: true, sent: map[string]int64{}}
+	c.mu.Lock()
+	for _, other := range c.transfers {
+		if other.incoming && other.machineID == machineID && other.fileID == fileID {
+			c.mu.Unlock()
+			return nil, failure("busy", "This file is already downloading, or waits for Retry in your transfers.", nil)
+		}
+	}
+	if len(c.transfers) >= maxTransfers {
+		c.mu.Unlock()
+		return nil, failure("busy", "Too many transfers are open. Finish or cancel one first.", nil)
+	}
+	c.transfers[t.id] = t
+	c.mu.Unlock()
+	c.startTransfer(t)
+	return map[string]any{"transferId": t.id}, nil
+}
+
+// runDownload is one download: a slot, the stream, the size and disk checks, a hidden temp file in the Inbox, then
+// publish under a free name (inbox.Publish, as the laptop Inbox does). The temp file is removed on every exit.
+func (c *Core) runDownload(ctx context.Context, t *transfer) error {
+	t.mu.Lock()
+	t.sent = map[string]int64{} // a retry starts over: the server has no ranges
+	t.mu.Unlock()
+	c.transferEvent(t, "preparing", 0, "")
+	s, err := c.currentSession()
+	if err != nil {
+		return err
+	}
+	select {
+	case c.downloads <- struct{}{}:
+	default:
+		c.transferEvent(t, "waiting", 0, "Waiting for another download to finish.")
+		select {
+		case c.downloads <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	defer func() { <-c.downloads }()
+	client, err := c.client(s)
+	if err != nil {
+		return err
+	}
+	stream, stop := context.WithCancel(ctx)
+	defer stop()
+	idle := time.AfterFunc(downloadIdle, stop)
+	defer idle.Stop()
+	step := "Paperboat could not download " + t.name
+	stalled := func(err error) error {
+		if ctx.Err() == nil && stream.Err() != nil {
+			return failure("network", "The download of "+t.name+" stalled. Tap Retry.", err)
+		}
+		return err
+	}
+	body, size, err := client.MachineInboxContent(stream, t.machineID, t.fileID)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return stalled(remoteFailure(step, err))
+	}
+	defer body.Close()
+	t.size = size
+	dir := c.inboxDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return failure("inbox", "Paperboat could not prepare this device's Inbox. Restart the app.", err)
+	}
+	c.mu.Lock()
+	others := c.downloading
+	c.downloading += size
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.downloading -= size
+		c.mu.Unlock()
+	}()
+	if free, err := availableSpace(dir); err != nil || free < uint64(others+size)+freeReserve {
+		return failure("refused", "This device has no room for "+t.name+". Free some space, then tap Retry.", err)
+	}
+	temp, err := os.CreateTemp(dir, ".download-*")
+	if err != nil {
+		return failure("inbox", "Paperboat could not write to this device's Inbox. Restart the app.", err)
+	}
+	defer os.Remove(temp.Name())
+	c.transferEvent(t, "sending", 0, "")
+	reader := &progressBody{ReadCloser: idleBody{body, idle}, report: func(n int64) { c.transferProgress(t, n) }}
+	written, copyErr := io.Copy(temp, io.LimitReader(reader, size+1))
+	closeErr := errors.Join(temp.Sync(), temp.Close())
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case copyErr != nil:
+		return stalled(failure("network", "The download of "+t.name+" stopped. Tap Retry.", copyErr))
+	case written != size:
+		return failure("server", fmt.Sprintf("The server sent %d bytes of %s instead of %d. Tap Retry.", written, t.name, size), nil)
+	case closeErr != nil:
+		return failure("inbox", "Paperboat could not save "+t.name+" on this device. Free some space, then tap Retry.", closeErr)
+	}
+	if _, err := inbox.Publish(dir, temp.Name(), t.name); err != nil {
+		return failure("inbox", "Paperboat could not save "+t.name+" on this device. Tap Retry.", err)
+	}
+	c.emit("inbox", map[string]any{})
+	return nil
+}
+
+// idleBody pushes the stall deadline back on every byte that arrives.
+type idleBody struct {
+	io.ReadCloser
+	timer *time.Timer
+}
+
+func (b idleBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 {
+		b.timer.Reset(downloadIdle)
+	}
+	return n, err
+}
+
+// transferProgress reports a download's bytes at the progressBody's pace.
+func (c *Core) transferProgress(t *transfer, n int64) {
+	t.mu.Lock()
+	t.sent[t.fileID] = n
+	t.mu.Unlock()
+	c.transferEvent(t, "sending", n, "")
+}
+
+// machineInboxDelete deletes up to 200 files, each with its own Idempotency-Key. A file already gone or refused is a
+// failed row; the call fails only when nothing was deleted. Once the machine itself fails (offline, signed out), the
+// remaining files get that failure without more calls.
+func (c *Core) machineInboxDelete(a arguments) (any, error) {
+	machineID := a.str("machineId")
+	raw, _ := a["fileIds"].([]any)
+	if machineID == "" || len(raw) == 0 || len(raw) > maxInboxDeletes {
+		return nil, failure("invalid_request", fmt.Sprintf("Choose a machine and 1 to %d files.", maxInboxDeletes), nil)
+	}
+	ids := make([]string, 0, len(raw))
+	seen := map[string]bool{}
+	for _, v := range raw {
+		id, _ := v.(string)
+		if !api.ValidMachineInboxFileID(id) {
+			return nil, failure("invalid_request", "One of these files cannot be deleted. Refresh the machine's Inbox.", nil)
+		}
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
+	deleted, failed := []string{}, []map[string]any{}
+	var first, machineWide *userError
+	for _, id := range ids {
+		u := machineWide
+		if u == nil {
+			err := c.deleteOne(s, machineID, id)
+			if err == nil {
+				deleted = append(deleted, id)
+				continue
+			}
+			if !errors.As(err, &u) {
+				u = &userError{code: "internal", message: "Paperboat could not delete this file. Try again.", cause: err}
+			}
+			if u.code != "not_found" && u.code != "refused" {
+				machineWide = u
+			}
+		}
+		if first == nil {
+			first = u
+		}
+		failed = append(failed, map[string]any{"id": id, "code": u.code, "message": u.text()})
+	}
+	if len(deleted) == 0 {
+		return nil, first
+	}
+	return map[string]any{"deleted": deleted, "failed": failed}, nil
+}
+
+func (c *Core) deleteOne(s *session, machineID, fileID string) error {
+	client, err := c.client(s)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(c.lifetime, deleteTimeout)
+	defer cancel()
+	if err := client.DeleteMachineInboxFile(ctx, machineID, fileID); err != nil {
+		return remoteFailure("Paperboat could not delete this file", err)
+	}
+	return nil
+}
+
+// teamInboxRequests is every pending request addressed to the user (the console's "Waiting for you"), up to
+// maxTeamInboxRows.
+func (c *Core) teamInboxRequests(arguments) (any, error) {
+	client, ctx, cancel, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"pending"}, "owner": {"mine"}}, maxTeamInboxRows)
+	if err != nil {
+		return nil, remoteFailure("Paperboat could not list the files waiting for you", err)
+	}
+	rows := make([]map[string]any, 0, len(requests))
+	for _, r := range requests {
+		if err := validRequest(r); err != nil {
+			return nil, err
+		}
+		rows = append(rows, requestRow(r))
+	}
+	return map[string]any{"requests": rows}, nil
+}
+
+func validRequest(r api.TeamInboxRequest) error {
+	if r.RequestID == "" || len(r.RequestID) > 256 || r.FileCount < 0 || r.TotalBytes < 0 || r.CommittedBytes < 0 || r.ExpiresAt.IsZero() || len(r.Files) > maxSendFiles {
+		return failure("server", "Paperboat could not list the files waiting for you. The server's answer was not valid; update the app if it repeats.", nil)
+	}
+	for _, f := range r.Files {
+		if f.Size < 0 {
+			return failure("server", "Paperboat could not list the files waiting for you. The server's answer was not valid; update the app if it repeats.", nil)
+		}
+	}
+	return nil
+}
+
+func requestRow(r api.TeamInboxRequest) map[string]any {
+	files := make([]map[string]any, 0, len(r.Files))
+	var total int64
+	for _, f := range r.Files {
+		files = append(files, map[string]any{"name": f.Basename, "size": f.Size})
+		total += f.Size
+	}
+	count := r.FileCount
+	if !r.Stored {
+		count = len(r.Files)
+	}
+	if r.TotalBytes > 0 {
+		total = r.TotalBytes
+	}
+	return map[string]any{"requestId": r.RequestID, "sourceMachineId": r.SourceMachineID, "sourceMachineName": machineLabel(r.SourceMachineName),
+		"destinationMachineId": r.DestinationMachineID, "destinationMachineName": machineLabel(r.DestinationMachineName), "files": files,
+		"fileCount": count, "totalBytes": total, "stored": r.Stored, "expiresAt": r.ExpiresAt.UTC().Format(time.RFC3339), "decisionGeneration": r.DecisionGeneration}
+}
+
+func machineLabel(name string) string {
+	if name = strings.TrimSpace(name); name == "" {
+		return removedMachineLabel
+	}
+	return name
+}
+
+// teamInboxDecide approves or declines one request. A stored request (kept in the team's storage) is approved on the
+// web console, which picks the machine that unseals it.
+func (c *Core) teamInboxDecide(a arguments) (any, error) {
+	requestID, decision, generation := a.str("requestId"), a.str("decision"), a.integer("expectedGeneration")
+	if requestID == "" || decision != "approve" && decision != "decline" || generation < 0 {
+		return nil, failure("invalid_request", "This answer cannot be sent. Update the app.", nil)
+	}
+	client, ctx, cancel, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	step := "Paperboat could not " + decision + " these files"
+	if decision == "approve" {
+		current, err := client.TeamInboxRequest(ctx, requestID)
+		if err != nil {
+			return nil, remoteFailure(step, err)
+		}
+		if current.Stored {
+			return nil, failure("refused", "These files wait in your team's storage. Approve this on the web console.", nil)
+		}
+	}
+	updated, err := client.DecideTeamInboxRequest(ctx, requestID, decision, uint64(generation))
+	if err != nil {
+		return nil, remoteFailure(step, err)
+	}
+	if err := validRequest(updated); err != nil {
+		return nil, err
+	}
+	return requestRow(updated), nil
+}
+
+// teamInboxTransfers is the console's Transfers list (console/components/files/transfers.tsx:22-29): approved
+// requests the user sends or receives that are sending, paused, or failed and not yet expired.
+func (c *Core) teamInboxTransfers(arguments) (any, error) {
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
+	me := s.profile.Account.ID
+	client, ctx, cancel, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"approved"}}, maxTeamInboxRows)
+	if err != nil {
+		return nil, remoteFailure("Paperboat could not list your transfers", err)
+	}
+	now := serverclock.Now()
+	rows := []map[string]any{}
+	for _, r := range requests {
+		live := r.TransferState == "sending" || r.TransferState == "paused" || r.TransferState == "failed" && r.ExpiresAt.After(now)
+		if r.Status != "approved" || !live || me == "" || r.SenderAccount != me && r.RecipientAccount != me {
+			continue
+		}
+		if err := validRequest(r); err != nil {
+			return nil, err
+		}
+		row := requestRow(r)
+		name := fmt.Sprintf("%d files", row["fileCount"])
+		if len(r.Files) > 0 {
+			name = r.Files[0].Basename
+			if len(r.Files) > 1 {
+				name = fmt.Sprintf("%s and %d more", name, len(r.Files)-1)
+			}
+		}
+		out := map[string]any{"requestId": r.RequestID, "name": name, "fileCount": row["fileCount"], "sourceMachineName": row["sourceMachineName"],
+			"destinationMachineName": row["destinationMachineName"], "committedBytes": r.CommittedBytes, "totalBytes": row["totalBytes"],
+			"state": r.TransferState, "outgoing": r.SenderAccount == me}
+		if r.PauseReason != "" {
+			out["pauseReason"] = r.PauseReason
+		}
+		rows = append(rows, out)
+	}
+	return map[string]any{"transfers": rows}, nil
+}
+
+// filesTransferMode and filesSetTransferMode read and change the account's transfer mode (console Files settings).
+func (c *Core) filesTransferMode(arguments) (any, error) {
+	client, ctx, cancel, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	mode, err := client.FileTransferMode(ctx)
+	if err != nil {
+		return nil, remoteFailure("Paperboat could not read your transfer mode", err)
+	}
+	return map[string]any{"mode": mode}, nil
+}
+
+func (c *Core) filesSetTransferMode(a arguments) (any, error) {
+	mode := a.str("mode")
+	if mode != "automatic" && mode != "unlimited" {
+		return nil, failure("invalid_request", "That transfer mode is not allowed. Update the app.", nil)
+	}
+	client, ctx, cancel, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	if err := client.SetFileTransferMode(ctx, mode); err != nil {
+		return nil, remoteFailure("Paperboat could not change your transfer mode", err)
+	}
+	return map[string]any{"mode": mode}, nil
+}
