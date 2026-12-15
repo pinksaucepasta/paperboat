@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"net/netip"
@@ -26,9 +27,8 @@ type IngressAuthority struct {
 	Client       *HTTPClient
 	NodeID       string
 	ProcessEpoch string
-	// Grace, when set and positive, is the remaining window after a handover takeover: a preview miss is asked
-	// again after previewRecheckInGrace instead of IngressRefreshInterval, because the server issues the
-	// replacement's decision a moment after the host's carrier attaches there.
+	// Grace, when set and positive, is the remaining window after a handover takeover: one forced fetch at most every
+	// previewRecheck answers the preview misses of every name, because held connections of many names arrive at once.
 	Grace func() time.Duration
 	// OnThrottled, when set, receives every applied snapshot's throttle list (the edge's byte limiter follows it).
 	OnThrottled   func([]connectorprotocol.IngressThrottle)
@@ -72,22 +72,24 @@ type previewMiss struct {
 	err    error // set before done closes when the fetch failed without an answer: waiters ask again, never deny
 }
 
-// previewRecheckInGrace is how long a preview miss is remembered during a takeover grace; from the third miss of the
-// same publication on it doubles, up to previewMissMaxStreak (0.5 s, 0.5 s, 1 s, 2 s): a decision issued a moment late
-// is still found quickly, a name that never comes back stops costing fetches. It is also the
-// least time between two forced fetches for all publications together: one fetch answers every name, so held
-// connections of many names must not each cause their own.
+// previewRecheck is how long a preview miss is remembered; from the third miss of the same publication on it doubles,
+// up to previewMissMaxStreak (0.5 s, 0.5 s, 1 s, 2 s): the server issues a preview's decision a moment after its
+// carrier attaches here (first attach or a takeover), so a late decision is still found quickly, and a name that never
+// comes back stops costing fetches. In a takeover grace it is also the least time between two forced fetches for all
+// publications together: one fetch answers every name, so held connections of many names must not each cause their own.
 const (
-	previewRecheckInGrace = 500 * time.Millisecond
-	previewMissMaxStreak  = 3
+	previewRecheck       = 500 * time.Millisecond
+	previewMissMaxStreak = 3
 )
 
 func (a *IngressAuthority) previewMissTTL(streak int) time.Duration {
-	if a.Grace != nil && a.Grace() > 0 {
-		return previewRecheckInGrace << max(0, min(streak, previewMissMaxStreak)-1)
-	}
-	return connectorprotocol.IngressRefreshInterval
+	return previewRecheck << max(0, min(streak, previewMissMaxStreak)-1)
 }
+
+// ErrPreviewPending is a fetched answer without the decision of a preview whose carrier is attached here. The server
+// publishes that decision only after this edge's own report of the attached route (preview_routes observed_ready)
+// and the host's readiness, so it is still a denial for a request, but the TLS listener waits for it (bounded).
+var ErrPreviewPending = fmt.Errorf("%w: preview decision not published yet", connectorprotocol.ErrIngressDenied)
 
 // ingressRetryMaximum bounds the backoff between failed refreshes.
 const ingressRetryMaximum = 30 * time.Second
@@ -769,7 +771,7 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 			return a.ResolvePreview(ctx, publication, hostname, revision, open)
 		}
 		logPreviewResolve(hostname, "shared_miss", "held", len(decisions))
-		return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
+		return connectorprotocol.IngressDecision{}, a.absentError()
 	}
 	if len(a.previewMisses) >= maximumPreviewMisses {
 		a.mu.Unlock()
@@ -782,7 +784,7 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 	a.previewMisses[key] = miss
 	force := true
 	if a.Grace != nil && a.Grace() > 0 {
-		if now.Sub(a.lastForced) < previewRecheckInGrace {
+		if now.Sub(a.lastForced) < previewRecheck {
 			// Another name's miss fetched just now; its snapshot is as fresh as a new one would be. A fetch still running
 			// is joined instead: the held snapshot predates it.
 			if a.inflight == nil {
@@ -817,7 +819,18 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 	if err := a.withheldError(hostname); err != nil {
 		return connectorprotocol.IngressDecision{}, err
 	}
-	return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
+	return connectorprotocol.IngressDecision{}, a.absentError()
+}
+
+// absentError is a preview miss: pending when the last fetch answered (the decision is not listed yet), a denial when
+// it failed and the held snapshot answered instead (an outage is not waited out here).
+func (a *IngressAuthority) absentError() error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.outOfSync.IsZero() && a.lastErr == nil {
+		return ErrPreviewPending
+	}
+	return connectorprotocol.ErrIngressDenied
 }
 
 var previewResolveLines struct {

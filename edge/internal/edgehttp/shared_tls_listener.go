@@ -106,7 +106,7 @@ func (h *holdSet) acquire(name string, known bool) (release func(), ok bool) {
 }
 
 // carrierAuthorityWait bounds the wait for the server to confirm a name whose carrier is attached here after
-// its first lookup timed out.
+// its first lookup timed out or did not list it yet.
 const carrierAuthorityWait = 10 * time.Second
 
 // takeoverHoldMax, takeoverHoldPerName and takeoverHoldReserve size the TLS holds: 256 at once, at most 16 per
@@ -238,7 +238,7 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	if !authorizedHTTPS && !infrastructureHTTPS {
-		if l.awaitAdmission(conn, host, hostInDecisions(decisions, host), https && adm.authority == "timeout") {
+		if l.awaitAdmission(conn, host, hostInDecisions(decisions, host), adm.awaitsAuthority()) {
 			authorizedHTTPS = true
 		} else {
 			if l.holdableName != nil && l.holdableName(host) {
@@ -269,9 +269,10 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 // awaitAdmission waits, within the takeover grace, for host to be authorized for HTTPS: admitted by its attached
 // carrier, or a public preview whose attachment the server confirms with a current ingress decision (the same two
 // ways dispatch authorizes a name; the first only covers restricted routes). A name whose carrier is attached here
-// and whose server lookup timed out (carrierHere) waits up to carrierAuthorityWait outside a takeover too: the
-// lookup can outlast the 2 s dispatch bound on a far edge (12-03 us-west-1, authority=timeout). A server that
-// answered (denied, withdrawn, unavailable) is final: no wait.
+// and whose server lookup timed out or whose decision is not published yet (carrierHere) waits up to
+// carrierAuthorityWait outside a takeover too: the lookup can outlast the 2 s dispatch bound on a far edge (12-03
+// us-west-1, authority=timeout), and the server lists a new preview only after this edge reported its carrier (anvit
+// 2026-12-15 04:00Z, authority=denied). Any other answer (denied without a carrier, withheld, unavailable) is final.
 func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, carrierHere bool) bool {
 	grace := time.Duration(0)
 	if l.routeGrace != nil {
@@ -293,6 +294,10 @@ func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, ca
 	gone, stopWatching := watchClient(conn)
 	defer stopWatching()
 	for !(l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)) && !l.previewDecisionExists(ctx, host) {
+		// A carrier withdrawn meanwhile ends the wait: its name is refused now, not at the bound.
+		if carrierHere && (l.httpsHostname == nil || !l.httpsHostname(host)) {
+			return false
+		}
 		select {
 		case <-ctx.Done():
 			return false

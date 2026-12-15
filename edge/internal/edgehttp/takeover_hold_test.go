@@ -273,6 +273,75 @@ func TestSharedTLSAttachedCarrierWaitsForSlowAuthority(t *testing.T) {
 	}
 }
 
+// A new preview's first visitor arrives when its carrier is attached here but the server's snapshot does not list its
+// decision yet (the server lists it only after this edge reported the carrier): the fast answer without it is not a
+// denial, dispatch waits for the decision. Before, authority=denied was final and both visitors got the 404 page, the
+// second one from the remembered miss (anvit 2026-12-15 04:00Z).
+func TestSharedTLSAttachedCarrierWaitsForUnpublishedDecision(t *testing.T) {
+	match, d := browserTestMatch()
+	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS.ServerName = match.Host
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+	defer registry.Close()
+	var calls atomic.Int32
+	controlServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{}})
+	}))
+	defer controlServer.Close()
+	controlClient, err := control.NewHTTPClient(control.HTTPConfig{BaseURL: controlServer.URL, Client: controlServer.Client(), Credential: strings.Repeat("x", 32), Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authority := &control.IngressAuthority{Client: controlClient, NodeID: d.EdgeNodeID, ProcessEpoch: d.EdgeProcessEpoch}
+	if _, err := authority.Snapshot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "preview-authority", Kind: "http"}
+	resolve := func(ctx context.Context, host string) error {
+		_, err := authority.ResolvePreview(ctx, "publication_new", host, 1, open)
+		return err
+	}
+	// The decision lands 1.5 s after the first visit (the admitted name stands in for it).
+	var admitted atomic.Bool
+	time.AfterFunc(1500*time.Millisecond, func() { admitted.Store(true) })
+	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return true }, "", func(string) bool { return admitted.Load() }, resolve, nil)
+	shared.ServeUnknownNamesWithPage(serverTLS)
+	shared.routeGrace = func() time.Duration { return 0 }
+	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })}
+	defer server.Close()
+	go server.ServeTLS(shared, "", "")
+	statuses := make(chan string, 2)
+	visit := func() {
+		client := &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{TLSClientConfig: clientTLS, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", raw.Addr().String())
+		}}}
+		response, err := client.Get("https://" + match.Host + "/")
+		if err != nil {
+			statuses <- err.Error()
+			return
+		}
+		response.Body.Close()
+		statuses <- strconv.Itoa(response.StatusCode)
+	}
+	go visit()
+	time.Sleep(300 * time.Millisecond) // the second visitor meets the first one's remembered miss
+	go visit()
+	for i := 0; i < 2; i++ {
+		if got := <-statuses; got != "204" {
+			t.Fatalf("a visitor got %s, want 204 once the decision is published", got)
+		}
+	}
+	// The wait rechecks within its bound and backs off: a handful of control calls, not one per 50 ms poll.
+	if got := calls.Load(); got > 8 {
+		t.Fatalf("%d control calls in 1.5 s of waiting, want a handful (<= 8)", got)
+	}
+}
+
 // A peer forwarding a visitor of a name whose carrier is attached here is not refused because the server's answer
 // timed out: dispatch waits for it. Before, Admit refused and the forwarding edge answered 503 (12-03 anvit 17:36Z).
 func TestSharedTLSAdmitTakesAttachedCarrierAfterAuthorityTimeout(t *testing.T) {
@@ -288,6 +357,12 @@ func TestSharedTLSAdmitTakesAttachedCarrierAfterAuthorityTimeout(t *testing.T) {
 	defer shared.Close()
 	if err := shared.Admit(match.Host); err != nil {
 		t.Fatalf("Admit after an authority timeout with the carrier here: %v, want taken", err)
+	}
+	pending := func(context.Context, string) error { return control.ErrPreviewPending }
+	waiting := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return true }, "", func(string) bool { return false }, pending, nil)
+	defer waiting.Close()
+	if err := waiting.Admit(match.Host); err != nil {
+		t.Fatalf("Admit of an attached carrier whose decision is not published yet: %v, want taken", err)
 	}
 	denied := func(context.Context, string) error { return connectorprotocol.ErrIngressDenied }
 	refusing := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return true }, "", func(string) bool { return false }, denied, nil)

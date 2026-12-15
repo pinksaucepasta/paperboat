@@ -439,7 +439,10 @@ func TestIngressAuthorityAcceptNeverWaitsOnAHangingControlPlane(t *testing.T) {
 // After a handover the server issues the replacement's preview decision a moment after the host's carrier attaches.
 // A miss is remembered for the refresh interval; during the takeover grace it is asked again after 500 ms, so the
 // late decision is found within about a second, not after 5 s (the test host 2026-11-09: one request per swap waited 5 s).
-func TestIngressAuthorityPreviewMissIsRecheckedDuringTakeoverGrace(t *testing.T) {
+// The server lists a preview's decision a moment after its carrier attaches here, in a takeover grace or not: the miss
+// is answered as pending, never as a final denial, and rechecked soon. Before, outside a grace a miss was remembered
+// as denied for 5 s (anvit 2026-12-15 04:00Z: two visitors of a new preview got 404).
+func TestIngressAuthorityPreviewMissIsRecheckedSoon(t *testing.T) {
 	for _, grace := range []bool{true, false} {
 		t.Run(map[bool]string{true: "in grace", false: "no takeover"}[grace], func(t *testing.T) {
 			now := time.Now().UTC()
@@ -469,11 +472,13 @@ func TestIngressAuthorityPreviewMissIsRecheckedDuringTakeoverGrace(t *testing.T)
 			var found bool
 			for time.Now().Before(deadline) && !found {
 				_, err := a.ResolvePreview(context.Background(), d.Binding.PublicationID, d.Binding.Hostname, d.Binding.RouteGeneration, open)
-				found = err == nil
+				if found = err == nil; !found && !errors.Is(err, ErrPreviewPending) {
+					t.Fatalf("miss before the decision is listed: %v, want ErrPreviewPending", err)
+				}
 				time.Sleep(50 * time.Millisecond)
 			}
-			if found != grace {
-				t.Fatalf("decision found within 1.5 s = %v, want %v (control calls %d)", found, grace, calls.Load())
+			if !found {
+				t.Fatalf("decision not found within 1.5 s (control calls %d)", calls.Load())
 			}
 		})
 	}
@@ -506,7 +511,7 @@ func TestIngressAuthorityPreviewMissesInGraceShareFetchesAndBackOff(t *testing.T
 	if got := calls.Load(); got > 6 {
 		t.Fatalf("%d control fetches for 20 missing names in 1.2 s, want a handful (<= 6)", got)
 	}
-	if ttl := a.previewMissTTL(previewMissMaxStreak); ttl != 2*time.Second || a.previewMissTTL(0) != previewRecheckInGrace || a.previewMissTTL(1) != previewRecheckInGrace || a.previewMissTTL(2) != time.Second {
+	if ttl := a.previewMissTTL(previewMissMaxStreak); ttl != 2*time.Second || a.previewMissTTL(0) != previewRecheck || a.previewMissTTL(1) != previewRecheck || a.previewMissTTL(2) != time.Second {
 		t.Fatalf("backoff %v %v %v %v, want 0.5s 0.5s 1s 2s", a.previewMissTTL(0), a.previewMissTTL(1), a.previewMissTTL(2), ttl)
 	}
 }
