@@ -2,6 +2,7 @@
 """Production canary runner (R-06): runs probe.sh once, records the result, alerts on a repeated failure.
 
 State lives in CANARY_STATE (default ~/.local/state/paperboat-canary):
+  statuspage-history.jsonl  the status page freshness checks (status_page_step)
   history.jsonl  access runs only, newest last, at most HISTORY_MAX runs (24 h at one run a minute)
   account-history.jsonl  independently bounded account runs; they never replace access deploy evidence
   browser-history.jsonl  independently bounded browser runs (browser_canary.py, run on another host)
@@ -43,6 +44,7 @@ ALERT_AFTER = 2
 ACCOUNT_STEPS = {"signin", "pair", "login", "cleanup", "signout", "account"}
 BROWSER_STALE = 1200  # four missed 5-minute runs
 STATUS_PAGE_STALE = 300  # seconds: a public page whose newest decision is older has a dead cron
+STATUS_PAGE_MAX = 4_000_000  # bytes of /api/page read: it carries 90 days of every component and up to 200 incidents
 BROWSER_HISTORY = ".local/state/paperboat-browser-canary/browser-history.jsonl"  # relative to the browser host's home
 HISTORIES = {"access": "history.jsonl", "account": "account-history.jsonl", "browser": "browser-history.jsonl",
              "statuspage": "statuspage-history.jsonl"}
@@ -454,11 +456,11 @@ def status_page_step(urlopen=urllib.request.urlopen):
     try:
         request = urllib.request.Request(urllib.parse.urljoin(cfg["url"], "/api/page"), headers={"user-agent": "paperboat-status-probe/1"})  # Cloudflare refuses the default Python agent
         with urlopen(request, timeout=15) as res:
-            page = json.loads(res.read(65536))
+            page = json.loads(res.read(STATUS_PAGE_MAX))
         at, at_now = page["at"], page["now"]
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except Exception as error:  # any failure to read it is a failed check, never a check that silently stops running
         return result(False, f"the status page could not be read: {type(error).__name__}")
-    if isinstance(at, bool) or not isinstance(at, (int, float)) or isinstance(at_now, bool) or not isinstance(at_now, (int, float)):
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or at <= 0 or isinstance(at_now, bool) or not isinstance(at_now, (int, float)):
         return result(False, "the status page has no decision yet")
     age = (at_now - at) / 1000
     return result(True) if age <= STATUS_PAGE_STALE else result(False, f"the status page's newest decision is {int(age)} s old: its cron has stopped")

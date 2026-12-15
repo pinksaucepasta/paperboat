@@ -90,6 +90,14 @@ class StatusPage(unittest.TestCase):
         with patch("status_report.load_config", return_value=self.CFG):
             return canary.status_page_step(urlopen), asked
 
+    def test_a_large_page_body_is_read_whole(self):
+        now = 1_800_000_000_000
+        big = {"now": now, "at": now - 1000, "public": {"days": ["x" * 60] * 5000}}  # well over 64 KB
+        self.assertGreater(len(json.dumps(big)), 300_000)
+        self.assertTrue(self.page(big)[0]["ok"])
+        self.assertIn("no decision yet", self.page({"now": now, "at": 0})[0]["error"])  # the Worker reports 0 before its first decision
+        self.assertIn("could not be read", self.page(error=ValueError("bad url"))[0]["error"])
+
     def test_a_fresh_page_passes_and_a_stale_one_fails(self):
         now = 1_800_000_000_000
         ok, asked = self.page({"now": now, "at": now - 61_000, "delayed": False})
@@ -130,6 +138,7 @@ class StatusPage(unittest.TestCase):
         status, lines = canary.advance(status, run(stale, "2026-12-15T10:02:00Z"))
         self.assertEqual(len(lines), 1); self.assertIn("canary RED: statuspage failed 2 runs in a row", lines[0])
         self.assertTrue(status["statuspage_red"]); self.assertFalse(status["red"])  # the deploy gate reads "red"
+        self.assertIsNone(status.get("last")); self.assertIsNone(status.get("updated"))  # and "last": a status page run is not an access run
         self.assertTrue(canary.health_payload({**status, "last": None})["red"])  # the admin panel still shows it
         status, lines = canary.advance(status, run(stale, "2026-12-15T10:04:00Z"))
         self.assertEqual(lines, [])
