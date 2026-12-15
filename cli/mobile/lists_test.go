@@ -1,6 +1,8 @@
 package mobile
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -9,7 +11,7 @@ import (
 )
 
 // Every list takes the same page size, search and machine, and refuses what the server refuses (limit 1-200, q at most
-// 160 characters) with one sentence for the person.
+// 160 bytes, no NUL) with one sentence for the person.
 func TestListFiltersBoundThePage(t *testing.T) {
 	filters, limit, err := arguments{"machineId": "mch_1", "q": " api "}.listFilters()
 	if err != nil || limit != 50 || filters.Get("machine_id") != "mch_1" || filters.Get("q") != "api" {
@@ -21,14 +23,16 @@ func TestListFiltersBoundThePage(t *testing.T) {
 	for name, args := range map[string]arguments{
 		"limit too big": {"limit": float64(201)},
 		"negative":      {"limit": float64(-1)},
-		"long search":   {"q": strings.Repeat("é", 161)},
+		"long search":   {"q": strings.Repeat("é", 81)}, // 162 bytes: the server counts bytes
+		"NUL in search": {"q": "a\x00b"},
+		"huge limit":    {"limit": float64(1 << 32)},
 	} {
 		if _, _, err := args.listFilters(); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
-	if _, _, err := (arguments{"q": strings.Repeat("é", 160)}).listFilters(); err != nil {
-		t.Errorf("a 160 character search was refused: %v", err)
+	if _, _, err := (arguments{"q": strings.Repeat("é", 80)}).listFilters(); err != nil {
+		t.Errorf("a 160 byte search was refused: %v", err)
 	}
 }
 
@@ -43,6 +47,9 @@ func TestListsRefuseBadArgumentsAndSignedOut(t *testing.T) {
 		if _, err := c.Call(method, args); err == nil || !strings.Contains(err.Error(), "invalid_request") {
 			t.Errorf("%s %s = %v, want invalid_request", method, args, err)
 		}
+	}
+	if _, err := c.Call("terminals.list", `{"offset":4294967296}`); err == nil || !strings.Contains(err.Error(), "invalid_request") {
+		t.Errorf("an offset past the server's maximum = %v, want invalid_request", err)
 	}
 	if _, err := c.Call("previews.list", `{}`); err == nil || !strings.Contains(err.Error(), "signed_out") {
 		t.Errorf("a signed-out previews.list = %v, want signed_out", err)
@@ -61,5 +68,18 @@ func TestTerminalRowsKeepWhatTheListShows(t *testing.T) {
 	}
 	if _, ok := row["lastActiveAt"]; ok {
 		t.Fatal("a session never used got a last-used time")
+	}
+}
+
+// An answer the app cannot use is the server's fault, not the connection's: it must not tell the person to check Wi-Fi.
+func TestAPIFailureCallsAnInvalidAnswerServer(t *testing.T) {
+	var u *userError
+	for _, err := range []error{&api.ResponseDecodeError{}, fmt.Errorf("page: %w", api.ErrPreviewLeaseInvalid), api.ErrUnsafeTunnelResponse} {
+		if !asUserError(apiFailure("Paperboat could not list your previews", err), &u) || u.code != "server" {
+			t.Errorf("%v = %v, want server", err, u)
+		}
+	}
+	if !asUserError(apiFailure("Paperboat could not list your previews", errors.New("dial tcp: connection refused")), &u) || u.code != "network" {
+		t.Errorf("a dial failure = %v, want network", u)
 	}
 }

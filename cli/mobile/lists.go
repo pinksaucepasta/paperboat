@@ -2,9 +2,10 @@ package mobile
 
 import (
 	"context"
+	"math"
 	"net/url"
+	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
@@ -15,22 +16,23 @@ import (
 const (
 	defaultListLimit = 50
 	maxListLimit     = 200 // the server's page maximum
-	maxSearchLength  = 160 // the server refuses a longer q
+	maxSearchBytes   = 160 // the server refuses a longer q, counted in bytes
 )
 
 // listFilters reads the arguments every list shares. It refuses what the server would refuse, so the person sees one
 // sentence instead of a server error.
 func (a arguments) listFilters() (url.Values, int, error) {
-	limit := int(a.integer("limit"))
-	switch {
-	case limit == 0:
-		limit = defaultListLimit
-	case limit < 0 || limit > maxListLimit:
+	n := a.integer("limit")
+	if n < 0 || n > maxListLimit {
 		return nil, 0, failure("invalid_request", "That page size is not allowed. Update the app.", nil)
+	}
+	limit := int(n)
+	if limit == 0 {
+		limit = defaultListLimit
 	}
 	filters := url.Values{}
 	if q := a.str("q"); q != "" {
-		if utf8.RuneCountInString(q) > maxSearchLength {
+		if len(q) > maxSearchBytes || strings.ContainsRune(q, 0) {
 			return nil, 0, failure("invalid_request", "That search is too long. Shorten it.", nil)
 		}
 		filters.Set("q", q)
@@ -60,10 +62,11 @@ func (c *Core) terminalsList(a arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	offset := int(a.integer("offset"))
-	if offset < 0 {
+	n := a.integer("offset")
+	if n < 0 || n > math.MaxInt32 { // the server's offset maximum; checked before narrowing to int on 32-bit Android
 		return nil, failure("invalid_request", "That page is not allowed. Update the app.", nil)
 	}
+	offset := int(n)
 	closed, _ := a["closed"].(bool)
 	filters.Set("closed", boolWord(closed))
 	client, ctx, cancel, err := c.listClient()

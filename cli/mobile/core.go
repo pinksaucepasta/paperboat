@@ -318,6 +318,14 @@ func stepName(area string) string {
 		return "Starting the VPN"
 	case "ca":
 		return "Setting up the certificate"
+	case "terminals":
+		return "Listing terminals"
+	case "previews":
+		return "Listing previews"
+	case "tunnels":
+		return "Listing tunnels"
+	case "console":
+		return "Finding the web console"
 	}
 	return "Paperboat"
 }
