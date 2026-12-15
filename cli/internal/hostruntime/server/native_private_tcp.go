@@ -27,16 +27,47 @@ var markFlowDenied = bandwidth.MarkDenied
 // bridged the stream to a worker can log the refusal on the stream it metered (ObservePrivateTCPRefusal).
 var privateTCPRefusals = []string{1: native.DenyScope, 2: native.DenyUnavailable, 3: native.DenyHeaderInvalid, 4: native.DenyDeadlinePassed}
 
+// After the refusal codes, a reply byte can say why the target dial failed on this machine, so a client shows the
+// cause (the Services gateway's "Nothing is answering on port <p>"). Access was allowed: these are not flow-log
+// denials, and ObservePrivateTCPRefusal ignores them.
+const (
+	PrivateTCPTargetRefused     byte = 5 // connection refused: nothing listens on the port
+	PrivateTCPTargetTimeout     byte = 6 // no answer within the dial bound
+	PrivateTCPTargetUnreachable byte = 7 // no route, host down, or the name did not resolve here
+	PrivateTCPTargetBlocked     byte = 8 // this machine's safety check refused the address
+)
+
+// ErrPrivateTargetBlocked is a target address this machine's safety check refuses to dial.
+var ErrPrivateTargetBlocked = errors.New("private target address refused by this machine's safety check")
+
+// privateTCPTargetFailure names a failed target dial by its reply byte.
+func privateTCPTargetFailure(err error) byte {
+	var timeout interface{ Timeout() bool }
+	switch {
+	case errors.Is(err, ErrPrivateTargetBlocked) || errors.Is(err, ErrNativePrivateBinding):
+		return PrivateTCPTargetBlocked
+	case connectionRefused(err):
+		return PrivateTCPTargetRefused
+	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout():
+		return PrivateTCPTargetTimeout
+	}
+	return PrivateTCPTargetUnreachable
+}
+
 // refusePrivateTCP logs a refused private TCP stream and tells the other end why, in one byte.
 func refusePrivateTCP(client net.Conn, reason string) {
 	markFlowDenied(client, reason)
 	for code, known := range privateTCPRefusals {
 		if known == reason && code != 0 {
-			// Bounded: a peer that never reads must not hold the refusal.
-			if client.SetWriteDeadline(time.Now().Add(time.Second)) == nil {
-				_, _ = client.Write([]byte{byte(code)})
-			}
+			replyPrivateTCP(client, byte(code))
 		}
+	}
+}
+
+// replyPrivateTCP writes the one reply byte, bounded: a peer that never reads must not hold it.
+func replyPrivateTCP(client net.Conn, code byte) {
+	if client.SetWriteDeadline(time.Now().Add(time.Second)) == nil {
+		_, _ = client.Write([]byte{code})
 	}
 }
 
@@ -125,6 +156,7 @@ func ServeNativePrivateTCP(ctx context.Context, header streamauth.Header, client
 	}
 	origin, err := dial(deadlineCtx, "tcp", binding.TargetAddress)
 	if err != nil {
+		replyPrivateTCP(client, privateTCPTargetFailure(err))
 		return classifyNativePrivateFailure("target_connect", "native_private_failed", err)
 	}
 	defer origin.Close()

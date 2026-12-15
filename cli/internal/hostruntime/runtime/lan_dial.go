@@ -3,6 +3,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,12 +23,12 @@ import (
 
 const (
 	lanResolveTimeout = 5 * time.Second
-	lanDialTimeout    = 10 * time.Second
-	lanScopeLimit     = 4096 // live LAN admissions remembered between validation and dial
+	lanDialTimeout    = 10 * time.Second // resolve and connect, all addresses together
+	lanScopeLimit     = 4096             // live LAN admissions remembered between validation and dial
 )
 
-// errLANTargetRefused is a LAN or exit target the remote machine will not dial.
-var errLANTargetRefused = errors.New("LAN target refused on this machine")
+// errLANTargetRefused is a LAN or exit target the remote machine will not dial (reply byte "blocked").
+var errLANTargetRefused = server.ErrPrivateTargetBlocked
 
 // lanDialer is the one binding-aware dialer of private flows, used by the dispatch and the direct paths. Loopback
 // kinds dial their signed loopback target as before. The LAN kinds dial only addresses this machine resolved itself
@@ -149,13 +150,17 @@ func (d *lanDialer) Dial(ctx context.Context, binding nativeprivate.Binding) (ne
 		// ValidateShape holds every other kind to its loopback literal.
 		return d.dial(ctx, "tcp", binding.TargetAddress)
 	}
+	ctx, cancel := context.WithTimeout(ctx, lanDialTimeout)
+	defer cancel()
 	addrs, port, err := d.checkedTargets(ctx, binding)
 	if err != nil {
 		return nil, err
 	}
 	var failures error
-	for _, addr := range addrs {
-		dialCtx, cancel := context.WithTimeout(ctx, lanDialTimeout)
+	for index, addr := range addrs {
+		// Each address gets an even share of the time left, as net.Dialer splits its deadline.
+		deadline, _ := ctx.Deadline()
+		dialCtx, cancel := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(addrs)-index))
 		conn, err := d.dial(dialCtx, "tcp", netip.AddrPortFrom(addr, port).String())
 		cancel()
 		if err == nil {
@@ -189,7 +194,7 @@ func (d *lanDialer) checkedTargets(ctx context.Context, binding nativeprivate.Bi
 		addrs, err = d.lookup(resolveCtx, host)
 		cancel()
 		if err != nil || len(addrs) == 0 {
-			return nil, 0, fmt.Errorf("resolve the LAN target %s on this machine: %w", host, errors.Join(err, errLANTargetRefused))
+			return nil, 0, fmt.Errorf("resolve the LAN target %s on this machine: %w", host, cmp.Or(err, errors.New("no addresses")))
 		}
 	}
 	own, err := d.interfaces()
