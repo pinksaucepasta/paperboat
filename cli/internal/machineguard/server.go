@@ -39,9 +39,8 @@ type controlListener interface {
 	Close() error
 }
 type reservations struct {
-	Names         map[string]string `json:"names"`
-	Claims        map[string]claim  `json:"claims"`
-	ServiceClaims map[string]claim  `json:"service_claims,omitempty"`
+	Names  map[string]string `json:"names"`
+	Claims map[string]claim  `json:"claims"`
 }
 type guardedLease struct {
 	hostname, ip string
@@ -49,8 +48,7 @@ type guardedLease struct {
 	uid          string
 	owner        controlConn // nil: inherited from the previous guard process, until its daemon re-acquires it
 	listener     net.Listener
-	storedName   int    // bytes of its name in systemd's descriptor store; 0 when not stored
-	service      string // the published LAN service this listener serves; empty for machines and the gateway
+	storedName   int // bytes of its name in systemd's descriptor store; 0 when not stored
 }
 type guardServer struct {
 	rulesApplied    bool // the rules were applied once: container mode no longer falls back
@@ -64,7 +62,6 @@ type guardServer struct {
 	storedNames     int    // sum of the leases' storedName
 	persisted       []byte // last reservations written; an unchanged state is not rewritten
 	claims          *claimBook
-	serviceClaims   *claimBook
 	dns             *localDNS
 	leases          map[string]*guardedLease
 	gateways        map[int]*sharedGateway
@@ -139,19 +136,14 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 	if g.reserved.Claims == nil {
 		g.reserved.Claims = map[string]claim{}
 	}
-	if g.reserved.ServiceClaims == nil {
-		g.reserved.ServiceClaims = map[string]claim{}
-	}
-	bound := func(ip string) bool {
+	g.claims = &claimBook{Claims: g.reserved.Claims, bound: func(ip string) bool {
 		for _, lease := range g.leases {
 			if lease.ip == ip {
 				return true
 			}
 		}
 		return false
-	}
-	g.claims = &claimBook{Claims: g.reserved.Claims, bound: bound}
-	g.serviceClaims = serviceBook(g.reserved.ServiceClaims, bound)
+	}}
 	if cfg.BrowserDomain != "" {
 		if err := recordDefaultBrowserDomain(cfg.StateDir, cfg.BrowserDomain); err != nil {
 			return fmt.Errorf("record the local access domain: %w", err)
@@ -478,7 +470,7 @@ func (g *guardServer) runtimeStatus(owner ...string) *RuntimeStatus {
 	if g.dns != nil {
 		localDNS = g.dns.state()
 	}
-	return &RuntimeStatus{LocalDNS: localDNS, BrowserDomain: domain, DefaultBrowserDomain: domains.Default, RootRenewalRequired: renewal, TrustReady: trustReady, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, ActiveLeases: len(g.leases), Features: g.guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot()}
+	return &RuntimeStatus{LocalDNS: localDNS, BrowserDomain: domain, DefaultBrowserDomain: domains.Default, RootRenewalRequired: renewal, TrustReady: trustReady, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot()}
 }
 
 // validName admits exactly one machine label beneath the owner's local access
@@ -555,9 +547,6 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 	key := net.JoinHostPort(in.IP, strconv.Itoa(in.Port))
 	switch in.Operation {
 	case "acquire":
-		if in.Service != "" {
-			return g.acquireService(ctx, conn, uid, in)
-		}
 		gateway := in.Hostname == splitdns.BrowserGatewayHostname && in.IP == splitdns.BrowserGatewayIP && gatewayPortAllowed(in.Port)
 		if gateway && gatewayRouting {
 			return g.acquireGatewayRoute(ctx, conn, uid, in)
@@ -566,12 +555,13 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		if err != nil && !gateway {
 			return nil, err
 		}
-		if !gateway && (!validName(in.Hostname, domain) || !validAddressInCIDR(in.IP, g.cfg.LoopbackCIDR) || in.Port < 1 || in.Port > 65535) {
+		service := validServiceName(in.Hostname, domain) // a published LAN service: a /17 address, its browser alias may exist
+		if !gateway && (!validLeaseName(in.Hostname, in.IP, domain, g.cfg.LoopbackCIDR) || in.Port < 1 || in.Port > 65535) {
 			return nil, errors.New("invalid protected machine listener")
 		}
 
 		for other, aliases := range g.aliases {
-			if _, exists := aliases[in.Hostname]; exists && g.sameNamespace(other, uid) {
+			if _, exists := aliases[in.Hostname]; exists && !service && g.sameNamespace(other, uid) {
 				return nil, errors.New("machine name conflicts with an active browser alias")
 			}
 		}
@@ -651,8 +641,6 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 			return nil, err
 		}
 		return nil, g.persist()
-	case "service_claims":
-		return nil, g.releaseAbsentServices(uid, in)
 	case "aliases":
 		return nil, g.replaceAliases(ctx, conn, uid, in.Names)
 	case "preview_pac":
@@ -671,8 +659,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		served := g.servedNames(conn)
 	names:
 		for name, ip := range in.Names {
-			machine := (validName(name, domain) || validSubdomainName(name, domain)) && validAddressInCIDR(ip, g.cfg.LoopbackCIDR)
-			if !machine && (!validServiceName(name, domain) || !validServiceAddressText(ip)) {
+			if !validLeaseName(name, ip, domain, g.cfg.LoopbackCIDR) && (!validSubdomainName(name, domain) || !validAddressInCIDR(ip, g.cfg.LoopbackCIDR)) {
 				return nil, errors.New("invalid machine name")
 			}
 			if !served[[2]string{name, ip}] {
@@ -857,9 +844,7 @@ func (g *guardServer) storedNameSize(lease *guardedLease) int {
 
 // forget removes a withdrawn lease from systemd's descriptor store.
 // keeps reports whether stopping the guard leaves this lease's socket to the next paperboatd. Registry lock held.
-func (g *guardServer) keeps(lease *guardedLease) bool {
-	return g.handingOver && lease.service == "" && preservable(lease)
-}
+func (g *guardServer) keeps(lease *guardedLease) bool { return g.handingOver && preservable(lease) }
 
 func (g *guardServer) forget(lease *guardedLease) {
 	if lease.storedName == 0 {
@@ -911,9 +896,6 @@ func (g *guardServer) assignClaim(uid string, in request) (request, error) {
 	if in.Operation != "acquire" || in.Hostname == splitdns.BrowserGatewayHostname {
 		return in, nil
 	}
-	if in.Service != "" {
-		return g.assignServiceClaim(uid, in)
-	}
 	preferred, err := netip.ParseAddr(in.IP)
 	if err != nil {
 		return in, errors.New("invalid preferred machine address")
@@ -930,12 +912,11 @@ func (g *guardServer) assignClaim(uid string, in request) (request, error) {
 	return in, nil
 }
 
-func (g *guardServer) guardFeatures() []string {
-	features := []string{FeatureAddressClaims, FeatureServices}
+func guardFeatures() []string {
 	if gatewayRouting {
-		features = append(features, FeatureGatewayRouting)
+		return []string{FeatureAddressClaims, FeatureGatewayRouting}
 	}
-	return features
+	return []string{FeatureAddressClaims}
 }
 
 func gatewayRouteKey(key, uid string) string { return key + "#" + uid }
@@ -978,17 +959,13 @@ func (g *guardServer) sameNamespace(conn controlConn, uid string) bool {
 
 // listenersFull reports whether uid, or the whole host, holds all the listeners it may.
 func (g *guardServer) listenersFull(uid string) bool {
-	owned, total := 0, 0
+	owned := 0
 	for _, lease := range g.leases {
-		if lease.service != "" {
-			continue // bounded on their own (serviceListenersFull)
-		}
-		total++
 		if lease.uid == uid {
 			owned++
 		}
 	}
-	return owned >= maxUserListeners || total >= maxHostListeners
+	return owned >= maxUserListeners || len(g.leases) >= maxHostListeners
 }
 
 // reserveName reserves a machine name for uid, refusing a name another OS user holds in the same namespace and

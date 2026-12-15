@@ -71,7 +71,7 @@ func (g *guardServer) replaceAliases(ctx context.Context, conn controlConn, uid 
 	}
 	leaseNames, gateway := map[string]bool{}, false
 	for _, lease := range g.leases {
-		if (!gatewayRouting || lease.uid == uid) && lease.service == "" { // a service's name is also its browser name
+		if (!gatewayRouting || lease.uid == uid) && !validServiceName(lease.hostname, domain) { // a service's name is also its browser alias
 			leaseNames[lease.hostname] = true
 		}
 		if lease.owner == conn && lease.hostname == splitdns.BrowserGatewayHostname && lease.ip == splitdns.BrowserGatewayIP && lease.port == 443 {

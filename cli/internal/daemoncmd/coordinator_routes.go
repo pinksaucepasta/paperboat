@@ -77,7 +77,6 @@ func (c *Coordinator) resolveLocalDomainLocked(ctx context.Context, nameClient g
 		return coordinatorFailure("This computer has no local access domain; run pb install again.", err)
 	}
 	c.domain.Store(&domain)
-	c.guardServices = slices.Contains(status.Features, machineguard.FeatureServices)
 	return nil
 }
 
@@ -219,7 +218,6 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		}
 	}
 	c.replaceClaimsLocked(ctx, nameClient)
-	c.replaceServiceClaimsLocked(ctx, nameClient)
 	wanted := make(map[string]*guardedRoute)
 	wantedWeb := make(map[string]guardedWebRoute)
 	names := make(map[string]netip.Addr)
