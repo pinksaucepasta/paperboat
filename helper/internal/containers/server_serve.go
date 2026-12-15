@@ -340,7 +340,7 @@ func argsSpec(args []string) string {
 
 // withLabel inserts a label right after `run`'s mode flags; the image and command stay last.
 func withLabel(args []string, label string) []string {
-	return append(append([]string{args[0], args[1], "--label", label}, args[2:]...))
+	return append([]string{args[0], args[1], "--label", label}, args[2:]...)
 }
 
 // prepareServerFiles creates the server's own directory. The release origin is created by install (the service may
