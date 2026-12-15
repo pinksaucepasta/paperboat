@@ -15,17 +15,19 @@ type TeamInboxFile struct {
 }
 
 type TeamInboxRequest struct {
-	StoredUploaded       bool            `json:"stored_uploaded"`
-	Stored               bool            `json:"stored"`
-	RequestID            string          `json:"request_id"`
-	TeamID               string          `json:"team_id"`
-	SenderAccount        string          `json:"sender_account"`
-	RecipientAccount     string          `json:"recipient_account"`
-	SourceMachineID      string          `json:"source_machine_id"`
-	DestinationMachineID string          `json:"destination_machine_id"`
-	BatchID              string          `json:"batch_id"`
-	ManifestDigest       string          `json:"manifest_digest"`
-	Files                []TeamInboxFile `json:"files"`
+	StoredUploaded         bool            `json:"stored_uploaded"`
+	Stored                 bool            `json:"stored"`
+	RequestID              string          `json:"request_id"`
+	TeamID                 string          `json:"team_id"`
+	SenderAccount          string          `json:"sender_account"`
+	RecipientAccount       string          `json:"recipient_account"`
+	SourceMachineID        string          `json:"source_machine_id"`
+	SourceMachineName      string          `json:"source_machine_name"`
+	DestinationMachineID   string          `json:"destination_machine_id"`
+	DestinationMachineName string          `json:"destination_machine_name"`
+	BatchID                string          `json:"batch_id"`
+	ManifestDigest         string          `json:"manifest_digest"`
+	Files                  []TeamInboxFile `json:"files"`
 	// A stored request carries only the sealed manifest, the count and the plaintext total; Files is empty.
 	SealedManifest     []byte    `json:"sealed_manifest,omitempty"`
 	FileCount          int       `json:"file_count,omitempty"`
@@ -33,6 +35,11 @@ type TeamInboxRequest struct {
 	Status             string    `json:"status"`
 	DecisionGeneration uint64    `json:"decision_generation"`
 	ExpiresAt          time.Time `json:"expires_at"`
+	// The sender's progress on an approved request (TransferProgress).
+	TransferMode   string `json:"transfer_mode,omitempty"`
+	TransferState  string `json:"transfer_state,omitempty"`
+	PauseReason    string `json:"pause_reason,omitempty"`
+	CommittedBytes int64  `json:"committed_bytes"`
 }
 
 type TeamInboxPolicy struct {

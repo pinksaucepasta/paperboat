@@ -110,9 +110,12 @@ type transfer struct {
 	id, machineID, name string
 	batchID, requestID  string
 	operationID         string
-	files               []*os.File
-	sources             []filetransfer.Source
-	size                int64
+	// incoming: a download from a machine's Inbox (files_remote.go) of fileID, not a send.
+	incoming bool
+	fileID   string
+	files    []*os.File
+	sources  []filetransfer.Source
+	size     int64
 
 	mu       sync.Mutex
 	cancel   context.CancelFunc // set while running
@@ -168,7 +171,7 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 		return "", encodeError(failure("busy", "Too many sends are open. Finish or cancel one first.", nil))
 	}
 	for _, other := range c.transfers {
-		if other.machineID == machineID && other.running() {
+		if !other.incoming && other.machineID == machineID && other.running() {
 			c.mu.Unlock()
 			t.closeFiles()
 			return "", encodeError(failure("busy", "A send to this machine is still running. Wait for it to finish.", nil))
@@ -213,7 +216,11 @@ func (c *Core) startTransfer(t *transfer) {
 	t.cancel = cancel
 	t.mu.Unlock()
 	go func() {
-		err := c.runTransfer(ctx, t)
+		run := c.runTransfer
+		if t.incoming {
+			run = c.runDownload
+		}
+		err := run(ctx, t)
 		cancelled := ctx.Err() != nil
 		cancel()
 		switch {
@@ -228,7 +235,7 @@ func (c *Core) startTransfer(t *transfer) {
 			// Kept with its open files so Retry resumes the same batch; Cancel or sign-out frees it.
 			var u *userError
 			if !errors.As(err, &u) {
-				err = failure("network", "The send stopped. Tap Retry to continue where it left off.", err)
+				err = failure("network", "The transfer stopped. Tap Retry.", err)
 			}
 			c.transferEvent(t, "failed", t.committed(), c.shown("files", err).text())
 		}
@@ -252,7 +259,9 @@ func (c *Core) transferEvent(t *transfer, state string, sent int64, message stri
 	if message != "" {
 		fields["message"] = message
 	}
-	if state == "sending" || state == "done" {
+	if t.incoming {
+		fields["incoming"] = true
+	} else if state == "sending" || state == "done" {
 		if path := c.carrier(t.machineID); path != "" {
 			fields["path"] = path
 		}

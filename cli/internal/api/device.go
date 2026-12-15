@@ -23,8 +23,8 @@ var ClientScopes = []string{
 }
 
 // AppScopes is what the mobile app asks for: the server refuses an app that asks for more
-// (server/internal/auth/device.go appScopes).
-var AppScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read"}
+// (server/internal/auth/device.go appScopes). inbox:share is accepted only on the Inbox share route.
+var AppScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read", "inbox:share"}
 
 type DeviceAuthorization struct {
 	DeviceCode              string `json:"device_code"`

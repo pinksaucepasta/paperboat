@@ -55,9 +55,18 @@ func Deliver(root, name string, size int64, digest [sha256.Size]byte, content io
 	if written != size || !hmacEqual(hash.Sum(nil), digest[:]) {
 		return "", ErrDeliveredDigest
 	}
+	return Publish(root, staging, name)
+}
+
+// Publish puts the complete file staged (in root) into root under name, or "name (2)", "name (3)" ... when taken,
+// never replacing a file, and returns the path it got. The caller removes staged afterwards.
+func Publish(root, staged, name string) (string, error) {
+	if !deliveredName(name) {
+		return "", fmt.Errorf("%q cannot be delivered to the Inbox", name)
+	}
 	for index := 1; index <= maxDeliveredNames; index++ {
 		candidate := filepath.Join(root, transfername.Numbered(name, index))
-		linkErr := publishExclusive(staging, candidate)
+		linkErr := publishExclusive(staged, candidate)
 		if linkErr == nil {
 			return candidate, nil
 		}

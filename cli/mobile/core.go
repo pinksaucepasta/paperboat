@@ -62,9 +62,12 @@ type Core struct {
 	signIn    *pendingSignIn
 	terminals map[string]*terminal
 	transfers map[string]*transfer
-	vpn       *vpnStack
-	inventory inventory
-	dns       []string // the underlying network's DNS servers, for forwarding
+	downloads chan struct{} // slots for Inbox downloads running at once (files_remote.go)
+	// downloading is the bytes of the running Inbox downloads, held against the free space each new one needs.
+	downloading int64
+	vpn         *vpnStack
+	inventory   inventory
+	dns         []string // the underlying network's DNS servers, for forwarding
 	// privateDNS is the hostname Android's Private DNS is set to on the underlying network (strict mode), or "": Android
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so.
@@ -104,7 +107,7 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 		tls:      tlsConfig,
 		http:     &http.Client{Timeout: 60 * time.Second, Transport: capver.Transport(&http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second})}, // capver: signed peer configs then carry the home relay (shared/peernetwork/capver.go:26)
 		lifetime: lifetime, stop: stop,
-		terminals: map[string]*terminal{}, transfers: map[string]*transfer{},
+		terminals: map[string]*terminal{}, transfers: map[string]*transfer{}, downloads: make(chan struct{}, maxDownloads),
 	}
 	if c.deviceName == "" {
 		c.deviceName = "Android device"
@@ -162,15 +165,24 @@ func (c *Core) methods() map[string]handler {
 		"terminal.reconnect": func(a arguments) (any, error) {
 			return nil, c.withTerminal(a.str("handle"), func(t *terminal) error { t.reconnectNow(); return nil })
 		},
-		"terminal.close": c.terminalClose,
-		"terminal.end":   c.terminalEnd,
-		"files.cancel":   c.transferCancel,
-		"files.retry":    c.transferRetry,
-		"inbox.list":     c.inboxList,
-		"inbox.delete":   c.inboxDelete,
-		"inbox.path":     c.inboxPath,
-		"vpn.state":      func(arguments) (any, error) { return c.vpnState(), nil },
-		"ca.info":        c.caInfo,
+		"terminal.close":         c.terminalClose,
+		"terminal.end":           c.terminalEnd,
+		"files.cancel":           c.transferCancel,
+		"files.retry":            c.transferRetry,
+		"inbox.list":             c.inboxList,
+		"inbox.delete":           c.inboxDelete,
+		"inbox.path":             c.inboxPath,
+		"machines.inbox":         c.machineInbox,
+		"machines.inboxDownload": c.machineInboxDownload,
+		"machines.inboxDelete":   c.machineInboxDelete,
+		"machines.inboxShare":    c.machineInboxShare,
+		"teamInbox.requests":     c.teamInboxRequests,
+		"teamInbox.decide":       c.teamInboxDecide,
+		"teamInbox.transfers":    c.teamInboxTransfers,
+		"files.transferMode":     c.filesTransferMode,
+		"files.setTransferMode":  c.filesSetTransferMode,
+		"vpn.state":              func(arguments) (any, error) { return c.vpnState(), nil },
+		"ca.info":                c.caInfo,
 	}
 }
 
@@ -224,7 +236,8 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 	userCode := ""
 	if errors.As(err, &u) {
 		switch u.code {
-		case "cancelled", "access_denied", "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request":
+		case "cancelled", "access_denied", "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request",
+			"machine_offline", "machine_update_required", "file_too_large", "conflict":
 			return "", false
 		}
 		userCode = u.code
@@ -246,7 +259,7 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 		operation, code = "machine", "command_failed"
 	case "terminal":
 		operation, code = "terminal", "terminal_session_failed"
-	case "files", "inbox":
+	case "files", "inbox", "teamInbox":
 		operation, code = "send", "file_transfer_failed"
 	case "vpn", "ca":
 		operation, code = "access", "native_private_failed"
@@ -314,6 +327,8 @@ func stepName(area string) string {
 		return "Sending the files"
 	case "inbox":
 		return "Reading the Inbox"
+	case "teamInbox":
+		return "Loading your file requests and transfers"
 	case "vpn":
 		return "Starting the VPN"
 	case "ca":

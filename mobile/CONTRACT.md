@@ -57,6 +57,15 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `inbox.open` | `{id}` | `null` (system viewer) |
 | `inbox.share` | `{id}` | `null` (system share sheet) |
 | `inbox.delete` | `{id}` | `null` |
+| `machines.inbox` | `{machineId, q?}` (`q`: case-insensitive name filter, ≤160 bytes, no NUL) | `{items: [MachineInboxFile], total: int, truncated: bool}`: the server's newest 200 files, filtered by `q` in the core; `total` is the machine's file count, `truncated` = `total` > the files the server listed (a search may miss older files). Errors: `machine_offline`, `machine_update_required`, `not_found` |
+| `machines.inboxDownload` | `{machineId, fileId, name}` | `{transferId}`: downloads into this device's Inbox (`inbox.list`) under a cleaned name (last path element, no leading dot, portable characters, ≤255 bytes; a taken name gets " (2)"); progress as `transfer` events with `incoming: true`; `files.cancel` and `files.retry` take the id (a retry starts over). Two run at once, the rest wait. Failures arrive as a `failed` event (offline, over 2 GiB, no room on the device, stalled 30 s) |
+| `machines.inboxDelete` | `{machineId, fileIds: [String] (1-200)}` | `{deleted: [id], failed: [{id, code, message}]}`; an error only when nothing was deleted. After a machine-wide failure (offline, signed out) the remaining files fail with it, without more calls |
+| `machines.inboxShare` | `{machineId, fileId, accessMode: "public"\|"private", lifetimeHours: 1\|8\|24}` | `{url, expiresAt, accessMode}`: a share link (file preview) like the console's Share link; the core waits up to 30 s for the edge to route it. `url` is https. Errors: `machine_offline`, `not_found`, `file_too_large`, `forbidden`, `busy` (not ready yet: try again) |
+| `teamInbox.requests` | `{}` | `{requests: [TeamInboxRequest]}`: pending requests addressed to the user ("Waiting for you"), up to 1000 |
+| `teamInbox.decide` | `{requestId, decision: "approve"\|"decline", expectedGeneration: int}` | `TeamInboxRequest` (updated). A `stored` request is approved on the web console: `refused`. Errors: `conflict` (changed or already answered: refresh), `expired`, `forbidden`, `not_found` |
+| `teamInbox.transfers` | `{}` | `{transfers: [{requestId, name, fileCount, sourceMachineName, destinationMachineName, committedBytes, totalBytes, state: "sending"\|"paused"\|"failed", pauseReason?, outgoing: bool}]}`: the console's Transfers list (approved requests the user sends or receives, failed ones until they expire) |
+| `files.transferMode` | `{}` | `{mode: "automatic"\|"unlimited"}` |
+| `files.setTransferMode` | `{mode: "automatic"\|"unlimited"}` | `{mode}`; another mode: `invalid_request` |
 | `vpn.start` | `{}` | `VpnState` (Android 13+: Kotlin first asks to allow notifications, once per tap, and goes on whatever the answer; then the system consent dialog if needed; error `vpn_denied`) |
 | `vpn.stop` | `{}` | `VpnState` |
 | `vpn.state` | `{}` | `VpnState` |
@@ -79,13 +88,15 @@ down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`;
 - `TerminalRow {id, name, machineId, machine: String (alias), state, folder: String, createdAt, lastActiveAt?, title?, running?: String (foreground program), shared: bool (someone else's, shared with you)}` (`terminals.list`)
 - `LocalFile {uri, name, size: int}`
 - `InboxFile {id, name, size: int, receivedAt: String, fromMachine: String?, mime: String?}`
+- `MachineInboxFile {id: String (16 hex), name, size: int, receivedAt: String}` (a file in a machine's Inbox; `name` is the server's, shown only)
+- `TeamInboxRequest {requestId, sourceMachineId, sourceMachineName, destinationMachineId, destinationMachineName ("a removed machine" when gone), files: [{name, size: int}] (empty when stored), fileCount: int, totalBytes: int, stored: bool, expiresAt: String, decisionGeneration: int}`
 - `VpnState {state: "off"|"starting"|"on"|"stopping"|"error", message?: String, address?: "100.127.0.1", privateDns?: String (Android Private DNS hostname: machine names cannot resolve)}`
 
 ### Events (`type`)
 
 - `vpn` → `VpnState`
 - `terminal` → `{handle, state: "connecting"|"attached"|"reconnecting"|"closed"|"ended"|"failed", message?: String, path?: "direct"|"relay"|"wss"}`; `path` (on `attached`) is the carrier in use, end-to-end encrypted on each: `wss` is a relay over HTTPS 443
-- `transfer` → `{transferId, machineId, name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String, incoming?: bool, path?: "direct"|"relay"|"wss"}`; `path` (on `sending` and `done` of a send) is the carrier in use; `incoming: true` is a file this device is receiving (no cancel or retry)
+- `transfer` → `{transferId, machineId, name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String, incoming?: bool, path?: "direct"|"relay"|"wss"}`; `path` (on `sending` and `done` of a send) is the carrier in use; `incoming: true` is a file this device is receiving: one collected in the background has no cancel or retry; a `machines.inboxDownload` id takes both
 - `inbox` → `{}` (the inbox changed; reload)
 - `share` → `{files: [LocalFile]}` (files shared into the running app)
 - `session` → `{signedIn: false, message: String}` (the server revoked this device; go to sign-in)

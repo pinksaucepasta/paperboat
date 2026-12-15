@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
@@ -43,6 +44,11 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, previews Pre
 		requestContext, ok := previewTunnelRequestContext(w, r)
 		if !ok || !authorizeInbox(w, r, machines, requestContext.Actor.AccountID, true) {
 			return
+		}
+		// inbox:share (the app's narrow scope, admitted on this route only) stands for previews:write in this one
+		// create, whose target is the authorized Inbox file and nothing else.
+		if scopes := requestContext.Actor.Scopes; slices.Contains(scopes, "inbox:share") && !slices.Contains(scopes, "previews:write") {
+			requestContext.Actor.Scopes = append(scopes, "previews:write")
 		}
 		listRequest := inboxRequest(r, requestContext.Actor.AccountID)
 		listRequest.FileID = ""
