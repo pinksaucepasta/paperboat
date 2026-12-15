@@ -4,10 +4,13 @@
 # PostgreSQL, pbh built from this commit running the server as production does (`pbh install --server`, systemd, its own
 # Caddy with the internal CA, PAPERBOAT_ENV=production), three stand-in edge+relay "regions" (india, eu, us; containers
 # replaced the way pbh install replaces them) and a two-slot console. Three runs, each checked:
-#   1. a bad build (its server never gets ready): red at server, the current server keeps serving, nothing left behind
+#   1. the good build, with every vantage forced red once pbh routes 5% to it: release.py aborts pbh, which sends every
+#      request back to the current server and stops the new one (`Paperboat-Server: next` reached the new one first)
 #   2. the good build: every step green; while pbh upgrades, `Paperboat-Server: next` reaches the new server, about 5%
 #      of new clients are placed on it, sticky by cookie; at the end the new server alone serves
 #   3. the good build with EU's new edge broken: red at regions, EU back on the old images, India stays new, US untouched
+# India is a real relay+edge node: pbh from this commit in a throwaway systemd host on this machine, reached over ssh,
+# updated by release.py's own regions step (pbh install --relay-image --edge-image); EU and US are stand-ins.
 # Across all three runs a watcher asks the API every 0.2 s: every answer must be 200 (no gap at any switch).
 # Stand-ins, not production code: the regions' install command, the vantages (the API check of status_report.py --check
 # plus a broken-region flag), the WorkOS/Cloudflare/object-store secrets (never called here) and the console slot swap
@@ -26,12 +29,11 @@ build_server() { docker build -q -t "$1" --build-arg PAPERBOAT_VERSION="$2" --bu
   -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null; }
 build_server paperboat-server:new 2026.01.01.2
 build_server paperboat-server:current 2026.01.01.1 # its own version, so an answer names the server that gave it
-printf '#!/bin/sh\n[ "$2" = serve ] && { echo deliberately broken build; exit 1; }\nexec "$@"\n' > /tmp/bad.sh
-printf 'FROM paperboat-server:new\nCOPY bad.sh /bad.sh\nENTRYPOINT ["/usr/bin/tini","--","/bad.sh"]\n' > /tmp/Dockerfile.bad
-docker build -q -t paperboat-server:bad -f /tmp/Dockerfile.bad /tmp >/dev/null
-for role in relay edge; do
-  printf 'FROM caddy:2\nLABEL org.opencontainers.image.revision=%s\n' "$commit" | docker build -q -t "rehearsal-$role:new" - >/dev/null
-  printf 'FROM caddy:2\nLABEL org.opencontainers.image.revision=%s\n' "$(printf '0%.0s' {1..40})" | docker build -q -t "rehearsal-$role:old" - >/dev/null
+for role in relay edge; do # the real images: India runs them under pbh; the stand-in regions only need the labels
+  docker build -q -t "rehearsal-$role:new" --build-arg PAPERBOAT_VERSION=2026.01.01.2 --build-arg PAPERBOAT_COMMIT="$commit" \
+    -f "$repo/$role/deploy/Dockerfile" "$repo" >/dev/null
+  printf 'FROM rehearsal-%s:new\nLABEL org.opencontainers.image.revision=%s org.opencontainers.image.version=2026.01.01.1\n' \
+    "$role" "$(printf '0%.0s' {1..40})" | docker build -q -t "rehearsal-$role:old" - >/dev/null
 done
 gobin=$("$repo/tools/go-ensure.sh"); export PATH=$gobin:$PATH GOTOOLCHAIN=local
 (cd "$repo/helper" && CGO_ENABLED=0 go build -trimpath -o /tmp/pbh -ldflags "-X main.version=2026.01.01.1 -X main.commit=$commit \
@@ -62,6 +64,24 @@ version() { curl -fsS "$@" "https://$api/v1/server-version" | python3 -c 'import
 ( while [ ! -e "$work/watch-stop" ]; do curl -s -o /dev/null -w '%{http_code}\n' --max-time 5 "https://$api/v1/server-version"; sleep 0.2; done > "$work/watch.txt" ) &
 watcher=$!
 
+step "India: a real relay+edge node under pbh, in a throwaway systemd host (tools/fresh-host.sh), reached over ssh"
+docker=docker base=ubuntu:24.04 platform='' name=rh-india; mkdir -p "$work/india"; work_saved=$work; work=$work/india
+. "$repo/tools/fresh-host.sh"; fresh_host_up; work=$work_saved
+inside 'apt-get update -qq && apt-get install -y -qq --no-install-recommends docker.io openssh-server >/dev/null && systemctl start docker ssh'
+ssh-keygen -q -t ed25519 -N '' -f "$work/india-key"
+docker cp "$work/india-key.pub" rh-india:/root/india-key.pub
+inside 'install -d -m 700 /root/.ssh && install -m 600 /root/india-key.pub /root/.ssh/authorized_keys'
+india_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rh-india)
+mkdir -p ~/.ssh && printf 'Host rh-india\n  HostName %s\n  User root\n  IdentityFile %s\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  LogLevel ERROR\n' \
+  "$india_ip" "$work/india-key" >> ~/.ssh/config
+docker cp /tmp/pbh rh-india:/tmp/pbh
+inside 'install -D -m 0755 /tmp/pbh /usr/local/lib/paperboat-selfhost/pbh && install -m 0755 /tmp/pbh /usr/local/bin/pbh'
+docker save rehearsal-relay:old rehearsal-relay:new rehearsal-edge:old rehearsal-edge:new | docker exec -i rh-india docker load >/dev/null
+ssh rh-india "pbh install --both --endpoint-host $india_ip --relay-image rehearsal-relay:old --edge-image rehearsal-edge:old" > india-install.log 2>&1 ||
+  { tail -30 india-install.log; fail "pbh install --both on India"; }
+india_images() { ssh rh-india "docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}'" | sort; }
+india_images
+
 cat > probe/status.json <<EOF
 {"url": "https://status.invalid/api/probe", "vantage": "rehearsal", "key_file": "/dev/null",
  "net_urls": ["https://$api/healthz", "https://$api/readyz"],
@@ -73,6 +93,7 @@ cat > vantage.sh <<EOF
 self=\$1; shift
 (cd $work/probe && STATUS_PROBE_CONFIG=status.json python3 status_report.py --check "\$@") || exit 1
 for f in $work/broken-*; do [ -e "\$f" ] && [ "\$f" != "$work/broken-\$self" ] && { echo "\$f"; exit 1; }; done
+[ "\$self" = india ] || ssh rh-india 'systemctl is-active --quiet paperboat-selfhost.service' || { echo "india: pbh is not active"; exit 1; }
 exit 0
 EOF
 cat > region.sh <<EOF
@@ -80,6 +101,7 @@ cat > region.sh <<EOF
 # region <name> <relay> <edge>: replaces the region's containers; break-<name> makes its new version break the others' view
 set -eu
 r=\$1; relay=\$2; edge=\$3
+[ "\$r" = india ] && exec ssh rh-india "pbh install --relay-image \$relay --edge-image \$edge" # the real node
 docker rm -f rh-\$r-relay rh-\$r-edge >/dev/null 2>&1 || true
 docker run -d --name rh-\$r-relay "\$relay" caddy respond --listen :80 relay >/dev/null
 docker run -d --name rh-\$r-edge "\$edge" caddy respond --listen :80 edge >/dev/null
@@ -98,12 +120,15 @@ serve \$old; echo "console: \$new did not answer; back on \$old" >&2; exit 1
 EOF
 chmod +x vantage.sh region.sh console.sh
 mkdir -p console/a && echo previous > console/a/index.html && echo a > console/slot && ./console.sh previous >/dev/null
-for r in india eu us; do ./region.sh $r rehearsal-relay:old rehearsal-edge:old; done
+for r in eu us; do ./region.sh $r rehearsal-relay:old rehearsal-edge:old; done
 
 pgexec="docker exec -e PGUSER=paperboat rh-postgres"
 python3 - "$work" "$pgexec" <<'EOF'
 import json, sys
 work, pg = sys.argv[1], sys.argv[2]
+# India is a real pbh node: release.py's own image read, Sentry files and pbh install; only the pull is skipped (the
+# images were loaded there, there is no registry). EU and US are stand-ins.
+revision = "docker image inspect --format '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' {}"
 cfg = {"require_main": False, "server_host": "local", "directory": work, "api_host": "api.rehearsal.test", "database_host": "local",
        "backup": pg + " sh -c '/dbscripts/backup-database.sh >&2 && ls -1t /var/backups/paperboat/database-*.dump | head -n 1'",
        "verify_backup": pg + " /dbscripts/verify-backup.sh",
@@ -111,10 +136,10 @@ cfg = {"require_main": False, "server_host": "local", "directory": work, "api_ho
        "console": f"{work}/console.sh {{commit}}", "upgrade_steps": "5,50", "upgrade_hold_seconds": 40,
        "canary_machines": [], "region_seconds": 20, "settle_seconds": 20, "interval": 10, "state_dir": f"{work}/release-state",
        "vantages": [{"name": n, "host": "local", "check": f"{work}/vantage.sh {n}"} for n in ("india", "eu", "us")],
-       "regions": [{"name": n, "host": "local", "vantage": n, "revision":
-                    "docker image inspect --format '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' {}",
+       "regions": [{"name": "india", "host": "rh-india", "vantage": "india", "revision": "sudo -n " + revision}] +
+                  [{"name": n, "host": "local", "vantage": n, "revision": revision,
                     "images": f"docker ps --filter name=rh-{n}- --format '{{{{.Names}}}} {{{{.Image}}}}'",
-                    "install": f"{work}/region.sh {n} {{relay}} {{edge}}"} for n in ("india", "eu", "us")]}
+                    "install": f"{work}/region.sh {n} {{relay}} {{edge}}"} for n in ("eu", "us")]}
 open(f"{work}/release.json", "w").write(json.dumps(cfg, indent=1))
 EOF
 
@@ -126,29 +151,35 @@ release() { # release <log> <server image>: exit status of deploy/release.py
   return "$rc"
 }
 image_of() { docker ps --filter "name=^$1\$" --format '{{.Image}}'; }
-serving() { sudo cat "$pbh_state/server.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["images"]["server"])'; }
+serving() { sh -c "$(python3 -c "import sys; sys.path.insert(0, '$repo/deploy'); import release; print(release.SERVING_IMAGE)")"; }
+split() { for _ in $(seq 900); do sudo grep -q 'lb_policy cookie' "$pbh_state/server/Caddyfile" && return; sleep 0.5; done; }
 servers() { docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | grep -- '-server-' | sort || true; }
 steps() { python3 -c "import json; print(json.dumps(json.load(open('release-state/$commit.json'))['steps']))"; }
 
-step "run 1: bad build, red at server"
-release run-bad.log paperboat-server:bad && fail "the bad build passed"
+step "run 1: every vantage red during the 5% step, rolled back"
+( split; for _ in $(seq 10); do version -H 'Paperboat-Server: next'; done > next-red.txt; touch broken-server ) &
+breaker=$!
+release run-red.log paperboat-server:new && fail "a red check passed"
+wait $breaker || true; rm -f broken-server
 steps | grep -q '"server": "red: .*rolled back"' || fail "run 1 did not stop at server with a rollback: $(steps)"
-[ "$(serving)" = paperboat-server:current ] || fail "run 1 left $(serving) configured"
+grep -qx 2026.01.01.2 next-red.txt || fail "run 1: Paperboat-Server: next did not reach the new server: $(sort next-red.txt | uniq -c)"
+grep -q 'update --abort\|stopped by pbh update --abort' run-red.log || fail "run 1: pbh was not asked to stop"
+[ "$(serving)" = paperboat-server:current ] || fail "run 1 left $(serving) serving"
 [ "$(servers | wc -l)" = 1 ] && servers | grep -q ' paperboat-server:current$' || fail "run 1 left these servers: $(servers)"
 sudo grep -q lb_policy "$pbh_state/server/Caddyfile" && fail "run 1 left an upgrade route"
 [ "$(version)" = 2026.01.01.1 ] || fail "run 1: the current server does not answer"
-grep -q 'restore-database.sh' run-bad.log || fail "run 1 did not print the restore advice"
-grep -q 'Restore point (UTC, before the first migration)' run-bad.log || fail "run 1 did not print pbh's restore point"
+grep -q 'restore-database.sh' run-red.log || fail "run 1 did not print the restore advice"
+grep -q 'Restore point (UTC, before the first migration)' run-red.log || fail "run 1 did not print pbh's restore point"
 rm -rf release-state
 
 step "run 2: good build, every step"
-( for _ in $(seq 900); do sudo grep -q 'lb_policy cookie' "$pbh_state/server/Caddyfile" && break; sleep 0.5; done
+( split
   sudo cat "$pbh_state/server/Caddyfile" > caddyfile-upgrade.txt
   for _ in $(seq 20); do version -H 'Paperboat-Server: next'; done | sort | uniq -c > next.txt
   for _ in $(seq 400); do
     h=$(curl -s -D - -o body.json "https://$api/v1/server-version")
     printf '%s %s\n' "$(printf '%s' "$h" | sed -n 's/^set-cookie: pb_server=\([^;]*\).*/\1/Ip' | tr -d '\r')" \
-      "$(python3 -c 'import json; print(json.load(open("body.json"))["data"]["version"])')"
+      "$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' body.json)"
   done | sort | uniq -c > traffic.txt
   c=$(sort -n traffic.txt | head -n1 | awk '{print $2}')
   for _ in $(seq 50); do version -H "Cookie: pb_server=$c"; done | sort | uniq -c > sticky.txt ) &
@@ -168,7 +199,11 @@ grep -qx ' *50 2026.01.01.2' sticky.txt || fail "a client with the new server's 
 [ "$(servers | wc -l)" = 1 ] && servers | grep -q ' paperboat-server:new$' || fail "run 2 left these servers: $(servers)"
 [ "$(version)" = 2026.01.01.2 ] || fail "run 2: the new server does not answer"
 sudo grep -q lb_policy "$pbh_state/server/Caddyfile" && fail "run 2 left an upgrade route"
-for r in india eu us; do [ "$(image_of rh-$r-edge)" = rehearsal-edge:new ] || fail "run 2: $r is not on the new edge"; done
+for r in eu us; do [ "$(image_of rh-$r-edge)" = rehearsal-edge:new ] || fail "run 2: $r is not on the new edge"; done
+echo "India's containers after pbh install of the new images:"; india_images
+india_images | grep -q -- '-relay rehearsal-relay:new$' && india_images | grep -q -- '-edge rehearsal-edge:new$' ||
+  fail "run 2: India's pbh did not move to the new relay and edge"
+ssh rh-india 'systemctl is-active --quiet paperboat-selfhost.service' || fail "run 2: India's pbh is not active"
 grep -qx "$commit" console/"$(cat console/slot)"/index.html || fail "run 2: the console does not serve the release"
 rm -rf release-state
 
@@ -178,7 +213,7 @@ us_before=$(docker inspect -f '{{.Id}}' rh-us-edge)
 touch break-eu
 release run-eu.log paperboat-server:new && fail "a broken EU passed"
 steps | grep -q '"regions": "red: .*rolled back"' || fail "run 3 did not stop at regions with a rollback: $(steps)"
-[ "$(image_of rh-india-edge)" = rehearsal-edge:new ] || fail "run 3: India is not on the new edge"
+india_images | grep -q -- '-edge rehearsal-edge:new$' || fail "run 3: India is not on the new edge"
 [ "$(image_of rh-eu-edge)" = rehearsal-edge:old ] && [ "$(image_of rh-eu-relay)" = rehearsal-relay:old ] || fail "run 3: EU was not rolled back"
 [ "$(docker inspect -f '{{.Id}}' rh-us-edge)" = "$us_before" ] || fail "run 3: US was touched"
 grep -q '"console"' release-state/"$commit".json && fail "run 3 went on to the console"
@@ -199,4 +234,4 @@ step "restore runbook: refused while the application role is connected"
 dump=$(sudo ls -1t backups | grep "^database-.*\.dump$" | head -n1)
 docker exec -e PGUSER=paperboat -e PAPERBOAT_DATABASE_ROLE=paperboat rh-postgres /dbscripts/restore-database.sh "/var/backups/paperboat/${dump##*/}" &&
   fail "restore ran while a server was connected"
-echo "REHEARSAL PASSED: bad build stopped at server, good build through pbh's steps with no gap, EU red rolled back alone, console fell back"
+echo "REHEARSAL PASSED: red during 5% rolled back, good build through pbh's steps with no gap, EU red rolled back alone, console fell back"
