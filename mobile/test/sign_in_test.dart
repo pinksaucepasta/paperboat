@@ -12,6 +12,22 @@ FakeCore signedOut() =>
     FakeCore()..state = const CoreState(signedIn: false, vpn: VpnState.off);
 
 void main() {
+  testWidgets(
+    'the logo and title are in the middle, the buttons at the bottom',
+    (tester) async {
+      await pumpApp(tester, signedOut());
+      final title = tester.getCenter(find.text('Sign in to Paperboat')).dy;
+      final button = tester
+          .getCenter(find.widgetWithText(FilledButton, 'Sign in'))
+          .dy;
+      final server = tester.getCenter(find.text('Use a different server')).dy;
+      // The screen is 800 high: the title is near the middle, the controls in thumb reach.
+      expect(title, inInclusiveRange(250, 450));
+      expect(button, greaterThan(650));
+      expect(server, greaterThan(button));
+    },
+  );
+
   testWidgets('shows the code, opens the page, and signs in when approved', (
     tester,
   ) async {

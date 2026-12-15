@@ -55,9 +55,21 @@ void main() {
     await settle(tester);
     expect(core.calls, contains('ca.save'));
     expect(
-      find.text('Saved as Paperboat-local-CA.crt in Downloads.'),
+      find.text('Saved in your Downloads folder as Paperboat-local-CA.crt.'),
       findsOneWidget,
     );
+    expect(find.text('Save again'), findsOneWidget);
+
+    // Leaving the steps and coming back still says where the file is.
+    await tester.pageBack();
+    await settle(tester);
+    await tester.tap(find.text('Browser HTTPS'));
+    await settle(tester);
+    expect(
+      find.text('Saved in your Downloads folder as Paperboat-local-CA.crt.'),
+      findsOneWidget,
+    );
+    expect(find.text('Save again'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Open settings'));
     await tester.pump();

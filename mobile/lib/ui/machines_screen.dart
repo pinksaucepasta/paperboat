@@ -12,22 +12,24 @@ import 'machine_actions.dart';
 import 'machine_row.dart';
 import 'vpn_card.dart';
 
-/// The Machines tab: search, pull to refresh, the list, and its empty, loading and error states.
+/// The machine list under the VPN switch: pull to refresh, and its empty, loading and error states. The search text
+/// lives in the app bar ([search]), which is the search field.
 class MachinesScreen extends StatefulWidget {
-  const MachinesScreen({super.key});
+  const MachinesScreen({super.key, required this.search});
+
+  final TextEditingController search;
 
   @override
   State<MachinesScreen> createState() => _MachinesScreenState();
 }
 
 class _MachinesScreenState extends State<MachinesScreen> {
-  final _search = TextEditingController();
   Timer? _refresh;
 
   @override
   void initState() {
     super.initState();
-    _search.addListener(() => setState(() {}));
+    widget.search.addListener(_changed);
     _refresh = Timer.periodic(
       const Duration(seconds: 30),
       (_) => AppScope.of(context).machines.load(silent: true),
@@ -37,12 +39,14 @@ class _MachinesScreenState extends State<MachinesScreen> {
   @override
   void dispose() {
     _refresh?.cancel();
-    _search.dispose();
+    widget.search.removeListener(_changed);
     super.dispose();
   }
 
+  void _changed() => setState(() {});
+
   List<Machine> _matches(List<Machine> all) {
-    final q = _search.text.trim().toLowerCase();
+    final q = widget.search.text.trim().toLowerCase();
     if (q.isEmpty) return all;
     return [
       for (final m in all)
@@ -60,16 +64,12 @@ class _MachinesScreenState extends State<MachinesScreen> {
     return ListenableBuilder(
       listenable: Listenable.merge([machines, models.terminals]),
       builder: (context, _) {
-        final showSearch =
-            machines.state == LoadState.ready && machines.machines.isNotEmpty;
         return RefreshIndicator(
           onRefresh: machines.load,
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               const SliverToBoxAdapter(child: VpnCard()),
-              if (showSearch)
-                SliverToBoxAdapter(child: _SearchField(controller: _search)),
               ..._slivers(models),
             ],
           ),
@@ -147,38 +147,5 @@ class _MachinesScreenState extends State<MachinesScreen> {
           ),
         ];
     }
-  }
-}
-
-class _SearchField extends StatelessWidget {
-  const _SearchField({required this.controller});
-
-  final TextEditingController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        Space.x4,
-        Space.x2,
-        Space.x4,
-        Space.x2,
-      ),
-      child: SearchBar(
-        controller: controller,
-        hintText: 'Search machines',
-        elevation: const WidgetStatePropertyAll(0),
-        textInputAction: TextInputAction.search,
-        leading: const Icon(Icons.search),
-        trailing: [
-          if (controller.text.isNotEmpty)
-            IconButton(
-              tooltip: 'Clear search',
-              onPressed: controller.clear,
-              icon: const Icon(Icons.close),
-            ),
-        ],
-      ),
-    );
   }
 }

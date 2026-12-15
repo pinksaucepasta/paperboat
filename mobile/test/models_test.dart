@@ -204,29 +204,43 @@ void main() {
       },
     );
 
-    test('machines.links parses previews and tunnels', () {
-      final l = MachineLinks.fromJson({
-        'previews': [
-          {
-            'id': 'p',
-            'url': 'https://a.example.test',
-            'target': 'localhost:80',
-            'state': 'active',
-          },
-        ],
-        'tunnels': [
-          {
-            'id': 't',
-            'name': 'api',
-            'url': 'https://b.example.test',
-            'state': 'active',
-          },
-        ],
+    test('the list rows parse, and an empty url stays empty', () {
+      final p = PreviewLink.fromJson({
+        'id': 'p',
+        'url': '',
+        'target': 'localhost:80',
+        'state': 'active',
+        'machineId': 'm1',
+        'endsAt': '2026-12-20T10:00:00Z',
       });
-      expect(l.previews.single.target, 'localhost:80');
-      expect(l.tunnels.single.name, 'api');
-      expect(const MachineLinks().previews, isEmpty);
-      expect(MachineLinks.fromJson({}).tunnels, isEmpty);
+      expect(p.target, 'localhost:80');
+      expect(p.url, '');
+      expect(p.machineId, 'm1');
+      expect(p.endsAt, DateTime.utc(2026, 12, 20, 10));
+      final t = TunnelLink.fromJson({
+        'id': 't',
+        'name': 'api',
+        'url': 'https://b.example.test',
+        'state': 'paused',
+        'status': 'healthy',
+      });
+      expect(t.state, 'paused');
+      expect(t.status, 'healthy');
+      final row = TerminalRow.fromJson({
+        'id': 's',
+        'name': 'n',
+        'machineId': 'm1',
+        'machine': 'nas',
+        'state': 'running',
+        'folder': '/home',
+        'running': 'vim',
+        'shared': true,
+        'lastActiveAt': '2026-12-01T10:00:00Z',
+      });
+      expect(row.machine, 'nas');
+      expect(row.running, 'vim');
+      expect(row.shared, isTrue);
+      expect(TerminalRow.fromJson({}).shared, isFalse);
       expect(
         TerminalSession.fromJson({'id': 's', 'name': 'n', 'title': 'vim'})
             .title,

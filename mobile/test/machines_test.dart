@@ -129,17 +129,79 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('home is one screen: Files and account icons, no tab bar', (
+  testWidgets('home is one screen: menu, search in the bar, account', (
     tester,
   ) async {
     await pumpApp(tester, FakeCore());
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.byType(NavigationRail), findsNothing);
-    expect(find.byTooltip('Files'), findsOneWidget);
+    expect(find.byTooltip('Open navigation menu'), findsOneWidget);
     expect(find.byTooltip('Account and settings'), findsOneWidget);
+    // The app bar is the search field; there is no separate pill under it.
+    expect(find.widgetWithText(AppBar, 'Search machines'), findsOneWidget);
+    expect(find.byType(SearchBar), findsNothing);
+    // The phone's own address is not on the home screen (Settings holds it).
+    expect(find.text('100.127.0.1'), findsNothing);
   });
 
-  testWidgets('the Files icon counts what is waiting in the inbox', (
+  testWidgets('typing in the app bar filters the machines', (tester) async {
+    await pumpApp(tester, FakeCore());
+    await tester.enterText(find.byType(TextField), 'nas');
+    await settle(tester);
+    expect(find.text('nas'), findsOneWidget);
+    expect(find.text('laptop'), findsNothing);
+  });
+
+  testWidgets('the drawer is the console sidebar, entry for entry', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeCore(), size: const Size(360, 1600));
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    final inDrawer = find.descendant(
+      of: find.byType(Drawer),
+      matching: find.byType(ListTile),
+    );
+    final titles = [
+      for (final tile in tester.widgetList<ListTile>(inDrawer))
+        (tile.title! as Text).data,
+    ];
+    expect(titles, [
+      'Machines',
+      'Terminals',
+      'Previews',
+      'Tunnels',
+      'Files',
+      'Recipes',
+      'Environment',
+      'Config sync',
+      'Network',
+      'Usage',
+      'Logs',
+      'Team',
+      'Access',
+      'API tokens',
+      'Billing',
+      'Settings',
+    ]);
+  });
+
+  testWidgets('a console page the app does not show opens in the browser', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core, size: const Size(360, 1600));
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    await tester.tap(find.text('Billing'));
+    await settle(tester);
+    expect(
+      core.calls,
+      contains('browser.open https://console.example.test/billing'),
+    );
+  });
+
+  testWidgets('Files in the drawer counts what is waiting in the inbox', (
     tester,
   ) async {
     final core = FakeCore()
@@ -148,10 +210,26 @@ void main() {
         InboxFile(id: 'f2', name: 'b.txt', size: 2),
       ]);
     await pumpApp(tester, core);
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
     expect(
       find.descendant(of: find.byType(Badge), matching: find.text('2')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('back from another page returns to Machines', (tester) async {
+    await pumpApp(tester, FakeCore());
+    await openDrawerTo(tester, 'Previews');
+    expect(
+      find.text(
+        'Nothing is live. Start a preview from a computer or the console.',
+      ),
+      findsOneWidget,
+    );
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text('nas'), findsOneWidget);
   });
 
   testWidgets('tapping a machine opens its terminal at once', (tester) async {
@@ -268,6 +346,7 @@ void main() {
     await settle(tester);
     for (final item in [
       'Open terminal',
+      'Quick terminal',
       'Open in browser',
       'Send files',
       'Details',
@@ -302,8 +381,13 @@ void main() {
       tester,
     ) async {
       final core = FakeCore()
-        ..onSessions = (_) async => const [
-          TerminalSession(id: 'work', name: 'work', attached: 1),
+        ..terminals = [
+          const TerminalRow(
+            id: 'work',
+            name: 'work',
+            machineId: 'm1',
+            state: 'running',
+          ),
         ];
       await openDetails(tester, core);
       expect(find.byTooltip('Send files'), findsOneWidget);
@@ -315,20 +399,57 @@ void main() {
       expect(find.byType(OutlinedButton), findsNothing);
     });
 
-    testWidgets('a session attaches on tap; zero attached is not shown', (
-      tester,
-    ) async {
+    testWidgets('a session attaches on tap', (tester) async {
       final core = FakeCore()
-        ..onSessions = (_) async => const [
-          TerminalSession(id: 'work', name: 'work', attached: 1),
-          TerminalSession(id: 'logs', name: 'logs'),
+        ..terminals = [
+          const TerminalRow(
+            id: 'work',
+            name: 'work',
+            machineId: 'm1',
+            state: 'running',
+            folder: '/home/dev',
+          ),
+          const TerminalRow(
+            id: 'logs',
+            name: 'logs',
+            machineId: 'm1',
+            state: 'running',
+          ),
         ];
       await openDetails(tester, core);
-      expect(find.text('1 attached'), findsOneWidget);
-      expect(find.text('0 attached'), findsNothing);
+      expect(find.text('/home/dev'), findsOneWidget);
       await tester.tap(find.text('work'));
       await settle(tester);
       expect(core.calls, contains('terminal.open work'));
+    });
+
+    testWidgets('closed terminals are one filter away and cannot attach', (
+      tester,
+    ) async {
+      final core = FakeCore()
+        ..terminals = [
+          const TerminalRow(
+            id: 'a',
+            name: 'open-one',
+            machineId: 'm1',
+            state: 'running',
+          ),
+          const TerminalRow(
+            id: 'b',
+            name: 'closed-one',
+            machineId: 'm1',
+            state: 'closed',
+          ),
+        ];
+      await openDetails(tester, core);
+      expect(find.text('closed-one'), findsNothing);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Closed'));
+      await settle(tester);
+      expect(find.text('closed-one'), findsOneWidget);
+      expect(find.text('open-one'), findsNothing);
+      await tester.tap(find.text('closed-one'));
+      await settle(tester);
+      expect(core.calls, isNot(contains('terminal.open b')));
     });
 
     testWidgets('New terminal starts one', (tester) async {
@@ -354,32 +475,31 @@ void main() {
       tester,
     ) async {
       final core = FakeCore()
-        ..onLinks = (_) async => const MachineLinks(
-          previews: [
-            PreviewLink(
-              id: 'p1',
-              url: 'https://p1.preview.example.test',
-              target: 'localhost:3000',
-              state: 'active',
-            ),
-          ],
-          tunnels: [
-            TunnelLink(
-              id: 't1',
-              name: 'api',
-              url: 'https://api.tunnel.example.test',
-              state: 'active',
-            ),
-            TunnelLink(
-              id: 't2',
-              name: 'grafana',
-              url: 'https://grafana.tunnel.example.test',
-              state: 'stopped',
-            ),
-          ],
-        );
+        ..previews = [
+          const PreviewLink(
+            id: 'p1',
+            url: 'https://p1.preview.example.test',
+            target: 'localhost:3000',
+            state: 'active',
+            machineId: 'm1',
+          ),
+        ]
+        ..tunnels = [
+          const TunnelLink(
+            id: 't1',
+            name: 'api',
+            url: 'https://api.tunnel.example.test',
+            state: 'active',
+          ),
+          const TunnelLink(
+            id: 't2',
+            name: 'grafana',
+            url: 'https://grafana.tunnel.example.test',
+            state: 'paused',
+          ),
+        ];
       await openDetails(tester, core);
-      expect(core.calls, contains('machines.links m1'));
+      expect(core.calls, contains('previews.list m1 active "" '));
       await tab(tester, 'Previews');
       expect(find.text('localhost:3000'), findsOneWidget);
       await tester.tap(find.text('p1.preview.example.test'));
@@ -397,7 +517,7 @@ void main() {
         core.calls,
         contains('browser.open https://api.tunnel.example.test'),
       );
-      // A stopped tunnel has nothing to open.
+      // A paused tunnel has nothing to open.
       await tester.tap(find.text('grafana'));
       await settle(tester);
       expect(
@@ -410,37 +530,49 @@ void main() {
       await openDetails(tester, FakeCore());
       await tab(tester, 'Previews');
       expect(
-        find.text('No previews are running on this machine.'),
+        find.text(
+          'Nothing is live. Start a preview from a computer or the console.',
+        ),
         findsOneWidget,
       );
       await tab(tester, 'Tunnels');
       expect(find.text('This machine has no tunnels.'), findsOneWidget);
     });
 
-    testWidgets('a long list gets search and a status filter', (tester) async {
+    testWidgets('a long list is searched and paged by the server', (
+      tester,
+    ) async {
       final core = FakeCore()
-        ..onLinks = (_) async => MachineLinks(
-          tunnels: [
-            for (var i = 0; i < 12; i++)
-              TunnelLink(
-                id: 't$i',
-                name: 'svc$i',
-                url: 'https://svc$i.tunnel.example.test',
-                state: i.isEven ? 'active' : 'stopped',
-              ),
-          ],
-        );
+        ..tunnels = [
+          for (var i = 0; i < 120; i++)
+            TunnelLink(
+              id: 't$i',
+              name: 'svc$i',
+              url: 'https://svc$i.tunnel.example.test',
+              state: 'active',
+            ),
+        ];
       await openDetails(tester, core);
       await tab(tester, 'Tunnels');
-      expect(find.byType(SearchBar), findsOneWidget);
-      await tester.enterText(find.byType(TextField), 'svc11');
+      expect(find.text('Tunnels · 120'), findsOneWidget);
+      expect(find.text('Showing 50 of 120 tunnels'), findsOneWidget);
+      expect(find.text('svc0'), findsOneWidget);
+      // The next page is asked of the server, not cut from what is on screen.
+      await tester.scrollUntilVisible(
+        find.text('Show more (70 left)'),
+        300,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.text('Show more (70 left)'));
       await settle(tester);
-      expect(find.text('svc11'), findsOneWidget);
-      expect(find.text('svc3'), findsNothing);
-      await tester.enterText(find.byType(TextField), '');
-      await tester.tap(find.widgetWithText(FilterChip, 'Active'));
+      expect(core.calls, contains('tunnels.list m1 "" 50'));
+      expect(find.text('Showing 100 of 120 tunnels'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'svc111');
+      await tester.pump(const Duration(milliseconds: 400));
       await settle(tester);
-      expect(find.text('svc2'), findsOneWidget);
+      expect(core.calls, contains('tunnels.list m1 "svc111" '));
+      expect(find.text('svc111'), findsOneWidget);
       expect(find.text('svc3'), findsNothing);
     });
 
@@ -450,18 +582,18 @@ void main() {
       const message =
           'Paperboat could not list previews. Check the connection. '
           'Support reference: support_ab12.';
-      final core = FakeCore()
-        ..onLinks = (_) async => throw failure('network', message);
+      final core = FakeCore()..listError = failure('network', message);
       await openDetails(tester, core);
       await tab(tester, 'Previews');
       expect(find.text('Couldn’t load previews'), findsOneWidget);
       expect(find.text(message), findsOneWidget);
       expect(find.text('Copy details'), findsOneWidget);
 
-      core.onLinks = (_) async => const MachineLinks();
+      core.listError = null;
+      final before = core.calls.length;
       await tester.tap(find.text('Retry'));
       await settle(tester);
-      expect(core.calls.where((c) => c == 'machines.links m1').length, 2);
+      expect(core.calls.skip(before), contains('previews.list m1 active "" '));
       expect(find.text(message), findsNothing);
     });
 
@@ -472,23 +604,23 @@ void main() {
       await pumpApp(tester, core);
       await tester.tap(find.text('laptop'));
       await settle(tester);
-      expect(core.calls, contains('machines.links m2'));
       expect(find.text('Unavailable while offline.'), findsOneWidget);
       expect(find.text('New terminal'), findsNothing);
     });
 
     testWidgets('a session shows the title its program set', (tester) async {
       final core = FakeCore()
-        ..onSessions = (_) async => const [
-          TerminalSession(
+        ..terminals = [
+          const TerminalRow(
             id: 'work',
             name: 'work',
-            attached: 1,
-            title: 'vim notes.md',
+            machineId: 'm1',
+            state: 'running',
+            running: 'vim notes.md',
           ),
         ];
       await openDetails(tester, core);
-      expect(find.text('vim notes.md'), findsOneWidget);
+      expect(find.textContaining('vim notes.md'), findsOneWidget);
     });
   });
 

@@ -2,6 +2,7 @@ import 'package:dynamic_color_testing/dynamic_color_testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/models.dart';
 import 'package:paperboat/theme/app_theme.dart';
 
 import 'fake_core.dart';
@@ -204,5 +205,20 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Sign in to Paperboat'), findsNothing);
+  });
+
+  testWidgets('the VPN address lives under This device, not on the home', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
+    await settle(tester);
+    expect(find.text('100.127.0.1'), findsNothing);
+    await openSettings(tester);
+    expect(find.text('100.127.0.1'), findsOneWidget);
+    await tester.tap(find.byTooltip('Copy VPN address'));
+    await settle(tester);
+    expect(find.text('Copied vpn address'), findsOneWidget);
   });
 }

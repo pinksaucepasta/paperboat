@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
-import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
@@ -142,7 +141,6 @@ class _Card extends StatelessWidget {
         : failed
         ? cs.onErrorContainer
         : cs.onSurface;
-    final address = state.address;
     return Card(
       color: wash,
       elevation: 0,
@@ -279,30 +277,6 @@ class _Card extends StatelessWidget {
                     'Private DNS is set to ${state.privateDns}, so machine names won’t resolve. '
                     'Use addresses, or set Private DNS to Automatic in Android settings.',
                     style: text.bodyMedium?.copyWith(color: ink),
-                  ),
-                ),
-              if (on && address != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: Space.x4),
-                  child: Row(
-                    children: [
-                      Icon(Icons.link, size: 18, color: cs.onSurfaceVariant),
-                      const SizedBox(width: Space.x2),
-                      Expanded(
-                        child: Text(
-                          address,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.mono().copyWith(color: cs.onSurface),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Copy VPN address',
-                        onPressed: () =>
-                            copyText(context, address, 'VPN address'),
-                        icon: const Icon(Icons.content_copy, size: 20),
-                      ),
-                    ],
                   ),
                 ),
             ],

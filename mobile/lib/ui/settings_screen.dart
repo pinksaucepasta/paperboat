@@ -12,7 +12,7 @@ import '../widgets/section_header.dart';
 import '../widgets/tap_row.dart';
 import 'ca_tutorial_screen.dart';
 
-/// The Settings tab: account, appearance, browser HTTPS, terminal text size, server and version, Sign out.
+/// Settings: account, appearance, browser HTTPS, terminal text size, server and version, Sign out.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -56,6 +56,7 @@ class SettingsScreen extends StatelessWidget {
         models.settings,
         models.session,
         models.cert,
+        models.vpn,
       ]),
       builder: (context, _) {
         final settings = models.settings;
@@ -68,6 +69,8 @@ class SettingsScreen extends StatelessWidget {
               if (account != null) _AccountCard(account: account),
               if (info != null && info.deviceName.isNotEmpty)
                 _Value(label: 'This device', value: info.deviceName),
+              if (models.vpn.state.address != null)
+                CopyRow(label: 'VPN address', value: models.vpn.state.address!),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   Space.x4,

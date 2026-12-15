@@ -43,7 +43,7 @@ void main() {
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
     await settle(tester);
     expect(find.text('On'), findsOneWidget);
-    expect(find.text('100.127.0.1'), findsOneWidget);
+    expect(find.text('100.127.0.1'), findsNothing);
   });
 
   testWidgets('Private DNS set to a host is named while the VPN is on', (

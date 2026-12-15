@@ -206,7 +206,54 @@ class TerminalSession {
   final int attached;
 }
 
-/// An active preview of a port on a machine, at an https [url].
+/// One terminal in the console's Terminals list (`terminals.list`): open or closed, on any machine.
+@immutable
+class TerminalRow {
+  const TerminalRow({
+    required this.id,
+    required this.name,
+    required this.machineId,
+    this.machine = '',
+    this.state = '',
+    this.folder = '',
+    this.title,
+    this.running,
+    this.lastActiveAt,
+    this.shared = false,
+  });
+
+  factory TerminalRow.fromJson(Json j) => TerminalRow(
+    id: asText(j['id']) ?? '',
+    name: asText(j['name']) ?? '',
+    machineId: asText(j['machineId']) ?? '',
+    machine: asText(j['machine']) ?? '',
+    state: asText(j['state']) ?? '',
+    folder: asText(j['folder']) ?? '',
+    title: asText(j['title']),
+    running: asText(j['running']),
+    lastActiveAt: DateTime.tryParse(asText(j['lastActiveAt']) ?? ''),
+    shared: j['shared'] == true,
+  );
+
+  final String id;
+  final String name;
+  final String machineId;
+
+  /// The machine's name.
+  final String machine;
+  final String state;
+  final String folder;
+  final String? title;
+
+  /// The program in the foreground, when the machine says.
+  final String? running;
+  final DateTime? lastActiveAt;
+
+  /// Someone else's terminal, shared with this account.
+  final bool shared;
+}
+
+/// A preview of a port on a machine; [url] is https, or empty when there is nothing to open.
 @immutable
 class PreviewLink {
   const PreviewLink({
@@ -214,6 +261,8 @@ class PreviewLink {
     required this.url,
     this.target = '',
     this.state = '',
+    this.machineId = '',
+    this.endsAt,
   });
 
   factory PreviewLink.fromJson(Json j) => PreviewLink(
@@ -221,6 +270,8 @@ class PreviewLink {
     url: asText(j['url']) ?? '',
     target: asText(j['target']) ?? '',
     state: asText(j['state']) ?? '',
+    machineId: asText(j['machineId']) ?? '',
+    endsAt: DateTime.tryParse(asText(j['endsAt']) ?? ''),
   );
 
   final String id;
@@ -229,9 +280,13 @@ class PreviewLink {
   /// What the preview points at on the machine, e.g. "localhost:3000".
   final String target;
   final String state;
+  final String machineId;
+
+  /// When it ends; null when it lasts until it is stopped.
+  final DateTime? endsAt;
 }
 
-/// A tunnel to a machine, at an https [url].
+/// A tunnel to a machine; [url] is https, or empty when there is nothing to open.
 @immutable
 class TunnelLink {
   const TunnelLink({
@@ -239,6 +294,7 @@ class TunnelLink {
     required this.name,
     required this.url,
     this.state = '',
+    this.status = '',
   });
 
   factory TunnelLink.fromJson(Json j) => TunnelLink(
@@ -246,28 +302,29 @@ class TunnelLink {
     name: asText(j['name']) ?? '',
     url: asText(j['url']) ?? '',
     state: asText(j['state']) ?? '',
+    status: asText(j['status']) ?? '',
   );
 
   final String id;
   final String name;
   final String url;
+
+  /// active, paused or deleted.
   final String state;
+
+  /// The server's summary code (e.g. healthy, connecting).
+  final String status;
 }
 
-/// `machines.links`: read only on the phone.
+/// One page of a list with the server's total. [next] is where the following page starts (an offset or a cursor, as the
+/// list needs it), or null on the last page.
 @immutable
-class MachineLinks {
-  const MachineLinks({this.previews = const [], this.tunnels = const []});
+class Paged<T> {
+  const Paged(this.items, this.total, this.next);
 
-  factory MachineLinks.fromJson(Json j) => MachineLinks(
-    previews: [
-      for (final p in asJsonList(j['previews'])) PreviewLink.fromJson(p),
-    ],
-    tunnels: [for (final t in asJsonList(j['tunnels'])) TunnelLink.fromJson(t)],
-  );
-
-  final List<PreviewLink> previews;
-  final List<TunnelLink> tunnels;
+  final List<T> items;
+  final int total;
+  final String? next;
 }
 
 @immutable

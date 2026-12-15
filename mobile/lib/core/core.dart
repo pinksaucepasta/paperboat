@@ -24,8 +24,33 @@ abstract class Core {
 
   Future<List<TerminalSession>> terminalSessions(String machineId);
 
-  /// The machine's active previews and tunnels (read only here).
-  Future<MachineLinks> machineLinks(String machineId);
+  /// One page of the console's Terminals list; [offset] is the previous page's `next`. [closed] lists closed ones.
+  Future<Paged<TerminalRow>> terminalsList({
+    String? machineId,
+    bool closed = false,
+    String q = '',
+    int limit = 50,
+    int offset = 0,
+  });
+
+  /// One page of previews, live (`active`) or `ended`; [cursor] is the previous page's `next`.
+  Future<Paged<PreviewLink>> previewsList({
+    String? machineId,
+    String state = 'active',
+    String q = '',
+    int limit = 50,
+    String? cursor,
+  });
+
+  Future<Paged<TunnelLink>> tunnelsList({
+    String? machineId,
+    String q = '',
+    int limit = 50,
+    String? cursor,
+  });
+
+  /// The web console's https address, for the pages the app does not show itself.
+  Future<String> consoleUrl();
   Future<TerminalOpen> terminalOpen(
     String machineId, {
     String? sessionId,

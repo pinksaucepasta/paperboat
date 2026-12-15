@@ -89,8 +89,15 @@ class FakeCore implements Core {
   Future<List<TerminalSession>> Function(String machineId) onSessions = (
     _,
   ) async => const [];
-  Future<MachineLinks> Function(String machineId) onLinks = (_) async =>
-      const MachineLinks();
+
+  /// What the console's lists hold; the list calls filter and page them like the server does.
+  var terminals = <TerminalRow>[];
+  var previews = <PreviewLink>[];
+  var tunnels = <TunnelLink>[];
+
+  /// Thrown by every list call while set.
+  Object? listError;
+  String consoleAddress = 'https://console.example.test';
   Future<List<LocalFile>> Function() onPick = () async => const [
     LocalFile(uri: 'content://a', name: 'photo.jpg', size: 2048),
   ];
@@ -165,11 +172,87 @@ class FakeCore implements Core {
     return onSessions(machineId);
   }
 
-  @override
-  Future<MachineLinks> machineLinks(String machineId) {
-    calls.add('machines.links $machineId');
-    return onLinks(machineId);
+  Paged<T> _page<T>(List<T> all, int limit, int from) {
+    final error = listError;
+    if (error != null) throw error;
+    final end = from + limit < all.length ? from + limit : all.length;
+    return Paged(
+      all.sublist(from, end),
+      all.length,
+      end < all.length ? '$end' : null,
+    );
   }
+
+  bool _matches(String q, List<String?> fields) =>
+      q.isEmpty ||
+      fields.any((f) => (f ?? '').toLowerCase().contains(q.toLowerCase()));
+
+  @override
+  Future<Paged<TerminalRow>> terminalsList({
+    String? machineId,
+    bool closed = false,
+    String q = '',
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    calls.add(
+      'terminals.list ${machineId ?? '*'} ${closed ? 'closed' : 'open'} "$q" $offset',
+    );
+    return _page(
+      [
+        for (final t in terminals)
+          if ((machineId == null || t.machineId == machineId) &&
+              (t.state == 'closed') == closed &&
+              _matches(q, [t.name, t.title, t.machine, t.folder]))
+            t,
+      ],
+      limit,
+      offset,
+    );
+  }
+
+  @override
+  Future<Paged<PreviewLink>> previewsList({
+    String? machineId,
+    String state = 'active',
+    String q = '',
+    int limit = 50,
+    String? cursor,
+  }) async {
+    calls.add('previews.list ${machineId ?? '*'} $state "$q" ${cursor ?? ''}');
+    return _page(
+      [
+        for (final p in previews)
+          if ((machineId == null || p.machineId == machineId) &&
+              (p.state == 'ended') == (state == 'ended') &&
+              _matches(q, [p.url, p.target]))
+            p,
+      ],
+      limit,
+      int.tryParse(cursor ?? '') ?? 0,
+    );
+  }
+
+  @override
+  Future<Paged<TunnelLink>> tunnelsList({
+    String? machineId,
+    String q = '',
+    int limit = 50,
+    String? cursor,
+  }) async {
+    calls.add('tunnels.list ${machineId ?? '*'} "$q" ${cursor ?? ''}');
+    return _page(
+      [
+        for (final t in tunnels)
+          if (_matches(q, [t.name, t.url])) t,
+      ],
+      limit,
+      int.tryParse(cursor ?? '') ?? 0,
+    );
+  }
+
+  @override
+  Future<String> consoleUrl() async => consoleAddress;
 
   @override
   Future<TerminalOpen> terminalOpen(

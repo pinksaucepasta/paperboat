@@ -2,8 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
-import '../state/errors.dart';
-import '../state/machines_model.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
@@ -11,8 +9,8 @@ import '../widgets/status_dot.dart';
 import 'browser_sheet.dart';
 import 'files/transfer_row.dart';
 import 'format.dart';
+import 'lists.dart';
 import 'machine_actions.dart';
-import 'machine_links.dart';
 
 /// One machine, as Termius and Tailscale show a host: a compact header, send file and browser as app-bar icons,
 /// and its terminals, previews and tunnels as tabs, each a list that scales. Names and addresses are in Machine info.
@@ -57,21 +55,34 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 3, vsync: this)
     ..addListener(() => setState(() {}));
 
-  LoadState _sessionsState = LoadState.loading;
-  List<TerminalSession> _sessions = const [];
-  String? _sessionsError;
-  LoadState _linksState = LoadState.loading;
-  MachineLinks _links = const MachineLinks();
-  String? _linksError;
+  // The tab counts, from the server's totals (the console reads them with limit=1); null until known.
+  int? _terminals, _previews, _tunnels;
+  var _terminalsRev = 0;
 
   Machine get _m => widget.machine;
+
+  bool get _canTerminal => _m.online && _m.terminalWhy == Blocked.none;
 
   @override
   void initState() {
     super.initState();
-    _fetchSessions();
-    _fetchLinks();
+    final core = AppScope.read(context).core;
+    if (_canTerminal) {
+      _count(
+        core.terminalsList(machineId: _m.id, limit: 1),
+        (n) => _terminals = n,
+      );
+    } else {
+      _terminals = 0;
+    }
+    _count(core.previewsList(machineId: _m.id, limit: 1), (n) => _previews = n);
+    _count(core.tunnelsList(machineId: _m.id, limit: 1), (n) => _tunnels = n);
   }
+
+  void _count(Future<Paged<Object?>> page, void Function(int) set) =>
+      page.then((p) {
+        if (mounted) setState(() => set(p.total));
+      }, onError: (Object _) {});
 
   @override
   void dispose() {
@@ -79,63 +90,9 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
-  Future<void> _fetchSessions() async {
-    if (!_m.online || _m.terminalWhy != Blocked.none) {
-      setState(() => _sessionsState = LoadState.ready);
-      return;
-    }
-    setState(() => _sessionsState = LoadState.loading);
-    try {
-      final sessions = await AppScope.read(context).core
-          .terminalSessions(_m.id);
-      if (!mounted) return;
-      setState(() {
-        _sessions = sessions;
-        _sessionsState = LoadState.ready;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _sessionsError = errorText(e);
-        _sessionsState = LoadState.failed;
-      });
-    }
-  }
-
-  Future<void> _fetchLinks() async {
-    setState(() => _linksState = LoadState.loading);
-    try {
-      final links = await AppScope.read(context).core.machineLinks(_m.id);
-      if (!mounted) return;
-      setState(() {
-        _links = links;
-        _linksState = LoadState.ready;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _linksError = errorText(e);
-        _linksState = LoadState.failed;
-      });
-    }
-  }
-
-  Future<void> _open({String? sessionId, bool newSession = false}) async {
-    await openTerminal(
-      context,
-      _m,
-      sessionId: sessionId,
-      newSession: newSession,
-    );
-    if (mounted) _fetchSessions();
-  }
-
-  Future<void> _openUrl(String url) async {
-    try {
-      await AppScope.of(context).core.openBrowser(url);
-    } catch (e) {
-      if (mounted) showMessage(context, errorText(e));
-    }
+  Future<void> _newTerminal() async {
+    await openTerminal(context, _m, newSession: true);
+    if (mounted) setState(() => _terminalsRev++);
   }
 
   void _info() => showModalBottomSheet<void>(
@@ -154,7 +111,7 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
     ),
   );
 
-  String _count(int n, bool loaded) => loaded ? ' · $n' : '';
+  String _n(int? n) => n == null ? '' : ' · $n';
 
   @override
   Widget build(BuildContext context) {
@@ -166,9 +123,7 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
       for (final tr in models.files.transfers)
         if (tr.machineId == m.id) tr,
     ];
-    final sessionsLoaded = _sessionsState == LoadState.ready;
-    final linksLoaded = _linksState == LoadState.ready;
-    final canTerminal = m.online && m.terminalWhy == Blocked.none;
+    final canTerminal = _canTerminal;
     return Scaffold(
       appBar: AppBar(
         title: Text(m.alias),
@@ -198,15 +153,15 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
         bottom: TabBar(
           controller: _tabs,
           tabs: [
-            Tab(text: 'Terminals${_count(_sessions.length, sessionsLoaded)}'),
-            Tab(text: 'Previews${_count(_links.previews.length, linksLoaded)}'),
-            Tab(text: 'Tunnels${_count(_links.tunnels.length, linksLoaded)}'),
+            Tab(text: 'Terminals${_n(_terminals)}'),
+            Tab(text: 'Previews${_n(_previews)}'),
+            Tab(text: 'Tunnels${_n(_tunnels)}'),
           ],
         ),
       ),
       floatingActionButton: canTerminal && _tabs.index == 0
           ? FloatingActionButton.extended(
-              onPressed: () => _open(newSession: true),
+              onPressed: _newTerminal,
               icon: const Icon(Icons.add),
               label: const Text('New terminal'),
             )
@@ -271,72 +226,26 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
               child: TabBarView(
                 controller: _tabs,
                 children: [
-                  ItemList(
-                    state: _sessionsState,
-                    error: _sessionsError,
-                    onRetry: _fetchSessions,
-                    failedTitle: 'Couldn’t load terminals',
-                    empty: m.online
-                        ? (canTerminal
-                              ? 'No terminals running. Start one with New terminal.'
-                              : 'Terminals are not available on this machine.')
-                        : 'Unavailable while offline.',
-                    items: [
-                      for (final s in _sessions)
-                        ListItem(
-                          title: s.name,
-                          subtitle: s.title ?? '',
-                          note: _note(models, s),
-                          semantics: 'Attach to ${s.name}',
-                          onTap: () => _open(sessionId: s.id),
-                        ),
-                    ],
+                  if (canTerminal)
+                    TerminalsList(
+                      key: ValueKey(_terminalsRev),
+                      machine: m,
+                      onTotal: (n) => setState(() => _terminals = n),
+                      onOpened: () => setState(() => _terminalsRev++),
+                    )
+                  else
+                    _Unavailable(
+                      m.online
+                          ? 'Terminals are not available on this machine.'
+                          : 'Unavailable while offline.',
+                    ),
+                  PreviewsList(
+                    machine: m,
+                    onTotal: (n) => setState(() => _previews = n),
                   ),
-                  ItemList(
-                    state: _linksState,
-                    error: _linksError,
-                    onRetry: _fetchLinks,
-                    failedTitle: 'Couldn’t load previews',
-                    openIcon: Icons.open_in_new,
-                    empty: m.online
-                        ? 'No previews are running on this machine.'
-                        : 'Unavailable while offline.',
-                    footer: _links.previews.isEmpty ? null : 'Start or stop previews from a computer or the console.',
-                    items: [
-                      for (final p in _links.previews)
-                        ListItem(
-                          title: bareUrl(p.url),
-                          subtitle: p.target,
-                          state: p.state,
-                          semantics: 'Open preview ${bareUrl(p.url)}',
-                          onTap: () => _openUrl(p.url),
-                        ),
-                    ],
-                  ),
-                  ItemList(
-                    state: _linksState,
-                    error: _linksError,
-                    onRetry: _fetchLinks,
-                    failedTitle: 'Couldn’t load tunnels',
-                    openIcon: Icons.open_in_new,
-                    empty: m.online
-                        ? 'This machine has no tunnels.'
-                        : 'Unavailable while offline.',
-                    footer: _links.tunnels.isEmpty ? null : 'Start or stop tunnels from a computer or the console.',
-                    items: [
-                      for (final tn in _links.tunnels)
-                        ListItem(
-                          title: tn.name.isEmpty ? bareUrl(tn.url) : tn.name,
-                          subtitle: tn.name.isEmpty ? '' : bareUrl(tn.url),
-                          state: tn.state,
-                          semantics:
-                              'Open tunnel ${tn.name.isEmpty ? bareUrl(tn.url) : tn.name}',
-                          // A stopped tunnel has nothing to open.
-                          onTap: isLive(tn.state)
-                              ? () => _openUrl(tn.url)
-                              : null,
-                        ),
-                    ],
+                  TunnelsList(
+                    machine: m,
+                    onTotal: (n) => setState(() => _tunnels = n),
                   ),
                 ],
               ),
@@ -346,12 +255,22 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
       ),
     );
   }
+}
 
-  /// "Open on this device" and how many are attached; nothing for zero.
-  String _note(AppModels models, TerminalSession s) => [
-    if (models.terminals.isOpen(_m.id, s.id)) 'Open on this device',
-    if (s.attached > 0) '${s.attached} attached',
-  ].join(' · ');
+class _Unavailable extends StatelessWidget {
+  const _Unavailable(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(Space.x4),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.bodyMedium
+          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ),
+  );
 }
 
 /// A [ReasonCard] for a blocked feature, in the console's words.

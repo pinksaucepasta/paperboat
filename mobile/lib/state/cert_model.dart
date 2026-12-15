@@ -15,6 +15,10 @@ class CertModel extends ChangeNotifier {
   /// Why the certificate could not be read, for the steps to show.
   String? error;
 
+  /// The file name the certificate was last saved as in Downloads, kept so the steps still say so when the person
+  /// comes back to them; null until saved in this run.
+  String? savedAs;
+
   /// True or false when Android says; null while unknown.
   bool? get installed => info?.installed;
 
@@ -29,8 +33,14 @@ class CertModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void markSaved(String fileName) {
+    savedAs = fileName;
+    notifyListeners();
+  }
+
   void clear() {
     info = null;
+    savedAs = null;
     error = null;
     notifyListeners();
   }

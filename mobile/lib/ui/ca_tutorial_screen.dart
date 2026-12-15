@@ -21,7 +21,6 @@ class CaTutorialScreen extends StatefulWidget {
 class _CaTutorialScreenState extends State<CaTutorialScreen>
     with WidgetsBindingObserver {
   bool _loading = true;
-  String? _savedAs;
 
   @override
   void initState() {
@@ -50,7 +49,7 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
   Future<void> _save() async {
     try {
       final name = await AppScope.of(context).core.caSave();
-      if (mounted) setState(() => _savedAs = name);
+      if (mounted) AppScope.read(context).cert.markSaved(name);
     } catch (e) {
       if (mounted) showMessage(context, errorText(e));
     }
@@ -131,22 +130,25 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
 
   List<Widget> _steps(bool? installed) {
     final done = installed == true;
+    final savedAs = AppScope.read(context).cert.savedAs;
     return [
       _Step(
         number: 1,
         title: 'Save the certificate',
-        done: _savedAs != null || done,
-        body: _savedAs == null ? null : 'Saved as $_savedAs in Downloads.',
-        action: done
+        done: savedAs != null || done,
+        body: savedAs == null
+            ? null
+            : 'Saved in your Downloads folder as $savedAs.',
+        action: savedAs != null || done
             ? OutlinedButton(
                 onPressed: _save,
-                child: const Text('Save certificate'),
+                child: Text(
+                  savedAs == null ? 'Save certificate' : 'Save again',
+                ),
               )
             : FilledButton(
                 onPressed: _save,
-                child: Text(
-                  _savedAs == null ? 'Save certificate' : 'Save again',
-                ),
+                child: const Text('Save certificate'),
               ),
       ),
       _Step(

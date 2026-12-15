@@ -52,18 +52,8 @@ void main() {
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
     await settle(tester);
     expect(find.text('On'), findsOneWidget);
-    expect(find.text('100.127.0.1'), findsOneWidget);
+    expect(find.text('100.127.0.1'), findsNothing);
     expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
-  });
-
-  testWidgets('the VPN address can be copied while it is on', (tester) async {
-    final core = FakeCore();
-    await pumpApp(tester, core);
-    core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
-    await settle(tester);
-    await tester.tap(find.byTooltip('Copy VPN address'));
-    await settle(tester);
-    expect(find.text('Copied VPN address'), findsOneWidget);
   });
 
   testWidgets('tapping while on turns it off', (tester) async {

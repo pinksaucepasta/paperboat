@@ -98,6 +98,13 @@ Future<void> runMachineAction(
       } else {
         await showWhyBlocked(context, machine, files: false);
       }
+    case MachineAction.quickTerminal:
+      // The console's Quick terminal: a new shell on this machine, never a session that was already there.
+      if (machine.terminalReady) {
+        await openTerminal(context, machine, newSession: true);
+      } else {
+        await showWhyBlocked(context, machine, files: false);
+      }
     case MachineAction.browser:
       await showBrowserSheet(context, machine);
     case MachineAction.files:

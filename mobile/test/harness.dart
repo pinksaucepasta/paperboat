@@ -90,3 +90,13 @@ Future<void> settle(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 100));
   }
 }
+
+/// Opens the navigation drawer and picks [label], as a person does to reach Files or the global lists.
+Future<void> openDrawerTo(WidgetTester tester, String label) async {
+  await tester.tap(find.byTooltip('Open navigation menu'));
+  await settle(tester);
+  await tester.tap(
+    find.descendant(of: find.byType(Drawer), matching: find.text(label)),
+  );
+  await settle(tester);
+}

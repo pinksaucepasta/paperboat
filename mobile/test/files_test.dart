@@ -7,8 +7,7 @@ import 'fake_core.dart';
 import 'harness.dart';
 
 Future<void> openFiles(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('Files'));
-  await settle(tester);
+  await openDrawerTo(tester, 'Files');
 }
 
 Transfer transfer(

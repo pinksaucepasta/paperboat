@@ -86,68 +86,94 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final (String title, Widget panel) = switch (_step) {
+    final (String title, Widget body, Widget bottom) = switch (_step) {
       _Step.idle => (
         'Sign in to Paperboat',
         _Idle(
-          onSignIn: _begin,
           notice: _models.session.notice,
+          server: _models.session.customServer,
+        ),
+        _IdleActions(
+          onSignIn: _begin,
           server: _models.session.customServer,
           onChooseServer: _chooseServer,
         ),
       ),
-      _Step.starting => ('Sign in to Paperboat', const _Starting()),
+      _Step.starting => (
+        'Sign in to Paperboat',
+        const _Starting(),
+        const SizedBox.shrink(),
+      ),
       _Step.waiting => (
         'Enter this code',
-        _Waiting(code: _code!, onOpen: () => _open(_code!), onCancel: _cancel),
+        _Waiting(code: _code!),
+        _WaitingActions(onOpen: () => _open(_code!), onCancel: _cancel),
       ),
       _Step.failed => (
         'Sign-in failed',
         _Failed(message: _error ?? '', onRetry: _begin),
+        const SizedBox.shrink(),
       ),
     };
-    return _Frame(
-      title: title,
-      child: AnimatedSize(
-        duration: const Duration(milliseconds: 200),
-        alignment: Alignment.topLeft,
-        child: panel,
-      ),
-    );
+    return _Frame(title: title, bottom: bottom, child: body);
   }
 }
 
-/// The lockup and the name of the step above the controls, on the theme's own surface.
+/// The lockup and the name of the step in the middle of the screen, the controls at the bottom within thumb reach, as
+/// Android sign-in screens do. [bottom] is the controls; the middle is [child] (the step's explanation).
 class _Frame extends StatelessWidget {
-  const _Frame({required this.title, required this.child});
+  const _Frame({
+    required this.title,
+    required this.child,
+    required this.bottom,
+  });
 
   final String title;
   final Widget child;
+  final Widget bottom;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
         child: FocusTraversalGroup(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(Space.x6),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Padding(
+                padding: const EdgeInsets.all(Space.x6),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const BrandLockup(size: 24),
-                    const SizedBox(height: Space.x8),
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        title,
-                        style: Theme.of(context).textTheme.headlineLarge,
+                    Expanded(
+                      child: Center(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const BrandLockup(size: 24),
+                              const SizedBox(height: Space.x6),
+                              Semantics(
+                                header: true,
+                                child: Text(
+                                  title,
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineLarge,
+                                ),
+                              ),
+                              const SizedBox(height: Space.x3),
+                              AnimatedSize(
+                                duration: const Duration(milliseconds: 200),
+                                child: child,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: Space.x6),
-                    child,
+                    bottom,
                   ],
                 ),
               ),
@@ -160,26 +186,18 @@ class _Frame extends StatelessWidget {
 }
 
 class _Idle extends StatelessWidget {
-  const _Idle({
-    required this.onSignIn,
-    this.notice,
-    this.server = '',
-    required this.onChooseServer,
-  });
+  const _Idle({this.notice, this.server = ''});
 
-  final VoidCallback onSignIn;
   final String? notice;
 
   /// The server the user chose instead of Paperboat's ('' when none).
   final String server;
-  final VoidCallback onChooseServer;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (notice != null) ...[
           Semantics(
@@ -190,16 +208,38 @@ class _Idle extends StatelessWidget {
         ],
         Text(
           'Approve this device in your browser.',
+          textAlign: TextAlign.center,
           style: text.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
         ),
         if (server.isNotEmpty) ...[
           const SizedBox(height: Space.x3),
           Text(
             'Server: $server',
+            textAlign: TextAlign.center,
             style: AppText.mono(size: 13).copyWith(color: cs.onSurface),
           ),
         ],
-        const SizedBox(height: Space.x6),
+      ],
+    );
+  }
+}
+
+class _IdleActions extends StatelessWidget {
+  const _IdleActions({
+    required this.onSignIn,
+    required this.server,
+    required this.onChooseServer,
+  });
+
+  final VoidCallback onSignIn;
+  final String server;
+  final VoidCallback onChooseServer;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         FilledButton(onPressed: onSignIn, child: const Text('Sign in')),
         const SizedBox(height: Space.x2),
         TextButton(
@@ -320,15 +360,9 @@ class _Starting extends StatelessWidget {
 }
 
 class _Waiting extends StatelessWidget {
-  const _Waiting({
-    required this.code,
-    required this.onOpen,
-    required this.onCancel,
-  });
+  const _Waiting({required this.code});
 
   final SignInStart code;
-  final VoidCallback onOpen;
-  final VoidCallback onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -405,7 +439,22 @@ class _Waiting extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: Space.x6),
+      ],
+    );
+  }
+}
+
+class _WaitingActions extends StatelessWidget {
+  const _WaitingActions({required this.onOpen, required this.onCancel});
+
+  final VoidCallback onOpen;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         FilledButton(onPressed: onOpen, child: const Text('Open sign-in page')),
         const SizedBox(height: Space.x3),
         OutlinedButton(onPressed: onCancel, child: const Text('Cancel')),
