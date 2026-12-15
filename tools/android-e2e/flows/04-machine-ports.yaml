@@ -9,10 +9,10 @@ appId: cloud.paperboat.app
     env: {ALIAS: "e2e-a"}
 - tapOn: "Open in browser"
 - extendedWaitUntil: {visible: "Open e2e-a in the browser", timeout: 30000}
-- takeScreenshot: ${SHOTS}/04-browser-sheet
+- takeScreenshot: 04-browser-sheet
 - tapOn: "8000"
 - extendedWaitUntil: {visible: "e2e-a", timeout: 90000}
-- takeScreenshot: ${SHOTS}/04-port-e2e-a
+- takeScreenshot: 04-port-e2e-a
 - launchApp:
     stopApp: false
 - runFlow:
@@ -22,7 +22,7 @@ appId: cloud.paperboat.app
 - extendedWaitUntil: {visible: "Open e2e-b in the browser", timeout: 30000}
 - tapOn: "8000"
 - extendedWaitUntil: {visible: "e2e-b", timeout: 90000}
-- takeScreenshot: ${SHOTS}/04-port-e2e-b
+- takeScreenshot: 04-port-e2e-b
 - launchApp:
     stopApp: false
 - runFlow:
@@ -32,8 +32,8 @@ appId: cloud.paperboat.app
 - tapOn: "More"
 - tapOn: "Machine info"
 - extendedWaitUntil: {visible: "Address", timeout: 20000}
-- takeScreenshot: ${SHOTS}/04-machine-info
+- takeScreenshot: 04-machine-info
 - copyTextFrom: "100\\.127\\.\\d+\\.\\d+"
 - openLink: http://${maestro.copiedText}:8000
 - extendedWaitUntil: {visible: "e2e-a", timeout: 90000}
-- takeScreenshot: ${SHOTS}/04-machine-address
+- takeScreenshot: 04-machine-address

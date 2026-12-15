@@ -6,7 +6,7 @@ appId: cloud.paperboat.app
 - runFlow: _vpn-on.yaml
 - openLink: http://9999.e2e-a.${LOCAL_DOMAIN}
 - extendedWaitUntil: {visible: ".*Support reference: support_.*", timeout: 90000}
-- takeScreenshot: ${SHOTS}/09-error-page
+- takeScreenshot: 09-error-page
 - copyTextFrom: ".*Support reference: support_.*"
 - runScript:
     file: support-lookup.js

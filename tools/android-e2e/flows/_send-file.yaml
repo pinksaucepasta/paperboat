@@ -5,7 +5,7 @@ appId: cloud.paperboat.app
     file: _nav.yaml
     env: {SECTION: "Files"}
 - extendedWaitUntil: {visible: "Send files", timeout: 30000}
-- takeScreenshot: ${SHOTS}/${TAG}-files
+- takeScreenshot: ${TAG}-files
 - tapOn: "Send files"
 - extendedWaitUntil: {visible: ".*(${FILE}|Recent|Downloads|Show roots).*", timeout: 30000}
 - runFlow:
@@ -15,9 +15,9 @@ appId: cloud.paperboat.app
       - tapOn: {text: "Show roots", optional: true}
       - tapOn: {text: "Downloads", optional: true}
 - extendedWaitUntil: {visible: "${FILE}", timeout: 20000}
-- takeScreenshot: ${SHOTS}/${TAG}-file-picker
+- takeScreenshot: ${TAG}-file-picker
 - tapOn: "${FILE}"
 - extendedWaitUntil: {visible: "Send .* to", timeout: 20000}
 - tapOn: "e2e-a"
 - extendedWaitUntil: {visible: ".*(Sending|Sent|Preparing|Waiting).*", timeout: 60000}
-- takeScreenshot: ${SHOTS}/${TAG}-file-sent
+- takeScreenshot: ${TAG}-file-sent

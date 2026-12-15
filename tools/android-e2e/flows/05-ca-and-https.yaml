@@ -11,13 +11,13 @@ appId: cloud.paperboat.app
 - extendedWaitUntil: {visible: "Set up HTTPS", timeout: 30000}
 - tapOn: "Set up HTTPS"
 - extendedWaitUntil: {visible: "Save certificate", timeout: 20000}
-- takeScreenshot: ${SHOTS}/05-ca-tutorial
+- takeScreenshot: 05-ca-tutorial
 - tapOn: "Save certificate"
 - extendedWaitUntil: {visible: "Save again|Saved as.*", timeout: 20000}
-- takeScreenshot: ${SHOTS}/05-ca-saved
+- takeScreenshot: 05-ca-saved
 - tapOn: "Open settings"
 - extendedWaitUntil: {visible: ".*(Encryption|credentials|security|Security).*", timeout: 20000}
-- takeScreenshot: ${SHOTS}/05-android-security-settings
+- takeScreenshot: 05-android-security-settings
 - tapOn: {text: "More security.*", optional: true}
 - tapOn: {text: "Encryption & credentials", optional: true}
 - tapOn: {text: "Install a certificate", optional: true}
@@ -30,4 +30,4 @@ appId: cloud.paperboat.app
       - inputText: "1234"
       - pressKey: Enter
 - tapOn: {text: "Paperboat-local-CA.crt", optional: true}
-- takeScreenshot: ${SHOTS}/05-ca-installed
+- takeScreenshot: 05-ca-installed

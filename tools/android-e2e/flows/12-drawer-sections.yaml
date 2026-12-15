@@ -4,24 +4,24 @@ appId: cloud.paperboat.app
 - runFlow:
     file: _nav.yaml
     env: {SECTION: "Machines"}
-- takeScreenshot: ${SHOTS}/${PREFIX}-section-machines
+- takeScreenshot: ${PREFIX}-section-machines
 - runFlow:
     file: _nav.yaml
     env: {SECTION: "Terminals"}
-- takeScreenshot: ${SHOTS}/${PREFIX}-section-terminals
+- takeScreenshot: ${PREFIX}-section-terminals
 - runFlow:
     file: _nav.yaml
     env: {SECTION: "Previews"}
-- takeScreenshot: ${SHOTS}/${PREFIX}-section-previews
+- takeScreenshot: ${PREFIX}-section-previews
 - runFlow:
     file: _nav.yaml
     env: {SECTION: "Tunnels"}
-- takeScreenshot: ${SHOTS}/${PREFIX}-section-tunnels
+- takeScreenshot: ${PREFIX}-section-tunnels
 - runFlow:
     file: _nav.yaml
     env: {SECTION: "Files"}
-- takeScreenshot: ${SHOTS}/${PREFIX}-section-files
+- takeScreenshot: ${PREFIX}-section-files
 - runFlow:
     file: _nav.yaml
     env: {SECTION: "Settings"}
-- takeScreenshot: ${SHOTS}/${PREFIX}-section-settings
+- takeScreenshot: ${PREFIX}-section-settings
