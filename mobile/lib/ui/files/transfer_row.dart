@@ -9,6 +9,7 @@ import '../../theme/motion.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/copy.dart';
 import '../format.dart';
+import 'file_icon.dart';
 
 String transferWord(Transfer t) => switch (t.phase) {
   TransferPhase.preparing => 'Preparing',
@@ -58,6 +59,8 @@ class TransferRow extends StatelessWidget {
       ),
       child: Row(
         children: [
+          FileTile(name: tr.name),
+          const SizedBox(width: Space.x3),
           Expanded(
             child: MergeSemantics(
               child: Column(

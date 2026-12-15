@@ -9,11 +9,14 @@ import '../../state/files_model.dart';
 import '../../state/machines_model.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/copy.dart';
+import '../../widgets/reason_card.dart';
+import '../../widgets/section_header.dart';
 import '../../widgets/skeleton.dart';
 import '../../widgets/states.dart';
 import '../../widgets/tap_row.dart';
 import '../format.dart';
 import 'choose_machine_sheet.dart';
+import 'file_icon.dart';
 import 'transfer_row.dart';
 
 /// The Files tab: send files, running transfers, and this phone's Inbox.
@@ -43,19 +46,9 @@ class FilesScreen extends StatelessWidget {
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
-              Padding(
-                padding: const EdgeInsets.all(Space.x4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: FilledButton.icon(
-                    onPressed: () => _send(context),
-                    icon: const Icon(PhIcons.paperPlaneTilt, size: 20),
-                    label: const Text('Send files'),
-                  ),
-                ),
-              ),
+              _SendCard(onSend: () => _send(context)),
               if (files.transfers.isNotEmpty) ...[
-                const _Heading('Transfers'),
+                const SectionHeader('Transfers'),
                 for (final tr in files.transfers)
                   TransferRow(
                     transfer: tr,
@@ -64,7 +57,10 @@ class FilesScreen extends StatelessWidget {
                         'a machine',
                   ),
               ],
-              _Heading('Inbox', trailing: files.receiving ? 'Receiving' : null),
+              SectionHeader(
+                'Inbox',
+                trailing: files.receiving ? const _Receiving() : null,
+              ),
               ..._inbox(context, files),
             ],
           ),
@@ -74,7 +70,6 @@ class FilesScreen extends StatelessWidget {
   }
 
   List<Widget> _inbox(BuildContext context, FilesModel files) {
-    final t = Tokens.of(context);
     switch (files.inboxState) {
       case LoadState.loading:
         return [
@@ -103,49 +98,135 @@ class FilesScreen extends StatelessWidget {
         ];
       case LoadState.ready:
         if (files.inbox.isEmpty) {
-          return [
-            Padding(
-              padding: const EdgeInsets.all(Space.x6),
-              child: Text(
-                'This phone’s Inbox is empty',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: t.mutedForeground),
-              ),
-            ),
-          ];
+          return [const _EmptyInbox()];
         }
         return [for (final f in files.inbox) _InboxRow(file: f)];
     }
   }
 }
 
-class _Heading extends StatelessWidget {
-  const _Heading(this.title, {this.trailing});
-
-  final String title;
-  final String? trailing;
+class _EmptyInbox extends StatelessWidget {
+  const _EmptyInbox();
 
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final text = Theme.of(context).textTheme;
-    return Container(
-      width: double.infinity,
-      color: t.surface,
-      padding: const EdgeInsets.symmetric(
-        horizontal: Space.x4,
-        vertical: Space.x3,
-      ),
-      child: Row(
+    return Padding(
+      padding: const EdgeInsets.all(Space.x6),
+      child: Column(
         children: [
-          Semantics(header: true, child: Text(title, style: text.titleMedium)),
-          const Spacer(),
-          if (trailing != null)
-            Text(
-              trailing!,
-              style: text.bodySmall?.copyWith(color: t.mutedForeground),
+          Icon(PhIcons.tray, size: 32, color: t.mutedForeground),
+          const SizedBox(height: Space.x3),
+          Text(
+            'This phone’s Inbox is empty',
+            style: text.titleMedium,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: Space.x1),
+          Text(
+            'Files a machine sends to this phone arrive here.',
+            style: text.bodyMedium?.copyWith(color: t.mutedForeground),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Receiving": a file is arriving from a machine.
+class _Receiving extends StatelessWidget {
+  const _Receiving();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: Space.x2),
+          Text(
+            'Receiving',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: t.mutedForeground),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The way in: Send files, or, when no machine can take them, why and what to do about each.
+class _SendCard extends StatelessWidget {
+  const _SendCard({required this.onSend});
+
+  final VoidCallback onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final machines = AppScope.of(context).machines;
+    final loaded = machines.state == LoadState.ready;
+    final list = machines.machines;
+    final anyReady = list.any((m) => m.filesReady);
+    final blocked = loaded && !anyReady;
+    final t = Tokens.of(context);
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.all(Space.x4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: blocked ? null : onSend,
+              icon: const Icon(PhIcons.paperPlaneTilt, size: 20),
+              label: const Text('Send files'),
             ),
+          ),
+          if (blocked) ...[
+            const SizedBox(height: Space.x3),
+            ReasonCard(
+              icon: PhIcons.warningCircle,
+              title: list.isEmpty
+                  ? 'No machines yet'
+                  : 'No machine can receive files',
+              fix: list.isEmpty ? 'Add a machine first.' : null,
+              action: list.isEmpty
+                  ? null
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final m in list)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: Space.x3),
+                            child: MergeSemantics(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(m.alias, style: text.titleSmall),
+                                  Text(
+                                    filesReason(m),
+                                    style: text.bodyMedium?.copyWith(
+                                      color: t.mutedForeground,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+          ],
         ],
       ),
     );
@@ -219,6 +300,8 @@ class _InboxRow extends StatelessWidget {
         onTap: () => _call(context, () => models.files.open(file.id)),
         child: Row(
           children: [
+            FileTile(name: file.name),
+            const SizedBox(width: Space.x3),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -239,6 +322,7 @@ class _InboxRow extends StatelessWidget {
             ),
             PopupMenuButton<_InboxAction>(
               tooltip: 'Actions for ${file.name}',
+              icon: const Icon(PhIcons.dotsThreeVertical),
               onSelected: (a) {
                 switch (a) {
                   case _InboxAction.open:
