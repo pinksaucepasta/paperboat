@@ -1,3 +1,4 @@
+import { failureOver, reportFailure } from "./report.ts"
 import { WORKER, type Catalog, type ComponentSpec, type Env, type StatusNode, type UnitSpec } from "./types.ts"
 
 const MAX_NODES = 200
@@ -31,14 +32,26 @@ export async function refreshNodes(env: Env): Promise<void> {
     const nodes = res.ok ? parseNodes(await res.json().catch(() => null)) : null
     if (!nodes) throw new Error(res.ok ? "malformed inventory" : `status ${res.status}`)
     await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('nodes', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(nodes)).run()
+    await failureOver("status-node-inventory")
+    await failureOver("status-node-row") // the stored row was just rewritten
   } catch (e) {
     console.error("status node inventory", e instanceof Error ? e.message : e)
+    await reportFailure("status-node-inventory", e)
   }
 }
 
 export async function loadNodes(db: D1Database): Promise<StatusNode[]> {
   const row = await db.prepare("SELECT v FROM kv WHERE k = 'nodes'").first<{ v: string }>()
-  try { return row ? (parseNodes({ data: { nodes: JSON.parse(row.v) } }) ?? []) : [] } catch { return [] }
+  if (!row) return []
+  try {
+    const nodes = parseNodes({ data: { nodes: JSON.parse(row.v) } })
+    if (nodes) return nodes
+    throw new Error("malformed node inventory row")
+  } catch (e) {
+    // Every relay and edge unit vanishes from the page while this row is unreadable: the next inventory fetch rewrites it.
+    await reportFailure("status-node-row", e)
+    return []
+  }
 }
 
 /** In a unit's or node spec's `vantage`: every registered probe device. */
@@ -58,7 +71,7 @@ export function parseDevices(keys: string | undefined): string[] | null {
 export async function refreshDevices(env: Env): Promise<void> {
   const devices = parseDevices(env.PROBE_KEYS)
   if (!env.PROBE_KEYS || !devices) return
-  try { await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('devices', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(devices)).run() } catch (e) { console.error("status device list", e instanceof Error ? e.message : e) }
+  try { await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('devices', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(devices)).run() } catch (e) { console.error("status device list", e instanceof Error ? e.message : e); await reportFailure("status-device-list", e) }
 }
 
 export async function loadDevices(db: D1Database): Promise<string[]> {
