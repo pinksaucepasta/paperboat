@@ -107,6 +107,14 @@ func TestControlAnswersAreOutcomesNotFailures(t *testing.T) {
 			}
 		})
 	}
+	// A denied sign-in: 403 is a name that exists ("no access"), 404 one that does not ("not found").
+	for status, noAccess := range map[int]bool{http.StatusForbidden: true, http.StatusNotFound: false} {
+		client, _, _ := newClient(t, "https://control.test", answering(status, `{}`))
+		_, err := (&BrowserAccessClient{HTTP: client, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"}).Redeem(context.Background(), "bat_1", "state", "bah_1", "app.example.test", "https://login.example.test")
+		if !errors.Is(err, ErrBrowserDenied) || errors.Is(err, ErrBrowserNoAccess) != noAccess {
+			t.Fatalf("redeem %d = %v, want ErrBrowserDenied with ErrBrowserNoAccess %v", status, err, noAccess)
+		}
+	}
 	// An outage answer (any other code) is still a control failure, and the report keeps who answered and the code, so
 	// capacity and an outage are told apart (12-08: the edge logs showed only "503").
 	t.Run("browser sign-in outage keeps the server's code", func(t *testing.T) {

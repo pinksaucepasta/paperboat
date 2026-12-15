@@ -82,7 +82,8 @@ func TestBrowserAccessPostgres(t *testing.T) {
 	if issue, err = svc.Issue(ctx, IssueRequest{TransactionID: begin.TransactionID, Principal: auth.Session{ID: session, UserID: owner}}); err == nil || issue.Handoff != "" {
 		t.Fatal("duplicate issue succeeded")
 	}
-	// A signed-in account without access is refused as such, not as an unknown or expired link.
+	// A signed-in account without access is refused as such (403 "no access"), not as an unknown or expired link or a
+	// name that does not exist, though the tunnel's machine is offline.
 	exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at) VALUES($1,$2,$3,$4,$5)`, session+"_viewer", viewer, "hash_viewer_"+suffix, "csrf_viewer_"+suffix, now.Add(2*time.Hour))
 	refused, _ := svc.Begin(ctx, BeginRequest{Host: host, ReturnPath: "/ok"})
 	deniedIssue, err := svc.Issue(ctx, IssueRequest{TransactionID: refused.TransactionID, Principal: auth.Session{ID: session + "_viewer", UserID: viewer}})

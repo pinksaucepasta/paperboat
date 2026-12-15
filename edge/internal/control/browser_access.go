@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/strictjson"
 	"io"
 	"net/http"
@@ -17,6 +18,9 @@ import (
 var (
 	ErrBrowserUnauthenticated = errors.New("browser authentication required")
 	ErrBrowserDenied          = errors.New("browser resource unavailable")
+	// ErrBrowserNoAccess is control's 403: the name exists and this account may not open it (a 404 is a name that
+	// does not exist). It is an ErrBrowserDenied.
+	ErrBrowserNoAccess = fmt.Errorf("%w: this account may not open it", ErrBrowserDenied)
 	// ErrBrowserRouteUnavailable: the visitor's grant holds, but no live machine serves the route right now
 	// (offline, removed, or its carrier moving). Control's 409 route_unavailable.
 	ErrBrowserRouteUnavailable = errors.New("browser route has no live machine")
@@ -154,7 +158,9 @@ func (c *BrowserAccessClient) call(ctx context.Context, action string, input, ou
 	switch response.StatusCode {
 	case http.StatusUnauthorized:
 		return &RequestFailure{Path: "/v1/edge/browser-access/" + action, Status: response.StatusCode, Category: "http_status", SupportReference: controlReference(ctx), Err: ErrBrowserUnauthenticated}
-	case http.StatusNotFound, http.StatusForbidden:
+	case http.StatusForbidden:
+		return &RequestFailure{Path: "/v1/edge/browser-access/" + action, Status: response.StatusCode, Category: "http_status", SupportReference: controlReference(ctx), Err: ErrBrowserNoAccess}
+	case http.StatusNotFound:
 		return &RequestFailure{Path: "/v1/edge/browser-access/" + action, Status: response.StatusCode, Category: "http_status", SupportReference: controlReference(ctx), Err: ErrBrowserDenied}
 	case http.StatusOK:
 	default:

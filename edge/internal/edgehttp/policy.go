@@ -726,7 +726,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				writeErrorPage(w, http.StatusBadGateway, upstreamUnavailableMessage)
 				return
 			}
-			// A signed-in visitor gets the very page a denied private app gets (navigationNotFound).
+			// A name the edge does not serve: without asking control it cannot say whether the name exists, so "not found".
 			if hasSession && !machine && p.config.BrowserAccess != nil {
 				p.config.BrowserAccess.navigationNotFound(w, r, candidateHost)
 				return

@@ -135,8 +135,31 @@ func TestBeginUnknownNameIsADeniedSignInPostgres(t *testing.T) {
 		if e != nil || !issue.Denied || issue.Handoff == "" {
 			t.Fatalf("%s: issue %+v %v, want a denied handoff", host, issue, e)
 		}
-		if _, e = svc.Redeem(ctx, RedeemRequest{TransactionID: begin.TransactionID, State: begin.State, Handoff: issue.Handoff, Host: host, Origin: begin.LoginOrigin}); !errors.Is(e, ErrAccessDenied) {
-			t.Fatalf("%s: redeem %v, want ErrAccessDenied", host, e)
+		// No resource owns the name: "not found", never the "no access" of a name that exists.
+		if _, e = svc.Redeem(ctx, RedeemRequest{TransactionID: begin.TransactionID, State: begin.State, Handoff: issue.Handoff, Host: host, Origin: begin.LoginOrigin}); !errors.Is(e, ErrNotAuthorized) {
+			t.Fatalf("%s: redeem %v, want ErrNotAuthorized", host, e)
 		}
+	}
+	// Another account's machine service before its first sign-in has a name but no policy yet: it exists, so "no access".
+	other, otherMachine := "usr_decoy_owner_"+suffix, "host_decoy_owner_"+suffix
+	service := "svc-" + suffix + ".preview.example.test"
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.managed_hostnames WHERE hostname=$1`, service)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.user_machines WHERE id=$1`, otherMachine)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=$1`, other)
+	})
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@test.invalid','active')`, other)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$3,'service-host','linux','amd64','/workspace','offline','released')`, otherMachine, other, "env_decoy_owner_"+suffix)
+	exec(`INSERT INTO paperboat.managed_hostnames(hostname,resource_kind,resource_id,port,domain,machine_id) VALUES($1,'machine',$2,3000,'preview.example.test',$2)`, service, otherMachine)
+	begin, e := svc.Begin(ctx, BeginRequest{Host: service, ReturnPath: "/"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	issue, e := svc.Issue(ctx, IssueRequest{TransactionID: begin.TransactionID, Principal: auth.Session{ID: session, UserID: user}})
+	if e != nil || !issue.Denied {
+		t.Fatalf("machine service: issue %+v %v, want a denied handoff", issue, e)
+	}
+	if _, e = svc.Redeem(ctx, RedeemRequest{TransactionID: begin.TransactionID, State: begin.State, Handoff: issue.Handoff, Host: service, Origin: begin.LoginOrigin}); !errors.Is(e, ErrAccessDenied) {
+		t.Fatalf("machine service: redeem %v, want ErrAccessDenied", e)
 	}
 }

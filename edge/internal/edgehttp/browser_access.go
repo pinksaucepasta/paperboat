@@ -151,7 +151,8 @@ func (b *BrowserAccess) signInTimeout() time.Duration {
 }
 
 // callback runs before route readiness or acquisition and never reaches an app.
-// live: the name is served here (a refusal shows the no-access page); otherwise a refusal stays "not found".
+// A refusal shows the no-access page when control says the name exists (403) or it is served here (live); a name
+// control says does not exist (404) gets "not found".
 func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bool) {
 	browserSecurityHeaders(w)
 	if !b.validate() {
@@ -189,7 +190,7 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bo
 	// The refusal pages begin a fresh sign-in for their switch-account link within what is left of the same budget, so
 	// the callback asks control for at most signInTimeout in all: a name with no route here is served on a
 	// connection with a 10 s deadline (serveBrandedPage).
-	if errors.Is(err, control.ErrBrowserDenied) && live {
+	if errors.Is(err, control.ErrBrowserNoAccess) || errors.Is(err, control.ErrBrowserDenied) && live {
 		b.noAccessPage(ctx, w, host, b.NavigationGated != nil && b.NavigationGated(host))
 		return
 	}
@@ -209,14 +210,13 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bo
 	http.Redirect(w, r, session.ReturnPath, http.StatusSeeOther)
 }
 
-// notFoundPage is the one answer for a signed-in visitor who cannot open a name: it does not exist, or it is a private
-// app this account may not open. The two must be indistinguishable (anyone can sign up, so a different answer would let
-// them enumerate private names). Prior art: GitHub answers 404 for a private repository the viewer cannot see; cloudflared
-// (~/ref/cloudflared/ingress/middleware/jwtvalidator.go) and Teleport (~/ref/teleport/lib/web/app/handler_test.go) answer
-// 403 for a denied user, which we do not copy because anyone can sign up here. The link needs the control server's Begin
-// to answer alike for a name that does not exist (it must be host-blind), or its presence tells the two apart.
-// "Use a different account" starts a fresh sign-in with switch=1 for the console to offer an account change; without a
-// new transaction the page has no link.
+// notFoundPage answers a signed-in visitor at a name that does not exist. A name that exists but this account may not
+// open, live or not, gets noAccessPage instead (control's 403, ErrBrowserNoAccess): a 404 there read as "broken". A
+// name's existence is no secret (user decision 2026-12-15: the console tells anyone who tries to create it), so we
+// answer as cloudflared (~/ref/cloudflared/ingress/middleware/jwtvalidator.go) and Teleport
+// (~/ref/teleport/lib/web/app/handler_test.go) do: 403 for a denied user. Nothing beyond "exists, you lack access" is
+// shown. "Use a different account" starts a fresh sign-in with switch=1 for the console to offer an account change;
+// without a new transaction the page has no link.
 func (b *BrowserAccess) notFoundPage(ctx context.Context, w http.ResponseWriter, host string) {
 	b.switchAccountPage(ctx, w, host, http.StatusNotFound, "")
 }
@@ -294,6 +294,7 @@ func (b *BrowserAccess) navigationNotFound(w http.ResponseWriter, r *http.Reques
 	}
 	writeErrorPage(w, http.StatusNotFound, "")
 }
+
 func safeBrowserReturn(path string) bool {
 	if len(path) == 0 || len(path) > 2048 || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.ContainsAny(path, "\\\r\n\x00") {
 		return false

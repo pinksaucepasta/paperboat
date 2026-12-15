@@ -35,8 +35,9 @@ var (
 	ErrExpired       = errors.New("browser access expired")
 	ErrNotAuthorized = errors.New("browser access not authorized")
 	// ErrAccessDenied: the login transaction and the signed-in session are valid, but this account may
-	// not open the resource. It is distinct from an expired or unknown transaction so the console can
-	// say "no access" instead of "link expired"; it does not reveal whether the resource exists.
+	// not open the resource, which exists. A name no resource owns is ErrNotAuthorized instead, so the edge
+	// answers "no access" only for a name that exists (user decision 2026-12-15: a name's existence is no
+	// secret, the console tells anyone who tries to create it) and "not found" only for one that does not.
 	ErrAccessDenied         = errors.New("browser access denied for this account")
 	ErrAlreadyRedeemed      = errors.New("browser access handoff already redeemed")
 	ErrCapacity             = errors.New("browser access capacity reached")
@@ -1019,12 +1020,13 @@ func recordID(prefix string) (string, error) {
 }
 
 // redeemDenied checks a denied transaction's host, state and handoff exactly like a granted one, then answers
-// ErrAccessDenied. Nothing is created; the handoff stays valid until it expires, so a reload shows the same page.
+// ErrAccessDenied for a name a resource owns (or a machine service's name) and ErrNotAuthorized for any other decoy
+// (decoyTarget: no resource owns the name). Nothing is created; the handoff stays valid until it expires, so a reload shows the same page.
 func redeemDenied(ctx context.Context, tx *db.Tx, id, host string, sh, hh [32]byte, now time.Time) error {
 	var stateRaw, handoffRaw []byte
-	var storedHost string
+	var storedHost, kind string
 	var exp, handExp time.Time
-	if err := tx.QueryRow(ctx, `SELECT state_hash,handoff_hash,hostname,expires_at,handoff_expires_at FROM browser_access_transactions WHERE transaction_id=$1 FOR UPDATE`, id).Scan(&stateRaw, &handoffRaw, &storedHost, &exp, &handExp); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT state_hash,handoff_hash,hostname,expires_at,handoff_expires_at,resource_kind FROM browser_access_transactions WHERE transaction_id=$1 FOR UPDATE`, id).Scan(&stateRaw, &handoffRaw, &storedHost, &exp, &handExp, &kind); err != nil {
 		return mapMissing(err)
 	}
 	if storedHost != host || !equalHash(stateRaw, sh) || !equalHash(handoffRaw, hh) {
@@ -1033,7 +1035,20 @@ func redeemDenied(ctx context.Context, tx *db.Tx, id, host string, sh, hh [32]by
 	if !exp.After(now) || !handExp.After(now) {
 		return ErrExpired
 	}
-	return ErrAccessDenied
+	if kind != decoyTarget(host).kind {
+		return ErrAccessDenied
+	}
+	// A machine service's name exists before its owner's first sign-in creates its policy (ensureMachineServicePolicy).
+	// Every lazy policy also keeps a 'machine' row there as a tombstone; a name whose policy ended opens for no one, owner
+	// included, so it stays "not found".
+	var service bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM managed_hostnames n JOIN user_machines m ON m.id=n.machine_id WHERE n.hostname=$1 AND n.resource_kind='machine' AND m.deleted_at IS NULL AND m.revoked_at IS NULL) AND NOT EXISTS(SELECT 1 FROM lazy_access_policies WHERE hostname=$1)`, host).Scan(&service); err != nil {
+		return err
+	}
+	if service {
+		return ErrAccessDenied
+	}
+	return ErrNotAuthorized
 }
 
 // refusedAuthorize logs which check refused a browser session's authorize (identifiers only, never the
