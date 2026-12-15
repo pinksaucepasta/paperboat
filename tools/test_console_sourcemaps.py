@@ -25,7 +25,7 @@ class Case(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.build = self.tmp / "build"
         for name in ("d/static/chunks/a.js", "d/static/chunks/a.js.map", "d/static/chunks/a.css.map",
-                     "d/server/page.js.map", "public/worker.js.map", "public/icon.svg"):
+                     "d/server/page.js", "d/server/page.js.map", "public/worker.js.map", "public/icon.svg"):
             (self.build / name).parent.mkdir(parents=True, exist_ok=True)
             (self.build / name).write_text("x")
         self.log = self.tmp / "calls"
@@ -57,7 +57,7 @@ class Case(unittest.TestCase):
 
     def served_maps(self, build=None, dist="d"):
         build = build or self.build
-        return [p for root in (build / dist / "static", build / "public") for p in root.rglob("*.map")]
+        return [p for root in (build / dist / "static", build / dist / "server", build / "public") for p in root.rglob("*.map")]
 
 
 class SourceMaps(Case):
@@ -71,17 +71,21 @@ class SourceMaps(Case):
     def test_uploads_the_release_then_removes_served_maps(self):
         done = self.run_script()
         self.assertEqual(done.returncode, 0, done.stderr)
-        inject, upload = self.calls()
-        static = self.build / "d/static"
+        inject, inject_server, upload, upload_server = self.calls()
+        static, server = self.build / "d/static", self.build / "d/server"
         self.assertTrue(inject.startswith(f"sourcemaps inject {self.build}/static.inject "), inject)
-        self.assertNotIn(TOKEN, inject)
+        self.assertTrue(inject_server.startswith(f"sourcemaps inject {self.build}/server.inject "), inject_server)
+        self.assertNotIn(TOKEN, inject + inject_server)
+        # Every upload goes to the GlitchTip named by the console's DSN, under the release; the browser maps carry the url prefix.
         self.assertEqual(upload, f"sourcemaps upload --release {RELEASE} --url-prefix ~/_next/static {static} "
                                  f"url=https://errors.example.test org=paperboat project=console token={TOKEN} maps=1")
+        self.assertEqual(upload_server, f"sourcemaps upload --release {RELEASE} {server} "
+                                        f"url=https://errors.example.test org=paperboat project=console token={TOKEN} maps=1")
         self.assertEqual(self.served_maps(), [])
         self.assertEqual((self.build / "d/static/chunks/a.js").read_text(), "injected")
-        self.assertFalse((self.build / "static.inject").exists())
+        self.assertEqual((self.build / "d/server/page.js").read_text(), "injected")
+        self.assertFalse((self.build / "static.inject").exists() or (self.build / "server.inject").exists())
         self.assertTrue((self.build / "public/icon.svg").exists())
-        self.assertTrue((self.build / "d/server/page.js.map").exists(), "server maps are not served and stay")
         self.assertNotIn(TOKEN, done.stdout + done.stderr)
 
     def test_a_failed_upload_warns_and_still_removes_maps(self):
@@ -90,7 +94,8 @@ class SourceMaps(Case):
     def test_a_failed_inject_leaves_the_scripts_as_built(self):
         self.assert_warned(self.run_script(INJECT_EXIT="1"), "could not inject")
         self.assertEqual((self.build / "d/static/chunks/a.js").read_text(), "x")
-        self.assertFalse((self.build / "static.inject").exists())
+        self.assertEqual((self.build / "d/server/page.js").read_text(), "x")
+        self.assertFalse((self.build / "static.inject").exists() or (self.build / "server.inject").exists())
         self.assertEqual(len(self.calls()), 1)
 
     def test_a_token_file_open_to_others_is_not_used(self):
@@ -108,8 +113,14 @@ class SourceMaps(Case):
 
     def test_a_build_without_maps_warns(self):
         (self.build / "d/static/chunks/a.js.map").unlink()
-        self.assert_warned(self.run_script(), "no browser source maps")
+        (self.build / "d/server/page.js.map").unlink()
+        self.assert_warned(self.run_script(), "no source maps")
         self.assertEqual(self.calls(), [])
+
+    def test_a_failed_server_upload_warns_and_still_removes_maps(self):
+        self.cli.write_text(self.cli.read_text().replace('[ "$2" != upload ] || exit "${UPLOAD_EXIT:-0}"',
+                                                         '[ "$2" != upload ] || [ "$5" = --url-prefix ] || exit 1'))
+        self.assert_warned(self.run_script(), "server source map upload failed")
 
     def test_a_missing_build_fails(self):
         self.assertNotEqual(self.run_script(dist="other").returncode, 0)

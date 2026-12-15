@@ -55,6 +55,8 @@ const nextConfig: NextConfig = {
     // The persisted dev cache served stale CSS and kept re-emitting the client entry,
     // which made every open tab reload in a loop. Dev starts are fast enough without it.
     turbopackFileSystemCacheForDev: false,
+    // The server and edge bundles' maps, uploaded to GlitchTip and deleted by tools/console-sourcemaps.sh (same switch as the browser maps).
+    ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { serverSourceMaps: true }),
   },
 }
 

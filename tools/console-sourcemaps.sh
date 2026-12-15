@@ -1,6 +1,7 @@
 #!/bin/sh
-# Uploads a console build's browser source maps to GlitchTip under its release, then removes every source map from what
-# the console host will serve (<dist>/static and public). Run by tools/console-prod.sh on the unpacked build.
+# Uploads a console build's source maps to GlitchTip under its release (GlitchTip takes sentry-cli's debug-id upload: the
+# browser scripts in <dist>/static and the server and edge bundles in <dist>/server), then removes every source map from
+# what the console host will receive (<dist>/static, <dist>/server and public). Run by tools/console-prod.sh on the unpacked build.
 # Usage: tools/console-sourcemaps.sh <build dir> <dist dir name> <release>
 # Environment: NEXT_PUBLIC_SENTRY_DSN (the console's DSN: its host is the GlitchTip to upload to; PB_GLITCHTIP_URL
 # overrides it), PB_GLITCHTIP_TOKEN_FILE (default ~/.config/glitchtip/token), SENTRY_CLI (another sentry-cli, for tests).
@@ -8,12 +9,12 @@
 set -eu
 [ $# = 3 ] || { echo "usage: console-sourcemaps.sh <build dir> <dist dir name> <release>" >&2; exit 2; }
 build=$1 dist=$2 release=$3
-static=$build/$dist/static
+static=$build/$dist/static server=$build/$dist/server
 [ -d "$static" ] || { echo "console-sourcemaps: $static is not a console build" >&2; exit 1; }
 version=3.8.2
 
 warn() {
-  echo "console-sourcemaps: WARNING: $*; the deploy continues and browser stack traces of $release stay minified" >&2
+  echo "console-sourcemaps: WARNING: $*; the deploy continues and stack traces of $release stay minified" >&2
 }
 
 # The pinned release binary, checked against its published digest before every use: it is handed the upload token.
@@ -36,7 +37,7 @@ sentry_cli() {
 }
 
 upload() {
-  [ -n "$(find "$static" -name '*.js.map' | head -n 1)" ] || { warn "the build has no browser source maps"; return 0; }
+  [ -n "$(find "$static" "$server" -name '*.js.map' 2>/dev/null | head -n 1)" ] || { warn "the build has no source maps"; return 0; }
   url=${PB_GLITCHTIP_URL:-$(printf %s "${NEXT_PUBLIC_SENTRY_DSN:-}" | sed -n 's#^https://[^@/]*@\([^/]*\)/.*#https://\1#p')}
   case $url in
     '') warn "no GlitchTip address (set NEXT_PUBLIC_SENTRY_DSN in the console's env, or PB_GLITCHTIP_URL)"; return 0 ;;
@@ -49,25 +50,34 @@ upload() {
     *) warn "$file is open to other users (chmod 600 it)"; return 0 ;;
   esac
   cli=$(sentry_cli) || { warn "sentry-cli $version could not be installed"; return 0; }
-  # inject gives each script and its map one debug id. It rewrites the scripts in place, so it works on a copy that
-  # replaces the build only when it finished: a half-written script must never reach the host.
-  copy=$build/static.inject
-  { cp -a "$static" "$copy" && SENTRY_DISABLE_UPDATE_CHECK=1 timeout 300 "$cli" sourcemaps inject "$copy" >/dev/null; } ||
-    { rm -rf "$copy"; warn "sentry-cli could not inject debug ids"; return 0; }
-  rm -rf "$static"
-  mv "$copy" "$static"
+  # inject gives each script and its map one debug id; GlitchTip matches an event's frames to the uploaded map by it, so the
+  # browser and the server bundles need no url prefix. It rewrites the scripts in place, so it works on copies that replace
+  # the build only when all finished: a half-written script must never reach the host.
+  for d in static server; do
+    [ -d "$build/$dist/$d" ] || continue
+    { rm -rf "$build/$d.inject" && cp -a "$build/$dist/$d" "$build/$d.inject" &&
+        SENTRY_DISABLE_UPDATE_CHECK=1 timeout 300 "$cli" sourcemaps inject "$build/$d.inject" >/dev/null; } ||
+      { rm -rf "$build/static.inject" "$build/server.inject"; warn "sentry-cli could not inject debug ids"; return 0; }
+  done
+  for d in static server; do
+    [ ! -d "$build/$d.inject" ] || { rm -rf "$build/$dist/$d" && mv "$build/$d.inject" "$build/$dist/$d"; }
+  done
   # '~' is Sentry's "any origin", not a home directory.
   # shellcheck disable=SC2088
   SENTRY_DISABLE_UPDATE_CHECK=1 SENTRY_URL=$url SENTRY_ORG=paperboat SENTRY_PROJECT=console SENTRY_AUTH_TOKEN=$token \
     timeout 600 "$cli" sourcemaps upload --release "$release" --url-prefix '~/_next/static' "$static" ||
-    { warn "the source map upload failed"; return 0; }
-  echo "console-sourcemaps: uploaded the browser source maps of $release"
+    { warn "the browser source map upload failed"; return 0; }
+  [ ! -d "$server" ] || SENTRY_DISABLE_UPDATE_CHECK=1 SENTRY_URL=$url SENTRY_ORG=paperboat SENTRY_PROJECT=console SENTRY_AUTH_TOKEN=$token \
+    timeout 600 "$cli" sourcemaps upload --release "$release" "$server" ||
+    { warn "the server source map upload failed"; return 0; }
+  echo "console-sourcemaps: uploaded the source maps of $release"
 }
 
 upload
 
 served=$static
-[ ! -d "$build/public" ] || served="$static $build/public"
+[ ! -d "$server" ] || served="$served $server"
+[ ! -d "$build/public" ] || served="$served $build/public"
 # shellcheck disable=SC2086 # two directories of a mktemp tree, no spaces
 find $served -name '*.map' -delete
 # shellcheck disable=SC2086
