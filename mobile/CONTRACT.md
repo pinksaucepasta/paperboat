@@ -68,7 +68,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 - `TerminalSession {id, name, createdAt: String?, attached: int (viewers)}`
 - `LocalFile {uri, name, size: int}`
 - `InboxFile {id, name, size: int, receivedAt: String, fromMachine: String?, mime: String?}`
-- `VpnState {state: "off"|"starting"|"on"|"stopping"|"error", message?: String, address?: "100.127.0.1"}`
+- `VpnState {state: "off"|"starting"|"on"|"stopping"|"error", message?: String, address?: "100.127.0.1", privateDns?: String (Android Private DNS hostname: machine names cannot resolve)}`
 
 ### Events (`type`)
 
@@ -114,7 +114,7 @@ func (c *Core) TerminalResize(handle string, cols, rows int) error
 func (c *Core) SendFiles(machineID string, filesJSON string) (string, error) // files carry detached fds: [{fd,name,size}]
 func (c *Core) StartVPN(fd int) error   // TUN fd already established by Kotlin (routes 100.127.0.0/16, dns 100.127.0.1)
 func (c *Core) StopVPN()
-func (c *Core) NetworkChanged(dnsServersCSV string)  // underlying (non-VPN) network DNS, for forwarding
+func (c *Core) NetworkChanged(dnsServersCSV, privateDNS string)  // underlying (non-VPN) network DNS, for forwarding; Private DNS hostname or ""
 func (c *Core) CACertificatePEM() (string, error)
 ```
 Kotlin `TerminalModel` (terminal writer) exposes: `TerminalRegistry.model(handle): TerminalModel`,

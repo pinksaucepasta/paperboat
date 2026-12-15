@@ -577,3 +577,34 @@ func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 		}
 	}
 }
+
+// Android's Private DNS in hostname mode bypasses the VPN's DNS, so machine names fail (tailscale/tailscale#915).
+// The VPN state names it while the VPN is on, and a change while on is announced.
+func TestVPNStateNamesPrivateDNS(t *testing.T) {
+	platform := &eventPlatform{events: make(chan map[string]any, 16)}
+	c, err := New(t.TempDir(), "https://api.example.test", "Test phone", platform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.NetworkChanged("192.0.2.1", "dns.adguard-dns.com")
+	if _, shown := c.vpnState()["privateDns"]; shown {
+		t.Fatal("named while the VPN is off")
+	}
+	c.mu.Lock()
+	c.vpn = &vpnStack{}
+	c.mu.Unlock()
+	defer func() { c.mu.Lock(); c.vpn = nil; c.mu.Unlock() }()
+	if got := c.vpnState()["privateDns"]; got != "dns.adguard-dns.com" {
+		t.Fatalf("privateDns = %v", got)
+	}
+	c.NetworkChanged("192.0.2.1", "")
+	select {
+	case event := <-platform.events:
+		if event["type"] != "vpn" || event["privateDns"] != nil {
+			t.Fatalf("event %v; want a vpn state without privateDns", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("turning Private DNS off while on was not announced")
+	}
+}

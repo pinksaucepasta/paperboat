@@ -6,6 +6,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 
 /**
  * Tells the core when the phone's real (non-VPN) network changes: its DNS servers, for names outside the local domain,
@@ -47,7 +48,11 @@ object NetworkWatcher {
             .distinct()
             .joinToString(",")
         if (dns.isNotEmpty()) lastDns = dns // a network going away keeps the last good servers instead of none
-        CoreHolder.current()?.networkChanged(lastDns)
+        // Set only in Private DNS "hostname" (strict) mode, where the VPN's DNS is never asked (API 28+).
+        val privateDns = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            network?.let { manager.getLinkProperties(it)?.privateDnsServerName }.orEmpty()
+        } else ""
+        CoreHolder.current()?.networkChanged(lastDns, privateDns)
         CoreHolder.emit("""{"type":"network","online":${network != null}}""")
     }
 }

@@ -69,6 +69,31 @@ void main() {
     expect(find.text('nas.example.test'), findsOneWidget);
   });
 
+  testWidgets('Private DNS set to a host is named while the VPN is on', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    await openVpn(tester);
+    core.emit(
+      const VpnEvent(
+        VpnState(
+          VpnPhase.on,
+          address: '100.127.0.1',
+          privateDns: 'dns.adguard-dns.com',
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(
+      find.textContaining('Private DNS is set to dns.adguard-dns.com'),
+      findsOneWidget,
+    );
+    core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
+    await settle(tester);
+    expect(find.textContaining('Private DNS is set to'), findsNothing);
+  });
+
   testWidgets('tapping while on turns it off', (tester) async {
     final core = FakeCore();
     await pumpApp(

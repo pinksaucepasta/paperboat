@@ -167,6 +167,20 @@ class VpnScreen extends StatelessWidget {
                   style: text.bodyMedium?.copyWith(color: t.mutedForeground),
                 ),
               ),
+              if (on && state.privateDns != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.x4,
+                    0,
+                    Space.x4,
+                    Space.x4,
+                  ),
+                  child: Text(
+                    'Private DNS is set to ${state.privateDns}, so machine names won’t resolve. '
+                    'Use addresses, or set Private DNS to Automatic in Android settings.',
+                    style: text.bodyMedium?.copyWith(color: t.amber),
+                  ),
+                ),
               if (on && state.address != null)
                 CopyRow(label: 'VPN address', value: state.address!),
               if (on)
