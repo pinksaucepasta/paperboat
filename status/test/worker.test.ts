@@ -196,7 +196,7 @@ test("components follow the server's node inventory: an enrolled node appears, a
   assert.deepEqual(Object.keys((parsed as { results: Reported }).results), ["relay:ap-1"])
   await setNodes(NODES.filter((n) => n.id !== "us-west-1")) // removed in the panel
   await evaluate(db, T0 + 41 * 60_000)
-  assert.deepEqual((await names()).relays, ["relay:eu-1=Frankfurt · eu-1"])
+  assert.deepEqual((await names()).relays, ["relays:region:eu-1=Frankfurt"])
   assert.equal(await db.prepare("SELECT 1 AS x FROM unit_state WHERE unit = 'relay:us-west-1'").first(), null)
   await setNodes(NODES)
 })
@@ -228,7 +228,7 @@ test("the Worker reads the inventory from the server; a malformed or failed answ
 
 test("the server being down changes nothing on the page: the stored node list stays listed, is evaluated and accepts probe results", async () => {
   const real = globalThis.fetch
-  const units = async () => (await buildSnapshot(db, T0 + 50 * 60_000)).public.components.flatMap((c) => c.units.map((u) => u.id))
+  const units = async () => { const snap = await buildSnapshot(db, T0 + 50 * 60_000); return [...snap.public.components.flatMap((c) => c.units.map((u) => u.id)), ...snap.admin.hosts.map((h) => h.id)] }
   try {
     const before = await units()
     assert.ok(before.includes("relay:eu-1") && before.includes("edge:us-west-1"))
@@ -285,7 +285,7 @@ test("one device judges every service, the Worker's own vantage also votes where
   await db.prepare("DELETE FROM reports").run() // earlier tests post on the real clock; these ones run on the simulated one
   const vs = Object.fromEntries(allUnits.map((u) => [u.id, u.vantages]))
   for (const id of ["api_auth", "exec", "previews", "tunnel_url", "send"]) assert.deepEqual(vs[id], ["device"], id)
-  for (const id of ["api_health", "relay:eu-1", "relay:india", "edge:india"]) assert.deepEqual(vs[id], ["device", "cloudflare"], id) // no node is excluded from its own judge
+  for (const id of ["api_health", "relay:eu-1", "relay:india"]) assert.deepEqual(vs[id], ["device", "cloudflare"], id) // no node is excluded from its own judge
   assert.deepEqual((await loadCatalog(db)).vantages, ["device", "cloudflare"])
   for (let i = 0; i < 5; i++) await minuteQ()
   assert.ok(Object.values((await minuteQ()).units).every((s) => s === "operational"))
