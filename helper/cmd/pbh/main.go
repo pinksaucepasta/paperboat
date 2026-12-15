@@ -100,6 +100,8 @@ func execute(ctx context.Context, reporter *reporting.Reporter, args []string, o
 		code := 1
 		if errors.As(err, new(servedError)) {
 			code = servedExitCode
+		} else if errors.As(err, new(skewRefusal)) {
+			code = skewRefusedExitCode
 		}
 		// A refusal carries no underlying error: its message is everything there is to say.
 		if refusal, ok := err.(commandError); ok {

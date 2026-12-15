@@ -162,7 +162,7 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"PAPERBOAT_WORKOS_API_KEY_FILE=" + filepath.Join(ServerSecretsDir(dir), SecretWorkOSAPIKey), "PAPERBOAT_STRIPE_API_KEY_FILE=", "PAPERBOAT_DATABASE_DSN_FILE=", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=", "PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=pb-diagnostics",
-		"PAPERBOAT_DOMAIN=pb.example.test", "PAPERBOAT_RELEASE_BASE_URL=https://get.pb.example.test", "PAPERBOAT_SENTRY_ENABLED=false", "--cap-drop ALL", "--read-only",
+		"PAPERBOAT_DOMAIN=pb.example.test", "PAPERBOAT_RELEASE_BASE_URL=https://get.pb.example.test", "PAPERBOAT_RELEASE_DIRECTORY=/srv/paperboat-releases/current", "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128", "PAPERBOAT_SENTRY_ENABLED=false", "--cap-drop ALL", "--read-only",
 		"src=" + ServerSecretsDir(dir) + ",dst=" + ServerSecretsDir(dir) + ",readonly", "/usr/local/bin/paperboat-server serve"} {
 		if !strings.Contains(server, want) {
 			t.Errorf("server args lack %q: %s", want, server)
@@ -351,5 +351,36 @@ func TestServerEnvFileComesBeforePbhsOwnSettings(t *testing.T) {
 		if file < 0 || first < 0 || file > first || args[file+1] != ServerEnvFile(dir) {
 			t.Fatalf("migrate=%v: --env-file must precede --env: %v", migrate, args)
 		}
+	}
+}
+
+// The API site keeps production's proxy rules: only read-only lists are compressed (BREACH), and /v1/edge/* requests
+// are logged at the proxy with their headers dropped; the download site has neither.
+func TestServerProxyCompressesListsAndLogsEdgeControlOnTheAPISiteOnly(t *testing.T) {
+	file := caddyfile(testServerConfig(), serverRoute{Serving: serverSlots["a"]})
+	api, download, found := strings.Cut(file, "get.pb.example.test {")
+	if !found {
+		t.Fatalf("no download site:\n%s", file)
+	}
+	for _, want := range []string{"encode @compressible zstd gzip", "@not_edge not path /v1/edge/*", "log_skip @not_edge",
+		"log edge_control {", "output file /data/access/edge-control.log {", "request>headers delete", "resp_headers delete"} {
+		if strings.Count(api, want) != 1 || strings.Contains(download, want) {
+			t.Errorf("%q must be once in the API site and not in the download site:\n%s", want, file)
+		}
+	}
+}
+
+// The server trusts the client address pbh's loopback proxy forwards, unless the operator's file names the proxies.
+func TestServerTrustsPbhsProxyUnlessTheEnvFileNamesProxies(t *testing.T) {
+	dir := t.TempDir()
+	if env := strings.Join(serverEnvironment(dir, testServerConfig(), serverSlots["a"], ServerInputs{}), " "); !strings.Contains(env, "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128") {
+		t.Fatalf("no loopback proxy trust: %s", env)
+	}
+	file := filepath.Join(dir, "env")
+	if err := os.WriteFile(file, []byte("PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,203.0.113.0/24\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if env := strings.Join(serverEnvironment(dir, testServerConfig(), serverSlots["a"], ServerInputs{EnvFile: file}), " "); strings.Contains(env, "PAPERBOAT_TRUSTED_PROXY_CIDRS") {
+		t.Fatalf("pbh's value overrode the operator's: %s", env)
 	}
 }

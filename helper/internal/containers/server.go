@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -107,7 +108,7 @@ func (c ServerConfig) DownloadHost() string { return "get." + c.Domain }
 
 // ReleasesRoot is the host directory the release workflow publishes the signed TUF origin into
 // (.github/workflows/release.yml, as releases/current, swapped atomically). The server and the proxy mount the parent,
-// so a swap is seen without a restart (deploy/compose.yaml's rule). A variable so tests use their own directory.
+// so a swap is seen without a restart. A variable so tests use their own directory.
 var ReleasesRoot = "/opt/paperboat/releases"
 
 // releasesInContainer is where both containers see ReleasesRoot; the server's production release directory is its
@@ -281,6 +282,8 @@ func serverEnvironment(dir string, c ServerConfig, address string, in ServerInpu
 		"PAPERBOAT_DOMAIN=" + c.Domain, // the server derives api., app., apps. and its other names from it
 		"PAPERBOAT_STATE_DIRECTORY=" + serverDataDir(dir),
 		"PAPERBOAT_RELEASE_BASE_URL=https://" + c.DownloadHost(), // the host Caddy serves the signed origin on
+		// The signed origin the release workflow publishes (/tuf metadata, client update floors), mounted read-only.
+		"PAPERBOAT_RELEASE_DIRECTORY=" + releasesInContainer + "/current",
 		"PAPERBOAT_DATABASE_DSN_FILE=" + secret(SecretDatabaseURL),
 		"PAPERBOAT_WORKOS_CLIENT_ID_FILE=" + secret(SecretWorkOSClientID),
 		"PAPERBOAT_WORKOS_API_KEY_FILE=" + secret(SecretWorkOSAPIKey),
@@ -303,6 +306,11 @@ func serverEnvironment(dir string, c ServerConfig, address string, in ServerInpu
 	if fileExists(filepath.Join(in.Secrets, SecretResendAPIKey)) {
 		env = append(env, "PAPERBOAT_RESEND_API_KEY_FILE="+secret(SecretResendAPIKey), "PAPERBOAT_MAIL_FROM="+c.MailFrom)
 	}
+	// The proxy is pbh's own Caddy on loopback: the server takes the client address it forwards. An operator's file
+	// that names proxies in front of it (and loopback with them) wins.
+	if !envFileSets(in.EnvFile, "PAPERBOAT_TRUSTED_PROXY_CIDRS") {
+		env = append(env, "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128")
+	}
 	// The image embeds Paperboat's own error-reporting DSN: a self-hosted server reports nothing unless its owner
 	// puts a DSN of their own beside the installation (the same file the relay and edge read).
 	if in.DSNFile != "" {
@@ -311,6 +319,14 @@ func serverEnvironment(dir string, c ServerConfig, address string, in ServerInpu
 		env = append(env, "PAPERBOAT_SENTRY_ENABLED=false")
 	}
 	return env
+}
+
+// envFileSets reports whether the env file (pbh's normalized copy, KEY=value lines) sets name.
+func envFileSets(path, name string) bool {
+	data, err := os.ReadFile(path)
+	return err == nil && slices.ContainsFunc(strings.Split(string(data), "\n"), func(line string) bool {
+		return strings.HasPrefix(line, name+"=")
+	})
 }
 
 func fileExists(path string) bool {
@@ -323,7 +339,7 @@ func fileExists(path string) bool {
 // (lb_policy first over active /readyz checks), else to the serving one; a probe device sends it to reach the new
 // server before any user. Everyone else is placed by weight and kept there by a cookie, so a browser stays on one
 // version (lb_policy cookie with a weighted fallback, which also places a client again when its server fails the
-// checks): deploy/rollout-server.py's canary route, which this replaces.
+// checks): the canary route of the Compose rollout this replaces.
 // https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#load-balancing
 type serverRoute struct {
 	Serving   string // loopback address of the serving server
@@ -364,12 +380,40 @@ func (r serverRoute) upstream() string {
 	return "@next header " + NextServerHeader + " next\nhandle @next {\n" + indent(next) + "\n}\nhandle {\n" + indent(users) + "\n}"
 }
 
+// apiRules come first in the API site. Compress only read-only lists and the public trust set: no response here
+// carries a credential, so compressing it next to request-influenced fields cannot leak one (BREACH); credential-minting
+// responses, the peer-network config (relay grants) and long polls stay uncompressed. Edge control requests are logged
+// at the proxy, so a refusal that never reached the server (the usage-report 400s of 2026-11-16) still shows who
+// answered: only /v1/edge/*, JSON, headers and TLS fields dropped (credentials), 20 MiB per file, 100 files, 7 days
+// (with 5 files it kept ~9 h, too short to split the 2026-12-08 16:12Z redeem into edge->proxy and proxy->server time).
+const apiRules = "@compressible expression `(method('GET') && path('/v1/machines', '/v1/machines/*/terminal-sessions', " +
+	"'/v1/terminal-sessions', '/v1/previews', '/v1/tunnels', '/v1/machine-services')) || " +
+	"(method('POST') && path('/v1/machine-peer-identity/status'))`" + `
+encode @compressible zstd gzip
+@not_edge not path /v1/edge/*
+log_skip @not_edge
+log edge_control {
+	output file /data/access/edge-control.log {
+		roll_size 20MiB
+		roll_keep 100
+		roll_keep_for 168h
+	}
+	format filter {
+		request>headers delete
+		request>tls delete
+		resp_headers delete
+		wrap json
+	}
+}
+`
+
 // caddyfile is the proxy's whole configuration: automatic HTTPS (HTTP-01/TLS-ALPN, so both names must resolve to this
 // host) for the API, forwarded to the server on loopback, and for the download host, whose signed release targets
-// come straight from the published origin. The rules are production's (deploy/Caddyfile): long edge streams outlive
-// a reload, and Caddy drops an idle upstream connection before the server's 60 s idle timeout does.
+// come straight from the published origin. Long edge streams outlive a reload, and Caddy drops an idle upstream
+// connection before the server's 60 s idle timeout does (deploy/test_proxy_keepalive.py).
 func caddyfile(c ServerConfig, route serverRoute) string {
 	upstream := strings.ReplaceAll(route.upstream(), "\n", "\n\t")
+	api := strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
 	global := "email " + c.Email + "\n\tadmin " + proxyAdmin
 	if c.TLS == TLSInternal {
 		// Caddy's own CA signs every site; the container has no trust store to install it into.
@@ -392,5 +436,5 @@ func caddyfile(c ServerConfig, route serverRoute) string {
 		%s
 	}
 }
-`, global, c.APIHost(), upstream, c.DownloadHost(), releasesInContainer, strings.ReplaceAll(upstream, "\n", "\n\t"))
+`, global, c.APIHost(), api, c.DownloadHost(), releasesInContainer, strings.ReplaceAll(upstream, "\n", "\n\t"))
 }

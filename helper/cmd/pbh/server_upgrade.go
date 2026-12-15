@@ -83,7 +83,7 @@ func rollbackAllowed(next, serving containers.ServerSchema) bool {
 // checkServerUpgrade runs before anything changes. The new server image checks its whole configuration with the new
 // settings, as it would when it starts (paperboat-server schema). Going back to an older server is refused when the
 // database holds a post-deployment migration it predates, unless a schema-skew check passed for the pair
-// (deploy/rollout-server.py:316-320).
+// (the rule of the Compose rollout this replaced, deploy/rollout-server.py).
 func checkServerUpgrade(in serverInstall, next containers.ServerSchema, serving func() (containers.ServerSchema, error)) error {
 	if !in.existing || next.Database <= next.Image {
 		return nil
@@ -98,9 +98,9 @@ func checkServerUpgrade(in serverInstall, next containers.ServerSchema, serving 
 	if in.schemaSkewOK {
 		return nil
 	}
-	return commandError(fmt.Sprintf("refused: the database is at migration %d and a post-deployment migration newer than %s (it knows up to %d) has run; "+
+	return skewRefusal{commandError(fmt.Sprintf("refused: the database is at migration %d and a post-deployment migration newer than %s (it knows up to %d) has run; "+
 		"without a passing schema-skew check for this pair (then rerun with --schema-skew-ok) it may fail on that schema. "+
-		"Nothing was changed; the current server keeps serving. Fix forward with a new build.", next.Database, in.config.Images.Server, next.Image))
+		"Nothing was changed; the current server keeps serving. Fix forward with a new build.", next.Database, in.config.Images.Server, next.Image))}
 }
 
 // serverRefusal is the operator's message for a failed configuration check, with the server's own last line.

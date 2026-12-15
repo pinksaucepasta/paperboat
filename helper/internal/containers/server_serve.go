@@ -20,7 +20,7 @@ import (
 
 // Server-mode timeouts. A migration may rewrite a large table, so it is bounded generously but not forever.
 const (
-	serverStopSeconds  = 30 // the server answers held waits, then drains (deploy/compose.yaml stop_grace_period)
+	serverStopSeconds  = 30 // the server answers held waits, then drains
 	MigrateTimeout     = 30 * time.Minute
 	serverReadyTimeout = 2 * time.Minute
 )
@@ -201,7 +201,7 @@ func (s *serverRuntime) coldStart(ctx context.Context) error {
 	}
 	fmt.Fprintln(s.out, "Paperboat server ready.")
 	// Post-deployment migrations (dropping what the previous release still read) run once the new server serves and
-	// no older one does (deploy/rollout-server.py's order).
+	// no older one does.
 	if err := s.migrate(ctx, false); err != nil {
 		return err
 	}

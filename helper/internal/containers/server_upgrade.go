@@ -19,7 +19,7 @@ import (
 )
 
 // An upgrade rolls a server installation's new files out beside the serving server, on the same database, with no
-// gap for users (prior art: deploy/rollout-server.py and deploy/release.py's canary, which this replaces; Teleport's
+// gap for users (prior art: the Compose rollout and release canary it replaced; Teleport's
 // halt-on-error rollout, ~/ref/teleport/lib/autoupdate/rollout/strategy_haltonerror.go:147-195):
 //  1. pre-deployment migrations only: the serving server runs beside them;
 //  2. the new server starts in the other slot (serverSlots) and must answer /readyz;
@@ -179,7 +179,7 @@ func (s *serverRuntime) promote(ctx context.Context, next string, progress func(
 	s.slot = next
 	oldName := slotContainer(s.owner, old)
 	progress("the new server serves; the previous one drains its open connections")
-	// The retired server stops its background workers and hands their leadership over (deploy/rollout-server.py).
+	// The retired server stops its background workers and hands their leadership over (SIGUSR1).
 	if _, err := docker(ctx, "kill", "--signal=SIGUSR1", oldName); err != nil {
 		fmt.Fprintln(s.out, "Warning: the previous server was not told to hand over its workers; it stops after draining.")
 	}

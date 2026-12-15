@@ -86,8 +86,8 @@ the new one and puts the previous files back; only pre-deployment migrations hav
 runs beside. `--force` skips the steps (the new server takes every request once it is ready), for when something
 outside keeps tripping them. A failure of the post-deployment migrations leaves the new server serving and is
 reported: fix forward. Restarting the service (an update of pbh itself) keeps the serving server and its connections.
-A first install that never serves leaves nothing behind and disables the service. Prior art: deploy/rollout-server.py
-and deploy/release.py's canary (which this replaces), Teleport's halt-on-error rollout
+A first install that never serves leaves nothing behind and disables the service. Prior art: the Compose rollout and
+release canary it replaced (deploy/rollout-server.py, removed), Teleport's halt-on-error rollout
 (`lib/autoupdate/rollout/strategy_haltonerror.go`), Coolify's pull-before-switch upgrade (`scripts/upgrade.sh`);
 [NetBird's getting-started](https://github.com/netbirdio/netbird), [Headscale's config](https://github.com/juanfont/headscale)
 (one required key) and Pangolin's installer (base domain and email, its own Traefik).

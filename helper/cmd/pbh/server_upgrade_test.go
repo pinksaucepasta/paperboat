@@ -40,7 +40,7 @@ func TestCheckServerUpgradeRefusesARollbackAcrossAPostDeployMigrationWithoutTheS
 		return containers.ServerSchema{Database: 12, Image: 12, PostDeploy: []int64{11}}, nil
 	}
 	err := checkServerUpgrade(in, next, serving)
-	if err == nil || !strings.Contains(err.Error(), "schema-skew") || !strings.Contains(err.Error(), "Nothing was changed") {
+	if err == nil || !errors.As(err, new(skewRefusal)) || !strings.Contains(err.Error(), "schema-skew") || !strings.Contains(err.Error(), "Nothing was changed") {
 		t.Fatalf("checkServerUpgrade = %v, want a refusal naming the schema-skew check", err)
 	}
 	in.schemaSkewOK = true
