@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -229,7 +230,7 @@ func TestRecoverStreakSendsOneRecoveryGroupedWithFailure(t *testing.T) {
 	if recovery.Level != sentry.LevelInfo || recovery.Tags["outcome"] != "success" || recovery.Tags["support_reference"] != failure.Tags["support_reference"] || recovery.EventID == failure.EventID {
 		t.Fatalf("recovery is not an info event of the failure: level=%s tags=%v", recovery.Level, recovery.Tags)
 	}
-	if len(recovery.Exception) != 1 || recovery.Exception[0].Type != failure.Exception[0].Type || recovery.Exception[0].Value != failure.Exception[0].Value || !slices.Equal(recovery.Exception[0].Stacktrace.Frames, failure.Exception[0].Stacktrace.Frames) {
+	if len(recovery.Exception) != 1 || recovery.Exception[0].Type != failure.Exception[0].Type || recovery.Exception[0].Value != failure.Exception[0].Value || !reflect.DeepEqual(recovery.Exception[0].Stacktrace.Frames, failure.Exception[0].Stacktrace.Frames) {
 		t.Fatalf("recovery does not carry the failure's exception and stack: %+v vs %+v", recovery.Exception, failure.Exception)
 	}
 	reporter.FailStreak(ctx, "", "service_run", os.ErrDeadlineExceeded)

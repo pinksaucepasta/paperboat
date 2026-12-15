@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -97,7 +98,7 @@ func TestEndStreakSendsOneRecoveryGroupedWithFailure(t *testing.T) {
 	if recovery.Level != sentry.LevelInfo || recovery.Tags["outcome"] != "success" || recovery.Tags["support_reference"] != failure.Tags["support_reference"] || recovery.EventID == failure.EventID || !slices.Equal(recovery.Fingerprint, failure.Fingerprint) {
 		t.Fatalf("recovery is not an info event in the failure's group: level=%s tags=%v fingerprint=%v want %v", recovery.Level, recovery.Tags, recovery.Fingerprint, failure.Fingerprint)
 	}
-	if len(recovery.Exception) != 1 || recovery.Exception[0].Type != failure.Exception[0].Type || recovery.Exception[0].Value != failure.Exception[0].Value || len(recovery.Exception[0].Stacktrace.Frames) == 0 || !slices.Equal(recovery.Exception[0].Stacktrace.Frames, failure.Exception[0].Stacktrace.Frames) {
+	if len(recovery.Exception) != 1 || recovery.Exception[0].Type != failure.Exception[0].Type || recovery.Exception[0].Value != failure.Exception[0].Value || len(recovery.Exception[0].Stacktrace.Frames) == 0 || !reflect.DeepEqual(recovery.Exception[0].Stacktrace.Frames, failure.Exception[0].Stacktrace.Frames) {
 		t.Fatalf("recovery does not carry the failure's exception and stack: %+v vs %+v", recovery.Exception, failure.Exception)
 	}
 	CaptureStreak(context.Background(), &streaks, "b", "service_lifecycle", "service_error", "service_failed", broken)
