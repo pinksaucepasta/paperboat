@@ -1,0 +1,7 @@
+*
+!tools/probe/
+!tools/device-smoke/
+!tools/probe/device/run-every.sh
+!tools/probe/device/with-edges.sh
+!tools/probe/device/account-run.sh
+!deploy/health_report.py

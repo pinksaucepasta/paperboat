@@ -314,7 +314,7 @@ class Nodes(unittest.TestCase):
     def test_each_managed_node_role_becomes_the_unit_the_worker_names(self):
         cfg = {"edge_check_url": "https://tunnel.example.test/", "edge_expect": "hello"}
         got = sr.node_checks([n for n in self.NODES if n["role"] != "database"], cfg)
-        self.assertEqual([(c["unit"], c["kind"]) for c in got], [("relay:eu-1", "relay"), ("edge:eu-1", "http")])
+        self.assertEqual([(c["unit"], c["kind"]) for c in got], [("device:relay:eu-1", "relay"), ("device:edge:eu-1", "http")])
         self.assertEqual(got[0]["url"], "https://relay.node.example.test:443/")
         self.assertEqual(sr.node_checks(self.NODES, {}), [c for c in got if c["kind"] == "relay"])  # no tunnel URL: no edge check, never a wrong one
 
@@ -327,17 +327,32 @@ class Nodes(unittest.TestCase):
         ]
         cfg = {"edge_check_url": "https://tunnel.example.test/", "edge_expect": "hello", "runtime_base_domain": "runtime.example.test"}
         got = {c["unit"]: c for c in sr.node_checks(nodes, cfg)}
-        self.assertEqual(got["edge:anvit"]["carrier_tunnel"], {"url": "wss://anvit.runtime.example.test/_paperboat/carrier-tunnel?to=edge", "also_relay": True})
-        self.assertEqual(got["edge:eu-1"]["carrier_tunnel"], {"url": "wss://eu-1.runtime.example.test/_paperboat/carrier-tunnel?to=edge", "also_relay": False})
-        self.assertNotIn("carrier_tunnel", got["edge:ip-only"])
+        self.assertEqual(got["device:edge:anvit"]["carrier_tunnel"], {"url": "wss://anvit.runtime.example.test/_paperboat/carrier-tunnel?to=edge", "also_relay": True})
+        self.assertEqual(got["device:edge:eu-1"]["carrier_tunnel"], {"url": "wss://eu-1.runtime.example.test/_paperboat/carrier-tunnel?to=edge", "also_relay": False})
+        self.assertNotIn("carrier_tunnel", got["device:edge:ip-only"])
         only_tunnel = {c["unit"]: c for c in sr.node_checks(nodes, {"runtime_base_domain": "runtime.example.test"})}
-        self.assertEqual(only_tunnel["edge:anvit"]["kind"], "carrier_tunnel")
-        self.assertNotIn("edge:ip-only", only_tunnel)
+        self.assertEqual(only_tunnel["device:edge:anvit"]["kind"], "carrier_tunnel")
+        self.assertNotIn("device:edge:ip-only", only_tunnel)
 
     def test_an_edge_is_asked_at_its_own_address(self):
         r = sr.run_checks([{"unit": "edge:e", "kind": "http", "url": "http://nothing.invalid/", "connect_host": "no-such-host.invalid"}])[0]
         self.assertFalse(r["ok"])
         self.assertIn("dns for no-such-host.invalid", r["error"])
+
+    def test_edge_addresses_are_every_ipv4_of_every_edge_node_and_nothing_else(self):
+        nodes = [{"role": "edge", "id": "eu-1", "host": "eu.node.example.test", "tcp_port": 443},
+                 {"role": "edge", "id": "us-1", "host": "us.node.example.test", "tcp_port": 443},
+                 {"role": "edge", "id": "gone", "host": "gone.node.example.test", "tcp_port": 443},
+                 {"role": "relay", "id": "eu-1", "host": "relay.node.example.test", "tcp_port": 443}]
+        answers = {"eu.node.example.test": ["10.0.0.2", "10.0.0.1"], "us.node.example.test": ["10.0.1.1", "10.0.0.1"]}
+        def resolve(host, port, family):
+            if host not in answers:
+                raise OSError("Name or service not known")
+            return [(family, 1, 6, "", (ip, port)) for ip in answers[host]]
+        with patch.object(sr, "fetch_nodes", return_value=nodes), patch.object(sr.socket, "getaddrinfo", side_effect=resolve):
+            self.assertEqual(sr.edge_addresses({}), ["10.0.0.1", "10.0.0.2", "10.0.1.1"])  # the relay is no edge, a name that does not resolve is left out
+        with patch.object(sr, "fetch_nodes", return_value=[]):
+            self.assertEqual(sr.edge_addresses({}), [])  # with-edges.sh turns an empty list into a failed run
 
     def test_the_node_list_request_is_signed_and_a_bad_answer_is_an_empty_list(self):
         import hashlib, hmac
@@ -388,7 +403,7 @@ class Nodes(unittest.TestCase):
                 patch.object(sr, "run_checks", side_effect=lambda checks: ran.extend(c["unit"] for c in checks) or [{"unit": c["unit"], "ok": True, "ms": 1, "error": ""} for c in checks]), \
                 patch.object(sr, "post", side_effect=lambda cfg, results, net_ok: posted.append([r["unit"] for r in results])):
             sr.report(cfg)
-        self.assertEqual(ran, ["api_health", "relay:eu-1", "edge:eu-1"])  # the fixed check and both node units, from the cached list
+        self.assertEqual(ran, ["api_health", "vantage-a:relay:eu-1", "vantage-a:edge:eu-1"])  # the fixed check and both node units, from the cached list
         self.assertEqual(posted, [ran])
 
     def test_an_unreadable_relay_set_fails_only_the_relay_units_and_the_report_still_goes_out(self):
@@ -405,8 +420,8 @@ class Nodes(unittest.TestCase):
         self.assertTrue(net_ok)
         by = {r["unit"]: r for r in results}
         self.assertTrue(by["api_health"]["ok"])
-        self.assertFalse(by["relay:eu-1"]["ok"])
-        self.assertTrue(by["relay:eu-1"]["error"].startswith("relay set unreadable"), by["relay:eu-1"])
+        self.assertFalse(by["region:eu:relay:eu-1"]["ok"])
+        self.assertTrue(by["region:eu:relay:eu-1"]["error"].startswith("relay set unreadable"), by["region:eu:relay:eu-1"])
 
 
 class Alerts(unittest.TestCase):
@@ -515,10 +530,11 @@ class Reporting(unittest.TestCase):
         got = sr.step_results(steps, {"exec_a_to_b": "exec", "ssh_a_to_b": "ssh"})
         self.assertEqual([(r["unit"], r["ok"], r["ms"]) for r in got], [("exec", True, 2000), ("ssh", False, 45000)])
 
-    def test_a_failed_or_timed_out_runner_fails_every_unit_it_should_have_covered(self):
+    def test_a_failed_or_timed_out_runner_reports_only_the_steps_that_ran_never_a_failure_for_the_rest(self):
         steps = [{"step": "exec_a_to_b", "ok": True, "seconds": 1}, {"step": "probe", "ok": False, "seconds": 120, "error": "probe.sh did not finish"}]
         got = {r["unit"]: r["ok"] for r in sr.step_results(steps, {"exec_a_to_b": "exec", "ssh_a_to_b": "ssh", "send_a_to_b": "send"})}
-        self.assertEqual(got, {"exec": True, "ssh": False, "send": False})
+        self.assertEqual(got, {"exec": True})  # ssh and send are silent: the page shows them delayed, not down
+        self.assertEqual(sr.step_results([{"step": "probe", "ok": False, "seconds": 0, "error": "no access canary run has finished yet"}], {"exec_a_to_b": "exec"}), [])
 
     def test_a_malformed_curl_answer_is_unreachable_not_a_crash(self):
         with patch.object(sr, "curl", side_effect=ValueError("not enough values to unpack")):

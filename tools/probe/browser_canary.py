@@ -26,7 +26,7 @@ BROWSER_CANARY_RUN (command prefix running its trailing arguments as the preview
 BROWSER_CANARY_PW (directory holding node_modules/playwright-core of the image's version), CANARY_STATE,
 [BROWSER_CANARY_ENGINES "chromium", BROWSER_CANARY_IMAGE, BROWSER_CANARY_DOCKER "sudo -n docker",
 BROWSER_CANARY_LOCAL (1: this process already runs in the browser image, with CANARY_STATE=/state, BROWSER_CANARY_SECRETS=/secret
-and PW_MODULE set, so each job is a node child here and no docker is needed: tools/probe/anvit),
+and PW_MODULE set, so each job is a node child here and no docker is needed: tools/probe/device),
 BROWSER_CANARY_MACHINES: alias prefix of the machines whose listed previews are checked, default "canary-"].
 --no-record: print the run and exit by its result without touching history or status (the full E2E row).
 """

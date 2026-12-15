@@ -2,7 +2,7 @@
 # One-time setup of a canary machine (R-06): a systemd container on HOST ('local' or an ssh target) paired as
 # machine NAME with the given pb build. With 'origin', the machine also gets the canary origin (a system service
 # running as pbt that serves ~/canary-www on CANARY_PORT) and the permanent canary tunnel to it; the tunnel's URL is printed last.
-# The tunnel it creates is named `canary`, one per account: a node's own is canary-<node> (anvit/README.md, with the after-recreate checklist).
+# The tunnel it creates is named `canary`, one per account: the probe device has the one (device/README.md, with the after-recreate checklist).
 #   TOKEN_CMD  prints one fresh enrollment token for the name given as its last argument, on stdout only
 #              (it is piped into the container, never shown). The account probe's console session mints it: e.g.
 #              'ORIGIN=<console origin> STATE=<its Playwright storage state> node tools/device-smoke/mint_enrollment_token.mjs'
@@ -15,7 +15,7 @@ set -eu
 host=$1 ct=$2 name=$3 bin=$4 origin=${5:-} port=${CANARY_PORT:-18099}
 #   TOKEN_CMD empty: install the daemon only (the account probe's pair host adds itself by browser approval, tools/probe/account.py)
 #   CANARY_DOCKER_ARGS  extra `docker run` arguments, e.g. '--network pb-probe --oom-score-adj 800 --cpu-shares 128'
-#   CANARY_PROBE_KEY    a public key file; the host's probe containers (tools/probe/anvit) then run commands on the machine over ssh as pbt
+#   CANARY_PROBE_KEY    a public key file; the host's probe containers (tools/probe/device) then run commands on the machine over ssh as pbt
 #   CANARY_SERVER  control plane URL for install and pair when the pb build's default is another server
 here=$(cd "$(dirname "$0")" && pwd)
 on() { if [ "$host" = local ]; then sh -c "$1"; else ssh -o BatchMode=yes "$host" "$1"; fi; }

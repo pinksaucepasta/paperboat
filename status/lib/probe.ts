@@ -1,5 +1,6 @@
 import type { Catalog, Env } from "./types.ts"
 import { loadCatalog, unitIds, type Reported } from "./store.ts"
+import { loadNodes, nodeUnitId } from "./nodes.ts"
 
 const SKEW_MS = 120_000
 const hex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (b) => parseInt(b, 16))
@@ -37,7 +38,7 @@ export async function verifyProbe(env: Env, request: Request, body: string, now:
   const { vantage, ts, data, cat } = signed
   if (typeof data.net_ok !== "boolean") return "bad request" // a signed alert post replayed here carries no net_ok: it must not become a no-internet heartbeat
   const results: Reported = {}
-  const known = unitIds(cat)
+  const known = new Set(cat.components.flatMap((c) => c.units).filter((u) => u.vantage === vantage).map((u) => u.feed ?? u.id)) // this vantage's own checks, by the name it reports them
   if (data.net_ok === true && Array.isArray(data.results)) {
     for (const r of data.results.slice(0, 500)) {
       if (r && typeof r.unit === "string" && known.has(r.unit) && typeof r.ok === "boolean")
@@ -78,9 +79,91 @@ async function bodyHead(res: Response): Promise<string> {
   return new TextDecoder().decode(await new Blob(chunks as BlobPart[]).arrayBuffer()).slice(0, MAX_BODY)
 }
 
-/** The cron Worker's own vantage point: plain HTTP fetches of the CHECKS targets, after its own internet check (rule 2). */
-export async function cloudflareReport(env: Env): Promise<Parsed> {
-  const netOk = await fetch(env.NET_CHECK_URL ?? "", { signal: AbortSignal.timeout(5000) }).then((r) => { void r.body?.cancel(); return r.ok }, () => false)
+/** Something accepts TCP connections at host:port, or this rejects. */
+export type Tcp = (host: string, port: number) => Promise<void>
+const TCP_TIMEOUT_MS = 5000
+const TCP_PARALLEL = 4
+const workerTcp: Tcp = async (host, port) => {
+  const { connect } = await import("cloudflare:sockets") // only the Workers runtime has it
+  const socket = connect({ hostname: host, port })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([socket.opened, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), TCP_TIMEOUT_MS) })])
+  } finally {
+    clearTimeout(timer)
+    await socket.close().catch(() => undefined)
+  }
+}
+
+/** An HTTPS answer from `address:port` for the name `host`: the certificate must be valid for `host` (the SNI and the check), whatever name the address has. */
+export type Https = (address: string, port: number, host: string, path: string) => Promise<{ status: number; body: string }>
+export const EDGE_HTTPS_PORT = 443
+/** The status and body (cut at MAX_BODY) of one raw HTTP/1.0 answer; HTTP/1.0 so the body is never chunked. */
+export function parseResponse(raw: string): { status: number; body: string } {
+  const head = raw.indexOf("\r\n\r\n")
+  const status = /^HTTP\/1\.[01] (\d{3})/.exec(raw)
+  if (head < 0 || !status) throw new Error("not an HTTP answer")
+  return { status: Number(status[1]), body: raw.slice(head + 4, head + 4 + MAX_BODY) }
+}
+const parseable = (raw: string) => { try { parseResponse(raw); return true } catch { return false } }
+/** The whole answer is in: its head is complete and as many body bytes as Content-Length says have arrived (an edge that keeps the connection open must not time out). */
+function answered(raw: string): boolean {
+  const head = raw.indexOf("\r\n\r\n")
+  const length = /\r\ncontent-length: *(\d+)/i.exec(raw.slice(0, head < 0 ? 0 : head))
+  return head >= 0 && length !== null && raw.length - head - 4 >= Number(length[1])
+}
+const workerHttps: Https = async (address, port, host, path) => {
+  const { connect } = await import("cloudflare:sockets")
+  // The connection goes to the node's own address; TLS (SNI and certificate) is for the served name, as `curl --resolve` does on the probe device.
+  const socket = connect({ hostname: address, port }, { secureTransport: "starttls", allowHalfOpen: false }).startTls({ expectedServerHostname: host })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      (async () => {
+        const out = socket.writable.getWriter() // the first write waits for the connection and the handshake
+        await out.write(new TextEncoder().encode(`GET ${path} HTTP/1.0\r\nHost: ${host}\r\nUser-Agent: paperboat-status\r\n\r\n`))
+        const reader = socket.readable.getReader()
+        const chunks: Uint8Array[] = []
+        let raw = ""
+        for (let size = 0; size < MAX_BODY && !answered(raw);) {
+          const { done, value } = await reader.read().catch((e) => { if (parseable(raw)) return { done: true, value: undefined }; throw e }) // a close without close_notify after a whole answer is still an answer
+          if (done) break
+          chunks.push(value)
+          size += value.length
+          raw = new TextDecoder().decode(await new Blob(chunks as BlobPart[]).arrayBuffer())
+        }
+        return parseResponse(raw)
+      })(),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), TCP_TIMEOUT_MS) }),
+    ])
+  } finally {
+    clearTimeout(timer)
+    await socket.close().catch(() => undefined)
+  }
+}
+
+/** The edge check of the Worker: EDGE_CHECK_URL (an https URL an edge serves, the one the probe device uses too) and what its answer must contain; null when unset or not an https URL. */
+function edgeCheck(env: Env): { host: string; path: string; expect: string } | null {
+  if (!env.EDGE_CHECK_URL) return null
+  try {
+    const u = new URL(env.EDGE_CHECK_URL)
+    if (u.protocol === "https:" && u.port === "") return { host: u.hostname, path: u.pathname + u.search, expect: env.EDGE_EXPECT ?? "" }
+  } catch { /* falls through */ }
+  console.error("status: EDGE_CHECK_URL is not an https URL on the default port; edges are checked by TCP connect")
+  return null
+}
+
+/**
+ * The cron Worker's own vantage point, after its own internet check (rule 2): plain HTTP fetches of the CHECKS targets, and one check
+ * per managed node (the server's inventory). An edge is asked over TLS for the name it serves (EDGE_CHECK_URL), at the node's own
+ * address: valid certificate, a 2xx answer holding EDGE_EXPECT; without EDGE_CHECK_URL it is a TCP connect. A relay is a TCP connect
+ * only: its certificate is private (self-signed, its identity is the key the signed relay set pins) and a Worker's connect() judges
+ * certificates against public CAs only, with no way to pin a key or skip validation (README "What the Worker checks"), so it could not
+ * tell a healthy relay from a broken one by the handshake. The probe device checks the relay's pin and its 401 body.
+ */
+export async function cloudflareReport(env: Env, tcp: Tcp = workerTcp, https: Https = workerHttps): Promise<Parsed> {
+  const internet = () => fetch(env.NET_CHECK_URL ?? "", { signal: AbortSignal.timeout(5000) }).then((r) => { void r.body?.cancel(); return r.ok }, () => false)
+  let netOk = await internet()
   const results: Reported = {}
   if (netOk) {
     let checks: { unit: string; url: string; expect?: string; redirect?: boolean }[] = []
@@ -97,6 +180,26 @@ export async function cloudflareReport(env: Env): Promise<Parsed> {
         results[c.unit] = [0, Date.now() - start, e instanceof Error ? e.name : "error"]
       }
     }))
+    const nodes = await loadNodes(env.DB)
+    const edge = edgeCheck(env)
+    for (let i = 0; i < nodes.length; i += TCP_PARALLEL) { // a Worker may hold only a few outbound connections open at once
+      await Promise.all(nodes.slice(i, i + TCP_PARALLEL).map(async (n) => {
+        const start = Date.now()
+        try {
+          if (n.role === "edge" && edge) {
+            const { status, body } = await https(n.host, EDGE_HTTPS_PORT, edge.host, edge.path)
+            const ok = status >= 200 && status < 300 && body.includes(edge.expect)
+            results[nodeUnitId(n)] = [ok ? 1 : 0, Date.now() - start, ok ? undefined : status < 200 || status >= 300 ? `status ${status}` : "unexpected content"]
+          } else {
+            await tcp(n.host, n.tcp_port)
+            results[nodeUnitId(n)] = [1, Date.now() - start]
+          }
+        } catch (e) {
+          results[nodeUnitId(n)] = [0, Date.now() - start, e instanceof Error ? e.message.slice(0, 160) : "error"]
+        }
+      }))
+    }
+    if (Object.values(results).some((r) => r[0] === 0) && !(netOk = await internet())) for (const unit of Object.keys(results)) delete results[unit] // a drop during the run must not read as an outage (rule 2)
   }
   return { vantage: "cloudflare", probeTs: Date.now(), netOk, build: "worker", results }
 }

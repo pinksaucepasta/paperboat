@@ -1,6 +1,6 @@
 #!/bin/sh
-# Apply tools/probe/canary-sentry-env.sh to canary and pair machines that already run. On a node host, as root or with sudo docker:
-#   tools/probe/anvit/canary-sentry-env.sh pb-canary-b pb-pair-b pb-canary-t     (eu: pb-canary-eu pb-pair-eu; us: pb-canary-us pb-pair-us)
+# Apply tools/probe/canary-sentry-env.sh to canary and pair machines that already run. On the probe device, as root or with sudo docker:
+#   tools/probe/device/canary-sentry-env.sh pb-canary-a pb-canary-b pb-pair
 # Idempotent. No container or service is restarted and nothing else on the host is touched. Each machine's previous /etc/environment
 # is saved under /var/lib/paperboat-probe/sentry-env-backup/<container>/ first. Run it again after recreating a machine without canary-setup.sh.
 set -eu

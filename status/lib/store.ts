@@ -1,14 +1,14 @@
 import catalogData from "../config/components.ts"
 import { decideComponent, decideUnit, WINDOW_MS, type Evidence, type Sample, type Series, type State, type UnitState } from "./decide.ts"
 import type { Catalog, Impact, Incident, Maintenance, Snapshot, UptimeDay } from "./types.ts"
-import { loadNodes, withNodes } from "./nodes.ts"
+import { loadDevices, loadNodes, withNodes } from "./nodes.ts"
 import { uptimePercent } from "./uptime.ts"
 
 /** The fixed part of the catalog (core services and the vantage points). Relay and edge units come from the server's inventory: use loadCatalog. */
 export const catalog = catalogData as Catalog
 /** The catalog as of now: the fixed components plus a unit per managed node the server lists (lib/nodes.ts). */
 export async function loadCatalog(db: D1Database): Promise<Catalog> {
-  return withNodes(catalog, await loadNodes(db))
+  return withNodes(catalog, await loadNodes(db), await loadDevices(db))
 }
 export const unitIds = (cat: Catalog) => new Set(cat.components.flatMap((c) => c.units.map((u) => u.id)))
 
@@ -24,6 +24,15 @@ const hourOf = (ms: number) => Math.floor(ms / HOUR)
 export const ALERT_KEEP = 1000, ALERT_KEEP_MS = 30 * DAY // the alert log (lib/alerts.ts): newest rows and age
 /** How long a unit with no decision yet may show as "new / collecting data" before it is "delayed": a node that no probe ever reports must still show up. */
 export const NEW_MS = 30 * 60_000
+
+/** A region's row from its nodes' units: all down is major, some down or slow is degraded; a region of only new nodes is new. */
+const regionState = (states: UnitState[]): UnitState => {
+  const decided = states.filter((s): s is State => s !== "new")
+  return decided.length === 0 ? "new" : decideComponent(decided)
+}
+
+/** A unit whose state changed in one evaluation: the alerts (lib/alerts.ts) are written from these. */
+export interface Change { unit: string; name: string; from: UnitState | undefined; to: UnitState }
 
 export type Reported = Record<string, [number, number, string?]> // unit -> [ok 0/1, ms, error]
 
@@ -62,7 +71,7 @@ interface Row { vantage: string; ts: number; results: string }
  * counters advance once for a given minute however often it runs (a cron retry), and the evaluation time is what the page's
  * freshness is judged on.
  */
-export async function evaluate(db: D1Database, now: number): Promise<Record<string, Evidence[]>> {
+export async function evaluate(db: D1Database, now: number, changes: Change[] = []): Promise<Record<string, Evidence[]>> {
   const cat = await loadCatalog(db)
   const rows = (await db.prepare("SELECT vantage, ts, results FROM reports WHERE vantage IN (SELECT value FROM json_each(?)) AND bucket >= ? AND net_ok = 1 AND ts >= ? ORDER BY ts")
     .bind(JSON.stringify(cat.vantages), minute(now - WINDOW_MS), now - WINDOW_MS).all<Row>()).results
@@ -84,13 +93,13 @@ export async function evaluate(db: D1Database, now: number): Promise<Record<stri
   for (const comp of cat.components) {
     const states: UnitState[] = []
     for (const unit of comp.units) {
-      const series: Series[] = unit.vantages.map((vantage) => ({
-        vantage,
+      const series: Series = {
+        vantage: unit.vantage,
         samples: parsed.flatMap((r): Sample[] => {
-          const hit = r.vantage === vantage ? r.results[unit.id] : undefined
+          const hit = r.vantage === unit.vantage ? r.results[unit.feed ?? unit.id] : undefined
           return hit ? [{ ts: r.ts, ok: hit[0] === 1, ms: hit[1] }] : []
         }),
-      }))
+      }
       const old = prev.get(unit.id)
       const d = decideUnit(old === undefined || old === "new" ? "delayed" : old, now, series, unit.slowMs) // a unit never seen before is not green until it has passed (rule 3)
       evidence[unit.id] = d.evidence
@@ -98,19 +107,22 @@ export async function evaluate(db: D1Database, now: number): Promise<Record<stri
       const fresh = d.state === "delayed" && (old === undefined || (old === "new" && now - (since.get(unit.id) ?? now) < NEW_MS))
       const unitState: UnitState = fresh ? "new" : d.state
       states.push(unitState)
-      if (old === undefined || old !== unitState) writes.push(setState(unit.id, unitState))
+      if (old === undefined || old !== unitState) {
+        writes.push(setState(unit.id, unitState))
+        changes.push({ unit: unit.id, name: unit.device ? `${unit.device} · ${comp.name} · ${unit.name ?? unit.id}` : `${comp.name}: ${unit.name ?? unit.id}`, from: old, to: unitState })
+      }
     }
     // New units say nothing about the component; a component of only new units is itself new.
     const decided = states.filter((s): s is State => s !== "new")
     const state: UnitState = decided.length === 0 && states.length > 0 ? "new" : decideComponent(decided)
     if (prev.get(`comp:${comp.id}`) !== state) writes.push(setState(`comp:${comp.id}`, state))
-    if (claimed && state !== "new" && !(await inMaintenance(db, comp.id, now))) { // collecting data is neither up nor down
+    if (claimed && !comp.admin && state !== "new" && !(await inMaintenance(db, comp.id, now))) { // collecting data is neither up nor down
       const col = { operational: "up", degraded: "degraded", major: "down", delayed: "delayed" }[state]
       writes.push(db.prepare(`INSERT INTO uptime_day (component, day, ${col}) VALUES (?, ?, 1) ON CONFLICT(component, day) DO UPDATE SET ${col} = ${col} + 1`).bind(comp.id, day))
     }
   }
-  const live = unitIds(cat) // a node that left the inventory takes its unit state with it
-  for (const unit of prev.keys()) if (/^(edge|relay):/.test(unit) && !live.has(unit)) writes.push(db.prepare("DELETE FROM unit_state WHERE unit = ?").bind(unit))
+  const live = unitIds(cat) // a node that left the inventory, or a device that left PROBE_KEYS, takes its unit state with it
+  for (const unit of prev.keys()) if (!unit.startsWith("comp:") && !live.has(unit)) writes.push(db.prepare("DELETE FROM unit_state WHERE unit = ?").bind(unit))
   const put = (k: string, v: string) => db.prepare("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, v)
   writes.push(put("evidence", JSON.stringify(evidence)), put("evaluated_at", String(now)))
   // The prunes scan their tables even when nothing is due, so they run once an hour (the marker commits with them).
@@ -176,14 +188,27 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
   const state = new Map(states.results.map((r) => [r.unit, r]))
   const maintenance: Maintenance[] = maint.results.map((m) => ({ ...m, components: JSON.parse(m.components) }))
   const active = (id: string) => maintenance.some((m) => m.starts <= now && m.ends > now && m.components.includes(id))
-  const components = cat.components.map((c) => {
+  const stateOf = (id: string) => state.get(id)?.state ?? ("delayed" as UnitState)
+  const hosts: Snapshot["admin"]["hosts"] = [], checks: Snapshot["admin"]["checks"] = []
+  for (const c of cat.components) if (c.admin) checks.push(...c.units.map((u) => ({ component: c.id, id: u.id, name: u.name ?? u.id, state: stateOf(u.id), device: u.device ?? "" }))) // the probe device's units: the admin view only
+  const components = cat.components.filter((c) => !c.admin).map((c) => {
     const mine = days.filter((d) => d.component === c.id).map(({ day, up, degraded, down, delayed }) => ({ day, up, degraded, down, delayed }))
     const comp = state.get(`comp:${c.id}`)
+    const regions = new Map<string, { name: string; states: UnitState[] }>()
+    for (const u of c.units) {
+      if (!u.host) continue
+      hosts.push({ component: c.id, id: u.id, name: u.name ?? u.id, state: stateOf(u.id) })
+      const r = regions.get(u.host.region) ?? { name: u.host.region_name, states: [] }
+      regions.set(u.host.region, { ...r, states: [...r.states, stateOf(u.id)] })
+    }
     return {
       id: c.id, name: c.name, note: c.note,
       state: active(c.id) ? ("maintenance" as const) : (comp?.state ?? "delayed"),
       since: comp?.since ?? now,
-      units: c.units.map((u) => ({ id: u.id, name: u.name ?? u.id, state: state.get(u.id)?.state ?? ("delayed" as UnitState) })),
+      units: [
+        ...c.units.filter((u) => !u.host).map((u) => ({ id: u.id, name: u.name ?? u.id, state: stateOf(u.id) })),
+        ...[...regions].map(([region, r]) => ({ id: `${c.id}:region:${region}`, name: r.name, state: regionState(r.states) })), // one row per region, not per host
+      ],
       days: mine, uptime: uptimePercent(mine),
     }
   })
@@ -202,6 +227,8 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
         const h = heart.results.find((r) => r.vantage === v)
         return { vantage: v, last: h?.last ?? null, net_ok: h ? h.net_ok === 1 : null, build: h?.build ?? "" }
       }),
+      hosts,
+      checks,
       subscribers: subs?.n ?? 0,
     },
   }

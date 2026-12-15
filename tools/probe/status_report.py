@@ -3,7 +3,7 @@
 
 A vantage point checks its own internet first and again after any failure; if that fails, it sends a heartbeat with no results,
 so a broken probe host can never make a service look down. Config (JSON, path in STATUS_PROBE_CONFIG; never committed):
-  url        the Worker's /api/probe endpoint        vantage   this host's name in status/config/components.json
+  url        the Worker's /api/probe endpoint        vantage   this host's name in status/config/components.ts
   key_file   file holding the vantage's signing key  net_urls  two or more URLs that must answer for "my internet works"
   checks     [{unit, kind: http|relay|tuf|tcp|carrier_tunnel, url|host+port, expect?, redirect? (a 3xx is healthy), resolve_all? (every DNS address),
               pin? (sha256//<base64 public key hash> for one check)}]; a carrier_tunnel url is the server-advertised tunnel URL, copied, never built
@@ -269,25 +269,26 @@ def tunnel_host_for(node_host, runtime_base_domain):
 
 
 def node_checks(nodes, cfg):
-    """One check per managed node role, with the unit ids the Worker derives (status/lib/nodes.ts nodeUnitId): a relay's TLS port must
+    """One check per managed node role, with the unit ids the Worker derives for this vantage (status/lib/nodes.ts nodeUnitId: `<vantage>:relay:<id>`, an admin-only unit): a relay's TLS port must
     answer like a relay, an edge must serve the configured public tunnel when asked at that edge's address (and its 443 carrier tunnel
     when runtime_base_domain is configured)."""
     out = []
     relay_ids = {n["id"] for n in nodes if n.get("role") == "relay"}
+    vantage = cfg.get("vantage", "device")
     domain = cfg.get("runtime_base_domain")
     for n in nodes:
         if n["role"] == "relay":
-            out.append({"unit": f"relay:{n['id']}", "kind": "relay", "url": f"https://{n['host']}:{n['tcp_port']}/"})
+            out.append({"unit": f"{vantage}:relay:{n['id']}", "kind": "relay", "url": f"https://{n['host']}:{n['tcp_port']}/"})
         elif n["role"] == "edge":
             tunnel_host = tunnel_host_for(n["host"], domain)
             tunnel = {"url": f"wss://{tunnel_host}{TUNNEL_PATH}?to=edge", "also_relay": n["id"] in relay_ids} if tunnel_host else None
             if cfg.get("edge_check_url"):
-                check = {"unit": f"edge:{n['id']}", "kind": "http", "url": cfg["edge_check_url"], "connect_host": n["host"], "expect": cfg.get("edge_expect", "")}
+                check = {"unit": f"{vantage}:edge:{n['id']}", "kind": "http", "url": cfg["edge_check_url"], "connect_host": n["host"], "expect": cfg.get("edge_expect", "")}
                 if tunnel:
                     check["carrier_tunnel"] = tunnel
                 out.append(check)
             elif tunnel:
-                out.append({"unit": f"edge:{n['id']}", "kind": "carrier_tunnel", **tunnel})
+                out.append({"unit": f"{vantage}:edge:{n['id']}", "kind": "carrier_tunnel", **tunnel})
     return out
 
 
@@ -328,18 +329,17 @@ def internet_ok(net_urls):
 
 
 def step_results(steps, mapping):
-    """probe.sh steps (JSON lines already parsed) -> results for the units they stand for. The public page says whether
+    """probe.sh steps (JSON lines already parsed) -> results for the units they stand for. The admin view says whether
     a path works: a preview whose first visit failed but a retry served ("recovered") passes here, and fails only the
-    canary and its deploy gate."""
+    canary and its deploy gate. When the runner itself failed or timed out ("probe"/"account" step) the steps it did not
+    run are left out, not failed: with one probe device no second vantage point can tell a broken runner from a broken
+    service, so those units go delayed in the admin view and the canary alert names the runner."""
     out = []
     for s in steps:
         if s["step"] in mapping:
             ok = s["ok"] or s.get("recovered") is True
             out.append({"unit": mapping[s["step"]], "ok": ok, "ms": int(s.get("seconds", 0)) * 1000,
                         "error": "" if ok else s.get("error", "")[:150]})
-    broken = next((s for s in steps if s["step"] in ("probe", "account") and not s["ok"]), None)
-    if broken:  # the runner itself failed or timed out: no step it should have run can be vouched for
-        out += [{"unit": u, "ok": False, "ms": 0, "error": broken.get("error", "probe did not finish")[:150]} for u in set(mapping.values()) if not any(r["unit"] == u for r in out)]
     return out
 
 
@@ -519,6 +519,19 @@ def check_only(cfg, api_host="", target_host=""):
     return [r for r in run_checks(with_identities(checks, pins, why)) if not r["ok"]]
 
 
+def edge_addresses(cfg):
+    """Every IPv4 address of every edge node the Worker lists, sorted: CANARY_EDGES for the access and browser canaries, so each edge is
+    fetched by its own address. A name that does not resolve is left out (its `<vantage>:edge:<id>` check already fails with the DNS error)."""
+    out = set()
+    for n in fetch_nodes(cfg):
+        if n["role"] == "edge":
+            try:
+                out.update(i[4][0] for i in socket.getaddrinfo(n["host"], 443, socket.AF_INET))
+            except OSError as error:
+                print(f"edge {n['id']}: no address for {n['host']}: {error}", file=sys.stderr)
+    return sorted(out)
+
+
 def load_config(path=None):
     path = path or os.environ.get("STATUS_PROBE_CONFIG")
     return json.load(open(path)) if path else None
@@ -528,6 +541,10 @@ if __name__ == "__main__":
     config = load_config()
     if not config:
         sys.exit("STATUS_PROBE_CONFIG is not set")
+    if sys.argv[1:2] == ["--edges"]:  # prints the edge addresses, space separated (tools/probe/device/with-edges.sh); exit 1 when there are none
+        found = edge_addresses(config)
+        print(" ".join(found))
+        sys.exit(0 if found else 1)
     if sys.argv[1:2] == ["--check"]:  # --check [<api host> <canary host>]: exit 1 when any check fails, nothing is posted
         failed = check_only(config, *sys.argv[2:4])
         print(json.dumps(failed))

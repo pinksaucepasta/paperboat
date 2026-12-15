@@ -12,6 +12,9 @@ export interface Env {
   ADMIN_TOKEN: string
   /** secret: JSON [{unit, url, expect?}] the Worker's own vantage point fetches every minute */
   CHECKS?: string
+  /** var: an https URL an edge serves (the probe device's edge_check_url) and a string its answer must hold: with it the Worker asks every edge over TLS, without it only a TCP connect */
+  EDGE_CHECK_URL?: string
+  EDGE_EXPECT?: string
   /** var: a URL that must answer for this Worker's own internet to count (rule 2) */
   NET_CHECK_URL?: string
   /** vars/secrets for incident mail (the same Resend-style API the control plane uses); mail is off without them */
@@ -29,13 +32,17 @@ export interface Env {
   PUBLIC_ORIGIN?: string
 }
 
-export interface UnitSpec { id: string; name?: string; vantages: string[]; slowMs: number }
+/** The Worker's own vantage: the only one the public page is decided from. */
+export const WORKER = "cloudflare"
+/** `vantage`: the one vantage point that decides this unit; "@device" in the catalog means every registered probe device (lib/nodes.ts expands it to one unit per device,
+ * `device` names it, `feed` is the unit name that device reports). `host`: set on a unit that is one managed node (lib/nodes.ts): the public page folds those into one row per region, only the admin view lists the host. */
+export interface UnitSpec { id: string; name?: string; vantage: string; slowMs: number; host?: { region: string; region_name: string }; feed?: string; device?: string }
 /** `nodes`: one unit per managed node of that role, from the server's inventory (lib/nodes.ts), after the fixed `units`. */
-export interface NodeUnits { role: "edge" | "relay"; vantages: string[]; slowMs: number }
-export interface ComponentSpec { id: string; name: string; note: string; units: UnitSpec[]; nodes?: NodeUnits }
+export interface NodeUnits { role: "edge" | "relay"; vantage: string; slowMs: number }
+/** `admin`: decided from the probe device, listed only in the admin view and in our alerts, never on the public page or in incidents. */
+export interface ComponentSpec { id: string; name: string; note: string; units: UnitSpec[]; nodes?: NodeUnits; admin?: true }
 export interface StatusNode { id: string; role: "edge" | "relay"; region: string; region_name: string; site: string; host: string; tcp_port: number }
-/** `regions`: the server region a probe host sits in, for the fixed vantage points that sit on a managed node (vantage-b). Others are `region:<id>`, see lib/nodes.ts. */
-export interface Catalog { vantages: string[]; regions?: Record<string, string>; components: ComponentSpec[] }
+export interface Catalog { vantages: string[]; components: ComponentSpec[] }
 
 export type Shown = UnitState | "maintenance"
 export interface Incident {
@@ -55,6 +62,10 @@ export interface Snapshot {
   admin: {
     evidence: Record<string, Evidence[]>
     vantages: { vantage: string; last: number | null; net_ok: boolean | null; build: string }[]
+    /** every managed node's own unit (the public page shows one row per region instead) */
+    hosts: { component: string; id: string; name: string; state: UnitState }[]
+    /** the probe device's checks: what only we see (exec, ssh, send, ENV, previews, the full node checks) */
+    checks: { component: string; id: string; name: string; state: UnitState; device: string }[]
     subscribers: number
   }
 }

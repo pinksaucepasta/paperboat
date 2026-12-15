@@ -13,19 +13,13 @@ export default {
         {
           "id": "api_health",
           "name": "Service ready",
-          "vantages": [
-            "vantage-a",
-            "vantage-b"
-          ],
+          "vantage": "vantage-a",
           "slowMs": 3000
         },
         {
           "id": "api_read",
           "name": "Public read",
-          "vantages": [
-            "vantage-a",
-            "vantage-b"
-          ],
+          "vantage": "vantage-a",
           "slowMs": 3000
         }
       ]
@@ -38,10 +32,7 @@ export default {
         {
           "id": "relay_anvitstg",
           "name": "Staging relay",
-          "vantages": [
-            "vantage-a",
-            "vantage-b"
-          ],
+          "vantage": "vantage-a",
           "slowMs": 3000
         }
       ]
@@ -54,10 +45,7 @@ export default {
         {
           "id": "edge_anvitstg",
           "name": "Staging edge",
-          "vantages": [
-            "vantage-a",
-            "vantage-b"
-          ],
+          "vantage": "vantage-a",
           "slowMs": 3000
         }
       ]

@@ -21,7 +21,7 @@ def probe_steps(block):
         return [{"step": "probe", "ok": False, "seconds": 120, "error": "probe.sh did not finish in 120 seconds"}]
 
 
-STEPS_FRESH = 180  # seconds a canary run counts as current (the Worker calls a vantage stale after the same time)
+STEPS_FRESH = 120  # seconds a canary run counts as current: posted once a minute, a run is posted at most twice, so one failed run never reaches the Worker's three failures in a row
 
 
 def canary_steps():

@@ -8,16 +8,17 @@ import { getPlatformProxy } from "wrangler"
 import { handle, incidentPage } from "../lib/api.ts"
 import { BACKOFF_MS, MAX_ABANDONED, deliverDue, validUrl } from "../lib/webhook.ts"
 import { tick } from "../lib/tick.ts"
-import { sign, verifyProbe } from "../lib/probe.ts"
-import { admitProbe, buildSnapshot, catalog, evaluate, loadCatalog, minute, readSnapshot, saveReport, type Reported } from "../lib/store.ts"
-import { parseNodes, refreshNodes, withNodes } from "../lib/nodes.ts"
+import { cloudflareReport, parseResponse, sign, verifyProbe, type Https } from "../lib/probe.ts"
+import { admitProbe, buildSnapshot, catalog, evaluate, type Change, loadCatalog, minute, readSnapshot, saveReport, type Reported } from "../lib/store.ts"
+import { alertChanges } from "../lib/alerts.ts"
+import { parseNodes, refreshDevices, refreshNodes, withNodes } from "../lib/nodes.ts"
 import { uptimeBar, uptimePercent } from "../lib/uptime.ts"
 import { overall, type Payload } from "../src/scripts/model.ts"
 import type { Env, StatusNode } from "../lib/types.ts"
 
 let db: D1Database
 let dispose: () => Promise<void>
-const env = () => ({ DB: db, PROBE_KEYS: JSON.stringify({ "vantage-b": "k-anvit", "region:eu-1": "k-eu", "region:us-west-1": "k-us" }), ADMIN_TOKEN: "admin-secret" }) as Env
+const env = () => ({ DB: db, PROBE_KEYS: JSON.stringify({ device: "k-device" }), ADMIN_TOKEN: "admin-secret" }) as Env
 const ctx = { waitUntil() {} }
 const call = (request: unknown, e: Env, c = ctx) => handle(request as Request, e, c)
 const T0 = minute(Date.UTC(2026, 10, 18, 12, 0, 0))
@@ -27,6 +28,7 @@ before(async () => {
   db = p.env.DB
   dispose = p.dispose
   for (const stmt of readFileSync(new URL("../schema.sql", import.meta.url), "utf8").replace(/^--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean)) await db.prepare(stmt).run()
+  await refreshDevices(env()) // the devices are the PROBE_KEYS names
   await setNodes(NODES)
 })
 after(async () => dispose?.())
@@ -41,7 +43,7 @@ async function setNodes(nodes: StatusNode[]) {
 }
 /** every unit healthy except `bad` */
 const report = (vantage: string, bad: string[] = [], ms = 100): Reported =>
-  Object.fromEntries(allUnits.filter((u) => u.vantages.includes(vantage)).map((u) => [u.id, [bad.includes(u.id) ? 0 : 1, ms] as [number, number]]))
+  Object.fromEntries(allUnits.filter((u) => u.vantage === vantage).map((u) => [u.feed ?? u.id, [bad.includes(u.feed ?? u.id) ? 0 : 1, ms] as [number, number]])) // by the name the vantage reports
 async function minuteOf(i: number, badBy: Record<string, string[]> = {}, silent: string[] = []) {
   const now = T0 + i * 60_000 + 5_000
   for (const v of (await loadCatalog(db)).vantages) if (!silent.includes(v)) await saveReport(db, v, now, now, true, "test", report(v, badBy[v] ?? []))
@@ -56,46 +58,47 @@ test("healthy for five minutes is operational everywhere", async () => {
   assert.ok(cs.every((c) => c.state === "operational"), JSON.stringify(cs.map((c) => [c.id, c.state])))
 })
 
-test("one relay down on two vantages for three minutes: only the relays component, degraded (the other relay is fine); then recovery after five passes", async () => {
-  const bad = { "region:us-west-1": ["relay:eu-1"], "vantage-b": ["relay:eu-1"] } // the two probe hosts outside eu-1's region
+test("a unit only the device checks (exec) is admin-only: three failed minutes are red, recovery needs five passes, and the public page never moves", async () => {
+  const bad = { device: ["exec"] }
+  const exec = async () => (await db.prepare("SELECT state FROM unit_state WHERE unit = 'device:exec'").first<{ state: string }>())!.state
   let cs = await minuteOf(5, bad)
   cs = await minuteOf(6, bad)
-  assert.equal(state(cs, "relays"), "operational") // two failures are not enough
-  cs = await minuteOf(7, bad)
-  assert.equal(state(cs, "relays"), "degraded")
-  assert.equal(state(cs, "edges"), "operational")
-  assert.equal(state(cs, "api"), "operational")
-  for (let i = 8; i < 12; i++) cs = await minuteOf(i)
-  assert.notEqual(state(cs, "relays"), "operational") // four passes: not yet
-  cs = await minuteOf(12)
-  assert.equal(state(cs, "relays"), "operational")
+  assert.equal(await exec(), "operational") // two failures are not enough
+  for (let i = 7; i < 10; i++) cs = await minuteOf(i, bad)
+  assert.equal(await exec(), "major")
+  assert.ok(cs.every((c) => c.state === "operational"), JSON.stringify(cs.map((c) => [c.id, c.state]))) // the device feeds the admin view only
+  assert.ok(!cs.some((c) => c.id.startsWith("device_")))
+  for (let i = 10; i < 14; i++) cs = await minuteOf(i)
+  assert.notEqual(await exec(), "operational") // four passes: not yet
+  cs = await minuteOf(14)
+  assert.equal(await exec(), "operational")
 })
 
-test("both relays down on two vantages is major; one vantage down alone is not", async () => {
-  const alone = { "vantage-b": ["relay:eu-1", "relay:us-west-1"] }
-  let cs = await minuteOf(13, alone)
-  cs = await minuteOf(14, alone)
-  cs = await minuteOf(15, alone)
+test("a relay is red when the Worker's connect fails it three times; the device failing it alone never touches the public page", async () => {
+  const device = { device: ["device:relay:eu-1", "device:relay:us-west-1"] }
+  let cs = await minuteOf(15, device)
+  for (let i = 16; i < 20; i++) cs = await minuteOf(i, device)
   assert.equal(state(cs, "relays"), "operational")
-  const both = { "vantage-b": ["relay:eu-1", "relay:us-west-1"], "region:us-west-1": ["relay:eu-1"], "region:eu-1": ["relay:us-west-1"] } // each relay: the other region and vantage-b agree
-  for (let i = 16; i < 19; i++) cs = await minuteOf(i, both)
-  assert.equal(state(cs, "relays"), "major")
-  for (let i = 19; i < 24; i++) cs = await minuteOf(i)
+  assert.equal((await db.prepare("SELECT state FROM unit_state WHERE unit = 'device:relay:eu-1'").first<{ state: string }>())!.state, "major") // the admin view has it
+  const worker = { cloudflare: ["relay:eu-1", "relay:us-west-1"] }
+  for (let i = 20; i < 23; i++) cs = await minuteOf(i, worker)
+  assert.equal(state(cs, "relays"), "major") // both relays down is a major component
+  for (let i = 23; i < 28; i++) cs = await minuteOf(i)
   assert.equal(state(cs, "relays"), "operational")
 })
 
 test("a silent probe host (no internet, results discarded) never turns anything red or green: data goes delayed after 3 minutes", async () => {
   let cs: Awaited<ReturnType<typeof minuteOf>> = []
-  for (let i = 24; i < 30; i++) cs = await minuteOf(i, {}, ["vantage-b", "cloudflare", "region:eu-1", "region:us-west-1"])
+  for (let i = 28; i < 34; i++) cs = await minuteOf(i, {}, ["device", "cloudflare"])
   assert.ok(cs.every((c) => c.state === "delayed"))
-  const stored = await db.prepare("SELECT COUNT(*) AS n FROM reports WHERE bucket >= ?").bind(T0 + 24 * 60_000).first<{ n: number }>()
+  const stored = await db.prepare("SELECT COUNT(*) AS n FROM reports WHERE bucket >= ?").bind(T0 + 28 * 60_000).first<{ n: number }>()
   assert.equal(stored!.n, 0)
 })
 
 test("a vantage whose own internet is down sends a heartbeat but its results are discarded", async () => {
   const now = T0 + 40 * 60_000
-  await saveReport(db, "vantage-b", now, now, false, "test", report("vantage-b", ["api_health"]))
-  const row = await db.prepare("SELECT net_ok, results FROM reports WHERE vantage = 'vantage-b' AND bucket = ?").bind(minute(now)).first<{ net_ok: number; results: string }>()
+  await saveReport(db, "device", now, now, false, "test", report("device", ["exec"]))
+  const row = await db.prepare("SELECT net_ok, results FROM reports WHERE vantage = 'device' AND bucket = ?").bind(minute(now)).first<{ net_ok: number; results: string }>()
   assert.deepEqual(row, { net_ok: 0, results: "{}" })
 })
 
@@ -106,20 +109,19 @@ async function signed(vantage: string, key: string, body: object, tsOffset = 0) 
 }
 
 test("probe writes need a valid signature for the vantage", async () => {
-  assert.equal((await call(await signed("vantage-b", "k-anvit", {}), env(), ctx)).status, 200)
-  assert.equal((await call(await signed("vantage-b", "wrong", {}), env(), ctx)).status, 401)
-  assert.equal((await call(await signed("vantage-b", "k-eu", {}), env(), ctx)).status, 401) // another host's key
-  assert.equal((await call(await signed("vantage-b", "k-anvit", {}, -600_000), env(), ctx)).status, 401) // replayed
-  assert.equal((await call(await signed("cloudflare", "k-anvit", {}), env(), ctx)).status, 401) // the Worker's own vantage cannot be written from outside
+  assert.equal((await call(await signed("device", "k-device", {}), env(), ctx)).status, 200)
+  assert.equal((await call(await signed("device", "wrong", {}), env(), ctx)).status, 401)
+    assert.equal((await call(await signed("device", "k-device", {}, -600_000), env(), ctx)).status, 401) // replayed
+  assert.equal((await call(await signed("cloudflare", "k-device", {}), env(), ctx)).status, 401) // the Worker's own vantage cannot be written from outside
   assert.equal((await call(await signed("vantage-z", "k-oracle", {}), env(), ctx)).status, 401) // not a declared vantage: refused even with a key
-  const body = await signed("vantage-b", "k-anvit", {})
+  const body = await signed("device", "k-device", {})
   const tampered = new Request(body.url, { method: "POST", headers: body.headers, body: (await body.text()).replace('"ok":true', '"ok":false') })
   assert.equal((await call(tampered, env(), ctx)).status, 401)
 })
 
 test("public status is delayed when the last decision is older than 3 minutes, never green", async () => {
   const stale = Date.now() - 200_000
-  await saveReport(db, "vantage-b", stale, stale, true, "t", report("vantage-b"))
+  await saveReport(db, "device", stale, stale, true, "t", report("device"))
   await evaluate(db, stale)
   await buildSnapshot(db, Date.now())
   const res = (await (await call(new Request("https://status.test/api/page"), env())).json()) as { delayed: boolean }
@@ -183,17 +185,18 @@ test("components follow the server's node inventory: an enrolled node appears, a
     const comps = (await buildSnapshot(db, T0 + 40 * 60_000)).public.components
     return Object.fromEntries(["relays", "edges"].map((id) => [id, comps.find((c) => c.id === id)!.units.map((u) => `${u.id}=${u.name}`)]))
   }
-  assert.deepEqual((await names()).relays, ["relay:eu-1=Frankfurt · eu-1", "relay:us-west-1=Oregon · pdx"])
+  assert.deepEqual((await names()).relays, ["relays:region:eu-1=Frankfurt", "relays:region:us-west-1=Oregon"]) // one row per region, never a host
   await setNodes([...NODES, node("ap-1", "relay", "Singapore", "sin")]) // enrolled in the panel
-  assert.deepEqual((await names()).relays.at(-1), "relay:ap-1=Singapore · sin")
-  assert.equal((await names()).edges.length, 1 + 2) // previews + two edge nodes
+  assert.deepEqual((await names()).relays.at(-1), "relays:region:ap-1=Singapore")
+  assert.deepEqual((await buildSnapshot(db, T0 + 40 * 60_000)).admin.hosts.filter((h) => h.component === "relays").map((h) => `${h.id}=${h.name}`), ["relay:eu-1=Frankfurt · eu-1", "relay:us-west-1=Oregon · pdx", "relay:ap-1=Singapore · sin"]) // the host detail stays for the admin view
+  assert.equal((await names()).edges.length, 2) // one row per edge region
   // a probe may report the new unit now, and an unknown one is dropped
-  const body = JSON.stringify({ vantage: "vantage-b", ts: Date.now(), net_ok: true, build: "t", results: [{ unit: "relay:ap-1", ok: true, ms: 5 }, { unit: "relay:gone", ok: true, ms: 5 }] })
-  const parsed = await verifyProbe(env(), new Request("https://status.test/api/probe", { method: "POST", headers: { "x-status-signature": await sign("k-anvit", `vantage-b\n${JSON.parse(body).ts}\n${body}`) }, body }), body, Date.now())
-  assert.deepEqual(Object.keys((parsed as { results: Reported }).results), ["relay:ap-1"])
+  const body = JSON.stringify({ vantage: "device", ts: Date.now(), net_ok: true, build: "t", results: [{ unit: "device:relay:ap-1", ok: true, ms: 5 }, { unit: "device:relay:gone", ok: true, ms: 5 }] })
+  const parsed = await verifyProbe(env(), new Request("https://status.test/api/probe", { method: "POST", headers: { "x-status-signature": await sign("k-device", `device\n${JSON.parse(body).ts}\n${body}`) }, body }), body, Date.now())
+  assert.deepEqual(Object.keys((parsed as { results: Reported }).results), ["device:relay:ap-1"])
   await setNodes(NODES.filter((n) => n.id !== "us-west-1")) // removed in the panel
   await evaluate(db, T0 + 41 * 60_000)
-  assert.deepEqual((await names()).relays, ["relay:eu-1=Frankfurt · eu-1"])
+  assert.deepEqual((await names()).relays, ["relays:region:eu-1=Frankfurt"])
   assert.equal(await db.prepare("SELECT 1 AS x FROM unit_state WHERE unit = 'relay:us-west-1'").first(), null)
   await setNodes(NODES)
 })
@@ -215,7 +218,7 @@ test("the Worker reads the inventory from the server; a malformed or failed answ
     }
     assert.equal(parseNodes({ data: { nodes: [{ ...node("eu-1", "relay", "F"), tcp_port: 70000 }] } }), null)
     for (const host of ["a/b", "h?x", "u@h", " h", "-h", "10.0.0.1:80", ""]) assert.equal(parseNodes({ data: { nodes: [{ ...node("eu-1", "relay", "F"), host }] } }), null, host)
-    for (const region of ["Mumbai", "mumbai ", "", "region:eu", "-eu"]) assert.equal(parseNodes({ data: { nodes: [{ ...node("eu-1", "relay", "F"), region }] } }), null, region) // a region spelled differently from the server's id would escape its own-region exclusion
+    for (const region of ["", "x".repeat(64)]) assert.equal(parseNodes({ data: { nodes: [{ ...node("eu-1", "relay", "F"), region }] } }), null, region)
     assert.equal(parseNodes({ data: { nodes: [node("eu-1", "relay", "F"), node("eu-1", "relay", "F")] } })!.length, 1) // a repeated role is one unit
   } finally {
     globalThis.fetch = real
@@ -225,7 +228,7 @@ test("the Worker reads the inventory from the server; a malformed or failed answ
 
 test("the server being down changes nothing on the page: the stored node list stays listed, is evaluated and accepts probe results", async () => {
   const real = globalThis.fetch
-  const units = async () => (await buildSnapshot(db, T0 + 50 * 60_000)).public.components.flatMap((c) => c.units.map((u) => u.id))
+  const units = async () => { const snap = await buildSnapshot(db, T0 + 50 * 60_000); return [...snap.public.components.flatMap((c) => c.units.map((u) => u.id)), ...snap.admin.hosts.map((h) => h.id)] }
   try {
     const before = await units()
     assert.ok(before.includes("relay:eu-1") && before.includes("edge:us-west-1"))
@@ -234,10 +237,10 @@ test("the server being down changes nothing on the page: the stored node list st
     await tick(e, T0 + 50 * 60_000) // the cron: fetch fails, the stored list is kept, every unit is still decided
     assert.deepEqual(await units(), before)
     const now = T0 + 51 * 60_000
-    for (const v of ["vantage-b", "region:eu-1", "region:us-west-1"]) await saveReport(db, v, now, now, true, "test", report(v, ["relay:us-west-1"]))
+    await saveReport(db, "device", now, now, true, "test", report("device", ["device:relay:us-west-1"]))
     const evidence = await evaluate(db, now)
-    for (const id of ["relay:eu-1", "relay:us-west-1"]) // every outside probe's results for the stored node were accepted and counted
-      assert.ok(evidence[id].length === 2 && evidence[id].every((e) => e.view !== "stale"), id)
+    for (const id of ["device:relay:eu-1", "device:relay:us-west-1"]) // the device's results for the stored nodes were accepted and counted
+      assert.ok(evidence[id].length === 1 && evidence[id][0].vantage === "device" && evidence[id][0].view !== "stale", id)
   } finally {
     globalThis.fetch = real
     await setNodes(NODES)
@@ -245,122 +248,226 @@ test("the server being down changes nothing on the page: the stored node list st
 })
 
 test("a probe host fetches the node list with a signed request only", async () => {
-  const ask = async (key: string, vantage = "vantage-b", ts = Date.now()) =>
+  const ask = async (key: string, vantage = "device", ts = Date.now()) =>
     call(new Request("https://status.test/api/probe/nodes", { headers: { "x-status-vantage": vantage, "x-status-ts": String(ts), "x-status-signature": await sign(key, `${vantage}\n${ts}\nnodes`) } }), env())
-  const ok = await ask("k-anvit")
+  const ok = await ask("k-device")
   assert.equal(ok.status, 200)
   assert.equal(((await ok.json()) as { nodes: StatusNode[] }).nodes.length, NODES.length)
   assert.equal((await ask("wrong")).status, 401)
-  assert.equal((await ask("k-anvit", "vantage-b", Date.now() - 600_000)).status, 401)
+  assert.equal((await ask("k-device", "device", Date.now() - 600_000)).status, 401)
   assert.equal((await ask("k-oracle", "vantage-z")).status, 401) // not a declared vantage
-  assert.equal((await ask("k-anvit", "nobody")).status, 401)
+  assert.equal((await ask("k-device", "nobody")).status, 401)
 })
 
-test("catalog: unit ids are unique and every unit's vantages are declared", async () => {
+test("catalog: unit ids are unique and every unit's vantage is declared", async () => {
   const ids = allUnits.map((u) => u.id)
   assert.equal(new Set(ids).size, ids.length)
   const declared = (await loadCatalog(db)).vantages
-  for (const u of allUnits) for (const v of u.vantages) assert.ok(declared.includes(v), `${u.id}: ${v}`)
+  for (const u of allUnits) assert.ok(declared.includes(u.vantage), `${u.id}: ${u.vantage}`)
 })
 
-// Quorum: a node is judged only from outside its own region. Regions: eu-1 and us-west-1 carry `region:<id>` probe hosts,
-// india's probe host is the fixed vantage-b (config/components.ts `regions`). There is no probe outside the regions.
+// One probe device judges every node (it sits outside every region it checks); the Worker's own TCP connect votes beside it.
 const QUORUM_NODES = [node("eu-1", "relay", "Frankfurt"), node("us-west-1", "relay", "Oregon"), node("india", "relay", "Mumbai")]
-const QENV = env
 let qi = 100
-/** One minute from every probe host that is not in `silent`; `bad` lists the units each reports failing. Own-region units are never in a host's own report: `own` adds them. */
-async function minuteQ(bad: Record<string, string[]> = {}, silent: string[] = [], own: Record<string, string[]> = {}) {
+/** One minute from every vantage that is not in `silent`; `bad` lists the units each reports failing. `units` holds every public row and every host's unit. */
+async function minuteQ(bad: Record<string, string[]> = {}, silent: string[] = []) {
   const now = T0 + qi++ * 60_000 + 5_000
-  for (const v of (await loadCatalog(db)).vantages) {
-    if (silent.includes(v)) continue
-    const r = report(v, bad[v] ?? [])
-    for (const u of own[v] ?? []) r[u] = [(bad[v] ?? []).includes(u) ? 0 : 1, 100]
-    await saveReport(db, v, now, now, true, "test", r)
-  }
+  for (const v of (await loadCatalog(db)).vantages) if (!silent.includes(v)) await saveReport(db, v, now, now, true, "test", report(v, bad[v] ?? []))
   const evidence = await evaluate(db, now)
-  const snap = (await buildSnapshot(db, now)).public
-  const units = Object.fromEntries(snap.components.flatMap((c) => c.units.map((u) => [u.id, u.state])))
+  const full = await buildSnapshot(db, now)
+  const snap = full.public
+  const units = Object.fromEntries([...full.admin.hosts, ...full.admin.checks, ...snap.components.flatMap((c) => c.units)].map((u) => [u.id, u.state]))
   return { units, evidence, comps: snap.components, now }
 }
 
-test("quorum: a node's own region never judges it; vantage points outside it do", async () => {
+test("the public page is decided by the Worker alone; the probe device's checks are admin-only units", async () => {
   await setNodes(QUORUM_NODES)
   await db.prepare("DELETE FROM reports").run() // earlier tests post on the real clock; these ones run on the simulated one
-  const vs = Object.fromEntries(allUnits.filter((u) => u.id.startsWith("relay:")).map((u) => [u.id, u.vantages]))
-  assert.deepEqual(vs["relay:eu-1"], ["vantage-b", "region:us-west-1"]) // exactly the other two regions
-  assert.deepEqual(vs["relay:us-west-1"], ["vantage-b", "region:eu-1"])
-  assert.deepEqual(vs["relay:india"], ["region:eu-1", "region:us-west-1"]) // vantage-b sits in india
-  assert.deepEqual(allUnits.find((u) => u.id === "api_auth")!.vantages, ["vantage-b", "region:eu-1", "region:us-west-1"]) // a fixed unit: all three node probes
-  assert.ok(!(await loadCatalog(db)).vantages.includes("region:india")) // its probe host is vantage-b, not a second one
+  const vs = Object.fromEntries(allUnits.map((u) => [u.id, u.vantage]))
+  for (const id of ["api_auth", "api_signin", "exec", "ssh", "send", "env", "previews", "tunnel_url"]) assert.equal(vs[`device:${id}`], "device", id)
+  for (const id of ["device:relay:eu-1", "device:relay:india"]) assert.equal(vs[id], "device", id)
+  for (const id of ["api_health", "api_read", "console_load", "release_meta", "relay:eu-1", "relay:india"]) assert.equal(vs[id], "cloudflare", id)
+  assert.deepEqual((await loadCatalog(db)).vantages, ["cloudflare", "device"])
   for (let i = 0; i < 5; i++) await minuteQ()
-  assert.ok(Object.values((await minuteQ()).units).every((s) => s === "operational"))
+  const q = await minuteQ()
+  assert.ok(Object.values(q.units).every((s) => s === "operational"))
+  const snap = await buildSnapshot(db, q.now)
+  assert.ok(snap.public.components.every((c) => !c.id.startsWith("device_")) && !snap.public.components.some((c) => c.units.some((u) => u.id === "device:exec")))
+  assert.ok(snap.admin.checks.some((c) => c.id === "device:exec" && c.device === "device") && snap.admin.checks.some((c) => c.id === "device:relay:eu-1"))
+  assert.equal((await admin("/api/admin/incidents", { title: "t", body: "b", components: ["device_services"] })).status, 400) // an incident names public components only
 })
 
-test("quorum: a node's own probe failing it, even on every check, never reaches the page", async () => {
-  const own = { "region:eu-1": ["relay:eu-1"], "vantage-b": ["relay:india"] }
-  const bad = { "region:eu-1": ["relay:eu-1"], "vantage-b": ["relay:india"] }
+test("a device-only unit: three failed minutes are red, five passes recover it; a silent device is delayed there and moves nothing public", async () => {
   let q = await minuteQ()
-  for (let i = 0; i < 5; i++) q = await minuteQ(bad, [], own)
-  assert.equal(q.units["relay:eu-1"], "operational")
-  assert.equal(q.units["relay:india"], "operational")
-  assert.ok(q.evidence["relay:eu-1"].every((e) => e.vantage !== "region:eu-1")) // not even listed as evidence
-  assert.ok(q.evidence["relay:india"].every((e) => e.vantage !== "vantage-b"))
-  // and the Worker accepted such a report (the same probe host feeds its canary alerts), it just is not used
-  const stored = await db.prepare("SELECT results FROM reports WHERE vantage = 'region:eu-1' ORDER BY ts DESC LIMIT 1").first<{ results: string }>()
-  assert.equal(JSON.parse(stored!.results)["relay:eu-1"][0], 0)
+  for (let i = 0; i < 2; i++) q = await minuteQ({ device: ["exec"] })
+  assert.equal(q.units["device:exec"], "operational")
+  q = await minuteQ({ device: ["exec"] })
+  assert.equal(q.units["device:exec"], "major")
+  assert.equal(q.units["device:ssh"], "operational")
+  for (let i = 0; i < 5; i++) q = await minuteQ()
+  assert.equal(q.units["device:exec"], "operational")
+  for (let i = 0; i < 4; i++) q = await minuteQ({}, ["device"]) // the device is gone: its data goes stale
+  assert.equal(q.units["device:exec"], "delayed")
+  assert.equal(q.units["api_health"], "operational") // the public page does not depend on it
+  assert.ok(q.comps.filter((c) => c.units.length > 0).every((c) => c.state === "operational")) // (the edges have no node in this fixture)
+  for (let i = 0; i < 6; i++) q = await minuteQ()
+  assert.equal(q.units["device:exec"], "operational")
 })
 
-test("quorum: one outside region failing is not down; both is; a silent region never makes it down", async () => {
-  for (let i = 0; i < 6; i++) await minuteQ() // clean slate: everything green
-  let q = await minuteQ()
-  for (let i = 0; i < 4; i++) q = await minuteQ({ "region:us-west-1": ["relay:eu-1"] }) // only us-west-1 sees eu-1 down
-  assert.notEqual(q.units["relay:eu-1"], "major")
-  for (let i = 0; i < 6; i++) q = await minuteQ()
-  for (let i = 0; i < 4; i++) q = await minuteQ({ "region:us-west-1": ["relay:eu-1"], "vantage-b": ["relay:eu-1"] }) // both the other regions agree
-  assert.equal(q.units["relay:eu-1"], "major")
-  assert.equal(q.units["relay:us-west-1"], "operational")
-  for (let i = 0; i < 6; i++) q = await minuteQ()
-  assert.equal(q.units["relay:eu-1"], "operational")
-  // a heartbeat gap: the second region is silent, so one failing region cannot make the node red
-  for (let i = 0; i < 5; i++) q = await minuteQ({ "vantage-b": ["relay:eu-1"] }, ["region:us-west-1"])
-  assert.equal(q.units["relay:eu-1"], "degraded")
-  // every outside probe silent: unknown, not down
-  for (let i = 0; i < 4; i++) q = await minuteQ({}, ["region:us-west-1", "vantage-b"])
-  assert.equal(q.units["relay:eu-1"], "delayed")
-  for (let i = 0; i < 6; i++) q = await minuteQ()
-  assert.equal(q.units["relay:eu-1"], "operational")
+test("a public unit is decided by the Worker only: a silent device changes nothing, three failed Worker checks are red, a silent Worker is delayed", async () => {
+  for (const unit of ["api_health", "relay:eu-1"]) {
+    for (let i = 0; i < 6; i++) await minuteQ()
+    let q = await minuteQ()
+    for (let i = 0; i < 6; i++) q = await minuteQ({}, ["device"])
+    assert.equal(q.units[unit], "operational", unit)
+    for (let i = 0; i < 2; i++) q = await minuteQ({ cloudflare: [unit] })
+    assert.equal(q.units[unit], "operational", unit) // two failures are not enough
+    q = await minuteQ({ cloudflare: [unit] })
+    assert.equal(q.units[unit], "major", unit)
+    for (let i = 0; i < 5; i++) q = await minuteQ()
+    assert.equal(q.units[unit], "operational", unit)
+    for (let i = 0; i < 4; i++) q = await minuteQ({}, ["cloudflare"])
+    assert.equal(q.units[unit], "delayed", unit) // no data is never green
+    for (let i = 0; i < 6; i++) q = await minuteQ()
+  }
 })
 
-test("quorum: a service that is not a node (API, sign-in, ...) is judged by the three node probes, two of three is down", async () => {
-  const unit = "api_auth" // no Cloudflare vote on this one: exactly the three node probes
+test("the public page has one row per region and service, never one per host; a region is as bad as its hosts say", async () => {
+  await setNodes([...QUORUM_NODES, { ...node("eu-1", "relay", "Frankfurt", "fra-2"), id: "eu-1b", region: "eu-1" }]) // a second relay in eu-1
+  await db.prepare("DELETE FROM reports").run()
   for (let i = 0; i < 6; i++) await minuteQ()
+  const both = (id: string) => ({ cloudflare: [id] })
   let q = await minuteQ()
-  for (let i = 0; i < 4; i++) q = await minuteQ({ "region:eu-1": [unit] })
-  assert.notEqual(q.units[unit], "major") // one probe alone
+  assert.deepEqual(q.comps.find((c) => c.id === "relays")!.units.map((u) => u.id), ["relays:region:eu-1", "relays:region:us-west-1", "relays:region:india"])
+  for (let i = 0; i < 4; i++) q = await minuteQ(both("relay:eu-1b"))
+  assert.equal(q.units["relay:eu-1b"], "major")
+  assert.equal(q.units["relays:region:eu-1"], "degraded") // one of its two relays is down
+  assert.equal(q.units["relays:region:us-west-1"], "operational")
   for (let i = 0; i < 6; i++) q = await minuteQ()
-  for (let i = 0; i < 4; i++) q = await minuteQ({ "region:eu-1": [unit], "vantage-b": [unit] })
-  assert.equal(q.units[unit], "major")
-  for (let i = 0; i < 6; i++) q = await minuteQ()
-  assert.equal(q.units[unit], "operational")
-  // one node probe is down for good (its host is gone): the other two still decide, and one failing of them is degraded at most
-  for (let i = 0; i < 5; i++) q = await minuteQ({ "vantage-b": [unit] }, ["region:us-west-1"])
-  assert.equal(q.units[unit], "operational") // two fresh witnesses (vantage-b fails, eu-1 passes): not confirmed
-  for (let i = 0; i < 5; i++) q = await minuteQ({ "vantage-b": [unit] }, ["region:us-west-1", "region:eu-1"])
-  assert.equal(q.units[unit], "degraded") // one witness left and failing: never red, never green
+  assert.equal(q.units["relays:region:eu-1"], "operational")
+  const shown = (await buildSnapshot(db, q.now)).public.components.flatMap((c) => c.units).map((u) => u.id)
+  assert.ok(shown.every((id) => !/^(relay|edge):/.test(id)), shown.join()) // no host id on the public page
+  await setNodes(QUORUM_NODES)
 })
 
-test("quorum: a node is judged by exactly the other two regions, a service by all three", () => {
-  const nodes = [node("eu", "relay", "Frankfurt"), node("us", "relay", "Oregon"), node("mumbai", "relay", "Mumbai")]
-  const base = { vantages: ["vantage-b", "cloudflare"], regions: { "vantage-b": "mumbai" }, components: [
-    { id: "api", name: "API", note: "", units: [{ id: "api_auth", vantages: ["@regions"], slowMs: 1 }, { id: "api_health", vantages: ["@regions", "cloudflare"], slowMs: 1 }] },
-    { id: "relays", name: "Relays", note: "", units: [], nodes: { role: "relay" as const, vantages: ["@regions"], slowMs: 1 } }] }
-  const units = Object.fromEntries(withNodes(base, nodes).components.flatMap((c) => c.units).map((u) => [u.id, u.vantages]))
-  assert.deepEqual(units["relay:eu"], ["vantage-b", "region:us"])
-  assert.deepEqual(units["relay:us"], ["vantage-b", "region:eu"])
-  assert.deepEqual(units["relay:mumbai"], ["region:eu", "region:us"])
-  assert.deepEqual(units["api_auth"], ["vantage-b", "region:eu", "region:us"])
-  assert.deepEqual(units["api_health"], ["vantage-b", "region:eu", "region:us", "cloudflare"]) // the Worker's own vote only where a unit names it
-  for (const vs of Object.values(units)) assert.ok(!vs.includes("@regions") && !vs.includes("vantage-a"))
+test("the Worker's own vantage connects to every managed node and reports one `relay:<id>` unit per node", async () => {
+  await setNodes(QUORUM_NODES)
+  const asked: string[] = []
+  const tcp = async (host: string, port: number) => { asked.push(`${host}:${port}`); if (host.startsWith("india.")) throw new Error("connection refused") }
+  const real = globalThis.fetch
+  globalThis.fetch = (async () => new Response("ok")) as typeof fetch // the own-internet check
+  try {
+    const out = await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/" } as Env, tcp)
+    assert.deepEqual(asked.sort(), ["eu-1.node.example.test:443", "india.node.example.test:443", "us-west-1.node.example.test:443"])
+    assert.deepEqual([out.results["relay:eu-1"][0], out.results["relay:india"][0], out.results["relay:india"][2]], [1, 0, "connection refused"])
+    let calls = 0
+    globalThis.fetch = (async () => { if (calls++ > 0) throw new Error("offline"); return new Response("ok") }) as typeof fetch // the internet drops during the run: nothing it saw counts
+    const dropped = await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/" } as Env, tcp)
+    assert.deepEqual([dropped.netOk, Object.keys(dropped.results)], [false, []])
+    globalThis.fetch = (async () => { throw new Error("offline") }) as typeof fetch // its own internet is down: no node is judged
+    const down = await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/" } as Env, tcp)
+    assert.deepEqual([down.netOk, Object.keys(down.results)], [false, []])
+  } finally {
+    globalThis.fetch = real
+    await setNodes(NODES)
+  }
+})
+
+test("an edge is asked over TLS for the name it serves when EDGE_CHECK_URL is set; a relay is always a TCP connect", async () => {
+  const edgeAt8443 = (id: string, name: string) => ({ ...node(id, "edge", name), tcp_port: 8443 }) // the inventory's port for an edge is its carrier port, not the HTTPS one
+  await setNodes([node("eu-1", "relay", "Frankfurt"), edgeAt8443("eu-1", "Frankfurt"), edgeAt8443("us-west-1", "Oregon")])
+  const tcpAsked: string[] = [], httpsAsked: string[] = []
+  const tcp = async (host: string, port: number) => { tcpAsked.push(`${host}:${port}`) }
+  const answers: Record<string, { status: number; body: string } | Error> = { "eu-1.node.example.test": { status: 200, body: "hello" }, "us-west-1.node.example.test": { status: 200, body: "nope" } }
+  const https: Https = async (address, port, host, path) => {
+    httpsAsked.push(`${address}:${port} ${host}${path}`)
+    const a = answers[address]
+    if (a instanceof Error) throw a
+    return a
+  }
+  const real = globalThis.fetch
+  globalThis.fetch = (async () => new Response("ok")) as typeof fetch // the own-internet check
+  const report = async (extra: Partial<Env>) => { tcpAsked.length = 0; httpsAsked.length = 0; return (await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/", ...extra } as Env, tcp, https)).results }
+  try {
+    const on = { EDGE_CHECK_URL: "https://tunnel.example.test/ready?x=1", EDGE_EXPECT: "hello" }
+    let r = await report(on)
+    assert.deepEqual(tcpAsked, ["eu-1.node.example.test:443"]) // the relay
+    assert.deepEqual(httpsAsked.sort(), ["eu-1.node.example.test:443 tunnel.example.test/ready?x=1", "us-west-1.node.example.test:443 tunnel.example.test/ready?x=1"])
+    assert.deepEqual([r["relay:eu-1"][0], r["edge:eu-1"][0], r["edge:us-west-1"][0], r["edge:us-west-1"][2]], [1, 1, 0, "unexpected content"])
+    answers["eu-1.node.example.test"] = { status: 503, body: "hello" }
+    r = await report(on)
+    assert.deepEqual([r["edge:eu-1"][0], r["edge:eu-1"][2]], [0, "status 503"])
+    answers["eu-1.node.example.test"] = new Error("certificate is not valid for tunnel.example.test")
+    r = await report(on)
+    assert.deepEqual([r["edge:eu-1"][0], r["edge:eu-1"][2]], [0, "certificate is not valid for tunnel.example.test"])
+    for (const extra of [{}, { EDGE_CHECK_URL: "http://tunnel.example.test/" }, { EDGE_CHECK_URL: "nonsense" }]) { // not configured, or not usable: every node is a TCP connect
+      r = await report(extra)
+      assert.deepEqual([tcpAsked.sort(), httpsAsked.length, r["edge:eu-1"][0]], [["eu-1.node.example.test:443", "eu-1.node.example.test:8443", "us-west-1.node.example.test:8443"], 0, 1])
+    }
+  } finally {
+    globalThis.fetch = real
+    await setNodes(NODES)
+  }
+})
+
+test("parseResponse reads the status and body of an HTTP answer and refuses anything else", () => {
+  assert.deepEqual(parseResponse("HTTP/1.0 200 OK\r\ncontent-type: text/plain\r\n\r\nhello"), { status: 200, body: "hello" })
+  assert.deepEqual(parseResponse("HTTP/1.1 404 Not Found\r\n\r\n"), { status: 404, body: "" })
+  assert.deepEqual(parseResponse("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"), { status: 200, body: "hello" })
+  assert.equal(parseResponse(`HTTP/1.0 200 OK\r\n\r\n${"x".repeat(70_000)}`).body.length, 65_536)
+  for (const bad of ["", "HTTP/1.0 200 OK", "garbage\r\n\r\nbody", "\x16\x03\x01"]) assert.throws(() => parseResponse(bad), /not an HTTP answer/)
+})
+
+test("withNodes gives every registered device its own set of units and every node its own device:<id> unit", () => {
+  const nodes = [node("eu", "relay", "Frankfurt"), node("us", "relay", "Oregon")]
+  const base = { vantages: ["cloudflare"], components: [
+    { id: "api", name: "API", note: "", units: [{ id: "api_health", vantage: "cloudflare", slowMs: 1 }] },
+    { id: "relays", name: "Relays", note: "", units: [], nodes: { role: "relay" as const, vantage: "cloudflare", slowMs: 1 } },
+    { id: "device_services", name: "Services", note: "", admin: true as const, units: [{ id: "exec", name: "Exec", vantage: "@device", slowMs: 1 }] },
+    { id: "device_relays", name: "Relays", note: "", admin: true as const, units: [], nodes: { role: "relay" as const, vantage: "@device", slowMs: 1 } }] }
+  const cat = withNodes(base, nodes, ["eubox", "usbox"])
+  assert.deepEqual(cat.vantages, ["cloudflare", "eubox", "usbox"])
+  const units = Object.fromEntries(cat.components.flatMap((c) => c.units).map((u) => [u.id, [u.vantage, u.feed ?? "", u.device ?? ""]]))
+  assert.deepEqual(units, {
+    api_health: ["cloudflare", "", ""], "relay:eu": ["cloudflare", "", ""], "relay:us": ["cloudflare", "", ""],
+    "eubox:exec": ["eubox", "exec", "eubox"], "usbox:exec": ["usbox", "exec", "usbox"],
+    "eubox:relay:eu": ["eubox", "", "eubox"], "eubox:relay:us": ["eubox", "", "eubox"], "usbox:relay:eu": ["usbox", "", "usbox"], "usbox:relay:us": ["usbox", "", "usbox"],
+  })
+  assert.deepEqual(withNodes(base, nodes, []).components.flatMap((c) => c.units).map((u) => u.id), ["api_health", "relay:eu", "relay:us"]) // no device, no device unit
+})
+
+test("two devices run every check and keep separate results; a removed device leaves nothing behind", async () => {
+  const keys = { device: "k-a", "box2": "k-b" }
+  await refreshDevices({ ...env(), PROBE_KEYS: JSON.stringify(keys) } as Env)
+  await setNodes(QUORUM_NODES)
+  await db.prepare("DELETE FROM reports").run()
+  assert.deepEqual((await loadCatalog(db)).vantages, ["cloudflare", "box2", "device"])
+  for (let i = 0; i < 6; i++) await minuteQ()
+  // the same check fails on one device only: exec on box2, the relay check of eu-1 on device
+  let q = await minuteQ()
+  for (let i = 0; i < 3; i++) q = await minuteQ({ "box2": ["exec"], device: ["device:relay:eu-1"] })
+  assert.deepEqual([q.units["box2:exec"], q.units["device:exec"]], ["major", "operational"])
+  assert.deepEqual([q.units["device:relay:eu-1"], q.units["box2:relay:eu-1"]], ["major", "operational"])
+  const snap = await buildSnapshot(db, q.now)
+  assert.deepEqual(snap.admin.checks.filter((c) => c.id.endsWith(":exec")).map((c) => [c.device, c.state]).sort(), [["box2", "major"], ["device", "operational"]])
+  assert.deepEqual(snap.admin.vantages.map((v) => v.vantage).sort(), ["box2", "cloudflare", "device"])
+  assert.ok(snap.public.components.every((c) => !c.id.startsWith("device_"))) // the public page is the Worker's alone
+  // a report posted as box2 is stored under box2 and does not touch device's series
+  const body = JSON.stringify({ vantage: "box2", ts: Date.now(), net_ok: true, build: "t", results: [{ unit: "exec", ok: true, ms: 5 }, { unit: "device:exec", ok: true, ms: 5 }] })
+  const parsed = await verifyProbe({ ...env(), PROBE_KEYS: JSON.stringify(keys) } as Env, new Request("https://status.test/api/probe", { method: "POST", headers: { "x-status-signature": await sign("k-b", `box2\n${JSON.parse(body).ts}\n${body}`) }, body }), body, Date.now())
+  assert.deepEqual(Object.keys((parsed as { results: Reported }).results), ["exec"]) // its own check names only
+  await refreshDevices({ ...env(), PROBE_KEYS: "{not json" } as Env) // an unreadable secret keeps the last list
+  assert.deepEqual((await loadCatalog(db)).vantages, ["cloudflare", "box2", "device"])
+  // box2 is removed (its key is gone, status/deploy.sh ran): its units, rows and state go, device's stay
+  await refreshDevices({ ...env(), PROBE_KEYS: JSON.stringify({ device: "k-a" }) } as Env)
+  q = await minuteQ()
+  assert.equal(q.units["box2:exec"], undefined)
+  assert.equal(await db.prepare("SELECT 1 AS x FROM unit_state WHERE unit LIKE 'box2:%'").first(), null)
+  const after = await buildSnapshot(db, q.now)
+  assert.ok(!after.admin.checks.some((c) => c.device === "box2") && !after.admin.vantages.some((v) => v.vantage === "box2"))
+  assert.equal(q.units["device:exec"], "operational")
+  await refreshDevices(env())
+  await setNodes(NODES)
 })
 
 test("a unit with no decision yet is 'new / collecting data' on its own row and never turns the page delayed; green after five passes", async () => {
@@ -391,7 +498,7 @@ test("a unit with no decision yet is 'new / collecting data' on its own row and 
 // Canary alerts: signed lines from a node probe, stored once by id, one mail per post, a bounded log with an authenticated pull.
 const MAILENV = () => ({ ...env(), MAIL_ENDPOINT: "https://mail.test/send", MAIL_KEY: "mk", MAIL_FROM: "status@example.test", ALERT_MAIL_TO: "owner@example.test", ALERTS_TOKEN: "read-secret" }) as Env
 const aline = (i: number, over: object = {}) => ({ id: `alert-${String(i).padStart(6, "0")}`, kind: "red", step: "exec_b_to_a", text: `canary-eu -> canary-us: step ${i} failed`, at: "2026-12-02T12:00:00Z", ...over })
-async function postAlert(lines: unknown[], e: Env = MAILENV(), { key = "k-anvit", vantage = "vantage-b", ts = Date.now(), raw }: { key?: string; vantage?: string; ts?: number; raw?: string } = {}) {
+async function postAlert(lines: unknown[], e: Env = MAILENV(), { key = "k-device", vantage = "device", ts = Date.now(), raw }: { key?: string; vantage?: string; ts?: number; raw?: string } = {}) {
   const body = raw ?? JSON.stringify({ vantage, ts, lines })
   return call(new Request("https://status.test/api/probe/alert", { method: "POST", body, headers: { "x-status-signature": await sign(key, `${vantage}\n${ts}\n${body}`) } }), e, ctx)
 }
@@ -405,30 +512,30 @@ const alertRows = async () => (await db.prepare("SELECT id, mailed FROM alerts O
 test("two posts of one vantage in the same minute are merged, the later result of a unit wins; a no-internet post clears the minute", async () => {
   await db.prepare("DELETE FROM reports").run()
   const t = minute(Date.UTC(2026, 10, 25, 8, 0, 0))
-  await saveReport(db, "vantage-b", t + 1_000, t + 1_000, true, "t", { api_health: [1, 10], api_read: [1, 10] }) // the checks
-  await saveReport(db, "vantage-b", t + 30_000, t + 30_000, true, "t", { exec: [0, 20, "boom"], api_read: [0, 12] }) // the canary steps, 29 s later
-  const row = await db.prepare("SELECT results, ts FROM reports WHERE vantage = 'vantage-b'").first<{ results: string; ts: number }>()
+  await saveReport(db, "device", t + 1_000, t + 1_000, true, "t", { api_health: [1, 10], api_read: [1, 10] }) // the checks
+  await saveReport(db, "device", t + 30_000, t + 30_000, true, "t", { exec: [0, 20, "boom"], api_read: [0, 12] }) // the canary steps, 29 s later
+  const row = await db.prepare("SELECT results, ts FROM reports WHERE vantage = 'device'").first<{ results: string; ts: number }>()
   assert.deepEqual(JSON.parse(row!.results), { api_health: [1, 10], api_read: [0, 12], exec: [0, 20, "boom"] })
   assert.equal(row!.ts, t + 30_000)
-  await saveReport(db, "vantage-b", t + 50_000, t + 50_000, false, "t", {})
-  assert.deepEqual(await db.prepare("SELECT net_ok, results FROM reports WHERE vantage = 'vantage-b'").first(), { net_ok: 0, results: "{}" })
+  await saveReport(db, "device", t + 50_000, t + 50_000, false, "t", {})
+  assert.deepEqual(await db.prepare("SELECT net_ok, results FROM reports WHERE vantage = 'device'").first(), { net_ok: 0, results: "{}" })
 })
 
 test("alerts: a bad signature, an unknown vantage, a stale post and an oversize body are refused and store nothing", async () => {
   await db.prepare("DELETE FROM alerts").run()
   assert.equal((await postAlert([aline(1)], MAILENV(), { key: "wrong" })).status, 401)
   assert.equal((await postAlert([aline(1)], MAILENV(), { key: "k-eu" })).status, 401) // another host's key
-  assert.equal((await postAlert([aline(1)], MAILENV(), { vantage: "vantage-z", key: "k-anvit" })).status, 401)
-  assert.equal((await postAlert([aline(1)], MAILENV(), { vantage: "cloudflare", key: "k-anvit" })).status, 401) // the Worker's own vantage has no key
+  assert.equal((await postAlert([aline(1)], MAILENV(), { vantage: "vantage-z", key: "k-device" })).status, 401)
+  assert.equal((await postAlert([aline(1)], MAILENV(), { vantage: "cloudflare", key: "k-device" })).status, 401) // the Worker's own vantage has no key
   assert.equal((await postAlert([aline(1)], MAILENV(), { ts: Date.now() - 600_000 })).status, 401)
-  const big = await postAlert([aline(1, { text: "x".repeat(300) })], MAILENV(), { raw: JSON.stringify({ vantage: "vantage-b", ts: Date.now(), lines: [], pad: "x".repeat(9000) }) })
+  const big = await postAlert([aline(1, { text: "x".repeat(300) })], MAILENV(), { raw: JSON.stringify({ vantage: "device", ts: Date.now(), lines: [], pad: "x".repeat(9000) }) })
   assert.equal(big.status, 413)
   assert.equal((await postAlert([], MAILENV())).status, 400)
   assert.equal((await postAlert(Array.from({ length: 21 }, (_, i) => aline(i)), MAILENV())).status, 400)
   assert.equal((await postAlert([aline(1)], MAILENV(), { raw: "not json" })).status, 401) // an unreadable body never reaches the lines
   // a signed alert post replayed against the probe endpoint is no heartbeat: it carries no net_ok
-  const replay = JSON.stringify({ vantage: "vantage-b", ts: Date.now(), lines: [aline(1)] })
-  const probe = new Request("https://status.test/api/probe", { method: "POST", body: replay, headers: { "x-status-signature": await sign("k-anvit", `vantage-b\n${JSON.parse(replay).ts}\n${replay}`) } })
+  const replay = JSON.stringify({ vantage: "device", ts: Date.now(), lines: [aline(1)] })
+  const probe = new Request("https://status.test/api/probe", { method: "POST", body: replay, headers: { "x-status-signature": await sign("k-device", `device\n${JSON.parse(replay).ts}\n${replay}`) } })
   assert.equal((await call(probe, MAILENV(), ctx)).status, 401)
   assert.deepEqual(await alertRows(), [])
 })
@@ -443,7 +550,7 @@ test("alerts: a line is stored and mailed once however often it is posted; one m
     assert.equal(out.mail, "sent")
     assert.equal(sent.length, 1) // one mail for the post
     assert.deepEqual(sent[0].to, ["owner@example.test"])
-    assert.match(sent[0].subject, /RED exec_b_to_a \(vantage-b\) \(\+1 more\)/)
+    assert.match(sent[0].subject, /RED exec_b_to_a \(device\) \(\+1 more\)/)
     const again = (await (await postAlert([aline(1), aline(2, { kind: "recovered", step: "ssh_b_to_a" })])).json()) as { accepted: string[]; mail: string }
     assert.deepEqual(again.accepted, ["alert-000001", "alert-000002"]) // a duplicate is accepted so the node drops it from its spool
     assert.equal(again.mail, "off")
@@ -475,6 +582,57 @@ test("alerts: a failing mail provider never loses the line", async () => {
   assert.deepEqual(await alertRows(), [{ id: "alert-000020", mailed: 0 }])
 })
 
+/** One simulated minute, then the state-change alerts of that evaluation, as the cron does them. */
+async function minuteAlerting(bad: Record<string, string[]> = {}, e: Env = MAILENV()) {
+  const now = T0 + qi++ * 60_000 + 5_000
+  for (const v of (await loadCatalog(db)).vantages) await saveReport(db, v, now, now, true, "test", report(v, bad[v] ?? []))
+  const changes: Change[] = []
+  await evaluate(db, now, changes)
+  await alertChanges(e, changes, now)
+}
+
+test("state alerts: the Worker mails the operator when a unit turns red and when it is green again, from its own checks and from the device; a flap mails once", async () => {
+  await setNodes(NODES)
+  await db.prepare("DELETE FROM reports").run()
+  for (let i = 0; i < 7; i++) await minuteAlerting({}, { ...MAILENV(), ALERT_MAIL_TO: undefined } as Env)
+  await db.prepare("DELETE FROM alerts").run()
+  await withMail(async (sent) => {
+    for (let i = 0; i < 2; i++) await minuteAlerting({ cloudflare: ["api_health"] })
+    assert.equal(sent.length, 0) // two failed minutes are not red
+    await minuteAlerting({ cloudflare: ["api_health"] })
+    assert.equal(sent.length, 1)
+    assert.match(sent[0].subject, /RED api_health \(status\)/)
+    assert.deepEqual(sent[0].to, ["owner@example.test"])
+    for (let i = 0; i < 3; i++) await minuteAlerting() // passing again: degraded, not green, no mail
+    for (let i = 0; i < 3; i++) await minuteAlerting({ cloudflare: ["api_health"] }) // red again: the same outage, not mailed twice
+    assert.equal(sent.length, 1)
+    for (let i = 0; i < 5; i++) await minuteAlerting()
+    assert.equal(sent.length, 2)
+    assert.match(sent[1].subject, /RECOVERED api_health \(status\)/)
+    for (let i = 0; i < 3; i++) await minuteAlerting({ device: ["exec"] }) // the device's unit is mailed too
+    assert.equal(sent.length, 3)
+    assert.match(sent.at(-1)!.subject, /RED device:exec \(status\)/)
+  })
+  const rows = (await db.prepare("SELECT vantage, kind, step, mailed FROM alerts ORDER BY seq").all()).results
+  assert.deepEqual(rows.map((r) => [r.vantage, r.kind, r.step, r.mailed]), [["status", "red", "api_health", 1], ["status", "recovered", "api_health", 1], ["status", "red", "device:exec", 1]])
+})
+
+test("state alerts: a red unit that went silent and came back counts as recovered; more than 20 changes are all mailed, in chunks", async () => {
+  await db.prepare("DELETE FROM alerts").run()
+  const c = (unit: string, from: Change["from"], to: Change["to"]): Change => ({ unit, name: unit, from, to })
+  await withMail(async (sent) => {
+    await alertChanges(MAILENV(), [c("some_unit", "operational", "major")], T0)
+    await alertChanges(MAILENV(), [c("some_unit", "major", "delayed")], T0 + 60_000) // silent: nothing to say
+    await alertChanges(MAILENV(), [c("some_unit", "delayed", "operational")], T0 + 120_000)
+    await alertChanges(MAILENV(), [c("some_unit", "operational", "major")], T0 + 180_000) // the next outage is mailed again
+    assert.equal(sent.length, 3)
+    assert.deepEqual((await db.prepare("SELECT kind FROM alerts ORDER BY seq").all<{ kind: string }>()).results.map((r) => r.kind), ["red", "recovered", "red"])
+    await alertChanges(MAILENV(), Array.from({ length: 45 }, (_, i) => c(`node_unit_${i}`, "operational", "major")), T0 + 240_000)
+    assert.equal(sent.length, 3 + 3) // 20 + 20 + 5
+  })
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM alerts").first<{ n: number }>())!.n, 3 + 45)
+})
+
 test("alerts: one vantage may add 120 new lines an hour; resending known lines is never limited", async () => {
   await db.prepare("DELETE FROM alerts").run()
   const e = { ...MAILENV(), ALERT_MAIL_TO: undefined } as Env
@@ -484,7 +642,7 @@ test("alerts: one vantage may add 120 new lines an hour; resending known lines i
   assert.equal(over.headers.get("retry-after"), "60")
   assert.equal((await postAlert([aline(100)], e)).status, 200) // already known: accepted again, not counted
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM alerts").first<{ n: number }>())!.n, 120)
-  await db.prepare("INSERT INTO alerts (vantage, id, kind, step, text, at, received) VALUES ('vantage-b', 'over-limit-1', 'red', 's', 't', 'a', ?)").bind(Date.now()).run() // 121 in the hour (two posts raced)
+  await db.prepare("INSERT INTO alerts (vantage, id, kind, step, text, at, received) VALUES ('device', 'over-limit-1', 'red', 's', 't', 'a', ?)").bind(Date.now()).run() // 121 in the hour (two posts raced)
   assert.equal((await postAlert([aline(101), aline(102)], e)).status, 200) // a spool of known lines still drains
   assert.equal((await postAlert([{ id: "bad" }], e)).status, 200) // and an all-rejected post is answered, not rate-limited
   assert.equal((await postAlert([aline(901)], e)).status, 429)
@@ -511,26 +669,12 @@ test("alerts: the pull endpoint needs its own token, is absent without one, page
   assert.deepEqual([none.alerts.length, none.next], [0, all.next])
   // bounded: more than 1000 rows are cut to the newest 1000 by the next hourly prune
   const now = Date.now()
-  await db.batch(Array.from({ length: 1100 }, (_, i) => db.prepare("INSERT INTO alerts (vantage, id, kind, step, text, at, received) VALUES ('vantage-b', ?, 'red', 's', 't', 'a', ?)").bind(`bulk-${String(i).padStart(5, "0")}`, now)))
+  await db.batch(Array.from({ length: 1100 }, (_, i) => db.prepare("INSERT INTO alerts (vantage, id, kind, step, text, at, received) VALUES ('device', ?, 'red', 's', 't', 'a', ?)").bind(`bulk-${String(i).padStart(5, "0")}`, now)))
   await db.prepare("DELETE FROM kv WHERE k = 'pruned_hour'").run() // the prune of this hour has not run yet
   await evaluate(db, now)
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM alerts").first<{ n: number }>())!.n, 1000)
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM alerts WHERE id = 'alert-000001'").first<{ n: number }>())!.n, 0) // the oldest went
   await db.prepare("DELETE FROM alerts").run()
-})
-
-test("quorum: a region's probe host signs in only for a region the inventory lists", async () => {
-  const post = async (vantage: string, key: string) => {
-    const body = JSON.stringify({ vantage, ts: Date.now(), net_ok: true, build: "t", results: [] })
-    return call(new Request("https://status.test/api/probe", { method: "POST", body, headers: { "x-status-signature": await sign(key, `${vantage}\n${JSON.parse(body).ts}\n${body}`) } }), QENV())
-  }
-  assert.equal((await post("region:us-west-1", "k-us")).status, 200)
-  assert.equal((await post("region:us-west-1", "wrong")).status, 401)
-  assert.equal((await post("region:nowhere", "k-us")).status, 401) // not in the inventory: a typo cannot count as an outside region
-  await setNodes(NODES) // eu-1 and us-west-1 stay listed, mumbai goes
-  await setNodes([node("eu-1", "relay", "Frankfurt")])
-  assert.equal((await post("region:us-west-1", "k-us")).status, 401) // its last node left the inventory
-  await setNodes(NODES)
 })
 
 test("an admin write refreshes incident text but never makes old decisions look fresh", async () => {
@@ -548,7 +692,7 @@ test("an admin write refreshes incident text but never makes old decisions look 
 test("freshness is judged on the unrounded receipt time", async () => {
   const base = minute(Date.UTC(2026, 10, 19, 3, 0, 0))
   await db.prepare("DELETE FROM reports").run() // earlier tests post reports stamped with the real clock, which is later than this fixed date once the day has passed
-  for (let i = 4; i >= 0; i--) for (const v of ["vantage-b", "region:eu-1"]) await saveReport(db, v, base - i * 60_000 + 59_000, base - i * 60_000 + 59_000, true, "t", report(v))
+  for (let i = 4; i >= 0; i--) for (const v of ["cloudflare"]) await saveReport(db, v, base - i * 60_000 + 59_000, base - i * 60_000 + 59_000, true, "t", report(v))
   await evaluate(db, base + 59_000 + 170_000) // 170 s after the last receipt (a floored timestamp would read 229 s)
   const comps = (await buildSnapshot(db, base + 229_000)).public.components
   assert.equal(comps.find((c) => c.id === "api")!.state, "operational")
@@ -557,12 +701,12 @@ test("freshness is judged on the unrounded receipt time", async () => {
 })
 
 test("probe posts: a replay is refused and a second post within 20 s is rate limited", async () => {
-  await db.prepare("DELETE FROM reports WHERE vantage = 'vantage-b'").run()
-  const first = await signed("vantage-b", "k-anvit", {})
+  await db.prepare("DELETE FROM reports WHERE vantage = 'device'").run()
+  const first = await signed("device", "k-device", {})
   const copy = first.clone()
   assert.equal((await call(first, env())).status, 200)
   assert.equal((await call(copy, env())).status, 409) // the same signed body again
-  const quick = await signed("vantage-b", "k-anvit", { ts: Date.now() + 1000 })
+  const quick = await signed("device", "k-device", { ts: Date.now() + 1000 })
   assert.equal((await call(quick, env())).status, 429)
 })
 
@@ -620,7 +764,7 @@ test("a snapshot build that started earlier never overwrites one that started la
 
 test("an unreadable report row is skipped and the decision still runs", async () => {
   const t = Date.UTC(2026, 10, 22, 6, 0, 0)
-  await db.prepare("INSERT INTO reports (vantage, bucket, ts, probe_ts, net_ok, build, results) VALUES ('vantage-b', ?, ?, 1, 1, 'x', '{not json')").bind(minute(t), t).run()
+  await db.prepare("INSERT INTO reports (vantage, bucket, ts, probe_ts, net_ok, build, results) VALUES ('device', ?, ?, 1, 1, 'x', '{not json')").bind(minute(t), t).run()
   await evaluate(db, t + 30_000)
   assert.equal(Number((await db.prepare("SELECT v FROM kv WHERE k = 'evaluated_at'").first<{ v: string }>())!.v), t + 30_000)
 })
@@ -628,10 +772,10 @@ test("an unreadable report row is skipped and the decision still runs", async ()
 test("replay: an exact copy is refused, but a clock that ran ahead and came back does not lock the probe out", async () => {
   const t = Date.UTC(2026, 10, 22, 7, 0, 0)
   await db.prepare("DELETE FROM reports").run() // earlier tests left newer reports for this probe host
-  assert.equal(await admitProbe(db, "vantage-b", t, t + 90_000), "ok") // the probe's clock is 90 s fast
-  await saveReport(db, "vantage-b", t, t + 90_000, true, "x", {})
-  assert.equal(await admitProbe(db, "vantage-b", t + 30_000, t + 90_000), "replayed") // the same signed body again
-  assert.equal(await admitProbe(db, "vantage-b", t + 60_000, t + 60_000), "ok") // corrected clock: older signed time, new data
+  assert.equal(await admitProbe(db, "device", t, t + 90_000), "ok") // the probe's clock is 90 s fast
+  await saveReport(db, "device", t, t + 90_000, true, "x", {})
+  assert.equal(await admitProbe(db, "device", t + 30_000, t + 90_000), "replayed") // the same signed body again
+  assert.equal(await admitProbe(db, "device", t + 60_000, t + 60_000), "ok") // corrected clock: older signed time, new data
 })
 
 test("two evaluations of the same minute at once count the uptime once", async () => {
@@ -644,7 +788,7 @@ test("two evaluations of the same minute at once count the uptime once", async (
 test("a unit never seen before is not green on its first healthy sample", async () => {
   await db.prepare("DELETE FROM unit_state WHERE unit = 'api_read'").run()
   const t = Date.UTC(2026, 10, 24, 9, 0, 0)
-  for (const v of ["vantage-b", "region:eu-1"]) await saveReport(db, v, t + 5_000, t + 5_000, true, "t", report(v))
+  for (const v of ["device"]) await saveReport(db, v, t + 5_000, t + 5_000, true, "t", report(v))
   await evaluate(db, t + 10_000)
   assert.equal((await db.prepare("SELECT state FROM unit_state WHERE unit = 'api_read'").first<{ state: string }>())!.state, "new") // not green, and "new / collecting data" rather than "delayed" (page banner)
 })
@@ -789,10 +933,10 @@ test("prunes run once an hour; the page reads past days from the hourly copy and
   const day = (d: string, up: number) => db.prepare("INSERT OR REPLACE INTO uptime_day (component, day, up) VALUES ('api', ?, ?)").bind(d, up).run()
   await day("2027-01-09", 7)
   await day("2027-01-10", 1)
-  await saveReport(db, "vantage-b", t, t, true, "b1", report("vantage-b"))
+  await saveReport(db, "device", t, t, true, "b1", report("device"))
   const view = async (now: number) => {
     const snap = await buildSnapshot(db, now)
-    return { days: snap.public.components.find((c) => c.id === "api")!.days.map((d) => [d.day, d.up]), last: snap.admin.vantages.find((v) => v.vantage === "vantage-b")!.last }
+    return { days: snap.public.components.find((c) => c.id === "api")!.days.map((d) => [d.day, d.up]), last: snap.admin.vantages.find((v) => v.vantage === "device")!.last }
   }
   assert.deepEqual(await view(t), { days: [["2027-01-09", 7], ["2027-01-10", 1]], last: t })
   await day("2027-01-09", 8)
