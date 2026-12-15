@@ -39,7 +39,7 @@ tools/probe/device/install.sh <config dir>
 
 On the new host (Docker with the compose plugin; run as root; a checkout of this repository). It is safe to run again: a machine that exists is
 kept (its identity lives in its filesystem), every file is rewritten, the controllers are recreated. It writes `/etc/paperboat-probe` and
-`/var/lib/paperboat-probe`, makes the docker network (`network.sh`: IPv6 when the host has a default IPv6 route, `PROBE_IPV6=off` to force IPv4), makes the
+`/var/lib/paperboat-probe`, makes the docker network (`network.sh`: IPv6 when the host has a default IPv6 route), makes the
 three machines with `canary-setup.sh` (the canary tunnel included), and runs `docker compose -f tools/probe/device/compose.yaml up -d --build`.
 
 ### Config
@@ -85,15 +85,15 @@ declared vantage is decided by it after 5 failed checks in a row (3 or 4 is degr
 canary machine that is down, fails those units like a real outage after 5 minutes; the canary alert (`alerts.log`, the Worker's alert mail) tells the
 operator which step and why. A second device (one more name in `components.ts` `vantages` and its key in `PROBE_KEYS`) restores the two-witness rule by itself.
 
-## Identity during a server rollout
+## Route: how a server rollout reaches the probes, and which pb they run
 
-During a server rollout the probes must reach the NEW server on the front door's rule. Everything the device sends to the server (the status checks, the
-canary machines' `pb` daemons and commands, the account probe, the browser canary) leaves the host through its public address, and a header cannot ride
-along on `pb`'s own traffic, so the identity is **the device's stable egress IP address**: a fixed public IPv4, and a fixed IPv6 only if the pb-probe network
-has IPv6 (`network.sh`; on a host whose IPv6 source address is not static run `PROBE_IPV6=off tools/probe/device/network.sh` and recreate the containers, so
-the probes always leave over IPv4). The front door matches on the source address (Caddy `remote_ip`, or pbh's routing for the server upgrade path); the
-address is the device's own, so it is configured where the host is provisioned (a reserved address) and in the front door's rule, never in this directory.
-The probes carry no marker header.
+`install.sh` sets the route of every pb on the device (the two canary machines and the pair machine) to `next` with the per-machine pb setting of branch
+`feat/pb-route-switch` (`ROUTE_SET` in `install.sh`: the exact command is still to be filled in there, it was not pushed when this was written, and the
+installer refuses until it is). The setting is persisted, and both the CLI and the daemon send it as a header on every server request, TUF update checks
+included. So during a server rollout the front door sends everything the probes do (the canary machines' daemons and commands, the account probe) to the
+NEW server by that header, wherever the device's address is, and the probes' own status checks (curl and the Worker posts) are the plain HTTP checks the
+front door treats like any client. The machines also follow the TUF "next" update list, so they always run the newest pb; `deploy/release.py`'s `clients` step
+still installs the release's pb on them.
 
 ## After recreating a canary machine
 

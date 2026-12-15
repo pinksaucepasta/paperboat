@@ -5,12 +5,10 @@
 # ULA address (docker's default) ranks IPv4 first (RFC 6724 label rule), a global-scope one ranks IPv6 first, like on a normal machine.
 # A network of the other kind is recreated: its containers are detached, the network removed and created again, and the containers
 # attached again with their aliases (a few seconds; compose's `up` never has to touch them).
-#   PROBE_IPV6=off   IPv4 only whatever the host has: for a host whose IPv6 source address is not static (the probes' egress address is
-#                    what a front door matches during a server rollout, README.md "Identity")
 #   DOCKER, IP   the docker and ip commands (the test replaces them)
 set -eu
 D=${DOCKER:-docker} I=${IP:-ip} NET=pb-probe sub=
-if [ "${PROBE_IPV6:-auto}" != off ] && [ -n "$($I -6 route show default 2>/dev/null)" ]; then   # Tailscale's fd7a:: address is no route and no global /64
+if [ -n "$($I -6 route show default 2>/dev/null)" ]; then   # Tailscale's fd7a:: address is no route and no global /64
   a=$($I -6 -o addr show scope global | awk '$4 ~ /\/64$/ && $4 !~ /^f[cd]/ {print $4; exit}'); a=${a%%::*}
   case $a in *:*:*:*) sub=$a:7072::/80;; *) echo "$NET: no global /64 address on this host's IPv6 route" >&2; exit 1;; esac
 fi
