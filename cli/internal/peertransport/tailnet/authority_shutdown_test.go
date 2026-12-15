@@ -13,7 +13,7 @@ func TestStoppingRenewalLeavesCarrierAuthorityUntilOwnerCloses(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	client := networkAPIFunc{configuration: func(context.Context, string) (string, error) { return "", context.Canceled }}
-	_ = a.Run(ctx, client, nil)
+	_ = a.Run(ctx, client)
 	if _, err := a.Descriptor("machine_test"); err != nil {
 		t.Fatal("stopping renewal closed the packet carrier before its owner could send QUIC close", err)
 	}

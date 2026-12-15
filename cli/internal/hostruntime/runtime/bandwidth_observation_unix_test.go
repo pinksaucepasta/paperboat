@@ -15,7 +15,14 @@ import (
 func TestBandwidthRetryObservationHasOriginalCauseAndCanonicalReference(t *testing.T) {
 	ctx := supportref.WithContext(context.Background(), "support_8bade710-6dc8-4b5c-a8b6-289531e85111")
 	var faults []errorreport.Fault
-	restore := errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })
+	recoveries := 0
+	restore := errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) {
+		if f.Outcome == "success" {
+			recoveries++
+		} else {
+			faults = append(faults, f)
+		}
+	})
 	defer restore()
 	observe := newBandwidthObservation(ctx)
 	observe(syscall.ECONNREFUSED)
@@ -27,8 +34,8 @@ func TestBandwidthRetryObservationHasOriginalCauseAndCanonicalReference(t *testi
 	}
 	observe(nil)
 	observe(syscall.ECONNREFUSED)
-	if len(faults) != 2 {
-		t.Fatalf("new outage after recovery: %d", len(faults))
+	if len(faults) != 2 || recoveries != 1 {
+		t.Fatalf("new outage after recovery: %d faults, %d recoveries", len(faults), recoveries)
 	}
 	for _, f := range faults {
 		if f.Operation != "bandwidth" || f.Stage != "control_request" || f.Code != "control_request_failed" || f.Cause != "connection_refused" || f.SupportReference != supportref.FromContext(ctx) {

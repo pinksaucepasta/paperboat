@@ -148,47 +148,28 @@ func ValidCause(cause string) bool {
 // CaptureFailure preserves local evidence independently of export configuration
 // and quotas. The returned fault carries the same reference as the Sentry event.
 func (r *Reporter) CaptureFailure(ctx context.Context, component, operation, stage, code string, err error) Fault {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if r != nil && supportref.FromContext(ctx) == "" {
-		if reference := r.ambientReference.Load(); reference != nil {
-			ctx = supportref.WithContext(ctx, *reference)
-		}
-	}
-	return r.captureFault(ctx, ProjectFault(ctx, component, operation, stage, code, err), true, false)
+	ctx = r.ambient(ctx)
+	f, _ := r.captureFault(ctx, ProjectFault(ctx, component, operation, stage, code, err), true, false)
+	return f
 }
 
 // CaptureSetupFailure is CaptureFailure for the terminal failure of an install, sign-in or pairing command: it is
 // sent as an exception even when it was classified as a refusal, because the user was given its support reference to
 // share and support must be able to find it (2026.12.01.1 macOS: support_e53725b7 had no event at all).
 func (r *Reporter) CaptureSetupFailure(ctx context.Context, component, operation, stage, code string, err error) Fault {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if r != nil && supportref.FromContext(ctx) == "" {
-		if reference := r.ambientReference.Load(); reference != nil {
-			ctx = supportref.WithContext(ctx, *reference)
-		}
-	}
+	ctx = r.ambient(ctx)
 	fault := ProjectFault(ctx, component, operation, stage, code, err)
 	if fault.Outcome == "rejected" {
 		fault.Outcome, fault.Severity = "failed", "error"
 	}
-	return r.captureFault(ctx, fault, true, true)
+	fault, _ = r.captureFault(ctx, fault, true, true)
+	return fault
 }
 
 // ObserveFailure records an attempt without creating an exception. The final
 // failure owner uses CaptureFailure when an unexpected fault requires capture.
 func (r *Reporter) ObserveFailure(ctx context.Context, component, operation, stage, code string, err error) Fault {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if r != nil && supportref.FromContext(ctx) == "" {
-		if reference := r.ambientReference.Load(); reference != nil {
-			ctx = supportref.WithContext(ctx, *reference)
-		}
-	}
+	ctx = r.ambient(ctx)
 	fault := ProjectFault(ctx, component, operation, stage, code, err)
 	// A refusal made locally and already explained (a revoked identity waiting out its backoff, controlbackoff) is
 	// not a new failure: recording each held-back retry of every runtime loop is the burst this prevents (X-41: 84
@@ -196,12 +177,27 @@ func (r *Reporter) ObserveFailure(ctx context.Context, component, operation, sta
 	if diagnosticlog.QuietFailure(err) {
 		return fault
 	}
-	return r.captureFault(ctx, fault, false, false)
+	fault, _ = r.captureFault(ctx, fault, false, false)
+	return fault
 }
 
-func (r *Reporter) captureFault(ctx context.Context, f Fault, capture, setup bool) Fault {
+// ambient is ctx (Background for nil) carrying the process's support reference when it has none of its own.
+func (r *Reporter) ambient(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if r != nil && supportref.FromContext(ctx) == "" {
+		if reference := r.ambientReference.Load(); reference != nil {
+			ctx = supportref.WithContext(ctx, *reference)
+		}
+	}
+	return ctx
+}
+
+// captureFault records f and, when capture allows, sends it as an exception; sent says whether an event went out.
+func (r *Reporter) captureFault(ctx context.Context, f Fault, capture, setup bool) (_ Fault, sent bool) {
 	if f.Code == "" {
-		return f
+		return f, false
 	}
 	if pc, file, line, ok := runtime.Caller(2); ok {
 		f.SourceFile, f.SourceLine = filepath.Base(file), line
@@ -217,7 +213,7 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture, setup boo
 	}
 	r.tallyFailure(f)
 	if !r.beginSubmit(false) {
-		return f
+		return f, false
 	}
 	defer r.fence.End()
 	ctx = r.context(ctx)
@@ -264,13 +260,25 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture, setup boo
 			meter.Distribution("paperboat.operation.duration", time.Duration(duration).Seconds(), sentry.WithUnit(sentry.UnitSecond))
 		}
 	}
-	if !capture || f.Outcome == "canceled" || f.Outcome == "rejected" || ObservedOnlyPeerReset(f) || expectedFault(f, setup) {
-		return f
+	if !capture || !exceptionWorthy(f, setup) {
+		return f, false
 	}
 	admitted, suppressed := r.flood.Admit(f.Component + "/" + f.Stage + "/" + f.Code + "/" + f.Cause)
 	if !admitted || !r.admit(time.Now()) {
-		return f
+		return f, false
 	}
+	r.client.CaptureEvent(r.faultEvent(ctx, f, suppressed, 3), nil, nil)
+	return f, true
+}
+
+// exceptionWorthy is whether a failure is sent as an exception: not a cancellation, refusal, peer reset or expected cause.
+func exceptionWorthy(f Fault, setup bool) bool {
+	return f.Outcome != "canceled" && f.Outcome != "rejected" && !ObservedOnlyPeerReset(f) && !expectedFault(f, setup)
+}
+
+// faultEvent is f's event; skip counts the frames above the reported call site, as safeStack does from here. A
+// recovery (outcome success) is an info event in its failure's group.
+func (r *Reporter) faultEvent(ctx context.Context, f Fault, suppressed uint32, skip int) *sentry.Event {
 	event := sentry.NewEvent()
 	event.Level = sentry.LevelError
 	event.Tags = map[string]string{"component": f.Component, "operation": f.Operation, "stage": f.Stage, "code": f.Code, "cause": f.Cause, "error_type": f.ErrorType, "support_reference": f.SupportReference}
@@ -293,17 +301,22 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture, setup boo
 	if len(f.ErrorChain) > 0 {
 		event.Tags["error_chain"] = strings.Join(f.ErrorChain, ",")
 	}
-	event.Exception = []sentry.Exception{{Type: f.Code, Value: f.Cause, Stacktrace: safeStack(2)}}
+	event.Exception = []sentry.Exception{{Type: f.Code, Value: f.Cause, Stacktrace: safeStack(skip)}}
 	event.Fingerprint = []string{"{{ default }}", f.Component, f.Stage, f.Code, f.Cause}
+	if f.Outcome == "success" {
+		event.Level, event.Tags["outcome"] = sentry.LevelInfo, recoveredOutcome
+	}
 	if suppressed > 0 {
 		event.Tags["suppressed_events"] = strconv.FormatUint(uint64(suppressed), 10)
 	}
 	if span := sentry.SpanFromContext(ctx); span != nil {
 		event.Contexts = map[string]sentry.Context{"trace": {"trace_id": span.TraceID, "span_id": span.SpanID}}
 	}
-	r.client.CaptureEvent(event, nil, nil)
-	return f
+	return event
 }
+
+// recoveredOutcome tags the event that ends a reported failure streak (Streak.Succeed).
+const recoveredOutcome = "recovered"
 
 // ObservedOnlyPeerReset reports whether f is a peer ending a private-access, peer-stream or preview stream with a
 // reset or broken pipe. That is the network's doing, not a defect of ours, so it is logged and counted but never an exception (cloudflared
@@ -334,7 +347,7 @@ func faultCode(value string) string {
 	switch value {
 	case "local_access_guard_connect_failed", "local_access_native_listener_failed", "local_access_browser_http_listener_failed", "local_access_browser_https_listener_failed", "local_access_browser_aliases_failed", "local_access_browser_certificate_failed", "local_access_browser_proxy_failed", "local_access_machine_names_failed", "local_access_guard_status_failed", "local_access_browser_gateway_failed", "local_access_machine_snapshot_failed", "local_access_route_cleanup_failed", "local_access_reconcile_failed", "local_access_credentials_failed", "local_access_browser_services_failed":
 		return value
-	case "purge_uninstall_prepare_failed", "purge_uninstall_lock_failed", "purge_uninstall_recover_failed", "purge_uninstall_sessions_failed", "purge_uninstall_activator_failed", "purge_uninstall_services_failed", "purge_uninstall_power_failed", "purge_uninstall_journal_failed", "purge_uninstall_files_failed", "purge_uninstall_lock_close_failed", "purge_native_uninstall_failed", "purge_account_sweep_failed", "purge_machine_guard_failed", "purge_machine_guard_stop_failed", "purge_machine_guard_files_failed", "purge_machine_guard_addresses_failed", "purge_machine_guard_proxy_failed", "purge_machine_guard_trust_failed", "purge_machine_guard_firewall_failed", "purge_machine_guard_account_failed", "purge_shared_payload_parents_failed", "purge_final_inventory_failed", "purge_reset_cli_failed", "control_request_failed", "relay_latency_failed", "private_access_dial_failed", "private_access_handshake_failed", "private_access_half_close_failed", "private_access_copy_failed", "private_access_reset", "private_access_peer_other_user", "private_access_peer_lookup_failed", "private_access_peer_not_found", "private_access_peer_ambiguous", "private_access_peer_inconsistent", "private_access_peer_unsupported", "private_access_peer_no_daemon", "local_gateway_failed", "native_private_failed", "local_access_failed", "service_failed", "transport_failed", "process_panic", "unexpected_cli_failure", "unexpected_failure", "internal_failure", "command_failed", "exec_operation_failed", "exec_persistence_failed", "terminal_session_failed", "environment_sync_failed", "diagnostic_storage_unavailable", "file_transfer_failed", "managed_ssh_failed", "peer_authority_failed", "availability_apply_failed", "config_sync_failed", "updater_invalid_request", "updater_custom_installation", "updater_approval_required", "updater_candidate_changed", "updater_active_terminal_sessions", "updater_activation_unavailable", "updater_recovery_required", "updater_release_not_found", "updater_update_failed", "updater_check_failed", "gateway_certificate_failed", "gateway_handshake_refused", "gateway_route_skipped", "gateway_upstream_failed", "gateway_connection_reset", "gateway_handler_panic", "gateway_accept_failed", logCode:
+	case "purge_uninstall_prepare_failed", "purge_uninstall_lock_failed", "purge_uninstall_recover_failed", "purge_uninstall_sessions_failed", "purge_uninstall_activator_failed", "purge_uninstall_services_failed", "purge_uninstall_power_failed", "purge_uninstall_journal_failed", "purge_uninstall_files_failed", "purge_uninstall_lock_close_failed", "purge_native_uninstall_failed", "purge_account_sweep_failed", "purge_machine_guard_failed", "purge_machine_guard_stop_failed", "purge_machine_guard_files_failed", "purge_machine_guard_addresses_failed", "purge_machine_guard_proxy_failed", "purge_machine_guard_trust_failed", "purge_machine_guard_firewall_failed", "purge_machine_guard_account_failed", "purge_shared_payload_parents_failed", "purge_final_inventory_failed", "purge_reset_cli_failed", "control_request_failed", "relay_latency_failed", "private_access_dial_failed", "private_access_handshake_failed", "private_access_half_close_failed", "private_access_copy_failed", "private_access_reset", "private_access_peer_other_user", "private_access_peer_lookup_failed", "private_access_peer_not_found", "private_access_peer_ambiguous", "private_access_peer_inconsistent", "private_access_peer_unsupported", "private_access_peer_no_daemon", "local_gateway_failed", "native_private_failed", "local_access_failed", "service_failed", "transport_failed", "process_panic", "unexpected_cli_failure", "unexpected_failure", "internal_failure", "command_failed", "exec_operation_failed", "exec_persistence_failed", "terminal_session_failed", "environment_sync_failed", "diagnostic_storage_unavailable", "file_transfer_failed", "managed_ssh_failed", "peer_authority_failed", "recording_policy_failed", "availability_apply_failed", "config_sync_failed", "updater_invalid_request", "updater_custom_installation", "updater_approval_required", "updater_candidate_changed", "updater_active_terminal_sessions", "updater_activation_unavailable", "updater_recovery_required", "updater_release_not_found", "updater_update_failed", "updater_check_failed", "gateway_certificate_failed", "gateway_handshake_refused", "gateway_route_skipped", "gateway_upstream_failed", "gateway_connection_reset", "gateway_handler_panic", "gateway_accept_failed", logCode:
 		return value
 	}
 	if lifecycleCode(value) == value {

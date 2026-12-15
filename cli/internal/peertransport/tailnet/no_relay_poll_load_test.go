@@ -41,7 +41,7 @@ func TestLoadNoRelayNodeDoesNotPollConfigurationEverySecond(t *testing.T) {
 	defer cancel()
 	go r.run(ctx)
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx, client, nil) }()
+	go func() { done <- a.Run(ctx, client) }()
 	defer func() { cancel(); <-done }()
 	const window = 20 * time.Second
 	time.Sleep(window)

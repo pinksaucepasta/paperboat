@@ -811,7 +811,7 @@ func newCLINativeRuntime(ctx context.Context, issuer string, store config.Profil
 	go func() {
 		defer safego.Report()
 		defer close(runtime.done)
-		_ = authority.Run(runCtx, networkAPI, nil)
+		_ = authority.Run(runCtx, networkAPI)
 	}()
 	return runtime, nil
 }

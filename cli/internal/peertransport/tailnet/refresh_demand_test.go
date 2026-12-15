@@ -39,7 +39,7 @@ func TestRequestRefreshRenewsBeforeTheRegularCadence(t *testing.T) {
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx, client, nil) }()
+	go func() { done <- a.Run(ctx, client) }()
 	defer func() { cancel(); <-done }()
 	waitFor(t, 40*time.Second, "initial renewal", func() bool { return calls.Load() >= 1 })
 	time.Sleep(1200 * time.Millisecond) // past the on-demand spacing
@@ -61,7 +61,7 @@ func TestFailingRefreshBacksOffInsteadOfRetryingEverySecond(t *testing.T) {
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx, client, nil) }()
+	go func() { done <- a.Run(ctx, client) }()
 	defer func() { cancel(); <-done }()
 	time.Sleep(8 * time.Second)
 	a.RequestRefresh() // an on-demand request must not bypass the backoff
@@ -107,7 +107,7 @@ func TestUnreachedRenewalIsBoundedShortAndANetworkChangeRenewsAtOnce(t *testing.
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx, client, nil) }()
+	go func() { done <- a.Run(ctx, client) }()
 	defer func() { cancel(); <-done }()
 	waitFor(t, 30*time.Second, "three renewals into the outage", func() bool { return calls.Load() >= 3 })
 	if bound := time.Duration(longest.Load()); bound > unreachedAttempt+time.Second {
@@ -198,7 +198,7 @@ func TestRelayAnswerWaitsForTheServersRetryAfter(t *testing.T) {
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx, client, nil) }()
+	go func() { done <- a.Run(ctx, client) }()
 	defer func() { cancel(); <-done }()
 	waitFor(t, 10*time.Second, "the refused renewal", func() bool { return calls.Load() >= 1 })
 	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
@@ -300,7 +300,7 @@ func TestQueuedRelayAnswerDoesNotSkipTheFirstFailureWait(t *testing.T) {
 	a.relayAnswer() // queued before the first (failing) renewal
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx, client, nil) }()
+	go func() { done <- a.Run(ctx, client) }()
 	defer func() { cancel(); <-done }()
 	waitFor(t, 10*time.Second, "the retry after the first failure", func() bool { return calls.Load() >= 2 })
 	if gap := time.Duration(second.Load() - first.Load()); gap < 400*time.Millisecond { // refreshRetryDelay(1) >= 0.5 s

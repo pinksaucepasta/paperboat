@@ -648,7 +648,7 @@ func (s *peerEnrollmentRuntimeService) Start(ctx context.Context) error {
 	s.cancel = cancel
 	go func() {
 		defer close(s.done)
-		_ = waitForPeerEnrollment(runCtx, s.enrollment, s.interval)
+		_ = waitForPeerEnrollment(runCtx, s.enrollment, s.interval) // it reports its own failures
 	}()
 	return nil
 }
@@ -747,14 +747,22 @@ func waitForPeerEnrollment(ctx context.Context, enrollment peerEnrollmentEnsurer
 	}
 	reported := false
 	failures := 0 // consecutive transient failures; they back off, a pending approval keeps the interval
+	streak := errorreport.Streak{Component: "paperboat-daemon", Operation: "peer_identity", Code: "peer_authority_failed"}
 	for {
 		err := enrollment.Ensure(ctx)
 		if err == nil {
+			streak.Succeed(ctx)
 			return nil
 		}
 		wait := interval
 		if !errors.Is(err, peeridentityenrollment.ErrPending) {
-			if ctx.Err() != nil || !transientNativePeerStart(err) {
+			if ctx.Err() != nil {
+				return err
+			}
+			// Without a peer identity this machine has no peer networking: a transient failure is reported once per
+			// streak, the last one when it ends the wait.
+			streak.Fail(ctx, "peer_authority", err)
+			if !transientNativePeerStart(err) {
 				return err
 			}
 			failures = min(failures+1, 6)
@@ -907,6 +915,9 @@ func (s *jwksRefreshService) Start(context.Context) error {
 		defer close(s.done)
 		timer := time.NewTimer(0)
 		defer timer.Stop()
+		// A failed read keeps the known keys until each one's expiry; a token signed by a key this machine does
+		// not hold is refused (fail closed), so a rotation it cannot read stops admission until a read lands.
+		streak := errorreport.Streak{Component: "paperboat-daemon", Operation: "authorization_keys", Code: "control_request_failed"}
 		for {
 			select {
 			case <-ctx.Done():
@@ -918,6 +929,11 @@ func (s *jwksRefreshService) Start(context.Context) error {
 				wait := s.cache.RefreshInterval()
 				if err != nil {
 					wait = min(wait, jwksRefreshRetry)
+					if ctx.Err() == nil {
+						streak.Fail(ctx, "control_request", err)
+					}
+				} else {
+					streak.Succeed(ctx)
 				}
 				timer.Reset(wait)
 			}
