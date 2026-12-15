@@ -1452,8 +1452,10 @@ func TestServerWithheldNameAnswersUnavailableNotNotFound(t *testing.T) {
 		recorder := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodGet, "/", nil)
 		request.Host = host
-		request.Header.Set("Sec-Fetch-Mode", "navigate")
-		request.Header.Set("Sec-Fetch-Dest", "document")
+		if host == "app.preview.example.test" { // a browser navigation: the 503 comes before sign-in
+			request.Header.Set("Sec-Fetch-Mode", "navigate")
+			request.Header.Set("Sec-Fetch-Dest", "document")
+		}
 		policy.ServeHTTP(recorder, request)
 		if host == "gone.preview.example.test" {
 			if recorder.Code != http.StatusNotFound {
