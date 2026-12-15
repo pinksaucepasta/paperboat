@@ -38,6 +38,47 @@ type Tunnel struct {
 	// Billing page that lifts the Free gate, set only with signin_required_free.
 	EffectiveAccess string `json:"effective_access,omitempty"`
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
+	// MCP is set when the tunnel publishes an MCP server (pb mcp publish): one engine, a distinct product.
+	MCP *MCP `json:"mcp,omitempty"`
+}
+
+// MCP is what makes a tunnel an MCP server. Path is the server's Streamable HTTP path on the origin (agents reach
+// stable_endpoint+path). AllowedTools null lets every tool through; a list lets only those tools/call names through
+// (the publishing machine refuses and audits the rest).
+type MCP struct {
+	Path         string   `json:"path"`
+	AllowedTools []string `json:"allowed_tools"`
+}
+
+// MCPServer is one MCP server the caller may use, from GET /v1/mcp-servers: the tunnel underneath plus what an
+// agent needs. URL is the cloud path (HTTPS through the edge, which terminates TLS; OAuth required). MachineID and
+// OriginPort are what pb mcp connect reaches over the end-to-end encrypted peer network.
+type MCPServer struct {
+	Schema       string    `json:"schema"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	AccountID    string    `json:"account_id"`
+	MachineID    string    `json:"machine_id"`
+	AccessMode   string    `json:"access_mode"`
+	DesiredState string    `json:"desired_state"`
+	SummaryCode  string    `json:"summary_code"`
+	URL          string    `json:"url"`
+	Path         string    `json:"path"`
+	OriginPort   int       `json:"origin_port"`
+	AllowedTools []string  `json:"allowed_tools"`
+	CanManage    bool      `json:"can_manage"`
+	Generation   int64     `json:"generation"`
+	ETag         string    `json:"etag"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+const MCPServerSchema = "paperboat.mcp-server/v1"
+
+type MCPServerPage struct {
+	Items      []MCPServer `json:"items"`
+	NextCursor string      `json:"next_cursor,omitempty"`
+	Total      int         `json:"total"`
 }
 
 // EffectiveAccessSignInFree is a public preview or HTTP tunnel on the Free plan: browser page loads sign in first.
