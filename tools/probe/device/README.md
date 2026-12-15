@@ -49,7 +49,7 @@ three machines with `canary-setup.sh` (the canary tunnel included), and runs `do
 | File | What |
 |---|---|
 | `device.env` | `CANARY_SERVER`, `PB` (the release's pb for this host's architecture), `TOKEN_CMD`, the ENV fixture, the console origins (`device.env.example`) |
-| `status.json` | the status config (`status.example.json`): `vantage` `device`, `key_file` `/status/status.key`, the Worker's URLs, `net_urls`, the checks, `relay_set_cmd`, `edge_check_url`, `runtime_base_domain`, `steps` (probe.sh step to status unit). Start from a node's current `/etc/paperboat-probe/status.json`: set `vantage`, drop what was per node |
+| `status.json` | the status config (`status.example.json`): `vantage` `device`, `key_file` `/status/status.key`, the Worker's URLs, `net_urls`, the checks, `relay_set_cmd`, `edge_check_url`, `runtime_base_domain` (optional: per-node carrier-tunnel checks), `steps` (probe.sh step to status unit). Start from a node's current `/etc/paperboat-probe/status.json`: set `vantage`, drop what was per node |
 | `status.key` | the vantage's signing key: the Worker's `PROBE_KEYS` holds the same key under `device` (`status/deploy.sh` reads it from `probe-device.key`) |
 | `browser-canary/{email,password}` | the console login of the browser canary and the account probe |
 
@@ -116,3 +116,42 @@ root (`.dockerignore` next to each Dockerfile keeps them small). The browser can
 
 Alerts (red and recovery lines) go to `/state/alerts.log` and, through the spool `/state/alerts.spool`, to the status Worker (`alert_url`, signed with the
 vantage key); lines it did not take are sent again next run.
+
+## Moving the probes off the region nodes (one time, by hand)
+
+Not a script and not part of any product: these are the exact commands, read from what runs on anvit, eu-1 and us-west-1 on 2026-12-15 (compose project
+`pb-probe` built from `~/probe-build-8fd53819` (anvit: `/home/ubuntu/...`, eu-1 and us-west-1: `/root/...`); no systemd timers, no cron entries). Run them
+only when the device is live and green: the Worker is deployed with the `device` vantage and its key, `status.json`'s `vantage` is `device`, the admin Status
+section shows the device's last report under a minute old with its internet up, every unit on the page is operational, and one release `canary` run is green
+(`deploy/gated-deploy.py --canary-host <probe device>`). Cutover order: deploy the Worker (`status/deploy.sh`) and start the device in the same session
+(`install.sh`); the page says "Status data delayed" until the device's first report; then update `canary_host`/`vantages`/`canary_machines` in the release config
+(`deploy/release.example.json`). Edge and relay (`paperboat-pbh-*` containers, `ghcr.io/pinksaucepasta/paperboat/*` and `paperboat-{edge,relay}:*` images)
+are never touched.
+
+On each node, as root (anvit: `pb-pair-b pb-canary-t pb-canary-b pb-canary-b-old`; eu-1: `pb-pair-eu pb-canary-eu`; us-west-1: `pb-pair-us pb-canary-us`):
+
+```sh
+# 1. Look first: only pb-* containers are removed, never paperboat-pbh-*
+docker ps -a --format '{{.Names}} {{.Image}}' | grep -E '^pb-'
+# 2. Containers: controllers, then the canary machines (the machines' identity is gone with them)
+docker rm -f -v pb-browser-canary pb-account-canary pb-canary pb-pair-b pb-canary-t pb-canary-b pb-canary-b-old 2>/dev/null   # use this host's machine names
+# 3. Images: the probes' own, then the leftovers of their builds
+docker rmi pb-browser-canary:local pb-canary-controller:local pb-status-probe:local pb-canary:latest pb-canary-b:state-20261202 pb-canary-t:state-20261202 2>/dev/null
+docker images -f dangling=true --format '{{.ID}} {{.CreatedAt}} {{.Size}}'      # anvit: 18 untagged probe builds (3.67GB browser, 225MB controller) from 2026-12-02; nothing else may be listed
+docker image prune -f
+docker rmi mcr.microsoft.com/playwright:v1.65.1-noble 2>/dev/null               # the browser image's base (anvit only)
+docker builder prune -f
+# 4. Network and volume
+docker network rm pb-probe; docker volume rm pb-canary-b-relays
+# 5. Config, state, checkouts (and anvit's browser-state symlink, the previous build tree)
+rm -f /root/.local/state/paperboat-browser-canary
+rm -rf /etc/paperboat-probe /var/lib/paperboat-probe /root/probe-build-8fd53819 /home/ubuntu/probe-build-8fd53819 /home/ubuntu/probe-build-8fd53819.prev-*
+# 6. Check: nothing probe-shaped is left, edge and relay still run
+docker ps -a --format '{{.Names}}' | grep -vE '^paperboat-pbh-' ; docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^pb-' ; docker network ls | grep pb-probe
+docker ps --format '{{.Names}} {{.Status}}' | grep paperboat-pbh-
+```
+
+Then revoke the retired canary machines in the canary account, from the device (their records stay as offline machines otherwise): `canary-b`, `canary-t`,
+`canary-eu`, `canary-us` (`ssh pbt@pb-canary-a`, `pb machine list`, `pb machine revoke <id>` by exact id; `canary-pair-*` are removed by the account probe's own
+cleanup), and recreate `canary-t`'s team transfer and exec grant on the device if the team fixture is used. Memory the probes held is released on the
+node the moment step 2 ends (`docker stats`, `free -m`).
