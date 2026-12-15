@@ -34,14 +34,15 @@ type serverInstall struct {
 // Install waits this long for the service to report the new server ready (a first migration, image start), and
 // then for public HTTPS (a first certificate from Let's Encrypt).
 const (
-	serverInstallTimeout  = 10 * time.Minute
-	serverHTTPSTimeout    = 5 * time.Minute
-	serverPullTimeout     = 5 * time.Minute // per image
-	serverRollbackTimeout = 3 * time.Minute
-	// installReleaseTimeout bounds the `pbh install` an update runs with the default traffic steps (installBudget adds
-	// longer ones); it covers the step timeouts above and an upgrade's drain, which
+	serverInstallTimeout = 10 * time.Minute
+	serverHTTPSTimeout   = 5 * time.Minute
+	serverPullTimeout    = 5 * time.Minute // per image
+	// A rollback restarts the service, then waits for the previous server to report ready again.
+	serverRollbackTimeout = serviceCommandTimeout + serverInstallTimeout
+	// installReleaseTimeout bounds the `pbh install` an update runs with the default traffic steps (pbh update adds
+	// longer ones); it covers the step timeouts above and everything an upgrade may take (serverWait), which
 	// TestInstallReleaseBudgetCoversTheStepsItBounds sums.
-	installReleaseTimeout = 60 * time.Minute
+	installReleaseTimeout = 130 * time.Minute
 )
 
 // setupJournal is replaced by tests (it writes host journald settings).
@@ -135,10 +136,16 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	if err != nil {
 		return err
 	}
-	started := time.Now()
+	started, slot := time.Now(), containers.ServingSlot(in.dir)
 	served := false
 	defer func() {
 		_ = containers.RemoveUpgradeRequest(in.dir) // taken by the service, or never needed
+		if err != nil && in.existing && containers.ServingSlot(in.dir) != slot {
+			served = true // the service switched to the new server even though this wait gave up
+		}
+		if err != nil && served {
+			err = servedError{err} // pbh exits servedExitCode: callers must not roll back either
+		}
 		if err == nil || served {
 			return // the new server serves: the previous image may not read its schema (post-deployment migrations)
 		}
@@ -186,9 +193,10 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 // checkServer is replaced by tests (it runs the server image).
 var checkServer = containers.CheckServer
 
-// serverWait is how long install waits for the service: a start, the traffic steps and the previous server's drain.
+// serverWait is how long install waits for the service: everything an upgrade may take (a start, both migration runs,
+// the traffic steps and the previous server's drain), so install never gives up while the service may still switch.
 func serverWait(r containers.UpgradeRequest) time.Duration {
-	return serverInstallTimeout + r.Duration() + containers.ServerDrainTimeout
+	return serverInstallTimeout + 2*containers.MigrateTimeout + r.Duration() + containers.ServerDrainTimeout
 }
 
 func ensureServerImages(ctx context.Context, c containers.ServerConfig, out io.Writer) error {

@@ -16,6 +16,18 @@ import (
 // usageExitCode is what a mistyped command line exits with, as pb does.
 const usageExitCode = 2
 
+// servedError is a server install that failed after the new server took every request (its post-deployment
+// migrations or HTTPS did not finish): nothing is rolled back, and pbh exits servedExitCode so pbh update and
+// deploy/release.py do not roll back either; the previous server may not read the schema.
+type servedError struct{ error }
+
+func (e servedError) Unwrap() error { return e.error }
+
+const servedExitCode = 4
+
+// errServed is installRelease's error when the install it ran exited servedExitCode.
+var errServed = errors.New("the new server serves every request")
+
 // debugVariable set to 1 prints the structured diagnostic record on a command run by hand.
 const debugVariable = "PAPERBOAT_DEBUG"
 

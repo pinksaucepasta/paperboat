@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -63,6 +64,9 @@ func runUpdate(ctx context.Context, s updateSteps) error {
 	}
 	s.report("checking", "", "")
 	if err := s.install(ctx, binary); err != nil {
+		if errors.Is(err, errServed) { // the new server took every request; the previous files would roll it back
+			return fail("failed", "the new version serves, but its upgrade did not finish; nothing was rolled back, fix forward", err)
+		}
 		if restoreErr := restore(); restoreErr != nil {
 			return fail("failed", "the new version failed and restoring the previous one failed too", errors.Join(err, restoreErr))
 		}
@@ -312,9 +316,17 @@ func installRelease(ctx context.Context, binary string, args []string, timeout t
 	}
 	install, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	output, err := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), append([]string{"install"}, args...)...).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("pbh install: %w: %s", err, lastLine(string(output)))
+	// Its progress (a server's restore point and upgrade steps) is shown as it comes, and kept for the error.
+	var output bytes.Buffer
+	cmd := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), append([]string{"install"}, args...)...)
+	cmd.Stdout = io.MultiWriter(os.Stdout, &output)
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == servedExitCode {
+			err = errServed
+		}
+		return fmt.Errorf("pbh install: %w: %s", err, lastLine(output.String()))
 	}
 	if err := exec.CommandContext(install, "systemctl", "is-active", "--quiet", "paperboat-selfhost.service").Run(); err != nil {
 		return errors.New("the service is not running after the update")

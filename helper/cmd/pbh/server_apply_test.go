@@ -159,8 +159,12 @@ func TestServerUpgradeThatServedIsNotRolledBackWhenHTTPSIsLate(t *testing.T) {
 	serverProbe = func(context.Context, string, *x509.CertPool) error { return io.ErrUnexpectedEOF }
 	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 	defer cancel()
-	if err := h.install(ctx, "example.test/server:2", true, previous, nil); err == nil {
+	err := h.install(ctx, "example.test/server:2", true, previous, nil)
+	if err == nil {
 		t.Fatal("an unreachable HTTPS endpoint reported success")
+	}
+	if !errors.As(err, new(servedError)) { // pbh exits servedExitCode, so pbh update and release.py keep it too
+		t.Fatalf("a failure after the switch is not marked served: %v", err)
 	}
 	if c, _ := containers.LoadServerConfig(h.dir); c.Images.Server != "example.test/server:2" {
 		t.Fatalf("a release that served was rolled back: %+v", c)

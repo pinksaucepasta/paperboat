@@ -61,15 +61,19 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 		fmt.Fprintln(out, "Asked the running upgrade to stop: every request goes back to the serving server, and the waiting pbh reports the failure.")
 		return nil
 	}
+	signal.Ignore(syscall.SIGHUP) // a dropped SSH session must not stop a swap or an upgrade half way
 	if *serverImage != "" {
 		if *target != "" {
 			return usage("give --to or --server-image, not both")
 		}
 		return run(ctx, append([]string{"install", "--server", "--state-dir", *dir, "--server-image", *serverImage}, install...), out)
 	}
-	upgrade, err := upgradeFromFlags(fs)
-	if err != nil {
-		return err
+	var upgrade containers.UpgradeRequest
+	if server {
+		var err error
+		if upgrade, err = upgradeFromFlags(fs); err != nil {
+			return err
+		}
 	}
 	feed, err := installationFeed(*dir)
 	if err != nil {
@@ -83,13 +87,21 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 			return withMessage("could not find the latest signed release; check this host's network and retry", err)
 		}
 		if latest == version || selfupdate.Newer(version, latest) {
-			fmt.Fprintf(out, "pbh %s is up to date.\n", version)
-			return nil
+			if len(install) == 0 {
+				fmt.Fprintf(out, "pbh %s is up to date.\n", version)
+				return nil
+			}
+			latest = version
 		}
 		*target = latest
-	} else if *target == version && len(install) == 0 {
-		fmt.Fprintf(out, "pbh %s is already installed.\n", version)
-		return nil
+	}
+	if *target == version {
+		if len(install) == 0 {
+			fmt.Fprintf(out, "pbh %s is already installed.\n", version)
+			return nil
+		}
+		// New settings for the server this pbh runs: its own install applies them, no download.
+		return run(ctx, append([]string{"install", "--server", "--state-dir", *dir}, install...), out)
 	}
 	fmt.Fprintf(out, "Update pbh %s → %s\n", version, *target)
 	if !*yes {
@@ -110,7 +122,6 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 	if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", updateUnit).Run() == nil {
 		return commandError("an update is already running (started from the dashboard); wait for it to finish")
 	}
-	signal.Ignore(syscall.SIGHUP) // a dropped SSH session must not stop a swap half way
 	steps, err := updateStepsFor(ctx, feed, *dir, *target, func(state, detail, reference string) {
 		fmt.Fprintf(out, "update %s: %s %s %s\n", *target, state, detail, reference)
 	})
