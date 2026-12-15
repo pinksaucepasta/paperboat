@@ -75,6 +75,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents
+github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/mcpgateway
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/nativeproto
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/nativesession
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/nativesignature
@@ -289,6 +290,7 @@ github.com/pinksaucepasta/paperboat/server/internal/machinelatency
 github.com/pinksaucepasta/paperboat/server/internal/machineservices
 github.com/pinksaucepasta/paperboat/server/internal/managedssh
 github.com/pinksaucepasta/paperboat/server/internal/mcpauth
+github.com/pinksaucepasta/paperboat/server/internal/mcpservers
 github.com/pinksaucepasta/paperboat/server/internal/metering
 github.com/pinksaucepasta/paperboat/server/internal/mint
 github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal
@@ -379,6 +381,7 @@ github.com/pinksaucepasta/paperboat/shared/machinename
 github.com/pinksaucepasta/paperboat/shared/machineservices
 github.com/pinksaucepasta/paperboat/shared/managedssh
 github.com/pinksaucepasta/paperboat/shared/mcpcatalog
+github.com/pinksaucepasta/paperboat/shared/mcpgate
 github.com/pinksaucepasta/paperboat/shared/metrics
 github.com/pinksaucepasta/paperboat/shared/metrics/schema
 github.com/pinksaucepasta/paperboat/shared/nativeflow

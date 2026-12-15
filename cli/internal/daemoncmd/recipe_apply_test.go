@@ -33,6 +33,9 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 		case args[0] == "tunnel" && args[1] == "create":
 			// pb tunnel create --json prints the resource under "tunnel" (F26-05 device check, a test Mac).
 			return []byte(`{"schema":"paperboat.preview-tunnel/v1","kind":"tunnel_create","tunnel":{"kind":"tunnel","id":"tunnel_1","name":"` + args[2] + `"}}`), nil
+		case args[0] == "mcp" && args[1] == "publish":
+			// pb mcp publish --json nests the tunnel under the server (kind "mcp_publish").
+			return []byte(`{"schema":"paperboat.preview-tunnel/v1","kind":"mcp_publish","tunnel":{"kind":"tunnel","id":"tunnel_2","name":"` + args[2] + `"}}`), nil
 		case args[0] == "config" && !strings.Contains(line, "--yes"):
 			// pb's own answer without --yes (cli/cmd/pb/confirmation.go confirmationRequired; P-20).
 			return []byte(`{"schema_version":"1.0","ok":false,"error":{"code":"confirmation_required","category":"user_action","message":"This changes resources and needs confirmation; run it again with --yes.","retryable":true,"state_changed":false,"recovery":"add --yes"}}`), errors.New("exit status 2")
@@ -42,17 +45,17 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "paperboat", "config-sync.jsonc")
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, machineSource: source, run: run}
 	r := recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "2h"}}, Tunnel: []recipe.Tunnel{{Port: 8123, Private: true}},
-		Config: &recipe.Config{Repository: "dotfiles"}, Env: &recipe.Env{Vaults: []string{"canary-env"}, Shell: true}}
+		MCP: []recipe.MCP{{Port: 3000, Path: "/mcp", Team: true, AllowTools: []string{"search", "fetch"}}}, Config: &recipe.Config{Repository: "dotfiles"}, Env: &recipe.Env{Vaults: []string{"canary-env"}, Shell: true}}
 	sections, err := a.apply(context.Background(), 1, r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"preview 3000 --background --ttl 2h0m0s --json", "tunnel create runner-7 --json --port 8123 --private",
-		"config sync apply --repository dotfiles --json", "config sync apply --repository dotfiles --json --yes", "env hook --install --system"}
+		"mcp publish runner-7-mcp --json --port 3000 --path /mcp --team --allow-tool search --allow-tool fetch", "config sync apply --repository dotfiles --json", "config sync apply --repository dotfiles --json --yes", "env hook --install --system"}
 	if strings.Join(ran, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
 	}
-	for _, s := range []string{"preview", "tunnel", "config", "env"} {
+	for _, s := range []string{"preview", "tunnel", "mcp", "config", "env"} {
 		if v, ok := sections[s].(map[string]any); !ok || v["ok"] != true {
 			t.Fatalf("section %s = %v", s, sections[s])
 		}
@@ -79,6 +82,12 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	r.Preview = nil
 	if _, err := a.apply(context.Background(), 2, r); err != nil || strings.Join(ran, "\n") != "preview stop calm-summer-beach --json\nenv hook --install --system" {
 		t.Fatalf("removed preview: ran %v (%v)", ran, err)
+	}
+
+	ran = nil
+	r.MCP = nil
+	if _, err := a.apply(context.Background(), 3, r); err != nil || strings.Join(ran, "\n") != "mcp stop runner-7-mcp --json\nenv hook --install --system" {
+		t.Fatalf("removed mcp: ran %v (%v)", ran, err)
 	}
 }
 

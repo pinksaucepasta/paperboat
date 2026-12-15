@@ -51,7 +51,8 @@ func TestSchemaAgreesWithParse(t *testing.T) {
 		  "reach": [{"dst": ["tag:ci"], "allow": ["exec", "files"]}, {"dst": ["machine:db"], "allow": ["private_access"], "ports": [5432, "8000-8100"]}],
 		  "env": {"vaults": ["canary-env"], "shell": false}, "config": {"repository": "dotfiles"},
 		  "preview": [{"port": 3000, "ttl": "2h", "private": true, "host_header": "localhost:3000", "domain": "p.example.test"}],
-		  "tunnel": [{"name": "dash", "port": 8123, "duration": "7d"}, {"from": "http://localhost:80", "team": true}],}`,
+		  "tunnel": [{"name": "dash", "port": 8123, "duration": "7d"}, {"from": "http://localhost:80", "team": true}],
+		  "mcp": [{"name": "docs", "port": 3000, "path": "/mcp", "team": true, "allow_tools": ["search", "fetch"]}, {"from": "unix:///run/mcp.sock"}],}`,
 	}
 	invalid := []struct{ doc, want string }{
 		{`{"tag": ["x"]}`, `unknown key "tag". Did you mean "tags"?`},
@@ -79,6 +80,15 @@ func TestSchemaAgreesWithParse(t *testing.T) {
 		{`{"tunnel": [{}]}`, `a tunnel needs "port" or "from", not both`},
 		{`{"tunnel": [{"port": 1, "name": "Bad Name"}]}`, `a tunnel name is lowercase letters`},
 		{`{"preview": [{"port": 80, "extra": 1}]}`, `unknown key "extra"`},
+		{`{"mcp": [{}]}`, `an MCP server needs "port" or "from", not both`},
+		{`{"mcp": [{"port": 1, "from": "http://x"}]}`, `an MCP server needs "port" or "from", not both`},
+		{`{"mcp": [{"port": 1, "name": "Bad Name"}]}`, `an MCP server name is lowercase letters`},
+		{`{"mcp": [{"from": "tcp://127.0.0.1:1"}]}`, `from is the MCP server's HTTP origin`},
+		{`{"mcp": [{"port": 1, "path": "mcp"}]}`, `path starts with /`},
+		{`{"mcp": [{"port": 1, "path": "/mcp?x=1"}]}`, `path starts with /`},
+		{`{"mcp": [{"port": 1, "allow_tools": ["a b"]}]}`, `allow_tools has at most`},
+		{`{"mcp": [{"port": 1, "allow_tools": ["a", "a"]}]}`, `allow_tools has at most`},
+		{`{"mcp": [{"port": 1, "private": true}]}`, `unknown key "private"`},
 	}
 	for _, doc := range valid {
 		if problems := checkAgainstSchema(t, doc); problems != nil {

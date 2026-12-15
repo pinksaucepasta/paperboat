@@ -50,6 +50,8 @@ type TunnelCreateInput struct {
 	AccessMode string            `json:"access_mode,omitempty"`
 	Origin     TunnelOriginInput `json:"origin"`
 	ExpiresAt  *time.Time        `json:"expires_at,omitempty"`
+	// MCP makes the tunnel publish an MCP server (pb mcp publish); its access mode must be private or team.
+	MCP *MCP `json:"mcp,omitempty"`
 }
 
 type TunnelPatchInput struct {

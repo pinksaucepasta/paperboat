@@ -1,0 +1,64 @@
+.nh
+.TH "PB-MCP" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-mcp - Publish MCP servers and connect agents to them
+
+
+.SH SYNOPSIS
+\fBpb mcp [flags]\fP
+
+
+.SH DESCRIPTION
+Publish an MCP server (Streamable HTTP) that runs on one of your machines, so agents can use it
+without any public port, and connect to the servers published to you. A published server is a tunnel
+underneath and counts as one tunnel toward your plan's tunnel limit. Access is private (only you) or
+team (the team members given access), never public. pb mcp publish, list, stop and tools manage
+servers; pb mcp connect opens one for a local agent.
+
+.PP
+Agents reach a published server in two ways. An agent on a computer where pb is signed in runs
+pb mcp connect: the connection is end-to-end encrypted and peer to peer where possible, and needs no
+extra login. A cloud agent uses the server's HTTPS URL and signs in with OAuth; that path ends TLS at
+Paperboat's edge, as browser previews do, so it is not end-to-end encrypted.
+
+.PP
+With --json, this command group lists its available commands.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for mcp
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--json\fP[=false]
+	print machine-readable JSON
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb mcp publish docs --port 3000
+  pb mcp list
+  pb mcp connect docs
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP, \fBpb-mcp-connect(1)\fP, \fBpb-mcp-list(1)\fP, \fBpb-mcp-publish(1)\fP, \fBpb-mcp-stop(1)\fP, \fBpb-mcp-tools(1)\fP

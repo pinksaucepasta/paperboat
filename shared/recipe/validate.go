@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
+	"github.com/pinksaucepasta/paperboat/shared/mcpgate"
 	"math"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -15,12 +17,13 @@ import (
 )
 
 var (
-	topKeys     = []string{"$schema", "tags", "reach", "expires", "max_machines", "remove_after_offline", "machine_lifetime", "env", "config", "preview", "tunnel"}
+	topKeys     = []string{"$schema", "tags", "reach", "expires", "max_machines", "remove_after_offline", "machine_lifetime", "env", "config", "preview", "tunnel", "mcp"}
 	reachKeys   = []string{"dst", "allow", "ports"}
 	envKeys     = []string{"vaults", "shell"}
 	configKeys  = []string{"repository"}
 	previewKeys = []string{"port", "ttl", "private", "team", "host_header", "domain"}
 	tunnelKeys  = []string{"name", "port", "from", "private", "team", "domain", "duration"}
+	mcpKeys     = []string{"name", "port", "from", "path", "team", "allow_tools"}
 )
 
 type checker struct {
@@ -100,6 +103,9 @@ func validate(file string, raw map[string]any, loc *locator) (Recipe, error) {
 	}
 	for i, t := range c.objects(raw, "tunnel", clientcaps.Current().RecipeTunnels) {
 		r.Tunnel = append(r.Tunnel, c.tunnel([]string{"tunnel", strconv.Itoa(i)}, t))
+	}
+	for i, t := range c.objects(raw, "mcp", MaxMCP) {
+		r.MCP = append(r.MCP, c.mcp([]string{"mcp", strconv.Itoa(i)}, t))
 	}
 	if len(c.errs) > 0 {
 		sort.SliceStable(c.errs, func(i, j int) bool { return c.errs[i].Line < c.errs[j].Line })
@@ -193,6 +199,43 @@ func (c *checker) tunnel(path []string, t map[string]any) Tunnel {
 	x.Duration, _ = c.duration(t, path, "duration", `"2h" or "7d" (1m to 365d)`, time.Minute, MaxLifetime)
 	return x
 }
+
+func (c *checker) mcp(path []string, t map[string]any) MCP {
+	c.unknown(path, t, mcpKeys)
+	var x MCP
+	x.Name = c.str(t, path, "name")
+	if x.Name != "" && !ValidName(x.Name) {
+		c.at(append(path, "name"), true, "an MCP server name is lowercase letters, digits and -, up to 63 characters.")
+	}
+	_, hasPort := t["port"]
+	_, hasFrom := t["from"]
+	if hasPort == hasFrom {
+		c.at(path, false, "an MCP server needs \"port\" or \"from\", not both.")
+	}
+	x.Port, x.From = c.port(t, path, "port"), c.str(t, path, "from")
+	if x.From != "" && !mcpOrigin.MatchString(x.From) {
+		c.at(append(path, "from"), true, "from is the MCP server's HTTP origin: http, https, h2c or unix, like \"from\": \"http://localhost:3000\".")
+	}
+	if _, ok := t["path"]; ok {
+		x.Path = c.str(t, path, "path")
+		if !mcpPath.MatchString(x.Path) {
+			c.at(append(path, "path"), true, "path starts with / and has no spaces, ? or #, like \"path\": \"/mcp\".")
+		}
+	}
+	x.Team = c.boolean(t, path, "team")
+	if tools, ok := c.strings(t, path, "allow_tools"); ok {
+		if mcpgate.ValidTools(tools) != nil {
+			c.at(append(path, "allow_tools"), true, "allow_tools has at most %d different tool names of 1-%d characters without spaces.", mcpgate.MaxTools, mcpgate.MaxToolName)
+		}
+		x.AllowTools = tools
+	}
+	return x
+}
+
+var (
+	mcpOrigin = regexp.MustCompile(`^(https?|h2c|unix):`)
+	mcpPath   = regexp.MustCompile(`^/[^\s?#]*$`)
+)
 
 // unknown reports keys outside known, suggesting the closest one.
 func (c *checker) unknown(path []string, t map[string]any, known []string) {

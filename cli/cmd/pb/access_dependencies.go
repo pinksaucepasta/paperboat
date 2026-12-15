@@ -8,7 +8,7 @@ import (
 
 // accessDependencies are the runtimes pb access opens: authenticated machine dialing and the local tunnel client.
 type accessDependencies struct {
-	machineRuntime func(*cobra.Command, string) (accessMachineRuntime, string, error)
+	machineRuntime func(*cobra.Command, string, int) (accessMachineRuntime, string, error)
 	tunnelRuntime  func() (accessTunnelRuntime, error)
 }
 

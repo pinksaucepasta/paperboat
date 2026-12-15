@@ -1,0 +1,103 @@
+.nh
+.TH "PB-MCP-PUBLISH" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-mcp-publish - Publish an MCP server on this machine to agents
+
+
+.SH SYNOPSIS
+\fBpb mcp publish <name> [flags]\fP
+
+
+.SH DESCRIPTION
+Publish the MCP server that listens on this machine. The machine must be enrolled first (pb
+pair). Give the server a name of 1 to 63 letters, digits, ".", "_" or "-", and its origin with --port
+(a local TCP port) or --from (an origin URL: http, https, h2c or unix). --path is the server's
+Streamable HTTP endpoint on that origin (default /mcp).
+
+.PP
+Access is private by default: only you. --team lets the members of the workspace's team you give
+access use it. There is no public option. By default agents may call every tool; repeat --allow-tool
+to allow only those tools. This machine checks every tools/call against the list before the server
+sees it, and audits each one with who called, which server and tool, and whether it was allowed or
+refused (never the arguments or the result).
+
+.PP
+Agents reach a published server in two ways. An agent on a computer where pb is signed in runs
+pb mcp connect: the connection is end-to-end encrypted and peer to peer where possible, and needs no
+extra login. A cloud agent uses the server's HTTPS URL and signs in with OAuth; that path ends TLS at
+Paperboat's edge, as browser previews do, so it is not end-to-end encrypted.
+
+.PP
+A change returns once the request is accepted, and the tunnel may still be connecting. Pass
+--wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
+status.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB--allow-tool\fP=[]
+	allow only this tool name; repeat for more (default: every tool)
+
+.PP
+\fB--from\fP=""
+	origin URL: http, https, h2c or unix (instead of --port)
+
+.PP
+\fB-h\fP, \fB--help\fP[=false]
+	help for publish
+
+.PP
+\fB--json\fP[=false]
+	print canonical JSON
+
+.PP
+\fB--path\fP="/mcp"
+	the server's Streamable HTTP path
+
+.PP
+\fB--port\fP=0
+	local TCP port the MCP server listens on (or use --from)
+
+.PP
+\fB--team\fP[=false]
+	let the workspace's team members you give access use it (default: only you)
+
+.PP
+\fB--timeout\fP=2m0s
+	maximum time to wait for operation completion
+
+.PP
+\fB--wait\fP[=false]
+	wait for the operation to reach a terminal state
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb mcp publish docs --port 3000
+  pb mcp publish docs --port 3000 --path /mcp --team
+  pb mcp publish db-tools --from http://127.0.0.1:8808 --allow-tool query --allow-tool schema --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb-mcp(1)\fP

@@ -227,6 +227,7 @@ all-machines
 all-members
 all_machines
 all_members
+all_tools
 allocate
 allocated
 allocation
@@ -236,6 +237,7 @@ allow-sleep
 allow_or_deny
 allow_private_access
 allow_sleep
+allow_tools
 allowance
 allowance_bytes
 allowance_period_end
@@ -250,6 +252,7 @@ allowed_origins
 allowed_platforms
 allowed_scopes
 allowed_skew_seconds
+allowed_tools
 allowed_values
 allowing
 allows
@@ -448,6 +451,8 @@ audit_event_id
 audit_events
 audit_export_max_rows
 audit_page
+audit_queue
+audit_refused
 audit_retention_free
 audit_retention_pro
 audit_retention_team
@@ -460,6 +465,7 @@ audit_stream_destinations
 audit_stream_max_backoff
 audit_stream_unavailable
 audit_unavailable
+audit_upload
 auditor
 auditstream
 auth
@@ -506,6 +512,7 @@ authorization_pending
 authorization_rejected
 authorization_required
 authorization_server
+authorization_servers
 authorization_unavailable
 authorization_url
 authorizations
@@ -599,6 +606,7 @@ batch_limit
 batch_unsupported
 be
 bearer
+bearer_methods_supported
 bearer_present
 bearer_token
 became
@@ -835,8 +843,10 @@ call_request
 callback
 callback_origin
 called
+called_at
 caller
 caller_canceled
+calls
 came
 can
 can't
@@ -3424,6 +3434,7 @@ joined_at
 journal
 journald
 json
+json-rpc
 json_decode
 json_trailing
 junction
@@ -3937,6 +3948,7 @@ management
 manager
 manager_browser
 manager_cli
+manages
 manifest
 manifest_contract
 manifest_digest
@@ -4030,12 +4042,21 @@ mcp_auth
 mcp_authorization
 mcp_calls_burst
 mcp_calls_per_minute
+mcp_connect
+mcp_gateway
 mcp_jwks_unavailable
+mcp_oauth
+mcp_publish
+mcp_server_ambiguous
+mcp_server_not_found
 mcp_tool_panic
 mcp_workos_revoke_failed
 mcp_workos_revoke_record_failed
 mcpauth
 mcpcatalog
+mcpgate
+mcpgateway
+mcpservers
 mean_bytes_per_second
 meanwhile
 measurable
@@ -4612,6 +4633,7 @@ origin_connection
 origin_failed
 origin_not_reached
 origin_pending
+origin_port
 origin_ready
 origin_redirect_loop
 origin_refused
@@ -5265,6 +5287,7 @@ pre-shared
 preamble
 precondition
 precondition_failed
+precondition_required
 predates
 predicate_present
 preface
@@ -6781,6 +6804,7 @@ server_error
 server_flags
 server_header
 server_heartbeat
+server_id
 server_image
 server_instances
 server_name
@@ -7012,6 +7036,7 @@ sockets
 software
 sole
 some
+someone
 something
 somewhere
 soon
@@ -7036,6 +7061,7 @@ spaces
 span_id
 span_indexed
 speak
+speaks
 special
 specific_emails
 specification
@@ -7677,6 +7703,8 @@ too_many_routes
 too_many_rules
 took
 tool
+tool-call
+tool_not_allowed
 toolchain
 tools
 top-level

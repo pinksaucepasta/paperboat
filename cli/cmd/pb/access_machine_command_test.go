@@ -57,14 +57,16 @@ func (w accessMachineOutput) Write(p []byte) (int, error) {
 
 func withAccessMachineRuntime(ctx context.Context, runtime accessMachineRuntime, machineID string) context.Context {
 	return withAccessDependencies(ctx, func(d *accessDependencies) {
-		d.machineRuntime = func(*cobra.Command, string) (accessMachineRuntime, string, error) { return runtime, machineID, nil }
+		d.machineRuntime = func(*cobra.Command, string, int) (accessMachineRuntime, string, error) {
+			return runtime, machineID, nil
+		}
 	})
 }
 
 func TestAccessMachineRejectsUnsafeListenerAndPortBeforeAuthentication(t *testing.T) {
 	called := false
 	ctx := withAccessDependencies(t.Context(), func(d *accessDependencies) {
-		d.machineRuntime = func(*cobra.Command, string) (accessMachineRuntime, string, error) {
+		d.machineRuntime = func(*cobra.Command, string, int) (accessMachineRuntime, string, error) {
 			called = true
 			return nil, "", errors.New("unexpected")
 		}
@@ -162,7 +164,7 @@ func TestAccessMachineForwardsFreshAuthorizedFlowsAndHalfClose(t *testing.T) {
 
 func TestAccessMachineRuntimeErrorIsActionableAndDoesNotListen(t *testing.T) {
 	ctx := withAccessDependencies(t.Context(), func(d *accessDependencies) {
-		d.machineRuntime = func(*cobra.Command, string) (accessMachineRuntime, string, error) {
+		d.machineRuntime = func(*cobra.Command, string, int) (accessMachineRuntime, string, error) {
 			return nil, "", fmt.Errorf("Paperboat sign-in credentials are unavailable; run the enrollment command from the Paperboat dashboard, then retry")
 		}
 	})

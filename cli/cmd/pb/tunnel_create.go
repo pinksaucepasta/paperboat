@@ -118,257 +118,8 @@ func validateTunnelCreateName(name string) error {
 }
 
 func tunnelCreateCommand() *cobra.Command {
-	command := tunnelCommand("create [name]", "Create a durable tunnel", tunnelCreateNameArgs, func(command *cobra.Command, args []string) (runErr error) {
-		if len(args) == 0 && (jsonOutputRequested(command) || !previewDependenciesOf(command).isTerminal(command)) {
-			args = []string{generatedTunnelName()}
-		}
-		if len(args) == 0 {
-			input, _ := command.InOrStdin().(*os.File)
-			name, err := tunnelDependenciesOf(command.Context()).promptName(prompt.TextOptions{Context: command.Context(), Title: "Create a durable tunnel", Description: "Choose a name for this tunnel. It keeps running after this command exits.", Placeholder: "my-app", Initial: generatedTunnelName(), Stdin: input, Output: command.ErrOrStderr(), Validate: validateTunnelCreateName})
-			if interactiveCanceled(err) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			args = []string{name}
-		}
-		name := args[0]
-		if err := validateTunnelCreateName(name); err != nil {
-			return localArgumentError(err.Error())
-		}
-		origin, _ := command.Flags().GetString("from")
-		port, _ := command.Flags().GetInt("port")
-		if (origin == "") == (port == 0) {
-			return localArgumentError("exactly one of --port or --from is required")
-		}
-		if port != 0 {
-			if port < 1 || port > 65535 {
-				return localArgumentError("port must be between 1 and 65535")
-			}
-			origin = fmt.Sprintf("http://127.0.0.1:%d", port)
-		}
-		allowed, err := viewerAllowList(command)
-		if err != nil {
-			return err
-		}
-		private, _ := command.Flags().GetBool("private")
-		// --allow starts from a private tunnel: until the list is saved, only the owner can open it.
-		private = private || len(allowed) > 0
-		expiry, _ := command.Flags().GetDuration("duration")
-		if command.Flags().Changed("duration") && expiry <= 0 {
-			return localArgumentError("duration must be greater than zero")
-		}
-		scheme, address, err := splitTunnelOrigin(origin)
-		if err != nil {
-			// splitTunnelOrigin returns only command-owned constraint text, never the value.
-			return localArgumentError(err.Error())
-		}
-		if len(allowed) > 0 && scheme == "tcp" {
-			return localArgumentError("--allow is for HTTP tunnels; a private TCP tunnel is opened with pb access by its owner")
-		}
-		mode := "public"
-		if private {
-			mode = "private"
-		}
-		if team, _ := command.Flags().GetBool("team"); team {
-			mode = "team"
-		}
-		if mode == "team" && scheme == "tcp" {
-			return localArgumentError("a team tunnel serves HTTP; create a TCP tunnel with --private")
-		}
-		var expires *time.Time
-		if expiry > 0 {
-			value := time.Now().UTC().Add(expiry)
-			expires = &value
-		}
-		domains, _ := command.Flags().GetStringSlice("domain")
-		seenDomains := make(map[string]struct{}, len(domains))
-		for i, hostname := range domains {
-			hostname = strings.ToLower(strings.TrimSpace(hostname))
-			if !validTunnelCLIHostname(hostname) {
-				return invocationError(fmt.Errorf("custom domain %q is invalid", hostname))
-			}
-			if _, exists := seenDomains[hostname]; exists {
-				return invocationError(fmt.Errorf("custom domain %q was repeated", hostname))
-			}
-			seenDomains[hostname] = struct{}{}
-			domains[i] = hostname
-		}
-		sort.Strings(domains)
-		client, ctx, err := tunnelClient(command)
-		if err != nil {
-			return err
-		}
-		var progress io.Writer = command.ErrOrStderr()
-		if jsonOutputRequested(command) {
-			progress = io.Discard
-		}
-		creating := hostruntimecmd.StartStep(ctx, progress, "Creating tunnel... Ctrl+C to cancel.", false)
-		defer creating.End(false)
-		requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, expiry, domains, allowed)
-		if err != nil {
-			return err
-		}
-		workflow, err := tunnelDependenciesOf(ctx).beginWorkflow(ctx, tunnelCreateWorkflowRequest{Name: name, RequestDigest: requestDigest, DomainCount: len(domains), ExpiresAt: expires})
-		if err != nil {
-			return fmt.Errorf("begin tunnel create recovery workflow: %w", err)
-		}
-		defer func() {
-			if closeErr := workflow.Close(); closeErr != nil {
-				if runErr == nil {
-					runErr = closeErr
-				} else {
-					runErr = errors.Join(runErr, closeErr)
-				}
-			}
-		}()
-		journal := workflow.Snapshot()
-		hadTunnel := journal.TunnelID != ""
-		expires = journal.ExpiresAt
-		out, err := retryTunnelRead(ctx, func() (api.TunnelMutation, error) {
-			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, AccessMode: mode, Origin: api.TunnelOriginInput{Scheme: scheme, Address: address}, ExpiresAt: expires}, journal.TunnelKey)
-		})
-		if err != nil {
-			var apiErr *api.APIError
-			if !hadTunnel && errors.As(err, &apiErr) && apiErr.Code == "tunnel_name_conflict" {
-				existing, lookupErr := findTunnelByExactName(ctx, client, name)
-				if lookupErr == nil {
-					if completeErr := workflow.Complete(ctx); completeErr != nil {
-						return completeErr
-					}
-					return &TunnelCreateExistingError{TunnelID: existing.ID, Name: existing.Name, RecoveryCommand: "pb tunnel show " + existing.ID, Cause: err}
-				}
-			}
-			return err
-		}
-		if hadTunnel {
-			if out.Tunnel.ID != journal.TunnelID {
-				return api.ErrUnsafeTunnelResponse
-			}
-			// Completed mutations return the canonical tunnel, while running
-			// mutations return their operation. Recover the recorded operation
-			// without relying on a replay flag that is not part of the wire API.
-			if out.Operation.ID == "" && journal.OperationID != "" {
-				out.Operation, err = retryTunnelRead(ctx, func() (api.TunnelOperation, error) {
-					return client.GetTunnelOperationV1(ctx, journal.OperationID)
-				})
-				if err != nil {
-					return tunnelCreateJournalError(out.Tunnel.ID, "recovering tunnel operation", "pb tunnel show "+out.Tunnel.ID, err)
-				}
-			}
-			// With no operation in the reply or the journal, the create finished before its operation was
-			// recorded and the canonical tunnel is the result.
-			if out.Operation.ID != "" && (journal.OperationID != "" && out.Operation.ID != journal.OperationID || out.Operation.ResourceKind != "tunnel" || out.Operation.ResourceID != journal.TunnelID) {
-				return api.ErrUnsafeTunnelResponse
-			}
-			out.Replayed = true
-		}
-		if out.Tunnel.Name != name {
-			return api.ErrUnsafeTunnelResponse
-		}
-		if err := workflow.RecordTunnel(ctx, out.Tunnel.ID, out.Operation.ID); err != nil {
-			return tunnelCreateJournalError(out.Tunnel.ID, "recording tunnel creation", "pb tunnel show "+out.Tunnel.ID, err)
-		}
-		result := tunnelCreateOutput{AllowedViewers: allowed, Schema: api.TunnelV1Schema, Kind: "tunnel_create", Tunnel: out.Tunnel, Operation: out.Operation, Domains: make([]tunnelCreateDomainOutput, 0, len(domains)), Replayed: out.Replayed, Changed: out.Changed}
-		if len(domains) > 0 || len(allowed) > 0 || scheme == "tcp" || out.Tunnel.StableEndpoint == "" {
-			routes, listErr := retryTunnelRead(ctx, func() (api.TunnelRoutePage, error) {
-				return client.ListTunnelRoutesV1(ctx, out.Tunnel.ID, "", 1)
-			})
-			if listErr != nil || len(routes.Items) != 1 {
-				if listErr == nil {
-					listErr = errors.New("initial route was not returned")
-				}
-				return tunnelCreateDomainError(out.Tunnel.ID, strings.Join(domains, ","), "default", "route resolution", listErr)
-			}
-			result.Route = &routes.Items[0]
-			if scheme == "tcp" && (!private && (result.Route.Protocol != "tcp" || result.Route.PublicTCPPort == 0) || private && result.Route.Protocol != "tcp_private") {
-				return api.ErrUnsafeTunnelResponse
-			}
-			if len(allowed) > 0 {
-				if err := saveViewerAllowList(ctx, client, "tunnel", out.Tunnel.ID, routes.Items[0].ID, allowed); err != nil {
-					return &TunnelCreateChangedError{TunnelID: out.Tunnel.ID, Stage: tunnelViewerAllowStage, Outcome: "failed", RecoveryCommand: "pb tunnel show " + out.Tunnel.ID, Cause: err}
-				}
-			}
-			journal = workflow.Snapshot()
-			for index, hostname := range domains {
-				domainState := journal.Domains[index]
-				var domain api.TunnelDomainMutation
-				var domainErr error
-				if domainState.ID != "" {
-					domain.Domain, domainErr = retryTunnelRead(ctx, func() (api.TunnelDomain, error) {
-						return client.GetTunnelDomainV1(ctx, out.Tunnel.ID, domainState.ID)
-					})
-					domain.Replayed = true
-				} else {
-					domain, domainErr = retryTunnelRead(ctx, func() (api.TunnelDomainMutation, error) {
-						return client.CreateTunnelDomainV1(ctx, out.Tunnel.ID, domainState.Key, api.TunnelDomainInput{Hostname: hostname, RouteID: routes.Items[0].ID})
-					})
-				}
-				if domainErr != nil {
-					return tunnelCreateDomainError(out.Tunnel.ID, hostname, routes.Items[0].ID, "addition", domainErr)
-				}
-				if domainState.ID != "" && domain.Domain.ID != domainState.ID {
-					return api.ErrUnsafeTunnelResponse
-				}
-				if domain.Domain.TunnelID != out.Tunnel.ID || domain.Domain.RouteID != routes.Items[0].ID || domain.Domain.Hostname != hostname {
-					return api.ErrUnsafeTunnelResponse
-				}
-				if err := workflow.RecordDomain(ctx, index, domain.Domain.ID); err != nil {
-					return tunnelCreateJournalError(out.Tunnel.ID, "recording custom domain "+hostname, fmt.Sprintf("pb tunnel domain add %s %s --route %s", out.Tunnel.ID, hostname, routes.Items[0].ID), err)
-				}
-				result.Domains = append(result.Domains, tunnelCreateDomainOutput{Domain: domain.Domain, Operation: domain.Operation, Replayed: domain.Replayed, Changed: domain.Changed})
-			}
-		}
-
-		// A self-hosted tunnel has no usable public URL until it serves a hostname under a verified
-		// workspace domain (verified hostnames are bound already verified).
-		if out.Tunnel.StableEndpoint == "" {
-			refreshed, refreshErr := retryTunnelRead(ctx, func() (api.Tunnel, error) {
-				return client.GetTunnelV1(ctx, out.Tunnel.ID)
-			})
-			if refreshErr != nil {
-				return tunnelCreateJournalError(out.Tunnel.ID, "refreshing the verified customer endpoint", "pb tunnel show "+out.Tunnel.ID, refreshErr)
-			}
-			if refreshed.ID != out.Tunnel.ID || refreshed.Name != out.Tunnel.Name {
-				return api.ErrUnsafeTunnelResponse
-			}
-			out.Tunnel, result.Tunnel = refreshed, refreshed
-			if refreshed.StableEndpoint == "" {
-				result.Pending = true
-				result.Recovery = tunnelCreatePendingRecovery(result)
-				creating.End(true)
-				if err := tunnelOutput(command, result, tunnelCreateHumanOutput(result, origin)); err != nil {
-					return err
-				}
-				return nil // The endpoint projection may lag DNS verification.
-			}
-		}
-		journal = workflow.Snapshot()
-		out.Operation, err = waitForTunnelOperation(command, client, out.Operation)
-		if err != nil {
-			return tunnelCreateJournalError(out.Tunnel.ID, "tunnel readiness", "pb tunnel status "+out.Tunnel.ID, err)
-		}
-		for index, domain := range result.Domains {
-			if domain.Operation.ID == "" {
-				domain.Domain, err = waitForCreatedTunnelDomain(command, client, domain.Domain)
-			} else {
-				domain.Operation, err = waitForTunnelOperation(command, client, domain.Operation)
-			}
-			if err != nil {
-				return tunnelCreateDomainError(out.Tunnel.ID, domain.Domain.Hostname, domain.Domain.RouteID, "readiness wait", err)
-			}
-			result.Domains[index] = domain
-		}
-		result.Tunnel, result.Operation = out.Tunnel, out.Operation
-		creating.End(true)
-		if err := tunnelOutput(command, result, tunnelCreateHumanOutput(result, origin)); err != nil {
-			return err
-		}
-		if err := workflow.Complete(ctx); err != nil {
-			return tunnelCreateJournalError(out.Tunnel.ID, "cleaning up the local create journal", "pb tunnel status "+out.Tunnel.ID, err)
-		}
-		return nil
+	command := tunnelCommand("create [name]", "Create a durable tunnel", tunnelCreateNameArgs, func(command *cobra.Command, args []string) error {
+		return runTunnelCreate(command, args, nil)
 	})
 	command.Flags().Int("port", 0, "local TCP port to serve (or use --from)")
 	command.Flags().String("from", "", "origin URL: http, https, h2c, tcp or unix (instead of --port)")
@@ -382,6 +133,268 @@ func tunnelCreateCommand() *cobra.Command {
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)
 	return command
+}
+
+// runTunnelCreate creates a durable tunnel; with mcp set it is the tunnel underneath an MCP server (pb mcp publish):
+// private by default, HTTP only, and reported as an MCP server.
+func runTunnelCreate(command *cobra.Command, args []string, mcp *api.MCP) (runErr error) {
+	if len(args) == 0 && (jsonOutputRequested(command) || !previewDependenciesOf(command).isTerminal(command)) {
+		args = []string{generatedTunnelName()}
+	}
+	if len(args) == 0 {
+		input, _ := command.InOrStdin().(*os.File)
+		name, err := tunnelDependenciesOf(command.Context()).promptName(prompt.TextOptions{Context: command.Context(), Title: "Create a durable tunnel", Description: "Choose a name for this tunnel. It keeps running after this command exits.", Placeholder: "my-app", Initial: generatedTunnelName(), Stdin: input, Output: command.ErrOrStderr(), Validate: validateTunnelCreateName})
+		if interactiveCanceled(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		args = []string{name}
+	}
+	name := args[0]
+	if err := validateTunnelCreateName(name); err != nil {
+		return localArgumentError(err.Error())
+	}
+	origin, _ := command.Flags().GetString("from")
+	port, _ := command.Flags().GetInt("port")
+	if (origin == "") == (port == 0) {
+		return localArgumentError("exactly one of --port or --from is required")
+	}
+	if port != 0 {
+		if port < 1 || port > 65535 {
+			return localArgumentError("port must be between 1 and 65535")
+		}
+		origin = fmt.Sprintf("http://127.0.0.1:%d", port)
+	}
+	allowed, err := viewerAllowList(command)
+	if err != nil {
+		return err
+	}
+	private, _ := command.Flags().GetBool("private")
+	// --allow starts from a private tunnel: until the list is saved, only the owner can open it.
+	private = private || len(allowed) > 0 || mcp != nil
+	expiry, _ := command.Flags().GetDuration("duration")
+	if command.Flags().Changed("duration") && expiry <= 0 {
+		return localArgumentError("duration must be greater than zero")
+	}
+	scheme, address, err := splitTunnelOrigin(origin)
+	if err != nil {
+		// splitTunnelOrigin returns only command-owned constraint text, never the value.
+		return localArgumentError(err.Error())
+	}
+	if mcp != nil && scheme == "tcp" {
+		return localArgumentError("an MCP server speaks HTTP; use --port or an http, https, h2c or unix --from")
+	}
+	if len(allowed) > 0 && scheme == "tcp" {
+		return localArgumentError("--allow is for HTTP tunnels; a private TCP tunnel is opened with pb access by its owner")
+	}
+	mode := "public"
+	if private {
+		mode = "private"
+	}
+	if team, _ := command.Flags().GetBool("team"); team {
+		mode = "team"
+	}
+	if mode == "team" && scheme == "tcp" {
+		return localArgumentError("a team tunnel serves HTTP; create a TCP tunnel with --private")
+	}
+	var expires *time.Time
+	if expiry > 0 {
+		value := time.Now().UTC().Add(expiry)
+		expires = &value
+	}
+	domains, _ := command.Flags().GetStringSlice("domain")
+	seenDomains := make(map[string]struct{}, len(domains))
+	for i, hostname := range domains {
+		hostname = strings.ToLower(strings.TrimSpace(hostname))
+		if !validTunnelCLIHostname(hostname) {
+			return invocationError(fmt.Errorf("custom domain %q is invalid", hostname))
+		}
+		if _, exists := seenDomains[hostname]; exists {
+			return invocationError(fmt.Errorf("custom domain %q was repeated", hostname))
+		}
+		seenDomains[hostname] = struct{}{}
+		domains[i] = hostname
+	}
+	sort.Strings(domains)
+	client, ctx, err := tunnelClient(command)
+	if err != nil {
+		return err
+	}
+	var progress io.Writer = command.ErrOrStderr()
+	if jsonOutputRequested(command) {
+		progress = io.Discard
+	}
+	creating := hostruntimecmd.StartStep(ctx, progress, "Creating tunnel... Ctrl+C to cancel.", false)
+	defer creating.End(false)
+	requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, expiry, domains, allowed, mcp)
+	if err != nil {
+		return err
+	}
+	workflow, err := tunnelDependenciesOf(ctx).beginWorkflow(ctx, tunnelCreateWorkflowRequest{Name: name, RequestDigest: requestDigest, DomainCount: len(domains), ExpiresAt: expires})
+	if err != nil {
+		return fmt.Errorf("begin tunnel create recovery workflow: %w", err)
+	}
+	defer func() {
+		if closeErr := workflow.Close(); closeErr != nil {
+			if runErr == nil {
+				runErr = closeErr
+			} else {
+				runErr = errors.Join(runErr, closeErr)
+			}
+		}
+	}()
+	journal := workflow.Snapshot()
+	hadTunnel := journal.TunnelID != ""
+	expires = journal.ExpiresAt
+	out, err := retryTunnelRead(ctx, func() (api.TunnelMutation, error) {
+		return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, AccessMode: mode, Origin: api.TunnelOriginInput{Scheme: scheme, Address: address}, ExpiresAt: expires, MCP: mcp}, journal.TunnelKey)
+	})
+	if err != nil {
+		var apiErr *api.APIError
+		if !hadTunnel && errors.As(err, &apiErr) && apiErr.Code == "tunnel_name_conflict" {
+			existing, lookupErr := findTunnelByExactName(ctx, client, name)
+			if lookupErr == nil {
+				if completeErr := workflow.Complete(ctx); completeErr != nil {
+					return completeErr
+				}
+				return &TunnelCreateExistingError{TunnelID: existing.ID, Name: existing.Name, RecoveryCommand: "pb tunnel show " + existing.ID, Cause: err}
+			}
+		}
+		return err
+	}
+	if hadTunnel {
+		if out.Tunnel.ID != journal.TunnelID {
+			return api.ErrUnsafeTunnelResponse
+		}
+		// Completed mutations return the canonical tunnel, while running
+		// mutations return their operation. Recover the recorded operation
+		// without relying on a replay flag that is not part of the wire API.
+		if out.Operation.ID == "" && journal.OperationID != "" {
+			out.Operation, err = retryTunnelRead(ctx, func() (api.TunnelOperation, error) {
+				return client.GetTunnelOperationV1(ctx, journal.OperationID)
+			})
+			if err != nil {
+				return tunnelCreateJournalError(out.Tunnel.ID, "recovering tunnel operation", "pb tunnel show "+out.Tunnel.ID, err)
+			}
+		}
+		// With no operation in the reply or the journal, the create finished before its operation was
+		// recorded and the canonical tunnel is the result.
+		if out.Operation.ID != "" && (journal.OperationID != "" && out.Operation.ID != journal.OperationID || out.Operation.ResourceKind != "tunnel" || out.Operation.ResourceID != journal.TunnelID) {
+			return api.ErrUnsafeTunnelResponse
+		}
+		out.Replayed = true
+	}
+	if out.Tunnel.Name != name {
+		return api.ErrUnsafeTunnelResponse
+	}
+	if err := workflow.RecordTunnel(ctx, out.Tunnel.ID, out.Operation.ID); err != nil {
+		return tunnelCreateJournalError(out.Tunnel.ID, "recording tunnel creation", "pb tunnel show "+out.Tunnel.ID, err)
+	}
+	kind, human := "tunnel_create", func(result tunnelCreateOutput) string { return tunnelCreateHumanOutput(result, origin) }
+	if mcp != nil {
+		kind, human = "mcp_publish", func(result tunnelCreateOutput) string { return mcpPublishHumanOutput(result, mcp) }
+	}
+	result := tunnelCreateOutput{AllowedViewers: allowed, Schema: api.TunnelV1Schema, Kind: kind, Tunnel: out.Tunnel, Operation: out.Operation, Domains: make([]tunnelCreateDomainOutput, 0, len(domains)), Replayed: out.Replayed, Changed: out.Changed}
+	if len(domains) > 0 || len(allowed) > 0 || scheme == "tcp" || out.Tunnel.StableEndpoint == "" {
+		routes, listErr := retryTunnelRead(ctx, func() (api.TunnelRoutePage, error) {
+			return client.ListTunnelRoutesV1(ctx, out.Tunnel.ID, "", 1)
+		})
+		if listErr != nil || len(routes.Items) != 1 {
+			if listErr == nil {
+				listErr = errors.New("initial route was not returned")
+			}
+			return tunnelCreateDomainError(out.Tunnel.ID, strings.Join(domains, ","), "default", "route resolution", listErr)
+		}
+		result.Route = &routes.Items[0]
+		if scheme == "tcp" && (!private && (result.Route.Protocol != "tcp" || result.Route.PublicTCPPort == 0) || private && result.Route.Protocol != "tcp_private") {
+			return api.ErrUnsafeTunnelResponse
+		}
+		if len(allowed) > 0 {
+			if err := saveViewerAllowList(ctx, client, "tunnel", out.Tunnel.ID, routes.Items[0].ID, allowed); err != nil {
+				return &TunnelCreateChangedError{TunnelID: out.Tunnel.ID, Stage: tunnelViewerAllowStage, Outcome: "failed", RecoveryCommand: "pb tunnel show " + out.Tunnel.ID, Cause: err}
+			}
+		}
+		journal = workflow.Snapshot()
+		for index, hostname := range domains {
+			domainState := journal.Domains[index]
+			var domain api.TunnelDomainMutation
+			var domainErr error
+			if domainState.ID != "" {
+				domain.Domain, domainErr = retryTunnelRead(ctx, func() (api.TunnelDomain, error) {
+					return client.GetTunnelDomainV1(ctx, out.Tunnel.ID, domainState.ID)
+				})
+				domain.Replayed = true
+			} else {
+				domain, domainErr = retryTunnelRead(ctx, func() (api.TunnelDomainMutation, error) {
+					return client.CreateTunnelDomainV1(ctx, out.Tunnel.ID, domainState.Key, api.TunnelDomainInput{Hostname: hostname, RouteID: routes.Items[0].ID})
+				})
+			}
+			if domainErr != nil {
+				return tunnelCreateDomainError(out.Tunnel.ID, hostname, routes.Items[0].ID, "addition", domainErr)
+			}
+			if domainState.ID != "" && domain.Domain.ID != domainState.ID {
+				return api.ErrUnsafeTunnelResponse
+			}
+			if domain.Domain.TunnelID != out.Tunnel.ID || domain.Domain.RouteID != routes.Items[0].ID || domain.Domain.Hostname != hostname {
+				return api.ErrUnsafeTunnelResponse
+			}
+			if err := workflow.RecordDomain(ctx, index, domain.Domain.ID); err != nil {
+				return tunnelCreateJournalError(out.Tunnel.ID, "recording custom domain "+hostname, fmt.Sprintf("pb tunnel domain add %s %s --route %s", out.Tunnel.ID, hostname, routes.Items[0].ID), err)
+			}
+			result.Domains = append(result.Domains, tunnelCreateDomainOutput{Domain: domain.Domain, Operation: domain.Operation, Replayed: domain.Replayed, Changed: domain.Changed})
+		}
+	}
+
+	// A self-hosted tunnel has no usable public URL until it serves a hostname under a verified
+	// workspace domain (verified hostnames are bound already verified).
+	if out.Tunnel.StableEndpoint == "" {
+		refreshed, refreshErr := retryTunnelRead(ctx, func() (api.Tunnel, error) {
+			return client.GetTunnelV1(ctx, out.Tunnel.ID)
+		})
+		if refreshErr != nil {
+			return tunnelCreateJournalError(out.Tunnel.ID, "refreshing the verified customer endpoint", "pb tunnel show "+out.Tunnel.ID, refreshErr)
+		}
+		if refreshed.ID != out.Tunnel.ID || refreshed.Name != out.Tunnel.Name {
+			return api.ErrUnsafeTunnelResponse
+		}
+		out.Tunnel, result.Tunnel = refreshed, refreshed
+		if refreshed.StableEndpoint == "" {
+			result.Pending = true
+			result.Recovery = tunnelCreatePendingRecovery(result)
+			creating.End(true)
+			if err := tunnelOutput(command, result, human(result)); err != nil {
+				return err
+			}
+			return nil // The endpoint projection may lag DNS verification.
+		}
+	}
+	journal = workflow.Snapshot()
+	out.Operation, err = waitForTunnelOperation(command, client, out.Operation)
+	if err != nil {
+		return tunnelCreateJournalError(out.Tunnel.ID, "tunnel readiness", "pb tunnel status "+out.Tunnel.ID, err)
+	}
+	for index, domain := range result.Domains {
+		if domain.Operation.ID == "" {
+			domain.Domain, err = waitForCreatedTunnelDomain(command, client, domain.Domain)
+		} else {
+			domain.Operation, err = waitForTunnelOperation(command, client, domain.Operation)
+		}
+		if err != nil {
+			return tunnelCreateDomainError(out.Tunnel.ID, domain.Domain.Hostname, domain.Domain.RouteID, "readiness wait", err)
+		}
+		result.Domains[index] = domain
+	}
+	result.Tunnel, result.Operation = out.Tunnel, out.Operation
+	creating.End(true)
+	if err := tunnelOutput(command, result, human(result)); err != nil {
+		return err
+	}
+	if err := workflow.Complete(ctx); err != nil {
+		return tunnelCreateJournalError(out.Tunnel.ID, "cleaning up the local create journal", "pb tunnel status "+out.Tunnel.ID, err)
+	}
+	return nil
 }
 
 // Recorded domains resume from their canonical state; completed mutation
@@ -418,7 +431,7 @@ func tunnelCreatePendingRecovery(result tunnelCreateOutput) string {
 	return "Rerun this same `pb tunnel create` command when the public endpoint is ready."
 }
 
-func tunnelCreateRequestDigest(name, mode, scheme, address string, duration time.Duration, domains, allowed []string) (string, error) {
+func tunnelCreateRequestDigest(name, mode, scheme, address string, duration time.Duration, domains, allowed []string, mcp *api.MCP) (string, error) {
 	// A create without an allow list keeps the digest it had before the list existed.
 	allow := append([]string(nil), allowed...)
 	sort.Strings(allow)
@@ -431,7 +444,8 @@ func tunnelCreateRequestDigest(name, mode, scheme, address string, duration time
 		DurationNanos int64    `json:"duration_nanos"`
 		Domains       []string `json:"domains"`
 		Allow         []string `json:"allow,omitempty"`
-	}{"paperboat.tunnel-create-request/v1", name, mode, scheme, address, int64(duration), append([]string(nil), domains...), allow}
+		MCP           *api.MCP `json:"mcp,omitempty"`
+	}{"paperboat.tunnel-create-request/v1", name, mode, scheme, address, int64(duration), append([]string(nil), domains...), allow, mcp}
 	body, err := json.Marshal(request)
 	if err != nil {
 		return "", err

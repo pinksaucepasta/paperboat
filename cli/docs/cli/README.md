@@ -140,6 +140,12 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb machine rename](pb_machine_rename.md) | Rename a machine |
 | [pb machine revoke](pb_machine_revoke.md) | Disconnect and revoke a machine |
 | [pb machine tag](pb_machine_tag.md) | Show or change a machine's tags |
+| [pb mcp](pb_mcp.md) | Publish MCP servers and connect agents to them |
+| [pb mcp connect](pb_mcp_connect.md) | Open a local URL for an MCP server over end-to-end encrypted access |
+| [pb mcp list](pb_mcp_list.md) | List the MCP servers you can use |
+| [pb mcp publish](pb_mcp_publish.md) | Publish an MCP server on this machine to agents |
+| [pb mcp stop](pb_mcp_stop.md) | Stop publishing an MCP server |
+| [pb mcp tools](pb_mcp_tools.md) | Show or change the tools agents may call on an MCP server |
 | [pb new](pb_new.md) | Open a fresh terminal on this device in the current directory |
 | [pb pair](pb_pair.md) | Pair this machine from a recipe token or a one-shot enrollment token |
 | [pb ping](pb_ping.md) | Measure authenticated connectivity to a machine |

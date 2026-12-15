@@ -62,6 +62,9 @@ URL. Durable creation waits for readiness and creates a new URL. Custom domains
 are not automatically moved between those resources. See the [preview reference](cli/pb_preview.md)
 and [preview and tunnel guide](preview-tunnels.md).
 
+`pb mcp` publishes an MCP server from one of your machines to agents, privately or to your team, and connects local
+agents to it over end-to-end encrypted access; see the [MCP server guide](mcp.md).
+
 [Customization](cli/pb_config_customize.md) supports local command shortcuts,
 command defaults, themes, keybindings, menu ordering and visibility, favorites,
 columns and optional preview panels. Changes are staged until saved. See the
