@@ -12,6 +12,9 @@ export interface Env {
   ADMIN_TOKEN: string
   /** secret: JSON [{unit, url, expect?}] the Worker's own vantage point fetches every minute */
   CHECKS?: string
+  /** var: an https URL an edge serves (the probe device's edge_check_url) and a string its answer must hold: with it the Worker asks every edge over TLS, without it only a TCP connect */
+  EDGE_CHECK_URL?: string
+  EDGE_EXPECT?: string
   /** var: a URL that must answer for this Worker's own internet to count (rule 2) */
   NET_CHECK_URL?: string
   /** vars/secrets for incident mail (the same Resend-style API the control plane uses); mail is off without them */

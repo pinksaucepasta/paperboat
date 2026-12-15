@@ -8,7 +8,7 @@ import { getPlatformProxy } from "wrangler"
 import { handle, incidentPage } from "../lib/api.ts"
 import { BACKOFF_MS, MAX_ABANDONED, deliverDue, validUrl } from "../lib/webhook.ts"
 import { tick } from "../lib/tick.ts"
-import { cloudflareReport, sign, verifyProbe } from "../lib/probe.ts"
+import { cloudflareReport, parseResponse, sign, verifyProbe, type Https } from "../lib/probe.ts"
 import { admitProbe, buildSnapshot, catalog, evaluate, type Change, loadCatalog, minute, readSnapshot, saveReport, type Reported } from "../lib/store.ts"
 import { alertChanges } from "../lib/alerts.ts"
 import { parseNodes, refreshNodes, withNodes } from "../lib/nodes.ts"
@@ -369,6 +369,49 @@ test("the Worker's own vantage connects to every managed node and reports one `r
     globalThis.fetch = real
     await setNodes(NODES)
   }
+})
+
+test("an edge is asked over TLS for the name it serves when EDGE_CHECK_URL is set; a relay is always a TCP connect", async () => {
+  await setNodes([node("eu-1", "relay", "Frankfurt"), node("eu-1", "edge", "Frankfurt"), node("us-west-1", "edge", "Oregon")])
+  const tcpAsked: string[] = [], httpsAsked: string[] = []
+  const tcp = async (host: string, port: number) => { tcpAsked.push(`${host}:${port}`) }
+  const answers: Record<string, { status: number; body: string } | Error> = { "eu-1.node.example.test": { status: 200, body: "hello" }, "us-west-1.node.example.test": { status: 200, body: "nope" } }
+  const https: Https = async (address, port, host, path) => {
+    httpsAsked.push(`${address}:${port} ${host}${path}`)
+    const a = answers[address]
+    if (a instanceof Error) throw a
+    return a
+  }
+  const real = globalThis.fetch
+  globalThis.fetch = (async () => new Response("ok")) as typeof fetch // the own-internet check
+  const report = async (extra: Partial<Env>) => { tcpAsked.length = 0; httpsAsked.length = 0; return (await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/", ...extra } as Env, tcp, https)).results }
+  try {
+    const on = { EDGE_CHECK_URL: "https://tunnel.example.test/ready?x=1", EDGE_EXPECT: "hello" }
+    let r = await report(on)
+    assert.deepEqual(tcpAsked, ["eu-1.node.example.test:443"]) // the relay
+    assert.deepEqual(httpsAsked.sort(), ["eu-1.node.example.test:443 tunnel.example.test/ready?x=1", "us-west-1.node.example.test:443 tunnel.example.test/ready?x=1"])
+    assert.deepEqual([r["relay:eu-1"][0], r["edge:eu-1"][0], r["edge:us-west-1"][0], r["edge:us-west-1"][2]], [1, 1, 0, "unexpected content"])
+    answers["eu-1.node.example.test"] = { status: 503, body: "hello" }
+    r = await report(on)
+    assert.deepEqual([r["edge:eu-1"][0], r["edge:eu-1"][2]], [0, "status 503"])
+    answers["eu-1.node.example.test"] = new Error("certificate is not valid for tunnel.example.test")
+    r = await report(on)
+    assert.deepEqual([r["edge:eu-1"][0], r["edge:eu-1"][2]], [0, "certificate is not valid for tunnel.example.test"])
+    for (const extra of [{}, { EDGE_CHECK_URL: "http://tunnel.example.test/" }, { EDGE_CHECK_URL: "nonsense" }]) { // not configured, or not usable: every node is a TCP connect
+      r = await report(extra)
+      assert.deepEqual([tcpAsked.length, httpsAsked.length, r["edge:eu-1"][0]], [3, 0, 1])
+    }
+  } finally {
+    globalThis.fetch = real
+    await setNodes(NODES)
+  }
+})
+
+test("parseResponse reads the status and body of an HTTP answer and refuses anything else", () => {
+  assert.deepEqual(parseResponse("HTTP/1.0 200 OK\r\ncontent-type: text/plain\r\n\r\nhello"), { status: 200, body: "hello" })
+  assert.deepEqual(parseResponse("HTTP/1.1 404 Not Found\r\n\r\n"), { status: 404, body: "" })
+  assert.equal(parseResponse(`HTTP/1.0 200 OK\r\n\r\n${"x".repeat(70_000)}`).body.length, 65_536)
+  for (const bad of ["", "HTTP/1.0 200 OK", "garbage\r\n\r\nbody", "\x16\x03\x01"]) assert.throws(() => parseResponse(bad), /not an HTTP answer/)
 })
 
 test("withNodes adds one unit per node of the role, judged by the vantage its component names", () => {

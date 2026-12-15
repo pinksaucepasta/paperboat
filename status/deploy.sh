@@ -5,7 +5,9 @@
 # Inputs, all outside the repo, mode 0600, in ~/.config/paperboat-status (override with STATUS_CONFIG_DIR):
 #   cloudflare.env  CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
 #   deploy.env      STATUS_HOST (the page's hostname), NET_CHECK_URL (the cron vantage's own-internet URL), MAIL_ENDPOINT, MAIL_FROM,
-#                   STATUS_NODES_URL (the server's /v1/operations/status/nodes: the relay and edge components)
+#                   STATUS_NODES_URL (the server's /v1/operations/status/nodes: the relay and edge components),
+#                   EDGE_CHECK_URL + EDGE_EXPECT (optional: an https URL every edge serves, and a string its answer holds; the Worker then
+#                   asks each edge over TLS instead of a TCP connect; the same values as the probe device's edge_check_url/edge_expect)
 #   probe-<vantage>.key  one signing key per probe host      admin.token  the admin panel's bearer token
 #   nodes.token     the server's PAPERBOAT_STATUS_NODES_TOKEN (the relay and edge components come from the server's managed nodes)
 #   alerts.token    the bearer token of the read-only alert log (GET /api/alerts), for the relay that forwards canary alerts (optional)
@@ -27,7 +29,8 @@ wr d1 execute paperboat-status --remote --file schema.sql >/dev/null
 
 mail=(); [ ! -f "$cfg/mail.key" ] || mail=(--var "MAIL_ENDPOINT:$MAIL_ENDPOINT" --var "MAIL_FROM:$MAIL_FROM")
 nodes=(); [ ! -f "$cfg/nodes.token" ] || nodes=(--var "STATUS_NODES_URL:${STATUS_NODES_URL:?STATUS_NODES_URL is needed with nodes.token}")
-wr deploy --var "PUBLIC_ORIGIN:https://$STATUS_HOST" --var "NET_CHECK_URL:$NET_CHECK_URL" ${mail[@]+"${mail[@]}"} ${nodes[@]+"${nodes[@]}"} >/dev/null
+edge=(); [ -z "${EDGE_CHECK_URL:-}" ] || edge=(--var "EDGE_CHECK_URL:$EDGE_CHECK_URL" --var "EDGE_EXPECT:${EDGE_EXPECT:-}")
+wr deploy --var "PUBLIC_ORIGIN:https://$STATUS_HOST" --var "NET_CHECK_URL:$NET_CHECK_URL" ${mail[@]+"${mail[@]}"} ${nodes[@]+"${nodes[@]}"} ${edge[@]+"${edge[@]}"} >/dev/null
 
 # Secrets in one bulk call from a private temp file; nothing is echoed.
 tmp=$(umask 077; mktemp -d); trap 'rm -rf "$tmp"' EXIT

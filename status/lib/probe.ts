@@ -95,13 +95,65 @@ const workerTcp: Tcp = async (host, port) => {
   }
 }
 
+/** An HTTPS answer from `address:port` for the name `host`: the certificate must be valid for `host` (the SNI and the check), whatever name the address has. */
+export type Https = (address: string, port: number, host: string, path: string) => Promise<{ status: number; body: string }>
+export const EDGE_HTTPS_PORT = 443
+/** The status and body (cut at MAX_BODY) of one raw HTTP/1.0 answer; HTTP/1.0 so the body is never chunked. */
+export function parseResponse(raw: string): { status: number; body: string } {
+  const head = raw.indexOf("\r\n\r\n")
+  const status = /^HTTP\/1\.[01] (\d{3})/.exec(raw)
+  if (head < 0 || !status) throw new Error("not an HTTP answer")
+  return { status: Number(status[1]), body: raw.slice(head + 4, head + 4 + MAX_BODY) }
+}
+const workerHttps: Https = async (address, port, host, path) => {
+  const { connect } = await import("cloudflare:sockets")
+  // The connection goes to the node's own address; TLS (SNI and certificate) is for the served name, as `curl --resolve` does on the probe device.
+  const socket = connect({ hostname: address, port }, { secureTransport: "starttls", allowHalfOpen: false }).startTls({ expectedServerHostname: host })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      (async () => {
+        await socket.opened
+        const out = socket.writable.getWriter()
+        await out.write(new TextEncoder().encode(`GET ${path} HTTP/1.0\r\nHost: ${host}\r\nUser-Agent: paperboat-status\r\n\r\n`))
+        const reader = socket.readable.getReader()
+        const chunks: Uint8Array[] = []
+        for (let size = 0; size < MAX_BODY;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          chunks.push(value)
+          size += value.length
+        }
+        return parseResponse(new TextDecoder().decode(await new Blob(chunks as BlobPart[]).arrayBuffer()))
+      })(),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), TCP_TIMEOUT_MS) }),
+    ])
+  } finally {
+    clearTimeout(timer)
+    await socket.close().catch(() => undefined)
+  }
+}
+
+/** The edge check of the Worker: EDGE_CHECK_URL (an https URL an edge serves, the one the probe device uses too) and what its answer must contain; null when unset or not an https URL. */
+function edgeCheck(env: Env): { host: string; path: string; expect: string } | null {
+  if (!env.EDGE_CHECK_URL) return null
+  try {
+    const u = new URL(env.EDGE_CHECK_URL)
+    if (u.protocol === "https:" && u.port === "") return { host: u.hostname, path: u.pathname + u.search, expect: env.EDGE_EXPECT ?? "" }
+  } catch { /* falls through */ }
+  console.error("status: EDGE_CHECK_URL is not an https URL on the default port; edges are checked by TCP connect")
+  return null
+}
+
 /**
- * The cron Worker's own vantage point, after its own internet check (rule 2): plain HTTP fetches of the CHECKS targets, and a TCP
- * connect to every managed node (the server's inventory). A Worker cannot honestly say more about a node: a relay's certificate is
- * private (pinned by the probe device, which also checks the 401 body) and an edge answers only for the names it serves, so
- * "the port accepts connections" is what this vantage votes on; the probe device's full check votes beside it.
+ * The cron Worker's own vantage point, after its own internet check (rule 2): plain HTTP fetches of the CHECKS targets, and one check
+ * per managed node (the server's inventory). An edge is asked over TLS for the name it serves (EDGE_CHECK_URL), at the node's own
+ * address: valid certificate, a 2xx answer holding EDGE_EXPECT; without EDGE_CHECK_URL it is a TCP connect. A relay is a TCP connect
+ * only: its certificate is private (self-signed, its identity is the key the signed relay set pins) and a Worker's connect() judges
+ * certificates against public CAs only, with no way to pin a key or skip validation (README "What the Worker checks"), so it could not
+ * tell a healthy relay from a broken one by the handshake. The probe device checks the relay's pin and its 401 body.
  */
-export async function cloudflareReport(env: Env, tcp: Tcp = workerTcp): Promise<Parsed> {
+export async function cloudflareReport(env: Env, tcp: Tcp = workerTcp, https: Https = workerHttps): Promise<Parsed> {
   const internet = () => fetch(env.NET_CHECK_URL ?? "", { signal: AbortSignal.timeout(5000) }).then((r) => { void r.body?.cancel(); return r.ok }, () => false)
   let netOk = await internet()
   const results: Reported = {}
@@ -121,12 +173,19 @@ export async function cloudflareReport(env: Env, tcp: Tcp = workerTcp): Promise<
       }
     }))
     const nodes = await loadNodes(env.DB)
+    const edge = edgeCheck(env)
     for (let i = 0; i < nodes.length; i += TCP_PARALLEL) { // a Worker may hold only a few outbound connections open at once
       await Promise.all(nodes.slice(i, i + TCP_PARALLEL).map(async (n) => {
         const start = Date.now()
         try {
-          await tcp(n.host, n.tcp_port)
-          results[nodeUnitId(n)] = [1, Date.now() - start]
+          if (n.role === "edge" && edge) {
+            const { status, body } = await https(n.host, EDGE_HTTPS_PORT, edge.host, edge.path)
+            const ok = status >= 200 && status < 300 && body.includes(edge.expect)
+            results[nodeUnitId(n)] = [ok ? 1 : 0, Date.now() - start, ok ? undefined : status < 200 || status >= 300 ? `status ${status}` : "unexpected content"]
+          } else {
+            await tcp(n.host, n.tcp_port)
+            results[nodeUnitId(n)] = [1, Date.now() - start]
+          }
         } catch (e) {
           results[nodeUnitId(n)] = [0, Date.now() - start, e instanceof Error ? e.message.slice(0, 160) : "error"]
         }
