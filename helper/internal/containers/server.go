@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 // A server installation runs the Paperboat control plane on this host: a one-shot migration against the database the
@@ -259,6 +261,10 @@ func serverEnvironment(dir string, c ServerConfig, address string, in ServerInpu
 	// The proxy is pbh's own Caddy on loopback and it replaces X-Forwarded-For with its direct peer (no trusted_proxies),
 	// so the server trusts loopback and nothing else; this --env comes after the operator's file, so it wins.
 	env = append(env, "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128")
+	// The server's events name the host it runs on (NodeName); inside its container the host name is not its own.
+	if name := NodeName(dir); name != "" {
+		env = append(env, reporting.NodeNameEnv+"="+name)
+	}
 	// The image embeds Paperboat's own error-reporting DSN: a self-hosted server reports nothing unless its owner's
 	// settings file gives a DSN of their own.
 	return append(env, "PAPERBOAT_SENTRY_ENABLED="+strconv.FormatBool(envFileSets(in.EnvFile, "PAPERBOAT_SENTRY_DSN_FILE")))

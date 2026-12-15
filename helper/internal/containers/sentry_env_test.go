@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 func TestSentryEnvironmentPassesTheDSNFilePathNeverTheDSN(t *testing.T) {
@@ -151,3 +153,23 @@ func TestSentryEnvironmentLabelIgnoresASymlink(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+// pbh hands a managed global node's name to its containers, the node_name tag of their events.
+func TestSentryEnvironmentPassesAGlobalNodesName(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, SentryDSNFile), []byte("https://publickey@example.invalid/1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args, err := sentryEnvironment(dir, "2026.11.18.1", "")
+	if err != nil || strings.Contains(strings.Join(args, " "), reporting.NodeNameEnv) {
+		t.Fatalf("no installation: args=%v err=%v", args, err)
+	}
+	state := `{"version":1,"config":{"endpoint_host":"europe-helsinki-1.example.test"},"claim":{"scope_type":"global"}}`
+	if err := os.WriteFile(filepath.Join(dir, "selfhost.json"), []byte(state), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args, err = sentryEnvironment(dir, "2026.11.18.1", "")
+	if err != nil || !slices.Contains(args, reporting.NodeNameEnv+"=europe-helsinki-1") {
+		t.Fatalf("args=%v err=%v", args, err)
+	}
+}

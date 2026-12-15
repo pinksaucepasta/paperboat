@@ -93,6 +93,7 @@ type Service struct {
 	release          string
 	environment      string
 	region, instance string
+	nodeName         string // reporting.NodeName: the node_name tag of every event
 	queue            chan item
 	dropped          atomic.Uint64
 	mu               sync.Mutex
@@ -204,7 +205,7 @@ func New(store Store, cfg Config) (*Service, error) {
 	if !tokenPattern.MatchString(release) {
 		return nil, ErrInvalid
 	}
-	s := &Service{flood: reporting.NewFloodGuard(""), store: store, release: release, environment: cfg.Environment, region: cfg.Region, instance: cfg.Instance, queue: make(chan item, QueueCapacity), logger: slog.Default()}
+	s := &Service{flood: reporting.NewFloodGuard(""), store: store, release: release, environment: cfg.Environment, region: cfg.Region, instance: cfg.Instance, nodeName: reporting.NodeName(), queue: make(chan item, QueueCapacity), logger: slog.Default()}
 	options := sentry.ClientOptions{}
 	if err := s.configureSignals(cfg, &options); err != nil {
 		return nil, err

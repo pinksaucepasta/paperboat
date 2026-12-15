@@ -65,3 +65,33 @@ func TestErrorPage5xxIsOneTrackerEventPerStreak(t *testing.T) {
 		t.Fatalf("a 503 page from another path: %d events, want 2", got)
 	}
 }
+
+// Each page path has its own flood bucket: five paths failing in one hour each send their one event, more than one
+// shared bucket's burst would let through.
+func TestErrorPagePathsDoNotShareAFloodBucket(t *testing.T) {
+	reporter, events, err := reporting.NewRecordingReporter("paperboat-edge", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	SetErrorPageReporter(func(ctx context.Context, site string, cause error) {
+		if strings.Contains(site, "errorpage_report_test.go") {
+			reporter.FailStreak(ctx, site, "error_page", cause)
+		}
+	})
+	defer errorPageReport.Store(nil)
+	paths := []func(http.ResponseWriter){
+		func(w http.ResponseWriter) { writeErrorPage(w, http.StatusServiceUnavailable, "") },
+		func(w http.ResponseWriter) { writeErrorPage(w, http.StatusServiceUnavailable, "") },
+		func(w http.ResponseWriter) { writeErrorPage(w, http.StatusServiceUnavailable, "") },
+		func(w http.ResponseWriter) { writeErrorPage(w, http.StatusServiceUnavailable, "") },
+		func(w http.ResponseWriter) { writeErrorPage(w, http.StatusServiceUnavailable, "") },
+	}
+	for round := 0; round < 10; round++ {
+		for _, path := range paths {
+			path(httptest.NewRecorder())
+		}
+	}
+	if got := len(events()); got != len(paths) {
+		t.Fatalf("%d failing page paths: %d events, want one each", len(paths), got)
+	}
+}

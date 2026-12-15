@@ -54,6 +54,12 @@ const defaultState = "/var/lib/paperboat-selfhost"
 const defaultBinaries = "/usr/local/lib/paperboat-selfhost"
 
 func main() {
+	// pbh's own events name its node the way its relay, edge and server do (containers.NodeName).
+	if os.Getenv(reporting.NodeNameEnv) == "" {
+		if name := containers.NodeName(defaultState); name != "" {
+			_ = os.Setenv(reporting.NodeNameEnv, name)
+		}
+	}
 	reporter, err := reporting.NewOrDisabled("paperboat-selfhost")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error reporting is off:", err)

@@ -164,6 +164,21 @@ func ClaimedGlobal(dir string) bool {
 	return err == nil && s.Claim != nil && s.Claim.ScopeType == "global"
 }
 
+// NodeName is the name operators know a Paperboat-managed global node by: the first label of its server name,
+// <region>-<label>.<zone> (europe-helsinki-1), as the edge shows it (edge config NodeName). A self-hosted node, or one
+// whose endpoint is an address, has none here.
+func NodeName(dir string) string {
+	if !ClaimedGlobal(dir) {
+		return ""
+	}
+	s, err := load(dir)
+	if err != nil || net.ParseIP(s.Config.EndpointHost) != nil {
+		return ""
+	}
+	label, _, _ := strings.Cut(s.Config.EndpointHost, ".")
+	return label
+}
+
 func save(dir string, s state) error { return writeJSON(filepath.Join(dir, "selfhost.json"), s) }
 func privateKey(s state) (ed25519.PrivateKey, error) {
 	b, err := encoding.DecodeString(s.PrivateKey)

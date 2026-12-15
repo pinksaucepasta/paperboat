@@ -286,6 +286,10 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 		return fault
 	}
 	flood := fault.Component + "/" + fault.Stage + "/" + fault.Code + "/" + fault.Cause
+	if definition == "error_page" {
+		// Each page path is its own failure: another path's bucket must not silence it (the hourly cap still holds).
+		flood += "/" + streakKey
+	}
 	admitted, suppressed := r.flood.Admit(flood)
 	if !admitted {
 		r.droppedErrors.Add(1)

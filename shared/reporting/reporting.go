@@ -152,23 +152,23 @@ func New(component string) (*Reporter, error) {
 	if err != nil {
 		return nil, err
 	}
-	node := nodeFromEnvironment()
+	node, nodeName := nodeFromEnvironment(), NodeName()
 	transport := sentry.NewHTTPTransport()
 	// Room for both allowances, so queued log events never crowd an explicit report out of the SDK's queue.
 	transport.BufferSize = maxEvents + maxLogEvents
 	transport.Timeout = flushTimeout
 	config := options(component, release, dsn, transport)
 	config.BeforeSend = func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
-		return sanitizeEnvironment(event, component, release, environment, region, instance, node)
+		return sanitizeEnvironment(event, component, release, environment, region, instance, node, nodeName)
 	}
 	config.BeforeSendLog = func(log *sentry.Log) *sentry.Log {
-		return sanitizeLog(log, component, release, environment, region, instance, node)
+		return sanitizeLog(log, component, release, environment, region, instance, node, nodeName)
 	}
 	config.BeforeSendMetric = func(metric *sentry.Metric) *sentry.Metric {
-		return sanitizeMetric(metric, component, release, environment, region, instance, node)
+		return sanitizeMetric(metric, component, release, environment, region, instance, node, nodeName)
 	}
 	config.BeforeSendTransaction = func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
-		return sanitizeTransaction(event, component, release, environment, region, instance, node)
+		return sanitizeTransaction(event, component, release, environment, region, instance, node, nodeName)
 	}
 	config.EnableTracing = traceRate > 0
 	config.TracesSampleRate = traceRate
@@ -263,6 +263,22 @@ func optionalBool(name string, fallback bool) (bool, error) {
 // nodePattern is the registered node id: nothing personal, only the fleet's own identifier.
 var nodePattern = regexp.MustCompile(`^node_[0-9a-f-]{36}$`)
 
+// NodeNameEnv names the node an operator reads (europe-helsinki-1: the first label of its server name,
+// <region>-<label>.<zone>); pbh sets it for the relay and edge it starts, a server's deployment for the server.
+const NodeNameEnv = "PAPERBOAT_SENTRY_NODE_NAME"
+
+// nodeNamePattern is one DNS label: an operator's free-text self-hosted name is never sent.
+var nodeNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// NodeName is the optional node name from NodeNameEnv, the node_name tag of every event, log and metric; a value that
+// is not one DNS label is ignored.
+func NodeName() string {
+	if name := strings.TrimSpace(os.Getenv(NodeNameEnv)); nodeNamePattern.MatchString(name) {
+		return name
+	}
+	return ""
+}
+
 // nodeFromEnvironment reads the optional PAPERBOAT_SENTRY_NODE. A value that is not a node id is ignored with a
 // warning: it must never keep a service from starting.
 func nodeFromEnvironment() string {
@@ -277,7 +293,7 @@ func nodeFromEnvironment() string {
 	return node
 }
 
-// fleet is region, instance and optionally node; the node is its own optional tag.
+// fleet is region, instance and optionally node and node name; each of the last two is its own optional tag.
 func addFleetAttributes(attrs map[string]attribute.Value, fleet []string) {
 	if len(fleet) >= 2 && fleet[0] != "" && fleet[1] != "" {
 		attrs["region"] = attribute.StringValue(fleet[0])
@@ -286,6 +302,9 @@ func addFleetAttributes(attrs map[string]attribute.Value, fleet []string) {
 	if len(fleet) >= 3 && fleet[2] != "" {
 		attrs["node"] = attribute.StringValue(fleet[2])
 	}
+	if len(fleet) >= 4 && fleet[3] != "" {
+		attrs["node_name"] = attribute.StringValue(fleet[3])
+	}
 }
 func addFleetTags(tags map[string]string, fleet []string) {
 	if len(fleet) >= 2 && fleet[0] != "" && fleet[1] != "" {
@@ -293,6 +312,9 @@ func addFleetTags(tags map[string]string, fleet []string) {
 	}
 	if len(fleet) >= 3 && fleet[2] != "" {
 		tags["node"] = fleet[2]
+	}
+	if len(fleet) >= 4 && fleet[3] != "" {
+		tags["node_name"] = fleet[3]
 	}
 }
 func optionalRate(name string, fallback float64) (float64, error) {
@@ -425,7 +447,7 @@ func sanitizeMetric(metric *sentry.Metric, component, release, environment strin
 	addFleetAttributes(attrs, fleet)
 	seen := map[string]bool{}
 	for key, value := range metric.Attributes {
-		if key == "component" || key == "region" || key == "instance" || key == "node" || strings.HasPrefix(key, "sentry.") {
+		if key == "component" || key == "region" || key == "instance" || key == "node" || key == "node_name" || strings.HasPrefix(key, "sentry.") {
 			continue
 		}
 		allowed, ok := spec.labels[key]
