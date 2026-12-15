@@ -341,7 +341,7 @@ func (s *Service) RuntimePolicy(ctx context.Context, environment, machine string
 	if e != nil {
 		return p, e
 	}
-	rows, e := tx.QueryContext(ctx, `SELECT target_address FROM paperboat.lazy_access_policies WHERE machine_id=$1 AND environment_id=$2 AND authorization_source='explicit' AND deleted_at IS NULL AND expires_at>now() UNION SELECT r.origin_address FROM paperboat.tunnels t JOIN paperboat.tunnel_routes r ON r.tunnel_id=t.id WHERE t.created_by_host_id=$1 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND r.protocol='private_tcp' AND r.desired_state='active' AND r.deleted_at IS NULL`, machine, environment)
+	rows, e := tx.QueryContext(ctx, `SELECT target_address FROM paperboat.lazy_access_policies WHERE machine_id=$1 AND environment_id=$2 AND authorization_source='explicit' AND deleted_at IS NULL AND expires_at>now() UNION SELECT r.origin_address FROM paperboat.tunnels t JOIN paperboat.tunnel_routes r ON r.tunnel_id=t.id WHERE t.created_by_host_id=$1 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND (r.protocol='private_tcp' OR (r.protocol='http' AND EXISTS(SELECT 1 FROM paperboat.mcp_servers s WHERE s.tunnel_id=t.id))) AND r.desired_state='active' AND r.deleted_at IS NULL`, machine, environment)
 	if e != nil {
 		return p, e
 	}
