@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -464,5 +466,36 @@ func TestMCPReportsEachCallWithoutItsArguments(t *testing.T) {
 	}
 	if outcomes["version"] != "ok" || outcomes["machine_revoke"] != "denied" {
 		t.Errorf("outcomes = %v", outcomes)
+	}
+}
+
+// TestMCPApprovalIsBoundToTheExactCallAndUsedOnce: an approval cannot be moved to another command, replayed, or used
+// after it expired.
+func TestMCPApprovalIsBoundToTheExactCallAndUsedOnce(t *testing.T) {
+	approvals := newMCPApprovals()
+	argv := []string{"machine", "revoke", "studio", "--yes"}
+	state := approvals.issue("machine_revoke", argv)
+	if approvals.spend(state, "machine_revoke", []string{"machine", "revoke", "other", "--yes"}) {
+		t.Error("an approval was accepted for a different command line")
+	}
+	if approvals.spend(state, "tunnel_delete", argv) {
+		t.Error("an approval was accepted for a different tool")
+	}
+	if !approvals.spend(state, "machine_revoke", argv) {
+		t.Fatal("the approval was refused for the call it was issued for")
+	}
+	if approvals.spend(state, "machine_revoke", argv) {
+		t.Error("an approval was used twice")
+	}
+	if approvals.spend("not-a-state", "machine_revoke", argv) || approvals.spend("", "machine_revoke", argv) {
+		t.Error("garbage was accepted as an approval")
+	}
+	issued := time.Now().Add(-mcpApprovalWait - time.Minute).Unix()
+	old := base64.RawURLEncoding.EncodeToString(append(binary.BigEndian.AppendUint64(nil, uint64(issued)), approvals.mac(issued, "machine_revoke", argv)...))
+	if approvals.spend(old, "machine_revoke", argv) {
+		t.Error("an expired approval was accepted")
+	}
+	if newMCPApprovals().spend(state, "machine_revoke", argv) {
+		t.Error("an approval from another server process was accepted")
 	}
 }

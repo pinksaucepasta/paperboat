@@ -79,35 +79,35 @@ var mcpAllowlist = []mcpEntry{
 	{path: "status", meta: mcpRead, timeout: mcpQuick, omit: []string{"workspace"}},
 	{path: "auth status", meta: mcpRead, timeout: mcpQuick},
 	{path: "machine list", meta: mcpRead | hosted, timeout: mcpQuick},
-	{path: "environments", meta: mcpRead, timeout: mcpQuick},
+	{path: "environments", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "preview list", meta: mcpRead | hosted, timeout: mcpQuick},
-	{path: "preview status", meta: mcpRead, timeout: mcpQuick},
+	{path: "preview status", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "tunnel list", meta: mcpRead | hosted, timeout: mcpQuick},
-	{path: "tunnel show", meta: mcpRead, timeout: mcpQuick},
-	{path: "tunnel status", meta: mcpRead, timeout: mcpQuick, omit: []string{"watch", "interval"}},
-	{path: "tunnel logs", meta: mcpRead, timeout: mcpQuick, omit: []string{"follow", "interval"}},
+	{path: "tunnel show", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "tunnel status", meta: mcpRead | hosted, timeout: mcpQuick, omit: []string{"watch", "interval"}},
+	{path: "tunnel logs", meta: mcpRead | hosted, timeout: mcpQuick, omit: []string{"follow", "interval"}},
 	{path: "tunnel doctor", meta: mcpRead, timeout: 300, omit: []string{"bundle", "bundle-max-bytes", "write-bundle"}},
-	{path: "tunnel route list", meta: mcpRead, timeout: mcpQuick},
-	{path: "tunnel domain list", meta: mcpRead, timeout: mcpQuick},
-	{path: "tunnel policy list", meta: mcpRead, timeout: mcpQuick},
-	{path: "tunnel policy get", meta: mcpRead, timeout: mcpQuick},
+	{path: "tunnel route list", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "tunnel domain list", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "tunnel policy list", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "tunnel policy get", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "team list", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "team get", meta: mcpRead | hosted, timeout: mcpQuick},
-	{path: "team invitations", meta: mcpRead, timeout: mcpQuick},
+	{path: "team invitations", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "team activity", meta: mcpRead, timeout: mcpQuick},
-	{path: "team machine requests", meta: mcpRead, timeout: mcpQuick},
-	{path: "session list", meta: mcpRead, timeout: mcpQuick},
+	{path: "team machine requests", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "session list", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "recordings list", meta: mcpRead, timeout: mcpQuick},
 	{path: "api-token list", meta: mcpRead, timeout: mcpQuick},
-	{path: "domain list", meta: mcpRead, timeout: mcpQuick},
-	{path: "domain show", meta: mcpRead, timeout: mcpQuick},
+	{path: "domain list", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "domain show", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "env list", meta: mcpRead, timeout: mcpQuick},
 	{path: "env names", meta: mcpRead, timeout: mcpQuick},
 	{path: "env vault list", meta: mcpRead, timeout: mcpQuick},
-	{path: "port name list", meta: mcpRead, timeout: mcpQuick},
-	{path: "policy get", meta: mcpRead, timeout: mcpQuick},
-	{path: "policy versions", meta: mcpRead, timeout: mcpQuick},
-	{path: "policy explain", meta: mcpRead, timeout: mcpQuick, omit: []string{"file"}}, // --file uploads a local file
+	{path: "port name list", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "policy get", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "policy versions", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "policy explain", meta: mcpRead | hosted, timeout: mcpQuick, omit: []string{"file"}}, // --file uploads a local file
 	{path: "config status", meta: mcpRead, timeout: mcpQuick},
 	{path: "send list", meta: mcpRead, timeout: mcpQuick, require: []string{"on"}},
 	{path: "send status", meta: mcpRead, timeout: mcpQuick, require: []string{"on"}},
@@ -120,6 +120,8 @@ var mcpAllowlist = []mcpEntry{
 	// Change something, do not delete it.
 	{path: "machine rename", meta: idem | hosted, timeout: mcpQuick},
 	{path: "machine availability", meta: idem | hosted, timeout: mcpQuick, require: []string{"mode"}},
+	// The route tools stay local: their request body is built by CLI-only logic (origin, TLS pin, rewrite rules) and
+	// --tls-ca reads a local file; a hosted copy would diverge from the pb command.
 	{path: "tunnel rename", meta: idem | hosted, timeout: 600},
 	{path: "tunnel pause", meta: idem | hosted, timeout: 600},
 	{path: "session rename", meta: idem | hosted, timeout: mcpQuick},
@@ -128,8 +130,8 @@ var mcpAllowlist = []mcpEntry{
 	{path: "tunnel create", meta: openWorld, timeout: 600}, // public by default; may publish a local socket
 	{path: "tunnel extend", meta: openWorld | idem | hosted, timeout: 600, require: []string{"duration"}},
 	{path: "tunnel resume", meta: openWorld | idem | hosted, timeout: 600},
-	{path: "tunnel route add", meta: openWorld | hosted, timeout: 600},
-	{path: "tunnel route update", meta: openWorld | destruct | idem | hosted, timeout: 600},
+	{path: "tunnel route add", meta: openWorld, timeout: 600},
+	{path: "tunnel route update", meta: openWorld | destruct | idem, timeout: 600},
 	{path: "team invite", meta: openWorld | hosted, timeout: mcpQuick},
 	// The value comes from a file the user names, never through the agent: ENV values stay out of transcripts.
 	{path: "env set", meta: openWorld | destruct | idem, timeout: mcpQuick, omit: []string{"value-stdin"}, require: []string{"value-file"}},
@@ -503,6 +505,8 @@ func TestMCPGeneratorRefusesClashesAndUnknownCommands(t *testing.T) {
 	if _, err := mcpGenerate(newRootCommand(), []mcpEntry{{path: "no such command", timeout: 1}}); err == nil {
 		t.Fatal("an unknown command was accepted")
 	}
+	mcpToolsets["thing"] = "machines"
+	defer delete(mcpToolsets, "thing")
 	root := &cobra.Command{Use: "pb"}
 	clash := &cobra.Command{Use: "thing <team>", Run: func(*cobra.Command, []string) {}}
 	clash.Flags().String("team", "", "team")

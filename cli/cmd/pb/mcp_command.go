@@ -3,6 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,7 +37,7 @@ const (
 	mcpMaxOutput = 1 << 20
 	// mcpProgressEvery is how often a call that carries a progress token reports that it is still running.
 	mcpProgressEvery = 5 * time.Second
-	// mcpApprovalWait bounds how long a call waits for the person to answer its approval request.
+	// mcpApprovalWait is how long the person has to answer an approval request.
 	mcpApprovalWait = 10 * time.Minute
 	// mcpMaxCalls is how many tool calls run at once. A call waits for a place only as long as its own limit.
 	mcpMaxCalls = 4
@@ -181,6 +186,7 @@ type mcpServer struct {
 	executable string   // this pb
 	env        []string // added to each call's environment (tests)
 	takesYes   map[string]bool
+	approvals  *mcpApprovals // what the person approved
 	calls      chan struct{} // places for running calls
 	reports    chan struct{} // places for activity reports in flight
 	// report records one finished call in the person's activity log; nil records nothing.
@@ -197,6 +203,7 @@ func newMCPServer(s *mcpServer, options mcpOptions) (*mcp.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.approvals = newMCPApprovals()
 	s.takesYes = map[string]bool{}
 	s.calls = make(chan struct{}, mcpMaxCalls)
 	s.reports = make(chan struct{}, mcpMaxCalls)
@@ -223,13 +230,15 @@ var mcpEnvelopeSchema = json.RawMessage(`{"type":"object","required":["schema_ve
 func (s *mcpServer) handler(tool mcpcatalog.Tool) mcp.ToolHandler {
 	return func(ctx context.Context, request *mcp.CallToolRequest) (result *mcp.CallToolResult, err error) {
 		started := time.Now()
-		outcome := "error"
+		outcome := "error" // "" for a call that only asks the person a question: the retry is the call
 		defer func() {
 			// The SDK starts handlers on its own goroutines: a panic here would end the whole server.
 			if failure := recover(); failure != nil {
 				result, err = mcpToolError(fmt.Sprintf("pb panicked while running %s: %v", tool.Name, failure)), nil
 			}
-			s.reportCall(tool.Name, mcpClientName(request), outcome, time.Since(started))
+			if outcome != "" {
+				s.reportCall(tool.Name, mcpClientName(request), outcome, time.Since(started))
+			}
 		}()
 		arguments, err := tool.Arguments(request.Params.Arguments)
 		if err != nil {
@@ -241,9 +250,12 @@ func (s *mcpServer) handler(tool mcpcatalog.Tool) mcp.ToolHandler {
 			return mcpToolError(err.Error()), nil
 		}
 		if risky {
-			if err := mcpApprove(ctx, request.Session, tool, append(append([]string(nil), s.base...), argv...)); err != nil {
+			if answer := s.approve(request, tool, append(append([]string(nil), s.base...), argv...)); answer != nil {
 				outcome = "denied"
-				return mcpToolError(err.Error()), nil
+				if len(answer.InputRequests) > 0 {
+					outcome = ""
+				}
+				return answer, nil
 			}
 		}
 		ctx, cancel := context.WithTimeout(ctx, time.Duration(tool.TimeoutSeconds)*time.Second)
@@ -321,32 +333,104 @@ func (s *mcpServer) reportCall(tool, client, outcome string, took time.Duration)
 	}()
 }
 
-// mcpApprove asks the person, through their MCP client (elicitation), to approve this exact command. The agent sees
-// the request only as a pending call and cannot answer it. With no way to ask, the call is refused (Teleport's deny by
-// default, ~/ref/teleport/lib/srv/mcp/session.go:172-182): the person's approval is the point, not a formality.
-// Prior art for asking the human out of band on every sensitive call: Tailscale Aperture's approval link
-// (tailscale.com/docs/aperture/mcp-server).
-func mcpApprove(ctx context.Context, session *mcp.ServerSession, tool mcpcatalog.Tool, argv []string) error {
+// mcpApprovalID names the one question a risky call asks the person.
+const mcpApprovalID = "approve"
+
+// approve is nil when the person approved this exact call, and otherwise the result to return instead: a refusal, or
+// the question for the person. The question is an MCP input request (elicitation): the client shows it to the person and
+// retries the call with their answer, on every protocol version (the SDK asks on the server's behalf for older
+// clients). The agent behind the client never sees the answer and cannot give it. With no way to ask, the call is
+// refused (Teleport's deny by default, ~/ref/teleport/lib/srv/mcp/session.go:172-182), as Tailscale Aperture puts a
+// human out of band on every sensitive call (tailscale.com/docs/aperture/mcp-server).
+// shortcut: this trusts the MCP client to really ask a person, as every elicitation does; a script that plays the
+// client can approve for itself. The hosted server's approval link is for exactly that case.
+func (s *mcpServer) approve(request *mcp.CallToolRequest, tool mcpcatalog.Tool, argv []string) *mcp.CallToolResult {
 	line := "pb " + mcpShellWords(argv)
+	cannot := func(why string) *mcp.CallToolResult {
+		return mcpToolError(fmt.Sprintf("%s needs your approval, and %s. Run it yourself if you want it:\n  %s", tool.Name, why, line))
+	}
+	session := request.Session
 	if session == nil {
-		return fmt.Errorf("%s needs your approval, and there is no MCP client to ask. Run it yourself if you want it:\n  %s", tool.Name, line)
+		return cannot("there is no MCP client to ask")
 	}
 	if params := session.InitializeParams(); params == nil || params.Capabilities == nil || params.Capabilities.Elicitation == nil {
-		return fmt.Errorf("%s needs your approval, and this MCP client cannot ask you (it does not support MCP elicitation). Run it yourself if you want it:\n  %s", tool.Name, line)
+		return cannot("this MCP client cannot ask you (it does not support MCP elicitation)")
 	}
-	ctx, cancel := context.WithTimeout(ctx, mcpApprovalWait)
-	defer cancel()
-	answer, err := session.Elicit(ctx, &mcp.ElicitParams{
-		Message:         fmt.Sprintf("An AI agent wants to run this on your computer with your Paperboat login:\n\n  %s\n\n%s\n\n%s", line, tool.Title, mcpRiskSentence(tool)),
-		RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{}},
-	})
-	if err != nil {
-		return fmt.Errorf("%s needs your approval, and asking for it failed: %v. Run it yourself if you want it:\n  %s", tool.Name, err, line)
+	params := request.Params
+	if params.RequestState == "" {
+		return &mcp.CallToolResult{
+			RequestState: s.approvals.issue(tool.Name, argv),
+			InputRequests: mcp.InputRequestMap{mcpApprovalID: &mcp.ElicitParams{
+				Message:         fmt.Sprintf("An AI agent wants to run this on your computer with your Paperboat login:\n\n  %s\n\n%s\n\n%s", line, tool.Title, mcpRiskSentence(tool)),
+				RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+			}},
+		}
 	}
-	if answer.Action != "accept" {
-		return fmt.Errorf("you did not approve %s (%s): nothing was run", tool.Name, answer.Action)
+	if !s.approvals.spend(params.RequestState, tool.Name, argv) {
+		return mcpToolError(fmt.Sprintf("the approval for %s does not match this call or has expired: call the tool again", tool.Name))
+	}
+	if answer, _ := params.InputResponses[mcpApprovalID].(*mcp.ElicitResult); answer == nil || answer.Action != "accept" {
+		return mcpToolError(fmt.Sprintf("you did not approve %s: nothing was run", tool.Name))
 	}
 	return nil
+}
+
+// mcpApprovals binds an approval to the exact call it was asked for: the state handed to the client is a keyed hash
+// of the tool, its command line and the time, valid for mcpApprovalWait and for one use.
+type mcpApprovals struct {
+	key  [32]byte
+	mu   sync.Mutex
+	used map[string]time.Time
+}
+
+func newMCPApprovals() *mcpApprovals {
+	approvals := &mcpApprovals{used: map[string]time.Time{}}
+	if _, err := rand.Read(approvals.key[:]); err != nil {
+		panic(fmt.Errorf("no randomness for the MCP approval key: %w", err))
+	}
+	return approvals
+}
+
+func (a *mcpApprovals) mac(issued int64, tool string, argv []string) []byte {
+	mac := hmac.New(sha256.New, a.key[:])
+	binary.Write(mac, binary.BigEndian, issued)
+	mac.Write([]byte(tool))
+	for _, word := range argv {
+		mac.Write([]byte{0})
+		mac.Write([]byte(word))
+	}
+	return mac.Sum(nil)
+}
+
+func (a *mcpApprovals) issue(tool string, argv []string) string {
+	now := time.Now().Unix()
+	state := binary.BigEndian.AppendUint64(nil, uint64(now))
+	return base64.RawURLEncoding.EncodeToString(append(state, a.mac(now, tool, argv)...))
+}
+
+// spend reports whether state was issued for exactly this call, is not expired and was not used before, and uses it up.
+func (a *mcpApprovals) spend(state, tool string, argv []string) bool {
+	raw, err := base64.RawURLEncoding.DecodeString(state)
+	if err != nil || len(raw) != 8+sha256.Size {
+		return false
+	}
+	issued := int64(binary.BigEndian.Uint64(raw))
+	age := time.Since(time.Unix(issued, 0))
+	if age < 0 || age > mcpApprovalWait || !hmac.Equal(raw[8:], a.mac(issued, tool, argv)) {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, spent := a.used[state]; spent {
+		return false
+	}
+	for old, at := range a.used { // forget what has expired anyway
+		if time.Since(at) > 2*mcpApprovalWait {
+			delete(a.used, old)
+		}
+	}
+	a.used[state] = time.Now()
+	return true
 }
 
 func mcpRiskSentence(tool mcpcatalog.Tool) string {
