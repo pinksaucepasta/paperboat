@@ -120,11 +120,13 @@ func verifyPublishedDeploymentPoliciesAt(targets *metadata.Metadata[metadata.Tar
 	}
 	type binding struct{ manifest, plan string }
 	versions := make(map[string]binding)
+	published := make(map[string]string, len(targets.Signed.Targets)) // target name -> version
 	for name, info := range targets.Signed.Targets {
-		if strings.HasPrefix(name, selfhostTargetPrefix) {
+		if isSelfhostTarget(name) {
 			if err := validateSelfhostTarget(name, info); err != nil {
 				return err
 			}
+			published[name] = selfhostTargetPattern.FindStringSubmatch(name)[1]
 			continue
 		}
 		// The signed schema validates platform and asset names independently of
@@ -138,7 +140,7 @@ func verifyPublishedDeploymentPoliciesAt(targets *metadata.Metadata[metadata.Tar
 		}
 		target, ok := custom.ReleaseIndex.Component("pb")
 		digest, hasDigest := info.Hashes["sha256"]
-		if !ok || custom.AssetName != name || target.AssetName != name || !hasDigest || len(digest) != sha256.Size || info.Length != target.Length || hex.EncodeToString(digest) != target.SHA256 {
+		if !ok || target.TargetPath != name || custom.AssetName != target.AssetName || !hasDigest || len(digest) != sha256.Size || info.Length != target.Length || hex.EncodeToString(digest) != target.SHA256 {
 			return fmt.Errorf("published TUF target %s does not match its signed release index", name)
 		}
 		plan := custom.ReleaseIndex.DeploymentPlan
@@ -154,10 +156,36 @@ func verifyPublishedDeploymentPoliciesAt(targets *metadata.Metadata[metadata.Tar
 			return errors.New("published targets for one version have inconsistent manifest or policy")
 		}
 		versions[custom.Version] = identity
+		published[name] = custom.Version
 		if len(custom.ReleaseIndex.ManifestSHA256) != sha256.Size*2 || !lowerHex(custom.ReleaseIndex.ManifestSHA256) {
 			return fmt.Errorf("published TUF target %s has an invalid manifest digest", name)
 		}
+	}
+	return verifyNextIsAhead(published)
+}
 
+// verifyNextIsAhead keeps next strictly ahead of stable: a next target is only signed while its release is newer than
+// stable's (pb per platform; the self-host bundle across versions), so stable can never fall behind a channel it
+// replaces, and one version is never signed into both.
+func verifyNextIsAhead(published map[string]string) error {
+	newestStableSelfhost := ""
+	for name, version := range published {
+		if strings.HasPrefix(name, selfhostTargetPrefix) && (newestStableSelfhost == "" || releaseindex.Newer(version, newestStableSelfhost)) {
+			newestStableSelfhost = version
+		}
+	}
+	for name, version := range published {
+		stableName, next := strings.CutPrefix(name, releaseindex.NextPrefix)
+		if !next {
+			continue
+		}
+		stable, signed := published[stableName]
+		if isSelfhostTarget(name) {
+			stable, signed = newestStableSelfhost, newestStableSelfhost != ""
+		}
+		if signed && !releaseindex.Newer(version, stable) {
+			return fmt.Errorf("next TUF target %s (%s) is not newer than stable (%s)", name, version, stable)
+		}
 	}
 	return nil
 }

@@ -1,4 +1,4 @@
-// Package releaseindex validates the signed, fixed-name TUF release selector.
+// Package releaseindex validates the signed, fixed-name TUF release selector of each release channel.
 package releaseindex
 
 import (
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -120,7 +121,7 @@ func decode(reader io.Reader, now time.Time, strict bool) (Index, error) {
 }
 
 func (i Index) Validate(now time.Time) error {
-	if i.Schema != SchemaV1 || i.ReleaseID != "rel_"+i.Version || !versionPattern.MatchString(i.Version) || i.Channel != expectedChannel(i.Platform, i.Architecture) || i.CreatedAt.IsZero() || i.RolloutPolicyRevision == 0 {
+	if i.Schema != SchemaV1 || i.ReleaseID != "rel_"+i.Version || !versionPattern.MatchString(i.Version) || i.Channel != ChannelStable && i.Channel != ChannelNext || i.CreatedAt.IsZero() || i.RolloutPolicyRevision == 0 {
 		return ErrInvalid
 	}
 	if i.Severity != "routine" && i.Severity != "security" && i.Severity != "critical" {
@@ -162,7 +163,7 @@ func (i Index) Validate(now time.Time) error {
 	if target.AuthenticodeSigned && i.Platform != "windows" {
 		return ErrInvalid
 	}
-	if target.Component != "pb" || target.TargetPath != assetName || target.AssetName != assetName || !validRepository(target.Repository) || target.Platform != i.Platform || target.Architecture != i.Architecture || target.BinaryFormat != i.BinaryFormat || target.Length < 1 || target.Length > 512<<20 || len(target.SHA256) != sha256.Size*2 || !lowerHex(target.SHA256) || !ValidDownloadURL(target.DownloadURL, target.Repository, i.Version, assetName) {
+	if target.Component != "pb" || target.TargetPath != TargetPath(i.Channel, i.Platform, i.Architecture) || target.AssetName != assetName || !validRepository(target.Repository) || target.Platform != i.Platform || target.Architecture != i.Architecture || target.BinaryFormat != i.BinaryFormat || target.Length < 1 || target.Length > 512<<20 || len(target.SHA256) != sha256.Size*2 || !lowerHex(target.SHA256) || !ValidDownloadURL(target.DownloadURL, target.Repository, i.Version, assetName) {
 		return ErrInvalid
 	}
 	if now.IsZero() || i.CreatedAt.After(now.Add(5*time.Minute)) || !releasepolicy.IsDigest(i.ManifestSHA256) || !releasepolicy.IsDigest(i.DeploymentPlanSHA256) || i.DeploymentPlan == nil || i.DeploymentPlan.ValidateAgainst(i.Version, i.ManifestSHA256) != nil || i.RolloutPolicyRevision != i.DeploymentPlan.PolicyRevision || i.Severity != i.DeploymentPlan.Severity {
@@ -178,8 +179,33 @@ func (i Index) Validate(now time.Time) error {
 	return nil
 }
 
-func expectedChannel(platform, architecture string) string {
-	return "stable"
+// Release channels. A release is signed into next (targets under NextPrefix) once it is released, and into stable
+// (today's target names) only after our own rollout is green. Clients pick with Channel; the server and pbh ignore
+// next unless the machine is routed to it.
+const (
+	ChannelStable = "stable"
+	ChannelNext   = "next"
+	NextPrefix    = ChannelNext + "/"
+)
+
+// RouteEnv is the machine's route (the setting pb's route switch persists and sends as X-Paperboat-Route).
+const RouteEnv = "PAPERBOAT_ROUTE"
+
+// Channel is this process's release channel: next only when its route is next. The route, not the server that
+// answers, decides it, so a machine sent to the new server by the rollout's traffic split stays on stable.
+func Channel() string {
+	if os.Getenv(RouteEnv) == ChannelNext {
+		return ChannelNext
+	}
+	return ChannelStable
+}
+
+// TargetPath is the signed TUF target name of a platform's pb in channel.
+func TargetPath(channel, platform, architecture string) string {
+	if channel == ChannelNext {
+		return NextPrefix + AssetName(platform, architecture)
+	}
+	return AssetName(platform, architecture)
 }
 
 // EligibilityInput contains the live values used to select a release. The
@@ -286,6 +312,9 @@ func ValidDownloadURL(raw, repository, version, assetName string) bool {
 func validRepository(value string) bool {
 	return repositoryPattern.MatchString(value)
 }
+
+// Newer reports whether release version left is newer than right (both validated by Index.Validate).
+func Newer(left, right string) bool { return compareVersion(left, right) > 0 }
 
 func compareVersion(left, right string) int {
 	lhs, rhs := strings.Split(left, "."), strings.Split(right, ".")

@@ -719,6 +719,50 @@ PY_SELFHOST
   expect_candidate_rejection selfhost-dropped "candidate TUF targets drop the live self-host bundle"
   selfhost_target "$release_root/current/tuf/metadata/targets.json" remove -
 
+  # The next channel (next/<asset>): a next target must be newer than stable, may be dropped only once stable caught
+  # up with it, and a next self-host bundle must be newer than the stable one.
+  next_target() {
+    python3 - "$1" "$2" "$3" <<'PY_NEXT'
+import copy, hashlib, json, pathlib, sys
+path, action, version = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+document = json.loads(path.read_text())
+targets = document["signed"]["targets"]
+if action == "remove":
+    for name in [name for name in targets if name.startswith("next/")]:
+        del targets[name]
+elif action == "selfhost":
+    targets[f"next/selfhost/{version}/paperboat-selfhost-linux-amd64.tar.gz"] = {"length": 10, "hashes": {"sha256": "3" * 64}, "custom": {"repository": "example/paperboat", "url": f"https://github.com/example/paperboat/releases/download/selfhost-{version}/paperboat-selfhost-linux-amd64.tar.gz"}}
+else:
+    target = copy.deepcopy(targets["pb-linux-amd64"])
+    custom, index = target["custom"], target["custom"]["release_index"]
+    url = custom["url"].replace(f"/download/{custom['version']}/", f"/download/{version}/")
+    custom.update(version=version, url=url)
+    index.update(version=version, release_id="rel_" + version, channel="next")
+    index["targets"][0].update(target_path="next/pb-linux-amd64", download_url=url)
+    index["deployment_plan"]["version"] = version
+    plan = (json.dumps(index["deployment_plan"], separators=(",", ":"), ensure_ascii=True) + "\n").encode()
+    index["deployment_plan_sha256"] = hashlib.sha256(plan).hexdigest()
+    targets["next/pb-linux-amd64"] = target
+path.write_text(json.dumps(document) + "\n")
+PY_NEXT
+  }
+  next_target "$candidate/tuf/metadata/targets.json" add "$candidate_version"
+  before=$(snapshot)
+  expect_candidate_rejection next-not-ahead "next TUF target is not newer than stable: next/pb-linux-amd64"
+  next_target "$candidate/tuf/metadata/targets.json" remove -
+  next_target "$release_root/current/tuf/metadata/targets.json" add 2026.08.22.11
+  before=$(snapshot)
+  expect_candidate_rejection next-dropped "candidate TUF targets drop a next target stable has not caught up with: next/pb-linux-amd64"
+  next_target "$release_root/current/tuf/metadata/targets.json" remove -
+  selfhost_target "$candidate/tuf/metadata/targets.json" add example/paperboat
+  selfhost_target "$release_root/current/tuf/metadata/targets.json" add example/paperboat
+  next_target "$candidate/tuf/metadata/targets.json" selfhost 2026.08.22.9
+  before=$(snapshot)
+  expect_candidate_rejection next-selfhost-not-ahead "next self-host TUF target is not newer than the stable bundle"
+  next_target "$candidate/tuf/metadata/targets.json" remove -
+  selfhost_target "$candidate/tuf/metadata/targets.json" remove -
+  selfhost_target "$release_root/current/tuf/metadata/targets.json" remove -
+
   expected="$temporary/expected"
   cp -R "$candidate" "$expected"
   before=$(snapshot)

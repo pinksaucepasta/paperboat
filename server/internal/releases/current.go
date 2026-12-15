@@ -158,11 +158,11 @@ func ReadCurrent(directory string) (result Current, resultErr error) {
 	return current, nil
 }
 
-// dropSelfhostTargets leaves pb's assets: the self-host bundle's signed targets (selfhost/<version>/…, which pbh
-// verifies its updates against) are not pb releases.
+// dropSelfhostTargets leaves pb's stable assets: the self-host bundle's signed targets (selfhost/<version>/…, which
+// pbh verifies its updates against) are not pb releases, and the next channel's (next/…) are not released to everyone.
 func dropSelfhostTargets(targets map[string]tufAssetTarget) {
 	for name := range targets {
-		if strings.HasPrefix(name, "selfhost/") {
+		if strings.HasPrefix(name, "selfhost/") || strings.HasPrefix(name, releaseindex.NextPrefix) {
 			delete(targets, name)
 		}
 	}

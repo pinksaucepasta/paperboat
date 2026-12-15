@@ -65,7 +65,7 @@ type tufAssetCustom struct {
 	ReleaseIndex releaseindex.Index `json:"release_index"`
 }
 
-// FetchVerifiedReleaseIndex fetches the fixed stable selector through TUF.
+// FetchVerifiedReleaseIndex fetches this machine's channel's fixed selector through TUF (verifiedIndex).
 // Unsigned discovery data cannot influence the selected target name.
 func FetchVerifiedReleaseIndex(ctx context.Context, repositoryURL, stateDirectory string, httpClient *http.Client, now time.Time) (releaseindex.Index, error) {
 	return fetchVerifiedReleaseIndex(ctx, repositoryURL, stateDirectory, httpClient, now, runtime.GOOS, runtime.GOARCH)
@@ -97,14 +97,38 @@ func fetchVerifiedReleaseIndex(ctx context.Context, repositoryURL, stateDirector
 	return verifiedIndex(client, now, platform, architecture)
 }
 
+// verifiedIndex is this machine's release: the stable one, or for a machine routed to next (releaseindex.Channel)
+// the next one when it is signed and newer. A signed next target that does not verify fails closed.
 func verifiedIndex(client *updater.Updater, now time.Time, platform, architecture string) (releaseindex.Index, error) {
-	name := releaseindex.AssetName(platform, architecture)
+	return channelIndex(client, now, releaseindex.Channel(), platform, architecture)
+}
+
+func channelIndex(client *updater.Updater, now time.Time, channel, platform, architecture string) (releaseindex.Index, error) {
+	stable, err := signedIndex(client, now, releaseindex.ChannelStable, platform, architecture)
+	if err != nil || channel != releaseindex.ChannelNext {
+		return stable, err
+	}
+	if _, signed := client.GetTopLevelTargets()[releaseindex.TargetPath(releaseindex.ChannelNext, platform, architecture)]; !signed {
+		return stable, nil
+	}
+	next, err := signedIndex(client, now, releaseindex.ChannelNext, platform, architecture)
+	if err != nil {
+		return releaseindex.Index{}, err
+	}
+	if releaseindex.Newer(next.Version, stable.Version) {
+		return next, nil
+	}
+	return stable, nil
+}
+
+func signedIndex(client *updater.Updater, now time.Time, channel, platform, architecture string) (releaseindex.Index, error) {
+	name := releaseindex.TargetPath(channel, platform, architecture)
 	info, err := client.GetTargetInfo(name)
 	if err != nil || info == nil || info.Length < 1 || info.Length > 512<<20 || info.Custom == nil {
 		return releaseindex.Index{}, ErrArtifactMismatch
 	}
 	custom, ok := decodeTUFAssetCustom(*info.Custom)
-	if !ok || custom.ReleaseIndex.Validate(now) != nil || custom.ReleaseIndex.Platform != platform || custom.ReleaseIndex.Architecture != architecture {
+	if !ok || custom.ReleaseIndex.Validate(now) != nil || custom.ReleaseIndex.Channel != channel || custom.ReleaseIndex.Platform != platform || custom.ReleaseIndex.Architecture != architecture {
 		return releaseindex.Index{}, ErrArtifactMismatch
 	}
 	target, ok := custom.ReleaseIndex.Component("pb")
