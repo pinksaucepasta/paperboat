@@ -100,7 +100,6 @@ strip_tool="$(find "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt" -path '*/bin/l
 # 16 KiB page alignment comes from patch 0002; x86_64 is the emulator ABI.
 targets=(
   "arm64-v8a:aarch64-linux-android"
-  "armeabi-v7a:arm-linux-androideabi"
   "x86_64:x86_64-linux-android"
 )
 

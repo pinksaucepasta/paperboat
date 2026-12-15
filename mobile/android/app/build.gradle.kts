@@ -22,11 +22,15 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
+        // 64-bit only: the Go core (peer transport) does not build for 32-bit ARM, as pb itself ships no 32-bit
+        // build; x86_64 is the emulator. Every native library (Flutter, Go core, terminal) follows this list.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+
         externalNativeBuild {
             cmake {
-                // Native terminal (libghostty-vt JNI). Not ndk.abiFilters: that conflicts with
-                // `flutter build apk --split-per-abi`, so only the CMake ABIs are limited here.
-                abiFilters += listOf("arm64-v8a", "x86_64", "armeabi-v7a")
+                abiFilters += listOf("arm64-v8a", "x86_64")
                 cppFlags += "-std=c++17 -Wall -Wextra -Werror"
             }
         }
