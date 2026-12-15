@@ -10,8 +10,9 @@ V = "2026.12.08.1"
 class Fake:
     """gh/git/ssh answers by command fragment; every call is recorded."""
 
-    def __init__(self, ci="success", run_status="completed:success", publish_status="completed:success", fleet_rc=0, draft="true", remote_tag="", head=SHA):
-        self.calls, self.ci, self.run_status, self.publish_status = [], ci, run_status, publish_status
+    def __init__(self, ci="success", run_status="completed:success", publish_status="completed:success", fleet_rc=0, draft="true", remote_tag="", head=SHA, next_status="completed:success"):
+        self.calls, self.ci, self.run_status, self.publish_status, self.next_status = [], ci, run_status, publish_status, next_status
+        self.dispatched = "222"  # the next channel's publish run is 333, the stable one 222
         self.fleet_rc, self.draft, self.remote_tag, self.head = fleet_rc, draft, remote_tag, head
         self.dispatch_failures, self.inputs, self.local_tag = 0, [], ""
         self.now = 1_000_000
@@ -45,8 +46,12 @@ class Fake:
         if "workflow run" in text and self.dispatch_failures:
             self.dispatch_failures -= 1
             return 1, "HTTP 502"
+        if "workflow run" in text:
+            self.dispatched = "333" if "channel=next" in text else "222"
         if "run list" in text and "workflow_dispatch" in text:
-            return 0, ("100\n" if "max // 0" in text else "222\n")
+            return 0, ("100\n" if "max // 0" in text else self.dispatched + "\n")
+        if "run view 333" in text:
+            return 0, self.next_status + "\n"
         if "run view 111" in text:
             return 0, self.run_status + "\n"
         if "run view 222" in text:
@@ -77,7 +82,7 @@ class ReleaseChain(unittest.TestCase):
             self.assertEqual(deployed[0]["server_image"], f"ghcr.io/org/repo/server:{V}")
             self.assertEqual(deployed[0]["commit"], SHA)
             text = "\n".join(fake.calls)
-            order = [text.index(x) for x in ("check-runs", f"tag -a {V}", f"push origin refs/tags/{V}", "run download 111", "docker login", "check_fleet_deployed.py", f"release edit {V}", "workflow run release.yml")]
+            order = [text.index(x) for x in ("check-runs", f"tag -a {V}", f"push origin refs/tags/{V}", f"release edit {V}", "channel=next", "run download 111", "docker login", "check_fleet_deployed.py", "channel=stable")]
             self.assertEqual(order, sorted(order))
             self.assertIn(f"release_tag={V}", text)
             self.assertIn("qualification_run=111", text)
@@ -106,11 +111,19 @@ class ReleaseChain(unittest.TestCase):
         self.assertEqual(deployed, [])
         self.assertFalse(any("tag -a" in c or "push" in c for c in fake.calls))
 
-    def test_a_fleet_that_does_not_report_the_release_publishes_nothing(self):
+    def test_a_fleet_that_does_not_report_the_release_never_reaches_stable(self):
         fake = Fake(fleet_rc=1)
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(chain(fake, lambda a: 0, d).go(), 1)
-        self.assertFalse(any("release edit" in c or "workflow run" in c for c in fake.calls))
+        self.assertFalse(any("channel=stable" in c or "--latest=true" in c for c in fake.calls))
+        self.assertEqual(sum("channel=next" in c for c in fake.calls), 1)  # it is in next from the start
+
+    def test_a_red_next_publish_stops_before_the_deploy(self):
+        fake, deployed = Fake(next_status="completed:failure"), []
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(chain(fake, lambda a: deployed.append(a) or 0, d).go(), 1)
+        self.assertEqual(deployed, [])
+        self.assertFalse(any("channel=stable" in c for c in fake.calls))
 
     def test_an_already_public_release_is_not_edited_again(self):
         fake = Fake(draft="false")
@@ -130,7 +143,7 @@ class ReleaseChain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(chain(fake, lambda a: 1, d).go(), 1)
             self.assertEqual(chain(Fake(), lambda a: 2, tempfile.mkdtemp()).go(), 2)
-        self.assertFalse(any("workflow run" in c for c in fake.calls))
+        self.assertFalse(any("channel=stable" in c for c in fake.calls))
         self.assertTrue(any("docker logout" in c for c in fake.calls))  # the registry login never outlives the deploy
 
     def test_a_rerun_resumes_after_a_red_publish_without_deploying_again(self):
@@ -159,7 +172,7 @@ class ReleaseChain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(chain(fake, lambda a: 0, d).go(), 1)
             self.assertEqual(chain(fake, lambda a: 0, d).go(), 0)
-        self.assertEqual(sum(c.startswith("gh workflow run") for c in fake.calls), 2)
+        self.assertEqual(sum(c.startswith("gh workflow run") for c in fake.calls), 3)  # next refused, next, stable
 
     def test_the_publish_run_is_the_first_dispatch_run_after_the_one_seen_before_dispatching(self):
         fake = Fake()
@@ -168,6 +181,7 @@ class ReleaseChain(unittest.TestCase):
             self.assertEqual(c.go(), 0)
             self.assertEqual(c.state["publish_after"], 100)
             self.assertEqual(c.state["publish_run"], "222")
+            self.assertEqual(c.state["next_run"], "333")
         self.assertTrue(any("databaseId > 100" in x and f'displayTitle == "Release {V}"' in x for x in fake.calls))
 
     def test_a_stale_local_tag_is_replaced_and_a_failed_ls_remote_is_not_a_missing_tag(self):

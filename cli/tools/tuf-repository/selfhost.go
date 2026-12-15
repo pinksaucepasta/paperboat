@@ -14,11 +14,17 @@ import (
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 )
 
-// selfhostTargetPrefix names the self-host bundle's targets: selfhost/<version>/paperboat-selfhost-linux-<arch>.tar.gz.
-// pbh verifies an update against them (helper/internal/selfupdate); they carry no pb release policy.
+// selfhostTargetPrefix names the self-host bundle's targets: selfhost/<version>/paperboat-selfhost-linux-<arch>.tar.gz,
+// and next/selfhost/… in the next channel. pbh verifies an update against them (helper/internal/selfupdate); they
+// carry no pb release policy.
 const selfhostTargetPrefix = "selfhost/"
 
-var selfhostTargetPattern = regexp.MustCompile(`^selfhost/(20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.(?:0|[1-9][0-9]*))/(paperboat-selfhost-linux-(?:amd64|arm64)\.tar\.gz)$`)
+var selfhostTargetPattern = regexp.MustCompile(`^(?:next/)?selfhost/(20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.(?:0|[1-9][0-9]*))/(paperboat-selfhost-linux-(?:amd64|arm64)\.tar\.gz)$`)
+
+// isSelfhostTarget reports a self-host bundle target of either channel.
+func isSelfhostTarget(name string) bool {
+	return strings.HasPrefix(strings.TrimPrefix(name, releaseindex.NextPrefix), selfhostTargetPrefix)
+}
 
 // selfhostTargetCustom says where the bundle's bytes are: the selfhost-<version> GitHub release that carries the
 // signed SHA256SUMS. pbh downloads from this URL and checks the bytes against the target's length and sha256.
@@ -43,8 +49,15 @@ func validateSelfhostTarget(name string, info *metadata.TargetFiles) error {
 	return nil
 }
 
-// addSelfhost signs the self-host bundle of version into the targets set, replacing the previous bundle's targets.
-func addSelfhost(repo, version, artifacts string) error {
+// addSelfhost signs the self-host bundle of version into channel, replacing that channel's previous bundle. A stable
+// bundle also drops the next bundles it caught up with.
+func addSelfhost(repo, version, artifacts, channel string) error {
+	prefix := selfhostTargetPrefix
+	if channel == releaseindex.ChannelNext {
+		prefix = releaseindex.NextPrefix + selfhostTargetPrefix
+	} else if channel != releaseindex.ChannelStable {
+		return errors.New("channel must be stable or next")
+	}
 	root, targets, snapshot, timestamp, err := loadSet(repo)
 	if err != nil {
 		return err
@@ -68,13 +81,15 @@ func addSelfhost(repo, version, artifacts string) error {
 		return err
 	}
 	for name := range targets.Signed.Targets {
-		if strings.HasPrefix(name, selfhostTargetPrefix) {
+		caughtUp := channel == releaseindex.ChannelStable && strings.HasPrefix(name, releaseindex.NextPrefix+selfhostTargetPrefix) &&
+			!releaseindex.Newer(selfhostTargetPattern.FindStringSubmatch(name)[1], version)
+		if strings.HasPrefix(name, prefix) || caughtUp {
 			delete(targets.Signed.Targets, name)
 		}
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		file := "paperboat-selfhost-linux-" + arch + ".tar.gz"
-		name := selfhostTargetPrefix + version + "/" + file
+		name := prefix + version + "/" + file
 		info, err := metadata.TargetFile().FromFile(filepath.Join(artifacts, file), "sha256")
 		if err != nil {
 			return fmt.Errorf("self-host bundle %s: %w", file, err)

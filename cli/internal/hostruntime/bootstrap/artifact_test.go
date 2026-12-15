@@ -43,6 +43,18 @@ func newTestTUFRepositoryFor(t *testing.T, body []byte, version string, expires 
 }
 
 func newTestTUFRepositoryForMetadataVersion(t *testing.T, body []byte, version string, expires time.Time, platform, architecture string, keys map[string]ed25519.PrivateKey, metadataVersion int64, customize ...func(*releasepolicy.Plan)) testTUFRepository {
+	return newTestTUFRepositoryChannels(t, []testChannelRelease{{releaseindex.ChannelStable, version, body, ""}}, expires, platform, architecture, keys, metadataVersion, customize...)
+}
+
+// testChannelRelease is one signed pb target: version's body in a release channel. indexChannel, when set, is a
+// wrong channel signed into its release index (an invalid target).
+type testChannelRelease struct {
+	channel, version string
+	body             []byte
+	indexChannel     string
+}
+
+func newTestTUFRepositoryChannels(t *testing.T, releases []testChannelRelease, expires time.Time, platform, architecture string, keys map[string]ed25519.PrivateKey, metadataVersion int64, customize ...func(*releasepolicy.Plan)) testTUFRepository {
 	t.Helper()
 	if metadataVersion < 1 {
 		t.Fatal("metadata version must be positive")
@@ -71,54 +83,64 @@ func newTestTUFRepositoryForMetadataVersion(t *testing.T, body []byte, version s
 			t.Fatal(err)
 		}
 	}
-	targetPath := releaseindex.AssetName(platform, architecture)
 	targets := metadata.Targets(time.Now().UTC().Add(24 * time.Hour))
 	targets.Signed.Version = metadataVersion
-	info, err := metadata.TargetFile().FromBytes(targetPath, body, "sha256")
-	if err != nil {
-		t.Fatal(err)
+	files := map[string][]byte{}
+	for _, release := range releases {
+		version, body := release.version, release.body
+		assetName := releaseindex.AssetName(platform, architecture)
+		targetPath := releaseindex.TargetPath(release.channel, platform, architecture)
+		info, err := metadata.TargetFile().FromBytes(targetPath, body, "sha256")
+		if err != nil {
+			t.Fatal(err)
+		}
+		digestBytes := sha256.Sum256(body)
+		format := "elf"
+		if platform == "darwin" {
+			format = "macho"
+		} else if platform == "windows" {
+			format = "pe"
+		}
+		repository := "example/paperboat"
+		manifest := strings.Repeat("b", 64)
+		plan, err := releasepolicy.Default(version, manifest, 1, "routine", "release-"+version, []releasepolicy.PlatformTarget{{Platform: platform, Architecture: architecture}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, apply := range customize {
+			apply(&plan)
+		}
+		planDigest, err := plan.PlanSHA256()
+		if err != nil {
+			t.Fatal(err)
+		}
+		index := releaseindex.Index{
+			Schema: releaseindex.SchemaV1, ReleaseID: "rel_" + version, Version: version, Channel: release.channel, Severity: "routine",
+			CreatedAt: time.Now().UTC(), Platform: platform, Architecture: architecture, BinaryFormat: format,
+			Targets:     []releaseindex.Target{{Component: "pb", TargetPath: targetPath, AssetName: assetName, Repository: repository, DownloadURL: "https://github.com/" + repository + "/releases/download/" + version + "/" + assetName, SHA256: hex.EncodeToString(digestBytes[:]), Length: int64(len(body)), Platform: platform, Architecture: architecture, BinaryFormat: format}},
+			HostdAPIMin: 1, HostdAPIMax: 2, RuntimeAPIMin: 1, RuntimeAPIMax: 2, RolloutPolicyRevision: plan.PolicyRevision,
+			ManifestSHA256: manifest, DeploymentPlanSHA256: planDigest, DeploymentPlan: &plan,
+		}
+		if platform == "windows" {
+			index.OpenSSHPackageID = windowsopenssh.PackageID
+			index.OpenSSHApprovedVersion = windowsopenssh.ApprovedVersion
+			index.TestedWindowsBuilds = []string{"26100"}
+			// This is synthetic signed verifier input, not release qualification evidence.
+			index.Stability, index.NativeTested = "stable", true
+		}
+		if err := index.Validate(time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+		if release.indexChannel != "" {
+			index.Channel = release.indexChannel
+		}
+		custom, _ := json.Marshal(tufAssetCustom{Schema: "paperboat.tuf-asset/v1", Kind: "github-release-asset", Version: version, Platform: platform, Architecture: architecture, Format: format, AssetName: assetName, Repository: repository, URL: index.Targets[0].DownloadURL, SHA256: hex.EncodeToString(digestBytes[:]), Length: int64(len(body)), ReleaseIndex: index})
+		raw := json.RawMessage(custom)
+		info.Custom, info.Path = &raw, targetPath
+		targets.Signed.Targets[targetPath] = info
+		files["/targets/"+hex.EncodeToString(info.Hashes["sha256"])+"."+targetPath] = body
+		files["/"+repository+"/releases/download/"+version+"/"+assetName] = body
 	}
-	digestBytes := sha256.Sum256(body)
-	format := "elf"
-	if platform == "darwin" {
-		format = "macho"
-	} else if platform == "windows" {
-		format = "pe"
-	}
-	repository := "example/paperboat"
-	manifest := strings.Repeat("b", 64)
-	plan, err := releasepolicy.Default(version, manifest, 1, "routine", "release-"+version, []releasepolicy.PlatformTarget{{Platform: platform, Architecture: architecture}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, apply := range customize {
-		apply(&plan)
-	}
-	planDigest, err := plan.PlanSHA256()
-	if err != nil {
-		t.Fatal(err)
-	}
-	index := releaseindex.Index{
-		Schema: releaseindex.SchemaV1, ReleaseID: "rel_" + version, Version: version, Channel: "stable", Severity: "routine",
-		CreatedAt: time.Now().UTC(), Platform: platform, Architecture: architecture, BinaryFormat: format,
-		Targets:     []releaseindex.Target{{Component: "pb", TargetPath: targetPath, AssetName: targetPath, Repository: repository, DownloadURL: "https://github.com/" + repository + "/releases/download/" + version + "/" + targetPath, SHA256: hex.EncodeToString(digestBytes[:]), Length: int64(len(body)), Platform: platform, Architecture: architecture, BinaryFormat: format}},
-		HostdAPIMin: 1, HostdAPIMax: 2, RuntimeAPIMin: 1, RuntimeAPIMax: 2, RolloutPolicyRevision: plan.PolicyRevision,
-		ManifestSHA256: manifest, DeploymentPlanSHA256: planDigest, DeploymentPlan: &plan,
-	}
-	if platform == "windows" {
-		index.OpenSSHPackageID = windowsopenssh.PackageID
-		index.OpenSSHApprovedVersion = windowsopenssh.ApprovedVersion
-		index.TestedWindowsBuilds = []string{"26100"}
-		// This is synthetic signed verifier input, not release qualification evidence.
-		index.Stability, index.NativeTested = "stable", true
-	}
-	if err := index.Validate(time.Now().UTC()); err != nil {
-		t.Fatal(err)
-	}
-	custom, _ := json.Marshal(tufAssetCustom{Schema: "paperboat.tuf-asset/v1", Kind: "github-release-asset", Version: version, Platform: platform, Architecture: architecture, Format: format, AssetName: targetPath, Repository: repository, URL: index.Targets[0].DownloadURL, SHA256: hex.EncodeToString(digestBytes[:]), Length: int64(len(body)), ReleaseIndex: index})
-	raw := json.RawMessage(custom)
-	info.Custom, info.Path = &raw, targetPath
-	targets.Signed.Targets[targetPath] = info
 	snapshot := metadata.Snapshot(time.Now().UTC().Add(24 * time.Hour))
 	snapshot.Signed.Version = metadataVersion
 	snapshot.Signed.Meta["targets.json"] = metadata.MetaFile(metadataVersion)
@@ -145,14 +167,10 @@ func newTestTUFRepositoryForMetadataVersion(t *testing.T, body []byte, version s
 	targetsBytes, _ := targets.ToBytes(false)
 	snapshotBytes, _ := snapshot.ToBytes(false)
 	timestampBytes, _ := timestamp.ToBytes(false)
-	targetDigest := hex.EncodeToString(info.Hashes["sha256"])
-	return testTUFRepository{root: rootBytes, files: map[string][]byte{
-		"/metadata/timestamp.json": timestampBytes,
-		"/metadata/" + strconv.FormatInt(metadataVersion, 10) + ".snapshot.json": snapshotBytes,
-		"/metadata/" + strconv.FormatInt(metadataVersion, 10) + ".targets.json":  targetsBytes,
-		"/targets/" + targetDigest + "." + targetPath:                            body,
-		"/" + repository + "/releases/download/" + version + "/" + targetPath:    body,
-	}}
+	files["/metadata/timestamp.json"] = timestampBytes
+	files["/metadata/"+strconv.FormatInt(metadataVersion, 10)+".snapshot.json"] = snapshotBytes
+	files["/metadata/"+strconv.FormatInt(metadataVersion, 10)+".targets.json"] = targetsBytes
+	return testTUFRepository{root: rootBytes, files: files}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

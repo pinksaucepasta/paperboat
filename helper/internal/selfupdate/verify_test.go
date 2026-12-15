@@ -138,3 +138,26 @@ func TestLatestIsTheNewestSignedVersionForThisArchitecture(t *testing.T) {
 		t.Fatal("Newer compares release versions numerically")
 	}
 }
+
+// The next channel's bundle (next/selfhost/…) is seen and installed only by a machine whose route is next; every
+// other machine keeps the stable bundle.
+func TestNextChannelOnlyForRouteNext(t *testing.T) {
+	root, server := signedRepository(t, map[string][]byte{
+		TargetName("2026.11.19.1", "amd64"):           []byte("stable"),
+		"next/" + TargetName("2026.11.20.1", "amd64"): []byte("next"),
+	})
+	for route, want := range map[string]string{"": "2026.11.19.1", "canary": "2026.11.19.1", "next": "2026.11.20.1"} {
+		t.Setenv("PAPERBOAT_ROUTE", route)
+		got, err := Latest(context.Background(), server.URL, root, t.TempDir(), "amd64", server.Client())
+		if err != nil || got != want {
+			t.Fatalf("route %q: Latest = %q, %v", route, got, err)
+		}
+		_, url, err := Target(context.Background(), server.URL, root, t.TempDir(), "2026.11.20.1", "amd64", server.Client())
+		if route == "next" && (err != nil || url != "https://github.com/example/paperboat/releases/download/selfhost-2026.11.20.1/paperboat-selfhost-linux-amd64.tar.gz") {
+			t.Fatalf("route next: Target = %q, %v", url, err)
+		}
+		if route != "next" && !errors.Is(err, ErrSignature) {
+			t.Fatalf("route %q installed the next bundle: %v", route, err)
+		}
+	}
+}

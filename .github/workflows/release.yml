@@ -16,6 +16,11 @@ on:
         description: 'release: original tag-push Release run whose builds, images, checks and draft release all succeeded'
         required: false
         type: string
+      channel:
+        description: 'release: next signs the release into the next channel (machines routed to next) before the fleet rollout; stable (after the fleet is deployed) moves it to everyone and marks it Latest'
+        type: choice
+        options: [stable, next]
+        default: stable
       # console-build: builds the production console for tools/console-prod.sh (the browser terminal and vault WASM, then
       # `next build` into the slot the server is not serving from). The build-time public values (NEXT_PUBLIC_*, shipped to
       # every browser) come from the console host's console.env through these inputs. The artifact holds what the host needs
@@ -78,6 +83,7 @@ permissions:
 
 env:
   RELEASE_VERSION: ${{ inputs.release_tag || github.ref_name }}
+  RELEASE_CHANNEL: ${{ inputs.channel || 'stable' }}
   SUPERVISOR_MAINTENANCE: 'true'
   SENTRY_DSN: ${{ vars.SENTRY_DSN }}
   PAPERBOAT_GITHUB_REPOSITORY: ${{ github.repository }}
@@ -451,10 +457,12 @@ jobs:
   # (tools/check_fleet_deployed.py, repository variable PAPERBOAT_FLEET): the server, each region's edge and relay, and
   # the console must report the tag's commit. If oracle's deploy has not finished, it goes red after a few minutes;
   # dispatch the publish run again once deploy/release.py has exited 0.
+  # The next channel's publish run (channel=next) comes before the rollout and skips this gate: it signs only next/…
+  # targets (paperboat-tuf publish -channel next) and never marks the release Latest.
   fleet-deployed:
     name: Require the whole fleet to run this release's commit
     needs: release-authority
-    if: ${{ !cancelled() && needs.release-authority.result == 'success' && github.event_name == 'workflow_dispatch' }}
+    if: ${{ !cancelled() && needs.release-authority.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.channel != 'next' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     permissions:
@@ -1039,7 +1047,7 @@ jobs:
           PY
 
   release-publication:
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.release-authority.result == 'success' && needs.fleet-deployed.result == 'success' }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.release-authority.result == 'success' && (needs.fleet-deployed.result == 'success' || inputs.channel == 'next' && needs.fleet-deployed.result == 'skipped') }}
     name: Publish five qualified products and signed TUF metadata
     needs: [release-authority, fleet-deployed, linux-amd64, linux-arm64, windows-amd64, windows-arm64, darwin-arm64]
     runs-on: ubuntu-24.04-arm
@@ -1439,10 +1447,17 @@ jobs:
           set -euo pipefail
           python3 - "$RUNNER_TEMP/tuf-candidate/metadata/targets.json" "$RUNNER_TEMP/candidate-artifacts" "$RUNNER_TEMP/paperboat-update-candidate-inputs/manifest.json" <<'PYCOMMITTED' >> "$GITHUB_OUTPUT"
           import hashlib, json, os, pathlib, sys
-          # The self-host bundle's targets (the selfhost-release job) are not part of pb's release.
-          targets = {name: target for name, target in json.loads(pathlib.Path(sys.argv[1]).read_text())['signed']['targets'].items() if not name.startswith('selfhost/')}
+          # The self-host bundle's targets (the selfhost-release job) are not part of pb's release. Each channel's pb
+          # targets, keyed by asset name: stable <asset>, next next/<asset>.
+          signed = json.loads(pathlib.Path(sys.argv[1]).read_text())['signed']['targets']
+          pb = {name: target for name, target in signed.items() if not name.removeprefix('next/').startswith('selfhost/')}
+          channels = {'stable': {name: target for name, target in pb.items() if not name.startswith('next/')},
+                      'next': {name.removeprefix('next/'): target for name, target in pb.items() if name.startswith('next/')}}
           artifacts = pathlib.Path(sys.argv[2])
           version = os.environ['RELEASE_VERSION']
+          targets = channels[os.environ['RELEASE_CHANNEL']]
+          if os.environ['RELEASE_CHANNEL'] == 'next' and any(target['custom']['version'] == version for target in channels['stable'].values()):
+              targets = channels['stable']  # already moved to stable: next has nothing to add
           selected = [target['custom']['version'] == version for target in targets.values()]
           if any(selected):
               if not all(selected) or len(targets) != 5:
@@ -1476,7 +1491,8 @@ jobs:
             -windows-arm64-native-evidence "$RUNNER_TEMP/candidate-qualification/windows-arm64-native-qualification.json" \
             -rollout-revision "$GITHUB_RUN_ID" \
             -severity routine \
-            -supervisor-maintenance="$SUPERVISOR_MAINTENANCE"
+            -supervisor-maintenance="$SUPERVISOR_MAINTENANCE" \
+            -channel "$RELEASE_CHANNEL"
           go run ./tools/tuf-repository verify-published -repository "$repository"
       - name: Fail the release if any published asset differs from its signed TUF target
         # The fleet marks a build official by the SHA-256 of its executable against these targets' hashes, so the bytes a
@@ -1492,9 +1508,11 @@ jobs:
           mkdir "$published"
           gh release download "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" --dir "$published" --pattern 'pb-*'
           python3 - "$RUNNER_TEMP/tuf-candidate/metadata/targets.json" "$published" <<'PYPUBLISHED'
-          import hashlib, json, pathlib, sys
-          # The self-host bundle's targets (the selfhost-release job) are not part of pb's release.
-          targets = {name: target for name, target in json.loads(pathlib.Path(sys.argv[1]).read_text())['signed']['targets'].items() if not name.startswith('selfhost/')}
+          import hashlib, json, os, pathlib, sys
+          # The self-host bundle's targets (the selfhost-release job) are not part of pb's release. This release's pb
+          # targets, of whichever channel holds it (never both), keyed by asset name.
+          signed = json.loads(pathlib.Path(sys.argv[1]).read_text())['signed']['targets']
+          targets = {target['custom']['asset_name']: target for name, target in signed.items() if not name.removeprefix('next/').startswith('selfhost/') and target['custom']['version'] == os.environ['RELEASE_VERSION']}
           published = pathlib.Path(sys.argv[2])
           names = sorted(path.name for path in published.iterdir())
           if names != sorted(targets) or len(targets) != 5:
@@ -1577,6 +1595,8 @@ jobs:
           done
           test "$(sed -n 1p "$RUNNER_TEMP/public-SHA256SUMS")" = "# paperboat-release $RELEASE_VERSION"
       - name: Mark the verified release Latest
+        # Only the stable channel, after the fleet-deployed gate: a release in next stays public but not Latest.
+        if: ${{ inputs.channel != 'next' }}
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -1584,7 +1604,11 @@ jobs:
       - name: Summarize the completed release
         shell: bash
         run: |
-          printf 'Release **%s** published five qualified products, a signed SHA256SUMS and signed TUF metadata; Latest advanced after origin verification.\n' "$RELEASE_VERSION" >> "$GITHUB_STEP_SUMMARY"
+          if test "$RELEASE_CHANNEL" = next; then
+            printf 'Release **%s** is signed into the next channel (machines routed to next); stable and Latest are unchanged.\n' "$RELEASE_VERSION" >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf 'Release **%s** published five qualified products, a signed SHA256SUMS and signed TUF metadata; Latest advanced after origin verification.\n' "$RELEASE_VERSION" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   # Every release also ships its service images and the signed self-host packages, no manual step
   # (prior art: ~/ref/headscale/.github/workflows/release.yml publishes ghcr images in the tag's goreleaser run).
@@ -1691,7 +1715,8 @@ jobs:
           exit "$failed"
 
   selfhost-release:
-    # After release-publication: it also publishes TUF metadata, which only the fleet-deployed gate lets through.
+    # After release-publication: it also publishes TUF metadata, into the channel release-publication signed (stable
+    # only through the fleet-deployed gate; next before it, as next/selfhost/… targets that only pbh routed to next uses).
     if: ${{ !cancelled() && needs.release-publication.result == 'success' && needs.service-containers-public.result == 'success' }}
     needs: [release-publication, service-containers-public]
     defaults:
@@ -1860,13 +1885,15 @@ jobs:
           go run ./tools/tuf-repository validate-signers -repository "$repository" \
             -trusted-root "$GITHUB_WORKSPACE/shared/tufroot/trusted-root.json"
           go run ./tools/tuf-repository verify-published -repository "$repository"
-          # A re-run after a successful publication finds the same bundle already signed and changes nothing.
-          if python3 - "$repository/metadata/targets.json" "$out" "$RELEASE_VERSION" "$GITHUB_REPOSITORY" <<'PY'
+          # A re-run after a successful publication finds the same bundle already signed and changes nothing; so does a
+          # next run once stable holds the version.
+          if python3 - "$repository/metadata/targets.json" "$out" "$RELEASE_VERSION" "$GITHUB_REPOSITORY" "$RELEASE_CHANNEL" <<'PY'
           import hashlib, json, pathlib, sys
           targets = json.loads(pathlib.Path(sys.argv[1]).read_text())['signed']['targets']
+          prefixes = ('next/', '') if sys.argv[5] == 'next' else ('',)
           for arch in ('amd64', 'arm64'):
               file = pathlib.Path(sys.argv[2]) / f'paperboat-selfhost-linux-{arch}.tar.gz'
-              target = targets.get(f'selfhost/{sys.argv[3]}/{file.name}')
+              target = next((targets[name] for name in (f'{prefix}selfhost/{sys.argv[3]}/{file.name}' for prefix in prefixes) if name in targets), None)
               url = f'https://github.com/{sys.argv[4]}/releases/download/selfhost-{sys.argv[3]}/{file.name}'
               if not target or target['hashes']['sha256'] != hashlib.sha256(file.read_bytes()).hexdigest() or target['length'] != file.stat().st_size or target.get('custom') != {'repository': sys.argv[4], 'url': url}:
                   raise SystemExit(1)
@@ -1875,7 +1902,7 @@ jobs:
             echo "selfhost/$RELEASE_VERSION is already signed with identical bytes."
             exit 0
           fi
-          go run ./tools/tuf-repository add-selfhost -repository "$repository" -version "$RELEASE_VERSION" -artifacts "$out"
+          go run ./tools/tuf-repository add-selfhost -repository "$repository" -version "$RELEASE_VERSION" -artifacts "$out" -channel "$RELEASE_CHANNEL"
           go run ./tools/tuf-repository verify-published -repository "$repository"
           staged="$RUNNER_TEMP/tuf-selfhost-origin"
           mkdir -p "$staged"
@@ -1896,12 +1923,13 @@ jobs:
           set -euo pipefail
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 --max-filesize 1048576 \
             --header 'Cache-Control: no-cache' "$RELEASE_URL/metadata/targets.json" -o "$RUNNER_TEMP/public-targets.json"
-          python3 - "$RUNNER_TEMP/public-targets.json" "$GITHUB_WORKSPACE/.build/selfhost" "$RELEASE_VERSION" "$GITHUB_REPOSITORY" <<'PY'
+          python3 - "$RUNNER_TEMP/public-targets.json" "$GITHUB_WORKSPACE/.build/selfhost" "$RELEASE_VERSION" "$GITHUB_REPOSITORY" "$RELEASE_CHANNEL" <<'PY'
           import hashlib, json, pathlib, sys
           targets = json.loads(pathlib.Path(sys.argv[1]).read_text())['signed']['targets']
+          prefixes = ('next/', '') if sys.argv[5] == 'next' else ('',)
           for arch in ('amd64', 'arm64'):
               file = pathlib.Path(sys.argv[2]) / f'paperboat-selfhost-linux-{arch}.tar.gz'
-              target = targets.get(f'selfhost/{sys.argv[3]}/{file.name}')
+              target = next((targets[name] for name in (f'{prefix}selfhost/{sys.argv[3]}/{file.name}' for prefix in prefixes) if name in targets), None)
               if not target or target['hashes']['sha256'] != hashlib.sha256(file.read_bytes()).hexdigest() or target['length'] != file.stat().st_size:
                   raise SystemExit(f'public TUF targets do not sign {file.name} of {sys.argv[3]}')
               if target['custom']['url'] != f'https://github.com/{sys.argv[4]}/releases/download/selfhost-{sys.argv[3]}/{file.name}':
