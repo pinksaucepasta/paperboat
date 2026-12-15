@@ -147,7 +147,7 @@ func TestPhoneDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
 	})
 	now := time.Now().UTC()
 	if _, err := f.store.SQL().ExecContext(f.ctx, `INSERT INTO paperboat.phone_deliveries(id,user_id,phone_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
- SELECT 'delivery_fill_'||$4||'_'||n,$1,$2,$3,'fb_fill_'||n,1,1,$5,$5+interval '30 minutes' FROM generate_series(1,$6::int-1) n`, f.account, phone, f.machine, f.suffix, now, maxPhoneDeliveries); err != nil {
+ SELECT 'delivery_fill_'||$4||'_'||n,$1,$2,$3,'fb_fill_'||n,1,1,$5::timestamptz,$5::timestamptz+interval '30 minutes' FROM generate_series(1,$6::int-1) n`, f.account, phone, f.machine, f.suffix, now, maxPhoneDeliveries); err != nil {
 		t.Fatal(err)
 	}
 	const racers = 8
