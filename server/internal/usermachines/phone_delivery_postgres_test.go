@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -70,6 +71,24 @@ func TestPhoneDeliveryHeldForTheAccountsOnlinePhonePostgres(t *testing.T) {
 		})
 	}
 
+	// A phone never sends to a phone, and a token or recipe session sends only from the machine it is bound to; these
+	// sessions are bound to none.
+	for name, test := range map[string]struct {
+		ctx  context.Context
+		cli  string
+		want error
+	}{
+		"another phone of the account":             {ctx, stale, ErrNotFound},
+		"an API token session bound to no machine": {auth.WithAPIToken(ctx, "tok_rx_"+f.suffix), desktop, auth.ErrOutsideTokenScope},
+		"a recipe session bound to no machine":     {auth.WithRecipe(ctx, "rcp_rx_"+f.suffix, ""), desktop, auth.ErrOutsideReach},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if g, err := f.service.SendToPhone(test.ctx, f.account, f.machine, phone, test.cli, "fb_rx_scope", 1, intent); !errors.Is(err, test.want) || g.Descriptor.Auth.Token != "" {
+				t.Fatalf("got %v, want %v", err, test.want)
+			}
+		})
+	}
+
 	deliveries, err := f.service.PhoneDeliveries(ctx, f.account, phone)
 	if err != nil || len(deliveries) != 1 || deliveries[0].ID != grant.DeliveryID || deliveries[0].MachineID != f.machine || deliveries[0].FileCount != 2 || deliveries[0].TotalBytes != 10 {
 		t.Fatalf("deliveries = %+v, %v", deliveries, err)
@@ -87,7 +106,7 @@ func TestPhoneDeliveryHeldForTheAccountsOnlinePhonePostgres(t *testing.T) {
 		t.Fatalf("collect: %v", err)
 	}
 	pull, err := signer.VerifyCredential(collect.Descriptor.Auth.Token, "https://api.paperboat.test", "file_transfer", time.Now().UTC())
-	if err != nil || pull.MachineID != f.machine || pull.SourceMachineID != phone || pull.CLIClientSessionID != phone || pull.SessionID != grant.DeliveryID || pull.DeliveryClientID != "" {
+	if err != nil || pull.MachineID != f.machine || pull.SourceMachineID != phone || pull.CLIClientSessionID != phone || pull.SessionID != grant.DeliveryID || pull.DeliveryClientID != "" || pull.TransferDirection != "receive" {
 		t.Fatalf("collection credential lost its exact binding: %v", err)
 	}
 	if err := f.service.FinishPhoneDelivery(ctx, f.account, matePhone, grant.DeliveryID); !errors.Is(err, ErrNotFound) {
@@ -112,5 +131,58 @@ func TestPhoneDeliveryHeldForTheAccountsOnlinePhonePostgres(t *testing.T) {
 	var left int
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.phone_deliveries WHERE id=$1`, expired.DeliveryID).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("expired delivery kept: %d %v", left, err)
+	}
+}
+
+// The per-phone limit holds when sends race: a hold waits for a competing one that took the last place. The account's rows cascade through an index on user_id.
+func TestPhoneDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	phone := "phone_limit_" + f.suffix
+	addCLISession(t, f, phone, f.account, "phone")
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.phone_deliveries WHERE user_id=$1`, f.account)
+	})
+	now := time.Now().UTC()
+	if _, err := f.store.SQL().ExecContext(f.ctx, `INSERT INTO paperboat.phone_deliveries(id,user_id,phone_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
+ SELECT 'delivery_fill_'||$4||'_'||n,$1,$2,$3,'fb_fill_'||n,1,1,$5::timestamptz,$5::timestamptz+interval '30 minutes' FROM generate_series(1,$6::int-1) n`, f.account, phone, f.machine, f.suffix, now, maxPhoneDeliveries); err != nil {
+		t.Fatal(err)
+	}
+	// A competing hold has inserted the last free place but not committed yet. The old count-in-INSERT did not see
+	// it and inserted a 51st; under the per-phone lock this hold waits for it and is refused.
+	competitor, err := f.store.SQL().BeginTx(f.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer competitor.Rollback()
+	if _, err := competitor.ExecContext(f.ctx, `SELECT pg_advisory_xact_lock(hashtext('phone_delivery:'||$1))`, phone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := competitor.ExecContext(f.ctx, `INSERT INTO paperboat.phone_deliveries(id,user_id,phone_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
+ VALUES('delivery_last_'||$4,$1,$2,$3,'fb_last',1,1,$5::timestamptz,$5::timestamptz+interval '30 minutes')`, f.account, phone, f.machine, f.suffix, now); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := f.service.holdPhoneDelivery(f.ctx, f.account, phone, f.machine, "fb_race", 1, 1, now)
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		t.Fatalf("the hold did not wait for the competing one: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := competitor.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; !errors.Is(err, ErrPhoneDeliveryLimit) {
+		t.Fatalf("hold after the last place was taken: %v, want ErrPhoneDeliveryLimit", err)
+	}
+	var waiting int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.phone_deliveries WHERE phone_session_id=$1`, phone).Scan(&waiting); err != nil || waiting != maxPhoneDeliveries {
+		t.Fatalf("%d deliveries wait (%v); want %d", waiting, err, maxPhoneDeliveries)
+	}
+	var indexed bool
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='paperboat' AND tablename='phone_deliveries' AND indexdef LIKE '%(user_id)')`).Scan(&indexed); err != nil || !indexed {
+		t.Fatalf("phone_deliveries has no user_id index for the users cascade: %v", err)
 	}
 }

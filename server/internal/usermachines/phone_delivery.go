@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
@@ -92,17 +93,22 @@ func (s *Service) Phones(ctx context.Context, userID string) ([]Phone, error) {
 // SendToPhone mints the sender's upload of one batch into its own machine's spool, held for the phone. The sender
 // runs on sourceMachineID; the phone must be the same account's and open (online); the machine must receive files.
 func (s *Service) SendToPhone(ctx context.Context, userID, sourceMachineID, phoneID, cliClientSessionID, batchID string, fileCount int, intent TransferIntent) (PhoneDeliveryGrant, error) {
-	if s.controlSigner == nil || phoneID == "" || cliClientSessionID == "" || phoneID == cliClientSessionID || batchID == "" || len(batchID) > maxPhoneBatchIDBytes || fileCount < 1 ||
+	if s.controlSigner == nil || sourceMachineID == "" || phoneID == "" || cliClientSessionID == "" || phoneID == cliClientSessionID || batchID == "" || len(batchID) > maxPhoneBatchIDBytes || fileCount < 1 ||
 		s.fileTransferPolicy.MaxBatchFiles > 0 && fileCount > s.fileTransferPolicy.MaxBatchFiles || intent.Direction != "" {
 		return PhoneDeliveryGrant{}, ErrInvalidTransferIntent
 	}
 	if err := s.checkTransferIntent(intent); err != nil {
 		return PhoneDeliveryGrant{}, err
 	}
-	if allowed, err := s.sourceMachineAllowed(ctx, userID, sourceMachineID); err != nil {
+	// A phone holds nothing, so it never sends to another phone; every other caller passes the descriptor routes' own
+	// source gate (a token or recipe session only from the machine it is bound to).
+	if phone, err := s.phoneSession(ctx, userID, cliClientSessionID); err != nil {
 		return PhoneDeliveryGrant{}, err
-	} else if !allowed {
+	} else if phone {
 		return PhoneDeliveryGrant{}, ErrNotFound
+	}
+	if err := s.descriptorSourceAllowed(ctx, userID, sourceMachineID, cliClientSessionID, phoneID, "files"); err != nil {
+		return PhoneDeliveryGrant{}, err
 	}
 	var lastSeen sql.NullTime
 	err := s.db.SQL().QueryRowContext(ctx, `SELECT last_used_at FROM cli_client_sessions WHERE `+phoneSessionWhere, phoneID, userID).Scan(&lastSeen)
@@ -182,7 +188,7 @@ func (s *Service) CollectPhoneDelivery(ctx context.Context, userID, phoneID, del
 	if err != nil {
 		return PhoneDeliveryGrant{}, err
 	}
-	return s.phoneDeliveryGrant(ctx, userID, machine, deliveryID, phoneID, mint.CredentialInput{SourceMachineID: phoneID, CLIClientSessionID: phoneID})
+	return s.phoneDeliveryGrant(ctx, userID, machine, deliveryID, phoneID, mint.CredentialInput{SourceMachineID: phoneID, CLIClientSessionID: phoneID, TransferDirection: "receive"})
 }
 
 // FinishPhoneDelivery forgets a delivery the phone has collected.
@@ -216,23 +222,37 @@ func (s *Service) phoneDeliveryMachine(ctx context.Context, userID, machineID st
 	return machine, nil
 }
 
-// holdPhoneDelivery records (or, for a renewal of the same batch, extends) where the phone collects the batch.
+// holdPhoneDelivery records (or, for a renewal of the same batch, extends) where the phone collects the batch. A
+// per-phone advisory lock makes the count-then-insert limit exact under concurrent sends.
 func (s *Service) holdPhoneDelivery(ctx context.Context, userID, phoneID, machineID, batchID string, fileCount int, totalBytes int64, now time.Time) (string, error) {
 	expires := now.Add(phoneDeliveryLifetime)
 	var id string
-	err := s.db.SQL().QueryRowContext(ctx, `UPDATE phone_deliveries SET expires_at=$5,file_count=$6,total_bytes=$7
+	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		id = ""
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('phone_delivery:'||$1))`, phoneID); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `UPDATE phone_deliveries SET expires_at=$5,file_count=$6,total_bytes=$7
  WHERE phone_session_id=$1 AND user_id=$2 AND source_machine_id=$3 AND batch_id=$4 RETURNING id`, phoneID, userID, machineID, batchID, expires, fileCount, totalBytes).Scan(&id)
-	if err == nil || !errors.Is(err, sql.ErrNoRows) {
-		return id, err
+		if err == nil || !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var waiting int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM phone_deliveries WHERE phone_session_id=$1 AND expires_at>$2`, phoneID, now).Scan(&waiting); err != nil {
+			return err
+		}
+		if waiting >= maxPhoneDeliveries {
+			return ErrPhoneDeliveryLimit
+		}
+		id = newID("delivery")
+		_, err = tx.Exec(ctx, `INSERT INTO phone_deliveries(id,user_id,phone_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, userID, phoneID, machineID, batchID, fileCount, totalBytes, now, expires)
+		return err
+	})
+	if err != nil {
+		return "", err
 	}
-	err = s.db.SQL().QueryRowContext(ctx, `INSERT INTO phone_deliveries(id,user_id,phone_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
- SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9 WHERE (SELECT count(*) FROM phone_deliveries WHERE phone_session_id=$3 AND expires_at>$8)<$10
- ON CONFLICT (phone_session_id,source_machine_id,batch_id) DO UPDATE SET expires_at=EXCLUDED.expires_at RETURNING id`,
-		newID("delivery"), userID, phoneID, machineID, batchID, fileCount, totalBytes, now, expires, maxPhoneDeliveries).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrPhoneDeliveryLimit
-	}
-	return id, err
+	return id, nil
 }
 
 // phoneDeliveryGrant signs one file-transfer credential on the holding machine for the delivery's session and opens

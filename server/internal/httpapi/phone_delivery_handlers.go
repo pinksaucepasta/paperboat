@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -13,10 +14,10 @@ import (
 // Every route takes a CLI bearer; the phone's routes act only for the calling phone session.
 func registerPhoneDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	read := func(h http.Handler) http.Handler {
-		return requireBearerAuth(opts.DeviceAuth, requireScope("machines:read", h))
+		return requireBearerAuth(opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, h)))
 	}
 	connect := func(h http.Handler) http.Handler {
-		return requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", h))
+		return requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, h)))
 	}
 	mux.Handle("GET /v1/phones", read(phoneList(opts.Machines)))
 	mux.Handle("POST /v1/phones/{phone_id}/file-transfer-descriptor", connect(phoneSendDescriptor(opts.Machines)))
@@ -117,6 +118,11 @@ func writePhoneDeliveryError(w http.ResponseWriter, r *http.Request, err error) 
 	switch {
 	case err == nil:
 		return false
+	case writeSDKLimitError(w, r, err):
+	case errors.Is(err, auth.ErrOutsideTokenScope):
+		writeError(w, r, http.StatusForbidden, "outside_token_scope", "The API token does not allow sending files from this machine.")
+	case errors.Is(err, auth.ErrOutsideReach):
+		writeError(w, r, http.StatusForbidden, "outside_recipe_reach", "This recipe session may send files only from the machine it paired.")
 	case errors.As(err, &tooLarge):
 		writeErrorDetails(w, r, http.StatusConflict, "transfer_too_large", fmt.Sprintf("This transfer is %d bytes. Automatic sends up to %d bytes. Use --unlimited to send directly or through your own relay.", tooLarge.TotalBytes, tooLarge.MaxBytes), map[string]any{"total_bytes": tooLarge.TotalBytes, "max_bytes": tooLarge.MaxBytes})
 	case errors.Is(err, usermachines.ErrInvalidTransferIntent):

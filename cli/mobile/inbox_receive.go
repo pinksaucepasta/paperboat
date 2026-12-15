@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/diskspace"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
@@ -27,7 +28,15 @@ const (
 	maxActiveCollections  = 2
 	receiveStopBudget     = 10 * time.Second
 	collectionStartBudget = time.Minute
+	// A delivery with nothing ready for this long gives its collector back (a send that never uploads must not hold
+	// one until it expires) and rests before the phone looks again; the host lists a file only once it is uploaded.
+	collectionIdle = 2 * time.Minute
+	deliveryRest   = 2 * time.Minute
+	freeReserve    = 64 << 20 // bytes the phone keeps free after a received file
 )
+
+// availableSpace is the free space where the Inbox writes (a var only so tests can fill the disk).
+var availableSpace = diskspace.Available
 
 // receiver is one session's collection loop. busy reports a collection in progress (inbox.list's receiving).
 type receiver struct {
@@ -72,6 +81,7 @@ func (c *Core) receiveLoop(ctx context.Context, s *session, r *receiver) {
 	defer wg.Wait()
 	var mu sync.Mutex
 	collecting := map[string]bool{}
+	resting := map[string]time.Time{} // idle deliveries and when the phone looks at them again
 	wait := deliveryPoll
 	for {
 		deliveries, err := c.listDeliveries(ctx, s)
@@ -80,9 +90,20 @@ func (c *Core) receiveLoop(ctx context.Context, s *session, r *receiver) {
 		} else {
 			wait = deliveryPoll
 		}
+		mu.Lock()
+		listed := map[string]bool{}
+		for _, d := range deliveries {
+			listed[d.ID] = true
+		}
+		for id := range resting {
+			if !listed[id] && err == nil {
+				delete(resting, id)
+			}
+		}
+		mu.Unlock()
 		for _, d := range deliveries {
 			mu.Lock()
-			start := !collecting[d.ID] && len(collecting) < maxActiveCollections
+			start := !collecting[d.ID] && len(collecting) < maxActiveCollections && !time.Now().Before(resting[d.ID])
 			if start {
 				collecting[d.ID] = true
 			}
@@ -95,9 +116,12 @@ func (c *Core) receiveLoop(ctx context.Context, s *session, r *receiver) {
 			go func(d api.PhoneDelivery) {
 				defer wg.Done()
 				defer r.active.Add(-1)
-				c.collect(ctx, s, d)
+				idle := c.collect(ctx, s, d)
 				mu.Lock()
 				delete(collecting, d.ID)
+				if idle {
+					resting[d.ID] = time.Now().Add(deliveryRest)
+				}
 				mu.Unlock()
 			}(d)
 		}
@@ -120,8 +144,9 @@ func (c *Core) listDeliveries(ctx context.Context, s *session) ([]api.PhoneDeliv
 }
 
 // collect downloads one delivery into the Inbox until every file of it has a receipt or it expires, then tells the
-// server it is done. Failures leave it listed, so the next poll tries again.
-func (c *Core) collect(parent context.Context, s *session, d api.PhoneDelivery) {
+// server it is done. Failures leave it listed, so the next poll tries again. It reports a delivery left idle (nothing
+// ready for collectionIdle), which rests before the next try.
+func (c *Core) collect(parent context.Context, s *session, d api.PhoneDelivery) (idle bool) {
 	ctx, cancel := context.WithDeadline(parent, d.ExpiresAt)
 	defer cancel()
 	phoneID := s.profile.CLIClientSessionID
@@ -158,20 +183,20 @@ func (c *Core) collect(parent context.Context, s *session, d api.PhoneDelivery) 
 	initial, err := grantFor(startCtx)
 	startCancel()
 	if err != nil {
-		return
+		return false
 	}
 	native, err := filetransfer.NewRenewableNativeClient(initial, grantFor)
 	if err != nil {
 		_ = initial.Lease.Close()
-		return
+		return false
 	}
 	defer native.Close()
 	runCtx, stopRun := context.WithCancel(ctx)
 	defer stopRun()
-	counted := &collection{Client: native, core: c, machineID: d.MachineID, want: d.FileCount, finished: stopRun, names: map[string]filetransfer.Manifest{}}
-	in, err := inbox.New(inbox.Config{Client: counted, MachineID: phoneID, SessionID: d.ID, Path: c.inboxDir(), PollSeconds: 30})
+	counted := newCollection(native, c, d, stopRun)
+	in, err := inbox.New(inbox.Config{Client: counted, MachineID: phoneID, SessionID: d.ID, Path: counted.dir, PollSeconds: 30})
 	if err != nil {
-		return
+		return false
 	}
 	_ = in.Run(runCtx)
 	if counted.complete() && parent.Err() == nil {
@@ -181,35 +206,64 @@ func (c *Core) collect(parent context.Context, s *session, d api.PhoneDelivery) 
 			_ = client.FinishPhoneDelivery(finishCtx, d.ID)
 		}
 	}
+	return counted.idle()
 }
 
 // collection is inbox.Client over the holding machine that reports each file to the app and ends the run once every
-// file of the delivery has a receipt.
+// file of the delivery has a receipt, or once nothing has been ready for collectionIdle. The holding machine may be a
+// team host someone else runs: it gets at most the files and bytes the sender declared to the server, and each file
+// only while the phone has room for it.
 type collection struct {
 	inbox.Client
 	core      *Core
+	dir       string
 	machineID string
 	want      int
+	maxBytes  int64
 	finished  context.CancelFunc
 
 	mu       sync.Mutex
-	names    map[string]filetransfer.Manifest
+	names    map[string]filetransfer.Manifest // accepted files
+	bytes    int64                            // their total size
 	receipts int
+	active   time.Time // last file ready or saved
+	gaveUp   bool
+}
+
+func newCollection(client inbox.Client, core *Core, d api.PhoneDelivery, finished context.CancelFunc) *collection {
+	return &collection{Client: client, core: core, dir: core.inboxDir(), machineID: d.MachineID, want: d.FileCount, maxBytes: d.TotalBytes,
+		finished: finished, names: map[string]filetransfer.Manifest{}, active: time.Now()}
 }
 
 func (c *collection) Pending(ctx context.Context, sessionID string, waitSeconds int) ([]filetransfer.Manifest, error) {
 	manifests, err := c.Client.Pending(ctx, sessionID, waitSeconds)
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	var accepted []filetransfer.Manifest
 	for _, m := range manifests {
-		if len(c.names) < 2*c.want+16 { // bounded by the delivery's own file count
+		if _, known := c.names[m.TransferID]; !known {
+			if len(c.names) >= c.want || m.Size < 0 || m.Size > c.maxBytes-c.bytes {
+				continue // beyond the declared delivery: never downloaded, it expires on the holding machine
+			}
 			c.names[m.TransferID] = m
+			c.bytes += m.Size
 		}
+		accepted = append(accepted, m)
 	}
-	c.mu.Unlock()
-	return manifests, err
+	if len(accepted) > 0 {
+		c.active = time.Now()
+	} else if err == nil && time.Since(c.active) >= collectionIdle {
+		c.gaveUp = true
+		c.finished()
+	}
+	return accepted, err
 }
 
 func (c *collection) Content(ctx context.Context, m filetransfer.Manifest, offset int64) (*http.Response, error) {
+	if free, err := availableSpace(c.dir); err != nil || free < uint64(max(m.Size-offset, 0))+freeReserve {
+		// The receipt tells the sender (storage_unavailable); nothing is written.
+		return nil, &filetransfer.Error{Code: "storage_unavailable", Message: "not enough free space on the phone", StatusCode: http.StatusInsufficientStorage}
+	}
 	response, err := c.Client.Content(ctx, m, offset)
 	if err == nil && response != nil && response.Body != nil {
 		c.event(m, "sending", offset, "")
@@ -226,12 +280,16 @@ func (c *collection) Receipt(ctx context.Context, id, code, path string) error {
 	c.mu.Lock()
 	m := c.names[id]
 	c.receipts++
+	c.active = time.Now()
 	done := c.receipts >= c.want
 	c.mu.Unlock()
-	if code == "stored" {
+	switch code {
+	case "stored":
 		c.event(m, "done", m.Size, "")
 		c.core.emit("inbox", map[string]any{})
-	} else {
+	case "storage_unavailable":
+		c.event(m, "failed", 0, "The phone has no room for a file from this machine. Free some space, then ask for it again.")
+	default:
 		c.event(m, "failed", 0, "A file from this machine could not be saved on the phone. Ask for it again.")
 	}
 	if done {
@@ -244,6 +302,12 @@ func (c *collection) complete() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.receipts >= c.want
+}
+
+func (c *collection) idle() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gaveUp && c.receipts < c.want
 }
 
 // event reports one incoming file in the transfer event's shape; incoming marks it as received, not sent.
