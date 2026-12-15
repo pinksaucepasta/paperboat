@@ -76,14 +76,23 @@ func configSet(c *command.Context) error {
 		if err := configSetTelemetry(cfg, c.Args().Get(1)); err != nil {
 			return err
 		}
+	case "route":
+		if err := configSetRoute(cfg, c.Args().Get(1)); err != nil {
+			return err
+		}
 	default:
-		return localArgumentError("usage: pb config set server <url>, pb config set ssh-target-port <1-65535> or pb config set telemetry on|off|default")
+		return localArgumentError("usage: pb config set server <url>, pb config set ssh-target-port <1-65535>, pb config set telemetry on|off|default or pb config set route <name>|default")
 	}
 	if err := cfg.Save(); err != nil {
 		return err
 	}
 	if k := c.Args().First(); k == "telemetry" || k == "error-reporting" {
 		notifyDaemonTelemetry(c.Context)
+	}
+	if c.Args().First() == "route" {
+		if err := tellServiceRoute(c.Context, cfg.Route); err != nil {
+			return err
+		}
 	}
 	if c.Bool("json") {
 		return writeCLIJSON(c.Writer, map[string]any{"path": cfg.Path(), "key": c.Args().First(), "updated": true})

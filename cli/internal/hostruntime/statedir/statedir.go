@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -101,6 +102,20 @@ func RecipeBindingFile() string { return filepath.Join(RootDir(), "recipe-bindin
 
 // SystemEnvAppliedFile records the machine-wide ENV paperboatd applied, so it can remove exactly that.
 func SystemEnvAppliedFile() string { return filepath.Join(RootDir(), "systemenv-applied.json") }
+
+// RouteFile is the rollout route (pb config set route) that root processes' own requests carry. They never read
+// user/ (AMENDMENT 1 B8), so the login user's config cannot be their source: `pb config set route` tells paperboatd
+// (OpSetRoute), which writes this file.
+func RouteFile() string { return filepath.Join(RootDir(), "route") }
+
+// RootRoute is that route, read per request so a change applies without a restart; unreadable or absent means none.
+func RootRoute() string {
+	data, err := os.ReadFile(RouteFile())
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
 
 // OfflineFile present means the login user chose to go offline (pb service stop): paperboatd keeps running but
 // does not start the host child.

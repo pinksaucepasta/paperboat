@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/spf13/cobra"
 )
 
@@ -58,6 +59,7 @@ func statusCommand() *cobra.Command {
 			}
 			writeStatus(command.OutOrStdout(), snapshot, len(args) == 1)
 			writeTelemetryLine(command.OutOrStdout())
+			writeRouteLine(command.OutOrStdout())
 			writeReportRefusal(command.Context(), command.OutOrStdout())
 			return nil
 		},
@@ -73,6 +75,8 @@ type statusJSON struct {
 	HomeRelay *homeRelayRegion `json:"home_relay,omitempty"`
 	// ReportingDrops counts, per running service and since it started, what was never delivered to error reporting.
 	ReportingDrops *procdiag.Report `json:"reporting_drops,omitempty"`
+	// Route is the rollout route this machine's requests carry (pb config set route), absent by default.
+	Route string `json:"route,omitempty"`
 }
 
 type homeRelayRegion struct {
@@ -80,7 +84,8 @@ type homeRelayRegion struct {
 }
 
 func writeStatusJSON(output io.Writer, snapshot localapi.Snapshot, drops *procdiag.Report) error {
-	view := statusJSON{Snapshot: snapshot, ReportingDrops: drops}
+	route, _ := httptransport.CurrentRoute()
+	view := statusJSON{Snapshot: snapshot, ReportingDrops: drops, Route: route}
 	if snapshot.HomeRelay != nil {
 		view.HomeRelay = &homeRelayRegion{Region: snapshot.HomeRelay.Region}
 	}

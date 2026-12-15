@@ -83,7 +83,7 @@ func checkCLIUpdatePolicy(command *cobra.Command) error {
 	if err != nil {
 		ctx, cancel := context.WithTimeout(command.Context(), time.Second)
 		defer cancel()
-		client := &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		client := &http.Client{Transport: directTransport, Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		if policy, err = deps.fetch(ctx, issuer, client); err == nil {
 			_ = saveCLIUpdatePolicy(cachePath, policy)
 		} else if policy, err = readCLIUpdatePolicy(cachePath); err != nil {
