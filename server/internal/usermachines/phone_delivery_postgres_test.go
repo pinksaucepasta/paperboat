@@ -3,8 +3,6 @@ package usermachines
 import (
 	"context"
 	"errors"
-	"fmt"
-	"sync"
 	"testing"
 	"time"
 
@@ -136,8 +134,7 @@ func TestPhoneDeliveryHeldForTheAccountsOnlinePhonePostgres(t *testing.T) {
 	}
 }
 
-// The per-phone limit holds when sends race: with one place left, exactly one of many concurrent new deliveries gets
-// it. The account's rows cascade through an index on user_id.
+// The per-phone limit holds when sends race: a hold waits for a competing one that took the last place. The account's rows cascade through an index on user_id.
 func TestPhoneDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
 	f, _, _ := newWorkspaceDescriptorFixture(t)
 	phone := "phone_limit_" + f.suffix
@@ -150,30 +147,39 @@ func TestPhoneDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
  SELECT 'delivery_fill_'||$4||'_'||n,$1,$2,$3,'fb_fill_'||n,1,1,$5::timestamptz,$5::timestamptz+interval '30 minutes' FROM generate_series(1,$6::int-1) n`, f.account, phone, f.machine, f.suffix, now, maxPhoneDeliveries); err != nil {
 		t.Fatal(err)
 	}
-	const racers = 8
-	errs := make(chan error, racers)
-	var start sync.WaitGroup
-	start.Add(1)
-	for i := range racers {
-		go func() {
-			start.Wait()
-			_, err := f.service.holdPhoneDelivery(f.ctx, f.account, phone, f.machine, fmt.Sprintf("fb_race_%d", i), 1, 1, now)
-			errs <- err
-		}()
+	// A competing hold has inserted the last free place but not committed yet. The old count-in-INSERT did not see
+	// it and inserted a 51st; under the per-phone lock this hold waits for it and is refused.
+	competitor, err := f.store.SQL().BeginTx(f.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	start.Done()
-	held := 0
-	for range racers {
-		switch err := <-errs; {
-		case err == nil:
-			held++
-		case !errors.Is(err, ErrPhoneDeliveryLimit):
-			t.Fatal(err)
-		}
+	defer competitor.Rollback()
+	if _, err := competitor.ExecContext(f.ctx, `SELECT pg_advisory_xact_lock(hashtext('phone_delivery:'||$1))`, phone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := competitor.ExecContext(f.ctx, `INSERT INTO paperboat.phone_deliveries(id,user_id,phone_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
+ VALUES('delivery_last_'||$4,$1,$2,$3,'fb_last',1,1,$5::timestamptz,$5::timestamptz+interval '30 minutes')`, f.account, phone, f.machine, f.suffix, now); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := f.service.holdPhoneDelivery(f.ctx, f.account, phone, f.machine, "fb_race", 1, 1, now)
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		t.Fatalf("the hold did not wait for the competing one: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := competitor.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; !errors.Is(err, ErrPhoneDeliveryLimit) {
+		t.Fatalf("hold after the last place was taken: %v, want ErrPhoneDeliveryLimit", err)
 	}
 	var waiting int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.phone_deliveries WHERE phone_session_id=$1`, phone).Scan(&waiting); err != nil || held != 1 || waiting != maxPhoneDeliveries {
-		t.Fatalf("held %d of %d racers, %d waiting (%v); want exactly the one free place taken", held, racers, waiting, err)
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.phone_deliveries WHERE phone_session_id=$1`, phone).Scan(&waiting); err != nil || waiting != maxPhoneDeliveries {
+		t.Fatalf("%d deliveries wait (%v); want %d", waiting, err, maxPhoneDeliveries)
 	}
 	var indexed bool
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='paperboat' AND tablename='phone_deliveries' AND indexdef LIKE '%(user_id)')`).Scan(&indexed); err != nil || !indexed {
