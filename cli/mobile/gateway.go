@@ -107,7 +107,7 @@ func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
 func (g *gateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	p, err := g.currentProxy()
 	if err != nil {
-		http.Error(w, "Paperboat is still loading your machines. Try again in a moment.", http.StatusServiceUnavailable)
+		splitdns.WriteError(w, http.StatusServiceUnavailable, "Paperboat is loading", "Paperboat is still loading your machines. Try again in a moment.", true)
 		return
 	}
 	if host, _, err := net.SplitHostPort(r.Host); r.Host == vpnGateway.String() || err == nil && host == vpnGateway.String() {
