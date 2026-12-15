@@ -2,14 +2,18 @@ package usermachines
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
@@ -19,6 +23,8 @@ type TerminalStateObservation struct {
 	State string `json:"state"`
 	// Generation is the session's process generation (a restart starts a new one); 0 before the host has one.
 	Generation uint64 `json:"generation"`
+	// Participants are the live attachments, so participant lists need no edge probe.
+	Participants []helperruntime.Participant `json:"participants,omitempty"`
 }
 
 // TerminalSessionOrder is what the server wants done to a session the host reported: "close" (someone closed it) or
@@ -31,8 +37,14 @@ type TerminalSessionOrder struct {
 
 var ErrTerminalStatesInvalid = errors.New("terminal session states are invalid")
 
-// maxTerminalStateObservations bounds one report; a host runs far fewer sessions.
-const maxTerminalStateObservations = 1024
+const (
+	// maxTerminalStateObservations bounds one report; a host runs far fewer sessions.
+	maxTerminalStateObservations = 1024
+	// maxReportedParticipants bounds one session's reported attachments, maxReportedParticipantsTotal a whole report
+	// (the request body is at most 1 MiB).
+	maxReportedParticipants      = 32
+	maxReportedParticipantsTotal = 1024
+)
 
 // hostTerminalStates are the host's session states (session/state.go); a session being deleted is still listed.
 var hostTerminalStates = []string{"creating", "running", "exited", "restarting", "closing", "closed", "deleted"}
@@ -47,12 +59,24 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
 	if len(in) > maxTerminalStateObservations {
 		return nil, ErrTerminalStatesInvalid
 	}
-	ids, states, generations := make([]string, 0, len(in)), make([]string, 0, len(in)), make([]int64, 0, len(in))
+	ids, states, generations, participants := make([]string, 0, len(in)), make([]string, 0, len(in)), make([]int64, 0, len(in)), make([]string, 0, len(in))
+	total := 0
 	for _, o := range in {
-		if !terminalJoinID.MatchString(o.ID) || !slices.Contains(hostTerminalStates, o.State) || o.Generation > math.MaxInt64 {
+		if !terminalJoinID.MatchString(o.ID) || !slices.Contains(hostTerminalStates, o.State) || o.Generation > math.MaxInt64 || !validReportedParticipants(o.Participants) {
 			return nil, ErrTerminalStatesInvalid
 		}
-		ids, states, generations = append(ids, o.ID), append(states, o.State), append(generations, int64(o.Generation))
+		if total += len(o.Participants); total > maxReportedParticipantsTotal {
+			return nil, ErrTerminalStatesInvalid
+		}
+		attached := o.Participants
+		if attached == nil {
+			attached = []helperruntime.Participant{}
+		}
+		encoded, err := json.Marshal(attached)
+		if err != nil {
+			return nil, err
+		}
+		ids, states, generations, participants = append(ids, o.ID), append(states, o.State), append(generations, int64(o.Generation)), append(participants, string(encoded))
 	}
 	closedReason := strings.ReplaceAll(terminalSnapshotClosedReasonSQL, "$2", "o.state")
 	_, err := s.db.Pool().Exec(ctx, `WITH settled AS (UPDATE user_machine_terminal_session_operations op SET state='applied',completed_at=now(),updated_at=now(),last_error=NULL
@@ -63,15 +87,16 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
   OR op.operation='delete_history' AND op.terminal_session_id<>ALL($3::text[])))
  UPDATE user_machine_terminal_sessions s SET runtime_state=o.state,
  closed_at=CASE WHEN o.state IN ('closed','exited','deleted') THEN coalesce(s.closed_at,now()) ELSE NULL END,
- closed_reason=`+closedReason+`,runtime_generation=nullif(o.generation,0),last_runtime_sync_at=now(),updated_at=now()
- FROM unnest($3::text[],$4::text[],$5::bigint[]) AS o(id,state,generation)
+ closed_reason=`+closedReason+`,runtime_generation=nullif(o.generation,0),runtime_participants=o.participants::jsonb,last_runtime_sync_at=now(),updated_at=now()
+ FROM unnest($3::text[],$4::text[],$5::bigint[],$6::text[]) AS o(id,state,generation,participants)
  WHERE s.id=o.id AND s.user_machine_id=$2 AND s.deleted_at IS NULL
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL)
  AND (s.desired_state='open' OR o.state IN ('closed','exited','deleted'))
  AND o.generation >= coalesce(s.runtime_generation,0)
  AND (s.runtime_state IS DISTINCT FROM o.state OR s.runtime_generation IS DISTINCT FROM nullif(o.generation,0)
+  OR s.runtime_participants IS DISTINCT FROM o.participants::jsonb
   OR s.last_runtime_sync_at IS NULL OR s.last_runtime_sync_at < now()-interval '5 minutes')`,
-		environment, machine, ids, states, generations)
+		environment, machine, ids, states, generations, participants)
 	if err != nil {
 		return nil, fmt.Errorf("record terminal session states: %w", err)
 	}
@@ -104,6 +129,23 @@ func (s *Service) terminalSessionOrders(ctx context.Context, environment, machin
 		var order TerminalSessionOrder
 		return order, row.Scan(&order.ID, &order.Action)
 	})
+}
+
+// validReportedParticipants bounds what the host reports of one session's attachments: identifiers the host got from
+// signed attach credentials, so plain bounded text.
+func validReportedParticipants(in []helperruntime.Participant) bool {
+	if len(in) > maxReportedParticipants {
+		return false
+	}
+	text := func(value string, limit int) bool {
+		return value != "" && len(value) <= limit && utf8.ValidString(value) && !strings.ContainsFunc(value, unicode.IsControl)
+	}
+	for _, p := range in {
+		if !text(p.AttachmentID, 128) || !text(p.AccountID, 128) || !text(p.ClientID, 128) || !text(p.Role, 32) || p.ConnectedAt.IsZero() {
+			return false
+		}
+	}
+	return true
 }
 
 // restartedShares selects the active team shares ($5 narrows to one team) of this machine's sessions that the host

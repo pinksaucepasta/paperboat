@@ -1,9 +1,12 @@
 package usermachines
 
 import (
+	"errors"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -108,5 +111,38 @@ func TestNoEdgeCloseAndDeleteReachTheHostPostgres(t *testing.T) {
 	report()
 	if state, _ := operation("delete_history"); state != "applied" {
 		t.Fatalf("delete after the host dropped the session = %s, want applied", state)
+	}
+}
+
+// pb session participants with no edge: who is attached comes from the host's signed report, not only from a live
+// snapshot through an edge ("Live participants unavailable" while a viewer was attached).
+func TestNoEdgeParticipantsComeFromTheHostReportPostgres(t *testing.T) {
+	f, environmentID, id := noEdgeTerminal(t)
+	personal := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
+	viewer := helperruntime.Participant{AttachmentID: "attachment_" + f.suffix, AccountID: f.account, ClientID: "cli_" + f.suffix, Role: "interactive", ConnectedAt: time.Now().UTC()}
+	shared := func(in ...helperruntime.Participant) SharedTerminalSession {
+		t.Helper()
+		if _, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: id, State: "running", Generation: 1, Participants: in}}); err != nil {
+			t.Fatal(err)
+		}
+		item, err := f.service.TerminalSessionSharing(personal, f.account, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return item
+	}
+	if item := shared(viewer); !item.ParticipantsAvailable || len(item.Participants) != 1 || item.Participants[0].AttachmentID != viewer.AttachmentID || item.State != "attached" {
+		t.Fatalf("an attached session with no edge: available=%v participants=%+v state=%s", item.ParticipantsAvailable, item.Participants, item.State)
+	}
+	if item := shared(); !item.ParticipantsAvailable || len(item.Participants) != 0 || item.State != "detached" {
+		t.Fatalf("after the viewer left: available=%v participants=%+v state=%s", item.ParticipantsAvailable, item.Participants, item.State)
+	}
+	// A report is bounded.
+	many := make([]helperruntime.Participant, maxReportedParticipants+1)
+	for i := range many {
+		many[i] = viewer
+	}
+	if _, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: id, State: "running", Generation: 1, Participants: many}}); !errors.Is(err, ErrTerminalStatesInvalid) {
+		t.Fatalf("%d participants = %v, want ErrTerminalStatesInvalid", len(many), err)
 	}
 }

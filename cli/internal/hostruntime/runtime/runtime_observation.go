@@ -356,7 +356,7 @@ type runtimeObservationSender struct {
 		Hubs() ([]*preview.DataCarrierPreviewHub, <-chan struct{})
 	}
 	transferPolicy *filetransfer.PolicyStore
-	// terminals is the host's session manager: each observation carries its sessions' states, so
+	// terminals is the host's session manager: each observation carries its sessions' states and attachments, so
 	// the server's lists show them without asking the host through an edge, and the answer names the sessions users
 	// closed or deleted, which the host then closes or deletes.
 	terminals interface {
@@ -626,23 +626,33 @@ type lazyRuntimeObservation struct {
 }
 
 type terminalStateObservation struct {
-	ID         string        `json:"id"`
-	State      session.State `json:"state"`
-	Generation uint64        `json:"generation"` // the server ends a share whose process restarted
+	ID           string                `json:"id"`
+	State        session.State         `json:"state"`
+	Generation   uint64                `json:"generation"` // the server ends a share whose process restarted
+	Participants []session.Participant `json:"participants,omitempty"`
 }
 
-// maxTerminalSessionOrders bounds one answer: the server orders only sessions the report listed.
-const maxTerminalSessionOrders = 1024
+const (
+	// maxReportedParticipants and maxReportedParticipantsTotal are the server's bounds on one session's and one
+	// report's attachments (usermachines/terminal_state.go).
+	maxReportedParticipants      = 32
+	maxReportedParticipantsTotal = 1024
+	// maxTerminalSessionOrders bounds one answer: the server orders only sessions the report listed.
+	maxTerminalSessionOrders = 1024
+)
 
-// terminalStates is each session's lifecycle state and process generation; a change (create, exit, close, restart)
-// is sent at the next state poll.
+// terminalStates is each session's lifecycle state, process generation and live attachments; a change (create, exit,
+// close, restart, attach, detach) is sent at the next state poll.
 func (s *runtimeObservationSender) terminalStates() []terminalStateObservation {
 	if s.terminals == nil {
 		return nil
 	}
-	out := []terminalStateObservation{}
+	out, total := []terminalStateObservation{}, 0
 	for _, snapshot := range s.terminals.List() {
-		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation})
+		// shortcut: attachments past the bounds go unreported; a host with that many viewers would need paging.
+		attached := snapshot.Participants[:min(len(snapshot.Participants), maxReportedParticipants, maxReportedParticipantsTotal-total)]
+		total += len(attached)
+		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation, Participants: attached})
 	}
 	return out
 }
