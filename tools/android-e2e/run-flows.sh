@@ -68,6 +68,8 @@ v_ca() { # the saved CA is a user certificate: through Android's Settings when t
   adb shell "mkdir -p /data/misc/user/0/cacerts-added && cp /data/local/tmp/local-ca.pem /data/misc/user/0/cacerts-added/$digest.0 && chown -R system:system /data/misc/user/0/cacerts-added && chmod 644 /data/misc/user/0/cacerts-added/$digest.0 && restorecon -R /data/misc/user/0/cacerts-added"
   echo "emulator shortcut: Android's Settings did not install it, so adb put it in the user store ($digest.0)"
 }
+pin_on() { adb shell locksettings set-pin 1234 >/dev/null 2>&1; echo "screen lock PIN set for the certificate install"; }
+pin_off() { adb shell locksettings clear --old 1234 >/dev/null 2>&1; adb shell wm dismiss-keyguard; adb shell input keyevent 82; }
 prep_file() { # TAG: the file the picker will list
   printf 'android-e2e-%s-%s' "$1" "$(date +%s)" >"$out/logs/e2e-send-$1.txt"
   adb push "$out/logs/e2e-send-$1.txt" "/sdcard/Download/e2e-send-$1.txt" >/dev/null
@@ -80,6 +82,21 @@ stop_edge() { # the e2e edge (supervisor, edge and relay) ends; the gateway's 44
   kill -KILL "$pid" 2>/dev/null; pkill -f 'paperboat-edge|paperboat-relay'; sleep 3
   if (exec 3<>"/dev/tcp/$gateway/443") 2>/dev/null; then echo "the edge still answers on $gateway:443"; return 1; fi
   echo "the edge is stopped: $gateway:443 refuses connections"
+}
+
+# ---------------------------------------------------------------- the table
+# Written after every row, so a run that is cancelled or times out still leaves the rows it finished.
+table() {
+  {
+    echo "Android end to end on SHA ${GITHUB_SHA:-$(git rev-parse HEAD)}"
+    echo
+    echo "Chrome: $(adb shell dumpsys package com.android.chrome | sed -n 's/.*versionName=//p' | head -1 | tr -d '\r'); Maestro ${MAESTRO_VERSION:-?}; Android 15 (API 35, google_apis x86_64) emulator."
+    echo "Chrome's local-network prompt (\"Connect to nearby devices?\" > Continue > Allow) is Android 17's per-app gate: android-35 emulator: no prompt (expected); Android 17 behaviour is real-phone only. Rows 3, 4 and 5b show what Chrome showed."
+    echo
+    echo "| # | flow | result | screenshot | evidence |"
+    echo "|---|---|---|---|---|"
+    awk -F'\t' '{gsub(/\|/, "/", $5); printf "| %s | %s | %s | %s | %s |\n", $1, $2, $3, ($4 == "" ? "" : "shots/" $4), substr($5, 1, 500)}' "$rows"
+  } >"$out/flows.md"
 }
 
 # ---------------------------------------------------------------- running a flow
@@ -105,6 +122,7 @@ flow() { # ID NAME FILE [CHECK ARGS...]: one row; PRE=function runs before, CHEC
   [ "$status" = PASS ] || failed=1
   printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$status" "$(cd "$out/shots" && ls "$id"-*.png "${id#S-}"-*.png 2>/dev/null | head -1)" "${ev#; }" >>"$rows"
   echo "[$status] $id $name: ${ev#; }"
+  table
 }
 quiet() { # a helper flow (sign in again, a mode, sign out): no row
   [ -n "$ready" ] && maestro test "${menv[@]}" "${extra[@]}" --test-output-dir "$out/maestro/helper-${1%.yaml}" "$flows/$1" >"$out/maestro/helper-${1%.yaml}.log" 2>&1
@@ -122,7 +140,7 @@ flow 02d vpn-notification-opens-app 02d-vpn-notification-opens-app.yaml
 flow 02e vpn-tile 02e-vpn-tile.yaml
 flow 03 gateway-page 03-gateway-page.yaml
 flow 04 machine-ports 04-machine-ports.yaml
-flow 05 ca-install 05-ca-and-https.yaml v_ca
+PRE=pin_on flow 05 ca-install 05-ca-and-https.yaml v_ca; pin_off
 flow 05b https-name 05b-https-name.yaml
 flow 06 terminal 06-terminal.yaml v_term 06 1234 4321
 prep_file 07;  flow 07 file-send 07-file-send.yaml v_send 07
@@ -149,17 +167,7 @@ prep_file 11b
 PRE=stop_edge flow 11a edge-stopped-terminal 11a-edge-stopped-terminal.yaml v_term 11a 3000 4567
 PRE=stop_edge flow 11b edge-stopped-file-send 11b-edge-stopped-file-send.yaml v_send 11b
 
-# ---------------------------------------------------------------- the table
-{
-  echo "Android end to end on SHA ${GITHUB_SHA:-$(git rev-parse HEAD)}"
-  echo
-  echo "Chrome: $(adb shell dumpsys package com.android.chrome | sed -n 's/.*versionName=//p' | head -1 | tr -d '\r'); Maestro ${MAESTRO_VERSION:-?}; Android 15 (API 35, google_apis x86_64) emulator."
-  echo "Chrome's local-network prompt (\"Connect to nearby devices?\" > Continue > Allow) is Android 17's per-app gate: android-35 emulator: no prompt (expected); Android 17 behaviour is real-phone only. Rows 3, 4 and 5b show what Chrome showed."
-  echo
-  echo "| # | flow | result | screenshot | evidence |"
-  echo "|---|---|---|---|---|"
-  awk -F'\t' '{gsub(/\|/, "/", $5); printf "| %s | %s | %s | %s | %s |\n", $1, $2, $3, ($4 == "" ? "" : "shots/" $4), substr($5, 1, 500)}' "$rows"
-} >"$out/flows.md"
+table
 cat "$out/flows.md"
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || cat "$out/flows.md" >>"$GITHUB_STEP_SUMMARY"
 exit "$failed"

@@ -40,8 +40,11 @@ adb shell grep -q "$host" /system/etc/hosts || { echo "the server's name is not 
 
 # Chrome: no first-run screens (honoured on a debuggable build)
 adb shell "echo '_ --disable-fre --no-first-run --no-default-browser-check' >/data/local/tmp/chrome-command-line; chmod 755 /data/local/tmp/chrome-command-line"
+# No screen lock here: a locked screen hides every app from Maestro. Flow 05 sets the PIN Android asks for before a CA
+# install and clears it again (run-flows.sh).
 adb shell svc power stayon true
-adb shell locksettings set-pin 1234
+adb shell locksettings clear --old 1234 >/dev/null 2>&1
+adb shell wm dismiss-keyguard
 adb shell input keyevent 82
 adb shell cmd statusbar add-tile cloud.paperboat.app/cloud.paperboat.app.vpn.PaperboatTileService >/dev/null 2>&1 # when the build has the tile
 adb install -r "$apk" || { echo "the APK did not install"; exit 1; }

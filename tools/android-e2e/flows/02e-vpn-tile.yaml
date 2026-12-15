@@ -4,8 +4,14 @@ appId: cloud.paperboat.app
 - launchApp
 - runFlow: _vpn-on.yaml
 - pressKey: Home
-- swipe: {start: "50%,0.5%", end: "50%,40%", duration: 500}
-- swipe: {start: "50%,0.5%", end: "50%,60%", duration: 500}
+- swipe:
+    start: 50%, 1%
+    end: 50%, 40%
+    duration: 500
+- swipe:
+    start: 50%, 1%
+    end: 50%, 60%
+    duration: 500
 - extendedWaitUntil: {visible: "Paperboat VPN.*", timeout: 15000}
 - takeScreenshot: ${SHOTS}/02e-vpn-tile-on
 - tapOn: "Paperboat VPN.*"
