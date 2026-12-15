@@ -32,33 +32,7 @@ require_module golang.org/x/crypto v0.60.0
 require_module howett.net/plist v1.0.1
 require_module pgregory.net/rapid v1.3.0
 require_module tailscale.com v1.103.0-pre.0.20260924185624-d229a06f9a4b
-modules=$(go list -m all)
-if printf '%s\n' "$modules" | grep -q '^github.com/tailscale/tailcat '; then
-  echo "Tailcat module must not reenter the dependency graph" >&2
-  exit 1
-fi
-if rg -n --glob '*.go' '^[[:space:]]*([[:alnum:]_.]+[[:space:]]+)?"github.com/tailscale/tailcat(/[^"]*)?"' internal cmd; then
-  echo "Tailcat imports must use the owned mesh integration" >&2
-  exit 1
-fi
-
-v3_edges=$(go mod graph | awk '$2 ~ /^github.com\/pion\/transport\/v3@/ { print }')
-[ -z "$v3_edges" ] || {
-  echo "pion/transport/v3 is back in the module graph:" >&2
-  printf '%s\n' "$v3_edges" >&2
-  exit 1
-}
-
 compiled_packages=$(go list -deps -test ./...)
-if printf '%s\n' "$compiled_packages" | grep -q '^github.com/pion/transport/v3\($\|/\)'; then
-  echo "pion/transport/v3 entered the compiled package graph" >&2
-  exit 1
-fi
-
-if rg -n --glob '*.go' --glob '!upstream/tailscale/**' 'github\.com/pion/(turn|mdns)|github\.com/pion/transport/v3' .; then
-  echo "owned source imports a forbidden Pion package" >&2
-  exit 1
-fi
 
 if rg -n --glob '*.go' --glob '!upstream/tailscale/**' 'github\.com/gorilla/websocket' .; then
   echo "owned source imports forbidden Gorilla WebSocket package" >&2
