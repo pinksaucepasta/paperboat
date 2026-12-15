@@ -1,8 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+
+import '../theme/icons.dart';
 
 import '../state/app_models.dart';
 import '../theme/app_theme.dart';
@@ -63,7 +64,7 @@ class CopyRow extends StatelessWidget {
           IconButton(
             tooltip: 'Copy $label',
             onPressed: () => copyText(context, value, label.toLowerCase()),
-            icon: const PhosphorIcon(PhosphorIconsRegular.copy, size: 20),
+            icon: const Icon(PhIcons.copy, size: 20),
           ),
         ],
       ),

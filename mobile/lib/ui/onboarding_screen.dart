@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/icons.dart';
 
 import '../state/app_models.dart';
 import '../theme/motion.dart';
@@ -15,17 +16,17 @@ class _Page {
 
 const _pages = [
   _Page(
-    PhosphorIconsRegular.terminalWindow,
+    PhIcons.terminalWindow,
     'Open a terminal on any machine',
     'Your sessions keep running on the machine when you close the app.',
   ),
   _Page(
-    PhosphorIconsRegular.paperPlaneTilt,
+    PhIcons.paperPlaneTilt,
     'Send and receive files',
     'Send files to a machine. Files it sends arrive in this phone’s Inbox.',
   ),
   _Page(
-    PhosphorIconsRegular.shieldCheck,
+    PhIcons.shieldCheck,
     'Reach machines by name',
     'Turn on the VPN to open your machines in any app on this phone.',
   ),
@@ -155,7 +156,7 @@ class _PageView extends StatelessWidget {
                   borderRadius: BorderRadius.circular(Radii.xl),
                 ),
                 child: Center(
-                  child: PhosphorIcon(page.icon, size: 36, color: t.brandInk),
+                  child: Icon(page.icon, size: 36, color: t.brandInk),
                 ),
               ),
               const SizedBox(height: Space.x6),

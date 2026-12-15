@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../theme/icons.dart';
 
 import '../../core/models.dart';
 import '../../state/app_models.dart';
@@ -48,10 +49,7 @@ class FilesScreen extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: FilledButton.icon(
                     onPressed: () => _send(context),
-                    icon: const PhosphorIcon(
-                      PhosphorIconsRegular.paperPlaneTilt,
-                      size: 20,
-                    ),
+                    icon: const Icon(PhIcons.paperPlaneTilt, size: 20),
                     label: const Text('Send files'),
                   ),
                 ),
@@ -214,10 +212,7 @@ class _InboxRow extends StatelessWidget {
         color: t.destructive,
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: Space.x4),
-        child: const PhosphorIcon(
-          PhosphorIconsRegular.trash,
-          color: Colors.white,
-        ),
+        child: const Icon(PhIcons.trash, color: Colors.white),
       ),
       child: TapRow(
         onTap: () => _call(context, () => models.files.open(file.id)),

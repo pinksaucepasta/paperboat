@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The console's design tokens (console/app/globals.css), OKLCH converted to sRGB.
 /// Neutrals are pure greys; blue appears only where it means something.

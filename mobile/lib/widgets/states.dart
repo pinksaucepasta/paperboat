@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/icons.dart';
 
 import '../theme/tokens.dart';
 
@@ -76,7 +77,7 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            PhosphorIcon(icon, size: 32, color: t.mutedForeground),
+            Icon(icon, size: 32, color: t.mutedForeground),
             const SizedBox(height: Space.x3),
             Text(title, style: text.titleMedium, textAlign: TextAlign.center),
             if (detail != null) ...[
@@ -114,11 +115,7 @@ class OfflineBanner extends StatelessWidget {
         ),
         child: Row(
           children: [
-            PhosphorIcon(
-              PhosphorIconsRegular.wifiSlash,
-              size: 18,
-              color: t.mutedForeground,
-            ),
+            Icon(PhIcons.wifiSlash, size: 18, color: t.mutedForeground),
             const SizedBox(width: Space.x3),
             Expanded(
               child: Text(

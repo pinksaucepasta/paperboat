@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/icons.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
@@ -131,10 +132,8 @@ class _CaTutorialScreenState extends State<CaTutorialScreen> {
             padding: const EdgeInsets.all(Space.x4),
             child: Row(
               children: [
-                PhosphorIcon(
-                  installed
-                      ? PhosphorIconsRegular.check
-                      : PhosphorIconsRegular.info,
+                Icon(
+                  installed ? PhIcons.check : PhIcons.info,
                   size: 20,
                   color: installed ? t.success : t.mutedForeground,
                 ),

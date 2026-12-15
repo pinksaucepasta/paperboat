@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/icons.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
@@ -192,8 +193,8 @@ class VpnScreen extends StatelessWidget {
                         style: text.titleMedium,
                       ),
                     ),
-                    PhosphorIcon(
-                      PhosphorIconsRegular.caretRight,
+                    Icon(
+                      PhIcons.caretRight,
                       size: 18,
                       color: t.mutedForeground,
                     ),
@@ -282,8 +283,8 @@ class _PowerButtonState extends State<_PowerButton> {
                           color: t.amber,
                         ),
                       )
-                    : PhosphorIcon(
-                        PhosphorIconsRegular.power,
+                    : Icon(
+                        PhIcons.power,
                         key: ValueKey(phase),
                         size: 56,
                         color: ink,

@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../theme/icons.dart';
 
 import '../../core/models.dart';
 import '../../state/app_models.dart';
@@ -106,16 +107,13 @@ class TransferRow extends StatelessWidget {
             IconButton(
               tooltip: 'Cancel transfer',
               onPressed: () => _run(context, () => models.files.cancel(tr.id)),
-              icon: const PhosphorIcon(PhosphorIconsRegular.x, size: 20),
+              icon: const Icon(PhIcons.x, size: 20),
             )
           else if (tr.canRetry)
             IconButton(
               tooltip: 'Retry transfer',
               onPressed: () => _run(context, () => models.files.retry(tr.id)),
-              icon: const PhosphorIcon(
-                PhosphorIconsRegular.arrowClockwise,
-                size: 20,
-              ),
+              icon: const Icon(PhIcons.arrowClockwise, size: 20),
             )
           else
             const SizedBox(width: Space.x4),

@@ -1,6 +1,7 @@
 import 'package:animations/animations.dart';
-import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/icons.dart';
 
 import '../state/app_models.dart';
 import '../theme/motion.dart';
@@ -20,30 +21,10 @@ class _Tab {
 }
 
 const _tabs = [
-  _Tab(
-    'Machines',
-    PhosphorIconsRegular.desktop,
-    PhosphorIconsFill.desktop,
-    MachinesScreen(),
-  ),
-  _Tab(
-    'Files',
-    PhosphorIconsRegular.folderSimple,
-    PhosphorIconsFill.folderSimple,
-    FilesScreen(),
-  ),
-  _Tab(
-    'VPN',
-    PhosphorIconsRegular.shieldCheck,
-    PhosphorIconsFill.shieldCheck,
-    VpnScreen(),
-  ),
-  _Tab(
-    'Settings',
-    PhosphorIconsRegular.gear,
-    PhosphorIconsFill.gear,
-    SettingsScreen(),
-  ),
+  _Tab('Machines', PhIcons.desktop, PhIconsFill.desktop, MachinesScreen()),
+  _Tab('Files', PhIcons.folderSimple, PhIconsFill.folderSimple, FilesScreen()),
+  _Tab('VPN', PhIcons.shieldCheck, PhIconsFill.shieldCheck, VpnScreen()),
+  _Tab('Settings', PhIcons.gear, PhIconsFill.gear, SettingsScreen()),
 ];
 
 /// Bottom navigation on phones, a rail from 600dp (tablets, TV).
@@ -138,8 +119,8 @@ class _HomeShellState extends State<HomeShell> {
                     destinations: [
                       for (final t in _tabs)
                         NavigationRailDestination(
-                          icon: PhosphorIcon(t.icon),
-                          selectedIcon: PhosphorIcon(t.selectedIcon),
+                          icon: Icon(t.icon),
+                          selectedIcon: Icon(t.selectedIcon),
                           label: Text(t.label),
                         ),
                     ],
@@ -158,8 +139,8 @@ class _HomeShellState extends State<HomeShell> {
               destinations: [
                 for (final t in _tabs)
                   NavigationDestination(
-                    icon: PhosphorIcon(t.icon),
-                    selectedIcon: PhosphorIcon(t.selectedIcon),
+                    icon: Icon(t.icon),
+                    selectedIcon: Icon(t.selectedIcon),
                     label: t.label,
                   ),
               ],

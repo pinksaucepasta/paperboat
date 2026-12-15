@@ -1,5 +1,5 @@
 import 'package:animations/animations.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../state/app_models.dart';
 import '../state/session_model.dart';
@@ -51,10 +51,10 @@ class _Starting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const BrandScreen(
+    return BrandScreen(
       child: Semantics(
         label: 'Starting Paperboat',
-        child: LinearProgressIndicator(
+        child: const LinearProgressIndicator(
           color: Colors.white,
           backgroundColor: Color(0x33FFFFFF),
         ),

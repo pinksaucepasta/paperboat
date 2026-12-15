@@ -1,7 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/icons.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
@@ -112,7 +113,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
             SliverFillRemaining(
               hasScrollBody: false,
               child: EmptyState(
-                icon: PhosphorIconsRegular.desktop,
+                icon: PhIcons.desktop,
                 title: 'Add your first machine',
                 detail: 'Run one command on a computer to add it.',
                 action: OutlinedButton(
@@ -173,8 +174,8 @@ class _SearchField extends StatelessWidget {
           hintText: 'Search machines',
           filled: true,
           fillColor: t.surface,
-          prefixIcon: PhosphorIcon(
-            PhosphorIconsRegular.magnifyingGlass,
+          prefixIcon: Icon(
+            PhIcons.magnifyingGlass,
             size: 20,
             color: t.mutedForeground,
           ),
@@ -183,7 +184,7 @@ class _SearchField extends StatelessWidget {
               : IconButton(
                   tooltip: 'Clear search',
                   onPressed: controller.clear,
-                  icon: const PhosphorIcon(PhosphorIconsRegular.x, size: 20),
+                  icon: const Icon(PhIcons.x, size: 20),
                 ),
           contentPadding: const EdgeInsets.symmetric(vertical: Space.x3),
           border: OutlineInputBorder(

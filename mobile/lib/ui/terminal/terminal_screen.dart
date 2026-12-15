@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../theme/icons.dart';
 
 import '../../core/models.dart';
 import '../../state/app_models.dart';
@@ -192,12 +193,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
     IconButton(
       tooltip: 'Copy',
       onPressed: _copy,
-      icon: const PhosphorIcon(PhosphorIconsRegular.copy),
+      icon: const Icon(PhIcons.copy),
     ),
     IconButton(
       tooltip: 'Paste',
       onPressed: () => _controller?.paste(),
-      icon: const PhosphorIcon(PhosphorIconsRegular.clipboardText),
+      icon: const Icon(PhIcons.clipboardText),
     ),
     PopupMenuButton<_Action>(
       tooltip: 'More',
@@ -333,7 +334,7 @@ class _Tabs extends StatelessWidget {
           IconButton(
             tooltip: 'New terminal',
             onPressed: onNew,
-            icon: const PhosphorIcon(PhosphorIconsRegular.plus, size: 20),
+            icon: const Icon(PhIcons.plus, size: 20),
           ),
         ],
       ),

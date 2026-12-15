@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/icons.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
@@ -94,10 +95,7 @@ class _Body extends StatelessWidget {
                 onPressed: machine.online
                     ? () => _send(context, machine)
                     : null,
-                icon: const PhosphorIcon(
-                  PhosphorIconsRegular.paperPlaneTilt,
-                  size: 20,
-                ),
+                icon: const Icon(PhIcons.paperPlaneTilt, size: 20),
                 label: const Text('Send files'),
               ),
             ),
@@ -180,7 +178,7 @@ class _Browser extends StatelessWidget {
         children: [
           OutlinedButton.icon(
             onPressed: on ? () => _open(context, models) : null,
-            icon: const PhosphorIcon(PhosphorIconsRegular.globe, size: 20),
+            icon: const Icon(PhIcons.globe, size: 20),
             label: const Text('Open in browser'),
           ),
           if (!on) ...[
@@ -281,10 +279,7 @@ class _TerminalsState extends State<_Terminals> {
             alignment: Alignment.centerLeft,
             child: FilledButton.icon(
               onPressed: machine.online ? () => _openTerminal() : null,
-              icon: const PhosphorIcon(
-                PhosphorIconsRegular.terminalWindow,
-                size: 20,
-              ),
+              icon: const Icon(PhIcons.terminalWindow, size: 20),
               label: const Text('New terminal'),
             ),
           ),
@@ -329,8 +324,8 @@ class _TerminalsState extends State<_Terminals> {
                             ],
                           ),
                         ),
-                        PhosphorIcon(
-                          PhosphorIconsRegular.caretRight,
+                        Icon(
+                          PhIcons.caretRight,
                           size: 18,
                           color: t.mutedForeground,
                         ),

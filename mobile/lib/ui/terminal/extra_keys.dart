@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../theme/icons.dart';
 
 import '../../state/app_models.dart';
 import '../../theme/app_theme.dart';
@@ -130,15 +131,12 @@ class _ExtraKeysState extends State<ExtraKeys> {
           IconButton(
             tooltip: 'Paste',
             onPressed: widget.onPaste,
-            icon: const PhosphorIcon(
-              PhosphorIconsRegular.clipboardText,
-              size: 22,
-            ),
+            icon: const Icon(PhIcons.clipboardText, size: 22),
           ),
           IconButton(
             tooltip: 'Show keyboard',
             onPressed: widget.onKeyboard,
-            icon: const PhosphorIcon(PhosphorIconsRegular.keyboard, size: 22),
+            icon: const Icon(PhIcons.keyboard, size: 22),
           ),
         ],
       ),

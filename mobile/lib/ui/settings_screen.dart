@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/icons.dart';
 
 import '../state/app_models.dart';
 import '../state/errors.dart';
@@ -119,10 +120,7 @@ class SettingsScreen extends StatelessWidget {
                       foregroundColor: Colors.white,
                     ),
                     onPressed: () => _signOut(context),
-                    icon: const PhosphorIcon(
-                      PhosphorIconsRegular.signOut,
-                      size: 20,
-                    ),
+                    icon: const Icon(PhIcons.signOut, size: 20),
                     label: const Text('Sign out'),
                   ),
                 ),
