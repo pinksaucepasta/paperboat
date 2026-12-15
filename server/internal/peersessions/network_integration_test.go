@@ -739,6 +739,28 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 	if err = store.SQL().QueryRowContext(ctx, `SELECT active FROM paperboat.team_resource_bindings WHERE team_id=$1 AND resource_kind='terminal_session' AND resource_id=$2`, teamID, ownerSharedTerminalID).Scan(&stillShared); err != nil || stillShared {
 		t.Fatalf("reported share after a restart: active=%v err=%v", stillShared, err)
 	}
+	// A grant that read n+1 before the host's report of n+2 was stored is refused inside its transaction, not bound
+	// to a process that is gone.
+	racedTeam, err := teams.NewService(store).Get(ctx, userID, teamID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = teams.NewService(store).GrantTerminalSession(ctx, userID, teamID, teams.TerminalSessionGrantRequest{OperationID: "operation_terminal_raced_" + suffix, ExpectedGeneration: racedTeam.Generation, TerminalSessionID: ownerSharedTerminalID, RuntimeGeneration: uint64(sharedAt + 1), Audience: "selected_member", AccountID: sharedUser, Role: "viewer", Active: true}); !errors.Is(err, teams.ErrTerminalProcessChanged) {
+		t.Fatalf("share at a generation the host has left: %v", err)
+	}
+	// A late report of an older generation neither rolls the stored one back nor ends the current share.
+	if err = regrant("operation_terminal_current_"); err != nil {
+		t.Fatalf("share at the current generation: %v", err)
+	}
+	report(sharedAt + 1)
+	var stored int64
+	if err = store.SQL().QueryRowContext(ctx, `SELECT b.active,s.runtime_generation FROM paperboat.team_resource_bindings b JOIN paperboat.user_machine_terminal_sessions s ON s.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='terminal_session' AND b.resource_id=$2`, teamID, ownerSharedTerminalID).Scan(&stillShared, &stored); err != nil || !stillShared || stored != sharedAt+2 {
+		t.Fatalf("after a late older report: active=%v stored generation=%d err=%v, want active at %d", stillShared, stored, err, sharedAt+2)
+	}
+	report(sharedAt + 3)
+	if err = store.SQL().QueryRowContext(ctx, `SELECT active FROM paperboat.team_resource_bindings WHERE team_id=$1 AND resource_kind='terminal_session' AND resource_id=$2`, teamID, ownerSharedTerminalID).Scan(&stillShared); err != nil || stillShared {
+		t.Fatalf("current share after a restart: active=%v err=%v", stillShared, err)
+	}
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.control_routes SET public_host=$2,managed_public_host=$2 WHERE id=$1`, "network_route_"+suffix, edgeHost); err != nil {
 		t.Fatal(err)
 	}

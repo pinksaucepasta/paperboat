@@ -651,7 +651,9 @@ func (s *Service) GrantTerminalSessionSharing(ctx context.Context, account, team
 	}
 	in.TerminalSessionID = sessionID
 	in.RuntimeGeneration = current.RuntimeGeneration
-	if _, err := teams.NewService(s.db).GrantTerminalSession(ctx, account, teamID, in); err != nil {
+	if _, err := teams.NewService(s.db).GrantTerminalSession(ctx, account, teamID, in); errors.Is(err, teams.ErrTerminalProcessChanged) {
+		return SharedTerminalSession{}, ErrTerminalSharingNotApplied
+	} else if err != nil {
 		return SharedTerminalSession{}, err
 	}
 	shared, err := s.TerminalSessionSharing(ctx, account, sessionID)

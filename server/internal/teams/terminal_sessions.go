@@ -12,8 +12,11 @@ func (s *Service) GrantTerminalSession(ctx context.Context, account, team string
 		return Team{}, ErrInvalid
 	}
 	return s.mutate(ctx, account, team, r.OperationID, "terminal_session_grant", r.ExpectedGeneration, r, func(ctx context.Context, tx *db.Tx, t Team, _ Member) error {
+		// The process generation is read here, under the team lock and a lock on the session row: a host report that
+		// stores a newer one either lands first (and this share is refused) or waits for it and then ends it.
 		var owner string
-		err := tx.QueryRow(ctx, `SELECT owner_account FROM user_machine_terminal_sessions WHERE id=$1 AND deleted_at IS NULL`, r.TerminalSessionID).Scan(&owner)
+		var reported sql.NullInt64
+		err := tx.QueryRow(ctx, `SELECT owner_account,runtime_generation FROM user_machine_terminal_sessions WHERE id=$1 AND deleted_at IS NULL FOR SHARE`, r.TerminalSessionID).Scan(&owner, &reported)
 		if err == pgx.ErrNoRows {
 			return ErrNotFound
 		}
@@ -22,6 +25,9 @@ func (s *Service) GrantTerminalSession(ctx context.Context, account, team string
 		}
 		if owner != account {
 			return ErrForbidden
+		}
+		if r.Active && (!reported.Valid || uint64(reported.Int64) != r.RuntimeGeneration) {
+			return ErrTerminalProcessChanged
 		}
 		if r.Audience == "selected_member" {
 			if _, ok := member(t, r.AccountID); !ok {

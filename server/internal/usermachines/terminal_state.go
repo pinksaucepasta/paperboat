@@ -58,6 +58,7 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
  WHERE s.id=o.id AND s.user_machine_id=$2 AND s.deleted_at IS NULL
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL)
  AND (s.desired_state='open' OR o.state IN ('closed','exited','deleted'))
+ AND o.generation >= coalesce(s.runtime_generation,0)
  AND (s.runtime_state IS DISTINCT FROM o.state OR s.runtime_generation IS DISTINCT FROM nullif(o.generation,0)
   OR s.last_runtime_sync_at IS NULL OR s.last_runtime_sync_at < now()-interval '5 minutes')`,
 		environment, machine, ids, states, generations)
@@ -74,7 +75,7 @@ const restartedShares = ` FROM team_resource_bindings b
  JOIN unnest($3::text[],$4::bigint[]) AS o(id,generation) ON b.resource_id=o.id
  JOIN user_machine_terminal_sessions s ON s.id=o.id AND s.user_machine_id=$2
  JOIN user_machines m ON m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL
- WHERE b.resource_kind='terminal_session' AND b.active AND o.generation>0 AND b.terminal_process_generation<>o.generation`
+ WHERE b.resource_kind='terminal_session' AND b.active AND o.generation>0 AND b.terminal_process_generation<o.generation`
 
 // endRestartedTerminalShares ends a share whose process restarted: the grant covered the process it was made for,
 // not its successor (the host also refuses an attach at another generation). Each team's write lock is taken first.
