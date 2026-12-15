@@ -75,6 +75,9 @@ func sentryEnvironment(stateDir, release, node string) ([]string, error) {
 	if sentryNodePattern.MatchString(node) {
 		env = append(env, "--env", "PAPERBOAT_SENTRY_NODE="+node)
 	}
+	if name := selfhost.NodeName(stateDir); name != "" {
+		env = append(env, "--env", reporting.NodeNameEnv+"="+name)
+	}
 	return env, nil
 }
 

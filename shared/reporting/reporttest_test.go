@@ -88,3 +88,27 @@ func TestNodeTagValidationAndSanitizers(t *testing.T) {
 		t.Fatalf("transaction=%+v", tx)
 	}
 }
+
+// The node name operators know (europe-helsinki-1) is the node_name tag beside the node id; anything that is not one
+// DNS label (an operator's free text) is never sent.
+func TestNodeNameTag(t *testing.T) {
+	t.Setenv(NodeNameEnv, "europe-helsinki-1")
+	if NodeName() != "europe-helsinki-1" {
+		t.Fatal("valid node name refused")
+	}
+	for _, bad := range []string{"My Relay", "europe-helsinki-1.example.test", "someone@example.com", "-x", "EU-1"} {
+		t.Setenv(NodeNameEnv, bad)
+		if NodeName() != "" {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+	tags := map[string]string{}
+	addFleetTags(tags, []string{"", "", "", "europe-helsinki-1"})
+	if tags["node_name"] != "europe-helsinki-1" || len(tags) != 1 {
+		t.Fatalf("tags=%v", tags)
+	}
+	tx := sanitizeTransaction(&sentry.Event{Transaction: "service_lifecycle", Tags: map[string]string{"outcome": "success", "code": "ok"}}, "paperboat-edge", "r", "production", "", "", "", "europe-helsinki-1")
+	if tx == nil || tx.Tags["node_name"] != "europe-helsinki-1" {
+		t.Fatalf("transaction=%+v", tx)
+	}
+}

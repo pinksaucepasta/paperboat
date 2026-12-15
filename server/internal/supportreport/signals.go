@@ -559,10 +559,16 @@ func (s *Service) fleetTags(tags map[string]string) {
 	if s.region != "" {
 		tags["region"], tags["instance"] = s.region, s.instance
 	}
+	if s.nodeName != "" {
+		tags["node_name"] = s.nodeName
+	}
 }
 func (s *Service) fleetAttributes(attrs map[string]attribute.Value) {
 	if s.region != "" {
 		attrs["region"], attrs["instance"] = attribute.StringValue(s.region), attribute.StringValue(s.instance)
+	}
+	if s.nodeName != "" {
+		attrs["node_name"] = attribute.StringValue(s.nodeName)
 	}
 }
 

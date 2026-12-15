@@ -31,3 +31,19 @@ func TestFleetValidationAndTrustedProjection(t *testing.T) {
 		}
 	}
 }
+
+// The server's events carry the node name the shared reporting environment names (reporting.NodeName), as relay and
+// edge events do.
+func TestServerEventsCarryTheNodeName(t *testing.T) {
+	t.Setenv("PAPERBOAT_SENTRY_NODE_NAME", "api-europe-1")
+	s, err := New(&memoryStore{}, Config{Region: "mumbai", Instance: "slot-64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attrs := map[string]attribute.Value{"operation": attribute.StringValue("http_auth"), "outcome": attribute.StringValue("success"), "node_name": attribute.StringValue("SECRET")}
+	log := s.cleanLog(&sentry.Log{Body: "paperboat.operation", Attributes: attrs})
+	trace := s.cleanTransaction(&sentry.Event{Transaction: "http_auth", Tags: map[string]string{"node_name": "SECRET"}}, nil)
+	if log.Attributes["node_name"].AsString() != "api-europe-1" || trace.Tags["node_name"] != "api-europe-1" {
+		t.Fatalf("node_name log %q trace %q", log.Attributes["node_name"].AsString(), trace.Tags["node_name"])
+	}
+}
