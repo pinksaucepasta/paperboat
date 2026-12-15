@@ -126,7 +126,8 @@ func runtimeMachineServiceAuthorize(identities machineRequestVerifier, s *native
 			return
 		}
 		x := in.Expected
-		if x.Schema != "paperboat.native-private-target/v1" || x.ResourceKind != "machine_service" || x.ResourceID != in.ResourceID || x.OwnerEndpointID != in.ResourceID || x.ExpiresAt.IsZero() {
+		native := x.ResourceKind == "machine_service" || x.ResourceKind == "machine_lan_service" || x.ResourceKind == "machine_exit"
+		if x.Schema != "paperboat.native-private-target/v1" || !native || x.ResourceID != in.ResourceID || x.OwnerEndpointID != in.ResourceID || x.ExpiresAt.IsZero() {
 			machineServiceError(w, r, machineservices.ErrDenied)
 			return
 		}
@@ -135,7 +136,7 @@ func runtimeMachineServiceAuthorize(identities machineRequestVerifier, s *native
 			machineServiceError(w, r, errors.New("resolver unavailable"))
 			return
 		}
-		expiry, e := resolver.MachineServiceCurrent(r.Context(), nativeprivateaccess.Request{AccountID: in.UserID, UserID: in.UserID, CLIClientSessionID: in.CLIClientSessionID, ResourceKind: "machine_service", ResourceID: in.ResourceID, RouteID: x.RouteID, Protocol: x.Protocol}, in.AccessSessionID, nativeprivateaccess.Target{EnvironmentID: in.EnvironmentID, ResourceID: x.ResourceID, ResourceGeneration: x.ResourceGeneration, RouteID: x.RouteID, RouteGeneration: x.RouteGeneration, TargetGeneration: x.TargetGeneration, Protocol: x.Protocol, TargetScheme: x.TargetScheme, TargetAddress: x.TargetAddress, InstallationGeneration: x.InstallationGeneration, BootID: x.BootID, PolicyGeneration: x.PolicyGeneration, AnnouncementGeneration: x.AnnouncementGeneration})
+		expiry, e := resolver.MachineServiceCurrent(r.Context(), nativeprivateaccess.Request{AccountID: in.UserID, UserID: in.UserID, CLIClientSessionID: in.CLIClientSessionID, ResourceKind: x.ResourceKind, ResourceID: in.ResourceID, RouteID: x.RouteID, Protocol: x.Protocol}, in.AccessSessionID, nativeprivateaccess.Target{EnvironmentID: in.EnvironmentID, ResourceID: x.ResourceID, ResourceGeneration: x.ResourceGeneration, RouteID: x.RouteID, RouteGeneration: x.RouteGeneration, TargetGeneration: x.TargetGeneration, Protocol: x.Protocol, TargetScheme: x.TargetScheme, TargetAddress: x.TargetAddress, InstallationGeneration: x.InstallationGeneration, BootID: x.BootID, PolicyGeneration: x.PolicyGeneration, AnnouncementGeneration: x.AnnouncementGeneration})
 		if e != nil {
 			machineServiceError(w, r, e)
 			return

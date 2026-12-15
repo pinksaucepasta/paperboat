@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"reflect"
-	"strconv"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
@@ -26,6 +25,13 @@ var ErrAuthorityUnavailable = errors.New("machine service current announcement i
 // ErrServiceNotAnnounced means policy allows the port, but the machine's current service announcement does not
 // list it yet (a service started moments ago). Retryable: the host announces new listeners within seconds.
 var ErrServiceNotAnnounced = errors.New("the machine has not announced this port yet")
+
+// ErrServiceNotPublished means the LAN service the grant names is not (or no longer) published on that machine.
+var ErrServiceNotPublished = errors.New("the service is not published on this machine")
+
+// ErrPortNotAllowed means policy lets the caller reach the LAN service, but not on this port (the client shows "No
+// access" naming the port: an access rule must allow it).
+var ErrPortNotAllowed = errors.New("policy does not allow this port of the service")
 
 type Target struct {
 	CLIClientSessionID string `json:"cli_client_session_id,omitempty"`
@@ -49,7 +55,29 @@ type Target struct {
 	TargetScheme           string `json:"target_scheme"`
 	TargetAddress          string `json:"target_address"`
 }
-type Request struct{ AccountID, UserID, CLIClientSessionID, OperationID, ResourceKind, ResourceID, RouteID, Protocol string }
+
+// Request asks for one grant. ResourceKind is machine_service (a port of the machine), machine_lan_service (ServiceID,
+// a published host or subnet service, at TargetAddress) or machine_exit (TargetAddress through the machine as an exit
+// node). ResourceID is the machine; RouteID is tcp:<target port>.
+type Request struct {
+	AccountID, UserID, CLIClientSessionID, OperationID, ResourceKind, ResourceID, RouteID, Protocol string
+	ServiceID, TargetAddress                                                                        string
+}
+
+// validRequest checks a request's shape: a machine service names neither a service nor a target, a LAN service both,
+// an exit grant a target only, and a LAN or exit target is never loopback, link-local or metadata (mint).
+func validRequest(r Request) bool {
+	switch r.ResourceKind {
+	case "machine_service":
+		return r.ServiceID == "" && r.TargetAddress == ""
+	case "machine_lan_service":
+		return r.ServiceID != "" && len(r.ServiceID) <= 128 && mint.ValidNativeTarget(r.ResourceKind, r.TargetAddress)
+	case "machine_exit":
+		return r.ServiceID == "" && mint.ValidNativeTarget(r.ResourceKind, r.TargetAddress)
+	}
+	return false
+}
+
 type Resolver interface {
 	ResolveNativePrivate(context.Context, Request) (Target, error)
 }
@@ -79,7 +107,7 @@ func (s Service) Issue(ctx context.Context, request Request) (grant Grant, retur
 		if returnErr != nil {
 			var limit *planlimits.SDKLimitError
 			outcome = "uncertain"
-			if errors.As(returnErr, &limit) || errors.Is(returnErr, ErrDenied) || errors.Is(returnErr, ErrInvalid) || errors.Is(returnErr, machineservices.ErrTeamPrivateAccessOff) {
+			if errors.As(returnErr, &limit) || errors.Is(returnErr, ErrDenied) || errors.Is(returnErr, ErrInvalid) || errors.Is(returnErr, ErrServiceNotPublished) || errors.Is(returnErr, ErrPortNotAllowed) || errors.Is(returnErr, machineservices.ErrTeamPrivateAccessOff) {
 				outcome = "denied"
 			}
 		}
@@ -94,12 +122,12 @@ func (s Service) Issue(ctx context.Context, request Request) (grant Grant, retur
 		}
 	}()
 
-	if ctx == nil || s.Resolver == nil || s.Signer == nil || s.Issuer == "" || !mint.ValidOperationID(request.OperationID) || request.ResourceKind != "machine_service" || request.Protocol != "tcp" {
+	if ctx == nil || s.Resolver == nil || s.Signer == nil || s.Issuer == "" || !mint.ValidOperationID(request.OperationID) || !validRequest(request) || request.Protocol != "tcp" {
 		return Grant{}, ErrInvalid
 	}
 	target, err := s.Resolver.ResolveNativePrivate(ctx, request)
 	if err != nil {
-		if err == machineservices.ErrTeamPrivateAccessOff {
+		if err == machineservices.ErrTeamPrivateAccessOff || err == ErrServiceNotPublished || err == ErrPortNotAllowed {
 			return Grant{}, err
 		}
 		if pureNativeRejection(err, ErrDenied) {
@@ -181,11 +209,12 @@ func pureNativeRejection(err, expected error) (rejected bool) {
 }
 
 func matchesRequest(t Target, r Request) bool {
-	return t.AccountID == r.AccountID && t.UserID == r.UserID && t.ResourceKind == r.ResourceKind && t.ResourceID == r.ResourceID && t.RouteID == r.RouteID && t.Protocol == r.Protocol
+	return t.AccountID == r.AccountID && t.UserID == r.UserID && t.ResourceKind == r.ResourceKind && t.ResourceID == r.ResourceID && t.RouteID == r.RouteID && t.Protocol == r.Protocol && (r.TargetAddress == "" || t.TargetAddress == r.TargetAddress)
 }
+
+// validTarget: a machine service is the machine's own loopback port, a LAN or exit target never is (mint).
 func validTarget(t Target) bool {
-	host, port, err := net.SplitHostPort(t.TargetAddress)
-	n, pe := strconv.ParseUint(port, 10, 16)
+	_, port, err := net.SplitHostPort(t.TargetAddress)
 	scheme := t.Protocol == "tcp" && t.TargetScheme == "tcp"
-	return t.AccountID != "" && t.UserID != "" && t.EnvironmentID != "" && t.MachineID != "" && t.AccessSessionID != "" && (t.ResourceKind == "machine_service" && t.ResourceID == t.MachineID && t.RouteID == "tcp:"+port && t.Protocol == "tcp" && t.InstallationGeneration > 0 && t.BootID != "" && t.PolicyGeneration > 0 && t.AnnouncementGeneration > 0) && t.ResourceID != "" && t.RouteID != "" && t.ResourceGeneration > 0 && t.RouteGeneration > 0 && t.TargetGeneration > 0 && scheme && err == nil && pe == nil && n > 0 && (host == "127.0.0.1" || host == "::1")
+	return t.AccountID != "" && t.UserID != "" && t.EnvironmentID != "" && t.MachineID != "" && t.AccessSessionID != "" && t.ResourceID == t.MachineID && t.RouteID == "tcp:"+port && t.InstallationGeneration > 0 && t.BootID != "" && t.PolicyGeneration > 0 && t.AnnouncementGeneration > 0 && t.ResourceID != "" && t.ResourceGeneration > 0 && t.RouteGeneration > 0 && t.TargetGeneration > 0 && scheme && err == nil && mint.ValidNativeTarget(t.ResourceKind, t.TargetAddress)
 }

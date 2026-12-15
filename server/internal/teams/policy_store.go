@@ -146,7 +146,8 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 		// A shared personal machine's own policy can turn a service off there for everyone (Machine.Off).
 		rows, err = tx.Query(ctx, `SELECT m.id,m.alias,CASE WHEN m.owner_team_id IS NULL THEN m.user_id ELSE '' END,
 		 ARRAY(SELECT c FROM unnest($2::text[]) c WHERE m.owner_team_id IS NULL AND machine_policy_denies('',m.id,c))
-		 FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY m.id`, w.TeamID, policy.MachineCapabilities)
+		 FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY m.id`, w.TeamID,
+			append(slices.Clone(policy.MachineCapabilities), policy.ActionPublishService))
 	} else {
 		rows, err = tx.Query(ctx, `SELECT id,alias,user_id,'{}'::text[] FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NULL ORDER BY id`, w.Owner)
 	}
@@ -160,6 +161,29 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 			return inv, err
 		}
 		inv.Machines = append(inv.Machines, m)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return inv, err
+	}
+	// Services published on those machines, for service: rules (a name list per machine: scope machine only).
+	if w.TeamID != "" {
+		rows, err = tx.Query(ctx, `SELECT n.id,n.name,n.machine_id,n.kind,n.created_by FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id
+		 JOIN machine_port_names n ON n.machine_id=m.id AND n.scope='machine' WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY n.id`, w.TeamID)
+	} else {
+		rows, err = tx.Query(ctx, `SELECT n.id,n.name,n.machine_id,n.kind,n.created_by FROM live_user_machines m
+		 JOIN machine_port_names n ON n.machine_id=m.id AND n.scope='machine' WHERE m.user_id=$1 AND m.owner_team_id IS NULL ORDER BY n.id`, w.Owner)
+	}
+	if err != nil {
+		return inv, err
+	}
+	for rows.Next() {
+		var s policy.Service
+		if err = rows.Scan(&s.ID, &s.Name, &s.MachineID, &s.Kind, &s.Publisher); err != nil {
+			rows.Close()
+			return inv, err
+		}
+		inv.Services = append(inv.Services, s)
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil || w.TeamID == "" {
