@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -60,6 +61,9 @@ func TestRecordingLeaseLapsesAfterACrash(t *testing.T) {
 	r := newRecordingReporter(t)
 	for name, expires := range map[string]time.Time{"expired": time.Now().Add(-time.Second), "implausibly long": time.Now().Add(time.Hour)} {
 		raw, _ := json.Marshal(recordingLease{Reference: supportref.New(), Expires: expires})
+		if err := os.MkdirAll(filepath.Dir(recordingLeasePath()), 0o700); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(recordingLeasePath(), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
