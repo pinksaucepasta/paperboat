@@ -14,6 +14,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -36,6 +38,7 @@ type localStub struct {
 	markers   []string
 	endErr    error
 	createErr error
+	startErr  error
 	onMarker  func(phase string)
 }
 
@@ -43,6 +46,9 @@ func (s *localStub) RecordBugreportMarker(_ context.Context, phase string) error
 	s.markers = append(s.markers, phase)
 	if s.onMarker != nil {
 		s.onMarker(phase)
+	}
+	if phase == "start" && s.startErr != nil {
+		return s.startErr
 	}
 	if phase == "end" {
 		return s.endErr
@@ -151,21 +157,25 @@ func testBundle(t *testing.T, content []byte) diagnostics.Bundle {
 // only while the user reproduces the issue, and never for --local; the window is gone on every way out.
 func TestRecordingWindowOpensOnlyForUploadAndClosesOnEveryExit(t *testing.T) {
 	for name, tc := range map[string]struct {
-		upload, createFails bool
-		openAtEnd           bool
+		upload, createFails, startFails bool
+		openAtEnd                       bool
 	}{
 		"upload":                         {upload: true, openAtEnd: true},
 		"local sends and traces nothing": {openAtEnd: false},
+		"start marker fails":             {upload: true, startFails: true},
 		"bundle creation fails":          {upload: true, createFails: true, openAtEnd: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			config := filepath.Join(t.TempDir(), "config.json")
-			t.Setenv("PAPERBOAT_CONFIG", config)
-			lease := filepath.Join(filepath.Dir(config), "bugreport-recording.json")
+			t.Setenv(localtestroot.EnvName, filepath.Dir(config))
+			lease := filepath.Join(statedir.ConfigDir(), "bugreport-recording.json")
 			open := func() bool { _, err := os.Stat(lease); return err == nil }
 			local := &localStub{bundle: testBundle(t, []byte("PK bundle"))}
 			sawOpen := false
 			local.onMarker = func(phase string) { sawOpen = sawOpen || phase == "end" && open() }
+			if tc.startFails {
+				local.startErr = errors.New("daemon unavailable")
+			}
 			if tc.createFails {
 				local.createErr = errors.New("daemon unavailable")
 			}

@@ -2,13 +2,12 @@ package errorreport
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -17,7 +16,8 @@ import (
 // file in the config directory that every process on the machine reads (Prior art: tailscale's bugreport --record
 // marks a window in the same logs everyone writes, cmd/tailscale/cli/bugreport.go): pb renews it while recording
 // and removes it when recording ends, on error and on interrupt; if pb is killed or crashes it lapses by itself.
-const (
+// Vars so a test can shorten them.
+var (
 	recordingLeaseTTL   = 30 * time.Second
 	recordingRenewEvery = 10 * time.Second
 	recordingReadEvery  = time.Second // how often a process looks at the file; start() runs far more often
@@ -35,37 +35,51 @@ var recordingState struct {
 	expires   time.Time
 }
 
-// recordingLeasePath sits beside the config file, the one place the pb, the daemon and the workers already agree on
-// (the telemetry choice is read from it the same way).
+// recordingLeasePath is in the state directory the pb, the daemon and the workers all use for the config file (a
+// PAPERBOAT_CONFIG override moves only pb's own copy, so it is not used: the daemon would never see that lease).
 func recordingLeasePath() string {
-	path, err := config.DefaultPath()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(path), "bugreport-recording.json")
+	return filepath.Join(statedir.ConfigDir(), "bugreport-recording.json")
 }
 
-// activeRecording is the reference of the recording window this machine is in, or "".
+// activeRecording is the reference of the recording window this machine is in, or "". The file is read at most once
+// per recordingReadEvery per process, outside the lock.
 func activeRecording() string {
-	if recordingLeasePath() == "" {
-		return ""
+	now := time.Now()
+	recordingState.Lock()
+	stale := now.Sub(recordingState.checked) >= recordingReadEvery || recordingState.checked.After(now)
+	if !stale {
+		defer recordingState.Unlock()
+		if recordingState.reference != "" && !recordingState.expires.After(now) {
+			return ""
+		}
+		return recordingState.reference
+	}
+	recordingState.checked = now // other callers use the cached answer while this one reads
+	recordingState.Unlock()
+	reference, expires := "", time.Time{}
+	var lease recordingLease
+	if raw, err := os.ReadFile(recordingLeasePath()); err == nil && json.Unmarshal(raw, &lease) == nil &&
+		supportref.Valid(lease.Reference) && lease.Expires.After(now) && lease.Expires.Before(now.Add(recordingLeaseTTL+time.Second)) {
+		reference, expires = lease.Reference, lease.Expires
 	}
 	recordingState.Lock()
 	defer recordingState.Unlock()
-	now := time.Now()
-	if now.Sub(recordingState.checked) >= recordingReadEvery || recordingState.checked.After(now) {
-		recordingState.checked = now
-		recordingState.reference, recordingState.expires = "", time.Time{}
-		var lease recordingLease
-		if raw, err := os.ReadFile(recordingLeasePath()); err == nil && json.Unmarshal(raw, &lease) == nil &&
-			supportref.Valid(lease.Reference) && lease.Expires.After(now) && lease.Expires.Before(now.Add(recordingLeaseTTL+time.Second)) {
-			recordingState.reference, recordingState.expires = lease.Reference, lease.Expires
-		}
-	}
-	if recordingState.reference != "" && !recordingState.expires.After(now) {
-		recordingState.reference = ""
+	if recordingState.checked.Equal(now) { // not reset by a StartRecording or stop that ran meanwhile
+		recordingState.reference, recordingState.expires = reference, expires
 	}
 	return recordingState.reference
+}
+
+// retryBriefly repeats op a few times: on Windows a rename or removal fails while a process has the lease open for
+// its once-a-second read, which lasts microseconds.
+func retryBriefly(op func() error) (err error) {
+	for range 5 {
+		if err = op(); err == nil {
+			return nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return err
 }
 
 // writeRecordingLease replaces the lease file whole (rename), so a reader never sees half of one.
@@ -76,9 +90,6 @@ func writeRecordingLease(reference string) error {
 		return err
 	}
 	path := recordingLeasePath()
-	if path == "" {
-		return errors.New("no config directory")
-	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -95,7 +106,7 @@ func writeRecordingLease(reference string) error {
 		}
 		return closeErr
 	}
-	if err := os.Rename(temporary.Name(), path); err != nil {
+	if err := retryBriefly(func() error { return os.Rename(temporary.Name(), path) }); err != nil {
 		_ = os.Remove(temporary.Name())
 		return err
 	}
@@ -131,7 +142,16 @@ func StartRecording(reference string) (stop func()) {
 		once.Do(func() {
 			close(done)
 			<-finished
-			_ = os.Remove(recordingLeasePath())
+			remove := func() error {
+				if err := os.Remove(recordingLeasePath()); !os.IsNotExist(err) {
+					return err
+				}
+				return nil
+			}
+			if retryBriefly(remove) != nil {
+				// Could not delete (held open): expire it in place so the window still ends now.
+				_ = os.WriteFile(recordingLeasePath(), []byte(`{}`), 0o600)
+			}
 			recordingState.Lock()
 			recordingState.checked, recordingState.reference = time.Time{}, ""
 			recordingState.Unlock()

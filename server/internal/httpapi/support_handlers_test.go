@@ -319,7 +319,7 @@ func (f *uploadLookupFake) Uploaded(_ context.Context, userID, _ string) (bool, 
 	return f.uploaded, f.err
 }
 
-// F15-02: a reference printed by `pb bugreport --upload` resolves for the person who uploaded it,
+// F15-02: a reference printed by `pb bugreport` resolves for the person who uploaded it,
 // although the upload is not a fault; a reference nobody uploaded stays unavailable.
 func TestSupportLookupResolvesAnUploadedBugreportReference(t *testing.T) {
 	ref := supportreport.NewReference()

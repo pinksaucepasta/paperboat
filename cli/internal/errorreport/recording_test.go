@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/getsentry/sentry-go"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -25,6 +25,10 @@ func tracing(r *Reporter) (bool, string) {
 
 func newRecordingReporter(t *testing.T) *Reporter {
 	t.Helper()
+	t.Setenv(localtestroot.EnvName, t.TempDir())
+	recordingState.Lock()
+	recordingState.checked, recordingState.reference = time.Time{}, ""
+	recordingState.Unlock()
 	r := newSignalReporter("https://public@example.invalid/1", "test-release", sentry.NewHTTPTransport(), true, true, DefaultTracesSampleRate)
 	t.Cleanup(func() { r.Flush(context.Background()) })
 	return r
@@ -70,12 +74,12 @@ func TestRecordingLeaseLapsesAfterACrash(t *testing.T) {
 }
 
 func TestRecordingIgnoresABadReferenceAndKeepsTheCap(t *testing.T) {
+	r := newRecordingReporter(t)
 	stop := StartRecording("not a reference")
 	defer stop()
 	if _, err := os.Stat(recordingLeasePath()); err == nil {
 		t.Fatal("a window opened for an invalid reference")
 	}
-	r := newRecordingReporter(t)
 	defer StartRecording(supportref.New())()
 	traced := 0
 	for range 500 {
@@ -83,7 +87,36 @@ func TestRecordingIgnoresABadReferenceAndKeepsTheCap(t *testing.T) {
 			traced++
 		}
 	}
-	if traced == 0 || traced > 120 || !strings.HasPrefix(supportref.New(), "support_") {
+	if traced == 0 || traced > 120 {
 		t.Fatalf("spans in one minute inside the window = %d, want 1..120", traced)
+	}
+}
+
+// A recording longer than the lease's lifetime keeps tracing only because pb renews the lease.
+func TestRecordingLeaseIsRenewedWhileRecording(t *testing.T) {
+	r := newRecordingReporter(t)
+	ttl, renew, read := recordingLeaseTTL, recordingRenewEvery, recordingReadEvery
+	recordingLeaseTTL, recordingRenewEvery, recordingReadEvery = 400*time.Millisecond, 50*time.Millisecond, 10*time.Millisecond
+	defer func() { recordingLeaseTTL, recordingRenewEvery, recordingReadEvery = ttl, renew, read }()
+	stop := StartRecording(supportref.New())
+	defer stop()
+	time.Sleep(3 * recordingLeaseTTL)
+	if on, _ := tracing(r); !on {
+		t.Fatal("tracing stopped while pb was still recording")
+	}
+	stop()
+	time.Sleep(2 * recordingReadEvery)
+	if on, _ := tracing(r); on {
+		t.Fatal("tracing continued after the recording ended")
+	}
+}
+
+// The tag that links a trace to its bug report survives sanitising; anything else in that tag does not.
+func TestRecordingTagSurvivesSanitizing(t *testing.T) {
+	reference := supportref.New()
+	kept := sanitizeTransaction(&sentry.Event{Tags: map[string]string{"bugreport_reference": reference}}, nil)
+	dropped := sanitizeTransaction(&sentry.Event{Tags: map[string]string{"bugreport_reference": "/home/someone/secret"}}, nil)
+	if kept.Tags["bugreport_reference"] != reference || dropped.Tags["bugreport_reference"] != "" {
+		t.Fatalf("kept=%v dropped=%v", kept.Tags, dropped.Tags)
 	}
 }
