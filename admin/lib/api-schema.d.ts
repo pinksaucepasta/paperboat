@@ -10369,7 +10369,7 @@ export interface components {
             /** @description Launch directory; never relabeled as a current directory. */
             started_in: string;
             /** @enum {unknown} */
-            state: "attached" | "detached" | "closed" | "unavailable" | "closing" | "failed";
+            state: "attached" | "detached" | "running" | "closed" | "unavailable" | "closing" | "failed";
             /** Format: date-time */
             last_active_at?: string | null;
             is_default?: boolean;
@@ -11669,6 +11669,12 @@ export interface components {
             resource_id: string;
             lazy_runtime?: components["schemas"]["LazyRuntimeObservation"];
             machine_services?: components["schemas"]["MachineServicesSnapshot"];
+            /** @description The host's own terminal sessions and their lifecycle states. Sessions lists show a host-confirmed running session as running without an edge probe. */
+            terminal_sessions?: {
+                id: string;
+                /** @enum {unknown} */
+                state: "creating" | "running" | "exited" | "restarting" | "closing" | "closed";
+            }[];
         };
         /** @description Join-only metadata; it cannot be mixed with presence, diagnostics, availability, relay, update, lazy-runtime, machine-capability, or ENV observations. */
         TerminalJoinObservation: {

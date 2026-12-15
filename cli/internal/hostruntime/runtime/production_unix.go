@@ -446,6 +446,9 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	result, err := NewHost(ctx, HostConfig{Runtime: runtimeConfig, ListenAddress: listen, WorkspaceRoot: workspaceRoot, ShellPath: agentShell, AgentEnvironment: agentEnvironment, EnvironmentID: identity.EnvironmentID, MachineID: machineID, InboxPath: inboxPath, ShutdownTimeout: shutdownTimeout, RecoveryExitSignal: recoveryExitSignal, FileTransferPolicy: transferPolicy}, dependencies)
 	if err == nil {
 		capabilityController.SetReconciler(result.reconcileMachineCapabilities)
+		if runtimeObservation != nil {
+			runtimeObservation.sender.terminals = result.sessions // set before Run starts the observation loop
+		}
 	}
 	return result, err
 }

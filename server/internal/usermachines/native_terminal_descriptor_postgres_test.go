@@ -69,4 +69,46 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 	if operation != "applied" || runtime == "failed" {
 		t.Fatalf("native-created session: create %s, runtime %s; want the create handed to the client and the session not failed", operation, runtime)
 	}
+
+	// Lists learn the session's state from the host's signed runtime observation, not from an edge probe.
+	listed := func() string {
+		t.Helper()
+		sessions, err := f.service.ListTerminalSessions(personal, f.account, f.machine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range sessions {
+			if s.ID == created.ID {
+				return s.State
+			}
+		}
+		t.Fatalf("session %s not listed", created.ID)
+		return ""
+	}
+	if state := listed(); state != "unavailable" {
+		t.Fatalf("before the host reports it, the session lists as %q", state)
+	}
+	running := []TerminalStateObservation{{ID: created.ID, State: "running"}}
+	// Another machine cannot report this session.
+	if err := f.service.RecordTerminalStates(f.ctx, "env_other", "um_other", running); err != nil {
+		t.Fatal(err)
+	}
+	if state := listed(); state != "unavailable" {
+		t.Fatalf("another machine's report changed the session to %q", state)
+	}
+	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, running); err != nil {
+		t.Fatal(err)
+	}
+	if state := listed(); state != "running" {
+		t.Fatalf("a host-reported running session with no edge lists as %q, want running", state)
+	}
+	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: created.ID, State: "bogus"}}); !errors.Is(err, ErrTerminalStatesInvalid) {
+		t.Fatalf("an unknown state = %v, want ErrTerminalStatesInvalid", err)
+	}
+	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: created.ID, State: "exited"}}); err != nil {
+		t.Fatal(err)
+	}
+	if state := listed(); state != "closed" {
+		t.Fatalf("a host-reported exited session lists as %q, want closed", state)
+	}
 }

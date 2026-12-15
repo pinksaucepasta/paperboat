@@ -28,6 +28,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -353,7 +354,10 @@ type runtimeObservationSender struct {
 	carriers interface {
 		Hubs() ([]*preview.DataCarrierPreviewHub, <-chan struct{})
 	}
-	transferPolicy         *filetransfer.PolicyStore
+	transferPolicy *filetransfer.PolicyStore
+	// terminals is the host's session manager: each observation carries its sessions' states, so the
+	// server's lists show them without asking the host through an edge.
+	terminals              interface{ List() []session.Snapshot }
 	capabilities           []string
 	capabilitiesController *machineCapabilityController
 	environmentFaultMu     sync.Mutex
@@ -403,6 +407,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		Availability       *availability.Observation          `json:"availability,omitempty"`
 		RuntimeDiagnostics *runtimeDiagnosticsObservation     `json:"runtime_diagnostics,omitempty"`
 		Update             *runtimeUpdateObservation          `json:"update,omitempty"`
+		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions,omitempty"`
 	}{
 		MachineServices:    s.machineServicesObservationWithin(ctx, within),
 		LazyRuntime:        s.lazyRuntimeObservation(),
@@ -414,6 +419,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		Availability:       availabilityState,
 		RuntimeDiagnostics: s.runtimeDiagnostics(now, s.layers != nil),
 		Update:             s.updateObservationFrom(now, availabilityState, updaterState, updaterErr),
+		TerminalSessions:   s.terminalStates(),
 	})
 	if err != nil {
 		return observationSnapshot{}, err
@@ -605,6 +611,23 @@ type lazyRuntimeObservation struct {
 	BootID                 string    `json:"boot_id"`
 	InstallationGeneration uint64    `json:"installation_generation"`
 	StartedAt              time.Time `json:"started_at"`
+}
+
+type terminalStateObservation struct {
+	ID    string        `json:"id"`
+	State session.State `json:"state"`
+}
+
+// terminalStates is each session's lifecycle state; a change (create, exit, close) is sent at the next state poll.
+func (s *runtimeObservationSender) terminalStates() []terminalStateObservation {
+	if s.terminals == nil {
+		return nil
+	}
+	var out []terminalStateObservation
+	for _, snapshot := range s.terminals.List() {
+		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State})
+	}
+	return out
 }
 
 func (s *runtimeObservationSender) lazyRuntimeObservation() *lazyRuntimeObservation {
