@@ -11674,6 +11674,8 @@ export interface components {
                 id: string;
                 /** @enum {unknown} */
                 state: "creating" | "running" | "exited" | "restarting" | "closing" | "closed";
+                /** @description The session's process generation; a share made at another generation ends. */
+                generation: number;
             }[];
         };
         /** @description Join-only metadata; it cannot be mixed with presence, diagnostics, availability, relay, update, lazy-runtime, machine-capability, or ENV observations. */

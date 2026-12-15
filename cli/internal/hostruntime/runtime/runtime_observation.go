@@ -614,18 +614,20 @@ type lazyRuntimeObservation struct {
 }
 
 type terminalStateObservation struct {
-	ID    string        `json:"id"`
-	State session.State `json:"state"`
+	ID         string        `json:"id"`
+	State      session.State `json:"state"`
+	Generation uint64        `json:"generation"` // the server ends a share whose process restarted
 }
 
-// terminalStates is each session's lifecycle state; a change (create, exit, close) is sent at the next state poll.
+// terminalStates is each session's lifecycle state and process generation; a change (create, exit, close, restart)
+// is sent at the next state poll.
 func (s *runtimeObservationSender) terminalStates() []terminalStateObservation {
 	if s.terminals == nil {
 		return nil
 	}
 	var out []terminalStateObservation
 	for _, snapshot := range s.terminals.List() {
-		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State})
+		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation})
 	}
 	return out
 }

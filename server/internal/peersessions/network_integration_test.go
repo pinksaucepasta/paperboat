@@ -621,6 +621,10 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		if restartErr != nil || restarted.Generation != 2 {
 			t.Fatalf("runtime restart generation=%d err=%v", restarted.Generation, restartErr)
 		}
+		// The host reports the restarted process in its runtime observation; that ends the old share.
+		if reportErr := machineService.RecordTerminalStates(ctx, envID, machineID, []usermachines.TerminalStateObservation{{ID: ownerSharedTerminalID, State: "running", Generation: restarted.Generation}}); reportErr != nil {
+			t.Fatal(reportErr)
+		}
 		if stale, staleErr := machineService.ConnectSharedTerminalSession(ctx, sharedUser, "network_shared_source_"+suffix, sharedCLI, ownerSharedTerminalID); !errors.Is(staleErr, usermachines.ErrTerminalSessionNotFound) || stale.Connectable {
 			t.Fatalf("stale generation connectable=%v status=%q reason=%q expected terminal-session-not-found=%v", stale.Connectable, stale.Status, stale.Reason, errors.Is(staleErr, usermachines.ErrTerminalSessionNotFound))
 		}
@@ -655,6 +659,59 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 			t.Fatalf("fresh credential expected_generation=%d", freshClaims.ExpectedGeneration)
 		}
 		return
+	}
+	// A join needs no server-to-host round trip: the grant is bound to the process generation the share was made at,
+	// which the host enforces at attach. With the edge pointing nowhere it is still issued; the host's own report of
+	// a restarted process ends the share, and the next join is refused.
+	rejoinTeam, err := teams.NewService(store).Get(ctx, userID, teamID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = machineService.GrantTerminalSessionSharing(ctx, userID, teamID, ownerSharedTerminalID, teams.TerminalSessionGrantRequest{OperationID: "operation_terminal_rejoin_" + suffix, ExpectedGeneration: rejoinTeam.Generation, Audience: "selected_member", AccountID: sharedUser, Role: "viewer", Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	var sharedAt int64
+	var edgeHost string
+	if err = store.SQL().QueryRowContext(ctx, `SELECT terminal_process_generation FROM paperboat.team_resource_bindings WHERE team_id=$1 AND resource_kind='terminal_session' AND resource_id=$2 AND active`, teamID, ownerSharedTerminalID).Scan(&sharedAt); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.SQL().QueryRowContext(ctx, `SELECT public_host FROM paperboat.control_routes WHERE id=$1`, "network_route_"+suffix).Scan(&edgeHost); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.control_routes SET public_host='unreachable.invalid',managed_public_host='unreachable.invalid' WHERE id=$1`, "network_route_"+suffix); err != nil {
+		t.Fatal(err)
+	}
+	rejoin, err := machineService.ConnectSharedTerminalSession(ctx, sharedUser, "network_shared_source_"+suffix, sharedCLI, ownerSharedTerminalID)
+	if err != nil || !rejoin.Connectable {
+		t.Fatalf("join with an unreachable edge: connectable=%v status=%q reason=%q err=%v", rejoin.Connectable, rejoin.Status, rejoin.Reason, err)
+	}
+	rejoinParts := strings.Split(rejoin.Terminal.Auth.Token, ".")
+	var rejoinClaims struct {
+		ExpectedGeneration int64 `json:"expected_generation"`
+	}
+	if payload, decodeErr := base64.RawURLEncoding.DecodeString(rejoinParts[1]); decodeErr != nil || json.Unmarshal(payload, &rejoinClaims) != nil || rejoinClaims.ExpectedGeneration != sharedAt {
+		t.Fatalf("join grant expected_generation=%d, want the shared generation %d", rejoinClaims.ExpectedGeneration, sharedAt)
+	}
+	report := func(generation int64) {
+		t.Helper()
+		if err := machineService.RecordTerminalStates(ctx, envID, machineID, []usermachines.TerminalStateObservation{{ID: ownerSharedTerminalID, State: "running", Generation: uint64(generation)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report(sharedAt)
+	if same, sameErr := machineService.ConnectSharedTerminalSession(ctx, sharedUser, "network_shared_source_"+suffix, sharedCLI, ownerSharedTerminalID); sameErr != nil || !same.Connectable {
+		t.Fatalf("join after a same-generation report: connectable=%v err=%v", same.Connectable, sameErr)
+	}
+	report(sharedAt + 1)
+	var stillShared bool
+	if err = store.SQL().QueryRowContext(ctx, `SELECT active FROM paperboat.team_resource_bindings WHERE team_id=$1 AND resource_kind='terminal_session' AND resource_id=$2`, teamID, ownerSharedTerminalID).Scan(&stillShared); err != nil || stillShared {
+		t.Fatalf("share after the host reported a restart: active=%v err=%v", stillShared, err)
+	}
+	if stale, staleErr := machineService.ConnectSharedTerminalSession(ctx, sharedUser, "network_shared_source_"+suffix, sharedCLI, ownerSharedTerminalID); !errors.Is(staleErr, usermachines.ErrTerminalSessionNotFound) || stale.Connectable {
+		t.Fatalf("join after a restart: connectable=%v err=%v", stale.Connectable, staleErr)
+	}
+	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.control_routes SET public_host=$2,managed_public_host=$2 WHERE id=$1`, "network_route_"+suffix, edgeHost); err != nil {
+		t.Fatal(err)
 	}
 	inbox, err := teaminbox.New(store, config.Default().Access.FileTransfer)
 	if err != nil {
