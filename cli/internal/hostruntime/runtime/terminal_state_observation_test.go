@@ -5,8 +5,11 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -118,5 +121,60 @@ func TestRuntimeObservationAppliesTerminalSessionOrders(t *testing.T) {
 	terminals = fakeTerminalList{}
 	if snapshot, err := s.snapshot(context.Background(), 0); err != nil || !json.Valid(snapshot.body) || !strings.Contains(string(snapshot.body), `"terminal_sessions":[]`) {
 		t.Fatalf("an empty session list is not reported: %s, %v", snapshot.body, err)
+	}
+}
+
+// stubbornTerminals is a host whose shells never end (Close fails); stuckTerminals one whose Close succeeds but leaves
+// the session running, and which lists only its first session.
+type stubbornTerminals struct{ fakeTerminalList }
+
+func (*stubbornTerminals) Close(context.Context, string) (session.Snapshot, error) {
+	return session.Snapshot{}, errors.New("shell did not end")
+}
+
+type stuckTerminals struct{ fakeTerminalList }
+
+func (*stuckTerminals) Close(context.Context, string) (session.Snapshot, error) {
+	return session.Snapshot{}, nil
+}
+
+func (f *stuckTerminals) List() []session.Snapshot { return f.fakeTerminalList[:1] }
+
+// Orders never hold back the rest of the answer: a shell that will not end still lets the heartbeat be accepted (its
+// receipt, written after the policies, exists), a session the observation did not list is not touched, and a close
+// that changes nothing on the server is sent again at most once, not in a loop.
+func TestRuntimeObservationTerminalOrdersNeverHoldBackTheAnswer(t *testing.T) {
+	sends := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sends++
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"terminal_session_orders": []map[string]string{{"id": "ts_a", "action": "close"}, {"id": "ts_unlisted", "action": "delete"}}}})
+	}))
+	defer server.Close()
+	sender := func(terminals interface {
+		List() []session.Snapshot
+		Close(context.Context, string) (session.Snapshot, error)
+		Delete(string) error
+	}, receipt string) *runtimeObservationSender {
+		return &runtimeObservationSender{endpoint: server.URL, machineID: "machine_a", environmentID: "env_a", reporterVersion: "2026.11.1.1",
+			tokens: livenessObservationTokenSource{}, proofs: livenessObservationProofSource{}, operationID: func() (string, error) { return "operation_a", nil }, client: server.Client(), terminals: terminals, receiptPath: receipt, workerGeneration: 1}
+	}
+	receipt := filepath.Join(t.TempDir(), "receipt.json")
+	stubborn := &stubbornTerminals{fakeTerminalList{{ID: "ts_a", State: session.Running, Generation: 1}}}
+	if err := sender(stubborn, receipt).Send(context.Background()); err != nil {
+		t.Fatalf("a shell that will not end failed the heartbeat: %v", err)
+	}
+	if _, err := os.Stat(receipt); err != nil || sends != 1 {
+		t.Fatalf("receipt %v after %d sends; want the heartbeat accepted once", err, sends)
+	}
+	sends = 0
+	stuck := &stuckTerminals{fakeTerminalList{{ID: "ts_a", State: session.Running, Generation: 1}, {ID: "ts_unlisted", State: session.Running}}}
+	if err := sender(stuck, "").Send(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if sends != 2 {
+		t.Fatalf("%d sends for a close the server keeps ordering; want the observation and one report after it", sends)
+	}
+	if len(stuck.fakeTerminalList) != 2 {
+		t.Fatalf("a session the observation did not list was deleted: %+v", stuck.fakeTerminalList)
 	}
 }
