@@ -6,6 +6,7 @@ import Link from "next/link"
 import { ApiError, useApiQuery } from "@/lib/api"
 import {
   agentName,
+  mcpClientsQuery,
   approvalStateText,
   argumentRows,
   decideMcpApproval,
@@ -28,6 +29,7 @@ import { Skeleton } from "@/components/ui/skeleton"
  */
 export function McpApprovalPage({ id }: { id: string }) {
   const query = useApiQuery(mcpApprovalQuery(id))
+  const clients = useApiQuery(mcpClientsQuery)
   const queryClient = useQueryClient()
   const now = useNow(10_000)
   const decide = useMutation({
@@ -59,7 +61,8 @@ export function McpApprovalPage({ id }: { id: string }) {
   }
   const approval = query.data.approval
   const state = approval.state === "pending" && now > 0 && Date.parse(approval.expires_at) < now ? "expired" : approval.state
-  const agent = agentName(approval)
+  // The approval carries the client id only; the name the agent gave is on its connection.
+  const agent = agentName(clients.data?.clients.find((client) => client.id === approval.mcp_client_id) ?? approval)
   const title = toolTitle(approval.tool)
   return (
     <Panel title={title} subtitle={<>{agent} asked to run <code className="font-mono text-code">{approval.tool}</code>.</>} state={state}>
@@ -168,7 +171,7 @@ function Result({ state }: { state: McpApproval["state"] }) {
 
 function BackLink() {
   return (
-    <Button variant="outline" className="self-start" render={<Link href={sections.agents.href} />}>
+    <Button variant="outline" className="self-start" nativeButton={false} render={<Link href={sections.agents.href} />}>
       Back to AI agents
     </Button>
   )
