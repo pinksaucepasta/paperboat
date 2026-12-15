@@ -1,27 +1,31 @@
 #!/usr/bin/env bash
 # Release rehearsal (deploy/README.md "Release deploy"): the whole deploy/release.py flow on one throwaway CircleCI machine
 # (tools/ci-job.sh job `release`; tools/circle-test.sh release). Everything is built here and gone with the job:
-# PostgreSQL, the current and the new server (rollout-server.py, the real compose.yaml and Caddyfile with the weighted
-# sticky canary route), three stand-in edge+relay "regions" (india, eu, us; containers replaced the way pbh install
-# replaces them) and a two-slot console. Three runs, each checked:
-#   1. a bad build (its server never gets ready): red at canary, rolled back, the current server keeps serving
-#   2. the good build: every step green, about 5% of new clients on the canary during traffic, sticky by cookie
+# PostgreSQL, pbh built from this commit running the server as production does (`pbh install --server`, systemd, its own
+# Caddy with the internal CA, PAPERBOAT_ENV=production), three stand-in edge+relay "regions" (india, eu, us; containers
+# replaced the way pbh install replaces them) and a two-slot console. Three runs, each checked:
+#   1. a bad build (its server never gets ready): red at server, the current server keeps serving, nothing left behind
+#   2. the good build: every step green; while pbh upgrades, `Paperboat-Server: next` reaches the new server, about 5%
+#      of new clients are placed on it, sticky by cookie; at the end the new server alone serves
 #   3. the good build with EU's new edge broken: red at regions, EU back on the old images, India stays new, US untouched
+# Across all three runs a watcher asks the API every 0.2 s: every answer must be 200 (no gap at any switch).
 # Stand-ins, not production code: the regions' install command, the vantages (the API check of status_report.py --check
-# plus a broken-region flag) and the console slot swap (the same swap-then-check-then-fall-back as tools/console-prod.sh,
-# which needs the GitHub console build and a real console host).
+# plus a broken-region flag), the WorkOS/Cloudflare/object-store secrets (never called here) and the console slot swap
+# (the same swap-then-check-then-fall-back as tools/console-prod.sh, which needs the GitHub console build and a real host).
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 commit=$(git -C "$repo" rev-parse HEAD)
 work=$HOME/release-rehearsal
 step() { printf '\n=== %s ===\n' "$*"; }
-fail() { echo "REHEARSAL FAILED: $*" >&2; exit 1; }
-api=api.localhost canary=canary-api.localhost port=18443
+fail() { echo "REHEARSAL FAILED: $*" >&2; sudo journalctl -u paperboat-selfhost --no-pager -n 80 >&2 || true; exit 1; }
+domain=rehearsal.test api=api.rehearsal.test pbh_state=/var/lib/paperboat-selfhost
+proxy_image="caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7" # release.yml's pinned Caddy
 
-step "images (server from $commit)"
-docker build -q -t paperboat-server:new --build-arg PAPERBOAT_VERSION=2026.01.01.2 --build-arg PAPERBOAT_COMMIT="$commit" \
-  -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null
-printf 'FROM paperboat-server:new\nLABEL org.opencontainers.image.version=2026.01.01.1\n' | docker build -q -t paperboat-server:current - >/dev/null
+step "images (server from $commit) and pbh"
+build_server() { docker build -q -t "$1" --build-arg PAPERBOAT_VERSION="$2" --build-arg PAPERBOAT_COMMIT="$commit" \
+  -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null; }
+build_server paperboat-server:new 2026.01.01.2
+build_server paperboat-server:current 2026.01.01.1 # its own version, so an answer names the server that gave it
 printf '#!/bin/sh\n[ "$2" = serve ] && { echo deliberately broken build; exit 1; }\nexec "$@"\n' > /tmp/bad.sh
 printf 'FROM paperboat-server:new\nCOPY bad.sh /bad.sh\nENTRYPOINT ["/usr/bin/tini","--","/bad.sh"]\n' > /tmp/Dockerfile.bad
 docker build -q -t paperboat-server:bad -f /tmp/Dockerfile.bad /tmp >/dev/null
@@ -29,55 +33,43 @@ for role in relay edge; do
   printf 'FROM caddy:2\nLABEL org.opencontainers.image.revision=%s\n' "$commit" | docker build -q -t "rehearsal-$role:new" - >/dev/null
   printf 'FROM caddy:2\nLABEL org.opencontainers.image.revision=%s\n' "$(printf '0%.0s' {1..40})" | docker build -q -t "rehearsal-$role:old" - >/dev/null
 done
+gobin=$("$repo/tools/go-ensure.sh"); export PATH=$gobin:$PATH GOTOOLCHAIN=local
+(cd "$repo/helper" && CGO_ENABLED=0 go build -trimpath -o /tmp/pbh -ldflags "-X main.version=2026.01.01.1 -X main.commit=$commit \
+  -X main.defaultServerImage=paperboat-server:current -X main.defaultProxyImage=$proxy_image \
+  -X main.defaultAddressURL=https://$api/selfhost/address -X main.defaultReleaseURL=https://get.$domain/tuf" ./cmd/pbh)
+sudo install -D -m 0755 /tmp/pbh /usr/local/lib/paperboat-selfhost/pbh && sudo install -m 0755 /tmp/pbh /usr/local/bin/pbh
 
-step "stack"
-rm -rf "$work"; mkdir -p "$work"/{secrets,releases,backups,dbscripts,probe,console}; chmod 700 "$work"; cd "$work"
-cp "$repo"/deploy/{compose.yaml,Caddyfile,canary-route.caddy,rollout-server.py} .
+step "stack: PostgreSQL, then pbh install --server"
+rm -rf "$work"; mkdir -p "$work"/{secrets,backups,dbscripts,probe,console}; chmod 700 "$work"; cd "$work"
 cp "$repo"/deploy/{backup-database.sh,verify-backup.sh,restore-database.sh} dbscripts/
 cp "$repo"/tools/probe/status_report.py probe/
-rand() { python3 -c 'import secrets; print(secrets.token_urlsafe(32))'; }
 pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
-(umask 077; printf %s "$pw" > secrets/pg; printf x > secrets/diagnostics_access_key; printf x > secrets/diagnostics_secret_key)
-cat > compose.override.yaml <<'EOF'
-services:
-  postgres:
-    image: postgres:17
-    environment: {POSTGRES_DB: paperboat, POSTGRES_USER: paperboat, POSTGRES_PASSWORD_FILE: /run/secrets/pg}
-    volumes: [./backups:/var/backups/paperboat, ./dbscripts:/dbscripts:ro, ./secrets/pg:/run/secrets/pg:ro]
-    healthcheck: {test: [CMD-SHELL, "pg_isready -U paperboat"], interval: 2s, retries: 30}
-  migrate:
-    depends_on: {postgres: {condition: service_healthy}}
-  diagnostics:
-    image: caddy:2
-    command: [caddy, respond, --listen, ":9000", ok]
-  proxy:
-    ports: !override ["127.0.0.1:18480:80", "127.0.0.1:18443:443"]
-EOF
-printf '%s\n' PAPERBOAT_POSTGRES_IMAGE=postgres:17 PAPERBOAT_SERVER_IMAGE=paperboat-server:current PAPERBOAT_DIAGNOSTICS_IMAGE=caddy:2 \
-  PAPERBOAT_PROXY_IMAGE=caddy:2 PAPERBOAT_API_HOST=$api PAPERBOAT_DOWNLOAD_HOST=get.localhost \
-  PAPERBOAT_DIAGNOSTICS_HOST=diag.localhost PAPERBOAT_CANARY_API_HOST=$canary > .env
-(umask 077; printf '%s\n' PAPERBOAT_ENV=development \
-  "PAPERBOAT_DATABASE_DSN=postgres://paperboat:$pw@postgres:5432/paperboat?sslmode=disable" PAPERBOAT_HTTP_ADDRESS=0.0.0.0:8080 \
-  "PAPERBOAT_PUBLIC_BASE_URL=https://$api" "PAPERBOAT_SESSION_KEYS=$(rand)" "PAPERBOAT_ENCRYPTION_KEY=$(rand)" \
-  "PAPERBOAT_MINT_SIGNING_KEYS=r1:$(rand)" PAPERBOAT_MINT_ACTIVE_KEY_ID=r1 \
-  PAPERBOAT_WORKOS_CLIENT_ID=client_rehearsal PAPERBOAT_WORKOS_API_KEY=sk_test_rehearsal > server.env)
+(umask 077; printf %s "$pw" > secrets/pg; printf 'postgres://paperboat:%s@127.0.0.1:55432/paperboat?sslmode=disable' "$pw" > secrets/db
+  for f in workos dns access secret; do printf 'rehearsal-%s' "$f" > secrets/$f; done)
+docker run -d --name rh-postgres -p 127.0.0.1:55432:5432 -e POSTGRES_DB=paperboat -e POSTGRES_USER=paperboat \
+  -e POSTGRES_PASSWORD_FILE=/run/secrets/pg -v "$work/backups:/var/backups/paperboat" -v "$work/dbscripts:/dbscripts:ro" \
+  -v "$work/secrets/pg:/run/secrets/pg:ro" postgres:17 >/dev/null
+for _ in $(seq 60); do docker exec rh-postgres pg_isready -U paperboat -h 127.0.0.1 >/dev/null 2>&1 && break; sleep 1; done
 command -v psql >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends postgresql-client >/dev/null; }
-docker compose up -d >/dev/null 2>&1 || docker compose up -d
-for _ in $(seq 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' paperboat-server-1 2>/dev/null)" = healthy ] && break; sleep 2; done
-echo "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' paperboat-postgres-1) postgres" | sudo tee -a /etc/hosts >/dev/null
-for _ in $(seq 30); do docker cp paperboat-proxy-1:/data/caddy/pki/authorities/local/root.crt /tmp/rehearsal-root.crt 2>/dev/null && break
-  curl -sk -o /dev/null --resolve $api:$port:127.0.0.1 https://$api:$port/ || true; sleep 1; done
-sudo cp /tmp/rehearsal-root.crt /usr/local/share/ca-certificates/release-rehearsal.crt && sudo update-ca-certificates >/dev/null
-curl -fsS --resolve $api:$port:127.0.0.1 https://$api:$port/readyz >/dev/null || fail "the current server does not answer through Caddy"
+printf '127.0.0.1 %s get.%s\n' "$api" "$domain" | sudo tee -a /etc/hosts >/dev/null
+sudo pbh install --server --domain "$domain" --email "ops@$domain" --tls internal \
+  --workos-client-id client_rehearsal --workos-api-key-file secrets/workos --dns-token-file secrets/dns --dns-zone-id rehearsalzone \
+  --database-url-file secrets/db --diagnostics-access-key-file secrets/access --diagnostics-secret-key-file secrets/secret \
+  --diagnostics-bucket rehearsal --diagnostics-endpoint "https://objects.$domain" || fail "pbh install --server"
+sudo cp "$pbh_state/server/internal-ca.crt" /usr/local/share/ca-certificates/release-rehearsal.crt && sudo update-ca-certificates >/dev/null
+version() { curl -fsS "$@" "https://$api/v1/server-version" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["version"])'; }
+[ "$(version)" = 2026.01.01.1 ] || fail "the current server does not answer through pbh's Caddy"
+( while [ ! -e "$work/watch-stop" ]; do curl -s -o /dev/null -w '%{http_code}\n' --max-time 5 "https://$api/v1/server-version"; sleep 0.2; done > "$work/watch.txt" ) &
+watcher=$!
 
 cat > probe/status.json <<EOF
 {"url": "https://status.invalid/api/probe", "vantage": "rehearsal", "key_file": "/dev/null",
- "net_urls": ["https://$api:$port/healthz", "https://$api:$port/readyz"],
- "checks": [{"unit": "api", "kind": "http", "url": "https://$api:$port/readyz"}]}
+ "net_urls": ["https://$api/healthz", "https://$api/readyz"],
+ "checks": [{"unit": "api", "kind": "http", "url": "https://$api/readyz"}]}
 EOF
 cat > vantage.sh <<EOF
 #!/bin/sh
-# vantage <self> [api canary]: the API checks (against the canary in the canary phases), and no other region broken
+# vantage <self>: the API checks, and no other region broken
 self=\$1; shift
 (cd $work/probe && STATUS_PROBE_CONFIG=status.json python3 status_report.py --check "\$@") || exit 1
 for f in $work/broken-*; do [ -e "\$f" ] && [ "\$f" != "$work/broken-\$self" ] && { echo "\$f"; exit 1; }; done
@@ -108,16 +100,15 @@ chmod +x vantage.sh region.sh console.sh
 mkdir -p console/a && echo previous > console/a/index.html && echo a > console/slot && ./console.sh previous >/dev/null
 for r in india eu us; do ./region.sh $r rehearsal-relay:old rehearsal-edge:old; done
 
-pgexec="docker exec -e PGUSER=paperboat paperboat-postgres-1"
+pgexec="docker exec -e PGUSER=paperboat rh-postgres"
 python3 - "$work" "$pgexec" <<'EOF'
 import json, sys
 work, pg = sys.argv[1], sys.argv[2]
-cfg = {"require_main": False, "server_host": "local", "directory": work, "api_host": "api.localhost",
-       "canary_host": "canary-api.localhost", "database_host": "local",
+cfg = {"require_main": False, "server_host": "local", "directory": work, "api_host": "api.rehearsal.test", "database_host": "local",
        "backup": pg + " sh -c '/dbscripts/backup-database.sh >&2 && ls -1t /var/backups/paperboat/database-*.dump | head -n 1'",
        "verify_backup": pg + " /dbscripts/verify-backup.sh",
-       "sql": "docker exec -i paperboat-postgres-1 psql -U paperboat -XAt -d paperboat",
-       "console": f"{work}/console.sh {{commit}}", "share": 5, "probe_seconds": 30, "traffic_seconds": 60,
+       "sql": "docker exec -i rh-postgres psql -U paperboat -XAt -d paperboat",
+       "console": f"{work}/console.sh {{commit}}", "upgrade_steps": "5,50", "upgrade_hold_seconds": 40,
        "canary_machines": [], "region_seconds": 20, "settle_seconds": 20, "interval": 10, "state_dir": f"{work}/release-state",
        "vantages": [{"name": n, "host": "local", "check": f"{work}/vantage.sh {n}"} for n in ("india", "eu", "us")],
        "regions": [{"name": n, "host": "local", "vantage": n, "revision":
@@ -131,39 +122,52 @@ release() { # release <log> <server image>: exit status of deploy/release.py
   local rc=0
   python3 -u "$repo/deploy/release.py" --config release.json --commit "$commit" --server-image "$2" \
     --relay-image rehearsal-relay:new --edge-image rehearsal-edge:new --pb-dir /nonexistent 2>&1 | grep -v 'rotated json files' | tee "$1" || true
-  rc=$(python3 -c "import json,sys; s=json.load(open('release-state/$commit.json'))['steps']; print(0 if list(s.values())[-1]=='ok' and len(s)==9 else 1)")
+  rc=$(python3 -c "import json,sys; s=json.load(open('release-state/$commit.json'))['steps']; print(0 if list(s.values())[-1]=='ok' and len(s)==6 else 1)")
   return "$rc"
 }
 image_of() { docker ps --filter "name=^$1\$" --format '{{.Image}}'; }
-serving() { docker inspect -f '{{.Config.Image}}' "$(python3 -c "import json;print(json.load(open('server-rollout.json'))['active'])" 2>/dev/null || docker compose ps -q server)"; }
+serving() { sudo cat "$pbh_state/server.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["images"]["server"])'; }
+servers() { docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | grep -- '-server-' | sort || true; }
 steps() { python3 -c "import json; print(json.dumps(json.load(open('release-state/$commit.json'))['steps']))"; }
 
-step "run 1: bad build, red at canary"
+step "run 1: bad build, red at server"
 release run-bad.log paperboat-server:bad && fail "the bad build passed"
-steps | grep -q '"canary": "red: .*rolled back"' || fail "run 1 did not stop at canary with a rollback: $(steps)"
-[ "$(serving)" = paperboat-server:current ] || fail "run 1 left $(serving) serving"
-grep -q '^# canary off' canary-route.caddy || fail "run 1 left a canary share"
-[ -z "$(image_of paperboat-server-canary)" ] || fail "run 1 left the canary running"
-curl -fsS https://$api:$port/readyz >/dev/null || fail "run 1: the current server does not answer"
+steps | grep -q '"server": "red: .*rolled back"' || fail "run 1 did not stop at server with a rollback: $(steps)"
+[ "$(serving)" = paperboat-server:current ] || fail "run 1 left $(serving) configured"
+[ "$(servers | wc -l)" = 1 ] && servers | grep -q ' paperboat-server:current$' || fail "run 1 left these servers: $(servers)"
+sudo grep -q lb_policy "$pbh_state/server/Caddyfile" && fail "run 1 left an upgrade route"
+[ "$(version)" = 2026.01.01.1 ] || fail "run 1: the current server does not answer"
 grep -q 'restore-database.sh' run-bad.log || fail "run 1 did not print the restore advice"
+grep -q 'Restore point (UTC, before the first migration)' run-bad.log || fail "run 1 did not print pbh's restore point"
 rm -rf release-state
 
 step "run 2: good build, every step"
-( until grep -q '^to ' canary-route.caddy; do sleep 1; done; sleep 2
-  for _ in $(seq 400); do curl -s -o /dev/null -D - https://$api:$port/readyz | sed -n 's/^set-cookie: pb_server=\([^;]*\).*/\1/Ip'; done | sort | uniq -c > traffic.txt
-  c=$(head -n1 traffic.txt | awk '{print $2}')
-  for _ in $(seq 50); do curl -s -o /dev/null -D - -H "Cookie: pb_server=$c" https://$api:$port/readyz | grep -ci '^set-cookie: pb_server' || true; done | sort | uniq -c > sticky.txt ) &
+( for _ in $(seq 900); do sudo grep -q 'lb_policy cookie' "$pbh_state/server/Caddyfile" && break; sleep 0.5; done
+  sudo cat "$pbh_state/server/Caddyfile" > caddyfile-upgrade.txt
+  for _ in $(seq 20); do version -H 'Paperboat-Server: next'; done | sort | uniq -c > next.txt
+  for _ in $(seq 400); do
+    h=$(curl -s -D - -o body.json "https://$api/v1/server-version")
+    printf '%s %s\n' "$(printf '%s' "$h" | sed -n 's/^set-cookie: pb_server=\([^;]*\).*/\1/Ip' | tr -d '\r')" \
+      "$(python3 -c 'import json; print(json.load(open("body.json"))["data"]["version"])')"
+  done | sort | uniq -c > traffic.txt
+  c=$(sort -n traffic.txt | head -n1 | awk '{print $2}')
+  for _ in $(seq 50); do version -H "Cookie: pb_server=$c"; done | sort | uniq -c > sticky.txt ) &
 sampler=$!
 release run-good.log paperboat-server:new || fail "the good build did not pass every step: $(steps)"
 wait $sampler || true
-echo "traffic split (new clients per upstream cookie):"; cat traffic.txt
-canary_share=$(sort -n traffic.txt | head -n1 | awk '{print $1}'); total=$(awk '{s+=$1} END {print s}' traffic.txt)
-[ "$(wc -l < traffic.txt)" = 2 ] && [ "$canary_share" -ge 4 ] && [ "$canary_share" -le 40 ] && [ "$total" -ge 380 ] ||
-  fail "the canary share of $total new clients was not about 5%: $(cat traffic.txt)"
-echo "sticky (Set-Cookie count of 50 requests with the cookie):"; cat sticky.txt
-grep -qx ' *50 0' sticky.txt || fail "a client with the cookie was placed again"
-[ "$(serving)" = paperboat-server:new ] || fail "run 2: $(serving) serves, not the new build"
-[ "$(image_of paperboat-server-canary)" = paperboat-server:new ] || fail "run 2: the canary slot does not keep running"
+echo "the proxy's Caddyfile during the 5% step:"; cat caddyfile-upgrade.txt
+echo "Paperboat-Server: next (version per answer):"; cat next.txt
+grep -qx ' *20 2026.01.01.2' next.txt || fail "requests with Paperboat-Server: next did not all reach the new server"
+echo "traffic split (new clients: cookie, version):"; cat traffic.txt
+new_share=$(awk '$3 == "2026.01.01.2" {print $1}' traffic.txt); total=$(awk '{s+=$1} END {print s}' traffic.txt)
+[ "$(wc -l < traffic.txt)" = 2 ] && [ "${new_share:-0}" -ge 4 ] && [ "$new_share" -le 40 ] && [ "$total" -ge 380 ] ||
+  fail "the new server's share of $total new clients was not about 5%: $(cat traffic.txt)"
+echo "sticky (versions of 50 requests with the new server's cookie):"; cat sticky.txt
+grep -qx ' *50 2026.01.01.2' sticky.txt || fail "a client with the new server's cookie was placed elsewhere"
+[ "$(serving)" = paperboat-server:new ] || fail "run 2: $(serving) is configured, not the new build"
+[ "$(servers | wc -l)" = 1 ] && servers | grep -q ' paperboat-server:new$' || fail "run 2 left these servers: $(servers)"
+[ "$(version)" = 2026.01.01.2 ] || fail "run 2: the new server does not answer"
+sudo grep -q lb_policy "$pbh_state/server/Caddyfile" && fail "run 2 left an upgrade route"
 for r in india eu us; do [ "$(image_of rh-$r-edge)" = rehearsal-edge:new ] || fail "run 2: $r is not on the new edge"; done
 grep -qx "$commit" console/"$(cat console/slot)"/index.html || fail "run 2: the console does not serve the release"
 rm -rf release-state
@@ -180,6 +184,10 @@ steps | grep -q '"regions": "red: .*rolled back"' || fail "run 3 did not stop at
 grep -q '"console"' release-state/"$commit".json && fail "run 3 went on to the console"
 rm -f break-eu
 
+touch watch-stop; wait $watcher || true
+echo "API answers during the three runs:"; sort watch.txt | uniq -c
+[ -s watch.txt ] && [ -z "$(grep -vx 200 watch.txt)" ] || fail "the API did not answer 200 every time: $(sort watch.txt | uniq -c)"
+
 step "console fallback"
 touch console/break; before=$(cat console/slot)
 ./console.sh fallback-check && fail "a console slot that does not answer was kept"
@@ -189,6 +197,6 @@ rm -f console/break
 
 step "restore runbook: refused while the application role is connected"
 dump=$(sudo ls -1t backups | grep "^database-.*\.dump$" | head -n1)
-docker exec -e PGUSER=paperboat -e PAPERBOAT_DATABASE_ROLE=paperboat paperboat-postgres-1 /dbscripts/restore-database.sh "/var/backups/paperboat/${dump##*/}" &&
+docker exec -e PGUSER=paperboat -e PAPERBOAT_DATABASE_ROLE=paperboat rh-postgres /dbscripts/restore-database.sh "/var/backups/paperboat/${dump##*/}" &&
   fail "restore ran while a server was connected"
-echo "REHEARSAL PASSED: bad build stopped at canary, good build through every step, EU red rolled back alone, console fell back"
+echo "REHEARSAL PASSED: bad build stopped at server, good build through pbh's steps with no gap, EU red rolled back alone, console fell back"
