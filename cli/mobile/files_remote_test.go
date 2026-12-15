@@ -530,6 +530,7 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 				current.State, current.AllocationState, current.EdgeState, current.OriginState = "ready", "ready", "ready", "ready"
 			}
 			data, _ := json.Marshal(current)
+			w.Header().Set("ETag", `"ptv1:preview_lease:cHJ2XzAx:1"`) // GetPreviewLease needs the lease's strong ETag (prv_01)
 			_, _ = io.WriteString(w, `{"data":`+string(data)+`}`)
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
