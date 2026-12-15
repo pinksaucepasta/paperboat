@@ -2241,6 +2241,8 @@ error_if_incomplete
 error_invalid
 error_log
 error_message
+error_page
+error_page_served
 error_type
 errorreport
 errors
