@@ -196,7 +196,7 @@ func (g *gateway) serve(conn net.Conn, secure bool) {
 // front-desk name and is answered here; anything else goes to the machine's own 443 untouched, or is reset when the
 // machine serves no 443 or cannot be reached, so a browser's upgraded https attempt falls back to http at once
 // (chromium https_upgrades_interceptor.cc: every net error but a few transient ones falls back).
-func (g *gateway) serveMachineTLS(ctx context.Context, conn net.Conn, machineID string, serves bool, reset func()) {
+func (g *gateway) serveMachineTLS(ctx context.Context, conn net.Conn, machineID string, serves func() bool, reset func()) {
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	var seen bytes.Buffer
 	serverName := helloServerName(io.TeeReader(conn, &seen))
@@ -209,7 +209,7 @@ func (g *gateway) serveMachineTLS(ctx context.Context, conn net.Conn, machineID 
 		return
 	}
 	defer g.guard.done(machineID)
-	if !serves {
+	if !serves() {
 		reset()
 		return
 	}

@@ -281,23 +281,23 @@ func TestLocalDomainIsValidatedAndPinned(t *testing.T) {
 func TestFlowGuardCapsMachineAndRemembersRefusals(t *testing.T) {
 	g := newFlowGuard()
 	for i := range maxMachineFlows {
-		if !g.admit("mch_1", 80) {
+		if !g.admit("mch_1") {
 			t.Fatalf("flow %d refused under the cap", i)
 		}
 	}
-	if g.admit("mch_1", 80) {
+	if g.admit("mch_1") {
 		t.Fatal("flow over the per-machine cap admitted")
 	}
-	if !g.admit("mch_2", 80) {
+	if !g.admit("mch_2") {
 		t.Fatal("another machine's flow refused")
 	}
 	g.done("mch_1")
-	if !g.admit("mch_1", 80) {
+	if !g.admit("mch_1") {
 		t.Fatal("slot not handed back by done")
 	}
 	g.refuse("mch_2", 22)
-	if g.admit("mch_2", 22) {
-		t.Fatal("refused port admitted again inside refusalMemory")
+	if !g.refused("mch_2", 22) || g.refused("mch_2", 23) {
+		t.Fatal("refusal not remembered for exactly its port inside refusalMemory")
 	}
 }
 
