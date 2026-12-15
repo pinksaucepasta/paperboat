@@ -62,6 +62,9 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
 		}
+		if err := rejectMCPRouteChange(ctx, tx, input.TunnelID); err != nil {
+			return err
+		}
 		q := tx.Queries()
 		tunnel, err := q.GetTunnelForResourceV1(ctx, dbsqlc.GetTunnelForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -175,6 +178,9 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 	}
 	err = r.inMachineTx(ctx, machine, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
+			return err
+		}
+		if err := rejectMCPRouteChange(ctx, tx, input.TunnelID); err != nil {
 			return err
 		}
 		q := tx.Queries()
@@ -298,6 +304,9 @@ func (r *SQLRepository) DeleteResourceRoute(ctx context.Context, input RouteReco
 	}
 	err = r.inMachineTx(ctx, machine, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
+			return err
+		}
+		if err := rejectMCPRouteChange(ctx, tx, input.TunnelID); err != nil {
 			return err
 		}
 		q := tx.Queries()

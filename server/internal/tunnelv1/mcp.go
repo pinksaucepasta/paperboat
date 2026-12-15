@@ -1,10 +1,12 @@
 package tunnelv1
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"regexp"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/mcpgate"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
@@ -31,6 +33,20 @@ func validateMCP(server *tunnelshared.MCP, accessMode string, origin OriginReque
 	}
 	if err := mcpgate.ValidTools(server.AllowedTools); err != nil {
 		return fmt.Errorf("%w: mcp.allowed_tools: %v", ErrInvalidInput, err)
+	}
+	return nil
+}
+
+// rejectMCPRouteChange refuses adding, changing or removing routes of an MCP server's tunnel: its one HTTP route is
+// fixed at publish (validateMCP), and a TCP route or a moved origin would reach the server's port around the gate.
+// Publish again to change it.
+func rejectMCPRouteChange(ctx context.Context, tx *db.Tx, tunnelID string) error {
+	var mcp bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.mcp_servers WHERE tunnel_id=$1)`, tunnelID).Scan(&mcp); err != nil {
+		return translate(err)
+	}
+	if mcp {
+		return fmt.Errorf("%w: an MCP server's route is set when it is published; stop it and publish again to change it", ErrInvalidInput)
 	}
 	return nil
 }
