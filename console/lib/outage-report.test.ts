@@ -14,6 +14,7 @@ const signIn = await import("@/app/auth/sign-in/route")
 const callback = await import("@/app/auth/callback/route")
 const { outageOver, reportOutage, useOutageSink } = await import("@/lib/outage-report")
 
+let clock = 0
 const realFetch = globalThis.fetch
 let answer: () => Promise<Response>
 const refused = () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED", message: "connect 10.0.0.7:8080" } }))
@@ -27,7 +28,8 @@ const get = () => relay.GET(new Request("https://console.example.test/api/v1/mac
 
 beforeEach(() => {
   events.length = 0
-  useOutageSink((error, tags) => events.push({ error, tags }))
+  clock += 1e9 // each test starts long after the last one: the per-site cooldown does not carry over
+  useOutageSink((error, tags) => events.push({ error, tags }), () => clock)
   for (const site of ["relay-csrf", "relay-upstream", "auth-sign-in", "auth-callback", "x"]) outageOver(site)
   globalThis.fetch = (() => answer()) as unknown as typeof fetch
 })
@@ -43,6 +45,7 @@ describe("one event per streak", () => {
     reportOutage("x", new Error("c"))
     expect(events).toHaveLength(1)
     outageOver("x")
+    clock += 61_000
     reportOutage("x", new Error("d"))
     expect(events).toHaveLength(2)
   })
@@ -61,7 +64,7 @@ describe("one event per streak", () => {
 describe("the console's sites", () => {
   test("a CSRF fetch that throws is reported once and the user gets the 503 with a reference", async () => {
     answer = refused
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 200; i++) {
       const response = await post()
       expect(response.status).toBe(503)
       expect(((await response.json()) as { error: { support_reference: string } }).error.support_reference).toMatch(/^support_/)
@@ -72,11 +75,12 @@ describe("the console's sites", () => {
 
   test("a control plane that cannot be reached is reported once per streak at the relay", async () => {
     answer = refused
-    for (let i = 0; i < 3; i++) expect((await get()).status).toBe(503)
+    for (let i = 0; i < 200; i++) expect((await get()).status).toBe(503)
     expect(events).toHaveLength(1)
     expect(events[0].error.message).toContain("relay-upstream")
     answer = () => Promise.resolve(Response.json({ data: [] }))
     expect((await get()).status).toBe(200)
+    clock += 61_000
     answer = refused
     expect((await get()).status).toBe(503)
     expect(events).toHaveLength(2)
@@ -84,7 +88,7 @@ describe("the console's sites", () => {
 
   test("a sign-in whose control-plane fetch throws redirects to /auth/failed and is reported once", async () => {
     answer = refused
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 200; i++) {
       const response = await signIn.GET(new Request("https://console.example.test/auth/sign-in"))
       expect(response.status).toBe(302)
       expect(response.headers.get("location")).toContain("/auth/failed")
@@ -95,11 +99,45 @@ describe("the console's sites", () => {
 
   test("a callback whose control-plane fetch throws redirects to /auth/failed and is reported once", async () => {
     answer = refused
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 200; i++) {
       const response = await callback.GET(new Request("https://console.example.test/auth/callback?code=c&state=s"))
       expect(response.headers.get("location")).toContain("/auth/failed")
     }
     expect(events).toHaveLength(1)
     expect(events[0].error.message).toContain("auth-callback")
+  })
+
+  test("a browser that goes away mid-request is not an outage", async () => {
+    const controller = new AbortController()
+    answer = () => {
+      controller.abort()
+      return refused()
+    }
+    const response = await relay.GET(new Request("https://console.example.test/api/v1/machines", { signal: controller.signal }) as never, context(["machines"]))
+    expect(response.status).toBe(503)
+    expect(events).toHaveLength(0)
+  })
+
+  test("a sign-in answered with garbage is reported once however often it repeats", async () => {
+    answer = () => Promise.resolve(new Response("not json", { status: 200 }))
+    for (let i = 0; i < 200; i++) {
+      const response = await signIn.GET(new Request("https://console.example.test/auth/sign-in"))
+      expect(response.headers.get("location")).toContain("/auth/failed")
+    }
+    expect(events).toHaveLength(1)
+    expect(events[0].error.message).toContain("auth-sign-in")
+  })
+})
+
+describe("flapping", () => {
+  test("an endpoint that keeps failing while others work still sends one event a minute", () => {
+    for (let i = 0; i < 200; i++) {
+      reportOutage("x", new Error("a"))
+      outageOver("x")
+    }
+    expect(events).toHaveLength(1)
+    clock += 61_000
+    reportOutage("x", new Error("a"))
+    expect(events).toHaveLength(2)
   })
 })

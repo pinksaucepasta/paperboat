@@ -26,7 +26,7 @@ CLI/daemon and browser reporting are opt-in; see their repository configuration 
 CLI local evidence uses the running daemon’s existing safe diagnostic ring. If that daemon
 is unavailable too, preserve the safe terminal/JSON output: no retained local report is
 guaranteed, and PB does not create a second unbounded spool.
-The server reports errors with 10% trace sampling; structured logs and metrics are off
+The server reports errors and samples traces at `config.DefaultTracesSampleRate` (0.05%; see its comment for the GlitchTip budget behind it); structured logs and metrics are off
 (`reporting.logs_enabled`, `reporting.metrics_enabled` and `reporting.traces_sample_rate` in Default()). The overall enable flag remains the
 consent/deployment switch; selecting products in Sentry does not turn it on.
 There is no automatic raw log forwarding, session replay or user payload capture.
@@ -154,6 +154,26 @@ explicit shareable diagnostics from [NetBird](https://docs.netbird.io/help/troub
 and indexed request investigation from [Cloudflare](https://developers.cloudflare.com/fundamentals/reference/cloudflare-ray-id/).
 These are reference-ID patterns, not claims that those products use Sentry internally.
 Sentry handles issue grouping and stack inspection; PB owns operation correlation and access.
+
+### Trace sampling and GlitchTip's budget
+
+GlitchTip runs on 512 MB, CPU-capped, beside the server. The budget is about **0.2 transactions a second (17k a day) across
+every component**; each component has one sampling value, and the numbers below keep the sum at about 10k a day:
+
+| Component | Value | Default | At the expected load |
+|---|---|---|---|
+| server | `reporting.traces_sample_rate` (`config.DefaultTracesSampleRate`) | 0.0005 | 135 req/s today (PLAN.md PR-03): 0.07 tx/s, 5.8k a day. Ten times the traffic needs a rate ten times lower |
+| console, server and browser | `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | 0.01 | about 2 req/s plus as many page loads: 3.5k a day |
+| admin panel | `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | 0.1 | a few operators, about 0.1 req/s: under 1k a day |
+
+The console and admin also drop everything past 10 error events and 60 transactions a minute per process
+(`console/lib/sentry-options.ts` `budget`, `admin/lib/sentry-options.ts`), and their transactions carry the route pattern, ids,
+operation names and timings only (`maskTransaction`): no span descriptions, URLs, queries or headers, no outgoing-request
+spans, no trace headers to the control plane. Relay, edge and the CLI still sample 10% (`PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE`,
+`PB_SENTRY_TRACES_SAMPLE_RATE`); with fleet-sized traffic that is far above this budget and is to be lowered.
+
+Structured logs stay off: the servers already write their logs to journald, and the log bridge sends their Error records as
+events, so GlitchTip logs would duplicate both and grow with every error loop.
 
 ### Hosted fleet attribution and metric meaning
 

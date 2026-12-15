@@ -53,7 +53,7 @@ func validOutcome(v string) bool {
 }
 
 func (s *Service) configureSignals(cfg Config, options *sentry.ClientOptions) error {
-	rate := .1
+	rate := 0.0 // the server config (config.DefaultTracesSampleRate) is the one owner of the default
 	if cfg.TracesSampleRate != nil {
 		rate = *cfg.TracesSampleRate
 	}

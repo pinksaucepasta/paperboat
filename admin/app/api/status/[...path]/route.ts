@@ -56,6 +56,7 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
     // The status page's own outage (its API down or answering a fault) is ours to fix; a 4xx is the operator's input.
     if (error instanceof StatusProviderError) {
       if (error.status >= 500) reportOutage("admin-status-provider", error)
+      else outageOver("admin-status-provider") // it answered
       return err(error.status, "status_failed", error.message)
     }
     throw error // Next's onRequestError reports it

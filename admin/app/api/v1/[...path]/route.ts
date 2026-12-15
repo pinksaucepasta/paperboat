@@ -47,7 +47,7 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
     })
   } catch (error) {
     const reference = `support_${crypto.randomUUID()}`
-    reportOutage("admin-relay", error, reference)
+    if (!request.signal.aborted) reportOutage("admin-relay", error, reference) // the browser going away is not an outage
     return NextResponse.json(
       { error: { code: "control_plane_unreachable", message: "The control plane did not answer.", support_reference: reference } },
       { status: 502, headers: { "support-reference": reference } },

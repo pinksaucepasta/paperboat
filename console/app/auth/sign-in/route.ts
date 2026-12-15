@@ -17,10 +17,10 @@ export async function GET(request: Request): Promise<Response> {
   if (!clientId) return failed()
   try {
     const stateResponse = await controlPlaneFetch("/v1/auth/workos/state", { headers: consoleClientIpHeaders(request.headers) })
-    outageOver("auth-sign-in")
     const body = stateResponse.ok ? ((await stateResponse.json()) as { data?: { state?: string } }) : undefined
     const state = body?.data?.state
     if (!state) return failed()
+    outageOver("auth-sign-in") // only a usable answer ends the streak: a garbage 200 throws above and is a failure
 
     const authorize = new URL("https://api.workos.com/user_management/authorize")
     authorize.searchParams.set("client_id", clientId)

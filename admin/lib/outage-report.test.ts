@@ -13,6 +13,7 @@ const relay = await import("@/app/api/v1/[...path]/route")
 const status = await import("@/app/api/status/[...path]/route")
 const { outageOver, reportOutage, useOutageSink } = await import("@/lib/outage-report")
 
+let clock = 0
 const realFetch = globalThis.fetch
 let answer: (url: string) => Promise<Response>
 const refused = () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED", message: "connect 10.0.0.7:8080" } }))
@@ -26,7 +27,8 @@ const signedIn = () => Response.json({ data: { role: "admin", mfa: "verified" } 
 
 beforeEach(() => {
   events.length = 0
-  useOutageSink((error, tags) => events.push({ error, tags }))
+  clock += 1e9 // each test starts long after the last one: the per-site cooldown does not carry over
+  useOutageSink((error, tags) => events.push({ error, tags }), () => clock)
   for (const site of ["admin-relay", "admin-status-me", "admin-status-provider", "x"]) outageOver(site)
   globalThis.fetch = ((input: Request | URL | string) => answer(String(input))) as unknown as typeof fetch
 })
@@ -41,6 +43,7 @@ describe("one event per streak", () => {
     reportOutage("x", new Error("b"))
     expect(events).toHaveLength(1)
     outageOver("x")
+    clock += 61_000
     reportOutage("x", new Error("c"))
     expect(events).toHaveLength(2)
   })
@@ -57,7 +60,7 @@ describe("one event per streak", () => {
 describe("the panel's sites", () => {
   test("an unreachable control plane is a 502 with a reference, reported once per streak", async () => {
     answer = refused
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 200; i++) {
       const response = await relayGet()
       expect(response.status).toBe(502)
       const body = (await response.json()) as { error: { support_reference: string } }
@@ -69,6 +72,7 @@ describe("the panel's sites", () => {
     expect(events[0].tags.support_reference).toMatch(/^support_/)
     answer = () => Promise.resolve(Response.json({ data: {} }))
     expect((await relayGet()).status).toBe(200)
+    clock += 61_000
     answer = refused
     await relayGet()
     expect(events).toHaveLength(2)
@@ -76,14 +80,14 @@ describe("the panel's sites", () => {
 
   test("a status call whose /operator/me fetch throws is a 502 and reported once", async () => {
     answer = refused
-    for (let i = 0; i < 2; i++) expect((await statusState()).status).toBe(502)
+    for (let i = 0; i < 200; i++) expect((await statusState()).status).toBe(502)
     expect(events).toHaveLength(1)
     expect(events[0].error.message).toContain("admin-status-me")
   })
 
   test("a status service that answers a fault is reported once, a 4xx is not", async () => {
     answer = (url) => Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "boom" }, { status: 500 }))
-    for (let i = 0; i < 2; i++) expect((await statusState()).status).toBe(500)
+    for (let i = 0; i < 200; i++) expect((await statusState()).status).toBe(500)
     expect(events).toHaveLength(1)
     expect(events[0].error.message).toContain("admin-status-provider")
     events.length = 0
@@ -91,5 +95,42 @@ describe("the panel's sites", () => {
     answer = (url) => Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "bad" }, { status: 400 }))
     expect((await statusState()).status).toBe(400)
     expect(events).toHaveLength(0)
+  })
+})
+
+describe("flapping and hang-ups", () => {
+  test("an endpoint that keeps failing while others work still sends one event a minute", () => {
+    for (let i = 0; i < 200; i++) {
+      reportOutage("x", new Error("a"))
+      outageOver("x")
+    }
+    expect(events).toHaveLength(1)
+    clock += 61_000
+    reportOutage("x", new Error("a"))
+    expect(events).toHaveLength(2)
+  })
+
+  test("a browser that goes away mid-request is not an outage", async () => {
+    const controller = new AbortController()
+    answer = () => {
+      controller.abort()
+      return refused()
+    }
+    const url = "https://admin.example.test/api/v1/operator/me"
+    const request = Object.assign(new Request(url, { headers: cookie, signal: controller.signal }), { nextUrl: new URL(url) }) as never
+    expect((await relay.GET(request, context(["operator", "me"]))).status).toBe(502)
+    expect(events).toHaveLength(0)
+  })
+
+  test("a status service that answers 4xx ends its streak", async () => {
+    answer = (url) => Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "boom" }, { status: 500 }))
+    await statusState()
+    expect(events).toHaveLength(1)
+    answer = (url) => Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "bad" }, { status: 400 }))
+    await statusState()
+    clock += 61_000
+    answer = (url) => Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "boom" }, { status: 500 }))
+    await statusState()
+    expect(events).toHaveLength(2)
   })
 })

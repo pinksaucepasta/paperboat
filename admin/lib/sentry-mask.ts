@@ -1,4 +1,4 @@
-import type { ErrorEvent, EventHint } from "@sentry/core"
+import type { ErrorEvent, EventHint, TransactionEvent } from "@sentry/core"
 import { errorReference } from "@/lib/error-reference"
 
 /**
@@ -58,7 +58,8 @@ const frames = (list: Frame): Frame =>
   }))
 
 /** The panel's own error sentences (ApiError, DeletionError) carry a string `code`; no engine error does. */
-const authored = (error: unknown) => typeof (error as { code?: unknown } | undefined)?.code === "string"
+/** Node system errors (ECONNREFUSED, ENOTFOUND) carry an upper-case `code` and a message with hosts and addresses: not authored. */
+const authored = (error: unknown) => /^[a-z][a-z0-9_]*$/.test(String((error as { code?: unknown } | undefined)?.code ?? ""))
 
 /** The SDK's beforeSend: returns a fresh event holding only what is listed above, tagged with the error's reference. */
 export function maskEvent(event: ErrorEvent, hint?: EventHint): ErrorEvent {
@@ -95,5 +96,66 @@ export function maskEvent(event: ErrorEvent, hint?: EventHint): ErrorEvent {
     },
     tags,
     contexts,
+  }
+}
+
+/** A route pattern's segments: lower-case words, Next's `[param]`, `:param`, `*`. Anything else (an id, a name) is `[id]`. */
+const routeSegment = /^(?:[a-z][a-z0-9_-]{0,40}|\[[.\w-]{1,40}\]|:\w{1,40}|\*)$/
+
+/** The transaction's name: its route pattern (`GET /machines/[id]`); a name taken from the raw URL is not sent at all. */
+export function routeName(name: string | undefined, source?: string): string | undefined {
+  if (!name) return undefined
+  if (source === "url") return "[unparameterized url]"
+  const space = /^[A-Z]+ /.test(name) ? name.indexOf(" ") : -1
+  const path = name.slice(space + 1).replace(/[?#].*$/, "")
+  const clean = path
+    .split("/")
+    .map((part) => (part === "" || routeSegment.test(part) ? part : "[id]"))
+    .join("/")
+    .slice(0, 200)
+  return space > 0 ? `${name.slice(0, space)} ${clean}` : clean
+}
+
+/** The SDK's beforeSendTransaction: the route name, ids, operation names, status and timings; never span descriptions or data (URLs, queries, headers). */
+export function maskTransaction(event: TransactionEvent): TransactionEvent {
+  const trace = event.contexts?.trace
+  const contexts: NonNullable<TransactionEvent["contexts"]> = {}
+  for (const key of keptContexts) {
+    const value = event.contexts?.[key]
+    if (value) contexts[key] = value
+  }
+  if (trace)
+    contexts.trace = {
+      trace_id: trace.trace_id,
+      span_id: trace.span_id,
+      parent_span_id: trace.parent_span_id,
+      op: trace.op,
+      status: trace.status,
+      origin: trace.origin,
+    }
+  return {
+    event_id: event.event_id,
+    timestamp: event.timestamp,
+    start_timestamp: event.start_timestamp,
+    platform: event.platform,
+    release: event.release,
+    environment: event.environment,
+    sdk: event.sdk,
+    debug_meta: event.debug_meta,
+    type: "transaction",
+    transaction: routeName(event.transaction, event.transaction_info?.source),
+    transaction_info: { source: "route" },
+    contexts,
+    spans: event.spans?.slice(0, 64).map((span) => ({
+      span_id: span.span_id,
+      parent_span_id: span.parent_span_id,
+      trace_id: span.trace_id,
+      op: span.op,
+      status: span.status,
+      origin: span.origin,
+      start_timestamp: span.start_timestamp,
+      timestamp: span.timestamp,
+      data: {},
+    })),
   }
 }
