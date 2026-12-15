@@ -7,6 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/exec"
+	"path"
+	"regexp"
+	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,8 +20,10 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
+	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 	"github.com/spf13/cobra"
 )
 
@@ -24,31 +32,106 @@ const (
 	mcpMaxOutput = 1 << 20
 	// mcpProgressEvery is how often a call that carries a progress token reports that it is still running.
 	mcpProgressEvery = 5 * time.Second
+	// mcpApprovalWait bounds how long a call waits for the person to answer its approval request.
+	mcpApprovalWait = 10 * time.Minute
+	// mcpMaxCalls is how many tool calls run at once. A call waits for a place only as long as its own limit.
+	mcpMaxCalls = 4
 )
+
+// mcpStopGrace is how long a call past its limit has to stop after an interrupt before it is killed (a variable for tests).
+var mcpStopGrace = 5 * time.Second
+
+// mcpOptions choose the tools `pb mcp` serves. Tiers copy tailscale-mcp's --allow-write/--allow-destructive (read is
+// the default; ~/ref/tailscale-mcp/crates/tailscale-mcp/src/config.rs); toolsets and tools copy GitHub's MCP server
+// --toolsets/--tools and ziti-mcp-server's --tools globs, with read-only winning (~/ref/ziti-mcp-server/internal/tools/filter.go).
+type mcpOptions struct {
+	readOnly, allowWrite, allowDestructive bool
+	toolsets, tools                        []string
+}
+
+func (o mcpOptions) maxTier() mcpcatalog.Tier {
+	switch {
+	case o.readOnly:
+		return mcpcatalog.TierRead
+	case o.allowDestructive:
+		return mcpcatalog.TierRisky
+	case o.allowWrite:
+		return mcpcatalog.TierWrite
+	}
+	return mcpcatalog.TierRead
+}
+
+// select returns the catalog tools these options serve, or an error naming an unknown toolset or a glob that matches
+// no tool (a typo would otherwise serve nothing without saying so).
+func (o mcpOptions) selectTools(catalog []mcpcatalog.Tool) ([]mcpcatalog.Tool, error) {
+	known := map[string]bool{}
+	for _, tool := range catalog {
+		known[tool.Toolset] = true
+	}
+	for _, name := range o.toolsets {
+		if !known[name] {
+			return nil, fmt.Errorf("unknown toolset %q (toolsets: %s)", name, strings.Join(sortedKeys(known), ", "))
+		}
+	}
+	for _, pattern := range o.tools {
+		matched := false
+		for _, tool := range catalog {
+			ok, err := path.Match(pattern, tool.Name)
+			if err != nil {
+				return nil, fmt.Errorf("--tools %q is not a valid pattern: %w", pattern, err)
+			}
+			matched = matched || ok
+		}
+		if !matched {
+			return nil, fmt.Errorf("--tools %q matches no tool", pattern)
+		}
+	}
+	var served []mcpcatalog.Tool
+	for _, tool := range catalog {
+		if tool.Tier() > o.maxTier() || (len(o.toolsets) > 0 && !slices.Contains(o.toolsets, tool.Toolset)) {
+			continue
+		}
+		if len(o.tools) > 0 && !slices.ContainsFunc(o.tools, func(pattern string) bool { ok, _ := path.Match(pattern, tool.Name); return ok }) {
+			continue
+		}
+		served = append(served, tool)
+	}
+	return served, nil
+}
+
+func sortedKeys(set map[string]bool) []string {
+	keys := make([]string, 0, len(set))
+	for key := range set {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
 
 // mcpCommand declares `pb mcp`: a stdio MCP server inside the CLI. Prior art: Coder runs its MCP server as a CLI
 // subcommand over stdio on the CLI's own login (github.com/coder/coder, cli/exp_mcp.go: `coder exp mcp server`);
-// Fly serves flyctl commands as tools (github.com/superfly/flyctl, internal/command/mcp/server.go: `fly mcp server`);
-// OpenZiti's --read-only flag serves only the tools that change nothing (~/ref/ziti-mcp-server/internal/tools/filter.go).
+// Fly serves flyctl commands as tools (github.com/superfly/flyctl, internal/command/mcp/server.go: `fly mcp server`).
 func mcpCommand() *cobra.Command {
-	var readOnly bool
+	var options mcpOptions
 	command := &cobra.Command{
 		Use:   "mcp",
 		Short: "Serve Paperboat to AI agents as a local MCP server (stdio)",
 		Long: `Run a Model Context Protocol server on this process's standard input and output, so an AI agent
-(Claude Code, Cursor, Claude Desktop, ...) can use Paperboat: list machines, run commands, send files and manage
-previews, tunnels, teams and ENV names. Each tool is one pb command run with --json on this machine's pb login.
+(Claude Code, Cursor, Claude Desktop, ...) can use Paperboat with this machine's pb login. Each tool is one pb
+command run with --json.
 
-Add it to your agent as a stdio server with command "pb" and arguments ["mcp"]. For Claude Code:
+By default only tools that change nothing are served. --allow-write adds tools that change Paperboat
+records (rename, pause, availability). --allow-destructive adds tools that delete or overwrite, run a
+program, send local files, expose something publicly or invite a person; each of their calls asks you to
+approve it in your MCP client first, and the agent cannot approve it. A client that cannot ask you
+(no MCP elicitation) gets those calls refused. --read-only wins over both.
 
-  claude mcp add paperboat -- pb mcp
-
-Tools that delete or revoke something are marked destructive: the agent asks you before it runs them and passes
---yes itself once you approve. --read-only serves only the tools that change nothing.
+--toolsets and --tools narrow the tools further: toolsets by area (machines, tunnels, ...), tools by name or
+glob (tunnel_*).
 
 pb mcp serves more tools than the hosted Paperboat MCP server: exec, file send and anything that needs this
 machine's runtime or the peer network run only here. Nothing but MCP messages is written to standard output.`,
-		Example: "  pb mcp\n  pb mcp --read-only\n  pb --config ~/.config/pb-work.json mcp",
+		Example: "  pb mcp\n  pb mcp --allow-write --toolsets machines,tunnels\n  pb mcp --allow-destructive --tools 'exec,machine_*'\n  pb --config ~/.config/pb-work.json mcp",
 		Args:    commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, _ []string) error {
 			var base []string
@@ -57,9 +140,22 @@ machine's runtime or the peer network run only here. Nothing but MCP messages is
 					base = append(base, "--"+name+"="+flag.Value.String())
 				}
 			}
-			server, err := newMCPServer(base, readOnly)
+			executable, err := os.Executable()
 			if err != nil {
-				return err
+				return fmt.Errorf("find this pb program to run tools with: %w", err)
+			}
+			runner := &mcpServer{base: base, executable: executable}
+			var client *api.Client
+			var clientOnce sync.Once
+			runner.report = func(ctx context.Context, call api.MCPToolCall) {
+				clientOnce.Do(func() { client, _ = backendClient(actionContext(command, nil)) })
+				if client != nil {
+					_ = client.ReportMCPToolCall(ctx, call)
+				}
+			}
+			server, err := newMCPServer(runner, options)
+			if err != nil {
+				return invocationError(err)
 			}
 			if err := server.Run(command.Context(), &mcp.StdioTransport{}); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, io.EOF) {
 				return fmt.Errorf("mcp server stopped: %w", err)
@@ -67,76 +163,223 @@ machine's runtime or the peer network run only here. Nothing but MCP messages is
 			return nil
 		},
 	}
-	command.Flags().BoolVar(&readOnly, "read-only", false, "serve only the tools that change nothing")
+	command.Flags().BoolVar(&options.readOnly, "read-only", false, "serve only the tools that change nothing (wins over --allow-write and --allow-destructive)")
+	command.Flags().BoolVar(&options.allowWrite, "allow-write", false, "also serve tools that change Paperboat records without deleting or exposing anything")
+	command.Flags().BoolVar(&options.allowDestructive, "allow-destructive", false, "also serve tools that delete, overwrite, run programs, send files or expose things publicly; each call asks you first (implies --allow-write)")
+	command.Flags().StringSliceVar(&options.toolsets, "toolsets", nil, "serve only these toolsets (comma-separated, e.g. machines,tunnels)")
+	command.Flags().StringSliceVar(&options.tools, "tools", nil, "serve only these tools: names or globs (comma-separated, e.g. exec,tunnel_*)")
 	return command
 }
 
-// mcpServer runs catalog tools in-process.
+// mcpServer runs catalog tools, each as its own pb process. A process per call, not the command in-process: a
+// command that ignores its context is still stopped at its limit (interrupt, then kill), calls never wait on each
+// other, and no call can read the stdin that carries the MCP frames. Prior art: Teleport runs stdio MCP servers with
+// exec.CommandContext, an interrupt and WaitDelay (~/ref/teleport/lib/srv/mcp/stdio.go:208-238); tailscale-mcp runs
+// one CLI process per call and kills it at its limit (~/ref/tailscale-mcp/crates/tailscale-cli/src/exec.rs:117-255).
 type mcpServer struct {
-	base []string // root flags `pb mcp` was started with (--config, --server), passed to every call
-	// shortcut: one tool call at a time. Commands share package-level state (test seams, update-policy and
-	// preference caches), so concurrent in-process runs are unproven; an agent waits on each call anyway. Lift when a
-	// command run is shown to be safe in parallel.
-	slot chan struct{}
+	base       []string // root flags `pb mcp` was started with (--config, --server), passed to every call
+	executable string   // this pb
+	env        []string // added to each call's environment (tests)
+	takesYes   map[string]bool
+	calls      chan struct{} // places for running calls
+	reports    chan struct{} // places for activity reports in flight
+	// report records one finished call in the person's activity log; nil records nothing.
+	report func(context.Context, api.MCPToolCall)
 }
 
-// newMCPServer registers every tool of the shared catalog (only the read-only ones with readOnly).
-func newMCPServer(base []string, readOnly bool) (*mcp.Server, error) {
-	tools, err := mcpcatalog.Tools()
+// newMCPServer registers the catalog tools options select.
+func newMCPServer(s *mcpServer, options mcpOptions) (*mcp.Server, error) {
+	catalog, err := mcpcatalog.Tools()
 	if err != nil {
 		return nil, err
 	}
-	run := &mcpServer{base: base, slot: make(chan struct{}, 1)}
+	tools, err := options.selectTools(catalog)
+	if err != nil {
+		return nil, err
+	}
+	s.takesYes = map[string]bool{}
+	s.calls = make(chan struct{}, mcpMaxCalls)
+	s.reports = make(chan struct{}, mcpMaxCalls)
+	root := newRootCommand()
+	for _, tool := range tools {
+		if command, _, err := root.Find(tool.Command); err == nil && command.Flags().Lookup("yes") != nil {
+			s.takesYes[tool.Name] = true
+		}
+	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "pb", Title: "Paperboat", Version: buildinfo.Version}, &mcp.ServerOptions{
-		Instructions: "Paperboat tools: each runs one pb command on the user's machine with their pb login. Tools marked destructive ask the user first; pass yes=true only after they approve.",
+		Instructions: "Paperboat tools: each runs one pb command on the person's machine with their pb login. Tools that delete, overwrite, run programs, send files or expose things publicly ask the person to approve every call.",
 	})
 	for _, tool := range tools {
-		if !readOnly || tool.ReadOnly {
-			server.AddTool(tool.MCP(), run.handler(tool))
-		}
+		listed := tool.MCP()
+		listed.OutputSchema = mcpEnvelopeSchema
+		server.AddTool(listed, s.handler(tool))
 	}
 	return server, nil
 }
 
+// mcpEnvelopeSchema is every tool's output: the CLI's JSON envelope (json_output.go cliJSONEnvelope).
+var mcpEnvelopeSchema = json.RawMessage(`{"type":"object","required":["schema_version","ok"],"properties":{"schema_version":{"type":"string"},"ok":{"type":"boolean"},"data":{},"error":{"type":"object"}}}`)
+
 func (s *mcpServer) handler(tool mcpcatalog.Tool) mcp.ToolHandler {
 	return func(ctx context.Context, request *mcp.CallToolRequest) (result *mcp.CallToolResult, err error) {
-		// The SDK starts handlers on its own goroutines: a panic here would end the whole server.
+		started := time.Now()
+		outcome := "error"
 		defer func() {
+			// The SDK starts handlers on its own goroutines: a panic here would end the whole server.
 			if failure := recover(); failure != nil {
 				result, err = mcpToolError(fmt.Sprintf("pb panicked while running %s: %v", tool.Name, failure)), nil
 			}
+			s.reportCall(tool.Name, mcpClientName(request), outcome, time.Since(started))
 		}()
 		arguments, err := tool.Arguments(request.Params.Arguments)
 		if err != nil {
 			return mcpToolError(err.Error()), nil
 		}
-		argv, err := mcpCommandLine(tool, arguments)
+		risky := tool.Tier() == mcpcatalog.TierRisky
+		argv, err := mcpCommandLine(tool, arguments, risky && s.takesYes[tool.Name])
 		if err != nil {
 			return mcpToolError(err.Error()), nil
 		}
-		select {
-		case s.slot <- struct{}{}:
-			defer func() { <-s.slot }()
-		case <-ctx.Done():
-			return mcpToolError("canceled before it started"), nil
+		if risky {
+			if err := mcpApprove(ctx, request.Session, tool, append(append([]string(nil), s.base...), argv...)); err != nil {
+				outcome = "denied"
+				return mcpToolError(err.Error()), nil
+			}
 		}
 		ctx, cancel := context.WithTimeout(ctx, time.Duration(tool.TimeoutSeconds)*time.Second)
 		defer cancel()
+		// A place to run in, waited for no longer than the call's own limit: no call can hold up the others for good.
+		select {
+		case s.calls <- struct{}{}:
+			defer func() { <-s.calls }()
+		case <-ctx.Done():
+			outcome = "timeout"
+			return mcpToolError("too many tool calls are running; this one gave up waiting for a place"), nil
+		}
 		var stdout, stderr mcpBuffer
-		if token := request.Params.GetProgressToken(); token != nil {
+		if token := request.Params.GetProgressToken(); token != nil && request.Session != nil {
 			stop := mcpReportProgress(ctx, request.Session, token, &stderr)
 			defer stop()
 		}
-		// An empty reader that is not an *os.File: no command can read the stdin that carries this server's own frames.
-		code := runWithInput(ctx, append(append([]string(nil), s.base...), argv...), strings.NewReader(""), &stdout, &stderr, nil)
-		return mcpResult(&stdout, &stderr, code, ctx.Err() != nil, tool.TimeoutSeconds), nil
+		code, runErr := s.run(ctx, append(append([]string(nil), s.base...), argv...), &stdout, &stderr)
+		if runErr != nil {
+			return mcpToolError(safe.RedactSecrets(fmt.Sprintf("could not run pb %s: %v", strings.Join(tool.Command, " "), runErr))), nil
+		}
+		expired := ctx.Err() != nil
+		switch {
+		case expired:
+			outcome = "timeout"
+		case code == 0:
+			outcome = "ok"
+		}
+		return mcpResult(&stdout, &stderr, code, expired, tool.TimeoutSeconds), nil
 	}
 }
 
+// run starts this pb with args and returns its exit code. At the deadline the process gets an interrupt (pb cleans
+// up, a transfer stops) and, mcpStopGrace later, a kill; output pipes held by anything it started are closed then too.
+func (s *mcpServer) run(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
+	command := exec.CommandContext(ctx, s.executable, args...)
+	command.Stdout, command.Stderr = stdout, stderr // Stdin stays nil: the null device, never the MCP frames
+	command.Env = append(os.Environ(), s.env...)
+	command.Cancel = func() error {
+		if runtime.GOOS == "windows" { // no interrupt for another process on Windows
+			return command.Process.Kill()
+		}
+		return command.Process.Signal(os.Interrupt)
+	}
+	command.WaitDelay = mcpStopGrace
+	err := command.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return 0, nil
+	case errors.As(err, &exit):
+		return exit.ExitCode(), nil
+	case ctx.Err() != nil: // stopped at the deadline: the result says so
+		return -1, nil
+	}
+	return 0, err
+}
+
+// reportCall records a finished call without ever delaying or failing it: bounded in number, in time, and dropped when
+// there is no login or no room.
+func (s *mcpServer) reportCall(tool, client, outcome string, took time.Duration) {
+	if s.report == nil {
+		return
+	}
+	select {
+	case s.reports <- struct{}{}:
+	default:
+		return
+	}
+	go func() {
+		defer func() { <-s.reports; _ = recover() }()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		s.report(ctx, api.MCPToolCall{Tool: tool, ClientName: client, Outcome: outcome, DurationMS: took.Milliseconds()})
+	}()
+}
+
+// mcpApprove asks the person, through their MCP client (elicitation), to approve this exact command. The agent sees
+// the request only as a pending call and cannot answer it. With no way to ask, the call is refused (Teleport's deny by
+// default, ~/ref/teleport/lib/srv/mcp/session.go:172-182): the person's approval is the point, not a formality.
+// Prior art for asking the human out of band on every sensitive call: Tailscale Aperture's approval link
+// (tailscale.com/docs/aperture/mcp-server).
+func mcpApprove(ctx context.Context, session *mcp.ServerSession, tool mcpcatalog.Tool, argv []string) error {
+	line := "pb " + mcpShellWords(argv)
+	if session == nil {
+		return fmt.Errorf("%s needs your approval, and there is no MCP client to ask. Run it yourself if you want it:\n  %s", tool.Name, line)
+	}
+	if params := session.InitializeParams(); params == nil || params.Capabilities == nil || params.Capabilities.Elicitation == nil {
+		return fmt.Errorf("%s needs your approval, and this MCP client cannot ask you (it does not support MCP elicitation). Run it yourself if you want it:\n  %s", tool.Name, line)
+	}
+	ctx, cancel := context.WithTimeout(ctx, mcpApprovalWait)
+	defer cancel()
+	answer, err := session.Elicit(ctx, &mcp.ElicitParams{
+		Message:         fmt.Sprintf("An AI agent wants to run this on your computer with your Paperboat login:\n\n  %s\n\n%s\n\n%s", line, tool.Title, mcpRiskSentence(tool)),
+		RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+	})
+	if err != nil {
+		return fmt.Errorf("%s needs your approval, and asking for it failed: %v. Run it yourself if you want it:\n  %s", tool.Name, err, line)
+	}
+	if answer.Action != "accept" {
+		return fmt.Errorf("you did not approve %s (%s): nothing was run", tool.Name, answer.Action)
+	}
+	return nil
+}
+
+func mcpRiskSentence(tool mcpcatalog.Tool) string {
+	switch {
+	case tool.Destructive && tool.OpenWorld:
+		return "It can delete or overwrite things and reaches beyond Paperboat (runs a program, sends files or exposes something)."
+	case tool.Destructive:
+		return "It deletes or overwrites something."
+	}
+	return "It reaches beyond Paperboat: it runs a program, sends local files, exposes something publicly or contacts a person."
+}
+
+var mcpPlainWord = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./~-]+$`)
+
+// mcpShellWords renders a command line the person can read and paste: a word with anything but plain characters is
+// quoted with every control character escaped, so an argument cannot hide a line break or a terminal escape in the
+// approval request.
+func mcpShellWords(words []string) string {
+	quoted := make([]string, len(words))
+	for i, word := range words {
+		if mcpPlainWord.MatchString(word) {
+			quoted[i] = word
+		} else {
+			quoted[i] = strconv.Quote(word)
+		}
+	}
+	return strings.Join(quoted, " ")
+}
+
 // mcpCommandLine turns validated arguments into the pb command line: command path, positional arguments, flags
-// (--name=value, so a value is never read as another flag), --json, and the dash arguments after "--". Property
-// names are flag names with "_" for "-". Never --yes: the agent passes it as input after the user approved.
-func mcpCommandLine(tool mcpcatalog.Tool, arguments map[string]any) ([]string, error) {
+// (--name=value, so a value is never read as another flag), --yes when the person approved, --json, and the dash
+// arguments after "--". Property names are flag names with "_" for "-".
+func mcpCommandLine(tool mcpcatalog.Tool, arguments map[string]any, yes bool) ([]string, error) {
 	argv := append([]string(nil), tool.Command...)
 	isPositional := map[string]bool{tool.DashArgs: true}
 	missing := ""
@@ -179,6 +422,9 @@ func mcpCommandLine(tool mcpcatalog.Tool, arguments map[string]any) ([]string, e
 				argv = append(argv, flag+"="+values[0])
 			}
 		}
+	}
+	if yes {
+		argv = append(argv, "--yes")
 	}
 	argv = append(argv, "--json", "--no-customization")
 	if tool.DashArgs != "" {
@@ -245,7 +491,7 @@ func (b *mcpBuffer) lastLine() string {
 }
 
 // mcpReportProgress sends a progress notification every mcpProgressEvery until stopped: elapsed seconds and the
-// command's newest stderr line.
+// command's newest stderr line, redacted.
 func mcpReportProgress(ctx context.Context, session *mcp.ServerSession, token any, stderr *mcpBuffer) (stop func()) {
 	done := make(chan struct{})
 	finished := make(chan struct{})
@@ -262,7 +508,7 @@ func mcpReportProgress(ctx context.Context, session *mcp.ServerSession, token an
 				elapsed := time.Since(started).Round(time.Second)
 				message := "running for " + elapsed.String()
 				if line := stderr.lastLine(); line != "" {
-					message += ": " + line
+					message += ": " + safe.RedactSecrets(line)
 				}
 				_ = session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{ProgressToken: token, Progress: elapsed.Seconds(), Message: message})
 			}
@@ -274,28 +520,33 @@ func mcpReportProgress(ctx context.Context, session *mcp.ServerSession, token an
 	}
 }
 
+// mcpToolError is a failed call's result. Every text that reaches the agent is redacted (tailscale-mcp redacts in its
+// error type so no path can skip it: ~/ref/tailscale-mcp/crates/tailscale-mcp/src/error.rs:487-600).
 func mcpToolError(message string) *mcp.CallToolResult {
-	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: message}}}
+	message = safe.RedactSecrets(message)
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: message}},
+		StructuredContent: map[string]any{"schema_version": "1.0", "ok": false, "error": map[string]any{"message": message}}}
 }
 
-// mcpResult is the call's output: stdout as text (the CLI's JSON envelope), the parsed object as structured content
-// when stdout is exactly one JSON object, IsError when the command failed. pb exec --json prints JSON Lines: those
-// stay text.
+// mcpResult is the call's output, redacted: stdout as text (the CLI's JSON envelope) and as structured content when it
+// is exactly one JSON envelope, IsError when the command failed. Other output (pb exec --json prints JSON Lines, a
+// failure before --json took effect prints to stderr) is wrapped in an envelope so the output schema always holds.
 func mcpResult(stdout, stderr *mcpBuffer, code int, expired bool, timeoutSeconds int) *mcp.CallToolResult {
 	text, truncated := stdout.text()
 	errText, _ := stderr.text()
-	result := &mcp.CallToolResult{IsError: code != 0 || expired}
+	failed := code != 0 || expired
 	if strings.TrimSpace(text) == "" {
 		text = strings.TrimSpace(errText)
 	}
-	if truncated {
-		text += fmt.Sprintf("\n[output truncated at %d bytes]", mcpMaxOutput)
-	} else {
-		var object map[string]any
+	text = safe.RedactSecrets(text)
+	var envelope map[string]any
+	if !truncated {
 		decoder := json.NewDecoder(strings.NewReader(text))
-		if decoder.Decode(&object) == nil && decoder.Decode(new(json.RawMessage)) == io.EOF {
-			result.StructuredContent = object
+		if decoder.Decode(&envelope) != nil || decoder.Decode(new(json.RawMessage)) != io.EOF || envelope["ok"] == nil {
+			envelope = nil
 		}
+	} else {
+		text += fmt.Sprintf("\n[output truncated at %d bytes]", mcpMaxOutput)
 	}
 	if expired {
 		text += fmt.Sprintf("\n[stopped: the tool's %d second limit passed or the request was canceled]", timeoutSeconds)
@@ -303,6 +554,24 @@ func mcpResult(stdout, stderr *mcpBuffer, code int, expired bool, timeoutSeconds
 	if strings.TrimSpace(text) == "" {
 		text = "(no output)"
 	}
-	result.Content = []mcp.Content{&mcp.TextContent{Text: text}}
-	return result
+	if envelope == nil || expired {
+		envelope = map[string]any{"schema_version": "1.0", "ok": !failed}
+		if failed {
+			envelope["error"] = map[string]any{"message": text}
+		} else {
+			envelope["data"] = map[string]any{"text": text}
+		}
+	}
+	return &mcp.CallToolResult{IsError: failed, Content: []mcp.Content{&mcp.TextContent{Text: text}}, StructuredContent: envelope}
+}
+
+// mcpClientName is the agent's name as its client gave it (MCP clientInfo), for the activity log.
+func mcpClientName(request *mcp.CallToolRequest) string {
+	if request == nil || request.Session == nil {
+		return ""
+	}
+	if params := request.Session.InitializeParams(); params != nil && params.ClientInfo != nil {
+		return params.ClientInfo.Name
+	}
+	return ""
 }

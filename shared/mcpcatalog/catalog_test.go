@@ -26,7 +26,9 @@ func TestParseRefusesBrokenCatalogs(t *testing.T) {
 		"duplicate":   `[{"name":"a","command":["a"],"input_schema":{"type":"object"},"timeout_seconds":1},{"name":"a","command":["a"],"input_schema":{"type":"object"},"timeout_seconds":1}]`,
 		"no timeout":  `[{"name":"a","command":["a"],"input_schema":{"type":"object"}}]`,
 		"no command":  `[{"name":"a","input_schema":{"type":"object"},"timeout_seconds":1}]`,
-		"ro and dest": `[{"name":"a","command":["a"],"input_schema":{"type":"object"},"timeout_seconds":1,"read_only":true,"destructive":true}]`,
+		"ro and dest": `[{"name":"a","command":["a"],"input_schema":{"type":"object"},"timeout_seconds":1,"toolset":"x","read_only":true,"destructive":true}]`,
+		"ro and open": `[{"name":"a","command":["a"],"input_schema":{"type":"object"},"timeout_seconds":1,"toolset":"x","read_only":true,"open_world":true}]`,
+		"no toolset":  `[{"name":"a","command":["a"],"input_schema":{"type":"object"},"timeout_seconds":1}]`,
 	} {
 		if _, err := Parse([]byte(doc)); err == nil {
 			t.Errorf("%s: Parse accepted a broken catalog", name)
@@ -52,5 +54,25 @@ func TestArgumentsFollowTheInputSchema(t *testing.T) {
 	listed := tool.MCP()
 	if listed.Name != "machine_list" || listed.Annotations.ReadOnlyHint || !*listed.Annotations.DestructiveHint || *listed.Annotations.OpenWorldHint {
 		t.Fatalf("MCP() annotations = %+v", listed.Annotations)
+	}
+}
+
+// TestTierFollowsTheAnnotations: a deleting, overwriting or open-world tool is risky whatever else it says, and only a
+// read-only tool is read.
+func TestTierFollowsTheAnnotations(t *testing.T) {
+	for _, c := range []struct {
+		tool Tool
+		want Tier
+	}{
+		{Tool{ReadOnly: true}, TierRead},
+		{Tool{}, TierWrite},
+		{Tool{Idempotent: true}, TierWrite},
+		{Tool{Destructive: true}, TierRisky},
+		{Tool{OpenWorld: true}, TierRisky},
+		{Tool{ReadOnly: true, OpenWorld: true}, TierRisky},
+	} {
+		if got := c.tool.Tier(); got != c.want {
+			t.Errorf("%+v: tier %d, want %d", c.tool, got, c.want)
+		}
 	}
 }

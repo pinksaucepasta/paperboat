@@ -27,13 +27,27 @@ import (
 // unlock, password, recover, reset), install/pair/setup/uninstall/update/service/daemon, and commands that print a
 // secret once (api-token create, recipe create/rotate): an agent's transcript is not a place for a secret.
 
+// The annotations decide each tool's tier (mcpcatalog.Tool.Tier): read-only tools run freely, writes run when the
+// person allowed writes, and destructive or open-world tools also need the person's approval on every call.
 const (
-	roMeta    = 1 << iota // changes nothing
-	destruct              // deletes or revokes something (the client asks the user first)
+	roMeta    = 1 << iota // changes nothing and sends nothing off the machine
+	destruct              // deletes, revokes or overwrites something
 	idem                  // repeating it with the same input changes nothing more
-	openWorld             // reaches beyond Paperboat's own records (runs a program on a machine, sends files)
+	openWorld             // runs a program, sends local files off the machine, exposes something publicly or contacts a person
 	hosted                // the hosted MCP endpoint serves it too (LocalOnly=false)
 )
+
+// mcpToolsets maps a command's first word to its toolset: the areas people and agents choose tools by.
+var mcpToolsets = map[string]string{
+	"machine": "machines", "port": "machines", "preview": "previews", "tunnel": "tunnels", "team": "teams",
+	"session": "sessions", "recordings": "sessions", "domain": "domains", "env": "env", "policy": "policy",
+	"send": "files", "exec": "exec", "api-token": "account", "auth": "account", "status": "account",
+	"version": "account", "environments": "account", "config": "account", "recipe": "account", "relay": "diagnostics",
+	"ping": "diagnostics", "doctor": "diagnostics",
+}
+
+// mcpApprovalNote is in the description of every risky tool (mcpcatalog.TierRisky).
+const mcpApprovalNote = "Needs the person's approval: every call asks them first (in their MCP client, or for the hosted server on a Paperboat approval page). The agent cannot approve it."
 
 // mcpLocalOnlyNote ends the description of every tool the hosted endpoint does not offer.
 const mcpLocalOnlyNote = "Local only: available from `pb mcp` on your own machine (it uses this machine's pb login, runtime or the peer network); the hosted Paperboat MCP server does not offer it."
@@ -48,7 +62,8 @@ type mcpEntry struct {
 
 // mcpAlwaysOmitted are the root flags: the server supplies --json, --no-customization and (from `pb --config`
 // and `pb --server`) config and server; --json also exists as a local flag on many commands.
-var mcpAlwaysOmitted = map[string]bool{"config": true, "server": true, "json": true, "no-customization": true, "help": true}
+// yes is never an input: `pb mcp` adds --yes itself after the person approved the call (an agent-set yes approves nothing).
+var mcpAlwaysOmitted = map[string]bool{"config": true, "server": true, "json": true, "no-customization": true, "help": true, "yes": true}
 
 // mcpOmitAll: `session close|delete` without a session opens a chooser on the process stdin, so the session is required and "all" is not offered.
 var mcpOmitAll = []string{"all"}
@@ -92,7 +107,7 @@ var mcpAllowlist = []mcpEntry{
 	{path: "port name list", meta: mcpRead, timeout: mcpQuick},
 	{path: "policy get", meta: mcpRead, timeout: mcpQuick},
 	{path: "policy versions", meta: mcpRead, timeout: mcpQuick},
-	{path: "policy explain", meta: mcpRead, timeout: mcpQuick},
+	{path: "policy explain", meta: mcpRead, timeout: mcpQuick, omit: []string{"file"}}, // --file uploads a local file
 	{path: "config status", meta: mcpRead, timeout: mcpQuick},
 	{path: "send list", meta: mcpRead, timeout: mcpQuick, require: []string{"on"}},
 	{path: "send status", meta: mcpRead, timeout: mcpQuick, require: []string{"on"}},
@@ -103,33 +118,35 @@ var mcpAllowlist = []mcpEntry{
 	{path: "recipe show", meta: mcpRead, timeout: mcpQuick},
 
 	// Change something, do not delete it.
-	{path: "machine rename", meta: idem, timeout: mcpQuick},
-	{path: "machine availability", meta: idem, timeout: mcpQuick, require: []string{"mode"}},
-	{path: "tunnel create", timeout: 600},
-	{path: "tunnel rename", meta: idem, timeout: 600},
-	{path: "tunnel extend", meta: idem, timeout: 600, require: []string{"duration"}},
-	{path: "tunnel pause", meta: idem, timeout: 600},
-	{path: "tunnel resume", meta: idem, timeout: 600},
-	{path: "tunnel route add", timeout: 600},
-	{path: "tunnel route update", meta: idem, timeout: 600},
-	{path: "session rename", meta: idem, timeout: mcpQuick},
-	{path: "team invite", timeout: mcpQuick},
+	{path: "machine rename", meta: idem | hosted, timeout: mcpQuick},
+	{path: "machine availability", meta: idem | hosted, timeout: mcpQuick, require: []string{"mode"}},
+	{path: "tunnel rename", meta: idem | hosted, timeout: 600},
+	{path: "tunnel pause", meta: idem | hosted, timeout: 600},
+	{path: "session rename", meta: idem | hosted, timeout: mcpQuick},
+
+	// Risky: expose publicly, contact a person, send local files, run a program, overwrite.
+	{path: "tunnel create", meta: openWorld, timeout: 600}, // public by default; may publish a local socket
+	{path: "tunnel extend", meta: openWorld | idem | hosted, timeout: 600, require: []string{"duration"}},
+	{path: "tunnel resume", meta: openWorld | idem | hosted, timeout: 600},
+	{path: "tunnel route add", meta: openWorld | hosted, timeout: 600},
+	{path: "tunnel route update", meta: openWorld | destruct | idem | hosted, timeout: 600},
+	{path: "team invite", meta: openWorld | hosted, timeout: mcpQuick},
 	// The value comes from a file the user names, never through the agent: ENV values stay out of transcripts.
-	{path: "env set", meta: idem, timeout: mcpQuick, omit: []string{"value-stdin"}, require: []string{"value-file"}},
+	{path: "env set", meta: openWorld | destruct | idem, timeout: mcpQuick, omit: []string{"value-stdin"}, require: []string{"value-file"}},
 	{path: "send", meta: openWorld, timeout: 1800, require: []string{"to"}},
 	{path: "exec", meta: openWorld | destruct, timeout: 1800, omit: []string{"pty", "record"}},
 
 	// Delete or revoke.
-	{path: "machine revoke", meta: destruct, timeout: mcpQuick},
-	{path: "preview stop", meta: destruct | idem, timeout: mcpQuick},
-	{path: "preview delete", meta: destruct | idem, timeout: mcpQuick},
-	{path: "tunnel delete", meta: destruct | idem, timeout: 600},
-	{path: "tunnel stop", meta: destruct | idem, timeout: mcpQuick},
-	{path: "tunnel route remove", meta: destruct | idem, timeout: 600},
-	{path: "tunnel domain remove", meta: destruct | idem, timeout: 600},
-	{path: "session close", meta: destruct | idem, timeout: mcpQuick, omit: mcpOmitAll, require: []string{"session"}},
-	{path: "session delete", meta: destruct | idem, timeout: mcpQuick, omit: mcpOmitAll, require: []string{"session"}},
-	{path: "domain remove", meta: destruct | idem, timeout: mcpQuick},
+	{path: "machine revoke", meta: destruct | hosted, timeout: mcpQuick},
+	{path: "preview stop", meta: destruct | idem | hosted, timeout: mcpQuick},
+	{path: "preview delete", meta: destruct | idem | hosted, timeout: mcpQuick},
+	{path: "tunnel delete", meta: destruct | idem | hosted, timeout: 600},
+	{path: "tunnel stop", meta: destruct | idem | hosted, timeout: mcpQuick},
+	{path: "tunnel route remove", meta: destruct | idem | hosted, timeout: 600},
+	{path: "tunnel domain remove", meta: destruct | idem | hosted, timeout: 600},
+	{path: "session close", meta: destruct | idem | hosted, timeout: mcpQuick, omit: mcpOmitAll, require: []string{"session"}},
+	{path: "session delete", meta: destruct | idem | hosted, timeout: mcpQuick, omit: mcpOmitAll, require: []string{"session"}},
+	{path: "domain remove", meta: destruct | idem | hosted, timeout: mcpQuick},
 	{path: "env unset", meta: destruct | idem, timeout: mcpQuick},
 	{path: "send cancel", meta: destruct | idem, timeout: mcpQuick, require: []string{"on"}},
 }
@@ -205,8 +222,13 @@ func mcpGenerate(root *cobra.Command, allowlist []mcpEntry) ([]mcpcatalog.Tool, 
 		if !command.Runnable() || command.Hidden {
 			return nil, fmt.Errorf("mcpAllowlist: `pb %s` is hidden or has nothing to run", entry.path)
 		}
+		toolset := mcpToolsets[strings.Fields(entry.path)[0]]
+		if toolset == "" {
+			return nil, fmt.Errorf("mcpAllowlist: `pb %s` has no toolset in mcpToolsets", entry.path)
+		}
 		tool := mcpcatalog.Tool{
 			Name:           strings.NewReplacer(" ", "_", "-", "_").Replace(entry.path),
+			Toolset:        toolset,
 			Title:          command.Short,
 			Command:        strings.Fields(entry.path),
 			ReadOnly:       entry.meta&roMeta != 0,
@@ -240,7 +262,8 @@ func mcpGenerate(root *cobra.Command, allowlist []mcpEntry) ([]mcpcatalog.Tool, 
 				}
 			case token == "[flags]" || token == "[command]":
 			case mcpPositional.MatchString(token):
-				variadic := strings.HasSuffix(token, "...")
+				// Both <path>... and <argv...> mean one or more.
+				variadic := strings.HasSuffix(token, "...") || strings.HasSuffix(token, "...>") || strings.HasSuffix(token, "...]")
 				mandatory := strings.HasPrefix(token, "<")
 				name := mcpName(strings.TrimSuffix(token, "..."))
 				property := mcpProperty{"type": "string", "description": "Positional argument " + strings.TrimSuffix(token, "...") + " of pb " + entry.path + "."}
@@ -311,8 +334,11 @@ func mcpGenerate(root *cobra.Command, allowlist []mcpEntry) ([]mcpcatalog.Tool, 
 		if long := strings.TrimSpace(command.Long); long != "" && long != command.Short {
 			tool.Description += "\n\n" + long
 		}
-		if command.Flags().Lookup("yes") != nil && properties["yes"] != nil {
-			tool.Description += "\n\nThis changes resources: ask the user first, then set `yes` to true to carry it out. Without it the tool only reports confirmation_required."
+		if command.Flags().Lookup("yes") != nil && tool.Tier() != mcpcatalog.TierRisky {
+			return nil, fmt.Errorf("pb %s asks for confirmation (--yes) but is not marked destructive or open-world", entry.path)
+		}
+		if tool.Tier() == mcpcatalog.TierRisky {
+			tool.Description += "\n\n" + mcpApprovalNote
 		}
 		if tool.LocalOnly {
 			tool.Description += "\n\n" + mcpLocalOnlyNote
@@ -402,24 +428,56 @@ func TestMCPCatalogPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hostedTools := map[string]bool{"machine_list": true, "preview_list": true, "tunnel_list": true, "team_list": true, "team_get": true}
+	hostedTools := map[string]bool{}
+	for _, entry := range mcpAllowlist {
+		if entry.meta&hosted != 0 {
+			hostedTools[strings.NewReplacer(" ", "_", "-", "_").Replace(entry.path)] = true
+		}
+	}
+	// What the security review found unmarked: each of these sends local data off the machine, exposes something
+	// publicly, contacts a person, runs a program, deletes or overwrites, so every call needs the person's approval.
+	mustBeRisky := []string{"send", "exec", "tunnel_create", "tunnel_route_add", "tunnel_route_update", "tunnel_resume",
+		"team_invite", "env_set", "env_unset", "preview_stop", "preview_delete", "tunnel_stop", "send_cancel", "machine_revoke"}
+	byName := map[string]mcpcatalog.Tool{}
 	for _, tool := range tools {
+		byName[tool.Name] = tool
+	}
+	for _, name := range mustBeRisky {
+		if tool, ok := byName[name]; !ok || tool.Tier() != mcpcatalog.TierRisky || !strings.Contains(tool.Description, mcpApprovalNote) {
+			t.Errorf("tool %s must be risky (destructive or open-world) and say it needs approval", name)
+		}
+	}
+	var exec map[string]any
+	if err := json.Unmarshal(byName["exec"].InputSchema, &exec); err != nil {
+		t.Fatal(err)
+	}
+	if argv, _ := exec["properties"].(map[string]any)["argv"].(map[string]any); argv["type"] != "array" {
+		t.Errorf("exec argv must be an array of words, got %v", argv)
+	}
+	for _, tool := range tools {
+		if tool.Toolset == "" {
+			t.Errorf("tool %s has no toolset", tool.Name)
+		}
 		if tool.LocalOnly == hostedTools[tool.Name] {
 			t.Errorf("tool %s: LocalOnly=%v, but the hosted endpoint serves exactly %v", tool.Name, tool.LocalOnly, hostedTools)
 		}
 		if tool.LocalOnly != strings.HasSuffix(tool.Description, mcpLocalOnlyNote) {
 			t.Errorf("tool %s: a local-only tool's description ends with the local-only note, and no other does", tool.Name)
 		}
-		if tool.ReadOnly && tool.Destructive {
-			t.Errorf("tool %s: read-only but marked destructive", tool.Name)
-		}
 		var schema map[string]any
 		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil || schema["additionalProperties"] != false {
 			t.Errorf("tool %s: input schema must be closed", tool.Name)
 		}
-		for _, banned := range []string{"config", "server", "json", "no_customization", "confirm"} {
-			if properties, _ := schema["properties"].(map[string]any); properties[banned] != nil {
+		properties, _ := schema["properties"].(map[string]any)
+		for _, banned := range []string{"config", "server", "json", "no_customization", "confirm", "yes", "repair"} {
+			if properties[banned] != nil {
 				t.Errorf("tool %s: %q must not be an input", tool.Name, banned)
+			}
+		}
+		// A read-only tool never reads a local file to upload it (policy explain --file did).
+		for name := range properties {
+			if tool.Tier() == mcpcatalog.TierRead && (strings.Contains(name, "file") || strings.Contains(name, "path") || strings.Contains(name, "dir") || strings.Contains(name, "bundle")) {
+				t.Errorf("read-only tool %s takes %q, which names a local file", tool.Name, name)
 			}
 		}
 	}
@@ -439,6 +497,9 @@ func TestMCPUseTokens(t *testing.T) {
 }
 
 func TestMCPGeneratorRefusesClashesAndUnknownCommands(t *testing.T) {
+	if _, err := mcpGenerate(newRootCommand(), []mcpEntry{{path: "machine revoke", timeout: 1}}); err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("a command that asks for confirmation was accepted without the risky tier: %v", err)
+	}
 	if _, err := mcpGenerate(newRootCommand(), []mcpEntry{{path: "no such command", timeout: 1}}); err == nil {
 		t.Fatal("an unknown command was accepted")
 	}

@@ -35,9 +35,11 @@ type Tool struct {
 	ReadOnly    bool            `json:"read_only"`
 	Destructive bool            `json:"destructive"`
 	Idempotent  bool            `json:"idempotent"`
-	// OpenWorld is true when the tool reaches beyond Paperboat's own records (runs a program on a machine,
-	// sends files).
+	// OpenWorld is true when the tool reaches beyond Paperboat's own records: runs a program on a machine, sends
+	// local files off the machine, exposes something publicly or contacts a person.
 	OpenWorld bool `json:"open_world"`
+	// Toolset is the area the tool belongs to (machines, tunnels, ...): agents and people choose tools by toolset.
+	Toolset string `json:"toolset"`
 	// LocalOnly tools need this machine's pb runtime or the peer network; the hosted endpoint does not serve them.
 	LocalOnly bool `json:"local_only"`
 	// TimeoutSeconds bounds one call.
@@ -49,6 +51,32 @@ var (
 	tools    []Tool
 	loadErr  error
 )
+
+// Tier is how much a tool may do. A tool's tier follows from its annotations alone (Tailscale's tailscale-mcp derives
+// annotations and gates from one tier, ~/ref/tailscale-mcp/crates/tailscale-mcp/src/meta.rs), so a tool cannot be
+// annotated as one thing and gated as another.
+type Tier int
+
+const (
+	// TierRead changes nothing and sends nothing off the machine.
+	TierRead Tier = iota
+	// TierWrite changes Paperboat records without deleting, overwriting or exposing anything.
+	TierWrite
+	// TierRisky deletes or overwrites, runs a program, sends local files off the machine, exposes something publicly
+	// or contacts a person: every call needs the person's own approval, which the agent cannot give.
+	TierRisky
+)
+
+// Tier returns the tool's tier.
+func (t Tool) Tier() Tier {
+	switch {
+	case t.Destructive || t.OpenWorld:
+		return TierRisky
+	case t.ReadOnly:
+		return TierRead
+	}
+	return TierWrite
+}
 
 // Tools returns the catalog in its file order. The embedded file is checked by tests in this package, so an
 // error here means a broken build.
@@ -79,14 +107,14 @@ func Parse(data []byte) ([]Tool, error) {
 	}
 	seen := make(map[string]bool, len(parsed))
 	for _, tool := range parsed {
-		if tool.Name == "" || len(tool.Command) == 0 || len(tool.InputSchema) == 0 || tool.TimeoutSeconds <= 0 {
-			return nil, fmt.Errorf("mcp catalog: tool %q lacks a name, command, input schema or timeout", tool.Name)
+		if tool.Name == "" || len(tool.Command) == 0 || len(tool.InputSchema) == 0 || tool.TimeoutSeconds <= 0 || tool.Toolset == "" {
+			return nil, fmt.Errorf("mcp catalog: tool %q lacks a name, command, input schema, toolset or timeout", tool.Name)
 		}
 		if seen[tool.Name] {
 			return nil, fmt.Errorf("mcp catalog: tool %q is listed twice", tool.Name)
 		}
-		if tool.ReadOnly && tool.Destructive {
-			return nil, fmt.Errorf("mcp catalog: tool %q is both read-only and destructive", tool.Name)
+		if tool.ReadOnly && (tool.Destructive || tool.OpenWorld) {
+			return nil, fmt.Errorf("mcp catalog: tool %q is read-only but destructive or open-world", tool.Name)
 		}
 		seen[tool.Name] = true
 	}
