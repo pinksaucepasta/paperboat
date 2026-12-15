@@ -1,0 +1,110 @@
+package peersessions
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
+)
+
+// A database restore rolled config_generation back, so the restored server signed generations a daemon already held
+// (or lower) and the daemon refused them as stale until the counter climbed back (tailnet/authority.go Apply). The
+// restore procedure now runs deploy/pgbackrest/issuer-epoch.sql (this test runs that file): the first configuration
+// after it is above everything issued before the restore, so the daemon takes it, and the other restore-sensitive
+// counters move with it.
+func TestRestoreRaisesIssuerEpochOnPostgres(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	store := openMeshTestStore(t, ctx)
+	s := fmt.Sprint(time.Now().UnixNano())
+	account := "epoch_user_" + s
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, account); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=$1`, account)
+	})
+	seedMeshMachines(t, ctx, store, account, 0, 1)
+	machine := account + "_m_0"
+	issue := func(name string) uint64 {
+		t.Helper()
+		// A new service each time: the restored server starts with no memory of what it sent.
+		service, err := NewNetworkService(store, meshTestSigner{}, "https://issuer.example.test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var trace configTrace
+		r, err := service.configuration(ctx, NetworkConfigRequest{OperationID: "epoch_" + name + "_" + s, UserID: account, EndpointID: machine, Authority: AuthorityUntilRevoked}, &trace)
+		if err != nil || r.Configuration == "" {
+			t.Fatalf("%s: configuration %v", name, err)
+		}
+		return peernetwork.ConfigurationGeneration(r.Configuration)
+	}
+	epochSQL, err := os.ReadFile("../../../deploy/pgbackrest/issuer-epoch.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raise := func() {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, string(epochSQL)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restore := func(generation uint64) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.peer_network_identities SET config_generation=$1 WHERE user_id=$2 AND endpoint_id=$3`, generation, account, machine); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	point := issue("point")
+	issue("after1")
+	held := issue("after2") // what the daemon holds when the database is restored to point
+	if held <= point {
+		t.Fatalf("generations did not grow: point %d, held %d", point, held)
+	}
+
+	restore(point)
+	if again := issue("restored"); again > held {
+		t.Fatalf("a plain restore already issued %d above the held %d; the test no longer shows the wedge", again, held)
+	}
+
+	restore(point)
+	raise()
+	next := issue("epoch")
+	if next <= held || next < epochFloor || next > peernetwork.MaxSafeInteger {
+		t.Fatalf("after the issuer epoch: generation %d, held %d", next, held)
+	}
+
+	// A second restore to the same point, later: still above everything issued under the first epoch.
+	restore(point)
+	time.Sleep(1100 * time.Millisecond)
+	raise()
+	if again := issue("epoch2"); again <= next {
+		t.Fatalf("second restore issued %d, not above %d", again, next)
+	}
+
+	var setVersion, addresses int64
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.managed_ssh_ca_fetches(machine_id,fetched_at,set_version) VALUES($1,now(),7)`, machine); err != nil {
+		t.Fatal(err)
+	}
+	raise()
+	if err := store.SQL().QueryRowContext(ctx, `SELECT set_version FROM paperboat.managed_ssh_ca_fetches WHERE machine_id=$1`, machine).Scan(&setVersion); err != nil {
+		t.Fatal(err)
+	}
+	if setVersion < epochFloor {
+		t.Fatalf("managed SSH CA set version %d was not raised to the epoch", setVersion)
+	}
+	if err := store.SQL().QueryRowContext(ctx, `SELECT last_value FROM paperboat.peer_network_virtual_address_seq`).Scan(&addresses); err != nil {
+		t.Fatal(err)
+	}
+	if addresses < epochFloor {
+		t.Fatalf("virtual address sequence %d was not raised to the epoch", addresses)
+	}
+}
+
+// epochFloor is below every epoch base from 2026-01-02 on (86400 s × 2^20) and above any counter a test reaches.
+const epochFloor = 86400 << 20

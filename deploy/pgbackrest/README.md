@@ -27,7 +27,8 @@ its public half is installed on the sub-account, and the repo host key is in `~p
     deploy/pgbackrest/setup.sh <env file>
 
 Installs pgbackrest from the PGDG apt repo, renders `pgbackrest.conf.template`, installs the systemd units and
-`restore-test.sh` as `/usr/local/sbin/paperboat-restore-test`, sets `archive_mode=on`, `archive_command`,
+`restore-test.sh` as `/usr/local/sbin/paperboat-restore-test` and `issuer-epoch.sql` (Restore step 5) in
+`/usr/local/share/paperboat/`, sets `archive_mode=on`, `archive_command`,
 `archive_timeout=60` with ALTER SYSTEM, then `stanza-create` and `check`. `archive_mode` needs one Postgres restart; the
 script stops and says so, rerun it after the restart. Then start the first full backup:
 `systemctl start --no-block pgbackrest-backup@full.service`. Rerunning it later (new template or units) is safe.
@@ -99,16 +100,29 @@ archived WAL.
 4. **Check**: wait until `sudo -u postgres psql -d paperboat -Atc 'select pg_is_in_recovery()'` is `f` (it can return
    `t` while replay runs);
    `select max(version_id) from paperboat.goose_db_version where is_applied` is the migration you expect;
-   `sudo -u postgres pgbackrest --stanza=paperboat check` passes (archiving goes on, on the new timeline). Then take a
-   full backup: `systemctl start --no-block pgbackrest-backup@full.service`.
-5. **Swap the server in**: start the server image whose schema that is (`rollout-server.py --rollback --schema-skew-ok
+   `sudo -u postgres pgbackrest --stanza=paperboat check` passes (archiving goes on, on the new timeline).
+5. **Raise the issuer epoch**, before any server starts:
+   `sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d paperboat -f /usr/local/share/paperboat/issuer-epoch.sql`
+   (prints `issuer epoch raised to <n>`). The restore rolled back the generations that machines, relays and hosts
+   hold; without this they refuse the restored server's peer configurations, relay grants and managed-SSH CA sets as
+   stale until the counters climb back. With it they take them as newer on their next refresh (PLAN 3b point 7).
+   Then take a full backup: `systemctl start --no-block pgbackrest-backup@full.service`.
+6. **Swap the server in**: start the server image whose schema that is (`rollout-server.py --rollback --schema-skew-ok
    --image <previous>`, deploy/README.md). Remove `main.before-restore` once it serves.
 
 **Disaster restore on a fresh host**: install postgresql-17 and pgbackrest from PGDG, place pgbackrest.conf (rendered
 from the template with the saved passphrase), the SFTP key and known_hosts for postgres, stop Postgres, empty the data
 directory, then `sudo -u postgres pgbackrest --stanza=paperboat restore` (the newest data: no `--type`, `--target` or
-`--target-action`; a point in time: step 3's options) and start Postgres. Point the server's
-DSN at the new host.
+`--target-action`; a point in time: step 3's options) and start Postgres. Run step 5 there (`-f` the file from a
+checkout until setup.sh has run on that host), then point the server's DSN at the new host.
+
+**What a restore does to what the server issued after the point.** Sessions, CLI and API tokens, device codes,
+pairing and enrolment tokens, inspector credentials and endpoint certificates are checked against their database row,
+so the ones issued after the point are refused: those users sign in again, and machines paired after the point pair
+again. Signed credentials outlive the restore only until they expire (operation credentials 5 min; machine control
+1 h, and still checked against the restored machine row) or until the next refresh replaces them (peer configurations, relay grants
+and CA sets, above the old ones after step 5). What was revoked or removed after the point (machines, members, keys,
+sessions) is back: do it again.
 
 ## Host checklist: pgBackRest only (once, on the operator's go)
 From an operator checkout of the commit that added this section:

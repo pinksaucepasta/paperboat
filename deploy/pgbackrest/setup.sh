@@ -27,6 +27,7 @@ for u in pgbackrest-backup@.service pgbackrest-full.timer pgbackrest-diff.timer 
 done
 r 'cat > /usr/local/sbin/paperboat-restore-test.new && chmod 755 /usr/local/sbin/paperboat-restore-test.new &&
   mv /usr/local/sbin/paperboat-restore-test.new /usr/local/sbin/paperboat-restore-test' < "$dir/restore-test.sh"
+r 'install -d -m 755 /usr/local/share/paperboat && cat > /usr/local/share/paperboat/issuer-epoch.sql' < "$dir/issuer-epoch.sql"
 r 'systemctl daemon-reload && systemctl enable --now pgbackrest-full.timer pgbackrest-diff.timer pgbackrest-verify.timer \
   paperboat-restore-test.timer'
 r "sudo -u postgres psql -qAt -c \"alter system set archive_mode=on\" \
