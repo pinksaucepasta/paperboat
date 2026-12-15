@@ -152,6 +152,14 @@ func TestNoEdgeParticipantsComeFromTheHostReportPostgres(t *testing.T) {
 	if _, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: id, State: "running", Generation: 1, Participants: many}}); !errors.Is(err, ErrTerminalStatesInvalid) {
 		t.Fatalf("%d participants = %v, want ErrTerminalStatesInvalid", len(many), err)
 	}
+	// The same check as a live snapshot's: a known role, each attachment once.
+	unknownRole, twice := viewer, []helperruntime.Participant{viewer, viewer}
+	unknownRole.Role = "admin"
+	for _, bad := range [][]helperruntime.Participant{{unknownRole}, twice} {
+		if _, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: id, State: "running", Generation: 1, Participants: bad}}); !errors.Is(err, ErrTerminalStatesInvalid) {
+			t.Fatalf("participants %+v = %v, want ErrTerminalStatesInvalid", bad, err)
+		}
+	}
 }
 
 // A session closed before any native client started it never existed on the host: the host's whole list, which lacks

@@ -8,8 +8,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -63,7 +61,7 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
 	ids, states, generations, participants := make([]string, 0, len(in)), make([]string, 0, len(in)), make([]int64, 0, len(in)), make([]string, 0, len(in))
 	total := 0
 	for _, o := range in {
-		if !terminalJoinID.MatchString(o.ID) || !slices.Contains(hostTerminalStates, o.State) || o.Generation > math.MaxInt64 || !validReportedParticipants(o.Participants) {
+		if !terminalJoinID.MatchString(o.ID) || !slices.Contains(hostTerminalStates, o.State) || o.Generation > math.MaxInt64 || len(o.Participants) > maxReportedParticipants || !helperruntime.ValidParticipants(o.Participants) {
 			return nil, ErrTerminalStatesInvalid
 		}
 		if total += len(o.Participants); total > maxReportedParticipantsTotal {
@@ -134,23 +132,6 @@ func (s *Service) terminalSessionOrders(ctx context.Context, environment, machin
 		var order TerminalSessionOrder
 		return order, row.Scan(&order.ID, &order.Action)
 	})
-}
-
-// validReportedParticipants bounds what the host reports of one session's attachments: identifiers the host got from
-// signed attach credentials, so plain bounded text.
-func validReportedParticipants(in []helperruntime.Participant) bool {
-	if len(in) > maxReportedParticipants {
-		return false
-	}
-	text := func(value string, limit int) bool {
-		return value != "" && len(value) <= limit && utf8.ValidString(value) && !strings.ContainsFunc(value, unicode.IsControl)
-	}
-	for _, p := range in {
-		if !text(p.AttachmentID, 128) || !text(p.AccountID, 128) || !text(p.ClientID, 128) || !text(p.Role, 32) || p.ConnectedAt.IsZero() {
-			return false
-		}
-	}
-	return true
 }
 
 // restartedShares selects the active team shares ($5 narrows to one team) of this machine's sessions that the host
