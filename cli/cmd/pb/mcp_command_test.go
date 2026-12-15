@@ -491,9 +491,16 @@ func TestMCPApprovalIsBoundToTheExactCallAndUsedOnce(t *testing.T) {
 		t.Error("garbage was accepted as an approval")
 	}
 	issued := time.Now().Add(-mcpApprovalWait - time.Minute).Unix()
-	old := base64.RawURLEncoding.EncodeToString(append(binary.BigEndian.AppendUint64(nil, uint64(issued)), approvals.mac(issued, "machine_revoke", argv)...))
+	nonce := make([]byte, mcpNonceBytes)
+	oldState := append(binary.BigEndian.AppendUint64(nil, uint64(issued)), nonce...)
+	old := base64.RawURLEncoding.EncodeToString(append(oldState, approvals.mac(issued, nonce, "machine_revoke", argv)...))
 	if approvals.spend(old, "machine_revoke", argv) {
 		t.Error("an expired approval was accepted")
+	}
+	// Two identical calls in the same second get two approvals, each good once.
+	first, second := approvals.issue("machine_revoke", argv), approvals.issue("machine_revoke", argv)
+	if first == second || !approvals.spend(first, "machine_revoke", argv) || !approvals.spend(second, "machine_revoke", argv) {
+		t.Error("two identical calls did not each get their own approval")
 	}
 	if newMCPApprovals().spend(state, "machine_revoke", argv) {
 		t.Error("an approval from another server process was accepted")

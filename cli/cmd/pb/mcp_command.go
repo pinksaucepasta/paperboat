@@ -376,7 +376,8 @@ func (s *mcpServer) approve(request *mcp.CallToolRequest, tool mcpcatalog.Tool, 
 }
 
 // mcpApprovals binds an approval to the exact call it was asked for: the state handed to the client is a keyed hash
-// of the tool, its command line and the time, valid for mcpApprovalWait and for one use.
+// of the tool, its command line, the time and a random nonce (two identical calls get two approvals), valid for
+// mcpApprovalWait and for one use.
 type mcpApprovals struct {
 	key  [32]byte
 	mu   sync.Mutex
@@ -391,9 +392,12 @@ func newMCPApprovals() *mcpApprovals {
 	return approvals
 }
 
-func (a *mcpApprovals) mac(issued int64, tool string, argv []string) []byte {
+const mcpNonceBytes = 16
+
+func (a *mcpApprovals) mac(issued int64, nonce []byte, tool string, argv []string) []byte {
 	mac := hmac.New(sha256.New, a.key[:])
 	binary.Write(mac, binary.BigEndian, issued)
+	mac.Write(nonce)
 	mac.Write([]byte(tool))
 	for _, word := range argv {
 		mac.Write([]byte{0})
@@ -404,19 +408,23 @@ func (a *mcpApprovals) mac(issued int64, tool string, argv []string) []byte {
 
 func (a *mcpApprovals) issue(tool string, argv []string) string {
 	now := time.Now().Unix()
-	state := binary.BigEndian.AppendUint64(nil, uint64(now))
-	return base64.RawURLEncoding.EncodeToString(append(state, a.mac(now, tool, argv)...))
+	nonce := make([]byte, mcpNonceBytes)
+	if _, err := rand.Read(nonce); err != nil {
+		panic(fmt.Errorf("no randomness for an MCP approval: %w", err))
+	}
+	state := append(binary.BigEndian.AppendUint64(nil, uint64(now)), nonce...)
+	return base64.RawURLEncoding.EncodeToString(append(state, a.mac(now, nonce, tool, argv)...))
 }
 
 // spend reports whether state was issued for exactly this call, is not expired and was not used before, and uses it up.
 func (a *mcpApprovals) spend(state, tool string, argv []string) bool {
 	raw, err := base64.RawURLEncoding.DecodeString(state)
-	if err != nil || len(raw) != 8+sha256.Size {
+	if err != nil || len(raw) != 8+mcpNonceBytes+sha256.Size {
 		return false
 	}
-	issued := int64(binary.BigEndian.Uint64(raw))
+	issued, nonce := int64(binary.BigEndian.Uint64(raw)), raw[8:8+mcpNonceBytes]
 	age := time.Since(time.Unix(issued, 0))
-	if age < 0 || age > mcpApprovalWait || !hmac.Equal(raw[8:], a.mac(issued, tool, argv)) {
+	if age < 0 || age > mcpApprovalWait || !hmac.Equal(raw[8+mcpNonceBytes:], a.mac(issued, nonce, tool, argv)) {
 		return false
 	}
 	a.mu.Lock()

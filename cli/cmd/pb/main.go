@@ -80,12 +80,13 @@ func mainExit() (exitCode int) {
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
 	signalDone := make(chan struct{})
+	stopped := ctx.Done() // ctx is reassigned below; the goroutine waits on this one
 	go func() {
 		defer close(signalDone)
 		select {
 		case <-interrupts:
 			cancel()
-		case <-ctx.Done():
+		case <-stopped:
 		}
 	}()
 	defer func() {
