@@ -41,7 +41,7 @@ type terminal struct {
 	lastSeq atomic.Int64
 	ended   bool
 	queue   *resolver.TerminalInputQueue
-	attach  string // InputAttachmentID, stable across redials so the host never runs input twice
+	inputID string // InputAttachmentID, stable across redials so the host never runs input twice
 }
 
 const (
@@ -408,13 +408,13 @@ func (t *terminal) prepare(target *resolver.TerminalTarget, first bool) {
 	target.Env = map[string]string{"TERM": "xterm-256color", "COLORTERM": "truecolor"}
 	target.Cols, target.Rows = t.cols, t.rows
 	target.InputQueue = t.queue
-	if t.attach != "" {
-		target.InputAttachmentID = t.attach
+	if t.inputID != "" {
+		target.InputAttachmentID = t.inputID
 	}
 	if target.InputAttachmentID == "" {
 		target.InputAttachmentID = "phone_" + uuid.NewString()
 	}
-	t.attach = target.InputAttachmentID
+	t.inputID = target.InputAttachmentID
 }
 
 func reconnectReason(err error) string {
