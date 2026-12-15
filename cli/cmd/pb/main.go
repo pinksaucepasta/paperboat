@@ -36,6 +36,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	filetransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
@@ -57,7 +58,8 @@ func main() {
 	if err := becomeLoginUserUnlessAdmin(os.Args[1:]); err != nil {
 		os.Exit(reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr))
 	}
-	httptransport.UseForDefaultTransport() // plain clients (sign-in among them) use the OS proxy and PAC too
+	httptransport.UseForDefaultTransport()                           // plain clients (sign-in among them) use the OS proxy and PAC too
+	httptransport.SetRouteSource(routeSource(statedir.Privileged())) // pb, the daemon and its workers are all this binary
 	startCPUProfile()
 	startProfileDumps()
 	code := mainExit()

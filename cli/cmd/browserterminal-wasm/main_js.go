@@ -75,6 +75,7 @@ type browserTerminal struct {
 	ended           atomic.Bool
 	heard           atomic.Int64 // unix nanos of the last frame from the machine (watchSilence)
 	stalled         atomic.Bool
+	emitFailed      atomic.Bool // an event callback threw; reported once per connection (emit)
 	stopOnce        sync.Once
 	keyEvents       chan browserbroadcast.Epoch
 	writes          *terminalWriterQueue

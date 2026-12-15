@@ -22,5 +22,12 @@ Use the existing `publish`, `refresh`, `refresh-targets`, `promote`, `pause`, `q
 root chain and the online key without changing repository metadata. No local
 signing-state file, Keychain item or separate metadata repository is required.
 
+Release channels: `publish` and `add-selfhost` take `-channel stable|next` (default stable). next signs a release as
+`next/<asset>` and `next/selfhost/…` targets in the same targets role, signed by the same online key, as soon as it is
+released; stable signs today's names only after the fleet is deployed and drops the next targets it caught up with. A next
+target is always newer than stable (`verify-published` refuses anything else). pb, `pb update` and `pbh update` follow
+next only when the machine's route is next (`PAPERBOAT_ROUTE=next`, `shared/releaseindex.Channel`); the server and every
+other machine read stable only.
+
 `refresh-targets` renews the 90-day targets expiry (and snapshot and timestamp) without changing a target; `refresh`
 cannot do that. Expiry alerts and root rotation: `server/docs/runbooks/release-metadata.md`.

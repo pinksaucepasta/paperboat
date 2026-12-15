@@ -22,7 +22,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb auth logout](pb_auth_logout.md) | Revoke and remove the active client session |
 | [pb auth status](pb_auth_status.md) | Show the active Paperboat account |
 | [pb auth switch](pb_auth_switch.md) | Switch the active Personal or team workspace |
-| [pb bugreport](pb_bugreport.md) | Create a redacted Paperboat diagnostic bundle |
+| [pb bugreport](pb_bugreport.md) | Upload a redacted diagnostic bundle and print its support reference |
 | [pb completion](pb_completion.md) | Generate the autocompletion script for the specified shell |
 | [pb completion bash](pb_completion_bash.md) | Generate the autocompletion script for bash |
 | [pb completion fish](pb_completion_fish.md) | Generate the autocompletion script for fish |

@@ -37,7 +37,7 @@ func TestEverydayCommandsRefuseBadArgumentsBeforeAnyChange(t *testing.T) {
 		{"restart", "both"},
 		{"restart", "relay", "edge"},
 		{"update", "now"},
-		{"update", "--force"},
+		{"update", "--now"},
 	} {
 		var out bytes.Buffer
 		if err := run(context.Background(), args, &out); err == nil {

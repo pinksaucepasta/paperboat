@@ -29,7 +29,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/backupreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
@@ -99,7 +98,6 @@ type Options struct {
 	ServerNodes            *servernodes.Enroller
 	// Database serves replica-safe reads and the commit position of writes (commit_position.go).
 	Database                 *db.DB
-	OperatorBackups          *backupreport.Service
 	HostHealth               *hosthealth.Service
 	TestFixtures             *testfixtures.Service
 	OperatorReporting        *operatorreporting.Service

@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // GET /v1/machines/running-counts: what each machine runs (open terminal sessions, active tunnels, active
@@ -66,6 +67,7 @@ func (c *runningCountsCache) get(ctx context.Context, key string, now time.Time,
 		entry = &runningCountsEntry{done: make(chan struct{}), at: now}
 		c.entries[key] = entry
 		go func() {
+			defer safego.Report()
 			entry.value, entry.err = compute()
 			if entry.err != nil {
 				c.mu.Lock()

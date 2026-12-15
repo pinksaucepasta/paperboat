@@ -60,8 +60,6 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 |---|---|---|
 | `branch-protection.sh`, `branch-protection.json`, `merge-queue.json` | the required-checks and merge-queue rule | manual (repo admin); `deploy/README.md` cites the json |
 | `verify-main-protection.py` | checks the rule on GitHub | **unreferenced** |
-| `sentry-release.py` | creates a Sentry release and deploy | manual (`cli/docs/release-deployment.md`) |
-| `test_sentry_release.py` | its tests | **unreferenced**: `python3 tools/test_sentry_release.py` |
 | `release-version.sh` | release version format check | `release.yml` |
 | `console-prod.sh` | production console deploy (build: the `console-build` action of `release.yml` on a GitHub runner); `PB_CONSOLE_COMMIT` builds a given commit | the release script (`release.sh`, outside the repo), manual; `deploy/console-host/`, `deploy/paperboat-console.service` mention it |
 | `console-sourcemaps.sh` | uploads the console build's browser source maps to GlitchTip under its commit, then removes them from the build (token file `PB_GLITCHTIP_TOKEN_FILE`, default `~/.config/glitchtip/token`) | `console-prod.sh` |

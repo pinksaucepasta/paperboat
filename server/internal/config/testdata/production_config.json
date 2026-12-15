@@ -16,17 +16,12 @@
   "posthog_capture_key": "phc_placeholder"
  },
  "operator_bootstrap_email": "operator@example.test",
- "backups": {
-  "database_id": "",
-  "max_age_seconds": 0,
-  "restore_max_age_seconds": 0
- },
  "reporting": {
   "worker_stall_timeout": 0,
   "health_monitor": "",
   "region": "",
   "instance": "",
-  "api_base_url": "https://de.sentry.io",
+  "api_base_url": "https://tracker.example.test",
   "organization": "example-org",
   "projects": [
    "paperboat-server",
@@ -35,6 +30,7 @@
   "enabled": true,
   "logs_enabled": false,
   "metrics_enabled": false,
+  "traces_sample_rate": 0.0005,
   "release": "paperboat-server:development",
   "issue_url": ""
  },
@@ -502,7 +498,6 @@
   "resend_api_key": "re_placeholder",
   "sentry_api_token": "sntrys_placeholder",
   "posthog_personal_api_key": "phx_placeholder",
-  "backup_report_token": "",
   "status_nodes_token": "status-nodes-token-placeholder-0123456789",
   "health_report_token": "health-report-token-placeholder-0123456789",
   "test_fixtures_token": "test-fixtures-token-placeholder-0123456789",

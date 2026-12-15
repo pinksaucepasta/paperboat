@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/certrenewal"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -1226,6 +1227,7 @@ func (c *Coordinator) activateReady(ctx context.Context, staged []DistributionRe
 	for i := range staged {
 		group.Add(1)
 		go func() {
+			defer safego.Report()
 			defer group.Done()
 			waits[i] = c.config.Distributor.WaitReady(waitCtx, staged[i])
 		}()

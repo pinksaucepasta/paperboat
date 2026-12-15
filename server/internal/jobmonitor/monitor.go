@@ -95,23 +95,13 @@ func New(c Config) (*Monitor, error) {
 	//paperboat:allow-source-policy default-http owner=jobmonitor reason=sdk_http_client_timeout_2s
 	client, err := sentry.NewClient(sentry.ClientOptions{Dsn: c.DSN, Release: c.Release, Environment: c.Environment, Transport: transport, HTTPTransport: deliveryTransport{monitor: m, base: http.DefaultTransport}, MaxBreadcrumbs: -1,
 		Integrations: func([]sentry.Integration) []sentry.Integration { return nil },
-		BeforeSend:   cleanBackupEvent,
+		BeforeSend:   cleanLogEvent,
 	})
 	if err != nil {
 		return nil, ErrConfig
 	}
 	m.client = client
 	return m, nil
-}
-
-// FromEnv is explicit: enabled monitoring requires a configured monitor for the
-// selected command. No hostname, DB name, error text or command is transmitted.
-func FromEnv(monitorVariable string) (*Monitor, error) {
-	enabled := os.Getenv("PAPERBOAT_SENTRY_ENABLED")
-	if enabled != "" && enabled != "false" && enabled != "true" {
-		return nil, ErrConfig
-	}
-	return New(Config{Enabled: enabled == "true", DSN: os.Getenv("PAPERBOAT_SENTRY_DSN"), Release: os.Getenv("PAPERBOAT_SENTRY_RELEASE"), Environment: os.Getenv("PAPERBOAT_SENTRY_ENVIRONMENT"), Slug: os.Getenv(monitorVariable)})
 }
 
 // LogsFromEnv is a monitor that only reports error log records, for a process or command with no scheduled job. It
@@ -232,6 +222,14 @@ func (m *Monitor) observeDeliveryFailure(status int, err error) {
 		// Never an event: it would be about this monitor's own delivery, which just failed.
 		m.logger.Log(reporting.MarkReported(context.Background()), faultLevel(fault), "Sentry job monitor delivery failed", fault.LogAttrs()...)
 	}
+}
+
+// cleanLogEvent admits only the sanitized error-log and command-failure events; check-ins are not events.
+func cleanLogEvent(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
+	if event == nil || event.Tags["code"] != "error_log" && event.Tags[commandFaultMarker] != "true" {
+		return nil
+	}
+	return supportreport.SanitizeFaultEvent(event)
 }
 
 func faultLevel(fault supportreport.Fault) slog.Level {

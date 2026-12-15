@@ -26,42 +26,96 @@ on its own host, against a PostgreSQL you run. The server, edges and relays are 
 needs ports 80 and 443 for itself, so it cannot also run `pbh install --relay/--edge/--both`.
 
 ```sh
-pbh install --server --domain example.com --email ops@example.com \
-  --workos-client-id client_... --workos-api-key-file ./workos-key \
-  --database-url-file ./database-url \
-  --diagnostics-bucket my-diagnostics --diagnostics-endpoint https://s3.example.com --diagnostics-access-key-file ./s3-access --diagnostics-secret-key-file ./s3-secret
+pbh install --server --env-file /root/paperboat-server.env
 ```
 
-On a terminal pbh asks for what is missing; without one it names the missing flags. Secrets are only ever files
-(`*-file`), never command-line values (`ps` and `sudo` logs show those); pbh copies them owner-only into
-`/var/lib/paperboat-selfhost/server/secrets` and passes the server their paths. The API answers on
-`api.<domain>`, release downloads on `get.<domain>`; both names must resolve to the host and ports 80 and 443 be
-open to the internet (Let's Encrypt connects to them).
+The server's settings are one file (prior art: Headscale's one config file whose secrets are a value or a file path,
+`docs/ref/configuration-options.md`; NetBird's `setup.env`; the format is Docker's `--env-file` and systemd's
+`EnvironmentFile=`): `KEY=VALUE` lines with `#` comments, the names the server itself reads
+([server/deploy/.env.example](../server/deploy/.env.example)). For example:
+
+```sh
+PAPERBOAT_DOMAIN=example.com
+PAPERBOAT_OPERATOR_EMAIL=ops@example.com
+PAPERBOAT_DATABASE_DSN_FILE=/root/secrets/database-url
+PAPERBOAT_WORKOS_CLIENT_ID=client_...
+PAPERBOAT_WORKOS_API_KEY_FILE=/root/secrets/workos-key
+PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=0123abcd...
+PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=/root/secrets/cloudflare-token
+PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.com
+PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=us-east-1
+PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=my-diagnostics
+PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true
+PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=/root/secrets/s3-access
+PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
+```
+
+- **Secrets** (the server reads each as `NAME` or `NAME_FILE`): give the value inline or a file path. Either way pbh
+  copies the value owner-only into `/var/lib/paperboat-selfhost/server/secrets` and passes the server only its path,
+  so no secret is in the container's environment or on a command line.
+- **pbh's own settings** are refused in the file: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`,
+  `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_BASE_URL`, `PAPERBOAT_RELEASE_DIRECTORY`,
+  `PAPERBOAT_TRUSTED_PROXY_CIDRS` and `PAPERBOAT_SENTRY_ENABLED` (on only when the file gives `PAPERBOAT_SENTRY_DSN`,
+  your own Sentry or GlitchTip). A name the server does not read is refused too, so a typo stops the install.
+- **Checked before anything changes:** the new server image checks the whole file with the database
+  (`paperboat-server schema`); a missing or invalid setting stops there with the server's own message.
+- `PAPERBOAT_DOMAIN` and `PAPERBOAT_OPERATOR_EMAIL` are kept for good: the API answers on `api.<domain>`, release
+  downloads on `get.<domain>`, and Caddy takes their certificates with that email. Both names must resolve to the
+  host and ports 80 and 443 be open to the internet (Let's Encrypt connects to them).
+- A rerun without `--env-file` keeps the stored file; a new `--env-file` replaces the whole file, and the secret
+  files it no longer names are deleted before the new server starts (a failed upgrade puts them back).
+- The database is external: pbh does not run, back up or restore it (back it up where it runs, with point-in-time
+  recovery); a failed migration stops the start before anything serves.
+
+Flags are pbh's own behaviour only:
 
 | Flag | Meaning |
 |---|---|
-| `--domain`, `--email` | Base domain, and the address for certificates and the first operator account. A rerun cannot change them. |
-| `--workos-client-id`, `--workos-api-key-file` | WorkOS sign-in. |
-| `--database-url-file` | PostgreSQL URL of the external database. pbh does not run, back up or restore the database: the server runs its migrations against it on every start, and a failed migration stops the start before anything serves. |
-| `--diagnostics-bucket`, `--diagnostics-endpoint`, `--diagnostics-region` (default `us-east-1`), `--diagnostics-access-key-file`, `--diagnostics-secret-key-file` | The S3-compatible object store support diagnostics go to (all required: the server refuses to start in production without it). The endpoint must be the store's `https://` origin without a path (AWS S3, MinIO, R2); pbh uses path-style addressing. |
+| `--env-file` | The settings file above. Required at the first install. |
 | `--tls acme` (default) / `--tls internal` | `acme`: Let's Encrypt. `internal`: the proxy's own CA, for private or LAN installs Let's Encrypt cannot reach for the API and download names (the server's own certificates still need the Cloudflare zone). Install copies the CA to `/var/lib/paperboat-selfhost/server/internal-ca.crt`: trust it on every client, and pass it to edges and relays as `pbh install --control-ca`. |
-| `--dns-zone-id`, `--dns-token-file`, `--public-dns-zone-id` | Required: the Cloudflare zone ID and a token file (Zone DNS edit) the server issues its certificates with (DNS-01; production requires managed certificates). `--public-dns-zone-id` is the zone of the preview and tunnel names when it differs (default: the same zone). The server generates its ACME account key, master key and certificate owner ID itself in its state directory. |
-| `--mail-from`, `--resend-api-key-file` | Optional email sending. |
-| `--stripe-api-key-file`, `--stripe-webhook-secret-file` | Optional billing; never asked for. Both or neither. |
-| `--sentry-dsn <url>`, `--remove-sentry-dsn` | Report errors to your own Sentry or GlitchTip (every install mode). Without a DSN nothing is reported; a rerun replaces or removes it. |
 | `--server-image`, `--proxy-image` | Container images; the defaults are this release's own. |
+| `--hold`, `--steps`, `--force`, `--schema-skew-ok` | How an upgrade rolls out (below). |
 
 Edges and relays that enrol with this server must have public IP addresses: a production server refuses to claim a
 node on a private address (a container, a LAN host), and no setting changes that. `--tls internal` only changes the
 certificates of the API and download names; it does not make a private network claimable.
 
-Running the same command again upgrades in place; `pbh update` fetches the latest signed release (the release feed
-is built into pbh) and reruns install with the images that release names. A failed upgrade restores the previous
-configuration and release, except once the new server has reported ready: the post-deploy migration has run by then,
-so the new release is kept and the error is reported. A first install that never serves leaves nothing behind and
-disables the service. Prior art: [NetBird's getting-started](https://github.com/netbirdio/netbird),
-[Headscale's config](https://github.com/juanfont/headscale) (one required key) and Pangolin's installer
-(base domain and email, its own Traefik).
+### Upgrades
+
+One command upgrades a server, ours and yours alike: `pbh update` (the newest signed release, or `--to VERSION`,
+which may also go back), `pbh update --server-image REF` for a build that is not a signed release, or `pbh install`
+again with new settings. The new server never replaces the serving one in place:
+
+1. **Check, before anything changes.** The new server image checks its whole configuration with the new settings
+   (`--env-file`) exactly as it would at start (`paperboat-server schema`); a missing or invalid setting stops here
+   with the server's own message. Going back to an older server is refused when the database holds a
+   post-deployment migration that server predates, unless a schema-skew check passed for that pair
+   (`--schema-skew-ok`).
+2. **Restore point.** pbh prints the time (UTC) before its first migration and keeps it in its status: the database
+   host's own point-in-time backup restores to it. pbh takes no dump.
+3. **Pre-deployment migrations only**, which the serving server runs beside.
+4. **The new server starts beside the serving one** (loopback `127.0.0.1:8081` or `:8080`, whichever is free) and must
+   answer `/readyz`.
+5. **Traffic steps**, each a reload of pbh's Caddy with no restart and no dropped connection. From the first step,
+   requests carrying `Paperboat-Route: next` go to the new server while it passes its health checks (else to the
+   serving one): a probe device sends it to reach the new version before any user. Everyone else: 5%, 25%, 50% of
+   new clients (`--steps`), sticky per client by cookie, then 100%. Each step holds 2 minutes (`--hold`;
+   `PAPERBOAT_UPGRADE_HOLD`, `PAPERBOAT_UPGRADE_STEPS`) and moves on only if, at every check (every 5 s), the new
+   server ran and answered `/readyz`, the serving one ran, and the new server answered **no** request with a 5xx
+   since the step began.
+6. **Promote at 100% and green**: the previous server hands over its background workers, drains its open connections
+   (up to 10.5 minutes) and stops; only then do the post-deployment migrations run.
+
+Any red check, `pbh update --abort`, or a stop of the service sends every request back to the previous server, stops
+the new one and puts the previous files back; only pre-deployment migrations have run, which the previous server
+runs beside. `--force` skips the steps (the new server takes every request once it is ready), for when something
+outside keeps tripping them. A failure of the post-deployment migrations leaves the new server serving and is
+reported: fix forward. Restarting the service (an update of pbh itself) keeps the serving server and its connections.
+A first install that never serves leaves nothing behind and disables the service. Prior art: the Compose rollout and
+release canary it replaced (deploy/rollout-server.py, removed), Teleport's halt-on-error rollout
+(`lib/autoupdate/rollout/strategy_haltonerror.go`), Coolify's pull-before-switch upgrade (`scripts/upgrade.sh`);
+[NetBird's getting-started](https://github.com/netbirdio/netbird), [Headscale's config](https://github.com/juanfont/headscale)
+(one required key) and Pangolin's installer (base domain and email, its own Traefik).
 
 ## Commands
 
@@ -75,7 +129,7 @@ Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
 | `pbh logs [--follow] [relay\|edge]` | Show the relay and edge container logs, bounded by `--lines` and `--since`. |
 | `pbh journal [server\|edge\|relay]` | Size the host journal that keeps the logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a component, print its Docker logging as JSON. |
 | `pbh restart [relay\|edge]` | Restart the service, or only the relay or the edge. |
-| `pbh update` | Update to the latest signed release (the dashboard's Update button runs the same steps); shows current → latest, asks to confirm, rolls back on failure. |
+| `pbh update` | Update to the latest (or `--to`) signed release (the dashboard's Update button runs the same steps); shows current → target, asks to confirm, rolls back on failure. On a server: the upgrade above; `--server-image`, `--abort`. |
 | `pbh doctor` | Check that the host can serve public tunnel ports (firewall, connection limits, reachability from the control plane). |
 | `pbh uninstall` | Remove the service and containers, keeping identity and configuration unless you confirm deleting them. |
 | `pbh serve` | Run the node in the foreground; the systemd unit runs this. |

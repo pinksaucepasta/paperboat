@@ -9,13 +9,17 @@ import (
 	"net"
 	"net/http"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // runEnrollNode is a new server node before it holds any credentials: it prints a one-time claim code,
@@ -41,9 +45,13 @@ func runEnrollNode(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("listen for the claim on %s: %w", *listen, err)
 	}
-	srv := &http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "enroll_node"}, u), TLSConfig: u.TLSConfig(), ReadHeaderTimeout: 5 * time.Second}
+	// The claim endpoint's own failures and its goroutine's panic reach the tracker when reporting is configured.
+	reports := jobmonitor.LogsFromEnv()
+	defer reports.Close()
+	reports.ReportGoroutinePanics("service_lifecycle")
+	srv := &http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "enroll_node", Report: claimFailureReporter(reports)}, u), TLSConfig: u.TLSConfig(), ReadHeaderTimeout: 5 * time.Second}
 	served := make(chan error, 1)
-	go func() { served <- srv.ServeTLS(ln, "", "") }()
+	go func() { defer safego.Report(); served <- srv.ServeTLS(ln, "", "") }()
 	defer srv.Close()
 	fmt.Fprintf(stdout, "Claim code (valid %s): %s\nIn the operator panel of any server node, enroll %s with this code.\n",
 		servernodes.CodeLife, code, net.JoinHostPort(*host, portOf(ln)))
@@ -56,9 +64,22 @@ func runEnrollNode(args []string, stdout, stderr io.Writer) error {
 	case <-time.After(servernodes.CodeLife):
 		return errors.New("the claim code expired before an operator used it; run enroll-node again for a new code")
 	case err := <-served:
-		return fmt.Errorf("serve the claim endpoint: %w", err)
+		err = fmt.Errorf("serve the claim endpoint: %w", err)
+		reports.Capture("service_lifecycle", "service_error", "service_failed", err)
+		return err
 	case <-ctx.Done():
 		return errors.New("enrollment stopped before an operator claimed this node")
+	}
+}
+
+// claimFailureReporter reports the claim endpoint's 5xx answers once per streak of each status and code: a claim
+// retried against a broken endpoint is one event, not one per attempt.
+func claimFailureReporter(reports *jobmonitor.Monitor) func(context.Context, httpaccess.Failure) {
+	var streaks reporting.Streaks
+	return func(_ context.Context, failure httpaccess.Failure) {
+		if streaks.Fail(strconv.Itoa(failure.Status)+"/"+failure.Code, "", false, true).Raise {
+			reports.Capture("service_lifecycle", "service_error", "service_failed", failure)
+		}
 	}
 }
 

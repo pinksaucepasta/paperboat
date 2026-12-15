@@ -1,4 +1,3 @@
-import { captureException, withScope } from "@sentry/core"
 import {
   consoleOrigin,
   controlPlaneFetch,
@@ -7,6 +6,7 @@ import {
   relayCookies,
 } from "@/lib/server/control-plane"
 import { withDeadline } from "@/lib/deadline"
+import { outageOver, reportOutage } from "@/lib/outage-report"
 
 /**
  * Same-origin relay to the control plane. The control plane authenticates and authorizes
@@ -81,8 +81,14 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
   if (unsafe && guestWrites.test(path.join("/"))) {
     headers.set("origin", consoleOrigin())
   } else if (unsafe) {
-    const csrf = await csrfCredentials(cookie).catch(() => null)
-    if (csrf === null) return refuse(503, "unavailable", "Paperboat is temporarily unavailable.")
+    let csrf: Awaited<ReturnType<typeof csrfCredentials>>
+    try {
+      csrf = await csrfCredentials(cookie)
+    } catch (error) {
+      reportOutage("relay-csrf", error, reference)
+      return refuse(503, "unavailable", "Paperboat is temporarily unavailable.")
+    }
+    outageOver("relay-csrf")
     if (!csrf) return problem(401, "unauthenticated", "Authentication is required.", reference)
     cookie = csrf.cookie
     issued = csrf.issued
@@ -120,15 +126,13 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
   } catch (error) {
     logFailure(reference, 503, request.method, path)
     // The control plane cannot report its own absence; the reference ties this event to the log line and the page.
-    withScope((scope) => {
-      scope.setTag("support_reference", reference)
-      captureException(error)
-    })
+    if (!request.signal.aborted) reportOutage("relay-upstream", error, reference) // the browser going away is not an outage
     console.error(
       JSON.stringify({ msg: "control plane unreachable", support_reference: reference, cause: String(error) }),
     )
     return problem(503, "unavailable", "Paperboat is temporarily unavailable.", reference)
   }
+  outageOver("relay-upstream")
   logFailure(reference, upstream.status, request.method, path, upstream.headers.get("request-id"))
 
   const responseHeaders = new Headers({ "cache-control": "no-store", "support-reference": reference })

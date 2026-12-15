@@ -189,7 +189,7 @@ def main(receipt):
             doctor = doctor_path(target)
             if doctor != 'regional_relay':
                 raise RuntimeError('doctor says %s on a relay-only path' % doctor)
-            bundle = json.loads(pb('bugreport', '--json')[1])
+            bundle = json.loads(pb('bugreport', '--local', '--json')[1])
             report = bundle_status(bundle['bundle_path'])
             if status['selected_path'] not in report or status['relay_region'] not in report:
                 raise RuntimeError('the bug report status.json lacks the selected path or relay region')

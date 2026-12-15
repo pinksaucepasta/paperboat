@@ -2,6 +2,7 @@ package localdaemon
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,7 +12,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
 // InventoryCacheFile is the last machine list the server answered, under the daemon's state root. A daemon restarted
@@ -40,17 +40,25 @@ func (i *Inventory) restoreCachedMachines() {
 	file, err := os.Open(i.cachePath)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			diagnosticlog.TryWarn("machine inventory cache unreadable", "error", err)
+			i.cacheFailures.Fail(context.Background(), "diagnostic_storage", err)
 		}
 		return
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, maxInventoryCacheBytes+1))
 	var machines []localapi.MachineStatus
-	if err == nil && len(data) <= maxInventoryCacheBytes {
+	if err == nil && len(data) > maxInventoryCacheBytes {
+		err = errInventoryCacheTooLarge
+	}
+	if err == nil {
 		err = json.Unmarshal(data, &machines)
 	}
-	if err != nil || len(machines) == 0 {
+	if err != nil {
+		// The daemon starts with no machines until the server answers.
+		i.cacheFailures.Fail(context.Background(), "diagnostic_storage", err)
+		return
+	}
+	if len(machines) == 0 {
 		return
 	}
 	if _, err := i.store.Update(i.clock().UTC(), func(current *localapi.Snapshot) (localapi.Snapshot, error) {
@@ -61,13 +69,16 @@ func (i *Inventory) restoreCachedMachines() {
 		seeded.Machines = machines
 		return seeded, nil
 	}); err != nil && !errors.Is(err, errInventoryCacheNotNeeded) {
-		diagnosticlog.TryWarn("machine inventory cache refused", "error", err)
+		i.cacheFailures.Fail(context.Background(), "diagnostic_storage", err)
 		return
 	}
 	i.cached = data
 }
 
-var errInventoryCacheNotNeeded = errors.New("inventory already has machines")
+var (
+	errInventoryCacheNotNeeded = errors.New("inventory already has machines")
+	errInventoryCacheTooLarge  = errors.New("machine inventory cache exceeds its size limit")
+)
 
 // saveCachedMachines records an answered machine list; an unchanged list is not rewritten.
 func (i *Inventory) saveCachedMachines(machines []localapi.MachineStatus) {
@@ -79,9 +90,10 @@ func (i *Inventory) saveCachedMachines(machines []localapi.MachineStatus) {
 		return
 	}
 	if err := atomicfile.Write(i.cachePath, data, atomicfile.CurrentOwnerOptions(0o600)); err != nil {
-		diagnosticlog.TryWarn("machine inventory cache not saved", "error", err)
+		i.cacheFailures.Fail(context.Background(), "diagnostic_storage", err)
 		return
 	}
+	i.cacheFailures.Succeed(context.Background())
 	i.cached = data
 }
 
@@ -91,7 +103,8 @@ func (i *Inventory) forgetCachedMachines() {
 		return
 	}
 	if err := os.Remove(i.cachePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		diagnosticlog.TryWarn("machine inventory cache not removed", "error", err)
+		// The signed-out account's machine list stays on disk.
+		i.cacheFailures.Fail(context.Background(), "diagnostic_storage", err)
 		return
 	}
 	i.cached = nil

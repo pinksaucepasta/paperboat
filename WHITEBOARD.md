@@ -120,7 +120,6 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PO rows). Same rule
 - **PO-03** Admin fleet inventory: detail, revoke, totals match: `inventory_freshness.py`
 - **PO-04** Admin money: billing ledger, dunning, refunds, revenue: none (no test yet)
 - **PO-05** Admin abuse: IP blocks, notices, ribbon retracts: `report-abuse.mjs`, `console-announcements`
-- **PO-06** Admin backups: restore to scratch DB, smoke timing: none (no test yet)
 - **PO-07** Admin releases: security floor, keys, break-glass, staged: `release_run.py`, server admin
 - **PO-08** Admin Sentry status, traffic, dashboards agree with counters: none (no test yet)
 - **PO-17** DB migrations: lock brief, NOT VALID, separate retry: none (no test yet)
@@ -618,9 +617,9 @@ An in-process control server using the real control protocol and real `pb` binar
   descriptor (an optional field becomes required; client and server deploy together), tunnel config snapshot
   (hash-relevant field tags and two diverging validators must become one). Also still to check: inspector, tunnel view
   types, config assignment.
-- **Errors back to Sentry on 2026-12-02** when the free quota resets (private ops runbook),
-  then remove GlitchTip. Paid Sentry plan once Paperboat earns money. Until then GlitchTip takes errors only; Sentry logs,
-  traces, release health and cron monitors are paused.
+- **One error tracker: self-hosted GlitchTip (user decision 2026-12-15).** No sentry.io SaaS anywhere; the Sentry SDKs stay
+  because GlitchTip speaks their protocol. GlitchTip takes errors only; logs, traces, metrics, cron monitors and detectors
+  are not offered. Post-launch: a paid hosted tracker would be a new decision, not a second path.
 - **Release safety still post-launch by design:** upgrade matrix (old/new client × server × edge) and release channels
   (dev, beta, stable).
 - **Admin panel data:** device/browser and country insights need the console and site to send `$browser` /

@@ -159,7 +159,7 @@ def collect(t, directory, since, until, key=''):
         where = build.tracker()
     except V.SetupError:
         where = None
-    if where:  # the tracker the build under test reports to, not a fixed one (G-47: releases report to sentry.io)
+    if where:  # the tracker (GlitchTip) the build under test reports to: its host comes from the build's own DSN
         problem, data = _fetch_data(['tracker-events', *where, *window])
         (directory / 'tracker-events.json').write_bytes(data)
         if problem:

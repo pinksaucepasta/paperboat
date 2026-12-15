@@ -15,6 +15,7 @@ import (
 	"time"
 
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 // Every visitor-facing edge error is this page: the status code is kept, the body says in plain words what
@@ -60,7 +61,7 @@ p{margin:0}
 <div class="content">
 <div class="text"><h1>{{.Title}}</h1><p class="message">{{.Message}}</p></div>
 {{if .ActionText}}<a class="action" href="{{.ActionURL}}">{{.ActionText}}</a>{{end}}
-<p class="meta">Error {{.Status}} · Reference <code class="ref">{{.Reference}}</code> · {{.Time}}</p>
+<p class="meta">Error {{.Status}} · Reference <code class="ref">{{.Reference}}</code>{{if .Node}} · Node <code class="ref">{{.Node}}</code>{{end}} · {{.Time}}</p>
 </div>
 </main></body></html>
 `))
@@ -111,6 +112,31 @@ var errorTitles = map[int]string{
 
 // referenceHeader carries the same id the page shows and the edge logs, so support finds the failure from either.
 const referenceHeader = "X-Paperboat-Reference"
+
+// nodeHeader names the edge node that answered, next to the reference: the reference alone does not say whose log holds
+// it, and a visitor forwarded to another node (forward_dispatch.go) is answered by that node. Prior art: Cloudflare's
+// cf-ray header ends in the data-center code (<id>-<colo>) and its error pages show it beside the Ray ID.
+const nodeHeader = "X-Paperboat-Node"
+
+var nodeIdentity atomic.Pointer[[2]string] // {name, id}, set once at start
+
+// SetNode sets the node name the error pages and their headers show (config.NodeName: <region>-<label>, for example
+// europe-helsinki-1) and the node id the log lines carry beside it (an internal id, never shown to a visitor).
+func SetNode(name, id string) { nodeIdentity.Store(&[2]string{name, id}) }
+
+func currentNode() string {
+	if n := nodeIdentity.Load(); n != nil {
+		return n[0]
+	}
+	return ""
+}
+
+func currentNodeID() string {
+	if n := nodeIdentity.Load(); n != nil {
+		return n[1]
+	}
+	return ""
+}
 
 // readRandom is crypto/rand.Read; a variable so a test can make it fail.
 var readRandom = rand.Read
@@ -209,13 +235,13 @@ func noteErrorPageRef(status int, ref string) string {
 	switch {
 	case status >= http.StatusInternalServerError:
 		// Every 5xx the edge itself answers is a user-visible failure; the deploy gate counts these.
-		edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityWarn, "edge_http_5xx", sharedtelemetry.OutcomeFailed, "status", status, "reference", ref)
+		edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityWarn, "edge_http_5xx", sharedtelemetry.OutcomeFailed, "status", status, "reference", ref, "node", currentNode(), "node_id", currentNodeID())
 		edgetelemetry.NoteErrorPage(ref, status)
 	case status >= http.StatusBadRequest:
 		// A 4xx flood (a scanner, a dead link in a page) must not become a log flood: sampled, 5xx never are. The same
 		// sample decides which 4xx references go to the server's support_reports.
 		if ok, suppressed := fourxxSample.allow(time.Now()); ok {
-			edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityInfo, "edge_http_4xx", sharedtelemetry.OutcomeRejected, "status", status, "reference", ref, "suppressed", suppressed)
+			edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityInfo, "edge_http_4xx", sharedtelemetry.OutcomeRejected, "status", status, "reference", ref, "node", currentNode(), "node_id", currentNodeID(), "suppressed", suppressed)
 			edgetelemetry.NoteErrorPage(ref, status)
 		}
 	}
@@ -230,13 +256,20 @@ func writeErrorPageBody(w http.ResponseWriter, status int, title, message, linkT
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 	h.Set(referenceHeader, ref)
+	setNodeHeader(h)
 	// The page's only active content is its own inline style; this also replaces the stricter header some callers set.
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'")
 	w.WriteHeader(status)
 	_ = errorPageTemplate.Execute(w, struct {
-		Title, Message, ActionText, ActionURL, Reference, Time string
-		Status, Refresh                                        int
-	}{title, message, linkText, linkURL, ref, time.Now().UTC().Format("2006-01-02 15:04:05 UTC"), status, refresh})
+		Title, Message, ActionText, ActionURL, Reference, Node, Time string
+		Status, Refresh                                              int
+	}{title, message, linkText, linkURL, ref, currentNode(), time.Now().UTC().Format("2006-01-02 15:04:05 UTC"), status, refresh})
+}
+
+func setNodeHeader(h http.Header) {
+	if node := currentNode(); node != "" {
+		h.Set(nodeHeader, node)
+	}
 }
 
 // writeRefusal answers a limit or block the edge applied itself (edge abuse plan 3.8). The typed
@@ -273,8 +306,9 @@ func writeRefusalLink(w http.ResponseWriter, r *http.Request, status int, code, 
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set(referenceHeader, ref)
+	setNodeHeader(h)
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(problem{Type: "urn:paperboat:error:" + code, Title: title, Status: status, Detail: message, Code: code, RetryAfter: seconds, Reference: ref})
+	_ = json.NewEncoder(w).Encode(problem{Type: "urn:paperboat:error:" + code, Title: title, Status: status, Detail: message, Code: code, RetryAfter: seconds, Reference: ref, Node: currentNode()})
 }
 
 // problem is an RFC 9457 problem document; code, retry_after and reference are extension members.
@@ -286,4 +320,15 @@ type problem struct {
 	Code       string `json:"code"`
 	RetryAfter int    `json:"retry_after,omitempty"`
 	Reference  string `json:"reference"`
+	Node       string `json:"node,omitempty"`
+}
+
+// answerInternalFailure answers a failure of the edge itself (its configuration or its own state, never the
+// visitor's request): 503 with the reference, reported once per streak of stage (reporting.InternalFailure) through
+// report, never the 404 of a name that does not exist. A visitor who already left is not reported.
+func answerInternalFailure(w http.ResponseWriter, r *http.Request, report func(context.Context, error), stage, message string, err error) {
+	if report != nil && r.Context().Err() == nil {
+		report(r.Context(), reporting.InternalFailure{Stage: stage, Err: err})
+	}
+	writeErrorPage(w, http.StatusServiceUnavailable, message)
 }

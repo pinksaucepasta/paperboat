@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
@@ -463,5 +464,48 @@ func TestMachineClockBehindCreatedAtIsRefused(t *testing.T) {
 	i.CreatedAt = now
 	if !i.AvailableForNewInstall(now) {
 		t.Fatal("release created exactly at the machine clock was refused for a new install")
+	}
+}
+
+// The signed channel binds the target path: stable is the asset name, next is next/<asset>; any other channel or
+// a path of the other channel is invalid. Only route next selects the next channel.
+func TestChannelBindsTheTargetPath(t *testing.T) {
+	now := time.Now().UTC()
+	for _, test := range []struct {
+		channel, path string
+		valid         bool
+	}{
+		{"stable", "pb-linux-amd64", true},
+		{"next", "next/pb-linux-amd64", true},
+		{"next", "pb-linux-amd64", false},
+		{"stable", "next/pb-linux-amd64", false},
+		{"beta", "beta/pb-linux-amd64", false},
+		{"", "pb-linux-amd64", false},
+	} {
+		i := fixture()
+		i.Channel, i.Targets[0].TargetPath = test.channel, test.path
+		if (i.Validate(now) == nil) != test.valid {
+			t.Errorf("channel %q path %q: valid = %v", test.channel, test.path, !test.valid)
+		}
+	}
+	for route, want := range map[string]string{"": "stable", "canary": "stable", "Next": "stable", "next": "next"} {
+		t.Setenv(httptransport.RouteEnv, route)
+		if got := Channel(); got != want {
+			t.Errorf("route %q: channel %q, want %q", route, got, want)
+		}
+	}
+	// The machine's saved route (pb config set route) decides it too; the environment overrides it.
+	t.Cleanup(func() { httptransport.SetRouteSource(nil) })
+	httptransport.SetRouteSource(func() string { return "next" })
+	t.Setenv(httptransport.RouteEnv, "")
+	if got := Channel(); got != ChannelNext {
+		t.Errorf("saved route next: channel %q, want next", got)
+	}
+	t.Setenv(httptransport.RouteEnv, "canary")
+	if got := Channel(); got != ChannelStable {
+		t.Errorf("saved route next, %s=canary: channel %q, want stable", httptransport.RouteEnv, got)
+	}
+	if !Newer("2026.12.02.10", "2026.12.02.9") || Newer("2026.12.02.1", "2026.12.02.1") {
+		t.Error("Newer compares release versions numerically")
 	}
 }

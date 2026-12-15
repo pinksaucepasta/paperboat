@@ -24,7 +24,7 @@ func TestControlAnswersAreOutcomesNotFailures(t *testing.T) {
 			ControlTrace: func(context.Context, string) (string, string, func(string, string)) {
 				return "", "", func(outcome, code string) { outcomes = append(outcomes, outcome+":"+code) }
 			},
-			ControlFailure: func(context.Context, string, error) { failures++ }})
+			ControlFailure: func(context.Context, string, string, error) { failures++ }})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -117,7 +117,7 @@ func TestControlAnswersAreOutcomesNotFailures(t *testing.T) {
 				answer.Header.Set("Request-Id", "req_1")
 				return answer, nil
 			})},
-			ControlFailure: func(_ context.Context, _ string, err error) { reported = err }})
+			ControlFailure: func(_ context.Context, _, _ string, err error) { reported = err }})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -199,7 +199,7 @@ func TestOnDemandCertificateConflictIsNotIssuedYet(t *testing.T) {
 				}
 				return response(tc.status, `{"code":"certificate_distribution_unavailable"}`), nil
 			})},
-			ControlFailure: func(context.Context, string, error) { failures++ }})
+			ControlFailure: func(context.Context, string, string, error) { failures++ }})
 		if err != nil {
 			t.Fatal(err)
 		}

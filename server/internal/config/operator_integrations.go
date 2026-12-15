@@ -12,11 +12,7 @@ var operatorIntegrationID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 func (c Config) validateOperatorIntegrations() error {
 	r := c.Reporting
 	if r.APIBaseURL != "" || r.Organization != "" || len(r.Projects) != 0 || c.Secrets.SentryAPIToken != "" {
-		base := r.APIBaseURL
-		if base == "" {
-			base = "https://sentry.io"
-		}
-		u, e := url.Parse(base)
+		u, e := url.Parse(r.APIBaseURL) // the tracker's address is configuration; there is no default host
 		seen := make(map[string]struct{}, len(r.Projects))
 		projectsOK := len(r.Projects) >= 1 && len(r.Projects) <= 8
 		for _, project := range r.Projects {
@@ -27,14 +23,11 @@ func (c Config) validateOperatorIntegrations() error {
 			seen[project] = struct{}{}
 		}
 		if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" || !operatorIntegrationID.MatchString(r.Organization) || !projectsOK || len(c.Secrets.SentryAPIToken) < 1 || len(c.Secrets.SentryAPIToken) > 4096 {
-			return errors.New("Sentry admin API requires an HTTPS origin, organization slug, 1–8 unique project slugs and API token")
+			return errors.New("the GlitchTip API needs an HTTPS origin, organization slug, 1–8 unique project slugs and API token")
 		}
 	}
 	if err := c.validateAnalytics(); err != nil {
 		return err
-	}
-	if c.Backups.DatabaseID != "" && !operatorIntegrationID.MatchString(c.Backups.DatabaseID) || c.Secrets.BackupReportToken != "" && (len(c.Secrets.BackupReportToken) < 32 || len(c.Secrets.BackupReportToken) > 512) {
-		return errors.New("backup reporting requires a valid database ID and a token of 32–512 bytes")
 	}
 	for _, token := range []string{c.Secrets.StatusNodesToken, c.Secrets.HealthReportToken} {
 		if token != "" && (len(token) < 32 || len(token) > 512 || strings.TrimSpace(token) != token) {
@@ -46,12 +39,6 @@ func (c Config) validateOperatorIntegrations() error {
 	}
 	if token := c.Secrets.TestFixturesToken; token != "" && (len(token) < 32 || len(token) > 512) || (c.TestFixtures.Domain != "" || c.TestFixtures.ZoneID != "") && (c.Secrets.TestFixturesToken == "" || !validEndpointBaseDomain(c.TestFixtures.Domain) || !validConfigMetadata(c.TestFixtures.ZoneID, 128)) {
 		return errors.New("test fixtures need a token of 32–512 bytes, and test DNS a valid domain and zone id together with it")
-	}
-	if n := c.Backups.MaxAgeSeconds; n != 0 && (n < 60 || n > 30*24*3600) {
-		return errors.New("backup maximum age must be 60–2592000 seconds")
-	}
-	if n := c.Backups.RestoreMaxAgeSeconds; n != 0 && (n < 60 || n > 90*24*3600) {
-		return errors.New("restore verification maximum age must be 60–7776000 seconds")
 	}
 	return nil
 }

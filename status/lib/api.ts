@@ -1,6 +1,7 @@
 import { listAlerts, postAlerts, type Answer } from "./alerts.ts"
 import { esc, mailEnabled, sendConfirmation, sendIncident } from "./mail.ts"
 import { loadNodes } from "./nodes.ts"
+import { armReporting, reportFailure } from "./report.ts"
 import { verifyNodesRequest, verifyProbe } from "./probe.ts"
 import { feed } from "./rss.ts"
 import { statuspage } from "./statuspage.ts"
@@ -36,7 +37,7 @@ async function incidentRow(db: D1Database, id: string): Promise<Incident | null>
 }
 
 const componentIds = (v: unknown): string[] | null =>
-  Array.isArray(v) && v.every((x) => typeof x === "string" && catalog.components.some((c) => c.id === x)) ? (v as string[]) : null
+  Array.isArray(v) && v.every((x) => typeof x === "string" && catalog.components.some((c) => !c.admin && c.id === x)) ? (v as string[]) : null
 const text = (v: unknown, max: number) => (typeof v === "string" && v.trim().length > 0 && v.length <= max ? v.trim() : null)
 
 const MAIL_LIMIT = 500
@@ -200,8 +201,10 @@ async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
 
 /** The whole API: one entry for the Pages Function (functions/api/[[path]].ts) and the local dev Worker. */
 export async function handle(request: Request, env: Env, ctx: Ctx): Promise<Response> {
+  armReporting(env)
   try { return await route(request, env, ctx) } catch (e) {
     console.error("status api", e instanceof Error ? e.message : e)
+    ctx.waitUntil(reportFailure("status-api", e, { rearmMs: 10 * 60_000 })) // no success to observe here: at most one event per 10 minutes
     return fail(500, "internal error")
   }
 }

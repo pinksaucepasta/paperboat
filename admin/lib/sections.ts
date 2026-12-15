@@ -13,7 +13,6 @@ import {
   MegaphoneIcon,
   ProhibitIcon,
   BugIcon,
-  DatabaseIcon,
   EnvelopeSimpleIcon,
   HeartbeatIcon,
   TreeStructureIcon,
@@ -42,7 +41,6 @@ export const sections: Section[] = [
   { href: "/abuse", title: "Abuse reports", icon: WarningIcon, roles: ["admin", "operations"] },
   { href: "/capacity", title: "Capacity", icon: GaugeIcon, roles: ["admin", "operations"] },
   { href: "/traffic", title: "Traffic", icon: ArrowsLeftRightIcon, roles: ["admin", "operations"] },
-  { href: "/backups", title: "Backups", icon: DatabaseIcon, roles: ["admin", "operations"] },
   { href: "/status", title: "Status page", icon: HeartbeatIcon, roles: ["admin", "operations"] },
   { href: "/infrastructure", title: "Servers", icon: HardDrivesIcon, roles: ["admin", "operations"] },
   { href: "/billing", title: "Billing", icon: CreditCardIcon, roles: ["admin", "support", "billing"] },
@@ -61,7 +59,7 @@ const groups: { label?: string; hrefs: Section["href"][] }[] = [
   { hrefs: ["/overview", "/analytics", "/money"] },
   { label: "Customers", hrefs: ["/users", "/teams", "/machines", "/billing"] },
   { label: "Support", hrefs: ["/support", "/sentry", "/abuse"] },
-  { label: "Infrastructure", hrefs: ["/infrastructure", "/capacity", "/traffic", "/backups", "/status", "/fleet", "/releases"] },
+  { label: "Infrastructure", hrefs: ["/infrastructure", "/capacity", "/traffic", "/status", "/fleet", "/releases"] },
   { label: "Admin", hrefs: ["/announcements", "/notices", "/ip-blocks", "/operators", "/audit"] },
 ]
 

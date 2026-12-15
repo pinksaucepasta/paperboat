@@ -709,7 +709,7 @@ func reportPaperboatdFailure(ctx context.Context, stderr io.Writer, err error, e
 		return
 	}
 	fault := errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "daemon", "command", "unexpected_cli_failure", err)
-	fmt.Fprintln(stderr, message+"\npaperboatd: Support reference: "+fault.SupportReference+". Run `pb bugreport --upload` to send the details.")
+	fmt.Fprintln(stderr, message+"\npaperboatd: Support reference: "+fault.SupportReference+". Run `pb bugreport` to send the details.")
 }
 
 // platformHooks are the start steps only some platforms need (Unix: root-side directory checks before anything in

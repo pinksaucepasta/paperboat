@@ -11,6 +11,13 @@ import (
 
 func publishTestRelease(t *testing.T, repository, version string) {
 	t.Helper()
+	if err := publishTestChannel(t, repository, version, "stable"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func publishTestChannel(t *testing.T, repository, version, channel string) error {
+	t.Helper()
 	artifacts := t.TempDir()
 	for _, target := range supportedReleaseTargets() {
 		name := releaseAssetName(target.platform, target.architecture)
@@ -27,9 +34,7 @@ func publishTestRelease(t *testing.T, repository, version string) {
 		}
 		evidence[architecture] = path
 	}
-	if err := publishWithPolicy(repository, version, artifacts, evidence, 1, "routine", false, false, "", ""); err != nil {
-		t.Fatal(err)
-	}
+	return publishWithPolicy(repository, version, artifacts, evidence, 1, "routine", false, false, "", "", channel)
 }
 
 // The self-host bundle becomes two signed targets next to pb's: verify-published accepts them, a later pb release
@@ -47,7 +52,7 @@ func TestSelfhostBundleTargetsAreSignedAndKept(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := addSelfhost(repository, "2026.11.19.1", bundles); err != nil {
+	if err := addSelfhost(repository, "2026.11.19.1", bundles, "stable"); err != nil {
 		t.Fatal(err)
 	}
 	if err := verifyPublished(repository); err != nil {
@@ -77,7 +82,7 @@ func TestSelfhostBundleTargetsAreSignedAndKept(t *testing.T) {
 	if signed()["selfhost/2026.11.19.1/paperboat-selfhost-linux-amd64.tar.gz"] == nil {
 		t.Fatal("a pb release dropped the self-host bundle target")
 	}
-	if err := addSelfhost(repository, "2026.11.19.2", bundles); err != nil {
+	if err := addSelfhost(repository, "2026.11.19.2", bundles, "stable"); err != nil {
 		t.Fatal(err)
 	}
 	if targets := signed(); targets["selfhost/2026.11.19.1/paperboat-selfhost-linux-amd64.tar.gz"] != nil || targets["selfhost/2026.11.19.2/paperboat-selfhost-linux-amd64.tar.gz"] == nil {

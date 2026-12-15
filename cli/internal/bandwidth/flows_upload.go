@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
-	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 )
 
@@ -49,7 +48,8 @@ func (r *Recorder) loadFlows() {
 		err = json.Unmarshal(body, &state)
 	}
 	if err != nil {
-		diagnosticlog.TryWarn("native flow log state unreadable, starting empty", "stage", "diagnostic_storage")
+		// Starts empty: the flows it held are lost (counted as dropped).
+		r.flowsReport.Fail(context.Background(), "diagnostic_storage", err)
 		state = flowState{}
 		state.Dropped = 1
 	}
@@ -80,7 +80,7 @@ func (r *Recorder) persistFlows() error {
 // closeFlows saves the flow log at shutdown. A failure is logged, never returned: the usage state decides shutdown.
 func (r *Recorder) closeFlows() {
 	if err := r.persistFlows(); err != nil {
-		diagnosticlog.TryWarn("native flow log state not saved", "stage", "diagnostic_storage")
+		r.flowsReport.Fail(context.Background(), "diagnostic_storage", err)
 	}
 }
 
@@ -128,7 +128,9 @@ func (r *Recorder) sendFlows(ctx context.Context) error {
 			}
 		}
 		if len(rejected) > 0 {
-			diagnosticlog.TryWarn("native flows refused by the server", "count", len(rejected))
+			// Refused flows are dropped: the evidence is lost, so this upload is no recovery.
+			r.flowsRefused = true
+			r.flowsReport.Fail(ctx, "delivery", errFlowsRefused)
 		}
 		r.flowsAck(token, rejected)
 		if len(flows) == 0 {
@@ -138,18 +140,23 @@ func (r *Recorder) sendFlows(ctx context.Context) error {
 	return nil
 }
 
-// uploadFlows runs one flow upload from the flush loop; a failure is logged once until an upload gets through.
+// errFlowsRefused is an upload whose receipt refused some of its flows.
+var errFlowsRefused = errors.New("native flows refused by the server")
+
+// uploadFlows runs one flow upload from the flush loop; a failure is reported once until an upload gets through.
 func (r *Recorder) uploadFlows(ctx context.Context, now time.Time) {
+	r.flowsRefused = false
 	request, stop := context.WithTimeout(ctx, 5*time.Second)
 	err := r.flushFlows(request, now)
 	stop()
 	if ctx.Err() != nil {
 		return
 	}
-	if err != nil && !r.flowsFailing {
-		diagnosticlog.TryWarn("native flow log upload failed", "stage", stageOf(err))
+	if err != nil {
+		r.flowsReport.Fail(ctx, stageOf(err), err)
+	} else if !r.flowsRefused {
+		r.flowsReport.Succeed(ctx)
 	}
-	r.flowsFailing = err != nil
 }
 
 func stageOf(err error) string {

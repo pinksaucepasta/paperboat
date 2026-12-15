@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -26,10 +27,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 func main() {
-	if err := run(os.Args, os.Stdout, os.Stderr); err != nil {
+	err := run(os.Args, os.Stdout, os.Stderr)
+	safego.Hold() // a goroutine's panic being reported ends the process with that panic, not with this exit
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -55,6 +59,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runMigrate(args[2:], stdout, stderr)
 	case "db-role-defaults":
 		return runDBRoleDefaults(args[2:], stdout, stderr)
+	case "schema":
+		return runSchema(args[2:], stdout, stderr)
 	case "admin":
 		return runAdmin(args[2:], stdout, stderr)
 	case "enroll-node":
@@ -187,6 +193,36 @@ func runMigrate(args []string, stdout, stderr io.Writer) error {
 	return err
 }
 
+// runSchema validates the whole configuration as serve and migrate do, then prints, as JSON, the database's schema
+// version, the newest one this binary knows and its post-deployment migrations. It changes nothing: pbh runs it with a
+// candidate image and its settings before an upgrade touches anything, and with the serving image to tell whether a
+// rollback would put a server onto a post-deployment migration it predates (refused without a passing schema-skew
+// check: pbh's rule, helper/cmd/pbh/server_upgrade.go).
+func runSchema(args []string, stdout, stderr io.Writer) error {
+	cfg, err := loadCommandConfig(args, stderr)
+	if err != nil {
+		return err
+	}
+	image, postDeploy, err := db.ImageSchema()
+	if err != nil {
+		return err
+	}
+	store, err := db.Open(cfg.Database)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	database, err := db.DatabaseSchemaVersion(context.Background(), store)
+	if err != nil {
+		return fmt.Errorf("read the database schema version: %w", err)
+	}
+	return json.NewEncoder(stdout).Encode(struct {
+		Database   int64   `json:"database"`
+		Image      int64   `json:"image"`
+		PostDeploy []int64 `json:"post_deploy"`
+	}{database, image, append([]int64{}, postDeploy...)})
+}
+
 // runDBRoleDefaults stores the session settings as defaults of the connecting role. Run it once as the application
 // role before a deployment sets database.startup_params to false; it needs no migrations.
 func runDBRoleDefaults(args []string, stdout, stderr io.Writer) error {
@@ -296,6 +332,7 @@ Usage:
   paperboat-server serve [-config path] [-dump-config]
   paperboat-server migrate [--pre-deploy] [-config path]
   paperboat-server db-role-defaults [-config path]
+  paperboat-server schema [-config path]
   paperboat-server admin usage-key provision [flags]
   paperboat-server enroll-node -region R -instance slot-NN -host H -config-out PATH
 `)

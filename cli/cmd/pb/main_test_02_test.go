@@ -540,7 +540,7 @@ func TestBugreportJSONFailureAcrossLocalAPIHasOneResultAndCorrelatedCause(t *tes
 	defer restoreObserver()
 	reference := supportref.New()
 	var stdout, stderr bytes.Buffer
-	if code := runWithReporter(supportref.WithContext(t.Context(), reference), []string{"--config", filepath.Join(root, "config.json"), "bugreport", "--json"}, &stdout, &stderr, nil); code != 1 {
+	if code := runWithReporter(supportref.WithContext(t.Context(), reference), []string{"--config", filepath.Join(root, "config.json"), "bugreport", "--local", "--json"}, &stdout, &stderr, nil); code != 1 {
 		t.Fatalf("command status=%d", code)
 	}
 	decoder := json.NewDecoder(&stdout)

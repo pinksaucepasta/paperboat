@@ -157,7 +157,7 @@ for edge in "$@"; do
 		metrics=$(on "$target" "curl -s --max-time 5 http://127.0.0.1:${component#*:}/metrics || true" || true)
 		case $(printf '%s\n' "$metrics" | sed -n 's/^paperboat_reporting_enabled \([01]\)$/\1/p') in
 		1) echo "edge $target: $name reporting=1" ;;
-		0) echo "edge $target: $name reporting=0 (reporting_unconfigured: no usable Sentry DSN; deploy/README.md step 6)"; fail=1 ;;
+		0) echo "edge $target: $name reporting=0 (reporting_unconfigured: no usable error tracker DSN; deploy/README.md step 6)"; fail=1 ;;
 		*)
 			if [ $name = edge ] && [ -z "$metrics" ]; then echo "edge $target: edge reporting=unreadable (/metrics did not answer)"; fail=1
 			else echo "edge $target: WARNING: $name reporting=unknown (no paperboat_reporting_enabled metric)"; fi ;;

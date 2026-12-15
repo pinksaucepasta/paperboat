@@ -11,7 +11,7 @@ func withSupportReference(message, reference string, serverCarried bool) string 
 	}
 	message = sentence(message) + " Support reference: " + reference + "."
 	if !serverCarried {
-		message += " Run `pb bugreport --upload` to send the details."
+		message += " Run `pb bugreport` to send the details."
 	}
 	return message
 }

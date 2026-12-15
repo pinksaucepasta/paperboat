@@ -1,13 +1,15 @@
 ## pb bugreport
 
-Create a redacted Paperboat diagnostic bundle
+Upload a redacted diagnostic bundle and print its support reference
 
 ### Synopsis
 
 Collect a bounded, redacted diagnostic bundle for support. The bundle holds a manifest,
-recent events, redacted events and status. Nothing leaves this machine unless you pass --upload;
---record controls capture. The command prints where the bundle is and its support reference;
-review it before you share it.
+recent events, redacted events and status. Like tailscale bugreport, plain pb bugreport uploads it
+and prints the support reference to give us, with the categories and bytes it sent. --record
+starts recording, you reproduce the issue and press Enter, then it uploads; while recording, this
+computer traces every operation, tagged with the reference. --local keeps the bundle on this
+computer only: nothing is sent or traced, and the command prints where the bundle is.
 
 JSON output is supported with --json.
 
@@ -19,7 +21,8 @@ pb bugreport [flags]
 
 ```
   pb bugreport
-  pb bugreport --upload
+  pb bugreport --record
+  pb bugreport --local
   pb bugreport --json
 ```
 
@@ -28,8 +31,8 @@ pb bugreport [flags]
 ```
   -h, --help     help for bugreport
       --json     print JSON
-      --record   record reproduction start and end markers
-      --upload   upload the exact redacted bundle
+      --local    keep the bundle on this computer: send nothing, trace nothing
+      --record   record while you reproduce the issue, then upload (traces this computer meanwhile)
 ```
 
 ### Options inherited from parent commands

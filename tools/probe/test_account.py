@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for account.py: one JSON line per step, cleanup and sign-out run whatever happened, nothing runs after a failed sign-in."""
-import io, json, os, sys, unittest
+import io, json, os, subprocess, sys, unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -128,6 +128,14 @@ class OnHost(unittest.TestCase):
         with mock.patch.dict(os.environ, {"ACCOUNT_RUN": "docker exec -i m"}):
             os.environ.pop("ACCOUNT_RUN_SHELL", None)
             self.assertEqual(account.on_host("pb", "RESET PAPERBOAT"), ["docker", "exec", "-i", "m", "pb", "RESET PAPERBOAT"])
+
+
+class Prefix(unittest.TestCase):
+    def test_each_device_sweeps_only_its_own_pair_machines(self):
+        code = "import account; print(account.PREFIX)"
+        out = lambda env: subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=Path(__file__).resolve().parent, env={**os.environ, **env}).stdout.strip()
+        self.assertEqual(out({"ACCOUNT_PREFIX": "canary-pair-box2-"}), "canary-pair-box2-")
+        self.assertEqual(out({"ACCOUNT_PREFIX": ""}), "canary-pair-")  # an empty prefix would sweep every machine of the account
 
 
 if __name__ == "__main__":

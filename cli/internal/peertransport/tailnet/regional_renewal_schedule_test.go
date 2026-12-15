@@ -68,7 +68,7 @@ func TestRegionalRecoveryRenewalSurvivesTheAppliedConfigurationWake(t *testing.T
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx, client, nil) }()
+	go func() { done <- a.Run(ctx, client) }()
 	defer func() { cancel(); <-done }()
 	<-refreshed
 	select {

@@ -23,7 +23,7 @@ function StateWord({ state }: { state: State | string }) {
   )
 }
 
-/** The public status page's state, the evidence behind each unit, probe health, incidents and maintenance. */
+/** The public status page's state, the evidence behind each unit, the probe device's own checks (admin only), probe health, incidents and maintenance. */
 export default function StatusPage() {
   const query = useApiQuery<Snapshot & { configured: boolean }>(["status"], "/status/state", 30_000)
   const client = useQueryClient()
@@ -61,7 +61,7 @@ function Loaded({ s, refresh }: { s: Snapshot; refresh: () => void }) {
               </button>
               {open === c.id && (
                 <ul className="mb-2 flex flex-col gap-1 pl-3 text-xs text-muted-foreground">
-                  {c.units.map((u) => (
+                  {[...c.units, ...s.admin.hosts.filter((h) => h.component === c.id)].map((u) => ( // the public page shows one row per region; the hosts are listed here only
                     <li key={u.id} className="flex flex-wrap items-center gap-x-3" data-status-unit={u.id}>
                       <span className="w-40 shrink-0 text-foreground">{u.name}</span>
                       <StateWord state={u.state} />
@@ -76,6 +76,27 @@ function Loaded({ s, refresh }: { s: Snapshot; refresh: () => void }) {
           ))}
         </div>
       </Panel>
+      {[...new Set(s.admin.checks.map((u) => u.device))].sort().map((device) => {
+        const seen = s.admin.vantages.find((v) => v.vantage === device)
+        return (
+          <Panel key={device} title={`Probe device ${device}`}>
+            <p className="pb-2 text-xs text-muted-foreground" data-status-device-seen={device}>
+              {!seen || seen.last === null ? "Never reported" : <>Last report <Time iso={iso(seen.last)} relative />{seen.net_ok === false ? " · its internet is down, results discarded" : ""}</>}
+            </p>
+            <ul className="divide-y divide-divider border-y border-divider text-sm">
+              {s.admin.checks.filter((u) => u.device === device).map((u) => (
+                <li key={u.id} className="flex flex-wrap items-center gap-x-3 py-2" data-status-unit={u.id}>
+                  <span className="w-56 shrink-0 font-medium">{u.name}</span>
+                  <StateWord state={u.state} />
+                  <span className="text-xs text-muted-foreground">
+                    {(s.admin.evidence[u.id] ?? []).map((e) => `${e.view in view ? view[e.view] : e.view}${e.last ? ` (${e.last.ms} ms)` : ""}`).join(" · ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )
+      })}
       <Panel title="Probe hosts">
         <div className="divide-y divide-divider border-y border-divider text-sm">
           {s.admin.vantages.map((v) => (

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
@@ -705,6 +706,8 @@ func (r *regionalRecovery) run(ctx context.Context) {
 	var selection regionalSelection
 	var seenPeer key.NodePublic // the peer the selected relay was last measured with
 	var fence deniedFence
+	// Every relay refusing leaves this machine with no relay path at all: recorded once per refused state.
+	streak := errorreport.Streak{Operation: "relay", Code: "transport_failed"}
 	cursor := 0
 	backupID := ""
 	retries := make(map[string]regionalRetry)
@@ -924,6 +927,9 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			if fence.deny(leaseGeneration, time.Now()) { // logged when the state begins, not at every sweep
 				diagnosticlog.TryWarn("every relay refused admission; they are tried again with backoff, at once on a network change or a new grant", "generation", leaseGeneration, "failures", fmt.Sprint(failures))
 			}
+			if ctx.Err() == nil {
+				streak.Fail(ctx, "relay_targets", errEveryRelayRefused)
+			}
 			if ctx.Err() == nil { // a loop dropped mid-sweep must not overwrite its replacement's announcement
 				r.authority.admission.denied(leaseGeneration)
 			}
@@ -948,6 +954,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			}
 			r.mu.Unlock()
 			fence.clear()
+			streak.Succeed(ctx)
 			if ctx.Err() == nil {
 				r.authority.admission.restored(leaseGeneration)
 			}
@@ -1065,6 +1072,15 @@ const (
 func (f *deniedFence) holds(lease uint64, now time.Time) bool {
 	return f.failures > 0 && lease <= f.generation && now.Before(f.next)
 }
+
+// errEveryRelayRefused is a sweep in which every relay refused this machine's admission. It is the relays' answer
+// (a refusal, as a 403): recorded once per refused state, but no exception from every machine a relay refuses.
+var errEveryRelayRefused error = relaysRefused{}
+
+type relaysRefused struct{}
+
+func (relaysRefused) Error() string         { return "every relay refused admission" }
+func (relaysRefused) DiagnosticStatus() int { return 403 }
 
 // deny records a sweep in which every relay refused; it reports whether the refused state just began.
 func (f *deniedFence) deny(lease uint64, now time.Time) bool {

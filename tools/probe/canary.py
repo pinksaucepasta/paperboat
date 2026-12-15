@@ -2,6 +2,7 @@
 """Production canary runner (R-06): runs probe.sh once, records the result, alerts on a repeated failure.
 
 State lives in CANARY_STATE (default ~/.local/state/paperboat-canary):
+  statuspage-history.jsonl  the status page freshness checks (status_page_step)
   history.jsonl  access runs only, newest last, at most HISTORY_MAX runs (24 h at one run a minute)
   account-history.jsonl  independently bounded account runs; they never replace access deploy evidence
   browser-history.jsonl  independently bounded browser runs (browser_canary.py, run on another host)
@@ -22,9 +23,12 @@ run collects that host's newest run into this state as group "browser": its step
 run for BROWSER_STALE seconds, or an unreadable one for two collections in a row, alerts as step "browser". Browser
 failures set "browser_red", never "red": "red" is what the deploy gate (deploy/gated-deploy.py) reads, and a browser
 result that is minutes old would refuse, or roll back, the very deploy that fixes it.
+The status page's own freshness is checked after every access run (status_page_step): the public page's newest decision (/api/page `at`, the status
+Worker's last cron run) older than STATUS_PAGE_STALE, or an unreadable page, is a failed step "statuspage" of group "statuspage". Like the browser it alerts
+(two runs in a row) and sets "statuspage_red", never "red": a dead status page must not refuse the deploy that fixes it.
 The probe's environment (RUN_A, CANARY_A, ...) comes from the unit's EnvironmentFile.
 """
-import fcntl, hashlib, json, os, re, subprocess, sys, time
+import fcntl, hashlib, json, os, re, subprocess, sys, time, urllib.parse, urllib.request
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -39,15 +43,20 @@ ALERT_AFTER = 2
 # one-minute probes. It runs once per interval, so its steps alert on the first failure.
 ACCOUNT_STEPS = {"signin", "pair", "login", "cleanup", "signout", "account"}
 BROWSER_STALE = 1200  # four missed 5-minute runs
+STATUS_PAGE_STALE = 300  # seconds: a public page whose newest decision is older has a dead cron
+STATUS_PAGE_MAX = 4_000_000  # bytes of /api/page read: it carries 90 days of every component and up to 200 incidents
 BROWSER_HISTORY = ".local/state/paperboat-browser-canary/browser-history.jsonl"  # relative to the browser host's home
-HISTORIES = {"access": "history.jsonl", "account": "account-history.jsonl", "browser": "browser-history.jsonl"}
-RUNNERS = {"access": "probe", "account": "account", "browser": "browser"}
+HISTORIES = {"access": "history.jsonl", "account": "account-history.jsonl", "browser": "browser-history.jsonl",
+             "statuspage": "statuspage-history.jsonl"}
+RUNNERS = {"access": "probe", "account": "account", "browser": "browser", "statuspage": "statuspage"}
 
 
 def unit(name):
     """Which unit's step this is: a run only recovers or retires its own unit's steps."""
     if name == "browser" or name.startswith("browser_"):
         return "browser"
+    if name == "statuspage":
+        return "statuspage"
     return "account" if name in ACCOUNT_STEPS else "access"
 
 
@@ -158,8 +167,9 @@ def advance(status, run):
         del counts[name]
     alerted = {n for n in alerted if n in ran or not mine(n)}
     detail = {n: d for n, d in detail.items() if n in alerted}
-    red = any(unit(n) != "browser" for n in counts)
+    red = any(unit(n) not in ("browser", "statuspage") for n in counts)
     browser_red = any(unit(n) == "browser" for n in counts)
+    statuspage_red = any(unit(n) == "statuspage" for n in counts)
 
     def since(key, flag, now_red):
         return status.get(key) if now_red and status.get(flag) else (run["started"] if now_red else None)
@@ -171,6 +181,7 @@ def advance(status, run):
            "browser_last": run if group == "browser" and not run.get("collector") else status.get("browser_last"),
            "red": red, "red_since": since("red_since", "red", red),
            "browser_red": browser_red, "browser_red_since": since("browser_red_since", "browser_red", browser_red),
+           "statuspage_red": statuspage_red, "statuspage_red_since": since("statuspage_red_since", "statuspage_red", statuspage_red),
            "consecutive_failures": counts, "alerted": sorted(alerted), "alert_detail": detail}
     return new, lines
 
@@ -350,8 +361,8 @@ def health_payload(status):
     def last(run):
         return run and {"started": run["started"], "finished": run["finished"], "ok": run["ok"],
                         "steps": [{"step": s["step"], "ok": s["ok"], "error": s.get("error", "")[:200]} for s in run["steps"]]}
-    return {"red": status["red"] or status.get("browser_red", False),
-            "red_since": status["red_since"] or status.get("browser_red_since"), "failing": status["consecutive_failures"],
+    return {"red": status["red"] or status.get("browser_red", False) or status.get("statuspage_red", False),
+            "red_since": status["red_since"] or status.get("browser_red_since") or status.get("statuspage_red_since"), "failing": status["consecutive_failures"],
             "last": last(status.get("last")), "account_last": last(status.get("account_last")), "stale_after_seconds": 300}
 
 
@@ -415,17 +426,54 @@ def collect_browser(alert):
 
 def fresh_browser_steps(now_epoch=None):
     """The steps of the newest browser run recorded here, [] when it is older than BROWSER_STALE or there is none. The status
-    page gets them with every access run, so a unit fed by a browser step (Previews) stays fresh between the 5-minute browser runs."""
+    page gets them with every access run, so a unit fed by a browser step (Previews) stays fresh between the 5-minute browser runs.
+    One run is posted about five times, and the page counts posts: a step that failed in only one run is posted as recovered (it
+    fails the canary and its alert, not the page) until a second run in a row fails it."""
     try:  # BROWSER_CANARY_STATE: the state dir of a browser canary that runs in its own container (read-only mount here)
         state = Path(os.environ.get("BROWSER_CANARY_STATE") or STATE)
         last = json.loads((state / "status.json").read_text()).get("browser_last") or {}
         at = datetime.strptime(last["started"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
         steps = last["steps"]
+        failures = json.loads((state / "status.json").read_text()).get("consecutive_failures") or {}
     except (OSError, ValueError, KeyError, TypeError):
         return []
     if (now_epoch if now_epoch is not None else time.time()) - at > BROWSER_STALE or not isinstance(steps, list):
         return []
-    return [s for s in steps if isinstance(s, dict) and isinstance(s.get("step"), str) and isinstance(s.get("ok"), bool)]
+    return [{**s, "recovered": True} if not s["ok"] and failures.get(s["step"], 0) < 2 else s
+            for s in steps if isinstance(s, dict) and isinstance(s.get("step"), str) and isinstance(s.get("ok"), bool)]
+
+
+def status_page_step(urlopen=urllib.request.urlopen):
+    """The step "statuspage": the public page's newest decision (/api/page `at`, the status Worker's last cron run) is at most STATUS_PAGE_STALE
+    old by the Worker's own clock (`now` in the same answer, so this host's clock does not matter). Failed when the page cannot be read or has
+    no decision. None when no status probe config names a Worker (the page is at the origin of its `url`)."""
+    import status_report as report
+    cfg = report.load_config()
+    if not cfg or not cfg.get("url"):
+        return None
+    start = time.monotonic()
+    result = lambda ok, error="": {"step": "statuspage", "ok": ok, "seconds": round(time.monotonic() - start, 1), **({} if ok else {"error": error})}
+    try:
+        request = urllib.request.Request(urllib.parse.urljoin(cfg["url"], "/api/page"), headers={"user-agent": "paperboat-status-probe/1"})  # Cloudflare refuses the default Python agent
+        with urlopen(request, timeout=15) as res:
+            page = json.loads(res.read(STATUS_PAGE_MAX))
+        at, at_now = page["at"], page["now"]
+    except Exception as error:  # any failure to read it is a failed check, never a check that silently stops running
+        return result(False, f"the status page could not be read: {type(error).__name__}")
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or at <= 0 or isinstance(at_now, bool) or not isinstance(at_now, (int, float)):
+        return result(False, "the status page has no decision yet")
+    age = (at_now - at) / 1000
+    return result(True) if age <= STATUS_PAGE_STALE else result(False, f"the status page's newest decision is {int(age)} s old: its cron has stopped")
+
+
+def check_status_page(alert):
+    try:  # the access run is already recorded; this check must never fail it
+        step = status_page_step()
+        if step:
+            stamp = now()
+            record({"started": stamp, "finished": stamp, "seconds": step["seconds"], "ok": step["ok"], "steps": [step], "group": "statuspage"}, alert)
+    except Exception as error:
+        print(f"status page check failed: {error}", file=sys.stderr)
 
 
 def main():
@@ -448,6 +496,7 @@ def main():
     flush_alerts()  # lines the Worker did not take earlier
     if run["group"] == "access":
         collect_browser(send_alert)
+        check_status_page(send_alert)
     print(json.dumps(run))
     return 0 if run["ok"] else 1
 

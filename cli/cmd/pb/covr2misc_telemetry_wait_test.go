@@ -14,7 +14,7 @@ import (
 // writeDoctorTelemetry always prints the telemetry line; the best-effort support line follows only
 // when telemetry is off for a reason other than the build having no reporting address.
 func TestCovR2MiscWriteDoctorTelemetry(t *testing.T) {
-	const bestEffort = "  Support is best-effort: no crash reports or failure counts reach Paperboat. Attach the output of pb bugreport to support requests.\n"
+	const bestEffort = "  Support is best-effort: no crash reports or failure counts reach Paperboat. Run pb bugreport to send support the details.\n"
 	for _, tc := range []struct {
 		name        string
 		telemetry   string // PB_TELEMETRY value

@@ -12,7 +12,7 @@ import (
 func TestFaultEventBuilderUsesProjectedCauseAndBoundedSourceOnly(t *testing.T) {
 	original := &privateDiagnosticError{cause: syscall.EIO}
 	ctx := WithFailureIdentity(t.Context(), "", "", NewReference())
-	fault := ProjectFault(ctx, "paperboat-server", "backup_operation", "backup_execution", "service_failed", original)
+	fault := ProjectFault(ctx, "paperboat-server", "service_watchdog", "service_error", "service_failed", original)
 	stack := &sentry.Stacktrace{Frames: []sentry.Frame{{Function: "private/SECRET/producer.Backup", Module: "private/SECRET/producer", Filename: "/private/SECRET/producer.go", AbsPath: "SECRET", Vars: map[string]any{"token": "SECRET"}, ContextLine: "SECRET", Lineno: 27}}}
 	event := NewFaultEvent(fault, stack)
 	if event == nil || len(event.Exception) != 1 || event.Exception[0].Value != "system_error" || event.Tags["errno"] == "" || event.Tags["support_reference"] != fault.SupportReference {

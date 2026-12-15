@@ -2,6 +2,8 @@ package containers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,23 +20,44 @@ import (
 
 // Server-mode timeouts. A migration may rewrite a large table, so it is bounded generously but not forever.
 const (
-	serverStopSeconds  = 30 // the server answers held waits, then drains (deploy/compose.yaml stop_grace_period)
-	migrateTimeout     = 30 * time.Minute
+	serverStopSeconds  = 30 // the server answers held waits, then drains
+	MigrateTimeout     = 30 * time.Minute
 	serverReadyTimeout = 2 * time.Minute
 )
-
-// serverRoles are the containers of a server installation in start order; they stop in reverse order.
-var serverRoles = []string{"server", "proxy"}
 
 // ErrMigrate means the database migration failed, so the server was not started on a schema it does not expect.
 var ErrMigrate = errors.New("the database migration failed; the server was not started")
 
+// specLabel holds a digest of everything a container was started with (its arguments, the settings file, the secrets
+// and the DSN it reads). A restarted service adopts a running container whose digest matches instead of replacing it,
+// and starts an upgrade beside it when it does not.
+const specLabel = "io.paperboat.pbh-spec"
+
 func serverContainer(owner, role string) string { return "paperboat-pbh-" + owner + "-" + role }
 
-// ServerContainer is the Docker container that runs one role (server, proxy) of the installation in dir.
-func ServerContainer(dir, role string) string { return serverContainer(installationOwner(dir), role) }
+func slotContainer(owner, slot string) string { return serverContainer(owner, "server-"+slot) }
+
+// ServerContainer is the Docker container that runs one role (server, proxy) of the installation in dir; the server
+// is the one in the serving slot.
+func ServerContainer(dir, role string) string {
+	if role == "server" {
+		return slotContainer(installationOwner(dir), ServingSlot(dir))
+	}
+	return serverContainer(installationOwner(dir), role)
+}
 
 func proxyVolume(owner string) string { return "paperboat-pbh-" + owner + "-proxy" }
+
+func slotPath(dir string) string { return filepath.Join(dir, "server", "slot") }
+
+// ServingSlot is the slot whose server the proxy sends traffic to; only an upgrade's promote changes it.
+func ServingSlot(dir string) string {
+	data, err := readPrivateFile(slotPath(dir), 16)
+	if slot := strings.TrimSpace(string(data)); err == nil && serverSlots[slot] != "" {
+		return slot
+	}
+	return "a"
+}
 
 // lockOwner takes the installation's exclusive runtime ownership, as Serve does for a relay or edge.
 func lockOwner(dir string) (func(), error) {
@@ -49,8 +72,36 @@ func lockOwner(dir string) (func(), error) {
 	return func() { syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); lock.Close() }, nil
 }
 
-// ServeServer runs a server installation until ctx ends or a container stops: the migration, and only when it
-// succeeds the server and the proxy. Everything it started is stopped on the way out; the proxy's certificates stay.
+// serverRuntime is one run of the service over a server installation.
+type serverRuntime struct {
+	dir      string
+	c        ServerConfig
+	owner    string
+	journald bool
+	slot     string // the serving slot
+	out      io.Writer
+	// restorePoint is when this run's first migration started: the database as it was before it is the point to
+	// restore to (the database host keeps its own point-in-time backups; pbh takes none).
+	restorePoint time.Time
+}
+
+func (s *serverRuntime) address(slot string) string { return serverSlots[slot] }
+
+func (s *serverRuntime) status(state, image, detail string) {
+	writeServerStatus(s.dir, ServerStatus{State: state, ServerImage: image, Detail: detail, RestorePoint: s.restorePoint})
+}
+
+// markRestorePoint records and says the time before the first migration of this run.
+func (s *serverRuntime) markRestorePoint() {
+	s.restorePoint = time.Now().UTC().Truncate(time.Second)
+	fmt.Fprintln(s.out, "Restore point (UTC, before the first migration):", s.restorePoint.Format(time.RFC3339))
+}
+
+// ServeServer runs a server installation until ctx ends or a container stops. A server already serving with this
+// configuration is adopted, so a restart of the service (an update of pbh itself) drops no request; one serving an
+// older configuration is upgraded beside it (upgradeServer); with none, the migration runs and only when it succeeds
+// the server and the proxy start. A stop systemd asked for leaves the serving server and the proxy running for the
+// next service to adopt (pbh uninstall removes them); a failure stops everything it started.
 func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) {
 	if !filepath.IsAbs(dir) {
 		return errors.New("installation directory must be absolute")
@@ -64,68 +115,119 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 	if err != nil {
 		return err
 	}
-	if err := prepareServerFiles(dir, c); err != nil {
+	if err := prepareServerFiles(dir); err != nil {
 		return err
 	}
-	owner := installationOwner(dir)
-	journald := journaldAvailable(ctx)
-	writeServerStatus(dir, ServerStatus{State: "starting", ServerImage: c.Images.Server})
+	s := &serverRuntime{dir: dir, c: c, owner: installationOwner(dir), journald: journaldAvailable(ctx), slot: ServingSlot(dir), out: out}
+	s.status("starting", c.Images.Server, "")
 	defer func() {
-		if result != nil && ctx.Err() == nil {
+		if ctx.Err() != nil {
+			result = nil // a stop requested by systemd (restart, upgrade, uninstall) is not a failure
+			return
+		}
+		if result != nil {
 			detail, exit := result.Error(), (*ChildExit)(nil)
 			if errors.As(result, &exit) && exit.LastLine != "" {
 				detail += ": " + exit.LastLine
 			}
-			writeServerStatus(dir, ServerStatus{State: "failed", ServerImage: c.Images.Server, Detail: detail})
+			s.status("failed", c.Images.Server, detail)
 		}
-		if ctx.Err() != nil {
-			result = nil // a stop requested by systemd (restart, upgrade, uninstall) is not a failure
-		}
-		cleanup, cancel := context.WithTimeout(context.Background(), (2*serverStopSeconds+30)*time.Second)
+		cleanup, cancel := context.WithTimeout(context.Background(), (3*serverStopSeconds+30)*time.Second)
 		defer cancel()
-		result = errors.Join(result, stopServerContainers(cleanup, owner))
+		result = errors.Join(result, stopServerContainers(cleanup, s.owner, true))
 	}()
-	// A crash of pbh can leave containers behind.
-	if err := stopServerContainers(ctx, owner); err != nil {
+	adopted, err := s.adopt(ctx)
+	if err != nil {
 		return err
 	}
-	if err := runMigrate(ctx, dir, c, owner, out, true); err != nil {
+	if !adopted {
+		if err := s.coldStart(ctx); err != nil {
+			return err
+		}
+	} else if s.servingSpec(ctx) != s.spec(LiveServerInputs(dir)) {
+		if err := s.upgrade(ctx); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			// The previous server serves on; install puts the previous files back and restarts the service.
+			fmt.Fprintln(out, "Upgrade failed, the previous server serves on:", err)
+			s.status("failed", c.Images.Server, err.Error())
+			return s.supervise(ctx)
+		}
+	}
+	return s.supervise(ctx)
+}
+
+// adopt keeps a server that already serves in the serving slot (a restart of the service): the proxy routes every
+// request to it, a server left in the other slot by an interrupted upgrade is stopped, and the full migration runs
+// (an upgrade interrupted after its promote did not run the post-deployment migrations yet).
+func (s *serverRuntime) adopt(ctx context.Context) (bool, error) {
+	name := slotContainer(s.owner, s.slot)
+	info, exists, err := inspectContainer(ctx, name)
+	// Running is enough: readiness also needs the database, and a database hiccup must not restart a serving server.
+	if err != nil || !exists || !info.Running || info.Owner != s.owner {
+		return false, err
+	}
+	fmt.Fprintln(s.out, "Adopted the serving Paperboat server.")
+	if err := s.route(ctx, serverRoute{Serving: s.address(s.slot)}, true); err != nil {
+		return true, err
+	}
+	if err := stopOwned(ctx, slotContainer(s.owner, otherSlot(s.slot)), s.owner, serverStopSeconds); err != nil {
+		return true, err
+	}
+	if s.servingSpec(ctx) == s.spec(LiveServerInputs(s.dir)) {
+		if err := s.migrate(ctx, false); err != nil {
+			s.status("migrate_failed", s.c.Images.Server, err.Error())
+			return true, nil
+		}
+		s.status("ready", s.c.Images.Server, "")
+	}
+	return true, nil
+}
+
+// coldStart runs the migration and only when it succeeds the server, the post-deployment migrations and the proxy.
+func (s *serverRuntime) coldStart(ctx context.Context) error {
+	// A crash of pbh, or a host restart, can leave containers behind.
+	if err := stopServerContainers(ctx, s.owner, false); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "Database migrations applied.")
-	if _, err := docker(ctx, serverArgs(dir, c, owner, journald, false)...); err != nil {
+	s.markRestorePoint()
+	if err := s.migrate(ctx, true); err != nil {
+		return err
+	}
+	fmt.Fprintln(s.out, "Database migrations applied.")
+	if err := s.startServer(ctx, s.slot); err != nil {
+		return err
+	}
+	fmt.Fprintln(s.out, "Paperboat server ready.")
+	// Post-deployment migrations (dropping what the previous release still read) run once the new server serves and
+	// no older one does.
+	if err := s.migrate(ctx, false); err != nil {
+		return err
+	}
+	if err := s.route(ctx, serverRoute{Serving: s.address(s.slot)}, true); err != nil {
+		return err
+	}
+	fmt.Fprintln(s.out, "HTTPS proxy serves https://"+s.c.APIHost())
+	s.status("ready", s.c.Images.Server, "")
+	return nil
+}
+
+// startServer starts the server in slot with the installation's files and waits until it is ready.
+func (s *serverRuntime) startServer(ctx context.Context, slot string) error {
+	args := serverArgs(s.dir, s.c, s.owner, s.journald, serverRun{slot: slot, in: LiveServerInputs(s.dir)})
+	args = withLabel(args, specLabel+"="+s.spec(LiveServerInputs(s.dir)))
+	if _, err := docker(ctx, args...); err != nil {
 		return errors.New("start the server container failed")
 	}
-	if err := waitServerHealthy(ctx, serverContainer(owner, "server"), owner); err != nil {
-		return err
-	}
-	fmt.Fprintln(out, "Paperboat server ready.")
-	// Post-deployment migrations (dropping what the previous release still read) run once the new server serves, so
-	// a failed upgrade can put the previous image back on a schema it still reads (deploy/rollout-server.py's order).
-	if err := runMigrate(ctx, dir, c, owner, out, false); err != nil {
-		return err
-	}
-	if _, err := docker(ctx, proxyArgs(dir, c, owner, journald)...); err != nil {
-		return errors.New("start the HTTPS proxy container failed")
-	}
-	fmt.Fprintln(out, "HTTPS proxy started for https://"+c.APIHost())
-	writeServerStatus(dir, ServerStatus{State: "ready", ServerImage: c.Images.Server})
-	return superviseServer(ctx, owner, c)
+	return waitServerReady(ctx, s.address(slot), slotContainer(s.owner, slot), s.owner, serverReadyTimeout)
 }
 
-// prepareServerFiles writes what the containers read and pbh derives: the Caddyfile and the server's directory. The
-// release origin is created by install (the service may not write outside the state directory).
-func prepareServerFiles(dir string, c ServerConfig) error {
-	if err := os.MkdirAll(serverDataDir(dir), 0o700); err != nil {
-		return err
-	}
-	if info, err := os.Stat(filepath.Join(ReleasesRoot, "current")); err != nil || !info.IsDir() {
-		return errors.New("the release origin " + ReleasesRoot + "/current is missing; rerun pbh install")
-	}
-	return os.WriteFile(caddyfilePath(dir), []byte(caddyfile(c)), 0o644)
+func (s *serverRuntime) migrate(ctx context.Context, preDeploy bool) error {
+	return runMigrate(ctx, s.dir, s.c, s.owner, s.out, preDeploy)
 }
 
-func superviseServer(ctx context.Context, owner string, c ServerConfig) error {
+func (s *serverRuntime) supervise(ctx context.Context) error {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -134,32 +236,133 @@ func superviseServer(ctx context.Context, owner string, c ServerConfig) error {
 			return ctx.Err()
 		case <-ticker.C:
 		}
-		for _, role := range serverRoles {
-			name := serverContainer(owner, role)
-			running, err := containerRunning(ctx, name, owner)
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if err != nil {
-				return err
-			}
-			if !running {
-				return &ChildExit{Err: fmt.Errorf("the %s container stopped; the service restarts it", role), LastLine: lastOutputLine(name)}
-			}
+		if err := s.running(ctx, slotContainer(s.owner, s.slot), "server"); err != nil {
+			return err
+		}
+		if err := s.running(ctx, serverContainer(s.owner, "proxy"), "proxy"); err != nil {
+			return err
 		}
 	}
+}
+
+// running fails with the container's last output line when it stopped.
+func (s *serverRuntime) running(ctx context.Context, name, role string) error {
+	running, err := containerRunning(ctx, name, s.owner)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return err
+	}
+	if !running {
+		return &ChildExit{Err: fmt.Errorf("the %s container stopped; the service restarts it", role), LastLine: lastOutputLine(name)}
+	}
+	return nil
+}
+
+// route writes the proxy's configuration for r and has Caddy load it in place: a reload keeps every connection, the
+// open streams of an upstream it drops included (stream_close_delay). The proxy is (re)started only when it does not
+// run with this pbh's arguments, or, with recreate, when the reload fails (then requests wait for it to start).
+func (s *serverRuntime) route(ctx context.Context, r serverRoute, recreate bool) error {
+	// In place: the proxy bind-mounts the file's inode.
+	if err := os.WriteFile(caddyfilePath(s.dir), []byte(caddyfile(s.c, r)), 0o644); err != nil {
+		return err
+	}
+	name := serverContainer(s.owner, "proxy")
+	args := proxyArgs(s.dir, s.c, s.owner, s.journald)
+	spec := argsSpec(args)
+	info, exists, err := inspectContainer(ctx, name)
+	if err != nil {
+		return err
+	}
+	if exists && info.Running && info.Owner == s.owner && info.Spec == spec {
+		reload, cancel := context.WithTimeout(ctx, 30*time.Second)
+		_, err := docker(reload, "exec", name, "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--address", proxyAdmin)
+		cancel()
+		if err == nil || !recreate {
+			if err != nil {
+				return errors.New("the HTTPS proxy did not load its new routes (pbh logs proxy)")
+			}
+			return nil
+		}
+		fmt.Fprintln(s.out, "The HTTPS proxy did not load its routes; restarting it.")
+	}
+	if err := stopOwned(ctx, name, s.owner, serverStopSeconds); err != nil {
+		return err
+	}
+	if _, err := docker(ctx, withLabel(args, specLabel+"="+spec)...); err != nil {
+		return errors.New("start the HTTPS proxy container failed")
+	}
+	return nil
+}
+
+// spec is the digest of everything the server container reads with these inputs (specLabel), slot aside. Staged
+// inputs are mounted where the live ones are, so the digest names the live paths either way.
+func (s *serverRuntime) spec(in ServerInputs) string {
+	var pairs []string
+	for staged, live := range map[string]string{in.Secrets: ServerSecretsDir(s.dir), in.EnvFile: ServerEnvFile(s.dir)} {
+		if staged != "" && staged != live {
+			pairs = append(pairs, staged, live)
+		}
+	}
+	h := sha256.New()
+	args := strings.Join(serverArgs(s.dir, s.c, s.owner, s.journald, serverRun{slot: "a", in: in}), "\x00")
+	h.Write([]byte(strings.NewReplacer(pairs...).Replace(args)))
+	if in.EnvFile != "" {
+		data, _ := os.ReadFile(in.EnvFile)
+		h.Write([]byte{0})
+		h.Write(data)
+	}
+	entries, _ := os.ReadDir(in.Secrets)
+	for _, entry := range entries { // sorted by name
+		data, _ := os.ReadFile(filepath.Join(in.Secrets, entry.Name()))
+		h.Write([]byte("\x00" + entry.Name() + "\x00"))
+		h.Write(data)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// servingSpec is the spec label of the serving container, "" when there is none.
+func (s *serverRuntime) servingSpec(ctx context.Context) string {
+	info, exists, err := inspectContainer(ctx, slotContainer(s.owner, s.slot))
+	if err != nil || !exists {
+		return ""
+	}
+	return info.Spec
+}
+
+func argsSpec(args []string) string {
+	sum := sha256.Sum256([]byte(strings.Join(args, "\x00")))
+	return hex.EncodeToString(sum[:])
+}
+
+// withLabel inserts a label right after `run`'s mode flags; the image and command stay last.
+func withLabel(args []string, label string) []string {
+	return append([]string{args[0], args[1], "--label", label}, args[2:]...)
+}
+
+// prepareServerFiles creates the server's own directory. The release origin is created by install (the service may
+// not write outside the state directory).
+func prepareServerFiles(dir string) error {
+	if err := os.MkdirAll(serverDataDir(dir), 0o700); err != nil {
+		return err
+	}
+	if info, err := os.Stat(filepath.Join(ReleasesRoot, "current")); err != nil || !info.IsDir() {
+		return errors.New("the release origin " + ReleasesRoot + "/current is missing; rerun pbh install")
+	}
+	return nil
 }
 
 // runMigrate runs the server image's migrate command to completion (preDeploy: only the migrations the previous
 // release can run beside). Its output goes to the service journal.
 func runMigrate(ctx context.Context, dir string, c ServerConfig, owner string, out io.Writer, preDeploy bool) error {
-	bounded, cancel := context.WithTimeout(ctx, migrateTimeout)
+	bounded, cancel := context.WithTimeout(ctx, MigrateTimeout)
 	defer cancel()
-	args := serverArgs(dir, c, owner, false, true)
+	command := []string{"migrate"}
 	if preDeploy {
-		args = append(args, "--pre-deploy")
+		command = append(command, "--pre-deploy")
 	}
-	cmd := exec.CommandContext(bounded, "docker", args...)
+	cmd := exec.CommandContext(bounded, "docker", serverArgs(dir, c, owner, false, serverRun{command: command, in: LiveServerInputs(dir)})...)
 	tail := &lineTail{}
 	cmd.Stdout, cmd.Stderr = io.MultiWriter(out, tail), io.MultiWriter(out, tail)
 	cmd.WaitDelay = 5 * time.Second
@@ -172,33 +375,42 @@ func runMigrate(ctx context.Context, dir string, c ServerConfig, owner string, o
 	return nil
 }
 
-// healthURL is the server's own health endpoint on loopback; a variable so tests can point it at a fake.
-var healthURL = "http://" + serverHTTPAddress + "/healthz"
+// serverURL is a path on a slot's server on loopback; a variable so tests can point it at a fake.
+var serverURL = func(address, path string) string { return "http://" + address + path }
 
-func waitServerHealthy(ctx context.Context, name, owner string) error {
-	ready, cancel := context.WithTimeout(ctx, serverReadyTimeout)
+// waitServerReady waits until the server at address answers /readyz (database reachable, not draining).
+func waitServerReady(ctx context.Context, address, name, owner string, timeout time.Duration) error {
+	ready, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	client := &http.Client{Timeout: 3 * time.Second}
 	for {
-		request, err := http.NewRequestWithContext(ready, http.MethodGet, healthURL, nil)
-		if err != nil {
-			return err
-		}
-		if response, err := client.Do(request); err == nil {
-			response.Body.Close()
-			if response.StatusCode == http.StatusOK {
-				return nil
-			}
+		if serverAnswers(ready, address, "/readyz") == nil {
+			return nil
 		}
 		if running, err := containerRunning(ready, name, owner); err == nil && !running {
 			return &ChildExit{Err: errors.New("the server stopped while starting"), LastLine: lastOutputLine(name)}
 		}
 		select {
 		case <-ready.Done():
-			return &ChildExit{Err: errors.New("the server did not become healthy"), LastLine: lastOutputLine(name)}
+			return &ChildExit{Err: errors.New("the server did not become ready"), LastLine: lastOutputLine(name)}
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+func serverAnswers(ctx context.Context, address, path string) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL(address, path), nil)
+	if err != nil {
+		return err
+	}
+	response, err := (&http.Client{Timeout: 3 * time.Second}).Do(request)
+	if err != nil {
+		return err
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d", response.StatusCode)
+	}
+	return nil
 }
 
 // ProxyCA returns the root certificate of the proxy's own CA (TLSInternal), as Caddy wrote it into its volume. It
@@ -236,10 +448,14 @@ func stopOwned(ctx context.Context, name, owner string, seconds int) error {
 
 // ServerStatus is what the running service last said about itself; install waits on it.
 type ServerStatus struct {
-	State       string    `json:"state"` // starting, ready, failed
-	ServerImage string    `json:"server_image"`
-	Detail      string    `json:"detail,omitempty"`
-	At          time.Time `json:"at"`
+	// starting, upgrading (Detail names the step), ready, failed, or migrate_failed: ServerImage serves, but its
+	// post-deployment migrations failed (fixed forward, never rolled back).
+	State       string `json:"state"`
+	ServerImage string `json:"server_image"`
+	Detail      string `json:"detail,omitempty"`
+	// RestorePoint is when the first migration of the run that wrote this started (zero: none ran yet).
+	RestorePoint time.Time `json:"restore_point,omitzero"`
+	At           time.Time `json:"at"`
 }
 
 func serverStatusPath(dir string) string { return filepath.Join(dir, "server", "status.json") }
@@ -264,9 +480,14 @@ func ReadServerStatus(dir string) (ServerStatus, error) {
 	return s, err
 }
 
-func stopServerContainers(ctx context.Context, owner string) error {
+// stopServerContainers stops both slots' servers and the one-shot containers, and the proxy too when withProxy.
+func stopServerContainers(ctx context.Context, owner string, withProxy bool) error {
+	roles := []string{"server-a", "server-b", "migrate", "schema"}
+	if withProxy {
+		roles = append([]string{"proxy"}, roles...)
+	}
 	var errs []error
-	for _, role := range []string{"proxy", "server", "migrate"} {
+	for _, role := range roles {
 		errs = append(errs, stopOwned(ctx, serverContainer(owner, role), owner, serverStopSeconds))
 	}
 	return errors.Join(errs...)
@@ -281,7 +502,7 @@ func TeardownServer(ctx context.Context, dir string, removeData bool) error {
 	}
 	defer unlock()
 	owner := installationOwner(dir)
-	if err := stopServerContainers(ctx, owner); err != nil {
+	if err := stopServerContainers(ctx, owner, true); err != nil {
 		return err
 	}
 	if removeData {
@@ -325,37 +546,56 @@ func mountBind(src, dst string, readOnly bool) string {
 	return m
 }
 
-// serverArgs runs the server (or, with migrate, its one-shot migration) on the host network, listening on loopback
-// only, read-only, with no capabilities. It mounts only its secrets and error-reporting DSN (read-only) and its own data.
-func serverArgs(dir string, c ServerConfig, owner string, journald, migrate bool) []string {
-	role, mode := "server", []string{"-d"}
-	if migrate {
-		role, mode = "migrate", []string{"--rm"}
+// ServerInputs are the files a server container reads besides its image: its secrets directory and the settings
+// file. The container always sees them at the installation's own paths; a candidate's inputs (StageServerInputs) are
+// mounted there before install writes them.
+type ServerInputs struct {
+	Secrets string // the directory mounted as ServerSecretsDir
+	EnvFile string // the settings, "" for none
+}
+
+// LiveServerInputs are the installation's own files.
+func LiveServerInputs(dir string) ServerInputs {
+	in := ServerInputs{Secrets: ServerSecretsDir(dir)}
+	if fileExists(ServerEnvFile(dir)) {
+		in.EnvFile = ServerEnvFile(dir)
 	}
-	args := append([]string{"run"}, mode...)
-	args = append(args, "--name", serverContainer(owner, role), "--label", ownerLabel+"="+owner,
+	return in
+}
+
+// serverRun is one container of the server image: the server in a slot, or a one-shot command (migrate, schema).
+type serverRun struct {
+	slot    string   // the serving or new slot; "" for a one-shot command
+	command []string // the one-shot command and its flags
+	in      ServerInputs
+}
+
+// serverArgs runs the server (or a one-shot command) on the host network, listening on loopback only, read-only,
+// with no capabilities. It mounts only its secrets and the release origin (read-only) and its own data.
+func serverArgs(dir string, c ServerConfig, owner string, journald bool, r serverRun) []string {
+	address, args := serverSlots["a"], []string{"run", "--rm", "--name", ""}
+	if r.slot != "" {
+		address, args = serverSlots[r.slot], []string{"run", "-d", "--name", slotContainer(owner, r.slot)}
+	} else {
+		args[3] = serverContainer(owner, r.command[0])
+	}
+	args = append(args, "--label", ownerLabel+"="+owner,
 		"--network", "host", "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m", "--stop-timeout", strconv.Itoa(serverStopSeconds),
-		"--mount", bindMount(ServerSecretsDir(dir), true), "--mount", bindMount(serverDataDir(dir), false))
-	if dsn := filepath.Join(dir, SentryDSNFile); fileExists(dsn) {
-		args = append(args, "--mount", bindMount(dsn, true))
-	}
+		"--mount", mountBind(r.in.Secrets, ServerSecretsDir(dir), true), "--mount", bindMount(serverDataDir(dir), false))
 	args = append(args, "--mount", mountBind(ReleasesRoot, releasesInContainer, true))
 	// The operator's file first, then pbh's own settings: a later --env wins, so a flag beats the file.
-	if fileExists(ServerEnvFile(dir)) {
-		args = append(args, "--env-file", ServerEnvFile(dir))
+	if r.in.EnvFile != "" {
+		args = append(args, "--env-file", r.in.EnvFile)
 	}
-	for _, e := range serverEnvironment(dir, c) {
+	for _, e := range serverEnvironment(dir, c, address, r.in) {
 		args = append(args, "--env", e)
 	}
-	if !migrate {
+	if r.slot != "" {
 		args = append(args, ContainerLogging(journald, "server").dockerArgs()...)
+		return append(args, c.Images.Server, "/usr/local/bin/paperboat-server", "serve")
 	}
-	command := "serve"
-	if migrate {
-		command = "migrate"
-	}
-	return append(args, c.Images.Server, "/usr/local/bin/paperboat-server", command)
+	return append(append(args, c.Images.Server, "/usr/local/bin/paperboat-server"), r.command...)
 }
 
 // proxyArgs runs Caddy on the host network (ports 80 and 443) with only the capability to bind them. Its ACME account

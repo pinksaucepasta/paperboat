@@ -48,3 +48,21 @@ func TestParseRejectsUnsafeConfiguration(t *testing.T) {
 		}
 	}
 }
+
+// The name a visitor sees: a global node's server name (<region>-<label>, the first label of its advertised host), a
+// self-hosted node's installation name; never the internal node id.
+func TestNodeName(t *testing.T) {
+	cfg := Config{NodeID: "node_dad55bb5-558b-4813-8421-763ea85e6b8a", RelayRegion: "europe", RelayName: "helsinki-1"}
+	if got := NodeName(cfg, Deployment{ConnectorAdvertiseHost: "europe-helsinki-1.example.test"}); got != "europe-helsinki-1" {
+		t.Fatalf("global node named %q, want europe-helsinki-1", got)
+	}
+	if got := NodeName(cfg, Deployment{SelfHosted: true, ConnectorAdvertiseHost: "edge.corp.example.test"}); got != "helsinki-1" {
+		t.Fatalf("self-hosted node named %q, want its installation name helsinki-1", got)
+	}
+	if got := NodeName(Config{RelayName: "Friends\u2019 relay\x1b"}, Deployment{SelfHosted: true}); got != "Friends relay" {
+		t.Fatalf("self-hosted free-text name %q, want its printable ASCII", got)
+	}
+	if got := NodeName(cfg, Deployment{ConnectorAdvertiseHost: "203.0.113.10"}); got != "" {
+		t.Fatalf("an address named the node %q", got)
+	}
+}

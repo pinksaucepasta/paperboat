@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
@@ -370,8 +371,8 @@ func (a *Authority) refresh(ctx context.Context, client NetworkAPI, since time.T
 
 // Run refreshes current authority with bounded requests. Cancellation releases
 // every attached engine. Transient control-plane loss never extends cached expiry.
-// Report receives errors only; it must not log configuration or private custody.
-func (a *Authority) Run(ctx context.Context, client NetworkAPI, report func(error)) error {
+// A failed renewal is reported once per failure streak (errorreport.Streak), its recovery once.
+func (a *Authority) Run(ctx context.Context, client NetworkAPI) error {
 	if ctx == nil || client == nil {
 		return ErrAuthority
 	}
@@ -416,6 +417,8 @@ func (a *Authority) Run(ctx context.Context, client NetworkAPI, report func(erro
 	urgent := false // the pending renewal was announced by the server: it skips the budget's wait
 	failures := 0
 	unusable := 0 // consecutive successful renewals that brought no usable relay
+	// A refused or failing renewal leaves this machine's peers stale or missing: once per failure streak.
+	streak := errorreport.Streak{Operation: "peer_network", Code: "peer_authority_failed"}
 	for {
 		select {
 		case <-a.done:
@@ -509,8 +512,10 @@ func (a *Authority) Run(ctx context.Context, client NetworkAPI, report func(erro
 				failures = 0
 				stopProbe()
 			}
-			if err != nil && report != nil {
-				report(err)
+			if err != nil && ctx.Err() == nil {
+				streak.Fail(ctx, "peer_authority", err)
+			} else if err == nil {
+				streak.Succeed(ctx)
 			}
 			if err == nil {
 				if _, usable := a.regionalRenewalDelay(serverclock.Now()); usable {

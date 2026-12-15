@@ -18,7 +18,7 @@ func ThirdParty() []Provider {
 		{"Resend", "API key", "Resend, API keys", "https://resend.com/api-keys"},
 		{"Cloudflare and ACME", "DNS API token, ACME account key", "Cloudflare, My Profile, API tokens", "https://dash.cloudflare.com/profile/api-tokens"},
 		{"Diagnostics S3", "access key pair of the diagnostics bucket", "the object storage provider's access keys", ""},
-		{"Sentry and GlitchTip", "auth token, DSNs", "Sentry, Settings, Auth tokens", "https://sentry.io/settings/auth-tokens/"},
+		{"GlitchTip", "API token, DSNs", "the GlitchTip web UI, Profile, Auth tokens", ""},
 		{"PostHog", "personal API key, project key", "PostHog, Personal API keys", "https://app.posthog.com/settings/user-api-keys"},
 		{"Database", "role password and DSN", "the database provider, then PAPERBOAT_DATABASE_DSN", ""},
 		{"Release SSH key", "write access to the release host", "GitHub environment paperboat-tuf-published secrets and the release host's authorized_keys", ""},

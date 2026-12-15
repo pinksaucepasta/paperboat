@@ -1,12 +1,12 @@
-"""The production canaries live on the nodes (tools/probe/anvit): one controller per node, each testing the next. The deploy gate and the
-progress page read all of them over ssh and see one status: red when any is red, and a run counts as started only when every node's
-last run started. Hosts are ssh targets (root on the node host); the controller is the container pb-canary, its state /var/lib/paperboat-probe/canary."""
+"""The production canaries live on the probe device (tools/probe/device): one controller per host listed (one today). The deploy gate and the
+progress page read all of them over ssh and see one status: red when any is red, and a run counts as started only when every host's
+last run started. Hosts are ssh targets (root on the probe host); the controller is the container pb-canary, its state /var/lib/paperboat-probe/canary."""
 import json, subprocess
 from concurrent.futures import ThreadPoolExecutor
 
 STATE = "/var/lib/paperboat-probe/canary"
 BROWSER_STATE = "/var/lib/paperboat-probe/browser-canary"  # only the nodes that run a browser canary have it
-RUN = "docker exec pb-canary python3 /opt/probe/canary.py"
+RUN = "docker exec pb-canary /opt/probe/with-edges.sh python3 /opt/probe/canary.py"  # with-edges.sh: CANARY_EDGES from the Worker's node list, as the controller's own loop
 
 
 def ssh(host, command, timeout):

@@ -112,7 +112,7 @@ func TestOfficialLinkedReportingDefaults(t *testing.T) {
 	}
 	r := FromEnvironment()
 	defer r.Flush(context.Background())
-	if !r.Enabled() || !r.logs || !r.metrics || r.rate != 0.1 {
+	if !r.Enabled() || !r.logs || !r.metrics || r.rate != DefaultTracesSampleRate {
 		t.Fatal("official build did not enable all configured signal defaults")
 	}
 	t.Setenv("PB_SENTRY_ENABLED", "false")
@@ -120,5 +120,23 @@ func TestOfficialLinkedReportingDefaults(t *testing.T) {
 	defer disabled.Flush(context.Background())
 	if disabled.Enabled() {
 		t.Fatal("official build ignored explicit disable")
+	}
+}
+
+func TestTracesAreOffUnlessTheEnvironmentSetsARate(t *testing.T) {
+	t.Setenv("PB_SENTRY_ENABLED", "true")
+	t.Setenv("PB_SENTRY_DSN", "https://public@example.invalid/1")
+	t.Setenv("PB_SENTRY_RELEASE", "paperboat:2026.09.19.0")
+	t.Setenv("PB_SENTRY_TRACES_SAMPLE_RATE", "")
+	off := FromEnvironment()
+	defer off.Flush(context.Background())
+	if off.client == nil || off.rate != 0 || off.client.Options().TracesSampleRate != 0 {
+		t.Fatalf("default rate=%v tracing=%v", off.rate, off.client != nil)
+	}
+	t.Setenv("PB_SENTRY_TRACES_SAMPLE_RATE", "0.25")
+	on := FromEnvironment()
+	defer on.Flush(context.Background())
+	if on.client == nil || on.rate != 0.25 || on.client.Options().TracesSampleRate != 0.25 {
+		t.Fatalf("env rate=%v", on.rate)
 	}
 }

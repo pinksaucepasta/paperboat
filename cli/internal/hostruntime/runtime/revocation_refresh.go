@@ -124,17 +124,25 @@ func (s *revocationRefreshService) Start(context.Context) error {
 		defer safego.Report()
 		defer close(s.done)
 		failures := 0
+		// While refreshes fail the last list stays in force: live operations revoked since keep running until a
+		// refresh lands (best effort, as Teleport's default locking mode, lib/services/watcher.go); new ones need a
+		// fresh credential of at most 5 minutes, which the server no longer mints.
+		streak := errorreport.Streak{Component: "paperboat-daemon", Operation: "revocation_refresh", Code: "control_request_failed"}
 		for {
 			attemptCtx, attemptCancel := context.WithTimeout(ctx, 10*time.Second)
 			err := s.refresh(attemptCtx)
 			attemptCancel()
 			wait := s.interval
 			if err != nil {
+				if ctx.Err() == nil {
+					streak.Fail(ctx, "control_request", err)
+				}
 				// A failing server is not asked again at the steady interval by every host at once.
 				failures++
 				wait = backoff.Retry(failures, s.interval, revocationMaximumRetry)
 			} else {
 				failures = 0
+				streak.Succeed(ctx)
 			}
 			if !s.events.Wait(ctx, wait) {
 				return

@@ -6,22 +6,15 @@ Missing or malformed configuration fails the build; the API read/write token is 
 embedded. The service container images take per-service variables (`SENTRY_DSN_SERVER`,
 `SENTRY_DSN_RELAY`, `SENTRY_DSN_EDGE`); a malformed value fails the image build and an empty one
 leaves reporting disabled. Source code contains no default ingestion DSN,
-and ordinary builds remain disabled until explicitly configured for their own Sentry.
+and ordinary builds remain disabled until explicitly configured for their own error tracker (GlitchTip or any Sentry-protocol server).
 The release DSN is public in shipped binaries, so these are distribution defaults,
 not authentication of the executable sending an event. Explicit runtime disable and
 custom destination overrides remain supported. Previously published artifacts do not
 change until a new release is built and installed.
 
-The release workflow does not talk to the Sentry API. After the release is published, an
-operator may run `tools/sentry-release.py release` (repository root) (with `SENTRY_ORG`, `SENTRY_PROJECT` and
-`SENTRY_AUTH_TOKEN` or `SENTRY_AUTH_TOKEN_FILE`, plus `--release`, `--repository`, `--commit` and
-`--source-url`) to create and finalize the release in Sentry and associate the repository and exact
-source commit. Use the identifier the binaries embed (`paperboat:<version>` for `pb`).
-
-Artifact publication does not create a Sentry deploy. A rollout owner may run
-`tools/sentry-release.py deploy` (repository root) only after the rollout's own checks succeed. The
-tool also requires the deployed service's HTTPS `--readiness-url` to return 200
-and JSON whose `release` field exactly matches the release being recorded.
+The release workflow does not talk to the error tracker. Events carry the release identifier the binaries embed
+(`paperboat:<version>` for `pb`), which creates the release in GlitchTip; the console's browser source maps are uploaded
+by `tools/console-sourcemaps.sh`.
 
 Paperboat updates are signed publication transactions. The host updater accepts
 only metadata obtained through the embedded TUF root and the threshold-signed

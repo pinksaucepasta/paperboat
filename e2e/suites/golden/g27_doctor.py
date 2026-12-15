@@ -39,7 +39,7 @@ def approved_trust(verify_code, receipt):
         platforms=P.HOSTS,
         asserts=['with the daemon stopped pb doctor says the Paperboat service is not running and how to fix it',
                  'pb doctor --repair brings it back: doctor clean and exec works',
-                 'pb bugreport --upload records a bundle on the server and prints its support_ id',
+                 'pb bugreport records a bundle on the server and prints its support_ id',
                  'the bundle is private to the user and holds no token, key, credential, address or command output',
                  'macOS: after an install whose certificate dialog nobody approved, pb status and pb doctor both say browser '
                  'HTTPS is not set up and name pb trust, and pb trust --help exists',
@@ -132,8 +132,8 @@ def run(t):
             lifecycle.clean_doctor(t, machine, 'pb doctor clean after the PaperboatSshd repair')
 
     extra = ['--server', 'https://127.0.0.1:9'] if t.broken('upload-blocked') else []
-    with t.step('pb bugreport --upload'):
-        result = machine.pb('bugreport', '--upload', '--json', *extra, timeout=300)
+    with t.step('pb bugreport'):
+        result = machine.pb('bugreport', '--json', *extra, timeout=300)
         bundle = common.payload(common.document(result.stdout or result.stderr))
         t.equal(result.code, 0, f'pb bugreport exit ({result.output[-1500:]})')
         t.equal(bundle.get('uploaded'), True, f'uploaded ({bundle.get("error")})')

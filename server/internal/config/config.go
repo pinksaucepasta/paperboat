@@ -34,11 +34,11 @@ const (
 	EnvironmentProduction  Environment = "production"
 )
 
-type BackupReporting struct {
-	DatabaseID           string `json:"database_id"`
-	MaxAgeSeconds        int64  `json:"max_age_seconds"`
-	RestoreMaxAgeSeconds int64  `json:"restore_max_age_seconds"`
-}
+// DefaultTracesSampleRate is the share of the server's requests whose trace goes to GlitchTip (reporting.traces_sample_rate
+// overrides it). GlitchTip runs on 512 MB, CPU-capped, beside the server, and the budget is about 0.2 transactions a second
+// across every component: at the 135 requests a second the fleet makes today (PLAN.md PR-03) 0.05% is 0.07 a second, 5.8k
+// a day. Traffic ten times higher needs a rate ten times lower.
+const DefaultTracesSampleRate float64 = 0.0005
 
 type Reporting struct {
 	WorkerStallTimeout time.Duration `json:"worker_stall_timeout"`
@@ -69,7 +69,6 @@ type Config struct {
 	Mail                   TransactionalMail `json:"mail"`
 	Analytics              Analytics         `json:"analytics"`
 	OperatorBootstrapEmail string            `json:"operator_bootstrap_email"`
-	Backups                BackupReporting   `json:"backups"`
 	Reporting              Reporting         `json:"reporting"`
 	Environment            Environment       `json:"environment"`
 	// Domain is the preview and tunnel domain, the one domain every other public name derives from (domain.go).
@@ -605,7 +604,6 @@ type Secrets struct {
 	ResendAPIKey        string   `json:"resend_api_key"`
 	SentryAPIToken      string   `json:"sentry_api_token"`
 	PostHogPersonalKey  string   `json:"posthog_personal_api_key"`
-	BackupReportToken   string   `json:"backup_report_token"`
 	StatusNodesToken    string   `json:"status_nodes_token"`
 	HealthReportToken   string   `json:"health_report_token"`
 	TestFixturesToken   string   `json:"test_fixtures_token"`
@@ -706,8 +704,9 @@ func Default() Config {
 		Reporting: Reporting{
 			Enabled: reportingEnabled,
 			Release: DefaultSentryRelease,
-			// Sentry logs and metrics stay off: errors and traces only, inside the event quota.
-			LogsEnabled: new(false), MetricsEnabled: new(false),
+			// Logs and metrics stay off (the server's own logs already go to journald, and the log bridge sends its Error records as
+			// events): errors and sampled traces only.
+			LogsEnabled: new(false), MetricsEnabled: new(false), TracesSampleRate: new(DefaultTracesSampleRate),
 		},
 		Environment:     EnvironmentDevelopment,
 		BrowserSessions: DefaultBrowserSessions(),

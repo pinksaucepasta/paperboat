@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -39,6 +40,7 @@ type IngressAuthority struct {
 	freeRequests  map[string]bool                              // hostnames a Free account owns (request rates apply), from the same fetch
 	navGated      map[string]bool                              // public Free hostnames whose browser page loads need sign-in, from the same fetch
 	offline       map[string]bool                              // preview hostnames whose owner machine is asleep, from the same fetch
+	unavailable   map[string]bool                              // hostnames the server withheld for its own failure, from the same fetch
 	http01        map[string]connectorprotocol.HTTP01Response  // by token, from the same fetch
 	fetched       time.Time
 	invalidated   bool
@@ -418,6 +420,10 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 	for _, o := range snapshot.Offline {
 		a.offline[o.Hostname] = true
 	}
+	a.unavailable = make(map[string]bool, len(snapshot.Unavailable))
+	for _, u := range snapshot.Unavailable {
+		a.unavailable[u.Hostname] = true
+	}
 	a.ipRules = make(map[string]addressRule, len(snapshot.IPRules))
 	a.freeRequests = make(map[string]bool)
 	a.signIn = make(map[string]bool)
@@ -676,14 +682,23 @@ func (a *IngressAuthority) OwnerOffline(hostname string) bool {
 	return a.offline[hostname]
 }
 
-// Withheld reports whether the last server snapshot withheld the hostname because an operator took it down.
-// The edge still completes TLS for that name so the request is answered with the takedown page (451 or 403)
-// instead of a silent connection close.
+// Withheld reports whether the last server snapshot withheld the hostname: an operator took it down, or the server
+// could not issue its decision (ErrServerWithheld). The edge still completes TLS for that name so the request is
+// answered with its page (451 or 403 for a takedown, 503 for the server's failure) instead of a close or a 404.
 func (a *IngressAuthority) Withheld(hostname string) bool {
 	return a.withheldError(hostname) != nil
 }
 
-// withheldError is the typed refusal for a taken-down hostname; nil otherwise.
+// Unavailable reports whether the last server snapshot withheld the hostname for the server's own failure.
+func (a *IngressAuthority) Unavailable(hostname string) bool {
+	return errors.Is(a.withheldError(hostname), ErrServerWithheld)
+}
+
+// ErrServerWithheld is a route the server withheld for its own failure (its usage accounting, its payer): an
+// internal failure, answered 503 with a support reference, never "does not exist".
+var ErrServerWithheld = fmt.Errorf("%w: the server could not issue this route's decision", ErrControlUnavailable)
+
+// withheldError is the typed refusal for a withheld hostname; nil otherwise.
 func (a *IngressAuthority) withheldError(hostname string) error {
 	if a == nil {
 		return nil
@@ -692,6 +707,9 @@ func (a *IngressAuthority) withheldError(hostname string) error {
 	defer a.mu.Unlock()
 	if legal, blocked := a.blocked[hostname]; blocked {
 		return connectorprotocol.PublicationBlockedError{Legal: legal}
+	}
+	if a.unavailable[hostname] {
+		return ErrServerWithheld
 	}
 	return nil
 }

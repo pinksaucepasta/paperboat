@@ -14,7 +14,7 @@ if (!origin) {
 }
 const [email, password, key] = readFileSync(process.env.OPERATOR_CRED, "utf8").split("\n").map((line) => line.trim())
 const pages = ["/", "/overview", "/users", "/teams", "/machines", "/billing", "/money", "/traffic", "/analytics", "/capacity", "/fleet", "/infrastructure",
-  "/releases", "/security", "/ip-blocks", "/abuse", "/support", "/announcements", "/notices", "/status", "/sentry", "/backups", "/audit", "/operators"]
+  "/releases", "/security", "/ip-blocks", "/abuse", "/support", "/announcements", "/notices", "/status", "/sentry", "/audit", "/operators"]
 const details = ["/machines", "/teams", "/users"]
 let failed = 0
 const log = (ok, step, detail = "") => {

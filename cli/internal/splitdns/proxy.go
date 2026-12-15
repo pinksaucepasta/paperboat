@@ -453,7 +453,7 @@ func (p *Proxy) AddPortListener(port int, listener net.Listener) error {
 	p.portServers = append(p.portServers, server)
 	p.portListeners = append(p.portListeners, bound)
 	p.portNumbers = append(p.portNumbers, port)
-	go func() { defer safego.Report(); _ = server.Serve(bound) }()
+	go serveGateway(server, bound)
 	return nil
 }
 
@@ -518,7 +518,7 @@ func (p *Proxy) AddHTTPListener(listener net.Listener) error {
 	p.httpListener = listener
 	p.httpServer = &http.Server{Handler: p.served(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(gatewayServerLog{}, "", 0)}
 	server := p.httpServer
-	go func() { defer safego.Report(); _ = server.Serve(listener) }()
+	go serveGateway(server, listener)
 	return nil
 }
 
@@ -536,11 +536,11 @@ func (p *Proxy) startListenersLocked(httpListener, httpsListener net.Listener) e
 	p.started = true
 	if p.httpServer != nil {
 		httpServer, httpBoundListener := p.httpServer, p.httpListener
-		go func() { defer safego.Report(); _ = httpServer.Serve(httpBoundListener) }()
+		go serveGateway(httpServer, httpBoundListener)
 	}
 	if p.httpsServer != nil {
 		httpsServer, httpsBoundListener := p.httpsServer, p.httpsListener
-		go func() { defer safego.Report(); _ = httpsServer.Serve(httpsBoundListener) }()
+		go serveGateway(httpsServer, httpsBoundListener)
 	}
 	return nil
 }
@@ -682,6 +682,15 @@ func (p *Proxy) serveCRL(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(der)
+	}
+}
+
+// serveGateway serves listener until Stop or RemovePortListener closes server. A listener that ends any other way
+// leaves this machine's local and browser URLs failing until the gateway restarts, so it is captured.
+func serveGateway(server *http.Server, listener net.Listener) {
+	defer safego.Report()
+	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		errorreport.CaptureGateway(context.Background(), errorreport.GatewayAccept, "", err)
 	}
 }
 

@@ -2685,7 +2685,11 @@ the peer-network delta work (contract v3) it extends.
    document stays the second path; its unfiltered LIMIT 10000 (maintainer #3) is fixed first.
 7. **Monotonic across restores.** Versions are `(issuer_epoch, generation)`: the daemon refuses a lower pair, so old state can't
    be replayed, and accepts a snapshot under a higher epoch. Restoring a database backup bumps the epoch
-   (deploy/verify-backup.sh restore path); test: restore, refresh, daemon recovers. Relay grants follow the same rule: the
+   (the pgBackRest restore path, deploy/pgbackrest/README.md "Restore" step 5); test: restore, refresh, daemon recovers. Built
+   (2026-12-15): the pair is one integer, the epoch its high bits (seconds since 2026-01-01 × 2^20), so every existing
+   compare (daemon, relay fence, regional candidates, managed-SSH CA set pin) already orders it; deploy/pgbackrest/issuer-epoch.sql
+   lifts config_generation, the CA set version and the virtual address sequence to the current epoch
+   (TestRestoreRaisesIssuerEpochOnPostgres). Relay grants follow the same rule: the
    relay keeps its last grant while unreachable and drops it on revocation.
 8. **Tests.** PG: a revoke issued while a host is offline is in its first answer after reconnect; session scopes equal the
    descriptor decision for every (account, capability) on a seeded team; each item in point 6; every descriptor denial is
@@ -2770,7 +2774,7 @@ run the PG suites and `TestPerformanceBudgetsOnSeededPostgres` against it from t
 first**: without it, a DB window longer than 2 min stops native access fleet-wide; (3) maintenance window: stop
 the server, final dump, restore, ALTER ROLE defaults, switch both DSNs, start, then the smoke checks; (4) keep the
 Hetzner DB read-only for rollback for 7 days. Deploy changes (maintainer): compose drops the postgres service;
-`backup-database.sh`/`verify-backup.sh` move to PlanetScale backups/PITR (or run pg_dump over the direct port);
+pgBackRest (`deploy/pgbackrest/`) moves to PlanetScale backups/PITR;
 the migrate service uses the direct DSN.
 
 #### Full codebase audit (maintainer, from 2026-10-23; replaces the narrow DB review, which is folded in as D1–D10)
@@ -3052,7 +3056,6 @@ Ours is equal or better on reconnect backoff (full jitter; ngrok-go has none), p
 | `cli/tools/terminal-experience-benchmark` | 543 | A | Teleport lib/srv/sess, lib/events (session recording); TS ssh/tailssh | done | checked, nothing |
 | `cli/tools/terminal-input-benchmark` | 613 | A | Teleport lib/srv/sess, lib/events (session recording); TS ssh/tailssh | done | checked, nothing |
 | `cli/tools/tuf-repository` | 1270 | A | — | done | checked, nothing |
-| `server/cmd/paperboat-backup` | 203 | B/Q | — | done | checked, nothing |
 | `server/cmd/paperboat-server` | 223 | B/Q | — | done | checked, nothing |
 | `server/cmd/paperboat-watchdog` | 143 | B/Q | TS logtail, logpolicy, health, cmd/tailscale bugreport; Teleport lib/events (debug) | done | checked, nothing |
 | `server/internal/access` | 48 | B/Q | HS hscontrol/policy; Teleport lib/services (RBAC, roles) | done | checked, nothing |
@@ -3065,7 +3068,6 @@ Ours is equal or better on reconnect backoff (full jitter; ngrok-go has none), p
 | `server/internal/audit` | 175 | B/Q | Teleport lib/events (audit log, retention, pgevents) | done | checked, nothing |
 | `server/internal/auditstream` | 770 | B/Q | Teleport lib/events (audit log, retention, pgevents) | done | checked, nothing |
 | `server/internal/auth` | 2137 | B/Q | Teleport lib/auth (CA rotation, tokens); TS controlbase (Noise), tka | done | checked, nothing |
-| `server/internal/backupreport` | 1203 | B/Q | TS logtail, logpolicy, health, cmd/tailscale bugreport; Teleport lib/events (debug) | done | checked, nothing |
 | `server/internal/bandwidthgate` | 224 | B/Q | Teleport lib/usagereporter; — | done | S9 |
 | `server/internal/billing` | 3885 | B/Q | Teleport lib/usagereporter; — | done | S7 |
 | `server/internal/browseraccess` | 1743 | B/Q | zrok controller (shares, frontends, reserved names, limits, metrics); cloudflared ingress rules; Teleport lib/proxy, lib/reversetunnel | done | checked, nothing |
@@ -3331,8 +3333,6 @@ and handover) comes first, right after the red server tests. Per-instance state,
     passes on another instance. Reserve nonces with a unique insert, as connector proofs do.
   - The private-access idempotency cache is per instance (privateaccess/service.go:63-70, 382-400): same key with a
     different body slips through on another instance. Move idempotency to Postgres; the decision cache may stay at a short TTL.
-  - The backup report producer uses a local directory plus flock (backupreport/producer.go): run as a single leader
-    job.
   - mint ephemeral keys outside production are per process (mint.go:597-602): every environment with >1 instance
     must configure shared signing keys (startup refuses ephemeral keys when an instance count >1 is configured).
 - **Wasteful, put behind the F21-04 leader lock:** team billing reconcile (N Stripe reads/min), edge DNS

@@ -166,7 +166,9 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		controlTrace = reporter.ControlTrace
 	}
 	control, err := nodelifecycle.New(nodelifecycle.Config{URL: *controlURL, Credential: strings.TrimSpace(string(credential)), NodeID: *node, Version: version, Trust: trust, ServingSPKISHA256: nodemesh.SPKIPin(leaf), ExpectedGeneration: *generation, StatePath: *nodeState, HTTP: controlHTTP, ControlTrace: controlTrace, ControlFailure: func(ctx context.Context, reference string, err error) {
-		reporter.ObserveFailure(reporting.WithSupportReference(ctx, reference), "control_request", err)
+		reporter.ControlFailure(ctx, "relay_control", reference, err)
+	}, ControlRecovered: func() { reporter.ControlRecovered("relay_control") }, LeaseResult: func(ctx context.Context, err error) {
+		reportStreak(ctx, reporter, "", "relay_lease", err)
 	}})
 	if err != nil {
 		return err
@@ -185,7 +187,9 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 	if err != nil {
 		return err
 	}
-	mesh, err := derpquic.NewMesh(derpquic.MeshConfig{Cert: pair})
+	mesh, err := derpquic.NewMesh(derpquic.MeshConfig{Cert: pair, LinkResult: func(peer string, err error) {
+		reportStreak(processCtx, reporter, peer, "relay_mesh", err)
+	}})
 	if err != nil {
 		return serviceFailure{error: err, definition: "service_build"}
 	}
@@ -544,4 +548,13 @@ func waitReady(ctx context.Context, ready func() bool, failures <-chan error) er
 		case <-ticker.C:
 		}
 	}
+}
+
+// reportStreak reports a repeating failure of key once per streak; nil ends the streak.
+func reportStreak(ctx context.Context, reporter *reporting.Reporter, key, definition string, err error) {
+	if err == nil {
+		reporter.RecoverStreak(key, definition)
+		return
+	}
+	reporter.FailStreak(ctx, key, definition, err)
 }

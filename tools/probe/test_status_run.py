@@ -28,6 +28,12 @@ class CanarySteps(unittest.TestCase):
         self.state(None)
         self.assertIn("no access canary run has finished", status_run.canary_steps()[0]["error"])
 
+    def test_one_run_is_posted_at_most_twice_at_the_one_minute_cadence(self):
+        self.state(119)
+        self.assertTrue(status_run.canary_steps()[0]["ok"])
+        self.state(121)  # a third post of the same run would make three failures in a row for the Worker
+        self.assertFalse(status_run.canary_steps()[0]["ok"])
+
     def test_the_browser_canarys_fresh_steps_ride_with_the_access_steps(self):
         self.state(100)
         browser = tempfile.TemporaryDirectory(); self.addCleanup(browser.cleanup)

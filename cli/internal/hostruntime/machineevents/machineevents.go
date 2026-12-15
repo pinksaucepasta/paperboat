@@ -231,6 +231,7 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 func (h *Hub) run(ctx context.Context) {
 	backoff := time.Duration(0)
 	failing := false
+	streak := errorreport.Streak{Component: "paperboat-daemon", Operation: "machine_events", Code: "control_request_failed"}
 	for ctx.Err() == nil {
 		topics, changed := h.snapshot()
 		if len(topics) == 0 {
@@ -259,10 +260,9 @@ func (h *Hub) run(ctx context.Context) {
 				h.wakeAll()
 			}
 			first := !failing
-			if first {
-				failing = true
-				errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "machine_events", "delivery", "control_request_failed", err)
-			}
+			failing = true
+			// Revocations and inventory changes stop arriving while waits fail: once per failure streak.
+			streak.Fail(ctx, "delivery", err)
 			backoff = min(max(backoff*2, minBackoff), maxBackoff)
 			timer := time.NewTimer(retryDelay(backoff, first))
 			select {
@@ -275,6 +275,7 @@ func (h *Hub) run(ctx context.Context) {
 		}
 		recoveredNow := failing
 		failing, backoff = false, 0
+		streak.Succeed(ctx)
 		h.setHealthy(true)
 		if recoveredNow {
 			select {

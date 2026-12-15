@@ -115,6 +115,13 @@ type IngressOffline struct {
 	Hostname string `json:"hostname"`
 }
 
+// IngressUnavailable names a hostname whose decision the server withheld for its own failure (the route's usage
+// accounting could not be retained, or its payer was not found). The edge answers it 503 with a support reference,
+// never the 404 of a name that does not exist. It grants no authority.
+type IngressUnavailable struct {
+	Hostname string `json:"hostname"`
+}
+
 // IngressIPRule is the owner's access policy for one hostname. The edge refuses a client address a deny
 // entry matches, or that no allow entry matches when allow is not empty, before opening the origin.
 // FreeRequests marks a publication a Free account owns: its requests meet the Free request rates
@@ -397,7 +404,7 @@ func sameNativeAuthorization(a, b *PrivateAccessOpen) bool {
 // decision id and its issue and expiry times are per-answer values) and returns a version of the
 // whole answer. An edge that sends the version it holds gets only fresh times when nothing else
 // changed (F21-38). Prior art: cloudflared applies remote config only on a version change.
-func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, blocked []IngressBlock, ipRules []IngressIPRule, offline []IngressOffline, http01 []HTTP01Response) string {
+func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, blocked []IngressBlock, ipRules []IngressIPRule, offline []IngressOffline, unavailable []IngressUnavailable, http01 []HTTP01Response) string {
 	stable := make([][]byte, len(decisions))
 	order := make([]int, len(decisions))
 	for i, d := range decisions {
@@ -418,8 +425,9 @@ func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, bl
 	sort.Slice(blocked, func(a, b int) bool { return blocked[a].Hostname < blocked[b].Hostname })
 	sort.Slice(ipRules, func(a, b int) bool { return ipRules[a].Hostname < ipRules[b].Hostname })
 	sort.Slice(offline, func(a, b int) bool { return offline[a].Hostname < offline[b].Hostname })
+	sort.Slice(unavailable, func(a, b int) bool { return unavailable[a].Hostname < unavailable[b].Hostname })
 	sort.Slice(http01, func(a, b int) bool { return http01[a].Token < http01[b].Token })
-	rest, _ := json.Marshal([]any{throttled, blocked, ipRules, offline, http01})
+	rest, _ := json.Marshal([]any{throttled, blocked, ipRules, offline, unavailable, http01})
 	hash.Write(rest)
 	return hex.EncodeToString(hash.Sum(nil))
 }

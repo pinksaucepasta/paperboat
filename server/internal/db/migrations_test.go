@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"strconv"
@@ -41,6 +42,27 @@ func latestMigrationVersion(t *testing.T) int64 {
 	return latest
 }
 
+// pbh compares the two to refuse a rollback onto a schema the image does not know (paperboat-server schema).
+func TestImageSchemaNamesTheNewestAndThePostDeployMigrations(t *testing.T) {
+	newest, postDeploy, err := db.ImageSchema()
+	if err != nil || newest != latestMigrationVersion(t) {
+		t.Fatalf("ImageSchema newest = %d, %v; want %d", newest, err, latestMigrationVersion(t))
+	}
+	names, _ := fs.Glob(os.DirFS("migrations"), "*.sql")
+	var want []int64
+	for _, name := range names {
+		body, _ := os.ReadFile("migrations/" + name)
+		if strings.HasPrefix(string(body), "-- +paperboat post-deploy") {
+			prefix, _, _ := strings.Cut(name, "_")
+			version, _ := strconv.ParseInt(prefix, 10, 64)
+			want = append(want, version)
+		}
+	}
+	if fmt.Sprint(postDeploy) != fmt.Sprint(want) {
+		t.Fatalf("post-deploy migrations = %v, want %v", postDeploy, want)
+	}
+}
+
 func TestBaselineSchema(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -64,6 +86,9 @@ func TestBaselineSchema(t *testing.T) {
 	}
 	if latest := latestMigrationVersion(t); version != latest {
 		t.Fatalf("schema version = %d, want latest migration %d", version, latest)
+	}
+	if read, err := db.DatabaseSchemaVersion(ctx, store); err != nil || read != version {
+		t.Fatalf("DatabaseSchemaVersion = %d, %v; want %d", read, err, version)
 	}
 	for _, object := range []string{"users", "teams", "user_machines", "peer_endpoint_certificates", "tunnels", "tunnel_config_generations", "environment_password_vaults", "selfhost_installations", "selfhost_pool_policies", "selfhost_placements"} {
 		var exists bool

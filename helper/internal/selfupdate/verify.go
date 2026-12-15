@@ -94,21 +94,26 @@ func Target(ctx context.Context, repositoryURL string, root []byte, cacheDir, ve
 	if err != nil {
 		return nil, "", err
 	}
-	info, err := tuf.GetTargetInfo(TargetName(version, arch))
+	name := TargetName(version, arch)
+	if _, stable := tuf.GetTopLevelTargets()[name]; !stable && releaseindex.Channel() == releaseindex.ChannelNext {
+		name = releaseindex.NextPrefix + name // a machine routed to next also installs the next channel's bundle
+	}
+	info, err := tuf.GetTargetInfo(name)
 	if err != nil || info == nil {
-		return nil, "", fmt.Errorf("%w: %s is not a signed target", ErrSignature, TargetName(version, arch))
+		return nil, "", fmt.Errorf("%w: %s is not a signed target", ErrSignature, name)
 	}
 	var custom struct {
 		Repository string `json:"repository"`
 		URL        string `json:"url"`
 	}
 	if info.Custom == nil || json.Unmarshal(*info.Custom, &custom) != nil || !releaseindex.ValidDownloadURL(custom.URL, custom.Repository, "selfhost-"+version, path.Base(TargetName(version, arch))) {
-		return nil, "", fmt.Errorf("%w: %s names no valid release download URL", ErrSignature, TargetName(version, arch))
+		return nil, "", fmt.Errorf("%w: %s names no valid release download URL", ErrSignature, name)
 	}
 	return info, custom.URL, nil
 }
 
-// Latest is the newest self-host version the signed metadata carries a bundle for on arch.
+// Latest is the newest self-host version the signed metadata carries a bundle for on arch, in this machine's
+// release channel (releaseindex.Channel): stable, or for a machine routed to next, the newer of stable and next.
 func Latest(ctx context.Context, repositoryURL string, root []byte, cacheDir, arch string, client *http.Client) (string, error) {
 	tuf, err := refreshed(ctx, repositoryURL, root, cacheDir, client)
 	if err != nil {
@@ -116,6 +121,9 @@ func Latest(ctx context.Context, repositoryURL string, root []byte, cacheDir, ar
 	}
 	latest := ""
 	for name := range tuf.GetTopLevelTargets() {
+		if releaseindex.Channel() == releaseindex.ChannelNext {
+			name = strings.TrimPrefix(name, releaseindex.NextPrefix)
+		}
 		version := strings.TrimPrefix(name, "selfhost/")
 		version = strings.TrimSuffix(version, "/paperboat-selfhost-linux-"+arch+".tar.gz")
 		if version == name || strings.Contains(version, "/") || len(strings.Split(version, ".")) != 4 {

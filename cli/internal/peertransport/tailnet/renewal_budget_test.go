@@ -45,7 +45,7 @@ func TestRenewalStormFromEveryEngineStaysWithinTheBudget(t *testing.T) {
 			return networkToken(t, signer, c), nil
 		}}
 		ch := make(chan error, 1)
-		go func() { ch <- a.Run(ctx, client, nil) }()
+		go func() { ch <- a.Run(ctx, client) }()
 		done, engines = append(done, ch), append(engines, a)
 	}
 	defer func() {
@@ -84,7 +84,7 @@ func TestRenewalOverBudgetIsDeferredNotDropped(t *testing.T) {
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx, client, nil) }()
+	go func() { done <- a.Run(ctx, client) }()
 	defer func() { cancel(); <-done }()
 	waitFor(t, 5*time.Second, "first renewal", func() bool { return calls.Load() >= 1 })
 	time.Sleep(onDemandRefreshSpacing) // past the on-demand spacing; the bucket is now refilled
@@ -176,7 +176,7 @@ func TestUrgentRefreshBorrowsOneBurstThenWaitsForTheBudget(t *testing.T) {
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx, client, nil) }()
+	go func() { done <- a.Run(ctx, client) }()
 	defer func() { cancel(); <-done }()
 	waitFor(t, 5*time.Second, "first renewal", func() bool { return calls.Load() >= 1 }) // spends the only token
 	a.RequestUrgentRefresh()
@@ -212,7 +212,7 @@ func TestAnnouncementStormStaysWithinTheBudget(t *testing.T) {
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx, client, nil) }()
+	go func() { done <- a.Run(ctx, client) }()
 	defer func() { cancel(); <-done }()
 	for start := time.Now(); time.Since(start) < 8*time.Second; time.Sleep(5 * time.Millisecond) {
 		a.RequestUrgentRefresh()

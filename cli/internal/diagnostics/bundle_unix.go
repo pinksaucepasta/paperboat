@@ -178,9 +178,13 @@ func CreateBundle(ctx context.Context, config BundleConfig) (Bundle, error) {
 	if err := ensureDiagnosticDirectory(config.Directory, owner); err != nil {
 		return Bundle{}, err
 	}
-	correlation, err := newCorrelation()
-	if err != nil {
-		return Bundle{}, err
+	// The command's own support reference, so the bundle, the recording's traces and the printed reference are one value.
+	correlation := supportref.FromContext(ctx)
+	if !supportref.Valid(correlation) {
+		var err error
+		if correlation, err = newCorrelation(); err != nil {
+			return Bundle{}, err
+		}
 	}
 	createdAt := config.Clock().UTC()
 	flushErr := config.Recorder.Flush(ctx)

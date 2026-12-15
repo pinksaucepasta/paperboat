@@ -21,6 +21,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 type WorkspaceService struct {
@@ -737,8 +739,13 @@ func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known 
 			_, checkErr := s.CheckWorkspaceBandwidthTx(ctx, tx, openPaidWindow, time.Now())
 			return checkErr
 		}); checkErr != nil {
+			// A paying workspace stays at the Free allowance until a later check opens the window: ours to fix, once
+			// per streak of that workspace.
+			supportreport.CaptureStreak(ctx, &paidWindowFailures, openPaidWindow, "http_billing", "reconciliation", "billing_operation_failed", checkErr)
 			slog.WarnContext(ctx, "billing: paid allowance window not opened after the payment; the next bandwidth check retries it",
 				"workspace_id", openPaidWindow, "subscription_id", subscriptionID, "invoice_id", openPaidInvoice, "error_type", fmt.Sprintf("%T", checkErr), "error", checkErr.Error())
+		} else {
+			supportreport.EndStreak(ctx, &paidWindowFailures, openPaidWindow, "http_billing")
 		}
 	}
 	return processed, err
@@ -827,3 +834,6 @@ func addProductLimits(out *Workspace, isTeam bool) {
 	out.Limits[planlimits.ActiveCredentials] = planlimits.Usage{Limit: ptr(l.ActiveCredentials)}
 	out.Limits[planlimits.VaultRotate] = planlimits.Usage{Limit: ptr(l.VaultRotate)}
 }
+
+// paidWindowFailures holds, per workspace, the streak of paid allowance windows not opened after a payment.
+var paidWindowFailures reporting.Streaks

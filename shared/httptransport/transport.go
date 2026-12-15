@@ -149,6 +149,10 @@ func (t *Transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if t == nil || request == nil {
 		return nil, errors.New("invalid HTTP transport request")
 	}
+	request, err := withRoute(request)
+	if err != nil {
+		return nil, err
+	}
 	if t.config.UserAgent != "" && request.Header.Get("User-Agent") == "" || request.Header.Get(capver.Header) == "" {
 		request = request.Clone(request.Context()) // a RoundTripper must not modify the caller's request
 		if t.config.UserAgent != "" && request.Header.Get("User-Agent") == "" {

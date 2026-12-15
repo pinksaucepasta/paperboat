@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"net/http"
 	"slices"
 	"sync"
@@ -49,7 +50,7 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 		writeEdgeError(w, r, http.StatusConflict, state, false, 0)
 		return
 	}
-	decisions, throttled, blocked, ipRules, offline, err := s.ingressProjection(r.Context(), input.NodeID, input.ProcessEpoch, false)
+	decisions, throttled, blocked, ipRules, offline, unavailable, err := s.ingressProjection(r.Context(), input.NodeID, input.ProcessEpoch, false)
 	if err != nil {
 		writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
 		return
@@ -60,7 +61,7 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 	if s.http01 != nil {
 		responses = s.http01.ForEdge(input.NodeID)
 	}
-	version := wire.IngressVersion(decisions, throttled, blocked, ipRules, offline, responses)
+	version := wire.IngressVersion(decisions, throttled, blocked, ipRules, offline, unavailable, responses)
 	if input.Version == version {
 		expires := make([]time.Time, len(decisions))
 		for i, d := range decisions {
@@ -69,7 +70,7 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 		writeEdgeSnapshot(w, r, map[string]any{"complete": true, "unchanged": true, "version": version, "issued_at": latestIssuedAt(decisions), "expires_at": expires})
 		return
 	}
-	snapshotBody := map[string]any{"complete": true, "version": version, "decisions": decisions, "throttled": throttled, "blocked": blocked, "ip_rules": ipRules, "offline": offline}
+	snapshotBody := map[string]any{"complete": true, "version": version, "decisions": decisions, "throttled": throttled, "blocked": blocked, "ip_rules": ipRules, "offline": offline, "unavailable": unavailable}
 	if s.http01 != nil {
 		snapshotBody["http01_responses"] = responses
 	}
@@ -78,43 +79,43 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 
 // ingressProjection is the database work behind one desired-state answer: the node's decisions, the throttles
 // and takedowns that withhold some of them, the owners' IP rules and the previews whose owner is offline.
-func (s *EdgeService) ingressProjection(ctx context.Context, nodeID, epoch string, readOnly bool) (decisions []wire.IngressDecision, throttled []wire.IngressThrottle, blocked []wire.IngressBlock, ipRules []wire.IngressIPRule, offline []wire.IngressOffline, err error) {
+func (s *EdgeService) ingressProjection(ctx context.Context, nodeID, epoch string, readOnly bool) (decisions []wire.IngressDecision, throttled []wire.IngressThrottle, blocked []wire.IngressBlock, ipRules []wire.IngressIPRule, offline []wire.IngressOffline, unavailable []wire.IngressUnavailable, err error) {
 	quota, _ := s.scopedBandwidth.(accountingauthority.QuotaChecker)
-	decisions, err = (ingressprojection.SQLIngressSource{DB: s.store, Quota: quota, Throttled: &throttled, ReadOnly: readOnly}).Edge(ctx, nodeID, epoch)
+	decisions, err = (ingressprojection.SQLIngressSource{DB: s.store, Quota: quota, Throttled: &throttled, Unavailable: &unavailable, ReadOnly: readOnly}).Edge(ctx, nodeID, epoch)
 	if err != nil {
-		return nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	if blocked, err = withholdBlocked(ctx, s.store, &decisions, &throttled); err != nil {
-		return nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	// A customer-owned edge carries no Paperboat fair-use slowdown and no browser-terminal cap.
 	customerOwned, err := s.customerOwnedNode(ctx, nodeID)
 	if err != nil {
-		return nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	if customerOwned {
 		throttled = nil
 	} else {
 		attached, err := s.attachedTerminals(ctx, nodeID)
 		if err != nil {
-			return nil, nil, nil, nil, nil, err
+			return nil, nil, nil, nil, nil, nil, err
 		}
 		throttled = s.addFileThrottles(ctx, attached, throttled)
 		if err = s.assignThrottleRates(ctx, throttled); err != nil {
-			return nil, nil, nil, nil, nil, err
+			return nil, nil, nil, nil, nil, nil, err
 		}
 		throttled = s.addTerminalCaps(attached, throttled)
 	}
 	listed, err := listedPublicPreviews(ctx, s.store, nodeID)
 	if err != nil {
-		return nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	if ipRules, err = ownerIPRules(ctx, s.store, append(append([]wire.IngressDecision(nil), decisions...), listed...)); err != nil {
-		return nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	ipRules = markSignIn(ipRules, listed)
 	offline, err = offlineOwnerPreviews(ctx, s.store, nodeID)
-	return decisions, throttled, blocked, ipRules, offline, err
+	return decisions, throttled, blocked, ipRules, offline, unavailable, err
 }
 
 // attachedTerminal is one runtime hostname with a console browser terminal attached on this edge, the workspace that pays for it and the
@@ -323,8 +324,9 @@ func (s *EdgeService) Warm(ctx context.Context, parallel int) error {
 		for range parallel {
 			wg.Add(1)
 			go func() {
+				defer safego.Report()
 				defer wg.Done()
-				if _, _, _, _, _, err := s.ingressProjection(ctx, n.id, n.epoch, true); err != nil {
+				if _, _, _, _, _, _, err := s.ingressProjection(ctx, n.id, n.epoch, true); err != nil {
 					failures <- err
 				}
 			}()

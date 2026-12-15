@@ -183,9 +183,9 @@ class Tracker(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
         (root / 'manifest.json').write_text(json.dumps({'version': '2026.12.03.2'}))
-        (root / 'pb-linux-amd64').write_bytes(b'\x00junk https://0123456789abcdef0123456789abcdef@o1.ingest.de.sentry.io/42\x00')
+        (root / 'pb-linux-amd64').write_bytes(b'\x00junk https://0123456789abcdef0123456789abcdef@glitchtip.example.test/42\x00')
         where = build.tracker(root / 'manifest.json')
-        self.assertEqual(where, ('o1.ingest.de.sentry.io', '42', 'paperboat:2026.12.03.2'))
+        self.assertEqual(where, ('glitchtip.example.test', '42', 'paperboat:2026.12.03.2'))
         self.assertNotIn('0123456789abcdef', repr(where))  # the key never leaves
         (root / 'pb-linux-amd64').write_bytes(b'no tracker here')
         self.assertIsNone(build.tracker(root / 'manifest.json'))

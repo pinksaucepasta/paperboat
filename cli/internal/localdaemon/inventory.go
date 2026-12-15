@@ -128,6 +128,8 @@ type Inventory struct {
 	completion        localapi.CompletionSnapshot
 	cachePath         string
 	cached            []byte // the cache file's content as last read or written; guarded by mu after Run starts
+	// cacheFailures reports a cache that cannot be read, saved or removed, once per failure streak.
+	cacheFailures errorreport.Streak
 
 	pendingLocalAccess atomic.Bool // last reconcile still had a local step
 	projectionMachines []api.UserMachine
@@ -178,6 +180,7 @@ func NewInventory(config InventoryConfig) (*Inventory, error) {
 		eventFallback:     config.EventFallback,
 		wake:              make(chan struct{}, 1),
 		cachePath:         config.CachePath,
+		cacheFailures:     errorreport.Streak{Component: "paperboat-daemon", Operation: "machine", Code: "diagnostic_storage_unavailable"},
 	}, nil
 }
 
@@ -657,7 +660,7 @@ func mapMachines(machines []api.UserMachine) []localapi.MachineStatus {
 			status.Health = []localapi.HealthItem{{Code: code, Severity: "warning", Title: "Managed SSH is not ready", Recovery: managedSSHDoctorRecovery, ETag: code}}
 			if code == managedSSHServerRefusedCode {
 				status.Health[0].Title = "Managed SSH is not ready: the server refused this computer's managed SSH request"
-				status.Health[0].Recovery = "Run pb ssh doctor <machine>; if it repeats, run pb logout and pb login, then pb bugreport --upload"
+				status.Health[0].Recovery = "Run pb ssh doctor <machine>; if it repeats, run pb logout and pb login, then pb bugreport"
 			}
 			if code == managedSSHUnsafeDirectoryCode {
 				status.Health[0].Title = "This computer cannot use managed SSH: its .ssh folder or config is owned by another account or writable by other users"

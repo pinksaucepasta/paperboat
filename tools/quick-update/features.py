@@ -99,6 +99,6 @@ rows=excess.score(ev,[(ts(t0),ts(t1))])
 def bug(c):
  try:return excess.bugreport_id(R(c,timeout=240,check=False))
  except subprocess.TimeoutExpired:return dict(error='timeout')
-ids=dict(controller=bug(f'{U} /usr/local/bin/pb bugreport --json'),target=bug('/usr/local/bin/pb bugreport --json')) if PRIVATE and any(r.get('failures') for r in rows) else None
+ids=dict(controller=bug(f'{U} /usr/local/bin/pb bugreport --local --json'),target=bug('/usr/local/bin/pb bugreport --local --json')) if PRIVATE and any(r.get('failures') for r in rows) else None
 s=dict(run=name,update_exit=r.stdout.strip(),update_start=t0[11:23],update_end=t1[11:23],rows=rows,build=build,updates=[(t0,t1)],**({'support_ids':ids} if ids else {}))
 (run/'summary.json').write_text(json.dumps(s,indent=1));print(json.dumps(s))

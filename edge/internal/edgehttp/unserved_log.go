@@ -43,6 +43,21 @@ func logUnserved(stage, host string, attrs ...any) {
 	slog.Info("preview_unserved", append(head, attrs...)...)
 }
 
+// forwardedSample bounds the preview_forwarded lines; the unserved budget stays for real failures.
+var forwardedSample = &sampledLog{limit: unservedPerSecond}
+
+// logForwarded records that this node passed a visitor of host on to the nodes holding it (best first). The node that
+// takes the visitor mints the reference and logs it, and the visitor's page names that node, so a reference seen on a
+// probe pinned to this edge is found here by name digest and time, then on the holder by reference.
+func logForwarded(host string, holders []string) {
+	ok, suppressed := forwardedSample.allow(time.Now())
+	if !ok {
+		return
+	}
+	digest := sha256.Sum256([]byte(host))
+	slog.Info("preview_forwarded", "node", currentNode(), "node_id", currentNodeID(), "name", hex.EncodeToString(digest[:6]), "holders", strings.Join(holders, ","), "suppressed", suppressed)
+}
+
 // syncAge is how old the authority's ingress snapshot is, in milliseconds; -1 when it cannot say.
 func syncAge(authority any) int64 {
 	if aged, ok := authority.(interface{ SnapshotAge() time.Duration }); ok {

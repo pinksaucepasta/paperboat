@@ -6,6 +6,8 @@ import (
 	"math/rand/v2"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 type Worker func(context.Context) error
@@ -48,7 +50,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	s.mu.Unlock()
 	if s.leader == nil {
 		joined, err := s.runTerm(ctx)
-		go func() { <-joined; close(s.done) }()
+		go func() { defer safego.Report(); <-joined; close(s.done) }()
 		return err
 	}
 	defer close(s.done)
@@ -59,6 +61,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		}
 		termCtx, cancel := context.WithCancel(ctx)
 		go func() {
+			defer safego.Report()
 			select {
 			case <-lost:
 				cancel()
@@ -90,11 +93,13 @@ func (s *Supervisor) runTerm(ctx context.Context) (<-chan struct{}, error) {
 	for _, worker := range s.workers {
 		wg.Add(1)
 		go func() {
+			defer safego.Report()
 			defer wg.Done()
 			restartOnFailure(ctx, worker)
 		}()
 	}
 	go func() {
+		defer safego.Report()
 		wg.Wait()
 		close(joined)
 	}()

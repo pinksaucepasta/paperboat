@@ -46,6 +46,11 @@ const (
 // nothing at 5 minutes.
 const SnapshotInterval = 5 * time.Minute
 
+// DefaultTracesSampleRate is the share of Observe and ControlTrace calls whose transaction is sent. Each process starts at most
+// maxTraces (128) a minute, so a process sends at most 128/60 x 0.005 = 0.011 tx/s however busy it is; six relay and edge processes
+// stay under 0.07 tx/s, inside the 0.2 tx/s GlitchTip budget (server/docs/runbooks/support-references.md, "Trace sampling").
+const DefaultTracesSampleRate = 0.005
+
 // DefaultDSN and DefaultRelease are populated only in official release builds.
 // Ordinary source builds leave both empty and therefore keep reporting disabled.
 var (
@@ -78,6 +83,7 @@ type Reporter struct {
 	fence                 Fence
 	httpFailures          atomic.Uint64
 	refusal               atomic.Pointer[string]
+	streaks, httpStreaks  Streaks
 }
 
 // NewOrDisabled is New for long-running services: a Sentry configuration that cannot be used must never stop a
@@ -131,7 +137,7 @@ func New(component string) (*Reporter, error) {
 	if err != nil {
 		return nil, err
 	}
-	traceRate, err := optionalRate("PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE", .1)
+	traceRate, err := optionalRate("PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE", DefaultTracesSampleRate)
 	if err != nil {
 		return nil, err
 	}
@@ -900,10 +906,12 @@ func sanitizeEnvironment(event *sentry.Event, component, release, environment st
 	stage, code := event.Tags["stage"], event.Tags["code"]
 	cause, errorType := event.Tags["cause"], event.Tags["error_type"]
 	operation, outcome := event.Tags["operation"], event.Tags["outcome"]
+	// A streak's recovery (Reporter.captureRecovery) is its failure event again at info level with outcome success.
+	recovery := outcome == "success" && event.Level == sentry.LevelInfo && len(event.Exception) > 0 && event.Tags["code"] != logCode
 	reference, correlationID := event.Tags["support_reference"], event.Tags["correlation_id"]
 	errorChain, errno, httpStatus := event.Tags["error_chain"], event.Tags["errno"], event.Tags["http_status"]
 	sourceFile, sourceFunction, sourceLine := event.Tags["source_file"], event.Tags["source_function"], event.Tags["source_line"]
-	if !operations[operation] || !outcomes[outcome] || !validStage(stage) || !codes[code] || !validCause(cause) || !validErrorType(errorType) || !validReference(reference) || correlationID != "" && (!validReference(correlationID) || correlationID != reference) || outcome != "failed" && outcome != "canceled" && outcome != "rejected" {
+	if !operations[operation] || !outcomes[outcome] || !validStage(stage) || !codes[code] || !validCause(cause) || !validErrorType(errorType) || !validReference(reference) || correlationID != "" && (!validReference(correlationID) || correlationID != reference) || outcome != "failed" && outcome != "canceled" && outcome != "rejected" && !recovery {
 		return nil
 	}
 	if errorChain != "" && !validTypeChain(errorChain) || errno != "" && !validErrno(errno) || httpStatus != "" && !validHTTPStatus(httpStatus) {
@@ -917,15 +925,19 @@ func sanitizeEnvironment(event *sentry.Event, component, release, environment st
 			return nil
 		}
 	}
-	level := sentry.LevelError
+	level, message := sentry.LevelError, "paperboat service failure"
 	if outcome == "canceled" {
 		level = sentry.LevelInfo
 	} else if outcome == "rejected" {
 		level = sentry.LevelWarning
+	} else if recovery {
+		level, message = sentry.LevelInfo, "paperboat service recovered"
 	}
+	// A recovery keeps its failure's exception and stack, so it lands in the failure's issue.
+	withException := outcome == "failed" || recovery
 	clean := &sentry.Event{
 		EventID: event.EventID, Timestamp: event.Timestamp, Platform: "go",
-		Level: level, Message: "paperboat service failure", Release: release, Environment: environment,
+		Level: level, Message: message, Release: release, Environment: environment,
 		Tags: map[string]string{
 			"component": safeToken(component), "operation": operation, "stage": stage,
 			"name": failureName(component, stage), "code": code, "cause": cause, "error_type": errorType,
@@ -941,12 +953,12 @@ func sanitizeEnvironment(event *sentry.Event, component, release, environment st
 			clean.Tags[key] = value
 		}
 	}
-	if outcome == "failed" {
+	if withException {
 		clean.Exception = []sentry.Exception{{Type: code, Value: cause, Stacktrace: &sentry.Stacktrace{Frames: []sentry.Frame{}}}}
 	}
 	addFleetTags(clean.Tags, fleet)
 	for _, exception := range event.Exception {
-		if outcome != "failed" {
+		if !withException {
 			break
 		}
 		if exception.Stacktrace == nil {

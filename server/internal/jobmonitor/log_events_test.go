@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -90,13 +89,10 @@ func TestLogsOnlyMonitorSendsAnErrorRecordAsOneFilteredEvent(t *testing.T) {
 	stop := logging.Start(m)
 	m.Start()(false)
 	slog.Error("restore of customer-database failed", "error", fs.ErrPermission, "path", "/srv/customer-database")
-	// With no monitor of its own, a command's final failure is its log record.
-	var none *Monitor
-	none.CaptureFailureAt("backup_cleanup", "unsafe_storage", fs.ErrPermission)
 	stop()
 	m.Close()
 	events, checkIns := received()
-	if codes := eventCodes(events); len(codes) != 2 || codes[0] != "error_log" || codes[1] != "error_log" || len(checkIns) != 0 {
+	if codes := eventCodes(events); len(codes) != 1 || codes[0] != "error_log" || len(checkIns) != 0 {
 		t.Fatalf("events=%v check-ins=%d", codes, len(checkIns))
 	}
 	encoded, _ := json.Marshal(events)
@@ -107,23 +103,6 @@ func TestLogsOnlyMonitorSendsAnErrorRecordAsOneFilteredEvent(t *testing.T) {
 	}
 	if strings.Contains(output.String(), "shutdown complete") {
 		t.Errorf("a logs-only monitor printed a job monitor shutdown line: %s", output.String())
-	}
-}
-
-func TestCapturedBackupFailureIsOneEvent(t *testing.T) {
-	dsn, received := fakeSentry(t, http.StatusOK)
-	m, err := New(Config{Enabled: true, DSN: dsn, Release: "paperboat-server:test", Environment: "test", Slug: "pb-test-backup",
-		Logger: slog.New(logging.Wrap(slog.NewTextHandler(io.Discard, nil)))})
-	if err != nil {
-		t.Fatal(err)
-	}
-	stop := logging.Start(m)
-	m.CaptureFailureAt("backup_execution", "backup_failed", fs.ErrPermission)
-	stop()
-	m.Close()
-	events, _ := received()
-	if codes := eventCodes(events); len(codes) != 1 || codes[0] == "error_log" {
-		t.Fatalf("events=%v, want only the captured failure", codes)
 	}
 }
 

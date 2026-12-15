@@ -1,6 +1,0 @@
-*
-!tools/probe/
-!tools/device-smoke/
-!tools/probe/anvit/run-every.sh
-!tools/probe/anvit/account-slot.sh
-!deploy/health_report.py

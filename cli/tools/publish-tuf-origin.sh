@@ -197,6 +197,7 @@ PY_METADATA
 
 python3 - "$next/tuf/metadata/targets.json" "$live/tuf/metadata/targets.json" "$version" "$live_state" <<'PY'
 import datetime
+import functools
 import hashlib
 import json
 import pathlib
@@ -236,19 +237,25 @@ def read_targets(path, label):
     targets = signed.get("targets")
     if not isinstance(targets, dict) or not targets:
         raise SystemExit(f"{label} TUF targets metadata does not contain the exact release asset set")
-    # pb's targets plus, once published, the self-host bundle's (release.yml's selfhost-release job), which pbh verifies.
-    products = {name for name in targets if not name.startswith("selfhost/")}
+    # pb's stable targets, pb's next targets (next/<asset>, a release not yet stable) and, once published, the self-host
+    # bundle's of either channel (release.yml's selfhost-release job), which pbh verifies.
+    products = {name for name in targets if not is_selfhost(name) and not name.startswith("next/")}
+    next_products = {name.removeprefix("next/") for name in targets if not is_selfhost(name) and name.startswith("next/")}
     if label == "candidate" and products != set(expected):
         raise SystemExit(f"{label} TUF targets metadata does not contain the exact release asset set")
     # A product that joins the set (macOS after a Linux-only history) is not live yet; unknown ones never are.
-    if label == "live" and not products <= set(expected):
-        raise SystemExit("live TUF targets metadata contains an unknown release product")
-    for name in set(targets) - products:
-        validate_selfhost_target(name, targets[name])
+    if (label == "live" and not products <= set(expected)) or not next_products <= set(expected):
+        raise SystemExit(f"{label} TUF targets metadata contains an unknown release product")
+    for name in targets:
+        if is_selfhost(name):
+            validate_selfhost_target(name, targets[name])
     return targets
 
+def is_selfhost(name):
+    return name.removeprefix("next/").startswith("selfhost/")
+
 def validate_selfhost_target(name, target):
-    match = re.fullmatch(r"selfhost/(20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.(?:0|[1-9][0-9]*))/(paperboat-selfhost-linux-(?:amd64|arm64)\.tar\.gz)", name)
+    match = re.fullmatch(r"(?:next/)?selfhost/(20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.(?:0|[1-9][0-9]*))/(paperboat-selfhost-linux-(?:amd64|arm64)\.tar\.gz)", name)
     if not match or not isinstance(target, dict):
         raise SystemExit(f"self-host TUF target is invalid: {name}")
     length, digest, custom = target.get("length"), (target.get("hashes") or {}).get("sha256"), target.get("custom")
@@ -279,7 +286,9 @@ def compare_versions(left, right):
     return 0
 
 def validate_target(name, target):
-    product = re.fullmatch(r"pb-(linux|darwin|windows)-(amd64|arm64)(\.exe)?", name)
+    # next/<asset> is the next channel's target of <asset>: the same release asset, signed into channel "next".
+    channel, asset = ("next", name.removeprefix("next/")) if name.startswith("next/") else ("stable", name)
+    product = re.fullmatch(r"pb-(linux|darwin|windows)-(amd64|arm64)(\.exe)?", asset)
     if not product:
         raise SystemExit(f"TUF target name is invalid: {name}")
     platform, architecture, suffix = product.groups()
@@ -306,7 +315,7 @@ def validate_target(name, target):
     repository = custom.get("repository")
     if not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise SystemExit(f"TUF target repository is invalid for {name}")
-    url = f"https://github.com/{repository}/releases/download/{target_version}/{name}"
+    url = f"https://github.com/{repository}/releases/download/{target_version}/{asset}"
     for key, wanted in {
         "schema": "paperboat.tuf-asset/v1",
         "kind": "github-release-asset",
@@ -314,7 +323,7 @@ def validate_target(name, target):
         "platform": platform,
         "architecture": architecture,
         "format": format_,
-        "asset_name": name,
+        "asset_name": asset,
         "repository": repository,
         "url": url,
         "sha256": digest,
@@ -329,7 +338,7 @@ def validate_target(name, target):
         "schema": "paperboat.release-index/v1",
         "release_id": "rel_" + target_version,
         "version": target_version,
-        "channel": "stable",
+        "channel": channel,
         "platform": platform,
         "architecture": architecture,
         "binary_format": format_,
@@ -349,7 +358,7 @@ def validate_target(name, target):
     for key, wanted in {
         "component": "pb",
         "target_path": name,
-        "asset_name": name,
+        "asset_name": asset,
         "repository": repository,
         "download_url": url,
         "sha256": digest,
@@ -378,13 +387,25 @@ def validate_target(name, target):
     }
     if set(deployment_plan) != expected_plan_fields:
         raise SystemExit(f"TUF release index deployment plan is incomplete for {name}")
-    require_equal(deployment_plan.get("channel"), release_index.get("channel"), f"TUF release policy channel is invalid for {name}")
+    # The deployment plan is the release's rollout policy in either channel (shared/releasepolicy accepts only "stable").
+    require_equal(deployment_plan.get("channel"), "stable", f"TUF release policy channel is invalid for {name}")
     require_equal(deployment_plan.get("severity"), severity, f"TUF release policy severity is invalid for {name}")
     require_equal(deployment_plan.get("policy_revision"), policy_revision, f"TUF release policy revision is invalid for {name}")
     plan_bytes = (json.dumps(deployment_plan, separators=(",", ":"), ensure_ascii=True) + "\n").encode()
     if hashlib.sha256(plan_bytes).hexdigest() != deployment_plan_sha256:
         raise SystemExit(f"TUF release index deployment-plan digest does not match for {name}")
     return target_version_parts, target_version, repository, url, digest, length
+
+POLICY_FIELDS = ("deployment_plan", "deployment_plan_sha256", "rollout_policy_revision")
+
+def policy_only_change(name):
+    """A rollout pause or quarantine (tuf-rollout.yml): the same signed release, only a newer deployment policy."""
+    old, new = live_targets.get(name), candidate_targets.get(name)
+    if old is None or new is None:
+        return False
+    old_index, new_index = old["custom"]["release_index"], new["custom"]["release_index"]
+    without_policy = lambda target, index: {**target, "custom": {**target["custom"], "release_index": {key: value for key, value in index.items() if key not in POLICY_FIELDS}}}
+    return without_policy(old, old_index) == without_policy(new, new_index) and new_index["rollout_policy_revision"] > old_index["rollout_policy_revision"]
 
 def require_equal(actual, wanted, message):
     if type(actual) is not type(wanted) or actual != wanted:
@@ -399,7 +420,7 @@ except (OSError, ValueError) as error:
 refresh = not fresh and targets_path.read_bytes() == live_targets_path.read_bytes()
 requested_version_parts = version_parts(version, "candidate")
 candidate_repositories = set()
-live_metadata = {name: validate_target(name, target) for name, target in live_targets.items() if not name.startswith("selfhost/")}
+live_metadata = {name: validate_target(name, target) for name, target in live_targets.items() if not is_selfhost(name)}
 live_repositories = {value[2] for value in live_metadata.values()}
 selected = []
 for name in expected:
@@ -418,6 +439,9 @@ for name in expected:
     live_version_parts, _, _, _, _, _ = live_metadata[name]
     if not refresh and candidate_targets[name] == live_targets[name]:
         continue  # kept as is: a self-host publication of the same release tag re-signs pb's targets unchanged
+    if not refresh and policy_only_change(name):
+        selected.append(name)
+        continue
     if candidate_version_parts == requested_version_parts:
         if not refresh and compare_versions(candidate_version_parts, live_version_parts) <= 0:
             raise SystemExit(f"selected TUF target version does not advance the live target for {name}")
@@ -425,17 +449,51 @@ for name in expected:
     elif candidate_targets[name] != live_targets[name]:
         raise SystemExit(f"omitted TUF target metadata changed for {name}")
 
-# The self-host bundle: kept byte-identical, or replaced by the requested version's, which must advance it.
-candidate_selfhost = {name for name in candidate_targets if name.startswith("selfhost/")}
-live_selfhost = {name for name in live_targets if name.startswith("selfhost/")}
-added = {name for name in candidate_selfhost if candidate_targets[name] != live_targets.get(name)}
-for name in added:
-    parts = validate_selfhost_target(name, candidate_targets[name])
-    if parts != requested_version_parts or any(compare_versions(parts, validate_selfhost_target(old, live_targets[old])) <= 0 for old in live_selfhost):
-        raise SystemExit(f"self-host TUF target is not the requested version or does not advance the live bundle: {name}")
+# pb's next targets: kept byte-identical, added or replaced at the requested version (advancing the live next target),
+# or dropped once stable caught up with them. A next target is always newer than stable.
+for name in {name for name in set(candidate_targets) | set(live_targets) if name.startswith("next/") and not is_selfhost(name)}:
+    stable_parts = validate_target(name.removeprefix("next/"), candidate_targets[name.removeprefix("next/")])[0]
+    if name not in candidate_targets:
+        if compare_versions(stable_parts, live_metadata[name][0]) < 0:
+            raise SystemExit(f"candidate TUF targets drop a next target stable has not caught up with: {name}")
+        continue
+    parts, _, repository, _, _, _ = validate_target(name, candidate_targets[name])
+    candidate_repositories.add(repository)  # next targets name the same immutable GitHub repository as stable
+    if compare_versions(parts, stable_parts) <= 0:
+        raise SystemExit(f"next TUF target is not newer than stable: {name}")
+    if candidate_targets[name] == live_targets.get(name):
+        continue
+    if policy_only_change(name):
+        selected.append(name)
+        continue
+    if parts != requested_version_parts or name in live_metadata and compare_versions(parts, live_metadata[name][0]) <= 0:
+        raise SystemExit(f"next TUF target is not the requested version or does not advance the live target: {name}")
     selected.append(name)
-if (live_selfhost - candidate_selfhost) and not added:
-    raise SystemExit("candidate TUF targets drop the live self-host bundle")
+
+# The self-host bundle of each channel: kept byte-identical, or replaced by the requested version's, which must
+# advance that channel's live bundle. A next bundle is newer than the stable one and is dropped once stable catches up.
+def selfhost_names(targets, prefix):
+    return {name for name in targets if name.startswith(prefix)}
+
+def newest(targets, names):
+    return max((validate_selfhost_target(name, targets[name]) for name in names), key=functools.cmp_to_key(compare_versions), default=None)
+
+for prefix in ("selfhost/", "next/selfhost/"):
+    candidate_selfhost, live_selfhost = selfhost_names(candidate_targets, prefix), selfhost_names(live_targets, prefix)
+    stable_bundle = newest(candidate_targets, selfhost_names(candidate_targets, "selfhost/"))
+    if prefix == "next/selfhost/":
+        if stable_bundle and any(compare_versions(validate_selfhost_target(name, candidate_targets[name]), stable_bundle) <= 0 for name in candidate_selfhost):
+            raise SystemExit("next self-host TUF target is not newer than the stable bundle")
+    added = {name for name in candidate_selfhost if candidate_targets[name] != live_targets.get(name)}
+    for name in added:
+        parts = validate_selfhost_target(name, candidate_targets[name])
+        if parts != requested_version_parts or any(compare_versions(parts, validate_selfhost_target(old, live_targets[old])) <= 0 for old in live_selfhost):
+            raise SystemExit(f"self-host TUF target is not the requested version or does not advance the live bundle: {name}")
+        selected.append(name)
+    dropped = live_selfhost - candidate_selfhost
+    caught_up = prefix == "next/selfhost/" and stable_bundle and compare_versions(stable_bundle, newest(live_targets, dropped) or stable_bundle) >= 0
+    if dropped and not added and not caught_up:
+        raise SystemExit("candidate TUF targets drop the live self-host bundle")
 
 if refresh and len(selected) != len(expected):
     raise SystemExit("refreshed TUF targets must all retain the requested release version")
@@ -456,7 +514,8 @@ for directory in "$next/tuf/metadata" "$next/tuf/targets"; do
 done
 [[ -z "$(find "$next/tuf/targets" -mindepth 1 -print -quit)" ]] || { echo "release bundle must not contain TUF target blobs" >&2; exit 1; }
 
-chown -R 501:root "$next"
+# Root-owned: pbh runs the server and Caddy as root with every capability dropped, so they read only what root owns.
+chown -R 0:0 "$next"
 chmod 0700 "$next"
 verify_live_mount_contract "$release_root"
 

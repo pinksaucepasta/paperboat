@@ -231,6 +231,18 @@ linux-test-to-retired Linux test VM network scenario. Windows amd64 and macOS ar
 unqualified. Compatibility with the verified SSH operations is expected; universal
 native-editor compatibility and full editor recovery are not claimed.
 
+`pb config set route next` stores a rollout route; `pb config set route default` clears it. Every request pb and
+its daemon send through Paperboat's HTTP transport (API calls, long polls, the updater's TUF fetches) then carries
+`Paperboat-Route: next`, so the server's front door can answer from the new server version during a rollout.
+The route lives in the login user's config file (read per request by pb and the host child: no restart) and,
+because the service never reads the login user's files, also in `root/route` (the command tells it with the
+`set-route` admin operation, and fails with the reason when the service cannot be reached). `pb status` shows the
+route when one is set. A root pb process (install, update, the service) reads `root/route`, never the login user's
+config. `PAPERBOAT_ROUTE` overrides it for one process (a command, not the service). A name is
+lowercase letters, digits and dashes (at most 32, starting with a letter); anything else fails the request and
+says where to fix it. Only the default config file counts: `--config` elsewhere changes where `pb config set route`
+writes, not what any process reads. It is not pb's update channel and carries no account data.
+
 An administrator may set `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY`, and
 `PAPERBOAT_NO_PROXY` as proxy policy on the Paperboat service itself: on Linux as `KEY=value`
 lines in `/etc/default/paperboatd` (root's file, read by the unit's `EnvironmentFile`; restart
@@ -333,8 +345,9 @@ These defaults are not an attestation mechanism: client reports remain untrusted
 When enabled, safe operational logs and
 metrics default on; `PB_SENTRY_LOGS_ENABLED=false` and
 `PB_SENTRY_METRICS_ENABLED=false` independently disable them.
-`PB_SENTRY_TRACES_SAMPLE_RATE` defaults to `0.1`; use `0` to disable sampled
-traces. Values must be finite numbers from zero through one.
+`PB_SENTRY_TRACES_SAMPLE_RATE` defaults to `0`: pb sends no transactions. Set it above `0` on
+one machine under investigation (not fleet-wide: see support-references.md, "Trace sampling"). Values must be
+finite numbers from zero through one.
 Routine daemon polls and other control requests export their success logs and traces
 1 in `PB_SENTRY_SUCCESS_SAMPLE_EVERY` (default `10`; `1` exports all; a whole number
 of at least 1). The first success after a failure, every failed, rejected or canceled

@@ -69,10 +69,6 @@ func TestAllSignalEnvelopesAndOwnedTraceCorrelation(t *testing.T) {
 	age := 12.0
 	s.WorkerProgress("worker_machines", 3, &age)
 	s.WorkerProgress("PRIVATE_WORKER", 3, &age)
-	s.Gauge("paperboat.backup.state", 3)
-	s.Gauge("paperboat.restore.state", 1)
-	s.Gauge("paperboat.backup.age_seconds", 123)
-	s.Gauge("paperboat.restore.age_seconds", 456)
 	sentry.NewLogger(ctx).Info().String("operation", "http_billing").String("outcome", "success").String("secret", "SECRET_LOG").Emit("paperboat.operation")
 	sentry.NewMeter(ctx).Count("paperboat.operation.count", 1, sentry.WithAttributes(attribute.String("operation", "http_billing"), attribute.String("outcome", "success"), attribute.String("secret", "SECRET_METRIC")))
 	if !s.client.Flush(2 * time.Second) {
@@ -91,7 +87,7 @@ func TestAllSignalEnvelopesAndOwnedTraceCorrelation(t *testing.T) {
 		}
 	}
 	mu.Unlock()
-	for _, want := range []string{`"type":"event"`, `"type":"transaction"`, `"type":"log"`, `"type":"trace_metric"`, ref, "paperboat.worker.state", "paperboat.worker.progress_age_seconds", "worker_machines", "paperboat.backup.state", "paperboat.restore.state", "paperboat.backup.age_seconds", "paperboat.restore.age_seconds", `"region"`, `"mumbai"`, `"instance"`, `"slot-01"`, "http_billing", "provider_stripe", "paperboat.operation.duration", telemetry.MetricHTTPRequests + "_snapshot", "123456789012345678901234567890ab"} {
+	for _, want := range []string{`"type":"event"`, `"type":"transaction"`, `"type":"log"`, `"type":"trace_metric"`, ref, "paperboat.worker.state", "paperboat.worker.progress_age_seconds", "worker_machines", `"region"`, `"mumbai"`, `"instance"`, `"slot-01"`, "http_billing", "provider_stripe", "paperboat.operation.duration", telemetry.MetricHTTPRequests + "_snapshot", "123456789012345678901234567890ab"} {
 		if !strings.Contains(payload, want) {
 			t.Errorf("missing %s in %s", want, payload)
 		}

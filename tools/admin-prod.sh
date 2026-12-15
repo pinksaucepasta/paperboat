@@ -4,6 +4,7 @@
 # Builds a clean checkout of main on this machine (never the shared ~/paperboat tree), ships the build to the
 # box, which installs the production dependencies for its own platform and starts the new build in the slot it is
 # NOT serving from. A new slot that does not answer leaves the previous build running.
+# The browser and server source maps go to the GlitchTip project `admin` (tools/console-sourcemaps.sh) and are removed from the build.
 # Usage: tools/admin-prod.sh   (any worktree; PB_ADMIN_PROD_HOST overrides the ssh target, the `console_host` target)
 # One-time setup on the box (not done by this script): the pbadmin user, /opt/paperboat-admin, /etc/paperboat-admin/admin.env,
 # and a proxy route from the panel's origin to 172.18.0.1:3101.
@@ -26,7 +27,11 @@ old=$(ssh "$host" "sed -n 's/^NEXT_DIST_DIR=//p' $dir/slot.env 2>/dev/null" || t
 case $old in .next-a) new=.next-b ;; *) new=.next-a ;; esac
 cd "$build/admin"
 bun install --frozen-lockfile
-NEXT_DIST_DIR=$new bun run build
+# Error reports: the DSN is the host's own (its admin.env), read here only to build it into the browser bundle; the build names its
+# release by the commit. Source maps are built for the upload below and never reach the host.
+dsn=$(ssh "$host" "sed -n 's/^NEXT_PUBLIC_SENTRY_DSN=//p' /etc/paperboat-admin/admin.env" | tr -d '"'"'")
+NEXT_PUBLIC_SENTRY_DSN=$dsn SENTRY_RELEASE=$want PB_ADMIN_SOURCE_MAPS=1 NEXT_DIST_DIR=$new bun run build
+NEXT_PUBLIC_SENTRY_DSN=$dsn PB_SOURCEMAP_PROJECT=admin sh "$here/console-sourcemaps.sh" "$build/admin" "$new" "$want"
 ssh "$host" "rm -rf $dir/$new"
 rsync -a --delete --exclude '.next-*' package.json bun.lock next.config.ts "$host:$dir/"
 rsync -a "$new/" "$host:$dir/$new/"

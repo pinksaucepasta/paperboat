@@ -48,6 +48,21 @@ func TestReadCurrent(t *testing.T) {
 	}
 }
 
+// A release signed only into the next channel is not the server's current release: next/… targets are ignored.
+func TestReadCurrentIgnoresNextChannel(t *testing.T) {
+	directory := t.TempDir()
+	writeReadyBundle(t, directory, false)
+	editTargets(t, directory, func(targets map[string]any) {
+		for name, target := range targets {
+			targets["next/"+name] = target
+		}
+	})
+	current, err := ReadCurrent(directory)
+	if err != nil || current.Version != testVersion || len(current.Assets) != 5 {
+		t.Fatalf("current = %#v, %v", current, err)
+	}
+}
+
 func TestReadCurrentFilesystemFailurePreservesCauseWithoutPath(t *testing.T) {
 	directory := t.TempDir()
 	if err := os.WriteFile(filepath.Join(directory, "tuf"), []byte("not a directory"), 0o600); err != nil {

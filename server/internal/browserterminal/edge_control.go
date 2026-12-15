@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/terminalend"
 	"io"
 	"log/slog"
@@ -300,6 +301,7 @@ func (g *Gateway) ServeEdgeControl(w http.ResponseWriter, r *http.Request, nodeI
 	}
 	disconnected := make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(disconnected)
 		// A read error or any unsolicited terminal data ends control ownership.
 		_, _, _ = connection.Read(r.Context())

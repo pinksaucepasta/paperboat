@@ -8,17 +8,20 @@ so running the same command again resumes where it stopped (a finished phase is 
            verdict (ci-gate), rehearses the release (tools/circle-test.sh release), runs the skew check (tools/circle-test.sh skew) and, only
            when all of that is green, creates the DRAFT release (qualified bytes, signed SHA256SUMS). It publishes nothing.
   build    waits for that run and requires it green.
-  deploy   release.py's steps (backup .. console) with the run's images and pb binaries. Red: that step is rolled back, the draft
-           stays unpublished, exit 1/2/3 as release.py.
+  next     makes the draft release public (not Latest) and dispatches the publish run of release.yml with channel=next: it signs
+           the release into the next channel (next/… TUF targets), which only machines routed to next follow. Stable, Latest
+           and every other machine are unchanged.
+  deploy   release.py's steps (backup .. console) with the run's images and pb binaries. Red: that step is rolled back, the release
+           stays out of stable and is never marked Latest (it is already public in next), exit 1/2/3 as release.py.
   fleet    every public version endpoint (tools/check_fleet_deployed.py, repository variable PAPERBOAT_FLEET) reports this commit.
-  publish  makes the draft release public (not yet Latest), dispatches the publish run of release.yml and waits for it: it signs the
-           TUF metadata fresh (versions chain on the live origin, so it cannot be pre-signed), activates it, marks the release Latest
-           and publishes the self-host bundle.
+  publish  dispatches the publish run of release.yml (channel=stable) and waits for it: it signs the release into stable TUF metadata
+           fresh (versions chain on the live origin, so it cannot be pre-signed), activates it, marks the release Latest and publishes
+           the self-host bundle. A release whose deploy or fleet check is red never gets here, so it never reaches stable.
 """
 import json, re, shlex, subprocess, sys, tempfile, time
 from pathlib import Path
 
-PHASES = ("ci", "tag", "build", "deploy", "fleet", "publish")
+PHASES = ("ci", "tag", "build", "next", "deploy", "fleet", "publish")
 VERSION = re.compile(r"\d{4}\.\d{2}\.\d{2}\.(0|[1-9][0-9]*)")
 
 
@@ -140,7 +143,7 @@ class Chain:
             self.run_(["ssh", "-o", "BatchMode=yes", host, "docker logout ghcr.io"], None, 60)
         if code != 0:
             self.state["deploy_exit"] = code
-            raise Refused(f"deploy/release.py exited {code}: the draft release stays unpublished (see the state file of {sha})")
+            raise Refused(f"deploy/release.py exited {code}: the release stays out of stable and is not marked Latest (see the state file of {sha})")
 
     def fleet(self):
         sha = self.state["sha"]
@@ -152,23 +155,30 @@ class Chain:
         if rc != 0:
             raise Refused("the fleet does not run this release yet; nothing is published")
 
+    def next_channel(self):
+        self.dispatch_publish("next", "next")
+
     def publish(self):
+        self.dispatch_publish("stable", "publish")
+
+    def dispatch_publish(self, channel, key):
+        """Dispatches release.yml's publish run for channel and waits for it; its run is kept under key_after/key_run."""
         v, run = self.v, self.state["run"]
         draft = self.gh("release", "view", v, "--repo", self.repo, "--json", "isDraft", "--jq", ".isDraft", what=f"reading the draft release {v} (the tag run's draft-release job creates it)")
         if draft == "true":  # public, not Latest: the TUF metadata must go live before Latest moves (release.yml release-publication)
             self.gh("release", "edit", v, "--repo", self.repo, "--draft=false", "--latest=false")
-        if self.state.get("publish_after") is None:
+        if self.state.get(f"{key}_after") is None:
             # The newest dispatch run of release.yml before ours: the publish run is the first one numbered above it.
             newest = self.gh("run", "list", "--repo", self.repo, "--workflow", "release.yml", "--event", "workflow_dispatch", "--limit", "20", "--json", "databaseId",
                              "--jq", "[.[].databaseId] | max // 0")
-            self.state["publish_after"] = int(newest or 0)
+            self.state[f"{key}_after"] = int(newest or 0)
             try:
-                self.gh("workflow", "run", "release.yml", "--repo", self.repo, "--ref", "main", "-f", "action=release", "-f", f"release_tag={v}", "-f", f"qualification_run={run}")
+                self.gh("workflow", "run", "release.yml", "--repo", self.repo, "--ref", "main", "-f", "action=release", "-f", f"release_tag={v}", "-f", f"qualification_run={run}", "-f", f"channel={channel}")
             except Refused:
-                self.state.pop("publish_after")  # nothing was dispatched: the next run dispatches
+                self.state.pop(f"{key}_after")  # nothing was dispatched: the next run dispatches
                 raise
             self.save()
-        after = self.state["publish_after"]
+        after = self.state[f"{key}_after"]
         publish = ""
         for _ in range(60):
             publish = self.gh("run", "list", "--repo", self.repo, "--workflow", "release.yml", "--event", "workflow_dispatch", "--limit", "20", "--json", "databaseId,displayTitle",
@@ -177,9 +187,9 @@ class Chain:
                 break
             self.sleep(10)
         if not publish:
-            raise Refused("the publish run did not appear; dispatch it again (deploy is done): "
-                          f"gh workflow run release.yml --ref main -f action=release -f release_tag={v} -f qualification_run={run}")
-        self.state["publish_run"] = publish
+            raise Refused(f"the {channel} publish run did not appear; dispatch it again: "
+                          f"gh workflow run release.yml --ref main -f action=release -f release_tag={v} -f qualification_run={run} -f channel={channel}")
+        self.state[f"{key}_run"] = publish
         self.save()
         while True:
             status = self.gh("run", "view", publish, "--repo", self.repo, "--json", "status,conclusion", "--jq", '.status + ":" + .conclusion')
@@ -187,8 +197,8 @@ class Chain:
                 break
             self.sleep(60)
         if status != "completed:success":
-            self.state.pop("publish_after", None)  # the next run of this command dispatches a fresh publish run (idempotent)
-            raise Refused(f"the publish run {publish} is {status}; the deployed fleet stays, run this command again to retry the publish")
+            self.state.pop(f"{key}_after", None)  # the next run of this command dispatches a fresh publish run (idempotent)
+            raise Refused(f"the {channel} publish run {publish} is {status}; run this command again to retry it")
 
     def go(self):
         """0 done; deploy/release.py's code when it is red; 3 when refused before the deploy; 1 when a later phase is red."""
@@ -206,7 +216,7 @@ class Chain:
                 continue
             self.say(f"== {phase}")
             try:
-                getattr(self, "deploy_phase" if phase == "deploy" else phase)()
+                getattr(self, {"deploy": "deploy_phase", "next": "next_channel"}.get(phase, phase))()
             except Refused as refused:
                 self.say(f"RED at {phase}: {refused}")
                 self.state["phases"][phase] = f"red: {str(refused)[:300]}"

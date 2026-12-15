@@ -48,7 +48,10 @@ type Favorite struct {
 // Config is the on-disk CLI configuration.
 type Config struct {
 	// ServerURL is the paperboat-server base URL. It is required for production commands.
-	ServerURL string     `json:"server_url,omitempty"`
+	ServerURL string `json:"server_url,omitempty"`
+	// Route asks the server to answer from a named release during a rollout ("next"); empty is the default.
+	// Every request of the CLI and the daemon carries it (shared/httptransport). Set with `pb config set route`.
+	Route     string     `json:"route,omitempty"`
 	Favorites []Favorite `json:"favorites,omitempty"`
 	Auth      AuthConfig `json:"auth,omitempty"`
 	// FilePaste configures generic file-paste detection.
@@ -126,6 +129,25 @@ func TelemetrySetting(path string) string {
 		return cfg.Diagnostics.Telemetry
 	}
 	return ""
+}
+
+// RouteSetting returns the persisted route of this machine's config file ("" when none or unreadable). pb and the
+// host child register it with httptransport.SetRouteSource, so it is read per request: a change reaches a running
+// daemon without a restart. Only the default config file counts, not --config.
+func RouteSetting() string {
+	path, err := DefaultPath()
+	if err != nil {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var stored struct {
+		Route string `json:"route"`
+	}
+	_ = json.Unmarshal(data, &stored) // only this key: another bad field must not drop the route
+	return stored.Route
 }
 
 type AuthConfig struct {

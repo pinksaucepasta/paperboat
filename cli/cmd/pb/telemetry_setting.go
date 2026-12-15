@@ -52,7 +52,7 @@ func writeTelemetryLine(output io.Writer) { fmt.Fprintln(output, telemetryLine()
 func writeDoctorTelemetry(output io.Writer) {
 	writeTelemetryLine(output)
 	if on, source := errorreport.ReportingChoice(); !on && source != "unavailable" {
-		fmt.Fprintln(output, "  Support is best-effort: no crash reports or failure counts reach Paperboat. Attach the output of pb bugreport to support requests.")
+		fmt.Fprintln(output, "  Support is best-effort: no crash reports or failure counts reach Paperboat. Run pb bugreport to send support the details.")
 	}
 }
 
@@ -87,7 +87,7 @@ func writeReportRefusal(ctx context.Context, output io.Writer) {
 	}
 	for _, drops := range []*procdiag.Drops{report.Daemon, report.Hostd, report.Worker} {
 		if drops != nil && drops.ExportRefused != "" {
-			fmt.Fprintf(output, "Error reports refused: %s. Paperboat is not receiving this computer's failure reports; they stay in local diagnostics (pb bugreport).\n", strings.Replace(drops.ExportRefused, ":", " ", 1))
+			fmt.Fprintf(output, "Error reports refused: %s. Paperboat is not receiving this computer's failure reports; they stay in local diagnostics; pb bugreport sends them when you run it.\n", strings.Replace(drops.ExportRefused, ":", " ", 1))
 			return
 		}
 	}

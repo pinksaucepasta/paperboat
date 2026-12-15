@@ -35,7 +35,7 @@ async function healthy() {
   for (let k = 4; k >= 0; k--) {
     const t = Date.now() - k * 60_000
     for (const v of catalog.vantages) {
-      const r: Reported = Object.fromEntries(units.filter((u) => u.vantages.includes(v)).map((u) => [u.id, [1, 100] as [number, number]]))
+      const r: Reported = Object.fromEntries(units.filter((u) => u.vantage === v).map((u) => [u.id, [1, 100] as [number, number]]))
       await saveReport(db, v, t, t, true, "test", r)
     }
     await evaluate(db, t)
@@ -125,7 +125,7 @@ test("incidents and maintenance: every endpoint matches the recorded response ke
   await admin(`/api/admin/incidents/${made.id}/updates`, { status: "monitoring", body: "A fix is out." })
   const now = Date.now()
   await admin("/api/admin/maintenance", { title: "Tunnel move", body: "Moving the tunnels.", components: ["console"], starts: now + 3_600_000, ends: now + 7_200_000 })
-  await admin("/api/admin/maintenance", { title: "Edge work", components: ["edges"], starts: now - 60_000, ends: now + 3_600_000 })
+  await admin("/api/admin/maintenance", { title: "Edge work", components: ["website"], starts: now - 60_000, ends: now + 3_600_000 })
 
   const checks: [string, unknown][] = [
     ["/api/v2/summary.json", recorded.summary], ["/api/v2/status.json", recorded.status], ["/api/v2/components.json", recorded.components],
@@ -163,7 +163,7 @@ test("incidents and maintenance: every endpoint matches the recorded response ke
   assert.equal(summary.scheduled_maintenances.length, 1) // the upcoming ones only, like cloudflarestatus.com
   assert.equal(summary.scheduled_maintenances[0].status, "scheduled")
   assert.equal(summary.status.indicator, "minor") // a declared incident is never "none"
-  assert.equal(summary.components.find((c: { id: string }) => c.id === "edges").status, "under_maintenance")
+  assert.equal(summary.components.find((c: { id: string }) => c.id === "website").status, "under_maintenance")
 
   await admin(`/api/admin/incidents/${made.id}/updates`, { status: "resolved", body: "Fixed." })
   assert.deepEqual((await json("/api/v2/incidents/unresolved.json")).incidents, [])

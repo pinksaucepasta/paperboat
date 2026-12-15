@@ -56,7 +56,7 @@ func TestBrowserControlAttemptFailureAndRecoveryKeepReference(t *testing.T) {
 				ControlTrace: func(ctx context.Context, _ string) (string, string, func(string, string)) {
 					return "test-trace", reference, func(outcome, _ string) { outcomes = append(outcomes, outcome) }
 				},
-				ControlFailure: func(_ context.Context, ref string, err error) {
+				ControlFailure: func(_ context.Context, _, ref string, err error) {
 					if ref != reference {
 						t.Error("fault reference lost")
 					}
@@ -112,7 +112,7 @@ func TestPrivateGrantTransportCauseIsPrivateAndRecovers(t *testing.T) {
 		}
 		return response(http.StatusForbidden, `{"schema":"paperboat.preview-tunnel/v1","kind":"private_access_authorization","allowed":false,"reason":"denied"}`), nil
 	})
-	client.controlFailure = func(_ context.Context, _ string, err error) {
+	client.controlFailure = func(_ context.Context, _, _ string, err error) {
 		failures++
 		var failure *RequestFailure
 		if !errors.As(err, &failure) {

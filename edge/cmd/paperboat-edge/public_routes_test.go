@@ -131,7 +131,8 @@ func TestPublicIngressFailureIsSafeAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	var fault reporting.Fault
-	if json.Unmarshal(output, &fault) != nil || fault.Code != "upstream_request_failed" || fault.Stage != "forward" || fault.SupportReference != reporting.SupportReference(ctx) || fault.SourceFile != "public_routes.go" {
+	// The failure's fault comes first; the recovery that ended its streak follows it.
+	if json.NewDecoder(strings.NewReader(string(output))).Decode(&fault) != nil || !strings.Contains(string(output), "_recovered") || fault.Code != "upstream_request_failed" || fault.Stage != "forward" || fault.SupportReference != reporting.SupportReference(ctx) || fault.SourceFile != "public_routes.go" {
 		t.Fatalf("safe fault metadata missing: %s", output)
 	}
 	if strings.Contains(string(output), "PRIVATE") || strings.Contains(string(output), upstream.URL) {

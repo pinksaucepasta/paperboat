@@ -10,7 +10,7 @@ func TestClientOnlyFailureSaysHowToSendItsDetails(t *testing.T) {
 		want          string
 	}{
 		{"client-only failure", "Paperboat could not finish: installing failed", false,
-			"Paperboat could not finish: installing failed. Support reference: " + ref + ". Run `pb bugreport --upload` to send the details."},
+			"Paperboat could not finish: installing failed. Support reference: " + ref + ". Run `pb bugreport` to send the details."},
 		{"server-carried reference", "The server refused the request", true,
 			"The server refused the request. Support reference: " + ref + "."},
 		{"message already names it", "Failed (" + ref + ")", false, "Failed (" + ref + ")"},

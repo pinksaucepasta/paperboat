@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -145,6 +146,7 @@ func (s *Service) probeStaleTerminalSessions(ctx context.Context) error {
 	for worker := 0; worker < terminalReconcileConcurrency; worker++ {
 		wg.Add(1)
 		go func() {
+			defer safego.Report()
 			defer wg.Done()
 			for o := range jobs {
 				if _, skip := silent.Load(o.userMachineID); skip {

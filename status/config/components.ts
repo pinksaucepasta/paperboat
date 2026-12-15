@@ -1,174 +1,49 @@
-// The status page's components: which units each has and which vantage points report them. Plain TypeScript so every bundler reads it.
-// "@regions" is every probe host: vantage-b (india, below) and a region:<id> for each other region the server lists (lib/nodes.ts expands it).
+// The status page's components. The PUBLIC page is decided only from the Worker's own outside checks (vantage "cloudflare": HTTPS fetches
+// of the CHECKS targets, a TCP connect to every managed node), as other companies' pages are. The probe device ("device", tools/probe/device)
+// feeds the `admin` components: the admin view and our alerts, never the public page. Every probe device runs every check: "@device" is replaced
+// by one set of units per registered device (a name in the PROBE_KEYS secret, lib/nodes.ts), so each device's results stay its own.
 export default {
   "vantages": [
-    "vantage-b",
     "cloudflare"
   ],
-  "regions": { "vantage-b": "india" },
   "components": [
     {
       "id": "api",
       "name": "Sign-in & API",
       "note": "New connections and sign-in. Connected machines keep working.",
       "units": [
-        {
-          "id": "api_health",
-          "name": "Service ready",
-          "vantages": [
-            "@regions",
-            "cloudflare"
-          ],
-          "slowMs": 3000
-        },
-        {
-          "id": "api_read",
-          "name": "Public read",
-          "vantages": [
-            "@regions",
-            "cloudflare"
-          ],
-          "slowMs": 3000
-        },
-        {
-          "id": "api_auth",
-          "name": "Signed-in read",
-          "vantages": [
-            "@regions"
-          ],
-          "slowMs": 8000
-        },
-        {
-          "id": "api_signin",
-          "name": "Sign-in start",
-          "vantages": [
-            "@regions"
-          ],
-          "slowMs": 3000
-        }
-      ]
-    },
-    {
-      "id": "coordination",
-      "name": "Machine connections",
-      "note": "New terminal, exec and ssh sessions. Open ones keep running.",
-      "units": [
-        {
-          "id": "exec",
-          "name": "Exec",
-          "vantages": [
-            "@regions"
-          ],
-          "slowMs": 15000
-        },
-        {
-          "id": "ssh",
-          "name": "SSH",
-          "vantages": [
-            "@regions"
-          ],
-          "slowMs": 15000
-        }
+        { "id": "api_health", "name": "Service ready", "vantage": "cloudflare", "slowMs": 3000 },
+        { "id": "api_read", "name": "Public read", "vantage": "cloudflare", "slowMs": 3000 }
       ]
     },
     {
       "id": "relays",
-      "name": "Relays",
-      "note": "Only used when machines can't connect directly.",
+      "name": "Machines connect",
+      "note": "Machines reach each other directly, or through a relay in their region when they can't.",
       "units": [],
-      "nodes": { "role": "relay", "vantages": ["@regions"], "slowMs": 3000 }
+      "nodes": { "role": "relay", "vantage": "cloudflare", "slowMs": 3000 }
     },
     {
       "id": "edges",
-      "name": "Edges",
-      "note": "Public ingress for previews and tunnels.",
-      "units": [
-        {
-          "id": "previews",
-          "name": "Previews",
-          "vantages": [
-            "@regions"
-          ],
-          "slowMs": 15000
-        }
-      ],
-      "nodes": { "role": "edge", "vantages": ["@regions"], "slowMs": 5000 }
-    },
-    {
-      "id": "tunnels",
-      "name": "Tunnels",
-      "note": "Public HTTP tunnels to your machines.",
-      "units": [
-        {
-          "id": "tunnel_url",
-          "name": "Public tunnel",
-          "vantages": [
-            "@regions"
-          ],
-          "slowMs": 8000
-        }
-      ]
-    },
-    {
-      "id": "transfers",
-      "name": "File transfers",
-      "note": "Sending files between machines.",
-      "units": [
-        {
-          "id": "send",
-          "name": "Send",
-          "vantages": [
-            "@regions"
-          ],
-          "slowMs": 20000
-        }
-      ]
-    },
-    {
-      "id": "environment",
-      "name": "Environment variables",
-      "note": "End-to-end encrypted ENV delivered to your machines.",
-      "units": [
-        {
-          "id": "env",
-          "name": "Delivery",
-          "vantages": [
-            "@regions"
-          ],
-          "slowMs": 20000
-        }
-      ]
+      "name": "Previews & tunnels",
+      "note": "Public previews and tunnels, served by an edge in each region.",
+      "units": [],
+      "nodes": { "role": "edge", "vantage": "cloudflare", "slowMs": 5000 }
     },
     {
       "id": "console",
       "name": "Console",
       "note": "The web console.",
       "units": [
-        {
-          "id": "console_load",
-          "name": "Page load",
-          "vantages": [
-            "@regions",
-            "cloudflare"
-          ],
-          "slowMs": 5000
-        }
+        { "id": "console_load", "name": "Page load", "vantage": "cloudflare", "slowMs": 5000 }
       ]
     },
     {
       "id": "updates",
-      "name": "Updates & releases",
-      "note": "Downloading new versions.",
+      "name": "Downloads",
+      "note": "Installers and new versions.",
       "units": [
-        {
-          "id": "release_meta",
-          "name": "Release metadata",
-          "vantages": [
-            "@regions",
-            "cloudflare"
-          ],
-          "slowMs": 5000
-        }
+        { "id": "release_meta", "name": "Release metadata", "vantage": "cloudflare", "slowMs": 5000 }
       ]
     },
     {
@@ -176,16 +51,40 @@ export default {
       "name": "Website",
       "note": "The website and docs.",
       "units": [
-        {
-          "id": "website_home",
-          "name": "Home page",
-          "vantages": [
-            "@regions",
-            "cloudflare"
-          ],
-          "slowMs": 5000
-        }
+        { "id": "website_home", "name": "Home page", "vantage": "cloudflare", "slowMs": 5000 }
       ]
+    },
+    {
+      "id": "device_services",
+      "name": "Services",
+      "note": "What only a signed-in machine sees: sign-in, exec, ssh, file send, ENV, previews and public tunnels.",
+      "admin": true,
+      "units": [
+        { "id": "api_auth", "name": "Signed-in read", "vantage": "@device", "slowMs": 8000 },
+        { "id": "api_signin", "name": "Sign-in start", "vantage": "@device", "slowMs": 3000 },
+        { "id": "exec", "name": "Exec", "vantage": "@device", "slowMs": 15000 },
+        { "id": "ssh", "name": "SSH", "vantage": "@device", "slowMs": 15000 },
+        { "id": "send", "name": "Send", "vantage": "@device", "slowMs": 20000 },
+        { "id": "env", "name": "ENV delivery", "vantage": "@device", "slowMs": 20000 },
+        { "id": "previews", "name": "Previews", "vantage": "@device", "slowMs": 15000 },
+        { "id": "tunnel_url", "name": "Public tunnel", "vantage": "@device", "slowMs": 8000 }
+      ]
+    },
+    {
+      "id": "device_relays",
+      "name": "Relays (full check)",
+      "note": "The full relay check (pinned certificate, 401 body) of every relay.",
+      "admin": true,
+      "units": [],
+      "nodes": { "role": "relay", "vantage": "@device", "slowMs": 3000 }
+    },
+    {
+      "id": "device_edges",
+      "name": "Edges (full check)",
+      "note": "The full edge check (served by its own address) of every edge.",
+      "admin": true,
+      "units": [],
+      "nodes": { "role": "edge", "vantage": "@device", "slowMs": 5000 }
     }
   ]
 }

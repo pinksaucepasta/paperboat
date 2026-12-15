@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/logging"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"log/slog"
 	"net"
@@ -115,9 +116,10 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	stopReporting := func() {}
 	if a.supportReports != nil {
+		reportGoroutinePanics(a.supportReports)
 		reportingCtx, cancelReporting := context.WithCancel(context.Background())
 		reportingDone := make(chan struct{})
-		go func() { defer close(reportingDone); _ = a.supportReports.Run(reportingCtx) }()
+		go func() { defer safego.Report(); defer close(reportingDone); _ = a.supportReports.Run(reportingCtx) }()
 		stopReporting = func() { cancelReporting(); <-reportingDone }
 		defer stopReporting()
 	}
@@ -142,8 +144,9 @@ func (a *App) Run(ctx context.Context) error {
 	a.updateServiceTelemetry(health.StatusReady, "running", "Control-plane service is running.", "", health.RetryNone, time.Time{})
 	serverErrors := make(chan error, 1)
 	workerErrors := make(chan error, 1)
-	go a.runWarmUp(runContext)
+	go func() { defer safego.Report(); a.runWarmUp(runContext) }()
 	go func() {
+		defer safego.Report()
 		a.logger.Info("http server starting", "address", a.cfg.HTTP.Address)
 		if err := a.server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serverErrors <- err
@@ -160,6 +163,7 @@ func (a *App) Run(ctx context.Context) error {
 	defer signal.Stop(drainSignal)
 	workersDrained := make(chan struct{})
 	go func() {
+		defer safego.Report()
 		select {
 		case <-drainSignal:
 			a.logger.Info("server draining: stopping background workers")
@@ -173,9 +177,10 @@ func (a *App) Run(ctx context.Context) error {
 		case <-workerContext.Done():
 		}
 	}()
-	go a.db.RunReplicaLag(runContext)
+	go func() { defer safego.Report(); a.db.RunReplicaLag(runContext) }()
 	listeners := cmp.Or(a.listeners, workers.NewSupervisor())
 	go func() {
+		defer safego.Report()
 		// Each listener reports its own failures (observedWorker); Run ends with runContext.
 		if err := listeners.Run(runContext); err != nil && runContext.Err() == nil {
 			a.logger.Error("per-process listeners stopped", "error", err)
@@ -187,12 +192,16 @@ func (a *App) Run(ctx context.Context) error {
 	if r := a.cfg.Reporting; r.Region != "" {
 		// Every node heartbeats its own row (not a leader job), so the shared record lists all equal nodes.
 		node := servernodes.Node{ID: r.Region + "-" + r.Instance, Region: r.Region, Version: buildinfo.Version, Commit: buildinfo.Commit, StartedAt: a.telemetryStartedAt}
-		go servernodes.Run(runContext, a.db, node, func(err error) { a.logger.Warn("server node heartbeat failed", "error", err) },
-			func() { a.logger.Info("server node draining: shutting down gracefully"); close(nodeDrained) })
+		go func() {
+			defer safego.Report()
+			servernodes.Run(runContext, a.db, node, reportHeartbeat(runContext, a.logger),
+				func() { a.logger.Info("server node draining: shutting down gracefully"); close(nodeDrained) })
+		}()
 		if a.cfg.RegionalDomain != "" {
 			regional := &servernodes.RegionalTLS{DB: a.db, Node: node, Domain: a.cfg.RegionalDomain, Key: a.cfg.Secrets.EncryptionKey,
 				Address: cmp.Or(a.cfg.RegionalHTTPSAddress, ":443"), Handler: a.server.Handler, Logger: a.logger, ShutdownTimeout: a.cfg.HTTP.ShutdownTimeout}
 			go func() {
+				defer safego.Report()
 				if err := regional.Run(runContext); err != nil && runContext.Err() == nil {
 					a.logger.Error("server node cannot serve its regional name; check that its HTTPS port is free", "name", regional.Name(), "error", err)
 				}
@@ -200,6 +209,7 @@ func (a *App) Run(ctx context.Context) error {
 		}
 	}
 	go func() {
+		defer safego.Report()
 		err := a.worker.Run(workerContext)
 		if runContext.Err() == nil && workerContext.Err() != nil {
 			setWorkerMode(a.telemetryMetrics, "drained")
@@ -421,5 +431,23 @@ func setWorkerMode(metrics *sharedmetrics.Metrics, mode string) {
 			value = 1
 		}
 		_ = metrics.SetGauge(telemetry.MetricWorkerMode, sharedmetrics.Labels{"mode": m}, value)
+	}
+}
+
+// reportHeartbeat handles each server node heartbeat. A node whose heartbeat keeps failing looks stale or dead to the
+// orchestrator: one tracker report per streak of failures, which the next recorded beat ends. A removed node is an
+// operator's action, not a failure.
+func reportHeartbeat(ctx context.Context, logger *slog.Logger) func(error) {
+	var streak reporting.Streaks
+	return func(err error) {
+		switch {
+		case err == nil:
+			supportreport.EndStreak(ctx, &streak, "", "service_lifecycle")
+		case errors.Is(err, servernodes.ErrRemoved):
+			logger.Warn("server node removed by an operator; heartbeat stopped")
+		default:
+			supportreport.CaptureStreak(ctx, &streak, "", "service_lifecycle", "service_error", "server_nodes_unavailable", fmt.Errorf("server node heartbeat: %w", err))
+			logger.Warn("server node heartbeat failed", "error", err)
+		}
 	}
 }

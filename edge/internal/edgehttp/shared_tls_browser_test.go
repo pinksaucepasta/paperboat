@@ -372,7 +372,8 @@ func assertSharedTLSCarrierAuthority(t *testing.T, raw net.Listener, shared net.
 func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 	// "replaced once": the host attaches the route again while its first authorization runs (F7-08: a preview's first
 	// visit then got 404); the current entry is authorized and served. "replaced admission" keeps replacing it: refused.
-	for _, mode := range []string{"ready", "withdrawn", "outage", "opaque conflict", "replaced admission", "replaced once", "unknown"} {
+	// "outage page": the same outage on an edge that serves pages for names it does not serve: a 503, never the 404.
+	for _, mode := range []string{"ready", "withdrawn", "outage", "outage page", "opaque conflict", "replaced admission", "replaced once", "unknown"} {
 		t.Run(mode, func(t *testing.T) {
 			var replaced atomic.Bool
 			const host = "cold.preview.example.test"
@@ -414,7 +415,7 @@ func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 				n := calls.Add(1)
 				decisions := []connectorprotocol.IngressDecision{}
 				if n > 1 {
-					if mode == "outage" {
+					if strings.HasPrefix(mode, "outage") {
 						w.WriteHeader(503)
 						return
 					}
@@ -474,6 +475,22 @@ func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 			clientTLS.ServerName = host
 			server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })}
 			defer server.Close()
+			if mode == "outage page" {
+				shared.ServeUnknownNamesWithPage(serverTLS)
+				go server.ServeTLS(shared, "", "")
+				client := &http.Client{Timeout: exchangeBudget, Transport: &http.Transport{TLSClientConfig: clientTLS, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					return (&net.Dialer{}).DialContext(ctx, "tcp", raw.Addr().String())
+				}}}
+				response, err := client.Get("https://" + host + "/")
+				if err != nil {
+					t.Fatal(err)
+				}
+				response.Body.Close()
+				if response.StatusCode != http.StatusServiceUnavailable || response.Header.Get("X-Paperboat-Error") != "control_unavailable" || response.Header.Get(referenceHeader) == "" {
+					t.Fatalf("lookup failure answered %d %q, want 503 control_unavailable with a reference", response.StatusCode, response.Header.Get("X-Paperboat-Error"))
+				}
+				return
+			}
 			go server.ServeTLS(shared, "", "")
 			conn, err := dialTLS(raw.Addr().String(), clientTLS)
 			if err == nil {
@@ -608,10 +625,34 @@ func (a *ownerOfflineAuthority) OwnerOffline(host string) bool {
 	return a.asleep.Load() && host == a.host
 }
 
+// serverWithheldAuthority lists host as withheld for the server's own failure while failed is set.
+type serverWithheldAuthority struct {
+	tlsAuthorityFixture
+	host   string
+	failed atomic.Bool
+}
+
+func (a *serverWithheldAuthority) Unavailable(host string) bool {
+	return a.failed.Load() && host == a.host
+}
+
 // 2026-11-17 prod: a foreground preview whose machine slept answered the branded 404 for 15 min instead of its
 // "machine offline" 503. The carrier was gone, so the route matcher no longer named the host and the offline grant
-// (inside the matcher gate) never ran. The server's offline list alone must reach the HTTPS handler.
+// (inside the matcher gate) never ran. The server's offline list alone must reach the HTTPS handler; so must its
+// list of routes withheld for its own failure (their page is a 503, never the unknown-name 404).
 func TestSharedTLSOwnerOfflinePreviewWithNoCarrierReachesTheHTTPSHandler(t *testing.T) {
+	offline := &ownerOfflineAuthority{}
+	withheld := &serverWithheldAuthority{}
+	for name, c := range map[string]struct {
+		authority PublicTCPAuthority
+		host      *string
+		listed    *atomic.Bool
+	}{"owner offline": {offline, &offline.host, &offline.asleep}, "server withheld": {withheld, &withheld.host, &withheld.failed}} {
+		t.Run(name, func(t *testing.T) { testListedNameReachesTheHTTPSHandler(t, c.authority, c.host, c.listed) })
+	}
+}
+
+func testListedNameReachesTheHTTPSHandler(t *testing.T, authority PublicTCPAuthority, host *string, listed *atomic.Bool) {
 	match, _ := browserTestMatch()
 	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
 	clientTLS.ServerName = match.Host
@@ -621,8 +662,8 @@ func TestSharedTLSOwnerOfflinePreviewWithNoCarrierReachesTheHTTPSHandler(t *test
 	}
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
-	authority := &ownerOfflineAuthority{host: match.Host}
-	authority.asleep.Store(true)
+	*host = match.Host
+	listed.Store(true)
 	shared := newTestSharedTLSListener(t, raw, authority, registry, func(string) bool { return false }, "")
 	shared.ServeUnknownNamesWithPage(serverTLS)
 	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -635,17 +676,17 @@ func TestSharedTLSOwnerOfflinePreviewWithNoCarrierReachesTheHTTPSHandler(t *test
 	}}}
 	response, err := client.Get("https://" + match.Host + "/")
 	if err != nil {
-		t.Fatalf("an asleep owner's preview did not complete TLS: %v", err)
+		t.Fatalf("a listed name did not complete TLS: %v", err)
 	}
 	response.Body.Close()
 	if response.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want the HTTPS handler's 503 (not the unknown-name 404)", response.StatusCode)
 	}
-	authority.asleep.Store(false)
+	listed.Store(false)
 	if response, err = client.Get("https://" + match.Host + "/"); err == nil {
 		response.Body.Close()
 		if response.StatusCode != http.StatusNotFound {
-			t.Fatalf("a name off the offline list: status %d, want the unknown-name 404", response.StatusCode)
+			t.Fatalf("a name off the list: status %d, want the unknown-name 404", response.StatusCode)
 		}
 	}
 }

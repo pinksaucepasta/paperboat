@@ -28,7 +28,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/backupreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/breakglass"
@@ -699,11 +698,6 @@ func New(opts Options) (*App, error) {
 		runtime.ReadMemStats(&memory)
 		supportService.Gauge("paperboat.runtime.heap_bytes", float64(memory.HeapAlloc))
 	})
-	backupService, err := backupreport.NewService(store, backupreport.Config{DatabaseID: opts.Config.Backups.DatabaseID, Token: opts.Config.Secrets.BackupReportToken, MaxAge: time.Duration(opts.Config.Backups.MaxAgeSeconds) * time.Second, RestoreMaxAge: time.Duration(opts.Config.Backups.RestoreMaxAgeSeconds) * time.Second})
-	if err != nil {
-		_ = store.Close()
-		return nil, err
-	}
 	var fixturesService *testfixtures.Service
 	if opts.Config.Secrets.TestFixturesToken != "" {
 		fixturesService, err = newTestFixtures(opts.Config, store, auditWriter)
@@ -818,7 +812,6 @@ func New(opts Options) (*App, error) {
 		OperatorInfrastructure:   infrastructureService,
 		ServerNodes:              newServerNodeEnroller(store, opts.Config),
 		Database:                 store,
-		OperatorBackups:          backupService,
 		HostHealth:               hosthealth.NewService(store),
 		TestFixtures:             fixturesService,
 		OperatorReporting:        reportingService,
@@ -922,7 +915,7 @@ func New(opts Options) (*App, error) {
 	serverWorkers := []workers.Worker{
 		observedWorker(supportService, "worker_transactional_mail", mailService.Run, progress),
 		observedWorker(supportService, "worker_account_deletion", accountDeletionOutbox.Run, progress),
-		observedWorker(supportService, "worker_operational_health", operationalHealthWorker(backupService, supportService, healthMonitor, progress), progress),
+		observedWorker(supportService, "worker_operational_health", operationalHealthWorker(supportService, healthMonitor, progress), progress),
 		observedWorker(supportService, "worker_breakglass", func(ctx context.Context) error { return breakGlass.Run(ctx, opts.Config.BreakGlass.Interval) }, progress),
 		observedWorker(supportService, "worker_machines", userMachineService.Worker(opts.Config.TerminalSessions.WorkerInterval), progress),
 		observedWorker(supportService, "worker_config_warnings", configAssignmentService.WarningReconciliationWorker(opts.Config.TerminalSessions.WorkerInterval), progress),

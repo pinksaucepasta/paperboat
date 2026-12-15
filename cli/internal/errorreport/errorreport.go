@@ -33,6 +33,12 @@ const (
 	flushLimit       = 2 * time.Second
 )
 
+// DefaultTracesSampleRate is 0 (a bug report recording raises it to 1 for its duration, recording.go): pb sends no transactions unless PB_SENTRY_TRACES_SAMPLE_RATE is set. Routine control requests are
+// started sampled whatever the rate (signals.go start), 1 in DefaultSuccessSampleEvery of them kept, so every daemon would send about
+// 0.06 tx/s and a fleet of thousands would exceed GlitchTip's 0.2 tx/s on its own. The failures, support references, logs and metrics
+// do not need a transaction: the operation's outcome and duration are already in its metrics.
+const DefaultTracesSampleRate = 0
+
 type Reporter struct {
 	// buildDSN is the build's reporting address (buildinfo.DefaultSentryDSN) when the reporter was built: its sampler
 	// tick re-reads the choice (ApplyChoice) and must not read the package variable from its goroutine.
@@ -139,7 +145,7 @@ func FromEnvironment() *Reporter {
 	transport := sentry.NewHTTPTransport()
 	transport.BufferSize = queueCapacity
 	transport.Timeout = flushLimit
-	rate := 0.1
+	rate := float64(DefaultTracesSampleRate)
 	if raw := os.Getenv("PB_SENTRY_TRACES_SAMPLE_RATE"); raw != "" {
 		value, err := strconv.ParseFloat(raw, 64)
 		if err != nil || value < 0 || value > 1 || math.IsNaN(value) {
@@ -163,7 +169,8 @@ func newSignalReporter(dsn, release string, transport sentry.Transport, logs, me
 	r.hold = &exitHold{next: offGate{next: sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures, refusal: &r.refusal}, off: &r.disabled}}
 	client, err := sentry.NewClient(sentry.ClientOptions{
 		Dsn: dsn, Release: release, Environment: environment(), Transport: transport,
-		AttachStacktrace: false, EnableTracing: rate > 0, TracesSampleRate: rate, MaxSpans: 64, BeforeSendLog: sanitizeLog, BeforeSendMetric: r.sanitizeMetric, BeforeSendTransaction: sanitizeTransaction, MaxBreadcrumbs: 0,
+		AttachStacktrace: false, EnableTracing: true, TracesSampleRate: rate, // spans start only when the rate or a recording window asks (start)
+		MaxSpans: 64, BeforeSendLog: sanitizeLog, BeforeSendMetric: r.sanitizeMetric, BeforeSendTransaction: sanitizeTransaction, MaxBreadcrumbs: 0,
 		BeforeSend: sanitize, DisableTelemetryBuffer: true,
 		DataCollection: &sentry.DataCollection{
 			UserInfo: sentry.Set(false), HTTPBodies: []sentry.BodyType{},
@@ -499,6 +506,9 @@ func sanitize(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 		}
 	}
 	clean := &sentry.Event{EventID: event.EventID, Timestamp: event.Timestamp, Level: sentry.LevelError, Release: event.Release, Environment: event.Environment, Contexts: safeTraceContext(event.Contexts), Platform: "go", Tags: tags, Fingerprint: fingerprint, Exception: []sentry.Exception{{Type: event.Exception[0].Type, Value: cause, Stacktrace: &sentry.Stacktrace{Frames: frames}}}}
+	if event.Tags["outcome"] == recoveredOutcome && event.Level == sentry.LevelInfo {
+		clean.Tags["outcome"], clean.Level = recoveredOutcome, sentry.LevelInfo
+	}
 	// A log event has no stack of its own: it is titled and grouped by its source line, cause and error type.
 	if tags["code"] == logCode {
 		reporting.FinishLogEvent(clean, event)

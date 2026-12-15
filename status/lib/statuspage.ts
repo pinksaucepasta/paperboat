@@ -1,3 +1,4 @@
+import { reportFailure } from "./report.ts"
 import { readSnapshot } from "./store.ts"
 import type { Incident, Maintenance, PublicComponent, Snapshot } from "./types.ts"
 
@@ -97,6 +98,7 @@ export async function statuspage(request: Request, db: D1Database, origin: strin
   if (request.method !== "GET" && request.method !== "HEAD") return new Response(JSON.stringify({ error: "method not allowed" }), { status: 405, headers: { ...CORS, allow: "GET, HEAD, OPTIONS", "content-type": "application/json; charset=utf-8" } })
   try { return await answer(db, origin, path, now) } catch (e) {
     console.error("status api v2", e instanceof Error ? e.message : e)
+    await reportFailure("status-api-v2", e, { rearmMs: 10 * 60_000 }) // no success to observe here: at most one event per 10 minutes
     return reply({ error: "internal error" }, 500) // with the CORS headers, so a browser tool reads the error
   }
 }

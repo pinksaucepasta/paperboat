@@ -35,7 +35,7 @@ func waitForLoginPoll(ctx context.Context, delay time.Duration) error {
 	}
 }
 func newLoginHTTPClient() *http.Client {
-	return &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &http.Client{Transport: directTransport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 // authBrowserLogin adds this computer to the account, or signs it in again when it is already added.

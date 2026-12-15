@@ -128,13 +128,14 @@ func run(args []string) error {
 		amd64QualificationEvidence := fs.String("windows-amd64-native-evidence", "", "absolute JSON evidence for Windows amd64 native qualification")
 		arm64QualificationEvidence := fs.String("windows-arm64-native-evidence", "", "absolute JSON evidence for Windows arm64 native qualification")
 		authenticodeSigned := fs.Bool("windows-authenticode-signed", false, "the Windows binaries carry the publisher's Authenticode signature; clients then require it")
-		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
-			return errors.New("usage: paperboat-tuf publish -repository DIR -version VERSION -artifacts DIR -manifest FILE -deployment-plan FILE -windows-amd64-native-evidence FILE -windows-arm64-native-evidence FILE -rollout-revision N")
+		channel := fs.String("channel", releaseindex.ChannelStable, "stable, or next for a release whose rollout is not green yet")
+		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || !validChannel(*channel) {
+			return errors.New("usage: paperboat-tuf publish -repository DIR -version VERSION -artifacts DIR -manifest FILE -deployment-plan FILE -windows-amd64-native-evidence FILE -windows-arm64-native-evidence FILE -rollout-revision N [-channel stable|next]")
 		}
 		if *rolloutRevision == 0 || (*severity != "routine" && *severity != "security" && *severity != "critical") {
 			return errors.New("valid rollout revision and severity are required")
 		}
-		return publishWithPolicy(*repo, *version, *artifacts, map[string]string{"amd64": *amd64QualificationEvidence, "arm64": *arm64QualificationEvidence}, *rolloutRevision, *severity, *supervisorMaintenance, *authenticodeSigned, *manifestPath, *planPath)
+		return publishWithPolicy(*repo, *version, *artifacts, map[string]string{"amd64": *amd64QualificationEvidence, "arm64": *arm64QualificationEvidence}, *rolloutRevision, *severity, *supervisorMaintenance, *authenticodeSigned, *manifestPath, *planPath, *channel)
 	case "refresh":
 		fs := flag.NewFlagSet("refresh", flag.ContinueOnError)
 		repo := fs.String("repository", "", "repository directory")
@@ -163,10 +164,11 @@ func run(args []string) error {
 		repo := fs.String("repository", "", "repository directory")
 		version := fs.String("version", "", "self-host release version")
 		artifacts := fs.String("artifacts", "", "directory holding paperboat-selfhost-linux-{amd64,arm64}.tar.gz")
-		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || *repo == "" || *version == "" || *artifacts == "" {
-			return errors.New("usage: paperboat-tuf add-selfhost -repository DIR -version VERSION -artifacts DIR (bytes are served from the GitHub release selfhost-VERSION)")
+		channel := fs.String("channel", releaseindex.ChannelStable, "stable, or next for a release whose rollout is not green yet")
+		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || *repo == "" || *version == "" || *artifacts == "" || !validChannel(*channel) {
+			return errors.New("usage: paperboat-tuf add-selfhost -repository DIR -version VERSION -artifacts DIR [-channel stable|next] (bytes are served from the GitHub release selfhost-VERSION)")
 		}
-		return addSelfhost(*repo, *version, *artifacts)
+		return addSelfhost(*repo, *version, *artifacts, *channel)
 	case "status":
 		fs := flag.NewFlagSet("status", flag.ContinueOnError)
 		repo := fs.String("repository", "", "repository directory")
@@ -252,7 +254,17 @@ func validateSigners(repo, trustedRootPath string) error {
 	return nil
 }
 
-func publishWithPolicy(repo, version, artifacts string, qualificationEvidencePaths map[string]string, rolloutRevision uint64, severity string, supervisorMaintenance, windowsAuthenticodeSigned bool, manifestPath, planPath string) error {
+// validChannel names a release channel the publisher signs into.
+func validChannel(channel string) bool {
+	return channel == releaseindex.ChannelStable || channel == releaseindex.ChannelNext
+}
+
+// publishWithPolicy signs version's pb targets into channel. next (next/<asset>) carries a release from the moment it
+// is released; stable (<asset>) only after the fleet is deployed, and then drops the next targets it caught up with.
+func publishWithPolicy(repo, version, artifacts string, qualificationEvidencePaths map[string]string, rolloutRevision uint64, severity string, supervisorMaintenance, windowsAuthenticodeSigned bool, manifestPath, planPath, channel string) error {
+	if !validChannel(channel) {
+		return errors.New("channel must be stable or next")
+	}
 	repo, err := validateRepository(repo, true)
 	if err != nil {
 		return err
@@ -313,13 +325,26 @@ func publishWithPolicy(repo, version, artifacts string, qualificationEvidencePat
 	// Validate every prior target before withdrawing products from the new set.
 	currentTargets := make(map[string]*metadata.TargetFiles)
 	for name, prior := range targets.Signed.Targets {
-		if strings.HasPrefix(name, selfhostTargetPrefix) {
+		if isSelfhostTarget(name) {
 			currentTargets[name] = prior // a pb release keeps the published self-host bundle
 		}
 	}
 	for _, target := range supportedReleaseTargets() {
-		name := releaseAssetName(target.platform, target.architecture)
-		if prior := targets.Signed.Targets[name]; prior != nil {
+		for _, priorChannel := range []string{releaseindex.ChannelStable, releaseindex.ChannelNext} {
+			name := releaseindex.TargetPath(priorChannel, target.platform, target.architecture)
+			prior := targets.Signed.Targets[name]
+			if prior == nil {
+				continue
+			}
+			if channel == releaseindex.ChannelStable && priorChannel == releaseindex.ChannelNext {
+				previous, err := decodeAndValidateAssetTargetCustom(*prior.Custom, time.Now().UTC())
+				if err != nil {
+					return err
+				}
+				if !releaseindex.Newer(previous.Version, version) {
+					continue // stable caught up: next carries only releases newer than stable
+				}
+			}
 			currentTargets[name] = prior
 		}
 	}
@@ -333,35 +358,44 @@ func publishWithPolicy(repo, version, artifacts string, qualificationEvidencePat
 	for _, asset := range manifest.Artifacts {
 		platform, architecture := asset.Platform, asset.Architecture
 		format := releaseAssetFormat(platform)
-		name := releaseAssetName(platform, architecture)
-		local := filepath.Join(artifacts, name)
+		assetName := releaseAssetName(platform, architecture)
+		name := releaseindex.TargetPath(channel, platform, architecture)
+		local := filepath.Join(artifacts, assetName)
 		info, err := metadata.TargetFile().FromFile(local, "sha256")
 		if err != nil {
-			return fmt.Errorf("release asset %s: %w", name, err)
+			return fmt.Errorf("release asset %s: %w", assetName, err)
 		}
 		digest := hex.EncodeToString(info.Hashes["sha256"])
-		manifestArtifact, ok := manifest.Artifact(name)
+		manifestArtifact, ok := manifest.Artifact(assetName)
 		if !ok || manifestArtifact.Length != info.Length || manifestArtifact.SHA256 != digest {
-			return fmt.Errorf("release asset %s does not match the release manifest", name)
+			return fmt.Errorf("release asset %s does not match the release manifest", assetName)
 		}
-		downloadURL := releaseindex.DownloadURL(githubRepository, version, name)
-		if !releaseindex.ValidDownloadURL(downloadURL, githubRepository, version, name) {
+		downloadURL := releaseindex.DownloadURL(githubRepository, version, assetName)
+		if !releaseindex.ValidDownloadURL(downloadURL, githubRepository, version, assetName) {
 			return fmt.Errorf("GitHub repository %q or release URL is invalid", githubRepository)
 		}
+		// The channel's own target must advance, and a next release must be newer than stable. Floors and
+		// revocations carry over from stable.
 		var previousIndex releaseIndex
-		if old := targets.Signed.Targets[name]; old != nil {
+		for _, priorName := range []string{name, assetName} {
+			old := targets.Signed.Targets[priorName]
+			if old == nil {
+				continue
+			}
 			previous, err := decodeAndValidateAssetTargetCustom(*old.Custom, createdAt)
 			if err != nil {
 				return err
 			}
 			comparison, err := selfupdate.CompareVersions(version, previous.Version)
 			if err != nil || comparison <= 0 {
-				return fmt.Errorf("release asset %s must advance its published version", name)
+				return fmt.Errorf("release asset %s must advance its published version", priorName)
 			}
-			previousIndex = previous.ReleaseIndex
+			if priorName == assetName {
+				previousIndex = previous.ReleaseIndex
+			}
 		}
-		component := componentTarget{Component: "pb", TargetPath: name, AssetName: name, Repository: githubRepository, DownloadURL: downloadURL, SHA256: digest, Length: info.Length, Platform: platform, Architecture: architecture, BinaryFormat: format}
-		channel, stability, nativeTested := "stable", "", false
+		component := componentTarget{Component: "pb", TargetPath: name, AssetName: assetName, Repository: githubRepository, DownloadURL: downloadURL, SHA256: digest, Length: info.Length, Platform: platform, Architecture: architecture, BinaryFormat: format}
+		stability, nativeTested := "", false
 		var testedBuilds []string
 		openSSHID, openSSHVersion := "", ""
 		if platform == "windows" {
@@ -375,13 +409,13 @@ func publishWithPolicy(repo, version, artifacts string, qualificationEvidencePat
 		index := releaseIndex{Schema: "paperboat.release-index/v1", ReleaseID: "rel_" + version, Version: version, Channel: channel, Severity: severity, CreatedAt: createdAt, Platform: platform, Architecture: architecture, BinaryFormat: format, Targets: []componentTarget{component}, HostdAPIMin: 1, HostdAPIMax: 2, RuntimeAPIMin: 1, RuntimeAPIMax: 2, RolloutPolicyRevision: deploymentPlan.PolicyRevision, SupervisorMaintenance: supervisorMaintenance, Stability: stability, NativeTested: nativeTested, TestedWindowsBuilds: testedBuilds, OpenSSHPackageID: openSSHID, OpenSSHApprovedVersion: openSSHVersion, ManifestSHA256: manifestSHA256, DeploymentPlanSHA256: deploymentPlanSHA256, DeploymentPlan: &planCopy}
 		index.MinimumVersion = previousIndex.MinimumVersion
 		index.RevokedVersions = append([]string(nil), previousIndex.RevokedVersions...)
-		custom := assetTargetCustom{Schema: "paperboat.tuf-asset/v1", Kind: "github-release-asset", Version: version, Platform: platform, Architecture: architecture, Format: format, AssetName: name, Repository: githubRepository, URL: downloadURL, SHA256: digest, Length: info.Length, ReleaseIndex: index}
+		custom := assetTargetCustom{Schema: "paperboat.tuf-asset/v1", Kind: "github-release-asset", Version: version, Platform: platform, Architecture: architecture, Format: format, AssetName: assetName, Repository: githubRepository, URL: downloadURL, SHA256: digest, Length: info.Length, ReleaseIndex: index}
 		customBody, err := json.Marshal(custom)
 		if err != nil {
 			return err
 		}
 		if _, err := decodeAndValidateAssetTargetCustom(customBody, createdAt); err != nil {
-			return fmt.Errorf("release asset %s failed publication preflight: %w", name, err)
+			return fmt.Errorf("release asset %s failed publication preflight: %w", assetName, err)
 		}
 		raw := json.RawMessage(customBody)
 		info.Custom, info.Path = &raw, name
@@ -656,7 +690,7 @@ func mutateRollout(repo, operation string, revision uint64, percentage uint8) er
 	}
 	updates := make([]update, 0, len(supportedReleaseTargets()))
 	for name, info := range targets.Signed.Targets {
-		if strings.HasPrefix(name, selfhostTargetPrefix) {
+		if isSelfhostTarget(name) {
 			continue // the self-host bundle has no rollout policy
 		}
 		if info == nil || len(info.Hashes["sha256"]) != sha256.Size || info.Custom == nil {

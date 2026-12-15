@@ -30,6 +30,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/updateobservation"
@@ -623,7 +624,7 @@ func (s *runtimeObservationSender) updateObservationFrom(now time.Time, availabi
 	state, target, errorCode := "healthy", "", ""
 	channel := "custom"
 	if buildinfo.Distribution == "official" {
-		channel = "stable"
+		channel = releaseindex.Channel() // the channel the updater follows (bootstrap.verifiedIndex)
 	}
 	var rollbackCount uint64
 	if updaterErr != nil {

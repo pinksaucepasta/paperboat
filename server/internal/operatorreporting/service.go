@@ -1,5 +1,6 @@
 // Package operatorreporting provides the bounded, audited operator view of
-// locally recorded support references and their corresponding Sentry issues.
+// locally recorded support references and their corresponding GlitchTip issues
+// (read through its Sentry-compatible API).
 package operatorreporting
 
 import (
@@ -70,9 +71,6 @@ func New(store *db.DB, writer *audit.Writer, cfg Config) (*Service, error) {
 	}
 	if cfg.BaseURL == "" && cfg.Organization == "" && len(cfg.Projects) == 0 && cfg.Token == "" {
 		return s, nil
-	}
-	if cfg.BaseURL == "" {
-		cfg.BaseURL = "https://sentry.io"
 	}
 	u, err := url.Parse(cfg.BaseURL)
 	seen := map[string]bool{}

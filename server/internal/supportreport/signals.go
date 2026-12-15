@@ -45,7 +45,7 @@ type signalContext struct {
 }
 
 var traceHeaderPattern = regexp.MustCompile(`^[0-9a-f]{32}-[0-9a-f]{16}(-[01])?$`)
-var operations = strings.Fields(`http_auth http_accounts http_teams http_billing http_admin http_machines http_terminal http_environment http_config http_files http_tunnels http_previews http_releases http_edge http_network http_support http_other http_health provider_workos provider_stripe provider_github provider_provider_route provider_helper provider_unknown dns_verification certificate_lifecycle certificate_expiry preview_allocation preview_cleanup connector_session connector_connection connector_reconnect connector_backoff connector_handshake connector_disconnect config_apply route_error route_latency service_lifecycle service_watchdog service_crash_loop http_request health_transition worker_operation backup_operation database_operation worker_machines worker_config_warnings worker_config_revocation worker_preview_leases worker_tunnel_expiry worker_connector_rotation worker_connector_drain worker_preview_outbox worker_team_retention worker_transactional_mail worker_team_entitlements worker_team_billing worker_team_inbox worker_edge_assignments worker_stale_nodes worker_edge_dns worker_diagnostic_uploads worker_certificates worker_platform_certificates worker_reporting_cleanup worker_reporting_storage`)
+var operations = strings.Fields(`http_auth http_accounts http_teams http_billing http_admin http_machines http_terminal http_environment http_config http_files http_tunnels http_previews http_releases http_edge http_network http_support http_other http_health provider_workos provider_stripe provider_github provider_provider_route provider_helper provider_unknown dns_verification certificate_lifecycle certificate_expiry preview_allocation preview_cleanup connector_session connector_connection connector_reconnect connector_backoff connector_handshake connector_disconnect config_apply route_error route_latency service_lifecycle service_watchdog service_crash_loop http_request health_transition worker_operation database_operation worker_machines worker_config_warnings worker_config_revocation worker_preview_leases worker_tunnel_expiry worker_connector_rotation worker_connector_drain worker_preview_outbox worker_team_retention worker_transactional_mail worker_team_entitlements worker_team_billing worker_team_inbox worker_edge_assignments worker_stale_nodes worker_edge_dns worker_diagnostic_uploads worker_certificates worker_platform_certificates worker_reporting_cleanup worker_reporting_storage`)
 
 func validOperation(v string) bool { return slices.Contains(operations, v) }
 func validOutcome(v string) bool {
@@ -53,7 +53,7 @@ func validOutcome(v string) bool {
 }
 
 func (s *Service) configureSignals(cfg Config, options *sentry.ClientOptions) error {
-	rate := .1
+	rate := 0.0 // the server config (config.DefaultTracesSampleRate) is the one owner of the default
 	if cfg.TracesSampleRate != nil {
 		rate = *cfg.TracesSampleRate
 	}
@@ -77,7 +77,7 @@ func (s *Service) configureSignals(cfg Config, options *sentry.ClientOptions) er
 			state.metricRules["paperboat_server_"+name+"_snapshot"] = sharedmetrics.Descriptor{}
 		}
 	}
-	for _, name := range strings.Fields("paperboat.backup.state paperboat.restore.state paperboat.backup.age_seconds paperboat.restore.age_seconds paperboat.database.connections paperboat.database.acquired paperboat.database.idle paperboat.database.acquire_wait_seconds_snapshot paperboat.database.acquire_canceled_snapshot paperboat.runtime.goroutines paperboat.runtime.heap_bytes paperboat.reporting.dropped paperboat.reporting.cleanup_failures") {
+	for _, name := range strings.Fields("paperboat.database.connections paperboat.database.acquired paperboat.database.idle paperboat.database.acquire_wait_seconds_snapshot paperboat.database.acquire_canceled_snapshot paperboat.runtime.goroutines paperboat.runtime.heap_bytes paperboat.reporting.dropped paperboat.reporting.cleanup_failures") {
 		state.metricRules[name] = sharedmetrics.Descriptor{}
 	}
 	for _, name := range []string{"paperboat.worker.state", "paperboat.worker.progress_age_seconds"} {
@@ -445,18 +445,6 @@ func (s *Service) cleanMetric(m *sentry.Metric) *sentry.Metric {
 			state = value
 		}
 		if state > 5 || math.Trunc(state) != state {
-			return nil
-		}
-	}
-	if m.Name == "paperboat.backup.state" || m.Name == "paperboat.restore.state" {
-		var state float64
-		switch value := m.Value.AsInterface().(type) {
-		case int64:
-			state = float64(value)
-		case float64:
-			state = value
-		}
-		if state > 6 || math.Trunc(state) != state {
 			return nil
 		}
 	}

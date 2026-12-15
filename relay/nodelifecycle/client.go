@@ -54,6 +54,12 @@ type Config struct {
 	HTTP                               *http.Client
 	ControlTrace                       func(context.Context, string) (string, string, func(string, string))
 	ControlFailure                     func(context.Context, string, error)
+	// ControlRecovered, when set, is called after each control request that succeeded.
+	ControlRecovered func()
+	// LeaseResult, when set, receives each Run observation's outcome the control request did not already report
+	// (ControlFailure): nil for an applied lease, else a lease that could not be applied (keys, revocations, speeds)
+	// or a refused mesh directory. The relay keeps serving on its last authority meanwhile.
+	LeaseResult func(context.Context, error)
 	// Trust remembers withdrawn issuer key ids for the process; main shares the one that read the startup
 	// file. Nil starts empty.
 	Trust *jwks.Trust
@@ -142,6 +148,8 @@ type Client struct {
 	meshAt       time.Time // when a lease last carried a mesh directory that was applied
 	// operatorDrain is set once a lease carried the operator's drain and the server applied it.
 	operatorDrain bool
+	// meshErr is why the last lease's mesh directory was refused, nil when it was applied.
+	meshErr error
 }
 
 // subjectsDigest is the hex SHA-256 of the sorted "account\x00endpoint\n" membership lines (the
@@ -196,6 +204,8 @@ func (c *Client) post(ctx context.Context, path string, in any) (out Lease, resu
 		if resultErr != nil && c.cfg.ControlFailure != nil {
 			c.cfg.ControlFailure(ctx, reference, resultErr)
 			code = "control_request_failed"
+		} else if resultErr == nil && c.cfg.ControlRecovered != nil {
+			c.cfg.ControlRecovered()
 		}
 		finish(outcome, code)
 	}()
@@ -468,8 +478,10 @@ func (c *Client) Observe(ctx context.Context, server *derpquic.Server, draining 
 	}
 	if err != nil {
 		slog.Warn("relay mesh directory refused; keeping the last one for a bounded time", "error", err)
+		c.meshErr = err
 		c.expireMeshPeers(server)
 	} else {
+		c.meshErr = nil
 		c.meshAt = time.Now()
 	}
 	if out.SubjectsRequired {
@@ -541,6 +553,20 @@ func (c *Client) leaseExpiry() int64 {
 	return c.lease.ExpiresAt
 }
 
+// reportLease hands Run's observation outcome to LeaseResult, leaving out what post's ControlFailure reported.
+func (c *Client) reportLease(ctx context.Context, err error) {
+	var request *RequestFailure
+	if c.cfg.LeaseResult == nil || errors.As(err, &request) || ctx.Err() != nil {
+		return
+	}
+	c.mu.Lock()
+	if err == nil {
+		err = c.meshErr
+	}
+	c.mu.Unlock()
+	c.cfg.LeaseResult(ctx, err)
+}
+
 // observeTimeout bounds one heartbeat once the lease has run out.
 const observeTimeout = 10 * time.Second
 
@@ -578,6 +604,7 @@ func (c *Client) Run(ctx context.Context, server *derpquic.Server) error {
 			slog.Warn("update_required", "message", ErrUpdateRequired.Error())
 			delay = updateRequiredRetry
 		}
+		c.reportLease(ctx, err)
 		timer.Reset(delay)
 	}
 }

@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
@@ -114,80 +113,6 @@ func TestDeliveryFailureAndDrainStatusAreLocallyVisible(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), server.URL) || strings.Contains(logs.String(), "public@") {
 		t.Fatal("monitor logs exposed the Sentry destination")
-	}
-}
-
-func TestCaptureFailureUsesBoundedFaultAndRejectsOrdinaryEvents(t *testing.T) {
-	var mu sync.Mutex
-	var faultEvents []map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		scanner := bufio.NewScanner(r.Body)
-		wantEvent := false
-		for scanner.Scan() {
-			var item map[string]any
-			if wantEvent {
-				if json.Unmarshal(scanner.Bytes(), &item) == nil {
-					mu.Lock()
-					faultEvents = append(faultEvents, item)
-					mu.Unlock()
-				}
-				wantEvent = false
-				continue
-			}
-			if json.Unmarshal(scanner.Bytes(), &item) == nil && item["type"] == "event" {
-				wantEvent = true
-			}
-		}
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer server.Close()
-
-	var logs strings.Builder
-	logger := slog.New(slog.NewJSONHandler(&logs, nil))
-	m, err := New(Config{Enabled: true, DSN: strings.Replace(server.URL, "http://", "http://public@", 1) + "/1", Release: "server-test", Environment: "test", Slug: "pb-test-backup", Logger: logger})
-	if err != nil {
-		t.Fatal(err)
-	}
-	secret := errors.New("PRIVATE database host and command output")
-	fault := m.CaptureFailure("backup_failed", secret)
-	if fault.SupportReference == "" || fault.Cause == "none" || fault.Outcome != "failed" || fault.Severity != "error" {
-		t.Fatalf("failure projection is incomplete: %+v", fault)
-	}
-	if got := m.client.CaptureEvent(&sentry.Event{Message: "PRIVATE arbitrary SDK event"}, nil, nil); got != nil {
-		t.Fatal("ordinary SDK event bypassed the fault event admission gate")
-	}
-	m.Close()
-
-	mu.Lock()
-	defer mu.Unlock()
-	if len(faultEvents) != 1 {
-		t.Fatalf("expected one projected exception event, got %d", len(faultEvents))
-	}
-	event := faultEvents[0]
-	tags, _ := event["tags"].(map[string]any)
-	contexts, _ := event["contexts"].(map[string]any)
-	faultContext, _ := contexts["fault"].(map[string]any)
-	if tags["operation"] != "backup_operation" || tags["stage"] != "backup_execution" || tags["code"] != "service_failed" || tags["support_reference"] != fault.SupportReference || faultContext["outcome"] != "failed" {
-		t.Fatalf("exception omitted safe fault identity: %#v", event)
-	}
-	if _, exists := tags[backupFaultMarker]; exists {
-		t.Fatalf("private admission marker escaped sanitizer: %#v", tags)
-	}
-	if strings.Contains(logs.String(), "PRIVATE") || strings.Contains(server.URL, "PRIVATE") {
-		t.Fatal("local or remote diagnostics exposed the wrapped message")
-	}
-}
-
-func TestCaptureFailureStillWritesLocalEvidenceWhenDisabled(t *testing.T) {
-	var logs strings.Builder
-	logger := slog.New(slog.NewJSONHandler(&logs, nil))
-	m, err := New(Config{Logger: logger})
-	if err != nil {
-		t.Fatal(err)
-	}
-	fault := m.CaptureFailure("report_failed", errors.New("PRIVATE report endpoint"))
-	if fault.SupportReference == "" || !strings.Contains(logs.String(), `"operation":"backup_operation"`) || !strings.Contains(logs.String(), `"backup_failure_code":"report_failed"`) || strings.Contains(logs.String(), "PRIVATE") {
-		t.Fatalf("disabled monitor did not retain safe local evidence: fault=%+v logs=%s", fault, logs.String())
 	}
 }
 

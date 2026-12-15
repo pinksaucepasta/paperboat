@@ -175,8 +175,9 @@ func (s *PolicyStore) Replace(policy wire.Policy) (Policy, error) {
 	// The server's version is a digest of the policy's content, not a counter: it says whether the policy changed, never
 	// which is newer, so every fetched policy replaces the cached one and an unchanged one is not written again.
 	if policy.Version == s.current.Policy.Version && policy.Version != 0 {
-		key, _ := verifiedKey(s.current.Policy, s.current.pin(s.current.Policy))
-		return Policy{Policy: s.current.Policy, Key: key}, nil
+		// An unchanged policy whose key still does not verify is still ErrKeyUnverified, not a recovery.
+		key, err := verifiedKey(s.current.Policy, s.current.pin(s.current.Policy))
+		return Policy{Policy: s.current.Policy, Key: key}, err
 	}
 	next := cached{Policy: policy, Pinned: s.current.pin(policy), PinnedTeam: policy.TeamID}
 	key, err := verifiedKey(policy, next.Pinned)

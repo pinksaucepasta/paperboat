@@ -1,18 +1,24 @@
 "use client"
 
+import { useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { ApiError } from "@/lib/api"
 import { CopyReference } from "@/components/copy-reference"
 import { integrationState } from "@/lib/integrations"
+import { reportShownError } from "@/lib/sentry-report"
 
 /**
  * The console's LoadError: one muted line with Retry and the reference. A refusal (403) or a service this server has not
  * configured (`*_not_configured`) will not change on retry, so it shows the server's sentence instead. A provider that is
- * down (Stripe, PostHog, Sentry) is named: it is theirs to fix, not a failure of this panel.
+ * down (Stripe, PostHog, GlitchTip) is named: it is theirs to fix, not a failure of this panel.
  */
 export function ErrorBlock({ what, error, retry }: { what: string; error: Error; retry?: () => void }) {
   const api = error instanceof ApiError ? error : undefined
   const state = integrationState(api?.code ?? "")
+  // An error the control plane answered with a reference was reported there; the others (a bug in the page) are reported here.
+  useEffect(() => {
+    if (!api?.reference) reportShownError(error)
+  }, [error, api?.reference])
   const refused = api?.status === 403 || state.kind === "not_configured"
   return (
     <div role="alert" className="flex flex-col items-center justify-center gap-1 py-12 text-sm text-muted-foreground" data-error-block>

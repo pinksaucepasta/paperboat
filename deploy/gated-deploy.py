@@ -12,10 +12,11 @@ Runs on build host, next to the production canary (tools/probe/canary.py, user u
   4. runs the deploy command (normally deploy/check-edges.sh --deploy '...', which keeps the 5xx check);
   5. waits up to --wait seconds for one full canary pass that started after the switch;
   6. if the deploy command failed or no pass came, rolls back everything that changed (server first,
-     then each edge) to the noted images and runs the canary again to report the result. A server whose deploy
-     applied migrations (rollout-server.py records the schema) is rolled back only when the schema-skew check
-     passed for that pair (commit status paperboat/schema-skew/<previous> on the new commit, from
-     tools/device-smoke/skew_check.sh); otherwise it keeps serving and an alert asks for a roll-forward fix.
+     then each edge) to the noted images and runs the canary again to report the result. The server goes back
+     through pbh (`pbh update --server-image <previous> --force`), which refuses a server older than a
+     post-deployment migration that ran (exit 3) unless the schema-skew check passed for that pair (commit status
+     paperboat/schema-skew/<previous> on the new commit, from tools/device-smoke/skew_check.sh; then
+     --schema-skew-ok); refused, the new server keeps serving and an alert asks for a roll-forward fix.
 Exit: 0 kept, 1 rolled back and green again, 2 rolled back and still red (or rollback failed),
 3 refused (canary red before), 4 deploy lock held by someone else,
 6 red but the server was kept on the migrated schema: roll forward,
@@ -37,10 +38,16 @@ STATUS = Path.home() / ".local/state/paperboat-canary/status.json"  # alerts.log
 FRESH = 300  # seconds a canary status counts as current; a run every 2 minutes, a broken run takes up to ~5 min
 LABEL_TRIES, LABEL_RETRY_SECONDS = 3, 5  # reads of the switched images' labels before the deploy is held
 PBH = "/usr/local/lib/paperboat-selfhost/pbh"
-SERVER_IMAGE = ("docker inspect --format '{{{{.Config.Image}}}}' \"$(python3 -c \"import json;"
-                "print(json.load(open('{d}/server-rollout.json'))['active'])\")\"")
+PBH_STATE = "/var/lib/paperboat-selfhost"
+# The server host runs pbh (helper/README.md "Server"): the image of the server container in its serving slot, as it
+# runs (server.json is what pbh wants, which an unfinished upgrade has already changed).
+SERVER_IMAGE = ("s=$(sudo -n cat " + PBH_STATE + "/server/slot 2>/dev/null || echo a); "
+                "sudo -n docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | "
+                "awk -v s=\"-server-$s\" 'substr($1, length($1) - length(s) + 1) == s {print $2}'")
 REVISION = "docker image inspect --format '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' {}"
-SCHEMA_REFUSED = 3  # rollout-server.py: rollback across migrations without a schema-skew pass
+SCHEMA_REFUSED = 3  # pbh: no going back across a post-deployment migration without a schema-skew pass
+# A forced pbh rollback is bounded by pbh at ~81 min (install 10m, two migrations 30m each, stream drain 10m30s).
+ROLLBACK_TIMEOUT = 100 * 60
 REPO = Path(__file__).resolve().parent.parent
 EDGE_IMAGES = "sudo -n docker ps --filter name=paperboat-pbh- --format '{{.Names}} {{.Image}}'"
 
@@ -75,10 +82,10 @@ class Gate:
     def record_deployed(self):
         """Push the serving server's commit as origin's deployed/<version>; (ok, message). Never raises."""
         try:
-            rc, out = self.sh(self.a.server_host, SERVER_IMAGE.format(d=self.a.directory))
+            rc, out = self.sh(self.a.server_host, SERVER_IMAGE)
             image = out.strip()
             version = image.rsplit(":", 1)[-1] if ":" in image else ""
-            rc2, rev = self.sh(self.a.server_host, REVISION.format(shlex.quote(image))) if rc == 0 and image else (1, "")
+            rc2, rev = self.sh(self.a.server_host, "sudo -n " + REVISION.format(shlex.quote(image))) if rc == 0 and image else (1, "")
             commit = rev.strip()
             if not re.fullmatch(r"\d[\w.-]*", version) or not re.fullmatch(r"[0-9a-f]{40}", commit):
                 return False, f"cannot name the deployed commit and version from image {image!r} (commit {commit!r})"
@@ -90,14 +97,14 @@ class Gate:
         """True when skew_check.sh's schema stage passed for the previous server image on the current one's schema."""
         revisions = []
         for image in (previous, current):
-            rc, out = self.sh(self.a.server_host, REVISION.format(shlex.quote(image)))
+            rc, out = self.sh(self.a.server_host, "sudo -n " + REVISION.format(shlex.quote(image)))
             if rc != 0 or not re.fullmatch(r"[0-9a-f]{40}", out.strip()):
                 return False
             revisions.append(out.strip())
         return self.skew_status(revisions[1], "paperboat/schema-skew/" + revisions[0][:12]) == "success"
 
     def images(self):
-        rc, out = self.sh(self.a.server_host, SERVER_IMAGE.format(d=self.a.directory))
+        rc, out = self.sh(self.a.server_host, SERVER_IMAGE)
         if rc != 0 or not out.strip():
             raise RuntimeError(f"could not read the serving server image on {self.a.server_host}")
         images = {"server": out.strip()}
@@ -124,7 +131,7 @@ class Gate:
                 continue
             switched = []
             if now["server"] != before["server"]:
-                switched.append((self.a.server_host, "", now["server"]))
+                switched.append((self.a.server_host, "sudo -n ", now["server"]))
             for edge in self.a.edge:
                 switched += [(edge, "sudo -n ", image) for role, image in now[edge].items() if image != before[edge][role]]
             unreadable = ""
@@ -159,11 +166,11 @@ class Gate:
         """(every rollback step worked, the server was kept because its deploy migrated without a schema-skew pass)"""
         now, ok, kept = self.images(), True, False
         if now["server"] != before["server"]:
-            d = shlex.quote(self.a.directory)
             skew = " --schema-skew-ok" if self.schema_skew_passed(before["server"], now["server"]) else ""
             self.say(f"rollback: server {now['server']} -> {before['server']}")
-            rc, out = self.sh(self.a.server_host, f"python3 {d}/rollout-server.py --directory {d} --reap; "
-                              f"python3 {d}/rollout-server.py --directory {d} --rollback{skew} --image {shlex.quote(before['server'])}")
+            # --force: the previous server replaces the red one outright, no traffic steps.
+            rc, out = self.sh(self.a.server_host, f"sudo -n {PBH} update --server-image {shlex.quote(before['server'])} --force{skew}",
+                              timeout=ROLLBACK_TIMEOUT)
             if rc == SCHEMA_REFUSED:
                 kept = True
                 message = (f"DEPLOY RED, SERVER KEPT: {self.a.what}: server {now['server']} stays on the migrated schema "
@@ -201,7 +208,9 @@ class Gate:
         if red:
             self.say(f"forced past a red canary: {self.a.force}")
         owner = f"{self.a.what} {iso(self.wall())}" + (f" forced: {self.a.force}" if red else "")
-        rc, out = self.sh(self.a.server_host, f"set -o noclobber; echo {shlex.quote(owner)} > {self.a.directory}/deploy.lock")
+        # pbh made the directory, root-owned.
+        lock = f"set -o noclobber; echo {shlex.quote(owner)} > {self.a.directory}/deploy.lock"
+        rc, out = self.sh(self.a.server_host, f"sudo -n sh -c {shlex.quote(lock)}")
         if rc != 0:
             _, holder = self.sh(self.a.server_host, f"cat {self.a.directory}/deploy.lock")
             self.say(f"deploy lock is held: {holder.strip()}; wait for it, do not remove it")
@@ -217,7 +226,7 @@ class Gate:
                 if unreadable:
                     message = (f"DEPLOY HELD: {self.a.what}: {unreadable} after {LABEL_TRIES} tries. Nothing was rolled back; "
                                "check the switched images' org.opencontainers.image.revision labels by hand, then roll back "
-                               "(rollout-server.py --rollback, pbh install) or keep.")
+                               "(pbh update --server-image, pbh install) or keep.")
                     self.say(message)
                     self.alert(message)
                     self.report("deploy", {"rolled_back": False, "kept_migrated": False, "held": True, "what": self.a.what[:200],
@@ -257,7 +266,7 @@ class Gate:
                      + ("; the server was kept on the migrated schema: roll forward" if kept else ""))
             return 6 if kept else 1 if ok and green else 2
         finally:
-            self.sh(self.a.server_host, f"rm -f {self.a.directory}/deploy.lock")
+            self.sh(self.a.server_host, f"sudo -n rm -f {self.a.directory}/deploy.lock")
 
 
 def publish_deployed(commit, version):
@@ -322,10 +331,10 @@ def parse_iso(text):
         return 0
 
 
-def shell(target, script):
+def shell(target, script, timeout=900):
     command = ["sh", "-c", script] if target == "local" else ["ssh", "-o", "BatchMode=yes", target, script]
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=900)
+        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
         return done.returncode, done.stdout + done.stderr
     except subprocess.TimeoutExpired:
         return 124, f"timed out: {script[:120]}"
@@ -338,7 +347,7 @@ def main(argv=None):
     p.add_argument("--commit", action="append", required=True,
                    help="full sha of a commit whose images the deploy command switches to (repeatable); must be on origin/main")
     p.add_argument("--server-host", required=True, help="ssh target of the control-plane host")
-    p.add_argument("--directory", default="/opt/paperboat", help="deployment directory on the control-plane host")
+    p.add_argument("--directory", default="/opt/paperboat", help="directory of the deploy lock on the control-plane host")
     p.add_argument("--edge", action="append", default=[], help="edge host: 'local' or an ssh target (repeatable)")
     p.add_argument("--wait", type=int, default=420, help="seconds to wait for a green canary after the switch")
     p.add_argument("--force", default="", help="deploy although the canary is red; the reason is required")

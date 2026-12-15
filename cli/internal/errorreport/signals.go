@@ -47,7 +47,7 @@ func Component(s string) string {
 }
 func Operation(s string) string {
 	switch s {
-	case "bandwidth", "relay_latency", "peer_stream", "peer_probe", "machine_pairing", "preview_observation", "private_authorization", "preview_attachment", "runtime_observation", "authorization_keys", "browser_authorization", "revocation_refresh", "accessor_discovery", "helper_enrollment", "config_sync", "identity_renewal", "machine_control", "peer_identity", "environment_enrollment", "tunnel_enrollment", "connector_admission", "tunnel_bootstrap", "inspector_authorization", "component_start", "component_shutdown", "component_rollback", "route_transition", "exec", "sftp", "rsync", "environments", "team", "desktop", "ping", "relay", "auth", "inbox", "session", "sessions", "machine", "pair", "setup", "uninstall", "install", "send", "transfer", "wait", "bugreport", "resolve", "tag", "approve", "service", "edge", "route", "origin", "dns", "certificate", "access", "login", "logout", "project", "workspace", "connect", "terminal", "ssh", "scp", "serve", "preview", "tunnel", "env", "vault", "config", "sync", "update", "doctor", "status", "version", "help", "daemon", "control_request", "runtime_lifecycle", "diagnostic":
+	case "bandwidth", "relay_latency", "peer_stream", "peer_probe", "machine_pairing", "preview_observation", "private_authorization", "preview_attachment", "runtime_observation", "authorization_keys", "browser_authorization", "revocation_refresh", "peer_network", "recording", "accessor_discovery", "helper_enrollment", "config_sync", "identity_renewal", "machine_control", "peer_identity", "environment_enrollment", "tunnel_enrollment", "connector_admission", "tunnel_bootstrap", "inspector_authorization", "component_start", "component_shutdown", "component_rollback", "route_transition", "exec", "sftp", "rsync", "environments", "team", "desktop", "ping", "relay", "auth", "inbox", "session", "sessions", "machine", "pair", "setup", "uninstall", "install", "send", "transfer", "wait", "bugreport", "resolve", "tag", "approve", "service", "edge", "route", "origin", "dns", "certificate", "access", "login", "logout", "project", "workspace", "connect", "terminal", "ssh", "scp", "serve", "preview", "tunnel", "env", "vault", "config", "sync", "update", "doctor", "status", "version", "help", "daemon", "control_request", "runtime_lifecycle", "diagnostic":
 		return s
 	}
 	if strings.HasPrefix(s, "__runtime-") || s == "__host" || s == "__sessions" || s == "__userdir" {
@@ -189,9 +189,11 @@ func (r *Reporter) start(ctx context.Context, component, operation string, routi
 	started := time.Now()
 	ctx = r.context(ctx)
 	var span *sentry.Span
-	if r.rate > 0 && operation != "daemon" && r.admitSignal(2) {
+	// A bug report recording (recording.go) traces everything, within the same per-minute span limit as any rate.
+	recording := activeRecording()
+	if (r.rate > 0 || recording != "") && operation != "daemon" && r.admitSignal(2) {
 		var sampled []sentry.SpanOption
-		if routine {
+		if routine || recording != "" {
 			sampled = []sentry.SpanOption{sentry.WithSpanSampled(sentry.SampledTrue)}
 		}
 		if sentry.SpanFromContext(ctx) != nil {
@@ -201,6 +203,9 @@ func (r *Reporter) start(ctx context.Context, component, operation string, routi
 		}
 		span.SetTag("component", component)
 		span.SetTag("operation", operation)
+		if recording != "" {
+			span.SetTag("bugreport_reference", recording)
+		}
 		if ref := supportref.FromContext(ctx); ref != "" {
 			span.SetTag("support_reference", ref)
 		}
@@ -222,7 +227,7 @@ func (r *Reporter) start(ctx context.Context, component, operation string, routi
 				return
 			}
 			defer r.fence.End()
-			if !keep {
+			if !keep && recording == "" {
 				span.Sampled = sentry.SampledFalse
 			}
 			span.SetTag("outcome", outcome)
@@ -527,7 +532,7 @@ func sanitizeTransaction(e *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			tags[k] = Operation(v)
 		case "outcome":
 			tags[k] = Outcome(v)
-		case "support_reference":
+		case "support_reference", "bugreport_reference":
 			if supportref.Valid(v) {
 				tags[k] = v
 			}

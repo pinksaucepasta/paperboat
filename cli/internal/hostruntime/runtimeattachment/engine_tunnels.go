@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -118,8 +119,13 @@ type EngineTunnels struct {
 	loopReported map[string]time.Time
 	// originInterval overrides the origin probe interval (tests); zero is the default.
 	originInterval time.Duration
-	cancel         context.CancelFunc
-	done           chan struct{}
+	// failures reports tunnels this machine cannot fetch or serve, once per failure streak. passFailed is whether
+	// the current run pass failed, undecodable whether the last fetched set held a tunnel that could not be decoded
+	// (atomic: tests refresh from their own goroutine): a pass that fetched nothing must not end that streak.
+	failures                errorreport.Streak
+	passFailed, undecodable atomic.Bool
+	cancel                  context.CancelFunc
+	done                    chan struct{}
 }
 
 type engineTunnel struct {
@@ -193,6 +199,7 @@ func (e *EngineTunnels) Start(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	e.Forwarder.Transport.Observe = func(observation tunnelmanager.OriginProbeObservation) { e.observeOrigin(runCtx, observation) }
 	e.cancel, e.done = cancel, make(chan struct{})
+	e.labelFailures()
 	go func() { defer safego.Report(); defer close(e.done); e.run(runCtx) }()
 	return nil
 }
@@ -261,10 +268,7 @@ func (e *EngineTunnels) run(ctx context.Context) {
 	for {
 		served, servedChanged := e.Service.TunnelEndpointsServed()
 		hubs, hubsChanged := e.Service.Hubs()
-		if fetch.due(served) && e.refresh(ctx, served) {
-			fetch.done(served)
-		}
-		e.reconcile(ctx, hubs)
+		e.pass(ctx, &fetch, served, hubs)
 		select {
 		case <-ctx.Done():
 			return
@@ -276,6 +280,27 @@ func (e *EngineTunnels) run(ctx context.Context) {
 			fetch.ask()
 		case <-hubsChanged:
 		}
+	}
+}
+
+// pass fetches the tunnel set when due and serves every route. A pass without a failure, over a set that decoded
+// whole, ends a failure streak.
+func (e *EngineTunnels) pass(ctx context.Context, fetch *engineFetch, served bool, hubs []*preview.DataCarrierPreviewHub) {
+	e.labelFailures()
+	e.passFailed.Store(false)
+	if fetch.due(served) && e.refresh(ctx, served) {
+		fetch.done(served)
+	}
+	e.reconcile(ctx, hubs)
+	if !e.passFailed.Load() && !e.undecodable.Load() {
+		e.failures.Succeed(ctx)
+	}
+}
+
+// labelFailures names the failure streak; Start does it before run's goroutine, tests that drive pass directly here.
+func (e *EngineTunnels) labelFailures() {
+	if e.failures.Code == "" {
+		e.failures = errorreport.Streak{Component: "paperboat-daemon", Operation: "tunnel", Code: "service_failed"}
 	}
 }
 
@@ -295,18 +320,20 @@ func (f *engineFetch) done(served bool)     { f.fetched, f.asked, f.served = tru
 // refresh replaces the engine tunnel set; a failed fetch keeps the last good set and reports false.
 func (e *EngineTunnels) refresh(ctx context.Context, served bool) bool {
 	next := map[string]engineTunnel{}
+	undecodable := false
 	if served {
 		fetchCtx, cancel := context.WithTimeout(ctx, attachmentCheckTimeout)
 		list, err := e.Service.FetchEngineTunnels(fetchCtx)
 		cancel()
 		if err != nil {
-			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "engine_tunnels", "fetch", "service_failed", err)
+			e.fail(ctx, "control_request", err)
 			return false
 		}
 		for _, item := range list {
 			tunnel, err := decodeEngineTunnel(item)
 			if err != nil {
-				errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "engine_tunnels", "decode", "service_failed", err)
+				e.fail(ctx, "reconciliation", err)
+				undecodable = true
 				continue
 			}
 			next[item.TunnelID] = tunnel
@@ -315,7 +342,17 @@ func (e *EngineTunnels) refresh(ctx context.Context, served bool) bool {
 	e.mu.Lock()
 	e.tunnels = next
 	e.mu.Unlock()
+	e.undecodable.Store(undecodable)
 	return true
+}
+
+// fail records a failed fetch, decode or route of this pass: the machine's tunnels stay down or stale.
+func (e *EngineTunnels) fail(ctx context.Context, stage string, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	e.passFailed.Store(true)
+	e.failures.Fail(ctx, stage, err)
 }
 
 // decodeEngineTunnel verifies the snapshot against the server's content hash and keeps its active
@@ -373,7 +410,7 @@ func (e *EngineTunnels) reconcile(ctx context.Context, hubs []*preview.DataCarri
 				}
 				served, err := e.serve(ctx, hub, tunnelID, tunnel, route)
 				if err != nil {
-					errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "engine_tunnels", "route", "service_failed", err)
+					e.fail(ctx, "target_connect", err)
 					continue
 				}
 				e.routes[key] = served

@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -63,6 +64,9 @@ func runUpdate(ctx context.Context, s updateSteps) error {
 	}
 	s.report("checking", "", "")
 	if err := s.install(ctx, binary); err != nil {
+		if errors.Is(err, errServed) { // the new server took every request; the previous files would roll it back
+			return fail("failed", "the new version serves, but its upgrade did not finish; nothing was rolled back, fix forward", err)
+		}
 		if restoreErr := restore(); restoreErr != nil {
 			return fail("failed", "the new version failed and restoring the previous one failed too", errors.Join(err, restoreErr))
 		}
@@ -163,7 +167,9 @@ func updateStepsFor(ctx context.Context, feed releaseFeed, dir, target string, r
 		},
 		extract: func(bundle string) (string, error) { return extractPBH(bundle, filepath.Join(work, "release")) },
 		backup:  func() (func() error, error) { return backupInstallation(ctx, dir) },
-		install: func(ctx context.Context, binary string) error { return installRelease(ctx, binary) },
+		install: func(ctx context.Context, binary string) error {
+			return installRelease(ctx, binary, nil, installReleaseTimeout)
+		},
 	}, nil
 }
 
@@ -296,9 +302,9 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	return os.Rename(temporary, path)
 }
 
-// installRelease swaps in the new pbh and runs its install over the existing installation, which upgrades the
-// images and waits until every component is ready again (its own failure restores the previous images).
-func installRelease(ctx context.Context, binary string) error {
+// installRelease swaps in the new pbh and runs its install over the existing installation (with args), which upgrades
+// the images and waits until every component is ready again (its own failure restores the previous images).
+func installRelease(ctx context.Context, binary string, args []string, timeout time.Duration) error {
 	data, err := os.ReadFile(binary)
 	if err != nil {
 		return err
@@ -308,11 +314,19 @@ func installRelease(ctx context.Context, binary string) error {
 			return err
 		}
 	}
-	install, cancel := context.WithTimeout(ctx, installReleaseTimeout)
+	install, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	output, err := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), "install").CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("pbh install: %w: %s", err, lastLine(string(output)))
+	// Its progress (a server's restore point and upgrade steps) is shown as it comes, and kept for the error.
+	var output bytes.Buffer
+	cmd := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), append([]string{"install"}, args...)...)
+	cmd.Stdout = io.MultiWriter(os.Stdout, &output)
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == servedExitCode {
+			err = errServed
+		}
+		return fmt.Errorf("pbh install: %w: %s", err, lastLine(output.String()))
 	}
 	if err := exec.CommandContext(install, "systemctl", "is-active", "--quiet", "paperboat-selfhost.service").Run(); err != nil {
 		return errors.New("the service is not running after the update")

@@ -79,7 +79,7 @@ class ServerText(unittest.TestCase):
 
 
 class Collect(unittest.TestCase):
-    def collect(self, answer=lambda arguments, relay: (0, b'a log line\n', b''), where=('o1.ingest.de.sentry.io', '42', 'paperboat:v')):
+    def collect(self, answer=lambda arguments, relay: (0, b'a log line\n', b''), where=('glitchtip.example.test', '42', 'paperboat:v')):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.directory, self.asked = Path(directory.name), []
@@ -100,7 +100,7 @@ class Collect(unittest.TestCase):
         return (self.directory / 'window.txt').read_text()
 
     def test_it_reads_the_tracker_the_build_reports_to(self):
-        where = ('o1.ingest.de.sentry.io', '42', 'paperboat:2026.12.03.2')
+        where = ('glitchtip.example.test', '42', 'paperboat:2026.12.03.2')
         self.collect(where=where)
         self.assertIn((('tracker-events', *where), False), self.asked)
         self.assertTrue((self.directory / 'tracker-events.json').is_file())
@@ -115,7 +115,7 @@ class Collect(unittest.TestCase):
                                       (('edge-logs', 'eu-1'), False), (('edge-logs', 'eu-1'), True),
                                       (('edge-logs', 'us-west-1'), False), (('edge-logs', 'us-west-1'), True),
                                       (('edge-logs', 'anvit'), False), (('edge-logs', 'anvit'), True),
-                                      (('tracker-events', 'o1.ingest.de.sentry.io', '42', 'paperboat:v'), False)])
+                                      (('tracker-events', 'glitchtip.example.test', '42', 'paperboat:v'), False)])
         self.assertEqual(sorted(path.name for path in self.directory.glob('*.log.gz')),
                          ['edge-anvit.log.gz', 'edge-eu-1.log.gz', 'edge-us-west-1.log.gz', 'relay-anvit.log.gz',
                           'relay-eu-1.log.gz', 'relay-us-west-1.log.gz', 'server.log.gz'])

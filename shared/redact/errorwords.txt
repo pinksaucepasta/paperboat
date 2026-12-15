@@ -1,5 +1,6 @@
 a
 abandoned_enrollments
+abort
 abort_maintenance
 aborted
 above
@@ -363,8 +364,6 @@ approved_version
 approves
 architecture
 archive
-archive_invalid
-archive_limit
 archived
 archived_segments
 are
@@ -546,20 +545,6 @@ backlog
 backlog_full
 backoff
 backup
-backup_cleanup
-backup_execution
-backup_failed
-backup_failure_code
-backup_operation
-backup_report_conflict
-backup_report_token
-backup_report_unauthorized
-backup_reporting
-backup_restore
-backup_state
-backup_unavailable
-backup_verification
-backupreport
 backwards
 bad
 bad_refresh_token
@@ -601,7 +586,6 @@ become
 been
 before
 before_id
-before_send
 begin
 begin_update
 behind
@@ -702,6 +686,7 @@ broker
 browser
 browser-access
 browser_accept
+browser_access
 browser_access_busy
 browser_access_enabled
 browser_access_sessions
@@ -710,6 +695,7 @@ browser_attachment_id
 browser_auth
 browser_authorization
 browser_authorize
+browser_begin
 browser_begin_burst
 browser_begin_global_burst
 browser_begin_global_per_minute
@@ -724,6 +710,7 @@ browser_http_port
 browser_https
 browser_https_listener
 browser_inspector_operation
+browser_lazy
 browser_login_cancellation
 browser_login_extra_origins
 browser_login_origin
@@ -736,9 +723,11 @@ browser_public_needs_pro
 browser_queue
 browser_read
 browser_services
+browser_session
 browser_session_required
 browser_sessions
 browser_sign_in_required
+browser_terminal
 browser_terminal_ended
 browser_terminal_file_usage_failed
 browser_terminal_host_response
@@ -768,9 +757,11 @@ budget
 budget_ms
 budgets
 buffer
+bug
 bugreport
 bugreport_cleanup_failed
 bugreport_failed
+bugreport_reference
 bugreport_unavailable
 bugreport_upload_failed
 build
@@ -820,7 +811,6 @@ caa_unavailable
 caa_unsupported_critical_tag
 cache
 cache_hit
-cache_overflow
 cacheable
 cached
 caddy
@@ -887,7 +877,6 @@ capture_response_body
 captured
 captured_at
 capver
-cardinality_limited
 carrier
 carrier-tunnel
 carrier_acquire
@@ -904,6 +893,7 @@ carrier_dns_failed
 carrier_down_health_refresh_failed
 carrier_drain_deadline
 carrier_draining
+carrier_duplex
 carrier_edge_failed
 carrier_endpoint
 carrier_factory
@@ -1043,13 +1033,11 @@ charge
 check
 check-in
 check_failed
-check_ins
 check_machine
 check_repository_access
 check_status
 checked
 checked_at
-checkin_margin
 checking
 checking_origin
 checkout
@@ -1122,7 +1110,6 @@ client_closed_request
 client_configuration_unavailable
 client_credential_reference
 client_decode
-client_discard
 client_gone
 client_helper_read
 client_id
@@ -1218,7 +1205,6 @@ completion_projection
 completion_status_path
 completion_unavailable
 component
-component_population
 component_rollback
 component_shutdown
 component_start
@@ -1490,6 +1476,7 @@ couldn't
 count
 counter
 counter_epoch
+counts
 cover
 coverage_percent
 cpu_percent
@@ -1558,7 +1545,6 @@ credentials_minted_total
 credits_exhausted
 critical
 crl
-cron_job
 crypto
 csrf
 csrf_failed
@@ -1605,9 +1591,7 @@ dashes
 data
 data-carrier
 database
-database_backup
 database_busy
-database_id
 database_operation
 datacarrier
 datagram
@@ -1694,11 +1678,9 @@ dependency_health
 deployment
 deployment-config
 deployment-plan
-deployment_owned_unverified
 deployment_plan
 deployment_plan_sha256
 deployment_settings
-deployment_slot
 depth
 der
 derive
@@ -1773,13 +1755,7 @@ diagnostic_upload_not_found
 diagnostic_upload_unavailable
 diagnosticlog
 diagnostics
-diagnostics-bucket
-diagnostics-endpoint
-diagnostics-region
 diagnostics_access_key
-diagnostics_bucket
-diagnostics_endpoint
-diagnostics_region
 diagnostics_secret_key
 diagnostics_unavailable
 diagnosticuploads
@@ -1876,8 +1852,6 @@ distributions
 distributor
 dns
 dns-or-ip
-dns-token-file
-dns-zone-id
 dns_challenge_pending
 dns_challenge_unavailable
 dns_error
@@ -2003,6 +1977,7 @@ ed
 ed25519
 edge
 edge_activate_failed
+edge_admission_unavailable
 edge_assignments
 edge_binding
 edge_bytes_per_second
@@ -2034,6 +2009,8 @@ edge_identity
 edge_identity_invalid
 edge_ingress
 edge_ingress_limits
+edge_internal
+edge_internal_failed
 edge_inventory_unavailable
 edge_ip
 edge_latency
@@ -2061,6 +2038,7 @@ edge_request_completed
 edge_request_failed
 edge_request_rejected
 edge_request_started
+edge_route_assignment
 edge_self_hosted
 edge_service_lifecycle
 edge_service_ready
@@ -2126,7 +2104,6 @@ end
 end_behavior
 end_of_stream
 end_sequence
-end_timestamp
 end_update
 ended
 ended_announcements
@@ -2202,7 +2179,6 @@ entitlement_lost
 entitlement_revoke
 entity
 entries
-entropy_unavailable
 entry
 env
 env_names
@@ -2270,7 +2246,6 @@ errorreport
 errors
 errors_flood_limited
 errors_rate_limited
-errors_total
 errsecinteractionnotallowed
 escape
 escaped
@@ -2284,7 +2259,6 @@ etag_invalid
 eu-west
 event
 event_id
-event_processor
 event_type
 events
 events_unavailable
@@ -2293,7 +2267,6 @@ everyone
 evicted
 evidence
 evidence_reference
-evidence_retention_days
 evidence_sha256
 exact
 exact-leaf
@@ -2412,9 +2385,7 @@ failure
 failure_class
 failure_codes
 failure_domain
-failure_issue_threshold
 failure_references
-failure_threshold
 fair-use
 fair_use
 fake
@@ -2561,6 +2532,7 @@ folder
 folders
 follow
 followed
+follows
 for
 forbidden
 force
@@ -2699,6 +2671,7 @@ give
 given
 gives
 giving
+glitchtip
 global
 global_manifest
 gnome
@@ -2818,6 +2791,7 @@ held_since
 hello
 help
 helper
+helper_access
 helper_binding
 helper_enrollment
 helper_enrollment_id
@@ -3028,7 +3002,6 @@ illegal
 image
 image_id
 images
-immutable
 impersonate
 impersonation
 import
@@ -3036,7 +3009,6 @@ imported
 imported_at
 in
 in-memory
-in_progress
 in_transit
 inbound
 inbox
@@ -3064,6 +3036,7 @@ incomplete_expired
 incomplete_ssh_target
 inconsistent
 incorrect
+increasing
 independent
 index
 indexed
@@ -3128,6 +3101,7 @@ inspectaccess
 inspecting
 inspection
 inspector
+inspector_access
 inspector_audit_unavailable
 inspector_authority_stale
 inspector_authorization
@@ -3195,7 +3169,6 @@ instance
 instead
 instructions
 insufficient
-insufficient_data
 insufficient_scope
 insufficient_storage
 intact
@@ -3225,11 +3198,6 @@ interrupted
 interval
 interval_count
 interval_end
-interval_exported_operation_p95
-interval_exported_operation_sum
-interval_population_maximum
-interval_seconds
-interval_slot_maximum
 interval_start
 into
 invalid
@@ -3279,7 +3247,6 @@ invalid_listen_address
 invalid_local_endpoint
 invalid_machine_name
 invalid_machine_setup
-invalid_manifest
 invalid_metadata
 invalid_name
 invalid_observation
@@ -3332,7 +3299,6 @@ invalid_terminal_session_cwd
 invalid_terminal_session_name
 invalid_terminal_workspace
 invalid_time
-invalid_transaction
 invalid_transfer_intent
 invalid_usage_query
 invalid_usage_report
@@ -3377,7 +3343,6 @@ ipv4
 ipv6
 is
 is_default
-is_transaction
 isn't
 isolated
 issuance
@@ -3486,12 +3451,9 @@ last_used_at
 late
 latency
 latency_ms
-latency_ms_max
 latency_ms_p50
 latency_ms_p99
-latency_ms_total
 later
-latest_backup_restore_verified
 latest_invoice
 latest_sequence
 latest_version
@@ -3677,9 +3639,7 @@ locked
 locks
 log
 log_budget
-log_byte
 log_entry
-log_item
 log_level
 logged
 logged-in
@@ -3734,7 +3694,6 @@ machine_approval_pending
 machine_attachments
 machine_capabilities
 machine_capability_unavailable
-machine_completed_total
 machine_control
 machine_control_bootstrap_invalid
 machine_control_credential
@@ -3786,8 +3745,6 @@ machine_limit_reached
 machine_list
 machine_list_busy
 machine_list_unavailable
-machine_login_latency_ms_max
-machine_login_latency_ms_total
 machine_manifest
 machine_name
 machine_name_conflict
@@ -3818,7 +3775,6 @@ machine_removed
 machine_rename_failed
 machine_repository
 machine_request
-machine_requested_total
 machine_requests
 machine_resolution_failed
 machine_retention_days
@@ -3967,7 +3923,6 @@ material
 material_issued
 max
 max-streams
-max_age_seconds
 max_attempts
 max_attempts_before_alert
 max_batch_bytes
@@ -4000,7 +3955,6 @@ max_pred_locks_per_transaction
 max_quantity
 max_queries
 max_rules
-max_runtime
 max_seconds
 max_segments
 max_tags
@@ -4062,7 +4016,6 @@ method
 method_not_allowed
 metric
 metric-schema
-metric_bucket
 metric_cardinality
 metric_kind_mismatch
 metric_overflow
@@ -4081,6 +4034,7 @@ mfa_unavailable
 mib
 middle
 migrate
+migrate_failed
 migration
 migration_before_commit
 migrations
@@ -4115,7 +4069,6 @@ minutes
 misconfigured
 mismatch
 mismatched
-missed_checkin
 missing
 missing_label
 missing_refresh_token
@@ -4227,7 +4180,6 @@ network_approved
 network_change_pending
 network_cost
 network_down
-network_error
 network_generation
 network_monitor
 network_refresh
@@ -4362,7 +4314,6 @@ not_applicable
 not_applied
 not_before
 not_checked
-not_configured
 not_current
 not_elevated
 not_expected
@@ -4514,7 +4465,6 @@ operating
 operating-system
 operation
 operation_canceled
-operation_cancelled
 operation_conflict
 operation_failed
 operation_id
@@ -4750,7 +4700,6 @@ panic
 panic_recovery
 panicked
 paperboat
-paperboat-backup
 paperboat-managed
 paperboat-owned
 paperboat-server
@@ -4773,7 +4722,6 @@ paperboat_edge_active_streams
 paperboat_edge_carrier_tunnel_total
 paperboat_edge_certificate_expiry_horizon_seconds
 paperboat_edge_certificate_failures_total
-paperboat_edge_certificate_failures_total_snapshot
 paperboat_edge_certificate_operations_total
 paperboat_edge_config_applied_generation
 paperboat_edge_config_desired_generation
@@ -4785,10 +4733,7 @@ paperboat_edge_connector_reconnects_total
 paperboat_edge_connector_sessions
 paperboat_edge_crash_loop
 paperboat_edge_domain_verification_failures_total
-paperboat_edge_domain_verification_failures_total_snapshot
 paperboat_edge_domain_verification_seconds
-paperboat_edge_domain_verification_seconds_count_snapshot
-paperboat_edge_domain_verification_seconds_sum_snapshot
 paperboat_edge_flow_control_stalls_total
 paperboat_edge_forward_total
 paperboat_edge_guard
@@ -4796,11 +4741,9 @@ paperboat_edge_health_dimension
 paperboat_edge_health_probes_total
 paperboat_edge_health_transitions_total
 paperboat_edge_operation_conflicts_total
-paperboat_edge_operation_conflicts_total_snapshot
 paperboat_edge_operation_idempotency_reuse_total
 paperboat_edge_operation_latency_seconds
 paperboat_edge_origin_connect_failures_total
-paperboat_edge_origin_connect_failures_total_snapshot
 paperboat_edge_origin_connections_total
 paperboat_edge_preview_allocations_total
 paperboat_edge_preview_lease_cleanup_total
@@ -4827,6 +4770,7 @@ paperboat_mail_record_only
 paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
+paperboat_operator_email
 paperboat_peer_relay_admissions_total
 paperboat_peer_relay_admissions_total_snapshot
 paperboat_peer_relay_allocations
@@ -4859,13 +4803,9 @@ paperboat_runtime_connector_retries_total
 paperboat_runtime_crash_loop
 paperboat_runtime_delivery_total
 paperboat_runtime_doctor_checks_total
-paperboat_runtime_doctor_checks_total_snapshot
 paperboat_runtime_health_dimension
 paperboat_runtime_health_probe_latency_seconds
-paperboat_runtime_health_probe_latency_seconds_count_snapshot
-paperboat_runtime_health_probe_latency_seconds_sum_snapshot
 paperboat_runtime_health_transitions_total
-paperboat_runtime_health_transitions_total_snapshot
 paperboat_runtime_network_changes_total
 paperboat_runtime_network_generation
 paperboat_runtime_operations_total
@@ -4875,7 +4815,6 @@ paperboat_runtime_restart_total
 paperboat_runtime_serve_events_total
 paperboat_runtime_serve_latency_seconds
 paperboat_runtime_service_restarts_total
-paperboat_runtime_service_restarts_total_snapshot
 paperboat_runtime_service_uptime_seconds
 paperboat_runtime_state_evidence
 paperboat_runtime_terminal_bytes_total
@@ -4890,10 +4829,8 @@ paperboat_runtime_terminal_persistence_gaps_total
 paperboat_runtime_terminal_persistence_lag_bytes
 paperboat_runtime_terminal_stage_nanoseconds_total
 paperboat_runtime_update_operations_total
-paperboat_runtime_update_operations_total_snapshot
 paperboat_runtime_update_rollbacks_total
 paperboat_runtime_watchdog_failures_total
-paperboat_runtime_watchdog_failures_total_snapshot
 paperboat_sentry_dsn
 paperboat_sentry_dsn_file
 paperboat_sentry_enabled
@@ -5002,6 +4939,7 @@ pb-update
 pb_github_return_to
 pb_quic
 pb_recipe
+pb_server
 pb_wss
 pbat
 pbh
@@ -5086,6 +5024,7 @@ per_page
 per_publication
 per_second
 percent_off
+percentages
 perf
 period
 period_end
@@ -5115,8 +5054,6 @@ pfctl
 pg_advisory_xact_lock
 pg_advisory_xact_lock_shared
 pg_constraint
-pg_dump
-pg_restore
 pg_table
 pgx
 phrase
@@ -5212,6 +5149,8 @@ positional
 positive
 posix
 post
+post-deployment
+post_deploy
 postgres
 postgres_authentication
 postgres_check_violation
@@ -5299,6 +5238,7 @@ preview_domain_binding
 preview_domain_required
 preview_domains
 preview_expires_at
+preview_forwarded
 preview_generation
 preview_id
 preview_launch
@@ -5333,6 +5273,7 @@ preview_session_limit_reached
 preview_starting
 preview_state
 preview_stop
+preview_transport
 preview_tunnel
 preview_unserved
 previewattachment
@@ -5383,6 +5324,7 @@ private_access_carrier_snapshot
 private_access_copy_failed
 private_access_denied
 private_access_dial_failed
+private_access_grant
 private_access_half_close_failed
 private_access_handshake_failed
 private_access_http
@@ -5463,11 +5405,7 @@ product_unavailable
 product_version
 production
 profile
-profile_chunk
-profile_chunk_ui
 profile_dir
-profile_duration
-profile_duration_ui
 profile_incomplete
 profiles
 program
@@ -5475,8 +5413,6 @@ program_files_sshd
 programs
 progress
 project
-project_id
-project_slug
 projection
 promote
 promote_ack
@@ -5652,7 +5588,6 @@ query
 queryex
 queue
 queue_full
-queue_overflow
 queued_bytes
 quic
 quic_certificate_fingerprint
@@ -5686,7 +5621,6 @@ rate
 rate_limited
 rate_limits
 ratelimit
-ratelimit_backoff
 raw
 raw_disabled
 raw_expired
@@ -5837,6 +5771,7 @@ recording_native_admissions
 recording_not_archived
 recording_not_found
 recording_policy
+recording_policy_failed
 recording_replay
 recording_replayed
 recording_session_ambiguous
@@ -5868,7 +5803,6 @@ recovery_on_crash
 recovery_output
 recovery_required
 recovery_reset
-recovery_threshold
 recovery_unavailable
 recoverykey
 recurring
@@ -5954,6 +5888,7 @@ relay_byte_limit
 relay_carriers
 relay_closed
 relay_connect_failed
+relay_control
 relay_drain
 relay_draining
 relay_failover
@@ -5962,6 +5897,8 @@ relay_health_listener_unavailable
 relay_inventory_unavailable
 relay_latency
 relay_latency_failed
+relay_lease
+relay_lease_failed
 relay_load
 relay_load_rotation_changed
 relay_managed
@@ -5969,6 +5906,8 @@ relay_mbit
 relay_mbit_free
 relay_mbit_paid
 relay_memory_high
+relay_mesh
+relay_mesh_failed
 relay_node_fenced
 relay_only
 relay_peer
@@ -6101,10 +6040,8 @@ replica_dsn
 reply
 repo
 report
-report-retry
 report_cleanup
 report_error
-report_failed
 report_id
 report_test
 reportcause
@@ -6115,13 +6052,11 @@ reporter_email
 reporter_sha256
 reporter_version
 reporting
-reporting_configured
 reporting_enabled
 reporting_shutdown
 reporting_unavailable
 reporting_unconfigured
 reports
-reports_delivered
 repositories
 repository
 repository-scoped
@@ -6181,7 +6116,6 @@ requested_workspace
 requester
 requesting
 requests
-requests_total
 require
 require_connector
 require_edge
@@ -6271,16 +6205,15 @@ responsive
 restart
 restart_event_stream
 restart_pagination
+restarted
 restarting
 restarts
 restoration
 restore
 restore_failed
-restore_max_age_seconds
 restore_ok
 restore_relays_ok
 restore_relays_refused
-restore_state
 restored
 restoring
 restrict
@@ -6302,7 +6235,6 @@ resync_failed
 retain
 retained
 retained_sessions
-retained_until
 retention
 retention_days
 retention_seconds
@@ -6446,6 +6378,7 @@ route_invalid
 route_kind
 route_latency
 route_lifecycle
+route_match
 route_name
 route_p90_ms
 route_paused
@@ -6510,7 +6443,6 @@ run_on_authorized_host
 runner
 running
 runs
-runs_removed
 runtime
 runtime-domain
 runtime_acquire
@@ -6546,6 +6478,7 @@ runtime_route_detached
 runtime_route_held_after_reconnect
 runtime_service
 runtime_state
+runtime_transport
 runtime_unauthorized
 runtime_unavailable
 runtime_version
@@ -6563,7 +6496,6 @@ safety_code
 said
 same
 sample
-sample_rate
 sampled_at
 sampler
 san
@@ -6713,24 +6645,14 @@ sent
 sent_at
 sentry
 sentry_api_token
-sentry_capability_unsupported
 sentry_delivery_failed
-sentry_detectors
 sentry_dsn
-sentry_ingestion_outcomes
 sentry_issue
 sentry_issues
 sentry_links
-sentry_logs
-sentry_metric_catalog
-sentry_metrics
-sentry_monitor_checkins
-sentry_monitors
 sentry_not_configured
 sentry_rate_limited
-sentry_reference_signals
 sentry_search_url
-sentry_trace
 separate
 separated
 separators
@@ -7007,7 +6929,6 @@ sources
 space
 spaces
 span_id
-span_indexed
 speak
 special
 specific_emails
@@ -7118,7 +7039,6 @@ start_deadline
 start_failed
 start_name
 start_sequence
-start_timestamp
 started
 started_at
 started_in
@@ -7171,6 +7091,7 @@ stdin_to_socket
 stdout
 step
 step_id
+steps
 still
 stop
 stop_active
@@ -7180,9 +7101,7 @@ stopped_by_owner
 stopping
 stops
 storage
-storage_durability
 storage_failures
-storage_limit
 storage_unavailable
 store
 store_capacity_exceeded
@@ -7201,6 +7120,8 @@ storesqlc
 storing
 strategies
 strategy
+streak_failures
+streak_seconds
 stream
 stream_accept
 stream_acquired
@@ -7678,7 +7599,6 @@ totp_code
 trace
 trace_id
 trace_metric
-trace_metric_byte
 traces_dropped
 traces_rate_limited
 traces_sample_rate
@@ -7700,7 +7620,6 @@ trailer
 trailing
 transaction
 transaction_id
-transaction_indexed
 transactional
 transactional_mail
 transactional_mail_outbox
@@ -7819,6 +7738,7 @@ tunnel_starting
 tunnel_status
 tunnel_tcp
 tunnel_tls
+tunnel_transport
 tunnel_unavailable
 tunnelcert
 tunnelcreatejournal
@@ -7944,7 +7864,6 @@ unsafe_field
 unsafe_or_unavailable
 unsafe_permissions
 unsafe_source
-unsafe_storage
 unsaved_outputs
 unset
 unsigned
@@ -8163,7 +8082,6 @@ vaultprotocol
 vaults
 verdict
 verification
-verification_cleanup_failed
 verification_uri
 verification_uri_complete
 verification_url
@@ -8246,6 +8164,7 @@ websocket_ticket
 weekly_active
 welcome
 welcome_invalid
+went
 were
 wfp
 when
@@ -8432,6 +8351,7 @@ wsasend
 wss
 x509
 xn
+xx
 yaml
 year
 yes

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/offlineaudit"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
@@ -102,6 +103,8 @@ type Controller struct {
 	// execUnanswered is when each open exec recording's session owner first failed to answer, while it keeps failing
 	// (report only, under ledger.mu).
 	execUnanswered map[string]time.Time
+	// policyFailures reports a policy this machine cannot fetch or apply (recordings stop or go stale), once per streak.
+	policyFailures errorreport.Streak
 }
 
 func New(config Config) (*Controller, error) {
@@ -115,7 +118,8 @@ func New(config Config) (*Controller, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Controller{config: config, ledger: ledger, kick: make(chan struct{}, 1), execUnanswered: map[string]time.Time{}}, nil
+	return &Controller{config: config, ledger: ledger, kick: make(chan struct{}, 1), execUnanswered: map[string]time.Time{},
+		policyFailures: errorreport.Streak{Component: "paperboat-daemon", Operation: "recording", Code: "recording_policy_failed"}}, nil
 }
 
 func (c *Controller) wake() {
@@ -308,12 +312,18 @@ func (c *Controller) refreshPolicy(ctx context.Context) {
 	fetched, err := c.config.Fetch(fetchCtx)
 	cancel()
 	if err != nil {
-		diagnosticlog.TryInfo("the recording policy could not be fetched; the cached one stays")
+		// The cached policy stays.
+		if ctx.Err() == nil {
+			c.policyFailures.Fail(ctx, "control_request", err)
+		}
 		return
 	}
 	policy, err := c.config.Policies.Replace(fetched)
-	if errors.Is(err, ErrKeyUnverified) {
-		diagnosticlog.TryWarn("the team recording key does not follow the pinned key; this machine does not record")
+	if err != nil {
+		// ErrKeyUnverified: the team recording key does not follow the pinned key, and this machine does not record.
+		c.policyFailures.Fail(ctx, "reconciliation", err)
+	} else {
+		c.policyFailures.Succeed(ctx)
 	}
 	if policy.Version != 0 || err == nil {
 		c.reconcile(policy)

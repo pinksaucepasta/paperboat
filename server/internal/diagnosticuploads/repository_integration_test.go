@@ -85,7 +85,7 @@ func TestSQLRepositoryDiagnosticUploadLifecycle(t *testing.T) {
 	service.clock = func() time.Time { return now }
 	request := validRequest()
 	request.UserID, request.CLIClientSessionID, request.OperationKey = userA, clientA, "diagnostic-operation-"+suffix
-	// The reference a client-only failure (an install) printed before the user ran `pb bugreport --upload`.
+	// The reference a client-only failure (an install) printed before the user ran `pb bugreport`.
 	clientFailure := supportreport.NewReference()
 	request.FailureReferences = []string{clientFailure}
 	intent, _, err := service.Create(ctx, request)

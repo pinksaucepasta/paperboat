@@ -139,7 +139,7 @@ func TestLiveNativeScopeObservesAnnouncedWithdrawalWithinASecond(t *testing.T) {
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx, client, nil) }()
+	go func() { done <- a.Run(ctx, client) }()
 	defer func() { cancel(); <-done }()
 	select {
 	case <-first:
@@ -166,7 +166,7 @@ func TestNetworkRunCloseCancelsPendingRefresh(t *testing.T) {
 		<-ctx.Done()
 		return "", ctx.Err()
 	}}
-	go func() { finished <- a.Run(t.Context(), client, nil) }()
+	go func() { finished <- a.Run(t.Context(), client) }()
 	select {
 	case <-started:
 	case <-time.After(time.Second):
@@ -960,7 +960,7 @@ func TestNetworkRunRenewsShortSignedValidityAndRecoversAfterExpiry(t *testing.T)
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx, client, nil) }()
+	go func() { done <- a.Run(ctx, client) }()
 	defer func() { cancel(); <-done }()
 	await := func() int64 {
 		t.Helper()
@@ -1210,7 +1210,7 @@ func TestAdmittedScopeDoesNotPollTheConfigurationEverySecond(t *testing.T) {
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx, client, nil) }()
+	go func() { done <- a.Run(ctx, client) }()
 	time.Sleep(3500 * time.Millisecond)
 	cancel()
 	<-done
@@ -1236,7 +1236,7 @@ func TestRequestDuringARefreshIsNotLostToTheAppliedConfigurationWake(t *testing.
 		}}
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
-		go func() { done <- a.Run(ctx, client, nil) }()
+		go func() { done <- a.Run(ctx, client) }()
 		<-fetched
 		select {
 		case <-fetched:

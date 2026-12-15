@@ -19,7 +19,9 @@ type IngressSnapshot struct {
 	Blocked   []connectorprotocol.IngressBlock
 	IPRules   []connectorprotocol.IngressIPRule
 	Offline   []connectorprotocol.IngressOffline
-	HTTP01    []connectorprotocol.HTTP01Response
+	// Unavailable names routes the server withheld for its own failure: answered 503, never 404.
+	Unavailable []connectorprotocol.IngressUnavailable
+	HTTP01      []connectorprotocol.HTTP01Response
 	// Version identifies this answer. Unchanged marks an answer to a request that carried the
 	// current version: it holds only IssuedAt and Expiries (one per kept decision, in order).
 	Version   string
@@ -42,17 +44,18 @@ func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, versio
 		Version string `json:"version,omitempty"`
 	}{nodeID, epoch, version}
 	var output struct {
-		Version         string                              `json:"version"`
-		Unchanged       bool                                `json:"unchanged"`
-		IssuedAt        time.Time                           `json:"issued_at"`
-		Expiries        []time.Time                         `json:"expires_at"`
-		Complete        bool                                `json:"complete"`
-		Decisions       []connectorprotocol.IngressDecision `json:"decisions"`
-		Throttled       []connectorprotocol.IngressThrottle `json:"throttled"`
-		Blocked         []connectorprotocol.IngressBlock    `json:"blocked"`
-		IPRules         []connectorprotocol.IngressIPRule   `json:"ip_rules"`
-		Offline         []connectorprotocol.IngressOffline  `json:"offline"`
-		HTTP01Responses []connectorprotocol.HTTP01Response  `json:"http01_responses"`
+		Version         string                                 `json:"version"`
+		Unchanged       bool                                   `json:"unchanged"`
+		IssuedAt        time.Time                              `json:"issued_at"`
+		Expiries        []time.Time                            `json:"expires_at"`
+		Complete        bool                                   `json:"complete"`
+		Decisions       []connectorprotocol.IngressDecision    `json:"decisions"`
+		Throttled       []connectorprotocol.IngressThrottle    `json:"throttled"`
+		Blocked         []connectorprotocol.IngressBlock       `json:"blocked"`
+		IPRules         []connectorprotocol.IngressIPRule      `json:"ip_rules"`
+		Offline         []connectorprotocol.IngressOffline     `json:"offline"`
+		Unavailable     []connectorprotocol.IngressUnavailable `json:"unavailable"`
+		HTTP01Responses []connectorprotocol.HTTP01Response     `json:"http01_responses"`
 	}
 	if err := c.postNodeWithMaximumAndIdentity(ctx, ingressDecisionsPath, nodeID, epoch, input, &output, connectorprotocol.MaximumSnapshotBytes); err != nil {
 		return IngressSnapshot{}, err
@@ -99,5 +102,5 @@ func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, versio
 			return IngressSnapshot{}, ErrControlUnavailable
 		}
 	}
-	return IngressSnapshot{Decisions: valid, Throttled: output.Throttled, Blocked: output.Blocked, IPRules: output.IPRules, Offline: output.Offline, HTTP01: output.HTTP01Responses, Version: output.Version}, nil
+	return IngressSnapshot{Decisions: valid, Throttled: output.Throttled, Blocked: output.Blocked, IPRules: output.IPRules, Offline: output.Offline, Unavailable: output.Unavailable, HTTP01: output.HTTP01Responses, Version: output.Version}, nil
 }
