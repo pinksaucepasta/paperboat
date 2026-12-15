@@ -162,10 +162,8 @@ Overrides, only where a deployment differs from the derived names:
 - `PAPERBOAT_RELEASE_BASE_URL` (default: the official release feed) and `PAPERBOAT_RELEASE_DIRECTORY` (only a server
   that publishes its own releases)
 - `PAPERBOAT_HTTP_ADDRESS` (default `127.0.0.1:8080`), `PAPERBOAT_TRUSTED_PROXY_CIDRS`
-- `PAPERBOAT_MCP_AUTHORIZATION_SERVER`: the WorkOS AuthKit issuer (`https://<authkit domain>`) that turns on the
-  hosted MCP endpoint `/v1/mcp` for cloud agents; unset, the endpoint is off. Needs the WorkOS API key (to revoke an
-  authorization after `mcp.max_authorization_age`, 30 days). In WorkOS: enable Client ID Metadata Document (and DCR
-  for older clients) under Connect → Configuration, and add `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp` as a Resource Indicator.
+- `PAPERBOAT_MCP_AUTHORIZATION_SERVER`: turns on the hosted MCP endpoint `/v1/mcp` for cloud agents (see
+  "Hosted MCP" below); unset or empty, the endpoint and its metadata are off and the server starts as before.
 - `PAPERBOAT_DATABASE_DIRECT_DSN` (a connection that bypasses any connection pooler, for advisory locks, LISTEN and migrations; empty uses `PAPERBOAT_DATABASE_DSN`), `PAPERBOAT_DATABASE_REPLICA_DSN`
 - `PAPERBOAT_DATABASE_STARTUP_PARAMS` (default `true`; `false` behind a pooler that rejects startup parameters, after `paperboat-server db-role-defaults` has run as the application role)
 - `PAPERBOAT_CONFIG_SYNC_MODE`, `PAPERBOAT_MINT_WITHDRAWN_KEY_IDS`
@@ -327,3 +325,25 @@ mail; billing remains the authority for billing state.
 Provider contracts: [Send Email](https://resend.com/docs/api-reference/emails/send-email),
 [Idempotency Keys](https://resend.com/docs/dashboard/emails/idempotency-keys),
 [Errors](https://resend.com/docs/api-reference/errors).
+
+## Hosted MCP
+
+Cloud agents (claude.ai, ChatGPT, Cursor, Claude Code) connect to `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp`. WorkOS AuthKit
+is the OAuth authorization server; this server only checks the access tokens AuthKit issues for that URL. The tools are
+the read-only part of `pb mcp` (machines, previews, tunnels, teams); everything else stays in `pb mcp` on the user's
+machine. In the WorkOS dashboard (production environment):
+
+1. Domains: note the AuthKit domain (`<phrase>.authkit.app`, or the verified custom AuthKit domain).
+2. Connect → Configuration: turn on **Client ID Metadata Document** (off by default; current MCP clients use it), and
+   **Dynamic Client Registration** for older clients.
+3. Connect → Configuration → Resource Indicators: add `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp` exactly (no trailing slash)
+   and set it as the default. Without it AuthKit issues tokens for the environment client ID, which this server refuses.
+4. No custom scopes are needed (leave Connect → Configuration → MCP default scopes empty): access follows the
+   account's own Paperboat permissions, checked on every request.
+5. Sessions (default AuthKit application): keep the access token duration short (default 5 minutes); refresh tokens
+   never expire at WorkOS, so this server ends each authorization after `mcp.max_authorization_age` (30 days) and
+   revokes it through the WorkOS API.
+
+Then set `PAPERBOAT_MCP_AUTHORIZATION_SERVER=https://<authkit domain>` (the WorkOS API key and client ID must already be
+set) and restart. Check: `GET <PAPERBOAT_PUBLIC_BASE_URL>/.well-known/oauth-protected-resource/v1/mcp` names the AuthKit
+domain, and `POST /v1/mcp` without a token answers 401 with a `WWW-Authenticate: Bearer resource_metadata=…` header.
