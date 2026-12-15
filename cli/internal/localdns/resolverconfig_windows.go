@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -69,8 +70,9 @@ func (c *nrptResolverConfig) Apply(ctx context.Context, domain string, server ne
 	if err != nil {
 		return fmt.Errorf("configure Windows DNS for Services names: %w", err)
 	}
-	if !server.Is4() || !server.IsLoopback() {
-		return fmt.Errorf("configure Windows DNS for Services names: DNS server %v is not a local IPv4 address", server)
+	if server != machineloopback.LocalDNS.Addr() {
+		// Only the guard may bind this address (WFP), so the domain never points at an address another user can take.
+		return fmt.Errorf("configure Windows DNS for Services names: DNS server %v is not the guard's %v", server, machineloopback.LocalDNS.Addr())
 	}
 	rule := nrptRule{suffix: "." + clean, server: server.String()}
 	policy, err := c.registry.exists(nrptPolicyBase)
@@ -100,19 +102,23 @@ func (c *nrptResolverConfig) Apply(ctx context.Context, domain string, server ne
 
 func (c *nrptResolverConfig) Remove(ctx context.Context) error {
 	var errs []error
-	if _, err := c.registry.remove(nrptLocalRule); err != nil {
+	local, err := c.registry.remove(nrptLocalRule)
+	if err != nil {
 		errs = append(errs, fmt.Errorf("remove the Windows DNS rule for Services names: delete HKLM\\%s: %w", nrptLocalRule, err))
 	}
-	existed, err := c.registry.remove(nrptPolicyRule)
+	policy, err := c.registry.remove(nrptPolicyRule)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("remove the Windows DNS rule for Services names: delete HKLM\\%s: %w", nrptPolicyRule, err))
 	}
-	if existed {
+	if policy {
 		if err := c.refreshPolicy(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("remove the Windows DNS rule for Services names: refresh machine group policy: %w", err))
 		}
 	}
-	return errors.Join(append(errs, c.flushCache(ctx))...)
+	if local || policy {
+		errs = append(errs, c.flushCache(ctx))
+	}
+	return errors.Join(errs...)
 }
 
 type machineRegistry struct{}

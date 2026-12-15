@@ -13,12 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
-var localServer = netip.MustParseAddr("127.100.0.53")
+var localServer = machineloopback.LocalDNS.Addr()
 
 type fakeRegistry struct {
 	keys      map[string]nrptRule
@@ -116,8 +117,8 @@ func TestNRPTRemoveDeletesExactlyOurRule(t *testing.T) {
 	if calls.refreshes != 1 {
 		t.Fatalf("refreshes = %d, want one after deleting the policy copy", calls.refreshes)
 	}
-	if err := config.Remove(t.Context()); err != nil || calls.refreshes != 1 {
-		t.Fatalf("second Remove = %v with %d refreshes, want nil and no new refresh", err, calls.refreshes)
+	if err := config.Remove(t.Context()); err != nil || calls.refreshes != 1 || calls.flushes != 1 {
+		t.Fatalf("second Remove = %v with %d refreshes, %d flushes; want nil and nothing done", err, calls.refreshes, calls.flushes)
 	}
 }
 
@@ -134,6 +135,7 @@ func TestNRPTApplyRefusesABadDomainOrServer(t *testing.T) {
 		{"a;b.example.test", localServer}, // would split GenericDNSServers-style lists
 		{"example.test", netip.Addr{}},    // missing server
 		{"example.test", netip.MustParseAddr("8.8.8.8")},
+		{"example.test", netip.MustParseAddr("127.0.0.1")}, // loopback, but not the guard-only address
 		{"example.test", netip.MustParseAddr("::1")},
 	} {
 		reg := &fakeRegistry{keys: map[string]nrptRule{}}
