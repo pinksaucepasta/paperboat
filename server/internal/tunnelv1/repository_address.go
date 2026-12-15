@@ -2,6 +2,7 @@ package tunnelv1
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -390,7 +391,11 @@ UNION ALL
 SELECT t.id,'gated','','',NULL::timestamptz FROM paperboat.tunnels t
 WHERE t.account_id=$1 AND t.id=ANY($2::text[]) AND t.access_mode='public'
  AND EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol='http')
- AND paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id)`, accountID, tunnelIDs)
+ AND paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id)
+UNION ALL
+SELECT s.tunnel_id,'mcp',s.path,coalesce(to_json(s.allowed_tools)::text,'null'),NULL::timestamptz
+FROM paperboat.mcp_servers s JOIN paperboat.tunnels t ON t.id=s.tunnel_id
+WHERE t.account_id=$1 AND s.tunnel_id=ANY($2::text[])`, accountID, tunnelIDs)
 	if err != nil {
 		return ViewFacts{}, translate(err)
 	}
@@ -406,30 +411,20 @@ WHERE t.account_id=$1 AND t.id=ANY($2::text[]) AND t.access_mode='public'
 			facts.NavigationGated[id] = true
 			continue
 		}
+		if change.State == "mcp" { // one query for every fact keeps the tunnel list within its query budget
+			server := tunnelshared.MCP{Path: change.Hostname}
+			if err := json.Unmarshal([]byte(change.ReasonCode), &server.AllowedTools); err != nil {
+				return ViewFacts{}, err
+			}
+			facts.MCP[id] = server
+			continue
+		}
 		if at != nil {
 			change.UpdatedAt = at.UTC()
 		}
 		facts.AddressChanges[id] = change
 	}
 	if err := rows.Err(); err != nil {
-		return ViewFacts{}, translate(err)
-	}
-	rows.Close()
-	mcpRows, err := r.db.Pool().Query(ctx, `SELECT s.tunnel_id,s.path,s.allowed_tools FROM paperboat.mcp_servers s JOIN paperboat.tunnels t ON t.id=s.tunnel_id
-WHERE t.account_id=$1 AND s.tunnel_id=ANY($2::text[])`, accountID, tunnelIDs)
-	if err != nil {
-		return ViewFacts{}, translate(err)
-	}
-	defer mcpRows.Close()
-	for mcpRows.Next() {
-		var id string
-		var server tunnelshared.MCP
-		if err := mcpRows.Scan(&id, &server.Path, &server.AllowedTools); err != nil {
-			return ViewFacts{}, translate(err)
-		}
-		facts.MCP[id] = server
-	}
-	if err := mcpRows.Err(); err != nil {
 		return ViewFacts{}, translate(err)
 	}
 	return facts, nil

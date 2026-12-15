@@ -414,6 +414,8 @@ func TestMCPServerToolCallAudit(t *testing.T) {
 	f := newMCPFixture(t)
 	server := f.publish("calls", tunnelv1.AccessPrivate, f.machine, 7101, nil)
 	foreign := f.publish("foreign", tunnelv1.AccessPrivate, f.machine2, 7103, nil)
+	f.share(server.Tunnel.ID) // the member's calls are recorded only while the server is visible to them
+	f.share(foreign.Tunnel.ID)
 	now := time.Now().UTC()
 	call := func(event, serverID, tool, outcome string) runtimewire.MCPToolCall {
 		return runtimewire.MCPToolCall{EventID: event + "_" + f.suffix, ServerID: serverID, PrincipalID: f.member, Tool: tool, Outcome: outcome, At: now}
@@ -478,7 +480,9 @@ func TestMCPServerToolCallAudit(t *testing.T) {
 	gone.ServerID, own.ServerID = id, foreign.Tunnel.ID // id is published by machine, not machine2
 	noUser := call("evt_no_user", foreign.Tunnel.ID, "search", "allowed")
 	noUser.PrincipalID = "usr_gone_" + f.suffix
-	if err := f.svc.RecordToolCalls(f.ctx, f.owner, f.machine2, []runtimewire.MCPToolCall{gone, noUser, own}); err != nil {
+	stranger := call("evt_stranger", foreign.Tunnel.ID, "search", "allowed")
+	stranger.PrincipalID = f.outsider // a real user the server is not visible to
+	if err := f.svc.RecordToolCalls(f.ctx, f.owner, f.machine2, []runtimewire.MCPToolCall{gone, noUser, stranger, own}); err != nil {
 		t.Fatalf("a batch with calls it cannot attribute: %v", err)
 	}
 	if rows := f.audit("mcp.tool_call", id); len(rows) != 2 {
