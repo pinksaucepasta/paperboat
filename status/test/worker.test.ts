@@ -372,7 +372,8 @@ test("the Worker's own vantage connects to every managed node and reports one `r
 })
 
 test("an edge is asked over TLS for the name it serves when EDGE_CHECK_URL is set; a relay is always a TCP connect", async () => {
-  await setNodes([node("eu-1", "relay", "Frankfurt"), node("eu-1", "edge", "Frankfurt"), node("us-west-1", "edge", "Oregon")])
+  const edgeAt8443 = (id: string, name: string) => ({ ...node(id, "edge", name), tcp_port: 8443 }) // the inventory's port for an edge is its carrier port, not the HTTPS one
+  await setNodes([node("eu-1", "relay", "Frankfurt"), edgeAt8443("eu-1", "Frankfurt"), edgeAt8443("us-west-1", "Oregon")])
   const tcpAsked: string[] = [], httpsAsked: string[] = []
   const tcp = async (host: string, port: number) => { tcpAsked.push(`${host}:${port}`) }
   const answers: Record<string, { status: number; body: string } | Error> = { "eu-1.node.example.test": { status: 200, body: "hello" }, "us-west-1.node.example.test": { status: 200, body: "nope" } }
@@ -399,7 +400,7 @@ test("an edge is asked over TLS for the name it serves when EDGE_CHECK_URL is se
     assert.deepEqual([r["edge:eu-1"][0], r["edge:eu-1"][2]], [0, "certificate is not valid for tunnel.example.test"])
     for (const extra of [{}, { EDGE_CHECK_URL: "http://tunnel.example.test/" }, { EDGE_CHECK_URL: "nonsense" }]) { // not configured, or not usable: every node is a TCP connect
       r = await report(extra)
-      assert.deepEqual([tcpAsked.length, httpsAsked.length, r["edge:eu-1"][0]], [3, 0, 1])
+      assert.deepEqual([tcpAsked.sort(), httpsAsked.length, r["edge:eu-1"][0]], [["eu-1.node.example.test:443", "eu-1.node.example.test:8443", "us-west-1.node.example.test:8443"], 0, 1])
     }
   } finally {
     globalThis.fetch = real
@@ -410,6 +411,7 @@ test("an edge is asked over TLS for the name it serves when EDGE_CHECK_URL is se
 test("parseResponse reads the status and body of an HTTP answer and refuses anything else", () => {
   assert.deepEqual(parseResponse("HTTP/1.0 200 OK\r\ncontent-type: text/plain\r\n\r\nhello"), { status: 200, body: "hello" })
   assert.deepEqual(parseResponse("HTTP/1.1 404 Not Found\r\n\r\n"), { status: 404, body: "" })
+  assert.deepEqual(parseResponse("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"), { status: 200, body: "hello" })
   assert.equal(parseResponse(`HTTP/1.0 200 OK\r\n\r\n${"x".repeat(70_000)}`).body.length, 65_536)
   for (const bad of ["", "HTTP/1.0 200 OK", "garbage\r\n\r\nbody", "\x16\x03\x01"]) assert.throws(() => parseResponse(bad), /not an HTTP answer/)
 })

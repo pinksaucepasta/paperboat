@@ -105,6 +105,13 @@ export function parseResponse(raw: string): { status: number; body: string } {
   if (head < 0 || !status) throw new Error("not an HTTP answer")
   return { status: Number(status[1]), body: raw.slice(head + 4, head + 4 + MAX_BODY) }
 }
+const parseable = (raw: string) => { try { parseResponse(raw); return true } catch { return false } }
+/** The whole answer is in: its head is complete and as many body bytes as Content-Length says have arrived (an edge that keeps the connection open must not time out). */
+function answered(raw: string): boolean {
+  const head = raw.indexOf("\r\n\r\n")
+  const length = /\r\ncontent-length: *(\d+)/i.exec(raw.slice(0, head < 0 ? 0 : head))
+  return head >= 0 && length !== null && raw.length - head - 4 >= Number(length[1])
+}
 const workerHttps: Https = async (address, port, host, path) => {
   const { connect } = await import("cloudflare:sockets")
   // The connection goes to the node's own address; TLS (SNI and certificate) is for the served name, as `curl --resolve` does on the probe device.
@@ -113,18 +120,19 @@ const workerHttps: Https = async (address, port, host, path) => {
   try {
     return await Promise.race([
       (async () => {
-        await socket.opened
-        const out = socket.writable.getWriter()
+        const out = socket.writable.getWriter() // the first write waits for the connection and the handshake
         await out.write(new TextEncoder().encode(`GET ${path} HTTP/1.0\r\nHost: ${host}\r\nUser-Agent: paperboat-status\r\n\r\n`))
         const reader = socket.readable.getReader()
         const chunks: Uint8Array[] = []
-        for (let size = 0; size < MAX_BODY;) {
-          const { done, value } = await reader.read()
+        let raw = ""
+        for (let size = 0; size < MAX_BODY && !answered(raw);) {
+          const { done, value } = await reader.read().catch((e) => { if (parseable(raw)) return { done: true, value: undefined }; throw e }) // a close without close_notify after a whole answer is still an answer
           if (done) break
           chunks.push(value)
           size += value.length
+          raw = new TextDecoder().decode(await new Blob(chunks as BlobPart[]).arrayBuffer())
         }
-        return parseResponse(new TextDecoder().decode(await new Blob(chunks as BlobPart[]).arrayBuffer()))
+        return parseResponse(raw)
       })(),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), TCP_TIMEOUT_MS) }),
     ])
