@@ -14,6 +14,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
+	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
 // The phone's VPN shows machine slot 127.100.x.y as 100.127.x.y (same x.y), so an address read on a laptop is easy
@@ -42,6 +44,7 @@ type inventory struct {
 	mu        sync.RWMutex
 	byAddress map[netip.Addr]api.UserMachine
 	byAlias   map[string]api.UserMachine
+	services  []api.MachineServicesMachine     // the last listing, kept when a later one fails
 	routes    map[string]splitdns.BrowserRoute // the gateway's published services, as the laptop's
 	domain    string
 	loaded    time.Time
@@ -71,13 +74,15 @@ func (i *inventory) set(machines []api.UserMachine, services []api.MachineServic
 	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
 	routes := browserRoutes(byAlias, services, domain)
 	i.mu.Lock()
-	i.byAddress, i.byAlias, i.routes, i.domain, i.loaded = byAddress, byAlias, routes, domain, time.Now()
+	i.byAddress, i.byAlias, i.services, i.routes, i.domain, i.loaded = byAddress, byAlias, services, routes, domain, time.Now()
 	i.mu.Unlock()
 }
 
 // browserRoutes names each online machine's published ports as the laptop gateway does
 // (cli/internal/daemoncmd/coordinator_routes.go:244-310): <port>.<machine>, the port's names <name>.<machine>, and the
-// front desk *.<machine> for any other name. Top-level names (<name>.<domain>) are the laptop's alone.
+// front desk *.<machine> for any other name. Top-level names (<name>.<domain>) are the laptop's alone. Like the laptop
+// it skips unapproved machines and expired listings (coordinator.go:270), keeps a name's first route
+// (coordinator_routes.go:301), and bounds the table (machineguard.MaxBrowserAliases).
 func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineServicesMachine, domain string) map[string]splitdns.BrowserRoute {
 	routes := map[string]splitdns.BrowserRoute{}
 	if domain == "" {
@@ -85,12 +90,16 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 	}
 	listed := map[string]api.MachineServicesMachine{}
 	for _, s := range services {
-		listed[s.MachineID] = s
+		if s.ExpiresAt.After(serverclock.Now()) {
+			listed[s.MachineID] = s
+		}
 	}
-	for alias, m := range byAlias {
+	for _, alias := range slices.Sorted(maps.Keys(byAlias)) { // sorted: the same routes survive the bound every time
+		m := byAlias[alias]
 		service, found := listed[m.ID]
 		addr, addressed := phoneAddress(m.AssignedIP)
-		if !found || !addressed || !m.Online || m.State != "online" || service.InstallationGeneration != int64(m.InstallationGeneration) {
+		if !found || !addressed || !m.Online || m.State != "online" || !m.NetworkApproved ||
+			service.InstallationGeneration != int64(m.InstallationGeneration) {
 			continue
 		}
 		frontDesk := service.FrontDesk.Port
@@ -100,7 +109,7 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 		for _, published := range service.Services {
 			port := published.Port
 			name, err := splitdns.BrowserHostname(alias, port, domain)
-			if err != nil {
+			if _, exists := routes[name]; err != nil || exists || len(routes) >= maxBrowserRoutes {
 				continue
 			}
 			route := splitdns.BrowserRoute{Address: addr, Port: port, MachineID: m.ID, HTTPS: port == 443}
@@ -114,13 +123,24 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 			}
 			for _, named := range service.PortNames {
 				host := named.Name + "." + alias + "." + domain
-				if _, label, err := splitdns.ParseBrowserHostname(host, domain); named.Port == port && err == nil && label != "" && !splitdns.NumericBrowserLabel(label) {
+				_, label, err := splitdns.ParseBrowserHostname(host, domain)
+				if _, exists := routes[host]; named.Port == port && err == nil && label != "" && !splitdns.NumericBrowserLabel(label) &&
+					!exists && len(routes) < maxBrowserRoutes {
 					routes[host] = route
 				}
 			}
 		}
 	}
 	return routes
+}
+
+// maxBrowserRoutes bounds the gateway's names as the laptop's (machineguard.MaxBrowserAliases).
+const maxBrowserRoutes = 4 * peernetwork.MaxEndpoints
+
+func (i *inventory) lastServices() []api.MachineServicesMachine {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.services
 }
 
 func (i *inventory) browserRoutes() map[string]splitdns.BrowserRoute {
@@ -238,6 +258,7 @@ func (c *Core) refreshInventory(parent context.Context) ([]api.UserMachine, stri
 	services, err := client.MachineServices(ctx)
 	if err != nil {
 		c.report("machine_services", err)
+		services = c.inventory.lastServices() // a failed listing keeps the names that worked until now
 	}
 	domain := c.pinnedDomain()
 	if domain == "" {

@@ -109,13 +109,13 @@ func testCore(t *testing.T) *Core {
 	}
 	t.Cleanup(c.Close)
 	c.inventory.set([]api.UserMachine{
-		{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, AssignedIP: "127.100.1.7"},
+		{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"},
 		{ID: "mch_2", Alias: "old", State: "revoked", AssignedIP: "127.100.1.8"},
 		{ID: "mch_3", Alias: "twin", State: "online", AssignedIP: "127.100.1.9"},
 		{ID: "mch_4", Alias: "Twin", State: "online", AssignedIP: "127.100.1.10"},
 	}, []api.MachineServicesMachine{
-		{MachineID: "mch_1", Alias: "Homelab", Services: []api.MachineServicePort{{Port: 8000}, {Port: 9000}},
-			PortNames: []api.PortName{{Name: "photos", Port: 8000}}, FrontDesk: api.FrontDesk{Port: 9000}},
+		{MachineID: "mch_1", Alias: "Homelab", Services: []api.MachineServicePort{{Port: 8000}, {Port: 9000}}, ExpiresAt: time.Now().Add(time.Hour),
+			PortNames: []api.PortName{{Name: "photos", Port: 8000}, {Name: "photos", Port: 9000}}, FrontDesk: api.FrontDesk{Port: 9000}},
 		{MachineID: "mch_3", Services: []api.MachineServicePort{{Port: 22}}}, // an ambiguous name gets no routes
 	}, "example.test.")
 	return c
@@ -531,5 +531,45 @@ func TestMachineRowListsPublishedServices(t *testing.T) {
 	want := `[{"host":"8000.homelab.example.test","names":["photos"],"port":8000},{"host":"9000.homelab.example.test","names":[],"port":9000}]`
 	if string(raw) != want {
 		t.Fatalf("services = %s; want %s", raw, want)
+	}
+}
+
+// Review of the gateway (2026-12-15): routes follow the laptop's rules, and requests stay with the right machine.
+func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
+	c := testCore(t)
+	g := &gateway{core: c}
+	status := func(host string, sni string) int {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, "https://"+host+"/", nil)
+		if sni != "" {
+			r.TLS = &tls.ConnectionState{ServerName: sni}
+		}
+		g.route(w, r, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+		return w.Code
+	}
+	if got := status("8000.homelab.example.test", "8000.homelab.example.test"); got != http.StatusTeapot {
+		t.Fatalf("matching SNI: %d", got)
+	}
+	if got := status("8000.homelab.example.test", "photos.homelab.example.test"); got != http.StatusMisdirectedRequest {
+		t.Fatalf("Host and SNI differ: %d; want 421 as the laptop", got)
+	}
+	if route := c.inventory.browserRoutes()["photos.homelab.example.test"]; route.Port != 8000 {
+		t.Fatalf("a name listed twice keeps its first port, as the laptop: %+v", route)
+	}
+	machines := []api.UserMachine{{ID: "mch_1", Alias: "Homelab", State: "offline", AssignedIP: "127.100.1.7", NetworkApproved: true}}
+	c.inventory.set(machines, c.inventory.lastServices(), "example.test")
+	if got := status("8000.homelab.example.test", ""); got != http.StatusServiceUnavailable {
+		t.Fatalf("offline machine: %d; want 503 naming it", got)
+	}
+	for name, edit := range map[string]func(*api.UserMachine, *api.MachineServicesMachine){
+		"unapproved":      func(m *api.UserMachine, _ *api.MachineServicesMachine) { m.NetworkApproved = false },
+		"expired listing": func(_ *api.UserMachine, s *api.MachineServicesMachine) { s.ExpiresAt = time.Now().Add(-time.Minute) },
+	} {
+		m := api.UserMachine{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}
+		s := api.MachineServicesMachine{MachineID: "mch_1", Services: []api.MachineServicePort{{Port: 8000}}, ExpiresAt: time.Now().Add(time.Hour)}
+		edit(&m, &s)
+		if routes := browserRoutes(map[string]api.UserMachine{"homelab": m}, []api.MachineServicesMachine{s}, "example.test"); len(routes) != 0 {
+			t.Errorf("%s: routed %v", name, routes)
+		}
 	}
 }

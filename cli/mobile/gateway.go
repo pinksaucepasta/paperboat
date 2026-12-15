@@ -69,8 +69,12 @@ func newGateway(c *Core, s *session, guard *flowGuard) *gateway {
 		// for this name, so it is not verified (the laptop gateway does the same, splitdns/browser.go:23-26).
 		TLSClientConfig:       &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // see above
 		ResponseHeaderTimeout: 2 * time.Minute,
-		IdleConnTimeout:       30 * time.Second,
-		MaxIdleConnsPerHost:   4,
+		// The pool is keyed by the browser's host name, not the machine and port behind it: a kept connection could
+		// carry the next request for that name to the machine it meant before the routes changed. Each request dials
+		// its own stream over the already open peer connection.
+		// shortcut: no reuse toward services; key a pool by (machine, port, SNI) like the laptop's httpsTransport if
+		// per-request dials ever show in page load times.
+		DisableKeepAlives: true,
 	}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -112,6 +116,10 @@ func (g *gateway) route(w http.ResponseWriter, r *http.Request, proxy http.Handl
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
+	if r.TLS != nil && !strings.EqualFold(strings.TrimSuffix(r.TLS.ServerName, "."), host) {
+		http.Error(w, "Unknown or mismatched Paperboat browser host", http.StatusMisdirectedRequest) // as the laptop, proxy.go:259
+		return
+	}
 	if host == vpnGateway.String() {
 		host = domain
 	}
@@ -120,7 +128,7 @@ func (g *gateway) route(w http.ResponseWriter, r *http.Request, proxy http.Handl
 	machine, label, _ := splitdns.ParseBrowserHostname(host, domain)
 	if !found && splitdns.NumericBrowserLabel(label) {
 		// A port started since the last listing: the server decides when it issues the grant (service_not_announced).
-		if m, ok := g.core.inventory.machineNamed(machine); ok && m.Online {
+		if m, ok := g.core.inventory.machineNamed(machine); ok && m.Online && m.State == "online" && m.NetworkApproved {
 			if port, err := strconv.Atoi(label); err == nil && port >= 1 && port <= 65535 {
 				target, found = splitdns.BrowserRoute{Port: port, MachineID: m.ID, HTTPS: port == 443}, true
 			}
@@ -130,9 +138,14 @@ func (g *gateway) route(w http.ResponseWriter, r *http.Request, proxy http.Handl
 		proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), routeKey{}, route{machineID: target.MachineID, port: target.Port, https: target.HTTPS})))
 		return
 	}
-	if !splitdns.GatewayPage(w, r, domain, host, routes) {
-		http.Error(w, "Nothing is published at "+host+". Open http://"+domain+" for your machines and their ports.", http.StatusNotFound)
+	if splitdns.GatewayPage(w, r, domain, host, routes) {
+		return
 	}
+	if m, ok := g.core.inventory.machineNamed(machine); ok && !m.Online {
+		http.Error(w, m.Alias+" is offline.", http.StatusServiceUnavailable)
+		return
+	}
+	http.Error(w, "Nothing is published at "+host+". Open http://"+domain+" for your machines and their ports.", http.StatusNotFound)
 }
 
 // Accept, Close and Addr make the gateway the http.Server's listener: connections come from the VPN stack.
