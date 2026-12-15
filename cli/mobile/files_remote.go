@@ -470,3 +470,57 @@ func (c *Core) filesSetTransferMode(a arguments) (any, error) {
 	}
 	return map[string]any{"mode": mode}, nil
 }
+
+const (
+	shareReadyWait = 30 * time.Second // the console's Share dialog shows the link once the edge routes it
+	shareReadyPoll = time.Second
+)
+
+// machineInboxShare makes a share link for one file of a machine's Inbox, as the console's Share dialog does
+// (console/lib/files.ts share, new-preview.tsx Starting): a file preview until now+lifetime, then a bounded wait for
+// the edge to route it.
+func (c *Core) machineInboxShare(a arguments) (any, error) {
+	machineID, fileID, access, hours := a.str("machineId"), a.str("fileId"), a.str("accessMode"), a.integer("lifetimeHours")
+	if machineID == "" || !api.ValidMachineInboxFileID(fileID) || access != "public" && access != "private" || hours != 1 && hours != 8 && hours != 24 {
+		return nil, failure("invalid_request", "This share link cannot be made. Update the app.", nil)
+	}
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
+	client, err := c.client(s)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(c.lifetime, shareReadyWait+30*time.Second)
+	defer cancel()
+	step := "Paperboat could not make a share link"
+	expires := serverclock.Now().Add(time.Duration(hours) * time.Hour).UTC()
+	id, err := client.ShareMachineInboxFile(ctx, machineID, fileID, access, expires)
+	if err != nil {
+		return nil, remoteFailure(step, err)
+	}
+	for deadline := time.Now().Add(shareReadyWait); ; {
+		lease, err := client.GetPreviewLease(ctx, id)
+		if err != nil {
+			return nil, remoteFailure(step, err)
+		}
+		if link := publicURL(lease.Endpoint); link != "" && (lease.State == "ready" || lease.State == "origin_unavailable") {
+			if lease.UserDeadline != nil {
+				expires = lease.UserDeadline.UTC()
+			}
+			return map[string]any{"url": link, "expiresAt": expires.Format(time.RFC3339), "accessMode": lease.AccessMode}, nil
+		}
+		if lease.EndpointState == "ended" {
+			return nil, failure("machine_offline", step+": the machine went offline before the link was ready. Try again when it is back.", nil)
+		}
+		if time.Now().After(deadline) {
+			return nil, failure("busy", step+": the link is not ready yet. Try again in a minute.", nil)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, failure("busy", step+": the link is not ready yet. Try again in a minute.", ctx.Err())
+		case <-time.After(shareReadyPoll):
+		}
+	}
+}

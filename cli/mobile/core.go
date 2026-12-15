@@ -175,6 +175,7 @@ func (c *Core) methods() map[string]handler {
 		"machines.inbox":         c.machineInbox,
 		"machines.inboxDownload": c.machineInboxDownload,
 		"machines.inboxDelete":   c.machineInboxDelete,
+		"machines.inboxShare":    c.machineInboxShare,
 		"teamInbox.requests":     c.teamInboxRequests,
 		"teamInbox.decide":       c.teamInboxDecide,
 		"teamInbox.transfers":    c.teamInboxTransfers,

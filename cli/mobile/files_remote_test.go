@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
@@ -489,5 +490,67 @@ func TestTransferModeReadsAndChanges(t *testing.T) {
 	}
 	if code := callCode(c, "files.setTransferMode", `{"mode":"fast"}`); code != "invalid_request" {
 		t.Fatalf("an unknown mode = %q", code)
+	}
+}
+
+func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	deadline := now.Add(8 * time.Hour)
+	lease := api.PreviewLease{
+		Schema: api.PreviewTunnelSchemaV1, Kind: "preview_lease", ID: "prv_01", AccountID: "acct_me", ActorID: "acct_me",
+		OwnerMachineID: "mch_1", OwnerSessionID: "console_01", OwnerSessionKind: "foreground", Target: api.PreviewLeaseTarget{Scheme: "file", Address: "0123456789abcdef"},
+		AccessMode: "private", Endpoint: "https://quiet-river-7.preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), UserDeadline: &deadline,
+		State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now, LastRenewedAt: now,
+	}
+	var refusal atomic.Value
+	refusal.Store("")
+	var gets atomic.Int32
+	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/machines/mch_1/inbox/0123456789abcdef/share":
+			if code := refusal.Load().(string); code != "" {
+				status := map[string]int{"file_too_large": 413, "machine_offline": 409, "insufficient_scope": 403, "inbox_file_not_found": 404}[code]
+				refuse(w, status, code)
+				return
+			}
+			var body struct {
+				AccessMode string    `json:"access_mode"`
+				ExpiresAt  time.Time `json:"expires_at"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.AccessMode != "private" || r.Header.Get("Idempotency-Key") == "" ||
+				body.ExpiresAt.Sub(time.Now().Add(8*time.Hour)).Abs() > time.Minute {
+				t.Errorf("share body = %+v key %q (%v)", body, r.Header.Get("Idempotency-Key"), err)
+			}
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = io.WriteString(w, `{"data":{"schema":"paperboat.preview-tunnel/v1","kind":"operation","id":"op_01","resource_kind":"preview_lease","resource_id":"prv_01","phase":"connecting","state":"running","progress":1,"retrying":false,"correlation_id":"correlation_01","created_at":"2026-08-30T12:00:00Z","updated_at":"2026-08-30T12:00:00Z"}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/previews/prv_01":
+			current := lease
+			if gets.Add(1) > 1 {
+				current.State, current.AllocationState, current.EdgeState, current.OriginState = "ready", "ready", "ready", "ready"
+			}
+			data, _ := json.Marshal(current)
+			_, _ = io.WriteString(w, `{"data":`+string(data)+`}`)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+	out := call(t, c, "machines.inboxShare", `{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"private","lifetimeHours":8}`)
+	if out["url"] != "https://quiet-river-7.preview.example.test" || out["accessMode"] != "private" || out["expiresAt"] != deadline.Format(time.RFC3339) || gets.Load() != 2 {
+		t.Fatalf("machines.inboxShare = %v after %d reads", out, gets.Load())
+	}
+	for code, want := range map[string]string{"file_too_large": "file_too_large", "machine_offline": "machine_offline", "insufficient_scope": "forbidden", "inbox_file_not_found": "not_found"} {
+		refusal.Store(code)
+		if got := callCode(c, "machines.inboxShare", `{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"public","lifetimeHours":1}`); got != want {
+			t.Errorf("%s = %q, want %q", code, got, want)
+		}
+	}
+	for _, bad := range []string{
+		`{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"public","lifetimeHours":2}`,
+		`{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"team","lifetimeHours":1}`,
+		`{"machineId":"mch_1","fileId":"../x","accessMode":"public","lifetimeHours":1}`,
+	} {
+		if code := callCode(c, "machines.inboxShare", bad); code != "invalid_request" {
+			t.Errorf("machines.inboxShare %s = %q", bad, code)
+		}
 	}
 }
