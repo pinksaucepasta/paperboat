@@ -738,7 +738,7 @@ func TestReceiveFailureShowsInTheInboxWithItsStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, _ := listed.(map[string]any)["error"].(string)
-	if !strings.HasPrefix(text, "Paperboat could not connect to box. It retries when the network is back.") || !strings.Contains(text, "Support reference: support_") {
+	if !strings.HasPrefix(text, "Paperboat could not connect to box. This device tries again on its own.") || !strings.Contains(text, "Support reference: support_") {
 		t.Fatalf("inbox error = %q", text)
 	}
 	c.receiveFailed(t.Context(), nil)
