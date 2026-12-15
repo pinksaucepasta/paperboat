@@ -17,7 +17,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
+
+// probe checks one target; a variable so a test can make a probe goroutine panic.
+var probe = jobmonitor.Probe
 
 type target struct {
 	Monitor string `json:"monitor"`
@@ -41,7 +45,9 @@ func main() {
 	logging.SetDefault()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
+	err := run(ctx, os.Args[1:], os.Stdout)
+	safego.Hold() // a probe goroutine's panic being reported ends the process with that panic
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -82,6 +88,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	logSink := jobmonitor.LogsFromEnv()
 	defer logSink.Close()
 	defer logging.Start(logSink)() // sends what is queued before the sink closes
+	logSink.ReportGoroutinePanics("service_watchdog")
 	monitors := make([]*jobmonitor.Monitor, 0, len(cfg.Targets))
 	defer func() {
 		for _, m := range monitors {
@@ -107,6 +114,8 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 		wg.Add(1)
 		go func(i int, t target) {
 			defer wg.Done()
+			// Deferred after Done, so it runs first: the panic is reported before run can close the reporter.
+			defer safego.Report()
 			select {
 			case limit <- struct{}{}:
 				defer func() { <-limit }()
@@ -114,7 +123,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 				return
 			}
 			finish := monitors[i].Start()
-			probeErr := jobmonitor.Probe(ctx, t.URL, 5*time.Second)
+			probeErr := probe(ctx, t.URL, 5*time.Second)
 			results[i] = probeErr == nil
 			observeProbeFailure(ctx, probeErr)
 			finish(results[i])

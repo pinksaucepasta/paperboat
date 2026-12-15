@@ -20,7 +20,7 @@ import (
 func reportGoroutinePanics(reporter *supportreport.Service) {
 	safego.SetReporter(func() {
 		ctx := context.Background()
-		fault := reporter.CaptureFailureWithStack(ctx, "paperboat-server", "goroutine", "worker_exit", "panic", supportreport.ErrPanic, sentry.NewStacktrace())
+		fault := reporter.CaptureFailureWithStack(ctx, "paperboat-server", "service_lifecycle", "worker_exit", "panic", supportreport.ErrPanic, sentry.NewStacktrace())
 		reporter.LogFault(ctx, slog.LevelError, "goroutine panicked; the server stops", fault)
 	}, reporter.Flush)
 }
