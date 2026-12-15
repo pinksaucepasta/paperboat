@@ -66,7 +66,11 @@ func (c *Core) vpnState() map[string]any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.vpn != nil {
-		return map[string]any{"state": "on", "address": vpnGateway.String()}
+		state := map[string]any{"state": "on", "address": vpnGateway.String()}
+		if c.privateDNS != "" {
+			state["privateDns"] = c.privateDNS
+		}
+		return state
 	}
 	return map[string]any{"state": "off"}
 }
@@ -125,19 +129,29 @@ func (v *vpnStack) close() {
 	_ = syscall.Close(v.fd)
 }
 
-// NetworkChanged gives the underlying network's DNS servers (comma separated) for names outside the local domain, and
-// reconnects terminals at once instead of waiting for their old path to time out (AND net.go:248-263 does the same
-// for netmon).
-func (c *Core) NetworkChanged(dnsServers string) {
+// NetworkChanged gives the underlying network's DNS servers (comma separated) for names outside the local domain and
+// its Private DNS hostname ("" when off or automatic), and reconnects terminals at once instead of waiting for their
+// old path to time out (AND net.go:248-263 does the same for netmon).
+func (c *Core) NetworkChanged(dnsServers, privateDNS string) {
 	var servers []string
 	for _, field := range strings.Split(dnsServers, ",") {
 		if addr, err := netip.ParseAddr(strings.TrimSpace(field)); err == nil && !vpnPrefix.Contains(addr) {
 			servers = append(servers, netip.AddrPortFrom(addr, 53).String())
 		}
 	}
+	privateDNS = strings.ToLower(strings.TrimSpace(privateDNS))
+	if len(privateDNS) > 253 || strings.ContainsAny(privateDNS, " \t\r\n") {
+		privateDNS = "private DNS" // never show the user a malformed name; the warning still stands
+	}
 	c.mu.Lock()
 	c.dns = servers
+	changed := c.privateDNS != privateDNS
+	c.privateDNS = privateDNS
+	on := c.vpn != nil
 	c.mu.Unlock()
+	if changed && on {
+		c.emit("vpn", c.vpnState())
+	}
 	c.TerminalReconnectAll()
 }
 

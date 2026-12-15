@@ -17,3 +17,11 @@ allprojects {
     redirect(buildscript.repositories)
     redirect(repositories)
 }
+// Robolectric fetches its Android runtime jars itself, outside Gradle's repositories (MavenArtifactFetcher), from
+// repo1.maven.org unless told otherwise: point it at the same mirror (robolectric.dependency.repo.url).
+allprojects {
+    tasks.withType(Test).configureEach {
+        systemProperty 'robolectric.dependency.repo.url', mirror
+        systemProperty 'robolectric.dependency.repo.id', 'maven-central-mirror'
+    }
+}

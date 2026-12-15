@@ -762,7 +762,7 @@ func (c *Coordinator) awaitBrowserRoute(ctx context.Context, state *browserGatew
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		routes, _, _ := state.get()
+		routes, _ := state.get()
 		if _, ok := browserRouteForHostDomain(routes, hostname, c.localDomain()); ok {
 			return true
 		}

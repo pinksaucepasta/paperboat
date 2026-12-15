@@ -6,24 +6,41 @@ import 'package:paperboat/core/models.dart';
 import 'fake_core.dart';
 import 'harness.dart';
 
+Future<void> openVpn(WidgetTester tester) async {
+  await tester.tap(find.text('VPN'));
+  await settle(tester);
+}
+
 final toggle = find.byKey(const ValueKey('vpn-toggle'));
 
-const remembered = {'onboarded': 'yes', 'vpnExplained': 'yes'};
-
 void main() {
-  testWidgets('the VPN is a switch on the home screen, off at first', (
+  testWidgets('starts off, with what it does and the one-VPN note', (
     tester,
   ) async {
     await pumpApp(tester, FakeCore());
-    expect(find.text('VPN'), findsOneWidget);
+    await openVpn(tester);
     expect(find.text('Off'), findsOneWidget);
-    expect(find.byType(Switch), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
-    // Home is the machine list: the switch sits above it.
     expect(
-      tester.getTopLeft(find.text('VPN')).dy,
-      lessThan(tester.getTopLeft(find.text('nas')).dy),
+      find.text(
+        'The VPN lets this phone reach your machines by name and address.',
+      ),
+      findsOneWidget,
     );
+    expect(
+      find.textContaining('Android allows one VPN at a time'),
+      findsOneWidget,
+    );
+    expect(find.text('Set up browser HTTPS'), findsOneWidget);
+  });
+
+  testWidgets('browser HTTPS is a step until the certificate is installed', (
+    tester,
+  ) async {
+    final core = FakeCore()..caInstalled = true;
+    await pumpApp(tester, core);
+    await openVpn(tester);
+    expect(find.text('Browser HTTPS is set up'), findsOneWidget);
+    expect(find.text('Set up browser HTTPS'), findsNothing);
   });
 
   testWidgets('the first start explains the permission, then goes on', (
@@ -31,6 +48,7 @@ void main() {
   ) async {
     final core = FakeCore();
     final models = await pumpApp(tester, core);
+    await openVpn(tester);
 
     await tester.tap(toggle);
     await settle(tester);
@@ -48,22 +66,42 @@ void main() {
     await settle(tester);
     expect(find.text('On'), findsOneWidget);
     expect(find.text('100.127.0.1'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(find.text('nas.example.test'), findsOneWidget);
   });
 
-  testWidgets('the VPN address can be copied while it is on', (tester) async {
+  testWidgets('Private DNS set to a host is named while the VPN is on', (
+    tester,
+  ) async {
     final core = FakeCore();
     await pumpApp(tester, core);
+    await openVpn(tester);
+    core.emit(
+      const VpnEvent(
+        VpnState(
+          VpnPhase.on,
+          address: '100.127.0.1',
+          privateDns: 'dns.adguard-dns.com',
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(
+      find.textContaining('Private DNS is set to dns.adguard-dns.com'),
+      findsOneWidget,
+    );
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
     await settle(tester);
-    await tester.tap(find.byTooltip('Copy VPN address'));
-    await settle(tester);
-    expect(find.text('Copied vpn address'), findsOneWidget);
+    expect(find.textContaining('Private DNS is set to'), findsNothing);
   });
 
   testWidgets('tapping while on turns it off', (tester) async {
     final core = FakeCore();
-    await pumpApp(tester, core, stored: remembered);
+    await pumpApp(
+      tester,
+      core,
+      stored: const {'onboarded': 'yes', 'vpnExplained': 'yes'},
+    );
+    await openVpn(tester);
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
     await settle(tester);
 
@@ -75,7 +113,12 @@ void main() {
 
   testWidgets('a tap while starting cancels the start', (tester) async {
     final core = FakeCore();
-    await pumpApp(tester, core, stored: remembered);
+    await pumpApp(
+      tester,
+      core,
+      stored: const {'onboarded': 'yes', 'vpnExplained': 'yes'},
+    );
+    await openVpn(tester);
     await tester.tap(toggle);
     await settle(tester);
     expect(find.text('Turning on'), findsOneWidget);
@@ -94,7 +137,12 @@ void main() {
         'vpn_denied',
         'Android did not allow the VPN. Turn it on again and tap OK.',
       );
-    await pumpApp(tester, core, stored: remembered);
+    await pumpApp(
+      tester,
+      core,
+      stored: const {'onboarded': 'yes', 'vpnExplained': 'yes'},
+    );
+    await openVpn(tester);
     await tester.tap(toggle);
     await settle(tester);
     expect(find.text('VPN permission needed'), findsOneWidget);
@@ -109,9 +157,10 @@ void main() {
     expect(core.calls.where((c) => c == 'vpn.start').length, 2);
   });
 
-  testWidgets('a VPN error shows its message on the card', (tester) async {
+  testWidgets('a VPN error shows its message', (tester) async {
     final core = FakeCore();
     await pumpApp(tester, core);
+    await openVpn(tester);
     core.emit(
       const VpnEvent(
         VpnState(VpnPhase.error, message: 'The VPN stopped. Turn it on again.'),
@@ -122,27 +171,41 @@ void main() {
     expect(find.text('The VPN stopped. Turn it on again.'), findsOneWidget);
   });
 
-  testWidgets('the VPN card says its state to a screen reader', (tester) async {
-    final handle = tester.ensureSemantics();
+  testWidgets('the certificate tutorial walks through the steps', (
+    tester,
+  ) async {
     final core = FakeCore();
     await pumpApp(tester, core);
-    expect(find.bySemanticsLabel('VPN, Off'), findsOneWidget);
-    core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
+    await openVpn(tester);
+    await tester.tap(find.text('Set up'));
     await settle(tester);
-    expect(find.bySemanticsLabel('VPN, On'), findsOneWidget);
-    handle.dispose();
+    expect(find.text('Save the certificate'), findsOneWidget);
+    expect(find.text('AB:CD:EF'), findsOneWidget);
+
+    await tester.tap(find.text('Save certificate'));
+    await settle(tester);
+    expect(core.calls, contains('ca.save'));
+    expect(
+      find.text('Saved as Paperboat-local-CA.crt in Downloads.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Open settings'));
+    await settle(tester);
+    expect(core.calls, contains('settings.openSecurity'));
+
+    await tester.scrollUntilVisible(find.textContaining('Private DNS'), 300);
+    expect(
+      find.textContaining('Chrome trusts the certificate'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets(
-    'the home screen meets the tap target guideline with the VPN on',
-    (tester) async {
-      final handle = tester.ensureSemantics();
-      final core = FakeCore();
-      await pumpApp(tester, core);
-      core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
-      await settle(tester);
-      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-      handle.dispose();
-    },
-  );
+  testWidgets('the VPN screen meets the tap target guideline', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pumpApp(tester, FakeCore());
+    await openVpn(tester);
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    handle.dispose();
+  });
 }

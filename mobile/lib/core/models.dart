@@ -283,12 +283,13 @@ enum VpnPhase { off, starting, on, stopping, error }
 
 @immutable
 class VpnState {
-  const VpnState(this.phase, {this.message, this.address});
+  const VpnState(this.phase, {this.message, this.address, this.privateDns});
 
   factory VpnState.fromJson(Json j) => VpnState(
     _named(VpnPhase.values, j['state'], VpnPhase.off),
     message: asText(j['message']),
     address: asText(j['address']),
+    privateDns: asText(j['privateDns']),
   );
 
   static const off = VpnState(VpnPhase.off);
@@ -298,6 +299,9 @@ class VpnState {
 
   /// The VPN's own address, "100.127.0.1".
   final String? address;
+
+  /// Android's Private DNS hostname while it is set to one: machine names cannot resolve then.
+  final String? privateDns;
 }
 
 @immutable

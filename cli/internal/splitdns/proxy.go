@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"slices"
 	"sort"
@@ -61,7 +62,7 @@ type Proxy struct {
 	httpServer       *http.Server
 	httpsServer      *http.Server
 	certCacheMu      sync.RWMutex
-	transport        *http.Transport
+	transport        *http.Transport // replaced, with httpsTransports, when an address changes machine (SetRoutes)
 	dialContext      func(context.Context, string, string) (net.Conn, error)
 	httpsTransports  map[string]*http.Transport // by SNI host, bounded by maxHTTPSTransports
 	issueCertificate func(context.Context, string) (tls.Certificate, error)
@@ -106,7 +107,7 @@ func NewProxy(cfg ProxyConfig) (*Proxy, error) {
 		revocationList:   cfg.RevocationList,
 		httpAddr:         httpAddr,
 		httpsAddr:        httpsAddr,
-		transport:        &http.Transport{DialContext: cfg.DialContext, ForceAttemptHTTP2: false, MaxIdleConns: 64, MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * time.Second, ResponseHeaderTimeout: 15 * time.Second},
+		transport:        newPlainTransport(cfg.DialContext),
 		dialContext:      cfg.DialContext,
 		httpsTransports:  make(map[string]*http.Transport),
 		issueCertificate: cfg.IssueCertificate,
@@ -168,6 +169,36 @@ func browserRouteTable(explicit map[string]BrowserRoute, deniedHosts map[string]
 	return routes, denied, machines, nil
 }
 
+type routeMachineKey struct{}
+
+// RouteMachine is the machine of the route a proxied request matched. DialContext dials that machine, never the one
+// an address leads to at dial time: routes and the caller's own state change independently, and a dial that looked the
+// address up again could carry a request to the machine the address leads to after the change.
+func RouteMachine(ctx context.Context) (string, bool) {
+	machine, ok := ctx.Value(routeMachineKey{}).(string)
+	return machine, ok && machine != ""
+}
+
+func newPlainTransport(dial func(context.Context, string, string) (net.Conn, error)) *http.Transport {
+	return &http.Transport{DialContext: dial, ForceAttemptHTTP2: false, MaxIdleConns: 64, MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * time.Second, ResponseHeaderTimeout: 15 * time.Second}
+}
+
+// addressesMoved reports whether a machine address of before now leads to another machine or to none. The pools are
+// keyed by the service's address and port, so a kept connection would otherwise carry the next request for that
+// address to the machine it led to before.
+func addressesMoved(before, after map[string]BrowserRoute) bool {
+	owner := make(map[netip.Addr]string, len(after))
+	for _, route := range after {
+		owner[route.Address] = route.MachineID
+	}
+	for _, route := range before {
+		if machine, ok := owner[route.Address]; !ok || machine != route.MachineID {
+			return true
+		}
+	}
+	return false
+}
+
 // SetRoutes replaces the routes and denied hostnames of a running proxy without stopping its listeners,
 // so a service that just started is reachable at once instead of after a gateway restart (// private-https to a fresh port saw TLS internal errors and refused connections during the rebuild).
 // Cached certificates are issued per request, so names no longer routed are refused at the next hello.
@@ -177,8 +208,20 @@ func (p *Proxy) SetRoutes(explicit map[string]BrowserRoute, deniedHosts map[stri
 		return err
 	}
 	p.certCacheMu.Lock()
+	var retired []*http.Transport
+	if addressesMoved(p.routes, routes) {
+		// New pools: no connection made toward the old machine, idle or still busy, is ever handed out again.
+		retired = append(retired, p.transport)
+		for _, t := range p.httpsTransports {
+			retired = append(retired, t)
+		}
+		p.transport, p.httpsTransports = newPlainTransport(p.dialContext), make(map[string]*http.Transport)
+	}
 	p.routes, p.deniedHosts, p.machines = routes, denied, machines
 	p.certCacheMu.Unlock()
+	for _, t := range retired {
+		t.CloseIdleConnections()
+	}
 	return nil
 }
 
@@ -222,6 +265,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	p.certCacheMu.RLock()
 	route, found := ResolveBrowserRoute(p.routes, routeHost, p.domain)
+	// The pools of the routes just read: a route change retires them together (SetRoutes).
+	plain, secure := p.transport, p.httpsTransports
 	if p.deniedHosts[routeHost] {
 		found = false
 	}
@@ -272,15 +317,15 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	targetIP, targetPort := route.Address, route.Port
 	reference := supportref.New()
-	r = r.WithContext(supportref.WithContext(r.Context(), reference))
+	r = r.WithContext(context.WithValue(supportref.WithContext(r.Context(), reference), routeMachineKey{}, route.MachineID))
 	w.Header().Set(supportref.Header, reference)
 
 	targetURL := &url.URL{Scheme: "http", Host: net.JoinHostPort(targetIP.String(), strconv.Itoa(targetPort))}
 
-	proxy := &httputil.ReverseProxy{Transport: p.transport}
+	proxy := &httputil.ReverseProxy{Transport: plain}
 	if route.HTTPS {
 		targetURL.Scheme = "https"
-		proxy.Transport = p.httpsTransport(host)
+		proxy.Transport = p.httpsTransport(secure, host)
 	}
 	proxy.Rewrite = func(request *httputil.ProxyRequest) {
 		request.SetURL(targetURL)
@@ -326,23 +371,24 @@ const maxHTTPSTransports = 256
 // httpsTransport returns the pooled transport that dials the service over TLS with serverName as SNI and no
 // certificate verification: the hop is inside Paperboat's encrypted connection (f164f76ae; cloudflared's
 // noTLSVerify + originServerName do the same).
-func (p *Proxy) httpsTransport(serverName string) *http.Transport {
+// pool is the map read with the request's route; once retired, a transport added to it is never handed out again.
+func (p *Proxy) httpsTransport(pool map[string]*http.Transport, serverName string) *http.Transport {
 	p.certCacheMu.Lock()
 	defer p.certCacheMu.Unlock()
-	if t := p.httpsTransports[serverName]; t != nil {
+	if t := pool[serverName]; t != nil {
 		return t
 	}
-	if len(p.httpsTransports) >= maxHTTPSTransports {
-		for name, old := range p.httpsTransports {
+	if len(pool) >= maxHTTPSTransports {
+		for name, old := range pool {
 			old.CloseIdleConnections()
-			delete(p.httpsTransports, name)
+			delete(pool, name)
 			break
 		}
 	}
 	t := &http.Transport{DialContext: p.dialContext, MaxIdleConns: 64, MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * time.Second,
 		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 15 * time.Second,
 		TLSClientConfig: &tls.Config{ServerName: serverName, InsecureSkipVerify: true}} //nolint:gosec // see above
-	p.httpsTransports[serverName] = t
+	pool[serverName] = t
 	return t
 }
 
@@ -603,6 +649,15 @@ func proxyClosedOnly(err error) (pure bool) {
 func (p *Proxy) Stop(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	defer func() { // after the servers: requests they finished return their connections first
+		p.certCacheMu.Lock()
+		p.transport.CloseIdleConnections()
+		for name, t := range p.httpsTransports {
+			t.CloseIdleConnections()
+			delete(p.httpsTransports, name)
+		}
+		p.certCacheMu.Unlock()
+	}()
 	if !p.started {
 		return p.stopErr
 	}
@@ -636,13 +691,6 @@ func (p *Proxy) Stop(ctx context.Context) error {
 		record(listener.Close())
 	}
 	p.portServers, p.portListeners, p.portNumbers = nil, nil, nil
-	p.transport.CloseIdleConnections()
-	p.certCacheMu.Lock()
-	for name, t := range p.httpsTransports {
-		t.CloseIdleConnections()
-		delete(p.httpsTransports, name)
-	}
-	p.certCacheMu.Unlock()
 	p.started = false
 	if err := errors.Join(errs...); err != nil {
 		p.stopErr = proxyShutdownFailure{cause: err}
