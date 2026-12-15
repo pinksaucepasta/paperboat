@@ -1,0 +1,163 @@
+package mobile
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+)
+
+// The phone's VPN shows machine slot 127.100.x.y as 100.127.x.y (same x.y), so an address read on a laptop is easy
+// to translate. 100.127.0.1 is the phone's gateway and DNS server (the laptop's 127.100.0.1). Slots are leased per
+// account by the server (server/internal/machineaddress/address.go:12-14, slots 257..32766).
+var (
+	vpnPrefix  = netip.MustParsePrefix("100.127.0.0/16")
+	vpnGateway = netip.MustParseAddr("100.127.0.1")
+)
+
+// phoneAddress maps a server-leased 127.100.x.y slot to 100.127.x.y; ok is false for anything else.
+func phoneAddress(assigned string) (netip.Addr, bool) {
+	addr, err := netip.ParseAddr(assigned)
+	if err != nil || !addr.Is4() {
+		return netip.Addr{}, false
+	}
+	b := addr.As4()
+	if b[0] != 127 || b[1] != 100 || b[2] == 0 || b[2] > 127 || b[3] == 0 || b[3] == 255 {
+		return netip.Addr{}, false
+	}
+	return netip.AddrFrom4([4]byte{100, 127, b[2], b[3]}), true
+}
+
+// inventory is the last machine list, read by the VPN to map addresses and names to machines.
+type inventory struct {
+	mu        sync.RWMutex
+	byAddress map[netip.Addr]api.UserMachine
+	byAlias   map[string]api.UserMachine
+	domain    string
+	loaded    time.Time
+}
+
+func (i *inventory) set(machines []api.UserMachine, domain string) {
+	byAddress := map[netip.Addr]api.UserMachine{}
+	byAlias := map[string]api.UserMachine{}
+	for _, m := range machines {
+		if m.State == "revoked" || m.State == "deleted" {
+			continue
+		}
+		if addr, ok := phoneAddress(m.AssignedIP); ok {
+			byAddress[addr] = m
+		}
+		byAlias[strings.ToLower(m.Alias)] = m
+	}
+	i.mu.Lock()
+	i.byAddress, i.byAlias, i.domain, i.loaded = byAddress, byAlias, strings.ToLower(strings.TrimSuffix(domain, ".")), time.Now()
+	i.mu.Unlock()
+}
+
+func (i *inventory) machineAt(addr netip.Addr) (api.UserMachine, bool) {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	m, ok := i.byAddress[addr]
+	return m, ok
+}
+
+func (i *inventory) machineNamed(alias string) (api.UserMachine, bool) {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	m, ok := i.byAlias[strings.ToLower(alias)]
+	return m, ok
+}
+
+func (i *inventory) localDomain() string {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.domain
+}
+
+func (c *Core) listMachines(arguments) (any, error) {
+	machines, domain, err := c.refreshInventory(c.lifetime)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(machines))
+	for _, m := range machines {
+		if m.State == "deleted" {
+			continue
+		}
+		row := map[string]any{
+			"id": m.ID, "alias": m.Alias, "online": m.Online, "state": m.State, "platform": m.Platform, "shared": m.Shared,
+			"canTerminal":     m.State == "active" && !m.PolicyOff("terminal"),
+			"canReceiveFiles": m.State == "active" && m.Capabilities.FileReceive.Configured && !m.PolicyOff("files"),
+		}
+		if addr, ok := phoneAddress(m.AssignedIP); ok {
+			row["address"], row["localAddress"] = addr.String(), m.AssignedIP
+		}
+		if domain != "" {
+			row["dnsName"] = strings.ToLower(m.Alias) + "." + domain
+		}
+		out = append(out, row)
+	}
+	result := map[string]any{"machines": out}
+	if domain != "" {
+		result["localDomain"] = domain
+	}
+	return result, nil
+}
+
+// refreshInventory reads the account's machines and the deployment's local-access domain (server discovery, never a
+// built-in domain) and updates the VPN's view of them.
+func (c *Core) refreshInventory(parent context.Context) ([]api.UserMachine, string, error) {
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, "", err
+	}
+	client, err := c.client(s)
+	if err != nil {
+		return nil, "", err
+	}
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	machines, err := client.ListUserMachines(ctx)
+	if err != nil {
+		return nil, "", apiFailure("Paperboat could not load your machines", err)
+	}
+	domain := c.inventory.localDomain()
+	if configuration, err := client.ClientConfiguration(ctx); err == nil {
+		domain = strings.ToLower(strings.TrimSuffix(configuration.LocalAccessBaseDomain, "."))
+	}
+	c.inventory.set(machines, domain)
+	return machines, domain, nil
+}
+
+// apiFailure turns a server or network error into a sentence for the screen. Server codes never reach the user; a
+// 4xx carries the server's own sentence (api.APIError.Message), which is already written for people.
+func apiFailure(step string, err error) error {
+	var refused *api.APIError
+	if !errors.As(err, &refused) {
+		return failure("network", step+". Check the connection and try again.", err)
+	}
+	switch {
+	case refused.Status == 401:
+		return failure("signed_out", "This phone was signed out of Paperboat. Sign in again.", err)
+	case refused.Status == 403:
+		return failure("forbidden", step+": "+refusalText(refused), err)
+	case refused.Status == 404:
+		return failure("not_found", step+". It was removed or renamed; refresh and try again.", err)
+	case refused.Status == 429 || refused.Status == 503:
+		return failure("busy", step+". Paperboat is busy; try again in a minute.", err)
+	case refused.Status >= 400 && refused.Status < 500:
+		return failure("refused", step+": "+refusalText(refused), err)
+	}
+	return failure("server", step+". Try again; if it keeps failing, check Status in the console.", err)
+}
+
+func refusalText(e *api.APIError) string {
+	if text := strings.TrimSpace(e.Message); text != "" {
+		return text
+	}
+	return "Paperboat refused it."
+}

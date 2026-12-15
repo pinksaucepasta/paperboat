@@ -1,0 +1,192 @@
+package mobile
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"net"
+	"net/netip"
+	"testing"
+	"time"
+
+	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+)
+
+func TestPhoneAddressKeepsTheLaptopSlot(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"127.100.1.1", "100.127.1.1", true},
+		{"127.100.127.254", "100.127.127.254", true},
+		{"127.100.0.1", "", false},   // the laptop gateway is not a machine
+		{"127.100.128.5", "", false}, // agentless block
+		{"127.101.1.1", "", false},
+		{"10.0.0.1", "", false},
+		{"", "", false},
+	} {
+		got, ok := phoneAddress(tc.in)
+		if ok != tc.ok || (ok && got.String() != tc.want) {
+			t.Errorf("phoneAddress(%q) = %v, %v; want %q, %v", tc.in, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+type fakePlatform struct{ events []string }
+
+func (f *fakePlatform) SecretGet(string) (string, error) { return "", nil }
+func (f *fakePlatform) SecretSet(string, string) error   { return nil }
+func (f *fakePlatform) SecretDelete(string) error        { return nil }
+func (f *fakePlatform) Event(line string)                { f.events = append(f.events, line) }
+func (f *fakePlatform) TerminalOutput(string, []byte)    {}
+func (f *fakePlatform) TerminalReset(string)             {}
+
+func testCore(t *testing.T) *Core {
+	t.Helper()
+	c, err := New(t.TempDir(), "https://api.example.test", "Test phone", &fakePlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	c.inventory.set([]api.UserMachine{
+		{ID: "mch_1", Alias: "Homelab", State: "active", Online: true, AssignedIP: "127.100.1.7"},
+		{ID: "mch_2", Alias: "old", State: "revoked", AssignedIP: "127.100.1.8"},
+	}, "example.test.")
+	return c
+}
+
+func query(t *testing.T, name string, kind dnsmessage.Type) []byte {
+	t.Helper()
+	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: 42, RecursionDesired: true})
+	if err := b.StartQuestions(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Question(dnsmessage.Question{Name: dnsmessage.MustNewName(name), Type: kind, Class: dnsmessage.ClassINET}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := b.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func parseAnswer(t *testing.T, msg []byte) (dnsmessage.RCode, []netip.Addr) {
+	t.Helper()
+	var p dnsmessage.Parser
+	h, err := p.Start(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SkipAllQuestions(); err != nil {
+		t.Fatal(err)
+	}
+	var addrs []netip.Addr
+	for {
+		rh, err := p.AnswerHeader()
+		if err != nil {
+			break
+		}
+		if rh.Type != dnsmessage.TypeA {
+			_ = p.SkipAnswer()
+			continue
+		}
+		a, err := p.AResource()
+		if err != nil {
+			t.Fatal(err)
+		}
+		addrs = append(addrs, netip.AddrFrom4(a.A))
+	}
+	return h.RCode, addrs
+}
+
+func TestLocalNamesAnswerMachineOrGateway(t *testing.T) {
+	c := testCore(t)
+	d := &resolverDNS{core: c, lastRefresh: time.Now()} // no refresh: no session in tests
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name string
+		kind dnsmessage.Type
+		code dnsmessage.RCode
+		want string
+	}{
+		{"homelab.example.test.", dnsmessage.TypeA, dnsmessage.RCodeSuccess, "100.127.1.7"},
+		{"HomeLab.Example.Test.", dnsmessage.TypeA, dnsmessage.RCodeSuccess, "100.127.1.7"},
+		{"8096.homelab.example.test.", dnsmessage.TypeA, dnsmessage.RCodeSuccess, "100.127.0.1"},
+		{"example.test.", dnsmessage.TypeA, dnsmessage.RCodeSuccess, "100.127.0.1"},
+		{"homelab.example.test.", dnsmessage.TypeAAAA, dnsmessage.RCodeSuccess, ""},
+		{"old.example.test.", dnsmessage.TypeA, dnsmessage.RCodeNameError, ""},
+		{"nobody.example.test.", dnsmessage.TypeA, dnsmessage.RCodeNameError, ""},
+		{"elsewhere.test.", dnsmessage.TypeA, dnsmessage.RCodeServerFailure, ""}, // no upstream known
+	} {
+		code, addrs := parseAnswer(t, d.answer(ctx, query(t, tc.name, tc.kind), "udp"))
+		got := ""
+		if len(addrs) == 1 {
+			got = addrs[0].String()
+		}
+		if code != tc.code || got != tc.want || len(addrs) > 1 {
+			t.Errorf("%s %v: code %v addrs %v; want %v %q", tc.name, tc.kind, code, addrs, tc.code, tc.want)
+		}
+	}
+}
+
+func TestHelloServerNameReadsSNIAndKeepsBytes(t *testing.T) {
+	client, server := net.Pipe()
+	go func() {
+		_ = tls.Client(client, &tls.Config{ServerName: "homelab.example.test", InsecureSkipVerify: true}).Handshake() //nolint:gosec // test
+		_ = client.Close()
+	}()
+	var seen bytes.Buffer
+	_ = server.SetReadDeadline(time.Now().Add(5 * time.Second))
+	name := helloServerName(teeReader{server, &seen})
+	_ = server.Close()
+	if name != "homelab.example.test" {
+		t.Fatalf("server name = %q", name)
+	}
+	if seen.Len() < 5 || seen.Bytes()[0] != 0x16 { // a TLS handshake record, kept for the replay
+		t.Fatalf("hello bytes not kept: %d", seen.Len())
+	}
+}
+
+type teeReader struct {
+	conn net.Conn
+	out  *bytes.Buffer
+}
+
+func (r teeReader) Read(p []byte) (int, error) {
+	n, err := r.conn.Read(p)
+	r.out.Write(p[:n])
+	return n, err
+}
+
+func TestAPIFailureNeverShowsServerCodes(t *testing.T) {
+	err := apiFailure("Paperboat could not load your machines", &api.APIError{Status: 401, Code: "invalid_token"})
+	var u *userError
+	if !asUserError(err, &u) || u.code != "signed_out" {
+		t.Fatalf("401 = %v", err)
+	}
+	err = apiFailure("Paperboat could not load your machines", &api.APIError{Status: 500, Code: "internal_error"})
+	if !asUserError(err, &u) || u.code != "server" || bytes.Contains([]byte(u.message), []byte("internal_error")) {
+		t.Fatalf("500 = %v", err)
+	}
+}
+
+func asUserError(err error, target **userError) bool {
+	u, ok := err.(*userError)
+	*target = u
+	return ok
+}
+
+func TestCallReturnsStableErrorJSON(t *testing.T) {
+	c := testCore(t)
+	_, err := c.Call("no.such.method", "{}")
+	if err == nil || !bytes.Contains([]byte(err.Error()), []byte(`"code":"invalid_request"`)) {
+		t.Fatalf("error = %v", err)
+	}
+	out, err := c.Call("core.state", "")
+	if err != nil || !bytes.Contains([]byte(out), []byte(`"signedIn":false`)) {
+		t.Fatalf("state = %s, %v", out, err)
+	}
+}

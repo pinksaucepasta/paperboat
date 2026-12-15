@@ -1,0 +1,322 @@
+package mobile
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
+)
+
+// gateway is the phone's browser gateway at 100.127.0.1, the laptop's 127.100.0.1 (cli/internal/splitdns/proxy.go):
+// http and https for <port>.<alias>.<domain>, with TLS leaves from a local CA constrained to the deployment's domain
+// (splitdns.LoadOrCreateConstrainedCA, ca.go:41). Unlike the laptop it needs no route table: the server authorizes
+// each connection's exact port when the grant is issued, so an unknown port is refused there.
+type gateway struct {
+	core    *Core
+	session *session
+	server  *http.Server
+	conns   chan net.Conn
+	closed  chan struct{}
+	once    sync.Once
+
+	certMu sync.Mutex
+	certs  map[string]*tls.Certificate
+}
+
+type routeKey struct{}
+
+type route struct {
+	machineID string
+	port      int
+}
+
+const maxCachedLeaves = 256
+
+func newGateway(c *Core, s *session) *gateway {
+	g := &gateway{core: c, session: s, conns: make(chan net.Conn), closed: make(chan struct{}), certs: map[string]*tls.Certificate{}}
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			r, ok := ctx.Value(routeKey{}).(route)
+			if !ok {
+				return nil, errors.New("no machine route")
+			}
+			return s.private.DialMachine(ctx, r.machineID, r.port)
+		},
+		// The hop to the service is inside Paperboat's encrypted peer connection; a service's own certificate is not
+		// for this name, so it is not verified (the laptop gateway does the same, splitdns/browser.go:23-26).
+		TLSClientConfig:       &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // see above
+		ResponseHeaderTimeout: 2 * time.Minute,
+		IdleConnTimeout:       30 * time.Second,
+		MaxIdleConnsPerHost:   4,
+	}
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			r := pr.In.Context().Value(routeKey{}).(route)
+			scheme := "http"
+			if r.port == 443 {
+				scheme = "https"
+			}
+			pr.Out.URL.Scheme, pr.Out.URL.Host = scheme, pr.In.Host
+			pr.Out.Host = pr.In.Host
+			pr.SetXForwarded()
+		},
+		Transport:     transport,
+		FlushInterval: -1, // stream (server-sent events, long polls) like the laptop gateway
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			http.Error(w, "Paperboat could not reach this service on the machine. Check that it is running and that your access rules allow it.", http.StatusBadGateway)
+		},
+	}
+	g.server = &http.Server{
+		Handler:           http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { g.route(w, r, proxy) }),
+		ReadHeaderTimeout: 30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: g.certificate},
+	}
+	go func() { _ = g.server.Serve(g) }()
+	return g
+}
+
+// route reads the machine and port from the Host header: <port>.<alias>.<domain>, or <alias>.<domain> for its front
+// desk (port 80) when it arrived through the machine's own 443.
+func (g *gateway) route(w http.ResponseWriter, r *http.Request, proxy http.Handler) {
+	domain := g.core.inventory.localDomain()
+	host := strings.ToLower(r.Host)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	machine, label, err := splitdns.ParseBrowserHostname(host, domain)
+	if err != nil || machine == "" {
+		http.Error(w, "Open a machine's service as <port>.<machine>."+domain+".", http.StatusNotFound)
+		return
+	}
+	m, ok := g.core.inventory.machineNamed(machine)
+	if !ok {
+		http.Error(w, "No machine named "+machine+" in your Paperboat account.", http.StatusNotFound)
+		return
+	}
+	port := 80
+	if label != "" {
+		p, err := strconv.Atoi(label)
+		if err != nil || p < 1 || p > 65535 {
+			http.Error(w, "Use the port number: <port>."+machine+"."+domain+".", http.StatusNotFound)
+			return
+		}
+		port = p
+	}
+	if !m.Online {
+		http.Error(w, machine+" is offline.", http.StatusServiceUnavailable)
+		return
+	}
+	proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), routeKey{}, route{machineID: m.ID, port: port})))
+}
+
+// Accept, Close and Addr make the gateway the http.Server's listener: connections come from the VPN stack.
+func (g *gateway) Accept() (net.Conn, error) {
+	select {
+	case conn := <-g.conns:
+		return conn, nil
+	case <-g.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (g *gateway) Close() error   { return nil }
+func (g *gateway) Addr() net.Addr { return &net.TCPAddr{IP: vpnGateway.AsSlice(), Port: 80} }
+
+func (g *gateway) close() {
+	g.once.Do(func() {
+		close(g.closed)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = g.server.Shutdown(ctx)
+	})
+}
+
+// serve hands one VPN connection to the http server, wrapped in TLS for port 443.
+func (g *gateway) serve(conn net.Conn, secure bool) {
+	if secure {
+		conn = tls.Server(conn, g.server.TLSConfig)
+	}
+	select {
+	case g.conns <- conn:
+	case <-g.closed:
+		_ = conn.Close()
+	}
+}
+
+// serveMachineTLS looks at the TLS hello on a machine address's 443: a hello for <alias>.<domain> is the laptop's
+// front-desk name and is answered here; anything else goes to the machine's own 443 untouched.
+func (g *gateway) serveMachineTLS(ctx context.Context, conn net.Conn, machineID string) {
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	var seen bytes.Buffer
+	serverName := helloServerName(io.TeeReader(conn, &seen))
+	_ = conn.SetReadDeadline(time.Time{})
+	replay := &replayConn{Conn: conn, prefix: seen.Bytes()}
+	domain := g.core.inventory.localDomain()
+	if m, ok := g.core.inventory.machineNamed(strings.TrimSuffix(serverName, "."+domain)); ok && m.ID == machineID && domain != "" && strings.HasSuffix(serverName, "."+domain) {
+		g.serve(replay, true)
+		return
+	}
+	bridgeToMachine(ctx, g.session, replay, machineID, 443)
+}
+
+// helloServerName reads a TLS ClientHello and returns its SNI ("" when it is not TLS or names nothing). The handshake is
+// abandoned at the hello; the caller replays the bytes read.
+func helloServerName(r io.Reader) string {
+	var name string
+	_ = tls.Server(readOnlyConn{r}, &tls.Config{GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		name = strings.ToLower(hello.ServerName)
+		return nil, errors.New("hello read")
+	}}).Handshake()
+	return name
+}
+
+type readOnlyConn struct{ r io.Reader }
+
+func (c readOnlyConn) Read(p []byte) (int, error)     { return c.r.Read(p) }
+func (readOnlyConn) Write(p []byte) (int, error)      { return 0, io.ErrClosedPipe }
+func (readOnlyConn) Close() error                     { return nil }
+func (readOnlyConn) LocalAddr() net.Addr              { return nil }
+func (readOnlyConn) RemoteAddr() net.Addr             { return nil }
+func (readOnlyConn) SetDeadline(time.Time) error      { return nil }
+func (readOnlyConn) SetReadDeadline(time.Time) error  { return nil }
+func (readOnlyConn) SetWriteDeadline(time.Time) error { return nil }
+
+// replayConn returns the already-read prefix before reading on.
+type replayConn struct {
+	net.Conn
+	prefix []byte
+}
+
+func (c *replayConn) Read(p []byte) (int, error) {
+	if len(c.prefix) > 0 {
+		n := copy(p, c.prefix)
+		c.prefix = c.prefix[n:]
+		return n, nil
+	}
+	return c.Conn.Read(p)
+}
+
+func (c *replayConn) CloseWrite() error {
+	if half, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return half.CloseWrite()
+	}
+	return c.Conn.Close()
+}
+
+// certificate issues (and caches) a leaf for a name of a known machine under the local domain.
+func (g *gateway) certificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	name := strings.ToLower(hello.ServerName)
+	domain := g.core.inventory.localDomain()
+	machine, _, err := splitdns.ParseBrowserHostname(name, domain)
+	if err != nil || machine == "" {
+		return nil, errors.New("not a Paperboat machine name")
+	}
+	if _, ok := g.core.inventory.machineNamed(machine); !ok {
+		return nil, errors.New("unknown machine")
+	}
+	g.certMu.Lock()
+	defer g.certMu.Unlock()
+	if cert, ok := g.certs[name]; ok && cert.Leaf != nil && time.Until(cert.Leaf.NotAfter) > 24*time.Hour {
+		return cert, nil
+	}
+	ca, err := g.core.localCA(domain)
+	if err != nil {
+		return nil, err
+	}
+	certPEM, keyPEM, err := ca.IssueCertificate([]string{name})
+	if err != nil {
+		return nil, err
+	}
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return nil, err
+	}
+	if len(g.certs) >= maxCachedLeaves {
+		clear(g.certs)
+	}
+	g.certs[name] = &cert
+	return &cert, nil
+}
+
+// localCA is this phone's own root for the local domain: created on first use, kept in the app's private storage,
+// and installed by the user from the certificate tutorial. It can sign only names under the domain.
+func (c *Core) localCA(domain string) (*splitdns.CA, error) {
+	if domain == "" {
+		return nil, errors.New("the local machine domain is not known yet")
+	}
+	return splitdns.LoadOrCreateConstrainedCA(filepath.Join(c.dataDir, "ca", domain), domain)
+}
+
+// CACertificatePEM returns the root to install, creating it if needed.
+func (c *Core) CACertificatePEM() (string, error) {
+	if c.inventory.localDomain() == "" {
+		if _, _, err := c.refreshInventory(c.lifetime); err != nil {
+			return "", encodeError(err)
+		}
+	}
+	ca, err := c.localCA(c.inventory.localDomain())
+	if err != nil {
+		return "", encodeError(failure("ca", "Paperboat could not create this phone's certificate. Try again.", err))
+	}
+	return string(ca.CertPEM()), nil
+}
+
+func (c *Core) caInfo(arguments) (any, error) {
+	domain := c.inventory.localDomain()
+	if domain == "" {
+		if _, d, err := c.refreshInventory(c.lifetime); err != nil {
+			return nil, err
+		} else {
+			domain = d
+		}
+	}
+	out := map[string]any{"domain": domain, "fingerprint": "", "created": false}
+	if _, err := os.Stat(filepath.Join(c.dataDir, "ca", domain)); err != nil {
+		return out, nil
+	}
+	ca, err := c.localCA(domain)
+	if err != nil {
+		return nil, failure("ca", "Paperboat could not read this phone's certificate. Try again.", err)
+	}
+	block, _ := pem.Decode(ca.CertPEM())
+	if block == nil {
+		return nil, failure("ca", "This phone's certificate is damaged. Sign out and in again.", nil)
+	}
+	root, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil, failure("ca", "This phone's certificate is damaged. Sign out and in again.", err)
+	}
+	sum := sha256.Sum256(root.Raw)
+	out["fingerprint"], out["created"] = formatFingerprint(hex.EncodeToString(sum[:])), true
+	out["subject"] = root.Subject.CommonName
+	out["expires"] = root.NotAfter.UTC().Format(time.RFC3339)
+	return out, nil
+}
+
+func formatFingerprint(hexSum string) string {
+	var b strings.Builder
+	for i := 0; i < len(hexSum); i += 2 {
+		if i > 0 {
+			b.WriteByte(':')
+		}
+		b.WriteString(strings.ToUpper(hexSum[i : i+2]))
+	}
+	return b.String()
+}

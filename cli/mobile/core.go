@@ -1,0 +1,232 @@
+// Package mobile is the Go core of the Paperboat phone app, bound with gomobile (Java package cloud.paperboat.core).
+//
+// The phone is a signed-in cli identity: it signs in with the device-code flow without becoming a machine, opens
+// terminals and private connections to machines over the peer network, and sends files. The layer contract with the
+// Kotlin side is in the app's CONTRACT (mobile/CONTRACT.md). Prior art for the binding shape: tailscale-android's
+// libtailscale (~/ref/tailscale-android/libtailscale/interfaces.go:88-123: a narrow Go<->Kotlin interface, the OS objects
+// stay on the Kotlin side).
+package mobile
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+)
+
+// Platform is implemented in Kotlin. Secrets live in the Android Keystore-backed store; Event lines go to the Dart
+// event stream as they are; terminal bytes go straight to the native terminal model (never through Dart).
+type Platform interface {
+	// SecretGet returns "" and no error when the secret does not exist.
+	SecretGet(ref string) (string, error)
+	SecretSet(ref, value string) error
+	SecretDelete(ref string) error
+	Event(json string)
+	TerminalOutput(handle string, data []byte)
+	TerminalReset(handle string)
+}
+
+// Core is the one process-wide Paperboat client. Kotlin keeps a single instance for the app's lifetime.
+type Core struct {
+	dataDir   string
+	issuer    string
+	phoneName string
+	platform  Platform
+	store     config.ProfileStore
+	http      *http.Client
+	tls       *tls.Config // peer relays and control plane: TLS 1.3 only, like the daemon (daemoncmd/main.go:283-290)
+
+	lifetime context.Context
+	stop     context.CancelFunc
+
+	mu        sync.Mutex
+	session   *session // nil when signed out
+	signIn    *pendingSignIn
+	terminals map[string]*terminal
+	transfers map[string]*transfer
+	vpn       *vpnStack
+	inventory inventory
+	dns       []string // the underlying network's DNS servers, for forwarding
+}
+
+// New opens the core over the app's private files directory. serverURL is the build's configured Paperboat API
+// address; phoneName labels this phone in the console ("Pixel 9").
+func New(dataDir, serverURL, phoneName string, platform Platform) (*Core, error) {
+	if platform == nil || !filepath.IsAbs(dataDir) {
+		return nil, errors.New("the app storage could not be opened")
+	}
+	issuer, err := config.NormalizeIssuer(serverURL)
+	if err != nil || !strings.HasPrefix(issuer, "https://") {
+		return nil, errors.New("this build has no valid Paperboat server address")
+	}
+	if err := os.MkdirAll(filepath.Join(dataDir, "profiles"), 0o700); err != nil {
+		return nil, fmt.Errorf("the app storage could not be prepared: %w", err)
+	}
+	lifetime, stop := context.WithCancel(context.Background())
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13}
+	c := &Core{
+		dataDir: dataDir, issuer: issuer, phoneName: strings.TrimSpace(phoneName), platform: platform,
+		store:    config.ProfileStore{Path: filepath.Join(dataDir, "profiles"), Secrets: platformSecrets{platform}},
+		tls:      tlsConfig,
+		http:     &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second}},
+		lifetime: lifetime, stop: stop,
+		terminals: map[string]*terminal{}, transfers: map[string]*transfer{},
+	}
+	if c.phoneName == "" {
+		c.phoneName = "Android phone"
+	}
+	return c, nil
+}
+
+// Call runs one JSON method of the contract and returns its JSON result. Errors are JSON {"code","message"} so the
+// Kotlin side can hand Dart a stable code and a sentence it shows as is.
+func (c *Core) Call(method, argsJSON string) (string, error) {
+	var args map[string]any
+	if argsJSON != "" {
+		if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+			return "", encodeError(failure("invalid_request", "The app sent a request Paperboat could not read. Update the app.", err))
+		}
+	}
+	handler, ok := c.methods()[method]
+	if !ok {
+		return "", encodeError(failure("invalid_request", "This app version asked for something the core does not know. Update the app.", nil))
+	}
+	result, err := handler(arguments(args))
+	if err != nil {
+		return "", encodeError(err)
+	}
+	if result == nil {
+		return "null", nil
+	}
+	out, err := json.Marshal(result)
+	if err != nil {
+		return "", encodeError(failure("internal", "Paperboat could not answer the app. Restart the app.", err))
+	}
+	return string(out), nil
+}
+
+type handler func(arguments) (any, error)
+
+func (c *Core) methods() map[string]handler {
+	return map[string]handler{
+		"core.state":        c.state,
+		"signIn.start":      c.signInStart,
+		"signIn.wait":       c.signInWait,
+		"signIn.cancel":     c.signInCancel,
+		"signOut":           c.signOut,
+		"machines.list":     c.listMachines,
+		"terminal.sessions": c.terminalSessions,
+		"terminal.open":     c.terminalOpen,
+		"terminal.reconnect": func(a arguments) (any, error) {
+			return nil, c.withTerminal(a.str("handle"), func(t *terminal) error { t.reconnectNow(); return nil })
+		},
+		"terminal.close": c.terminalClose,
+		"terminal.end":   c.terminalEnd,
+		"files.cancel":   c.transferCancel,
+		"files.retry":    c.transferRetry,
+		"inbox.list":     c.inboxList,
+		"inbox.delete":   c.inboxDelete,
+		"inbox.path":     c.inboxPath,
+		"vpn.state":      func(arguments) (any, error) { return c.vpnState(), nil },
+		"ca.info":        c.caInfo,
+	}
+}
+
+func (c *Core) state(arguments) (any, error) {
+	out := map[string]any{"signedIn": false, "vpn": c.vpnState()}
+	if s, err := c.currentSession(); err == nil {
+		out["signedIn"] = true
+		out["account"] = s.account()
+	}
+	return out, nil
+}
+
+// Close stops every terminal, transfer and the VPN. Kotlin calls it when the process ends.
+func (c *Core) Close() {
+	c.StopVPN()
+	c.mu.Lock()
+	s := c.session
+	c.session = nil
+	c.mu.Unlock()
+	c.stop()
+	if s != nil {
+		s.close()
+	}
+}
+
+// emit sends one event to Dart. Events never carry secrets or terminal bytes.
+func (c *Core) emit(kind string, fields map[string]any) {
+	fields["type"] = kind
+	line, err := json.Marshal(fields)
+	if err == nil {
+		c.platform.Event(string(line))
+	}
+}
+
+// userError is an error Dart shows as is: code is stable, message names the step that failed and what to do.
+type userError struct {
+	code    string
+	message string
+	cause   error
+}
+
+func (e *userError) Error() string { return e.message }
+func (e *userError) Unwrap() error { return e.cause }
+
+func failure(code, message string, cause error) error {
+	return &userError{code: code, message: message, cause: cause}
+}
+
+func encodeError(err error) error {
+	var u *userError
+	if !errors.As(err, &u) {
+		u = &userError{code: "internal", message: "Something went wrong in Paperboat. Try again.", cause: err}
+	}
+	line, _ := json.Marshal(map[string]string{"code": u.code, "message": u.message})
+	return errors.New(string(line))
+}
+
+// arguments reads the JSON object Dart sent.
+type arguments map[string]any
+
+func (a arguments) str(key string) string {
+	value, _ := a[key].(string)
+	return strings.TrimSpace(value)
+}
+
+func (a arguments) integer(key string) int64 {
+	switch value := a[key].(type) {
+	case float64:
+		return int64(value)
+	case json.Number:
+		n, _ := value.Int64()
+		return n
+	}
+	return 0
+}
+
+// platformSecrets is the config.SecretStore over the Kotlin Keystore-backed store.
+type platformSecrets struct{ platform Platform }
+
+func (s platformSecrets) Get(ref string) (string, error) {
+	value, err := s.platform.SecretGet(ref)
+	if err != nil {
+		return "", fmt.Errorf("read the phone's secure storage: %w", err)
+	}
+	if value == "" {
+		return "", config.ErrSecretNotFound
+	}
+	return value, nil
+}
+
+func (s platformSecrets) Set(ref, value string) error { return s.platform.SecretSet(ref, value) }
+func (s platformSecrets) Delete(ref string) error     { return s.platform.SecretDelete(ref) }

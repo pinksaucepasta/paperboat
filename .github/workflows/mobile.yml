@@ -36,3 +36,21 @@ jobs:
           flutter analyze || status=1
           flutter test || status=1
           exit "$status"
+
+  go:
+    name: Go core (cli/mobile) vet and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with: {go-version-file: .go-version, cache: true, cache-dependency-path: cli/go.sum}
+      - name: Vet for Android and test
+        working-directory: cli
+        run: |
+          set -uo pipefail
+          status=0
+          GOOS=android GOARCH=arm64 CGO_ENABLED=0 go vet ./mobile/ || status=1
+          go vet ./mobile/ || status=1
+          go test -race -count=1 ./mobile/ || status=1
+          exit "$status"
