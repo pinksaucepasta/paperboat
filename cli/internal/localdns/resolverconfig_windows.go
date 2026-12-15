@@ -71,7 +71,7 @@ func (c *nrptResolverConfig) Apply(ctx context.Context, domain string, server ne
 		return fmt.Errorf("configure Windows DNS for Services names: %w", err)
 	}
 	if server != machineloopback.LocalDNS.Addr() {
-		// Only the guard may bind this address (WFP), so the domain never points at an address another user can take.
+		// The domain points only at the guard's own DNS address, never at an address a caller picked.
 		return fmt.Errorf("configure Windows DNS for Services names: DNS server %v is not the guard's %v", server, machineloopback.LocalDNS.Addr())
 	}
 	rule := nrptRule{suffix: "." + clean, server: server.String()}
