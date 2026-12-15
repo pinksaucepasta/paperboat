@@ -989,7 +989,7 @@ func friendlyAPIError(err error) string {
 		return "the secure tunnel is not available yet; retry in a moment"
 	case "machine_not_ready":
 		return "the machine is not ready yet; retry in a moment"
-	case resolver.MachineUnreachableCode:
+	case "machine_unreachable": // a preview create the server could not hand to the machine: its own words
 		return apiErr.Message
 	case "machine_offline":
 		return offlineMachineError(cmp.Or(apiErr.Machine, "the machine")).Error()

@@ -22,6 +22,7 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose Down
+SET lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.snapshot_machine_history() RETURNS trigger
 LANGUAGE plpgsql SET search_path TO paperboat,pg_catalog AS $$

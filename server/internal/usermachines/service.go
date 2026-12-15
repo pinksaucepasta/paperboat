@@ -247,8 +247,6 @@ type Policy struct {
 	TerminalCreateMaxAttempts int
 	// TerminalOperationMaxAge ends a close or delete_history still pending this long after it was queued (0: never).
 	TerminalOperationMaxAge time.Duration
-	// RouteReconnectGrace bounds the wait for a machine's runtime route during a descriptor request (0: the default).
-	RouteReconnectGrace time.Duration
 	// Flows records a policy refusal in the network flow log beside its audit event (nil: not recorded).
 	Flows *flowlog.Service
 }

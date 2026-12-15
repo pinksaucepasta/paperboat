@@ -118,10 +118,6 @@ const maxProbeFailuresShown = 8
 // applyNativeTransport fills the path of machines no local client reported (their selected path is "none")
 // from the native runtime, and adds the relay_failover health item.
 func applyNativeTransport(snapshot *localapi.Snapshot, native tunnel.NativeTransport) {
-	relayPath := "relay"
-	if native.Relay.LocalTransport == "derp_wss" {
-		relayPath = "wss"
-	}
 	for index := range snapshot.Machines {
 		machine := &snapshot.Machines[index]
 		if at, ok := native.Reached[machine.ID]; ok {
@@ -133,20 +129,16 @@ func applyNativeTransport(snapshot *localapi.Snapshot, native tunnel.NativeTrans
 		if machine.SelectedPath != "none" || machine.ActiveConsumers != 0 {
 			continue
 		}
-		switch native.Paths[machine.ID] {
-		case "":
+		path := native.PathTo(machine.ID)
+		if path == "" {
 			if failed, ok := native.NoPath[machine.ID]; ok {
 				machine.Health = append(machine.Health, noPathHealth(machine.Alias, failed))
 			}
-		case "direct":
-			machine.SelectedPath, machine.RelayRegion = "direct", ""
-		case "peer_relay":
-			machine.SelectedPath, machine.RelayRegion = "relay", ""
-		case "regional_relay":
-			machine.SelectedPath, machine.RelayRegion = relayPath, ""
-			if localapi.ValidRelayRegion(native.Relay.Region) {
-				machine.RelayRegion = native.Relay.Region
-			}
+			continue
+		}
+		machine.SelectedPath, machine.RelayRegion = path, ""
+		if native.Paths[machine.ID] == "regional_relay" && localapi.ValidRelayRegion(native.Relay.Region) {
+			machine.RelayRegion = native.Relay.Region
 		}
 	}
 	if item, ok := relayFailoverHealth(native.Relay); ok {

@@ -54,10 +54,10 @@ func (r *APIResolver) ResolveShared(ctx context.Context, sessionID string) (Conn
 		if _, err := r.validateDescriptor(resp, target); err != nil {
 			return ConnectInfo{}, err
 		}
-		terminal := &TerminalTarget{Protocol: resp.Terminal.Protocol, EnvironmentID: resp.Environment.ID, QUICEndpoint: resp.Terminal.Endpoints.QUIC, WSSEndpoint: resp.Terminal.Endpoints.WSS, Auth: mapAuth(resp.Terminal.Auth), SessionID: sessionID, CWD: resp.Terminal.CWD, ReplayHistory: true}
+		terminal := &TerminalTarget{Protocol: resp.Terminal.Protocol, EnvironmentID: resp.Environment.ID, Auth: mapAuth(resp.Terminal.Auth), SessionID: sessionID, CWD: resp.Terminal.CWD, ReplayHistory: true}
 		if !terminal.Shared() || terminal.Auth.ResourceID == "" {
 			return ConnectInfo{}, fmt.Errorf("%w: terminal role", ErrSharedSessionAuthority)
 		}
-		return ConnectInfo{TargetKind: targetUserMachine, MachineID: resp.Environment.ResourceID, Machine: resp.Environment.Alias, MachineState: resp.Environment.State, MachineGeneration: uint64(resp.MachineGeneration), TunnelTarget: resp.Terminal.Endpoints.WSS, Terminal: terminal}, nil
+		return ConnectInfo{TargetKind: targetUserMachine, MachineID: resp.Environment.ResourceID, Machine: resp.Environment.Alias, MachineState: resp.Environment.State, MachineGeneration: uint64(resp.MachineGeneration), Terminal: terminal}, nil
 	}
 }

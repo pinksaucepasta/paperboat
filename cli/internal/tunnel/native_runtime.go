@@ -973,6 +973,24 @@ type NativeTransport struct {
 	Home tailnet.HomeRelay
 }
 
+// PathTo is the carrier this runtime uses to reach machineID now, as pb status and the app name it: "direct",
+// "relay" (a peer relay, or a regional relay over UDP) or "wss" (a regional relay over its HTTPS 443 WebSocket);
+// "" while no path to it is active. Everything inside stays the end-to-end peer TLS session.
+func (n NativeTransport) PathTo(machineID string) string {
+	switch n.Paths[machineID] {
+	case "direct":
+		return "direct"
+	case "peer_relay":
+		return "relay"
+	case "regional_relay":
+		if n.Relay.LocalTransport == "derp_wss" {
+			return "wss"
+		}
+		return "relay"
+	}
+	return ""
+}
+
 // noPathWindow is how long a failed dial keeps its machine reported as having no path: longer than the gap
 // between a user's retries, short enough that an old failure is not reported once nobody is trying.
 const noPathWindow = 2 * time.Minute

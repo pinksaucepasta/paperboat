@@ -179,7 +179,7 @@ func TestIssuePeerStreamRefreshesRejectedCredentialOnce(t *testing.T) {
 			_, _ = writer.Write([]byte(`{"error":{"code":"unauthenticated","message":"expired"}}`))
 			return
 		}
-		_, _ = fmt.Fprintf(writer, `{"data":{"operation_id":"operation_1","environment":{"id":"environment_1","kind":"machine","resource_id":"machine_1","state":"ready","root":"/root"},"endpoints":{"quic":"quic://example.test:443","wss":"wss://example.test/v1/runtime"},"auth":{"method":"bearer","token":"operation-token","expires_at":%q,"scopes":["exec:operate"]},"expires_at":%q}}`, expires, expires)
+		_, _ = fmt.Fprintf(writer, `{"data":{"operation_id":"operation_1","environment":{"id":"environment_1","kind":"machine","resource_id":"machine_1","state":"ready","root":"/root"},"auth":{"method":"bearer","token":"operation-token","expires_at":%q,"scopes":["exec:operate"]},"expires_at":%q}}`, expires, expires)
 	}))
 	defer server.Close()
 	source := AuthenticatedMachineSource{ServerURL: server.URL, Auth: &rotatingAuthSource{}, SourceMachineID: "source_1"}
@@ -383,7 +383,7 @@ func TestIssuePeerStreamAsksForAnSSHCredentialOnlyForAServerAuthorizedSession(t 
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		paths = append(paths, request.URL.Path)
 		writer.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(writer, `{"data":{"operation_id":"operation_1","environment":{"id":"environment_1","kind":"machine","resource_id":"machine_1","state":"ready","root":"/root"},"endpoints":{},"auth":{"method":"bearer","token":"ssh-token","expires_at":%q,"scopes":["ssh:operate"],"access_session_id":"session_access_1"},"expires_at":%q}}`, expires, expires)
+		_, _ = fmt.Fprintf(writer, `{"data":{"operation_id":"operation_1","environment":{"id":"environment_1","kind":"machine","resource_id":"machine_1","state":"ready","root":"/root"},"auth":{"method":"bearer","token":"ssh-token","expires_at":%q,"scopes":["ssh:operate"],"access_session_id":"session_access_1"},"expires_at":%q}}`, expires, expires)
 	}))
 	defer server.Close()
 	request := localapi.PeerStreamRequest{Workspace: "personal", Schema: localapi.PeerStreamSchemaV1, Consumer: "ssh", MachineID: "machine_1", EnvironmentID: "environment_1", MachineGeneration: 1, OperationID: "operation_1", Deadline: time.Now().UTC().Add(time.Minute), MaximumBytes: 1024}

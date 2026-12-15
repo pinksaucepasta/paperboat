@@ -483,9 +483,9 @@ func userMachineTerminalSessionUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-// CreateConfiguredTerminalSession is the console's create: it starts the shell on the host now, as ConnectTerminalSession
-// does for the CLI, so a browser attach never waits behind the worker's queue (an 80-create burst held one 110 s). A
-// host that does not answer leaves the operation pending for the worker.
+// CreateConfiguredTerminalSession is the console's create: it starts the shell on the host now through the edge, so a
+// browser attach never waits behind the worker's queue (an 80-create burst held one 110 s). A host that does not
+// answer leaves the operation pending for the worker, or for a native client's attach (ConnectTerminalSession).
 func (s *Service) CreateConfiguredTerminalSession(ctx context.Context, userID, userMachineID, name, idempotencyKey string) (TerminalSession, error) {
 	created, err := s.CreateTerminalSession(ctx, userID, userMachineID, name, idempotencyKey)
 	if err == nil {
@@ -647,17 +647,15 @@ func (s *Service) transitionTerminalSession(ctx context.Context, userID, machine
 }
 
 func (s *Service) ApplyTerminalSessionOperations(ctx context.Context, userMachineID string) error {
-	return s.applyTerminalSessionOperations(ctx, userMachineID, "", false)
+	return s.applyTerminalSessionOperations(ctx, userMachineID, "")
 }
 
 func (s *Service) applyTerminalSessionOperationsForSession(ctx context.Context, userMachineID, terminalSessionID string) error {
-	return s.applyTerminalSessionOperations(ctx, userMachineID, terminalSessionID, false)
+	return s.applyTerminalSessionOperations(ctx, userMachineID, terminalSessionID)
 }
 
 // applyTerminalSessionOperations applies the machine's pending operations (only terminalSessionID's when set).
-// skipCreate leaves a pending create to the worker: a CLI attach starts the shell itself (create-or-get), so a
-// connection descriptor must not hold the request open for a second host round trip that starts it first.
-func (s *Service) applyTerminalSessionOperations(ctx context.Context, userMachineID, terminalSessionID string, skipCreate bool) error {
+func (s *Service) applyTerminalSessionOperations(ctx context.Context, userMachineID, terminalSessionID string) error {
 	for {
 		items, err := s.db.Queries().ListPendingUserMachineTerminalSessionOperations(ctx, dbsqlc.ListPendingUserMachineTerminalSessionOperationsParams{UserMachineID: userMachineID, BatchSize: 32})
 		if err != nil {
@@ -667,7 +665,7 @@ func (s *Service) applyTerminalSessionOperations(ctx context.Context, userMachin
 			return nil
 		}
 		for _, item := range items {
-			if terminalSessionID != "" && item.TerminalSessionID != terminalSessionID || skipCreate && item.Operation == "create" {
+			if terminalSessionID != "" && item.TerminalSessionID != terminalSessionID {
 				continue
 			}
 			if err := s.applyTerminalSessionOperation(ctx, item.ID, item.UserMachineID, item.TerminalSessionID, item.Operation, item.Attempts, item.UserID, item.EnvironmentID, item.ProviderRouteHttpBaseUrl); err != nil {

@@ -10482,11 +10482,6 @@ export interface components {
                 terminal: {
                     /** @constant */
                     protocol: "paperboat.terminal.v1";
-                    endpoints: {
-                        quic?: string;
-                        /** Format: uri */
-                        wss?: string;
-                    };
                     auth: {
                         /** @constant */
                         method: "bearer";
@@ -11411,11 +11406,6 @@ export interface components {
             terminal?: {
                 /** @constant */
                 protocol: "paperboat.terminal.v1";
-                endpoints: {
-                    quic?: string;
-                    /** Format: uri */
-                    wss?: string;
-                };
                 auth: components["schemas"]["TerminalAuth"];
                 session_id: string;
                 cwd: string;
@@ -13968,7 +13958,6 @@ export interface components {
         ConfigCompareNativeConnection: {
             operation_id: string;
             environment: Record<string, never>;
-            endpoints: Record<string, never>;
             auth: Record<string, never>;
             /** Format: date-time */
             expires_at: string;

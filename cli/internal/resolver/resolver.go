@@ -256,8 +256,6 @@ type ConnectInfo struct {
 	Machine           string
 	MachineState      string
 	MachineGeneration uint64
-	// TunnelTarget identifies how the tunnel layer should reach the helper.
-	TunnelTarget string
 	// Local is true when this resolves to a local development target.
 	Local bool
 	// Terminal is the helper WebSocket attach descriptor returned by paperboat-server's
@@ -306,8 +304,6 @@ type TerminalTarget struct {
 	Workspace     string
 	Protocol      string
 	EnvironmentID string
-	QUICEndpoint  string
-	WSSEndpoint   string
 	Auth          AuthTarget
 	SessionID     string
 	CWD           string

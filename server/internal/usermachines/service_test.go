@@ -296,10 +296,3 @@ func TestCanonicalTerminalLaunchCWD(t *testing.T) {
 		}
 	}
 }
-
-func TestMachineTerminalEndpointsAreTheManagedHost(t *testing.T) {
-	managed := machineTerminalEndpoints("wss://machine.runtime.example.test")
-	if managed.WSS != "wss://machine.runtime.example.test/v1/runtime" || managed.QUIC != "quic://machine.runtime.example.test:443" {
-		t.Fatalf("managed terminal endpoints changed: %#v", managed)
-	}
-}

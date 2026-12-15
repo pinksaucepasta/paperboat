@@ -79,8 +79,8 @@ func TestResumeAttachesWithTheHeldSecretAndKeepsTheRotatedOne(t *testing.T) {
 	u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1)
 	u.Path = "/v1/runtime"
 
-	attached := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", WSSEndpoint: u.String(), Auth: resolver.AuthTarget{Method: "bearer", Token: "operation-credential"}, SessionID: "ses_held"}
-	conn, err := dialTestHelperTerminal(context.Background(), attached)
+	attached := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", Auth: resolver.AuthTarget{Method: "bearer", Token: "operation-credential"}, SessionID: "ses_held"}
+	conn, err := dialTestHelperTerminal(context.Background(), u.String(), attached)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,8 +89,8 @@ func TestResumeAttachesWithTheHeldSecretAndKeepsTheRotatedOne(t *testing.T) {
 		t.Fatalf("the first attach kept secret=%x attachment=%q", attached.ResumeSecret, attached.InputAttachmentID)
 	}
 
-	redial := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", WSSEndpoint: u.String(), Auth: resolver.AuthTarget{Method: "bearer"}, SessionID: "ses_held", Resume: true, ResumeSecret: attached.ResumeSecret, InputAttachmentID: attached.InputAttachmentID, AfterSequence: 7}
-	conn, err = dialTestHelperTerminal(context.Background(), redial)
+	redial := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", Auth: resolver.AuthTarget{Method: "bearer"}, SessionID: "ses_held", Resume: true, ResumeSecret: attached.ResumeSecret, InputAttachmentID: attached.InputAttachmentID, AfterSequence: 7}
+	conn, err = dialTestHelperTerminal(context.Background(), u.String(), redial)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,10 +141,10 @@ func TestAResumeWithoutAnAnswerKeepsItsSecret(t *testing.T) {
 	u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1)
 	u.Path = "/v1/runtime"
 	secret := bytes.Repeat([]byte{1}, 32)
-	target := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", WSSEndpoint: u.String(), Auth: resolver.AuthTarget{Method: "bearer"}, SessionID: "ses_held", Resume: true, ResumeSecret: secret, InputAttachmentID: "att_held"}
+	target := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", Auth: resolver.AuthTarget{Method: "bearer"}, SessionID: "ses_held", Resume: true, ResumeSecret: secret, InputAttachmentID: "att_held"}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if conn, err := dialTestHelperTerminal(ctx, target); err == nil {
+	if conn, err := dialTestHelperTerminal(ctx, u.String(), target); err == nil {
 		conn.Close()
 		t.Fatal("a resume nobody answered succeeded")
 	}

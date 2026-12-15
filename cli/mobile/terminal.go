@@ -266,6 +266,11 @@ func (t *terminal) state(state, message string) {
 	if message != "" {
 		fields["message"] = message
 	}
+	if state == "attached" {
+		if path := t.core.carrier(t.machineID); path != "" {
+			fields["path"] = path
+		}
+	}
 	t.core.emit("terminal", fields)
 }
 
