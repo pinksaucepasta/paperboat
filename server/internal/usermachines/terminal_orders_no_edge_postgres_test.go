@@ -153,3 +153,35 @@ func TestNoEdgeParticipantsComeFromTheHostReportPostgres(t *testing.T) {
 		t.Fatalf("%d participants = %v, want ErrTerminalStatesInvalid", len(many), err)
 	}
 }
+
+// A session closed before any native client started it never existed on the host: the host's whole list, which lacks
+// it, settles the close and the session ends closed, so its record can be deleted. (It waited for the operation's age
+// bound and never became deletable; the edge path read "unknown session" as closed.)
+func TestNoEdgeCloseOfASessionTheHostNeverHadSettlesPostgres(t *testing.T) {
+	f, environmentID, started := noEdgeTerminal(t)
+	personal := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
+	never, err := f.service.CreateConfiguredTerminalSession(personal, f.account, f.machine, "never", "never_"+f.suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.CloseTerminalSession(personal, f.account, f.machine, never.ID); err != nil {
+		t.Fatal(err)
+	}
+	orders, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: started, State: "running", Generation: 1}})
+	if err != nil || len(orders) != 0 {
+		t.Fatalf("report without the never-started session: orders %+v, %v; want none", orders, err)
+	}
+	var operation, runtime string
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT o.state,s.runtime_state FROM paperboat.user_machine_terminal_session_operations o JOIN paperboat.user_machine_terminal_sessions s ON s.id=o.terminal_session_id WHERE s.id=$1 AND o.operation='close'`, never.ID).Scan(&operation, &runtime); err != nil {
+		t.Fatal(err)
+	}
+	if operation != "applied" || runtime != "closed" {
+		t.Fatalf("close of a session the host never had: operation %s, runtime %s; want applied, closed", operation, runtime)
+	}
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT runtime_state FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, started).Scan(&runtime); err != nil || runtime != "running" {
+		t.Fatalf("the listed open session became %s, %v", runtime, err)
+	}
+	if _, err := f.service.DeleteTerminalSession(personal, f.account, f.machine, never.ID); err != nil {
+		t.Fatalf("delete of the closed never-started session: %v", err)
+	}
+}

@@ -54,7 +54,8 @@ var hostTerminalStates = []string{"creating", "running", "exited", "restarting",
 // (desired_state) is never reopened by a live report; one the server presumed gone that the host still runs shows
 // running again. An unchanged state is rewritten at most every 5 minutes, which keeps it confirmed (lists trust a
 // report for 15 minutes) without a write per heartbeat. The report is the host's whole list: a pending create of a
-// listed session, a close of one listed as closed, and a delete of one no longer listed are settled.
+// listed session, a close of one listed as closed or no longer listed, and a delete of one no longer listed are
+// settled; a closed session the host does not have (it never started, or is gone) is closed.
 func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine string, in []TerminalStateObservation) ([]TerminalSessionOrder, error) {
 	if len(in) > maxTerminalStateObservations {
 		return nil, ErrTerminalStatesInvalid
@@ -83,8 +84,11 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
  WHERE op.user_machine_id=$2 AND op.state='pending'
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL)
  AND (op.operation='create' AND op.terminal_session_id=ANY($3::text[])
-  OR op.operation='close' AND EXISTS(SELECT 1 FROM unnest($3::text[],$4::text[]) AS o(id,state) WHERE o.id=op.terminal_session_id AND o.state IN ('closed','deleted'))
-  OR op.operation='delete_history' AND op.terminal_session_id<>ALL($3::text[])))
+  OR op.operation='close' AND (op.terminal_session_id<>ALL($3::text[]) OR EXISTS(SELECT 1 FROM unnest($3::text[],$4::text[]) AS o(id,state) WHERE o.id=op.terminal_session_id AND o.state IN ('closed','deleted')))
+  OR op.operation='delete_history' AND op.terminal_session_id<>ALL($3::text[]))),
+ absent AS (UPDATE user_machine_terminal_sessions s SET runtime_state='closed',closed_at=coalesce(s.closed_at,now()),closed_reason=coalesce(s.closed_reason,'user_closed'),updated_at=now(),version=version+1
+ WHERE s.user_machine_id=$2 AND s.deleted_at IS NULL AND s.desired_state<>'open' AND s.runtime_state NOT IN ('closed','exited','deleted') AND s.id<>ALL($3::text[])
+ AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL))
  UPDATE user_machine_terminal_sessions s SET runtime_state=o.state,
  closed_at=CASE WHEN o.state IN ('closed','exited','deleted') THEN coalesce(s.closed_at,now()) ELSE NULL END,
  closed_reason=`+closedReason+`,runtime_generation=nullif(o.generation,0),runtime_participants=o.participants::jsonb,last_runtime_sync_at=now(),updated_at=now()
