@@ -13,6 +13,9 @@ import io.flutter.embedding.engine.FlutterEngine
 class MainActivity : FlutterActivity() {
     private var core: CorePlugin? = null
 
+    // The activity is exported (launcher, share sheet): another app's intent must not pick the first screen.
+    override fun getInitialRoute(): String = "/"
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         core = CorePlugin(this, flutterEngine)

@@ -42,6 +42,7 @@ type terminal struct {
 	ended        bool
 	queue        *resolver.TerminalInputQueue
 	pending      []byte // input typed while no connection was attached
+	pendingAt    time.Time
 	attachmentID string // InputAttachmentID, stable across redials so the host never runs input twice
 }
 
@@ -50,6 +51,7 @@ const (
 	reconnectMaxWait = 30 * time.Second
 	terminalReadSize = 32 << 10
 	maxPendingInput  = 64 << 10
+	pendingInputAge  = 3 * time.Second
 )
 
 func (c *Core) terminalSessions(a arguments) (any, error) {
@@ -120,6 +122,11 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 	t := &terminal{core: c, handle: "t_" + uuid.NewString(), machineID: machine.ID, machineName: machine.Alias, sessionID: sessionID, sessionName: name, generation: uint64(max(machine.InstallationGeneration, 0)), kick: make(chan struct{}, 1), cols: 80, rows: 24, queue: resolver.NewTerminalInputQueue(256)}
 	t.ctx, t.cancel = context.WithCancel(c.lifetime)
 	c.mu.Lock()
+	if c.session != s { // signed out while the terminal was being created
+		c.mu.Unlock()
+		t.cancel()
+		return nil, failure("signed_out", "This phone signed out. Sign in again.", nil)
+	}
 	c.terminals[t.handle] = t
 	c.mu.Unlock()
 	go t.run(s)
@@ -143,12 +150,17 @@ func (c *Core) TerminalWrite(handle string, data []byte) error {
 		conn := t.conn
 		t.mu.Unlock()
 		if conn == nil {
-			// Keys typed while reconnecting wait here (bounded) and are sent once the terminal is back.
+			// Keys typed during a short reconnect wait here and are sent if the same session resumes within
+			// pendingInputAge; a fresh attach or a later one drops them (the prompt they were typed at may be gone).
 			t.mu.Lock()
-			if len(t.pending)+len(data) <= maxPendingInput {
-				t.pending = append(t.pending, data...)
+			defer t.mu.Unlock()
+			if len(t.pending)+len(data) > maxPendingInput {
+				return failure("reconnecting", "The terminal is reconnecting; type again in a moment.", nil)
 			}
-			t.mu.Unlock()
+			if len(t.pending) == 0 {
+				t.pendingAt = time.Now()
+			}
+			t.pending = append(t.pending, data...)
 			return nil
 		}
 		_, err := conn.Write(append([]byte(nil), data...))
@@ -359,7 +371,7 @@ func (t *terminal) attach(s *session, first bool) (tunnel.Conn, error) {
 		conn, err := s.tunnel.Dial(ctx, resumeInfo)
 		cancel()
 		if err == nil {
-			return t.adopt(resumeInfo, conn), nil
+			return t.adopt(resumeInfo, conn, true), nil
 		}
 	}
 	client, err := t.core.client(s)
@@ -389,14 +401,17 @@ func (t *terminal) attach(s *session, first bool) (tunnel.Conn, error) {
 	if err != nil {
 		return nil, failure("network", "Paperboat could not connect to "+t.machineName+". It retries when the network is back.", err)
 	}
-	return t.adopt(info, conn), nil
+	return t.adopt(info, conn, false), nil
 }
 
-func (t *terminal) adopt(info resolver.ConnectInfo, conn tunnel.Conn) tunnel.Conn {
+func (t *terminal) adopt(info resolver.ConnectInfo, conn tunnel.Conn, resumed bool) tunnel.Conn {
 	t.mu.Lock()
 	t.info, t.conn = info, conn
 	cols, rows := t.cols, t.rows
 	pending := t.pending
+	if !resumed || time.Since(t.pendingAt) > pendingInputAge {
+		pending = nil
+	}
 	t.pending = nil
 	t.mu.Unlock()
 	_ = conn.Resize(rows, cols)

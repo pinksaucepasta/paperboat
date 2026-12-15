@@ -206,11 +206,15 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
 
     private fun inboxIntent(id: String, action: String) {
         val path = JSONObject(core().call("inbox.path", "{}")).getString("path")
-        val file = File(path, File(id).name)
+        val name = File(id).name
+        if (name.startsWith(".")) throw IllegalStateException(ERROR_INBOX_GONE) // staging files and receipts, never shared
+        val file = File(path, name)
         if (!file.isFile) throw IllegalStateException(ERROR_INBOX_GONE)
-        if (action == Intent.ACTION_VIEW && file.extension.lowercase() in RISKY_TO_OPEN) throw IllegalStateException(ERROR_RISKY)
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
         val type = activity.contentResolver.getType(uri) ?: "application/octet-stream"
+        // The sending machine chose the name and so the type: only kinds a viewer renders without running anything
+        // open here; everything else goes through Share to an app the user picks.
+        if (action == Intent.ACTION_VIEW && !safeToOpen(type)) throw IllegalStateException(ERROR_RISKY)
         val intent = Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         if (action == Intent.ACTION_SEND) intent.setType(type).putExtra(Intent.EXTRA_STREAM, uri) else intent.setDataAndType(uri, type)
         activity.runOnUiThread {
@@ -310,7 +314,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             ERROR_NOT_STARTED -> "internal" to "Paperboat is still starting. Try again."
             ERROR_FILE_OPEN -> "file" to "Android could not open this file. Pick it again."
             ERROR_INBOX_GONE -> "not_found" to "This file is no longer in the Inbox."
-            ERROR_RISKY -> "refused" to "Paperboat does not open apps or web pages it received. Use Share to send it to an app you trust."
+            ERROR_RISKY -> "refused" to "Paperboat opens photos, videos, audio, PDFs and text. Use Share to open other files in an app you trust."
             ERROR_FILE_TOO_BIG -> "file" to "This file is over 2 GB and its app does not tell Android its size. Send it from the Files app instead."
             ERROR_SAVE -> "file" to "Android could not save the certificate to Downloads. Free some space and try again."
             else -> if (e is android.content.ActivityNotFoundException) "unavailable" to "No app on this phone can open this file." else "internal" to GENERIC
@@ -327,7 +331,9 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         const val ERROR_RISKY = "risky type"
         const val ERROR_FILE_TOO_BIG = "file too big"
         const val MAX_COPY = 2L shl 30
-        val RISKY_TO_OPEN = setOf("apk", "apks", "xapk", "html", "htm", "xhtml", "svg", "js", "mht", "mhtml")
+        fun safeToOpen(type: String): Boolean =
+            type == "application/pdf" || type == "text/plain" || type.startsWith("video/") || type.startsWith("audio/") ||
+                (type.startsWith("image/") && type != "image/svg+xml")
         const val ERROR_SAVE = "save failed"
     }
 }

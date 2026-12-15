@@ -59,6 +59,8 @@ type Core struct {
 	inventory inventory
 	dns       []string          // the underlying network's DNS servers, for forwarding
 	failing   map[string]string // area -> the failure already reported for its current streak
+	// signingOut is set while signOut stops and wipes: no call may load the saved sign-in into a new session then.
+	signingOut bool
 }
 
 // New opens the core over the app's private files directory. serverURL is the build's configured Paperboat API
@@ -284,8 +286,8 @@ func (a arguments) integer(key string) int64 {
 // platformSecrets is the config.SecretStore over the Kotlin Keystore-backed store.
 type platformSecrets struct{ platform Platform }
 
-// errSecretUnreadable: the Keystore could not open a stored secret (key lost after a reset or lock-screen change). The
-// sign-in cannot be recovered from it, so the app treats the phone as signed out instead of retrying forever.
+// errSecretUnreadable: Android's Keystore could not be used right now (busy, or not unlocked yet after a reboot). A
+// key that is gone for good is not this: Kotlin forgets that secret and answers "not found" (signed out).
 var errSecretUnreadable = errors.New("the phone's secure storage could not be read")
 
 func (s platformSecrets) Get(ref string) (string, error) {

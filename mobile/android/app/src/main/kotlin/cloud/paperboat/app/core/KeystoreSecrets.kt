@@ -30,11 +30,17 @@ class KeystoreSecrets(context: Context) {
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, raw, 0, IV_BYTES))
             cipher.updateAAD(ref.toByteArray(Charsets.UTF_8)) // a value moved to another ref does not open
             String(cipher.doFinal(raw, IV_BYTES, raw.size - IV_BYTES), Charsets.UTF_8)
-        } catch (e: java.security.GeneralSecurityException) {
-            forget(ref) // the key is gone (device reset, lock screen removed): this sign-in cannot come back
-        } catch (e: IllegalArgumentException) {
+        } catch (e: android.security.keystore.KeyPermanentlyInvalidatedException) {
+            forget(ref) // the key is gone (lock screen removed or reset): this sign-in cannot come back
+        } catch (e: java.security.UnrecoverableKeyException) {
             forget(ref)
+        } catch (e: javax.crypto.AEADBadTagException) {
+            forget(ref) // damaged or moved value
+        } catch (e: IllegalArgumentException) {
+            forget(ref) // not Base64, or too short
         }
+        // Any other GeneralSecurityException (Keystore busy, not unlocked yet after boot) is thrown: the core says
+        // "secure storage is not ready" and keeps the sign-in for the next try.
     }
 
     private fun forget(ref: String): String {
