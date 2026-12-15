@@ -46,11 +46,15 @@ var mcpToolsets = map[string]string{
 	"ping": "diagnostics", "doctor": "diagnostics",
 }
 
-// mcpApprovalNote is in the description of every risky tool (mcpcatalog.TierRisky).
-const mcpApprovalNote = "Needs the person's approval: every call asks them first (in their MCP client, or for the hosted server on a Paperboat approval page). The agent cannot approve it."
+// mcpApprovalNote is in the description of every risky tool (mcpcatalog.TierRisky). Notes stay short: every tool's
+// description is sent to the model in every session.
+const mcpApprovalNote = "Asks the person to approve every call; the agent cannot approve."
 
 // mcpLocalOnlyNote ends the description of every tool the hosted endpoint does not offer.
-const mcpLocalOnlyNote = "Local only: available from `pb mcp` on your own machine (it uses this machine's pb login, runtime or the peer network); the hosted Paperboat MCP server does not offer it."
+const mcpLocalOnlyNote = "Local only: not offered by the hosted server."
+
+// mcpBriefMax bounds the part of a command's long help that goes into a tool description.
+const mcpBriefMax = 280
 
 type mcpEntry struct {
 	path    string // command path, e.g. "machine list"
@@ -79,35 +83,35 @@ var mcpAllowlist = []mcpEntry{
 	{path: "status", meta: mcpRead, timeout: mcpQuick, omit: []string{"workspace"}},
 	{path: "auth status", meta: mcpRead, timeout: mcpQuick},
 	{path: "machine list", meta: mcpRead | hosted, timeout: mcpQuick},
-	{path: "environments", meta: mcpRead, timeout: mcpQuick},
+	{path: "environments", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "preview list", meta: mcpRead | hosted, timeout: mcpQuick},
-	{path: "preview status", meta: mcpRead, timeout: mcpQuick},
+	{path: "preview status", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "tunnel list", meta: mcpRead | hosted, timeout: mcpQuick},
-	{path: "tunnel show", meta: mcpRead, timeout: mcpQuick},
-	{path: "tunnel status", meta: mcpRead, timeout: mcpQuick, omit: []string{"watch", "interval"}},
-	{path: "tunnel logs", meta: mcpRead, timeout: mcpQuick, omit: []string{"follow", "interval"}},
+	{path: "tunnel show", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "tunnel status", meta: mcpRead | hosted, timeout: mcpQuick, omit: []string{"watch", "interval"}},
+	{path: "tunnel logs", meta: mcpRead | hosted, timeout: mcpQuick, omit: []string{"follow", "interval"}},
 	{path: "tunnel doctor", meta: mcpRead, timeout: 300, omit: []string{"bundle", "bundle-max-bytes", "write-bundle"}},
-	{path: "tunnel route list", meta: mcpRead, timeout: mcpQuick},
-	{path: "tunnel domain list", meta: mcpRead, timeout: mcpQuick},
-	{path: "tunnel policy list", meta: mcpRead, timeout: mcpQuick},
-	{path: "tunnel policy get", meta: mcpRead, timeout: mcpQuick},
+	{path: "tunnel route list", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "tunnel domain list", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "tunnel policy list", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "tunnel policy get", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "team list", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "team get", meta: mcpRead | hosted, timeout: mcpQuick},
-	{path: "team invitations", meta: mcpRead, timeout: mcpQuick},
+	{path: "team invitations", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "team activity", meta: mcpRead, timeout: mcpQuick},
-	{path: "team machine requests", meta: mcpRead, timeout: mcpQuick},
-	{path: "session list", meta: mcpRead, timeout: mcpQuick},
+	{path: "team machine requests", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "session list", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "recordings list", meta: mcpRead, timeout: mcpQuick},
 	{path: "api-token list", meta: mcpRead, timeout: mcpQuick},
-	{path: "domain list", meta: mcpRead, timeout: mcpQuick},
-	{path: "domain show", meta: mcpRead, timeout: mcpQuick},
+	{path: "domain list", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "domain show", meta: mcpRead | hosted, timeout: mcpQuick},
 	{path: "env list", meta: mcpRead, timeout: mcpQuick},
 	{path: "env names", meta: mcpRead, timeout: mcpQuick},
 	{path: "env vault list", meta: mcpRead, timeout: mcpQuick},
-	{path: "port name list", meta: mcpRead, timeout: mcpQuick},
-	{path: "policy get", meta: mcpRead, timeout: mcpQuick},
-	{path: "policy versions", meta: mcpRead, timeout: mcpQuick},
-	{path: "policy explain", meta: mcpRead, timeout: mcpQuick, omit: []string{"file"}}, // --file uploads a local file
+	{path: "port name list", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "policy get", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "policy versions", meta: mcpRead | hosted, timeout: mcpQuick},
+	{path: "policy explain", meta: mcpRead | hosted, timeout: mcpQuick, omit: []string{"file"}}, // --file uploads a local file
 	{path: "config status", meta: mcpRead, timeout: mcpQuick},
 	{path: "send list", meta: mcpRead, timeout: mcpQuick, require: []string{"on"}},
 	{path: "send status", meta: mcpRead, timeout: mcpQuick, require: []string{"on"}},
@@ -120,6 +124,8 @@ var mcpAllowlist = []mcpEntry{
 	// Change something, do not delete it.
 	{path: "machine rename", meta: idem | hosted, timeout: mcpQuick},
 	{path: "machine availability", meta: idem | hosted, timeout: mcpQuick, require: []string{"mode"}},
+	// The route tools stay local: their request body is built by CLI-only logic (origin, TLS pin, rewrite rules) and
+	// --tls-ca reads a local file; a hosted copy would diverge from the pb command.
 	{path: "tunnel rename", meta: idem | hosted, timeout: 600},
 	{path: "tunnel pause", meta: idem | hosted, timeout: 600},
 	{path: "session rename", meta: idem | hosted, timeout: mcpQuick},
@@ -128,8 +134,8 @@ var mcpAllowlist = []mcpEntry{
 	{path: "tunnel create", meta: openWorld, timeout: 600}, // public by default; may publish a local socket
 	{path: "tunnel extend", meta: openWorld | idem | hosted, timeout: 600, require: []string{"duration"}},
 	{path: "tunnel resume", meta: openWorld | idem | hosted, timeout: 600},
-	{path: "tunnel route add", meta: openWorld | hosted, timeout: 600},
-	{path: "tunnel route update", meta: openWorld | destruct | idem | hosted, timeout: 600},
+	{path: "tunnel route add", meta: openWorld, timeout: 600},
+	{path: "tunnel route update", meta: openWorld | destruct | idem, timeout: 600},
 	{path: "team invite", meta: openWorld | hosted, timeout: mcpQuick},
 	// The value comes from a file the user names, never through the agent: ENV values stay out of transcripts.
 	{path: "env set", meta: openWorld | destruct | idem, timeout: mcpQuick, omit: []string{"value-stdin"}, require: []string{"value-file"}},
@@ -331,8 +337,8 @@ func mcpGenerate(root *cobra.Command, allowlist []mcpEntry) ([]mcpcatalog.Tool, 
 		}
 		tool.InputSchema = bytes.TrimSpace(encoded)
 		tool.Description = command.Short
-		if long := strings.TrimSpace(command.Long); long != "" && long != command.Short {
-			tool.Description += "\n\n" + long
+		if brief := mcpBrief(command.Long); brief != "" && brief != command.Short {
+			tool.Description += "\n\n" + brief
 		}
 		if command.Flags().Lookup("yes") != nil && tool.Tier() != mcpcatalog.TierRisky {
 			return nil, fmt.Errorf("pb %s asks for confirmation (--yes) but is not marked destructive or open-world", entry.path)
@@ -346,6 +352,21 @@ func mcpGenerate(root *cobra.Command, allowlist []mcpEntry) ([]mcpcatalog.Tool, 
 		tools = append(tools, tool)
 	}
 	return tools, nil
+}
+
+// mcpBrief is the first paragraph of a command's long help, at most mcpBriefMax bytes, cut at a sentence. The rest
+// (examples, tables, long explanations) would cost the agent tokens in every session; each flag carries its own text.
+func mcpBrief(long string) string {
+	paragraph, _, _ := strings.Cut(strings.TrimSpace(long), "\n\n")
+	text := strings.Join(strings.Fields(paragraph), " ")
+	if len(text) <= mcpBriefMax {
+		return text
+	}
+	cut := strings.ToValidUTF8(text[:mcpBriefMax], "")
+	if i := strings.LastIndex(cut, ". "); i > 0 {
+		return cut[:i+1]
+	}
+	return strings.TrimSpace(cut) + "…"
 }
 
 // mcpJSON encodes without HTML escaping, so descriptions with <machine> stay readable.
@@ -503,11 +524,47 @@ func TestMCPGeneratorRefusesClashesAndUnknownCommands(t *testing.T) {
 	if _, err := mcpGenerate(newRootCommand(), []mcpEntry{{path: "no such command", timeout: 1}}); err == nil {
 		t.Fatal("an unknown command was accepted")
 	}
+	mcpToolsets["thing"] = "machines"
+	defer delete(mcpToolsets, "thing")
 	root := &cobra.Command{Use: "pb"}
 	clash := &cobra.Command{Use: "thing <team>", Run: func(*cobra.Command, []string) {}}
 	clash.Flags().String("team", "", "team")
 	root.AddCommand(clash)
 	if _, err := mcpGenerate(root, []mcpEntry{{path: "thing", timeout: 1}}); err == nil || !strings.Contains(err.Error(), "used twice") {
 		t.Fatalf("argument/flag clash error = %v", err)
+	}
+}
+
+func TestMCPBriefIsTheFirstParagraphAndBounded(t *testing.T) {
+	if got := mcpBrief("First line\nsecond line.\n\nSecond paragraph with examples."); got != "First line second line." {
+		t.Errorf("brief = %q", got)
+	}
+	long := strings.Repeat("A sentence that goes on. ", 30)
+	if got := mcpBrief(long); len(got) > mcpBriefMax || !strings.HasSuffix(got, ".") {
+		t.Errorf("a long paragraph was not cut at a sentence within %d bytes: %d bytes", mcpBriefMax, len(got))
+	}
+	if got := mcpBrief(strings.Repeat("é", 400)); len(got) > mcpBriefMax+len("…") || !strings.HasSuffix(got, "…") {
+		t.Errorf("a paragraph with no sentence end was not cut: %d bytes", len(got))
+	}
+	if mcpBrief("") != "" {
+		t.Error("empty help gave a brief")
+	}
+}
+
+// TestMCPDescriptionsStayShort: descriptions are sent to the model in every session, so their size is a budget.
+func TestMCPDescriptionsStayShort(t *testing.T) {
+	tools, err := mcpcatalog.Tools()
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, tool := range tools {
+		total += len(tool.Description)
+		if len(tool.Description) > 700 {
+			t.Errorf("tool %s: description is %d bytes (limit 700): shorten its Short text or its first help paragraph", tool.Name, len(tool.Description))
+		}
+	}
+	if total > 25000 {
+		t.Errorf("all descriptions are %d bytes (limit 25000)", total)
 	}
 }
