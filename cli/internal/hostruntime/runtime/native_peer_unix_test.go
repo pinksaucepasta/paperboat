@@ -86,7 +86,7 @@ func TestProductionNativePeerDispatchesPrivateTCPThroughCurrentState(t *testing.
 		privateCurrent: func(context.Context, nativeprivate.Binding) (time.Time, <-chan struct{}, error) {
 			return expires, make(chan struct{}), nil
 		},
-		privateDial: func(context.Context, string, string) (net.Conn, error) { return origin, nil },
+		privateDial: func(context.Context, nativeprivate.Binding) (net.Conn, error) { return origin, nil },
 	}}
 	done := make(chan error, 1)
 	go func() { done <- service.serveStream(t.Context(), header, host) }()

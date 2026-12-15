@@ -1,5 +1,5 @@
 // Package nativeprivate owns the v1 authorization binding carried by native
-// private preview and tunnel streams. It intentionally contains no edge or
+// private preview, tunnel, machine-service and LAN streams. It intentionally contains no edge or
 // connector identity: those belong to the browser/public trust boundary.
 package nativeprivate
 
@@ -64,18 +64,23 @@ func (b Binding) ValidateShape() error {
 	if b.Schema != SchemaV1 || !id(b.ResourceID) || !id(b.RouteID) || !id(b.OwnerEndpointID) || b.ResourceGeneration == 0 || b.RouteGeneration == 0 || b.TargetGeneration == 0 || b.ExpiresAt.IsZero() {
 		return ErrInvalid
 	}
-	if b.ResourceKind != "preview" && b.ResourceKind != "tunnel" && b.ResourceKind != "machine_service" || b.Protocol != "http" && b.Protocol != "tcp" {
+	if b.ResourceKind != "preview" && b.ResourceKind != "tunnel" && !Fenced(b.ResourceKind) || b.Protocol != "http" && b.Protocol != "tcp" {
 		return ErrInvalid
 	}
 	if b.ResourceKind == "preview" && b.Protocol != "http" {
 		return ErrInvalid
 	}
+	// Only the LAN kinds leave the machine; every other kind targets its loopback.
+	target := literalLoopback(b.TargetAddress)
+	if LAN(b.ResourceKind) {
+		target = lanTarget(b.TargetAddress)
+	}
 	wantScheme := map[string]map[string]bool{"http": {"http": true, "https": true, "h2c": true}, "tcp": {"tcp": true}}
-	if !wantScheme[b.Protocol][b.TargetScheme] || !literalLoopback(b.TargetAddress) {
+	if !wantScheme[b.Protocol][b.TargetScheme] || !target {
 		return ErrInvalid
 	}
 
-	if b.ResourceKind == "machine_service" {
+	if Fenced(b.ResourceKind) {
 		_, port, _ := net.SplitHostPort(b.TargetAddress)
 		if b.ResourceID != b.OwnerEndpointID || b.RouteID != "tcp:"+port || b.Protocol != "tcp" || !id(b.UserID) || !id(b.CLIClientSessionID) || !id(b.AccessSessionID) || b.InstallationGeneration < 1 || !id(b.BootID) || b.PolicyGeneration < 1 || b.AnnouncementGeneration < 1 {
 			return ErrInvalid
@@ -116,9 +121,10 @@ func id(value string) bool {
 
 func literalLoopback(address string) bool {
 	host, port, err := net.SplitHostPort(address)
-	if err != nil || host != "127.0.0.1" && host != "::1" {
-		return false
-	}
+	return err == nil && (host == "127.0.0.1" || host == "::1") && canonicalPort(port)
+}
+
+func canonicalPort(port string) bool {
 	parsed, err := strconv.ParseUint(port, 10, 16)
 	return err == nil && parsed > 0 && strconv.FormatUint(parsed, 10) == port
 }

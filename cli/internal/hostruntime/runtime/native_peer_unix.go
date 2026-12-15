@@ -49,7 +49,7 @@ type productionNativePeerConfig struct {
 	ssh                                      *managedssh.Host
 	dispatch                                 *server.NativeDispatchClient
 	privateCurrent                           server.NativePrivateTCPCurrent
-	privateDial                              server.NativePrivateTCPDial
+	privateDial                              func(context.Context, nativeprivate.Binding) (net.Conn, error)
 	inspector                                http.Handler
 	inspectorStore                           *inspector.Store
 	usage                                    *bandwidth.Recorder
@@ -188,6 +188,18 @@ func productionNativeCurrent(validators ...productionNativePrivateValidator) ser
 		})
 		revoked := lease.Context().Done()
 		return binding.ExpiresAt, revoked, nil
+	}
+}
+
+// bindingTCPDial gives ServeNativePrivateTCP a binding-aware dial: it dials only the stream's own signed target, which
+// ServeNativePrivateTCP has decoded and admitted before it dials.
+func bindingTCPDial(header streamauth.Header, dial func(context.Context, nativeprivate.Binding) (net.Conn, error)) server.NativePrivateTCPDial {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		binding, err := nativeprivate.Decode([]byte(header.Target), time.Time{}) // expiry was judged at admission
+		if err != nil || network != "tcp" || address != binding.TargetAddress {
+			return nil, server.ErrNativePrivateBinding
+		}
+		return dial(ctx, binding)
 	}
 }
 
@@ -363,7 +375,7 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 		}
 	} else if s.config.privateCurrent != nil && s.config.privateDial != nil {
 		appsConfig.ServeHTTP3 = func(serveCtx context.Context, session *native.Session, authorize func(context.Context, streamauth.Header) (string, error)) error {
-			return server.ServeNativePrivateHTTP3(serveCtx, session, authorize, s.config.privateCurrent, s.config.privateDial, s.config.inspectorStore)
+			return server.ServeNativePrivateHTTP3WithBindingDial(serveCtx, session, authorize, s.config.privateCurrent, s.config.privateDial, s.config.inspectorStore)
 		}
 	}
 	apps, err := nativesession.New(appsConfig)
@@ -785,7 +797,7 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 		if s.config.privateCurrent == nil || s.config.privateDial == nil {
 			return ErrProductionInvalid
 		}
-		return server.ServeNativePrivateTCP(ctx, header, stream, s.config.privateCurrent, s.config.privateDial)
+		return server.ServeNativePrivateTCP(ctx, header, stream, s.config.privateCurrent, bindingTCPDial(header, s.config.privateDial))
 	default:
 		return ErrProductionInvalid
 	}
