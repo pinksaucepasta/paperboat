@@ -133,7 +133,7 @@ func TestControlTraceRateLimitDropsAndRecoversNextWindow(t *testing.T) {
 	if reporter.droppedTraces.Load() != 1 {
 		t.Fatalf("drops=%d", reporter.droppedTraces.Load())
 	}
-	reporter.window.Store(reporter.window.Load() - 1)
+	reporter.window = MinuteCounter{} // a minute later
 	_, _, finish := reporter.ControlTrace(context.Background(), "dependency_health")
 	finish("success", "ok")
 	if reporter.tracesSent.Load() != 1 {
@@ -567,7 +567,7 @@ func TestOperationRateLimitDropsAndRecoversNextWindow(t *testing.T) {
 	if reporter.droppedLogs.Load() != 1 {
 		t.Fatalf("drops=%d", reporter.droppedLogs.Load())
 	}
-	reporter.window.Store(reporter.window.Load() - 1)
+	reporter.window = MinuteCounter{} // a minute later
 	reporter.Observe(context.Background(), "relay_session", "success", "recovered", "", 0)
 	if reporter.logsSent.Load() != 1 {
 		t.Fatalf("window did not recover: %d", reporter.logsSent.Load())
@@ -679,7 +679,7 @@ func TestErrorRateLimitRecoversAndCloseIsIdempotent(t *testing.T) {
 	if reporter.droppedErrors.Load() != 1 {
 		t.Fatalf("drops=%d", reporter.droppedErrors.Load())
 	}
-	reporter.window.Store(reporter.window.Load() - 1)
+	reporter.window = MinuteCounter{} // a minute later
 	reporter.CaptureFailure(WithSupportReference(context.Background(), ref), "service_run", errors.New("private cause"))
 	if reporter.sent.Load() != 1 {
 		t.Fatalf("window did not recover: %d", reporter.sent.Load())

@@ -91,7 +91,7 @@ func (r *Reporter) LogReporting() bool {
 	return r != nil && r.enabled && r.client != nil && !r.fence.Closed()
 }
 
-// CaptureLog implements LogSink: one error event. Log events have their own hourly and per-minute allowances, apart
+// CaptureLog implements LogSink: one error event. Log events have their own allowance (FloodGuard.AdmitLog), apart
 // from explicit failure reports, and are limited per source file and line.
 func (r *Reporter) CaptureLog(entry LogEvent) {
 	if !r.beginSubmit() {
@@ -103,9 +103,6 @@ func (r *Reporter) CaptureLog(entry LogEvent) {
 	admitted, suppressed := r.flood.AdmitLog(r.component+"/"+logCode+"/"+LogSource(entry), entry.Suppressed)
 	if !admitted {
 		r.droppedErrors.Add(1)
-		return
-	}
-	if !r.permit(&r.logEventsSent, &r.droppedErrors, maxLogEvents) {
 		return
 	}
 	reference := entry.SupportReference

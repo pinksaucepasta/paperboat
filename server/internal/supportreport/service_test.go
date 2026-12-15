@@ -16,6 +16,7 @@ import (
 
 	"github.com/getsentry/sentry-go"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 type memoryStore struct {
@@ -493,7 +494,7 @@ func TestSentryOutageNeverBlocksCaptureAndQueueExhaustion(t *testing.T) {
 	}
 	local, _ := New(&memoryStore{}, Config{})
 	for i := 0; i < QueueCapacity+5; i++ {
-		local.window = time.Now().Add(-time.Minute)
+		local.failures = reporting.MinuteCounter{}
 		local.Capture(NewReference(), "usr_a", "req_a", "handler", "internal_error", true, nil)
 	}
 	if len(local.queue) != QueueCapacity || local.Dropped() != 5 {

@@ -23,8 +23,7 @@ import (
 )
 
 type signalLimit struct {
-	window  time.Time
-	count   uint64
+	minute  reporting.MinuteCounter
 	dropped uint64
 }
 
@@ -79,17 +78,11 @@ func (r *Reporter) admitSignalItems(signal int, items uint64) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	l := &r.limits[signal]
-	now := time.Now()
-	if l.window.IsZero() || now.Sub(l.window) >= time.Minute {
-		l.window = now
-		l.count = 0
-	}
 	limits := [3]uint64{120, detailMetricLimit, 120}
-	if items > limits[signal]-l.count {
+	if !l.minute.Take(time.Now(), limits[signal], items) {
 		l.dropped += items
 		return false
 	}
-	l.count += items
 	return true
 }
 
