@@ -212,6 +212,7 @@ func (c *Core) startTransfer(t *transfer) {
 		cancel()
 		switch {
 		case err == nil:
+			c.succeeded("files")
 			c.forgetTransfer(t)
 			c.transferEvent(t, "done", t.size, "")
 		case cancelled:

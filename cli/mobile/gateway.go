@@ -304,6 +304,7 @@ func (c *Core) CACertificatePEM() (string, error) {
 	if err != nil {
 		return "", c.encode("ca", failure("ca", "Paperboat could not create this phone's certificate. Try again.", err))
 	}
+	c.succeeded("ca")
 	return string(ca.CertPEM()), nil
 }
 

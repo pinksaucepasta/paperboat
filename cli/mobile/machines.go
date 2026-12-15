@@ -331,7 +331,10 @@ func apiFailure(step string, err error) error {
 		return failure("network", step+". Check the connection and try again.", err)
 	}
 	u := serverFailure(step, refused, err).(*userError)
-	u.reference = refused.SupportReference
+	switch u.code {
+	case "forbidden", "refused", "server": // the server records these under its reference; the other outcomes are the user's
+		u.reference = refused.SupportReference
+	}
 	return u
 }
 

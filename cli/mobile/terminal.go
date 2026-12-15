@@ -144,8 +144,9 @@ func (c *Core) withTerminal(handle string, do func(*terminal) error) error {
 }
 
 // TerminalWrite sends typed input. Input written while reconnecting waits in the sequenced queue and is sent once.
+// Its errors are encoded like Call's: Kotlin shows them as the core's sentences, never as an unexpected exception.
 func (c *Core) TerminalWrite(handle string, data []byte) error {
-	return c.withTerminal(handle, func(t *terminal) error {
+	err := c.withTerminal(handle, func(t *terminal) error {
 		t.mu.Lock()
 		conn := t.conn
 		t.mu.Unlock()
@@ -166,6 +167,10 @@ func (c *Core) TerminalWrite(handle string, data []byte) error {
 		_, err := conn.Write(append([]byte(nil), data...))
 		return err
 	})
+	if err != nil {
+		return c.encode("terminal", err)
+	}
+	return nil
 }
 
 // TerminalResize forwards the view's grid. The size is remembered for the next attach.
@@ -288,6 +293,7 @@ func (t *terminal) run(s *session) {
 			continue
 		}
 		first, delay = false, time.Second
+		t.core.succeeded("terminal")
 		t.state("attached", "")
 		ended, code := t.pump(conn)
 		if ended {

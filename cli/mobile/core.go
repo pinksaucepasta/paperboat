@@ -126,9 +126,7 @@ func (c *Core) Call(method, argsJSON string) (string, error) {
 	if err != nil {
 		return "", c.encode(area, err)
 	}
-	c.mu.Lock()
-	delete(c.failing, area) // a success ends the area's failure streak
-	c.mu.Unlock()
+	c.succeeded(area)
 	if result == nil {
 		return "null", nil
 	}
@@ -213,13 +211,13 @@ func StartErrorReporting(dsn, release, dataDir string) {
 // again until a call in that area succeeds (a retry loop on a dead network is one event, not one per tap). The
 // reporter's flood guard still bounds everything else. Outcomes the user caused or must act on (denied, expired,
 // signed out, not allowed) are not failures of the app and are not sent.
-func (c *Core) report(area string, err error) (sent bool) {
+func (c *Core) report(area string, err error) (reference string, sent bool) {
 	var u *userError
 	userCode := ""
 	if errors.As(err, &u) {
 		switch u.code {
 		case "cancelled", "access_denied", "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request":
-			return false
+			return "", false
 		}
 		userCode = u.code
 	}
@@ -230,7 +228,7 @@ func (c *Core) report(area string, err error) (sent bool) {
 	previous, streak := c.failing[area]
 	c.mu.Unlock()
 	if streak && previous.code == userCode {
-		return false
+		return previous.reference, false
 	}
 	operation, code := "session", "unexpected_failure"
 	switch area {
@@ -253,7 +251,14 @@ func (c *Core) report(area string, err error) (sent bool) {
 	c.mu.Lock()
 	c.failing[area] = failureStreak{code: userCode, reference: fault.SupportReference}
 	c.mu.Unlock()
-	return true
+	return fault.SupportReference, true
+}
+
+// succeeded ends an area's failure streak: the next failure there is a new one, with its own report and reference.
+func (c *Core) succeeded(area string) {
+	c.mu.Lock()
+	delete(c.failing, area)
+	c.mu.Unlock()
 }
 
 // failureStreak is the failure reported for an area's current streak and the support reference it was sent with.
@@ -269,13 +274,8 @@ func (c *Core) shown(area string, err error) *userError {
 	} else {
 		u = &userError{code: "internal", message: stepName(area) + " failed. Try again.", cause: err}
 	}
-	c.report(area, u)
-	if u.reference == "" { // user outcomes are never in the streak, so they stay without a reference
-		c.mu.Lock()
-		if streak, ok := c.failing[area]; ok && streak.code == u.code {
-			u.reference = streak.reference
-		}
-		c.mu.Unlock()
+	if reference, _ := c.report(area, u); u.reference == "" { // user outcomes get none: they are not reported
+		u.reference = reference
 	}
 	return u
 }

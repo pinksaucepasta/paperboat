@@ -103,6 +103,7 @@ func (c *Core) StartVPN(fd int) error {
 	}
 	c.vpn = v
 	c.mu.Unlock()
+	c.succeeded("vpn")
 	c.emit("vpn", c.vpnState())
 	return nil
 }

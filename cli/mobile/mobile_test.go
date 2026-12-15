@@ -319,6 +319,15 @@ func TestShownErrorsNameTheStepAndCarryAReference(t *testing.T) {
 	if !strings.Contains(refused.text(), "Files are off for this machine.") || !strings.Contains(refused.text(), "support_server2") {
 		t.Fatalf("refusal: %q", refused.text())
 	}
+	c.succeeded("terminal")
+	if fresh := c.shown("terminal", syscall.EIO); fresh.reference == unexpected.reference {
+		t.Fatal("a failure after a success reused the earlier failure's reference")
+	}
+	for _, status := range []int{401, 404, 429} {
+		if u := c.shown("files", apiFailure("Paperboat could not send", &api.APIError{Status: status, SupportReference: "support_client"})); u.reference != "" {
+			t.Fatalf("status %d (the user's outcome) carries reference %q", status, u.reference)
+		}
+	}
 	if own := c.shown("files", failure("invalid_request", "Choose at least one file to send.", nil)); own.text() != "Choose at least one file to send." {
 		t.Fatalf("a user outcome got a reference: %q", own.text())
 	}
@@ -333,23 +342,23 @@ func TestFailureStreakIsReportedOnce(t *testing.T) {
 	broken := failure("server", "Paperboat could not list the Inbox.", syscall.EIO)
 	sent := 0
 	for range 5 {
-		if c.report("inbox", broken) {
+		if _, sent := c.report("inbox", broken); sent {
 			sent++
 		}
 	}
 	if sent != 1 {
 		t.Fatalf("a streak of 5 identical failures was reported %d times", sent)
 	}
-	if !c.report("inbox", failure("network", "other", nil)) {
+	if _, sent := c.report("inbox", failure("network", "other", nil)); !sent {
 		t.Fatal("a different failure in the same streak was not reported")
 	}
-	if c.report("inbox", failure("signed_out", "signed out", nil)) {
+	if _, sent := c.report("inbox", failure("signed_out", "signed out", nil)); sent {
 		t.Fatal("a user outcome was reported")
 	}
 	if _, err := c.Call("inbox.list", "{}"); err != nil {
 		t.Fatal(err)
 	}
-	if !c.report("inbox", broken) {
+	if _, sent := c.report("inbox", broken); !sent {
 		t.Fatal("the first failure after a success was not reported")
 	}
 }
