@@ -58,12 +58,18 @@ install -d -m 700 "$dir"
 timeout 4h pgbackrest --stanza=paperboat --pg1-path="$dir" --type=time --target="$target+00" \
   --target-action=promote --archive-mode=off restore
 touch "$dir/postgresql.conf"  # Debian keeps the configuration in /etc; settings below are given on the command line
-# hot_standby=off: no connections until the target is reached and promoted, and no check against the live max_connections.
+# hot_standby=off: no connections before the promote, and no check against the live max_connections.
 timeout 4h "$bin/pg_ctl" -D "$dir" -l "$dir/server.log" -w -t 14000 -o "-p $port -c listen_addresses='' \
   -c unix_socket_directories=$dir -c archive_mode=off -c hot_standby=off \
   -c hba_file=$etc/pg_hba.conf -c ident_file=$etc/pg_ident.conf" start
 restored_sql() { timeout 300 psql -X -Atq -v ON_ERROR_STOP=1 -h "$dir" -p "$port" -d paperboat -c "$1"; }
-[ "$(restored_sql 'select pg_is_in_recovery()')" = f ] || { echo "restore-test: the restored cluster is still in recovery" >&2; exit 1; }
+# pg_ctl -w returns before recovery ends when hot standby is off: wait for the promote (connections open only then).
+deadline=$(( $(date +%s) + 14400 ))
+until [ "$(restored_sql 'select pg_is_in_recovery()' 2>/dev/null)" = f ]; do
+  "$bin/pg_ctl" -D "$dir" status >/dev/null || { echo "restore-test: the restored server stopped in recovery" >&2; exit 1; }
+  [ "$(date +%s)" -lt "$deadline" ] || { echo "restore-test: not promoted after 4 h of replay" >&2; exit 1; }
+  sleep 5
+done
 r_tables=$(restored_sql "$q_tables") r_version=$(restored_sql "$q_version") r_users=$(restored_sql "$q_users")
 echo "restore-test: restored to $target UTC: $r_tables tables, migration $r_version, $r_users users"
 [ -z "$at" ] || exit 0
