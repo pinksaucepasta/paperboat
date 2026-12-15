@@ -29,7 +29,7 @@ const held = [
   ["Usage", "Bytes through our relays and edges", "Limits, fair use, billing", "Contract"],
   ["Billing", "Plan, seats, Stripe ids; card data stays with Stripe", "Charge and meet tax law", "Contract; legal obligation"],
   ["Error reports", "Crash and failure reports sent by default (see below)", "Find and fix failures", "Legitimate interest"],
-  ["Support", "Bundles you send with pb bugreport, with secrets removed", "Fix your problem", "Legitimate interest"],
+  ["Support", "Bundles pb bugreport sends when you run it, with secrets removed", "Fix your problem", "Legitimate interest"],
   ["Abuse reports", "Reported address, reason, details, optional email; no network address", "Stop abuse", "Legitimate interest"],
 ]
 ---
@@ -103,9 +103,8 @@ const held = [
     <h2>Automatic error reports</h2>
     <div class="prose">
       <p>
-        By default, the Paperboat app (pb, on your machines) sends crash and error reports, and anonymous failure counts, to Sentry
-        (Functional Software, Inc.), our error-tracking provider, which stores them in its EU region in Frankfurt, Germany. As a backup, they
-        can go instead to our own error tracker, which we run on our server in Helsinki, Finland. This lets us find and fix failures. A report contains the app version, OS and architecture, the error type, the stack
+        By default, the Paperboat app (pb, on your machines) sends crash and error reports, and anonymous failure counts, to our own
+        error tracker, which we run on our server in Helsinki, Finland. No third-party error-tracking provider receives them. This lets us find and fix failures. A report contains the app version, OS and architecture, the error type, the stack
         trace, and failure counts by reason. A report can include the machine's Paperboat ID, which we can link to your account.
       </p>
       <p>
@@ -115,7 +114,12 @@ const held = [
       </p>
       <p>
         To turn reports off, set <code>PB_TELEMETRY=0</code> or run <code>pb config set telemetry off</code>. Local logs keep working. Support
-        is best-effort without reports. Reports you choose to send with <code>pb bugreport</code> are separate and go only when you run it.
+        is best-effort without reports. A bug report is separate: it goes only when you run <code>pb bugreport</code>, and then it is uploaded: a redacted bundle
+        (manifest, recent events, redacted events and status; secrets, file contents and terminal output are removed), whose
+        categories and size the command prints. <code>pb bugreport --record</code> does the same after you reproduce the problem and,
+        until you press Enter (at most a few minutes if pb is killed), traces every operation on that computer so we can see what
+        happened (only while error reporting is on); those traces carry the bug report's support reference. <code>pb bugreport --local</code> keeps the bundle on your computer
+        and sends and traces nothing. Turning reports off does not stop a bug report you run yourself.
       </p>
       <p>
         Legal basis: our legitimate interest in finding and fixing failures (GDPR Art. 6(1)(f)). We keep reports for up to 90 days, then delete them.

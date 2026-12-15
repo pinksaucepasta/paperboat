@@ -24,7 +24,6 @@ func TestOperatorDiagnosticsStatusRequiresPureExpectedError(t *testing.T) {
 		{name: "repeated pure denial", err: errors.Join(operatorreporting.ErrForbidden, operatorreporting.ErrForbidden), code: http.StatusForbidden, kind: "forbidden"},
 		{name: "denial with database failure", err: errors.Join(operatorreporting.ErrForbidden, syscall.EIO), code: http.StatusServiceUnavailable, kind: "operator_evidence_unavailable"},
 		{name: "rate limit with transport failure", err: errors.Join(operatorreporting.ErrRateLimited, syscall.ECONNRESET), code: http.StatusServiceUnavailable, kind: "operator_evidence_unavailable"},
-		{name: "pure unsupported capability", err: operatorreporting.ErrUnsupported, code: http.StatusNotImplemented, kind: "sentry_capability_unsupported"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

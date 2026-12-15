@@ -20,10 +20,13 @@ const sent: Envelope[] = []
 process.env.NEXT_PUBLIC_SENTRY_DSN = "https://publickey@sentry.example.test/1"
 // Bun resolves @sentry/nextjs to its Bun build (needs @sentry/bun); the browser SDK is the client path under test.
 const Sentry = await import("@sentry/browser")
-const { buildSentryOptions, sentryOptions } = await import("@/lib/sentry-options")
+const { buildSentryOptions, parseRate, defaultTracesSampleRate } = await import("@/lib/sentry-options")
+// Generous budgets: the tests here send many events in one minute; the flood tests (sentry-flood.test.ts) use the real ones.
+const sentryOptions = buildSentryOptions(process.env.NEXT_PUBLIC_SENTRY_DSN, "test", 1, { eventsPerMinute: 1000, transactionsPerMinute: 1000 })
 const { scrubFile, scrubText } = await import("@/lib/sentry-mask")
 const { errorReference } = await import("@/lib/error-reference")
 const { ApiError } = await import("@/lib/api")
+const { UpstreamUnavailable } = await import("@/lib/outage-report")
 
 beforeAll(() => {
   Sentry.init({
@@ -126,16 +129,70 @@ test("stack frames keep the app path and drop the origin, query, host directory 
   )
 })
 
-test("the SDK is configured for errors only: no replay, tracing, breadcrumbs or user data", () => {
+test("the SDK sends errors and sampled traces only: no replay, breadcrumbs, user data, outgoing spans or trace headers", () => {
   const options = Sentry.getClient()!.getOptions()
-  expect(options.tracesSampleRate).toBeUndefined()
+  expect(options.tracesSampleRate).toBe(1)
+  expect(options.tracePropagationTargets).toEqual([])
   expect(options.maxBreadcrumbs).toBe(0)
   const names = options.integrations.map((integration) => integration.name)
-  for (const name of ["Replay", "BrowserTracing", "Breadcrumbs", "HttpContext", "Feedback"])
-    expect(names).not.toContain(name)
+  for (const name of ["Replay", "Breadcrumbs", "HttpContext", "Feedback"]) expect(names).not.toContain(name)
+})
+
+test("the trace share is one value: unset is the default, a bad value turns traces off", () => {
+  expect(parseRate(undefined, defaultTracesSampleRate)).toBe(defaultTracesSampleRate)
+  expect(parseRate(" ", 0.5)).toBe(0.5)
+  expect(parseRate("0.25", 0.5)).toBe(0.25)
+  for (const bad of ["abc", "-1", "1.5", "NaN"]) expect(parseRate(bad, 0.5)).toBe(0)
+  expect(buildSentryOptions("https://k@h.example.test/1", "r").tracesSampleRate).toBeUndefined()
 })
 
 test("without a DSN the SDK is off", () => {
   const off = buildSentryOptions(undefined, "")
   expect([off.dsn, off.enabled, off.release]).toEqual([undefined, false, undefined])
+})
+
+test("a control-plane outage event keeps its site tag, errno name and fixed sentence, and nothing of the network error", async () => {
+  const sentTags = { site: "relay-csrf", cause_code: "ECONNREFUSED", host: secrets.url }
+  sent.length = 0
+  Sentry.withScope((scope) => {
+    for (const [key, value] of Object.entries(sentTags)) scope.setTag(key, value)
+    Sentry.captureException(new UpstreamUnavailable("relay-csrf"))
+  })
+  await Sentry.flush(2000)
+  const blob = JSON.stringify(sent)
+  expect(blob).toContain("An upstream did not answer (relay-csrf).")
+  expect(blob).toContain('"site":"relay-csrf"')
+  expect(blob).toContain('"cause_code":"ECONNREFUSED"')
+  expect(leaked(blob)).toEqual([])
+})
+
+test("a Node system error keeps its type but not its text, which names hosts and addresses", async () => {
+  const error = Object.assign(new Error("connect ECONNREFUSED 10.0.0.7:8080 for db.internal.example.test"), { code: "ECONNREFUSED" })
+  const blob = await capture(error)
+  expect(blob).not.toContain("10.0.0.7")
+  expect(blob).not.toContain("db.internal")
+})
+
+test("a transaction keeps its route pattern, ids and timings and nothing of the URLs, queries or span data", async () => {
+  sent.length = 0
+  Sentry.startSpan(
+    { name: "GET /machines/[id]?code=JOINCODE9X", op: "http.server", attributes: { "sentry.source": "route", "http.url": secrets.url, token: secrets.token } },
+    () => {
+      Sentry.startSpan({ name: `fetch ${secrets.url}`, op: "http.client", attributes: { "http.url": secrets.url, email: secrets.email } }, () => {})
+    },
+  )
+  await Sentry.flush(2000)
+  const blob = JSON.stringify(sent)
+  expect(blob).toContain('"transaction":"GET /machines/[id]"')
+  expect(blob).toContain('"op":"http.client"')
+  expect(leaked(blob)).toEqual([])
+  expect(blob).not.toContain("JOINCODE9X")
+  expect(blob).not.toContain("fetch https")
+})
+
+test("route names: patterns stay, ids and URL-derived names do not", async () => {
+  const { routeName } = await import("@/lib/sentry-mask")
+  expect(routeName("GET /api/v1/[...path]")).toBe("GET /api/v1/[...path]")
+  expect(routeName("/teams/:team/machines/term_abc123")).toBe("/teams/:team/machines/[id]")
+  expect(routeName("/terminals/Secret-Name?code=x", "url")).toBe("[unparameterized url]")
 })

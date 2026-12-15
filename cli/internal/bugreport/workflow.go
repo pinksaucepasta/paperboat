@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 )
 
 const ResultSchemaV1 = "paperboat.bugreport/v1"
@@ -135,7 +136,12 @@ func Run(ctx context.Context, options Options) (result Result, resultErr error) 
 		return result, errors.New("invalid bugreport workflow")
 	}
 	markerErr := error(nil)
+	stopTracing := func() {}
 	if options.Record {
+		if options.Upload { // --local records without tracing: nothing leaves, nothing extra is sent
+			stopTracing = errorreport.StartRecording(supportref.FromContext(ctx))
+		}
+		defer stopTracing() // every exit path; a killed pb lets the window lapse (recording.go)
 		if err := options.Local.RecordBugreportMarker(ctx, "start"); err != nil {
 			return result, &StageError{Stage: "start reproduction recording", Result: result, Err: err}
 		}
@@ -147,6 +153,7 @@ func Run(ctx context.Context, options Options) (result Result, resultErr error) 
 		endCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		endErr := options.Local.RecordBugreportMarker(endCtx, "end")
 		cancel()
+		stopTracing()
 		markerErr = errors.Join(readErr, endErr)
 		result.Recorded = markerErr == nil
 	}

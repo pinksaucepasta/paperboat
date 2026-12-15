@@ -321,7 +321,7 @@ actual machines; they do not purchase or create cloud VMs.
 Production backups are pgBackRest only: see [deploy/pgbackrest/README.md](../../../deploy/pgbackrest/README.md).
 The server keeps no backup evidence, endpoint or admin page.
 
-## Sentry issue browsing
+## Error tracker issue browsing (GlitchTip)
 
 The existing `/v1/admin/support/{reference}` remains the single-reference timeline.
 `GET /v1/admin/support` adds a paginated local reference feed with owner grouping;
@@ -334,82 +334,26 @@ resolves the latest locally recorded event for the exact selected owner and veri
 its reference tag. Use an explicitly empty `owner_id` for unattributed evidence.
 These support views require a current support, billing, or admin role.
 
-Operational investigation uses only fixed queries and safe projections:
+Errors go to one tracker, the self-hosted GlitchTip; there is no second tracker. These admin reads use its
+Sentry-compatible API (issues, issue events, project events). GlitchTip has no logs, traces, metrics, ingestion
+outcome or detector reads, so the server offers none.
 
-- `GET /v1/admin/sentry/logs?period=24h&component=paperboat-daemon` returns identifiers, time, severity,
-  trace/reference correlation and fixed Paperboat tags. It never returns log messages.
-- `GET /v1/admin/sentry/references/{reference}/signals?period=24h` searches errors,
-  logs and spans across every configured project. A PB reference is untrusted search
-  input and never grants access; staff authorization is checked independently.
-- `GET /v1/admin/sentry/traces/{trace_id}?period=24h` returns at most 200 sanitized
-  trace items and rejects the entire response if any item belongs to another project.
-- `GET /v1/admin/sentry/metrics/catalog` lists only exact names from the compiled
-  server, native runtime and tunnel metric catalogs; provider-supplied names outside
-  that set are discarded.
-  `GET /v1/admin/sentry/metrics?metric=paperboat.operation.duration&component=paperboat-daemon&period=24h`
-  returns the fixed p95 duration series; `paperboat.operation.count` returns its fixed
-  sum series. Cataloged cumulative snapshots use a fixed `max` gauge aggregation;
-  exported counters end in `_snapshot`, and histogram sums/counts end in
-  `_sum_snapshot`/`_count_snapshot`. Snapshot queries return the maximum reported
-  gauge for the selected component and bucket; they are not summed across processes.
-  Operation counters use sum and operation duration uses p95. These trace-connected metrics are supplementary samples, not durable
-  accounting or a replacement for the component's authoritative diagnostics metrics.
-
-Periods are limited to `1h`, `6h`, `24h`, or `7d`; result limits are at most 100.
-Components are limited to `paperboat-server`, `paperboat-cli`, `paperboat-daemon`,
-`paperboat-relay`, and `paperboat-edge`. Reference correlation reports
-`available` or `unsupported` independently for errors, logs and spans, so an account
-without one dataset still returns its audited evidence from supported datasets.
-Each operation has one five-second deadline spanning project resolution, all provider
-requests and committed audit. Experimental Sentry capabilities return
-`sentry_capability_unsupported` when the configured provider does not expose them.
-
-Metric series omit buckets with no observations, including Sentry's synthetic
-zero-filled buckets. A measured zero is preserved when its sample count is positive;
-missing periods are unknown, not evidence of zero latency, load or failures.
-
-`GET /v1/admin/sentry/outcomes?project=paperboat-server&period=24h` reads Sentry's
-provider-reported ingestion outcomes for one configured project. The only supported
-windows are hourly buckets over 24 hours and daily buckets over seven days. Categories,
-outcomes, and reasons are projected into fixed vocabularies; unknown provider labels are
-merged into `other`, and arbitrary provider labels never reach the response. Use
-`accepted`, `filtered`, `rate_limited`, `invalid`, `abuse`, `client_discard`, and
-`cardinality_limited` to investigate ingestion and SDK delivery loss. These aggregates
-do not report a purchased quota, remaining quota, subscription usage, or billing totals.
-The view is capped at 100 provider groups and fails closed on malformed or oversized data.
-
-Configure `PAPERBOAT_SENTRY_ORGANIZATION`, `PAPERBOAT_SENTRY_PROJECTS` as a comma-separated
-list of one to eight unique project slugs, optional
-`PAPERBOAT_SENTRY_API_BASE_URL` (default `https://sentry.io`), and
-`PAPERBOAT_SENTRY_API_TOKEN_FILE` together. Use a read-only token restricted to the
-intended project; this API does not mutate Sentry issue state. The token stays on
+Configure `PAPERBOAT_SENTRY_API_BASE_URL` (the GlitchTip HTTPS origin; there is no default host),
+`PAPERBOAT_SENTRY_ORGANIZATION`, `PAPERBOAT_SENTRY_PROJECTS` (a comma-separated list of one to eight unique
+project slugs) and `PAPERBOAT_SENTRY_API_TOKEN_FILE` together. Use a read-only token restricted to the
+intended projects; this API does not mutate issue state. The token stays on
 the backend. This API access is separate from the DSN and
 `PAPERBOAT_SENTRY_ENABLED` capture setting. Reporting status exposes the two states
 separately; an event ID/SDK queue result is never reported as confirmed delivery.
 
 The adapter resolves configured slugs lazily and sends only their numeric IDs to
-organization-wide Sentry queries. It rejects every returned issue, log, span, trace
-item or event that escapes that allowlist. It also rejects redirects,
-and bounds deadlines, response bytes, pagination and events. Sentry rate limiting
+organization-wide queries. It rejects every returned issue or event that escapes that allowlist, rejects redirects,
+and bounds deadlines, response bytes, pagination and events. Rate limiting
 returns 429; outages return unavailable, not an empty healthy result. The admin API
 omits arbitrary issue titles, exception messages, raw requests, user data, breadcrumbs,
 contexts, stack locals and other provider payloads. Detailed debugging remains in
-Sentry under its own access controls. Live delivery/project permissions and release
+GlitchTip under its own access controls. Live delivery/project permissions and release
 artifacts still require qualification after deployment credentials are installed.
-
-## Sentry monitor and detector state
-
-Operations staff can read provider-owned alert state without opening Sentry:
-
-- `GET /v1/admin/sentry/monitors?project=paperboat-server` lists bounded cron monitor state.
-- `GET /v1/admin/sentry/monitors/{slug}/checkins?project=paperboat-server` lists up to 100 sanitized check-ins.
-- `GET /v1/admin/sentry/detectors?project=paperboat-server` lists bounded metric detector state.
-
-The project parameter is required and must name a configured allowlisted project. Responses
-include fixed identifiers, status, type, thresholds, schedule margins and timestamps only;
-they omit monitor configuration, detector queries, notification recipients, owner emails and
-provider URLs. Provider pagination cursors are opaque and bounded. These reads require fresh
-operations or admin authority and succeed only after the audit record commits.
 
 The admin-only client update policy lives at `GET/PUT /v1/admin/client-update-policy`.
 Use the separate operator session and CSRF token, allowed Origin,

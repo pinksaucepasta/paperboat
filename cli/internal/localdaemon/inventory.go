@@ -660,7 +660,7 @@ func mapMachines(machines []api.UserMachine) []localapi.MachineStatus {
 			status.Health = []localapi.HealthItem{{Code: code, Severity: "warning", Title: "Managed SSH is not ready", Recovery: managedSSHDoctorRecovery, ETag: code}}
 			if code == managedSSHServerRefusedCode {
 				status.Health[0].Title = "Managed SSH is not ready: the server refused this computer's managed SSH request"
-				status.Health[0].Recovery = "Run pb ssh doctor <machine>; if it repeats, run pb logout and pb login, then pb bugreport --upload"
+				status.Health[0].Recovery = "Run pb ssh doctor <machine>; if it repeats, run pb logout and pb login, then pb bugreport"
 			}
 			if code == managedSSHUnsafeDirectoryCode {
 				status.Health[0].Title = "This computer cannot use managed SSH: its .ssh folder or config is owned by another account or writable by other users"

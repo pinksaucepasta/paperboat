@@ -129,7 +129,7 @@ def main():
         if output_marker not in run('exec', args.target, '--', *windows_target.target_argv(
                 PB, args.target, ['sh', '-c', 'echo ' + output_marker], windows_target.print_script(output_marker)))[1]:
             raise RuntimeError('exec output marker was not returned')
-        code, out = run('bugreport', '--upload', '--json')
+        code, out = run('bugreport', '--json')
         report = json.loads(out)
         if code or not report.get('bundle_created') or report.get('uploaded') is not True:
             raise RuntimeError('bugreport did not create and upload a bundle')

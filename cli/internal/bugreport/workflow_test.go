@@ -14,6 +14,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 type failingPrompt struct{ cause error }
@@ -31,19 +34,31 @@ func TestRecordingPromptFailureKeepsCauseAndStillEndsRecording(t *testing.T) {
 }
 
 type localStub struct {
-	bundle  diagnostics.Bundle
-	markers []string
-	endErr  error
+	bundle    diagnostics.Bundle
+	markers   []string
+	endErr    error
+	createErr error
+	startErr  error
+	onMarker  func(phase string)
 }
 
 func (s *localStub) RecordBugreportMarker(_ context.Context, phase string) error {
 	s.markers = append(s.markers, phase)
+	if s.onMarker != nil {
+		s.onMarker(phase)
+	}
+	if phase == "start" && s.startErr != nil {
+		return s.startErr
+	}
 	if phase == "end" {
 		return s.endErr
 	}
 	return nil
 }
 func (s *localStub) CreateBugreport(context.Context) (diagnostics.Bundle, error) {
+	if s.createErr != nil {
+		return diagnostics.Bundle{}, s.createErr
+	}
 	return s.bundle, nil
 }
 
@@ -92,7 +107,7 @@ func TestWorkflowRecordsAndUploadsExactBundle(t *testing.T) {
 	}
 }
 
-// A client-only failure printed reference X; `pb bugreport --upload` then asks the server to index the bundle
+// A client-only failure printed reference X; `pb bugreport` then asks the server to index the bundle
 // under X too, so a support lookup of X finds it (the server half is TestSQLRepositoryDiagnosticUploadLifecycle).
 func TestUploadIndexesTheBundleUnderItsFailureReferences(t *testing.T) {
 	const clientFailure = "support_598bfe61-4113-4390-b17c-a7a0c0bc1858"
@@ -136,4 +151,43 @@ func testBundle(t *testing.T, content []byte) diagnostics.Bundle {
 		t.Fatal(err)
 	}
 	return diagnostics.Bundle{Schema: diagnostics.BundleSchemaV1, Correlation: "support_01234567-89ab-4def-8123-456789abcdef", CreatedAt: time.Date(2026, 8, 4, 12, 0, 0, 0, time.UTC), Path: path, Bytes: int64(len(content)), Categories: []string{"manifest", "recent_events", "redacted_events", "status"}}
+}
+
+// Recording traces this computer at 100% (errorreport.StartRecording writes the window next to the config file)
+// only while the user reproduces the issue, and never for --local; the window is gone on every way out.
+func TestRecordingWindowOpensOnlyForUploadAndClosesOnEveryExit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		upload, createFails, startFails bool
+		openAtEnd                       bool
+	}{
+		"upload":                         {upload: true, openAtEnd: true},
+		"local sends and traces nothing": {openAtEnd: false},
+		"start marker fails":             {upload: true, startFails: true},
+		"bundle creation fails":          {upload: true, createFails: true, openAtEnd: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			config := filepath.Join(t.TempDir(), "config.json")
+			t.Setenv(localtestroot.EnvName, filepath.Dir(config))
+			lease := filepath.Join(statedir.ConfigDir(), "bugreport-recording.json")
+			open := func() bool { _, err := os.Stat(lease); return err == nil }
+			local := &localStub{bundle: testBundle(t, []byte("PK bundle"))}
+			sawOpen := false
+			local.onMarker = func(phase string) { sawOpen = sawOpen || phase == "end" && open() }
+			if tc.startFails {
+				local.startErr = errors.New("daemon unavailable")
+			}
+			if tc.createFails {
+				local.createErr = errors.New("daemon unavailable")
+			}
+			options := Options{Record: true, Upload: tc.upload, Input: bytes.NewBufferString("\n"), Prompt: io.Discard, Local: local}
+			if tc.upload {
+				options.Server = &serverStub{}
+			}
+			ctx := supportref.WithContext(context.Background(), "support_01234567-89ab-4def-8123-456789abcdef")
+			_, _ = Run(ctx, options)
+			if sawOpen != tc.openAtEnd || open() {
+				t.Fatalf("window open while recording=%v (want %v), left behind=%v", sawOpen, tc.openAtEnd, open())
+			}
+		})
+	}
 }

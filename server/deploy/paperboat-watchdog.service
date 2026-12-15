@@ -1,6 +1,5 @@
 [Unit]
 Description=Paperboat independent availability watchdog
-Documentation=file:/usr/share/doc/paperboat/sentry-operations.md
 Wants=network-online.target
 After=network-online.target
 

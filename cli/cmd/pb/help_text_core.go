@@ -90,12 +90,15 @@ status is 1.`,
   pb doctor --repair`},
 	"pb bugreport": {
 		Long: `Collect a bounded, redacted diagnostic bundle for support. The bundle holds a manifest,
-recent events, redacted events and status. Nothing leaves this machine unless you pass --upload;
---record controls capture. The command prints where the bundle is and its support reference;
-review it before you share it.`,
+recent events, redacted events and status. Like tailscale bugreport, plain pb bugreport uploads it
+and prints the support reference to give us, with the categories and bytes it sent. --record
+starts recording, you reproduce the issue and press Enter, then it uploads; while recording, this
+computer traces every operation, tagged with the reference. --local keeps the bundle on this
+computer only: nothing is sent or traced, and the command prints where the bundle is.`,
 		Example: `
   pb bugreport
-  pb bugreport --upload
+  pb bugreport --record
+  pb bugreport --local
   pb bugreport --json`},
 	"pb status": {
 		Long: `Show this machine's Paperboat state, or the observed status of the machine you name. It is

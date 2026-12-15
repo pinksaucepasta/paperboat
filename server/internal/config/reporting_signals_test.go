@@ -7,7 +7,7 @@ import (
 
 func TestReportingSignalDefaults(t *testing.T) {
 	r := Default().Reporting
-	if r.LogsEnabled == nil || *r.LogsEnabled || r.MetricsEnabled == nil || *r.MetricsEnabled || r.TracesSampleRate != nil || r.WorkerStallTimeout != 0 {
+	if r.LogsEnabled == nil || *r.LogsEnabled || r.MetricsEnabled == nil || *r.MetricsEnabled || r.TracesSampleRate == nil || *r.TracesSampleRate != DefaultTracesSampleRate || r.WorkerStallTimeout != 0 {
 		t.Fatalf("reporting signal defaults = %+v", r)
 	}
 	bad := Default()

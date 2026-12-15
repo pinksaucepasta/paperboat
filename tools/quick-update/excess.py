@@ -78,7 +78,7 @@ def pb_version(out):
  except Exception as e:return dict(error='unreadable: '+type(e).__name__)
 
 def bugreport_id(out):
- """{correlation_id} from `pb bugreport --json` output (a local redacted bundle), or the failure's support reference."""
+ """{correlation_id} from `pb bugreport --json` output (a redacted bundle; --local keeps it on this machine), or the failure's support reference."""
  try:j=json.loads(out.strip().splitlines()[-1]);e=j.get('error') or {}
  except Exception as x:return dict(error='unreadable: '+type(x).__name__)
  return dict(correlation_id=j['correlation_id']) if j.get('correlation_id') else dict(error=e.get('code','none'),support_reference=e.get('support_reference'))

@@ -46,6 +46,11 @@ const (
 // nothing at 5 minutes.
 const SnapshotInterval = 5 * time.Minute
 
+// DefaultTracesSampleRate is the share of Observe and ControlTrace calls whose transaction is sent. Each process starts at most
+// maxTraces (128) a minute, so a process sends at most 128/60 x 0.005 = 0.011 tx/s however busy it is; six relay and edge processes
+// stay under 0.07 tx/s, inside the 0.2 tx/s GlitchTip budget (server/docs/runbooks/support-references.md, "Trace sampling").
+const DefaultTracesSampleRate = 0.005
+
 // DefaultDSN and DefaultRelease are populated only in official release builds.
 // Ordinary source builds leave both empty and therefore keep reporting disabled.
 var (
@@ -131,7 +136,7 @@ func New(component string) (*Reporter, error) {
 	if err != nil {
 		return nil, err
 	}
-	traceRate, err := optionalRate("PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE", .1)
+	traceRate, err := optionalRate("PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE", DefaultTracesSampleRate)
 	if err != nil {
 		return nil, err
 	}

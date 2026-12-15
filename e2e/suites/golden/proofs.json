@@ -305,7 +305,7 @@
    "platform": "linux",
    "run": "20261130T204810Z-1841421",
    "sha": "0b2063447a4fe876ec7b87b98aec56c831b72eb0",
-   "step": "pb bugreport --upload",
+   "step": "pb bugreport",
    "verdict": "FAIL"
   }
  ],

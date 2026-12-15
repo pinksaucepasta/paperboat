@@ -88,7 +88,7 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_RELEASE_DIRECTORY":                              "/srv/paperboat-releases/current",
 		"PAPERBOAT_RESEND_API_KEY_FILE":                            "/run/secrets/resend_api_key",
 		"PAPERBOAT_RUNTIME_BASE_DOMAIN":                            "runtime.example.test",
-		"PAPERBOAT_SENTRY_API_BASE_URL":                            "https://de.sentry.io",
+		"PAPERBOAT_SENTRY_API_BASE_URL":                            "https://tracker.example.test",
 		"PAPERBOAT_SENTRY_API_TOKEN_FILE":                          "/run/secrets/paperboat_sentry_api_token",
 		"PAPERBOAT_SENTRY_DSN_FILE":                                "/run/secrets/paperboat_sentry_dsn",
 		"PAPERBOAT_SENTRY_ENABLED":                                 "true",

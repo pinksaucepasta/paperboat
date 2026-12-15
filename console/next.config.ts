@@ -55,20 +55,15 @@ const nextConfig: NextConfig = {
     // The persisted dev cache served stale CSS and kept re-emitting the client entry,
     // which made every open tab reload in a loop. Dev starts are fast enough without it.
     turbopackFileSystemCacheForDev: false,
+    // The server and edge bundles' maps, uploaded to GlitchTip and deleted by tools/console-sourcemaps.sh (same switch as the browser maps).
+    ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { serverSourceMaps: true }),
   },
 }
 
-// Source maps go to Sentry only when SENTRY_AUTH_TOKEN is set at build time; without it the build is unchanged.
-// SENTRY_URL names the region's host (EU), SENTRY_ORG and SENTRY_PROJECT default to this product's.
-const token = process.env.SENTRY_AUTH_TOKEN
+// Browser source maps are uploaded to GlitchTip by tools/console-sourcemaps.sh, never by the build.
 export default withSentryConfig(nextConfig, {
-  org: process.env.SENTRY_ORG ?? "pprbt",
-  project: process.env.SENTRY_PROJECT ?? "console",
-  authToken: token,
-  sentryUrl: process.env.SENTRY_URL,
   release: { name: release },
-  sourcemaps: { disable: !token },
-  widenClientFileUpload: true,
+  sourcemaps: { disable: true },
   telemetry: false,
   silent: true,
 })

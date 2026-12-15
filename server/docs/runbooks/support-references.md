@@ -1,4 +1,4 @@
-# Support references and Sentry
+# Support references and the error tracker (GlitchTip)
 
 A user supplies **one PB reference**, `support_` followed by a canonical lowercase UUIDv4.
 It identifies an operation, including retries, not one HTTP request or one Sentry event.
@@ -16,7 +16,7 @@ Reporting is disabled by default. Server environment variables:
 - The release is the running build, `paperboat-server:<version>`, set by the binary itself; there is no
   release variable (a static one labelled later builds with an old release).
 - `PAPERBOAT_SENTRY_ISSUE_URL` optionally supplies the trusted HTTPS issues page, without
-  credentials, query or fragment (for example `https://example.sentry.io/issues/`).
+  credentials, query or fragment (for example `https://tracker.example.test/issues/`).
 
 Environment is inherited from `PAPERBOAT_ENV`. No API authentication token is needed to
 capture errors. Keep Sentry administration/source-map upload tokens in deployment/build
@@ -26,7 +26,7 @@ CLI/daemon and browser reporting are opt-in; see their repository configuration 
 CLI local evidence uses the running daemon’s existing safe diagnostic ring. If that daemon
 is unavailable too, preserve the safe terminal/JSON output: no retained local report is
 guaranteed, and PB does not create a second unbounded spool.
-The server reports errors with 10% trace sampling; structured logs and metrics are off
+The server reports errors and samples traces at `config.DefaultTracesSampleRate` (0.05%; see its comment for the GlitchTip budget behind it); structured logs and metrics are off
 (`reporting.logs_enabled`, `reporting.metrics_enabled` and `reporting.traces_sample_rate` in Default()). The overall enable flag remains the
 consent/deployment switch; selecting products in Sentry does not turn it on.
 There is no automatic raw log forwarding, session replay or user payload capture.
@@ -155,6 +155,37 @@ and indexed request investigation from [Cloudflare](https://developers.cloudflar
 These are reference-ID patterns, not claims that those products use Sentry internally.
 Sentry handles issue grouping and stack inspection; PB owns operation correlation and access.
 
+### Trace sampling and GlitchTip's budget
+
+GlitchTip runs on 512 MB, CPU-capped, beside the server. The budget is about **0.2 transactions a second (17k a day) across
+every component**; each component has one sampling value, and the numbers below keep the sum at about 16k a day, under 17k:
+
+| Component | Value | Default | At the expected load |
+|---|---|---|---|
+| server | `reporting.traces_sample_rate` (`config.DefaultTracesSampleRate`) | 0.0005 | 135 req/s today (PLAN.md PR-03): 0.07 tx/s, 5.8k a day. Ten times the traffic needs a rate ten times lower |
+| console, server and browser | `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | 0.01 | about 2 req/s plus as many page loads: 3.5k a day |
+| admin panel | `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | 0.1 | a few operators, about 0.1 req/s: under 1k a day |
+| relay, edge | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` (`reporting.DefaultTracesSampleRate`) | 0.005 | a process starts at most 128 spans a minute (`maxTraces`), so 128/60 x 0.005 = 0.011 tx/s per process however busy; with six relay and edge processes (an assumption: three regions, one relay and one edge each) that is under 0.07 tx/s, under 6k a day; each further relay or edge process adds 0.011 tx/s, so lower the rate if a region runs many slots |
+| pb (every machine) | `PB_SENTRY_TRACES_SAMPLE_RATE` (`errorreport.DefaultTracesSampleRate`) | 0 (off) | see below |
+
+The console and admin also drop everything past 10 error events and 60 transactions a minute per process
+(`console/lib/sentry-options.ts` `budget`, `admin/lib/sentry-options.ts`), and their transactions carry the route pattern, ids,
+operation names and timings only (`maskTransaction`): no span descriptions, URLs, queries or headers, no outgoing-request
+spans, no trace headers to the control plane. Relay and edge send a transaction only for an `Observe` or `ControlTrace` call (an admission, a stream close, a control POST),
+never per packet, and the per-process cap of 128 a minute bounds them whatever the traffic; the rate only picks how many of those
+reach GlitchTip. They have no per-process budget left over for more: the sum is the server 0.07 + console 0.04 + admin 0.01 + relay
+and edge under 0.07 = under 0.2 tx/s.
+
+pb is off by default. A daemon's routine control requests (a settled idle machine makes about 0.58 requests a second, PLAN.md:2568) start
+their span sampled whatever the rate (`cli/internal/errorreport/signals.go` `start`) and keep one success in ten plus every failure:
+about 0.06 tx/s a machine, so 4 machines already reach the whole budget and 10,000 would send about 600 tx/s. No rate per machine can
+keep an unbounded fleet inside a fixed budget, and a pb transaction holds only the operation name, outcome and duration, which its
+metrics, logs and failure events (with the support reference) already carry. `PB_SENTRY_TRACES_SAMPLE_RATE` still turns them on for
+one machine under investigation; any value above 0 also sends the kept routine requests, so use it on a single machine only.
+
+Structured logs stay off: the servers already write their logs to journald, and the log bridge sends their Error records as
+events, so GlitchTip logs would duplicate both and grow with every error loop.
+
 ### Hosted fleet attribution and metric meaning
 
 Hosted server, relay, and tunnel processes accept `PAPERBOAT_SENTRY_REGION` and
@@ -167,26 +198,6 @@ copy hostnames, node IDs, customer IDs, or machine identifiers. Both labels may
 be omitted; partial or invalid configuration fails. These operator-controlled
 labels accompany errors, safe logs, traces, and metrics. Native CLI/daemon
 reporting deliberately has no persistent fleet identity.
-
-`GET /v1/admin/sentry/metrics` accepts an optional **pair** of `region` and
-`instance` filters for hosted components. It returns `scope=deployment_slot`
-when selected, otherwise `scope=component_population`. The response explicitly
-names its semantics: operation counters are sums of exported observations,
-operation durations are p95 of exported observations, and gauges (including
-cumulative counter/histogram snapshots) are interval maxima across matching
-observations and dimensions. Population maxima are not fleet totals, slot
-maxima are not the last value, and exported operation counts can be lower than
-actual work when reporting drops observations. Do not sum cumulative snapshot
-observations or subtract maxima across process restarts.
-
-`interval_seconds` and `last_observed_bucket` describe the aggregation window.
-`freshness=unknown` is deliberate: this provider API does not return the last
-observation time within each bucket. Empty buckets remain absent, never zero or
-carried-forward replica values. Historical buckets do not establish that a
-replica is alive now; use the independent watchdog/check-in status for that.
-A zero is returned only when the provider reports a real sample. The endpoint
-does not claim exact current fleet totals or use top-N grouping that could
-silently omit replicas. Select each desired public deployment slot explicitly.
 
 ### Operational health check-in
 

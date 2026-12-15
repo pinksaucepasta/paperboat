@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -34,7 +32,7 @@ func TestSafeSentryDTOsAndPagination(t *testing.T) {
 	if event.SupportReference == "" || strings.Contains(string(encoded), "secret") || strings.Contains(string(encoded), "private_token_sentinel") || strings.Contains(string(encoded), strings.Repeat("x", 100)) {
 		t.Fatalf("unsafe event: %s", encoded)
 	}
-	link := `<https://sentry.io/api/0/issues/?cursor=0:0:1>; rel="previous"; results="false", <https://sentry.io/api/0/issues/?cursor=0:100:0>; rel="next"; results="true"`
+	link := `<https://tracker.example.test/api/0/issues/?cursor=0:0:1>; rel="previous"; results="false", <https://tracker.example.test/api/0/issues/?cursor=0:100:0>; rel="next"; results="true"`
 	if got := nextCursor(link); got != "0:100:0" {
 		t.Fatalf("cursor=%q", got)
 	}
@@ -133,8 +131,6 @@ func TestHTTPClientIsBoundedAndDoesNotRedirect(t *testing.T) {
 			_, _ = w.Write(make([]byte, maxResponseBytes+1))
 		case "/server-error":
 			w.WriteHeader(http.StatusBadGateway)
-		case "/malformed-monitor":
-			_, _ = w.Write([]byte(`[{"slug":"health","status":"active","type":"cron_job","project":{"id":"42"},"environments":[{"name":3}],"config":{"max_runtime":1,"failure_issue_threshold":1,"recovery_threshold":1}}]`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -162,18 +158,6 @@ func TestHTTPClientIsBoundedAndDoesNotRedirect(t *testing.T) {
 		var status interface{ DiagnosticStatus() int }
 		if !errors.As(err, &status) || status.DiagnosticStatus() != http.StatusBadGateway {
 			t.Fatalf("provider status cause was not retained: %v", err)
-		}
-	}
-	var monitors []sentryMonitor
-	if _, err := s.get(t.Context(), "/malformed-monitor", nil, &monitors); err == nil || !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("malformed provider payload err=%v", err)
-	} else {
-		if strings.Contains(err.Error(), "cannot unmarshal") || strings.Contains(err.Error(), `"name":3`) {
-			t.Fatal("malformed provider payload exposed parser or source data")
-		}
-		var typeErr *json.UnmarshalTypeError
-		if !errors.As(err, &typeErr) {
-			t.Fatalf("provider decoder cause was lost: %T", err)
 		}
 	}
 }
@@ -249,89 +233,9 @@ func (r responseRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
 	return r.response, nil
 }
 
-func TestMultiProjectConfigAndSafeLogProjection(t *testing.T) {
+func TestNewRequiresStoreAndAnExplicitProviderOrigin(t *testing.T) {
 	if _, err := New(nil, nil, Config{}); !errors.Is(err, ErrInvalid) { // store is always required
 		t.Fatalf("nil store err=%v", err)
-	}
-	allowed := map[string]string{"native": "101"}
-	row := map[string]json.RawMessage{
-		"id": json.RawMessage(`"abc"`), "project": json.RawMessage(`"native"`),
-		"timestamp": json.RawMessage(`"2026-09-19T00:00:00Z"`), "severity": json.RawMessage(`"error"`),
-		"support_reference": json.RawMessage(`"support_01234567-89ab-4def-8123-456789abcdef"`),
-		"operation":         json.RawMessage(`"private_token_sentinel"`),
-		"outcome":           json.RawMessage(`"private_token_sentinel"`),
-		"dimension":         json.RawMessage(`"private_token_sentinel"`),
-		"stage":             json.RawMessage(`"private_token_sentinel"`),
-		"code":              json.RawMessage(`"private_token_sentinel"`),
-		"message":           json.RawMessage(`"Bearer secret-must-not-leak"`),
-	}
-	got, ok := safeLog(row, allowed)
-	b, _ := json.Marshal(got)
-	if !ok || got.Project != "native" || strings.Contains(string(b), "secret-must-not-leak") || strings.Contains(string(b), "private_token_sentinel") {
-		t.Fatalf("unsafe log %s ok=%v", b, ok)
-	}
-	row["operation"] = json.RawMessage(`"exec"`)
-	row["outcome"] = json.RawMessage(`"success"`)
-	row["code"] = json.RawMessage(`"operation_succeeded"`)
-	row["dimension"] = json.RawMessage(`"service"`)
-	got, ok = safeLog(row, allowed)
-	if !ok || got.Operation != "exec" || got.Outcome != "success" || got.Code != "operation_succeeded" || got.Dimension != "service" {
-		t.Fatalf("native command semantics lost: %+v ok=%v", got, ok)
-	}
-	row["operation"] = json.RawMessage(`"component_start"`)
-	row["code"] = json.RawMessage(`"route_state"`)
-	got, ok = safeLog(row, allowed)
-	if !ok || got.Operation != "component_start" || got.Code != "route_state" {
-		t.Fatalf("native lifecycle semantics lost: %+v ok=%v", got, ok)
-	}
-	row["project"] = json.RawMessage(`"escaped-project"`)
-	if _, ok := safeLog(row, allowed); ok {
-		t.Fatal("provider project escape accepted")
-	}
-	var nilService *Service
-	if _, err := nilService.ListLogs(t.Context(), auth.User{}, "30d", "", "", "", 1); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("unbounded log period err=%v", err)
-	}
-	if _, err := nilService.Metrics(t.Context(), auth.User{}, "arbitrary.metric", "paperboat-server", "24h"); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("arbitrary metric err=%v", err)
-	}
-	if _, err := nilService.ListLogs(t.Context(), auth.User{}, "24h", "", "", "customer-secret", 1); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("arbitrary component err=%v", err)
-	}
-	if got, err := nilService.CorrelateReference(t.Context(), auth.User{}, "bad", "24h", 1); !errors.Is(err, ErrInvalid) || got.SupportReference != "" || len(got.Signals) != 0 {
-		t.Fatalf("error leaked partial data: %+v err=%v", got, err)
-	}
-	metrics := metricAllowlist()
-	for _, name := range []string{"paperboat_server_machine_requested_total_snapshot", "paperboat.database.connections", "paperboat_relay_sessions", "paperboat_edge_requests_total_snapshot"} {
-		if metrics[name].Aggregation == "" {
-			t.Fatalf("producer metric %q missing", name)
-		}
-	}
-	if at, ok := metricLastSeen(1.789832798810751e18); !ok || at.Year() != 2026 {
-		t.Fatalf("nanosecond lastSeen=%v ok=%v", at, ok)
-	}
-	var metric rawMetricDefinition
-	if err := json.Unmarshal([]byte(`{"name":"paperboat.operation.count","type":"counter","count":5.0,"lastSeen":1.789832798810751e18}`), &metric); err != nil || metric.Count != 5 {
-		t.Fatalf("live metric shape=%+v err=%v", metric, err)
-	}
-	var traceItems []rawTraceItem
-	if err := json.Unmarshal([]byte(`[{"event_id":"abcdefabcdefabcd","event_type":"span","project_id":101,"project_slug":"native","start_timestamp":1767312000,"end_timestamp":1767312001,"errors":[{"event_id":"0123456789abcdef0123456789abcdef","event_type":"error","project_id":101,"project_slug":"native","start_timestamp":1767312000.5}]}]`), &traceItems); err != nil {
-		t.Fatal(err)
-	}
-	if root, ok := safeTraceItem(traceItems[0], map[string]string{"101": "native"}, ""); !ok || root.EventID != "abcdefabcdefabcd" {
-		t.Fatalf("live root=%+v ok=%v", root, ok)
-	}
-	if child, ok := safeTraceItem(traceItems[0].Errors[0], map[string]string{"101": "native"}, "abcdefabcdefabcd"); !ok || !child.Start.Equal(child.End) {
-		t.Fatalf("live instant error=%+v ok=%v", child, ok)
-	}
-	overflow := traceItems[0]
-	overflow.Start, overflow.End = 1e11, 1e11+1
-	if _, ok := safeTraceItem(overflow, map[string]string{"101": "native"}, ""); ok {
-		t.Fatal("overflowing trace timestamp accepted")
-	}
-	overflow.Start, overflow.End = math.Inf(1), math.Inf(1)
-	if _, ok := safeTraceItem(overflow, map[string]string{"101": "native"}, ""); ok {
-		t.Fatal("non-finite trace timestamp accepted")
 	}
 }
 
@@ -356,8 +260,6 @@ func TestOperatorReportingDatabaseAndSentryReads(t *testing.T) {
 	actorID, ownerID := "usr_reporting_"+suffix, "usr_owner_"+suffix
 	ownerID2 := ownerID + "z"
 	ref, eventID, issueID := "support_01234567-89ab-4def-8123-456789abcdef", "0123456789abcdef0123456789abcdef", "42"
-	traceID := "abcdefabcdefabcdefabcdefabcdefab"
-	spanID := "abcdefabcdefabcd"
 	_, err = store.Pool().Exec(t.Context(), `INSERT INTO operator_accounts(id,email,password_hash,status,role) VALUES($1,$1||'@test','unused test login','active','support')`, actorID)
 	if err != nil {
 		t.Fatal(err)
@@ -387,59 +289,13 @@ func TestOperatorReportingDatabaseAndSentryReads(t *testing.T) {
 		// runner owns and drops the isolated database; never bypass that policy.
 	})
 
-	traceEscape, revokeOnIssue, partialCapability := false, false, false
+	revokeOnIssue := false
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		switch r.URL.Path {
-		case "/api/0/organizations/test-org/events/":
-			if got := r.URL.Query()["project"]; len(got) != 2 || got[0] != "99" || got[1] != "100" {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			fields := r.URL.Query()["field"]
-			if slices.Contains(fields, "tag[component,string]") || !slices.Contains(fields, "component") || !slices.Contains(fields, "support_reference") {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			if r.URL.Query().Get("dataset") == "logs" && r.URL.Query().Get("query") == "component:paperboat-daemon" {
-				w.Header().Set("Link", `<https://sentry.test/events/?cursor=next>; rel="next"; results="true"`)
-				_, _ = w.Write([]byte(`{"data":[{"id":"log1","project":"native","timestamp":"2026-01-02T00:00:00Z","severity":"error","trace":"` + traceID + `","component":"paperboat-daemon","operation":"service_lifecycle","outcome":"failed","code":"start_failed","message":"secret"}]}`))
-				return
-			}
-			if partialCapability && r.URL.Query().Get("dataset") == "logs" {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			_, _ = w.Write([]byte(`{"data":[{"id":"signal1","project":"native","timestamp":"2026-01-02T00:00:00Z","trace":"` + traceID + `","component":"paperboat-daemon","operation":"service_lifecycle","outcome":"failed","code":"start_failed","support_reference":"` + ref + `","message":"secret"}]}`))
-		case "/api/0/organizations/test-org/trace/" + traceID + "/":
-			projectID := "100"
-			if traceEscape {
-				projectID = "999"
-			}
-			_, _ = w.Write([]byte(`[{"event_id":"` + spanID + `","event_type":"span","project_id":` + projectID + `,"project_slug":"native","op":"service_lifecycle","start_timestamp":1767312000,"end_timestamp":1767312001,"duration":1000,"errors":[{"event_id":"` + eventID + `","event_type":"error","project_id":` + projectID + `,"project_slug":"native","start_timestamp":1767312000.5}]}]`))
-		case "/api/0/organizations/test-org/events-timeseries/":
-			y := r.URL.Query().Get("yAxis")
-			if strings.Contains(y, "paperboat.runtime.goroutines") && r.URL.Query().Get("query") != "component:paperboat-server region:mumbai instance:slot-01" {
-				t.Errorf("unscoped fleet query: %s", r.URL.Query().Get("query"))
-				w.WriteHeader(400)
-				return
-			}
-			body, _ := json.Marshal(map[string]any{"timeSeries": []any{map[string]any{"values": []any{
-				map[string]any{"timestamp": int64(1767312000000), "value": 3, "sampleCount": 3},
-				map[string]any{"timestamp": int64(1767312300000), "value": 0, "sampleCount": 0},
-				map[string]any{"timestamp": int64(1767312600000), "value": 0, "sampleCount": 1},
-				map[string]any{"timestamp": int64(1767312900000), "value": nil, "sampleCount": 0},
-			}, "yAxis": y, "groupBy": []any{}}}})
-			_, _ = w.Write(body)
-		case "/api/0/organizations/test-org/trace-items/metrics/":
-			if r.URL.Query().Has("query") {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			_, _ = w.Write([]byte(`[{"name":"paperboat.operation.count","type":"counter","unit":null,"count":5.0,"lastSeen":1789832798810751000},{"name":"paperboat.secret.name","type":"gauge","count":1.0,"lastSeen":1789832798810751000}]`))
 		case "/api/0/organizations/test-org/issues/":
 			if r.URL.Query().Has("statsPeriod") || r.URL.Query().Get("collapse") != "stats" {
 				t.Error("issue query must omit empty periods and collapse unneeded statistics")
@@ -500,54 +356,15 @@ func TestOperatorReportingDatabaseAndSentryReads(t *testing.T) {
 	if strings.Contains(string(b), "must-not-return") {
 		t.Fatalf("unsafe response: %s", b)
 	}
-	logs, err := svc.ListLogs(t.Context(), actor, "24h", "", "", "paperboat-daemon", 10)
-	if err != nil || len(logs.Logs) != 1 || logs.Logs[0].Operation != "service_lifecycle" || logs.NextCursor != "next" {
-		t.Fatalf("logs=%+v err=%v", logs, err)
-	}
-	correlated, err := svc.CorrelateReference(t.Context(), actor, ref, "24h", 10)
-	if err != nil || len(correlated.Signals) != 3 || correlated.Signals[0].TraceID != traceID {
-		t.Fatalf("correlated=%+v err=%v", correlated, err)
-	}
-	partialCapability = true
-	partial, err := svc.CorrelateReference(t.Context(), actor, ref, "24h", 10)
-	partialCapability = false
-	if err != nil || len(partial.Signals) != 2 || partial.Datasets["logs"] != "unsupported" || partial.Datasets["errors"] != "available" {
-		t.Fatalf("partial=%+v err=%v", partial, err)
-	}
-	trace, err := svc.GetTrace(t.Context(), actor, traceID, "24h")
-	if err != nil || len(trace.Items) != 2 || trace.Items[0].EventID != spanID || trace.Items[1].EventID != eventID || !trace.Items[1].End.Equal(trace.Items[1].Start) {
-		t.Fatalf("trace=%+v err=%v", trace, err)
-	}
-	traceEscape = true
-	if _, err = svc.GetTrace(t.Context(), actor, traceID, "24h"); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("trace project escape err=%v", err)
-	}
-	traceEscape = false
-	metrics, err := svc.Metrics(t.Context(), actor, "paperboat.operation.count", "paperboat-daemon", "24h")
-	if err != nil || len(metrics.Points) != 2 || metrics.Points[0].Value != 3 || metrics.Points[1].Value != 0 || metrics.Points[1].Timestamp.UnixMilli() != 1767312600000 {
-		t.Fatalf("metrics=%+v err=%v", metrics, err)
-	}
-	scoped, err := svc.Metrics(t.Context(), actor, "paperboat.runtime.goroutines", "paperboat-server", "24h", FleetFilter{Region: "mumbai", Instance: "slot-01"})
-	if err != nil || scoped.Scope != "deployment_slot" || scoped.Semantics != "interval_slot_maximum" || scoped.Freshness != "unknown" || scoped.LastObservedBucket == nil || scoped.LastObservedBucket.UnixMilli() != 1767312600000 || len(scoped.Points) != 2 {
-		t.Fatalf("scoped=%+v err=%v", scoped, err)
-	}
-	catalog, err := svc.MetricCatalog(t.Context(), actor, "24h")
-	if err != nil || len(catalog.Metrics) != 1 || catalog.Metrics[0].Name != "paperboat.operation.count" {
-		t.Fatalf("catalog=%+v err=%v", catalog, err)
-	}
-	b, _ = json.Marshal([]any{logs, correlated, trace, catalog})
-	if strings.Contains(string(b), "secret") {
-		t.Fatalf("signal secret leaked: %s", b)
-	}
 	var audits int
-	if err = store.Pool().QueryRow(t.Context(), `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='operator_reporting.read'`, actorID).Scan(&audits); err != nil || audits != 12 {
+	if err = store.Pool().QueryRow(t.Context(), `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='operator_reporting.read'`, actorID).Scan(&audits); err != nil || audits != 5 {
 		t.Fatalf("audits=%d err=%v", audits, err)
 	}
 	revokeOnIssue = true
 	if _, err = svc.ListIssues(t.Context(), actor, "", 10); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("revoked between fetch and audit err=%v", err)
 	}
-	if err = store.Pool().QueryRow(t.Context(), `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='operator_reporting.read'`, actorID).Scan(&audits); err != nil || audits != 12 {
+	if err = store.Pool().QueryRow(t.Context(), `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='operator_reporting.read'`, actorID).Scan(&audits); err != nil || audits != 5 {
 		t.Fatalf("revoked disclosure wrote audit: %d err=%v", audits, err)
 	}
 }

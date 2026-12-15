@@ -19,32 +19,31 @@ import (
 func bugreportCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "bugreport",
-		Short: "Create a redacted Paperboat diagnostic bundle",
+		Short: "Upload a redacted diagnostic bundle and print its support reference",
 		Args:  commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, _ []string) error {
 			jsonOutput, _ := command.Flags().GetBool("json")
 			record, _ := command.Flags().GetBool("record")
-			upload, _ := command.Flags().GetBool("upload")
+			local, _ := command.Flags().GetBool("local")
 			localClient, _, err := localDaemonSnapshot(command, installDependenciesOf(command.Context()).installService)
 			if err != nil {
 				return fmt.Errorf("start local Paperboat daemon: %w", explainNoLocalService(configPathFlag(command), err))
 			}
 			var server bugreportpkg.Server
-			if upload {
+			if !local {
 				ctx := actionContext(command, nil)
 				d, depErr := buildDeps(ctx)
-				if depErr != nil {
-					return depErr
+				if depErr == nil {
+					server, depErr = newRefreshingBugreportServer(d.cfg.ServerURL, d.auth)
 				}
-				server, err = newRefreshingBugreportServer(d.cfg.ServerURL, d.auth)
-				if err != nil {
-					return err
+				if depErr != nil {
+					return fmt.Errorf("cannot upload the bug report: %w; run `pb bugreport --local` to keep a bundle on this computer", depErr)
 				}
 			}
 			promptOutput := command.ErrOrStderr()
 			endUpload := func(bool) {}
-			beforeUpload := func(result bugreportpkg.Result) error {
-				endUpload = hostruntimecmd.StartWaitStep(command.ErrOrStderr(), fmt.Sprintf("Uploading redacted categories: %s (%d bytes)...", strings.Join(result.Categories, ", "), result.Bytes))
+			beforeUpload := func(bugreportpkg.Result) error {
+				endUpload = hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Uploading the redacted bundle...")
 				return nil
 			}
 			if jsonOutput {
@@ -52,7 +51,7 @@ func bugreportCommand() *cobra.Command {
 				beforeUpload = func(bugreportpkg.Result) error { return nil }
 			}
 			result, runErr := bugreportpkg.Run(command.Context(), bugreportpkg.Options{
-				Record: record, Upload: upload, Input: command.InOrStdin(), Prompt: promptOutput,
+				Record: record, Upload: !local, Input: command.InOrStdin(), Prompt: promptOutput,
 				Local: localClient, Server: server,
 				BeforeUpload: beforeUpload,
 			})
@@ -86,8 +85,8 @@ func bugreportCommand() *cobra.Command {
 			return nil
 		},
 	}
-	command.Flags().Bool("record", false, "record reproduction start and end markers")
-	command.Flags().Bool("upload", false, "upload the exact redacted bundle")
+	command.Flags().Bool("record", false, "record while you reproduce the issue, then upload (traces this computer meanwhile)")
+	command.Flags().Bool("local", false, "keep the bundle on this computer: send nothing, trace nothing")
 	command.Flags().Bool("json", false, "print JSON")
 	return command
 }
@@ -154,12 +153,13 @@ func (s *refreshingBugreportServer) CompleteDiagnosticUploadIntent(ctx context.C
 }
 
 func writeBugreportResult(output io.Writer, result bugreportpkg.Result) {
+	if result.Uploaded {
+		fmt.Fprintf(output, "Support reference: %s\nSent redacted categories: %s (%d bytes). Give support this reference.\n", result.ServerCorrelationID, strings.Join(result.Categories, ", "), result.Bytes)
+		return
+	}
 	fmt.Fprintf(output, "Bundle: %s\n", result.BundlePath)
 	fmt.Fprintf(output, "Categories: %s\n", strings.Join(result.Categories, ", "))
 	fmt.Fprintf(output, "Size: %d bytes\n", result.Bytes)
-	if result.Uploaded {
-		fmt.Fprintf(output, "Server correlation: %s\n", result.ServerCorrelationID)
-	}
 }
 
 func bugreportJSONFailure(err error, result bugreportpkg.Result) *bugreportpkg.Failure {

@@ -9,6 +9,7 @@ import {
 } from "@/lib/server/control-plane"
 import { callbackRetry, callbackRetryPage } from "@/lib/auth-retry"
 import { consoleClientIpHeaders } from "@/lib/client-ip"
+import { outageOver, reportOutage } from "@/lib/outage-report"
 
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams
@@ -29,9 +30,11 @@ export async function GET(request: Request): Promise<Response> {
       },
       body: JSON.stringify({ code, state, redirect_uri: redirectUri() }),
     })
-  } catch {
+  } catch (error) {
+    reportOutage("auth-callback", error)
     return redirect("/auth/failed")
   }
+  outageOver("auth-callback")
 
   // The rate limit runs before the code is exchanged, so the same code can be tried again (G-02).
   if (callback.status === 429) {

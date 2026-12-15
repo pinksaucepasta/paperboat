@@ -21,7 +21,7 @@
   "health_monitor": "",
   "region": "",
   "instance": "",
-  "api_base_url": "https://de.sentry.io",
+  "api_base_url": "https://tracker.example.test",
   "organization": "example-org",
   "projects": [
    "paperboat-server",
@@ -30,6 +30,7 @@
   "enabled": true,
   "logs_enabled": false,
   "metrics_enabled": false,
+  "traces_sample_rate": 0.0005,
   "release": "paperboat-server:development",
   "issue_url": ""
  },
