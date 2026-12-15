@@ -116,17 +116,18 @@ func (l *SharedTLSListener) forwardFailed(replay net.Conn, host string, err erro
 	if errors.As(err, &failure) {
 		stage = failure.Stage
 	}
-	l.observe(stage, err)
 	if l.holdableName != nil && l.holdableName(host) {
 		logUnserved("forward_failed", host, "no_holder", errors.Is(err, forward.ErrNoHolder), "at", stage, "sync_age_ms", syncAge(l.authority))
 	}
 	if l.unknown == nil {
+		l.observe(stage, err)
 		return
 	}
 	if errors.Is(err, forward.ErrNoHolder) {
 		serveNotFoundPage(replay, l.unknown, l.browser, host)
 		return
 	}
+	// The visitor's 503 page is this failure's one event, under the reference the visitor sees (SetErrorPageReporter).
 	serveBrandedPage(replay, l.unknown, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Connection", "close")
 		writeErrorPage(w, http.StatusServiceUnavailable, forwardUnavailableMessage)

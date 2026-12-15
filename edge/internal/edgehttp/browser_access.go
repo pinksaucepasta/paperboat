@@ -9,6 +9,7 @@ package edgehttp
 import (
 	"context"
 	"errors"
+	"fmt"
 	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
 	"net/http"
 	"net/url"
@@ -348,7 +349,13 @@ func browserError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// errLazyReported is a lazy activation failure activateLazy already reported: its page is not reported again.
+var errLazyReported = fmt.Errorf("lazy activation is not configured: %w", control.ErrControlUnavailable)
+
 func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, errLazyReported) {
+		w = reportedPage{w}
+	}
 	switch {
 	case errors.Is(err, control.ErrLazyGenerationConflict):
 		writeErrorPage(w, http.StatusConflict, "This preview was just updated. Reload the page.")
@@ -406,6 +413,7 @@ func (b *BrowserAccess) activateLazy(ctx context.Context, host, token string, ma
 	if authority == nil {
 		if report := b.onFailure(); report != nil {
 			report(ctx, reporting.InternalFailure{Stage: "browser_lazy", Err: errors.New("lazy activation is not configured")})
+			return errLazyReported
 		}
 		return control.ErrControlUnavailable
 	}
