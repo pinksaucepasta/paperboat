@@ -436,58 +436,49 @@ func TestIngressAuthorityAcceptNeverWaitsOnAHangingControlPlane(t *testing.T) {
 	}
 }
 
-// After a handover the server issues the replacement's preview decision a moment after the host's carrier attaches.
-// A miss is remembered for the refresh interval; during the takeover grace it is asked again after 500 ms, so the
-// late decision is found within about a second, not after 5 s (the test host 2026-11-09: one request per swap waited 5 s).
-// The server lists a preview's decision a moment after its carrier attaches here, in a takeover grace or not: the miss
-// is answered as pending, never as a final denial, and rechecked soon. Before, outside a grace a miss was remembered
-// as denied for 5 s (anvit 2026-12-15 04:00Z: two visitors of a new preview got 404).
+// The server lists a preview's decision a moment after its carrier attaches here, at a takeover or a first attach: the
+// miss is answered as pending, never as a final denial, and rechecked after 500 ms, so the late decision is found within
+// about a second. Before, outside a takeover grace a miss was remembered as denied for 5 s (anvit 2026-12-15 04:00Z: two
+// visitors of a new preview got 404; the test host 2026-11-09: one request per handover swap waited 5 s).
 func TestIngressAuthorityPreviewMissIsRecheckedSoon(t *testing.T) {
-	for _, grace := range []bool{true, false} {
-		t.Run(map[bool]string{true: "in grace", false: "no takeover"}[grace], func(t *testing.T) {
-			now := time.Now().UTC()
-			d := ingressAuthorityTestDecision(now)
-			d.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
-			var calls atomic.Int32
-			ready := time.Now().Add(700 * time.Millisecond)
-			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls.Add(1)
-				decisions := []connectorprotocol.IngressDecision{}
-				if time.Now().After(ready) {
-					decisions = append(decisions, d)
-				}
-				json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": decisions})
-			}))
-			defer server.Close()
-			client, err := NewHTTPClient(HTTPConfig{BaseURL: server.URL, Client: server.Client(), Credential: strings.Repeat("x", 32), Timeout: time.Second})
-			if err != nil {
-				t.Fatal(err)
-			}
-			a := &IngressAuthority{Client: client, NodeID: d.EdgeNodeID, ProcessEpoch: d.EdgeProcessEpoch, fetched: now}
-			if grace {
-				a.Grace = func() time.Duration { return 5 * time.Second }
-			}
-			open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "preview-authority", Kind: "http"}
-			deadline := time.Now().Add(1500 * time.Millisecond)
-			var found bool
-			for time.Now().Before(deadline) && !found {
-				_, err := a.ResolvePreview(context.Background(), d.Binding.PublicationID, d.Binding.Hostname, d.Binding.RouteGeneration, open)
-				if found = err == nil; !found && !errors.Is(err, ErrPreviewPending) {
-					t.Fatalf("miss before the decision is listed: %v, want ErrPreviewPending", err)
-				}
-				time.Sleep(50 * time.Millisecond)
-			}
-			if !found {
-				t.Fatalf("decision not found within 1.5 s (control calls %d)", calls.Load())
-			}
-		})
+	now := time.Now().UTC()
+	d := ingressAuthorityTestDecision(now)
+	d.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
+	var calls atomic.Int32
+	ready := time.Now().Add(700 * time.Millisecond)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		decisions := []connectorprotocol.IngressDecision{}
+		if time.Now().After(ready) {
+			decisions = append(decisions, d)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": decisions})
+	}))
+	defer server.Close()
+	client, err := NewHTTPClient(HTTPConfig{BaseURL: server.URL, Client: server.Client(), Credential: strings.Repeat("x", 32), Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &IngressAuthority{Client: client, NodeID: d.EdgeNodeID, ProcessEpoch: d.EdgeProcessEpoch, fetched: now}
+	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "preview-authority", Kind: "http"}
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	var found bool
+	for time.Now().Before(deadline) && !found {
+		_, err := a.ResolvePreview(context.Background(), d.Binding.PublicationID, d.Binding.Hostname, d.Binding.RouteGeneration, open)
+		if found = err == nil; !found && !errors.Is(err, ErrPreviewPending) {
+			t.Fatalf("miss before the decision is listed: %v, want ErrPreviewPending", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !found {
+		t.Fatalf("decision not found within 1.5 s (control calls %d)", calls.Load())
 	}
 }
 
-// Held connections of many names must not each cost their own forced fetch: during the grace one fetch answers every
+// Held connections of many names must not each cost their own forced fetch: one answered fetch answers every
 // name, so 20 publications rechecked every 50 ms for 1.2 s cause a handful of fetches, not dozens; and one name that
 // keeps missing is asked again less and less often.
-func TestIngressAuthorityPreviewMissesInGraceShareFetchesAndBackOff(t *testing.T) {
+func TestIngressAuthorityPreviewMissesShareFetchesAndBackOff(t *testing.T) {
 	now := time.Now().UTC()
 	d := ingressAuthorityTestDecision(now)
 	d.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
@@ -501,7 +492,7 @@ func TestIngressAuthorityPreviewMissesInGraceShareFetchesAndBackOff(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &IngressAuthority{Client: client, NodeID: d.EdgeNodeID, ProcessEpoch: d.EdgeProcessEpoch, fetched: now, Grace: func() time.Duration { return 10 * time.Second }}
+	a := &IngressAuthority{Client: client, NodeID: d.EdgeNodeID, ProcessEpoch: d.EdgeProcessEpoch, fetched: now}
 	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "preview-authority", Kind: "http"}
 	for end := time.Now().Add(1200 * time.Millisecond); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		for i := 0; i < 20; i++ {
@@ -605,11 +596,10 @@ func TestIngressAuthorityPreviewSharedMissFetchFailureIsNotADenial(t *testing.T)
 			t.Fatalf("arrival after a failed fetch: %v, want the decision from a new fetch", err)
 		}
 	})
-	// In a takeover grace a miss reads the held snapshot when another forced fetch ran just now; while that fetch is
-	// still running, the held snapshot predates it, so the miss joins it.
-	t.Run("arrival after a cancelled fetch in grace", func(t *testing.T) {
+	// A miss reads the held snapshot when another forced fetch answered just now; while that fetch is still running, the
+	// held snapshot predates it, so the miss joins it.
+	t.Run("arrival after a cancelled fetch", func(t *testing.T) {
 		a, entered, release := setup(t, []connectorprotocol.IngressDecision{d}, nil)
-		a.Grace = func() time.Duration { return 10 * time.Second }
 		left, leave := context.WithCancel(context.Background())
 		fetcher := resolve(a, left, 10*time.Second)
 		<-entered
@@ -860,8 +850,36 @@ func TestIngressAuthorityPreviewServesTheNewerRouteGenerationNeverTheOlder(t *te
 			t.Fatalf("carrier revision %d: %v", revision, err)
 		}
 	}
-	if _, err := a.ResolvePreview(context.Background(), d.Binding.PublicationID, d.Binding.Hostname, 6, open); !errors.Is(err, connectorprotocol.ErrIngressDenied) {
-		t.Fatalf("an older decision served a newer carrier revision: %v", err)
+	// Listed but not this carrier's: a final denial, never pending (the TLS listener does not wait for it).
+	if _, err := a.ResolvePreview(context.Background(), d.Binding.PublicationID, d.Binding.Hostname, 6, open); !errors.Is(err, connectorprotocol.ErrIngressDenied) || errors.Is(err, ErrPreviewPending) {
+		t.Fatalf("an older decision served a newer carrier revision: %v, want denied", err)
+	}
+}
+
+// A miss is pending only while nothing is listed for the name, the last fetch answered and the first miss is recent: a
+// decision listed for another carrier is a denial, an outage is unavailable, and a name never listed within
+// previewPendingWindow is refused.
+func TestIngressAuthorityPreviewAbsentError(t *testing.T) {
+	const host = "new.preview.example.test"
+	var other connectorprotocol.IngressDecision
+	other.Binding.Hostname = host
+	a := &IngressAuthority{}
+	now := time.Now()
+	for name, c := range map[string]struct {
+		decisions []connectorprotocol.IngressDecision
+		first     time.Time
+		lastErr   error
+		want      error
+	}{
+		"not listed yet":    {first: now, want: ErrPreviewPending},
+		"listed, not ours":  {decisions: []connectorprotocol.IngressDecision{other}, first: now, want: connectorprotocol.ErrIngressDenied},
+		"never listed":      {first: now.Add(-previewPendingWindow), want: connectorprotocol.ErrIngressDenied},
+		"last fetch failed": {first: now, lastErr: ErrControlUnavailable, want: ErrControlUnavailable},
+	} {
+		a.lastErr = c.lastErr
+		if err := a.absentError(c.decisions, host, c.first); err != c.want {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
 	}
 }
 

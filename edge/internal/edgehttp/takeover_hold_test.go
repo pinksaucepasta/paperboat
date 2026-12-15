@@ -278,19 +278,27 @@ func TestSharedTLSAttachedCarrierWaitsForSlowAuthority(t *testing.T) {
 // denial, dispatch waits for the decision. Before, authority=denied was final and both visitors got the 404 page, the
 // second one from the remembered miss (anvit 2026-12-15 04:00Z).
 func TestSharedTLSAttachedCarrierWaitsForUnpublishedDecision(t *testing.T) {
-	match, d := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
-	clientTLS.ServerName = match.Host
+	const host = "new.preview.example.test"
+	clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
+	clientTLS.ServerName = host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
+	d := publicTCPDecision(time.Now().UTC(), 443)
+	d.Binding.Lifecycle, d.Binding.Protocol, d.Binding.OriginScheme, d.Binding.PathPrefix = connectorprotocol.TunnelEphemeral, "http", "http", "/"
+	d.Binding.ListenerID, d.Binding.PublicPort, d.Binding.Hostname, d.Binding.PublicationID = "", 0, host, "publication_new"
+	published := time.Now().Add(1500 * time.Millisecond)
 	var calls atomic.Int32
 	controlServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{}})
+		decisions := []connectorprotocol.IngressDecision{}
+		if time.Now().After(published) {
+			decisions = append(decisions, d)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": decisions})
 	}))
 	defer controlServer.Close()
 	controlClient, err := control.NewHTTPClient(control.HTTPConfig{BaseURL: controlServer.URL, Client: controlServer.Client(), Credential: strings.Repeat("x", 32), Timeout: 5 * time.Second})
@@ -303,13 +311,11 @@ func TestSharedTLSAttachedCarrierWaitsForUnpublishedDecision(t *testing.T) {
 	}
 	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "preview-authority", Kind: "http"}
 	resolve := func(ctx context.Context, host string) error {
-		_, err := authority.ResolvePreview(ctx, "publication_new", host, 1, open)
+		_, err := authority.ResolvePreview(ctx, d.Binding.PublicationID, host, d.Binding.RouteGeneration, open)
 		return err
 	}
-	// The decision lands 1.5 s after the first visit (the admitted name stands in for it).
-	var admitted atomic.Bool
-	time.AfterFunc(1500*time.Millisecond, func() { admitted.Store(true) })
-	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return true }, "", func(string) bool { return admitted.Load() }, resolve, nil)
+	// The carrier is attached (the route matcher names the name); public previews are never admitted by it alone.
+	shared := newSharedTLSListener(raw, authority, registry, func(string) bool { return true }, "", func(string) bool { return false }, resolve, nil)
 	shared.ServeUnknownNamesWithPage(serverTLS)
 	shared.routeGrace = func() time.Duration { return 0 }
 	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })}
@@ -320,7 +326,7 @@ func TestSharedTLSAttachedCarrierWaitsForUnpublishedDecision(t *testing.T) {
 		client := &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{TLSClientConfig: clientTLS, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", raw.Addr().String())
 		}}}
-		response, err := client.Get("https://" + match.Host + "/")
+		response, err := client.Get("https://" + host + "/")
 		if err != nil {
 			statuses <- err.Error()
 			return

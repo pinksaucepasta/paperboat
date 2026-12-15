@@ -293,10 +293,23 @@ func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, ca
 	defer cancel()
 	gone, stopWatching := watchClient(conn)
 	defer stopWatching()
-	for !(l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)) && !l.previewDecisionExists(ctx, host) {
-		// A carrier withdrawn meanwhile ends the wait: its name is refused now, not at the bound.
-		if carrierHere && (l.httpsHostname == nil || !l.httpsHostname(host)) {
-			return false
+	// A visitor who leaves ends a lookup still running, so its hold is released at once.
+	go func() {
+		select {
+		case <-gone:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	for !(l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)) {
+		err := l.previewDecision(ctx, host)
+		if err == nil {
+			break
+		}
+		if carrierHere && !errors.Is(err, control.ErrPreviewPending) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+			// A final answer ends the wait: a takedown or an asleep owner is served its page over TLS, as dispatch
+			// does; a denial or a withdrawn carrier is refused now, not at the bound.
+			return l.withheldOrOffline(host)
 		}
 		select {
 		case <-ctx.Done():
@@ -345,25 +358,37 @@ func (l *SharedTLSListener) previewSignIn(host string) bool {
 	return ok && marked.PreviewSignIn(host)
 }
 
-// previewDecisionExists: the public preview's exact authority refreshes and the current snapshot holds its valid
-// http decision.
-func (l *SharedTLSListener) previewDecisionExists(ctx context.Context, host string) bool {
-	if l.previewHTTPSAuthority == nil || l.previewHTTPSAuthority(ctx, host) != nil {
-		return false
+// previewDecision is nil when the public preview's exact authority refreshes and the current snapshot holds its valid
+// http decision (or marks it sign-in only); otherwise why not (ErrPreviewPending while the snapshot lacks it).
+func (l *SharedTLSListener) previewDecision(ctx context.Context, host string) error {
+	if l.previewHTTPSAuthority == nil {
+		return connectorprotocol.ErrIngressDenied
+	}
+	if err := l.previewHTTPSAuthority(ctx, host); err != nil {
+		return err
 	}
 	if l.previewSignIn(host) {
-		return true
+		return nil
 	}
 	decisions, err := l.authority.SnapshotForHost(ctx, host)
 	if err != nil {
-		return false
+		return err
 	}
 	for _, decision := range decisions {
 		if decision.Binding.Protocol == "http" && decision.Binding.Hostname == host {
-			return decision.Validate(time.Now().UTC()) == nil
+			return decision.Validate(time.Now().UTC())
 		}
 	}
-	return false
+	return control.ErrPreviewPending
+}
+
+// withheldOrOffline: host gets TLS for its takedown or "machine offline" page (resolveHost's rule).
+func (l *SharedTLSListener) withheldOrOffline(host string) bool {
+	if taken, ok := l.authority.(interface{ Withheld(string) bool }); ok && taken.Withheld(host) {
+		return true
+	}
+	offline, ok := l.authority.(interface{ OwnerOffline(string) bool })
+	return ok && offline.OwnerOffline(host)
 }
 
 func (l *SharedTLSListener) Accept() (net.Conn, error) {
