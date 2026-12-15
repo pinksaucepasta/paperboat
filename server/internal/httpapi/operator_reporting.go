@@ -109,131 +109,6 @@ func registerOperatorDiagnostics(mux *http.ServeMux, opts Options) {
 				writeJSON(w, 200, SuccessResponse{Data: out})
 			})))
 		}
-		mux.Handle("GET /v1/admin/sentry/logs", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			limit, ok := operatorPageLimit(w, r, 100)
-			if !ok {
-				return
-			}
-			period := r.URL.Query().Get("period")
-			if period == "" {
-				period = "24h"
-			}
-			p, _ := principalFromContext(r.Context())
-			out, err := service.ListLogs(r.Context(), p.User, period, r.URL.Query().Get("cursor"), r.URL.Query().Get("reference"), r.URL.Query().Get("component"), limit)
-			if err != nil {
-				operatorDiagnosticsError(w, r, err)
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: out})
-		})))
-		mux.Handle("GET /v1/admin/sentry/traces/{trace_id}", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			period := r.URL.Query().Get("period")
-			if period == "" {
-				period = "24h"
-			}
-			p, _ := principalFromContext(r.Context())
-			out, err := service.GetTrace(r.Context(), p.User, r.PathValue("trace_id"), period)
-			if err != nil {
-				operatorDiagnosticsError(w, r, err)
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: out})
-		})))
-		mux.Handle("GET /v1/admin/sentry/references/{reference}/signals", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			limit, ok := operatorPageLimit(w, r, 100)
-			if !ok {
-				return
-			}
-			period := r.URL.Query().Get("period")
-			if period == "" {
-				period = "24h"
-			}
-			p, _ := principalFromContext(r.Context())
-			out, err := service.CorrelateReference(r.Context(), p.User, r.PathValue("reference"), period, limit)
-			if err != nil {
-				operatorDiagnosticsError(w, r, err)
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: out})
-		})))
-		mux.Handle("GET /v1/admin/sentry/metrics/catalog", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			period := r.URL.Query().Get("period")
-			if period == "" {
-				period = "24h"
-			}
-			p, _ := principalFromContext(r.Context())
-			out, err := service.MetricCatalog(r.Context(), p.User, period)
-			if err != nil {
-				operatorDiagnosticsError(w, r, err)
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: out})
-		})))
-		mux.Handle("GET /v1/admin/sentry/metrics", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			period := r.URL.Query().Get("period")
-			if period == "" {
-				period = "24h"
-			}
-			p, _ := principalFromContext(r.Context())
-			out, err := service.Metrics(r.Context(), p.User, r.URL.Query().Get("metric"), r.URL.Query().Get("component"), period, operatorreporting.FleetFilter{Region: r.URL.Query().Get("region"), Instance: r.URL.Query().Get("instance"), Worker: r.URL.Query().Get("worker")})
-			if err != nil {
-				operatorDiagnosticsError(w, r, err)
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: out})
-		})))
-		mux.Handle("GET /v1/admin/sentry/outcomes", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			period := r.URL.Query().Get("period")
-			if period == "" {
-				period = "24h"
-			}
-			p, _ := principalFromContext(r.Context())
-			out, err := service.IngestionOutcomes(r.Context(), p.User, r.URL.Query().Get("project"), period)
-			if err != nil {
-				operatorDiagnosticsError(w, r, err)
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: out})
-		})))
-		mux.Handle("GET /v1/admin/sentry/monitors", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			limit, ok := operatorPageLimit(w, r, 100)
-			if !ok {
-				return
-			}
-			p, _ := principalFromContext(r.Context())
-			out, err := service.ListMonitors(r.Context(), p.User, r.URL.Query().Get("project"), r.URL.Query().Get("cursor"), limit)
-			if err != nil {
-				operatorDiagnosticsError(w, r, err)
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: out})
-		})))
-		mux.Handle("GET /v1/admin/sentry/monitors/{slug}/checkins", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			limit, ok := operatorPageLimit(w, r, 100)
-			if !ok {
-				return
-			}
-			p, _ := principalFromContext(r.Context())
-			out, err := service.ListMonitorCheckIns(r.Context(), p.User, r.URL.Query().Get("project"), r.PathValue("slug"), r.URL.Query().Get("cursor"), limit)
-			if err != nil {
-				operatorDiagnosticsError(w, r, err)
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: out})
-		})))
-		mux.Handle("GET /v1/admin/sentry/detectors", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			limit, ok := operatorPageLimit(w, r, 100)
-			if !ok {
-				return
-			}
-			p, _ := principalFromContext(r.Context())
-			out, err := service.ListDetectors(r.Context(), p.User, r.URL.Query().Get("project"), r.URL.Query().Get("cursor"), limit)
-			if err != nil {
-				operatorDiagnosticsError(w, r, err)
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: out})
-		})))
 	}
 }
 func operatorDiagnosticsError(w http.ResponseWriter, r *http.Request, err error) {
@@ -245,14 +120,12 @@ func operatorDiagnosticsError(w http.ResponseWriter, r *http.Request, err error)
 	case expectedHTTPErrorOnly(err, backupreport.ErrConflict):
 		writeError(w, r, 409, "backup_report_conflict", "The run conflicts with recorded evidence or its backup has not been recorded yet. Retry the unchanged backup report before its restore report.")
 	case expectedHTTPErrorOnly(err, operatorreporting.ErrDisabled):
-		writeError(w, r, 503, "sentry_not_configured", "The Sentry admin API has not been configured.", err)
+		writeError(w, r, 503, "sentry_not_configured", "The GlitchTip API has not been configured.", err)
 	case expectedHTTPErrorOnly(err, operatorreporting.ErrNotFound):
 		writeError(w, r, 404, "not_found", "No matching issue evidence is available.")
 	case expectedHTTPErrorOnly(err, operatorreporting.ErrRateLimited):
 		w.Header().Set("Retry-After", "60")
-		writeError(w, r, 429, "sentry_rate_limited", "Sentry is rate limiting requests. Retry later.")
-	case expectedHTTPErrorOnly(err, operatorreporting.ErrUnsupported):
-		writeError(w, r, 501, "sentry_capability_unsupported", "The configured Sentry provider does not support this capability.", err)
+		writeError(w, r, 429, "sentry_rate_limited", "GlitchTip is rate limiting requests. Retry later.")
 	default:
 		writeError(w, r, 503, "operator_evidence_unavailable", "Evidence could not be retrieved or recorded. Retry later; reporting retries must retain the exact run ID and content.", err)
 	}

@@ -20,14 +20,14 @@ func TestReportingDefaultsValidationAndRedaction(t *testing.T) {
 	}
 	c.Secrets.SentryDSN = "https://sentry-secret@example.test/1"
 	c.Reporting.Release = "server-commit"
-	c.Reporting.IssueURL = "https://example.sentry.io/issues/"
+	c.Reporting.IssueURL = "https://tracker.example.test/issues/"
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(c.RedactedJSON(), "sentry-secret") {
 		t.Fatal("DSN leaked in config")
 	}
-	c.Reporting.IssueURL = "https://example.sentry.io/issues/?token=secret"
+	c.Reporting.IssueURL = "https://tracker.example.test/issues/?token=secret"
 	if c.Validate() == nil {
 		t.Fatal("query accepted in operator link")
 	}

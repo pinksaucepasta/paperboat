@@ -102,10 +102,6 @@ class SourceMaps(Case):
         self.assert_warned(self.run_script(PB_GLITCHTIP_TOKEN_FILE=str(self.tmp / "none")), "no upload token")
         self.assertEqual(self.calls(), [])
 
-    def test_the_token_never_goes_to_hosted_sentry(self):
-        self.assert_warned(self.run_script(NEXT_PUBLIC_SENTRY_DSN="https://k@o1.ingest.de.sentry.io/2"), "hosted Sentry")
-        self.assertEqual(self.calls(), [])
-
     def test_without_a_dsn_nothing_is_uploaded(self):
         self.assert_warned(self.run_script(NEXT_PUBLIC_SENTRY_DSN=""), "no GlitchTip address")
         self.assertEqual(self.calls(), [])

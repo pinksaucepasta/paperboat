@@ -18,10 +18,9 @@ Pin production and rollback configuration to the reported digest:
 ghcr.io/pinksaucepasta/paperboat/server@sha256:<manifest-digest>
 ```
 
-When Sentry release association is configured in GitHub, the publish workflow
-creates `paperboat-server:<tag>`. The server reports that same release from its own build
+The server reports that same release from its own build
 version, so the image tag, source commit, and runtime telemetry share one release identity. Image publication does not
-create a Sentry deploy record.
+create a deploy record in the error tracker.
 
 Before the first unified release, the public relay repository must first contain
 the shared workflow on `main`; then replace this caller's bootstrap `@main`

@@ -315,9 +315,9 @@ function route(req, url) {
       errors: { balance_and_payouts: "unauthorized" },
     }
   }
-  if (p === "/v1/admin/sentry/issues" && process.env.__FIXTURE_SENTRY === "limited") return { __status: 429, code: "sentry_rate_limited", message: "Sentry is rate limiting requests. Retry later.", reference: "support_fixture_sentry" }
+  if (p === "/v1/admin/sentry/issues" && process.env.__FIXTURE_SENTRY === "limited") return { __status: 429, code: "sentry_rate_limited", message: "GlitchTip is rate limiting requests. Retry later.", reference: "support_fixture_sentry" }
   if (p === "/v1/admin/sentry/issues" && process.env.__FIXTURE_SENTRY === "down") return { __status: 503, code: "operator_evidence_unavailable", message: "Evidence could not be retrieved or recorded.", reference: "support_fixture_sentry" }
-  if (p === "/v1/admin/sentry/issues" && process.env.__FIXTURE_SENTRY === "off") return { __status: 503, code: "sentry_not_configured", message: "The Sentry admin API has not been configured." }
+  if (p === "/v1/admin/sentry/issues" && process.env.__FIXTURE_SENTRY === "off") return { __status: 503, code: "sentry_not_configured", message: "The GlitchTip API has not been configured." }
   if (p === "/v1/admin/sentry/issues") return { issues: [{ project: "go", id: "1", short_id: "GO-1", level: "error", status: "unresolved", count: 5, first_seen: "2026-11-16T00:00:00Z", last_seen: "2026-11-17T08:00:00Z" }] }
   if (p === "/v1/admin/nodes") return { items: world.nodes, total: world.nodes.length }
   if (p === "/v1/admin/abuse-reports") {
@@ -724,7 +724,7 @@ try {
   for (const [name, path, env, down, unset, ref] of [
     ["Stripe", "/money", "__FIXTURE_MONEY", "Stripe isn’t answering.", "Stripe isn’t set up on this server", "support_fixture_money"],
     ["PostHog", "/analytics", "__FIXTURE_ANALYTICS", "PostHog isn’t answering.", "PostHog isn’t set up on this server", "support_fixture_posthog"],
-    ["Sentry", "/sentry", "__FIXTURE_SENTRY", "Sentry isn’t answering.", "has not been configured", "support_fixture_sentry"],
+    ["GlitchTip", "/sentry", "__FIXTURE_SENTRY", "GlitchTip isn’t answering.", "has not been configured", "support_fixture_sentry"],
   ]) {
     await step(`${name}: down shows a short error with its reference; not configured says so in one line`, async () => {
       try {
@@ -743,7 +743,7 @@ try {
       }
     })
   }
-  await step("Sentry rate limited: says so (not an outage), with Retry and its reference", async () => {
+  await step("GlitchTip rate limited: says so (not an outage), with Retry and its reference", async () => {
     process.env.__FIXTURE_SENTRY = "limited"
     try {
       await p.goto(`${ORIGIN}/sentry`)

@@ -1,4 +1,4 @@
-# Support references and Sentry
+# Support references and the error tracker (GlitchTip)
 
 A user supplies **one PB reference**, `support_` followed by a canonical lowercase UUIDv4.
 It identifies an operation, including retries, not one HTTP request or one Sentry event.
@@ -16,7 +16,7 @@ Reporting is disabled by default. Server environment variables:
 - The release is the running build, `paperboat-server:<version>`, set by the binary itself; there is no
   release variable (a static one labelled later builds with an old release).
 - `PAPERBOAT_SENTRY_ISSUE_URL` optionally supplies the trusted HTTPS issues page, without
-  credentials, query or fragment (for example `https://example.sentry.io/issues/`).
+  credentials, query or fragment (for example `https://tracker.example.test/issues/`).
 
 Environment is inherited from `PAPERBOAT_ENV`. No API authentication token is needed to
 capture errors. Keep Sentry administration/source-map upload tokens in deployment/build
@@ -167,26 +167,6 @@ copy hostnames, node IDs, customer IDs, or machine identifiers. Both labels may
 be omitted; partial or invalid configuration fails. These operator-controlled
 labels accompany errors, safe logs, traces, and metrics. Native CLI/daemon
 reporting deliberately has no persistent fleet identity.
-
-`GET /v1/admin/sentry/metrics` accepts an optional **pair** of `region` and
-`instance` filters for hosted components. It returns `scope=deployment_slot`
-when selected, otherwise `scope=component_population`. The response explicitly
-names its semantics: operation counters are sums of exported observations,
-operation durations are p95 of exported observations, and gauges (including
-cumulative counter/histogram snapshots) are interval maxima across matching
-observations and dimensions. Population maxima are not fleet totals, slot
-maxima are not the last value, and exported operation counts can be lower than
-actual work when reporting drops observations. Do not sum cumulative snapshot
-observations or subtract maxima across process restarts.
-
-`interval_seconds` and `last_observed_bucket` describe the aggregation window.
-`freshness=unknown` is deliberate: this provider API does not return the last
-observation time within each bucket. Empty buckets remain absent, never zero or
-carried-forward replica values. Historical buckets do not establish that a
-replica is alive now; use the independent watchdog/check-in status for that.
-A zero is returned only when the provider reports a real sample. The endpoint
-does not claim exact current fleet totals or use top-N grouping that could
-silently omit replicas. Select each desired public deployment slot explicitly.
 
 ### Backup and restore operational health
 

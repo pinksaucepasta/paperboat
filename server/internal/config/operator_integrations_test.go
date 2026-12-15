@@ -13,6 +13,10 @@ func TestOperatorIntegrationSecretsAndValidation(t *testing.T) {
 	c.Secrets.HealthReportToken = strings.Repeat("health-private", 3)
 	c.Reporting.Organization = "paperboat"
 	c.Reporting.Projects = []string{"server", "native"}
+	if c.validateOperatorIntegrations() == nil {
+		t.Fatal("tracker API without an address allowed: there is no default host")
+	}
+	c.Reporting.APIBaseURL = "https://tracker.example.test"
 	if err := c.validateOperatorIntegrations(); err != nil {
 		t.Fatal(err)
 	}
@@ -35,14 +39,14 @@ func TestOperatorIntegrationSecretsAndValidation(t *testing.T) {
 		t.Fatal("one token for two jobs allowed")
 	}
 	c.Secrets.HealthReportToken = strings.Repeat("health-private", 3)
-	c.Reporting.APIBaseURL = "https://user:secret@sentry.io"
+	c.Reporting.APIBaseURL = "https://user:secret@tracker.example.test"
 	if c.validateOperatorIntegrations() == nil {
 		t.Fatal("credential-bearing API URL allowed")
 	}
-	c.Reporting.APIBaseURL = ""
+	c.Reporting.APIBaseURL = "https://tracker.example.test"
 	c.Reporting.Projects = []string{"server", "server"}
 	if c.validateOperatorIntegrations() == nil {
-		t.Fatal("duplicate Sentry project allowed")
+		t.Fatal("duplicate tracker project allowed")
 	}
 	c.Reporting.Projects = []string{"server"}
 	c.Backups.MaxAgeSeconds = -1

@@ -66,11 +66,11 @@ function Result({ data }: { data: Lookup }) {
           ["Status", <StatusBadge key="s" state={data.status} />],
           ["Note", data.message],
           ["Dropped records", data.dropped_records],
-          ["Sentry", data.sentry_search_url ? <a key="u" className="underline-offset-2 hover:underline" href={data.sentry_search_url} target="_blank" rel="noopener noreferrer">Open in Sentry</a> : "—"],
+          ["GlitchTip", data.sentry_search_url ? <a key="u" className="underline-offset-2 hover:underline" href={data.sentry_search_url} target="_blank" rel="noopener noreferrer">Open in GlitchTip</a> : "—"],
         ]}
       />
       {links.length > 0 && (
-        <Panel title="Sentry events">
+        <Panel title="GlitchTip events">
           <ul className="text-sm">
             {links.map(([event, url]) => (
               <li key={event} className="border-b border-divider py-2.5">
@@ -103,7 +103,7 @@ function Result({ data }: { data: Lookup }) {
                 ["Release", r.release],
                 ["HTTP", r.http_status ?? "—"],
                 ["Request", r.request_id ? <Mono key="q">{r.request_id}</Mono> : "—"],
-                ["Sentry event", r.sentry_event_id ? <Mono key="e">{r.sentry_event_id}</Mono> : `Not sent (${r.reporting})`],
+                ["GlitchTip event", r.sentry_event_id ? <Mono key="e">{r.sentry_event_id}</Mono> : `Not sent (${r.reporting})`],
               ]}
             />
           ))}

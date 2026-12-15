@@ -5,7 +5,7 @@ import { integrationState, notConfiguredLine } from "@/lib/integrations"
 const integrations = [
   { name: "Stripe", unset: "money_not_configured", down: "money_unavailable" },
   { name: "PostHog", unset: "analytics_not_configured", down: "analytics_unavailable" },
-  { name: "Sentry", unset: "sentry_not_configured", down: "operator_evidence_unavailable" },
+  { name: "GlitchTip", unset: "sentry_not_configured", down: "operator_evidence_unavailable" },
 ]
 
 for (const i of integrations) {
@@ -21,7 +21,7 @@ test("release authority is only ever set or unset", () => {
 })
 
 test("a rate limit is told apart from an outage", () => {
-  expect(integrationState("sentry_rate_limited")).toEqual({ kind: "rate_limited", provider: "Sentry" })
+  expect(integrationState("sentry_rate_limited")).toEqual({ kind: "rate_limited", provider: "GlitchTip" })
 })
 
 test("an ordinary failure is neither", () => {

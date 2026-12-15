@@ -8,7 +8,7 @@ import { integrationState } from "@/lib/integrations"
 /**
  * The console's LoadError: one muted line with Retry and the reference. A refusal (403) or a service this server has not
  * configured (`*_not_configured`) will not change on retry, so it shows the server's sentence instead. A provider that is
- * down (Stripe, PostHog, Sentry) is named: it is theirs to fix, not a failure of this panel.
+ * down (Stripe, PostHog, GlitchTip) is named: it is theirs to fix, not a failure of this panel.
  */
 export function ErrorBlock({ what, error, retry }: { what: string; error: Error; retry?: () => void }) {
   const api = error instanceof ApiError ? error : undefined

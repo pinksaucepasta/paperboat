@@ -40,7 +40,6 @@ upload() {
   url=${PB_GLITCHTIP_URL:-$(printf %s "${NEXT_PUBLIC_SENTRY_DSN:-}" | sed -n 's#^https://[^@/]*@\([^/]*\)/.*#https://\1#p')}
   case $url in
     '') warn "no GlitchTip address (set NEXT_PUBLIC_SENTRY_DSN in the console's env, or PB_GLITCHTIP_URL)"; return 0 ;;
-    *sentry.io | *sentry.io/*) warn "the DSN is hosted Sentry, which must not get the GlitchTip token"; return 0 ;;
   esac
   file=${PB_GLITCHTIP_TOKEN_FILE:-$HOME/.config/glitchtip/token}
   token=$(cat "$file" 2>/dev/null) || token=

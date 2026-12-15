@@ -181,9 +181,9 @@ After each host, check that its node row heartbeats (`control_tunnel_nodes.last_
 the edge logs show no `route_invalid`/`edge_route_reconcile_failed` before touching the next.
 Rolling back is the same command with the previous image tags.
 
-Edge and relay report to Sentry only when the host holds `/var/lib/paperboat-selfhost/sentry-dsn` (root-owned,
+Edge and relay report to GlitchTip only when the host holds `/var/lib/paperboat-selfhost/sentry-dsn` (root-owned,
 mode 0600, the project DSN); `pbh` passes its path to the containers it starts, the image build supplies the
-release (`paperboat-edge:<version>`). The optional `/var/lib/paperboat-selfhost/sentry-environment` names the Sentry
+release (`paperboat-edge:<version>`). The optional `/var/lib/paperboat-selfhost/sentry-environment` names the GlitchTip
 environment (`production` when absent or not a lowercase name). `release.py` writes both files on each region node
 without an `install` override, before its `pbh install`: the DSN is the server's own (`server.env`: the `PAPERBOAT_SENTRY_DSN_FILE` secret, else
 `PAPERBOAT_SENTRY_DSN`), passed on stdin only, and the environment is the region's `sentry_environment` (`production`
@@ -208,11 +208,11 @@ sudo docker run --rm -e PAPERBOAT_SENTRY_ENABLED=true -e PAPERBOAT_SENTRY_DSN_FI
 
 `-report-test` sends exactly one error event and exits without reading any deployment config, opening a listener or
 contacting the control plane. Exit 0 means the event was delivered; non-zero means reporting is off (no DSN) or the
-send failed or timed out. It prints the support reference to stderr: find the event in Sentry/GlitchTip by that
+send failed or timed out. It prints the support reference to stderr: find the event in GlitchTip by that
 support reference and by the `node` tag (the node id; pbh sets it for its containers). Never print the DSN.
 
 A count of 0 means the container started before the file existed: `pbh restart relay` (or `edge`), one host
-at a time. Neither component sends an event at startup, so a quiet Sentry project does not show that
+at a time. Neither component sends an event at startup, so a quiet GlitchTip project does not show that
 reporting works; this check does.
 
 **Error logs become events.** Every Error-level log record of the server, edge, relay, `pbh`, `paperboat-backup`,

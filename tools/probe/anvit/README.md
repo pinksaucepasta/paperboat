@@ -63,7 +63,7 @@ Moving an existing machine: write the probe key into it (`CANARY_PROBE_KEY` step
 4. If the new machine is `canary-t`: transfer it to the team again (`pb team machine transfer-to-team <team> <machine-id> --confirm <machine-id>
    --generation N`) and recreate its exec grant to the canary account (`pb team machine grant <team> <machine-id> --member <member>
    --capability exec --generation N`).
-5. Tag the machine's Sentry/GlitchTip reports `canary`: `tools/probe/canary-setup.sh` does it before `pb install`; a machine recreated by
+5. Tag the machine's GlitchTip reports `canary`: `tools/probe/canary-setup.sh` does it before `pb install`; a machine recreated by
    other means: `tools/probe/anvit/canary-sentry-env.sh <machine containers>` (machines: `pb-canary-<node>`, `pb-pair-<node>`, anvit also
    `pb-canary-t`). The controller containers carry `PB_SENTRY_ENVIRONMENT=canary` in `compose.yaml`; the `pb` the probes run on the
    machines gets it from the machine (`/etc/environment`, ssh commands do not forward the controller's environment).

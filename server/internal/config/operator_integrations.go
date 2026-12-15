@@ -12,11 +12,7 @@ var operatorIntegrationID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 func (c Config) validateOperatorIntegrations() error {
 	r := c.Reporting
 	if r.APIBaseURL != "" || r.Organization != "" || len(r.Projects) != 0 || c.Secrets.SentryAPIToken != "" {
-		base := r.APIBaseURL
-		if base == "" {
-			base = "https://sentry.io"
-		}
-		u, e := url.Parse(base)
+		u, e := url.Parse(r.APIBaseURL) // the tracker's address is configuration; there is no default host
 		seen := make(map[string]struct{}, len(r.Projects))
 		projectsOK := len(r.Projects) >= 1 && len(r.Projects) <= 8
 		for _, project := range r.Projects {
@@ -27,7 +23,7 @@ func (c Config) validateOperatorIntegrations() error {
 			seen[project] = struct{}{}
 		}
 		if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" || !operatorIntegrationID.MatchString(r.Organization) || !projectsOK || len(c.Secrets.SentryAPIToken) < 1 || len(c.Secrets.SentryAPIToken) > 4096 {
-			return errors.New("Sentry admin API requires an HTTPS origin, organization slug, 1–8 unique project slugs and API token")
+			return errors.New("the GlitchTip API needs an HTTPS origin, organization slug, 1–8 unique project slugs and API token")
 		}
 	}
 	if err := c.validateAnalytics(); err != nil {

@@ -48,7 +48,7 @@ open to the internet (Let's Encrypt connects to them).
 | `--dns-zone-id`, `--dns-token-file`, `--public-dns-zone-id` | Required: the Cloudflare zone ID and a token file (Zone DNS edit) the server issues its certificates with (DNS-01; production requires managed certificates). `--public-dns-zone-id` is the zone of the preview and tunnel names when it differs (default: the same zone). The server generates its ACME account key, master key and certificate owner ID itself in its state directory. |
 | `--mail-from`, `--resend-api-key-file` | Optional email sending. |
 | `--stripe-api-key-file`, `--stripe-webhook-secret-file` | Optional billing; never asked for. Both or neither. |
-| `--sentry-dsn <url>`, `--remove-sentry-dsn` | Report errors to your own Sentry or GlitchTip (every install mode). Without a DSN nothing is reported; a rerun replaces or removes it. |
+| `--sentry-dsn <url>`, `--remove-sentry-dsn` | Report errors to your own GlitchTip, or any server that speaks the Sentry protocol (every install mode). Without a DSN nothing is reported; a rerun replaces or removes it. |
 | `--server-image`, `--proxy-image` | Container images; the defaults are this release's own. |
 
 Edges and relays that enrol with this server must have public IP addresses: a production server refuses to claim a

@@ -618,9 +618,9 @@ An in-process control server using the real control protocol and real `pb` binar
   descriptor (an optional field becomes required; client and server deploy together), tunnel config snapshot
   (hash-relevant field tags and two diverging validators must become one). Also still to check: inspector, tunnel view
   types, config assignment.
-- **Errors back to Sentry on 2026-12-02** when the free quota resets (private ops runbook),
-  then remove GlitchTip. Paid Sentry plan once Paperboat earns money. Until then GlitchTip takes errors only; Sentry logs,
-  traces, release health and cron monitors are paused.
+- **One error tracker: self-hosted GlitchTip (user decision 2026-12-15).** No sentry.io SaaS anywhere; the Sentry SDKs stay
+  because GlitchTip speaks their protocol. GlitchTip takes errors only; logs, traces, metrics, cron monitors and detectors
+  are not offered. Post-launch: a paid hosted tracker would be a new decision, not a second path.
 - **Release safety still post-launch by design:** upgrade matrix (old/new client × server × edge) and release channels
   (dev, beta, stable).
 - **Admin panel data:** device/browser and country insights need the console and site to send `$browser` /
