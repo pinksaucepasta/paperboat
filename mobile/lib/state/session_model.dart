@@ -32,6 +32,14 @@ class SessionModel extends ChangeNotifier {
     _set(SessionPhase.failed);
   }
 
+  /// The server a signed-out phone will sign in to, when the user chose one (empty: the build's).
+  String customServer = '';
+
+  void setServer(CoreState state) {
+    customServer = state.customServer ? state.serverUrl : '';
+    notifyListeners();
+  }
+
   void setAppInfo(AppInfo info) {
     appInfo = info;
     notifyListeners();

@@ -35,6 +35,10 @@ class ChannelCore implements Core {
   );
 
   @override
+  Future<CoreState> setServer(String url) async =>
+      CoreState.fromJson(await _call('server.set', {'url': url}));
+
+  @override
   Future<SignInStart> signInStart() async =>
       SignInStart.fromJson(await _call('signIn.start'));
 

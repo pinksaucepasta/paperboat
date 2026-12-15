@@ -67,6 +67,16 @@ class _SignInScreenState extends State<SignInScreen> {
     }
   }
 
+  Future<void> _chooseServer() async {
+    final models = _models;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => AppScope(models: models, child: const _ServerDialog()),
+    );
+    // The dialog's scope is its own route's; the sign-in screen redraws the chosen server.
+    if (mounted) setState(() {});
+  }
+
   void _cancel() {
     _cancelled = true;
     unawaited(_models.core.signInCancel().catchError((Object _) {}));
@@ -79,7 +89,12 @@ class _SignInScreenState extends State<SignInScreen> {
         duration: const Duration(milliseconds: 200),
         alignment: Alignment.topLeft,
         child: switch (_step) {
-          _Step.idle => _Idle(onSignIn: _begin, notice: _models.session.notice),
+          _Step.idle => _Idle(
+            onSignIn: _begin,
+            notice: _models.session.notice,
+            server: _models.session.customServer,
+            onChooseServer: _chooseServer,
+          ),
           _Step.starting => const _Starting(),
           _Step.waiting => _Waiting(
             code: _code!,
@@ -111,10 +126,19 @@ class _Panel extends StatelessWidget {
 }
 
 class _Idle extends StatelessWidget {
-  const _Idle({required this.onSignIn, this.notice});
+  const _Idle({
+    required this.onSignIn,
+    this.notice,
+    this.server = '',
+    required this.onChooseServer,
+  });
 
   final VoidCallback onSignIn;
   final String? notice;
+
+  /// The server the user chose instead of Paperboat's ('' when none).
+  final String server;
+  final VoidCallback onChooseServer;
 
   @override
   Widget build(BuildContext context) {
@@ -142,10 +166,118 @@ class _Idle extends StatelessWidget {
           ),
         ],
         const SizedBox(height: Space.x6),
+        if (server.isNotEmpty) ...[
+          const SizedBox(height: Space.x4),
+          Text(
+            'Server: $server',
+            style: text.bodyMedium?.copyWith(color: Colors.white),
+          ),
+        ],
+        const SizedBox(height: Space.x6),
         FilledButton(
           style: OnBrand.primary,
           onPressed: onSignIn,
           child: const Text('Sign in'),
+        ),
+        const SizedBox(height: Space.x3),
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: Colors.white),
+          onPressed: onChooseServer,
+          child: Text(
+            server.isEmpty ? 'Use a different server' : 'Change server',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Asks for a self-hosted or test server's address; the core checks it answers as a Paperboat server.
+class _ServerDialog extends StatefulWidget {
+  const _ServerDialog();
+
+  @override
+  State<_ServerDialog> createState() => _ServerDialogState();
+}
+
+class _ServerDialogState extends State<_ServerDialog> {
+  final _address = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _address.text = AppScope.read(context).session.customServer;
+  }
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _use(String url) async {
+    final models = AppScope.read(context);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await models.chooseServer(url.trim());
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = errorText(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final custom = AppScope.of(context).session.customServer.isNotEmpty;
+    return AlertDialog(
+      title: const Text('Use a different server'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'For a self-hosted Paperboat server. Signing out returns this phone to Paperboat’s server.',
+          ),
+          const SizedBox(height: Space.x3),
+          TextField(
+            controller: _address,
+            enabled: !_busy,
+            autofocus: true,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: 'Server address',
+              hintText: 'https://paperboat.example.com',
+              errorText: _error,
+              errorMaxLines: 3,
+            ),
+            onSubmitted: _busy ? null : _use,
+          ),
+        ],
+      ),
+      actions: [
+        if (custom)
+          TextButton(
+            onPressed: _busy ? null : () => _use(''),
+            child: const Text('Use Paperboat’s server'),
+          ),
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : () => _use(_address.text),
+          child: Text(_busy ? 'Checking…' : 'Use server'),
         ),
       ],
     );

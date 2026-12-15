@@ -30,7 +30,8 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 
 | Name | Args | Result |
 |---|---|---|
-| `core.init` | `{serverUrl, reportingDsn, release}` (both from `--dart-define=PAPERBOAT_MOBILE_DSN`/`PAPERBOAT_RELEASE`; empty = no reporting) | `{signedIn: bool, account?: Account, vpn: VpnState}` |
+| `core.init` | `{serverUrl, reportingDsn, release}` (both from `--dart-define=PAPERBOAT_MOBILE_DSN`/`PAPERBOAT_RELEASE`; empty = no reporting) | `{signedIn: bool, account?: Account, vpn: VpnState, serverUrl, customServer: bool}` |
+| `server.set` | `{url}` (signed out only; an https origin, checked to answer `/v1/client-configuration`; `""` = the build's server) | same as `core.init`; Kotlin reopens the core on the chosen server. Sign-out returns to the build's server |
 | `signIn.start` | `{}` | `{userCode, verificationUri, verificationUriComplete, expiresIn: int}` — Dart opens `verificationUriComplete` with `browser.open` |
 | `signIn.wait` | `{}` | `{account: Account}` when approved. Errors: `access_denied`, `expired`, `cancelled`, `network` |
 | `signIn.cancel` | `{}` | `null` |

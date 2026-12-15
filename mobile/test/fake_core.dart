@@ -84,6 +84,20 @@ class FakeCore implements Core {
     return state;
   }
 
+  /// What server.set answers; throw to refuse the address.
+  Future<CoreState> Function(String url) onSetServer = (url) async => CoreState(
+    signedIn: false,
+    vpn: VpnState.off,
+    serverUrl: url,
+    customServer: url.isNotEmpty,
+  );
+
+  @override
+  Future<CoreState> setServer(String url) {
+    calls.add('server.set $url');
+    return onSetServer(url);
+  }
+
   @override
   Future<SignInStart> signInStart() {
     calls.add('signIn.start');

@@ -46,6 +46,17 @@ object CoreHolder {
 
     fun current(): Core? = core
 
+    /**
+     * Closes the core and opens it again from the saved build values: after the server changed (server.set) or sign-out
+     * put it back on the build's, the new core reads the server from its storage (cli/mobile/server.go).
+     */
+    @Synchronized
+    fun reopen(context: Context): Core? {
+        core?.close()
+        core = null
+        return openSaved(context)
+    }
+
     private const val PREFS = "paperboat_app"
     private const val SERVER_URL = "server_url"
     private const val REPORTING_DSN = "reporting_dsn"

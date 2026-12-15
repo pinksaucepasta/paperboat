@@ -10,6 +10,9 @@ abstract class Core {
 
   Future<CoreState> init(String serverUrl);
 
+  /// Chooses the server for the next sign-in while signed out (an https address; '' goes back to the build's).
+  Future<CoreState> setServer(String url);
+
   Future<SignInStart> signInStart();
 
   /// Completes when approved; throws `access_denied`, `expired`, `cancelled` or `network`.

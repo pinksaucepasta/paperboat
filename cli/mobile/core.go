@@ -39,13 +39,15 @@ type Platform interface {
 
 // Core is the one process-wide Paperboat client. Kotlin keeps a single instance for the app's lifetime.
 type Core struct {
-	dataDir   string
-	issuer    string
-	phoneName string
-	platform  Platform
-	store     config.ProfileStore
-	http      *http.Client
-	tls       *tls.Config // peer relays and control plane: TLS 1.3 only, like the daemon (daemoncmd/main.go:283-290)
+	dataDir string
+	issuer  string
+	// customServer: the user chose this server on the sign-in screen (server.go); otherwise it is the build's.
+	customServer bool
+	phoneName    string
+	platform     Platform
+	store        config.ProfileStore
+	http         *http.Client
+	tls          *tls.Config // peer relays and control plane: TLS 1.3 only, like the daemon (daemoncmd/main.go:283-290)
 
 	lifetime context.Context
 	stop     context.CancelFunc
@@ -69,9 +71,15 @@ func New(dataDir, serverURL, phoneName string, platform Platform) (*Core, error)
 	if platform == nil || !filepath.IsAbs(dataDir) {
 		return nil, errors.New("the app storage could not be opened")
 	}
-	issuer, err := config.NormalizeIssuer(serverURL)
-	if err != nil || !strings.HasPrefix(issuer, "https://") {
+	issuer, err := serverAddress(serverURL)
+	if err != nil {
 		return nil, errors.New("this build has no valid Paperboat server address")
+	}
+	custom := false
+	if chosen, err := os.ReadFile(filepath.Join(dataDir, serverFile)); err == nil {
+		if chosenIssuer, err := serverAddress(string(chosen)); err == nil {
+			issuer, custom = chosenIssuer, true
+		}
 	}
 	if err := os.MkdirAll(filepath.Join(dataDir, "profiles"), 0o700); err != nil {
 		return nil, fmt.Errorf("the app storage could not be prepared: %w", err)
@@ -79,7 +87,7 @@ func New(dataDir, serverURL, phoneName string, platform Platform) (*Core, error)
 	lifetime, stop := context.WithCancel(context.Background())
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13}
 	c := &Core{
-		dataDir: dataDir, issuer: issuer, phoneName: strings.TrimSpace(phoneName), platform: platform,
+		dataDir: dataDir, issuer: issuer, customServer: custom, phoneName: strings.TrimSpace(phoneName), platform: platform,
 		store:    config.ProfileStore{Path: filepath.Join(dataDir, "profiles"), Secrets: platformSecrets{platform}},
 		tls:      tlsConfig,
 		http:     &http.Client{Timeout: 60 * time.Second, Transport: capver.Transport(&http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second})}, // capver: signed peer configs then carry the home relay (shared/peernetwork/capver.go:26)
@@ -129,6 +137,7 @@ type handler func(arguments) (any, error)
 func (c *Core) methods() map[string]handler {
 	return map[string]handler{
 		"core.state":        c.state,
+		"server.set":        c.serverSet,
 		"signIn.start":      c.signInStart,
 		"signIn.wait":       c.signInWait,
 		"signIn.cancel":     c.signInCancel,
@@ -152,7 +161,7 @@ func (c *Core) methods() map[string]handler {
 }
 
 func (c *Core) state(arguments) (any, error) {
-	out := map[string]any{"signedIn": false, "vpn": c.vpnState()}
+	out := map[string]any{"signedIn": false, "vpn": c.vpnState(), "serverUrl": c.issuer, "customServer": c.customServer}
 	if s, err := c.currentSession(); err == nil {
 		out["signedIn"] = true
 		out["account"] = s.account()

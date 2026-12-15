@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
 
@@ -140,5 +141,42 @@ void main() {
     await tester.tap(find.text('Try again'));
     await settle(tester);
     expect(find.text('nas'), findsOneWidget);
+  });
+
+  testWidgets('a different server is checked, shown, and can be undone', (
+    tester,
+  ) async {
+    final core = signedOut();
+    await pumpApp(tester, core);
+    await tester.tap(find.text('Use a different server'));
+    await settle(tester);
+
+    core.onSetServer = (url) async =>
+        throw failure('invalid_request', 'Enter the server’s https address.');
+    await tester.enterText(find.byType(TextField), 'http://pb.example.test');
+    await tester.tap(find.text('Use server'));
+    await settle(tester);
+    expect(find.text('Enter the server’s https address.'), findsOneWidget);
+
+    core.onSetServer = (url) async => CoreState(
+      signedIn: false,
+      vpn: VpnState.off,
+      serverUrl: 'https://pb.example.test',
+      customServer: true,
+    );
+    await tester.enterText(find.byType(TextField), 'pb.example.test');
+    await tester.tap(find.text('Use server'));
+    await settle(tester);
+    expect(core.calls, contains('server.set pb.example.test'));
+    expect(find.text('Server: https://pb.example.test'), findsOneWidget);
+
+    await tester.tap(find.text('Change server'));
+    await settle(tester);
+    core.onSetServer = (url) async =>
+        const CoreState(signedIn: false, vpn: VpnState.off);
+    await tester.tap(find.text('Use Paperboat’s server'));
+    await settle(tester);
+    expect(core.calls, contains('server.set '));
+    expect(find.textContaining('Server:'), findsNothing);
   });
 }

@@ -278,6 +278,7 @@ func (c *Core) signOut(arguments) (any, error) {
 	_ = os.MkdirAll(filepath.Join(c.dataDir, "profiles"), 0o700)
 	_ = os.RemoveAll(c.inboxDir()) // the next account must not see this one's files
 	_ = os.Remove(c.domainFile())
+	_ = os.Remove(filepath.Join(c.dataDir, serverFile)) // back to the build's server; Kotlin reopens the core
 	if revokeErr != nil {
 		return nil, failure("network", "This phone is signed out, but Paperboat was unreachable. Sign it out in the console under Account.", revokeErr)
 	}

@@ -266,7 +266,13 @@ class AppInfo {
 /// The result of `core.init`.
 @immutable
 class CoreState {
-  const CoreState({required this.signedIn, this.account, required this.vpn});
+  const CoreState({
+    required this.signedIn,
+    this.account,
+    required this.vpn,
+    this.serverUrl = '',
+    this.customServer = false,
+  });
 
   factory CoreState.fromJson(Json j) => CoreState(
     signedIn: j['signedIn'] == true,
@@ -274,11 +280,17 @@ class CoreState {
         ? null
         : Account.fromJson(asJson(j['account'])),
     vpn: VpnState.fromJson(asJson(j['vpn'])),
+    serverUrl: asText(j['serverUrl']) ?? '',
+    customServer: j['customServer'] == true,
   );
 
   final bool signedIn;
   final Account? account;
   final VpnState vpn;
+
+  /// The server this phone signs in to; [customServer] when the user chose it instead of the build's.
+  final String serverUrl;
+  final bool customServer;
 }
 
 /// The result of `signIn.start`.

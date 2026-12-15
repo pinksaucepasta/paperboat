@@ -90,7 +90,13 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     stopVpnService()
                     val out = runCatching { parse(core().call("signOut", "{}")) }
                     CoreHolder.wipeSecrets()
+                    CoreHolder.reopen(activity) // back on the build's server
                     out.getOrThrow()
+                }
+                "server.set" -> {
+                    core().call("server.set", JSONObject(args.mapKeys { it.key.toString() }).toString())
+                    val reopened = CoreHolder.reopen(activity) ?: throw IllegalStateException(ERROR_NOT_STARTED)
+                    parse(reopened.call("core.state", "{}"))
                 }
                 "terminal.open" -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString())).also {
                     // Output may already be arriving (it lands in the model); typed keys go to the core from now on.
@@ -292,7 +298,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
         @Suppress("DEPRECATION")
         val build = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
-        return mapOf("version" to info.versionName, "build" to build, "phoneName" to "${Build.MANUFACTURER} ${Build.MODEL}")
+        val server = runCatching { JSONObject(core().call("core.state", "{}")).optString("serverUrl") }.getOrDefault("")
+        return mapOf("version" to info.versionName, "build" to build, "serverUrl" to server, "phoneName" to "${Build.MANUFACTURER} ${Build.MODEL}")
     }
 
     // --- JSON ------------------------------------------------------------------------------------------------------

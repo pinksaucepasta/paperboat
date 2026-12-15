@@ -335,3 +335,52 @@ func (r *recordingConn) Write(p []byte) (int, error) {
 func (r *recordingConn) Close() error                { return nil }
 func (r *recordingConn) Resize(uint16, uint16) error { return nil }
 func (r *recordingConn) Wait() (int, error)          { return 0, nil }
+
+func TestServerChoiceIsHTTPSOnlySavedAndClearedBySignOut(t *testing.T) {
+	c := testCore(t)
+	checked := ""
+	original := checkServer
+	t.Cleanup(func() { checkServer = original })
+	checkServer = func(_ context.Context, _ *Core, issuer string) error { checked = issuer; return nil }
+	for _, bad := range []string{"http://pb.example.test", "https://user@pb.example.test", "https://pb.example.test/api", "https://pb.example.test/?x=1", "ftp://pb.example.test"} {
+		if _, err := c.Call("server.set", `{"url":"`+bad+`"}`); err == nil {
+			t.Errorf("server.set accepted %q", bad)
+		}
+	}
+	if _, err := c.Call("server.set", `{"url":"PB.Example.test:8443/"}`); err != nil {
+		t.Fatal(err)
+	}
+	if checked != "https://pb.example.test:8443" {
+		t.Fatalf("checked %q", checked)
+	}
+	reopened, err := New(c.dataDir, "https://api.example.test", "Test phone", &fakePlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if reopened.issuer != "https://pb.example.test:8443" || !reopened.customServer {
+		t.Fatalf("reopened on %q (custom %v)", reopened.issuer, reopened.customServer)
+	}
+	if _, err := reopened.signOut(nil); err != nil {
+		t.Fatal(err)
+	}
+	again, err := New(c.dataDir, "https://api.example.test", "Test phone", &fakePlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if again.issuer != "https://api.example.test" || again.customServer {
+		t.Fatalf("after sign-out the phone is on %q, want the build's server", again.issuer)
+	}
+}
+
+func TestServerChoiceNeedsASignedOutPhone(t *testing.T) {
+	c := testCore(t)
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1"}
+	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Call("server.set", `{"url":"https://pb.example.test"}`); err == nil {
+		t.Fatal("a signed-in phone changed its server")
+	}
+}

@@ -47,6 +47,7 @@ class AppModels {
     try {
       final state = await core.init(serverUrl);
       vpn.set(state.vpn);
+      session.setServer(state);
       final account = state.account;
       if (state.signedIn && account != null) {
         enter(account);
@@ -72,7 +73,13 @@ class AppModels {
   Future<void> signOut() async {
     await core.signOut();
     _reset();
+    session.setServer(const CoreState(signedIn: false, vpn: VpnState.off));
     session.signedOut();
+  }
+
+  /// Uses another server (self-hosted, or a test server) for the next sign-in; '' goes back to Paperboat's.
+  Future<void> chooseServer(String url) async {
+    session.setServer(await core.setServer(url));
   }
 
   /// The app came back to the foreground.
