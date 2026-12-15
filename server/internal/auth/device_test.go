@@ -100,14 +100,16 @@ func TestAuthorizeAcceptsPhoneOnlyWithoutEnrollment(t *testing.T) {
 		in   DeviceAuthorizationInput
 		want string
 	}{
-		{"phone sign-in", DeviceAuthorizationInput{DeviceType: "phone"}, "verification URL is invalid"},
-		{"phone enrolling", DeviceAuthorizationInput{DeviceType: "phone", Enroll: true}, "validation_failed"},
-		{"phone re-sign-in as machine", DeviceAuthorizationInput{DeviceType: "phone", EnrolledMachineID: "mch_1"}, "validation_failed"},
-		{"unknown type", DeviceAuthorizationInput{DeviceType: "tablet"}, "validation_failed"},
+		{"phone sign-in", DeviceAuthorizationInput{DeviceType: "phone", Scopes: phoneScopes}, "verification URL is invalid"},
+		{"phone asking for every CLI scope", DeviceAuthorizationInput{DeviceType: "phone", Scopes: cfg.AllowedScopes}, "invalid_scope"},
+		{"desktop asking for phone scopes", DeviceAuthorizationInput{DeviceType: "desktop", Scopes: phoneScopes}, "invalid_scope"},
+		{"phone enrolling", DeviceAuthorizationInput{DeviceType: "phone", Enroll: true, Scopes: phoneScopes}, "validation_failed"},
+		{"phone re-sign-in as machine", DeviceAuthorizationInput{DeviceType: "phone", EnrolledMachineID: "mch_1", Scopes: phoneScopes}, "validation_failed"},
+		{"unknown type", DeviceAuthorizationInput{DeviceType: "tablet", Scopes: cfg.AllowedScopes}, "validation_failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := tc.in
-			in.ClientID, in.ClientLabel, in.OS, in.Scopes = cfg.ClientID, "Pixel 9", "android", cfg.AllowedScopes
+			in.ClientID, in.ClientLabel, in.OS = cfg.ClientID, "Pixel 9", "android"
 			_, err := service.Authorize(context.Background(), in)
 			var deviceErr *DeviceError
 			got := ""
