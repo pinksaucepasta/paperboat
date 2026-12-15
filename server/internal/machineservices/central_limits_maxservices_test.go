@@ -6,10 +6,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
-// The check site compares against MaxPortNames(), which reads limits.Limits.PortNames.
-func TestMaxPortNamesFollowsCentralLimit(t *testing.T) {
+// The check site compares against MaxWorkspaceServices(), which reads limits.Limits.PortNames.
+func TestMaxWorkspaceServicesFollowsCentralLimit(t *testing.T) {
 	limits.SetForTest(t, limits.Team, func(l *limits.Limits) { l.PortNames = 2 })
-	if MaxPortNames() != 2 {
-		t.Fatalf("MaxPortNames() = %d, want 2", MaxPortNames())
+	if MaxWorkspaceServices() != 2 {
+		t.Fatalf("MaxWorkspaceServices() = %d, want 2", MaxWorkspaceServices())
 	}
 }

@@ -37,9 +37,12 @@ const (
 	// TopicRecipe moves when what a recipe machine applies changed: a new revision, a rotated key, or a
 	// vault the recipe reads (GET /v1/recipe-machine).
 	TopicRecipe = "recipe"
+	// TopicLANRequests moves when the machine has a LAN discovery to run or a Wake-on-LAN packet to send
+	// (GET /v1/runtime-lan-requests).
+	TopicLANRequests = "lan_requests"
 )
 
-var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles}
+var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicLANRequests}
 
 // ValidTopic reports whether name is a topic a host may wait on.
 func ValidTopic(name string) bool { return slices.Contains(topics, name) }
