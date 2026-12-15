@@ -150,7 +150,7 @@ func TestPostgresTransferToPersonal(t *testing.T) {
 	// Terminal sessions opened on the team machine: the enroller's own (shared with the team) and a teammate's.
 	mine, theirs := "tp_term_mine_"+suffix, "tp_term_theirs_"+suffix
 	for id, who := range map[string]string{mine: enroller, theirs: plain} {
-		if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,launch_cwd) VALUES($1,$2,$3,$4,'work','/workspace')`, id, machine, who, team); err != nil {
+		if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,launch_cwd,runtime_generation) VALUES($1,$2,$3,$4,'work','/workspace',1)`, id, machine, who, team); err != nil {
 			t.Fatal(err)
 		}
 	}
