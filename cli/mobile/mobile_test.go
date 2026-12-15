@@ -22,6 +22,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
 
@@ -60,10 +61,10 @@ func (f *fakePlatform) Interfaces() (string, error) {
 	if f.interfaces != "" {
 		return f.interfaces, nil
 	}
-	var out []interfaceJSON
+	var out []networkmonitor.InterfaceJSON
 	list, err := net.Interfaces()
 	for _, nif := range list {
-		it := interfaceJSON{Name: nif.Name, Index: nif.Index, MTU: nif.MTU, Up: nif.Flags&net.FlagUp != 0, Loopback: nif.Flags&net.FlagLoopback != 0}
+		it := networkmonitor.InterfaceJSON{Name: nif.Name, Index: nif.Index, MTU: nif.MTU, Up: nif.Flags&net.FlagUp != 0, Loopback: nif.Flags&net.FlagLoopback != 0}
 		addrs, _ := nif.Addrs()
 		for _, a := range addrs {
 			if prefix, err := netip.ParsePrefix(a.String()); err == nil {
@@ -97,9 +98,6 @@ func TestAndroidInterfacesReachThePeerTransport(t *testing.T) {
 	}
 	if want := []string{"wlan0 192.0.2.50/24", "wlan0 fe80::1/128"}; !slices.Equal(seen, want) {
 		t.Fatalf("netmon saw %q; want %q from the app's list", seen, want)
-	}
-	if _, err := parseInterfaces([]byte("not json")); err == nil {
-		t.Fatal("a broken list must fail, not read as no interfaces")
 	}
 }
 
