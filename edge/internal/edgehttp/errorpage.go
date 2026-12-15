@@ -218,13 +218,14 @@ func writeErrorPageLink(w http.ResponseWriter, status int, message, linkText, li
 			linkText = "Try again" // an empty href reloads the address
 		}
 	}
-	ref := noteErrorPageRef(status, writerSupportReference(w))
+	ref := noteErrorPageRef(w, status)
 	writeErrorPageBody(w, status, title, message, linkText, linkURL, ref, 0)
 }
 
 // noteErrorPageRef logs the page with the request's own reference (minted when the request arrived and sent to the
-// device), or a fresh one when the request has none.
-func noteErrorPageRef(status int, ref string) string {
+// device), or a fresh one when the request has none, and sends a 5xx page to the tracker (SetErrorPageReporter).
+func noteErrorPageRef(w http.ResponseWriter, status int) string {
+	ref := writerSupportReference(w)
 	if ref == "" {
 		ref = newReference()
 	}
@@ -237,6 +238,11 @@ func noteErrorPageRef(status int, ref string) string {
 		// Every 5xx the edge itself answers is a user-visible failure; the deploy gate counts these.
 		edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityWarn, "edge_http_5xx", sharedtelemetry.OutcomeFailed, "status", status, "reference", ref, "node", currentNode(), "node_id", currentNodeID())
 		edgetelemetry.NoteErrorPage(ref, status)
+		if report := errorPageReport.Load(); report != nil && !pageReported(w) {
+			// Synchronous, so the event's stack names the path that chose the page.
+			sites := callSites()
+			(*report)(reporting.WithSupportReference(context.Background(), ref), sites, ErrorPageFailure{Status: status, Site: sites})
+		}
 	case status >= http.StatusBadRequest:
 		// A 4xx flood (a scanner, a dead link in a page) must not become a log flood: sampled, 5xx never are. The same
 		// sample decides which 4xx references go to the server's support_reports.
@@ -290,7 +296,7 @@ func writeRefusalLink(w http.ResponseWriter, r *http.Request, status int, code, 
 		w.Header().Set("Retry-After", strconv.Itoa(seconds))
 	}
 	w.Header().Set("X-Paperboat-Error", code)
-	ref := noteErrorPageRef(status, writerSupportReference(w))
+	ref := noteErrorPageRef(w, status)
 	if r != nil && strings.Contains(r.Header.Get("Accept"), "text/html") {
 		if linkURL == "" && seconds > 0 {
 			linkText = "Try again"
@@ -329,6 +335,48 @@ type problem struct {
 func answerInternalFailure(w http.ResponseWriter, r *http.Request, report func(context.Context, error), stage, message string, err error) {
 	if report != nil && r.Context().Err() == nil {
 		report(r.Context(), reporting.InternalFailure{Stage: stage, Err: err})
+		w = reportedPage{w} // its page is not reported again
 	}
 	writeErrorPage(w, http.StatusServiceUnavailable, message)
+}
+
+// errorPageReport receives every branded 5xx page the edge answers (SetErrorPageReporter).
+var errorPageReport atomic.Pointer[func(ctx context.Context, site string, err error)]
+
+// SetErrorPageReporter sets where every branded 5xx page goes: ctx carries the page's support reference, site is
+// the file:line chain that chose the page (one streak per site), err is an ErrorPageFailure.
+func SetErrorPageReporter(report func(ctx context.Context, site string, err error)) {
+	errorPageReport.Store(&report)
+}
+
+// ErrorPageFailure is a branded 5xx page the edge answered a visitor: Site is the file:line chain that chose it.
+type ErrorPageFailure struct {
+	Status int
+	Site   string
+}
+
+func (f ErrorPageFailure) Error() string {
+	return "edge answered a " + strconv.Itoa(f.Status) + " error page at " + f.Site
+}
+
+// DiagnosticStatus is the page's status, the fault's http_status.
+func (f ErrorPageFailure) DiagnosticStatus() int { return f.Status }
+
+// reportedPage marks a writer whose failure its writer already reported (answerInternalFailure).
+type reportedPage struct{ http.ResponseWriter }
+
+func (w reportedPage) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func pageReported(w http.ResponseWriter) bool {
+	for depth := 0; w != nil && depth < 16; depth++ {
+		if _, ok := w.(reportedPage); ok {
+			return true
+		}
+		unwrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return false
+		}
+		w = unwrapper.Unwrap()
+	}
+	return false
 }

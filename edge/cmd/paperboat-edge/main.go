@@ -180,6 +180,11 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	if len(reporters) > 0 {
 		reporter = reporters[0]
 	}
+	// Every branded 5xx page a visitor gets is the tracker's, under the page's reference: one event per streak of the
+	// path (file:line) that chose it, the shared streak and flood limits.
+	edgehttp.SetErrorPageReporter(func(ctx context.Context, site string, cause error) {
+		reporter.FailStreak(ctx, site, "error_page", cause)
+	})
 	// The error limits survive a restart beside the edge's durable state, so a crash loop gets no fresh allowance.
 	reporter.PersistFloodState(filepath.Join(filepath.Dir(cfg.StatePath), reporting.FloodStateFile))
 	// An install hands over (edge/internal/handover): the new process inherits the serving
