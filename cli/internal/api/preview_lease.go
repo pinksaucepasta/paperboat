@@ -252,7 +252,7 @@ func (c *Client) ListPreviewLeasesFiltered(ctx context.Context, cursor string, l
 		return PreviewLeasePage{}, fmt.Errorf("%w: preview page limit must be between 1 and 200", ErrPreviewLeaseInvalid)
 	}
 	values := url.Values{"limit": []string{strconv.Itoa(limit)}}
-	for _, key := range []string{"q", "state", "owner"} {
+	for _, key := range []string{"q", "state", "owner", "machine_id"} {
 		if value := filters.Get(key); value != "" {
 			values.Set(key, value)
 		}

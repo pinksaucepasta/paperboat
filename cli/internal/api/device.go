@@ -24,7 +24,7 @@ var ClientScopes = []string{
 
 // PhoneScopes is what the mobile app asks for: the server refuses a phone that asks for more
 // (server/internal/auth/device.go phoneScopes).
-var PhoneScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh"}
+var PhoneScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read"}
 
 type DeviceAuthorization struct {
 	DeviceCode              string `json:"device_code"`
