@@ -6,7 +6,11 @@ import 'models.dart';
 
 /// [Core] over the `paperboat/core` method channel and `paperboat/events` event channel.
 class ChannelCore implements Core {
-  ChannelCore();
+  /// [reportingDsn] and [release] reach the Go core's error reporter (empty DSN: reporting off).
+  ChannelCore({this.reportingDsn = '', this.release = ''});
+
+  final String reportingDsn;
+  final String release;
 
   static const _methods = MethodChannel('paperboat/core');
   static const _eventChannel = EventChannel('paperboat/events');
@@ -22,8 +26,13 @@ class ChannelCore implements Core {
       await _methods.invokeMapMethod<String, Object?>(method, args) ?? {};
 
   @override
-  Future<CoreState> init(String serverUrl) async =>
-      CoreState.fromJson(await _call('core.init', {'serverUrl': serverUrl}));
+  Future<CoreState> init(String serverUrl) async => CoreState.fromJson(
+    await _call('core.init', {
+      'serverUrl': serverUrl,
+      'reportingDsn': reportingDsn,
+      'release': release,
+    }),
+  );
 
   @override
   Future<SignInStart> signInStart() async =>
