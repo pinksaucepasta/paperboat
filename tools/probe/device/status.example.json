@@ -9,12 +9,7 @@
   "edge_check_url": "https://canary-tunnel.example.test/",
   "runtime_base_domain": "runtime.example.test",
   "checks": [
-    {"unit": "api_health", "kind": "http", "url": "https://api.example.test/readyz"},
-    {"unit": "api_read", "kind": "http", "url": "https://api.example.test/v1/public/discovery", "expect": "<a string the answer holds>"},
     {"unit": "api_signin", "kind": "http", "url": "https://api.example.test/v1/auth/sign-in", "expect": "<a string the answer holds>"},
-    {"unit": "console_load", "kind": "http", "url": "https://console.example.test/", "redirect": true},
-    {"unit": "release_meta", "kind": "tuf", "url": "https://get.example.test/tuf/timestamp.json"},
-    {"unit": "website_home", "kind": "http", "url": "https://www.example.test/"},
     {"unit": "tunnel_url", "kind": "http", "url": "https://canary-tunnel.example.test/", "resolve_all": true}
   ],
   "steps": {

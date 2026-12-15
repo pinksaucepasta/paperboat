@@ -269,25 +269,26 @@ def tunnel_host_for(node_host, runtime_base_domain):
 
 
 def node_checks(nodes, cfg):
-    """One check per managed node role, with the unit ids the Worker derives (status/lib/nodes.ts nodeUnitId): a relay's TLS port must
+    """One check per managed node role, with the unit ids the Worker derives for this vantage (status/lib/nodes.ts nodeUnitId: `<vantage>:relay:<id>`, an admin-only unit): a relay's TLS port must
     answer like a relay, an edge must serve the configured public tunnel when asked at that edge's address (and its 443 carrier tunnel
     when runtime_base_domain is configured)."""
     out = []
     relay_ids = {n["id"] for n in nodes if n.get("role") == "relay"}
+    vantage = cfg.get("vantage", "device")
     domain = cfg.get("runtime_base_domain")
     for n in nodes:
         if n["role"] == "relay":
-            out.append({"unit": f"relay:{n['id']}", "kind": "relay", "url": f"https://{n['host']}:{n['tcp_port']}/"})
+            out.append({"unit": f"{vantage}:relay:{n['id']}", "kind": "relay", "url": f"https://{n['host']}:{n['tcp_port']}/"})
         elif n["role"] == "edge":
             tunnel_host = tunnel_host_for(n["host"], domain)
             tunnel = {"url": f"wss://{tunnel_host}{TUNNEL_PATH}?to=edge", "also_relay": n["id"] in relay_ids} if tunnel_host else None
             if cfg.get("edge_check_url"):
-                check = {"unit": f"edge:{n['id']}", "kind": "http", "url": cfg["edge_check_url"], "connect_host": n["host"], "expect": cfg.get("edge_expect", "")}
+                check = {"unit": f"{vantage}:edge:{n['id']}", "kind": "http", "url": cfg["edge_check_url"], "connect_host": n["host"], "expect": cfg.get("edge_expect", "")}
                 if tunnel:
                     check["carrier_tunnel"] = tunnel
                 out.append(check)
             elif tunnel:
-                out.append({"unit": f"edge:{n['id']}", "kind": "carrier_tunnel", **tunnel})
+                out.append({"unit": f"{vantage}:edge:{n['id']}", "kind": "carrier_tunnel", **tunnel})
     return out
 
 
@@ -520,7 +521,7 @@ def check_only(cfg, api_host="", target_host=""):
 
 def edge_addresses(cfg):
     """Every IPv4 address of every edge node the Worker lists, sorted: CANARY_EDGES for the access and browser canaries, so each edge is
-    fetched by its own address. A name that does not resolve is left out (its `edge:<id>` check already fails with the DNS error)."""
+    fetched by its own address. A name that does not resolve is left out (its `<vantage>:edge:<id>` check already fails with the DNS error)."""
     out = set()
     for n in fetch_nodes(cfg):
         if n["role"] == "edge":

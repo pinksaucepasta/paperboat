@@ -74,16 +74,15 @@ Files are mode 0400, owned by uid 1000 (every monitoring container runs as 1000)
 service and its socket is under the state root. Hard memory limits (`CANARY_MEM`, `BROWSER_CANARY_MEM`, `ACCOUNT_CANARY_MEM` override the defaults) and the
 priorities above keep monitoring from endangering anything else on the host. `docker compose down` never removes a canary machine.
 
-## Which vantage this is, and what the status page does with one
+## Which vantage this is, and what the status page does with it
 
-The device is the Worker's vantage `device` (`status/config/components.ts`). The page's rule is "red only when two independent vantage points fail" and
-the Worker's own `cloudflare` vantage is the second one where it can honestly be: the plain HTTP checks, and a TCP connect to every managed node each
-minute. For what only the device can check (exec, ssh, send, ENV, previews, the public tunnel, the signed-in and sign-in-start API checks) a unit with one
-declared vantage is decided by it after 5 failed checks in a row (3 or 4 is degraded), the length its recovery needs; `status/README.md` rule 1 and
-`status/lib/decide.ts` hold the rule and its tests. A runner that fails or times out reports nothing for the steps it did not run (those units go
-"delayed", never red, `status_report.py step_results`). What this does not cover: a device fault that leaves its internet and its runner up, for example a
-canary machine that is down, fails those units like a real outage after 5 minutes; the canary alert (`alerts.log`, the Worker's alert mail) tells the
-operator which step and why. A second device (one more name in `components.ts` `vantages` and its key in `PROBE_KEYS`) restores the two-witness rule by itself.
+The device is the Worker's vantage `device` (`status/config/components.ts`). It feeds **only the admin view and our alerts**, never the public page: the public
+page is decided by the Worker's own outside checks alone (`status/README.md` rules 9 and 11). What the device decides are the `admin` components: sign-in start
+and signed-in read, exec, ssh, send, ENV delivery, previews, the public tunnel, and the full check of every relay and edge (`device:relay:<id>`,
+`device:edge:<id>`). One vantage decides each, red after 3 failed checks in a row, green after 5 passes; a runner that fails or times out reports nothing for
+the steps it did not run (those units go "delayed", never red, `status_report.py step_results`). The Worker mails the operator when one of these turns red or
+is back (`status/README.md` "Alerts for us"), besides the canary's own alert lines (`alerts.log`). Its `checks` in `status.json` are only the units it owns
+(`status.example.json`): the plain API, console, download and website checks are the Worker's `CHECKS`.
 
 ## Route: how a server rollout reaches the probes, and which pb they run
 

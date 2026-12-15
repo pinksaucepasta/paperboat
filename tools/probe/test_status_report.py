@@ -314,7 +314,7 @@ class Nodes(unittest.TestCase):
     def test_each_managed_node_role_becomes_the_unit_the_worker_names(self):
         cfg = {"edge_check_url": "https://tunnel.example.test/", "edge_expect": "hello"}
         got = sr.node_checks([n for n in self.NODES if n["role"] != "database"], cfg)
-        self.assertEqual([(c["unit"], c["kind"]) for c in got], [("relay:eu-1", "relay"), ("edge:eu-1", "http")])
+        self.assertEqual([(c["unit"], c["kind"]) for c in got], [("device:relay:eu-1", "relay"), ("device:edge:eu-1", "http")])
         self.assertEqual(got[0]["url"], "https://relay.node.example.test:443/")
         self.assertEqual(sr.node_checks(self.NODES, {}), [c for c in got if c["kind"] == "relay"])  # no tunnel URL: no edge check, never a wrong one
 
@@ -327,12 +327,12 @@ class Nodes(unittest.TestCase):
         ]
         cfg = {"edge_check_url": "https://tunnel.example.test/", "edge_expect": "hello", "runtime_base_domain": "runtime.example.test"}
         got = {c["unit"]: c for c in sr.node_checks(nodes, cfg)}
-        self.assertEqual(got["edge:anvit"]["carrier_tunnel"], {"url": "wss://anvit.runtime.example.test/_paperboat/carrier-tunnel?to=edge", "also_relay": True})
-        self.assertEqual(got["edge:eu-1"]["carrier_tunnel"], {"url": "wss://eu-1.runtime.example.test/_paperboat/carrier-tunnel?to=edge", "also_relay": False})
-        self.assertNotIn("carrier_tunnel", got["edge:ip-only"])
+        self.assertEqual(got["device:edge:anvit"]["carrier_tunnel"], {"url": "wss://anvit.runtime.example.test/_paperboat/carrier-tunnel?to=edge", "also_relay": True})
+        self.assertEqual(got["device:edge:eu-1"]["carrier_tunnel"], {"url": "wss://eu-1.runtime.example.test/_paperboat/carrier-tunnel?to=edge", "also_relay": False})
+        self.assertNotIn("carrier_tunnel", got["device:edge:ip-only"])
         only_tunnel = {c["unit"]: c for c in sr.node_checks(nodes, {"runtime_base_domain": "runtime.example.test"})}
-        self.assertEqual(only_tunnel["edge:anvit"]["kind"], "carrier_tunnel")
-        self.assertNotIn("edge:ip-only", only_tunnel)
+        self.assertEqual(only_tunnel["device:edge:anvit"]["kind"], "carrier_tunnel")
+        self.assertNotIn("device:edge:ip-only", only_tunnel)
 
     def test_an_edge_is_asked_at_its_own_address(self):
         r = sr.run_checks([{"unit": "edge:e", "kind": "http", "url": "http://nothing.invalid/", "connect_host": "no-such-host.invalid"}])[0]
@@ -403,7 +403,7 @@ class Nodes(unittest.TestCase):
                 patch.object(sr, "run_checks", side_effect=lambda checks: ran.extend(c["unit"] for c in checks) or [{"unit": c["unit"], "ok": True, "ms": 1, "error": ""} for c in checks]), \
                 patch.object(sr, "post", side_effect=lambda cfg, results, net_ok: posted.append([r["unit"] for r in results])):
             sr.report(cfg)
-        self.assertEqual(ran, ["api_health", "relay:eu-1", "edge:eu-1"])  # the fixed check and both node units, from the cached list
+        self.assertEqual(ran, ["api_health", "vantage-a:relay:eu-1", "vantage-a:edge:eu-1"])  # the fixed check and both node units, from the cached list
         self.assertEqual(posted, [ran])
 
     def test_an_unreadable_relay_set_fails_only_the_relay_units_and_the_report_still_goes_out(self):
@@ -420,8 +420,8 @@ class Nodes(unittest.TestCase):
         self.assertTrue(net_ok)
         by = {r["unit"]: r for r in results}
         self.assertTrue(by["api_health"]["ok"])
-        self.assertFalse(by["relay:eu-1"]["ok"])
-        self.assertTrue(by["relay:eu-1"]["error"].startswith("relay set unreadable"), by["relay:eu-1"])
+        self.assertFalse(by["region:eu:relay:eu-1"]["ok"])
+        self.assertTrue(by["region:eu:relay:eu-1"]["error"].startswith("relay set unreadable"), by["region:eu:relay:eu-1"])
 
 
 class Alerts(unittest.TestCase):
