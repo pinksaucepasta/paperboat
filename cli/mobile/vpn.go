@@ -27,8 +27,8 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 )
 
-// The VPN gives other apps on the phone the laptop's private access: each machine at 100.127.x.y (its 127.100.x.y slot)
-// and machine names answered by the phone's DNS at 100.127.0.1. Kotlin's VpnService owns the TUN (routes only
+// The VPN gives other apps on the device the laptop's private access: each machine at 100.127.x.y (its 127.100.x.y slot)
+// and machine names answered by the device's DNS at 100.127.0.1. Kotlin's VpnService owns the TUN (routes only
 // 100.127.0.0/16, excludes this app so the core's own sockets never loop) and hands its fd here, as tailscale-android
 // does (~/ref/tailscale-android/libtailscale/net.go:186-216). Flows end in a userspace gVisor stack; every TCP flow is
 // carried to the same port on the machine by the laptop's per-connection path (NativePrivateTCPAccess.DialMachine,
@@ -93,16 +93,17 @@ func (c *Core) StartVPN(fd int) error {
 	c.StopVPN()
 	v, err := c.newVPNStack(fd, s)
 	if err != nil {
-		return c.encode("vpn", failure("vpn", "Paperboat could not start the VPN on this phone. Turn it off and on again.", err))
+		return c.encode("vpn", failure("vpn", "Paperboat could not start the VPN on this device. Turn it off and on again.", err))
 	}
 	c.mu.Lock()
 	if c.session != s { // signed out while the VPN was starting
 		c.mu.Unlock()
 		v.close()
-		return encodeError(failure("signed_out", "This phone signed out while the VPN was starting.", nil))
+		return encodeError(failure("signed_out", "This device signed out while the VPN was starting.", nil))
 	}
 	c.vpn = v
 	c.mu.Unlock()
+	c.succeeded("vpn")
 	c.emit("vpn", c.vpnState())
 	return nil
 }
@@ -286,7 +287,7 @@ func (v *vpnStack) acceptTCP(c *Core, s *session, r *tcp.ForwarderRequest) {
 	}()
 }
 
-// flowGuard bounds what apps on the phone can make the core do per machine: at most maxMachineFlows connections at
+// flowGuard bounds what apps on the device can make the core do per machine: at most maxMachineFlows connections at
 // once, and a port the server just refused is refused locally for refusalMemory instead of asking for a grant again.
 type flowGuard struct {
 	mu      sync.Mutex

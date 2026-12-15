@@ -15,7 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 )
 
-// A phone terminal is one attachment to a durable session on a machine. The session lives on the machine; this
+// A device terminal is one attachment to a durable session on a machine. The session lives on the machine; this
 // attachment reconnects after network changes and app backgrounding with the host's resume secret first (no new grant),
 // then with a fresh descriptor, replaying only the output it missed — the same order as `pb terminal`
 // (cli/cmd/pb/connect_run.go:654-690, resumeConnectInfo :1096).
@@ -111,7 +111,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 		return nil, failure("forbidden", "Your access rules do not allow terminals on "+machine.Alias+". Ask the workspace owner.", nil)
 	}
 	if sessionID == "" {
-		// A phone is not a machine, so the create-and-connect shortcut (which names the source machine) does not
+		// A device is not a machine, so the create-and-connect shortcut (which names the source machine) does not
 		// apply; create the session, then ask for its descriptor (resolver.connect with a session id).
 		created, err := client.CreateUserMachineTerminalSession(ctx, machineID, name, uuid.NewString())
 		if err != nil {
@@ -125,7 +125,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 	if c.session != s { // signed out while the terminal was being created
 		c.mu.Unlock()
 		t.cancel()
-		return nil, failure("signed_out", "This phone signed out. Sign in again.", nil)
+		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
 	}
 	c.terminals[t.handle] = t
 	c.mu.Unlock()
@@ -144,8 +144,9 @@ func (c *Core) withTerminal(handle string, do func(*terminal) error) error {
 }
 
 // TerminalWrite sends typed input. Input written while reconnecting waits in the sequenced queue and is sent once.
+// Its errors are encoded like Call's: Kotlin shows them as the core's sentences, never as an unexpected exception.
 func (c *Core) TerminalWrite(handle string, data []byte) error {
-	return c.withTerminal(handle, func(t *terminal) error {
+	err := c.withTerminal(handle, func(t *terminal) error {
 		t.mu.Lock()
 		conn := t.conn
 		t.mu.Unlock()
@@ -166,6 +167,10 @@ func (c *Core) TerminalWrite(handle string, data []byte) error {
 		_, err := conn.Write(append([]byte(nil), data...))
 		return err
 	})
+	if err != nil {
+		return c.encode("terminal", err)
+	}
+	return nil
 }
 
 // TerminalResize forwards the view's grid. The size is remembered for the next attach.
@@ -288,6 +293,7 @@ func (t *terminal) run(s *session) {
 			continue
 		}
 		first, delay = false, time.Second
+		t.core.succeeded("terminal")
 		t.state("attached", "")
 		ended, code := t.pump(conn)
 		if ended {
@@ -431,7 +437,7 @@ func (t *terminal) prepare(target *resolver.TerminalTarget, first bool) {
 	target.AfterSequence = int(t.lastSeq.Load())
 	target.SequenceSink = func(sequence int) { t.lastSeq.Store(int64(sequence)) }
 	target.ReplayGapSink = func(requested, earliest, latest uint64) {
-		// Output the phone never saw is gone from the host's history: start the screen over from what remains.
+		// Output the device never saw is gone from the host's history: start the screen over from what remains.
 		t.core.platform.TerminalReset(t.handle)
 	}
 	target.Env = map[string]string{"TERM": "xterm-256color", "COLORTERM": "truecolor"}
@@ -441,7 +447,7 @@ func (t *terminal) prepare(target *resolver.TerminalTarget, first bool) {
 		target.InputAttachmentID = t.attachmentID
 	}
 	if target.InputAttachmentID == "" {
-		target.InputAttachmentID = "phone_" + uuid.NewString()
+		target.InputAttachmentID = "app_" + uuid.NewString()
 	}
 	t.attachmentID = target.InputAttachmentID
 }

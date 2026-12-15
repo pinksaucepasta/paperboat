@@ -2,7 +2,7 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 
 /// What the app sends to GlitchTip (project "mobile"), and how much.
 ///
-/// Nothing a user typed, received or named leaves the phone: exception messages (they can hold file names, machine
+/// Nothing a user typed, received or named leaves the device: exception messages (they can hold file names, machine
 /// names or terminal text), breadcrumbs, request data, the user and the device's name are removed; only the
 /// exception type and its stack frames stay. Each distinct error is sent once per process, and at most
 /// [maxEvents] events in all, so a failure that repeats in a loop is one event and a crash is one event (the same

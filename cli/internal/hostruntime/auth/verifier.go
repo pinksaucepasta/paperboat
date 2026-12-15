@@ -115,7 +115,7 @@ type Claims struct {
 	// "automatic" carries MaxBytes, the declared batch total (at most AutomaticTransferLimit); "unlimited" has none.
 	TransferMode string `json:"transfer_mode,omitempty"`
 	// TransferDirection is "send" on a credential the server issues to an API-token session; the destination only checks it.
-	// "receive" is a phone's collection of files held for it: it may download, never create a batch.
+	// "receive" is an app's collection of files held for it: it may download, never create a batch.
 	TransferDirection string `json:"transfer_direction,omitempty"`
 	MaxBytes          int64  `json:"max_bytes,omitempty"`
 	CounterEpoch      string `json:"counter_epoch,omitempty"`

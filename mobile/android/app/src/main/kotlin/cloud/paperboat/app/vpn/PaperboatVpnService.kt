@@ -1,32 +1,36 @@
 package cloud.paperboat.app.vpn
 
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import cloud.paperboat.app.MainActivity
 import cloud.paperboat.app.R
 import cloud.paperboat.app.core.CoreHolder
+import cloud.paperboat.app.core.NetworkWatcher
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * The VPN: one TUN that routes only 100.127.0.0/16 (the phone's view of machines) with DNS at 100.127.0.1, so other apps
- * reach machines while the phone's own traffic keeps its normal path. This app is excluded from its own VPN, so the
+ * The VPN: one TUN that routes only 100.127.0.0/16 (the device's view of machines) with DNS at 100.127.0.1, so other apps
+ * reach machines while the device's own traffic keeps its normal path. This app is excluded from its own VPN, so the
  * core's peer sockets and DNS forwarding never loop through it (the effect of protect(), as in
  * ~/ref/tailscale-android/libtailscale/backend.go:256-269, for every socket at once). Lifecycle follows
  * ~/ref/tailscale-android/android/src/main/java/com/tailscale/ipn/IPNService.kt:48-131: foreground first, stop on revoke.
  */
 class PaperboatVpnService : VpnService() {
     private val worker = Executors.newSingleThreadExecutor()
+    @Volatile private var foreground = false // a late event must not post the notification again once it is removed
+    private val listener: (String) -> Unit = { if (VpnStatus.onEvent(it) && foreground) refresh() }
+
+    override fun onCreate() {
+        super.onCreate()
+        CoreHolder.addListener(listener)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -34,6 +38,7 @@ class PaperboatVpnService : VpnService() {
             return START_NOT_STICKY
         }
         // Started by the UI, or by Android for always-on VPN ("android.net.VpnService" action): either way, foreground now.
+        VpnStatus.phase = "starting"
         goForeground()
         worker.execute { bringUp() }
         return START_STICKY
@@ -46,17 +51,22 @@ class PaperboatVpnService : VpnService() {
             fail("Open Paperboat and sign in before turning on the VPN.")
             return
         }
+        NetworkWatcher.start(this) // reconnecting is shown from the phone's network, also when the UI never started
+        VpnStatus.account = runCatching {
+            JSONObject(core.call("core.state", "{}")).getJSONObject("account").let { it.optString("email").ifEmpty { it.optString("displayName") } }
+        }.getOrDefault("")
+        refresh()
         val tun: ParcelFileDescriptor? = try {
             Builder()
                 .setSession("Paperboat")
                 .setMtu(MTU)
-                .addAddress(PHONE_ADDRESS, 32)
+                .addAddress(DEVICE_ADDRESS, 32)
                 .addRoute(ROUTE, 16)
                 .addDnsServer(GATEWAY)
                 .addDisallowedApplication(packageName)
                 .setBlocking(false)
                 .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setMetered(false) }
-                .setConfigureIntent(openApp())
+                .setConfigureIntent(VpnNotification.openApp(this))
                 .establish()
         } catch (e: Exception) {
             null
@@ -73,7 +83,10 @@ class PaperboatVpnService : VpnService() {
     }
 
     private fun shutDown() {
+        foreground = false
+        VpnStatus.reset()
         CoreHolder.current()?.stopVPN()
+        emit("off", null) // the core says it only when a tunnel was up; a start that is cancelled still ends in "off"
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -87,12 +100,14 @@ class PaperboatVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        CoreHolder.removeListener(listener)
         worker.execute { CoreHolder.current()?.stopVPN() } // joins the network stack: off the main thread
         worker.shutdown()
         super.onDestroy()
     }
 
     private fun fail(message: String) {
+        foreground = false
         emit("error", message)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -107,18 +122,10 @@ class PaperboatVpnService : VpnService() {
     private fun goForeground() {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.vpn_channel), NotificationManager.IMPORTANCE_LOW))
+            manager.createNotificationChannel(NotificationChannel(VpnNotification.CHANNEL, getString(R.string.vpn_channel), NotificationManager.IMPORTANCE_LOW))
         }
-        val stop = PendingIntent.getService(this, 1, Intent(this, PaperboatVpnService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(getString(R.string.vpn_on_title))
-            .setContentText(getString(R.string.vpn_on_text))
-            .setContentIntent(openApp())
-            .addAction(0, getString(R.string.vpn_turn_off), stop)
-            .setOngoing(true)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .build()
+        foreground = true
+        val notification = VpnNotification.build(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
         } else {
@@ -126,22 +133,24 @@ class PaperboatVpnService : VpnService() {
         }
     }
 
-    private fun openApp(): PendingIntent =
-        PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+    /** The same notification again with the current account and connected/reconnecting. */
+    private fun refresh() = getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, VpnNotification.build(this))
 
     companion object {
         private const val ACTION_STOP = "cloud.paperboat.app.vpn.STOP"
-        private const val CHANNEL = "vpn"
         private const val NOTIFICATION_ID = 1
         private const val MTU = 1280
-        private const val PHONE_ADDRESS = "100.127.0.2"
+        private const val DEVICE_ADDRESS = "100.127.0.2"
         private const val GATEWAY = "100.127.0.1"
         private const val ROUTE = "100.127.0.0"
 
         fun start(context: Context) = ContextCompat.startForegroundService(context, Intent(context, PaperboatVpnService::class.java))
 
+        /** The one way the VPN is turned off: the app's toggle, the notification's Disconnect and the tile all send this. */
+        fun stopIntent(context: Context) = Intent(context, PaperboatVpnService::class.java).setAction(ACTION_STOP)
+
         fun stop(context: Context) {
-            context.startService(Intent(context, PaperboatVpnService::class.java).setAction(ACTION_STOP))
+            context.startService(stopIntent(context))
         }
     }
 }

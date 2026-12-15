@@ -58,7 +58,7 @@ final class ShareEvent extends CoreEvent {
   final List<LocalFile> files;
 }
 
-/// The server revoked this phone; go back to sign-in.
+/// The server revoked this device; go back to sign-in.
 final class SessionEvent extends CoreEvent {
   const SessionEvent(this.message);
   final String message;

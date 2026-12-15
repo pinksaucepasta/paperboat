@@ -2,6 +2,14 @@
 <resources>
     <string name="vpn_channel">VPN</string>
     <string name="vpn_on_title">Paperboat VPN is on</string>
-    <string name="vpn_on_text">Other apps can reach your machines at their 100.127 addresses.</string>
-    <string name="vpn_turn_off">Turn off</string>
+    <string name="vpn_starting_title">Paperboat VPN is turning on</string>
+    <string name="vpn_account_status">%1$s · %2$s</string>
+    <string name="vpn_disconnect">Disconnect</string>
+    <string name="vpn_tile_label">Paperboat VPN</string>
+    <string name="vpn_status_connecting">Connecting</string>
+    <string name="vpn_status_connected">Connected</string>
+    <string name="vpn_status_reconnecting">Reconnecting</string>
+    <string name="vpn_status_turning_off">Turning off</string>
+    <string name="vpn_status_error">Could not connect</string>
+    <string name="vpn_status_off">Off</string>
 </resources>

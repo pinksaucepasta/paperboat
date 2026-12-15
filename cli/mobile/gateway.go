@@ -22,11 +22,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
-// gateway is the phone's browser gateway at 100.127.0.1, the laptop's 127.100.0.1. It is the laptop's own
+// gateway is the device's browser gateway at 100.127.0.1, the laptop's 127.100.0.1. It is the laptop's own
 // splitdns.Proxy (routes, pages, connection pools, certificate checks; cli/internal/splitdns/proxy.go), fed the same
-// published services (inventory.browserRoutes). Only three things are the phone's: connections come from the VPN
+// published services (inventory.browserRoutes). Only three things are the device's: connections come from the VPN
 // stack, a service is dialed by its machine's 100.127.x.y address over the peer connection, and TLS leaves come from
-// the phone's local CA constrained to the deployment's domain (splitdns.LoadOrCreateConstrainedCA, ca.go:41). The
+// the device's local CA constrained to the deployment's domain (splitdns.LoadOrCreateConstrainedCA, ca.go:41). The
 // server still authorizes each connection's exact port when it issues the grant.
 type gateway struct {
 	core        *Core
@@ -284,7 +284,7 @@ func (g *gateway) issueCertificate(_ context.Context, name string) (tls.Certific
 	return cert, nil
 }
 
-// localCA is this phone's own root for the local domain: created on first use, kept in the app's private storage,
+// localCA is this device's own root for the local domain: created on first use, kept in the app's private storage,
 // and installed by the user from the certificate tutorial. It can sign only names under the domain.
 func (c *Core) localCA(domain string) (*splitdns.CA, error) {
 	if domain == "" {
@@ -302,8 +302,9 @@ func (c *Core) CACertificatePEM() (string, error) {
 	}
 	ca, err := c.localCA(c.inventory.localDomain())
 	if err != nil {
-		return "", c.encode("ca", failure("ca", "Paperboat could not create this phone's certificate. Try again.", err))
+		return "", c.encode("ca", failure("ca", "Paperboat could not create this device's certificate. Try again.", err))
 	}
+	c.succeeded("ca")
 	return string(ca.CertPEM()), nil
 }
 
@@ -322,15 +323,15 @@ func (c *Core) caInfo(arguments) (any, error) {
 	}
 	ca, err := c.localCA(domain)
 	if err != nil {
-		return nil, failure("ca", "Paperboat could not read this phone's certificate. Try again.", err)
+		return nil, failure("ca", "Paperboat could not read this device's certificate. Try again.", err)
 	}
 	block, _ := pem.Decode(ca.CertPEM())
 	if block == nil {
-		return nil, failure("ca", "This phone's certificate is damaged. Sign out and in again.", nil)
+		return nil, failure("ca", "This device's certificate is damaged. Sign out and in again.", nil)
 	}
 	root, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
-		return nil, failure("ca", "This phone's certificate is damaged. Sign out and in again.", err)
+		return nil, failure("ca", "This device's certificate is damaged. Sign out and in again.", err)
 	}
 	sum := sha256.Sum256(root.Raw)
 	out["fingerprint"], out["created"] = formatFingerprint(hex.EncodeToString(sum[:])), true

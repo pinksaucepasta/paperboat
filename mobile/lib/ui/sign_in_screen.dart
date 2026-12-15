@@ -246,7 +246,7 @@ class _ServerDialogState extends State<_ServerDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'For a self-hosted Paperboat server. Signing out returns this phone to Paperboat’s server.',
+            'For a self-hosted Paperboat server. Signing out returns this device to Paperboat’s server.',
           ),
           const SizedBox(height: Space.x3),
           TextField(

@@ -1,6 +1,6 @@
-// Package mobile is the Go core of the Paperboat phone app, bound with gomobile (Java package cloud.paperboat.core).
+// Package mobile is the Go core of the Paperboat app, bound with gomobile (Java package cloud.paperboat.core).
 //
-// The phone is a signed-in cli identity: it signs in with the device-code flow without becoming a machine, opens
+// The device is a signed-in cli identity: it signs in with the device-code flow without becoming a machine, opens
 // terminals and private connections to machines over the peer network, and sends files. The layer contract with the
 // Kotlin side is in mobile/CONTRACT.md. Prior art for the binding shape: tailscale-android's
 // libtailscale (~/ref/tailscale-android/libtailscale/interfaces.go:88-123: a narrow Go<->Kotlin interface, the OS objects
@@ -46,7 +46,7 @@ type Core struct {
 	issuer  string
 	// customServer: the user chose this server on the sign-in screen (server.go); otherwise it is the build's.
 	customServer bool
-	phoneName    string
+	deviceName   string
 	platform     Platform
 	store        config.ProfileStore
 	http         *http.Client
@@ -73,8 +73,8 @@ type Core struct {
 }
 
 // New opens the core over the app's private files directory. serverURL is the build's configured Paperboat API
-// address; phoneName labels this phone in the console ("Pixel 9").
-func New(dataDir, serverURL, phoneName string, platform Platform) (*Core, error) {
+// address; deviceName labels this device in the console ("Pixel 9").
+func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error) {
 	if platform == nil || !filepath.IsAbs(dataDir) {
 		return nil, errors.New("the app storage could not be opened")
 	}
@@ -94,15 +94,15 @@ func New(dataDir, serverURL, phoneName string, platform Platform) (*Core, error)
 	lifetime, stop := context.WithCancel(context.Background())
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13}
 	c := &Core{
-		dataDir: dataDir, issuer: issuer, customServer: custom, phoneName: strings.TrimSpace(phoneName), platform: platform,
+		dataDir: dataDir, issuer: issuer, customServer: custom, deviceName: strings.TrimSpace(deviceName), platform: platform,
 		store:    config.ProfileStore{Path: filepath.Join(dataDir, "profiles"), Secrets: platformSecrets{platform}},
 		tls:      tlsConfig,
 		http:     &http.Client{Timeout: 60 * time.Second, Transport: capver.Transport(&http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second})}, // capver: signed peer configs then carry the home relay (shared/peernetwork/capver.go:26)
 		lifetime: lifetime, stop: stop,
 		terminals: map[string]*terminal{}, transfers: map[string]*transfer{},
 	}
-	if c.phoneName == "" {
-		c.phoneName = "Android phone"
+	if c.deviceName == "" {
+		c.deviceName = "Android device"
 	}
 	useInterfacesFrom(platform)
 	return c, nil
@@ -126,9 +126,7 @@ func (c *Core) Call(method, argsJSON string) (string, error) {
 	if err != nil {
 		return "", c.encode(area, err)
 	}
-	c.mu.Lock()
-	delete(c.failing, area) // a success ends the area's failure streak
-	c.mu.Unlock()
+	c.succeeded(area)
 	if result == nil {
 		return "null", nil
 	}
@@ -213,13 +211,13 @@ func StartErrorReporting(dsn, release, dataDir string) {
 // again until a call in that area succeeds (a retry loop on a dead network is one event, not one per tap). The
 // reporter's flood guard still bounds everything else. Outcomes the user caused or must act on (denied, expired,
 // signed out, not allowed) are not failures of the app and are not sent.
-func (c *Core) report(area string, err error) (sent bool) {
+func (c *Core) report(area string, err error) (reference string, sent bool) {
 	var u *userError
 	userCode := ""
 	if errors.As(err, &u) {
 		switch u.code {
 		case "cancelled", "access_denied", "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request":
-			return false
+			return "", false
 		}
 		userCode = u.code
 	}
@@ -230,7 +228,7 @@ func (c *Core) report(area string, err error) (sent bool) {
 	previous, streak := c.failing[area]
 	c.mu.Unlock()
 	if streak && previous.code == userCode {
-		return false
+		return previous.reference, false
 	}
 	operation, code := "session", "unexpected_failure"
 	switch area {
@@ -253,7 +251,14 @@ func (c *Core) report(area string, err error) (sent bool) {
 	c.mu.Lock()
 	c.failing[area] = failureStreak{code: userCode, reference: fault.SupportReference}
 	c.mu.Unlock()
-	return true
+	return fault.SupportReference, true
+}
+
+// succeeded ends an area's failure streak: the next failure there is a new one, with its own report and reference.
+func (c *Core) succeeded(area string) {
+	c.mu.Lock()
+	delete(c.failing, area)
+	c.mu.Unlock()
 }
 
 // failureStreak is the failure reported for an area's current streak and the support reference it was sent with.
@@ -269,13 +274,8 @@ func (c *Core) shown(area string, err error) *userError {
 	} else {
 		u = &userError{code: "internal", message: stepName(area) + " failed. Try again.", cause: err}
 	}
-	c.report(area, u)
-	if u.reference == "" { // user outcomes are never in the streak, so they stay without a reference
-		c.mu.Lock()
-		if streak, ok := c.failing[area]; ok && streak.code == u.code {
-			u.reference = streak.reference
-		}
-		c.mu.Unlock()
+	if reference, _ := c.report(area, u); u.reference == "" { // user outcomes get none: they are not reported
+		u.reference = reference
 	}
 	return u
 }
@@ -380,7 +380,7 @@ type platformSecrets struct{ platform Platform }
 
 // errSecretUnreadable: Android's Keystore could not be used right now (busy, or not unlocked yet after a reboot). A
 // key that is gone for good is not this: Kotlin forgets that secret and answers "not found" (signed out).
-var errSecretUnreadable = errors.New("the phone's secure storage could not be read")
+var errSecretUnreadable = errors.New("the device's secure storage could not be read")
 
 func (s platformSecrets) Get(ref string) (string, error) {
 	value, err := s.platform.SecretGet(ref)

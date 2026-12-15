@@ -17,10 +17,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
 
-// Receiving files on the phone. A phone never listens: a send to it is held on the sender's machine, and while a
-// session is open the phone asks the server what waits for it and collects each delivery from the holding machine
+// Receiving files on the device. A device never listens: a send to it is held on the sender's machine, and while a
+// session is open the device asks the server what waits for it and collects each delivery from the holding machine
 // with the laptop Inbox's own downloader (inbox.Run: resumable, digest-checked, written to a temp file in the Inbox and
-// renamed into place, names cleaned as on the laptop). Listing every 20 s also keeps the phone "online" for senders.
+// renamed into place, names cleaned as on the laptop). Listing every 20 s also keeps the device "online" for senders.
 
 const (
 	deliveryPoll          = 20 * time.Second
@@ -29,10 +29,10 @@ const (
 	receiveStopBudget     = 10 * time.Second
 	collectionStartBudget = time.Minute
 	// A delivery with nothing ready for this long gives its collector back (a send that never uploads must not hold
-	// one until it expires) and rests before the phone looks again; the host lists a file only once it is uploaded.
+	// one until it expires) and rests before the device looks again; the host lists a file only once it is uploaded.
 	collectionIdle = 2 * time.Minute
 	deliveryRest   = 2 * time.Minute
-	freeReserve    = 64 << 20 // bytes the phone keeps free after a received file
+	freeReserve    = 64 << 20 // bytes the device keeps free after a received file
 )
 
 // availableSpace is the free space where the Inbox writes (a var only so tests can fill the disk).
@@ -81,7 +81,7 @@ func (c *Core) receiveLoop(ctx context.Context, s *session, r *receiver) {
 	defer wg.Wait()
 	var mu sync.Mutex
 	collecting := map[string]bool{}
-	resting := map[string]time.Time{} // idle deliveries and when the phone looks at them again
+	resting := map[string]time.Time{} // idle deliveries and when the device looks at them again
 	progress := map[string]*deliveryProgress{}
 	wait := deliveryPoll
 	for {
@@ -123,7 +123,7 @@ func (c *Core) receiveLoop(ctx context.Context, s *session, r *receiver) {
 			}
 			wg.Add(1)
 			r.active.Add(1)
-			go func(d api.PhoneDelivery, p *deliveryProgress) {
+			go func(d api.AppDelivery, p *deliveryProgress) {
 				defer wg.Done()
 				defer r.active.Add(-1)
 				idle := c.collect(ctx, s, d, p)
@@ -143,34 +143,34 @@ func (c *Core) receiveLoop(ctx context.Context, s *session, r *receiver) {
 	}
 }
 
-func (c *Core) listDeliveries(ctx context.Context, s *session) ([]api.PhoneDelivery, error) {
+func (c *Core) listDeliveries(ctx context.Context, s *session) ([]api.AppDelivery, error) {
 	client, err := c.client(s)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return client.PhoneDeliveries(ctx)
+	return client.AppDeliveries(ctx)
 }
 
 // collect downloads one delivery into the Inbox until every file of it has a receipt or it expires, then tells the
 // server it is done. Failures leave it listed, so the next poll tries again. It reports a delivery left idle (nothing
 // ready for collectionIdle), which rests before the next try.
-func (c *Core) collect(parent context.Context, s *session, d api.PhoneDelivery, p *deliveryProgress) (idle bool) {
+func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p *deliveryProgress) (idle bool) {
 	ctx, cancel := context.WithDeadline(parent, d.ExpiresAt)
 	defer cancel()
-	phoneID := s.profile.CLIClientSessionID
+	appID := s.profile.CLIClientSessionID
 	grantFor := func(ctx context.Context) (filetransfer.NativeGrant, error) {
 		client, err := c.client(s)
 		if err != nil {
 			return filetransfer.NativeGrant{}, err
 		}
-		grant, err := client.CollectPhoneDelivery(ctx, d.ID)
+		grant, err := client.CollectAppDelivery(ctx, d.ID)
 		if err != nil {
 			return filetransfer.NativeGrant{}, err
 		}
 		desc := grant.Descriptor
-		if grant.DeliveryID != d.ID || desc.SourceMachineID != d.MachineID || desc.DestinationMachineID != phoneID || desc.Auth.Method != "bearer" || desc.Auth.Token == "" {
+		if grant.DeliveryID != d.ID || desc.SourceMachineID != d.MachineID || desc.DestinationMachineID != appID || desc.Auth.Method != "bearer" || desc.Auth.Token == "" {
 			return filetransfer.NativeGrant{}, errors.New("the server returned a different delivery")
 		}
 		info := resolver.ConnectInfo{TargetKind: "machine", MachineID: d.MachineID, MachineGeneration: uint64(max(grant.MachineGeneration, 0)), Terminal: &resolver.TerminalTarget{EnvironmentID: grant.EnvironmentID, Auth: resolver.AuthTarget{Method: "bearer", Token: desc.Auth.Token, ExpiresAt: desc.Auth.ExpiresAt.UTC().Format(time.RFC3339Nano), ResourceID: desc.Auth.AccessSessionID}}}
@@ -204,7 +204,7 @@ func (c *Core) collect(parent context.Context, s *session, d api.PhoneDelivery, 
 	runCtx, stopRun := context.WithCancel(ctx)
 	defer stopRun()
 	counted := newCollection(native, c, d, stopRun, p)
-	in, err := inbox.New(inbox.Config{Client: counted, MachineID: phoneID, SessionID: d.ID, Path: counted.dir, PollSeconds: 30})
+	in, err := inbox.New(inbox.Config{Client: counted, MachineID: appID, SessionID: d.ID, Path: counted.dir, PollSeconds: 30})
 	if err != nil {
 		return false
 	}
@@ -213,7 +213,7 @@ func (c *Core) collect(parent context.Context, s *session, d api.PhoneDelivery, 
 		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(parent), 15*time.Second)
 		defer finishCancel()
 		if client, err := c.client(s); err == nil {
-			_ = client.FinishPhoneDelivery(finishCtx, d.ID)
+			_ = client.FinishAppDelivery(finishCtx, d.ID)
 		}
 	}
 	return counted.idle()
@@ -222,7 +222,7 @@ func (c *Core) collect(parent context.Context, s *session, d api.PhoneDelivery, 
 // collection is inbox.Client over the holding machine that reports each file to the app and ends the run once every
 // file of the delivery has a receipt, or once nothing has been ready for collectionIdle. The holding machine may be a
 // team host someone else runs: it gets at most the files and bytes the sender declared to the server, and each file
-// only while the phone has room for it.
+// only while the device has room for it.
 type collection struct {
 	inbox.Client
 	core      *Core
@@ -238,7 +238,7 @@ type collection struct {
 	gaveUp   bool
 }
 
-// deliveryProgress is what one delivery has given the phone so far. It outlives a collection run: a retry sees only
+// deliveryProgress is what one delivery has given the device so far. It outlives a collection run: a retry sees only
 // the files still held, so the cap and the receipt count must include the ones already saved.
 type deliveryProgress struct {
 	names    map[string]filetransfer.Manifest // accepted files, as first listed
@@ -246,7 +246,7 @@ type deliveryProgress struct {
 	receipts int
 }
 
-func newCollection(client inbox.Client, core *Core, d api.PhoneDelivery, finished context.CancelFunc, p *deliveryProgress) *collection {
+func newCollection(client inbox.Client, core *Core, d api.AppDelivery, finished context.CancelFunc, p *deliveryProgress) *collection {
 	if p.names == nil {
 		p.names = map[string]filetransfer.Manifest{}
 	}
@@ -286,7 +286,7 @@ func (c *collection) Pending(ctx context.Context, sessionID string, waitSeconds 
 func (c *collection) Content(ctx context.Context, m filetransfer.Manifest, offset int64) (*http.Response, error) {
 	if free, err := availableSpace(c.dir); err != nil || free < uint64(max(m.Size-offset, 0))+freeReserve {
 		// The receipt tells the sender (storage_unavailable); nothing is written.
-		return nil, &filetransfer.Error{Code: "storage_unavailable", Message: "not enough free space on the phone", StatusCode: http.StatusInsufficientStorage}
+		return nil, &filetransfer.Error{Code: "storage_unavailable", Message: "not enough free space on the device", StatusCode: http.StatusInsufficientStorage}
 	}
 	response, err := c.Client.Content(ctx, m, offset)
 	if err == nil && response != nil && response.Body != nil {
@@ -312,9 +312,9 @@ func (c *collection) Receipt(ctx context.Context, id, code, path string) error {
 		c.event(m, "done", m.Size, "")
 		c.core.emit("inbox", map[string]any{})
 	case "storage_unavailable":
-		c.event(m, "failed", 0, "The phone has no room for a file from this machine. Free some space, then ask for it again.")
+		c.event(m, "failed", 0, "The device has no room for a file from this machine. Free some space, then ask for it again.")
 	default:
-		c.event(m, "failed", 0, "A file from this machine could not be saved on the phone. Ask for it again.")
+		c.event(m, "failed", 0, "A file from this machine could not be saved on the device. Ask for it again.")
 	}
 	if done {
 		c.finished()
