@@ -198,7 +198,9 @@ func (a *IngressAuthority) Start(ctx context.Context) error {
 			case <-wake:
 			}
 			a.mu.Lock()
-			stale := !a.fetched.IsZero() && time.Since(a.fetched) >= connectorprotocol.IngressRefreshInterval
+			// Out of sync: retry as soon as the backoff allows (refresh honours retryAt); a forced preview miss is
+			// refused meanwhile, so waiting for the 5 s age refused new previews longer than the failure lasted.
+			stale := !a.fetched.IsZero() && time.Since(a.fetched) >= connectorprotocol.IngressRefreshInterval || !a.outOfSync.IsZero()
 			a.mu.Unlock()
 			_, _ = a.refresh(runCtx, stale)
 		}
@@ -794,9 +796,15 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 		// joins the still-running fetch under this caller's own bound: the answer, or this caller's own timeout.
 		if miss.err != nil {
 			logPreviewResolve(hostname, "shared_miss", "fetch_failed", true)
+			if err := ctx.Err(); err != nil {
+				return connectorprotocol.IngressDecision{}, err
+			}
 			return a.ResolvePreview(ctx, publication, hostname, revision, open)
 		}
 		logPreviewResolve(hostname, "shared_miss", "held", len(decisions))
+		if err := a.withheldError(hostname); err != nil {
+			return connectorprotocol.IngressDecision{}, err
+		}
 		return connectorprotocol.IngressDecision{}, a.absentError(decisions, hostname, miss.first)
 	}
 	if len(a.previewMisses) >= maximumPreviewMisses {
@@ -820,13 +828,18 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 		a.mu.Unlock()
 	}
 	decisions, err = a.snapshotFor(ctx, true, hostname)
-	a.mu.RLock()
-	early := a.asked.Before(arrival)
-	a.mu.RUnlock()
-	if _, ok := selectDecision(decisions); err == nil && !ok && early {
-		// The forced refresh joined a fetch sent before this request arrived, maybe before the decision was published:
-		// not an answer for it (anvit 2026-12-15 04:00Z: miss listed=5 in 35 ms, then a 404). Ask once more.
-		decisions, err = a.snapshotFor(ctx, true, hostname)
+	if _, ok := selectDecision(decisions); err == nil && !ok && a.synced() {
+		a.mu.RLock()
+		early := a.asked.Before(arrival)
+		a.mu.RUnlock()
+		if early {
+			// The forced refresh joined a fetch sent before this request arrived, maybe before the decision was
+			// published: not an answer for it (anvit 2026-12-15 04:00Z: miss listed=5 in 35 ms, then a 404). Ask again.
+			decisions, err = a.snapshotFor(ctx, true, hostname)
+		}
+	}
+	if _, ok := selectDecision(decisions); err == nil && !ok && !a.synced() {
+		err = ErrControlUnavailable // the fetch failed and the held set answered: no answer, so not remembered as a miss
 	}
 	if err != nil {
 		logPreviewResolve(hostname, "fetch_failed")
@@ -852,10 +865,7 @@ func (a *IngressAuthority) ResolvePreview(ctx context.Context, publication, host
 // instead; a denial when a decision for the name is listed but not this carrier's (another publication, generation,
 // identity or audience), or when nothing has been listed for previewPendingWindow; otherwise pending.
 func (a *IngressAuthority) absentError(decisions []connectorprotocol.IngressDecision, hostname string, first time.Time) error {
-	a.mu.RLock()
-	synced := a.outOfSync.IsZero() && a.lastErr == nil
-	a.mu.RUnlock()
-	if !synced {
+	if !a.synced() {
 		return ErrControlUnavailable
 	}
 	for _, d := range decisions {
@@ -867,6 +877,13 @@ func (a *IngressAuthority) absentError(decisions []connectorprotocol.IngressDeci
 		return connectorprotocol.ErrIngressDenied
 	}
 	return ErrPreviewPending
+}
+
+// synced: the last refresh answered (the held set is the server's latest answer, not kept through a failure).
+func (a *IngressAuthority) synced() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.outOfSync.IsZero() && a.lastErr == nil
 }
 
 var previewResolveLines struct {

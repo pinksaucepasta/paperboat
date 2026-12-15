@@ -521,9 +521,10 @@ func TestIngressAuthorityPreviewMissDoesNotTakeAnOlderFetch(t *testing.T) {
 	}
 }
 
-// Held connections of many names must not each cost their own forced fetch: one answered fetch answers every
-// name, so 20 publications rechecked every 50 ms for 1.2 s cause a handful of fetches, not dozens; and one name that
-// keeps missing is asked again less and less often.
+// Held connections of many names must not each cost their own forced fetch: one fetch answers every name, so 20
+// publications held at once and rechecked every 50 ms for 1.2 s cause a handful of fetches, not dozens; forced
+// fetches never start closer than previewRecheck, even for names asked one after another; and one name that keeps
+// missing is asked again less and less often.
 func TestIngressAuthorityPreviewMissesShareFetchesAndBackOff(t *testing.T) {
 	now := time.Now().UTC()
 	d := ingressAuthorityTestDecision(now)
@@ -540,16 +541,74 @@ func TestIngressAuthorityPreviewMissesShareFetchesAndBackOff(t *testing.T) {
 	}
 	a := &IngressAuthority{Client: client, NodeID: d.EdgeNodeID, ProcessEpoch: d.EdgeProcessEpoch, fetched: now}
 	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "preview-authority", Kind: "http"}
-	for end := time.Now().Add(1200 * time.Millisecond); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
-		for i := 0; i < 20; i++ {
-			_, _ = a.ResolvePreview(context.Background(), "publication_"+strconv.Itoa(i), "n"+strconv.Itoa(i)+".preview.example.test", d.Binding.RouteGeneration, open)
-		}
+	resolve := func(i int) {
+		_, _ = a.ResolvePreview(context.Background(), "publication_"+strconv.Itoa(i), "n"+strconv.Itoa(i)+".preview.example.test", d.Binding.RouteGeneration, open)
 	}
+	var held sync.WaitGroup
+	end := time.Now().Add(1200 * time.Millisecond)
+	for i := 0; i < 20; i++ {
+		held.Go(func() {
+			for ; time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+				resolve(i)
+			}
+		})
+	}
+	held.Wait()
 	if got := calls.Load(); got > 6 {
-		t.Fatalf("%d control fetches for 20 missing names in 1.2 s, want a handful (<= 6)", got)
+		t.Fatalf("%d control fetches for 20 held names in 1.2 s, want a handful (<= 6)", got)
+	}
+	calls.Store(0)
+	start := time.Now()
+	for i := 20; i < 26; i++ {
+		resolve(i)
+	}
+	if got, most := calls.Load(), int32(time.Since(start)/previewRecheck)+1; got > most {
+		t.Fatalf("%d forced fetches in %v for names asked one after another, want at most %d (one per %v)", got, time.Since(start), most, previewRecheck)
 	}
 	if ttl := a.previewMissTTL(previewMissMaxStreak); ttl != 2*time.Second || a.previewMissTTL(0) != previewRecheck || a.previewMissTTL(1) != previewRecheck || a.previewMissTTL(2) != time.Second {
 		t.Fatalf("backoff %v %v %v %v, want 0.5s 0.5s 1s 2s", a.previewMissTTL(0), a.previewMissTTL(1), a.previewMissTTL(2), ttl)
+	}
+}
+
+// A taken-down preview is refused with its typed reason also for a request that shared the fetch which learned of
+// the takedown, never told "pending" (and held) like a decision not yet published.
+func TestIngressAuthorityPreviewSharedMissSeesTakedown(t *testing.T) {
+	now := time.Now().UTC()
+	d := ingressAuthorityTestDecision(now)
+	d.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			close(entered)
+			<-release
+		}
+		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{}, "blocked": []connectorprotocol.IngressBlock{{Hostname: d.Binding.Hostname}}})
+	}))
+	defer server.Close()
+	client, err := NewHTTPClient(HTTPConfig{BaseURL: server.URL, Client: server.Client(), Credential: strings.Repeat("x", 32), Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &IngressAuthority{Client: client, NodeID: d.EdgeNodeID, ProcessEpoch: d.EdgeProcessEpoch, fetched: now}
+	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "preview-authority", Kind: "http"}
+	resolve := func() <-chan error {
+		result := make(chan error, 1)
+		go func() {
+			_, err := a.ResolvePreview(context.Background(), d.Binding.PublicationID, d.Binding.Hostname, d.Binding.RouteGeneration, open)
+			result <- err
+		}()
+		return result
+	}
+	fetcher := resolve()
+	<-entered
+	waiter := resolve()
+	time.Sleep(100 * time.Millisecond) // the second request shares the running fetch
+	close(release)
+	for name, result := range map[string]<-chan error{"fetcher": fetcher, "waiter": waiter} {
+		if err := <-result; !errors.Is(err, connectorprotocol.ErrPublicationBlocked) {
+			t.Fatalf("%s: %v, want the takedown", name, err)
+		}
 	}
 }
 
