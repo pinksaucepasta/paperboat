@@ -118,7 +118,7 @@ cfg = {"require_main": False, "server_host": "local", "directory": work, "api_ho
        "verify_backup": pg + " /dbscripts/verify-backup.sh",
        "sql": "docker exec -i paperboat-postgres-1 psql -U paperboat -XAt -d paperboat",
        "console": f"{work}/console.sh {{commit}}", "share": 5, "probe_seconds": 30, "traffic_seconds": 60,
-       "canary_machines": [], "region_seconds": 20, "settle_seconds": 20, "interval": 10, "state_dir": f"{work}/state",
+       "canary_machines": [], "region_seconds": 20, "settle_seconds": 20, "interval": 10, "state_dir": f"{work}/release-state",
        "vantages": [{"name": n, "host": "local", "check": f"{work}/vantage.sh {n}"} for n in ("india", "eu", "us")],
        "regions": [{"name": n, "host": "local", "vantage": n, "revision":
                     "docker image inspect --format '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' {}",
@@ -131,12 +131,12 @@ release() { # release <log> <server image>: exit status of deploy/release.py
   local rc=0
   python3 -u "$repo/deploy/release.py" --config release.json --commit "$commit" --server-image "$2" \
     --relay-image rehearsal-relay:new --edge-image rehearsal-edge:new --pb-dir /nonexistent 2>&1 | grep -v 'rotated json files' | tee "$1" || true
-  rc=$(python3 -c "import json,sys; s=json.load(open('state/$commit.json'))['steps']; print(0 if list(s.values())[-1]=='ok' and len(s)==9 else 1)")
+  rc=$(python3 -c "import json,sys; s=json.load(open('release-state/$commit.json'))['steps']; print(0 if list(s.values())[-1]=='ok' and len(s)==9 else 1)")
   return "$rc"
 }
 image_of() { docker ps --filter "name=^$1\$" --format '{{.Image}}'; }
 serving() { docker inspect -f '{{.Config.Image}}' "$(python3 -c "import json;print(json.load(open('server-rollout.json'))['active'])" 2>/dev/null || docker compose ps -q server)"; }
-steps() { python3 -c "import json; print(json.dumps(json.load(open('state/$commit.json'))['steps']))"; }
+steps() { python3 -c "import json; print(json.dumps(json.load(open('release-state/$commit.json'))['steps']))"; }
 
 step "run 1: bad build, red at canary"
 release run-bad.log paperboat-server:bad && fail "the bad build passed"
@@ -146,7 +146,7 @@ grep -q '^# canary off' canary-route.caddy || fail "run 1 left a canary share"
 [ -z "$(image_of paperboat-server-canary)" ] || fail "run 1 left the canary running"
 curl -fsS https://$api:$port/readyz >/dev/null || fail "run 1: the current server does not answer"
 grep -q 'restore-database.sh' run-bad.log || fail "run 1 did not print the restore advice"
-rm -rf state
+rm -rf release-state
 
 step "run 2: good build, every step"
 ( until grep -q '^to ' canary-route.caddy; do sleep 1; done; sleep 2
@@ -166,7 +166,7 @@ grep -qx ' *50 0' sticky.txt || fail "a client with the cookie was placed again"
 [ "$(image_of paperboat-server-canary)" = paperboat-server:new ] || fail "run 2: the canary slot does not keep running"
 for r in india eu us; do [ "$(image_of rh-$r-edge)" = rehearsal-edge:new ] || fail "run 2: $r is not on the new edge"; done
 grep -qx "$commit" console/"$(cat console/slot)"/index.html || fail "run 2: the console does not serve the release"
-rm -rf state
+rm -rf release-state
 
 step "run 3: EU's new edge breaks, red at regions"
 for r in india eu us; do ./region.sh $r rehearsal-relay:old rehearsal-edge:old; done
@@ -177,7 +177,7 @@ steps | grep -q '"regions": "red: .*rolled back"' || fail "run 3 did not stop at
 [ "$(image_of rh-india-edge)" = rehearsal-edge:new ] || fail "run 3: India is not on the new edge"
 [ "$(image_of rh-eu-edge)" = rehearsal-edge:old ] && [ "$(image_of rh-eu-relay)" = rehearsal-relay:old ] || fail "run 3: EU was not rolled back"
 [ "$(docker inspect -f '{{.Id}}' rh-us-edge)" = "$us_before" ] || fail "run 3: US was touched"
-grep -q '"console"' state/"$commit".json && fail "run 3 went on to the console"
+grep -q '"console"' release-state/"$commit".json && fail "run 3 went on to the console"
 rm -f break-eu
 
 step "console fallback"
