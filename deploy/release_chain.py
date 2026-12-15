@@ -11,8 +11,8 @@ so running the same command again resumes where it stopped (a finished phase is 
   next     makes the draft release public (not Latest) and dispatches the publish run of release.yml with channel=next: it signs
            the release into the next channel (next/… TUF targets), which only machines routed to next follow. Stable, Latest
            and every other machine are unchanged.
-  deploy   release.py's steps (backup .. console) with the run's images and pb binaries. Red: that step is rolled back, the draft
-           stays unpublished, exit 1/2/3 as release.py.
+  deploy   release.py's steps (backup .. console) with the run's images and pb binaries. Red: that step is rolled back, the release
+           stays out of stable and is never marked Latest (it is already public in next), exit 1/2/3 as release.py.
   fleet    every public version endpoint (tools/check_fleet_deployed.py, repository variable PAPERBOAT_FLEET) reports this commit.
   publish  dispatches the publish run of release.yml (channel=stable) and waits for it: it signs the release into stable TUF metadata
            fresh (versions chain on the live origin, so it cannot be pre-signed), activates it, marks the release Latest and publishes
@@ -143,7 +143,7 @@ class Chain:
             self.run_(["ssh", "-o", "BatchMode=yes", host, "docker logout ghcr.io"], None, 60)
         if code != 0:
             self.state["deploy_exit"] = code
-            raise Refused(f"deploy/release.py exited {code}: the draft release stays unpublished (see the state file of {sha})")
+            raise Refused(f"deploy/release.py exited {code}: the release stays out of stable and is not marked Latest (see the state file of {sha})")
 
     def fleet(self):
         sha = self.state["sha"]

@@ -100,14 +100,14 @@ func Target(ctx context.Context, repositoryURL string, root []byte, cacheDir, ve
 	}
 	info, err := tuf.GetTargetInfo(name)
 	if err != nil || info == nil {
-		return nil, "", fmt.Errorf("%w: %s is not a signed target", ErrSignature, TargetName(version, arch))
+		return nil, "", fmt.Errorf("%w: %s is not a signed target", ErrSignature, name)
 	}
 	var custom struct {
 		Repository string `json:"repository"`
 		URL        string `json:"url"`
 	}
 	if info.Custom == nil || json.Unmarshal(*info.Custom, &custom) != nil || !releaseindex.ValidDownloadURL(custom.URL, custom.Repository, "selfhost-"+version, path.Base(TargetName(version, arch))) {
-		return nil, "", fmt.Errorf("%w: %s names no valid release download URL", ErrSignature, TargetName(version, arch))
+		return nil, "", fmt.Errorf("%w: %s names no valid release download URL", ErrSignature, name)
 	}
 	return info, custom.URL, nil
 }

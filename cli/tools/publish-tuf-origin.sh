@@ -387,7 +387,8 @@ def validate_target(name, target):
     }
     if set(deployment_plan) != expected_plan_fields:
         raise SystemExit(f"TUF release index deployment plan is incomplete for {name}")
-    require_equal(deployment_plan.get("channel"), release_index.get("channel"), f"TUF release policy channel is invalid for {name}")
+    # The deployment plan is the release's rollout policy in either channel (shared/releasepolicy accepts only "stable").
+    require_equal(deployment_plan.get("channel"), "stable", f"TUF release policy channel is invalid for {name}")
     require_equal(deployment_plan.get("severity"), severity, f"TUF release policy severity is invalid for {name}")
     require_equal(deployment_plan.get("policy_revision"), policy_revision, f"TUF release policy revision is invalid for {name}")
     plan_bytes = (json.dumps(deployment_plan, separators=(",", ":"), ensure_ascii=True) + "\n").encode()
@@ -442,7 +443,8 @@ for name in {name for name in set(candidate_targets) | set(live_targets) if name
         if compare_versions(stable_parts, live_metadata[name][0]) < 0:
             raise SystemExit(f"candidate TUF targets drop a next target stable has not caught up with: {name}")
         continue
-    parts = validate_target(name, candidate_targets[name])[0]
+    parts, _, repository, _, _, _ = validate_target(name, candidate_targets[name])
+    candidate_repositories.add(repository)  # next targets name the same immutable GitHub repository as stable
     if compare_versions(parts, stable_parts) <= 0:
         raise SystemExit(f"next TUF target is not newer than stable: {name}")
     if candidate_targets[name] == live_targets.get(name):
@@ -463,8 +465,7 @@ for prefix in ("selfhost/", "next/selfhost/"):
     candidate_selfhost, live_selfhost = selfhost_names(candidate_targets, prefix), selfhost_names(live_targets, prefix)
     stable_bundle = newest(candidate_targets, selfhost_names(candidate_targets, "selfhost/"))
     if prefix == "next/selfhost/":
-        next_bundle = newest(candidate_targets, candidate_selfhost)
-        if next_bundle and stable_bundle and compare_versions(next_bundle, stable_bundle) <= 0:
+        if stable_bundle and any(compare_versions(validate_selfhost_target(name, candidate_targets[name]), stable_bundle) <= 0 for name in candidate_selfhost):
             raise SystemExit("next self-host TUF target is not newer than the stable bundle")
     added = {name for name in candidate_selfhost if candidate_targets[name] != live_targets.get(name)}
     for name in added:

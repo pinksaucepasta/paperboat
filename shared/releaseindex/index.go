@@ -193,6 +193,8 @@ const RouteEnv = "PAPERBOAT_ROUTE"
 
 // Channel is this process's release channel: next only when its route is next. The route, not the server that
 // answers, decides it, so a machine sent to the new server by the rollout's traffic split stays on stable.
+// shortcut: reads only the environment; when pb's persisted route (`pb config set route`, httptransport.CurrentRoute)
+// lands on main, read that instead and drop RouteEnv here, so the daemon follows the machine's saved route.
 func Channel() string {
 	if os.Getenv(RouteEnv) == ChannelNext {
 		return ChannelNext

@@ -160,7 +160,7 @@ func readStagedProductPins(t *testing.T, path string) map[string]stagedProductPi
 		t.Fatalf("decode staged product target metadata: %v", err)
 	}
 	for name := range document.Signed.Targets {
-		if strings.HasPrefix(name, "selfhost/") { // the self-host bundle's targets are not pb products
+		if strings.HasPrefix(name, "selfhost/") || strings.HasPrefix(name, "next/") { // self-host and next targets are not stable pb products
 			delete(document.Signed.Targets, name)
 		}
 	}
