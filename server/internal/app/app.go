@@ -58,6 +58,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
@@ -810,7 +811,16 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
+	// The hosted MCP endpoint is on when an AuthKit issuer is configured (config.MCP).
+	var mcpVerifier httpapi.MCPTokenVerifier
+	var mcpAuthorizer httpapi.MCPAuthorizer
+	if opts.Config.MCP.AuthorizationServer != "" {
+		mcpVerifier = mcpauth.NewVerifier(opts.Config.MCP.AuthorizationServer, httpapi.MCPResource(opts.Config), providerHTTPClient("workos", opts.Config.HTTP.RequestTimeout))
+		mcpAuthorizer = &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: workOSVerifier(opts.Config), MaxAge: opts.Config.MCP.MaxAuthorizationAge}
+	}
 	router := httpapi.NewRouter(httpapi.Options{
+		MCPVerifier:              mcpVerifier,
+		MCPAuthorizer:            mcpAuthorizer,
 		BreakGlass:               breakGlass,
 		ClientUpdatePolicy:       clientUpdatePolicy,
 		NodeUpdatePolicies:       nodeFloorAPIs,
