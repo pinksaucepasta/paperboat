@@ -53,14 +53,6 @@ func (c *Client) ClearTerminalSessionTransferDestination(ctx context.Context, se
 	return c.do(ctx, http.MethodDelete, "/v1/terminal-sessions/"+url.PathEscape(sessionID)+"/transfer-destination", nil, nil)
 }
 
-func (c *Client) EligibleTerminalSessionTransferDestinations(ctx context.Context, sessionID string) ([]UserMachine, error) {
-	var page struct {
-		Items []UserMachine `json:"items"`
-	}
-	err := c.do(ctx, http.MethodGet, "/v1/terminal-sessions/"+url.PathEscape(sessionID)+"/transfer-destinations", nil, &page)
-	return page.Items, err
-}
-
 // TerminalSession is the durable session catalog record returned by the
 // control plane. Runtime-only fields may be unavailable while a VM is stopped.
 type TerminalSession struct {

@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -271,30 +270,6 @@ func TestExecUnansweredDialToAListedOnlineMachineSaysItCouldNotReachIt(t *testin
 	}
 }
 
-// pb send --session asks where the session's files may go; the server's refusal carries only "Session host".
-func TestSendFromASessionOnAnOfflineMachineNamesIt(t *testing.T) {
-	var descriptors atomic.Int32
-	configPath, paths, cfg := execCommandBrokerFixture(t, &descriptors, true)
-	server, err := localapi.NewServer(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() { done <- server.Run(ctx) }()
-	defer stopLocalDaemonReadinessServer(t, cancel, done)
-	waitForCommandSocket(t, paths.SocketPath)
-	file := filepath.Join(t.TempDir(), "notes.txt")
-	if err := os.WriteFile(file, []byte("notes"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var stdout, stderr bytes.Buffer
-	code := run(t.Context(), []string{"--config", configPath, "--no-customization", "send", "--session", "session_offline", file}, &stdout, &stderr)
-	if code == 0 || !strings.Contains(stderr.String(), "build-box is offline; start Paperboat on it") {
-		t.Fatalf("exit code=%d stderr=%q", code, stderr.String())
-	}
-}
-
 func execRecoveryBackend(t *testing.T, machine api.UserMachine, descriptors *atomic.Int32) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -305,14 +280,6 @@ func execRecoveryBackend(t *testing.T, machine api.UserMachine, descriptors *ato
 			writeAPIData(t, w, map[string]any{"items": []map[string]string{{"id": "personal", "name": "Personal", "kind": "personal", "role": "owner"}}})
 		case "/v1/machines/machine_target/update-status":
 			writeAPIData(t, w, map[string]any{})
-		case "/v1/terminal-sessions/session_offline/transfer-destination", "/v1/transfer-destination-default":
-			writeAPIData(t, w, api.TransferDestinationDefault{})
-		case "/v1/terminal-sessions/session_offline/transfer-destinations":
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusConflict)
-			_, _ = io.WriteString(w, `{"error":{"code":"machine_offline","message":"Session host is offline."}}`)
-		case "/v1/terminal-sessions/session_offline/sharing":
-			writeAPIData(t, w, map[string]any{"id": "session_offline", "target": map[string]string{"name": "build-box"}})
 		case "/v1/machines/machine_target/exec-descriptor":
 			var body struct {
 				OperationID string `json:"operation_id"`

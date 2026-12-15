@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 )
 
 func TestNativeLocalFileTransferIsIdempotentAndHasNoKeyDependency(t *testing.T) {
@@ -18,7 +19,8 @@ func TestNativeLocalFileTransferIsIdempotentAndHasNoKeyDependency(t *testing.T) 
 	recipient := "cli_live"
 	handler, err := NewNativeLocalFileTransferHandler(LocalFileTransferConfig{
 		Token: strings.Repeat("n", 43), MachineID: "machine_host", Service: base.config.Service,
-		ResolveRecipient: func(sessionID, machineID string) (string, error) { return recipient, nil },
+		ResolveRecipient:     func(sessionID, machineID string) (string, error) { return recipient, nil },
+		EligibleDestinations: func(string) ([]string, error) { return nil, nil },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -102,5 +104,47 @@ func TestNativeLocalFileTransferIsIdempotentAndHasNoKeyDependency(t *testing.T) 
 	transfer, _ = base.config.Service.Get(context.Background(), created.Transfers[0].ID)
 	if transfer.State != "canceled" {
 		t.Fatalf("state=%s", transfer.State)
+	}
+}
+
+// pb send inside a terminal session asks this host, not the server, which machines are typing into it.
+func TestLocalDestinationsAreTheSessionWriters(t *testing.T) {
+	base, _ := fileTransferTestHandler(t)
+	token := strings.Repeat("d", 43)
+	handler, err := NewNativeLocalFileTransferHandler(LocalFileTransferConfig{
+		Token: token, MachineID: "machine_host", Service: base.config.Service,
+		ResolveRecipient: func(string, string) (string, error) { return "", nil },
+		EligibleDestinations: func(sessionID string) ([]string, error) {
+			if sessionID != "ses_live" {
+				return nil, session.ErrSessionUnknown
+			}
+			return []string{"machine_laptop", "machine_phone"}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(sessionID, bearer string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodGet, "/v1/local-file-transfers/destinations?session_id="+sessionID, nil)
+		request.Header.Set("Authorization", "Bearer "+bearer)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	response := get("ses_live", token)
+	var body struct {
+		MachineIDs []string `json:"machine_ids"`
+	}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &body) != nil || strings.Join(body.MachineIDs, ",") != "machine_laptop,machine_phone" {
+		t.Fatalf("destinations = %d %s", response.Code, response.Body.String())
+	}
+	if response := get("ses_gone", token); response.Code != http.StatusNotFound {
+		t.Fatalf("unknown session = %d", response.Code)
+	}
+	if response := get("ses_live", strings.Repeat("x", 43)); response.Code != http.StatusNotFound || strings.Contains(response.Body.String(), "machine_laptop") {
+		t.Fatalf("wrong token = %d %s", response.Code, response.Body.String())
+	}
+	if response := get("", token); response.Code != http.StatusBadRequest {
+		t.Fatalf("no session = %d", response.Code)
 	}
 }

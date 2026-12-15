@@ -554,7 +554,14 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	if browserTerminalHandler != nil {
 		mux.Handle("/v1/browser-terminal", browserTerminalHandler)
 	}
-	localTransferHandler, localTransferErr := server.NewNativeLocalFileTransferHandler(server.LocalFileTransferConfig{Token: agentToken, MachineID: config.MachineID, Service: transferService, ResolveRecipient: recipient})
+	eligibleDestinations := func(sessionID string) ([]string, error) {
+		writers, err := sessions.ActiveWriters(sessionID)
+		if err != nil {
+			return nil, err
+		}
+		return filetransfer.EligibleWriterMachines(writers), nil
+	}
+	localTransferHandler, localTransferErr := server.NewNativeLocalFileTransferHandler(server.LocalFileTransferConfig{Token: agentToken, MachineID: config.MachineID, Service: transferService, ResolveRecipient: recipient, EligibleDestinations: eligibleDestinations})
 	if localTransferErr != nil {
 		return nil, localTransferErr
 	}

@@ -752,7 +752,6 @@ func NewRouter(opts Options) http.Handler {
 				}
 				registerPhoneDeliveryRoutes(mux, opts)
 				mux.Handle("GET /v1/machines/{machine_id}/connection-readiness", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, userMachineConnectionReadiness(opts.Machines)))))
-				mux.Handle("GET /v1/terminal-sessions/{session_id}/transfer-destinations", requireBearerAuth(opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, terminalSessionTransferDestinations(opts.Machines)))))
 			}
 			mux.Handle("GET /v1/terminal-sessions/{session_id}/browser-access-policy", requireAuth(opts.Auth, terminalBrowserAccessPolicyGet(opts.Machines)))
 			mux.Handle("PUT /v1/terminal-sessions/{session_id}/browser-access-policy", requireAuth(opts.Auth, requireCSRF(opts.Auth, terminalBrowserAccessPolicyPut(opts.Machines))))

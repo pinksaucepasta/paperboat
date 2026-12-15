@@ -689,20 +689,6 @@ func (d *Dispatcher) terminal(ctx context.Context, authorization Authorization, 
 		return result(struct {
 			LatestSequence uint64 `json:"latest_sequence"`
 		}{value.LatestSequence})
-	case "transfer-destinations":
-		value, err := d.config.Sessions.SnapshotAtGeneration(request.SessionID, authorization.TerminalGeneration)
-		if err != nil {
-			return domainResult(nil, err)
-		}
-		writers, err := d.config.Sessions.ActiveWriters(request.SessionID)
-		if err != nil {
-			return domainResult(nil, err)
-		}
-		eligible := filetransfer.EligibleWriterMachines(writers)
-		return result(struct {
-			session.Snapshot
-			EligibleTransferDestinationMachineIDs []string `json:"eligible_transfer_destination_machine_ids"`
-		}{Snapshot: value, EligibleTransferDestinationMachineIDs: eligible})
 	case "create":
 		return d.createTerminal(ctx, authorization, request)
 	case recording.ActionStart, recording.ActionStop:

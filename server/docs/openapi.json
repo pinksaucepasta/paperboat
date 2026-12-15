@@ -35060,56 +35060,6 @@
         ]
       }
     },
-    "/v1/terminal-sessions/{session_id}/transfer-destinations": {
-      "parameters": [
-        {
-          "name": "session_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "get": {
-        "summary": "List live machine destinations attached to a terminal session",
-        "security": [
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "responses": {
-          "200": {
-            "description": "Eligible attached machine destinations."
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "get_v1_terminal_session_transfer_destinations",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ]
-      }
-    },
     "/v1/terminal-sessions/{session_id}/transfer-destination": {
       "parameters": [
         {

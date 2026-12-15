@@ -33,22 +33,21 @@ type Client struct {
 }
 
 type Snapshot struct {
-	Title                                 string        `json:"title"`
-	CurrentDirectory                      string        `json:"current_directory,omitempty"`
-	ForegroundProcess                     string        `json:"foreground_process,omitempty"`
-	ID                                    string        `json:"id"`
-	Name                                  string        `json:"name"`
-	CWD                                   string        `json:"cwd"`
-	Dimensions                            Dimensions    `json:"dimensions"`
-	State                                 string        `json:"state"`
-	Generation                            uint64        `json:"generation"`
-	EarliestSequence                      uint64        `json:"earliest_sequence"`
-	LatestSequence                        uint64        `json:"latest_sequence"`
-	Exit                                  *ExitResult   `json:"exit,omitempty"`
-	EligibleTransferDestinationMachineIDs []string      `json:"eligible_transfer_destination_machine_ids,omitempty"`
-	Participants                          []Participant `json:"participants,omitempty"`
-	TerminalModes                         TerminalModes `json:"terminal_modes"`
-	LastActiveAt                          *time.Time    `json:"last_active_at,omitempty"`
+	Title             string        `json:"title"`
+	CurrentDirectory  string        `json:"current_directory,omitempty"`
+	ForegroundProcess string        `json:"foreground_process,omitempty"`
+	ID                string        `json:"id"`
+	Name              string        `json:"name"`
+	CWD               string        `json:"cwd"`
+	Dimensions        Dimensions    `json:"dimensions"`
+	State             string        `json:"state"`
+	Generation        uint64        `json:"generation"`
+	EarliestSequence  uint64        `json:"earliest_sequence"`
+	LatestSequence    uint64        `json:"latest_sequence"`
+	Exit              *ExitResult   `json:"exit,omitempty"`
+	Participants      []Participant `json:"participants,omitempty"`
+	TerminalModes     TerminalModes `json:"terminal_modes"`
+	LastActiveAt      *time.Time    `json:"last_active_at,omitempty"`
 }
 
 type TerminalModes struct {
