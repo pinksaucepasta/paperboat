@@ -1431,6 +1431,33 @@ func TestAdmittedInventoryHoldsHundredTerminalsAndFiftyViewers(t *testing.T) {
 	}
 }
 
+// A machine that never connected to a relay (it only published private addresses) reports no home relay; a dial to it
+// can say so. Without a relay on this engine nobody has one, and that says nothing about any machine.
+func TestPeersWithoutRelayFollowTheSignedHomeRelay(t *testing.T) {
+	a, cfg, signer, _ := networkTestAuthority(t)
+	id := cfg.Peers[0].Identity.EndpointID
+	if err := a.Apply(t.Context(), networkToken(t, signer, cfg)); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.PeersWithoutRelay(); got != nil {
+		t.Fatalf("an engine with no relay named %v", got)
+	}
+	a.mu.Lock()
+	a.clientRelay = true
+	a.mu.Unlock()
+	if got := a.PeersWithoutRelay(); !got[id] {
+		t.Fatalf("a peer with no home relay is missing from %v", got)
+	}
+	cfg.Generation++
+	cfg.Peers[0].HomeRelay = "node_relay_b"
+	if err := a.Apply(t.Context(), networkToken(t, signer, cfg)); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.PeersWithoutRelay(); got[id] {
+		t.Fatalf("a peer homed on a relay is listed in %v", got)
+	}
+}
+
 // hop-89: a peer's signed home relay reaches the engine as its contact's home region, so a peer that restarted on
 // the other relay is sent its handshake there; an oversized value refuses the configuration like any malformed field.
 func TestSignedHomeRelayBecomesTheContactsHome(t *testing.T) {

@@ -762,12 +762,22 @@ type stagedFailure string
 func (s stagedFailure) Error() string           { return "peer operation failed at " + string(s) }
 func (s stagedFailure) DiagnosticStage() string { return string(s) }
 
+// outerUnknown is the terminal tunnel's wrapper: it names no stage of its own.
+type outerUnknown struct{ inner error }
+
+func (o outerUnknown) Error() string           { return "native terminal transport unavailable" }
+func (o outerUnknown) Unwrap() error           { return o.inner }
+func (o outerUnknown) DiagnosticStage() string { return "unknown" }
+
 // A shown connection error names a path only when the connection failed for want of one and the runtime knows which
 // path that was; an authorization refusal, a non-network error or an unknown relay state gets the plain sentence.
 func TestConnectFailureNamesOnlyAKnownPath(t *testing.T) {
 	const plain = "Paperboat could not connect to box. Retry."
 	wss := tunnel.NativeTransport{Relay: tailnet.RegionalStatus{NodeID: "n1", LocalTransport: "derp_wss"}}
 	active := tunnel.NativeTransport{Paths: map[string]string{"m_box": "direct"}}
+	relay := tailnet.RegionalStatus{NodeID: "n1", LocalTransport: "derp_udp"}
+	offRelay := tunnel.NativeTransport{Relay: relay, NoRelay: map[string]bool{"m_box": true}}
+	otherOffRelay := tunnel.NativeTransport{Relay: relay, NoRelay: map[string]bool{"m_other": true}}
 	for _, tc := range []struct {
 		name   string
 		native tunnel.NativeTransport
@@ -777,6 +787,11 @@ func TestConnectFailureNamesOnlyAKnownPath(t *testing.T) {
 		{"relays unusable", relaysUnusable, syscall.ETIMEDOUT, "Paperboat could not connect to box: the direct connection failed and no relay is reachable from this device. Retry."},
 		{"wss tried last", wss, stagedFailure("peer_connect"), "Paperboat could not connect to box: the direct connection and the relay over HTTPS (WSS, port 443) both failed. Retry."},
 		{"active path dropped", active, context.DeadlineExceeded, "Paperboat could not connect to box: the direct connection dropped. Retry."},
+		// Phone test 2026-12-16: the phone reached the relay; the machine never did (private addresses only).
+		{"machine not on the relay", offRelay, stagedFailure("peer_connect"), "Paperboat could not connect to box: the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it. Retry."},
+		{"terminal wrapper hides the stage", offRelay, outerUnknown{stagedFailure("peer_connect")}, "Paperboat could not connect to box: the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it. Retry."},
+		{"another machine is off the relay", otherOffRelay, stagedFailure("peer_connect"), "Paperboat could not connect to box: the direct connection and the relay both failed. Retry."},
+		{"wrapper over an authorization refusal", offRelay, outerUnknown{stagedFailure("peer_authority")}, plain},
 		{"authorization refusal", relaysUnusable, stagedFailure("peer_authority"), plain},
 		{"not a network error", relaysUnusable, errors.New("bad grant"), plain},
 		{"relay state unknown", tunnel.NativeTransport{}, syscall.ETIMEDOUT, plain},

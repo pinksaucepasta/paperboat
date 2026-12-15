@@ -971,6 +971,8 @@ type NativeTransport struct {
 	Reached, Failed map[string]time.Time
 	// Home is the relay this machine advertises as its home: its own lowest latency relay (tailnet.HomeRelay).
 	Home tailnet.HomeRelay
+	// NoRelay is the machines that have reported no relay connection (tailnet.Authority.PeersWithoutRelay).
+	NoRelay map[string]bool
 }
 
 // PathTo is the carrier this runtime uses to reach machineID now, as pb status and the app name it: "direct",
@@ -1031,5 +1033,5 @@ func (t *PeerTerminalTunnel) NativeTransport() NativeTransport {
 		}
 		return true
 	})
-	return NativeTransport{Paths: runtime.authority.PeerPaths(), Relay: runtime.authority.RegionalStatus(), NoPath: noPath, Reached: reached, Failed: failed, Home: runtime.authority.HomeRelay()}
+	return NativeTransport{Paths: runtime.authority.PeerPaths(), Relay: runtime.authority.RegionalStatus(), NoPath: noPath, Reached: reached, Failed: failed, Home: runtime.authority.HomeRelay(), NoRelay: runtime.authority.PeersWithoutRelay()}
 }
