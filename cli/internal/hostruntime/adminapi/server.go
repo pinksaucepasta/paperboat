@@ -239,7 +239,7 @@ func (l *limitedReader) Read(p []byte) (int, error) {
 // never runs beside a set-user or an uninstall.
 func concurrent(op Op) bool {
 	switch op {
-	case OpStatus, OpUpdateState, OpKeepAwake, OpSSHAuthorizedKeys, OpUpdateSettings:
+	case OpStatus, OpUpdateState, OpKeepAwake, OpSSHAuthorizedKeys, OpUpdateSettings, OpSetRoute:
 		return true
 	}
 	return false
@@ -375,6 +375,12 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 			return nil, err
 		}
 		return nil, sup.UpdateSettings(ctx, args)
+	case OpSetRoute:
+		var args SetRouteArgs
+		if err := decodeValidated(request.Args, &args); err != nil {
+			return nil, err
+		}
+		return nil, sup.SetRoute(ctx, args)
 	}
 	return nil, badRequest("unknown admin operation")
 }

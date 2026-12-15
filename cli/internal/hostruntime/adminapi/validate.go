@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
@@ -62,6 +63,14 @@ func (a UpdateSettingsArgs) Validate() error {
 	}
 	if a.LocalTime != "" && (len(a.LocalTime) != 5 || a.LocalTime[2] != ':' || !digits(a.LocalTime[:2]) || !digits(a.LocalTime[3:])) {
 		return errors.New("the maintenance time must be HH:MM")
+	}
+	return nil
+}
+
+// Validate bounds a set-route request: empty clears the route, anything else is a route name.
+func (a SetRouteArgs) Validate() error {
+	if a.Route != "" && !httptransport.ValidRoute(a.Route) {
+		return errors.New("the route must be lowercase letters, digits and dashes")
 	}
 	return nil
 }

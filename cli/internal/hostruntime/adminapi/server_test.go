@@ -79,6 +79,7 @@ func (f *fakeSupervisor) BindOwner(context.Context, BindOwnerArgs) error {
 func (f *fakeSupervisor) UpdateSettings(context.Context, UpdateSettingsArgs) error {
 	return f.record(OpUpdateSettings)
 }
+func (f *fakeSupervisor) SetRoute(context.Context, SetRouteArgs) error { return f.record(OpSetRoute) }
 func (f *fakeSupervisor) UpdateFrom(context.Context, UpdateFromArgs) (json.RawMessage, error) {
 	return nil, f.record(OpUpdateFrom)
 }
@@ -97,6 +98,8 @@ func validArgs(op Op) json.RawMessage {
 		return json.RawMessage(`{"signed":"header.claims.signature"}`)
 	case OpUpdateSettings:
 		return json.RawMessage(`{"enabled":false,"local_time":"03:30"}`)
+	case OpSetRoute:
+		return json.RawMessage(`{"route":"next"}`)
 	case OpUpdateFrom:
 		raw, _ := json.Marshal(UpdateFromArgs{Path: filepath.Join(os.TempDir(), "pb-release.tar.gz")})
 		return raw
@@ -208,6 +211,7 @@ func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 		"bind long account": {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"` + strings.Repeat("a", 129) + `"}`)},
 		"bad time":          {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
 		"empty settings":    {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
+		"bad route":         {Op: OpSetRoute, Args: json.RawMessage(`{"route":"Next!"}`)},
 		"update url":        {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"https://example.test/pb"}`)},
 		"relative bundle":   {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"pb.tar.gz"}`)},
 		"dotted bundle":     {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"/tmp/../etc/pb"}`)},

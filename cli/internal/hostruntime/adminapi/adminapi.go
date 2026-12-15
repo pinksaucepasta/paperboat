@@ -38,6 +38,7 @@ const (
 	OpKeepAwake         Op = "keep-awake"          // the host child hands over the availability policy it resolved
 	OpSSHAuthorizedKeys Op = "ssh-authorized-keys" // PaperboatSshd's authorized keys (Windows; Unix: unavailable)
 	OpUpdateSettings    Op = "update-settings"     // automatic updates on/off, maintenance time (never a source)
+	OpSetRoute          Op = "set-route"           // the rollout route paperboatd's own requests carry (root/route; pb config set route)
 	OpUpdateFrom        Op = "update-from"         // install a release file an administrator names (rootupdate verifies it)
 	OpTrust             Op = "trust"               // re-run the machine guard's browser certificate trust (its own domain; no args)
 	// Administrator (root; SYSTEM or an elevated Administrators member on Windows) only.
@@ -60,7 +61,7 @@ const (
 var Required = map[Op]Role{
 	OpStatus: RoleOther, OpUpdateState: RoleOther,
 	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser,
-	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser, OpUpdateFrom: RoleAdmin, OpTrust: RoleAdmin,
+	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser, OpSetRoute: RoleUser, OpUpdateFrom: RoleAdmin, OpTrust: RoleAdmin,
 	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin,
 	OpBindOwner: RoleUser,
 }
@@ -133,6 +134,12 @@ type UpdateSettingsArgs struct {
 	LocalTime string `json:"local_time,omitempty"`
 }
 
+// SetRouteArgs sets the rollout route paperboatd's own requests carry; empty clears it. The login user's config
+// holds it for pb and the host child, and paperboatd never reads user/, so this is how root learns it.
+type SetRouteArgs struct {
+	Route string `json:"route"`
+}
+
 // SSHAuthorizedKeysArgs carries the server-signed managed-SSH CA set (shared/managedssh CASetClaims, a compact JWT)
 // that replaces the previous one. paperboatd verifies it before writing anything, so the login user cannot invent a
 // CA, empty the revocation list or replay an older set. Empty Signed removes every managed CA and revocation.
@@ -201,6 +208,7 @@ type Supervisor interface {
 	SSHAuthorizedKeys(ctx context.Context, args SSHAuthorizedKeysArgs) error
 	BindOwner(ctx context.Context, args BindOwnerArgs) error
 	UpdateSettings(ctx context.Context, args UpdateSettingsArgs) error
+	SetRoute(ctx context.Context, args SetRouteArgs) error
 	UpdateFrom(ctx context.Context, args UpdateFromArgs) (json.RawMessage, error)
 	Trust(ctx context.Context) error
 	LoginUser() string
