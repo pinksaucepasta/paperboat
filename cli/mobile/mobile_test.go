@@ -519,7 +519,9 @@ func TestGatewayRoutesAndPagesLikeTheLaptop(t *testing.T) {
 // testGateway is a gateway whose machines are one local web server: each dial records "<machine>:<port>".
 func testGateway(t *testing.T, c *Core) (*gateway, func() string) {
 	t.Helper()
-	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "service") }))
+	service := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "service") }))
+	service.Config.SetKeepAlivesEnabled(false) // one dial per request; pool reuse is splitdns's own test
+	service.Start()
 	t.Cleanup(service.Close)
 	var mu sync.Mutex
 	last := ""
