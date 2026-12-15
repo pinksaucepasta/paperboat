@@ -45,7 +45,7 @@ const tail = (series: Series, now: number, n: number): Sample[] | null => {
 export function view(series: Series, now: number, slowMs: number, failRun = FAIL_RUN): Evidence {
   const last = series.samples[series.samples.length - 1]
   if (!last || last.ts < now - FRESH_MS) return { vantage: series.vantage, view: "stale", last }
-  const run = tail(series, now, failRun)
+  const run = tail(series, now, failRun) // on a solo unit, 3 or 4 failures in a row are "slow" below: degraded, not confirmed red
   const three = tail(series, now, FAIL_RUN)
   const five = tail(series, now, PASS_RUN)
   let v: VantageView = "mixed"

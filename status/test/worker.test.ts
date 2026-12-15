@@ -353,6 +353,10 @@ test("the Worker's own vantage connects to every managed node and reports the un
     const out = await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/" } as Env, tcp)
     assert.deepEqual(asked.sort(), ["eu-1.node.example.test:443", "india.node.example.test:443", "us-west-1.node.example.test:443"])
     assert.deepEqual([out.results["relay:eu-1"][0], out.results["relay:india"][0], out.results["relay:india"][2]], [1, 0, "connection refused"])
+    let calls = 0
+    globalThis.fetch = (async () => { if (calls++ > 0) throw new Error("offline"); return new Response("ok") }) as typeof fetch // the internet drops during the run: nothing it saw counts
+    const dropped = await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/" } as Env, tcp)
+    assert.deepEqual([dropped.netOk, Object.keys(dropped.results)], [false, []])
     globalThis.fetch = (async () => { throw new Error("offline") }) as typeof fetch // its own internet is down: no node is judged
     const down = await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/" } as Env, tcp)
     assert.deepEqual([down.netOk, Object.keys(down.results)], [false, []])

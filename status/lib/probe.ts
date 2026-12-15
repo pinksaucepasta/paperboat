@@ -82,6 +82,7 @@ async function bodyHead(res: Response): Promise<string> {
 /** Something accepts TCP connections at host:port, or this rejects. */
 export type Tcp = (host: string, port: number) => Promise<void>
 const TCP_TIMEOUT_MS = 5000
+const TCP_PARALLEL = 4
 const workerTcp: Tcp = async (host, port) => {
   const { connect } = await import("cloudflare:sockets") // only the Workers runtime has it
   const socket = connect({ hostname: host, port })
@@ -101,7 +102,8 @@ const workerTcp: Tcp = async (host, port) => {
  * "the port accepts connections" is what this vantage votes on; the probe device's full check votes beside it.
  */
 export async function cloudflareReport(env: Env, tcp: Tcp = workerTcp): Promise<Parsed> {
-  const netOk = await fetch(env.NET_CHECK_URL ?? "", { signal: AbortSignal.timeout(5000) }).then((r) => { void r.body?.cancel(); return r.ok }, () => false)
+  const internet = () => fetch(env.NET_CHECK_URL ?? "", { signal: AbortSignal.timeout(5000) }).then((r) => { void r.body?.cancel(); return r.ok }, () => false)
+  let netOk = await internet()
   const results: Reported = {}
   if (netOk) {
     let checks: { unit: string; url: string; expect?: string; redirect?: boolean }[] = []
@@ -118,15 +120,19 @@ export async function cloudflareReport(env: Env, tcp: Tcp = workerTcp): Promise<
         results[c.unit] = [0, Date.now() - start, e instanceof Error ? e.name : "error"]
       }
     }))
-    await Promise.all((await loadNodes(env.DB)).map(async (n) => {
-      const start = Date.now()
-      try {
-        await tcp(n.host, n.tcp_port)
-        results[nodeUnitId(n)] = [1, Date.now() - start]
-      } catch (e) {
-        results[nodeUnitId(n)] = [0, Date.now() - start, e instanceof Error ? e.message.slice(0, 160) : "error"]
-      }
-    }))
+    const nodes = await loadNodes(env.DB)
+    for (let i = 0; i < nodes.length; i += TCP_PARALLEL) { // a Worker may hold only a few outbound connections open at once
+      await Promise.all(nodes.slice(i, i + TCP_PARALLEL).map(async (n) => {
+        const start = Date.now()
+        try {
+          await tcp(n.host, n.tcp_port)
+          results[nodeUnitId(n)] = [1, Date.now() - start]
+        } catch (e) {
+          results[nodeUnitId(n)] = [0, Date.now() - start, e instanceof Error ? e.message.slice(0, 160) : "error"]
+        }
+      }))
+    }
+    if (Object.values(results).some((r) => r[0] === 0) && !(netOk = await internet())) for (const unit of Object.keys(results)) delete results[unit] // a drop during the run must not read as an outage (rule 2)
   }
   return { vantage: "cloudflare", probeTs: Date.now(), netOk, build: "worker", results }
 }
