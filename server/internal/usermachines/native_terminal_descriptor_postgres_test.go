@@ -8,8 +8,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// A native terminal (pb, the app) is ready with no edge at all, and the create its attach starts itself (create-or-get)
-// is the client's from then on: the worker, which reaches a host only through the edge, never retries or fails it.
+// A native terminal (pb, the app) is ready with no edge at all. Its attach starts the shell itself (create-or-get); the
+// worker, which reaches a host only through the edge, waits for one without failing the create, and the host's own
+// report settles it.
 // (Browser terminals keep needing a managed edge: runtimeattachment's region_carriers and holders tests.)
 func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 	f, source, _ := newWorkspaceDescriptorFixture(t)
@@ -31,8 +32,8 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 	}
 	f.service.policy.TerminalCreateMaxAttempts = 2
 	personal := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
-	// The app's create (POST /v1/machines/{id}/terminal-sessions): the server cannot start the shell without an edge,
-	// so its first attempt is recorded as failed and the next one would end the creation.
+	// The app's create (POST /v1/machines/{id}/terminal-sessions): the server cannot start the shell without an edge.
+	// Two attempts would end a creation the host refused, but waiting for an edge is not an attempt.
 	created, err := f.service.CreateConfiguredTerminalSession(personal, f.account, f.machine, "native", "native_"+f.suffix)
 	if err != nil {
 		t.Fatal(err)
@@ -58,16 +59,27 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 		t.Fatalf("terminal-session upload without an edge = %q, %v", upload.Endpoint, err)
 	}
 
-	exec(`UPDATE paperboat.user_machine_terminal_session_operations SET next_attempt_at=now() WHERE terminal_session_id=$1`, created.ID)
-	if err := f.service.processDueTerminalSessionOperations(f.ctx); err != nil {
-		t.Fatal(err)
+	createState := func() (operation, runtime string) {
+		t.Helper()
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT o.state,s.runtime_state FROM paperboat.user_machine_terminal_session_operations o JOIN paperboat.user_machine_terminal_sessions s ON s.id=o.terminal_session_id WHERE s.id=$1 AND o.operation='create'`, created.ID).Scan(&operation, &runtime); err != nil {
+			t.Fatal(err)
+		}
+		return operation, runtime
 	}
-	var operation, runtime string
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT o.state,s.runtime_state FROM paperboat.user_machine_terminal_session_operations o JOIN paperboat.user_machine_terminal_sessions s ON s.id=o.terminal_session_id WHERE s.id=$1 AND o.operation='create'`, created.ID).Scan(&operation, &runtime); err != nil {
-		t.Fatal(err)
+	// The descriptor leaves the create alone: a client that never attaches leaves it for the worker (the browser
+	// cannot create a session on the host).
+	if operation, _ := createState(); operation != "pending" {
+		t.Fatalf("the descriptor settled the create (%s) before the host had the session", operation)
 	}
-	if operation != "applied" || runtime == "failed" {
-		t.Fatalf("native-created session: create %s, runtime %s; want the create handed to the client and the session not failed", operation, runtime)
+	// With no edge the worker cannot start the shell; waiting for one spends no attempt and fails nothing.
+	for i := 0; i < 3; i++ {
+		exec(`UPDATE paperboat.user_machine_terminal_session_operations SET next_attempt_at=now() WHERE terminal_session_id=$1`, created.ID)
+		if err := f.service.processDueTerminalSessionOperations(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if operation, runtime := createState(); operation != "pending" || runtime == "failed" {
+		t.Fatalf("worker with no edge: create %s, runtime %s; want it waiting and the session not failed", operation, runtime)
 	}
 
 	// Lists learn the session's state from the host's signed runtime observation, not from an edge probe.
@@ -101,6 +113,19 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 	}
 	if state := listed(); state != "running" {
 		t.Fatalf("a host-reported running session with no edge lists as %q, want running", state)
+	}
+	// The host has the session, so its create is settled; a worker attempt that gives up afterwards (it raced the
+	// report) leaves the running session alone.
+	if operation, _ := createState(); operation != "applied" {
+		t.Fatalf("create after the host's report = %s, want applied", operation)
+	}
+	var operationID string
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT id FROM paperboat.user_machine_terminal_session_operations WHERE terminal_session_id=$1 AND operation='create'`, created.ID).Scan(&operationID); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.service.failTerminalSessionCreation(f.ctx, operationID, created.ID, errors.New("late worker attempt"))
+	if operation, runtime := createState(); operation != "applied" || runtime != "running" {
+		t.Fatalf("a late give-up after the host's report: create %s, runtime %s", operation, runtime)
 	}
 	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: created.ID, State: "bogus"}}); !errors.Is(err, ErrTerminalStatesInvalid) {
 		t.Fatalf("an unknown state = %v, want ErrTerminalStatesInvalid", err)

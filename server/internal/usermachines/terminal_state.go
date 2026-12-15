@@ -38,7 +38,11 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
 		return nil
 	}
 	closedReason := strings.ReplaceAll(terminalSnapshotClosedReasonSQL, "$2", "o.state")
-	_, err := s.db.Pool().Exec(ctx, `UPDATE user_machine_terminal_sessions s SET runtime_state=o.state,
+	// A session the host has is created: its pending create is settled (a native client's create-or-get started it).
+	_, err := s.db.Pool().Exec(ctx, `WITH created AS (UPDATE user_machine_terminal_session_operations SET state='applied',completed_at=now(),updated_at=now(),last_error=NULL
+ WHERE terminal_session_id=ANY($3::text[]) AND user_machine_id=$2 AND operation='create' AND state='pending'
+ AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL))
+ UPDATE user_machine_terminal_sessions s SET runtime_state=o.state,
  closed_at=CASE WHEN o.state IN ('closed','exited') THEN coalesce(s.closed_at,now()) ELSE NULL END,
  closed_reason=`+closedReason+`,last_runtime_sync_at=now(),updated_at=now()
  FROM unnest($3::text[],$4::text[]) AS o(id,state)
