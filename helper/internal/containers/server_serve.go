@@ -50,7 +50,7 @@ func proxyVolume(owner string) string { return "paperboat-pbh-" + owner + "-prox
 
 func slotPath(dir string) string { return filepath.Join(dir, "server", "slot") }
 
-// servingSlot is the slot whose server the proxy sends traffic to; only an upgrade's promote changes it.
+// ServingSlot is the slot whose server the proxy sends traffic to; only an upgrade's promote changes it.
 func ServingSlot(dir string) string {
 	data, err := readPrivateFile(slotPath(dir), 16)
 	if slot := strings.TrimSpace(string(data)); err == nil && serverSlots[slot] != "" {
