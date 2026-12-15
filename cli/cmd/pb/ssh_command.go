@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlifetime"
@@ -17,6 +18,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"slices"
 	"strconv"
@@ -43,6 +45,9 @@ func actionSSH(command *cobra.Command, args []string) error {
 		return invocationError(errors.New("SSH requires [user@]<machine> [-- <OpenSSH arguments...>]"))
 	}
 	ctx := actionContext(command, args)
+	if isLANSSHOperand(args[0]) {
+		return actionLANSSH(command, ctx, args[0], args[1:], dash == 1)
+	}
 	// Every stage up to the opened stream shares one deadline, the proxy OpenSSH starts included (sshConnectBudget).
 	deadline := sshConnectDeadline(time.Now())
 	connectCtx, cancelConnect := context.WithDeadline(command.Context(), deadline)
@@ -273,14 +278,20 @@ func windowsLoopbackOpenSSHArguments(destination managedssh.Destination, port ui
 }
 
 func actionSSHProxy(command *cobra.Command, _ []string) error {
+	host, _ := command.Flags().GetString("host")
+	if prefixes, _ := command.Flags().GetString("direct-check"); prefixes != "" {
+		return lanSSHDirectCheck(host, prefixes, lanroute.LocalPrefixes)
+	}
 	if err := processlifetime.ArmParentDeath(command.Context()); err != nil {
 		return err
 	}
-	host, _ := command.Flags().GetString("host")
 	portText, _ := command.Flags().GetString("port")
 	proxyUser, _ := command.Flags().GetString("user")
 	if err := managedssh.ValidateUsername(proxyUser); err != nil {
 		return err
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return proxyLANSSH(command, actionContext(command, nil), host, portText)
 	}
 	// The connection's one deadline (its parent pb ssh's, else a whole budget), shorter than OpenSSH's banner timer, so a
 	// stalled step fails with pb's name for it instead of OpenSSH's "timed out during banner exchange".
@@ -293,6 +304,9 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	setupCommand.Context = setupCtx
 	ctx = &setupCommand
 	domain, alias, machine, target, resolvedClient, err := sshProxyTarget(ctx, host)
+	if _, _, serviceErr := managedssh.ParseServiceHost(host, domain); errors.Is(err, managedssh.ErrSSHAliasInvalid) && serviceErr == nil {
+		return proxyLANSSH(command, ctx, host, portText)
+	}
 	if err != nil {
 		if timedOut := named(err); timedOut != err {
 			return timedOut
@@ -355,6 +369,14 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 		}
 		return explainSSHDial(machine.Alias, err)
 	}
+	return proxySSHStream(command, connection, func(inputClosed bool) {
+		explainEndedSSHProxy(command, machine, inputClosed, func() (*api.Client, error) { return sshClientFor(ctx, nil) })
+	})
+}
+
+// proxySSHStream copies between OpenSSH (the proxy's stdin/stdout) and the opened stream until either side ends.
+// ended, when set, runs after the copy with whether OpenSSH closed its input first.
+func proxySSHStream(command *cobra.Command, connection io.ReadWriteCloser, ended func(inputClosed bool)) error {
 	halfCloser, ok := connection.(interface{ CloseWrite() error })
 	if !ok {
 		_ = connection.Close()
@@ -366,8 +388,10 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 		_ = connection.Close()
 	}()
 	input := &eofTracker{Reader: command.InOrStdin()}
-	err = copySSHProxy(connection, halfCloser, input, command.OutOrStdout())
-	explainEndedSSHProxy(command, machine, input.sawEOF(), func() (*api.Client, error) { return sshClientFor(ctx, nil) })
+	err := copySSHProxy(connection, halfCloser, input, command.OutOrStdout())
+	if ended != nil {
+		ended(input.sawEOF())
+	}
 	return finishSSHProxy(command.Context(), err, input.sawEOF())
 }
 
