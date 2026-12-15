@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/getsentry/sentry-go"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 // exporter is the fake backend: it records what it receives and answers after delay, like a slow HTTPS endpoint.
@@ -298,7 +299,14 @@ func TestAcceptHandoffIsBounded(t *testing.T) {
 
 // unlimitedRate gives the daemon this minute's budgets many times over, so only the queue bounds can refuse.
 func unlimitedRate(r *Reporter) {
-	r.handoffWindow, r.handoffEnvelopes, r.handoffBytes = time.Now(), -1<<30, -1<<30
+	pinMinute(&r.handoffWindow)
+	r.handoffEnvelopes, r.handoffBytes = -1<<30, -1<<30
+}
+
+// pinMinute opens a fresh window now.
+func pinMinute(c *reporting.MinuteCounter) {
+	*c = reporting.MinuteCounter{}
+	c.Roll(time.Now())
 }
 
 // The rate counts what a hand-off carries, not hand-offs: one carries up to MaxHandoffEnvelopes envelopes, so a
@@ -317,7 +325,7 @@ func TestAcceptHandoffRateCountsEnvelopesAndBytes(t *testing.T) {
 	}
 	daemon := productionReporter(fast)
 	// Each step re-pins the window to now, so a slow host cannot let a real minute pass between the steps.
-	pin := func() { daemon.handoffWindow = time.Now() }
+	pin := func() { pinMinute(&daemon.handoffWindow) }
 	drained := func() {
 		deadline := time.Now().Add(10 * time.Second)
 		for daemon.forward.bytes.Load() != 0 && time.Now().Before(deadline) {
@@ -358,7 +366,7 @@ func TestAcceptHandoffRateCountsEnvelopesAndBytes(t *testing.T) {
 
 	// A new minute gives back both budgets.
 	daemon.handoffEnvelopes, daemon.handoffBytes = handoffEnvelopesPerMinute, handoffBytesPerMinute
-	daemon.handoffWindow = time.Now().Add(-time.Minute)
+	daemon.handoffWindow = reporting.MinuteCounter{}
 	if err := daemon.AcceptHandoff(batch); err != nil {
 		t.Fatalf("a hand-off in a new minute was refused: %v", err)
 	}
