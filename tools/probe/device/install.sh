@@ -32,7 +32,8 @@ ROUTE_SET=${ROUTE_SET:-}
 # Every device runs every check, and several devices share one account: its machine names carry its name (its vantage in status.json, letters and digits),
 # so `pb exec <name>`, the browser canary's listing and the account probe's sweep never meet another device's machines.
 V=$(sed -n 's/.*"vantage": *"\([a-z][a-z0-9]*\)".*/\1/p' "$cfg/status.json" | head -n 1)
-[ -n "$V" ] || { echo "install: status.json has no \"vantage\" made of lowercase letters and digits (the device's name, README.md Config)" >&2; exit 2; }
+case $V in relay | edge | comp | status | pair | cloudflare) V=;; esac; [ "${#V}" -le 24 ] || V=   # at most 24, and not a name the status page already uses (status/lib/nodes.ts DEVICE_NAME)
+[ -n "$V" ] || { echo "install: status.json has no \"vantage\" the Worker accepts as a device name (lowercase letters and digits, at most 24, not relay/edge/comp/status/pair/cloudflare; README.md Config)" >&2; exit 2; }
 A=${MACHINE_A:-canary-$V-a} B=${MACHINE_B:-canary-$V-b}
 
 # put SRC DEST: a private copy for the containers' uid

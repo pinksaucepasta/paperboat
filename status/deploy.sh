@@ -35,10 +35,14 @@ wr deploy --var "PUBLIC_ORIGIN:https://$STATUS_HOST" --var "NET_CHECK_URL:$NET_C
 # Secrets in one bulk call from a private temp file; nothing is echoed.
 tmp=$(umask 077; mktemp -d); trap 'rm -rf "$tmp"' EXIT
 python3 - "$cfg" >"$tmp/secrets.json" <<'PY'
-import glob, json, os, sys
+import glob, json, os, re, sys
 cfg = sys.argv[1]
 read = lambda n: open(f"{cfg}/{n}").read().strip()
 keys = {os.path.basename(p)[6:-4]: open(p).read().strip() for p in glob.glob(f"{cfg}/probe-*.key")}
+# a device name is its vantage: lowercase letters and digits, at most 24 (status/lib/nodes.ts DEVICE_NAME), and not a name the page already uses
+bad = [n for n in keys if not re.fullmatch(r"[a-z][a-z0-9]{0,23}", n) or n in ("relay", "edge", "comp", "status", "pair", "cloudflare")]
+if bad:
+    sys.exit(f"probe-{bad[0]}.key: not a valid device name (lowercase letters and digits, at most 24, not relay/edge/comp/status/pair/cloudflare)")
 out = {"PROBE_KEYS": json.dumps(keys), "ADMIN_TOKEN": read("admin.token"), "CHECKS": read("checks.json")}
 if os.path.exists(f"{cfg}/mail.key"):
     out["MAIL_KEY"] = read("mail.key")

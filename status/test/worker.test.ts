@@ -456,6 +456,8 @@ test("two devices run every check and keep separate results; a removed device le
   const body = JSON.stringify({ vantage: "box2", ts: Date.now(), net_ok: true, build: "t", results: [{ unit: "exec", ok: true, ms: 5 }, { unit: "device:exec", ok: true, ms: 5 }] })
   const parsed = await verifyProbe({ ...env(), PROBE_KEYS: JSON.stringify(keys) } as Env, new Request("https://status.test/api/probe", { method: "POST", headers: { "x-status-signature": await sign("k-b", `box2\n${JSON.parse(body).ts}\n${body}`) }, body }), body, Date.now())
   assert.deepEqual(Object.keys((parsed as { results: Reported }).results), ["exec"]) // its own check names only
+  await refreshDevices({ ...env(), PROBE_KEYS: "{not json" } as Env) // an unreadable secret keeps the last list
+  assert.deepEqual((await loadCatalog(db)).vantages, ["cloudflare", "box2", "device"])
   // box2 is removed (its key is gone, status/deploy.sh ran): its units, rows and state go, device's stay
   await refreshDevices({ ...env(), PROBE_KEYS: JSON.stringify({ device: "k-a" }) } as Env)
   q = await minuteQ()

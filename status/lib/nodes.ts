@@ -43,24 +43,29 @@ export async function loadNodes(db: D1Database): Promise<StatusNode[]> {
 
 /** In a unit's or node spec's `vantage`: every registered probe device. */
 export const DEVICE = "@device"
-const DEVICE_NAME = /^[a-z][a-z0-9]{0,23}$/ // a device's name is its vantage: it prefixes unit ids (`<device>:exec`) and its machines (`canary-<device>-a`, matched by prefix), so letters and digits only
+/** A device's name is its vantage: it prefixes unit ids (`<device>:exec`) and its machines (`canary-<device>-a`, matched by prefix), so letters and digits only.
+ * The reserved words are namespaces already: unit id prefixes (relay, edge, comp), the Worker's own alert log (status), a machine name (pair). install.sh and deploy.sh enforce the same rule. */
+export const DEVICE_NAME = /^[a-z][a-z0-9]{0,23}$/
+export const RESERVED_DEVICES = ["relay", "edge", "comp", "status", "pair", "cloudflare"]
+export const validDevice = (n: unknown): n is string => typeof n === "string" && DEVICE_NAME.test(n) && !RESERVED_DEVICES.includes(n)
 
 /** The probe devices: every name in the PROBE_KEYS secret except the Worker's own vantage. Adding or removing a device is adding or removing its key. */
-export function parseDevices(keys: string | undefined): string[] {
-  try { return Object.keys(JSON.parse(keys ?? "{}") as object).filter((n) => n !== WORKER && DEVICE_NAME.test(n)).sort() } catch { return [] }
+export function parseDevices(keys: string | undefined): string[] | null {
+  try { return Object.keys(JSON.parse(keys ?? "{}") as object).filter(validDevice).sort() } catch { return null } // null: unreadable, the last list stays
 }
 
 /** Keep the device list in D1 once a minute, like the node inventory: the catalog is read from the database everywhere. */
 export async function refreshDevices(env: Env): Promise<void> {
-  if (!env.PROBE_KEYS) return
-  try { await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('devices', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(parseDevices(env.PROBE_KEYS))).run() } catch (e) { console.error("status device list", e instanceof Error ? e.message : e) }
+  const devices = parseDevices(env.PROBE_KEYS)
+  if (!env.PROBE_KEYS || !devices) return
+  try { await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('devices', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(devices)).run() } catch (e) { console.error("status device list", e instanceof Error ? e.message : e) }
 }
 
 export async function loadDevices(db: D1Database): Promise<string[]> {
   const row = await db.prepare("SELECT v FROM kv WHERE k = 'devices'").first<{ v: string }>()
   try {
     const names = row ? (JSON.parse(row.v) as unknown) : []
-    return Array.isArray(names) ? names.filter((n): n is string => typeof n === "string" && DEVICE_NAME.test(n)) : []
+    return Array.isArray(names) ? names.filter(validDevice) : []
   } catch { return [] }
 }
 

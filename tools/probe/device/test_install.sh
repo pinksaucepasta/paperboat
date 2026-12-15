@@ -66,6 +66,7 @@ has canary.env "CANARY_TUNNEL_URL=https://canary-tunnel.example.test/"   # and t
 sed -i 's/^CANARY_ENV_VALUE=.*/CANARY_ENV_VALUE="a # b"/' "$w/cfg/device.env"; ! run "$w/cfg" || fail "a value docker compose would change must refuse"; grep -q 'CANARY_ENV_VALUE in device.env' "$w/out" || fail "the refusal names the variable"
 sed -i 's/^CANARY_ENV_VALUE=.*/CANARY_ENV_VALUE=fixture/' "$w/cfg/device.env"
 printf '{"vantage":"Box-1"}\n' >"$w/cfg/status.json"; ! run "$w/cfg" || fail "a device name with a capital or a dash must refuse"; grep -q 'no "vantage"' "$w/out" || fail "the refusal names the vantage"
+for bad in pair relay abcdefghijklmnopqrstuvwxyz; do printf '{"vantage":"%s"}\n' "$bad" >"$w/cfg/status.json"; ! run "$w/cfg" || fail "device name $bad must refuse"; done
 printf '{"vantage":"device"}\n' >"$w/cfg/status.json"
 rm -f "$w/cfg/status.key"; ! run "$w/cfg" || fail "a missing status.key must refuse"; grep -q 'status.key is missing' "$w/out" || fail "the refusal names the file"
 echo ok

@@ -88,7 +88,7 @@ is back (`status/README.md` "Alerts for us"), besides the canary's own alert lin
 ## Several devices
 
 Install the same stack on as many hosts as you like: **every device runs every check** (nothing is split between them) and the admin panel's Status section shows each one in its own section (last report, its checks and their states, which device saw a failure). Nothing is combined across devices. A canary alert names its device (the Worker's mail subject and log carry the vantage) and so does a state alert.
-- Add a device: choose its name (lowercase letters and digits, unique), put `probe-<name>.key` beside the other keys of `status/deploy.sh` and run it (this adds the name to the Worker's `PROBE_KEYS`; the page accepts the device within a minute), set `vantage` to the name in the device's `status.json`, and run `install.sh` on it. The machine names carry the name (`canary-<name>-a`, `-b`, `-pair`), the account probe's sweep only touches `canary-pair-<name>-*` and the browser canary lists only `canary-<name>-*`, so devices never meet each other's machines in the shared account.
+- Add a device: choose its name (lowercase letters and digits, at most 24, unique, not `relay`, `edge`, `comp`, `status`, `pair` or `cloudflare`: `install.sh` and `status/deploy.sh` refuse those), put `probe-<name>.key` beside the other keys of `status/deploy.sh` and run it (this adds the name to the Worker's `PROBE_KEYS`; the page accepts the device within a minute), set `vantage` to the name in the device's `status.json`, and run `install.sh` on it. The machine names carry the name (`canary-<name>-a`, `-b`, `-pair`), the account probe's sweep only touches `canary-pair-<name>-*` (an account probe run without `ACCOUNT_PREFIX` sweeps every `canary-pair-*`: run none) and the browser canary lists only `canary-<name>-*`, so devices never meet each other's machines in the shared account.
 - Remove a device: stop its stack (`docker compose -f tools/probe/device/compose.yaml down`), delete `probe-<name>.key` and run `status/deploy.sh`: its units, states and heartbeat leave the admin view within a minute. Revoke its `canary-<name>-*` machines in the console.
 
 ## Route: how a server rollout reaches the probes, and which pb they run
@@ -118,7 +118,7 @@ Measured over 22 runs: cgroup memory.peak 307 MB for chromium-headless-shell aga
 crashed'), so the limit is 400 MB. It pins each link host to one edge without a container per job by `--host-resolver-rules` (`BROWSER_CANARY_LOCAL=1`,
 `browser_canary.mjs launch`); Playwright reports the address reached, so the "reached the pinned edge" check is unchanged. Build contexts are the repository
 root (`.dockerignore` next to each Dockerfile keeps them small). The browser canary lists previews of the machines named `canary-*`
-(`BROWSER_CANARY_MACHINES`), which is why the device's machines are `canary-hub-a`, `canary-hub-b`.
+(`BROWSER_CANARY_MACHINES`), which is why the device's machines are `canary-<device>-a`, `canary-<device>-b` (and `canary-<device>-pair`), the device being `status.json`'s `vantage`.
 
 Alerts (red and recovery lines) go to `/state/alerts.log` and, through the spool `/state/alerts.spool`, to the status Worker (`alert_url`, signed with the
 vantage key); lines it did not take are sent again next run.
