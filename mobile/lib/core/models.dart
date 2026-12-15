@@ -37,6 +37,50 @@ class Account {
   final String displayName;
 }
 
+/// Why a machine cannot do something, from `terminalBlocked` / `filesBlocked` (CONTRACT.md).
+enum Blocked {
+  none,
+
+  /// The machine is not connected.
+  offline,
+
+  /// The access rules do not allow it; an owner or admin changes them in the console.
+  notAllowed,
+
+  /// Paperboat on the machine does not offer it: install or update Paperboat there.
+  notSetUp;
+
+  static Blocked parse(Object? value) => switch (value) {
+    'offline' => offline,
+    'not_allowed' => notAllowed,
+    'not_set_up' => notSetUp,
+    _ => none,
+  };
+}
+
+/// A published port on a machine, reached at [host] (`<port>.<machine>.<domain>`) and any custom [names].
+@immutable
+class MachineService {
+  const MachineService({
+    required this.port,
+    required this.host,
+    this.names = const [],
+  });
+
+  factory MachineService.fromJson(Json j) => MachineService(
+    port: asInt(j['port']),
+    host: asText(j['host']) ?? '',
+    names: [
+      for (final n in j['names'] is List ? j['names'] as List : const [])
+        if (n is String && n.isNotEmpty) n,
+    ],
+  );
+
+  final int port;
+  final String host;
+  final List<String> names;
+}
+
 @immutable
 class Machine {
   const Machine({
@@ -51,7 +95,10 @@ class Machine {
     this.lastSeenAt,
     this.canTerminal = false,
     this.canReceiveFiles = false,
+    this.terminalBlocked = Blocked.none,
+    this.filesBlocked = Blocked.none,
     this.shared = false,
+    this.services = const [],
   });
 
   factory Machine.fromJson(Json j) => Machine(
@@ -66,7 +113,12 @@ class Machine {
     lastSeenAt: DateTime.tryParse(asText(j['lastSeenAt']) ?? ''),
     canTerminal: j['canTerminal'] == true,
     canReceiveFiles: j['canReceiveFiles'] == true,
+    terminalBlocked: Blocked.parse(j['terminalBlocked']),
+    filesBlocked: Blocked.parse(j['filesBlocked']),
     shared: j['shared'] == true,
+    services: [
+      for (final s in asJsonList(j['services'])) MachineService.fromJson(s),
+    ],
   );
 
   final String id;
@@ -86,7 +138,31 @@ class Machine {
   final DateTime? lastSeenAt;
   final bool canTerminal;
   final bool canReceiveFiles;
+  final Blocked terminalBlocked;
+  final Blocked filesBlocked;
   final bool shared;
+
+  /// Published ports, by port.
+  final List<MachineService> services;
+
+  /// A terminal can be opened now.
+  bool get terminalReady => online && canTerminal;
+
+  /// Files can be sent now.
+  bool get filesReady => online && canReceiveFiles;
+
+  /// What stops a terminal, or [Blocked.none] when it can open.
+  Blocked get terminalWhy => _why(canTerminal, terminalBlocked);
+
+  /// What stops files, or [Blocked.none] when they can be sent.
+  Blocked get filesWhy => _why(canReceiveFiles, filesBlocked);
+
+  // An offline machine is first of all offline, whatever else the core says about it.
+  Blocked _why(bool can, Blocked reason) {
+    if (!online) return Blocked.offline;
+    if (can) return Blocked.none;
+    return reason == Blocked.none ? Blocked.notSetUp : reason;
+  }
 }
 
 @immutable
@@ -108,6 +184,7 @@ class TerminalSession {
     required this.name,
     this.createdAt,
     this.attached = 0,
+    this.title,
   });
 
   factory TerminalSession.fromJson(Json j) => TerminalSession(
@@ -115,14 +192,82 @@ class TerminalSession {
     name: asText(j['name']) ?? '',
     createdAt: DateTime.tryParse(asText(j['createdAt']) ?? ''),
     attached: asInt(j['attached']),
+    title: asText(j['title']),
   );
 
   final String id;
   final String name;
+
+  /// What the program in the session set as its title, when it did.
+  final String? title;
   final DateTime? createdAt;
 
   /// How many viewers are attached.
   final int attached;
+}
+
+/// An active preview of a port on a machine, at an https [url].
+@immutable
+class PreviewLink {
+  const PreviewLink({
+    required this.id,
+    required this.url,
+    this.target = '',
+    this.state = '',
+  });
+
+  factory PreviewLink.fromJson(Json j) => PreviewLink(
+    id: asText(j['id']) ?? '',
+    url: asText(j['url']) ?? '',
+    target: asText(j['target']) ?? '',
+    state: asText(j['state']) ?? '',
+  );
+
+  final String id;
+  final String url;
+
+  /// What the preview points at on the machine, e.g. "localhost:3000".
+  final String target;
+  final String state;
+}
+
+/// A tunnel to a machine, at an https [url].
+@immutable
+class TunnelLink {
+  const TunnelLink({
+    required this.id,
+    required this.name,
+    required this.url,
+    this.state = '',
+  });
+
+  factory TunnelLink.fromJson(Json j) => TunnelLink(
+    id: asText(j['id']) ?? '',
+    name: asText(j['name']) ?? '',
+    url: asText(j['url']) ?? '',
+    state: asText(j['state']) ?? '',
+  );
+
+  final String id;
+  final String name;
+  final String url;
+  final String state;
+}
+
+/// `machines.links`: read only on the phone.
+@immutable
+class MachineLinks {
+  const MachineLinks({this.previews = const [], this.tunnels = const []});
+
+  factory MachineLinks.fromJson(Json j) => MachineLinks(
+    previews: [
+      for (final p in asJsonList(j['previews'])) PreviewLink.fromJson(p),
+    ],
+    tunnels: [for (final t in asJsonList(j['tunnels'])) TunnelLink.fromJson(t)],
+  );
+
+  final List<PreviewLink> previews;
+  final List<TunnelLink> tunnels;
 }
 
 @immutable
@@ -276,6 +421,7 @@ class CoreState {
     required this.vpn,
     this.serverUrl = '',
     this.customServer = false,
+    this.localDomain = '',
   });
 
   factory CoreState.fromJson(Json j) => CoreState(
@@ -286,11 +432,15 @@ class CoreState {
     vpn: VpnState.fromJson(asJson(j['vpn'])),
     serverUrl: asText(j['serverUrl']) ?? '',
     customServer: j['customServer'] == true,
+    localDomain: asText(j['localDomain']) ?? '',
   );
 
   final bool signedIn;
   final Account? account;
   final VpnState vpn;
+
+  /// The domain machine names live under, empty until the core knows it.
+  final String localDomain;
 
   /// The server this device signs in to; [customServer] when the user chose it instead of the build's.
   final String serverUrl;
@@ -320,6 +470,21 @@ class SignInStart {
   final int expiresIn;
 }
 
+/// The carrier of a terminal or a send; the core says it, and every one is end-to-end encrypted.
+enum ConnectionPath {
+  direct('Direct'),
+  relay('Via relay'),
+  wss('Via relay (HTTPS)');
+
+  const ConnectionPath(this.label);
+
+  final String label;
+
+  /// Null when the core did not say (or said something this app does not know), so nothing is shown.
+  static ConnectionPath? parse(Object? name) =>
+      ConnectionPath.values.where((p) => p.name == name).firstOrNull;
+}
+
 enum TerminalPhase { connecting, attached, reconnecting, closed, ended, failed }
 
 enum TransferPhase { preparing, sending, waiting, done, failed, cancelled }
@@ -336,6 +501,7 @@ class Transfer {
     this.phase = TransferPhase.preparing,
     this.message,
     this.incoming = false,
+    this.path,
   });
 
   factory Transfer.fromJson(Json j) => Transfer(
@@ -347,6 +513,7 @@ class Transfer {
     phase: _named(TransferPhase.values, j['state'], TransferPhase.preparing),
     message: asText(j['message']),
     incoming: j['incoming'] == true,
+    path: ConnectionPath.parse(j['path']),
   );
 
   final String id;
@@ -359,6 +526,9 @@ class Transfer {
 
   /// A file this device is receiving from a machine (shown as the Inbox's "Receiving"), not a send.
   final bool incoming;
+
+  /// How a send is travelling; set on `sending` and `done`.
+  final ConnectionPath? path;
 
   /// 0..1 when the size is known, otherwise null (indeterminate).
   double? get progress =>

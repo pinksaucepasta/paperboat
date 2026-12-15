@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
@@ -20,6 +21,7 @@ Future<void> main() async {
         configureReporting(options, dsn: _reportingDsn, release: _release),
     appRunner: () async {
       WidgetsFlutterBinding.ensureInitialized();
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       final settings = await Settings.load(PrefsSettingsStore());
       runApp(
         PaperboatApp(

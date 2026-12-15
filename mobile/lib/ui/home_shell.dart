@@ -1,8 +1,6 @@
 import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/icons.dart';
-
 import '../state/app_models.dart';
 import '../theme/motion.dart';
 import '../widgets/states.dart';
@@ -21,10 +19,10 @@ class _Tab {
 }
 
 const _tabs = [
-  _Tab('Machines', PhIcons.desktop, PhIconsFill.desktop, MachinesScreen()),
-  _Tab('Files', PhIcons.folderSimple, PhIconsFill.folderSimple, FilesScreen()),
-  _Tab('VPN', PhIcons.shieldCheck, PhIconsFill.shieldCheck, VpnScreen()),
-  _Tab('Settings', PhIcons.gear, PhIconsFill.gear, SettingsScreen()),
+  _Tab('Machines', Icons.computer_outlined, Icons.computer, MachinesScreen()),
+  _Tab('Files', Icons.folder_outlined, Icons.folder, FilesScreen()),
+  _Tab('VPN', Icons.vpn_lock_outlined, Icons.vpn_lock, VpnScreen()),
+  _Tab('Settings', Icons.settings_outlined, Icons.settings, SettingsScreen()),
 ];
 
 /// Bottom navigation on phones, a rail from 600dp (tablets, TV).

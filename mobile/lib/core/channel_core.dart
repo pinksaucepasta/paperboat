@@ -65,6 +65,12 @@ class ChannelCore implements Core {
   ];
 
   @override
+  Future<MachineLinks> machineLinks(String machineId) async =>
+      MachineLinks.fromJson(
+        await _call('machines.links', {'machineId': machineId}),
+      );
+
+  @override
   Future<TerminalOpen> terminalOpen(
     String machineId, {
     String? sessionId,

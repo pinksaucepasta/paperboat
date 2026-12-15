@@ -19,6 +19,46 @@ String machineStatus(Machine m, DateTime now) {
   return seen == null ? 'Offline' : 'Last seen ${relativeTime(seen, now)}';
 }
 
+/// What a person can do about a [Blocked] reason, in console words. [what] is "terminal" or "files".
+({String title, String fix}) blockedText(
+  Machine m,
+  Blocked why, {
+  required String what,
+}) {
+  final noun = what == 'files' ? 'receive files' : 'open a terminal';
+  return switch (why) {
+    Blocked.offline => (
+      title: '${m.alias} is offline',
+      fix: 'Turn it on and connect it to the internet, then try again.',
+    ),
+    Blocked.notAllowed => (
+      title: 'Access rules do not let this device $noun on ${m.alias}',
+      fix: 'An owner or admin can change the access rules in the console.',
+    ),
+    Blocked.notSetUp || Blocked.none => (
+      title: 'Paperboat on ${m.alias} cannot $noun yet',
+      fix: 'Install or update Paperboat on ${m.alias}.',
+    ),
+  };
+}
+
+/// The short word under a machine's name when [why] stops [what]; null when nothing does.
+String? blockedWord(Blocked why) => switch (why) {
+  Blocked.none || Blocked.offline => null,
+  Blocked.notAllowed => 'Not allowed by access rules',
+  Blocked.notSetUp => 'Paperboat needs an update',
+};
+
+/// The full URL for [host]: https once this device's certificate is installed, otherwise http.
+/// Chrome sends .dev and .app names to https whatever is typed (HSTS preload); [forcedHttps] says so.
+String browserUrl(String host, {required bool? certInstalled}) =>
+    '${certInstalled == true ? 'https' : 'http'}://$host';
+
+bool forcedHttps(String host) {
+  final h = host.toLowerCase();
+  return h.endsWith('.dev') || h.endsWith('.app');
+}
+
 String platformName(String platform) => switch (platform.toLowerCase()) {
   'darwin' || 'macos' => 'macOS',
   'linux' => 'Linux',
