@@ -258,7 +258,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if port, ok := p.servedLocalPort(r); ok {
 		numeric, err := BrowserHostname(strings.TrimSuffix(host, "."+p.domain), port, p.domain)
 		if err != nil || !strings.HasSuffix(host, "."+p.domain) {
-			http.Error(w, "Unknown or mismatched Paperboat browser host", http.StatusMisdirectedRequest)
+			WriteError(w, http.StatusMisdirectedRequest, "This address doesn't match", unknownHostMessage, false)
 			return
 		}
 		routeHost = numeric
@@ -278,7 +278,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if routeHost != host && !found {
 		fault := errorreport.CaptureGateway(r.Context(), errorreport.GatewayRoute, "not_found", nil)
 		w.Header().Set(supportref.Header, fault.SupportReference)
-		http.Error(w, "No service is published on this port of the machine. Support reference: "+fault.SupportReference, http.StatusNotFound)
+		WriteError(w, http.StatusNotFound, "Nothing is published here", "No service is published on this port of the machine. Start the application on the machine, or open a port it publishes.", false)
 		return
 	}
 	if host == p.domain && routeHost == host && (r.TLS == nil || strings.EqualFold(strings.TrimSuffix(r.TLS.ServerName, "."), host)) {
@@ -302,7 +302,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if (!found && !machine) || (r.TLS != nil && !strings.EqualFold(strings.TrimSuffix(r.TLS.ServerName, "."), host)) {
-		http.Error(w, "Unknown or mismatched Paperboat browser host", http.StatusMisdirectedRequest)
+		WriteError(w, http.StatusMisdirectedRequest, "This address doesn't match", unknownHostMessage, false)
 		return
 	}
 	if machine {
@@ -345,13 +345,13 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		if errors.Is(err, errOriginRedirectLoop) {
 			w.Header().Set("X-Paperboat-Error", "origin_redirect_loop")
-			http.Error(w, originRedirectLoopMessage, http.StatusBadGateway)
+			WriteError(w, http.StatusBadGateway, "This app redirects in a loop", originRedirectLoopMessage, false)
 			return
 		}
 		// The error's own stage (grant, peer connect, target connect) wins over the gateway one, for the message too.
 		fault := errorreport.CaptureGateway(r.Context(), errorreport.GatewayUpstream, "", err)
 		w.Header().Set(supportref.Header, fault.SupportReference)
-		http.Error(w, gatewayFailureMessage(fault.Stage)+" Support reference: "+fault.SupportReference, http.StatusBadGateway)
+		WriteError(w, http.StatusBadGateway, "This app isn't responding", gatewayFailureMessage(fault.Stage), true)
 	}
 
 	proxy.ErrorLog = log.New(gatewayServerLog{}, "", 0) // a response cut off after its headers
@@ -361,6 +361,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // errOriginRedirectLoop: the service sent the browser back to the URL it asked for (IsSelfRedirect), as
 // tunnels and previews detect it (eaeb0ec7d). The browser would follow it forever.
 var errOriginRedirectLoop = errors.New("service redirects to the URL it was asked for")
+
+const unknownHostMessage = "This is not an address Paperboat serves on this computer. Open the machine from the Paperboat console or `pb`."
 
 const originRedirectLoopMessage = "This app redirects to HTTPS, but Paperboat already serves it over HTTPS, so the browser would loop forever. " +
 	"Open it as 443.<machine> (or set the machine's front desk to https), or turn off the app's own HTTP-to-HTTPS redirect."
