@@ -69,7 +69,8 @@ func apiCore(t *testing.T, handler http.HandlerFunc) (*Core, *apiPlatform) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	c.http = &http.Client{Transport: toServer{server.Listener.Addr().String()}, Timeout: 10 * time.Second}
-	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", Account: config.Account{ID: "acct_me"}}
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", Account: config.Account{ID: "acct_me"},
+		AccessExpiresAt: time.Now().Add(time.Hour)} // Save keeps the profile's expiry, not the credential's
 	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
