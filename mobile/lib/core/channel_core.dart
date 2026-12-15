@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 
 import 'core.dart';
 import 'events.dart';
+import 'files_models.dart';
 import 'models.dart';
 
 /// [Core] over the `paperboat/core` method channel and `paperboat/events` event channel.
@@ -196,6 +197,88 @@ class ChannelCore implements Core {
 
   @override
   Future<void> inboxDelete(String id) => _call('inbox.delete', {'id': id});
+
+  @override
+  Future<RemoteInbox> machineInbox(String machineId, {String q = ''}) async =>
+      RemoteInbox.fromJson(
+        await _call('machines.inbox', {'machineId': machineId, 'q': q}),
+      );
+
+  @override
+  Future<String> machineInboxDownload(
+    String machineId,
+    String fileId,
+    String name,
+  ) async =>
+      asText(
+        (await _call('machines.inboxDownload', {
+          'machineId': machineId,
+          'fileId': fileId,
+          'name': name,
+        }))['transferId'],
+      ) ??
+      '';
+
+  @override
+  Future<DeleteResult> machineInboxDelete(
+    String machineId,
+    List<String> fileIds,
+  ) async => DeleteResult.fromJson(
+    await _call('machines.inboxDelete', {
+      'machineId': machineId,
+      'fileIds': fileIds,
+    }),
+  );
+
+  @override
+  Future<ShareLink> machineInboxShare(
+    String machineId,
+    String fileId, {
+    required String accessMode,
+    required int lifetimeHours,
+  }) async => ShareLink.fromJson(
+    await _call('machines.inboxShare', {
+      'machineId': machineId,
+      'fileId': fileId,
+      'accessMode': accessMode,
+      'lifetimeHours': lifetimeHours,
+    }),
+  );
+
+  @override
+  Future<List<FileRequest>> teamRequests() async => [
+    for (final r in asJsonList((await _call('teamInbox.requests'))['requests']))
+      FileRequest.fromJson(r),
+  ];
+
+  @override
+  Future<void> teamDecide(String requestId, bool approve, int generation) =>
+      _call('teamInbox.decide', {
+        'requestId': requestId,
+        'decision': approve ? 'approve' : 'decline',
+        'expectedGeneration': generation,
+      });
+
+  @override
+  Future<List<ServerTransfer>> teamTransfers() async => [
+    for (final t in asJsonList(
+      (await _call('teamInbox.transfers'))['transfers'],
+    ))
+      ServerTransfer.fromJson(t),
+  ];
+
+  @override
+  Future<TransferMode> transferMode() async =>
+      _mode(await _call('files.transferMode'));
+
+  @override
+  Future<TransferMode> setTransferMode(TransferMode mode) async =>
+      _mode(await _call('files.setTransferMode', {'mode': mode.name}));
+
+  TransferMode _mode(Json j) => TransferMode.values.firstWhere(
+    (m) => m.name == j['mode'],
+    orElse: () => TransferMode.automatic,
+  );
 
   @override
   Future<VpnState> vpnStart() async =>

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
@@ -15,6 +17,9 @@ import '../../widgets/tap_row.dart';
 import '../format.dart';
 import 'choose_machine_sheet.dart';
 import 'file_icon.dart';
+import 'inbox_scope.dart';
+import 'remote_inbox.dart';
+import 'team_rows.dart';
 import 'transfer_row.dart';
 
 /// Picks files and asks which machine gets them: the Send files action in the app bar, where the console puts it.
@@ -34,9 +39,38 @@ bool noMachineTakesFiles(MachinesModel machines) =>
     machines.state == LoadState.ready &&
     !machines.machines.any((m) => m.filesReady);
 
-/// The Files page: running transfers, then this device's Inbox. Sending is the app bar's action.
-class FilesScreen extends StatelessWidget {
+/// The Files page, in the console's order: what waits for you, running transfers, then an Inbox
+/// (this device's, or a machine's). Sending is the app bar's action.
+class FilesScreen extends StatefulWidget {
   const FilesScreen({super.key});
+
+  @override
+  State<FilesScreen> createState() => _FilesScreenState();
+}
+
+class _FilesScreenState extends State<FilesScreen> {
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    final files = AppScope.read(context).files;
+    unawaited(files.loadShared());
+    // The console reads requests and transfers every 30 s while the page is open.
+    _poll = Timer.periodic(const Duration(seconds: 30), (_) {
+      unawaited(files.loadShared());
+      unawaited(files.loadRemote());
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh(FilesModel files) =>
+      Future.wait([files.loadInbox(), files.loadShared(), files.loadRemote()]);
 
   @override
   Widget build(BuildContext context) {
@@ -45,30 +79,43 @@ class FilesScreen extends StatelessWidget {
       listenable: Listenable.merge([models.files, models.machines]),
       builder: (context, _) {
         final files = models.files;
+        String machineName(String id) =>
+            models.machines.byId(id)?.alias ?? 'a machine';
         return RefreshIndicator(
-          onRefresh: files.loadInbox,
+          onRefresh: () => _refresh(files),
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
               if (noMachineTakesFiles(models.machines))
                 _NoMachineCard(machines: models.machines.machines),
-              if (files.transfers.isNotEmpty) ...[
+              if (files.requests.isNotEmpty) ...[
+                const SectionHeader('Waiting for you'),
+                for (final r in files.requests)
+                  RequestRow(key: ValueKey(r.id), request: r),
+              ],
+              if (files.transfers.isNotEmpty ||
+                  files.serverTransfers.isNotEmpty) ...[
                 const SectionHeader('Transfers'),
                 for (final tr in files.transfers)
                   TransferRow(
                     transfer: tr,
-                    machineName:
-                        models.machines.byId(tr.machineId)?.alias ??
-                        'a machine',
+                    machineName: machineName(tr.machineId),
+                    download: files.isDownload(tr.id),
                   ),
+                for (final t in files.serverTransfers)
+                  ServerTransferRow(key: ValueKey(t.id), transfer: t),
               ],
               SectionHeader(
                 'Inbox',
                 trailing: files.receiving ? const _Receiving() : null,
               ),
-              if (files.receiveError != null)
-                _ReceiveError(message: files.receiveError!),
-              ..._inbox(context, files),
+              const ScopeButton(),
+              if (files.scope == null) ...[
+                if (files.receiveError != null)
+                  _ReceiveError(message: files.receiveError!),
+                ..._inbox(context, files),
+              ] else
+                RemoteInboxSection(key: ValueKey(files.scope)),
             ],
           ),
         );

@@ -68,6 +68,8 @@ class AppModels {
     unawaited(machines.load());
     unawaited(files.loadInbox());
     unawaited(files.loadPending());
+    unawaited(files.loadShared());
+    unawaited(files.loadTransferMode());
     unawaited(cert.refresh());
     unawaited(
       core.appInfo().then(session.setAppInfo).catchError((Object _) {}),
@@ -91,6 +93,7 @@ class AppModels {
     if (session.phase != SessionPhase.signedIn) return;
     unawaited(machines.load(silent: true));
     unawaited(files.loadInbox());
+    unawaited(files.loadShared());
     unawaited(cert.refresh());
     terminals.reconnectLost();
     unawaited(core.vpnState().then(vpn.set).catchError((Object _) {}));

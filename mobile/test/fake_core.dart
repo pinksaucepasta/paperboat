@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:paperboat/core/core.dart';
 import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
 
 PlatformException failure(String code, String message) =>
@@ -319,6 +320,108 @@ class FakeCore implements Core {
 
   @override
   Future<void> inboxDelete(String id) async => calls.add('inbox.delete $id');
+
+  /// What `machines.inbox` answers for any machine; [machineInboxError] makes it throw instead.
+  var remoteFiles = <RemoteFile>[];
+  Object? machineInboxError;
+  Object? decideError;
+  var requests = <FileRequest>[];
+  var serverTransfers = <ServerTransfer>[];
+  var mode = TransferMode.automatic;
+
+  @override
+  Future<RemoteInbox> machineInbox(String machineId, {String q = ''}) async {
+    calls.add('machines.inbox $machineId $q');
+    final error = machineInboxError;
+    if (error != null) throw error;
+    final needle = q.toLowerCase();
+    final items = [
+      for (final f in remoteFiles)
+        if (f.name.toLowerCase().contains(needle)) f,
+    ];
+    return RemoteInbox(
+      items,
+      total: items.length,
+      truncated: items.length > 200,
+    );
+  }
+
+  @override
+  Future<String> machineInboxDownload(
+    String machineId,
+    String fileId,
+    String name,
+  ) async {
+    calls.add('machines.inboxDownload $machineId $fileId');
+    return 'd1';
+  }
+
+  @override
+  Future<DeleteResult> machineInboxDelete(
+    String machineId,
+    List<String> fileIds,
+  ) async {
+    calls.add('machines.inboxDelete $machineId ${fileIds.join(',')}');
+    return DeleteResult(fileIds, const []);
+  }
+
+  @override
+  Future<ShareLink> machineInboxShare(
+    String machineId,
+    String fileId, {
+    required String accessMode,
+    required int lifetimeHours,
+  }) async {
+    calls.add(
+      'machines.inboxShare $machineId $fileId $accessMode $lifetimeHours',
+    );
+    return ShareLink(
+      url: 'https://share.example.test/f/$fileId',
+      expiresAt: DateTime.utc(2030),
+      accessMode: accessMode,
+    );
+  }
+
+  @override
+  Future<List<FileRequest>> teamRequests() async {
+    calls.add('teamInbox.requests');
+    return requests;
+  }
+
+  @override
+  Future<void> teamDecide(
+    String requestId,
+    bool approve,
+    int generation,
+  ) async {
+    calls.add(
+      'teamInbox.decide $requestId ${approve ? 'approve' : 'decline'} $generation',
+    );
+    final error = decideError;
+    if (error != null) {
+      decideError = null;
+      throw error;
+    }
+    requests = [
+      for (final r in requests)
+        if (r.id != requestId) r,
+    ];
+  }
+
+  @override
+  Future<List<ServerTransfer>> teamTransfers() async {
+    calls.add('teamInbox.transfers');
+    return serverTransfers;
+  }
+
+  @override
+  Future<TransferMode> transferMode() async => mode;
+
+  @override
+  Future<TransferMode> setTransferMode(TransferMode next) async {
+    calls.add('files.setTransferMode ${next.name}');
+    return mode = next;
+  }
 
   @override
   Future<VpnState> vpnStart() {

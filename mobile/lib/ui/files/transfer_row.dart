@@ -9,11 +9,11 @@ import '../../widgets/copy.dart';
 import '../format.dart';
 import 'file_icon.dart';
 
-String transferWord(Transfer t) => switch (t.phase) {
+String transferWord(Transfer t, {bool download = false}) => switch (t.phase) {
   TransferPhase.preparing => 'Preparing',
-  TransferPhase.sending => 'Sending',
+  TransferPhase.sending => download ? 'Downloading' : 'Sending',
   TransferPhase.waiting => 'Waiting',
-  TransferPhase.done => 'Sent',
+  TransferPhase.done => download ? 'Downloaded' : 'Sent',
   TransferPhase.failed => 'Failed',
   TransferPhase.cancelled => 'Cancelled',
 };
@@ -24,10 +24,14 @@ class TransferRow extends StatelessWidget {
     super.key,
     required this.transfer,
     required this.machineName,
+    this.download = false,
   });
 
   final Transfer transfer;
   final String machineName;
+
+  /// A file copied from [machineName]'s Inbox to this device, not a send to it.
+  final bool download;
 
   Future<void> _run(BuildContext context, Future<void> Function() call) async {
     try {
@@ -68,7 +72,7 @@ class TransferRow extends StatelessWidget {
                     style: text.titleMedium,
                   ),
                   Text(
-                    'To $machineName · ${transferWord(tr)}'
+                    '${download ? 'From' : 'To'} $machineName · ${transferWord(tr, download: download)}'
                     '${percent == null || tr.phase != TransferPhase.sending ? '' : ' · $percent%'}',
                     style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
