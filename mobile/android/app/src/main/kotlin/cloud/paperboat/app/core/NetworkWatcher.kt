@@ -11,7 +11,7 @@ import android.net.NetworkRequest
  * Tells the core when the phone's real (non-VPN) network changes: its DNS servers, for names outside the local domain,
  * and a nudge to reconnect terminals at once. Copied from tailscale-android's NetworkChangeCallback
  * (~/ref/tailscale-android/android/src/main/java/com/tailscale/ipn/NetworkChangeCallback.kt:95-149), reduced to the
- * default non-VPN network.
+ * phone's default network.
  */
 object NetworkWatcher {
     @Volatile private var started = false
@@ -33,14 +33,21 @@ object NetworkWatcher {
         report(manager)
     }
 
+    @Volatile private var lastDns = ""
+
+    // Only the phone's default network: the app is excluded from its own VPN (PaperboatVpnService
+    // addDisallowedApplication), so for this process that is the real network, not ours, and a second Wi-Fi or a
+    // hotspot in the background cannot hand the core its DNS servers. Link-local and loopback servers are skipped.
     private fun report(manager: ConnectivityManager) {
-        val dns = manager.allNetworks
-            .filter { manager.getNetworkCapabilities(it)?.let { c -> c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) } == true }
-            .flatMap { manager.getLinkProperties(it)?.dnsServers.orEmpty() }
-            .mapNotNull { it.hostAddress?.substringBefore('%') }
+        val network = manager.activeNetwork
+            ?.takeIf { manager.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) == true }
+        val dns = network?.let { manager.getLinkProperties(it)?.dnsServers }.orEmpty()
+            .filterNot { it.isLinkLocalAddress || it.isLoopbackAddress }
+            .mapNotNull { it.hostAddress }
             .distinct()
-        val online = dns.isNotEmpty() || manager.activeNetwork != null
-        CoreHolder.current()?.networkChanged(dns.joinToString(","))
-        CoreHolder.emit("""{"type":"network","online":$online}""")
+            .joinToString(",")
+        if (dns.isNotEmpty()) lastDns = dns // a network going away keeps the last good servers instead of none
+        CoreHolder.current()?.networkChanged(lastDns)
+        CoreHolder.emit("""{"type":"network","online":${network != null}}""")
     }
 }

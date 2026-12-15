@@ -23,12 +23,23 @@ class KeystoreSecrets(context: Context) {
     @Synchronized
     fun get(ref: String): String {
         val sealed = prefs.getString(ref, null) ?: return ""
-        val raw = Base64.decode(sealed, Base64.NO_WRAP)
-        require(raw.size > IV_BYTES) { "stored secret is damaged" }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, raw, 0, IV_BYTES))
-        cipher.updateAAD(ref.toByteArray(Charsets.UTF_8)) // a value moved to another ref does not open
-        return String(cipher.doFinal(raw, IV_BYTES, raw.size - IV_BYTES), Charsets.UTF_8)
+        return try {
+            val raw = Base64.decode(sealed, Base64.NO_WRAP)
+            require(raw.size > IV_BYTES) { "stored secret is damaged" }
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, raw, 0, IV_BYTES))
+            cipher.updateAAD(ref.toByteArray(Charsets.UTF_8)) // a value moved to another ref does not open
+            String(cipher.doFinal(raw, IV_BYTES, raw.size - IV_BYTES), Charsets.UTF_8)
+        } catch (e: java.security.GeneralSecurityException) {
+            forget(ref) // the key is gone (device reset, lock screen removed): this sign-in cannot come back
+        } catch (e: IllegalArgumentException) {
+            forget(ref)
+        }
+    }
+
+    private fun forget(ref: String): String {
+        prefs.edit().remove(ref).apply()
+        return "" // read as "not found": the core shows the phone as signed out
     }
 
     @Synchronized

@@ -64,7 +64,11 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             "files.pick" -> pick(result)
             "vpn.start" -> startVpn(result)
             "settings.openSecurity" -> ui(result) { activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
-            "browser.open" -> ui(result) { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(args["url"] as String)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+            "browser.open" -> {
+                val uri = Uri.parse(args["url"] as? String ?: "")
+                if (uri.scheme != "https" || uri.host.isNullOrEmpty()) result.error("invalid_request", "Paperboat sent a link this app will not open.", null)
+                else ui(result) { activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
+            }
             "share.pending" -> {
                 val files = synchronized(sharedIn) { sharedIn.toList().also { sharedIn.clear() } }
                 result.success(mapOf("files" to files))
@@ -143,33 +147,59 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     /** Opens each picked or shared file and hands Go its detached fd; a stream that cannot seek is copied first. */
     private fun detachFiles(files: List<*>): String {
         val out = JSONArray()
-        for (entry in files) {
-            val file = entry as Map<*, *>
-            val uri = Uri.parse(file["uri"] as String)
-            val name = File(file["name"] as String).name.ifBlank { "file" }
-            var pfd = activity.contentResolver.openFileDescriptor(uri, "r") ?: throw IllegalStateException(ERROR_FILE_OPEN)
-            if (pfd.statSize < 0) {
-                pfd.close()
-                pfd = copyToCache(uri, name)
+        val opened = mutableListOf<ParcelFileDescriptor>()
+        try {
+            for (entry in files) {
+                val file = entry as Map<*, *>
+                val uri = Uri.parse(file["uri"] as String)
+                val name = File(file["name"] as String).name.ifBlank { "file" }
+                var pfd = activity.contentResolver.openFileDescriptor(uri, "r") ?: throw IllegalStateException(ERROR_FILE_OPEN)
+                if (pfd.statSize < 0) {
+                    pfd.close()
+                    pfd = copyToCache(uri)
+                }
+                opened += pfd
+                out.put(JSONObject().put("name", name).put("size", pfd.statSize))
             }
-            out.put(JSONObject().put("fd", pfd.detachFd()).put("name", name).put("size", file["size"])) // Go owns and closes the fd
+        } catch (e: Exception) {
+            opened.forEach { runCatching { it.close() } }
+            throw e
         }
+        // Detached only once every file opened: from here Go owns and closes each fd, sent or not.
+        opened.forEachIndexed { i, pfd -> out.getJSONObject(i).put("fd", pfd.detachFd()) }
         return out.toString()
     }
 
-    private fun copyToCache(uri: Uri, name: String): ParcelFileDescriptor {
+    /** A stream without a size (some cloud providers) is copied to the cache first, at most [MAX_COPY] bytes. */
+    private fun copyToCache(uri: Uri): ParcelFileDescriptor {
         val dir = File(activity.cacheDir, "send").apply { mkdirs() }
         val copy = File.createTempFile("send", null, dir)
-        activity.contentResolver.openInputStream(uri)?.use { input -> copy.outputStream().use { input.copyTo(it) } } ?: throw IllegalStateException(ERROR_FILE_OPEN)
-        val pfd = ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY)
-        copy.delete() // the open fd keeps the bytes until Go closes it
-        return pfd
+        try {
+            val input = activity.contentResolver.openInputStream(uri) ?: throw IllegalStateException(ERROR_FILE_OPEN)
+            input.use { source ->
+                copy.outputStream().use { sink ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = source.read(buffer)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_COPY) throw IllegalStateException(ERROR_FILE_TOO_BIG)
+                        sink.write(buffer, 0, n)
+                    }
+                }
+            }
+            return ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY) // the fd keeps the bytes
+        } finally {
+            copy.delete()
+        }
     }
 
     private fun inboxIntent(id: String, action: String) {
         val path = JSONObject(core().call("inbox.path", "{}")).getString("path")
         val file = File(path, File(id).name)
         if (!file.isFile) throw IllegalStateException(ERROR_INBOX_GONE)
+        if (action == Intent.ACTION_VIEW && file.extension.lowercase() in RISKY_TO_OPEN) throw IllegalStateException(ERROR_RISKY)
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
         val type = activity.contentResolver.getType(uri) ?: "application/octet-stream"
         val intent = Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -271,6 +301,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             ERROR_NOT_STARTED -> "internal" to "Paperboat is still starting. Try again."
             ERROR_FILE_OPEN -> "file" to "Android could not open this file. Pick it again."
             ERROR_INBOX_GONE -> "not_found" to "This file is no longer in the Inbox."
+            ERROR_RISKY -> "refused" to "Paperboat does not open apps or web pages it received. Use Share to send it to an app you trust."
+            ERROR_FILE_TOO_BIG -> "file" to "This file is over 2 GB and its app does not tell Android its size. Send it from the Files app instead."
             ERROR_SAVE -> "file" to "Android could not save the certificate to Downloads. Free some space and try again."
             else -> if (e is android.content.ActivityNotFoundException) "unavailable" to "No app on this phone can open this file." else "internal" to GENERIC
         }
@@ -283,6 +315,10 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         const val ERROR_NOT_STARTED = "core not started"
         const val ERROR_FILE_OPEN = "file open"
         const val ERROR_INBOX_GONE = "inbox gone"
+        const val ERROR_RISKY = "risky type"
+        const val ERROR_FILE_TOO_BIG = "file too big"
+        const val MAX_COPY = 2L shl 30
+        val RISKY_TO_OPEN = setOf("apk", "apks", "xapk", "html", "htm", "xhtml", "svg", "js", "mht", "mhtml")
         const val ERROR_SAVE = "save failed"
     }
 }

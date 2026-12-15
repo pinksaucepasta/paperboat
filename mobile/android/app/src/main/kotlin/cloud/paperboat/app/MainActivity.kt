@@ -44,12 +44,15 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun shared(intent: Intent?) {
-        val uris: List<Uri> = when (intent?.action) {
-            Intent.ACTION_SEND -> listOfNotNull(stream(intent))
-            Intent.ACTION_SEND_MULTIPLE -> streams(intent)
-            else -> return
-        }
-        core?.onShared(uris)
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val uris: List<Uri> = runCatching {
+            when (intent.action) {
+                Intent.ACTION_SEND -> listOfNotNull(stream(intent))
+                Intent.ACTION_SEND_MULTIPLE -> streams(intent)
+                else -> emptyList()
+            }
+        }.getOrDefault(emptyList())
+        if (uris.isNotEmpty()) core?.onShared(uris)
     }
 
     @Suppress("DEPRECATION")

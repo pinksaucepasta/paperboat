@@ -87,7 +87,7 @@ class PaperboatVpnService : VpnService() {
     }
 
     override fun onDestroy() {
-        CoreHolder.current()?.stopVPN()
+        worker.execute { CoreHolder.current()?.stopVPN() } // joins the network stack: off the main thread
         worker.shutdown()
         super.onDestroy()
     }
