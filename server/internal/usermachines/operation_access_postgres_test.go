@@ -68,7 +68,7 @@ SET configured_capabilities=array_append(configured_capabilities,'ssh_host'),
 	client := "cli_release_" + f.suffix
 	issue := func(kind operationKind, peer string) ExecDescriptor {
 		t.Helper()
-		d, err := f.service.operationDescriptor(f.ctx, kind, f.account, source, f.machine, peer, op, true)
+		d, err := f.service.operationDescriptor(f.ctx, kind, f.account, source, f.machine, peer, op)
 		if err != nil {
 			t.Fatal(err)
 		}

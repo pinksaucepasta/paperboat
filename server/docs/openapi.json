@@ -1745,7 +1745,6 @@
                 "type": "object",
                 "required": [
                   "protocol",
-                  "endpoints",
                   "auth",
                   "session_id",
                   "cwd"
@@ -1753,21 +1752,6 @@
                 "properties": {
                   "protocol": {
                     "const": "paperboat.terminal.v1"
-                  },
-                  "endpoints": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                      "quic": {
-                        "type": "string",
-                        "minLength": 1
-                      },
-                      "wss": {
-                        "type": "string",
-                        "format": "uri",
-                        "pattern": "^wss://"
-                      }
-                    }
                   },
                   "auth": {
                     "type": "object",
@@ -5608,7 +5592,6 @@
             "additionalProperties": false,
             "required": [
               "protocol",
-              "endpoints",
               "auth",
               "session_id",
               "cwd"
@@ -5616,21 +5599,6 @@
             "properties": {
               "protocol": {
                 "const": "paperboat.terminal.v1"
-              },
-              "endpoints": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "quic": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "wss": {
-                    "type": "string",
-                    "format": "uri",
-                    "pattern": "^wss://"
-                  }
-                }
               },
               "auth": {
                 "$ref": "#/components/schemas/TerminalAuth"
@@ -15214,9 +15182,6 @@
           "environment": {
             "type": "object"
           },
-          "endpoints": {
-            "type": "object"
-          },
           "auth": {
             "type": "object"
           },
@@ -15231,7 +15196,6 @@
         "required": [
           "operation_id",
           "environment",
-          "endpoints",
           "auth",
           "expires_at",
           "binding"

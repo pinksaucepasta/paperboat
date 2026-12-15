@@ -26,7 +26,7 @@ func TestSDKLiveSessionRevocation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_revoke", true)
+	exec, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_revoke")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestSDKLiveSessionRevocation(t *testing.T) {
 	if _, err := resolver.MachineServiceCurrent(ctx, request, private.Target.AccessSessionID, private.Target); err == nil {
 		t.Fatal("revoked private operation renewed its authorization lease")
 	}
-	if _, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_after_revoke", true); err == nil {
+	if _, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_after_revoke"); err == nil {
 		t.Fatal("revoked token obtained new descriptor")
 	}
 	testSDKRevocationFeedBounds(t, f, session, edge, live)

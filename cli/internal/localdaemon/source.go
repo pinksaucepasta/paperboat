@@ -68,7 +68,6 @@ func (s AuthenticatedMachineSource) IssuePeerStream(ctx context.Context, request
 	}
 	var expires time.Time
 	var token string
-	var quicEndpoint, wssEndpoint string
 	if request.Consumer != "exec" && request.Consumer != "ssh" {
 		return request, errors.New("daemon descriptor issuance is unavailable for this consumer")
 	}
@@ -132,7 +131,6 @@ func (s AuthenticatedMachineSource) IssuePeerStream(ctx context.Context, request
 		return request, errors.New("operation descriptor environment mismatch")
 	}
 	token, expires = descriptor.Auth.Token, descriptor.Auth.ExpiresAt
-	quicEndpoint, wssEndpoint = descriptor.Endpoints.QUIC, descriptor.Endpoints.WSS
 	if token == "" || expires.IsZero() {
 		return request, errors.New("operation descriptor has no credential")
 	}
@@ -143,7 +141,6 @@ func (s AuthenticatedMachineSource) IssuePeerStream(ctx context.Context, request
 	}
 	request.Credential, request.Deadline = token, expires.UTC()
 	request.AccessSessionID = descriptor.Auth.AccessSessionID
-	request.QUICEndpoint, request.WSSEndpoint = quicEndpoint, wssEndpoint
 	if err := request.Validate(serverclock.Now().UTC()); err != nil {
 		return request, err
 	}
@@ -345,7 +342,6 @@ func hostRulesPeerStream(request localapi.PeerStreamRequest) (localapi.PeerStrea
 		return request, errors.New("this session needs Paperboat online")
 	}
 	request.Offline, request.Credential, request.AccessSessionID = true, "", ""
-	request.QUICEndpoint, request.WSSEndpoint = "", ""
 	request.Deadline = serverclock.Now().Add(offlineStreamLifetime).UTC()
 	if err := request.Validate(serverclock.Now().UTC()); err != nil {
 		return request, err

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -16,7 +15,6 @@ import (
 // the edge (native sends and terminal-session uploads need no route).
 func TestNoEdgeForAccountEligibilityPostgres(t *testing.T) {
 	f, _, _ := newWorkspaceDescriptorFixture(t)
-	f.service.policy.RouteReconnectGrace = time.Millisecond
 	ctx := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
 	exec := func(query string, args ...any) {
 		t.Helper()

@@ -96,8 +96,6 @@ type Environment = terminalprotocol.Environment
 // addresses or SSH credentials.
 type Terminal = terminalprotocol.Terminal
 
-type TerminalEndpoints = terminalprotocol.TerminalEndpoints
-
 type FileTransferPolicy = terminalprotocol.FileTransferPolicy
 
 const AutomaticTransferLimit = terminalprotocol.AutomaticTransferLimit
@@ -217,44 +215,22 @@ func (c *Client) machineOperationDescriptor(ctx context.Context, route, scope, k
 		return ExecDescriptor{}, errors.New("machine, source machine, and operation IDs are required")
 	}
 	var out ExecDescriptor
-	err := c.doIssuance(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/"+route, operationDescriptorRequest{SourceMachineID: c.sourceMachineID, OperationID: operationID, NativeOnlyAccepted: true}, &out, false)
+	err := c.doIssuance(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/"+route, operationDescriptorRequest{SourceMachineID: c.sourceMachineID, OperationID: operationID}, &out, false)
 	if err == nil {
 		err = validateOperationDescriptor(out, machineID, operationID, scope, kind)
 	}
 	return out, err
 }
 
-// operationDescriptorRequest asks for an exec descriptor. NativeOnlyAccepted lets the server
-// answer while the machine's edge runtime carrier is not current (after a restart, an outage or an edge
-// incident): the operation runs over the native peer connection, so the descriptor then has no edge
-// endpoints instead of the server refusing it with machine_not_ready.
+// operationDescriptorRequest asks for an exec or SSH descriptor. The operation runs over the native peer connection,
+// direct or relayed, so the descriptor names no address and needs no edge.
 type operationDescriptorRequest struct {
-	SourceMachineID    string `json:"source_machine_id"`
-	OperationID        string `json:"operation_id"`
-	NativeOnlyAccepted bool   `json:"native_only_accepted"`
-}
-
-// validEdgeEndpoints reports whether e is what the server sends: nothing (a native-only descriptor), both edge
-// endpoints, or only a wss endpoint when the edge ingress has a path prefix (path-based ingress carries no QUIC
-// endpoint, server machineTerminalEndpoints). Half a pair on a root-path ingress is refused.
-func validEdgeEndpoints(e TerminalEndpoints) bool {
-	if e.QUIC == "" && e.WSS == "" {
-		return true
-	}
-	wss, wssErr := url.Parse(e.WSS)
-	if wssErr != nil || wss.Scheme != "wss" || wss.Hostname() == "" || wss.User != nil || wss.RawQuery != "" || wss.Fragment != "" || !strings.HasSuffix(wss.Path, "/v1/runtime") {
-		return false
-	}
-	if e.QUIC == "" {
-		return wss.Path != "/v1/runtime"
-	}
-	quic, quicErr := url.Parse(e.QUIC)
-	return quicErr == nil && quic.Scheme == "quic" && quic.Hostname() != "" && quic.User == nil && quic.Path == "" && quic.RawQuery == "" && quic.Fragment == "" && wss.Path == "/v1/runtime"
+	SourceMachineID string `json:"source_machine_id"`
+	OperationID     string `json:"operation_id"`
 }
 
 func validateOperationDescriptor(out ExecDescriptor, machineID, operationID, expectedScope, operationKind string) error {
 	if out.OperationID != operationID || out.Environment.ID == "" || out.Environment.Kind != "machine" || out.Environment.ResourceID != machineID || out.Environment.State != "ready" || !remotepath.Absolute(out.Environment.Root) ||
-		!validEdgeEndpoints(out.Endpoints) ||
 		out.Auth.Method != "bearer" || out.Auth.Token == "" || len(out.Auth.Scopes) != 1 || out.Auth.Scopes[0] != expectedScope || out.ExpiresAt.IsZero() || out.Auth.ExpiresAt.IsZero() || !out.ExpiresAt.Equal(out.Auth.ExpiresAt) {
 		return fmt.Errorf("invalid %s descriptor", operationKind)
 	}

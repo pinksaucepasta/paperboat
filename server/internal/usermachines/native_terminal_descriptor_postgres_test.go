@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
-	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
 // A native terminal (pb, the app) is ready with no edge at all, and the create its attach starts itself (create-or-get)
@@ -48,9 +47,6 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 	}
 	if !descriptor.Connectable || descriptor.Status != "ready" || descriptor.Terminal == nil || descriptor.Terminal.SessionID != created.ID || descriptor.Terminal.Auth.Token == "" {
 		t.Fatalf("native descriptor without an edge: connectable=%v status=%s reason=%s", descriptor.Connectable, descriptor.Status, descriptor.Reason)
-	}
-	if descriptor.Terminal.Endpoints != (terminalprotocol.TerminalEndpoints{}) {
-		t.Fatalf("native descriptor names edge endpoints %+v", descriptor.Terminal.Endpoints)
 	}
 	if descriptor.FileTransfer == nil || descriptor.FileTransfer.Endpoint != "https://"+f.machine+"/v1/file-transfers" || descriptor.FileTransfer.DestinationMachineID != f.machine {
 		t.Fatalf("in-terminal upload endpoint = %+v, want the machine-named native endpoint", descriptor.FileTransfer)

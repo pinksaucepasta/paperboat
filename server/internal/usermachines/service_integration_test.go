@@ -2991,8 +2991,8 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if !response.Connectable || response.Environment.ResourceID != userMachineID || response.Environment.ID != environmentID {
 		t.Fatalf("response = %#v", response)
 	}
-	// Native clients never dial the edge: even with one attached, the descriptor names no edge endpoint.
-	if response.Terminal.Endpoints != (terminalprotocol.TerminalEndpoints{}) || response.FileTransfer.Endpoint != "https://"+userMachineID+"/v1/file-transfers" || response.Terminal.Auth.Token == "" || response.FileTransfer.Auth.Token == "" {
+	// Native clients never dial the edge: even with one attached, the upload endpoint names the machine.
+	if response.FileTransfer.Endpoint != "https://"+userMachineID+"/v1/file-transfers" || response.Terminal.Auth.Token == "" || response.FileTransfer.Auth.Token == "" {
 		t.Fatalf("descriptor = %#v", response)
 	}
 	terminalAuth := response.Terminal.Auth
@@ -3176,7 +3176,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	configureSigned(t, service, "https://api.paperboat.test")
 	service.ConfigureTerminalSessions(signer, nil)
 	operationID := "operation_exec_" + suffix
-	descriptor, err := service.ExecDescriptor(ctx, userID, sourceMachineID, machineID, "cli_exec_1", operationID, false)
+	descriptor, err := service.ExecDescriptor(ctx, userID, sourceMachineID, machineID, "cli_exec_1", operationID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3193,7 +3193,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	// A local client and machine runtime remain distinct authenticated endpoints
 	// even when their enrolled machine ID is the same.
 	selfOperationID := "operation_exec_self_" + suffix
-	selfDescriptor, err := service.ExecDescriptor(ctx, userID, machineID, machineID, "cli_exec_1", selfOperationID, false)
+	selfDescriptor, err := service.ExecDescriptor(ctx, userID, machineID, machineID, "cli_exec_1", selfOperationID)
 	if err != nil {
 		t.Fatalf("owned self exec descriptor: %v", err)
 	}
@@ -3212,7 +3212,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if selfAccessID == "" || selfAccessID != selfClaims.AssignmentID {
 		t.Fatal("self exec descriptor does not identify its exact revocable authority")
 	}
-	if _, err := service.ExecDescriptor(ctx, "usr_unrelated_"+suffix, machineID, machineID, "cli_exec_1", "operation_exec_foreign_"+suffix, false); !errors.Is(err, ErrNotFound) {
+	if _, err := service.ExecDescriptor(ctx, "usr_unrelated_"+suffix, machineID, machineID, "cli_exec_1", "operation_exec_foreign_"+suffix); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("self IDs bypassed source ownership: %v", err)
 	}
 	// SSH for a session the server authorizes per operation (API token, recipe): an ssh_operation credential and a
@@ -3221,7 +3221,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 		t.Fatal(err)
 	}
 	sshOperationID := "operation_ssh_" + suffix
-	sshDescriptor, err := service.SSHDescriptor(ctx, userID, sourceMachineID, machineID, "cli_exec_1", sshOperationID, false)
+	sshDescriptor, err := service.SSHDescriptor(ctx, userID, sourceMachineID, machineID, "cli_exec_1", sshOperationID)
 	if err != nil {
 		t.Fatalf("ssh descriptor: %v", err)
 	}
@@ -3234,7 +3234,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if err := store.SQL().QueryRowContext(ctx, `SELECT array_to_string(capabilities, ',') FROM paperboat.user_machine_access_sessions WHERE id=$1`, sshDescriptor.Auth.AccessSessionID).Scan(&sshCapabilities); err != nil || sshCapabilities != "managed_ssh" {
 		t.Fatalf("ssh access session capabilities=%v err=%v", sshCapabilities, err)
 	}
-	if _, err := service.SSHDescriptor(ctx, "usr_unrelated_"+suffix, machineID, machineID, "cli_exec_1", "operation_ssh_foreign_"+suffix, false); !errors.Is(err, ErrNotFound) {
+	if _, err := service.SSHDescriptor(ctx, "usr_unrelated_"+suffix, machineID, machineID, "cli_exec_1", "operation_ssh_foreign_"+suffix); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("ssh descriptor for an unrelated account: %v", err)
 	}
 	if err := service.RevokeUserMachineSessions(ctx, machineID, "test_revocation"); err != nil {
@@ -3249,7 +3249,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if err := service.Disconnect(ctx, userID, machineID); err != nil {
 		t.Fatal(err)
 	}
-	blocked, err := service.ExecDescriptor(ctx, userID, machineID, machineID, "cli_exec_1", "operation_exec_revoked_"+suffix, false)
+	blocked, err := service.ExecDescriptor(ctx, userID, machineID, machineID, "cli_exec_1", "operation_exec_revoked_"+suffix)
 	if !errors.Is(err, ErrNotFound) || blocked.Auth.Token != "" || blocked.OperationID != "" {
 		t.Fatalf("removed machine must be absent without issuing authority: err=%v credential=%t operation=%t", err, blocked.Auth.Token != "", blocked.OperationID != "")
 	}

@@ -57,18 +57,10 @@ type Auth struct {
 
 // Terminal is how to attach a terminal session.
 type Terminal struct {
-	Protocol  string            `json:"protocol"`
-	Endpoints TerminalEndpoints `json:"endpoints"`
-	Auth      Auth              `json:"auth"`
-	SessionID string            `json:"session_id"`
-	CWD       string            `json:"cwd"`
-}
-
-// TerminalEndpoints are the edge endpoints of a machine; a customer-edge machine has only wss, and an exec descriptor
-// for a client that runs over its native peer connection alone has none.
-type TerminalEndpoints struct {
-	QUIC string `json:"quic,omitempty"`
-	WSS  string `json:"wss,omitempty"`
+	Protocol  string `json:"protocol"`
+	Auth      Auth   `json:"auth"`
+	SessionID string `json:"session_id"`
+	CWD       string `json:"cwd"`
 }
 
 // FileTransferPolicy is the file-transfer bounds the server signs for a machine pair.
@@ -108,10 +100,10 @@ type FileTransfer struct {
 }
 
 // Operation is a per-operation descriptor (exec, managed SSH): one credential for one operation on one machine.
+// Like Terminal it names no address: native clients reach the machine over their peer connection, direct or relayed.
 type Operation struct {
-	OperationID string            `json:"operation_id"`
-	Environment Environment       `json:"environment"`
-	Endpoints   TerminalEndpoints `json:"endpoints"`
-	Auth        Auth              `json:"auth"`
-	ExpiresAt   time.Time         `json:"expires_at"`
+	OperationID string      `json:"operation_id"`
+	Environment Environment `json:"environment"`
+	Auth        Auth        `json:"auth"`
+	ExpiresAt   time.Time   `json:"expires_at"`
 }

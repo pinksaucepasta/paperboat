@@ -798,21 +798,19 @@ type ConnectionDescriptor = terminalprotocol.Descriptor
 
 type ExecDescriptor = terminalprotocol.Operation
 
-// ExecDescriptor issues an exec operation credential. nativeOnly is the client's statement that it can run
-// the operation over its native peer connection alone: when the machine has no current edge route (its edge
-// carrier is re-attaching after an outage), such a client still gets the descriptor, with no edge endpoints,
-// instead of machine_not_ready. Released clients do not send it and keep the old answer.
+// ExecDescriptor issues an exec operation credential. The client runs the operation over its native peer connection,
+// direct or relayed, so no edge route is needed (the descriptor names no address).
 // Prior art: Tailscale SSH authorizes per connection from the netmap, independent of DERP reachability
 // (ssh/tailssh/tailssh.go).
-func (s *Service) ExecDescriptor(ctx context.Context, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID string, nativeOnly bool) (ExecDescriptor, error) {
-	return s.operationDescriptor(ctx, execOperation, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID, nativeOnly)
+func (s *Service) ExecDescriptor(ctx context.Context, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID string) (ExecDescriptor, error) {
+	return s.operationDescriptor(ctx, execOperation, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID)
 }
 
 // SSHDescriptor issues a managed SSH operation credential. Only a session the server authorizes per operation (an
 // API token or recipe sign-in) needs one: hosts hold no standing rule for such a session, so every other session's
 // SSH is admitted from the host's own signed rules with no request. Same checks and access session as an exec.
-func (s *Service) SSHDescriptor(ctx context.Context, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID string, nativeOnly bool) (ExecDescriptor, error) {
-	return s.operationDescriptor(ctx, sshOperation, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID, nativeOnly)
+func (s *Service) SSHDescriptor(ctx context.Context, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID string) (ExecDescriptor, error) {
+	return s.operationDescriptor(ctx, sshOperation, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID)
 }
 
 // operationKind is what one per-operation credential grants: the machine capability the caller must hold, the
@@ -825,7 +823,7 @@ var (
 	sshOperation  = operationKind{capability: "managed_ssh", incoming: "ssh_host", class: "ssh_operation", scope: "ssh:operate"}
 )
 
-func (s *Service) operationDescriptor(ctx context.Context, kind operationKind, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID string, nativeOnly bool) (descriptor ExecDescriptor, returnErr error) {
+func (s *Service) operationDescriptor(ctx context.Context, kind operationKind, userID, sourceMachineID, userMachineID, cliClientSessionID, operationID string) (descriptor ExecDescriptor, returnErr error) {
 	defer func() {
 		auditErr := s.recordSDKAuthorization(ctx, userID, cliClientSessionID, userMachineID, operationID, kind.capability, returnErr)
 		if auditErr != nil {
@@ -853,31 +851,8 @@ func (s *Service) operationDescriptor(ctx context.Context, kind operationKind, u
 	if row.State != "online" || row.SeatState != "occupied" || !row.Online || !slices.Contains(row.ObservedCapabilities, incoming) || kind.capability != "exec" && !slices.Contains(row.ConfiguredCapabilities, incoming) {
 		return ExecDescriptor{}, ErrMachineCapabilityUnavailable
 	}
-	// A client that can do without the edge route (nativeOnly) must not wait for it.
-	routeLookup := s.db.Queries().GetActiveHelperRouteForEnvironment
-	if !nativeOnly {
-		routeLookup = s.activeHelperRoute
-	}
-	route, err := routeLookup(ctx, row.EnvironmentID)
-	edge := err == nil
-	if errors.Is(err, sql.ErrNoRows) && !nativeOnly {
-		return ExecDescriptor{}, ErrMachineCapabilityUnavailable
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return ExecDescriptor{}, err
-	}
 	if s.controlSigner == nil {
 		return ExecDescriptor{}, errors.New("user-machine operation credential issuer is unavailable")
-	}
-	// Without an edge route the session has no edge base URL: these signed credentials are fenced by the
-	// environment, never revoked through the edge, and the client runs the operation natively.
-	httpIngressURL, endpoints := "", terminalprotocol.TerminalEndpoints{}
-	if edge {
-		var ingressErr error
-		if httpIngressURL, ingressErr = s.runtimeIngressURL(ctx, row.EnvironmentID, route.PublicHost); ingressErr != nil {
-			return ExecDescriptor{}, ingressErr
-		}
-		endpoints = machineTerminalEndpoints(runtimeWebsocketBase(httpIngressURL))
 	}
 	operation := operationAccess{claims: mint.CredentialInput{
 		Issuer: s.issuer, Audience: "paperboat-machine", Subject: userID,
@@ -887,7 +862,7 @@ func (s *Service) operationDescriptor(ctx context.Context, kind operationKind, u
 	}}
 	if err := s.saveAccessSession(ctx, dbsqlc.CreateUserMachineAccessSessionParams{
 		UserMachineID: row.ID, UserID: userID, EnvironmentID: row.EnvironmentID,
-		CLIClientSessionID: cliClientSessionID, HttpBaseUrl: httpIngressURL,
+		CLIClientSessionID:  cliClientSessionID,
 		HelperFileSessionID: "", Capabilities: []string{kind.capability}, OperationID: operationID,
 	}, &operation); err != nil {
 		return ExecDescriptor{}, err
@@ -895,7 +870,6 @@ func (s *Service) operationDescriptor(ctx context.Context, kind operationKind, u
 	return ExecDescriptor{
 		OperationID: operationID,
 		Environment: terminalprotocol.Environment{ID: row.EnvironmentID, Kind: terminalprotocol.EnvironmentMachine, ResourceID: row.ID, Alias: row.Alias, State: "ready", Root: row.WorkspaceRoot},
-		Endpoints:   endpoints,
 		Auth:        terminalprotocol.Auth{Method: "bearer", Token: operation.token, ExpiresAt: operation.claims.ExpiresAt, Scopes: []string{kind.scope}, AccessSessionID: operation.claims.AssignmentID},
 		ExpiresAt:   operation.claims.ExpiresAt,
 	}, nil

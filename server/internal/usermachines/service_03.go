@@ -14,7 +14,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -240,6 +239,9 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 		response.Status, response.Reason = "machine_offline", "terminal_host_unavailable"
 		return response, nil
 	}
+	// The join fences the grant on the host's current process generation, which the server reads from the host through
+	// the edge (controlRuntime): without an edge route that check cannot run, so the join waits for one. The terminal
+	// itself runs natively like any other.
 	route, err := s.db.Queries().GetActiveHelperRouteForEnvironment(ctx, row.EnvironmentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return response, nil
@@ -302,7 +304,7 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	if err != nil {
 		return ConnectionDescriptor{}, err
 	}
-	params := dbsqlc.CreateUserMachineAccessSessionParams{ID: accessID, UserMachineID: row.ID, UserID: userID, EnvironmentID: row.EnvironmentID, CLIClientSessionID: cliClientSessionID, HttpBaseUrl: httpIngressURL, HelperTerminalSessionID: jti, ExpiresAt: expires, TeamID: sql.NullString{String: decision.TeamID, Valid: true}, Capabilities: []string{}, OperationID: sessionID, TerminalSessionID: sessionID, TerminalRole: decision.Role, TerminalGrantGeneration: sql.NullInt64{Int64: int64(decision.GrantGeneration), Valid: true}, TerminalBindingGeneration: sql.NullInt64{Int64: int64(decision.BindingGeneration), Valid: true}, TerminalMembershipGeneration: sql.NullInt64{Int64: int64(decision.MembershipGeneration), Valid: true}, TerminalTeamGeneration: sql.NullInt64{Int64: int64(decision.TeamGeneration), Valid: true}}
+	params := dbsqlc.CreateUserMachineAccessSessionParams{ID: accessID, UserMachineID: row.ID, UserID: userID, EnvironmentID: row.EnvironmentID, CLIClientSessionID: cliClientSessionID, HelperTerminalSessionID: jti, ExpiresAt: expires, TeamID: sql.NullString{String: decision.TeamID, Valid: true}, Capabilities: []string{}, OperationID: sessionID, TerminalSessionID: sessionID, TerminalRole: decision.Role, TerminalGrantGeneration: sql.NullInt64{Int64: int64(decision.GrantGeneration), Valid: true}, TerminalBindingGeneration: sql.NullInt64{Int64: int64(decision.BindingGeneration), Valid: true}, TerminalMembershipGeneration: sql.NullInt64{Int64: int64(decision.MembershipGeneration), Valid: true}, TerminalTeamGeneration: sql.NullInt64{Int64: int64(decision.TeamGeneration), Valid: true}}
 	if err = s.createSharedTerminalAccessSession(ctx, params, sourceMachineID, decision); err != nil {
 		return ConnectionDescriptor{}, err
 	}
@@ -311,7 +313,7 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	// A session grant is the complete authority: it never advertises file or preview access,
 	// and the CLI refuses a shared descriptor that claims more than the terminal.
 	response.Capabilities = []string{terminalprotocol.CapabilityTerminal}
-	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, Endpoints: machineTerminalEndpoints(runtimeWebsocketBase(httpIngressURL)), SessionID: sessionID, CWD: cwd,
+	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: sessionID, CWD: cwd,
 		Auth: terminalprotocol.Auth{Method: "bearer", Token: token, ExpiresAt: expires, Scopes: []string{scope}, AccessSessionID: accessID}}
 	return response, nil
 }
@@ -461,18 +463,6 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 		response.FileTransfer = &terminalprotocol.FileTransfer{Endpoint: nativeFileTransferEndpoint("https://" + row.ID), SourceMachineID: sourceMachineID, DestinationMachineID: row.ID, InitiatingUserID: userID, Policy: s.fileTransferPolicy, Auth: *credentials.FileTransferAuth}
 	}
 	return response, nil
-}
-
-func machineTerminalEndpoints(wss string) terminalprotocol.TerminalEndpoints {
-	u, err := url.Parse(wss)
-	if err != nil || u.Hostname() == "" {
-		return terminalprotocol.TerminalEndpoints{}
-	}
-	host := u.Host
-	if u.Port() == "" {
-		host += ":443"
-	}
-	return terminalprotocol.TerminalEndpoints{QUIC: "quic://" + host, WSS: "wss://" + u.Host + "/v1/runtime"}
 }
 
 func (s *Service) issueUserMachineCredentials(ctx context.Context, input access.CredentialInput, terminalSessionID string, includeFiles bool) (access.CLICredentials, error) {
