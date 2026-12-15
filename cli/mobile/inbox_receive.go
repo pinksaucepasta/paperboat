@@ -236,6 +236,10 @@ func (c *Core) receiveFailed(parent context.Context, err error) {
 		c.succeeded("inbox")
 	}
 	c.mu.Lock()
+	if parent.Err() != nil { // stopped meanwhile (sign-out cleared it, maybe after its stop budget ran out)
+		c.mu.Unlock()
+		return
+	}
 	changed := c.receiveFailure != text
 	c.receiveFailure = text
 	c.mu.Unlock()

@@ -749,3 +749,23 @@ func TestConnectFailureNamesOnlyAKnownPath(t *testing.T) {
 		}
 	}
 }
+
+// A collection stopped while its failure is being recorded (sign-out clears the inbox error, maybe after the
+// receiver's stop budget ran out) records nothing: the next account must not see it.
+func TestReceiveFailureOfAStoppedCollectionIsDropped(t *testing.T) {
+	c := testCore(t)
+	parent, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	c.mu.Lock()
+	go func() {
+		defer close(done)
+		c.receiveFailed(parent, connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "This device tries again on its own.", syscall.ETIMEDOUT))
+	}()
+	time.Sleep(50 * time.Millisecond) // past its first stopped check, waiting for the lock
+	stop()
+	c.mu.Unlock()
+	<-done
+	if listed, _ := c.inboxList(nil); listed.(map[string]any)["error"] != nil {
+		t.Fatalf("a stopped collection recorded its failure: %v", listed)
+	}
+}
