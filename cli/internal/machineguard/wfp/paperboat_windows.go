@@ -99,6 +99,9 @@ func desiredPolicy(leases []Lease, loopbackCIDR string, protectedValues ...strin
 				return fmt.Errorf("browser outbound permit: %w", err)
 			}
 		}
+		if err = addDNSRules(engine, app, &systemBlob); err != nil {
+			return err
+		}
 		runtime.KeepAlive(systemSD)
 		runtime.KeepAlive(systemBlob)
 		for _, blockedPrefix := range protectedPrefixes {
@@ -148,6 +151,26 @@ func desiredPolicy(leases []Lease, loopbackCIDR string, protectedValues ...strin
 		runtime.KeepAlive(app)
 		return nil
 	}, nil
+}
+
+// dnsAddress is the local DNS server for Services names (localdns, served by the guard on port 53 over UDP and TCP).
+var dnsAddress = func() uint32 { b := netip.MustParseAddr("127.100.0.53").As4(); return binary.BigEndian.Uint32(b[:]) }()
+
+// addDNSRules lets every local user (the DNS Client service sends NRPT queries as NETWORK SERVICE) query the guard's
+// DNS server, and lets only the guard receive on its address: the range's TCP block already covers TCP, but nothing
+// blocks UDP, so without the UDP block any user could bind 127.100.0.53:53 first and answer Services names.
+func addDNSRules(engine uintptr, app *wtFwpByteBlob, system *wtFwpByteBlob) error {
+	udp := uint8Condition(cFWPM_CONDITION_IP_PROTOCOL, uint8(cIPPROTO_UDP))
+	if err := addRule(engine, "paperboat-dns-out-permit-tcp", cFWPM_LAYER_ALE_AUTH_CONNECT_V4, cFWP_ACTION_PERMIT, 14, []wtFwpmFilterCondition0{protocol(), uint32Condition(cFWPM_CONDITION_IP_REMOTE_ADDRESS, dnsAddress), uint16Condition(cFWPM_CONDITION_IP_REMOTE_PORT, 53)}); err != nil {
+		return fmt.Errorf("DNS outbound permit: %w", err)
+	}
+	if err := addRule(engine, "paperboat-dns-in-permit-udp", cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, cFWP_ACTION_PERMIT, 14, []wtFwpmFilterCondition0{udp, uint32Condition(cFWPM_CONDITION_IP_LOCAL_ADDRESS, dnsAddress), uint16Condition(cFWPM_CONDITION_IP_LOCAL_PORT, 53), blobCondition(cFWPM_CONDITION_ALE_APP_ID, cFWP_BYTE_BLOB_TYPE, unsafe.Pointer(app)), blobCondition(cFWPM_CONDITION_ALE_USER_ID, cFWP_SECURITY_DESCRIPTOR_TYPE, unsafe.Pointer(system))}); err != nil {
+		return fmt.Errorf("DNS inbound app permit: %w", err)
+	}
+	if err := addRule(engine, "paperboat-dns-in-block-udp", cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, cFWP_ACTION_BLOCK, 12, []wtFwpmFilterCondition0{udp, uint32Condition(cFWPM_CONDITION_IP_LOCAL_ADDRESS, dnsAddress)}); err != nil {
+		return fmt.Errorf("DNS inbound block: %w", err)
+	}
+	return nil
 }
 
 func ensureBase(engine uintptr) error {

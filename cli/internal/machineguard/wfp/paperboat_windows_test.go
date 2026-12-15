@@ -168,7 +168,8 @@ func TestApplyRetiresTheFiltersOfAWithdrawnLease(t *testing.T) {
 }
 
 // A user without a lease reaches the browser gateway's ports, so the gateway can answer it with the refusal page
-// (X-44); every other address of the range stays blocked for it.
+// (X-44), and the local DNS server's port; every other address of the range stays blocked for it, and only the guard
+// may receive DNS over UDP.
 func TestApplyLetsAnyUserConnectToTheGateway(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("requires elevated native WFP access")
@@ -204,6 +205,40 @@ func TestApplyLetsAnyUserConnectToTheGateway(t *testing.T) {
 	if !denied("127.100.1.9:80") {
 		t.Fatal("the gateway permit opened another address of the range")
 	}
+	if denied("127.100.0.53:53") {
+		t.Fatal("a user is blocked from the local DNS server over TCP")
+	}
+	if !denied("127.100.0.53:54") {
+		t.Fatal("the DNS permit opened another port of its address")
+	}
+	// Any port: the block covers the whole address, and port 53 itself is taken by the localdns tests running beside.
+	if udpReceives(t, "127.100.0.53:0") {
+		t.Fatal("a program other than the guard received datagrams on the DNS address")
+	}
+	if !udpReceives(t, "127.100.0.54:0") {
+		t.Fatal("the DNS UDP block reaches beyond its address")
+	}
+}
+
+// udpReceives reports whether a socket of this (non-guard) process bound at address receives a datagram sent to it.
+func udpReceives(t *testing.T, address string) bool {
+	t.Helper()
+	server, err := net.ListenPacket("udp4", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	client, err := net.Dial("udp4", server.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if _, err := client.Write([]byte("query")); err != nil {
+		return false
+	}
+	_ = server.SetReadDeadline(time.Now().Add(time.Second))
+	_, _, err = server.ReadFrom(make([]byte, 16))
+	return err == nil
 }
 
 // assertGatewayConnectPolicy reads back, inside a transaction it aborts, the outbound-connect policy Apply installs
@@ -276,9 +311,9 @@ func assertGatewayConnectPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.Sort(permits)
-	wantPermits := []string{"address=7f640001 port=443 protocol=6", "address=7f640001 port=80 protocol=6"}
+	wantPermits := []string{"address=7f640001 port=443 protocol=6", "address=7f640001 port=80 protocol=6", "address=7f640035 port=53 protocol=6"}
 	if !slices.Equal(permits, wantPermits) {
-		t.Fatalf("connect permits = %q, want only the gateway's ports for any user: %q", permits, wantPermits)
+		t.Fatalf("connect permits = %q, want only the gateway's and the DNS server's ports for any user: %q", permits, wantPermits)
 	}
 	if want := []string{"protocol=6 range=7f640000/ffff0000"}; !slices.Equal(blocks, want) {
 		t.Fatalf("connect blocks = %q, want %q", blocks, want)
