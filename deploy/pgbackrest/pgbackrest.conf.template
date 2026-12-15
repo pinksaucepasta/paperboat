@@ -10,7 +10,8 @@ repo1-sftp-known-host=/var/lib/postgresql/.ssh/known_hosts
 repo1-sftp-host-key-hash-type=sha256
 # The sub-account home inside its SFTP chroot; its parent is not writable (stanza-create loops on a missing parent).
 repo1-path=@REPO_PATH@
-repo1-retention-full=2
+# 4 weekly fulls: point-in-time restore to any second of the last ~4 weeks (~0.7 GB per full at 5 GB of data).
+repo1-retention-full=4
 repo1-cipher-type=aes-256-cbc
 repo1-cipher-pass=@PASSPHRASE@
 compress-type=zst

@@ -21,10 +21,14 @@ sed -e "s|@REPO_HOST@|$REPO_HOST|; s|@REPO_PORT@|$REPO_PORT|; s|@REPO_USER@|$REP
     mv /etc/pgbackrest/pgbackrest.conf.new /etc/pgbackrest/pgbackrest.conf
     [ ! -f /etc/pgbackrest.conf ] || mv /etc/pgbackrest.conf /etc/pgbackrest.conf.pkgdefault
     install -d -o postgres -g postgres -m 750 /var/spool/pgbackrest /var/log/pgbackrest /var/lib/pgbackrest'
-for u in pgbackrest-backup@.service pgbackrest-full.timer pgbackrest-diff.timer; do
+for u in pgbackrest-backup@.service pgbackrest-full.timer pgbackrest-diff.timer pgbackrest-verify.service \
+    pgbackrest-verify.timer paperboat-restore-test.service paperboat-restore-test.timer; do
   r "cat > /etc/systemd/system/$u" < "$dir/$u"
 done
-r 'systemctl daemon-reload && systemctl enable --now pgbackrest-full.timer pgbackrest-diff.timer'
+r 'cat > /usr/local/sbin/paperboat-restore-test.new && chmod 755 /usr/local/sbin/paperboat-restore-test.new &&
+  mv /usr/local/sbin/paperboat-restore-test.new /usr/local/sbin/paperboat-restore-test' < "$dir/restore-test.sh"
+r 'systemctl daemon-reload && systemctl enable --now pgbackrest-full.timer pgbackrest-diff.timer pgbackrest-verify.timer \
+  paperboat-restore-test.timer'
 r "sudo -u postgres psql -qAt -c \"alter system set archive_mode=on\" \
   -c \"alter system set archive_command='pgbackrest --stanza=paperboat archive-push %p'\" -c \"alter system set archive_timeout=60\""
 if [ "$(r 'sudo -u postgres psql -Atc "show archive_mode"')" != on ]; then
