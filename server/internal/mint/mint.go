@@ -212,7 +212,7 @@ type CredentialInput struct {
 	MachineID              string
 	SourceMachineID        string
 	TransferDirection      string
-	DeliveryClientID       string // file_transfer to a phone: the only client that may collect the spooled files
+	DeliveryClientID       string // file_transfer to an app: the only client that may collect the spooled files
 	UserID                 string
 	ActorID                string
 	CLIClientSessionID     string
@@ -868,9 +868,9 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 			claims["session_id"] = input.SessionID
 		}
 		if input.DeliveryClientID != "" {
-			// A spool for a phone is keyed by its delivery session; the claim names who may collect it.
+			// A spool for an app is keyed by its delivery session; the claim names who may collect it.
 			if input.SessionID == "" || input.DeliveryClientID == input.CLIClientSessionID {
-				return "", errors.New("phone delivery bindings are invalid")
+				return "", errors.New("app delivery bindings are invalid")
 			}
 			claims["delivery_client_id"] = input.DeliveryClientID
 		}
@@ -1504,7 +1504,7 @@ func validProcessContext(class string, scopes []string, workspaceID, actorAccoun
 func validFileSource(machine, direction, mode, operation string, maxBytes int64) bool {
 	switch direction {
 	case "", "send":
-	case "receive": // a phone's collection: it only downloads what is held for it, from a named source
+	case "receive": // an app's collection: it only downloads what is held for it, from a named source
 		return machine != ""
 	default:
 		return false

@@ -19,8 +19,8 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * The VPN: one TUN that routes only 100.127.0.0/16 (the phone's view of machines) with DNS at 100.127.0.1, so other apps
- * reach machines while the phone's own traffic keeps its normal path. This app is excluded from its own VPN, so the
+ * The VPN: one TUN that routes only 100.127.0.0/16 (the device's view of machines) with DNS at 100.127.0.1, so other apps
+ * reach machines while the device's own traffic keeps its normal path. This app is excluded from its own VPN, so the
  * core's peer sockets and DNS forwarding never loop through it (the effect of protect(), as in
  * ~/ref/tailscale-android/libtailscale/backend.go:256-269, for every socket at once). Lifecycle follows
  * ~/ref/tailscale-android/android/src/main/java/com/tailscale/ipn/IPNService.kt:48-131: foreground first, stop on revoke.
@@ -50,7 +50,7 @@ class PaperboatVpnService : VpnService() {
             Builder()
                 .setSession("Paperboat")
                 .setMtu(MTU)
-                .addAddress(PHONE_ADDRESS, 32)
+                .addAddress(DEVICE_ADDRESS, 32)
                 .addRoute(ROUTE, 16)
                 .addDnsServer(GATEWAY)
                 .addDisallowedApplication(packageName)
@@ -134,7 +134,7 @@ class PaperboatVpnService : VpnService() {
         private const val CHANNEL = "vpn"
         private const val NOTIFICATION_ID = 1
         private const val MTU = 1280
-        private const val PHONE_ADDRESS = "100.127.0.2"
+        private const val DEVICE_ADDRESS = "100.127.0.2"
         private const val GATEWAY = "100.127.0.1"
         private const val ROUTE = "100.127.0.0"
 

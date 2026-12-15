@@ -12,7 +12,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * The phone's secret store: sign-in tokens, peer identity seeds and the WireGuard key, each sealed with an AES-256-GCM
+ * The device's secret store: sign-in tokens, peer identity seeds and the WireGuard key, each sealed with an AES-256-GCM
  * key that never leaves the Android Keystore. Same shape as tailscale-android's encrypted state store
  * (~/ref/tailscale-android/libtailscale/store.go:11-16, backed by EncryptedSharedPreferences), without the deprecated
  * androidx.security wrapper. Values are never logged.
@@ -44,7 +44,7 @@ class KeystoreSecrets(context: Context) {
 
     private fun forget(ref: String): String {
         prefs.edit().remove(ref).apply()
-        return "" // read as "not found": the core shows the phone as signed out
+        return "" // read as "not found": the core shows the device as signed out
     }
 
     @Synchronized

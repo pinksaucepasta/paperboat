@@ -39,7 +39,7 @@ Inventory reads in the same flow need `machines:read`.
 `client_label`, `device_type`, `os`, and `scopes`, plus the optional `enroll`, `workspace`
 and `enrolled_machine_id` for a device that joins the account as a machine (`enroll` and
 `enrolled_machine_id` are mutually exclusive; `workspace` requires `enroll`). `client_label`
-is presentation-only, trimmed, and length-limited. `device_type` is one of `desktop`, `server`, `container`, or `phone` (the Paperboat mobile app; device-code sign-in only).
+is presentation-only, trimmed, and length-limited. `device_type` is one of `desktop`, `server`, `container`, or `app` (the Paperboat app on a phone, tablet or TV; device-code sign-in only).
 The response contains `device_code`, `user_code`, `verification_uri`,
 `verification_uri_complete`, `expires_in`, and `interval`.
 

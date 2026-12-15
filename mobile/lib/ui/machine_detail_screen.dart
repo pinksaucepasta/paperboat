@@ -342,6 +342,6 @@ class _TerminalsState extends State<_Terminals> {
   String _sessionNote(AppModels models, TerminalSession s) {
     final open = models.terminals.isOpen(widget.machine.id, s.id);
     final viewers = s.attached == 1 ? '1 viewing' : '${s.attached} viewing';
-    return open ? 'Open on this phone · $viewers' : viewers;
+    return open ? 'Open on this device · $viewers' : viewers;
   }
 }

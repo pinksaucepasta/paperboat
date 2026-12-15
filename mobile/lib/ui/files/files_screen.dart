@@ -16,7 +16,7 @@ import '../format.dart';
 import 'choose_machine_sheet.dart';
 import 'transfer_row.dart';
 
-/// The Files tab: send files, running transfers, and this phone's Inbox.
+/// The Files tab: send files, running transfers, and this device's Inbox.
 class FilesScreen extends StatelessWidget {
   const FilesScreen({super.key});
 
@@ -107,7 +107,7 @@ class FilesScreen extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(Space.x6),
               child: Text(
-                'This phone’s Inbox is empty',
+                'This device’s Inbox is empty',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium
                     ?.copyWith(color: t.mutedForeground),

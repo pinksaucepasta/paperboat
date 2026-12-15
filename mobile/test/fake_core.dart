@@ -239,6 +239,6 @@ class FakeCore implements Core {
     version: '0.1.0',
     build: 1,
     serverUrl: 'https://server.example.test',
-    phoneName: 'Pixel 9',
+    deviceName: 'Pixel 9',
   );
 }

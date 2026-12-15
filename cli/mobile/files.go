@@ -27,7 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// The phone's Paperboat Inbox: files received from machines, in the app's private storage (the laptop's is
+// The device's Paperboat Inbox: files received from machines, in the app's private storage (the laptop's is
 // ~/Paperboat/Inbox, cli/internal/inbox/inbox.go:543-549). Kotlin opens and shares them through a FileProvider.
 func (c *Core) inboxDir() string { return filepath.Join(c.dataDir, "Inbox") }
 
@@ -38,7 +38,7 @@ func (c *Core) inboxPath(arguments) (any, error) {
 func (c *Core) inboxList(arguments) (any, error) {
 	entries, err := os.ReadDir(c.inboxDir())
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, failure("inbox", "Paperboat could not read this phone's Inbox. Restart the app.", err)
+		return nil, failure("inbox", "Paperboat could not read this device's Inbox. Restart the app.", err)
 	}
 	files := make([]map[string]any, 0, len(entries))
 	for _, entry := range entries {
@@ -84,10 +84,10 @@ func (c *Core) inboxDelete(a arguments) (any, error) {
 	return nil, nil
 }
 
-// Sending files from the phone to a machine's Inbox. The flow is `pb send`'s (cli/cmd/pb/send_command.go:45-387)
+// Sending files from the device to a machine's Inbox. The flow is `pb send`'s (cli/cmd/pb/send_command.go:45-387)
 // run in-process: prepare (inbox request, mode and descriptor in one call), wait for a teammate's approval, open one
-// native transfer lease on this phone's peer client, and SendBatch, resuming the same batch after a cut and renewing
-// the descriptor when it expires. The phone sends as its own endpoint: the source id is its cli session.
+// native transfer lease on this device's peer client, and SendBatch, resuming the same batch after a cut and renewing
+// the descriptor when it expires. The device sends as its own endpoint: the source id is its cli session.
 
 const (
 	maxSendFiles       = 100                    // one pick; the server's policy may allow fewer
@@ -98,7 +98,7 @@ const (
 	sendAttempts       = 5 // resumes of one batch after cuts, each after the client's own 32-minute recovery window
 )
 
-// transfer is one send from the phone to a machine's Inbox. Its batch, request and operation ids stay the same across
+// transfer is one send from the device to a machine's Inbox. Its batch, request and operation ids stay the same across
 // retries, so a retry resumes the receiver's durable offsets and re-reads the same inbox request.
 type transfer struct {
 	id, machineID, name string
@@ -315,7 +315,7 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	}
 	request := prepared.Request
 	if request.Stored {
-		return failure("refused", "This team keeps sent files in its storage, which the phone cannot send to yet. Send from a computer.", nil)
+		return failure("refused", "This team keeps sent files in its storage, which this device cannot send to yet. Send from a computer.", nil)
 	}
 	if request.Status == "consumed" {
 		request.Status = "approved" // a retry after a lost answer: the first call consumed the approval
@@ -517,7 +517,7 @@ func sendFailure(alias string, err error) error {
 		case "transfer_too_large":
 			return failure("too_large", "These files are larger than Automatic sends allow. Send fewer at a time, or turn on Unlimited in the console.", err)
 		case "send_mode_changed":
-			return failure("refused", "This team keeps sent files in its storage, which the phone cannot send to yet. Send from a computer.", err)
+			return failure("refused", "This team keeps sent files in its storage, which this device cannot send to yet. Send from a computer.", err)
 		case "team_inbox_declined":
 			return failure("declined", "The owner of "+alias+" declined these files.", err)
 		}

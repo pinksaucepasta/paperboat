@@ -1,7 +1,7 @@
 # Paperboat for Android
 
-A Flutter app with a native Android layer and the Go peer client as its core. The phone signs in with the
-device-code flow as a "phone" (it hosts nothing and never becomes a machine), opens terminals on machines, sends
+A Flutter app with a native Android layer and the Go peer client as its core. The app signs in with the
+device-code flow as an "app" (it hosts nothing and never becomes a machine), opens terminals on machines, sends
 files to their Inbox and receives files into its own, and reaches machines from other apps through a VPN at
 `100.127.x.y` (the same `x.y` as the machine's `127.100.x.y` slot on a laptop), with DNS and the HTTPS gateway at
 `100.127.0.1`.
@@ -34,6 +34,6 @@ build signed with a release key cannot update it in place.
 
 ## Not supported yet
 
-32-bit ARM phones (armeabi-v7a): the Go core does not build for 32-bit, like pb. iOS and iPadOS need a Mac and a
+32-bit ARM devices (armeabi-v7a): the Go core does not build for 32-bit, like pb. iOS and iPadOS need a Mac and a
 paid Apple developer account. The VPN carries TCP only (UDP to machines is
 refused; DNS is answered locally).

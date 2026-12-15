@@ -701,7 +701,7 @@ func TestCreateTunnelV1RetriesUnavailableWithSameKey(t *testing.T) {
 	}
 }
 
-// The phone lists one machine's tunnels as the console's machine page does (machine_id filter).
+// The app lists one machine's tunnels as the console's machine page does (machine_id filter).
 func TestTunnelV1ListPassesTheMachineFilter(t *testing.T) {
 	client := tunnelTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if got := r.URL.Query().Get("machine_id"); got != "mch_1" {

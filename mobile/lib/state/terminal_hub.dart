@@ -50,7 +50,7 @@ class TerminalHub extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Opens a session, or selects it when it is already open on this phone.
+  /// Opens a session, or selects it when it is already open on this device.
   Future<TerminalTab> open(Machine machine, {String? sessionId}) async {
     if (sessionId != null) {
       for (final t in _tabs) {

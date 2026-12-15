@@ -19,7 +19,7 @@ class SettingsScreen extends StatelessWidget {
     final sure = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Sign out of Paperboat on this phone?'),
+        title: const Text('Sign out of Paperboat on this device?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialog).pop(false),
@@ -64,12 +64,12 @@ class SettingsScreen extends StatelessWidget {
                 if (account.displayName.isNotEmpty)
                   _Value(label: 'Name', value: account.displayName),
               ],
-              if (info != null && info.phoneName.isNotEmpty)
-                _Value(label: 'This phone', value: info.phoneName),
+              if (info != null && info.deviceName.isNotEmpty)
+                _Value(label: 'This device', value: info.deviceName),
               Padding(
                 padding: const EdgeInsets.all(Space.x4),
                 child: Text(
-                  'Signed in on this phone as a Phone',
+                  'Signed in on this device as the Paperboat app',
                   style: text.bodySmall?.copyWith(color: t.mutedForeground),
                 ),
               ),
