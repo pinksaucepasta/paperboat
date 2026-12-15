@@ -44,6 +44,7 @@ type Recipe struct {
 	Config             *Config             `json:"config,omitempty" doc:"The config sync repository these machines pull; a machine with this section only pulls, never pushes." examples:"[{\"repository\": \"dotfiles\"}]"`
 	Preview            []Preview           `json:"preview,omitempty" maxItems:"16" doc:"Previews opened on each machine when it pairs." examples:"[[{\"port\": 3000, \"ttl\": \"2h\"}]]"`
 	Tunnel             []Tunnel            `json:"tunnel,omitempty" maxItems:"16" doc:"Tunnels opened on each machine when it pairs." examples:"[[{\"port\": 8123, \"private\": true}]]"`
+	MCP                []MCP               `json:"mcp,omitempty" maxItems:"16" doc:"MCP servers published from each machine when it pairs, for agents to use through pb mcp connect or the cloud URL." examples:"[[{\"name\": \"docs\", \"port\": 3000, \"team\": true}]]"`
 }
 
 type Env struct {
@@ -72,6 +73,19 @@ type Tunnel struct {
 	Team     bool   `json:"team,omitempty" doc:"Whether only members of the workspace's team can reach the tunnel." examples:"[true]"`
 	Domain   string `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the tunnel on." examples:"[\"tunnel.example.test\"]"`
 	Duration string `json:"duration,omitempty" ref:"durationTunnel" doc:"How long the tunnel stays open; until the machine is removed when left out." examples:"[\"2h\", \"7d\"]"`
+}
+
+// MaxMCP is the most MCP servers one recipe publishes.
+const MaxMCP = 16
+
+// MCP is one MCP server published from each machine (pb mcp publish): private to its owner, or to the team with Team.
+type MCP struct {
+	Name       string   `json:"name,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"The MCP server's name: lowercase letters, digits and -, up to 63 characters; the machine's name followed by -mcp when left out." examples:"[\"docs\"]"`
+	Port       int      `json:"port,omitempty" minimum:"1" maximum:"65535" doc:"The local port the MCP server listens on; an MCP server has port or from, not both." examples:"[3000]"`
+	From       string   `json:"from,omitempty" minLength:"1" maxLength:"253" pattern:"^(https?|h2c|unix):" doc:"An origin URL of the MCP server on this machine, like http://localhost:3000, instead of a port; an MCP server has port or from, not both." examples:"[\"http://localhost:3000\"]"`
+	Path       string   `json:"path,omitempty" maxLength:"253" pattern:"^/[^\\s?#]*$" default:"\"/mcp\"" doc:"The server's Streamable HTTP path on its origin." examples:"[\"/mcp\"]"`
+	Team       bool     `json:"team,omitempty" doc:"Whether the members of the workspace's team you give access can use the server; only you can when left out." examples:"[true]"`
+	AllowTools []string `json:"allow_tools,omitempty" pattern:"^[!-~]{1,128}$" maxItems:"256" unique:"true" doc:"The tool names agents may call; every tool is allowed when left out." examples:"[[\"search\", \"fetch\"]]"`
 }
 
 // Canonical is the JSON the client sends and the server stores.

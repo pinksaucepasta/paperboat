@@ -44,12 +44,13 @@ const (
 )
 
 // recipeApplyState is what earlier applies created, so re-applying is a no-op and removed sections
-// can be undone. Keys of Previews and Tunnels are the section's canonical JSON; values are the names
+// can be undone. Keys of Previews, Tunnels and MCP are the section's canonical JSON; values are the names
 // pb printed. An expired preview stays listed, so it is never started again.
 type recipeApplyState struct {
 	Revision int64             `json:"revision"`
 	Previews map[string]string `json:"previews"`
 	Tunnels  map[string]string `json:"tunnels"`
+	MCP      map[string]string `json:"mcp"`
 	Config   string            `json:"config"`
 	Hook     bool              `json:"hook"`
 	// SystemHook: the machine-wide hook (every user's shells) is installed.
@@ -204,6 +205,9 @@ func (a *recipeApplier) load() recipeApplyState {
 	if state.Tunnels == nil {
 		state.Tunnels = map[string]string{}
 	}
+	if state.MCP == nil {
+		state.MCP = map[string]string{}
+	}
 	return state
 }
 
@@ -237,6 +241,9 @@ func (a *recipeApplier) apply(ctx context.Context, revision int64, r recipe.Reci
 	}
 	if len(r.Tunnel) > 0 || len(state.Tunnels) > 0 {
 		note("tunnel", a.ensure(ctx, state.Tunnels, tunnelSpecs(r.Tunnel, a.machineName()), "tunnel", func(name string) []string { return []string{"tunnel", "delete", name, "--json"} }))
+	}
+	if len(r.MCP) > 0 || len(state.MCP) > 0 {
+		note("mcp", a.ensure(ctx, state.MCP, mcpSpecs(r.MCP, a.machineName()), "mcp", func(name string) []string { return []string{"mcp", "stop", name, "--json"} }))
 	}
 	if r.Config != nil && state.Config != r.Config.Repository {
 		err := ensurePullOnlySource(a.machineSource)
@@ -277,9 +284,13 @@ func (a *recipeApplier) ensure(ctx context.Context, created map[string]string, w
 			continue
 		}
 		data := jsonData(out)
-		// pb tunnel create --json nests the resource under its kind: {"kind":"tunnel_create","tunnel":{...}}.
-		if nested, ok := data[kind].(map[string]any); ok {
-			data = nested
+		// pb tunnel create --json nests the resource under its kind: {"kind":"tunnel_create","tunnel":{...}};
+		// pb mcp publish --json nests the tunnel underneath the server the same way.
+		for _, key := range []string{kind, "tunnel"} {
+			if nested, ok := data[key].(map[string]any); ok {
+				data = nested
+				break
+			}
 		}
 		name, _ := data["name"].(string)
 		if name == "" {
@@ -379,6 +390,32 @@ func tunnelSpecs(tunnels []recipe.Tunnel, machine string) map[string][]string {
 			args = append(args, "--duration", recipeDuration(t.Duration))
 		}
 		out[specKey("tunnel", t)] = args
+	}
+	return out
+}
+
+// mcpSpecs are the pb mcp publish commands of a recipe's MCP servers: private unless team, named like the
+// machine when the recipe leaves the name out. A machine paired from the recipe reaches a team server with
+// pb mcp connect once the recipe's reach (allow private_access on the server's port) says so.
+func mcpSpecs(servers []recipe.MCP, machine string) map[string][]string {
+	out := map[string][]string{}
+	for _, m := range servers {
+		args := []string{"mcp", "publish", firstNonEmptyString(m.Name, machine+"-mcp"), "--json"}
+		if m.Port != 0 {
+			args = append(args, "--port", strconv.Itoa(m.Port))
+		} else {
+			args = append(args, "--from", m.From)
+		}
+		if m.Path != "" {
+			args = append(args, "--path", m.Path)
+		}
+		if m.Team {
+			args = append(args, "--team")
+		}
+		for _, tool := range m.AllowTools {
+			args = append(args, "--allow-tool", tool)
+		}
+		out[specKey("mcp", m)] = args
 	}
 	return out
 }
