@@ -2,12 +2,15 @@ package httpapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -26,7 +29,7 @@ import (
 // TestHostedMCPToolsMatchTheCatalog) and its implementation.
 type hostedMCPTool struct {
 	properties []string
-	run        func(ctx context.Context, api clientapi.Request, args map[string]any) (any, error)
+	run        func(ctx context.Context, api mcpAPI, args map[string]any) (any, error)
 }
 
 // maxMCPTags bounds one call's tag filter, which is matched against up to clientcaps ListAll machines.
@@ -44,7 +47,7 @@ var hostedMCPTools = map[string]hostedMCPTool{
 
 // mcpMachineList is `pb machine list` (cli/cmd/pb/machine_commands.go machineListCommand): the server filters by
 // the first tag, further tags narrow the set read up to the all bound.
-func mcpMachineList(ctx context.Context, api clientapi.Request, args map[string]any) (any, error) {
+func mcpMachineList(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
 	caps := clientcaps.Merge(limits.Client())
 	maxItems := argInt(args, "limit", caps.ListDefault)
 	if argBool(args, "all") {
@@ -68,7 +71,7 @@ func mcpMachineList(ctx context.Context, api clientapi.Request, args map[string]
 	if len(tags) > 1 {
 		read = caps.ListAll
 	}
-	machines, total, err := clientapi.CollectKeysetPage[map[string]any](ctx, api, "/v1/machines", query, read)
+	machines, total, err := clientapi.CollectKeysetPage[map[string]any](ctx, api.Request, "/v1/machines", query, read)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +88,7 @@ func mcpMachineList(ctx context.Context, api clientapi.Request, args map[string]
 
 // mcpPreviewList is `pb preview list` (cli/cmd/pb/preview_command.go runPreviewListCobra): one page, active previews
 // unless all or a state is given.
-func mcpPreviewList(ctx context.Context, api clientapi.Request, args map[string]any) (any, error) {
+func mcpPreviewList(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
 	query, err := mcpPageQuery(args)
 	if err != nil {
 		return nil, err
@@ -100,7 +103,7 @@ func mcpPreviewList(ctx context.Context, api clientapi.Request, args map[string]
 
 // mcpTunnelList is `pb tunnel list` (cli/cmd/pb/tunnel_list_state.go tunnelListCommand); with ephemeral it lists
 // previews instead, as the command does.
-func mcpTunnelList(ctx context.Context, api clientapi.Request, args map[string]any) (any, error) {
+func mcpTunnelList(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
 	if argBool(args, "ephemeral") {
 		return mcpPreviewList(ctx, api, args)
 	}
@@ -114,7 +117,7 @@ func mcpTunnelList(ctx context.Context, api clientapi.Request, args map[string]a
 }
 
 // mcpTeamList is `pb team list` (cli/cmd/pb/team_command.go teamReadCommand): every team, by team ID.
-func mcpTeamList(ctx context.Context, api clientapi.Request, _ map[string]any) (any, error) {
+func mcpTeamList(ctx context.Context, api mcpAPI, _ map[string]any) (any, error) {
 	var teams []map[string]any
 	if err := api.Do(ctx, http.MethodGet, "/v1/teams", nil, &teams); err != nil {
 		return nil, err
@@ -125,7 +128,7 @@ func mcpTeamList(ctx context.Context, api clientapi.Request, _ map[string]any) (
 
 // mcpTeamGet is `pb team get <team>` (cli/internal/api/teams.go GetTeamDetails): the team with its member, grant
 // and machine rows.
-func mcpTeamGet(ctx context.Context, api clientapi.Request, args map[string]any) (any, error) {
+func mcpTeamGet(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
 	id := argString(args, "team")
 	if !validTeamIdentifier(id) {
 		return nil, errors.New("team must be a valid identifier")
@@ -135,7 +138,7 @@ func mcpTeamGet(ctx context.Context, api clientapi.Request, args map[string]any)
 		return nil, err
 	}
 	for _, list := range []string{"members", "grants", "machines"} {
-		rows, err := clientapi.CollectCursorInventory[json.RawMessage](ctx, api, "/v1/teams/"+url.PathEscape(id)+"/"+list)
+		rows, err := clientapi.CollectCursorInventory[json.RawMessage](ctx, api.Request, "/v1/teams/"+url.PathEscape(id)+"/"+list)
 		if err != nil {
 			return nil, err
 		}
@@ -218,45 +221,135 @@ func argStrings(args map[string]any, name string) []string {
 // mcpReplayMaxBytes bounds one replayed response; the largest is a 200-item list page.
 const mcpReplayMaxBytes = 8 << 20
 
-// mcpReplay serves a tool's API reads in-process on routes as the MCP caller p, in the selected workspace. Only
-// GET is replayed: hosted tools read.
-func mcpReplay(routes http.Handler, p principal, workspace string) clientapi.Request {
-	return clientapi.Request{
+// mcpReplayMaxBody bounds one replayed request body; the largest is a tunnel route with its rules.
+const mcpReplayMaxBody = 256 << 10
+
+// mcpAPI is what a hosted tool may ask of the API, as the MCP caller: reads through Request (the shared clientapi
+// helpers) and every method through Call. Progress reports a step of a long call when the client asked for progress.
+type mcpAPI struct {
+	clientapi.Request
+	Call     func(ctx context.Context, call mcpCall) (mcpAnswer, error)
+	Progress func(message string)
+}
+
+// mcpCall is one replayed request, with the headers the pb command sends on writes.
+type mcpCall struct {
+	Method, Path            string
+	Body                    any
+	IfMatch, IdempotencyKey string
+}
+
+// mcpAnswer is a 2xx answer: the envelope's data and the ETag header.
+type mcpAnswer struct {
+	Status int
+	ETag   string
+	Data   json.RawMessage
+}
+
+// mcpAPIError is a non-2xx answer, typed so tools branch on the code (a generation conflict is retried, as pb does).
+type mcpAPIError struct {
+	Status        int
+	Code, Message string
+}
+
+func (e *mcpAPIError) Error() string {
+	if e.Message == "" {
+		return fmt.Sprintf("Paperboat answered HTTP %d", e.Status)
+	}
+	return fmt.Sprintf("%s (%s)", e.Message, e.Code)
+}
+
+// mcpReplayRefused are the routes no tool may replay: the agent's own consent and approvals, and the MCP endpoint.
+// Their handlers refuse an MCP principal too; this keeps a tool bug from ever reaching them.
+var mcpReplayRefused = []string{mcpPath, "/v1/mcp-clients", "/v1/mcp-approvals", "/v1/mcp-tool-calls", "/v1/auth/", "/v1/api-tokens"}
+
+// mcpReplay serves a tool's API requests in-process on routes as the MCP caller p, in the selected workspace, so
+// the routes' own authorization (requireScope against p's scopes, workspace checks) applies unchanged.
+func mcpReplay(routes http.Handler, p principal, workspace string) mcpAPI {
+	api := mcpAPI{Progress: func(string) {}}
+	api.Call = func(ctx context.Context, call mcpCall) (mcpAnswer, error) {
+		return mcpServe(ctx, routes, p, workspace, call)
+	}
+	api.Request = clientapi.Request{
 		InvalidResponse: func(err error) error { return err },
 		Do: func(ctx context.Context, method, path string, body, out any) error {
-			if method != http.MethodGet || body != nil {
-				return errors.New("hosted MCP tools only read")
-			}
-			target, err := url.Parse(path)
-			if err != nil || target.IsAbs() || !strings.HasPrefix(target.Path, "/v1/") {
-				return fmt.Errorf("hosted MCP tool asked for an invalid route %q", path)
-			}
-			if workspace != "" {
-				query := target.Query()
-				query.Set("workspace", workspace)
-				target.RawQuery = query.Encode()
-			}
-			req, err := http.NewRequestWithContext(context.WithValue(ctx, authContextKey{}, p), http.MethodGet, target.String(), nil)
-			if err != nil {
+			answer, err := api.Call(ctx, mcpCall{Method: method, Path: path, Body: body})
+			if err != nil || out == nil {
 				return err
 			}
-			rec := &mcpReplayRecorder{header: http.Header{}}
-			routes.ServeHTTP(rec, req)
-			if rec.overflow {
-				return errors.New("the answer is too large; narrow the request")
-			}
-			if rec.status != 0 && (rec.status < 200 || rec.status > 299) {
-				return fmt.Errorf("Paperboat answered HTTP %d: %s", rec.status, bytes.TrimSpace(rec.body.Bytes()))
-			}
-			var envelope struct {
-				Data json.RawMessage `json:"data"`
-			}
-			if err := json.Unmarshal(rec.body.Bytes(), &envelope); err != nil {
-				return fmt.Errorf("read the answer of %s: %w", target.Path, err)
-			}
-			return json.Unmarshal(envelope.Data, out)
+			return json.Unmarshal(answer.Data, out)
 		},
 	}
+	return api
+}
+
+func mcpServe(ctx context.Context, routes http.Handler, p principal, workspace string, call mcpCall) (mcpAnswer, error) {
+	switch call.Method {
+	case http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodPut, http.MethodDelete:
+	default:
+		return mcpAnswer{}, fmt.Errorf("hosted MCP tools cannot send %s", call.Method)
+	}
+	target, err := url.Parse(call.Path)
+	if err != nil || target.IsAbs() || target.Host != "" || !strings.HasPrefix(target.Path, "/v1/") || path.Clean(target.Path) != target.Path ||
+		slices.ContainsFunc(mcpReplayRefused, func(prefix string) bool {
+			return target.Path == prefix || strings.HasPrefix(target.Path, strings.TrimSuffix(prefix, "/")+"/")
+		}) {
+		return mcpAnswer{}, fmt.Errorf("hosted MCP tool asked for an invalid route %q", call.Path)
+	}
+	if workspace != "" {
+		query := target.Query()
+		query.Set("workspace", workspace)
+		target.RawQuery = query.Encode()
+	}
+	var body io.Reader = http.NoBody
+	if call.Body != nil {
+		raw, err := json.Marshal(call.Body)
+		if err != nil {
+			return mcpAnswer{}, fmt.Errorf("encode the request to %s: %w", target.Path, err)
+		}
+		if len(raw) > mcpReplayMaxBody {
+			return mcpAnswer{}, errors.New("the request is too large")
+		}
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(context.WithValue(ctx, authContextKey{}, p), call.Method, target.String(), body)
+	if err != nil {
+		return mcpAnswer{}, err
+	}
+	if call.Body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if call.IfMatch != "" {
+		req.Header.Set("If-Match", call.IfMatch)
+	}
+	if call.IdempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", call.IdempotencyKey)
+	}
+	rec := &mcpReplayRecorder{header: http.Header{}}
+	routes.ServeHTTP(rec, req)
+	if rec.overflow {
+		return mcpAnswer{}, errors.New("the answer is too large; narrow the request")
+	}
+	status := cmp.Or(rec.status, http.StatusOK)
+	if status < 200 || status > 299 {
+		var envelope ErrorResponse
+		if json.Unmarshal(rec.body.Bytes(), &envelope) != nil || envelope.Error.Code == "" {
+			return mcpAnswer{}, &mcpAPIError{Status: status, Message: string(bytes.TrimSpace(rec.body.Bytes()))}
+		}
+		return mcpAnswer{}, &mcpAPIError{Status: status, Code: envelope.Error.Code, Message: envelope.Error.Message}
+	}
+	answer := mcpAnswer{Status: status, ETag: rec.header.Get("ETag")}
+	if status == http.StatusNoContent || rec.body.Len() == 0 {
+		return answer, nil
+	}
+	var envelope struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(rec.body.Bytes(), &envelope); err != nil {
+		return mcpAnswer{}, fmt.Errorf("read the answer of %s: %w", target.Path, err)
+	}
+	answer.Data = envelope.Data
+	return answer, nil
 }
 
 type mcpReplayRecorder struct {
