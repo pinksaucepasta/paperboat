@@ -8,8 +8,11 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -112,6 +115,10 @@ func testCore(t *testing.T) *Core {
 		{ID: "mch_2", Alias: "old", State: "revoked", AssignedIP: "127.100.1.8"},
 		{ID: "mch_3", Alias: "twin", State: "online", AssignedIP: "127.100.1.9"},
 		{ID: "mch_4", Alias: "Twin", State: "online", AssignedIP: "127.100.1.10"},
+	}, []api.MachineServicesMachine{
+		{MachineID: "mch_1", Alias: "Homelab", Services: []api.MachineServicePort{{Port: 8000}, {Port: 9000}},
+			PortNames: []api.PortName{{Name: "photos", Port: 8000}}, FrontDesk: api.FrontDesk{Port: 9000}},
+		{MachineID: "mch_3", Services: []api.MachineServicePort{{Port: 22}}}, // an ambiguous name gets no routes
 	}, "example.test.")
 	return c
 }
@@ -474,6 +481,42 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 		row := machineRow(m, "local.example.test")
 		if row["canTerminal"] != tc.terminal || row["canReceiveFiles"] != tc.file {
 			t.Errorf("%s: canTerminal=%v canReceiveFiles=%v; want %v %v", tc.name, row["canTerminal"], row["canReceiveFiles"], tc.terminal, tc.file)
+		}
+	}
+}
+
+// The phone gateway serves the laptop's names and pages from the published services (phone test 2026-12-15:
+// http://100.127.0.1 showed one line where a laptop lists machines and ports).
+func TestGatewayRoutesAndPagesLikeTheLaptop(t *testing.T) {
+	c := testCore(t)
+	g := &gateway{core: c}
+	var got route
+	proxy := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = r.Context().Value(routeKey{}).(route) })
+	serve := func(host string) *httptest.ResponseRecorder {
+		got = route{}
+		w := httptest.NewRecorder()
+		g.route(w, httptest.NewRequest(http.MethodGet, "http://"+host+"/", nil), proxy)
+		return w
+	}
+	for host, want := range map[string]route{
+		"8000.homelab.example.test":   {machineID: "mch_1", port: 8000},
+		"photos.homelab.example.test": {machineID: "mch_1", port: 8000}, // a port's name
+		"app.homelab.example.test":    {machineID: "mch_1", port: 9000}, // any other name: the front desk
+		"8001.homelab.example.test":   {machineID: "mch_1", port: 8001}, // started since the listing: the server decides
+	} {
+		if serve(host); got != want {
+			t.Errorf("%s routed to %+v; want %+v", host, got, want)
+		}
+	}
+	for _, host := range []string{"100.127.0.1", "example.test", "homelab.example.test"} {
+		w := serve(host)
+		if w.Code != http.StatusOK || got != (route{}) || !strings.Contains(w.Body.String(), "8000") || !strings.Contains(w.Body.String(), "photos") {
+			t.Errorf("%s: status %d, routed %+v; want the page listing homelab's ports", host, w.Code, got)
+		}
+	}
+	for _, host := range []string{"twin.example.test", "8000.twin.example.test", "nobody.example.test"} {
+		if w := serve(host); w.Code != http.StatusNotFound || got != (route{}) {
+			t.Errorf("%s: status %d, routed %+v; want 404", host, w.Code, got)
 		}
 	}
 }

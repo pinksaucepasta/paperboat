@@ -40,11 +40,12 @@ type inventory struct {
 	mu        sync.RWMutex
 	byAddress map[netip.Addr]api.UserMachine
 	byAlias   map[string]api.UserMachine
+	routes    map[string]splitdns.BrowserRoute // the gateway's published services, as the laptop's
 	domain    string
 	loaded    time.Time
 }
 
-func (i *inventory) set(machines []api.UserMachine, domain string) {
+func (i *inventory) set(machines []api.UserMachine, services []api.MachineServicesMachine, domain string) {
 	byAddress := map[netip.Addr]api.UserMachine{}
 	byAlias := map[string]api.UserMachine{}
 	ambiguous := map[string]bool{}
@@ -65,9 +66,65 @@ func (i *inventory) set(machines []api.UserMachine, domain string) {
 		}
 		byAlias[alias] = m
 	}
+	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
+	routes := browserRoutes(byAlias, services, domain)
 	i.mu.Lock()
-	i.byAddress, i.byAlias, i.domain, i.loaded = byAddress, byAlias, strings.ToLower(strings.TrimSuffix(domain, ".")), time.Now()
+	i.byAddress, i.byAlias, i.routes, i.domain, i.loaded = byAddress, byAlias, routes, domain, time.Now()
 	i.mu.Unlock()
+}
+
+// browserRoutes names each online machine's published ports as the laptop gateway does
+// (cli/internal/daemoncmd/coordinator_routes.go:244-310): <port>.<machine>, the port's names <name>.<machine>, and the
+// front desk *.<machine> for any other name. Top-level names (<name>.<domain>) are the laptop's alone.
+func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineServicesMachine, domain string) map[string]splitdns.BrowserRoute {
+	routes := map[string]splitdns.BrowserRoute{}
+	if domain == "" {
+		return routes
+	}
+	listed := map[string]api.MachineServicesMachine{}
+	for _, s := range services {
+		listed[s.MachineID] = s
+	}
+	for alias, m := range byAlias {
+		service, found := listed[m.ID]
+		addr, addressed := phoneAddress(m.AssignedIP)
+		if !found || !addressed || !m.Online || m.State != "online" || service.InstallationGeneration != int64(m.InstallationGeneration) {
+			continue
+		}
+		frontDesk := service.FrontDesk.Port
+		if frontDesk == 0 {
+			frontDesk = 80
+		}
+		for _, published := range service.Services {
+			port := published.Port
+			name, err := splitdns.BrowserHostname(alias, port, domain)
+			if err != nil {
+				continue
+			}
+			route := splitdns.BrowserRoute{Address: addr, Port: port, MachineID: m.ID, HTTPS: port == 443}
+			routes[name] = route
+			if port == frontDesk {
+				if pattern, err := splitdns.BrowserWildcardPattern(alias, domain); err == nil {
+					desk := route
+					desk.HTTPS = service.FrontDesk.Scheme == "https" || service.FrontDesk.Scheme == "" && port == 443
+					routes[pattern] = desk
+				}
+			}
+			for _, named := range service.PortNames {
+				host := named.Name + "." + alias + "." + domain
+				if _, label, err := splitdns.ParseBrowserHostname(host, domain); named.Port == port && err == nil && label != "" && !splitdns.NumericBrowserLabel(label) {
+					routes[host] = route
+				}
+			}
+		}
+	}
+	return routes
+}
+
+func (i *inventory) browserRoutes() map[string]splitdns.BrowserRoute {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.routes
 }
 
 func (i *inventory) machineAt(addr netip.Addr) (api.UserMachine, bool) {
@@ -146,13 +203,18 @@ func (c *Core) refreshInventory(parent context.Context) ([]api.UserMachine, stri
 	if err != nil {
 		return nil, "", apiFailure("Paperboat could not load your machines", err)
 	}
+	// The gateway's names and pages; without them machines still list and connect by address.
+	services, err := client.MachineServices(ctx)
+	if err != nil {
+		c.report("machine_services", err)
+	}
 	domain := c.pinnedDomain()
 	if domain == "" {
 		if configuration, err := client.ClientConfiguration(ctx); err == nil {
 			domain = c.pinDomain(configuration.LocalAccessBaseDomain)
 		}
 	}
-	c.inventory.set(machines, domain)
+	c.inventory.set(machines, services, domain)
 	return machines, domain, nil
 }
 

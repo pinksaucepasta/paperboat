@@ -213,3 +213,21 @@ func TestProxyAdmitsTheBareDomainForTLS(t *testing.T) {
 		t.Fatal("a look-alike of the bare domain was admitted")
 	}
 }
+
+// The phone's gateway must show the laptop's pages, not a copy (phone test 2026-12-15: 100.127.0.1 showed one line).
+func TestGatewayPageIsTheProxyPage(t *testing.T) {
+	proxy := pageTestProxy(t, "")
+	for _, host := range []string{testBrowserDomain, "laptop." + testBrowserDomain} {
+		want := getPage(t, proxy, host)
+		got := httptest.NewRecorder()
+		if !GatewayPage(got, httptest.NewRequest(http.MethodGet, "http://"+host+"/", nil), testBrowserDomain, host, proxy.routes) {
+			t.Fatalf("%s: no page", host)
+		}
+		if got.Code != want.Code || got.Body.String() != want.Body.String() || got.Header().Get("Content-Security-Policy") != want.Header().Get("Content-Security-Policy") {
+			t.Fatalf("%s: gateway page differs from the laptop's", host)
+		}
+	}
+	if GatewayPage(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://x/", nil), testBrowserDomain, "nobody."+testBrowserDomain, proxy.routes) {
+		t.Fatal("a machine with no published port got a page")
+	}
+}

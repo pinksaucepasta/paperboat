@@ -181,3 +181,25 @@ func writePage(w http.ResponseWriter, r *http.Request, data pageData) {
 	}
 	_, _ = w.Write(body.Bytes())
 }
+
+// GatewayPage writes, for a gateway other than Proxy (the phone's, cli/mobile/gateway.go), the same local access
+// pages Proxy.ServeHTTP shows: the machine list for the bare domain, or one machine's ports for <machine>.<domain>,
+// both from routes. It reports false, writing nothing, when host is neither.
+func GatewayPage(w http.ResponseWriter, r *http.Request, domain, host string, routes map[string]BrowserRoute) bool {
+	routes, _, machines, err := browserRouteTable(routes, nil, domain)
+	if err != nil {
+		return false
+	}
+	var data pageData
+	if services, ok := machines[host]; ok {
+		data = machinePageData(host, domain, services, routes)
+	} else if host == domain {
+		data = rootPageData(domain, "", machines, routes)
+	} else {
+		return false
+	}
+	if localPageRequest(w, r) {
+		writePage(w, r, data)
+	}
+	return true
+}

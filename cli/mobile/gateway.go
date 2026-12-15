@@ -24,9 +24,9 @@ import (
 )
 
 // gateway is the phone's browser gateway at 100.127.0.1, the laptop's 127.100.0.1 (cli/internal/splitdns/proxy.go):
-// http and https for <port>.<alias>.<domain>, with TLS leaves from a local CA constrained to the deployment's domain
-// (splitdns.LoadOrCreateConstrainedCA, ca.go:41). Unlike the laptop it needs no route table: the server authorizes
-// each connection's exact port when the grant is issued, so an unknown port is refused there.
+// http and https for the same names and pages, from the same published services (inventory.browserRoutes), with TLS
+// leaves from a local CA constrained to the deployment's domain (splitdns.LoadOrCreateConstrainedCA, ca.go:41). The
+// server still authorizes each connection's exact port when it issues the grant.
 type gateway struct {
 	core    *Core
 	session *session
@@ -47,6 +47,7 @@ type routeKey struct{}
 type route struct {
 	machineID string
 	port      int
+	https     bool // the service itself speaks TLS (port 443, or a front desk set to https)
 }
 
 const (
@@ -75,7 +76,7 @@ func newGateway(c *Core, s *session, guard *flowGuard) *gateway {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			r := pr.In.Context().Value(routeKey{}).(route)
 			scheme := "http"
-			if r.port == 443 {
+			if r.https {
 				scheme = "https"
 			}
 			pr.Out.URL.Scheme, pr.Out.URL.Host = scheme, pr.In.Host
@@ -98,38 +99,40 @@ func newGateway(c *Core, s *session, guard *flowGuard) *gateway {
 	return g
 }
 
-// route reads the machine and port from the Host header: <port>.<alias>.<domain>, or <alias>.<domain> for its front
-// desk (port 80) when it arrived through the machine's own 443.
+// route serves a name as the laptop gateway does (cli/internal/splitdns/proxy.go ServeHTTP): a published service by
+// its routes (<port>.<machine>, <name>.<machine>, the front desk), else the same pages: the machine list at the bare
+// domain (also http://100.127.0.1, as 127.100.0.1 on a laptop) and a machine's ports at <machine>.<domain>.
 func (g *gateway) route(w http.ResponseWriter, r *http.Request, proxy http.Handler) {
 	domain := g.core.inventory.localDomain()
-	host := strings.ToLower(r.Host)
+	if domain == "" {
+		http.Error(w, "Paperboat is still loading your machines. Try again in a moment.", http.StatusServiceUnavailable)
+		return
+	}
+	host := strings.TrimSuffix(strings.ToLower(r.Host), ".")
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	machine, label, err := splitdns.ParseBrowserHostname(host, domain)
-	if err != nil || machine == "" {
-		http.Error(w, "Open a machine's service as <port>.<machine>."+domain+".", http.StatusNotFound)
-		return
+	if host == vpnGateway.String() {
+		host = domain
 	}
-	m, ok := g.core.inventory.machineNamed(machine)
-	if !ok {
-		http.Error(w, "No machine named "+machine+" in your Paperboat account.", http.StatusNotFound)
-		return
-	}
-	port := 80
-	if label != "" {
-		p, err := strconv.Atoi(label)
-		if err != nil || p < 1 || p > 65535 {
-			http.Error(w, "Use the port number: <port>."+machine+"."+domain+".", http.StatusNotFound)
-			return
+	routes := g.core.inventory.browserRoutes()
+	target, found := splitdns.ResolveBrowserRoute(routes, host, domain)
+	machine, label, _ := splitdns.ParseBrowserHostname(host, domain)
+	if !found && splitdns.NumericBrowserLabel(label) {
+		// A port started since the last listing: the server decides when it issues the grant (service_not_announced).
+		if m, ok := g.core.inventory.machineNamed(machine); ok && m.Online {
+			if port, err := strconv.Atoi(label); err == nil && port >= 1 && port <= 65535 {
+				target, found = splitdns.BrowserRoute{Port: port, MachineID: m.ID, HTTPS: port == 443}, true
+			}
 		}
-		port = p
 	}
-	if !m.Online {
-		http.Error(w, machine+" is offline.", http.StatusServiceUnavailable)
+	if found {
+		proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), routeKey{}, route{machineID: target.MachineID, port: target.Port, https: target.HTTPS})))
 		return
 	}
-	proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), routeKey{}, route{machineID: m.ID, port: port})))
+	if !splitdns.GatewayPage(w, r, domain, host, routes) {
+		http.Error(w, "Nothing is published at "+host+". Open http://"+domain+" for your machines and their ports.", http.StatusNotFound)
+	}
 }
 
 // Accept, Close and Addr make the gateway the http.Server's listener: connections come from the VPN stack.
@@ -237,16 +240,21 @@ func (c *replayConn) CloseWrite() error {
 	return c.Conn.Close()
 }
 
-// certificate issues (and caches) a leaf for a name of a known machine under the local domain.
+// certificate issues (and caches) a leaf for a name the gateway serves: the bare domain, a published name, or a known
+// machine and its numeric ports.
 func (g *gateway) certificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	name := strings.ToLower(hello.ServerName)
 	domain := g.core.inventory.localDomain()
+	_, routed := splitdns.ResolveBrowserRoute(g.core.inventory.browserRoutes(), name, domain)
 	machine, label, err := splitdns.ParseBrowserHostname(name, domain)
-	if err != nil || machine == "" || (label != "" && !splitdns.NumericBrowserLabel(label)) {
-		return nil, errors.New("not a Paperboat machine name") // only names the gateway routes get a leaf
-	}
-	if _, ok := g.core.inventory.machineNamed(machine); !ok {
-		return nil, errors.New("unknown machine")
+	switch {
+	case domain != "" && (name == domain || routed):
+	case err == nil && machine != "" && (label == "" || splitdns.NumericBrowserLabel(label)):
+		if _, ok := g.core.inventory.machineNamed(machine); !ok {
+			return nil, errors.New("unknown machine")
+		}
+	default:
+		return nil, errors.New("not a Paperboat machine name") // only names the gateway serves get a leaf
 	}
 	g.certMu.Lock()
 	defer g.certMu.Unlock()
