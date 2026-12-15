@@ -64,7 +64,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 ### Types (all Maps, snake-free camelCase keys)
 
 - `Account {id, email, displayName}`
-- `Machine {id, alias, online: bool, state: String ("online"|"offline"|"pending"|"disconnected"|"revoked"), platform: String, address: String? ("100.127.x.y"), localAddress: String? ("127.100.x.y"), dnsName: String?, lastSeenAt: String? (RFC3339), canTerminal: bool, canReceiveFiles: bool, shared: bool, services: [{port: int, host: String ("<port>.<machine>.<domain>"), names: [String]}] (published ports, by port)}`
+- `Machine {id, alias, online: bool, state: String ("online"|"offline"|"pending"|"disconnected"|"revoked"), platform: String, address: String? ("100.127.x.y"), localAddress: String? ("127.100.x.y"), dnsName: String?, lastSeenAt: String? (RFC3339), canTerminal: bool, canReceiveFiles: bool, terminalBlocked/filesBlocked: String (""|"offline"|"not_allowed": access rules, changed in the console by an owner/admin|"not_set_up": install or update Paperboat on the machine), shared: bool, services: [{port: int, host: String ("<port>.<machine>.<domain>"), names: [String]}] (published ports, by port)}`
 - `TerminalSession {id, name, createdAt: String?, attached: int (viewers)}`
 - `LocalFile {uri, name, size: int}`
 - `InboxFile {id, name, size: int, receivedAt: String, fromMachine: String?, mime: String?}`

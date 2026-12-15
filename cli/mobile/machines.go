@@ -199,6 +199,8 @@ func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.Bro
 			m.Capabilities.TerminalHost.Observed && !m.PolicyOff("terminal"),
 		"canReceiveFiles": m.Online && m.Capabilities.FileReceive.Configured && m.Capabilities.FileReceive.Observed &&
 			!m.PolicyOff("files"),
+		"terminalBlocked": blocked(m, m.Capabilities.TerminalHost, "terminal"),
+		"filesBlocked":    blocked(m, m.Capabilities.FileReceive, "files"),
 	}
 	if addr, ok := phoneAddress(m.AssignedIP); ok {
 		row["address"], row["localAddress"] = addr.String(), m.AssignedIP
@@ -208,6 +210,21 @@ func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.Bro
 	}
 	row["services"] = machineServices(m.ID, domain, routes)
 	return row
+}
+
+// blocked says why an action is unavailable on a machine, so the app can name the fix: "" (available), "offline",
+// "not_allowed" (the access rules turn it off: an owner or admin changes them in the console) or "not_set_up" (the
+// machine's Paperboat service does not run it yet: install or update Paperboat on that machine).
+func blocked(m api.UserMachine, capability api.MachineCapability, action string) string {
+	switch {
+	case !m.Online || m.State != "online":
+		return "offline"
+	case m.PolicyOff(action):
+		return "not_allowed"
+	case !capability.Configured || !capability.Observed:
+		return "not_set_up"
+	}
+	return ""
 }
 
 // machineServices lists a machine's published ports, each with its <port>.<machine> host and its names, by port.
