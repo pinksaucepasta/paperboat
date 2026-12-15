@@ -56,9 +56,11 @@ func (r *policyRecorder) snapshot() (int, []string) {
 func newPolicyTestGuard(t *testing.T) (*guardServer, *testControlConn, *policyRecorder) {
 	t.Helper()
 	recorder := &policyRecorder{}
-	previous := applyPolicy
+	previous, previousIntact := applyPolicy, policyIntact
 	applyPolicy = recorder.apply
-	t.Cleanup(func() { applyPolicy = previous })
+	// The recorder installs nothing in WFP: the read-back check would always find the policy missing.
+	policyIntact = func(context.Context, Config, []*guardedLease) (bool, error) { return true, nil }
+	t.Cleanup(func() { applyPolicy, policyIntact = previous, previousIntact })
 	conn := &testControlConn{identity: policyTestUID}
 	g := &guardServer{
 		cfg:         Config{StateDir: testStateDir(t), LoopbackCIDR: "127.100.0.0/16"},

@@ -90,11 +90,11 @@ func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) er
 	if output, err := command.CombinedOutput(); err != nil {
 		return fmt.Errorf("install protected listener rules: %w: %s", err, strings.TrimSpace(string(output)))
 	}
-	applied, err := exec.CommandContext(ctx, "nft", "list", "table", "inet", guardTable).Output()
-	if err != nil {
-		return fmt.Errorf("read back protected listener rules: %w", err)
+	// The rules are installed either way: a failed read-back only leaves nothing to compare, so the next check
+	// reloads, and a container's first apply is not mistaken for missing nft (applyRules' rulesSkipped).
+	if applied, err := exec.CommandContext(ctx, "nft", "list", "table", "inet", guardTable).Output(); err == nil {
+		nftApplied.Store(&applied)
 	}
-	nftApplied.Store(&applied)
 	return nil
 }
 

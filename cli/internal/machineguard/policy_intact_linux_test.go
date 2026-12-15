@@ -24,6 +24,7 @@ func fakeNft(t *testing.T) (table, log string) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	previous := nftApplied.Load()
+	nftApplied.Store(nil) // no earlier test's read-back
 	t.Cleanup(func() { nftApplied.Store(previous) })
 	return table, log
 }

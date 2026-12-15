@@ -50,7 +50,7 @@ func newStubPolicy(t *testing.T) *stubPolicy {
 
 func newPolicyGuard(t *testing.T, leases map[string]*guardedLease) *guardServer {
 	return &guardServer{
-		cfg:          Config{StateDir: testStateDir(t), LoopbackCIDR: "127.100.0.0/16"},
+		cfg:          Config{StateDir: t.TempDir(), LoopbackCIDR: "127.100.0.0/16"},
 		leases:       leases,
 		reserved:     reservations{Names: map[string]string{}},
 		rulesApplied: true,
