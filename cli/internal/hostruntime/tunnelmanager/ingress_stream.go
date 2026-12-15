@@ -27,6 +27,9 @@ type ingressBindingKey struct{}
 // without trusting retained bytes.
 type ingressExpiryKey struct{}
 
+// ingressPrincipalKey holds the account the server's ingress decision admitted (the MCP gateway's audit names it).
+type ingressPrincipalKey struct{}
+
 func (f OriginStreamForwarder) admitIngress(parent context.Context, stream io.ReadWriteCloser, open connectorprotocol.StreamOpen, route hoststate.TunnelConfigRoute) (context.Context, context.CancelFunc, error) {
 	ctx, cancelCause := context.WithCancelCause(parent)
 	cancel := func() { cancelCause(nil) }
@@ -67,6 +70,7 @@ func (f OriginStreamForwarder) admitIngress(parent context.Context, stream io.Re
 		return fail(connectorprotocol.ErrIngressDenied)
 	}
 	ctx = context.WithValue(ctx, ingressBindingKey{}, current.Binding)
+	ctx = context.WithValue(ctx, ingressPrincipalKey{}, current.PrincipalID)
 	ctx = context.WithValue(ctx, ingressExpiryKey{}, current.ExpiresAt)
 	lease, err := admission.Admit(ctx, current.ExpiresAt, nil)
 	if err != nil {

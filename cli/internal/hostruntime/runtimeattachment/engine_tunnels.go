@@ -16,11 +16,13 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/mcpgate"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/mcpgateway"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 )
@@ -131,6 +133,8 @@ type engineTunnel struct {
 	publicHost string
 	// capture is the inspector identity of each route (its generation), so a captured request can be replayed.
 	capture map[string]tunnelmanager.CaptureIdentity
+	// mcp is the tool allowlist when the tunnel is an MCP server.
+	mcp *mcpgateway.Policy
 }
 
 type engineOrigins struct {
@@ -157,10 +161,11 @@ type engineRouteConfig struct {
 	route      hoststate.TunnelConfigRoute
 	restricted bool
 	capture    tunnelmanager.CaptureIdentity
+	mcp        *mcpgateway.Policy
 }
 
 func (t engineTunnel) routeConfig(route hoststate.TunnelConfigRoute) engineRouteConfig {
-	return engineRouteConfig{route: route, restricted: t.restricted, capture: t.capture[route.ID]}
+	return engineRouteConfig{route: route, restricted: t.restricted, capture: t.capture[route.ID], mcp: t.mcp}
 }
 
 // Served reports whether tunnelID is served on the engine now.
@@ -333,6 +338,13 @@ func decodeEngineTunnel(item runtimewire.EngineTunnel) (engineTunnel, error) {
 		return engineTunnel{}, err
 	}
 	tunnel := engineTunnel{generation: item.ConfigGeneration, hash: item.ConfigContentHash, restricted: parsed.AccessMode != "public", publicHost: strings.TrimPrefix(parsed.StableEndpoint, "https://"), capture: map[string]tunnelmanager.CaptureIdentity{}}
+	if item.MCP != nil {
+		// An MCP server is private or team and its allowlist must parse; otherwise it is not served at all.
+		if !tunnel.restricted || mcpgate.ValidTools(item.MCP.AllowedTools) != nil {
+			return engineTunnel{}, errors.New("engine tunnel MCP server configuration invalid")
+		}
+		tunnel.mcp = &mcpgateway.Policy{ServerID: item.TunnelID, AllowedTools: item.MCP.AllowedTools}
+	}
 	// Replay re-checks a fresh server decision each time; this expiry only bounds the local binding. It is fixed, so
 	// that decoding the same configuration again gives an equal identity.
 	expires := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -404,6 +416,7 @@ func (e *EngineTunnels) serve(ctx context.Context, hub *preview.DataCarrierPrevi
 	forwarder.EngineRoutes = true
 	forwarder.IngressAuthority = e.browserIngress
 	forwarder.Restricted = tunnel.restricted
+	forwarder.MCP = tunnel.mcp
 	if identity, ok := tunnel.capture[route.ID]; ok {
 		forwarder.CaptureIdentity = &identity
 	}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/mcpgateway"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -66,6 +67,10 @@ type OriginStreamForwarder struct {
 	// Restricted: the engine tunnel is team or private, so every stream must be an http_browser
 	// stream with a decision the agent re-checks; a plain public stream is refused.
 	Restricted bool
+	// MCP, set when the tunnel is an MCP server, runs every request through its tool allowlist; MCPRecorder takes the
+	// audited tools/call records (who comes from the admitted ingress decision).
+	MCP         *mcpgateway.Policy
+	MCPRecorder mcpgateway.Recorder
 }
 
 // opaqueTCP reports a TCP, TLS passthrough or private TCP route: its streams are bytes to a tcp origin.
@@ -307,6 +312,22 @@ func (f OriginStreamForwarder) serveHTTP(ctx context.Context, stream io.ReadWrit
 	if err := validateIngressHTTPRequest(ctx, request); err != nil {
 		logOriginStreamFailure(ctx, "host_path_binding", err)
 		return err
+	}
+	if f.MCP != nil {
+		principal, _ := ctx.Value(ingressPrincipalKey{}).(string)
+		if principal == "" {
+			// An MCP server is never public: a stream without an admitted caller never reaches it.
+			return errors.Join(ErrOriginRequestInvalid, errors.New("MCP request without an admitted caller"))
+		}
+		refusal, err := mcpgateway.Gate(request, *f.MCP, principal, f.MCPRecorder)
+		if err != nil {
+			return err
+		}
+		if refusal != nil {
+			response := &http.Response{StatusCode: http.StatusOK, ProtoMajor: 1, ProtoMinor: 1, Header: http.Header{"Content-Type": {"application/json"}},
+				ContentLength: int64(len(refusal)), Body: io.NopCloser(bytes.NewReader(refusal)), Request: request}
+			return writeOriginResponse(ctx, stream, reader, request, response)
+		}
 	}
 	return f.roundTripAndRespond(ctx, stream, reader, route, transport, request)
 }

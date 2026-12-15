@@ -308,6 +308,7 @@ func (s *runtimeObservationSender) post(ctx context.Context, body []byte) error 
 }
 
 type runtimeObservationSender struct {
+	mcp                                                 mcpGates    // the MCP tool allowlist each machine-service connection was authorized with (mcp_gate.go)
 	sshUnreachable                                      func() bool // the machine's sshd does not answer (managedSSHService.ServerUnreachable)
 	machineServicesDiscover                             func(context.Context) ([]machineservices.Service, error)
 	machineServicesMu                                   sync.Mutex

@@ -146,6 +146,9 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		return MutationResult{}, err
 	}
 	input.Origin = origin
+	if err := validateMCP(input.MCP, accessMode, origin); err != nil {
+		return MutationResult{}, err
+	}
 	if input.ExpiresAt != nil && !input.ExpiresAt.After(now) {
 		return MutationResult{}, fmt.Errorf("%w: expires_at must be in the future", ErrInvalidInput)
 	}
@@ -199,7 +202,7 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		result, err := s.repository.Create(ctx, CreateRecord{
 			OperationID: operationID, TunnelID: tunnelID, StableEndpointID: endpointID, StableEndpoint: endpoint,
 			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin,
-			ExpiresAt: expiresAt, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
+			ExpiresAt: expiresAt, MCP: input.MCP, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
 			ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), HostID: request.Actor.HostID,
 			RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID,
 			AuditEventID: auditID, PublicTCPPortMin: s.publicTCPPortMin, PublicTCPPortMax: s.publicTCPPortMax, NewID: s.newID,
@@ -300,7 +303,7 @@ func (s *Service) addViewFacts(ctx context.Context, views []TunnelView) error {
 	for i := range views {
 		byOwner[views[i].AccountID] = append(byOwner[views[i].AccountID], views[i].ID)
 	}
-	changes, gated := map[string]tunnelshared.AddressChange{}, map[string]bool{}
+	changes, gated, mcp := map[string]tunnelshared.AddressChange{}, map[string]bool{}, map[string]tunnelshared.MCP{}
 	for owner, ids := range byOwner {
 		found, err := s.repository.ViewFacts(ctx, owner, ids)
 		if err != nil {
@@ -308,6 +311,7 @@ func (s *Service) addViewFacts(ctx context.Context, views []TunnelView) error {
 		}
 		maps.Copy(changes, found.AddressChanges)
 		maps.Copy(gated, found.NavigationGated)
+		maps.Copy(mcp, found.MCP)
 	}
 	for i := range views {
 		views[i].EffectiveAccess, views[i].UpgradeURL = views[i].AccessMode, ""
@@ -316,6 +320,9 @@ func (s *Service) addViewFacts(ctx context.Context, views []TunnelView) error {
 		}
 		if change, ok := changes[views[i].ID]; ok {
 			views[i].AddressChange = &change
+		}
+		if server, ok := mcp[views[i].ID]; ok {
+			views[i].MCP = &server
 		}
 	}
 	return nil

@@ -123,7 +123,7 @@ func ServeNativePrivateTCP(ctx context.Context, header streamauth.Header, client
 	if err := deadlineCtx.Err(); err != nil {
 		return classifyNativePrivateFailure("peer_authority", "peer_authority_failed", err)
 	}
-	origin, err := dial(deadlineCtx, "tcp", binding.TargetAddress)
+	origin, err := dial(WithNativeBinding(deadlineCtx, binding), "tcp", binding.TargetAddress)
 	if err != nil {
 		return classifyNativePrivateFailure("target_connect", "native_private_failed", err)
 	}
@@ -134,6 +134,20 @@ func ServeNativePrivateTCP(ctx context.Context, header streamauth.Header, client
 		return classifyNativePrivateFailure("stream_open", "native_private_failed", err)
 	}
 	return classifyNativePrivateFailure("delivery", "native_private_failed", bridgeNativePrivateTCP(client, origin))
+}
+
+type nativeBindingKey struct{}
+
+// WithNativeBinding carries the signed binding of a private TCP connection to its dial, which may gate the connection
+// on it (an MCP server's tool allowlist, hostruntime/mcpgateway).
+func WithNativeBinding(ctx context.Context, binding nativeprivate.Binding) context.Context {
+	return context.WithValue(ctx, nativeBindingKey{}, binding)
+}
+
+// NativeBinding is the binding WithNativeBinding put in ctx.
+func NativeBinding(ctx context.Context) (nativeprivate.Binding, bool) {
+	binding, ok := ctx.Value(nativeBindingKey{}).(nativeprivate.Binding)
+	return binding, ok
 }
 
 func bridgeNativePrivateTCP(left, right net.Conn) error {

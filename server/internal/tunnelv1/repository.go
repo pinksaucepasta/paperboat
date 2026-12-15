@@ -56,6 +56,7 @@ var (
 type ViewFacts struct {
 	AddressChanges  map[string]tunnelshared.AddressChange
 	NavigationGated map[string]bool
+	MCP             map[string]tunnelshared.MCP
 }
 
 // TunnelRepository is the narrow persistence boundary used by the lifecycle
@@ -90,6 +91,7 @@ type CreateRecord struct {
 	AccessMode          string
 	Origin              OriginRequest
 	ExpiresAt           sql.NullTime
+	MCP                 *tunnelshared.MCP
 	IdempotencyKey      string
 	RequestHash         [sha256.Size]byte
 	ActorID             string
@@ -416,6 +418,11 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		if err != nil {
 			return err
 		}
+		if input.MCP != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO paperboat.mcp_servers(tunnel_id,path,allowed_tools,created_at,updated_at) VALUES($1,$2,$3,$4,$4)`, tunnel.ID, input.MCP.Path, input.MCP.AllowedTools, now); err != nil {
+				return translate(err)
+			}
+		}
 		if err := createInitialConfigGeneration(ctx, queries, input, tunnel, route, now); err != nil {
 			return err
 		}
@@ -496,6 +503,15 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 			}
 			if hasTCPRoute {
 				return fmt.Errorf("%w: remove TCP and catch-all routes before changing tunnel access mode", ErrInvalidInput)
+			}
+			if *input.AccessMode == AccessPublic {
+				var mcp bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.mcp_servers WHERE tunnel_id=$1)`, current.ID).Scan(&mcp); err != nil {
+					return translate(err)
+				}
+				if mcp {
+					return fmt.Errorf("%w: an MCP server is private or team, never public", ErrInvalidInput)
+				}
 			}
 		}
 		var newHost string

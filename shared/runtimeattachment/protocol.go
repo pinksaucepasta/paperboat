@@ -4,6 +4,8 @@ package runtimeattachment
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 const Schema = "paperboat.runtime-carrier/v1"
@@ -62,6 +64,27 @@ const HostTunnelsPath = "/v1/runtime/endpoint-tunnels"
 // reachable. The machine proof binds the body; only routes of tunnels this machine serves count.
 const HostTunnelOriginHealthPath = HostTunnelsPath + "/origin-health"
 
+// HostMCPToolCallsPath takes the agent's record of the tools/call requests its MCP servers received through
+// Paperboat, allowed or refused, for the audit log. Arguments and results are never sent.
+const HostMCPToolCallsPath = HostTunnelsPath + "/mcp-tool-calls"
+
+// MaximumMCPToolCalls bounds one upload.
+const MaximumMCPToolCalls = 100
+
+// MCPToolCall is one audited tools/call. EventID is the agent's id for it, so a retried upload is recorded once.
+type MCPToolCall struct {
+	EventID     string    `json:"event_id"`
+	ServerID    string    `json:"server_id"`
+	PrincipalID string    `json:"principal_id"`
+	Tool        string    `json:"tool"`
+	Outcome     string    `json:"outcome"` // allowed or refused
+	At          time.Time `json:"at"`
+}
+
+type MCPToolCallsRequest struct {
+	Calls []MCPToolCall `json:"calls"`
+}
+
 // MaximumOriginHealthRoutes bounds one origin health report.
 const MaximumOriginHealthRoutes = 256
 
@@ -94,6 +117,10 @@ type EngineTunnel struct {
 	// Snapshot is the tunnel's active config snapshot (paperboat.preview-tunnel/v1), as a
 	// connector would receive it.
 	Snapshot json.RawMessage `json:"snapshot"`
+	// MCP is set when the tunnel is an MCP server: the agent runs every request to its origin, from the edge or
+	// the peer network, through the tool allowlist (shared/mcpgate). It rides next to the snapshot, not in it, so no
+	// snapshot rebuild can drop it.
+	MCP *tunnelv1.MCP `json:"mcp,omitempty"`
 }
 
 type EdgeCandidate struct {

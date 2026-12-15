@@ -373,7 +373,7 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 // NavigationGated is the public tunnels with an HTTP route whose browser page loads must sign in on the Free plan
 // (paperboat.workspace_navigation_gated, the same test the edge snapshot uses).
 func (r *SQLRepository) ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error) {
-	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}}
+	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, MCP: map[string]tunnelshared.MCP{}}
 	if len(tunnelIDs) == 0 {
 		return facts, nil
 	}
@@ -412,6 +412,24 @@ WHERE t.account_id=$1 AND t.id=ANY($2::text[]) AND t.access_mode='public'
 		facts.AddressChanges[id] = change
 	}
 	if err := rows.Err(); err != nil {
+		return ViewFacts{}, translate(err)
+	}
+	rows.Close()
+	mcpRows, err := r.db.Pool().Query(ctx, `SELECT s.tunnel_id,s.path,s.allowed_tools FROM paperboat.mcp_servers s JOIN paperboat.tunnels t ON t.id=s.tunnel_id
+WHERE t.account_id=$1 AND s.tunnel_id=ANY($2::text[])`, accountID, tunnelIDs)
+	if err != nil {
+		return ViewFacts{}, translate(err)
+	}
+	defer mcpRows.Close()
+	for mcpRows.Next() {
+		var id string
+		var server tunnelshared.MCP
+		if err := mcpRows.Scan(&id, &server.Path, &server.AllowedTools); err != nil {
+			return ViewFacts{}, translate(err)
+		}
+		facts.MCP[id] = server
+	}
+	if err := mcpRows.Err(); err != nil {
 		return ViewFacts{}, translate(err)
 	}
 	return facts, nil

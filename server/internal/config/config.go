@@ -554,8 +554,11 @@ type GitHub struct {
 
 type Providers struct {
 	WorkOS ProviderConfig `json:"workos"`
-	Stripe ProviderConfig `json:"stripe"`
-	GitHub ProviderConfig `json:"github"`
+	// MCPAuthorization is the OAuth authorization server agents sign in with to reach a published MCP server over
+	// HTTPS (WorkOS AuthKit, its issuer URL, https://...). Empty turns that path off: every bearer token is refused.
+	MCPAuthorization ProviderConfig `json:"mcp_authorization"`
+	Stripe           ProviderConfig `json:"stripe"`
+	GitHub           ProviderConfig `json:"github"`
 }
 
 type ProviderConfig struct {
@@ -1142,6 +1145,12 @@ func (c Config) Validate() error {
 	// GitHub OAuth serves config sync, an optional feature: both or neither, in every environment.
 	if (strings.TrimSpace(c.Secrets.GitHubClientID) == "") != (strings.TrimSpace(c.Secrets.GitHubClientSecret) == "") {
 		errs = append(errs, errors.New("GitHub client ID and secret must be configured together (PAPERBOAT_GITHUB_CLIENT_ID, PAPERBOAT_GITHUB_CLIENT_SECRET)"))
+	}
+	if issuer := c.Providers.MCPAuthorization.BaseURL; issuer != "" {
+		parsed, err := url.Parse(issuer)
+		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil {
+			errs = append(errs, errors.New("PAPERBOAT_MCP_AUTHORIZATION_SERVER must be an https origin with no path, like the AuthKit issuer"))
+		}
 	}
 	if workOSClientID != "" && workOSAPIKey != "" {
 		providerURL, err := url.Parse(c.Providers.WorkOS.BaseURL)

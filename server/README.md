@@ -145,6 +145,7 @@ Required in production:
 - `PAPERBOAT_DOMAIN`
 - `PAPERBOAT_DATABASE_DSN`
 - `PAPERBOAT_WORKOS_CLIENT_ID` and `PAPERBOAT_WORKOS_API_KEY` (or `_FILE`; the API key is also the AuthKit code-exchange secret)
+- `PAPERBOAT_MCP_AUTHORIZATION_SERVER`: the AuthKit issuer (`https://...`, no path) that cloud agents sign in with to reach a published MCP server's HTTPS address; register the MCP server addresses as resource indicators there. Unset turns that path off (`pb mcp connect` is unaffected).
 - `PAPERBOAT_STATE_DIRECTORY`: the keys the server makes itself (`session_keys`, `encryption_key`,
   `mint_signing_keys`, `edge_control_credential`) are created there once, mode 0600, and reused on
   every start. A key given as `PAPERBOAT_SESSION_KEYS`, `PAPERBOAT_ENCRYPTION_KEY`,

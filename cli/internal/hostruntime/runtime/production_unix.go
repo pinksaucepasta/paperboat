@@ -49,6 +49,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/inspectorauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/mcpgateway"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/offlineaudit"
 	peeridentityenrollment "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/peeridentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
@@ -281,6 +282,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	}
 	availabilityService.WatchPolicy(machineEvents.Subscribe(machineevents.TopicConfig))
 	var machineServiceObserver *runtimeObservationSender
+	var mcpCalls *mcpAudit // every MCP tools/call through this machine, edge or peer network, for the audit log
 	{
 		runtimeEndpoint := controlURL.ResolveReference(&url.URL{Path: "/v1/runtime-observations"}).String()
 		scope := workerServiceScope()
@@ -301,6 +303,8 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		updaterClient := adminUpdateState{}
 		sender := &runtimeObservationSender{endpoint: runtimeEndpoint, tokens: observationTokens, proofs: enrollment.ProofSource{StateRoot: runtimeConfig.StateRoot}, operationID: operationID, environmentID: identity.EnvironmentID, machineID: machineID, reporterVersion: version, reporterSHA256: executableSHA256(), client: &http.Client{Transport: errorreport.TransportOperation(transport, controlURL.String(), "runtime_observation"), Timeout: 10 * time.Second, CheckRedirect: rejectRuntimePolicyRedirect}, availability: updateHealthAvailability{availabilityService, updaterClient}, receiptPath: ServerHeartbeatReceiptPath(runtimeConfig.StateRoot), machineServicesNoticePath: filepath.Join(runtimeConfig.StateRoot, "runtime", MachineServicesNoticeFile), installationGeneration: uint64(machineRegistration.InstallationGeneration), workerGeneration: bootState.Generation, osBootID: bootState.OSBootID, lazyBootID: lazyBootID, lazyStartedAt: lazyStartedAt, serviceScope: scope, transferPolicy: transferPolicy, capabilitiesController: capabilityController, capabilities: capabilities}
 		machineServiceObserver = sender
+		mcpCalls = newMCPAudit(sender.signedPost)
+		go mcpCalls.Run(ctx)
 		if runtimeLayers != nil {
 			sender.layers = runtimeLayers
 		}
@@ -404,6 +408,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 			return nil, errors.Join(ErrProductionInvalid, originErr)
 		}
 		streams.Inspector, streams.Registry, streams.InspectorHTTP = inspectorStore, inspectorRegistry, inspectorService
+		streams.MCPRecorder = mcpCalls
 		engineTunnels = &runtimeattachment.EngineTunnels{Service: attachment, Forwarder: *streams, Prober: prober, Events: machineEvents.Subscribe(machineevents.TopicTunnels)}
 	}
 	nativePrivateValidators := []productionNativePrivateValidator{localNativePrivateValidator(previewAssembly.dispatcher)}
@@ -416,7 +421,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	dependencies.EngineTunnels = engineTunnels
 	if nativeDispatch == nil {
 		dependencies.NativePeerFactory = func(serve func(net.Conn) error, transferHandler http.Handler) (Service, error) {
-			return newProductionNativePeerService(productionNativePeerConfig{controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: productionNativePrivateDial, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), inspectorStore: inspectorStore, usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
+			return newProductionNativePeerService(productionNativePeerConfig{controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: mcpgateway.GatedDial(productionNativePrivateDial, machineServiceObserver.mcp.lookup, mcpCalls), inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), inspectorStore: inspectorStore, usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
 		}
 	}
 	if nativeDispatch != nil {
@@ -424,8 +429,9 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		dispatchConfig.Authorize = (&productionNativePeerService{config: productionNativePeerConfig{controlURL: controlURL.String(), transport: transport, identity: managedSSHIdentity, authorizer: authorizer, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP)}}).inspectorNetworkAuthorizer()
 		dispatchConfig.Current = productionNativeCurrent(nativePrivateValidators...)
 		dispatchConfig.CaptureStore = inspectorStore
+		gatedDial := mcpgateway.GatedDial(productionNativePrivateDial, machineServiceObserver.mcp.lookup, mcpCalls)
 		dispatchConfig.DialPrivate = func(ctx context.Context, binding nativeprivate.Binding) (net.Conn, error) {
-			return productionNativePrivateDial(ctx, "tcp", binding.TargetAddress)
+			return gatedDial(server.WithNativeBinding(ctx, binding), "tcp", binding.TargetAddress)
 		}
 		dependencies.NativeDispatch = &dispatchConfig
 	}

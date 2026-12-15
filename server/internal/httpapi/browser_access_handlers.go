@@ -209,6 +209,13 @@ func (h *BrowserAccessHandlers) EdgeRequest(w http.ResponseWriter, r *http.Reque
 		if err = browserDecode(raw, &input); err == nil {
 			out, err = h.Access.Redeem(r.Context(), input)
 		}
+	case "mcp-metadata":
+		var input struct {
+			Host string `json:"host"`
+		}
+		if err = browserDecode(raw, &input); err == nil {
+			out, err = h.Access.MCPServerMetadata(r.Context(), input.Host)
+		}
 	case "authorize", "activate":
 		var input struct {
 			browseraccess.AuthorizeRequest
@@ -223,6 +230,8 @@ func (h *BrowserAccessHandlers) EdgeRequest(w http.ResponseWriter, r *http.Reque
 				a, err = h.Access.Authorize(r.Context(), input.AuthorizeRequest)
 			case input.CredentialKind == "machine":
 				a, err = h.Access.AuthorizeMachineCredential(r.Context(), input.Token, input.Host, input.ResourceKind, input.ResourceID, input.RouteID, "use")
+			case input.CredentialKind == "mcp_oauth" && r.PathValue("operation") == "authorize":
+				a, err = h.Access.AuthorizeMCPBearer(r.Context(), input.Token, input.Host, input.ResourceKind, input.ResourceID, input.RouteID)
 			default:
 				err = browseraccess.ErrInvalid
 			}

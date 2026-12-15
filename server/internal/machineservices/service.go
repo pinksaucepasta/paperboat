@@ -216,7 +216,8 @@ const grantedPortsSQL = `WITH pair AS (
  FROM host h JOIN paperboat.tunnels t ON t.created_by_host_id=h.id JOIN paperboat.tunnel_routes r ON r.tunnel_id=t.id
  JOIN target x ON x.machine=h.id AND x.address=r.origin_address
  WHERE t.account_id=h.user_id AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
- AND r.protocol='private_tcp' AND r.desired_state='active' AND r.deleted_at IS NULL
+ AND (r.protocol='private_tcp' OR (r.protocol='http' AND EXISTS(SELECT 1 FROM paperboat.mcp_servers s WHERE s.tunnel_id=t.id)))
+ AND r.desired_state='active' AND r.deleted_at IS NULL
 ), authority AS (
  SELECT e.machine,e.port,NULL::text AS team_id FROM explicit e JOIN host h ON h.id=e.machine
  WHERE h.owner_team_id IS NULL AND h.user_id=$1 AND e.account_id=h.user_id AND e.access_mode='private' AND e.owner_team_id IS NULL

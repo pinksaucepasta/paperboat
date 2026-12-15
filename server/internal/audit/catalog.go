@@ -132,6 +132,8 @@ func init() {
 			"preview.domain.created":              "added the preview domain",
 			"preview.domain.deleted":              "removed the preview domain",
 			"tunnel.created":                      "created the tunnel",
+			"mcp.tools_changed":                   "changed the allowed tools of the MCP server",
+			"mcp.tool_call":                       "called a tool on the MCP server",
 			"tunnel.updated":                      "updated the tunnel",
 			"tunnel.paused":                       "paused the tunnel",
 			"tunnel.resumed":                      "resumed the tunnel",

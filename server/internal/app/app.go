@@ -58,6 +58,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/server/internal/mcpoauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/mcpservers"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
@@ -566,7 +568,7 @@ func New(opts Options) (*App, error) {
 		previewEdgeVerifier.SetNodeCredentials(nodeCredentials)
 		runtimeAttachmentHandler = &runtimeattachment.Handler{Service: &runtimeattachment.Service{DB: store, Events: machineEventHub, CarrierDown: func(ctx context.Context, tx *db.Tx, accountID string, tunnelIDs []string) error {
 			return tunnelv1.RefreshHealth(ctx, tx, accountID, tunnelIDs, time.Now().UTC())
-		}}, Machine: previewAttachmentMachineVerifier, Edge: previewEdgeVerifier, OriginHealth: tunnelRepository}
+		}}, Machine: previewAttachmentMachineVerifier, Edge: previewEdgeVerifier, OriginHealth: tunnelRepository, MCPAudit: &mcpservers.Service{DB: store, Audit: auditWriter}}
 		if len(trustedLoginOrigins) > 0 {
 			newBrowserService := browseraccess.NewService
 			if opts.Config.Environment != config.EnvironmentProduction {
@@ -583,6 +585,9 @@ func New(opts Options) (*App, error) {
 			}
 			browserService.MachineServiceDomain = opts.Config.Preview.BaseDomain
 			browserService.ConfigureBegin(opts.Config.RateLimits)
+			if issuer := opts.Config.Providers.MCPAuthorization.BaseURL; issuer != "" {
+				browserService.SetMCPOAuth(&browseraccess.MCPOAuth{Verifier: &mcpoauth.Verifier{Issuer: issuer}})
+			}
 			browserAccessHandlers = &httpapi.BrowserAccessHandlers{Lazy: lazyActivator, Access: browserService, Ingress: &browseringress.Service{DB: store, Access: browserService, Quota: workspaceBilling, Visitor: mintKeys, Issuer: config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL)}, Edge: previewEdgeVerifier, Machine: previewAttachmentMachineVerifier}
 		}
 		privateAccessProduction, productionErr := privateaccess.NewProduction(
@@ -898,6 +903,7 @@ func New(opts Options) (*App, error) {
 		PreviewDomains:           previewDomainService,
 		Tunnels:                  tunnelService,
 		TunnelResources:          tunnelResourceService,
+		MCPServers:               &mcpservers.Service{DB: store, Audit: auditWriter},
 		Domains:                  workspacedomain.New(store, workspaceDomainConfig(opts.Config)),
 		PreviewLogs:              tunnelResourceService,
 		RuntimeCarrierAttachment: runtimeAttachmentHandler,

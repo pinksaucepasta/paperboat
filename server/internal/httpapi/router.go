@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
+	"github.com/pinksaucepasta/paperboat/server/internal/mcpservers"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
@@ -178,6 +179,7 @@ type Options struct {
 	PreviewDomains           previewdomain.API
 	Tunnels                  tunnelv1.API
 	TunnelResources          tunnelv1.ResourceAPI
+	MCPServers               *mcpservers.Service
 	Domains                  *workspacedomain.Service
 	PreviewLogs              tunnelv1.PreviewLogAPI
 	RuntimeCarrierAttachment http.Handler
@@ -350,6 +352,11 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/tunnels/{tunnel_id}/pause", machine(tunnelPause(opts.Tunnels, opts.Enrollment)))
 			mux.Handle("POST /v1/tunnels/{tunnel_id}/resume", machine(tunnelResume(opts.Tunnels, opts.Enrollment)))
 			mux.Handle("GET /v1/tunnels/{tunnel_id}/status", tunnelRead(tunnelStatus(opts.Tunnels)))
+			if opts.MCPServers != nil {
+				mux.Handle("GET /v1/mcp-servers", tunnelRead(requireWorkspaceSelection(opts.Workspaces, mcpServerList(opts.MCPServers))))
+				mux.Handle("GET /v1/mcp-servers/{id}", tunnelRead(mcpServerGet(opts.MCPServers)))
+				mux.Handle("PATCH /v1/mcp-servers/{id}", tunnelWrite(mcpServerPatch(opts.MCPServers)))
+			}
 			if opts.IPRules != nil {
 				mux.Handle("GET /v1/tunnels/{tunnel_id}/ip-rules", tunnelRead(ipRules(opts.IPRules, "tunnel", "tunnel_id", false)))
 				mux.Handle("PUT /v1/tunnels/{tunnel_id}/ip-rules", tunnelWrite(ipRules(opts.IPRules, "tunnel", "tunnel_id", true)))
@@ -387,6 +394,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/runtime/carrier-attachment", opts.RuntimeCarrierAttachment)
 			mux.Handle("POST /v1/runtime/endpoint-tunnels", opts.RuntimeCarrierAttachment)
 			mux.Handle("POST /v1/runtime/endpoint-tunnels/origin-health", opts.RuntimeCarrierAttachment)
+			mux.Handle("POST /v1/runtime/endpoint-tunnels/mcp-tool-calls", opts.RuntimeCarrierAttachment)
 			mux.Handle("POST /v1/edge/runtime/carrier-admissions", opts.RuntimeCarrierAttachment)
 			mux.Handle("POST /v1/edge/runtime/carrier-observations", opts.RuntimeCarrierAttachment)
 			mux.Handle("POST /v1/edge/runtime/endpoint-admissions", opts.RuntimeCarrierAttachment)

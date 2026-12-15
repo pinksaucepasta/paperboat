@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 const maxTunnelRequest = 1 << 20
@@ -75,6 +76,7 @@ func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier) http.
 				PreserveHost: document.Origin.PreserveHost, HostOverride: document.Origin.HostOverride,
 			},
 			ExpiresAt:     document.ExpiresAt,
+			MCP:           document.MCP,
 			MutationInput: tunnelv1.MutationInput{IdempotencyKey: idempotencyKey, RequestHash: hash},
 		})
 		if err != nil {
@@ -355,6 +357,7 @@ type tunnelCreateDocument struct {
 	AccessMode string               `json:"access_mode"`
 	Origin     tunnelOriginDocument `json:"origin"`
 	ExpiresAt  *time.Time           `json:"expires_at"`
+	MCP        *tunnelshared.MCP    `json:"mcp"`
 }
 
 type tunnelOriginDocument struct {

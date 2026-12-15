@@ -16,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/server/internal/mcpservers"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
@@ -26,6 +27,12 @@ type Handler struct {
 	Machine      previewattachment.MachineProofVerifier
 	Edge         previewattachment.PreviewEdgeRequestVerifier
 	OriginHealth OriginHealthRecorder
+	MCPAudit     MCPToolCallRecorder
+}
+
+// MCPToolCallRecorder writes the tools/call audit events a machine reports for its MCP servers.
+type MCPToolCallRecorder interface {
+	RecordToolCalls(ctx context.Context, accountID, machineID string, calls []runtimewire.MCPToolCall) error
 }
 
 // OriginHealthRecorder stores a machine's report of which tunnel origins are reachable.
@@ -80,7 +87,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == runtimewire.HostPath || r.URL.Path == runtimewire.HostTunnelsPath {
 		maximum = 4096
 	}
-	if r.URL.Path == runtimewire.HostTunnelOriginHealthPath {
+	if r.URL.Path == runtimewire.HostTunnelOriginHealthPath || r.URL.Path == runtimewire.HostMCPToolCallsPath {
 		maximum = 128 << 10
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maximum))
@@ -136,6 +143,35 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := h.OriginHealth.RecordOriginHealth(r.Context(), proof.UserID, proof.MachineID, proof.OperationID, reports, now); err != nil {
+			serviceError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.URL.Path == runtimewire.HostMCPToolCallsPath && h.MCPAudit != nil {
+		var request runtimewire.MCPToolCallsRequest
+		if decode(raw, &request) != nil || len(request.Calls) == 0 || len(request.Calls) > runtimewire.MaximumMCPToolCalls {
+			writeError(w, r, 400, "invalid_request")
+			return
+		}
+		proof, err := h.Machine.VerifyMachineRequest(r.Context(), r, raw)
+		if err != nil {
+			if err == previewattachment.ErrUnauthorized {
+				writeError(w, r, 401, "device_identity_invalid")
+			} else {
+				serviceError(w, r, err)
+			}
+			return
+		}
+		if proof.Validate() != nil {
+			writeError(w, r, 400, "invalid_request")
+			return
+		}
+		if err := h.MCPAudit.RecordToolCalls(r.Context(), proof.UserID, proof.MachineID, request.Calls); errors.Is(err, mcpservers.ErrInvalid) {
+			writeError(w, r, 400, "invalid_request")
+			return
+		} else if err != nil {
 			serviceError(w, r, err)
 			return
 		}

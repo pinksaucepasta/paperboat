@@ -58,40 +58,13 @@ func (s *runtimeObservationSender) validateMachineService(ctx context.Context, b
 	if err != nil {
 		return err
 	}
-	endpoint, err := url.Parse(s.endpoint)
-	if err != nil {
-		return err
-	}
-	endpoint.Path = "/v1/runtime-machine-services/authorize"
-	endpoint.RawQuery = ""
-	endpoint.Fragment = ""
-	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	token, err := s.tokens.Token(callCtx)
-	if err != nil {
-		return err
-	}
-	operation, err := s.operationID()
-	if err != nil {
-		return err
-	}
-	proof, err := s.proofs.Proof(callCtx, operation, http.MethodPost, endpoint.Path, body)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := s.client.Do(req)
+	resp, err := s.signedPost(ctx, "/v1/runtime-machine-services/authorize", body)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound {
+		s.mcp.forget(binding)
 		return admission.ErrRevoked
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -99,14 +72,67 @@ func (s *runtimeObservationSender) validateMachineService(ctx context.Context, b
 	}
 	var result struct {
 		Data struct {
-			ExpiresAt time.Time `json:"expires_at"`
+			ExpiresAt time.Time    `json:"expires_at"`
+			MCP       *mcpGateWire `json:"mcp"`
 		} `json:"data"`
 	}
-	decoder := json.NewDecoder(io.LimitReader(resp.Body, 4097))
+	decoder := json.NewDecoder(io.LimitReader(resp.Body, 64<<10))
 	if decoder.Decode(&result) != nil || decoder.Decode(&struct{}{}) != io.EOF || result.Data.ExpiresAt.IsZero() {
 		return errors.New("machine service authority response invalid")
 	}
-	return nil
+	return s.mcp.store(binding, result.Data.MCP)
+}
+
+// signedPost sends body to path on the control plane with the machine's token and proof, bounded to 5 s.
+func (s *runtimeObservationSender) signedPost(ctx context.Context, path string, body []byte) (*http.Response, error) {
+	endpoint, err := url.Parse(s.endpoint)
+	if err != nil {
+		return nil, err
+	}
+	endpoint.Path, endpoint.RawQuery, endpoint.Fragment = path, "", ""
+	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	token, err := s.tokens.Token(callCtx)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	operation, err := s.operationID()
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	proof, err := s.proofs.Proof(callCtx, operation, http.MethodPost, endpoint.Path, body)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Paperboat-Machine-Identity", token) // the runtime carrier endpoints (MCP audit upload) verify it too
+	req.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	resp.Body = cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+	return resp, nil
+}
+
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c cancelOnClose) Close() error {
+	err := c.ReadCloser.Close()
+	c.cancel()
+	return err
 }
 
 // machineServiceAnnounced reports whether the announced set holds the loopback target address

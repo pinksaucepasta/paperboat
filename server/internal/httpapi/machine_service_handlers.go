@@ -144,6 +144,21 @@ func runtimeMachineServiceAuthorize(identities machineRequestVerifier, s *native
 		if expiry.After(cap) {
 			expiry = cap
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"expires_at": expiry}})
+		data := map[string]any{"expires_at": expiry}
+		// The machine runs the connection through this MCP server's tool allowlist (pb mcp connect).
+		port, e := wire.ParseRoute(x.RouteID)
+		if e != nil {
+			machineServiceError(w, r, machineservices.ErrDenied)
+			return
+		}
+		gate, e := resolver.MCPGateAt(r.Context(), in.ResourceID, port)
+		if e != nil {
+			machineServiceError(w, r, e)
+			return
+		}
+		if gate != nil {
+			data["mcp"] = gate
+		}
+		writeJSON(w, 200, SuccessResponse{Data: data})
 	}
 }

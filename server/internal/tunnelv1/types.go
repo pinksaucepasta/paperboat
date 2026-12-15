@@ -44,6 +44,8 @@ type CreateTunnelRequest struct {
 	AccessMode string
 	Origin     OriginRequest
 	ExpiresAt  *time.Time
+	// MCP makes the tunnel an MCP server (pb mcp publish): private or team only, an http origin on loopback.
+	MCP *tunnelv1.MCP
 	MutationInput
 }
 

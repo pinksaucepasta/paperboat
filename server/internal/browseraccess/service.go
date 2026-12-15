@@ -142,6 +142,7 @@ type Service struct {
 	// before the insert, and maxLive caps the unexpired rows.
 	beginClient, beginGlobal *ratelimit.Limiter
 	maxLive                  int
+	mcpOAuth                 *MCPOAuth
 }
 
 func NewService(store *db.DB, trustedLoginOrigin string) (*Service, error) {
@@ -512,6 +513,16 @@ func (s *Service) AuthorizeGrant(ctx context.Context, grantID, host, kind, id, r
 // at-most-five-minute expiry even if the issuing browser logs out; every use
 // still rechecks the account and current resource/team authority.
 func (s *Service) IssueMachineCredential(ctx context.Context, in MachineCredentialRequest) (MachineCredentialResult, error) {
+	token, err := secret("bam_")
+	if err != nil {
+		return MachineCredentialResult{}, err
+	}
+	return s.issueMachineCredential(ctx, in, token)
+}
+
+// issueMachineCredential stores token (its hash only) as a machine credential for in, after the same access checks
+// every use repeats. An MCP bearer token is stored this way too (AuthorizeMCPBearer).
+func (s *Service) issueMachineCredential(ctx context.Context, in MachineCredentialRequest, token string) (MachineCredentialResult, error) {
 	if in.AccountID == "" || in.ResourceKind == "" || in.ResourceID == "" || in.RouteID == "" || in.Action != "use" || in.TTL <= 0 || in.TTL > 5*time.Minute {
 		return MachineCredentialResult{}, ErrInvalid
 	}
@@ -522,10 +533,6 @@ func (s *Service) IssueMachineCredential(ctx context.Context, in MachineCredenti
 	// Machine-only clients may never call Begin, so they must also drive the
 	// bounded expiry cleanup before admission.
 	if _, err = s.Cleanup(ctx, 256); err != nil {
-		return MachineCredentialResult{}, err
-	}
-	token, err := secret("bam_")
-	if err != nil {
 		return MachineCredentialResult{}, err
 	}
 	id, err := recordID("credential")
