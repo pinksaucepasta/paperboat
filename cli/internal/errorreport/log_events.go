@@ -9,7 +9,6 @@ import (
 	"context"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/shared/redact"
@@ -43,7 +42,7 @@ func (s logSink) CaptureLog(entry reporting.LogEvent) {
 	line := strconv.Itoa(entry.SourceLine)
 	// suppressed includes what entry.Suppressed already counted.
 	admitted, suppressed := r.flood.AdmitLog(s.component+"/"+logCode+"/"+reporting.LogSource(entry), entry.Suppressed)
-	if !admitted || !r.admitLog(time.Now()) {
+	if !admitted {
 		return
 	}
 	cause, errorType := entry.Projection.Cause, entry.Projection.ErrorType

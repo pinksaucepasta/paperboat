@@ -18,6 +18,7 @@ import (
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 // Only operational metadata crosses this boundary. In particular, it has no
@@ -26,8 +27,7 @@ type signalState struct {
 	logs, metrics    bool
 	sampleRate       float64
 	mu               sync.Mutex
-	window           time.Time
-	counts           [4]int
+	minutes          [4]reporting.MinuteCounter // under mu; one window per kind, each rolled when it is next used
 	dropped          [4]atomic.Uint64
 	metricRules      map[string]sharedmetrics.Descriptor
 	snapshot         func()
@@ -98,7 +98,7 @@ func (s *Service) configureSignals(cfg Config, options *sentry.ClientOptions) er
 // Per minute: logs, traces, snapshot gauges, operation metrics (two items each). The snapshot interval, not the gauge cap,
 // bounds gauges (100 per 2 min). With these a server stays under about 250k metric items and 150k log lines a day, about
 // 2.3 GB and 1.1 GB a month against the 5 GB free caps; the old 600/300/6000/600 sat at the log cap (864k lines/day).
-var signalLimitsPerMinute = [4]int{100, 300, 6000, 60}
+var signalLimitsPerMinute = [4]uint64{100, 300, 6000, 60}
 
 func (s *Service) admitSignal(kind int) bool {
 	if s == nil || s.client == nil || s.signals == nil || s.closed.Load() {
@@ -107,17 +107,11 @@ func (s *Service) admitSignal(kind int) bool {
 	st := s.signals
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	now := time.Now()
-	if now.Sub(st.window) >= time.Minute {
-		st.window = now
-		st.counts = [4]int{}
-	}
-	if st.counts[kind] >= signalLimitsPerMinute[kind] {
+	if !st.minutes[kind].Take(time.Now(), signalLimitsPerMinute[kind], 1) {
 		st.dropped[kind].Add(1)
 		s.sdkSubmissionsDropped.Add(1)
 		return false
 	}
-	st.counts[kind]++
 	return true
 }
 

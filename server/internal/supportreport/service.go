@@ -98,11 +98,9 @@ type Service struct {
 	dropped          atomic.Uint64
 	mu               sync.Mutex
 	admission        sync.RWMutex
-	window           time.Time
-	count            int
+	failures         reporting.MinuteCounter // under mu
 	// rejections is its own budget, so frequent refusals never crowd out failure records.
-	rejectionWindow       time.Time
-	rejectionCount        int
+	rejections            reporting.MinuteCounter // under mu
 	signals               *signalState
 	logger                *slog.Logger
 	cleanupFailures       atomic.Uint64
@@ -261,17 +259,12 @@ func (s *Service) CaptureContext(ctx context.Context, reference, owner, request,
 	}
 	now := time.Now().UTC()
 	s.mu.Lock()
-	if now.Sub(s.window) >= time.Minute {
-		s.window = now
-		s.count = 0
-	}
-	if s.count >= 120 {
+	if !s.failures.Take(now, 120, 1) {
 		s.mu.Unlock()
 		s.dropped.Add(1)
 		s.sdkSubmissionsDropped.Add(1)
 		return
 	}
-	s.count++
 	s.mu.Unlock()
 	faultCtx := s.Context(ctx, reference)
 	faultCtx = WithFailureIdentity(faultCtx, owner, request)
@@ -510,21 +503,16 @@ func (s *Service) enqueue(ctx context.Context, fault Fault, stack *sentry.Stackt
 	owner := identity.owner
 	request := serverdiagnostics.NormalizeRequestID(identity.request)
 	s.mu.Lock()
-	window, count, limit := &s.window, &s.count, 120
+	counter, limit := &s.failures, uint64(120)
 	if rejection {
-		window, count, limit = &s.rejectionWindow, &s.rejectionCount, maxRejectionsPerMinute
+		counter, limit = &s.rejections, maxRejectionsPerMinute
 	}
-	if now.Sub(*window) >= time.Minute {
-		*window = now
-		*count = 0
-	}
-	if *count >= limit {
+	if !counter.Take(now, limit, 1) {
 		s.mu.Unlock()
 		s.dropped.Add(1)
 		s.sdkSubmissionsDropped.Add(1)
 		return fault
 	}
-	*count++
 	s.mu.Unlock()
 	record := recordFromFault(fault, NewReference(), owner, request, s.release, now)
 	record.SourceFile, record.SourceFunction, record.SourceLine = sourceLocation(stack)

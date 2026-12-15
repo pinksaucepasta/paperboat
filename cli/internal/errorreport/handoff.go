@@ -240,7 +240,7 @@ func (r *Reporter) AcceptHandoff(envelopes [][]byte) error {
 	// (forwardClosed), and a refusal queued none, so the sender's own post never duplicates one.
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if startMinute(&r.handoffWindow, time.Now()) {
+	if r.handoffWindow.Roll(time.Now()) {
 		r.handoffEnvelopes, r.handoffBytes = 0, 0
 	}
 	if r.forwardClosed || r.handoffEnvelopes+len(envelopes) > handoffEnvelopesPerMinute ||

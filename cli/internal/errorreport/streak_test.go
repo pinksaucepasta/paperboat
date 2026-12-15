@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/getsentry/sentry-go"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 type streakAnswer int
@@ -95,7 +96,7 @@ func TestStreakBoundsKindsPerStreak(t *testing.T) {
 	reporter := Current()
 	for _, stage := range stages {
 		reporter.mu.Lock()
-		reporter.count = 0 // the per-minute event allowance is not what this test bounds
+		reporter.explicit = reporting.MinuteCounter{} // the per-minute event allowance is not what this test bounds
 		reporter.mu.Unlock()
 		for range 100 {
 			streak.Fail(t.Context(), stage, errors.New("PRIVATE"))

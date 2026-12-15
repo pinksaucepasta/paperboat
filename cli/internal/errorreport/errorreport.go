@@ -54,13 +54,10 @@ type Reporter struct {
 	samplerStop, samplerDone chan struct{}
 	client                   *sentry.Client
 	mu                       sync.Mutex
-	window                   time.Time
-	count                    int
-	logWindow                time.Time
-	logCount                 int
+	explicit                 reporting.MinuteCounter // under mu
 	logs, metrics            bool
 	rate                     float64
-	limits                   [3]signalLimit
+	limits                   [3]signalLimit // under mu
 	fence                    reporting.Fence
 	httpFailures             atomic.Uint64
 	refusal                  atomic.Pointer[string] // the last export the tracker answered non-2xx, "429:error_usage_exceeded"; nil after an accepted one
@@ -70,9 +67,9 @@ type Reporter struct {
 	// disabled is the live off switch (see ApplyChoice); choiceMu keeps two re-reads from storing out of order.
 	disabled         atomic.Bool
 	choiceMu         sync.Mutex
-	hold             *exitHold // the SDK's HTTP layer: see FlushHandingOff
-	forward          forwarder // envelopes local CLI processes handed over: see AcceptHandoff
-	handoffWindow    time.Time // the minute handoffEnvelopes and handoffBytes count accepted hand-offs in
+	hold             *exitHold               // the SDK's HTTP layer: see FlushHandingOff
+	forward          forwarder               // envelopes local CLI processes handed over: see AcceptHandoff
+	handoffWindow    reporting.MinuteCounter // the minute handoffEnvelopes and handoffBytes count accepted hand-offs in; under mu
 	handoffEnvelopes int
 	handoffBytes     int
 	forwardClosed    bool
@@ -373,38 +370,11 @@ func safeRelease(value string) bool {
 func (r *Reporter) admit(now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !admitMinute(&r.window, &r.count, maximumPerMinute, now) {
+	if !r.explicit.Take(now, maximumPerMinute, 1) {
 		r.errorsLimited.Add(1)
 		return false
 	}
 	return true
-}
-
-// admitLog is admit for log events, which never use up the explicit reports' allowance.
-func (r *Reporter) admitLog(now time.Time) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return admitMinute(&r.logWindow, &r.logCount, reporting.LogEventBurst, now)
-}
-
-func admitMinute(window *time.Time, count *int, limit int, now time.Time) bool {
-	if startMinute(window, now) {
-		*count = 0
-	}
-	if *count >= limit {
-		return false
-	}
-	*count++
-	return true
-}
-
-// startMinute starts a new window when the last one is a minute old; the caller then zeroes the window's counts.
-func startMinute(window *time.Time, now time.Time) bool {
-	if window.IsZero() || now.Sub(*window) >= time.Minute {
-		*window = now
-		return true
-	}
-	return false
 }
 
 func safeClassification(value string) bool {

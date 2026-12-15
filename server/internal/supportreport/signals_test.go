@@ -116,7 +116,7 @@ func TestSignalPrivacyBoundsAndDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.client.Close()
-	for i := 0; i < signalLimitsPerMinute[0]+5; i++ {
+	for i := uint64(0); i < signalLimitsPerMinute[0]+5; i++ {
 		s.admitSignal(0)
 	}
 	if s.signals.dropped[0].Load() != 5 {
