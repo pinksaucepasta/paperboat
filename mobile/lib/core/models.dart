@@ -319,6 +319,7 @@ class Transfer {
     this.size = -1,
     this.phase = TransferPhase.preparing,
     this.message,
+    this.incoming = false,
   });
 
   factory Transfer.fromJson(Json j) => Transfer(
@@ -329,6 +330,7 @@ class Transfer {
     size: asInt(j['size'], -1),
     phase: _named(TransferPhase.values, j['state'], TransferPhase.preparing),
     message: asText(j['message']),
+    incoming: j['incoming'] == true,
   );
 
   final String id;
@@ -338,6 +340,9 @@ class Transfer {
   final int size;
   final TransferPhase phase;
   final String? message;
+
+  /// A file this phone is receiving from a machine (shown as the Inbox's "Receiving"), not a send.
+  final bool incoming;
 
   /// 0..1 when the size is known, otherwise null (indeterminate).
   double? get progress =>

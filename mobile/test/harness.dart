@@ -10,6 +10,7 @@ import 'fake_core.dart';
 /// Stands in for the native terminal: shows the handle and records the controller.
 class FakeTerminalController implements TerminalSurfaceController {
   final calls = <String>[];
+  late TerminalViewRequest request;
 
   @override
   Future<bool> copy() async {
@@ -33,6 +34,12 @@ class FakeTerminalController implements TerminalSurfaceController {
   Future<void> setDark(bool dark) async => calls.add('dark $dark');
 
   @override
+  Future<void> sendKey(String key) async => calls.add('key $key');
+
+  @override
+  Future<void> sendText(String text) async => calls.add('text $text');
+
+  @override
   Future<void> setModifiers({required bool ctrl, required bool alt}) async =>
       calls.add('modifiers $ctrl $alt');
 }
@@ -44,7 +51,7 @@ Widget placeholderTerminal(BuildContext context, TerminalViewRequest request) {
   final controller = terminalControllers.putIfAbsent(
     request.handle,
     FakeTerminalController.new,
-  );
+  )..request = request;
   request.onCreated(controller);
   return Center(child: Text('terminal ${request.handle}'));
 }

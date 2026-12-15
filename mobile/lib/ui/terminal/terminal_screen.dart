@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/icons.dart';
@@ -40,6 +38,10 @@ class TerminalScreen extends StatefulWidget {
 
 class _TerminalScreenState extends State<TerminalScreen> {
   TerminalSurfaceController? _controller;
+  // The row's Ctrl/Alt latch is the native view's; this only shows it.
+  bool _ctrl = false;
+  bool _alt = false;
+  String? _latchHandle;
   bool _opening = false;
   String? _openError;
 
@@ -94,13 +96,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
   }
 
-  Future<void> _send(String handle, Uint8List bytes) async {
-    try {
-      await AppScope.of(context).terminals.input(handle, bytes);
-    } catch (e) {
-      if (mounted) showMessage(context, errorText(e));
-    }
-  }
+  void _showLatch(bool ctrl, bool alt) => setState(() {
+    _ctrl = ctrl;
+    _alt = alt;
+  });
+
+  // The native view encodes the row's keys and sends them; a call to a view that is gone is dropped.
+  void _viewCall(Future<void>? Function() call) =>
+      call()?.catchError((Object _) {});
 
   Future<void> _reconnect(TerminalTab tab) async {
     try {
@@ -226,6 +229,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
     final t = Tokens.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
+    // Each terminal's native view has its own latch, so a tab switch shows it cleared.
+    if (_latchHandle != tab.handle) {
+      _latchHandle = tab.handle;
+      _ctrl = _alt = false;
+    }
     return Column(
       children: [
         _Tabs(
@@ -251,6 +259,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
                           dark: dark,
                           onCreated: (c) => _controller = c,
                           onFontSize: models.settings.setFontSize,
+                          onModifiers: (ctrl, alt) {
+                            if (mounted) _showLatch(ctrl, alt);
+                          },
                         ),
                       ),
                     ),
@@ -272,10 +283,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
         SafeArea(
           top: false,
           child: ExtraKeys(
-            onBytes: (bytes) => _send(tab.handle, bytes),
-            onModifiers: (ctrl, alt) => _controller
-                ?.setModifiers(ctrl: ctrl, alt: alt)
-                .catchError((Object _) {}),
+            ctrl: _ctrl,
+            alt: _alt,
+            onKey: (key) => _viewCall(() => _controller?.sendKey(key)),
+            onText: (text) => _viewCall(() => _controller?.sendText(text)),
+            onModifiers: (ctrl, alt) {
+              _showLatch(ctrl, alt);
+              _viewCall(() => _controller?.setModifiers(ctrl: ctrl, alt: alt));
+            },
             onPaste: () => _controller?.paste(),
             onKeyboard: () => _controller?.focus(),
           ),

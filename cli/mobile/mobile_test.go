@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"syscall"
@@ -13,6 +15,8 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
 
 func TestPhoneAddressKeepsTheLaptopSlot(t *testing.T) {
@@ -261,3 +265,72 @@ func TestFailureStreakIsReportedOnce(t *testing.T) {
 		t.Fatal("the first failure after a success was not reported")
 	}
 }
+
+func TestSignedInPhoneRefusesASecondSignIn(t *testing.T) {
+	c := testCore(t)
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1"}
+	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.signInStart(nil)
+	var u *userError
+	if !errors.As(err, &u) || u.code != "invalid_request" {
+		t.Fatalf("signInStart on a signed-in phone = %v, want invalid_request", err)
+	}
+}
+
+func TestNoSessionLoadsWhileSigningOut(t *testing.T) {
+	c := testCore(t)
+	c.mu.Lock()
+	c.signingOut = true
+	c.mu.Unlock()
+	_, err := c.currentSession()
+	var u *userError
+	if !errors.As(err, &u) || u.code != "signed_out" {
+		t.Fatalf("currentSession while signing out = %v, want signed_out", err)
+	}
+}
+
+func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
+	c := testCore(t)
+	term := &terminal{core: c, handle: "t_1"}
+	c.mu.Lock()
+	c.terminals[term.handle] = term
+	c.mu.Unlock()
+	if err := c.TerminalWrite("t_1", []byte("ls\r")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.TerminalWrite("t_1", make([]byte, maxPendingInput)); err == nil {
+		t.Fatal("input over the reconnect buffer was accepted silently")
+	}
+	for _, tc := range []struct {
+		name    string
+		resumed bool
+		age     time.Duration
+		want    string
+	}{
+		{"quick resume", true, 0, "ls\r"},
+		{"fresh attach", false, 0, ""},
+		{"late resume", true, 2 * pendingInputAge, ""},
+	} {
+		term.mu.Lock()
+		term.conn, term.pending, term.pendingAt = nil, []byte("ls\r"), time.Now().Add(-tc.age)
+		term.mu.Unlock()
+		conn := &recordingConn{}
+		term.adopt(resolver.ConnectInfo{}, conn, tc.resumed)
+		if got := string(conn.written); got != tc.want {
+			t.Errorf("%s: replayed %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+type recordingConn struct{ written []byte }
+
+func (r *recordingConn) Read([]byte) (int, error) { return 0, io.EOF }
+func (r *recordingConn) Write(p []byte) (int, error) {
+	r.written = append(r.written, p...)
+	return len(p), nil
+}
+func (r *recordingConn) Close() error                { return nil }
+func (r *recordingConn) Resize(uint16, uint16) error { return nil }
+func (r *recordingConn) Wait() (int, error)          { return 0, nil }

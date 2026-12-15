@@ -181,4 +181,29 @@ void main() {
     await settle(tester);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a file being received shows as Receiving, not as a send', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    core.emit(
+      TransferEvent(
+        Transfer.fromJson({
+          'transferId': 'r1',
+          'machineId': 'm1',
+          'name': 'scan.pdf',
+          'sent': 10,
+          'size': 100,
+          'state': 'sending',
+          'incoming': true,
+        }),
+      ),
+    );
+    await settle(tester);
+    expect(find.text('Receiving'), findsOneWidget);
+    expect(find.text('scan.pdf'), findsNothing);
+    expect(find.text('Cancel'), findsNothing);
+  });
 }

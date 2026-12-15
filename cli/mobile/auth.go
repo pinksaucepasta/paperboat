@@ -44,8 +44,11 @@ func (s *session) close() {
 func (c *Core) client(s *session) (*api.Client, error) {
 	credential, err := s.source.Credential()
 	if err != nil {
-		if errors.Is(err, config.ErrSecretNotFound) || errors.Is(err, errSecretUnreadable) {
+		if errors.Is(err, config.ErrSecretNotFound) {
 			return nil, failure("signed_out", "This phone is signed out. Sign in again.", err)
+		}
+		if errors.Is(err, errSecretUnreadable) {
+			return nil, failure("busy", "This phone's secure storage is not ready. Unlock the phone and try again.", err)
 		}
 		return nil, failure("network", "Paperboat could not renew this phone's sign-in. Check the connection and try again.", err)
 	}
@@ -58,6 +61,9 @@ func (c *Core) currentSession() (*session, error) {
 	defer c.mu.Unlock()
 	if c.session != nil {
 		return c.session, nil
+	}
+	if c.signingOut {
+		return nil, failure("signed_out", "This phone is signing out.", nil)
 	}
 	profile, err := c.store.Load(c.issuer)
 	if err != nil || profile.CLIClientSessionID == "" {
@@ -127,6 +133,11 @@ type pendingSignIn struct {
 }
 
 func (c *Core) signInStart(arguments) (any, error) {
+	// One account per phone at a time: switching goes through sign-out, which stops everything and wipes the Inbox,
+	// so nothing of the first account runs under, or is shown to, the second.
+	if profile, err := c.store.Load(c.issuer); err == nil && profile.CLIClientSessionID != "" {
+		return nil, failure("invalid_request", "This phone is already signed in. Sign out first to use another account.", nil)
+	}
 	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
 	authorization, err := api.DeviceAuthorize(ctx, c.issuer, c.phoneName, deviceType, "android", api.DeviceJoin{}, c.http)
@@ -223,12 +234,8 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 	if err != nil {
 		return nil, err
 	}
-	// Anything still running belongs to the previous sign-in: stop it before the new session takes over.
-	c.StopVPN()
-	c.closeAllTerminals()
-	c.cancelAllTransfers()
 	c.mu.Lock()
-	old := c.session
+	old := c.session // only a session this same sign-in already loaded (signInStart refuses a signed-in phone)
 	c.session, c.signIn = s, nil
 	c.mu.Unlock()
 	if old != nil {
@@ -240,16 +247,22 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 // signOut revokes this phone's session on the server, then removes its credentials, peer keys, received files and the
 // pinned local domain. The local CA stays: it is per domain, not per account, and may still be installed in Android.
 func (c *Core) signOut(arguments) (any, error) {
+	c.mu.Lock()
+	s := c.session
+	c.session, c.signingOut = nil, true
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.signingOut = false
+		c.mu.Unlock()
+	}()
 	c.StopVPN()
 	c.closeAllTerminals()
 	c.cancelAllTransfers()
-	c.mu.Lock()
-	s := c.session
-	c.session = nil
-	c.mu.Unlock()
 	var revokeErr error
 	if s != nil {
 		s.close()
+		s.receiver.stop() // a second budget: the receiver writes into Inbox/, which is wiped below
 		if credential, err := c.store.CredentialFor(c.issuer); err == nil && credential.RefreshToken != "" {
 			ctx, cancel := context.WithTimeout(c.lifetime, 15*time.Second)
 			revokeErr = api.RevokeToken(ctx, c.issuer, credential.RefreshToken, c.http)

@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
@@ -37,6 +38,7 @@ const (
 	vpnMTU          = 1280
 	vpnNIC          = tcpip.NICID(1)
 	maxVPNFlows     = 512
+	maxGatewayFlows = 128
 	maxDNSFlows     = 64 // DNS has its own pool: a burst of lookups never starves machine connections
 	maxMachineFlows = 16 // per machine, so one app's port scan cannot hold every slot or flood grant requests
 	flowDialTimeout = 30 * time.Second
@@ -46,16 +48,17 @@ const (
 )
 
 type vpnStack struct {
-	fd       int // the TUN; Android keeps the VPN up until it is closed
-	stack    *stack.Stack
-	flows    chan struct{} // bounds concurrent flows
-	dnsSlots chan struct{}
-	guard    *flowGuard
-	ctx      context.Context
-	cancel   context.CancelFunc
-	gateway  *gateway
-	dns      *resolverDNS
-	wg       sync.WaitGroup
+	fd           int // the TUN; Android keeps the VPN up until it is closed
+	stack        *stack.Stack
+	flows        chan struct{} // bounds concurrent flows to machines
+	gatewayFlows chan struct{} // bounds concurrent TCP flows to 100.127.0.1
+	dnsSlots     chan struct{}
+	guard        *flowGuard
+	ctx          context.Context
+	cancel       context.CancelFunc
+	gateway      *gateway
+	dns          *resolverDNS
+	wg           sync.WaitGroup
 }
 
 func (c *Core) vpnState() map[string]any {
@@ -88,6 +91,11 @@ func (c *Core) StartVPN(fd int) error {
 		return encodeError(failure("vpn", "Paperboat could not start the VPN on this phone. Turn it off and on again.", err))
 	}
 	c.mu.Lock()
+	if c.session != s { // signed out while the VPN was starting
+		c.mu.Unlock()
+		v.close()
+		return encodeError(failure("signed_out", "This phone signed out while the VPN was starting.", nil))
+	}
 	c.vpn = v
 	c.mu.Unlock()
 	c.emit("vpn", c.vpnState())
@@ -103,13 +111,17 @@ func (c *Core) StopVPN() {
 	if v == nil {
 		return
 	}
+	v.close()
+	c.emit("vpn", c.vpnState())
+}
+
+func (v *vpnStack) close() {
 	v.cancel()
 	v.gateway.close()
 	v.stack.Close()
 	v.stack.Wait() // the fd's readers have stopped before it is closed (fdbased does not own it)
 	v.wg.Wait()
 	_ = syscall.Close(v.fd)
-	c.emit("vpn", c.vpnState())
 }
 
 // NetworkChanged gives the underlying network's DNS servers (comma separated) for names outside the local domain, and
@@ -164,7 +176,7 @@ func (c *Core) newVPNStack(fd int, s *session) (*vpnStack, error) {
 	st.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: vpnNIC}, {Destination: header.IPv6EmptySubnet, NIC: vpnNIC}})
 
 	ctx, cancel := context.WithCancel(c.lifetime)
-	v := &vpnStack{fd: fd, stack: st, flows: make(chan struct{}, maxVPNFlows), dnsSlots: make(chan struct{}, maxDNSFlows), guard: newFlowGuard(), ctx: ctx, cancel: cancel}
+	v := &vpnStack{fd: fd, stack: st, flows: make(chan struct{}, maxVPNFlows), gatewayFlows: make(chan struct{}, maxGatewayFlows), dnsSlots: make(chan struct{}, maxDNSFlows), guard: newFlowGuard(), ctx: ctx, cancel: cancel}
 	v.dns = &resolverDNS{core: c}
 	v.gateway = newGateway(c, s, v.guard)
 	tcpForwarder := tcp.NewForwarder(st, 0, maxVPNFlows, func(r *tcp.ForwarderRequest) { v.acceptTCP(c, s, r) })
@@ -174,24 +186,37 @@ func (c *Core) newVPNStack(fd int, s *session) (*vpnStack, error) {
 	return v, nil
 }
 
-func (v *vpnStack) acquire() bool {
+// pool is the flow budget a destination draws from: the gateway's own (DNS over TCP, http, https at 100.127.0.1)
+// apart from the machines', so an app holding gateway connections cannot starve machine flows, or the reverse.
+func (v *vpnStack) pool(dst netip.Addr) chan struct{} {
+	if dst == vpnGateway {
+		return v.gatewayFlows
+	}
+	return v.flows
+}
+
+func acquire(pool chan struct{}) bool {
 	select {
-	case v.flows <- struct{}{}:
+	case pool <- struct{}{}:
 		return true
 	default:
 		return false
 	}
 }
 
-func (v *vpnStack) release() { <-v.flows }
-
 func (v *vpnStack) acceptTCP(c *Core, s *session, r *tcp.ForwarderRequest) {
 	id := r.ID()
-	if id.LocalAddress.Len() != 4 || !v.acquire() {
+	if id.LocalAddress.Len() != 4 {
 		r.Complete(true)
 		return
 	}
 	dst := netip.AddrFrom4(id.LocalAddress.As4())
+	pool := v.pool(dst)
+	if !acquire(pool) {
+		r.Complete(true)
+		return
+	}
+	release := func() { <-pool }
 	port := int(id.LocalPort)
 	var machineID string
 	switch {
@@ -199,25 +224,25 @@ func (v *vpnStack) acceptTCP(c *Core, s *session, r *tcp.ForwarderRequest) {
 	case vpnPrefix.Contains(dst):
 		m, ok := c.inventory.machineAt(dst)
 		if !ok || !m.Online {
-			v.release()
+			release()
 			r.Complete(true) // unknown or offline machine: refuse at once so the app shows "connection refused"
 			return
 		}
 		machineID = m.ID
 		if !v.guard.admit(machineID, port) {
-			v.release()
+			release()
 			r.Complete(true)
 			return
 		}
 	default:
-		v.release()
+		release()
 		r.Complete(true)
 		return
 	}
 	var wq waiter.Queue
 	ep, err := r.CreateEndpoint(&wq)
 	if err != nil {
-		v.release()
+		release()
 		if machineID != "" {
 			v.guard.done(machineID)
 		}
@@ -230,7 +255,7 @@ func (v *vpnStack) acceptTCP(c *Core, s *session, r *tcp.ForwarderRequest) {
 	v.wg.Add(1)
 	go func() {
 		defer v.wg.Done()
-		defer v.release()
+		defer release()
 		switch {
 		case dst == vpnGateway && port == 53:
 			v.dns.serveTCP(v.ctx, conn)
@@ -303,8 +328,8 @@ func (g *flowGuard) bridgeToMachine(ctx context.Context, s *session, local net.C
 	remote, err := s.private.DialMachine(dialCtx, machineID, port)
 	cancel()
 	if err != nil {
-		if ctx.Err() == nil {
-			g.refuse(machineID, port)
+		if errors.Is(err, preview.ErrPrivateTCPAccessForbidden) || errors.Is(err, preview.ErrPrivateTCPAccessNotFound) {
+			g.refuse(machineID, port) // the server said no: do not ask again for every retry of the app
 		}
 		return
 	}
