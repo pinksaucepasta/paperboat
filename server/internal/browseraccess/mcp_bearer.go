@@ -25,9 +25,9 @@ type MCPOAuth struct {
 const (
 	// mcpCredentialPrefix marks the stored copy of an MCP OAuth token (authorizeMachine never renews it).
 	mcpCredentialPrefix = "mcpcredential"
-	// mcpCredentialLifetime bounds how long an open stream outlives a revoked or expired OAuth token; every new
-	// request re-checks the token and its authorization in full.
-	mcpCredentialLifetime = time.Minute
+	// mcpCredentialLifetime bounds how long an open stream (an SSE stream, a long tool call) lives, and so how long
+	// it outlives a revoked or expired OAuth token; every new request re-checks the token and its authorization.
+	mcpCredentialLifetime = 5 * time.Minute
 )
 
 // mcpResource is a published MCP server's canonical address, the audience its tokens must name (RFC 8707).
@@ -67,7 +67,7 @@ WHERE t.stable_endpoint=$1 AND t.desired_state='active' AND t.deleted_at IS NULL
 // the configured issuer for exactly this server (audience https://host+path), its authorization must be live
 // (mcpauth.Authorizer: an active account, not revoked, not too old), and that account must be allowed the tunnel as
 // for a private tunnel (owner, team grant, viewer policy). It is then held as a machine credential bound to this host
-// and route for at most its own lifetime and a minute, never renewed: the edge's lease polls and the publishing
+// and route for at most its own lifetime and five minutes, never renewed: the edge's lease polls and the publishing
 // machine's re-checks revalidate access, and an open stream ends at the latest when that copy runs out.
 // A bad token is ErrExpired (the edge answers 401 with the OAuth challenge); a valid token without access is
 // ErrAccessDenied.

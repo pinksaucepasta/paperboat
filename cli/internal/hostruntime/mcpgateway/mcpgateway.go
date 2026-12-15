@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/boundedread"
 	"github.com/pinksaucepasta/paperboat/shared/mcpgate"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
 // Policy is one MCP server's gate. AllowedTools nil lets every tool through.
@@ -72,7 +73,7 @@ func Gate(request *http.Request, policy Policy, principal string, recorder Recor
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now().UTC()
+	now := serverclock.Now().UTC() // the server refuses calls stamped too far from its own clock
 	for _, call := range decision.Calls {
 		if recorder != nil {
 			recorder.Record(Call{ServerID: policy.ServerID, Principal: principal, Tool: call.Tool, Allowed: call.Allowed, At: now})

@@ -105,6 +105,11 @@ func (g *mcpGates) track(key string) func(net.Conn) net.Conn {
 		tracked := &rawConn{Conn: conn, gates: g, key: key}
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		// The port may have become an MCP server's between lookup and this dial: then the sweep in store missed it.
+		if entry, ok := g.entries[key]; ok && entry.gate != nil {
+			_ = conn.Close()
+			return tracked
+		}
 		if g.raw == nil {
 			g.raw = map[string]map[*rawConn]struct{}{}
 		}

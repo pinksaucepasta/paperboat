@@ -82,6 +82,8 @@ func (a *mcpAudit) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			// One bounded last upload, so calls made just before the daemon stops are not lost.
+			// shortcut: not joined by the runtime's shutdown, which usually outlasts it; make mcpAudit a runtime
+			// Component if calls made in the last seconds before a stop go missing.
 			final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			for a.flush(final) {
 			}
