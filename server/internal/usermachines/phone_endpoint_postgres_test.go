@@ -88,8 +88,11 @@ func TestPhoneTerminalDescriptorNeedsNoSourceMachinePostgres(t *testing.T) {
 				t.Fatalf("phone descriptor: %v", err)
 			}
 			claims, err := signer.VerifyCredential(descriptor.Terminal.Auth.Token, "https://api.paperboat.test", "terminal_operation", time.Now().UTC())
-			if err != nil || claims.SourceMachineID != "" || claims.CLIClientSessionID != test.phone || claims.MachineID != f.machine || claims.UserID != test.account {
+			if err != nil || claims.SourceMachineID != test.phone || claims.CLIClientSessionID != test.phone || claims.MachineID != f.machine || claims.UserID != test.account {
 				t.Fatalf("phone terminal credential lost its exact binding: %v", err)
+			}
+			if files := descriptor.FileTransfer; files != nil && (files.SourceMachineID != test.phone || files.DestinationMachineID != f.machine) {
+				t.Fatal("in-terminal upload is not bound to the phone as its source")
 			}
 		})
 	}

@@ -380,6 +380,10 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 	if err := s.terminalSourceAllowed(ctx, userID, sourceMachineID, cliClientSessionID); err != nil {
 		return ConnectionDescriptor{}, err
 	}
+	if sourceMachineID == "" {
+		// A phone is its own endpoint: its credentials (and the in-terminal upload's) name its session as the source.
+		sourceMachineID = cliClientSessionID
+	}
 	row, err := s.machineForCapability(ctx, s.db.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: userMachineID, UserID: userID, Capability: "terminal"})
 	if errors.Is(err, sql.ErrNoRows) {
 		return ConnectionDescriptor{}, ErrNotFound

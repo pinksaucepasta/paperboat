@@ -81,7 +81,7 @@ func TestPostgresPhoneSendsAsItsOwnSource(t *testing.T) {
 		{"a desktop session as source", member, desktop},
 		{"a phone outside the team", stranger, strangerPhone},
 	} {
-		if _, err := send(refused.sender, refused.source, strings.ReplaceAll(refused.name, " ", "_")); !errors.Is(err, ErrForbidden) {
+		if _, err := send(refused.sender, refused.source, strings.NewReplacer(" ", "_", "'", "").Replace(refused.name)); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("%s: %v, want forbidden", refused.name, err)
 		}
 	}
