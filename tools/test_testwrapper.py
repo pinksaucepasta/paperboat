@@ -114,7 +114,8 @@ class WrapperTests(unittest.TestCase):
     def wrap(self, *go_args, extra=(), env_extra=None):
         env = {key: value for key, value in os.environ.items() if not key.startswith(('GITHUB_', 'CIRCLE_'))}
         env.update(MARKERS=self.markers.name, GOWORK='off', GOFLAGS='', GOTOOLCHAIN='local', PB_FLAKY_DIR=self.markers.name + '/flaky-out',
-                   PB_TESTWRAPPER_MAX_RETRIES='3', PB_TESTWRAPPER_MIN_RETRIES='1', **(env_extra or {}))
+                   PB_TESTWRAPPER_MAX_RETRIES='3', PB_TESTWRAPPER_MIN_RETRIES='1')
+        env.update(env_extra or {})
         result = subprocess.run([sys.executable, str(WRAPPER), *extra, 'go', 'test', *go_args],
                                 cwd=self.module.name, env=env, capture_output=True, text=True, timeout=600)
         return result.returncode, result.stdout + result.stderr
@@ -150,6 +151,12 @@ class WrapperTests(unittest.TestCase):
         self.assertIn('FAILED: example.test/fake/broken.TestAlwaysFails (failed, and failed or did not run on 3 retries)', output)
         self.assertIn('FLAKY: example.test/fake/flaky.TestFlaky ', output)
         self.assertEqual(self.runs('TestAlwaysFails'), 4, 'the first run and 3 retries')
+
+    def test_zero_max_retries_fails_a_failing_test_without_running_it_again(self):  # the e2e job: a retry cannot fit CircleCI's 60 min
+        code, output = self.wrap('./broken', env_extra={'PB_TESTWRAPPER_MAX_RETRIES': '0'})
+        self.assertEqual(code, 1, output)
+        self.assertIn('FAILED: example.test/fake/broken.TestAlwaysFails (failed, and failed or did not run on 0 retries)', output)
+        self.assertEqual(self.runs('TestAlwaysFails'), 1)
 
     def test_a_data_race_is_never_retried(self):
         code, output = self.wrap('-race', './racy')
@@ -262,9 +269,6 @@ class CommandTests(unittest.TestCase):
                           '-timeout=45s', '-count=1', '-run', '^TestA$', 'm/p', '-args', '-run', 'z'])
         self.assertEqual([wrapper.attempt_timeout(t) for t in (0, 40, 1000)], [30, 60, 1500])
         self.assertEqual([wrapper.attempt_timeout(t, 10) for t in (0, 40)], [10, 10])  # never longer than the caller's own -timeout
-        floor = subprocess.run([sys.executable, '-c', f'import sys; sys.path.insert(0, {str(WRAPPER.parent)!r}); import testwrapper as w; print(w.attempt_timeout(700))'],
-                               env={**os.environ, 'PB_TESTWRAPPER_ATTEMPT_FLOOR': '2400'}, capture_output=True, text=True, check=True)
-        self.assertEqual(floor.stdout.strip(), '2400')  # the e2e job's floor outlasts 1.5 x a 700 s failure (1050 s)
         self.assertEqual([wrapper.go_duration(t) for t in ('15m', '1h30m', '500ms', '0', 'x', '')], [900, 5400, 0.5, 0, None, None])
         items, tail = wrapper.parse(['-timeout', '10m', './...', '-args', '-test.timeout=5m', '-test.run', 'X'])
         self.assertEqual(wrapper.caller_timeout(items, tail), 300)
