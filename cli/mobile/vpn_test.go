@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -79,7 +80,9 @@ func TestVPNMachine443FrontDeskPassThroughAndFreshListing(t *testing.T) {
 	if status, _ := x.get("homelab.example.test"); status != http.StatusOK || len(x.dials()) != 0 || x.refreshCount() != 0 {
 		t.Fatalf("front desk: status %d; want the machine's page with no dial and no listing read", status)
 	}
+	x.v.guard.mu.Lock()
 	delete(x.v.guard.refusals, refusalKey("mch_1", 443))
+	x.v.guard.mu.Unlock()
 	if status, body := x.get(""); status != http.StatusOK || body != "machine-tls" || !slices.Equal(x.dials(), []int{443}) || x.refreshCount() != 1 {
 		t.Fatalf("hello naming nothing: status %d body %q; want the machine's own 443 after one listing read", status, body)
 	}
@@ -105,6 +108,59 @@ func TestFlowGuardDialRemembersOnlyServerRefusals(t *testing.T) {
 		if !errors.Is(err, c.err) || g.refused("mch_1", port) != c.remembered {
 			t.Errorf("%v: err %v, remembered %v; want %v", c.err, err, g.refused("mch_1", port), c.remembered)
 		}
+	}
+}
+
+// A port missing from the listing reads it again: misses share the refresh in flight, refreshes start at most every
+// listingRefresh, while the last one failed the server decides, and a failure streak is reported once (never when the
+// VPN stops).
+func TestPortListingSharesBoundsAndReportsRefreshes(t *testing.T) {
+	c := testCore(t) // homelab (mch_1) lists 8000 and 9000
+	var calls atomic.Int32
+	release := make(chan error)
+	l := &portListing{core: c, refresh: func(context.Context) error {
+		calls.Add(1)
+		err := <-release
+		if err == nil {
+			listMachinePorts(c, 8000, 9000, 7000)
+		}
+		return err
+	}}
+	ctx := t.Context()
+	served := make(chan bool, 2)
+	go func() { served <- l.serves(ctx, "mch_1", 7000) }()
+	for calls.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	go func() { served <- l.serves(ctx, "mch_1", 7000) }() // misses while the first refresh runs
+	time.Sleep(20 * time.Millisecond)
+	release <- nil
+	if !<-served || !<-served || calls.Load() != 1 {
+		t.Fatalf("two misses during one refresh made %d refreshes; want both served by one", calls.Load())
+	}
+	if l.serves(ctx, "mch_1", 7001) || calls.Load() != 1 {
+		t.Fatalf("a miss within listingRefresh refreshed again (%d) or was served", calls.Load())
+	}
+	streak := func() string { c.mu.Lock(); defer c.mu.Unlock(); return c.failing["vpn_listing"].reference }
+	fail := func(ctx context.Context, err error) bool {
+		l.at = time.Now().Add(-listingRefresh)
+		go func() { release <- err }()
+		return l.serves(ctx, "mch_1", 7001)
+	}
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	if !fail(stopped, context.Canceled) || streak() != "" {
+		t.Fatalf("a refresh ended by the VPN stopping was reported (%q) or refused the port", streak())
+	}
+	if !fail(ctx, errors.New("services read failed")) || streak() == "" {
+		t.Fatal("a failed refresh did not leave the port to the server or was not reported")
+	}
+	first := streak()
+	if !fail(ctx, errors.New("services read failed")) || streak() != first {
+		t.Fatalf("the same failure was reported again in its streak: %q then %q", first, streak())
+	}
+	if !l.serves(ctx, "mch_1", 7002) || calls.Load() != 4 {
+		t.Fatalf("within listingRefresh of a failed refresh the port was refused, or refreshed again (%d)", calls.Load())
 	}
 }
 

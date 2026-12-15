@@ -204,7 +204,10 @@ func (c *Core) newStack(endpoint stack.LinkEndpoint, s *session) (*vpnStack, err
 	ctx, cancel := context.WithCancel(c.lifetime)
 	v := &vpnStack{fd: -1, stack: st, flows: make(chan struct{}, maxVPNFlows), gatewayFlows: make(chan struct{}, maxGatewayFlows), dnsSlots: make(chan struct{}, maxDNSFlows), guard: newFlowGuard(), ctx: ctx, cancel: cancel}
 	v.dns = &resolverDNS{core: c}
-	v.listing = &portListing{core: c, refresh: func(ctx context.Context) error { _, _, err := c.refreshInventory(ctx); return err }}
+	v.listing = &portListing{core: c, refresh: func(ctx context.Context) error {
+		_, _, servicesErr, err := c.loadInventory(ctx)
+		return errors.Join(err, servicesErr)
+	}}
 	v.gateway = newGateway(c, s, v.guard)
 	tcpForwarder := tcp.NewForwarder(st, 0, maxVPNFlows, func(r *tcp.ForwarderRequest) { v.acceptTCP(c, r) })
 	st.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
@@ -337,7 +340,7 @@ type portListing struct {
 	core    *Core
 	refresh func(context.Context) error
 	mu      sync.Mutex // held while a refresh runs
-	at      time.Time  // when the last refresh started
+	at      time.Time  // when the last refresh finished
 	failed  bool
 }
 
@@ -352,12 +355,14 @@ func (l *portListing) serves(ctx context.Context, machineID string, port int) bo
 	if !l.at.Before(missed) || time.Since(l.at) < listingRefresh {
 		return l.failed || listed()
 	}
-	l.at = time.Now()
-	ctx, cancel := context.WithTimeout(ctx, listingWait)
-	err := l.refresh(ctx)
+	refreshCtx, cancel := context.WithTimeout(ctx, listingWait)
+	err := l.refresh(refreshCtx)
 	cancel()
+	l.at = time.Now() // a miss during this refresh takes its result
 	if l.failed = err != nil; l.failed {
-		l.core.report("vpn_listing", err) // once per streak
+		if ctx.Err() == nil { // the VPN stopping is no failure
+			l.core.report("vpn_listing", err) // once per streak
+		}
 		return true
 	}
 	l.core.succeeded("vpn_listing")

@@ -248,7 +248,7 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 		operation, code = "terminal", "terminal_session_failed"
 	case "files", "inbox":
 		operation, code = "send", "file_transfer_failed"
-	case "vpn", "ca":
+	case "vpn", "vpn_listing", "ca":
 		operation, code = "access", "native_private_failed"
 	}
 	ctx := c.lifetime
