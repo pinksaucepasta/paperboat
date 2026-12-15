@@ -53,9 +53,19 @@ test("degraded needs five passes too", () => {
   assert.equal(decide("degraded", series("vantage-a", "ssss."), series("vantage-b", "ssss.")), "degraded")
   assert.equal(decide("degraded", series("vantage-a", "....."), series("vantage-b", ".....")), "operational")
 })
-test("a single covering vantage can recover alone but can never make a unit red", () => {
-  assert.equal(decide("operational", series("cf", "xxxxx")), "degraded")
-  assert.equal(decide("degraded", series("cf", ".....")), "operational")
+test("a unit with one declared vantage: three or four failures are degraded, five in a row are red, five passes recover it", () => {
+  assert.equal(decide("operational", series("device", "..xxx")), "degraded")
+  assert.equal(decide("operational", series("device", ".xxxx")), "degraded")
+  assert.equal(decide("operational", series("device", "xxxxx")), "major")
+  assert.equal(decide("operational", series("device", "x.xxx")), "degraded") // not consecutive
+  assert.equal(decide("major", series("device", "xxxxx.")), "degraded")
+  assert.equal(decide("major", series("device", "xxxx.....")), "operational")
+  assert.equal(decide("operational", series("device", "sssss")), "degraded") // slow is never red
+  assert.equal(decide("operational", series("device", ".....", 200_000)), "delayed") // silent: unknown, never green or red
+})
+test("a unit with two declared vantages never falls back to one: the silent one keeps the other from making it red", () => {
+  assert.equal(decide("operational", series("device", "xxxxx"), series("cloudflare", "xxx", 400_000)), "degraded")
+  assert.equal(decide("operational", series("device", "xxx"), series("cloudflare", "xxx")), "major")
 })
 test("a delayed unit that returns healthy is green only after its first view is healthy", () => {
   assert.equal(decide("delayed", series("vantage-a", "....."), series("vantage-b", ".....")), "operational")

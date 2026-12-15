@@ -1,5 +1,6 @@
 // The status state machine: pure functions, no I/O. Every rule here is a user rule (see README.md):
-//  1. red only when >=2 independent vantage points fail 3 checks in a row
+//  1. red only when >=2 independent vantage points fail 3 checks in a row; a unit only ONE vantage point is declared for (the single probe
+//     device, no Worker check beside it) is red after PASS_RUN failed checks in a row: the same length its recovery needs
 //  3. green returns after 5 passes in a row
 //  4. degraded on latency or a partial failure
 //  5. data older than 3 minutes is "delayed", never green
@@ -41,32 +42,39 @@ const tail = (series: Series, now: number, n: number): Sample[] | null => {
   return recent.length >= n ? recent.slice(-n) : null
 }
 
-export function view(series: Series, now: number, slowMs: number): Evidence {
+export function view(series: Series, now: number, slowMs: number, failRun = FAIL_RUN): Evidence {
   const last = series.samples[series.samples.length - 1]
   if (!last || last.ts < now - FRESH_MS) return { vantage: series.vantage, view: "stale", last }
+  const run = tail(series, now, failRun)
   const three = tail(series, now, FAIL_RUN)
   const five = tail(series, now, PASS_RUN)
   let v: VantageView = "mixed"
-  if (three && three.every((s) => !s.ok)) v = "fail"
+  if (run && run.every((s) => !s.ok)) v = "fail"
   else if (three && three.every((s) => slow(s, slowMs))) v = "slow"
   else if (five && five.every((s) => !slow(s, slowMs))) v = "pass"
   return { vantage: series.vantage, view: v, last }
 }
 
-/** One unit (a check, or a check in one region) from every vantage point that reports it. */
+/**
+ * One unit (a check, or a check on one node) from every vantage point declared for it. A unit with a single declared vantage point has
+ * no second witness to wait for, so that one decides (`confirm` 1) but only after PASS_RUN failed checks in a row. A unit with two
+ * declared vantage points whose second is silent is never solo: it stays "degraded" below.
+ */
 export function decideUnit(prev: State, now: number, series: Series[], slowMs: number): UnitDecision {
-  const evidence = series.map((s) => view(s, now, slowMs))
+  const solo = series.length < CONFIRM
+  const confirm = solo ? 1 : CONFIRM
+  const evidence = series.map((s) => view(s, now, slowMs, solo ? PASS_RUN : FAIL_RUN))
   const fresh = evidence.filter((e) => e.view !== "stale")
   if (fresh.length === 0) return { state: "delayed", evidence }
   const count = (v: VantageView) => fresh.filter((e) => e.view === v).length
   const failing = count("fail")
   const bad = failing + count("slow")
-  if (failing >= CONFIRM) return { state: "major", evidence }
-  if (bad >= CONFIRM) return { state: "degraded", evidence }
+  if (failing >= confirm) return { state: "major", evidence }
+  if (bad >= confirm) return { state: "degraded", evidence }
   // One witness alone cannot make a unit red, but it must not leave it green either: with the corroborating vantage point
   // silent, a failing or slow witness is "degraded".
-  if (fresh.length < CONFIRM && bad >= 1) return { state: "degraded", evidence }
-  const recovered = count("pass") >= Math.min(CONFIRM, fresh.length)
+  if (fresh.length < confirm && bad >= 1) return { state: "degraded", evidence }
+  const recovered = count("pass") >= Math.min(confirm, fresh.length)
   // A healthy unit stays healthy. A bad or delayed one needs the pass run before it is green (rule 3); until then a delayed
   // unit stays delayed (not enough data to say anything) and a bad one is no longer confirmed red but not yet green.
   if (prev === "operational" || recovered) return { state: "operational", evidence }

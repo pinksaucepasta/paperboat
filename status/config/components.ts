@@ -1,11 +1,10 @@
 // The status page's components: which units each has and which vantage points report them. Plain TypeScript so every bundler reads it.
-// "@regions" is every probe host: vantage-b (india, below) and a region:<id> for each other region the server lists (lib/nodes.ts expands it).
+// "@probes" is every probe device (lib/nodes.ts expands it): one device that checks every region (tools/probe/device).
 export default {
   "vantages": [
-    "vantage-b",
+    "device",
     "cloudflare"
   ],
-  "regions": { "vantage-b": "india" },
   "components": [
     {
       "id": "api",
@@ -16,7 +15,7 @@ export default {
           "id": "api_health",
           "name": "Service ready",
           "vantages": [
-            "@regions",
+            "@probes",
             "cloudflare"
           ],
           "slowMs": 3000
@@ -25,7 +24,7 @@ export default {
           "id": "api_read",
           "name": "Public read",
           "vantages": [
-            "@regions",
+            "@probes",
             "cloudflare"
           ],
           "slowMs": 3000
@@ -34,7 +33,7 @@ export default {
           "id": "api_auth",
           "name": "Signed-in read",
           "vantages": [
-            "@regions"
+            "@probes"
           ],
           "slowMs": 8000
         },
@@ -42,7 +41,7 @@ export default {
           "id": "api_signin",
           "name": "Sign-in start",
           "vantages": [
-            "@regions"
+            "@probes"
           ],
           "slowMs": 3000
         }
@@ -57,7 +56,7 @@ export default {
           "id": "exec",
           "name": "Exec",
           "vantages": [
-            "@regions"
+            "@probes"
           ],
           "slowMs": 15000
         },
@@ -65,7 +64,7 @@ export default {
           "id": "ssh",
           "name": "SSH",
           "vantages": [
-            "@regions"
+            "@probes"
           ],
           "slowMs": 15000
         }
@@ -76,7 +75,7 @@ export default {
       "name": "Relays",
       "note": "Only used when machines can't connect directly.",
       "units": [],
-      "nodes": { "role": "relay", "vantages": ["@regions"], "slowMs": 3000 }
+      "nodes": { "role": "relay", "vantages": ["@probes"], "slowMs": 3000 }
     },
     {
       "id": "edges",
@@ -87,12 +86,12 @@ export default {
           "id": "previews",
           "name": "Previews",
           "vantages": [
-            "@regions"
+            "@probes"
           ],
           "slowMs": 15000
         }
       ],
-      "nodes": { "role": "edge", "vantages": ["@regions"], "slowMs": 5000 }
+      "nodes": { "role": "edge", "vantages": ["@probes"], "slowMs": 5000 }
     },
     {
       "id": "tunnels",
@@ -103,7 +102,7 @@ export default {
           "id": "tunnel_url",
           "name": "Public tunnel",
           "vantages": [
-            "@regions"
+            "@probes"
           ],
           "slowMs": 8000
         }
@@ -118,7 +117,7 @@ export default {
           "id": "send",
           "name": "Send",
           "vantages": [
-            "@regions"
+            "@probes"
           ],
           "slowMs": 20000
         }
@@ -133,7 +132,7 @@ export default {
           "id": "env",
           "name": "Delivery",
           "vantages": [
-            "@regions"
+            "@probes"
           ],
           "slowMs": 20000
         }
@@ -148,7 +147,7 @@ export default {
           "id": "console_load",
           "name": "Page load",
           "vantages": [
-            "@regions",
+            "@probes",
             "cloudflare"
           ],
           "slowMs": 5000
@@ -164,7 +163,7 @@ export default {
           "id": "release_meta",
           "name": "Release metadata",
           "vantages": [
-            "@regions",
+            "@probes",
             "cloudflare"
           ],
           "slowMs": 5000
@@ -180,7 +179,7 @@ export default {
           "id": "website_home",
           "name": "Home page",
           "vantages": [
-            "@regions",
+            "@probes",
             "cloudflare"
           ],
           "slowMs": 5000
