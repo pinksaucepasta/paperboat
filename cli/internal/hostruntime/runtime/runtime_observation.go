@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -355,9 +356,14 @@ type runtimeObservationSender struct {
 		Hubs() ([]*preview.DataCarrierPreviewHub, <-chan struct{})
 	}
 	transferPolicy *filetransfer.PolicyStore
-	// terminals is the host's session manager: each observation carries its sessions' states, so the
-	// server's lists show them without asking the host through an edge.
-	terminals              interface{ List() []session.Snapshot }
+	// terminals is the host's session manager: each observation carries its sessions' states and attachments, so
+	// the server's lists show them without asking the host through an edge, and the answer names the sessions users
+	// closed or deleted, which the host then closes or deletes.
+	terminals interface {
+		List() []session.Snapshot
+		Close(context.Context, string) (session.Snapshot, error)
+		Delete(string) error
+	}
 	capabilities           []string
 	capabilitiesController *machineCapabilityController
 	environmentFaultMu     sync.Mutex
@@ -374,6 +380,8 @@ type observationSnapshot struct {
 	body   []byte
 	digest [32]byte
 	now    time.Time
+	// terminals are the sessions the body lists; the server's orders are applied only to these.
+	terminals map[string]bool
 }
 
 // snapshot reads the local state an observation carries; the port scan it reuses is at most within old.
@@ -396,6 +404,11 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 			updaterState = &status
 		}
 	}
+	terminalStates := s.terminalStates()
+	listed := make(map[string]bool, len(terminalStates))
+	for _, state := range terminalStates {
+		listed[state.ID] = true
+	}
 	body, err := json.Marshal(struct {
 		MachineServices    *clientapi.MachineServicesSnapshot `json:"machine_services,omitempty"`
 		LazyRuntime        *lazyRuntimeObservation            `json:"lazy_runtime,omitempty"`
@@ -407,7 +420,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		Availability       *availability.Observation          `json:"availability,omitempty"`
 		RuntimeDiagnostics *runtimeDiagnosticsObservation     `json:"runtime_diagnostics,omitempty"`
 		Update             *runtimeUpdateObservation          `json:"update,omitempty"`
-		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions,omitempty"`
+		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions"` // [] too: deletes then settle
 	}{
 		MachineServices:    s.machineServicesObservationWithin(ctx, within),
 		LazyRuntime:        s.lazyRuntimeObservation(),
@@ -419,12 +432,12 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		Availability:       availabilityState,
 		RuntimeDiagnostics: s.runtimeDiagnostics(now, s.layers != nil),
 		Update:             s.updateObservationFrom(now, availabilityState, updaterState, updaterErr),
-		TerminalSessions:   s.terminalStates(),
+		TerminalSessions:   terminalStates,
 	})
 	if err != nil {
 		return observationSnapshot{}, err
 	}
-	return observationSnapshot{body: body, digest: timelessDigest(body), now: now}, nil
+	return observationSnapshot{body: body, digest: timelessDigest(body), now: now, terminals: listed}, nil
 }
 
 // observationChanged reports whether the local state differs from the last observation the server accepted.
@@ -476,6 +489,12 @@ func dropTimestamps(value any) any {
 }
 
 func (s *runtimeObservationSender) send(ctx context.Context) error {
+	return s.sendObservation(ctx, true)
+}
+
+// sendObservation sends one observation and applies the answer; resendForOrders allows one more send right after
+// terminal session orders changed a session.
+func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendForOrders bool) error {
 	if s.layers != nil {
 		s.observeEnvironmentFailure(ctx, 0, s.layers.FlushLayerObservations(ctx))
 	}
@@ -548,13 +567,20 @@ func (s *runtimeObservationSender) send(ctx context.Context) error {
 		// The observation reports ssh_host while managed SSH is on: send the changed one now, not at the next poll
 		// (the server routes SSH by it). The second answer carries the same policy, so this runs once.
 		if s.capabilitiesController.Enabled("ssh.v1") != sshBefore {
-			return s.send(ctx)
+			return s.sendObservation(ctx, resendForOrders)
 		}
 	}
-	if s.receiptPath == "" {
-		return nil
+	if s.receiptPath != "" {
+		if err := writeServerHeartbeatReceipt(s.receiptPath, serverHeartbeatReceipt{Schema: serverHeartbeatSchema, WorkerGeneration: s.workerGeneration, ReporterVersion: s.reporterVersion, AcceptedAt: time.Now().UTC()}); err != nil {
+			return err
+		}
 	}
-	return writeServerHeartbeatReceipt(s.receiptPath, serverHeartbeatReceipt{Schema: serverHeartbeatSchema, WorkerGeneration: s.workerGeneration, ReporterVersion: s.reporterVersion, AcceptedAt: time.Now().UTC()})
+	// Last and never fatal: a shell slow to end must not hold back the policies above. A session the orders closed or
+	// deleted is reported once more now, so the server settles it at once instead of at the next poll.
+	if s.applyTerminalSessionOrders(ctx, responseBody, snapshot.terminals) && resendForOrders && ctx.Err() == nil {
+		return s.sendObservation(ctx, false)
+	}
+	return nil
 }
 
 type runtimeObservationFailure struct {
@@ -614,22 +640,103 @@ type lazyRuntimeObservation struct {
 }
 
 type terminalStateObservation struct {
-	ID         string        `json:"id"`
-	State      session.State `json:"state"`
-	Generation uint64        `json:"generation"` // the server ends a share whose process restarted
+	ID           string                `json:"id"`
+	State        session.State         `json:"state"`
+	Generation   uint64                `json:"generation"` // the server ends a share whose process restarted
+	Participants []session.Participant `json:"participants,omitempty"`
 }
 
-// terminalStates is each session's lifecycle state and process generation; a change (create, exit, close, restart)
-// is sent at the next state poll.
+const (
+	// maxReportedParticipants and maxReportedParticipantsTotal are the server's bounds on one session's and one
+	// report's attachments (usermachines/terminal_state.go).
+	maxReportedParticipants      = 32
+	maxReportedParticipantsTotal = 1024
+	// maxTerminalSessionOrders bounds one answer: the server orders only sessions the report listed.
+	maxTerminalSessionOrders = 1024
+	// maxParallelTerminalOrders bounds the sessions closed at once (each may wait for its shell to end).
+	maxParallelTerminalOrders = 8
+)
+
+// terminalStates is each session's lifecycle state, process generation and live attachments; a change (create, exit,
+// close, restart, attach, detach) is sent at the next state poll.
 func (s *runtimeObservationSender) terminalStates() []terminalStateObservation {
 	if s.terminals == nil {
 		return nil
 	}
-	var out []terminalStateObservation
+	out, total := []terminalStateObservation{}, 0
 	for _, snapshot := range s.terminals.List() {
-		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation})
+		// shortcut: attachments past the bounds go unreported; a host with that many viewers would need paging.
+		attached := snapshot.Participants[:min(len(snapshot.Participants), maxReportedParticipants, maxReportedParticipantsTotal-total)]
+		total += len(attached)
+		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation, Participants: attached})
 	}
 	return out
+}
+
+// applyTerminalSessionOrders closes or deletes the sessions the server's answer names (a user closed or deleted them;
+// the server asks no edge to do it), among those the observation listed. Orders run in parallel, at most
+// maxParallelTerminalOrders at a time, all bounded by ctx (the observation's timeout); a failure is reported, and the
+// server orders it again in its next answer. It reports whether any session changed.
+func (s *runtimeObservationSender) applyTerminalSessionOrders(ctx context.Context, body []byte, listed map[string]bool) bool {
+	if s.terminals == nil {
+		return false
+	}
+	var answer struct {
+		Data struct {
+			Orders []struct {
+				ID     string `json:"id"`
+				Action string `json:"action"`
+			} `json:"terminal_session_orders"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &answer); err != nil || len(answer.Data.Orders) > maxTerminalSessionOrders {
+		errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "runtime_observation", "reconciliation", "internal_failure", errors.New("read the server's terminal session orders: the answer is invalid"))
+		return false
+	}
+	var (
+		mu      sync.Mutex
+		wg      sync.WaitGroup
+		applied bool
+		errs    []error
+	)
+	slots := make(chan struct{}, maxParallelTerminalOrders)
+	for _, order := range answer.Data.Orders {
+		if !listed[order.ID] {
+			continue // only a session this observation listed: the server ordered it from that list
+		}
+		slots <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer func() { <-slots; wg.Done() }()
+			err := s.applyTerminalSessionOrder(ctx, order.ID, order.Action)
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case errors.Is(err, session.ErrSessionUnknown): // already gone: what the server wants is true
+			case err != nil:
+				errs = append(errs, fmt.Errorf("%s terminal session %s the server ordered: %w", order.Action, order.ID, err))
+			default:
+				applied = true
+			}
+		}()
+	}
+	wg.Wait()
+	if len(errs) > 0 {
+		errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "runtime_observation", "reconciliation", "internal_failure", errors.Join(errs...))
+	}
+	return applied
+}
+
+// applyTerminalSessionOrder closes the session first, bounded by ctx, also for a delete: Delete itself would close a
+// live session without a deadline.
+func (s *runtimeObservationSender) applyTerminalSessionOrder(ctx context.Context, id, action string) error {
+	if action != "close" && action != "delete" {
+		return fmt.Errorf("unknown action %q", action)
+	}
+	if _, err := s.terminals.Close(ctx, id); err != nil || action == "close" {
+		return err
+	}
+	return s.terminals.Delete(id)
 }
 
 func (s *runtimeObservationSender) lazyRuntimeObservation() *lazyRuntimeObservation {

@@ -194,7 +194,7 @@ func decodeSnapshot(raw json.RawMessage, sessionID string) (Snapshot, error) {
 	if snapshot.ID != sessionID {
 		return Snapshot{}, protocolError("snapshot_id_mismatch", "helper runtime returned the wrong terminal snapshot", nil)
 	}
-	if !validParticipants(snapshot.Participants) {
+	if !ValidParticipants(snapshot.Participants) {
 		return Snapshot{}, protocolError("participants_invalid", "helper runtime returned invalid terminal participants", nil)
 	}
 	return snapshot, nil
@@ -252,7 +252,7 @@ func (c Client) terminalEndpoint(ctx context.Context, endpoint, credential, acti
 		if err := decodeResponse(raw, &created); err != nil {
 			return Snapshot{}, protocolError("create_ack_invalid", "helper runtime returned an invalid terminal creation", err)
 		}
-		if created.ID != sessionID || !validParticipants(created.Participants) {
+		if created.ID != sessionID || !ValidParticipants(created.Participants) {
 			return Snapshot{}, protocolError("create_ack_invalid", "helper runtime returned an invalid terminal creation", nil)
 		}
 		return created.Snapshot, nil
@@ -374,7 +374,8 @@ func (c Client) terminalRequest(ctx context.Context, endpoint, credential, actio
 	}
 }
 
-func validParticipants(participants []Participant) bool {
+// ValidParticipants checks a host's list of live attachments: required fields, a known role, no attachment twice.
+func ValidParticipants(participants []Participant) bool {
 	if len(participants) > 128 {
 		return false
 	}

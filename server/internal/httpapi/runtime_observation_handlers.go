@@ -39,7 +39,7 @@ type terminalJoinRepository interface {
 }
 
 type terminalStateRepository interface {
-	RecordTerminalStates(context.Context, string, string, []usermachines.TerminalStateObservation) error
+	RecordTerminalStates(context.Context, string, string, []usermachines.TerminalStateObservation) ([]usermachines.TerminalSessionOrder, error)
 }
 
 type runtimeIdentityVerifier interface {
@@ -336,8 +336,11 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 				}
 			}
 		}
+		var terminalOrders []usermachines.TerminalSessionOrder
 		if req.TerminalSessions != nil {
-			switch err := recordTerminalStates(r.Context(), terminalStates, req.EnvironmentID, req.ResourceID, req.TerminalSessions); {
+			var err error
+			terminalOrders, err = recordTerminalStates(r.Context(), terminalStates, req.EnvironmentID, req.ResourceID, req.TerminalSessions)
+			switch {
 			case errors.Is(err, usermachines.ErrTerminalStatesInvalid):
 				auxiliaryRejections = append(auxiliaryRejections, runtimeAuxiliaryRejection{Observation: "terminal_sessions", Code: "terminal_sessions_invalid"})
 			case err != nil:
@@ -408,6 +411,9 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 			}
 			response["machine_capabilities"] = policy
 		}
+		if len(terminalOrders) > 0 {
+			response["terminal_session_orders"] = terminalOrders
+		}
 		if len(auxiliaryRejections) > 0 {
 			response["auxiliary_rejections"] = auxiliaryRejections
 		}
@@ -453,9 +459,9 @@ func normalizeStatusTimestamps(statusUpdated, sampledAt, serverNow time.Time) (t
 	return statusUpdated, observed, true
 }
 
-func recordTerminalStates(ctx context.Context, repo terminalStateRepository, environment, machine string, in []usermachines.TerminalStateObservation) error {
+func recordTerminalStates(ctx context.Context, repo terminalStateRepository, environment, machine string, in []usermachines.TerminalStateObservation) ([]usermachines.TerminalSessionOrder, error) {
 	if repo == nil {
-		return errors.New("terminal session state storage is unavailable")
+		return nil, errors.New("terminal session state storage is unavailable")
 	}
 	return repo.RecordTerminalStates(ctx, environment, machine, in)
 }

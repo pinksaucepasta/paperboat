@@ -622,7 +622,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 			t.Fatalf("runtime restart generation=%d err=%v", restarted.Generation, restartErr)
 		}
 		// The host reports the restarted process in its runtime observation; that ends the old share.
-		if reportErr := machineService.RecordTerminalStates(ctx, envID, machineID, []usermachines.TerminalStateObservation{{ID: ownerSharedTerminalID, State: "running", Generation: restarted.Generation}}); reportErr != nil {
+		if _, reportErr := machineService.RecordTerminalStates(ctx, envID, machineID, []usermachines.TerminalStateObservation{{ID: ownerSharedTerminalID, State: "running", Generation: restarted.Generation}}); reportErr != nil {
 			t.Fatal(reportErr)
 		}
 		if stale, staleErr := machineService.ConnectSharedTerminalSession(ctx, sharedUser, "network_shared_source_"+suffix, sharedCLI, ownerSharedTerminalID); !errors.Is(staleErr, usermachines.ErrTerminalSessionNotFound) || stale.Connectable {
@@ -694,7 +694,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 	}
 	report := func(generation int64) {
 		t.Helper()
-		if err := machineService.RecordTerminalStates(ctx, envID, machineID, []usermachines.TerminalStateObservation{{ID: ownerSharedTerminalID, State: "running", Generation: uint64(generation)}}); err != nil {
+		if _, err := machineService.RecordTerminalStates(ctx, envID, machineID, []usermachines.TerminalStateObservation{{ID: ownerSharedTerminalID, State: "running", Generation: uint64(generation)}}); err != nil {
 			t.Fatal(err)
 		}
 	}
