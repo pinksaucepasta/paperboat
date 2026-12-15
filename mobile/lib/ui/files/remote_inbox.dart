@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/files_models.dart';
 import '../../state/app_models.dart';
 import '../../state/errors.dart';
-import '../../state/files_model.dart';
+import '../../state/remote_inbox_model.dart';
 import '../../state/machines_model.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/space.dart';
@@ -20,7 +20,9 @@ import 'file_icon.dart';
 /// A machine's Inbox: search, download, share link and delete, as the console's Files page has them.
 /// Keyed by the machine, so search and selection start over with it.
 class RemoteInboxSection extends StatefulWidget {
-  const RemoteInboxSection({super.key});
+  const RemoteInboxSection({super.key, required this.machineId});
+
+  final String machineId;
 
   @override
   State<RemoteInboxSection> createState() => _RemoteInboxSectionState();
@@ -29,6 +31,14 @@ class RemoteInboxSection extends StatefulWidget {
 class _RemoteInboxSectionState extends State<RemoteInboxSection> {
   final _selected = <String>{};
   Timer? _debounce;
+
+  late final _model = AppScope.read(context).files.remoteFor(widget.machineId);
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_model.load(query: ''));
+  }
 
   @override
   void dispose() {
@@ -40,7 +50,7 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 300), () {
       if (!mounted) return;
-      AppScope.read(context).files.loadRemote(query: value.trim());
+      unawaited(_model.load(query: value.trim()));
     });
   }
 
@@ -53,7 +63,6 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     String alias,
     List<RemoteFile> files,
   ) async {
-    final model = AppScope.of(context).files;
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
@@ -79,7 +88,7 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     );
     if (ok != true || !context.mounted) return;
     try {
-      final result = await model.deleteRemote([for (final f in files) f.id]);
+      final result = await _model.delete([for (final f in files) f.id]);
       if (mounted) setState(() => _selected.removeAll(result.deleted));
       if (result.failed.isNotEmpty && context.mounted) {
         showMessage(
@@ -111,14 +120,12 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
     return ListenableBuilder(
-      listenable: models.files,
+      listenable: _model,
       builder: (context, _) {
-        final files = models.files;
-        final id = files.scope;
-        if (id == null) return const SizedBox.shrink();
+        final id = widget.machineId;
         final alias = models.machines.byId(id)?.alias ?? 'this machine';
         final selected = [
-          for (final f in files.remote.items)
+          for (final f in _model.inbox.items)
             if (_selected.contains(f.id)) f,
         ];
         return Column(
@@ -145,7 +152,7 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
                   onChanged: _search,
                 ),
               ),
-            ..._body(context, files, id, alias),
+            ..._body(context, _model, id, alias),
           ],
         );
       },
@@ -154,13 +161,13 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
 
   List<Widget> _body(
     BuildContext context,
-    FilesModel files,
+    RemoteInboxModel model,
     String id,
     String alias,
   ) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    switch (files.remoteState) {
+    switch (model.state) {
       case LoadState.loading:
         return [
           for (var i = 0; i < 3; i++)
@@ -176,17 +183,17 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
             ),
         ];
       case LoadState.failed:
-        return [_RemoteFailure(alias: alias)];
+        return [_RemoteFailure(alias: alias, model: model)];
       case LoadState.ready:
-        final items = files.remote.items;
+        final items = model.inbox.items;
         if (items.isEmpty) {
           return [
             Padding(
               padding: const EdgeInsets.all(Space.x6),
               child: Text(
-                files.remoteQuery.isEmpty
+                model.query.isEmpty
                     ? '$alias’s Inbox is empty'
-                    : 'No files match “${files.remoteQuery}”',
+                    : 'No files match “${model.query}”',
                 style: text.titleMedium,
                 textAlign: TextAlign.center,
               ),
@@ -194,7 +201,7 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
           ];
         }
         return [
-          if (files.remote.truncated)
+          if (model.inbox.truncated)
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: Space.x4,
@@ -213,7 +220,7 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
               selected: _selected.contains(f.id),
               onToggle: () => _toggle(f.id),
               onDownload: () => _download(context, id, f),
-              onShare: () => showShareDialog(context, f),
+              onShare: () => showShareDialog(context, id, f),
               onDelete: () => _delete(context, alias, [f]),
             ),
         ];
@@ -262,35 +269,35 @@ class _SelectionBar extends StatelessWidget {
 
 /// Why the machine's Inbox could not be read, in the console's words, and what to do.
 class _RemoteFailure extends StatelessWidget {
-  const _RemoteFailure({required this.alias});
+  const _RemoteFailure({required this.alias, required this.model});
 
   final String alias;
+  final RemoteInboxModel model;
 
   @override
   Widget build(BuildContext context) {
-    final files = AppScope.of(context).files;
-    switch (files.remoteErrorCode) {
+    switch (model.errorCode) {
       case 'machine_offline':
         return _reason(
           context,
           '$alias is offline',
           'Turn it on and connect it to the internet, then try again.',
-          files,
+          model,
         );
       case 'machine_update_required':
         return _reason(
           context,
           'Update Paperboat on $alias',
           'Update Paperboat on $alias to browse its Inbox here.',
-          files,
+          model,
         );
       default:
         return SizedBox(
           height: 200,
           child: LoadError(
             what: '$alias’s Inbox',
-            message: files.remoteError,
-            onRetry: files.loadRemote,
+            message: model.error,
+            onRetry: model.load,
           ),
         );
     }
@@ -300,17 +307,14 @@ class _RemoteFailure extends StatelessWidget {
     BuildContext context,
     String title,
     String fix,
-    FilesModel files,
+    RemoteInboxModel model,
   ) => Padding(
     padding: const EdgeInsets.all(Space.x4),
     child: ReasonCard(
       icon: Icons.cloud_off_outlined,
       title: title,
       fix: fix,
-      action: TextButton(
-        onPressed: files.loadRemote,
-        child: const Text('Try again'),
-      ),
+      action: TextButton(onPressed: model.load, child: const Text('Try again')),
     ),
   );
 }
@@ -403,15 +407,19 @@ class _RemoteRow extends StatelessWidget {
 }
 
 /// The console's Share link dialog: who can open it and for how long, then the link to copy or open.
-Future<void> showShareDialog(BuildContext context, RemoteFile file) =>
-    showDialog<void>(
-      context: context,
-      builder: (_) => _ShareDialog(file: file),
-    );
+Future<void> showShareDialog(
+  BuildContext context,
+  String machineId,
+  RemoteFile file,
+) => showDialog<void>(
+  context: context,
+  builder: (_) => _ShareDialog(machineId: machineId, file: file),
+);
 
 class _ShareDialog extends StatefulWidget {
-  const _ShareDialog({required this.file});
+  const _ShareDialog({required this.machineId, required this.file});
 
+  final String machineId;
   final RemoteFile file;
 
   @override
@@ -431,8 +439,12 @@ class _ShareDialogState extends State<_ShareDialog> {
       _error = null;
     });
     try {
-      final link = await AppScope.of(context).files
-          .shareLink(widget.file, accessMode: _access, lifetimeHours: _hours);
+      final link = await AppScope.of(context).files.shareLink(
+        widget.machineId,
+        widget.file,
+        accessMode: _access,
+        lifetimeHours: _hours,
+      );
       if (mounted) setState(() => _link = link);
     } catch (e) {
       if (mounted) setState(() => _error = errorText(e));

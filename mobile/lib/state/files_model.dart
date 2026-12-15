@@ -8,6 +8,7 @@ import '../core/models.dart';
 import '../theme/motion.dart';
 import 'errors.dart';
 import 'machines_model.dart';
+import 'remote_inbox_model.dart';
 
 /// Transfers to machines, the inbox, and files shared into the app that wait for a machine.
 class FilesModel extends ChangeNotifier {
@@ -145,45 +146,25 @@ class FilesModel extends ChangeNotifier {
     unawaited(loadShared());
   }
 
-  // A machine's Inbox: [scope] is its id, null for this device's own.
+  // A machine's Inbox: [scope] is the one the Files page shows, null for this device's own.
   String? scope;
-  LoadState remoteState = LoadState.loading;
-  RemoteInbox remote = RemoteInbox.empty;
-  String? remoteError;
-  String remoteErrorCode = '';
-  String remoteQuery = '';
-  int _remoteLoad = 0;
-  final Set<String> _downloads = {};
+  final _remotes = <String, RemoteInboxModel>{};
+
+  RemoteInboxModel remoteFor(String machineId) =>
+      _remotes.putIfAbsent(machineId, () => RemoteInboxModel(_core, machineId));
 
   void chooseScope(String? machineId) {
     scope = machineId;
-    remote = RemoteInbox.empty;
-    remoteQuery = '';
-    remoteState = LoadState.loading;
     notifyListeners();
-    unawaited(loadRemote());
   }
 
-  Future<void> loadRemote({String? query}) async {
+  /// Reads the shown machine's Inbox again.
+  Future<void> refreshRemote() async {
     final id = scope;
-    if (id == null) return;
-    if (query != null) remoteQuery = query;
-    final mine = ++_remoteLoad;
-    try {
-      final list = await _core.machineInbox(id, q: remoteQuery);
-      if (mine != _remoteLoad) return;
-      remote = list;
-      remoteState = LoadState.ready;
-      remoteError = null;
-      remoteErrorCode = '';
-    } catch (e) {
-      if (mine != _remoteLoad) return;
-      if (remoteState != LoadState.ready) remoteState = LoadState.failed;
-      remoteError = errorText(e);
-      remoteErrorCode = errorCode(e);
-    }
-    notifyListeners();
+    if (id != null) await remoteFor(id).load();
   }
+
+  final Set<String> _downloads = {};
 
   bool isDownload(String transferId) => _downloads.contains(transferId);
 
@@ -203,27 +184,13 @@ class FilesModel extends ChangeNotifier {
     );
   }
 
-  Future<DeleteResult> deleteRemote(List<String> ids) async {
-    final result = await _core.machineInboxDelete(scope!, ids);
-    final gone = result.deleted.toSet();
-    remote = RemoteInbox(
-      [
-        for (final f in remote.items)
-          if (!gone.contains(f.id)) f,
-      ],
-      total: remote.total - gone.length,
-      truncated: remote.truncated,
-    );
-    notifyListeners();
-    return result;
-  }
-
   Future<ShareLink> shareLink(
+    String machineId,
     RemoteFile file, {
     required String accessMode,
     required int lifetimeHours,
   }) => _core.machineInboxShare(
-    scope!,
+    machineId,
     file.id,
     accessMode: accessMode,
     lifetimeHours: lifetimeHours,
@@ -285,8 +252,7 @@ class FilesModel extends ChangeNotifier {
     serverTransfers = const [];
     requestsState = LoadState.loading;
     scope = null;
-    remote = RemoteInbox.empty;
-    remoteState = LoadState.loading;
+    _remotes.clear();
     transferMode = null;
     inboxState = LoadState.loading;
     receiving = false;

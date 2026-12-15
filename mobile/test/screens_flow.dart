@@ -237,11 +237,10 @@ Future<List<String>> screensFlow(
     await shot('13b-details-previews');
     await tap(find.textContaining('Tunnels').first);
     await shot('13c-details-tunnels');
-    await tap(find.byTooltip('More'));
-    await tap(find.text('Machine info'));
+    await tap(find.text('Connected'));
     await shot('13d-machine-info');
-    await tester.tapAt(const Offset(5, 5));
-    await settle();
+    await tap(find.textContaining('Files').first);
+    await shot('13e-details-files');
     await tester.pageBack();
     await settle();
     await tap(find.text('desk'));

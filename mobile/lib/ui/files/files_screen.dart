@@ -59,7 +59,7 @@ class _FilesScreenState extends State<FilesScreen> {
     // The console reads requests and transfers every 30 s while the page is open.
     _poll = Timer.periodic(const Duration(seconds: 30), (_) {
       unawaited(files.loadShared());
-      unawaited(files.loadRemote());
+      unawaited(files.refreshRemote());
     });
   }
 
@@ -69,8 +69,11 @@ class _FilesScreenState extends State<FilesScreen> {
     super.dispose();
   }
 
-  Future<void> _refresh(FilesModel files) =>
-      Future.wait([files.loadInbox(), files.loadShared(), files.loadRemote()]);
+  Future<void> _refresh(FilesModel files) => Future.wait([
+    files.loadInbox(),
+    files.loadShared(),
+    files.refreshRemote(),
+  ]);
 
   @override
   Widget build(BuildContext context) {
@@ -115,7 +118,10 @@ class _FilesScreenState extends State<FilesScreen> {
                   _ReceiveError(message: files.receiveError!),
                 ..._inbox(context, files),
               ] else
-                RemoteInboxSection(key: ValueKey(files.scope)),
+                RemoteInboxSection(
+                  key: ValueKey(files.scope),
+                  machineId: files.scope!,
+                ),
             ],
           ),
         );
