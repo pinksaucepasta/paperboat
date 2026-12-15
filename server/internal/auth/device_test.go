@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -91,6 +92,19 @@ func TestUserCodesAreReadableAndNormalizeCaseAndSeparator(t *testing.T) {
 	}
 }
 
+// inbox:share narrows previews:write: an app may hold it only where previews:write is allowed, and it never joins the
+// configured set desktop clients request exactly.
+func TestInboxShareIsRequestableOnlyWithPreviewsWrite(t *testing.T) {
+	allowed := config.Default().CLIAuth.AllowedScopes
+	if slices.Contains(allowed, "inbox:share") || !slices.Contains(requestableScopes("app", allowed), "inbox:share") {
+		t.Fatalf("app scopes with previews:write allowed = %v", requestableScopes("app", allowed))
+	}
+	without := slices.DeleteFunc(slices.Clone(allowed), func(v string) bool { return v == "previews:write" })
+	if slices.Contains(requestableScopes("app", without), "inbox:share") {
+		t.Fatal("inbox:share was requestable without previews:write")
+	}
+}
+
 func TestAuthorizeAcceptsAppOnlyWithoutEnrollment(t *testing.T) {
 	cfg := config.Default().CLIAuth
 	cfg.VerificationURL = "dashboard.example.com/cli/authorize" // fails after validation, so reaching it means the input was accepted
@@ -106,6 +120,8 @@ func TestAuthorizeAcceptsAppOnlyWithoutEnrollment(t *testing.T) {
 		{"app enrolling", DeviceAuthorizationInput{DeviceType: "app", Enroll: true, Scopes: appScopes}, "validation_failed"},
 		{"app re-sign-in as machine", DeviceAuthorizationInput{DeviceType: "app", EnrolledMachineID: "mch_1", Scopes: appScopes}, "validation_failed"},
 		{"unknown type", DeviceAuthorizationInput{DeviceType: "tablet", Scopes: cfg.AllowedScopes}, "validation_failed"},
+		{"desktop adding inbox:share", DeviceAuthorizationInput{DeviceType: "desktop", Scopes: append(slices.Clone(cfg.AllowedScopes), "inbox:share")}, "invalid_scope"},
+		{"app without inbox:share", DeviceAuthorizationInput{DeviceType: "app", Scopes: slices.DeleteFunc(slices.Clone(appScopes), func(v string) bool { return v == "inbox:share" })}, "invalid_scope"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := tc.in

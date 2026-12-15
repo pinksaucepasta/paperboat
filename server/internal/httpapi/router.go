@@ -662,13 +662,14 @@ func NewRouter(opts Options) http.Handler {
 		}
 		if opts.Machines != nil {
 			mux.HandleFunc("POST /v1/machine-control-renewals", machineControlRenew(opts.Machines))
-			userMachineAuth := func(scope string, next http.Handler) http.Handler {
+			userMachineAuthAny := func(scopes []string, next http.Handler) http.Handler {
 				next = requireWorkspaceSelection(opts.Workspaces, next)
 				if opts.DeviceAuth != nil {
-					return requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope(scope, next))
+					return requireAnyAuth(opts.Auth, opts.DeviceAuth, requireAnyScope(scopes, next))
 				}
 				return requireAuth(opts.Auth, next)
 			}
+			userMachineAuth := func(scope string, next http.Handler) http.Handler { return userMachineAuthAny([]string{scope}, next) }
 			mux.HandleFunc("POST /v1/machines/pairings", userMachinePairings(opts.Machines))
 			mux.HandleFunc("POST /v1/machines/pairings/reset", userMachinePairingReset(opts.Machines))
 			mux.HandleFunc("POST /v1/machines/pairings/owner", userMachinePairingOwner(opts.Machines, opts.MintKeys))
@@ -720,7 +721,7 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("GET /v1/machines/{machine_id}/inbox/{file_id}/content", userMachineAuth("machines:read", userMachineInboxContent(opts.Machines, opts.Inbox)))
 				mux.Handle("DELETE /v1/machines/{machine_id}/inbox/{file_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineInboxDelete(opts.Machines, opts.Inbox))))
 				if opts.PreviewLeases != nil {
-					mux.Handle("POST /v1/machines/{machine_id}/inbox/{file_id}/share", userMachineAuth("previews:write", requireCSRF(opts.Auth, userMachineInboxShare(opts.Machines, opts.Inbox, opts.PreviewLeases, opts.Config.Preview.SharedFileMaxBytes))))
+					mux.Handle("POST /v1/machines/{machine_id}/inbox/{file_id}/share", userMachineAuthAny([]string{"previews:write", "inbox:share"}, requireCSRF(opts.Auth, userMachineInboxShare(opts.Machines, opts.Inbox, opts.PreviewLeases, opts.Config.Preview.SharedFileMaxBytes))))
 				}
 			}
 			mux.Handle("GET /v1/machines/{machine_id}/maintenance-approvals", userMachineAuth("machines:read", userMachineMaintenanceApprovalsList(opts.Machines)))
