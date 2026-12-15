@@ -69,13 +69,16 @@ func expectedAnswer(err error) bool {
 const OnDemandCertificateTimeout = 30 * time.Second
 
 type HTTPConfig struct {
-	BaseURL        string
-	Credential     string
-	Timeout        time.Duration
-	TLS            *tls.Config
-	Client         *http.Client
-	ControlFailure func(context.Context, string, error)
-	ControlTrace   func(context.Context, string) (string, string, func(string, string))
+	BaseURL    string
+	Credential string
+	Timeout    time.Duration
+	TLS        *tls.Config
+	Client     *http.Client
+	// ControlFailure receives a failed request's call (its fixed API path or name), support reference and error;
+	// ControlRecovered the call of each request that succeeded.
+	ControlFailure   func(context.Context, string, string, error)
+	ControlRecovered func(string)
+	ControlTrace     func(context.Context, string) (string, string, func(string, string))
 	// NodeReady, when set, is closed once the server has recorded this edge process as ready.
 	// Requests the server refuses from an unready node (browser access, private access grants,
 	// on-demand certificates) wait for it within their own context.
@@ -96,13 +99,14 @@ type HTTPClient struct {
 	ingress *http.Client
 	// longPoll sends the held endpoint pull (EdgeRequest.WaitMilliseconds): it has no fixed timeout, the caller's
 	// context bounds it at the wait plus the control timeout.
-	longPoll       *http.Client
-	controlFailure func(context.Context, string, error)
-	controlTrace   func(context.Context, string) (string, string, func(string, string))
-	nodeReady      <-chan struct{}
-	tunnelHost     string
-	signerMu       sync.RWMutex
-	signer         DistributionRequestSigner
+	longPoll         *http.Client
+	controlFailure   func(context.Context, string, string, error)
+	controlRecovered func(string)
+	controlTrace     func(context.Context, string) (string, string, func(string, string))
+	nodeReady        <-chan struct{}
+	tunnelHost       string
+	signerMu         sync.RWMutex
+	signer           DistributionRequestSigner
 	// routesVersion and routesHeld are the last canonical route answer; the server answers
 	// "unchanged" to its version (F21-38).
 	routesMu      sync.Mutex
@@ -174,7 +178,7 @@ func NewHTTPClient(config HTTPConfig) (*HTTPClient, error) {
 	ingress.Timeout = max(config.Timeout, connectorprotocol.IngressFetchTimeout)
 	longPoll := *client
 	longPoll.Timeout = 0
-	return &HTTPClient{base: base, credential: config.Credential, client: client, onDemand: &onDemand, ingress: &ingress, longPoll: &longPoll, controlTrace: config.ControlTrace, controlFailure: config.ControlFailure, nodeReady: config.NodeReady, tunnelHost: config.CarrierTunnelHost}, nil
+	return &HTTPClient{base: base, credential: config.Credential, client: client, onDemand: &onDemand, ingress: &ingress, longPoll: &longPoll, controlTrace: config.ControlTrace, controlFailure: config.ControlFailure, controlRecovered: config.ControlRecovered, nodeReady: config.NodeReady, tunnelHost: config.CarrierTunnelHost}, nil
 }
 
 // controlIdleConnsPerHost keeps a burst's connections to control for the next burst. The zero http.Transport kept 2
@@ -496,7 +500,7 @@ func (c *HTTPClient) JWKS(ctx context.Context) ([]byte, error) {
 }
 
 func (c *HTTPClient) trustDocument(ctx context.Context, path string, maximum int64) (data []byte, resultErr error) {
-	ctx, finish := c.startRequest(ctx, "dependency_health")
+	ctx, finish := c.startRequest(ctx, "dependency_health", path)
 	defer func() { finish(resultErr) }()
 	endpoint := c.base.ResolveReference(&url.URL{Path: path})
 	var response *http.Response
@@ -614,7 +618,7 @@ func (c *HTTPClient) postNodeWithMaximumAndIdentity(ctx context.Context, path, n
 	} else if strings.Contains(path, "/nodes/") || strings.Contains(path, "/trust/") {
 		operation = "dependency_health"
 	}
-	ctx, finish := c.startRequest(ctx, operation)
+	ctx, finish := c.startRequest(ctx, operation, path)
 	defer func() { finish(resultErr) }()
 	if maximum <= 0 || maximum > connectorprotocol.MaximumSnapshotBytes {
 		return ErrControlInvalid
@@ -766,8 +770,9 @@ func clearControlBytes(value []byte) {
 }
 
 // startRequest keeps the attempt callback and trace under the HTTP owner. The
-// final runtime owner decides whether a failed attempt ends the service.
-func (c *HTTPClient) startRequest(ctx context.Context, operation string) (context.Context, func(error)) {
+// final runtime owner decides whether a failed attempt ends the service. call names the exact request (its fixed API
+// path), so one call's failures are told apart from another's successes under the same operation.
+func (c *HTTPClient) startRequest(ctx context.Context, operation, call string) (context.Context, func(error)) {
 	finish := func(string, string) {}
 	if c.controlTrace != nil {
 		trace, reference, end := c.controlTrace(ctx, operation)
@@ -776,6 +781,9 @@ func (c *HTTPClient) startRequest(ctx context.Context, operation string) (contex
 	}
 	return ctx, func(err error) {
 		outcome, code := "success", "ok"
+		if err == nil && c.controlRecovered != nil {
+			c.controlRecovered(call)
+		}
 		if err != nil {
 			outcome, code = "failed", "unavailable"
 			var status interface{ DiagnosticStatus() int }
@@ -789,7 +797,7 @@ func (c *HTTPClient) startRequest(ctx context.Context, operation string) (contex
 					outcome, code = "rejected", "invalid"
 				}
 			} else if c.controlFailure != nil && !c.silent.Load() {
-				c.controlFailure(ctx, controlReference(ctx), err)
+				c.controlFailure(ctx, call, controlReference(ctx), err)
 				code = "control_request_failed"
 			}
 		}

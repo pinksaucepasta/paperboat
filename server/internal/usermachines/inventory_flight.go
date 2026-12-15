@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // One inventory change wakes the daemon of every machine in the account, and each lists the account's machines:
@@ -78,6 +79,7 @@ func (f *inventoryFlights) do(ctx context.Context, key inventoryKey, compute fun
 		// The values of this request (workspace selection) without its cancellation; bounded on its own.
 		computeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inventoryComputeTimeout)
 		go func() {
+			defer safego.Report()
 			defer cancel()
 			flight.items, flight.total, flight.err = compute(computeCtx)
 			close(flight.done)

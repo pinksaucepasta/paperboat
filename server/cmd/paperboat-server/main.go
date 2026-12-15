@@ -27,10 +27,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 func main() {
-	if err := run(os.Args, os.Stdout, os.Stderr); err != nil {
+	err := run(os.Args, os.Stdout, os.Stderr)
+	safego.Hold() // a goroutine's panic being reported ends the process with that panic, not with this exit
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

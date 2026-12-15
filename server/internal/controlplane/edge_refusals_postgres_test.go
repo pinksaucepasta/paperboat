@@ -311,7 +311,7 @@ func TestHostedLimitsReachPaperboatEdgesAndNeverCustomerOwnedOnesPostgres(t *tes
 		if !customerOwned && (limits.Publication == (edgelimits.Limit{}) || limits.Account == (edgelimits.Limit{}) || limits.FreeRequests == (edgelimits.FreeRequests{})) {
 			t.Errorf("%s edge was not sent every limit: %+v", kind, limits)
 		}
-		_, throttled, _, _, _, err := service.ingressProjection(ctx, node, "epoch_"+x+"_hostedlimits", true)
+		_, throttled, _, _, _, _, err := service.ingressProjection(ctx, node, "epoch_"+x+"_hostedlimits", true)
 		if err != nil {
 			t.Fatal(err)
 		}

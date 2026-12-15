@@ -17,6 +17,9 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -50,6 +53,9 @@ type Gate struct {
 	cache   map[string]entry
 	// refreshing holds accounts with a background lookup in flight (at most one each).
 	refreshing map[string]bool
+	// failing is the streak of failed background lookups: the gate fails open meanwhile, so the tracker hears of it,
+	// once per streak (a hot-path timeout the background lookup settles is a slow database, not a failure).
+	failing reporting.Streaks
 }
 
 func New(store *db.DB) *Gate {
@@ -114,6 +120,9 @@ func (g *Gate) Denied(ctx context.Context, account string, at time.Time) bool {
 	lookupCtx, cancel := context.WithTimeout(ctx, g.timeout)
 	defer cancel()
 	denied, err := g.lookup(lookupCtx, account, at)
+	if err == nil {
+		supportreport.EndStreak(ctx, &g.failing, "", "http_edge")
+	}
 	ttl := answerTTL
 	deniedAt := previous.deniedAt
 	switch {
@@ -187,9 +196,15 @@ func (g *Gate) refreshInBackground(account string, at time.Time) {
 	g.refreshing[account] = true
 	g.mu.Unlock()
 	go func() {
+		defer safego.Report()
 		ctx, cancel := context.WithTimeout(context.Background(), backgroundTimeout)
 		defer cancel()
 		denied, err := g.lookup(ctx, account, at)
+		if err != nil {
+			supportreport.CaptureStreak(ctx, &g.failing, "", "http_edge", "authorize", "usage_unavailable", fmt.Errorf("bandwidth gate lookup; accounts are answered within allowance meanwhile: %w", err))
+		} else {
+			supportreport.EndStreak(ctx, &g.failing, "", "http_edge")
+		}
 		now := time.Now()
 		g.mu.Lock()
 		defer g.mu.Unlock()
@@ -233,6 +248,7 @@ func (g *Gate) DeniedAmong(ctx context.Context, accounts []string, at time.Time,
 			wg.Add(1)
 			slots <- struct{}{}
 			go func() {
+				defer safego.Report()
 				defer wg.Done()
 				defer func() { <-slots }()
 				if g.Denied(ctx, account, at) {

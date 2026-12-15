@@ -83,6 +83,7 @@ type Reporter struct {
 	fence                 Fence
 	httpFailures          atomic.Uint64
 	refusal               atomic.Pointer[string]
+	streaks, httpStreaks  Streaks
 }
 
 // NewOrDisabled is New for long-running services: a Sentry configuration that cannot be used must never stop a

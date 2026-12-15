@@ -34,7 +34,7 @@ func TestBrowserTerminalControlResumesAfterAProxyCut(t *testing.T) {
 			plane := controltest.Start(t)
 			var failures atomic.Int32
 			httpClient, err := NewHTTPClient(HTTPConfig{BaseURL: plane.URL, Credential: testControlCredential, Timeout: time.Minute, Client: plane.Client,
-				ControlFailure: func(context.Context, string, error) { failures.Add(1) }})
+				ControlFailure: func(context.Context, string, string, error) { failures.Add(1) }})
 			if err != nil {
 				t.Fatal(err)
 			}

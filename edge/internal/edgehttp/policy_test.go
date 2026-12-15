@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 type readinessFunc func(string) (string, string, bool)
@@ -1428,5 +1429,78 @@ func TestAdmittedPreviewWaitsAreBounded(t *testing.T) {
 	}
 	if code, took := serve("fresh.preview.example.test"); code != http.StatusServiceUnavailable || took > time.Second {
 		t.Fatalf("overall bound reached: status %d after %s, want an immediate 503", code, took)
+	}
+}
+
+// A name the server withheld for its own failure answers 503 control_unavailable, before the offline page and
+// sign-in, never the 404 of a name that does not exist; an unlisted name still gets its 404.
+func TestServerWithheldNameAnswersUnavailableNotNotFound(t *testing.T) {
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Close()
+	policy, err := New(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
+		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewPreviewCarrierRouteMatcher(registry),
+		ServerWithheld:      func(host string) bool { return host == "app.preview.example.test" },
+		PreviewOwnerOffline: func(host string) bool { return host == "app.preview.example.test" },
+		BrowserAccess:       &BrowserAccess{Authority: refusingBrowserAuthority{t}},
+	}, http.NotFoundHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"app.preview.example.test", "gone.preview.example.test"} {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		request.Host = host
+		if host == "app.preview.example.test" { // a browser navigation: the 503 comes before sign-in
+			request.Header.Set("Sec-Fetch-Mode", "navigate")
+			request.Header.Set("Sec-Fetch-Dest", "document")
+		}
+		policy.ServeHTTP(recorder, request)
+		if host == "gone.preview.example.test" {
+			if recorder.Code != http.StatusNotFound {
+				t.Fatalf("unlisted name: status %d", recorder.Code)
+			}
+			continue
+		}
+		if recorder.Code != http.StatusServiceUnavailable || recorder.Header().Get("X-Paperboat-Error") != "control_unavailable" {
+			t.Fatalf("server-withheld name: status %d %q body %q", recorder.Code, recorder.Header().Get("X-Paperboat-Error"), recorder.Body.String())
+		}
+	}
+}
+
+// conflictingRoutes answers every name with an ambiguous match: the edge's own route state is broken.
+type conflictingRoutes struct{}
+
+func (conflictingRoutes) Match(string, string) (route.RouteMatch, error) {
+	return route.RouteMatch{}, route.ErrMatchConflict
+}
+
+func (conflictingRoutes) Acquire(context.Context, string, string) (*route.StreamLease, route.RouteMatch, error) {
+	return nil, route.RouteMatch{}, route.ErrMatchConflict
+}
+
+// A name the edge's own route state cannot resolve (two routes claim it) was answered 404 like a name that does not
+// exist. It is a 503 with a reference, and the failure goes to the reporter as the edge's own (stage route_match).
+func TestRouteConflictIsAnInternalFailureNotNotFound(t *testing.T) {
+	var reported []error
+	policy, err := New(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
+		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: conflictingRoutes{},
+		OnFailure: func(_ context.Context, err error) { reported = append(reported, err) },
+	}, http.NotFoundHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.Host = "app.preview.example.test"
+	policy.ServeHTTP(recorder, request)
+	var internal reporting.InternalFailure
+	if recorder.Code != http.StatusServiceUnavailable || recorder.Header().Get("X-Paperboat-Reference") == "" {
+		t.Fatalf("route conflict: status %d headers %v", recorder.Code, recorder.Header())
+	}
+	if len(reported) != 1 || !errors.As(reported[0], &internal) || internal.Stage != "route_match" || !errors.Is(reported[0], route.ErrMatchConflict) {
+		t.Fatalf("reported = %v", reported)
 	}
 }

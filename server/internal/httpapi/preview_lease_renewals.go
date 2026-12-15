@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // MaxPreviewLeaseRenewals bounds one batch: a machine renews all of its previews in
@@ -74,6 +75,7 @@ func previewLeaseRenewBatch(service PreviewLeaseAPI, machineIdentities ...machin
 			slots <- struct{}{}
 			wg.Add(1)
 			go func() {
+				defer safego.Report()
 				defer func() { <-slots; wg.Done() }()
 				results[i] = renewPreviewLeaseItem(r, service, requestContext, item)
 			}()

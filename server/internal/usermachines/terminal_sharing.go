@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"sync"
 	"time"
 
@@ -480,6 +481,7 @@ func boundedTerminalInventoryObservations[T, R any](ctx context.Context, ids []T
 	for worker := 0; worker < terminalInventoryObservationConcurrency && worker < len(ids); worker++ {
 		workers.Add(1)
 		go func() {
+			defer safego.Report()
 			defer workers.Done()
 			for index := range jobs {
 				if ctx.Err() != nil {

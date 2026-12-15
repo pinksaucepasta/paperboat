@@ -112,7 +112,7 @@ func (c *BrowserAccessClient) call(ctx context.Context, action string, input, ou
 	if err := c.HTTP.awaitNodeReady(ctx); err != nil {
 		return err
 	}
-	ctx, finish := c.HTTP.startRequest(ctx, "connector_admission")
+	ctx, finish := c.HTTP.startRequest(ctx, "connector_admission", "browser_"+action)
 	defer func() { finish(resultErr) }()
 	body, err := json.Marshal(input)
 	defer clearControlBytes(body)

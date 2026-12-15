@@ -224,9 +224,9 @@ func (m *Monitor) observeDeliveryFailure(status int, err error) {
 	}
 }
 
-// cleanLogEvent admits only the sanitized error-log events; check-ins are not events.
+// cleanLogEvent admits only the sanitized error-log and command-failure events; check-ins are not events.
 func cleanLogEvent(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
-	if event == nil || event.Tags["code"] != "error_log" {
+	if event == nil || event.Tags["code"] != "error_log" && event.Tags[commandFaultMarker] != "true" {
 		return nil
 	}
 	return supportreport.SanitizeFaultEvent(event)

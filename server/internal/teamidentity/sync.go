@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // Sync is one worker tick: read new WorkOS events and mark their teams dirty, reconcile a bounded
@@ -31,6 +32,7 @@ func (s *Service) Sync(ctx context.Context) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	go func() {
+		defer safego.Report()
 		select {
 		case <-lost:
 			stop(errSyncLockLost)
@@ -94,6 +96,7 @@ func (s *Service) lockTick(ctx context.Context) (acquired bool, lost <-chan stru
 	}
 	lostCh, stop, stopped := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
+		defer safego.Report()
 		defer close(stopped)
 		ticker := time.NewTicker(syncLockCheck)
 		defer ticker.Stop()

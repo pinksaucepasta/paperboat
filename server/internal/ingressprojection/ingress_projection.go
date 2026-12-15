@@ -18,6 +18,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 // SQLIngressSource projects current publication authority and retains its minimal
@@ -27,6 +29,9 @@ import (
 type SQLIngressSource struct {
 	DB    *db.DB
 	Quota accountingauthority.QuotaChecker
+	// Unavailable, when set, receives the hostname of each route withheld for the server's own failure, so the edge
+	// answers its visitors 503, not the 404 of a name that does not exist.
+	Unavailable *[]wire.IngressUnavailable
 	// Throttled, when set, receives each admitted public route whose workspace used its fair-use
 	// bandwidth: the route stays in the projection and the edge slows it (never an authority).
 	Throttled *[]wire.IngressThrottle
@@ -43,7 +48,7 @@ type SQLIngressSource struct {
 // own data cannot yield a decision (ErrIngressDenied, ErrInvalidInput, an accounting binding that
 // cannot be retained) is withheld, which denies that route alone, and the cause is named. Any other
 // failure, and every failure outside an edge snapshot, fails the projection.
-func (s SQLIngressSource) rowFailed(ctx context.Context, stage, routeID string, err error) error {
+func (s SQLIngressSource) rowFailed(ctx context.Context, stage, routeID, hostname string, err error) error {
 	if !s.edge {
 		return err
 	}
@@ -51,8 +56,25 @@ func (s SQLIngressSource) rowFailed(ctx context.Context, stage, routeID string, 
 		slog.WarnContext(ctx, "ingress snapshot failed", "component", "paperboat-server", "operation", "edge_ingress", "stage", stage, "route_id", routeID, "cause", err.Error())
 		return err
 	}
+	// A denial or invalid route is the route's own data. Accounting that cannot retain its binding, or a payer row the
+	// projection cannot find, is ours: every visitor of that one route gets a 404 meanwhile, so it reaches the tracker,
+	// once per streak of that route (withheldRoutes), which the route's next admission ends.
+	if errors.Is(err, accountingauthority.ErrUnavailable) || errors.Is(err, sql.ErrNoRows) {
+		supportreport.CaptureStreak(ctx, &withheldRoutes, routeID, "http_edge", "edge_route_assignment", "edge_admission_unavailable", err)
+		if s.Unavailable != nil {
+			*s.Unavailable = append(*s.Unavailable, wire.IngressUnavailable{Hostname: hostname})
+		}
+	}
 	slog.WarnContext(ctx, "ingress decision withheld", "component", "paperboat-server", "operation", "edge_ingress", "stage", stage, "route_id", routeID, "cause", err.Error())
 	return nil
+}
+
+// withheldRoutes holds the streaks of routes withheld for an internal failure, one per route id.
+var withheldRoutes reporting.Streaks
+
+// admittedRoute ends routeID's withheld streak.
+func admittedRoute(ctx context.Context, routeID string) {
+	supportreport.EndStreak(ctx, &withheldRoutes, routeID, "http_edge")
 }
 
 func (s SQLIngressSource) Edge(ctx context.Context, nodeID, epoch string) ([]wire.IngressDecision, error) {
@@ -245,7 +267,7 @@ func (s SQLIngressSource) scanIngressRows(ctx context.Context, now time.Time, qu
 		}
 		b.TLSCASHA256 = wire.OriginCAFingerprint(routeCA) // the agent checks the CA it has against the one authorized
 		if err = completeIngressProjection(&d, now); err != nil {
-			if err = s.rowFailed(ctx, "projection", d.Binding.RouteID, err); err != nil {
+			if err = s.rowFailed(ctx, "projection", d.Binding.RouteID, d.Binding.Hostname, err); err != nil {
 				return nil, err
 			}
 			continue
@@ -418,7 +440,7 @@ JOIN tunnel_routes r ON r.id=q.route JOIN tunnels t ON t.id=r.tunnel_id`, hosts,
 	for i, d := range decisions {
 		p, ok := payers[d.Binding.RouteID]
 		if !ok {
-			if err = s.rowFailed(ctx, "entitlement", d.Binding.RouteID, sql.ErrNoRows); err != nil {
+			if err = s.rowFailed(ctx, "entitlement", d.Binding.RouteID, d.Binding.Hostname, sql.ErrNoRows); err != nil {
 				return nil, err
 			}
 			continue
@@ -449,7 +471,7 @@ JOIN tunnel_routes r ON r.id=q.route JOIN tunnels t ON t.id=r.tunnel_id`, hosts,
 		if err = results[k]; err != nil {
 			t, throttled := throttleOf(err)
 			if !throttled {
-				if err = s.rowFailed(ctx, "accounting", b.RouteID, err); err != nil {
+				if err = s.rowFailed(ctx, "accounting", b.RouteID, b.Hostname, err); err != nil {
 					return nil, err
 				}
 				continue
@@ -458,6 +480,7 @@ JOIN tunnel_routes r ON r.id=q.route JOIN tunnels t ON t.id=r.tunnel_id`, hosts,
 				*s.Throttled = append(*s.Throttled, wire.IngressThrottle{Hostname: b.Hostname, Workspace: t.Workspace, ResetsAt: t.ResetsAt})
 			}
 		}
+		admittedRoute(ctx, b.RouteID)
 		admitted = append(admitted, d)
 	}
 	return admitted, nil

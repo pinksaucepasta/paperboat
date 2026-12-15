@@ -26,6 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/tlscertwire"
 )
 
@@ -906,9 +907,11 @@ func (h *DistributionHub) startOnDemand(parent context.Context, identity Distrib
 	flight := &onDemandFlight{done: make(chan struct{})}
 	h.flights[key] = flight
 	go func() {
+		defer safego.Report()
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), onDemandIssueTimeout)
 		defer cancel()
 		go func() {
+			defer safego.Report()
 			select {
 			case <-h.closedCh: // a closed hub stops its issuances
 				cancel()

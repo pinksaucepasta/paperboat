@@ -111,6 +111,7 @@ type Service struct {
 	sdkSubmissionsDropped atomic.Uint64
 	flushStatus           atomic.Uint32
 	deliveryMu            sync.Mutex
+	pending               atomic.Int64 // reports queued or being processed
 	deliveryFailed        bool
 	deliveryClass         string
 	storeFailureMu        sync.Mutex
@@ -295,9 +296,11 @@ func (s *Service) CaptureContext(ctx context.Context, reference, owner, request,
 		s.sdkSubmissionsDropped.Add(1)
 		return
 	}
+	s.pending.Add(1)
 	select {
 	case s.queue <- item{record: r, fault: fault, stack: cleanStack(stack), unexpected: unexpected, trace: trace}:
 	default:
+		s.pending.Add(-1)
 		s.dropped.Add(1)
 		s.sdkSubmissionsDropped.Add(1)
 	}
@@ -536,9 +539,11 @@ func (s *Service) enqueue(ctx context.Context, fault Fault, stack *sentry.Stackt
 		s.sdkSubmissionsDropped.Add(1)
 		return fault
 	}
+	s.pending.Add(1)
 	select {
 	case s.queue <- item{record: record, fault: fault, stack: cleanStack(stack), unexpected: unexpected, trace: trace}:
 	default:
+		s.pending.Add(-1)
 		s.dropped.Add(1)
 		s.sdkSubmissionsDropped.Add(1)
 	}
@@ -650,20 +655,33 @@ func (s *Service) Run(ctx context.Context) error {
 
 func (s *Service) drainShutdown() error {
 	s.snapshotMetrics()
-	s.stopAdmission()
 	shutdown, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	defer s.close(shutdown)
-	for shutdown.Err() == nil {
+	s.Flush(shutdown)
+	return nil
+}
+
+// Flush stops admission, sends every queued report before ctx ends and closes the reporter. A crashing process's
+// last report goes through it (safego), even when Run, which otherwise drains the queue, is the goroutine that died.
+func (s *Service) Flush(ctx context.Context) {
+	s.stopAdmission()
+	defer s.close(ctx)
+	for ctx.Err() == nil {
 		select {
 		case value := <-s.queue:
-			s.process(shutdown, value)
+			s.process(ctx, value)
 		default:
-			return nil
+			if s.pending.Load() <= 0 {
+				return
+			}
+			// Run took a report off the queue and is still sending it: it goes out before the client closes.
+			select {
+			case <-ctx.Done():
+			case <-time.After(5 * time.Millisecond):
+			}
 		}
 	}
 	s.dropped.Add(uint64(len(s.queue)))
-	return nil
 }
 
 func (s *Service) observeCleanup(ctx context.Context, reference string, failed *bool, err error) {
@@ -688,6 +706,7 @@ func (s *Service) observeCleanup(ctx context.Context, reference string, failed *
 }
 
 func (s *Service) process(ctx context.Context, value item) {
+	defer s.pending.Add(-1) // Flush waits for a report Run has taken off the queue
 	c, cancel := context.WithTimeout(ctx, 2*time.Second)
 	err := s.store.Save(c, value.record)
 	cancel()
@@ -979,7 +998,8 @@ func sourceLocation(stack *sentry.Stacktrace) (string, string, int) {
 }
 
 func sourceWrapper(function string) bool {
-	for _, name := range []string{"captureSupportFailure", "writeErrorDetails", "writeError", "writePanicError", "writePreviewTunnelError", "writePreviewTunnelErrorWithValues", "writeAttachmentServiceError"} {
+	for _, name := range []string{"captureSupportFailure", "writeErrorDetails", "writeError", "writePanicError", "writePreviewTunnelError", "writePreviewTunnelErrorWithValues", "writeAttachmentServiceError",
+		"(*Monitor).Capture", "(*Monitor).ReportGoroutinePanics.func1"} { // jobmonitor's command fault and panic reporters
 		if function == name || strings.HasSuffix(function, "."+name) {
 			return true
 		}

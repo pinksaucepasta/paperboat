@@ -251,6 +251,8 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 			if l.unknown != nil {
 				if !forwarded && forwarderStarting(hooks) {
 					serveStartingPage(replay, l.unknown)
+				} else if adm.lookupFailed() {
+					serveLookupFailedPage(replay, l.unknown)
 				} else {
 					serveNotFoundPage(replay, l.unknown, l.browser, host)
 				}
@@ -457,6 +459,24 @@ func serveNotFoundPage(conn net.Conn, config *tls.Config, browser *BrowserAccess
 			return
 		}
 		writeErrorPage(w, http.StatusNotFound, notFoundMessage)
+	})
+}
+
+// lookupFailed: the server gave no answer about a name whose carrier is attached here (the control plane did not
+// answer or timed out, its answer was unreadable, or the decision was still not published after the wait). Only a
+// denial says the name is not served; anything else is answered as our failure, never as "does not exist", and the
+// control client reports it (ControlFailure, once per streak). Prior art: cloudflared answers 503 when it has no rule
+// for a request, never 404 (ingress/origin_service.go), and ngrok-go's GetHost treats only ERR_NGROK_706 as "does
+// not exist", every other answer as a failure (privatedial/client.go).
+func (a hostAdmission) lookupFailed() bool {
+	return a.https && a.authority != "" && a.authority != "ok" && a.authority != "denied"
+}
+
+// serveLookupFailedPage answers one connection with a 503 that reloads itself, bounded like serveNotFoundPage.
+func serveLookupFailedPage(conn net.Conn, config *tls.Config) {
+	serveBrandedPage(conn, config, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Connection", "close")
+		writeRefusal(w, r, http.StatusServiceUnavailable, "control_unavailable", "Paperboat couldn't look up this address", retryMessage, 2*time.Second)
 	})
 }
 

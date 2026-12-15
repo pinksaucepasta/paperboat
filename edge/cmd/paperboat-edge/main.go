@@ -38,6 +38,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	edgediagnostics "github.com/pinksaucepasta/paperboat/edge/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
+	"github.com/pinksaucepasta/paperboat/edge/internal/forward"
 	"github.com/pinksaucepasta/paperboat/edge/internal/handover"
 	"github.com/pinksaucepasta/paperboat/edge/internal/node"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
@@ -330,9 +331,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	nodeReady := make(chan struct{})
 	// Empty when this node has no tunnel name (an address as its host, or no runtime domain): no tunnel then.
 	tunnelHost, _ := carrierTunnelHost(deployment.ConnectorAdvertiseHost, deployment.RuntimeBaseDomain)
-	client, err := control.NewHTTPClient(control.HTTPConfig{CarrierTunnelHost: tunnelHost, NodeReady: nodeReady, BaseURL: deployment.ControlURL, Credential: credential, Timeout: deployment.ControlTimeout, TLS: tlsConfig, ControlTrace: controlTrace, ControlFailure: func(ctx context.Context, reference string, err error) {
-		reporter.ObserveFailure(reporting.WithSupportReference(ctx, reference), "control_request", err)
-	}})
+	client, err := control.NewHTTPClient(control.HTTPConfig{CarrierTunnelHost: tunnelHost, NodeReady: nodeReady, BaseURL: deployment.ControlURL, Credential: credential, Timeout: deployment.ControlTimeout, TLS: tlsConfig, ControlTrace: controlTrace, ControlFailure: reporter.ControlFailure, ControlRecovered: reporter.ControlRecovered})
 	if err != nil {
 		return nil, fmt.Errorf("create control client: %w", err)
 	}
@@ -561,12 +560,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		}
 		return false
 	}
-	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{RouteGrace: routeGrace, HoldableName: holdableName, OnFailure: func(ctx context.Context, phase string, cause error) {
-		switch phase {
-		case "public_tcp_reconcile", "public_tcp_listener", "public_tcp_stream", "tls_dispatch":
-			reporter.ObserveFailure(ctx, phase, cause)
-		}
-	}, PreviewHTTPSAuthority: func(ctx context.Context, host string) error {
+	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{RouteGrace: routeGrace, HoldableName: holdableName, OnFailure: reportPublicTCPFailure(reporter), PreviewHTTPSAuthority: func(ctx context.Context, host string) error {
 		if ingressAuthority.PreviewSignIn(host) && !ingressAuthority.Withheld(host) {
 			// A listed public preview has no public decision; its live public carrier route owns the name, and
 			// every request then signs in.
@@ -715,7 +709,8 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	privateConnections.Revalidate = revalidatePrivate
 	var browserAccess *edgehttp.BrowserAccess
 	if deployment.BrowserAccessEnabled {
-		browserAccess = &edgehttp.BrowserAccess{Authority: &control.BrowserAccessClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, SignInTimeout: deployment.ControlTimeout}
+		browserAccess = &edgehttp.BrowserAccess{Authority: &control.BrowserAccessClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, SignInTimeout: deployment.ControlTimeout,
+			OnFailure: func(ctx context.Context, cause error) { reportInternalFailure(ctx, reporter, cause) }}
 		publicTCP.SetBrowserAccess(browserAccess)
 	}
 	inspectorAccess := &edgehttp.InspectorEdgeAccess{OnFailure: func(ctx context.Context, cause error) {
@@ -727,7 +722,9 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 				ctx = reporting.WithSupportReference(ctx, reporting.SupportReference(processCtx))
 			}
 		}
-		reporter.ObserveFailure(ctx, "inspector_stream", cause)
+		if !reportInternalFailure(ctx, reporter, cause) {
+			reporter.ObserveFailure(ctx, "inspector_stream", cause)
+		}
 	}, Authority: &control.InspectorAccessClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, Carriers: durableRoutes, PreviewCarriers: previewRoutes}
 	gateway, err := edgehttp.NewGatewayWithTransports(edgehttp.Config{OnFailure: func(ctx context.Context, cause error) {
 		if reporting.SupportReference(ctx) == "" {
@@ -737,6 +734,9 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 			if processCtx != nil {
 				ctx = reporting.WithSupportReference(ctx, reporting.SupportReference(processCtx))
 			}
+		}
+		if reportInternalFailure(ctx, reporter, cause) {
+			return
 		}
 		// The reporter keeps only the error's class (an unclassified failure is just "errorString"); the text, bounded, is what names
 		// a one-off 502 afterwards, as the preview path already logs it (preview_carrier_request_failed). No headers, no bodies.
@@ -751,7 +751,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	}, RouteUnavailable: unavailableRoutes.Has, RouteGrace: routeGrace, SelfHosted: deployment.SelfHosted, RuntimeCarrierTransport: runtimeTransport, BrowserTerminalHub: browserTerminalHub, Throttles: durableRoutes.Throttles(), RuntimeUsage: meter, BrowserAccess: browserAccess, BrowserTerminal: &control.BrowserTerminalClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, InspectorAccess: inspectorAccess, PreviewBaseDomain: deployment.PreviewBaseDomain, TunnelBaseDomain: deployment.TunnelBaseDomain, RuntimeBaseDomain: deployment.RuntimeBaseDomain, TrustedProxies: trusted, MaxHeaderBytes: deployment.MaxHeaderBytes, MaxBodyBytes: deployment.MaxBodyBytes, BodyIdleTimeout: deployment.RequestBodyIdle(), Routes: routeMatcher, PrivateAccessConnections: privateConnections, Readiness: previewReadiness{Canonical: previewRoutes, Fallback: routes}, PreviewPending: func(host string) bool {
 		now := time.Now()
 		return runtimeExpected.Expects(host, now)
-	}, PreviewAdmitted: ingressAuthority.AdmitsPreview, PreviewOwnerOffline: ingressAuthority.OwnerOffline, HelperAccess: verifier, Revocations: trust.Snapshot, RevocationCheckInterval: deployment.ControlInterval, AddressAllowed: ingressAuthority.AddressAllowed, RequestLimited: ingressAuthority.RequestLimited, PreviewSignIn: ingressAuthority.PreviewSignIn, NavigationGated: ingressAuthority.NavigationGated, FreeRequests: freeRequests}, "", previewForwarder, durableForwarder)
+	}, PreviewAdmitted: ingressAuthority.AdmitsPreview, PreviewOwnerOffline: ingressAuthority.OwnerOffline, ServerWithheld: ingressAuthority.Unavailable, HelperAccess: verifier, Revocations: trust.Snapshot, RevocationCheckInterval: deployment.ControlInterval, AddressAllowed: ingressAuthority.AddressAllowed, RequestLimited: ingressAuthority.RequestLimited, PreviewSignIn: ingressAuthority.PreviewSignIn, NavigationGated: ingressAuthority.NavigationGated, FreeRequests: freeRequests}, "", previewForwarder, durableForwarder)
 	if err != nil {
 		return nil, fmt.Errorf("create edge gateway: %w", err)
 	}
@@ -1375,7 +1375,9 @@ func readCredential(path string) (string, error) {
 // SDK drain is local completion of export attempts; receipt remains unconfirmed.
 func reportCertificateStore(reporter *reporting.Reporter, operation string, err error) {
 	if reporter != nil {
-		reporter.ObserveFailure(context.Background(), "certificate_distribution", fmt.Errorf("%s the persisted TLS certificates: %w", operation, err))
+		// Once a process (load) or once a streak (save): names served from this store fail TLS after a restart until
+		// the server delivers them again.
+		reporter.FailStreak(context.Background(), operation, "certificate_distribution", fmt.Errorf("%s the persisted TLS certificates: %w", operation, err))
 	}
 }
 
@@ -1469,4 +1471,29 @@ func portEightyHandler() http.Handler {
 		}
 		http.Redirect(writer, request, "https://"+host+request.URL.RequestURI(), http.StatusPermanentRedirect)
 	})
+}
+
+// reportPublicTCPFailure is the public TCP listeners' failure hook. A visitor this node could not pass to the peer edge
+// that holds the name got a 503 (forward_dispatch.go forwardFailed): one event per streak of that peer failure; a
+// forward with no holder is the name not existing, no failure.
+func reportPublicTCPFailure(reporter *reporting.Reporter) func(context.Context, string, error) {
+	return func(ctx context.Context, phase string, cause error) {
+		switch phase {
+		case "public_tcp_reconcile", "public_tcp_listener", "public_tcp_stream", "tls_dispatch":
+			reporter.ObserveFailure(ctx, phase, cause)
+		case forward.StageDial, forward.StageOpen:
+			reporter.FailStreak(ctx, "", phase, cause)
+		}
+	}
+}
+
+// reportInternalFailure reports a failure of the edge itself (reporting.InternalFailure: its configuration or its own
+// state, answered 503) once per streak of its stage, and says whether cause was one.
+func reportInternalFailure(ctx context.Context, reporter *reporting.Reporter, cause error) bool {
+	var internal reporting.InternalFailure
+	if !errors.As(cause, &internal) {
+		return false
+	}
+	reporter.FailStreak(ctx, internal.Stage, "edge_internal", cause)
+	return true
 }

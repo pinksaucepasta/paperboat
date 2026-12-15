@@ -12,7 +12,18 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
+
+// reportGoroutinePanics gets a panic in any of this process's goroutines (`defer safego.Report()`) to the tracker
+// with the panic's stack before the process crashes, as observedWorker does for a worker's panic.
+func reportGoroutinePanics(reporter *supportreport.Service) {
+	safego.SetReporter(func() {
+		ctx := context.Background()
+		fault := reporter.CaptureFailureWithStack(ctx, "paperboat-server", "service_lifecycle", "worker_exit", "panic", supportreport.ErrPanic, sentry.NewStacktrace())
+		reporter.LogFault(ctx, slog.LevelError, "goroutine panicked; the server stops", fault)
+	}, reporter.Flush)
+}
 
 // Worker lifecycle metadata never contains the returned error or worker input.
 // A worker panic becomes a supervised failure so dependencies still drain.

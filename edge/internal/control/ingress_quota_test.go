@@ -303,3 +303,26 @@ func TestIngressAuthorityListsSignInPreviews(t *testing.T) {
 		t.Error("a nil authority marked a host")
 	}
 }
+
+// A route the server withheld for its own failure is listed as unavailable: TLS is still granted (Withheld) and
+// resolving it is ErrServerWithheld, an internal failure, never a denial a visitor would read as "not found".
+func TestIngressAuthorityServerWithheldRouteIsUnavailableNotDenied(t *testing.T) {
+	decision := ingressAuthorityTestDecision(time.Now().UTC())
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{},
+			"unavailable": []connectorprotocol.IngressUnavailable{{Hostname: decision.Binding.Hostname}}})
+	}))
+	defer server.Close()
+	client, err := NewHTTPClient(HTTPConfig{BaseURL: server.URL, Client: server.Client(), Credential: strings.Repeat("x", 32), Timeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authority := &IngressAuthority{Client: client, NodeID: decision.EdgeNodeID, ProcessEpoch: decision.EdgeProcessEpoch}
+	rule := route.RouteRule{RouteID: decision.Binding.RouteID, Hostname: decision.Binding.Hostname}
+	if _, err := authority.Resolve(context.Background(), rule); !errors.Is(err, ErrServerWithheld) || errors.Is(err, connectorprotocol.ErrIngressDenied) {
+		t.Fatalf("server-withheld route: %v", err)
+	}
+	if !authority.Withheld(decision.Binding.Hostname) || !authority.Unavailable(decision.Binding.Hostname) || authority.Unavailable("open.customer.test") {
+		t.Fatal("unavailable set wrong for TLS and pages")
+	}
+}

@@ -116,7 +116,7 @@ func TestRuntimeCarrierStaleObservationIsNotAControlFailure(t *testing.T) {
 		return response(status, `{"error":{"code":"runtime_carrier_stale"}}`), nil
 	})}, ControlTrace: func(context.Context, string) (string, string, func(string, string)) {
 		return "", "", func(outcome, code string) { outcomes = append(outcomes, outcome+":"+code) }
-	}, ControlFailure: func(_ context.Context, _ string, err error) { failures = append(failures, err) }})
+	}, ControlFailure: func(_ context.Context, _, _ string, err error) { failures = append(failures, err) }})
 	if err != nil {
 		t.Fatal(err)
 	}
