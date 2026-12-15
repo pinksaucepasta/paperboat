@@ -20,11 +20,8 @@ import (
 )
 
 // Every Apply here is enforced machine-wide, so the DNS server's filters use a test address: the localdns tests bind
-// 127.100.0.53:53 in a package running beside this one.
+// machineloopback.LocalDNS in a package running beside this one.
 func TestMain(m *testing.M) {
-	if dnsAddress != netip.MustParseAddr("127.100.0.53") {
-		panic("the local DNS server address changed: update localdns and these tests")
-	}
 	dnsAddress = netip.MustParseAddr("127.100.254.53")
 	os.Exit(m.Run())
 }

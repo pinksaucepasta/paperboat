@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"golang.org/x/sys/windows"
 )
 
@@ -153,8 +154,8 @@ func desiredPolicy(leases []Lease, loopbackCIDR string, protectedValues ...strin
 	}, nil
 }
 
-// dnsAddress is the local DNS server for Services names (localdns, served by the guard on port 53 over UDP and TCP).
-var dnsAddress = netip.MustParseAddr("127.100.0.53")
+// dnsAddress is the guard's local DNS server for Services names (localdns, port 53 over UDP and TCP).
+var dnsAddress = machineloopback.LocalDNS.Addr()
 
 // addDNSRules lets every local user (the DNS Client service sends NRPT queries as NETWORK SERVICE) query the guard's
 // DNS server, and only the guard serve it:
@@ -165,7 +166,7 @@ var dnsAddress = netip.MustParseAddr("127.100.0.53")
 //     names port 53: replies to a client's ephemeral port pass whatever source address Windows chose for it.
 func addDNSRules(engine uintptr, app *wtFwpByteBlob, system *wtFwpByteBlob) error {
 	b := dnsAddress.As4()
-	address := binary.BigEndian.Uint32(b[:])
+	address, port := binary.BigEndian.Uint32(b[:]), machineloopback.LocalDNS.Port()
 	udp := uint8Condition(cFWPM_CONDITION_IP_PROTOCOL, uint8(cIPPROTO_UDP))
 	guard := []wtFwpmFilterCondition0{blobCondition(cFWPM_CONDITION_ALE_APP_ID, cFWP_BYTE_BLOB_TYPE, unsafe.Pointer(app)), blobCondition(cFWPM_CONDITION_ALE_USER_ID, cFWP_SECURITY_DESCRIPTOR_TYPE, unsafe.Pointer(system))}
 	local, remote := uint32Condition(cFWPM_CONDITION_IP_LOCAL_ADDRESS, address), uint32Condition(cFWPM_CONDITION_IP_REMOTE_ADDRESS, address)
@@ -176,11 +177,11 @@ func addDNSRules(engine uintptr, app *wtFwpByteBlob, system *wtFwpByteBlob) erro
 		weight     uint8
 		conditions []wtFwpmFilterCondition0
 	}{
-		{"paperboat-dns-out-permit-tcp", cFWPM_LAYER_ALE_AUTH_CONNECT_V4, cFWP_ACTION_PERMIT, 14, []wtFwpmFilterCondition0{protocol(), remote, uint16Condition(cFWPM_CONDITION_IP_REMOTE_PORT, 53)}},
+		{"paperboat-dns-out-permit-tcp", cFWPM_LAYER_ALE_AUTH_CONNECT_V4, cFWP_ACTION_PERMIT, 14, []wtFwpmFilterCondition0{protocol(), remote, uint16Condition(cFWPM_CONDITION_IP_REMOTE_PORT, port)}},
 		{"paperboat-dns-bind-permit", cFWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4, cFWP_ACTION_PERMIT, 14, append([]wtFwpmFilterCondition0{local}, guard...)},
 		{"paperboat-dns-bind-block", cFWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4, cFWP_ACTION_BLOCK, 12, []wtFwpmFilterCondition0{local}},
-		{"paperboat-dns-in-permit-udp", cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, cFWP_ACTION_PERMIT, 14, append([]wtFwpmFilterCondition0{udp, local, uint16Condition(cFWPM_CONDITION_IP_LOCAL_PORT, 53)}, guard...)},
-		{"paperboat-dns-in-block-udp", cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, cFWP_ACTION_BLOCK, 12, []wtFwpmFilterCondition0{udp, local, uint16Condition(cFWPM_CONDITION_IP_LOCAL_PORT, 53)}},
+		{"paperboat-dns-in-permit-udp", cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, cFWP_ACTION_PERMIT, 14, append([]wtFwpmFilterCondition0{udp, local, uint16Condition(cFWPM_CONDITION_IP_LOCAL_PORT, port)}, guard...)},
+		{"paperboat-dns-in-block-udp", cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, cFWP_ACTION_BLOCK, 12, []wtFwpmFilterCondition0{udp, local, uint16Condition(cFWPM_CONDITION_IP_LOCAL_PORT, port)}},
 	}
 	for _, rule := range rules {
 		if err := addRule(engine, rule.name, rule.layer, rule.action, rule.weight, rule.conditions); err != nil {
