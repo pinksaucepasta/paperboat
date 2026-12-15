@@ -5,8 +5,7 @@ import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../state/machines_model.dart';
 import '../theme/app_theme.dart';
-import '../theme/icons.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 import '../widgets/section_header.dart';
@@ -53,7 +52,7 @@ class _Body extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final transfers = [
       for (final tr in models.files.transfers)
@@ -77,12 +76,12 @@ class _Body extends StatelessWidget {
               StatusDot(on: machine.online),
               Text(
                 machineStatus(machine, DateTime.now()),
-                style: text.bodyMedium?.copyWith(color: t.mutedForeground),
+                style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
               ),
               if (machine.platform.isNotEmpty)
                 Text(
                   platformName(machine.platform),
-                  style: text.bodyMedium?.copyWith(color: t.mutedForeground),
+                  style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                 ),
             ],
           ),
@@ -106,7 +105,7 @@ class _Body extends StatelessWidget {
                 width: double.infinity,
                 child: FilledButton.icon(
                   onPressed: () => openTerminal(context, machine),
-                  icon: const Icon(PhIcons.terminalWindow, size: 20),
+                  icon: const Icon(Icons.terminal, size: 20),
                   label: const Text('Open terminal'),
                 ),
               ),
@@ -134,7 +133,7 @@ class _Body extends StatelessWidget {
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       onPressed: () => sendFilesTo(context, machine),
-                      icon: const Icon(PhIcons.paperPlaneTilt, size: 20),
+                      icon: const Icon(Icons.send, size: 20),
                       label: const Text('Send files'),
                     ),
                   )
@@ -150,7 +149,7 @@ class _Body extends StatelessWidget {
               width: double.infinity,
               child: OutlinedButton.icon(
                 onPressed: () => showBrowserSheet(context, machine),
-                icon: const Icon(PhIcons.globe, size: 20),
+                icon: const Icon(Icons.public, size: 20),
                 label: const Text('Open in browser'),
               ),
             ),
@@ -181,7 +180,7 @@ class _Why extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = blockedText(machine, why, what: files ? 'files' : 'terminal');
     return ReasonCard(
-      icon: why == Blocked.offline ? PhIcons.cloudSlash : PhIcons.lock,
+      icon: why == Blocked.offline ? Icons.cloud_off : Icons.lock_outline,
       title: text.title,
       fix: text.fix,
     );
@@ -251,7 +250,7 @@ class _SessionsState extends State<_Sessions> {
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return switch (_state) {
       LoadState.loading => const Padding(
@@ -275,14 +274,14 @@ class _SessionsState extends State<_Sessions> {
                     child: Text(
                       _sessions.isEmpty ? 'No sessions running' : 'Sessions',
                       style: text.titleSmall?.copyWith(
-                        color: t.mutedForeground,
+                        color: cs.onSurfaceVariant,
                       ),
                     ),
                   ),
                 ),
                 TextButton.icon(
                   onPressed: () => _open(newSession: true),
-                  icon: const Icon(PhIcons.plus, size: 18),
+                  icon: const Icon(Icons.add, size: 18),
                   label: const Text('New terminal'),
                 ),
               ],
@@ -299,7 +298,7 @@ class _SessionsState extends State<_Sessions> {
                       children: [
                         Text(
                           s.name,
-                          style: AppText.mono().copyWith(color: t.foreground),
+                          style: AppText.mono().copyWith(color: cs.onSurface),
                         ),
                         if (s.title != null)
                           Text(
@@ -311,13 +310,17 @@ class _SessionsState extends State<_Sessions> {
                         Text(
                           _note(models, s),
                           style: text.bodySmall?.copyWith(
-                            color: t.mutedForeground,
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  Icon(PhIcons.caretRight, size: 18, color: t.mutedForeground),
+                  Icon(
+                    Icons.chevron_right,
+                    size: 18,
+                    color: cs.onSurfaceVariant,
+                  ),
                 ],
               ),
             ),

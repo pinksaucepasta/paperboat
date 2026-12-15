@@ -3,9 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../theme/app_theme.dart';
-import '../theme/icons.dart';
 import '../theme/motion.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/status_dot.dart';
 
@@ -59,7 +58,7 @@ Future<bool?> _explain(BuildContext context) => showModalBottomSheet<bool>(
           'Android asks for permission to set up a VPN connection. '
           'Paperboat uses it to reach your machines.',
           style: Theme.of(sheet).textTheme.bodyMedium
-              ?.copyWith(color: Tokens.of(sheet).mutedForeground),
+              ?.copyWith(color: Theme.of(sheet).colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: Space.x4),
         SizedBox(
@@ -119,38 +118,40 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final phase = state.phase;
     final on = phase == VpnPhase.on;
     final busy = phase == VpnPhase.starting || phase == VpnPhase.stopping;
     final failed = phase == VpnPhase.error;
     final wash = on
-        ? t.success.withValues(alpha: 0.1)
+        ? cs.primaryContainer
         : failed
-        ? t.destructive.withValues(alpha: 0.1)
-        : t.surface;
+        ? cs.errorContainer
+        : cs.surfaceContainerHighest;
     final dot = on
-        ? t.success
+        ? cs.success
         : busy
-        ? t.amber
+        ? cs.warning
         : failed
-        ? t.destructive
+        ? cs.error
         : null;
+    final ink = on
+        ? cs.onPrimaryContainer
+        : failed
+        ? cs.onErrorContainer
+        : cs.onSurface;
     final address = state.address;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        Space.x4,
-        Space.x2,
-        Space.x4,
-        Space.x2,
+    return Card(
+      color: wash,
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.symmetric(
+        horizontal: Space.x4,
+        vertical: Space.x2,
       ),
-      child: AnimatedContainer(
-        duration: Motion.of(context, Motion.short4),
-        decoration: BoxDecoration(
-          color: wash,
-          borderRadius: BorderRadius.circular(Radii.xl),
-        ),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: ink),
         child: Column(
           children: [
             Semantics(
@@ -163,7 +164,6 @@ class _Card extends StatelessWidget {
               onTap: phase == VpnPhase.stopping ? null : onToggle,
               child: InkWell(
                 key: const ValueKey('vpn-card-toggle'),
-                borderRadius: BorderRadius.circular(Radii.xl),
                 onTap: phase == VpnPhase.stopping ? null : onToggle,
                 child: Container(
                   constraints: const BoxConstraints(minHeight: 72),
@@ -193,9 +193,7 @@ class _Card extends StatelessWidget {
                                   vpnWord(state),
                                   key: ValueKey(phase),
                                   style: text.bodyMedium?.copyWith(
-                                    color: failed
-                                        ? t.destructive
-                                        : t.mutedForeground,
+                                    color: failed ? cs.onErrorContainer : ink,
                                   ),
                                 ),
                               ),
@@ -204,7 +202,7 @@ class _Card extends StatelessWidget {
                               Text(
                                 'Tap to cancel',
                                 style: text.bodySmall?.copyWith(
-                                  color: t.mutedForeground,
+                                  color: cs.onSurfaceVariant,
                                 ),
                               ),
                           ],
@@ -216,7 +214,7 @@ class _Card extends StatelessWidget {
                           height: 24,
                           child: CircularProgressIndicator(
                             strokeWidth: 3,
-                            color: t.amber,
+                            color: cs.warning,
                           ),
                         )
                       else
@@ -243,7 +241,9 @@ class _Card extends StatelessWidget {
                     liveRegion: true,
                     child: Text(
                       state.message!,
-                      style: text.bodyMedium?.copyWith(color: t.destructive),
+                      style: text.bodyMedium?.copyWith(
+                        color: cs.onErrorContainer,
+                      ),
                     ),
                   ),
                 ),
@@ -253,21 +253,21 @@ class _Card extends StatelessWidget {
                 padding: const EdgeInsets.only(left: Space.x4),
                 child: Row(
                   children: [
-                    Icon(PhIcons.link, size: 18, color: t.mutedForeground),
+                    Icon(Icons.link, size: 18, color: cs.onSurfaceVariant),
                     const SizedBox(width: Space.x2),
                     Expanded(
                       child: Text(
                         address,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppText.mono().copyWith(color: t.foreground),
+                        style: AppText.mono().copyWith(color: cs.onSurface),
                       ),
                     ),
                     IconButton(
                       tooltip: 'Copy VPN address',
                       onPressed: () =>
                           copyText(context, address, 'VPN address'),
-                      icon: const Icon(PhIcons.copy, size: 20),
+                      icon: const Icon(Icons.content_copy, size: 20),
                     ),
                   ],
                 ),

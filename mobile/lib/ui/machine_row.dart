@@ -2,8 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../theme/app_theme.dart';
-import '../theme/icons.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
@@ -40,9 +39,9 @@ class _MachineRowState extends State<MachineRow> {
   @override
   Widget build(BuildContext context) {
     final machine = widget.machine;
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final muted = text.bodySmall?.copyWith(color: t.mutedForeground);
+    final muted = text.bodySmall?.copyWith(color: cs.onSurfaceVariant);
     final ready = machine.terminalReady;
     final name = machine.dnsName ?? machine.address;
     final why = machine.online ? blockedWord(machine.terminalWhy) : null;
@@ -54,18 +53,14 @@ class _MachineRowState extends State<MachineRow> {
         minHeight: 72,
         child: Row(
           children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: ready ? t.brandInk.withValues(alpha: 0.1) : t.surface,
-                borderRadius: BorderRadius.circular(Radii.md),
-              ),
-              child: Icon(
-                PhIcons.terminalWindow,
-                size: 22,
-                color: ready ? t.brandInk : t.mutedForeground,
-              ),
+            CircleAvatar(
+              backgroundColor: ready
+                  ? cs.primaryContainer
+                  : cs.surfaceContainerHighest,
+              foregroundColor: ready
+                  ? cs.onPrimaryContainer
+                  : cs.onSurfaceVariant,
+              child: const Icon(Icons.terminal),
             ),
             const SizedBox(width: Space.x3),
             Expanded(
@@ -105,14 +100,14 @@ class _MachineRowState extends State<MachineRow> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppText.mono(size: 13)
-                          .copyWith(color: t.mutedForeground),
+                          .copyWith(color: cs.onSurfaceVariant),
                     ),
                   if (widget.openTerminals > 0)
                     Text(
                       widget.openTerminals == 1
                           ? '1 terminal open'
                           : '${widget.openTerminals} terminals open',
-                      style: text.bodySmall?.copyWith(color: t.brandInk),
+                      style: text.bodySmall?.copyWith(color: cs.primary),
                     )
                   else if (why != null)
                     Text(why, style: muted)
@@ -124,7 +119,7 @@ class _MachineRowState extends State<MachineRow> {
             PopupMenuButton<MachineAction>(
               key: _menu,
               tooltip: 'Actions for ${machine.alias}',
-              icon: const Icon(PhIcons.dotsThreeVertical),
+              icon: const Icon(Icons.more_vert),
               onSelected: widget.onAction,
               itemBuilder: (context) => [
                 const PopupMenuItem(

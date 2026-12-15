@@ -3,11 +3,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import '../theme/icons.dart';
-
 import '../state/app_models.dart';
 import '../theme/app_theme.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 
 /// Shows one short message at a time, never a stack of them.
 void showMessage(BuildContext context, String text, {SnackBarAction? action}) {
@@ -34,13 +32,10 @@ class CopyRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     return Container(
       constraints: const BoxConstraints(minHeight: 56),
       padding: const EdgeInsets.only(left: Space.x4),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: t.divider)),
-      ),
       child: Row(
         children: [
           Expanded(
@@ -50,13 +45,13 @@ class CopyRow extends StatelessWidget {
                 Text(
                   label,
                   style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: t.mutedForeground),
+                      ?.copyWith(color: cs.onSurfaceVariant),
                 ),
                 Text(
                   value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppText.mono().copyWith(color: t.foreground),
+                  style: AppText.mono().copyWith(color: cs.onSurface),
                 ),
               ],
             ),
@@ -64,7 +59,7 @@ class CopyRow extends StatelessWidget {
           IconButton(
             tooltip: 'Copy $label',
             onPressed: () => copyText(context, value, label.toLowerCase()),
-            icon: const Icon(PhIcons.copy, size: 20),
+            icon: const Icon(Icons.content_copy, size: 20),
           ),
         ],
       ),

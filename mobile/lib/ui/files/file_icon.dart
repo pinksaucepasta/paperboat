@@ -1,15 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../theme/icons.dart';
-import '../../theme/tokens.dart';
-
 /// The glyph for a file by its extension; a plain page when unknown.
 IconData fileGlyph(String name) {
   final dot = name.lastIndexOf('.');
   final ext = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
   return switch (ext) {
-    'pdf' => PhIcons.filePdf,
-    'zip' || 'gz' || 'tgz' || 'tar' || '7z' || 'rar' || 'xz' => PhIcons.fileZip,
+    'pdf' => Icons.picture_as_pdf_outlined,
+    'zip' ||
+    'gz' ||
+    'tgz' ||
+    'tar' ||
+    '7z' ||
+    'rar' ||
+    'xz' => Icons.folder_zip_outlined,
     'txt' ||
     'md' ||
     'log' ||
@@ -17,15 +20,15 @@ IconData fileGlyph(String name) {
     'json' ||
     'yaml' ||
     'yml' ||
-    'toml' => PhIcons.fileText,
+    'toml' => Icons.description_outlined,
     'jpg' ||
     'jpeg' ||
     'png' ||
     'gif' ||
     'webp' ||
     'heic' ||
-    'svg' => PhIcons.image,
-    _ => PhIcons.file,
+    'svg' => Icons.image_outlined,
+    _ => Icons.insert_drive_file_outlined,
   };
 }
 
@@ -37,16 +40,12 @@ class FileTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     return ExcludeSemantics(
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: t.surface,
-          borderRadius: BorderRadius.circular(Radii.md),
-        ),
-        child: Icon(fileGlyph(name), size: 22, color: t.mutedForeground),
+      child: CircleAvatar(
+        backgroundColor: cs.secondaryContainer,
+        foregroundColor: cs.onSecondaryContainer,
+        child: Icon(fileGlyph(name)),
       ),
     );
   }

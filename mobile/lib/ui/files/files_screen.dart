@@ -1,13 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../theme/icons.dart';
-
 import '../../core/models.dart';
 import '../../state/app_models.dart';
 import '../../state/errors.dart';
 import '../../state/files_model.dart';
 import '../../state/machines_model.dart';
-import '../../theme/tokens.dart';
+import '../../theme/space.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/reason_card.dart';
 import '../../widgets/section_header.dart';
@@ -110,13 +108,13 @@ class _EmptyInbox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.all(Space.x6),
       child: Column(
         children: [
-          Icon(PhIcons.tray, size: 32, color: t.mutedForeground),
+          Icon(Icons.inbox_outlined, size: 32, color: cs.onSurfaceVariant),
           const SizedBox(height: Space.x3),
           Text(
             'This phone’s Inbox is empty',
@@ -126,7 +124,7 @@ class _EmptyInbox extends StatelessWidget {
           const SizedBox(height: Space.x1),
           Text(
             'Files a machine sends to this phone arrive here.',
-            style: text.bodyMedium?.copyWith(color: t.mutedForeground),
+            style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
         ],
@@ -141,7 +139,7 @@ class _Receiving extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     return Semantics(
       liveRegion: true,
       child: Row(
@@ -156,7 +154,7 @@ class _Receiving extends StatelessWidget {
           Text(
             'Receiving',
             style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: t.mutedForeground),
+                ?.copyWith(color: cs.onSurfaceVariant),
           ),
         ],
       ),
@@ -177,7 +175,7 @@ class _SendCard extends StatelessWidget {
     final list = machines.machines;
     final anyReady = list.any((m) => m.filesReady);
     final blocked = loaded && !anyReady;
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.all(Space.x4),
@@ -188,14 +186,14 @@ class _SendCard extends StatelessWidget {
             width: double.infinity,
             child: FilledButton.icon(
               onPressed: blocked ? null : onSend,
-              icon: const Icon(PhIcons.paperPlaneTilt, size: 20),
+              icon: const Icon(Icons.send, size: 20),
               label: const Text('Send files'),
             ),
           ),
           if (blocked) ...[
             const SizedBox(height: Space.x3),
             ReasonCard(
-              icon: PhIcons.warningCircle,
+              icon: Icons.error_outline,
               title: list.isEmpty
                   ? 'No machines yet'
                   : 'No machine can receive files',
@@ -216,7 +214,7 @@ class _SendCard extends StatelessWidget {
                                   Text(
                                     filesReason(m),
                                     style: text.bodyMedium?.copyWith(
-                                      color: t.mutedForeground,
+                                      color: cs.onSurfaceVariant,
                                     ),
                                   ),
                                 ],
@@ -278,7 +276,7 @@ class _InboxRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final received = file.receivedAt;
     final details = [
@@ -291,10 +289,10 @@ class _InboxRow extends StatelessWidget {
       direction: DismissDirection.endToStart,
       onDismissed: (_) => _delete(context),
       background: Container(
-        color: t.destructive,
+        color: cs.error,
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: Space.x4),
-        child: const Icon(PhIcons.trash, color: Colors.white),
+        child: Icon(Icons.delete_outline, color: cs.onError),
       ),
       child: TapRow(
         onTap: () => _call(context, () => models.files.open(file.id)),
@@ -315,14 +313,16 @@ class _InboxRow extends StatelessWidget {
                   if (details.isNotEmpty)
                     Text(
                       details,
-                      style: text.bodySmall?.copyWith(color: t.mutedForeground),
+                      style: text.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
                     ),
                 ],
               ),
             ),
             PopupMenuButton<_InboxAction>(
               tooltip: 'Actions for ${file.name}',
-              icon: const Icon(PhIcons.dotsThreeVertical),
+              icon: const Icon(Icons.more_vert),
               onSelected: (a) {
                 switch (a) {
                   case _InboxAction.open:

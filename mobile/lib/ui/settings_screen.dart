@@ -1,3 +1,4 @@
+import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
@@ -5,8 +6,7 @@ import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../state/settings.dart';
 import '../theme/app_theme.dart';
-import '../theme/icons.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/section_header.dart';
 import '../widgets/tap_row.dart';
@@ -29,7 +29,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           TextButton(
             style: TextButton.styleFrom(
-              foregroundColor: Tokens.of(dialog).destructive,
+              foregroundColor: Theme.of(dialog).colorScheme.error,
             ),
             onPressed: () => Navigator.of(dialog).pop(true),
             child: const Text('Sign out'),
@@ -49,7 +49,7 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return ListenableBuilder(
       listenable: Listenable.merge([
@@ -77,7 +77,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 child: Text(
                   'Signed in on this phone as a Phone',
-                  style: text.bodySmall?.copyWith(color: t.mutedForeground),
+                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                 ),
               ),
               const SectionHeader('Appearance'),
@@ -108,13 +108,11 @@ class SettingsScreen extends StatelessWidget {
                   width: double.infinity,
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: t.destructive,
-                      side: BorderSide(
-                        color: t.destructive.withValues(alpha: 0.5),
-                      ),
+                      foregroundColor: cs.error,
+                      side: BorderSide(color: cs.error.withValues(alpha: 0.5)),
                     ),
                     onPressed: () => _signOut(context),
-                    icon: const Icon(PhIcons.signOut, size: 20),
+                    icon: const Icon(Icons.logout, size: 20),
                     label: const Text('Sign out'),
                   ),
                 ),
@@ -134,56 +132,29 @@ class _AccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
-    final text = Theme.of(context).textTheme;
     final initial = (account.displayName.isNotEmpty
         ? account.displayName
         : account.email);
-    return Padding(
-      padding: const EdgeInsets.all(Space.x4),
-      child: Container(
-        padding: const EdgeInsets.all(Space.x4),
-        decoration: BoxDecoration(
-          color: t.surface,
-          borderRadius: BorderRadius.circular(Radii.xl),
+    return Card.filled(
+      margin: const EdgeInsets.all(Space.x4),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: Space.x4,
+          vertical: Space.x1,
         ),
-        child: Row(
-          children: [
-            ExcludeSemantics(
-              child: Container(
-                width: 48,
-                height: 48,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Tokens.brand,
-                ),
-                child: Text(
-                  initial.isEmpty
-                      ? '?'
-                      : String.fromCharCode(initial.runes.first).toUpperCase(),
-                  style: text.titleLarge?.copyWith(color: Colors.white),
-                ),
-              ),
+        leading: ExcludeSemantics(
+          child: CircleAvatar(
+            child: Text(
+              initial.isEmpty
+                  ? '?'
+                  : String.fromCharCode(initial.runes.first).toUpperCase(),
             ),
-            const SizedBox(width: Space.x3),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (account.displayName.isNotEmpty)
-                    Text(account.displayName, style: text.titleMedium),
-                  Text(
-                    account.email,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodyMedium?.copyWith(color: t.mutedForeground),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
+        title: Text(
+          account.displayName.isNotEmpty ? account.displayName : account.email,
+        ),
+        subtitle: account.displayName.isNotEmpty ? Text(account.email) : null,
       ),
     );
   }
@@ -197,7 +168,7 @@ class _CertRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final word = switch (installed) {
       true => 'Certificate installed',
@@ -215,9 +186,11 @@ class _CertRow extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            installed == true ? PhIcons.checkCircle : PhIcons.certificate,
+            installed == true
+                ? Icons.check_circle_outline
+                : Icons.workspace_premium_outlined,
             size: 22,
-            color: installed == true ? t.success : t.mutedForeground,
+            color: installed == true ? cs.success : cs.onSurfaceVariant,
           ),
           const SizedBox(width: Space.x3),
           Expanded(
@@ -227,12 +200,12 @@ class _CertRow extends StatelessWidget {
                 Text('Browser HTTPS', style: text.titleMedium),
                 Text(
                   word,
-                  style: text.bodySmall?.copyWith(color: t.mutedForeground),
+                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                 ),
               ],
             ),
           ),
-          Icon(PhIcons.caretRight, size: 18, color: t.mutedForeground),
+          Icon(Icons.chevron_right, size: 18, color: cs.onSurfaceVariant),
         ],
       ),
     );
@@ -248,7 +221,7 @@ class _Value extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return TapRow(
       child: Column(
@@ -256,12 +229,12 @@ class _Value extends StatelessWidget {
         children: [
           Text(
             label,
-            style: text.bodySmall?.copyWith(color: t.mutedForeground),
+            style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
           Text(
             value,
             style: mono
-                ? AppText.mono().copyWith(color: t.foreground)
+                ? AppText.mono().copyWith(color: cs.onSurface)
                 : text.bodyMedium,
           ),
         ],
@@ -270,7 +243,7 @@ class _Value extends StatelessWidget {
   }
 }
 
-/// System, Light, Dark as three cards that show what each looks like; the choice applies at once.
+/// System, Light, Dark as a segmented button; the choice applies at once. Wallpaper colours below it, on Android 12+.
 class _ThemePicker extends StatelessWidget {
   const _ThemePicker({required this.settings, required this.models});
 
@@ -279,165 +252,59 @@ class _ThemePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
-      child: Row(
-        children: [
-          for (final (mode, label) in const [
-            (ThemeMode.system, 'System'),
-            (ThemeMode.light, 'Light'),
-            (ThemeMode.dark, 'Dark'),
-          ]) ...[
-            if (mode != ThemeMode.system) const SizedBox(width: Space.x3),
-            Expanded(
-              child: _ThemeChoice(
-                mode: mode,
-                label: label,
-                selected: settings.themeMode == mode,
-                onTap: () {
-                  models.haptics.selection();
-                  settings.setThemeMode(mode);
-                },
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _ThemeChoice extends StatelessWidget {
-  const _ThemeChoice({
-    required this.mode,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final ThemeMode mode;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Tokens.of(context);
-    final text = Theme.of(context).textTheme;
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(Radii.lg),
-      side: BorderSide(
-        color: selected ? t.brandInk : t.border,
-        width: selected ? 2 : 1,
-      ),
-    );
-    return Semantics(
-      button: true,
-      selected: selected,
-      inMutuallyExclusiveGroup: true,
-      label: '$label theme',
-      excludeSemantics: true,
-      onTap: onTap,
-      child: Material(
-        color: t.surface,
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: shape,
-          child: Padding(
-            padding: const EdgeInsets.all(Space.x2),
-            child: Column(
-              children: [
-                SizedBox(
-                  height: 64,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(Radii.md),
-                    child: switch (mode) {
-                      ThemeMode.system => Row(
-                        children: const [
-                          Expanded(child: _Preview(Tokens.light)),
-                          Expanded(child: _Preview(Tokens.dark)),
-                        ],
-                      ),
-                      ThemeMode.light => const _Preview(Tokens.light),
-                      ThemeMode.dark => const _Preview(Tokens.dark),
-                    },
-                  ),
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<ThemeMode>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: ThemeMode.system,
+                  icon: Icon(Icons.contrast),
+                  label: Text('System'),
                 ),
-                const SizedBox(height: Space.x2),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (selected) ...[
-                      Icon(PhIcons.check, size: 16, color: t.brandInk),
-                      const SizedBox(width: Space.x1),
-                    ],
-                    Text(
-                      label,
-                      style: text.titleSmall?.copyWith(
-                        color: selected ? t.brandInk : t.foreground,
-                      ),
-                    ),
-                  ],
+                ButtonSegment(
+                  value: ThemeMode.light,
+                  icon: Icon(Icons.light_mode_outlined),
+                  label: Text('Light'),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.dark,
+                  icon: Icon(Icons.dark_mode_outlined),
+                  label: Text('Dark'),
                 ),
               ],
+              selected: {settings.themeMode},
+              onSelectionChanged: (modes) {
+                models.haptics.selection();
+                settings.setThemeMode(modes.single);
+              },
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// A tiny screen in one theme's colours: a title bar, a row, the brand switch.
-class _Preview extends StatelessWidget {
-  const _Preview(this.tokens);
-
-  final Tokens tokens;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget bar(double width, Color color) => Container(
-      width: width,
-      height: 6,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(3),
-      ),
-    );
-    return Container(
-      color: tokens.background,
-      padding: const EdgeInsets.all(6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          bar(28, tokens.foreground),
-          const SizedBox(height: Space.x2),
-          Container(
-            height: 22,
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              borderRadius: BorderRadius.circular(Radii.sm),
-            ),
-            child: Row(
-              children: [
-                Flexible(child: bar(18, tokens.mutedForeground)),
-                const Spacer(),
-                Container(
-                  width: 10,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: Tokens.brand,
-                    borderRadius: BorderRadius.circular(4),
+        // Hidden where the OS gives no wallpaper colours: before Android 12, and off Android.
+        DynamicColorBuilder(
+          builder: (light, dark) => light == null
+              ? const SizedBox.shrink()
+              : SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: Space.x4,
                   ),
+                  title: const Text('Use wallpaper colours'),
+                  subtitle: const Text(
+                    'Take the app’s colours from your wallpaper instead of Paperboat blue.',
+                  ),
+                  value: settings.dynamicColor,
+                  onChanged: (on) {
+                    models.haptics.selection();
+                    settings.setDynamicColor(on);
+                  },
                 ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -451,7 +318,7 @@ class _FontSize extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final size = settings.fontSize;
     return Container(
       constraints: const BoxConstraints(minHeight: 56),
@@ -479,7 +346,7 @@ class _FontSize extends StatelessWidget {
             excludeSemantics: true,
             child: Text(
               '${size.round()}',
-              style: AppText.mono().copyWith(color: t.foreground),
+              style: AppText.mono().copyWith(color: cs.onSurface),
             ),
           ),
           IconButton(

@@ -13,13 +13,19 @@ import 'package:paperboat/state/settings.dart';
 import '../test/fake_core.dart';
 import '../test/harness.dart' show placeholderTerminal;
 
-/// Runs the redesigned screens on a real emulator, in light and dark, with the fake core, and takes a screenshot
+/// Runs the redesigned screens on a real emulator, in light, dark and wallpaper colours, with the fake core, and takes a screenshot
 /// of each (`flutter drive --driver=test_driver/integration_test.dart`). The CI job uploads them.
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   var converted = false;
 
-  for (final theme in ['light', 'dark']) {
+  // Name, theme mode, and whether the colours come from the wallpaper (Material You) instead of the brand blue.
+  for (final (theme, mode, wallpaper) in [
+    ('light', 'light', false),
+    ('dark', 'dark', false),
+    ('wallpaper-light', 'light', true),
+    ('wallpaper-dark', 'dark', true),
+  ]) {
     testWidgets('screens in $theme', (tester) async {
       Future<void> settle() async {
         for (var i = 0; i < 8; i++) {
@@ -35,7 +41,8 @@ void main() {
           core: core,
           settings: await Settings.load(
             MemorySettingsStore({
-              'themeMode': theme,
+              'themeMode': mode,
+              'dynamicColor': wallpaper ? 'on' : 'off',
               'onboarded': 'yes',
               'vpnExplained': 'yes',
               ...stored,

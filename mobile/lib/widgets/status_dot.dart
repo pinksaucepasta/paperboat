@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/motion.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 
 /// The 8px status dot. Always sits beside a word: colour alone is not enough.
 class StatusDot extends StatelessWidget {
@@ -14,7 +14,7 @@ class StatusDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     return ExcludeSemantics(
       child: AnimatedContainer(
         duration: Motion.of(context, Motion.short3),
@@ -24,7 +24,7 @@ class StatusDot extends StatelessWidget {
           shape: BoxShape.circle,
           color:
               color ??
-              (on ? t.success : t.mutedForeground.withValues(alpha: 0.35)),
+              (on ? cs.success : cs.onSurfaceVariant.withValues(alpha: 0.35)),
         ),
       ),
     );

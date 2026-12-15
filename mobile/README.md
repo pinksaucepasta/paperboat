@@ -32,7 +32,7 @@ build signed with a release key cannot update it in place.
 - Go core: `go test -race ./mobile/` in `cli/`: the `go` job, plus vet for `GOOS=android`.
 - Kotlin terminal JVM tests (`android/app/src/test/`): the `apk` job.
 - Screens on an emulator: `integration_test/screens_test.dart` runs the app on the fake core (`test/fake_core.dart`),
-  visits every redesigned screen in light and dark and screenshots it (`flutter drive
+  visits every redesigned screen in light, dark and wallpaper colours and screenshots it (`flutter drive
   --driver=test_driver/integration_test.dart --target=integration_test/screens_test.dart`). The `apk` job uploads the
   PNGs as the `paperboat-android-screens` artifact; review them before a phone test.
 

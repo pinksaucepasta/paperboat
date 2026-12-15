@@ -1,17 +1,15 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../theme/app_theme.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
-import '../theme/icons.dart';
 
 enum _Step { idle, starting, waiting, failed }
 
@@ -119,8 +117,7 @@ class _SignInScreenState extends State<SignInScreen> {
   }
 }
 
-/// The brand blue above, with the name of the step; the controls below on the app's own surface, in its own
-/// colours, so every button reads the same in light and dark.
+/// The lockup and the name of the step above the controls, on the theme's own surface.
 class _Frame extends StatelessWidget {
   const _Frame({required this.title, required this.child});
 
@@ -129,88 +126,31 @@ class _Frame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(
-        statusBarColor: Colors.transparent,
-        systemNavigationBarColor: t.background,
-        systemNavigationBarIconBrightness: dark
-            ? Brightness.light
-            : Brightness.dark,
-      ),
-      child: Scaffold(
-        backgroundColor: Tokens.brandTo,
-        body: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Tokens.brandFrom, Tokens.brand, Tokens.brandTo],
-              stops: [0, 0.55, 1],
-            ),
-          ),
-          child: SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    Space.x6,
-                    Space.x6,
-                    Space.x6,
-                    Space.x4,
-                  ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: const BrandLockup(size: 24, reversed: true),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    Space.x6,
-                    Space.x4,
-                    Space.x6,
-                    Space.x8,
-                  ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Semantics(
+    return Scaffold(
+      body: SafeArea(
+        child: FocusTraversalGroup(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(Space.x6),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const BrandLockup(size: 24),
+                    const SizedBox(height: Space.x8),
+                    Semantics(
                       header: true,
                       child: Text(
                         title,
-                        style: Theme.of(context).textTheme.displaySmall
-                            ?.copyWith(color: Colors.white),
+                        style: Theme.of(context).textTheme.headlineLarge,
                       ),
                     ),
-                  ),
+                    const SizedBox(height: Space.x6),
+                    child,
+                  ],
                 ),
-                Expanded(
-                  child: Container(
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: t.background,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(Radii.sheet + 6),
-                      ),
-                    ),
-                    child: SafeArea(
-                      top: false,
-                      child: FocusTraversalGroup(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.all(Space.x6),
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 480),
-                              child: child,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -236,7 +176,7 @@ class _Idle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -244,19 +184,19 @@ class _Idle extends StatelessWidget {
         if (notice != null) ...[
           Semantics(
             liveRegion: true,
-            child: ReasonCard(icon: PhIcons.info, title: notice!),
+            child: ReasonCard(icon: Icons.info_outline, title: notice!),
           ),
           const SizedBox(height: Space.x4),
         ],
         Text(
           'You approve this phone in your browser.',
-          style: text.bodyLarge?.copyWith(color: t.mutedForeground),
+          style: text.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
         ),
         if (server.isNotEmpty) ...[
           const SizedBox(height: Space.x3),
           Text(
             'Server: $server',
-            style: AppText.mono(size: 13).copyWith(color: t.foreground),
+            style: AppText.mono(size: 13).copyWith(color: cs.onSurface),
           ),
         ],
         const SizedBox(height: Space.x6),
@@ -373,7 +313,7 @@ class _Starting extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       label: 'Getting a sign-in code',
-      child: const LinearProgressIndicator(),
+      child: const Center(child: LoadingIndicator()),
     );
   }
 }
@@ -391,68 +331,66 @@ class _Waiting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          padding: const EdgeInsets.all(Space.x4),
-          decoration: BoxDecoration(
-            color: t.surface,
-            borderRadius: BorderRadius.circular(Radii.xl),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Code',
-                style: text.bodySmall?.copyWith(color: t.mutedForeground),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      label:
-                          'Sign-in code ${code.userCode.split('').join(' ')}',
-                      excludeSemantics: true,
-                      child: SelectableText(
-                        code.userCode,
-                        style: text.displayMedium?.copyWith(letterSpacing: 2),
+        Card.filled(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(Space.x4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Code',
+                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        label:
+                            'Sign-in code ${code.userCode.split('').join(' ')}',
+                        excludeSemantics: true,
+                        child: SelectableText(
+                          code.userCode,
+                          style: text.displayMedium?.copyWith(letterSpacing: 2),
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Copy code',
-                    onPressed: () =>
-                        copyText(context, code.userCode, 'sign-in code'),
-                    icon: const Icon(PhIcons.copy, size: 20),
-                  ),
-                ],
-              ),
-              const SizedBox(height: Space.x2),
-              SelectableText(
-                code.verificationUri,
-                style: AppText.mono(size: 13)
-                    .copyWith(color: t.mutedForeground),
-              ),
-            ],
+                    IconButton(
+                      tooltip: 'Copy code',
+                      onPressed: () =>
+                          copyText(context, code.userCode, 'sign-in code'),
+                      icon: const Icon(Icons.content_copy, size: 20),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Space.x2),
+                SelectableText(
+                  code.verificationUri,
+                  style: AppText.mono(size: 13)
+                      .copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: Space.x3),
         Text(
           'Approve only if the page shows this code.',
-          style: text.bodyMedium?.copyWith(color: t.mutedForeground),
+          style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
         ),
         const SizedBox(height: Space.x4),
         Semantics(
           liveRegion: true,
           child: Row(
             children: [
-              const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
+              const SizedBox.square(
+                dimension: 24,
+                child: CircularProgressIndicator(strokeWidth: 3),
               ),
               const SizedBox(width: Space.x3),
               Expanded(
@@ -484,9 +422,9 @@ class _Failed extends StatelessWidget {
         Semantics(
           liveRegion: true,
           child: ReasonCard(
-            icon: PhIcons.warningCircle,
+            icon: Icons.error_outline,
             title: message,
-            tone: Tokens.of(context).destructive,
+            tone: ReasonTone.error,
           ),
         ),
         const SizedBox(height: Space.x6),

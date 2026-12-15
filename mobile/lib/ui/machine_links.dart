@@ -5,8 +5,7 @@ import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../state/machines_model.dart';
 import '../theme/app_theme.dart';
-import '../theme/icons.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/section_header.dart';
 import '../widgets/skeleton.dart';
@@ -77,7 +76,7 @@ class _MachineLinksSectionsState extends State<MachineLinksSections> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final previews = _links.previews;
     final tunnels = _links.tunnels;
@@ -117,7 +116,7 @@ class _MachineLinksSectionsState extends State<MachineLinksSections> {
           padding: const EdgeInsets.fromLTRB(Space.x4, Space.x3, Space.x4, 0),
           child: Text(
             'Start or stop previews and tunnels from a computer or the console.',
-            style: text.bodySmall?.copyWith(color: t.mutedForeground),
+            style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
         ),
       ],
@@ -125,7 +124,7 @@ class _MachineLinksSectionsState extends State<MachineLinksSections> {
   }
 
   List<Widget> _list({required String empty, required List<Widget> items}) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     switch (_state) {
       case LoadState.loading:
@@ -144,7 +143,7 @@ class _MachineLinksSectionsState extends State<MachineLinksSections> {
               children: [
                 Text(
                   _error ?? 'Couldn’t load this list.',
-                  style: text.bodyMedium?.copyWith(color: t.destructive),
+                  style: text.bodyMedium?.copyWith(color: cs.error),
                 ),
                 const SizedBox(height: Space.x2),
                 OutlinedButton(onPressed: _reload, child: const Text('Retry')),
@@ -164,7 +163,7 @@ class _MachineLinksSectionsState extends State<MachineLinksSections> {
               ),
               child: Text(
                 empty,
-                style: text.bodyMedium?.copyWith(color: t.mutedForeground),
+                style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
               ),
             ),
           ];
@@ -191,9 +190,9 @@ class _LinkRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final muted = text.bodySmall?.copyWith(color: t.mutedForeground);
+    final muted = text.bodySmall?.copyWith(color: cs.onSurfaceVariant);
     return Semantics(
       hint: label,
       child: TapRow(
@@ -208,7 +207,7 @@ class _LinkRow extends StatelessWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppText.mono().copyWith(color: t.foreground),
+                    style: AppText.mono().copyWith(color: cs.onSurface),
                   ),
                   if (subtitle.isNotEmpty)
                     Text(
@@ -230,7 +229,7 @@ class _LinkRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: Space.x2),
-            Icon(PhIcons.arrowSquareOut, size: 20, color: t.mutedForeground),
+            Icon(Icons.open_in_new, size: 20, color: cs.onSurfaceVariant),
           ],
         ),
       ),

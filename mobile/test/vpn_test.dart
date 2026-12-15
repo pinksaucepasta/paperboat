@@ -191,6 +191,7 @@ void main() {
       findsOneWidget,
     );
 
+    await tester.scrollUntilVisible(find.text('Open settings'), 200);
     await tester.tap(find.text('Open settings'));
     await settle(tester);
     expect(core.calls, contains('settings.openSecurity'));

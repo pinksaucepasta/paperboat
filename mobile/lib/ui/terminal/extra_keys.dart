@@ -1,11 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../theme/icons.dart';
-
 import '../../state/app_models.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/motion.dart';
-import '../../theme/tokens.dart';
+import '../../theme/space.dart';
 
 /// A key of the row. [key] is a name the native view encodes like the same hardware key
 /// (esc, tab, up, down, left, right, home, end, pageUp, pageDown); [text] is typed as text.
@@ -77,12 +75,12 @@ class ExtraKeys extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     return Container(
       height: 56,
       decoration: BoxDecoration(
-        color: t.surface,
-        border: Border(top: BorderSide(color: t.divider)),
+        color: cs.surfaceContainerLow,
+        border: Border(top: BorderSide(color: cs.outlineVariant)),
       ),
       child: Row(
         children: [
@@ -114,12 +112,12 @@ class ExtraKeys extends StatelessWidget {
           IconButton(
             tooltip: 'Paste',
             onPressed: onPaste,
-            icon: const Icon(PhIcons.clipboardText, size: 22),
+            icon: const Icon(Icons.content_paste, size: 22),
           ),
           IconButton(
             tooltip: 'Show keyboard',
             onPressed: onKeyboard,
-            icon: const Icon(PhIcons.keyboard, size: 22),
+            icon: const Icon(Icons.keyboard_outlined, size: 22),
           ),
         ],
       ),
@@ -155,7 +153,7 @@ class _KeyChipState extends State<_KeyChip> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final active = widget.active;
     return Semantics(
       button: true,
@@ -166,7 +164,7 @@ class _KeyChipState extends State<_KeyChip> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2),
         child: InkWell(
-          borderRadius: BorderRadius.circular(Radii.md),
+          borderRadius: BorderRadius.circular(12),
           onTap: widget.onTap,
           onFocusChange: (f) => setState(() => _focused = f),
           child: AnimatedContainer(
@@ -175,14 +173,15 @@ class _KeyChipState extends State<_KeyChip> {
             padding: const EdgeInsets.symmetric(horizontal: Space.x3),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: active ? Tokens.brand : t.accent,
-              borderRadius: BorderRadius.circular(Radii.md),
-              border: _focused ? Border.all(color: t.brandInk, width: 2) : null,
+              color: active ? cs.primary : cs.secondaryContainer,
+              borderRadius: BorderRadius.circular(12),
+              border: _focused ? Border.all(color: cs.primary, width: 2) : null,
             ),
             child: Text(
               widget.label,
-              style: AppText.mono(weight: 500)
-                  .copyWith(color: active ? t.primaryForeground : t.foreground),
+              style: AppText.mono(weight: 500).copyWith(
+                color: active ? cs.onPrimary : cs.onSecondaryContainer,
+              ),
             ),
           ),
         ),

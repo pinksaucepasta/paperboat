@@ -1,10 +1,11 @@
 import 'dart:math' as math;
 
-import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
-import 'package:paperboat/theme/tokens.dart';
+import 'package:paperboat/theme/app_theme.dart';
+import 'package:paperboat/theme/space.dart';
 import 'package:paperboat/ui/format.dart';
 
 double _luminance(Color c) {
@@ -291,24 +292,29 @@ void main() {
   });
 
   group('contrast (WCAG AA, 4.5:1 for text)', () {
-    for (final entry in {'light': Tokens.light, 'dark': Tokens.dark}.entries) {
-      final t = entry.value;
-      test('${entry.key}: body, muted, blue and red text', () {
-        expect(contrast(t.foreground, t.background), greaterThan(4.5));
-        expect(contrast(t.mutedForeground, t.background), greaterThan(4.5));
-        expect(contrast(t.mutedForeground, t.surface), greaterThan(4.5));
-        expect(contrast(t.brandInk, t.background), greaterThan(4.5));
-        expect(contrast(t.destructive, t.background), greaterThan(4.5));
-        expect(contrast(t.primaryForeground, Tokens.brand), greaterThan(4.5));
+    for (final brightness in Brightness.values) {
+      final cs = brandScheme(brightness);
+      test('${brightness.name}: the generated scheme keeps text readable', () {
+        expect(contrast(cs.onSurface, cs.surface), greaterThan(4.5));
+        expect(contrast(cs.onSurfaceVariant, cs.surface), greaterThan(4.5));
+        expect(
+          contrast(cs.onSurfaceVariant, cs.surfaceContainerHighest),
+          greaterThan(4.5),
+        );
+        expect(contrast(cs.primary, cs.surface), greaterThan(4.5));
+        expect(contrast(cs.error, cs.surface), greaterThan(4.5));
+        expect(contrast(cs.onPrimary, cs.primary), greaterThan(4.5));
+        expect(
+          contrast(cs.onPrimaryContainer, cs.primaryContainer),
+          greaterThan(4.5),
+        );
+        expect(
+          contrast(cs.onErrorContainer, cs.errorContainer),
+          greaterThan(4.5),
+        );
+        expect(contrast(cs.success, cs.surface), greaterThan(4.5));
+        expect(contrast(cs.warning, cs.surface), greaterThan(4.5));
       });
     }
-
-    test('white on the brand blue where the sign-in text sits', () {
-      expect(contrast(const Color(0xFFFFFFFF), Tokens.brand), greaterThan(4.5));
-      expect(
-        contrast(const Color(0xFFFFFFFF), Tokens.brandTo),
-        greaterThan(4.5),
-      );
-    });
   });
 }

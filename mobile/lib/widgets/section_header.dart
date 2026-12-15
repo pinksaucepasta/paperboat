@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 
 /// A quiet label above a group of rows (Tailscale's group names, the console's section headings).
 class SectionHeader extends StatelessWidget {
@@ -11,7 +11,7 @@ class SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         Space.x4,
@@ -27,7 +27,7 @@ class SectionHeader extends StatelessWidget {
               child: Text(
                 title,
                 style: Theme.of(context).textTheme.titleSmall
-                    ?.copyWith(color: t.mutedForeground),
+                    ?.copyWith(color: cs.onSurfaceVariant),
               ),
             ),
           ),

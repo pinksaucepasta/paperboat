@@ -1,14 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../theme/icons.dart';
-
 import '../../core/models.dart';
 import '../../state/app_models.dart';
 import '../../state/errors.dart';
 import '../../state/settings.dart';
 import '../../state/terminal_hub.dart';
 import '../../theme/app_theme.dart';
-import '../../theme/tokens.dart';
+import '../../theme/space.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/states.dart';
 import '../../widgets/status_dot.dart';
@@ -202,12 +200,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
     IconButton(
       tooltip: 'Copy',
       onPressed: _copy,
-      icon: const Icon(PhIcons.copy),
+      icon: const Icon(Icons.content_copy),
     ),
     IconButton(
       tooltip: 'Paste',
       onPressed: () => _controller?.paste(),
-      icon: const Icon(PhIcons.clipboardText),
+      icon: const Icon(Icons.content_paste),
     ),
     PopupMenuButton<_Action>(
       tooltip: 'More',
@@ -233,7 +231,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       }
       return const Center(child: CircularProgressIndicator());
     }
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     // Each terminal's native view has its own latch, so a tab switch shows it cleared.
     if (_latchHandle != tab.handle) {
@@ -250,7 +248,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         ),
         Expanded(
           child: Container(
-            color: t.terminalBackground,
+            color: cs.surface,
             child: Stack(
               children: [
                 Positioned.fill(
@@ -330,12 +328,12 @@ class _Tabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     return Container(
       height: 48,
       decoration: BoxDecoration(
-        color: t.background,
-        border: Border(bottom: BorderSide(color: t.divider)),
+        color: cs.surface,
+        border: Border(bottom: BorderSide(color: cs.outlineVariant)),
       ),
       child: Row(
         children: [
@@ -355,7 +353,7 @@ class _Tabs extends StatelessWidget {
           IconButton(
             tooltip: 'New terminal',
             onPressed: onNew,
-            icon: const Icon(PhIcons.plus, size: 20),
+            icon: const Icon(Icons.add, size: 20),
           ),
         ],
       ),
@@ -376,12 +374,12 @@ class _TabChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final dot = switch (tab.phase) {
-      TerminalPhase.attached => t.success,
-      TerminalPhase.connecting || TerminalPhase.reconnecting => t.amber,
-      TerminalPhase.failed => t.destructive,
-      _ => t.mutedForeground.withValues(alpha: 0.35),
+      TerminalPhase.attached => cs.success,
+      TerminalPhase.connecting || TerminalPhase.reconnecting => cs.warning,
+      TerminalPhase.failed => cs.error,
+      _ => cs.onSurfaceVariant.withValues(alpha: 0.35),
     };
     return Semantics(
       button: true,
@@ -395,9 +393,9 @@ class _TabChip extends StatelessWidget {
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: Space.x3),
           decoration: BoxDecoration(
-            color: selected ? t.accent : null,
+            color: selected ? cs.secondaryContainer : null,
             border: selected
-                ? Border(bottom: BorderSide(color: t.brandInk, width: 2))
+                ? Border(bottom: BorderSide(color: cs.primary, width: 2))
                 : null,
           ),
           child: Row(
@@ -412,7 +410,7 @@ class _TabChip extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppText.mono(size: 13).copyWith(
-                    color: selected ? t.foreground : t.mutedForeground,
+                    color: selected ? cs.onSurface : cs.onSurfaceVariant,
                   ),
                 ),
               ),

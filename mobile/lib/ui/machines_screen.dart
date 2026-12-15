@@ -2,12 +2,10 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/icons.dart';
-
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/machines_model.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/animated_keyed_list.dart';
 import '../widgets/states.dart';
 import 'machine_actions.dart';
@@ -108,7 +106,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
             SliverFillRemaining(
               hasScrollBody: false,
               child: EmptyState(
-                icon: PhIcons.desktop,
+                icon: Icons.computer_outlined,
                 title: 'Add your first machine',
                 detail: 'Run one command on a computer to add it.',
                 action: OutlinedButton(
@@ -128,8 +126,9 @@ class _MachinesScreenState extends State<MachinesScreen> {
                 child: Text(
                   'No machines match these filters',
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium
-                      ?.copyWith(color: Tokens.of(context).mutedForeground),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             ),
@@ -158,7 +157,6 @@ class _SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         Space.x4,
@@ -166,35 +164,20 @@ class _SearchField extends StatelessWidget {
         Space.x4,
         Space.x2,
       ),
-      child: TextField(
+      child: SearchBar(
         controller: controller,
+        hintText: 'Search machines',
+        elevation: const WidgetStatePropertyAll(0),
         textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          hintText: 'Search machines',
-          filled: true,
-          fillColor: t.surface,
-          prefixIcon: Icon(
-            PhIcons.magnifyingGlass,
-            size: 20,
-            color: t.mutedForeground,
-          ),
-          suffixIcon: controller.text.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'Clear search',
-                  onPressed: controller.clear,
-                  icon: const Icon(PhIcons.x, size: 20),
-                ),
-          contentPadding: const EdgeInsets.symmetric(vertical: Space.x3),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(Radii.lg),
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(Radii.lg),
-            borderSide: BorderSide(color: t.brandInk, width: 2),
-          ),
-        ),
+        leading: const Icon(Icons.search),
+        trailing: [
+          if (controller.text.isNotEmpty)
+            IconButton(
+              tooltip: 'Clear search',
+              onPressed: controller.clear,
+              icon: const Icon(Icons.close),
+            ),
+        ],
       ),
     );
   }

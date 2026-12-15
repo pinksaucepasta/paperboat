@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
 import '../../theme/motion.dart';
-import '../../theme/tokens.dart';
+import '../../theme/space.dart';
 
 /// The state card over the terminal's last output: Connecting, Reconnecting, closed or lost.
 /// Flat 92% colour of the terminal theme, no blur.
@@ -58,8 +58,8 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
-    final fg = t.terminalForeground;
+    final cs = Theme.of(context).colorScheme;
+    final fg = cs.onSurface;
     final title = switch (phase) {
       TerminalPhase.connecting => 'Connecting',
       TerminalPhase.reconnecting when !online =>
@@ -82,7 +82,7 @@ class _Card extends StatelessWidget {
       _ => null,
     };
     return Container(
-      color: t.terminalBackground.withValues(alpha: 0.92),
+      color: cs.surface.withValues(alpha: 0.92),
       alignment: Alignment.center,
       padding: const EdgeInsets.all(Space.x6),
       child: Semantics(

@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models.dart';
 import '../../state/app_models.dart';
 import '../../state/errors.dart';
-import '../../theme/tokens.dart';
+import '../../theme/space.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/status_dot.dart';
 import '../../widgets/tap_row.dart';
@@ -55,7 +55,7 @@ class _ChooseMachine extends StatelessWidget {
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
     final text = Theme.of(context).textTheme;
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final all = models.machines.machines;
     // Ready machines first, in list order; the rest keep theirs under them.
     final machines = [
@@ -81,7 +81,7 @@ class _ChooseMachine extends StatelessWidget {
             padding: const EdgeInsets.all(Space.x4),
             child: Text(
               'No machines yet. Add one first.',
-              style: text.bodyMedium?.copyWith(color: t.mutedForeground),
+              style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
             ),
           )
         else
@@ -106,14 +106,14 @@ class _ChooseMachine extends StatelessWidget {
                                 style: text.titleMedium?.copyWith(
                                   color: m.filesReady
                                       ? null
-                                      : t.mutedForeground,
+                                      : cs.onSurfaceVariant,
                                 ),
                               ),
                               if (!m.filesReady)
                                 Text(
                                   filesReason(m),
                                   style: text.bodySmall?.copyWith(
-                                    color: t.mutedForeground,
+                                    color: cs.onSurfaceVariant,
                                   ),
                                 ),
                             ],
@@ -125,7 +125,7 @@ class _ChooseMachine extends StatelessWidget {
                         Text(
                           m.online ? 'Connected' : 'Offline',
                           style: text.bodySmall?.copyWith(
-                            color: t.mutedForeground,
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
                       ],

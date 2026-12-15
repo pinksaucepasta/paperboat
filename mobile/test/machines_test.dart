@@ -289,8 +289,10 @@ void main() {
     expect(find.text('1 viewing'), findsOneWidget);
     expect(find.text('Send files'), findsOneWidget);
     expect(find.text('Open in browser'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('127.100.0.5'), 200);
     expect(find.text('127.100.0.5'), findsOneWidget);
     expect(find.text('100.127.0.5'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('work'), -200);
 
     await tester.tap(find.text('work'));
     await settle(tester);

@@ -3,8 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
-import '../theme/icons.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 import '../widgets/section_header.dart';
@@ -96,30 +95,29 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
   }
 
   Widget _status(BuildContext context, bool? installed) {
-    final t = Tokens.of(context);
     final (
       IconData icon,
       String title,
       String fix,
-      Color? tone,
+      ReasonTone tone,
     ) = switch (installed) {
       true => (
-        PhIcons.checkCircle,
+        Icons.check_circle_outline,
         'Certificate installed',
         'Machine names open over https in Chrome.',
-        t.success,
+        ReasonTone.success,
       ),
       false => (
-        PhIcons.warningCircle,
+        Icons.error_outline,
         'Certificate not installed',
         'Machine names open over http until you install it.',
-        null,
+        ReasonTone.neutral,
       ),
       null => (
-        PhIcons.info,
+        Icons.info_outline,
         'Android does not say if it is installed',
         'Follow the steps, then come back here.',
-        null,
+        ReasonTone.neutral,
       ),
     };
     return Padding(
@@ -132,9 +130,9 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
   }
 
   Widget _content(BuildContext context, CaInfo info) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final muted = text.bodyMedium?.copyWith(color: t.mutedForeground);
+    final muted = text.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     final installed = info.installed;
     return ListView(
       padding: const EdgeInsets.only(bottom: Space.x6),
@@ -171,7 +169,7 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
           done: installed == true,
           body: 'Tap Install a certificate, then CA certificate.',
           action: const ReasonCard(
-            icon: PhIcons.info,
+            icon: Icons.info_outline,
             title: 'Pick “CA certificate”',
             fix:
                 'Not “VPN & app user certificate” and not “Wi-Fi certificate”. '
@@ -251,7 +249,7 @@ class _Step extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return IntrinsicHeight(
       child: Row(
@@ -267,14 +265,15 @@ class _Step extends StatelessWidget {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: done ? t.success : t.accent,
+                    color: done ? cs.primary : cs.secondaryContainer,
                   ),
                   child: done
-                      ? Icon(PhIcons.check, size: 16, color: t.background)
+                      ? Icon(Icons.check, size: 16, color: cs.onPrimary)
                       : Text('$number', style: text.labelMedium),
                 ),
               ),
-              if (!last) Expanded(child: Container(width: 1, color: t.border)),
+              if (!last)
+                Expanded(child: Container(width: 1, color: cs.outlineVariant)),
             ],
           ),
           const SizedBox(width: Space.x3),
@@ -299,7 +298,7 @@ class _Step extends StatelessWidget {
                     Text(
                       body!,
                       style: text.bodyMedium?.copyWith(
-                        color: t.mutedForeground,
+                        color: cs.onSurfaceVariant,
                       ),
                     ),
                   ],

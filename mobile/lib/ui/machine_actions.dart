@@ -3,8 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
-import '../theme/icons.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 import 'browser_sheet.dart';
@@ -71,7 +70,7 @@ Future<void> showWhyBlocked(
     builder: (sheet) => Padding(
       padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x6),
       child: ReasonCard(
-        icon: why == Blocked.offline ? PhIcons.cloudSlash : PhIcons.lock,
+        icon: why == Blocked.offline ? Icons.cloud_off : Icons.lock_outline,
         title: text.title,
         fix: text.fix,
         action: Align(

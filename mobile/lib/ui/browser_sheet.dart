@@ -4,8 +4,7 @@ import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../theme/app_theme.dart';
-import '../theme/icons.dart';
-import '../theme/tokens.dart';
+import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 import '../widgets/tap_row.dart';
@@ -95,7 +94,7 @@ class _BrowserSheet extends StatelessWidget {
                     Space.x3,
                   ),
                   child: ReasonCard(
-                    icon: PhIcons.plugsConnected,
+                    icon: Icons.cable,
                     title: 'The VPN is off',
                     fix: 'Turn it on to open machines in the browser.',
                     action: Align(
@@ -118,7 +117,7 @@ class _BrowserSheet extends StatelessWidget {
                     Space.x4,
                   ),
                   child: ReasonCard(
-                    icon: PhIcons.globe,
+                    icon: Icons.public,
                     title: '${machine.alias} has no published ports',
                     fix: 'Publish a port in the console to open it here.',
                   ),
@@ -177,9 +176,9 @@ class _ServiceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final ink = enabled ? t.foreground : t.mutedForeground;
+    final ink = enabled ? cs.onSurface : cs.onSurfaceVariant;
     return TapRow(
       onTap: enabled ? onTap : null,
       child: Row(
@@ -188,8 +187,8 @@ class _ServiceRow extends StatelessWidget {
             constraints: const BoxConstraints(minWidth: 56),
             padding: const EdgeInsets.symmetric(vertical: Space.x1),
             decoration: BoxDecoration(
-              color: t.surface,
-              borderRadius: BorderRadius.circular(Radii.md),
+              color: cs.secondaryContainer,
+              borderRadius: BorderRadius.circular(8),
             ),
             alignment: Alignment.center,
             child: Text('${service.port}', style: AppText.mono(size: 13)),
@@ -210,12 +209,12 @@ class _ServiceRow extends StatelessWidget {
                     n,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: text.bodySmall?.copyWith(color: t.mutedForeground),
+                    style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
               ],
             ),
           ),
-          Icon(PhIcons.arrowSquareOut, size: 20, color: t.mutedForeground),
+          Icon(Icons.open_in_new, size: 20, color: cs.onSurfaceVariant),
         ],
       ),
     );
@@ -236,13 +235,13 @@ class _Https extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final muted = text.bodySmall?.copyWith(color: t.mutedForeground);
+    final muted = text.bodySmall?.copyWith(color: cs.onSurfaceVariant);
     if (installed == true) {
       return Row(
         children: [
-          Icon(PhIcons.lock, size: 18, color: t.success),
+          Icon(Icons.lock_outline, size: 18, color: cs.success),
           const SizedBox(width: Space.x2),
           Expanded(child: Text('Opens over https', style: muted)),
         ],

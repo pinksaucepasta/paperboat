@@ -141,7 +141,7 @@ jobs:
         if: always()
         continue-on-error: true
         working-directory: mobile
-        # The redesigned screens, light and dark, on a real emulator with the fake core (integration_test/screens_test.dart).
+        # The screens in light, dark and wallpaper colours, on a real emulator with the fake core (integration_test/screens_test.dart).
         # Here and not in the smoke job: the debug build needs the Go core and the terminal libraries built above.
         run: |
           set -euo pipefail
@@ -149,6 +149,10 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -avd screens -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
           adb wait-for-device
           timeout 300 sh -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 5; done'
+          # Material You colours come from the wallpaper; a headless emulator has the stock one. Seed the system palette
+          # as Pixel's "Wallpaper & style" colour presets do, so the wallpaper-colour screenshots differ from the brand blue.
+          adb shell settings put secure theme_customization_overlay_packages '{"android.theme.customization.system_palette":"2E7D32","android.theme.customization.accent_color":"2E7D32","android.theme.customization.color_source":"preset"}' || true
+          sleep 20
           rm -rf screenshots
           flutter drive --driver=test_driver/integration_test.dart --target=integration_test/screens_test.dart -d emulator-5554 --no-pub
           ls screenshots
