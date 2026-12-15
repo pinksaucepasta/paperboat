@@ -5,14 +5,17 @@
 # through the server's own route (POST /v1/auth/device/requests/{code}/approve), as the console's approval page
 # does. Never compiled into the server, pb or the app.
 #
-#   PSQL='docker exec -i pbtest-pg psql -U postgres -d paperboat' tools/mobile-test-server/approve.sh API_URL CODE
+#   PSQL='docker exec -i pbtest-pg psql -U postgres -d paperboat' tools/mobile-test-server/approve.sh API_URL CODE [WORKSPACE]
+# A phone signs in with no workspace; a computer enrolling (pb login) joins one, such as `personal`.
 set -euo pipefail
-usage="usage: PSQL='<psql for the throwaway test database>' approve.sh API_URL USER_CODE"
+usage="usage: PSQL='<psql for the throwaway test database>' approve.sh API_URL USER_CODE [WORKSPACE]"
 api=${1:?$usage}
 code=${2:?$usage}
+workspace=${3:-}
 : "${PSQL:?$usage}"
 [[ $api == https://* ]] || { echo "approve.sh: API_URL must be https://" >&2; exit 2; }
 [[ $code =~ ^[A-Za-z0-9-]{4,32}$ ]] || { echo "approve.sh: the code holds letters, digits and '-' only" >&2; exit 2; }
+[[ $workspace =~ ^[A-Za-z0-9_-]{0,64}$ ]] || { echo "approve.sh: WORKSPACE holds letters, digits, '_' and '-' only" >&2; exit 2; }
 
 user=usr_mobile_test
 # The console's origin, which the server checks on browser requests: pbh serves it at app.<domain>.
@@ -39,7 +42,9 @@ INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,work
 		expires_at=EXCLUDED.expires_at, workos_access_expires_at=EXCLUDED.workos_access_expires_at;
 SQL
 
-curl -sS --fail-with-body --max-time 20 -X POST "${api%/}/v1/auth/device/requests/$code/approve" \
+body=()
+[[ -z $workspace ]] || body=(-H 'Content-Type: application/json' -d "{\"workspace_id\":\"$workspace\"}")
+curl -sS --fail-with-body --max-time 20 -X POST "${body[@]}" "${api%/}/v1/auth/device/requests/$code/approve" \
 	-H "Cookie: __Host-pb-session=$session; __Host-pb-csrf=$csrf" -H "X-CSRF-Token: $csrf" -H "Origin: $origin" -o /dev/null \
-	|| { echo "approve.sh: the server refused code $code (expired, already used, or mistyped)" >&2; exit 4; }
+	|| { echo "approve.sh: the server refused code $code (expired, already used, mistyped; a computer needs WORKSPACE)" >&2; exit 4; }
 echo "approved $code for the test account"
