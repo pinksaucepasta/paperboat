@@ -91,8 +91,9 @@ Regressions are the most expensive failure in this project. They are prevented m
 
 **Pre-push hook.** `make hooks` (once per clone) installs `tools/hooks/pre-push`. On this machine it always
 runs gofmt on the pushed Go files and the rollback check. It then builds and vets the Go packages your push
-changed on a remote Linux host through `tools/remote-test.sh`, so nothing compiles on oracle. The push is
-refused if that step fails or does not finish. Details: [tools/README.md](tools/README.md#pre-push-hook). Push
+changed on a CircleCI job started for that push (`tools/circle-test.sh prepush`; never on our own hosts or
+oracle, `PB_PREPUSH_HOST` picks one on purpose), so nothing compiles on oracle. The push is refused if that
+step fails or does not finish. Details: [tools/README.md](tools/README.md#pre-push-hook). Push
 normally: do not use `--no-verify` or `PB_PREPUSH_SKIP=1` to avoid a local build, because there is none.
 
 ## Concurrent work
