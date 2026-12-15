@@ -5,6 +5,8 @@ package machineguard
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -131,20 +133,34 @@ func TestRuntimeStatusReportsMissingProtectionUntilRestored(t *testing.T) {
 	}
 }
 
-// A lease acquired since the last apply waits for its daemon's apply, which records it first: the watch neither
-// checks nor installs it.
-func TestWatchPolicyLeavesPendingLeasesToTheDaemonApply(t *testing.T) {
+// A lease acquired or released since the last apply is installed by the watch when no daemon applies, after its
+// reservation is persisted (durable before reachable).
+func TestWatchPolicyPersistsThenInstallsPendingLeases(t *testing.T) {
 	stub := newStubPolicy(t)
 	previousInterval := policyCheckInterval
 	policyCheckInterval = 2 * time.Millisecond
 	t.Cleanup(func() { policyCheckInterval = previousInterval })
-	g := newPolicyGuard(t, map[string]*guardedLease{})
+	g := newPolicyGuard(t, map[string]*guardedLease{"127.100.1.4:8080": {ip: "127.100.1.4", port: 8080, uid: "501"}})
+	g.reserved.Names["web"] = "127.100.1.4"
 	g.policyPending = true
-	stub.intact.Store(false)
-	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Millisecond)
-	defer cancel()
-	g.watchPolicy(ctx)
-	if stub.applies.Load() != 0 || stub.checks.Load() != 0 {
-		t.Fatalf("pending lease: checks=%d applies=%d, want none", stub.checks.Load(), stub.applies.Load())
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); g.watchPolicy(ctx) }()
+	select {
+	case leases := <-stub.applied:
+		if leases != 1 {
+			t.Fatalf("watch installed %d leases, want 1", leases)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("pending lease was never installed")
+	}
+	cancel()
+	<-done
+	data, err := os.ReadFile(filepath.Join(g.cfg.StateDir, "reservations.json"))
+	if err != nil || !strings.Contains(string(data), "127.100.1.4") {
+		t.Fatalf("reservations not persisted before the install: %s, %v", data, err)
+	}
+	if g.policyPending {
+		t.Fatal("policy still pending after the watch installed it")
 	}
 }

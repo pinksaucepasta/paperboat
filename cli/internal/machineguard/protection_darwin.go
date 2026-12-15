@@ -135,11 +135,8 @@ func protectionIntact(ctx context.Context, _ Config, leases []*guardedLease) (bo
 	if err != nil || anchor != darwinPlatform.applied {
 		return false, err
 	}
-	root, err := darwinRun(ctx, "", "/sbin/pfctl", "-sr")
-	if err != nil {
-		return false, err
-	}
-	if hook, _, err := parseDarwinRoot(string(root), darwinAnchor); err != nil || hook == "" {
+	// The apply's own root check: a hook still there, lo0 not skipped, no earlier rule or anchor that bypasses it.
+	if needHook, err := darwinValidate(ctx); err != nil || needHook {
 		return false, err
 	}
 	nat, err := darwinRun(ctx, "", "/sbin/pfctl", "-s", "nat")
@@ -157,6 +154,9 @@ func protectionIntact(ctx context.Context, _ Config, leases []*guardedLease) (bo
 	}
 	return true, nil
 }
+
+// darwinValidate is darwinValidatePolicy; tests replace it (pfctl needs root).
+var darwinValidate = darwinValidatePolicy
 
 // darwinAnchorRules is the guard anchor's filter and translation rules as PF holds them.
 func darwinAnchorRules(ctx context.Context) (string, error) {
@@ -212,7 +212,7 @@ func darwinApplyLocked(ctx context.Context, cfg Config, leases []*guardedLease) 
 	if err := darwinLoadAliases(cfg); err != nil {
 		return darwinStep("read the alias journal", err)
 	}
-	needHook, err := darwinValidatePolicy(ctx)
+	needHook, err := darwinValidate(ctx)
 	if err != nil {
 		return darwinStep("check the PF root ruleset", err)
 	}
