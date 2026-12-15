@@ -43,17 +43,40 @@ type Authorizer struct {
 
 type authorizationRow struct {
 	userID, clientID      string
+	clientName            *string
+	writeToolsets         []string
 	createdAt, lastUsedAt time.Time
 	revoked, workOSDone   bool
+}
+
+// Grant is what one hosted MCP request may do: the account, the authorization (consent) it uses, and the toolsets
+// whose write tools the person allowed for it. It is read from the database on every request, so a change in the
+// console applies to the agent's next call.
+type Grant struct {
+	User          auth.User
+	ConsentID     string
+	ClientID      string
+	ClientName    string
+	WriteToolsets []string
 }
 
 // Authorize returns the account c acts for, ErrNoAccount, ErrAuthorizationEnded, ErrInvalidToken (a consent that
 // belongs to another account or client), or a database error.
 func (a *Authorizer) Authorize(ctx context.Context, c Claims) (auth.User, error) {
-	now := time.Now()
+	g, err := a.Grant(ctx, c)
+	return g.User, err
+}
+
+func (a *Authorizer) now() time.Time {
 	if a.Now != nil {
-		now = a.Now()
+		return a.Now()
 	}
+	return time.Now()
+}
+
+// Grant is Authorize returning the whole grant.
+func (a *Authorizer) Grant(ctx context.Context, c Claims) (Grant, error) {
+	now := a.now()
 	var user auth.User
 	var row authorizationRow
 	var ended bool
@@ -70,13 +93,13 @@ func (a *Authorizer) Authorize(ctx context.Context, c Claims) (auth.User, error)
 		if err != nil {
 			return fmt.Errorf("read the MCP caller's account: %w", err)
 		}
-		inserted, err := tx.Exec(ctx, `INSERT INTO paperboat.mcp_authorizations (consent_id, user_id, client_id, created_at, last_used_at)
- VALUES ($1, $2, $3, $4, $4) ON CONFLICT (consent_id) DO NOTHING`, c.ConsentID, user.ID, c.ClientID, now)
+		inserted, err := tx.Exec(ctx, `INSERT INTO paperboat.mcp_authorizations (consent_id, user_id, subject, client_id, created_at, last_used_at)
+ VALUES ($1, $2, $3, $4, $5, $5) ON CONFLICT (consent_id) DO NOTHING`, c.ConsentID, user.ID, c.Subject, c.ClientID, now)
 		if err != nil {
 			return fmt.Errorf("record the MCP authorization: %w", err)
 		}
-		if err := tx.QueryRow(ctx, `SELECT user_id, client_id, created_at, last_used_at, revoked_at IS NOT NULL, workos_revoked_at IS NOT NULL
- FROM paperboat.mcp_authorizations WHERE consent_id=$1 FOR UPDATE`, c.ConsentID).Scan(&row.userID, &row.clientID, &row.createdAt, &row.lastUsedAt, &row.revoked, &row.workOSDone); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT user_id, client_id, client_name, write_toolsets, created_at, last_used_at, revoked_at IS NOT NULL, workos_revoked_at IS NOT NULL
+ FROM paperboat.mcp_authorizations WHERE consent_id=$1 FOR UPDATE`, c.ConsentID).Scan(&row.userID, &row.clientID, &row.clientName, &row.writeToolsets, &row.createdAt, &row.lastUsedAt, &row.revoked, &row.workOSDone); err != nil {
 			return fmt.Errorf("read the MCP authorization: %w", err)
 		}
 		if row.userID != user.ID || row.clientID != c.ClientID {
@@ -89,8 +112,8 @@ func (a *Authorizer) Authorize(ctx context.Context, c Claims) (auth.User, error)
 				return fmt.Errorf("delete old MCP authorizations: %w", err)
 			}
 			return a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: user.ID, ActorType: audit.ActorUser, EventType: "mcp.authorization.connected",
-				ResourceType: "mcp_authorization", ResourceID: c.ConsentID, IdempotencyKey: "mcp.authorization.connected:" + c.ConsentID,
-				Metadata: map[string]any{"client_id": c.ClientID}})
+				ResourceType: "user", ResourceID: user.ID, IdempotencyKey: "mcp.authorization.connected:" + c.ConsentID,
+				Metadata: map[string]any{"authorization_id": c.ConsentID, "client_id": c.ClientID}})
 		}
 		if !row.revoked && now.Sub(row.createdAt) > a.MaxAge {
 			if _, err := tx.Exec(ctx, `UPDATE paperboat.mcp_authorizations SET revoked_at=$2 WHERE consent_id=$1`, c.ConsentID, now); err != nil {
@@ -98,8 +121,8 @@ func (a *Authorizer) Authorize(ctx context.Context, c Claims) (auth.User, error)
 			}
 			row.revoked = true
 			if err := a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: user.ID, ActorType: audit.ActorSystem, EventType: "mcp.authorization.expired",
-				ResourceType: "mcp_authorization", ResourceID: c.ConsentID, IdempotencyKey: "mcp.authorization.expired:" + c.ConsentID,
-				Metadata: map[string]any{"client_id": c.ClientID}}); err != nil {
+				ResourceType: "user", ResourceID: user.ID, IdempotencyKey: "mcp.authorization.expired:" + c.ConsentID,
+				Metadata: map[string]any{"authorization_id": c.ConsentID, "client_id": c.ClientID}}); err != nil {
 				return err
 			}
 		}
@@ -115,28 +138,34 @@ func (a *Authorizer) Authorize(ctx context.Context, c Claims) (auth.User, error)
 		return nil
 	})
 	if err != nil {
-		return auth.User{}, err
+		return Grant{}, err
 	}
 	if ended {
 		if !row.workOSDone {
-			a.revokeAtWorkOS(ctx, c)
+			a.revokeAtWorkOS(ctx, c.Subject, c.ClientID)
 		}
-		return auth.User{}, ErrAuthorizationEnded
+		return Grant{}, ErrAuthorizationEnded
 	}
-	return user, nil
+	g := Grant{User: user, ConsentID: c.ConsentID, ClientID: c.ClientID, WriteToolsets: row.writeToolsets}
+	if row.clientName != nil {
+		g.ClientName = *row.clientName
+	}
+	return g, nil
 }
 
-// revokeAtWorkOS ends the authorization's refresh tokens, so the client stops refreshing into refusals and signs in
-// again. A failure is reported and asked again on the client's next call.
-func (a *Authorizer) revokeAtWorkOS(ctx context.Context, c Claims) {
-	if err := a.Revoker.RevokeWorkOSAuthorizedApplication(ctx, c.Subject, c.ClientID); err != nil {
+// revokeAtWorkOS ends the refresh tokens of subject's authorizations of clientID, so the client stops refreshing into
+// refusals and signs in again. WorkOS revokes per user and client, never one consent, so every ended row of that
+// pair is marked done. A failure is reported and asked again on the client's next call.
+func (a *Authorizer) revokeAtWorkOS(ctx context.Context, subject, clientID string) {
+	if err := a.Revoker.RevokeWorkOSAuthorizedApplication(ctx, subject, clientID); err != nil {
 		if ctx.Err() == nil && !a.revokeFailing.Swap(true) { // one report per run of failures
 			supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp_auth", "workos_revoke", "mcp_workos_revoke_failed", err)
 		}
 		return
 	}
 	a.revokeFailing.Store(false)
-	if _, err := a.DB.SQL().ExecContext(ctx, `UPDATE paperboat.mcp_authorizations SET workos_revoked_at=$2 WHERE consent_id=$1 AND revoked_at IS NOT NULL`, c.ConsentID, time.Now()); err != nil {
+	if _, err := a.DB.SQL().ExecContext(ctx, `UPDATE paperboat.mcp_authorizations SET workos_revoked_at=$3
+ WHERE subject=$1 AND client_id=$2 AND revoked_at IS NOT NULL AND workos_revoked_at IS NULL`, subject, clientID, time.Now()); err != nil {
 		supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp_auth", "workos_revoke", "mcp_workos_revoke_record_failed", err)
 	}
 }
