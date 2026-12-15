@@ -16,13 +16,17 @@ func TestRealNftPolicyRestoredAfterAnotherProgramRemovesIt(t *testing.T) {
 	if _, err := exec.LookPath("nft"); err != nil || os.Geteuid() != 0 {
 		t.Skip("needs nft and root")
 	}
+	// Its own table, denying only its own address: other packages' tests run in parallel and may hold the guard's.
+	previousTable, previousPrefixes, previous := guardTable, nftPrefixes, nftApplied.Load()
+	guardTable, nftPrefixes = "paperboat_watch_test", func() []string { return []string{"127.100.253.80/32"} }
+	nftApplied.Store(nil)
 	if exec.Command("nft", "list", "table", "inet", guardTable).Run() == nil {
-		t.Skip("a machine guard table is already installed on this host")
+		t.Fatal("the test table is already installed")
 	}
-	previous := nftApplied.Load()
 	t.Cleanup(func() {
-		nftApplied.Store(previous)
 		_ = exec.Command("nft", "delete", "table", "inet", guardTable).Run()
+		guardTable, nftPrefixes = previousTable, previousPrefixes
+		nftApplied.Store(previous)
 	})
 	g := realPolicyGuard(t, t.TempDir(), &guardedLease{ip: "127.100.253.80", port: 47080, uid: "0"})
 	for _, wipe := range [][]string{{"delete", "table", "inet", guardTable}, {"flush", "table", "inet", guardTable}} {

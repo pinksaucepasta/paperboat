@@ -24,7 +24,13 @@ import (
 const defaultSocket = "/run/paperboat-machineguard/control.sock"
 const DefaultStateDir = "/var/lib/paperboat-machineguard"
 const guardMark = 0x5042
-const guardTable = "paperboat_machineguard"
+
+// guardTable is the owned nft table and nftPrefixes the ranges it denies; a real-kernel test points them at a table and
+// an address of its own, so it never touches the guard's rules (as darwinAnchor and darwinPrefix do on macOS).
+var (
+	guardTable  = "paperboat_machineguard"
+	nftPrefixes = protectedLoopbackCIDRs
+)
 
 // portRedirects: every machine and gateway port listens on a free high port and the nat rule sends ip:port there, so
 // a program can still bind that port on every address (Linux refuses 0.0.0.0:P next to a listening 127.100.x.y:P,
@@ -151,11 +157,11 @@ func protectionRules(leases []*guardedLease) (string, error) {
 	// Replies can target the protected gateway address itself. Only a marked
 	// broker socket in an already admitted connection may bypass the UID check.
 	fmt.Fprintf(&script, "meta mark %d ct mark %d ct state established,related accept\n", guardMark, guardMark)
-	for _, cidr := range protectedLoopbackCIDRs() {
+	for _, cidr := range nftPrefixes() {
 		fmt.Fprintf(&script, "ip daddr %s reject\n", cidr)
 	}
 	script.WriteString("}\nchain input { type filter hook input priority -10; policy accept;\n")
-	for _, cidr := range protectedLoopbackCIDRs() {
+	for _, cidr := range nftPrefixes() {
 		fmt.Fprintf(&script, "iifname != \"lo\" ip daddr %s reject\n", cidr)
 	}
 	for _, l := range leases {
@@ -165,7 +171,7 @@ func protectionRules(leases []*guardedLease) (string, error) {
 	}
 	// Return traffic inherits the connection mark installed on an owned SYN.
 	fmt.Fprintf(&script, "ct mark %d ct state established,related accept\n", guardMark)
-	for _, cidr := range protectedLoopbackCIDRs() {
+	for _, cidr := range nftPrefixes() {
 		fmt.Fprintf(&script, "ip daddr %s reject\n", cidr)
 	}
 	script.WriteString("}\n}\n")
