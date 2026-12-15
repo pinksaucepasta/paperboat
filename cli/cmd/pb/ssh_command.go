@@ -290,7 +290,7 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	if err := managedssh.ValidateUsername(proxyUser); err != nil {
 		return err
 	}
-	if _, err := netip.ParseAddr(host); err == nil {
+	if _, err := netip.ParseAddr(host); err == nil || managedssh.NumericIPv4Spelling(host) {
 		return proxyLANSSH(command, actionContext(command, nil), host, portText)
 	}
 	// The connection's one deadline (its parent pb ssh's, else a whole budget), shorter than OpenSSH's banner timer, so a
@@ -369,14 +369,15 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 		}
 		return explainSSHDial(machine.Alias, err)
 	}
-	return proxySSHStream(command, connection, func(inputClosed bool) {
+	return proxySSHStream(command, connection, true, func(inputClosed bool) {
 		explainEndedSSHProxy(command, machine, inputClosed, func() (*api.Client, error) { return sshClientFor(ctx, nil) })
 	})
 }
 
 // proxySSHStream copies between OpenSSH (the proxy's stdin/stdout) and the opened stream until either side ends.
-// ended, when set, runs after the copy with whether OpenSSH closed its input first.
-func proxySSHStream(command *cobra.Command, connection io.ReadWriteCloser, ended func(inputClosed bool)) error {
+// refusals: the stream may start with pb's refusal line (copySSHStream). ended, when set, runs after the copy with
+// whether OpenSSH closed its input first.
+func proxySSHStream(command *cobra.Command, connection io.ReadWriteCloser, refusals bool, ended func(inputClosed bool)) error {
 	halfCloser, ok := connection.(interface{ CloseWrite() error })
 	if !ok {
 		_ = connection.Close()
@@ -388,7 +389,7 @@ func proxySSHStream(command *cobra.Command, connection io.ReadWriteCloser, ended
 		_ = connection.Close()
 	}()
 	input := &eofTracker{Reader: command.InOrStdin()}
-	err := copySSHProxy(connection, halfCloser, input, command.OutOrStdout())
+	err := copySSHStream(connection, halfCloser, input, command.OutOrStdout(), refusals)
 	if ended != nil {
 		ended(input.sawEOF())
 	}
@@ -589,6 +590,12 @@ func sshDialTimedOut(err error) bool {
 }
 
 func copySSHProxy(connection io.ReadWriteCloser, halfCloser interface{ CloseWrite() error }, input io.Reader, output io.Writer) error {
+	return copySSHStream(connection, halfCloser, input, output, true)
+}
+
+// copySSHStream copies both ways. refusals reads pb's refusal line first; a stream to a LAN host carries only that
+// host's bytes, so it never reads one (the host could send an unbounded line).
+func copySSHStream(connection io.ReadWriteCloser, halfCloser interface{ CloseWrite() error }, input io.Reader, output io.Writer, refusals bool) error {
 	type inputResult struct {
 		copyErr       error
 		closeWriteErr error
@@ -599,8 +606,10 @@ func copySSHProxy(connection io.ReadWriteCloser, halfCloser interface{ CloseWrit
 		inputDone <- inputResult{copyErr: copyErr, closeWriteErr: halfCloser.CloseWrite()}
 	}()
 	remote := bufio.NewReader(connection)
-	if refused := managedssh.ReadRefusal(remote); refused != nil {
-		return refused
+	if refusals {
+		if refused := managedssh.ReadRefusal(remote); refused != nil {
+			return refused
+		}
 	}
 	copied, outputErr := io.Copy(output, remote)
 	// A remote end with no byte at all: the stream ended before any banner or refusal line.

@@ -71,9 +71,14 @@ func TestOpenSSHRoutesServicesAndPublishedAddressesThroughTheProxy(t *testing.T)
 	if proxied(out) || ran == "" {
 		t.Fatalf("an address the check leaves alone must not use the proxy:\n%s\nruns: %q", out, ran)
 	}
-	out, ran = resolve("172.16.0.9", "1")
+	out, ran = resolve("files.example.test", "1")
 	if proxied(out) || ran != "" {
-		t.Fatalf("an address outside the patterns must not run the check or use the proxy:\n%s\nruns: %q", out, ran)
+		t.Fatalf("a name outside the patterns must not run the check or use the proxy:\n%s\nruns: %q", out, ran)
+	}
+	for _, host := range []string{"::ffff:10.1.2.3", "010.1.2.3"} {
+		if out, ran = resolve(host, "1"); !proxied(out) || !strings.Contains(ran, "--host "+host+" ") {
+			t.Fatalf("%s must run the check and use the proxy:\n%s\nruns: %q", host, out, ran)
+		}
 	}
 	if err := os.Remove(script); err != nil {
 		t.Fatal(err)

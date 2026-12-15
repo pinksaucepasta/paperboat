@@ -40,6 +40,14 @@ func TestLANConnectsDirectlyOnlyLeavesPublishedRemoteAddressesToTheProxy(t *test
 		"192.168.1.5":     true,
 		"web.lan":         true,
 		"fe80::1%en0":     true,
+		"010.1.2.3":       false, // inet_aton spellings Go does not read never go to OpenSSH
+		"0xa.1.2.3":       false,
+		"167838211":       false,
+		"10.66051":        false,
+		"10.1.2.3.":       false,
+		"123abc.de":       true,
+		"1e100.net":       true,
+		"1$(id)":          true,
 		"::ffff:10.1.0.1": false,
 	} {
 		if got := LANConnectsDirectly(host, prefixes, local); got != want {
@@ -48,6 +56,15 @@ func TestLANConnectsDirectlyOnlyLeavesPublishedRemoteAddressesToTheProxy(t *test
 	}
 	if !LANConnectsDirectly("10.1.2.3", prefixes, []netip.Prefix{netip.MustParsePrefix("10.1.1.0/24")}) {
 		t.Error("a published range that overlaps a local network must be left to OpenSSH")
+	}
+}
+
+func TestNumericIPv4SpellingFollowsInetAton(t *testing.T) {
+	for host, want := range map[string]bool{"10.1.2.3": true, "010.1.2.3": true, "0x0A.1.2.3": true, "0x": true, "10.66051": true, "167838211": true, "1.2.3.4.": true,
+		"1.2.3.4.5": false, "1..2": false, "": false, "0xg.1.2.3": false, "1e100.net": false, "web": false, "fd00::1": false} {
+		if got := NumericIPv4Spelling(host); got != want {
+			t.Errorf("NumericIPv4Spelling(%q) = %v, want %v", host, got, want)
+		}
 	}
 }
 
@@ -78,7 +95,7 @@ func TestOwnedOpenSSHRoutesServicesAndPublishedSubnetsToTheProxy(t *testing.T) {
 	}
 	proxy := `    ProxyCommand "/usr/local/bin/pb" __ssh-proxy --host %h --port %p --user "%r"` + "\n"
 	want := "Host *.*.machines.example.test\n" + proxy +
-		`Match host "10.1.*,192.168.1.*,*:*" !exec "'/usr/local/bin/pb' __ssh-proxy --host %h --direct-check 10.1.0.0/22,192.168.1.0/24,192.168.1.128/25,fd00:1:2::/48"` + "\n" + proxy +
+		`Match host "0*,1*,2*,3*,4*,5*,6*,7*,8*,9*,*:*,!*'*" !exec "'/usr/local/bin/pb'` + lanDirectCheck() + `10.1.0.0/22,192.168.1.0/24,192.168.1.128/25,fd00:1:2::/48"` + "\n" + proxy +
 		"Host *.machines.example.test !*.*.machines.example.test\n" + proxy +
 		"    KnownHostsCommand /bin/cat /run/pb/known\n"
 	if !strings.Contains(string(rendered), want) {
@@ -106,7 +123,7 @@ func TestOwnedOpenSSHRoutesServicesAndPublishedSubnetsToTheProxy(t *testing.T) {
 		t.Fatal("a fragment without subnets must parse")
 	}
 	full, _ := formatOwnedOpenSSH("machines.example.test", lanFragment())
-	for _, edit := range []string{"10.1.*,", "10.1.0.0/22,"} {
+	for _, edit := range []string{"9*,", "!*'*", "10.1.0.0/22,"} {
 		if _, ok := parseOwnedOpenSSH([]byte(strings.Replace(string(full), edit, "", 1)), "machines.example.test"); ok {
 			t.Errorf("a Match line without %q must not parse as ours", edit)
 		}
@@ -148,7 +165,7 @@ func TestOwnedOpenSSHLANMatchCarriesTheWindowsExecCommand(t *testing.T) {
 	owned.CertificateCommand = "C:/PROGRA~1/PAPERB~1/pb.exe"
 	owned.ProxyCommand = `"//?/C:/Program Files/Paperboat/pb.exe" __ssh-proxy --host %h --port %p --user "%r"`
 	rendered, err := formatOwnedOpenSSH("machines.example.test", owned)
-	if err != nil || !strings.Contains(string(rendered), `!exec "C:/PROGRA~1/PAPERB~1/pb.exe __ssh-proxy --host %h --direct-check 10.1.0.0/22,`) {
+	if err != nil || !strings.Contains(string(rendered), `!exec "C:/PROGRA~1/PAPERB~1/pb.exe`+lanDirectCheck()+`10.1.0.0/22,`) {
 		t.Fatalf("%v\n%s", err, rendered)
 	}
 	if _, ok := parseOwnedOpenSSH(rendered, "machines.example.test"); !ok {

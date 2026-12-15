@@ -58,7 +58,7 @@ func lanSSHProxy(cobraCommand *cobra.Command, open lanSSHOpen, host, portText st
 	if err != nil {
 		return lanSSHOpenError(setupCtx, cobraCommand.Context(), host, uint16(port), err)
 	}
-	return proxySSHStream(cobraCommand, connection, nil)
+	return proxySSHStream(cobraCommand, connection, false, nil)
 }
 
 // lanSSHOpenError says why the stream to host:port did not open, in the user's terms.

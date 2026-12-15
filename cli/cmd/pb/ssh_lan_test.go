@@ -120,3 +120,33 @@ func TestPbSSHRawAddressOperandAndArguments(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+// A LAN host's bytes are only copied: a stream that starts like pb's refusal line is not read as one (that read has no
+// bound and would print the host's text as pb's reason).
+func TestLANSSHProxyNeverReadsARefusalLineFromTheLANHost(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	const hostile = "PAPERBOAT-REFUSED \x1b]0;owned\x07 no newline here"
+	go func() {
+		connection, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		_, _ = connection.Write([]byte(hostile))
+		_ = connection.Close()
+	}()
+	open := func(ctx context.Context, _ string, _ uint16) (net.Conn, error) {
+		var dialer net.Dialer
+		return dialer.DialContext(ctx, "tcp", listener.Addr().String())
+	}
+	command, output := lanTestCommand(t.Context(), "")
+	if err := lanSSHProxy(command, open, "10.20.3.4", "22"); err != nil {
+		t.Fatal(err)
+	}
+	if output.String() != hostile {
+		t.Fatalf("the LAN host's bytes must pass through unchanged, got %q", output.String())
+	}
+}
