@@ -1,0 +1,20 @@
+# Throwaway scaffold from the terminal/CI writer so the APK builds on feat/mobile-app-terminal.
+# The Flutter UI writer replaces this file, lib/ and test/.
+name: paperboat
+description: Paperboat Android app.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

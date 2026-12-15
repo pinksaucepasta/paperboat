@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import cloud.paperboat.app.terminal.TerminalRegistry
 import cloud.paperboat.app.vpn.PaperboatVpnService
 import cloud.paperboat.core.mobile.Core
 import io.flutter.embedding.engine.FlutterEngine
@@ -90,6 +91,14 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     val out = runCatching { parse(core().call("signOut", "{}")) }
                     CoreHolder.wipeSecrets()
                     out.getOrThrow()
+                }
+                "terminal.open" -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString())).also {
+                    // Output may already be arriving (it lands in the model); typed keys go to the core from now on.
+                    val handle = (it as Map<*, *>)["handle"] as String
+                    TerminalRegistry.model(handle).sink = CoreHolder.sinkFor(handle)
+                }
+                "terminal.close", "terminal.end" -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString())).also {
+                    TerminalRegistry.remove(args["handle"] as String)
                 }
                 "terminal.input" -> core().terminalWrite(args["handle"] as String, args["data"] as ByteArray).let { null }
                 "files.send" -> parse(core().sendFiles(args["machineId"] as String, detachFiles(args["files"] as List<*>)))

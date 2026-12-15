@@ -1,0 +1,13 @@
+# Built in CI (mobile/tool/build-*.sh), never committed.
+android/app/src/main/jniLibs/
+android/app/libs/core.aar
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/.cxx/
+android/app/.cxx/
+.dart_tool/
+.flutter-plugins-dependencies
+.flutter-plugins
+.packages
+pubspec.lock
