@@ -814,7 +814,7 @@ func New(opts Options) (*App, error) {
 	// The hosted MCP endpoint is on when an AuthKit issuer is configured (config.MCP).
 	var mcpVerifier httpapi.MCPTokenVerifier
 	var mcpAuthorizer httpapi.MCPAuthorizer
-	if opts.Config.MCP.AuthorizationServer != "" {
+	if strings.TrimSpace(opts.Config.MCP.AuthorizationServer) != "" {
 		mcpVerifier = mcpauth.NewVerifier(opts.Config.MCP.AuthorizationServer, httpapi.MCPResource(opts.Config), providerHTTPClient("workos", opts.Config.HTTP.RequestTimeout))
 		mcpAuthorizer = &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: workOSVerifier(opts.Config), MaxAge: opts.Config.MCP.MaxAuthorizationAge}
 	}

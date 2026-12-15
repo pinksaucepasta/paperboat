@@ -200,16 +200,17 @@ func (v HTTPWorkOSVerifier) authenticate(ctx context.Context, payload map[string
 // DeleteWorkOSUser removes the WorkOS user of a deleted account. A subject WorkOS no longer knows is
 // already deleted. Errors carry the HTTP status only, never the provider's response.
 func (v HTTPWorkOSVerifier) DeleteWorkOSUser(ctx context.Context, subject string) error {
-	return v.workOSDelete(ctx, "user delete", "/user_management/users/"+url.PathEscape(subject))
+	return v.workOSDelete(ctx, "user delete", "/user_management/users/"+url.PathEscape(subject), true)
 }
 
 // RevokeWorkOSAuthorizedApplication ends every Connect authorization (and its refresh tokens) the user gave the
-// client, so the client must sign in again. One WorkOS no longer knows is already revoked.
+// client (WorkOS takes the client ID in place of the authorized application ID), so the client must sign in again.
+// A 404 is an error here: it cannot tell an authorization already gone from a request that named the wrong one.
 func (v HTTPWorkOSVerifier) RevokeWorkOSAuthorizedApplication(ctx context.Context, subject, clientID string) error {
-	return v.workOSDelete(ctx, "authorization revoke", "/user_management/users/"+url.PathEscape(subject)+"/authorized_applications/"+url.PathEscape(clientID))
+	return v.workOSDelete(ctx, "authorization revoke", "/user_management/users/"+url.PathEscape(subject)+"/authorized_applications/"+url.PathEscape(clientID), false)
 }
 
-func (v HTTPWorkOSVerifier) workOSDelete(ctx context.Context, step, path string) error {
+func (v HTTPWorkOSVerifier) workOSDelete(ctx context.Context, step, path string, missingIsDone bool) error {
 	if strings.TrimSpace(v.BaseURL) == "" || strings.TrimSpace(v.APIKey) == "" {
 		return errors.New("WorkOS is not configured")
 	}
@@ -231,7 +232,7 @@ func (v HTTPWorkOSVerifier) workOSDelete(ctx context.Context, step, path string)
 	}
 	defer res.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
-	if res.StatusCode == http.StatusNotFound || (res.StatusCode >= 200 && res.StatusCode < 300) {
+	if res.StatusCode == http.StatusNotFound && missingIsDone || res.StatusCode >= 200 && res.StatusCode < 300 {
 		return nil
 	}
 	return fmt.Errorf("WorkOS %s returned HTTP %d", step, res.StatusCode)

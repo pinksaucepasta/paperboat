@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -36,6 +37,8 @@ type Authorizer struct {
 	Revoker Revoker
 	MaxAge  time.Duration
 	Now     func() time.Time
+
+	revokeFailing atomic.Bool
 }
 
 type authorizationRow struct {
@@ -80,8 +83,9 @@ func (a *Authorizer) Authorize(ctx context.Context, c Claims) (auth.User, error)
 			return ErrInvalidToken
 		}
 		if inserted.RowsAffected() == 1 {
-			// Old rows of this account go now, so the table stays bounded without a sweeper.
-			if _, err := tx.Exec(ctx, `DELETE FROM paperboat.mcp_authorizations WHERE user_id=$1 AND created_at < $2`, user.ID, now.Add(-2*a.MaxAge)); err != nil {
+			// Old rows of this account go now, so the table stays bounded without a sweeper. Only rows WorkOS confirmed
+			// revoked: a deleted row whose refresh token still worked would come back as a new authorization.
+			if _, err := tx.Exec(ctx, `DELETE FROM paperboat.mcp_authorizations WHERE user_id=$1 AND created_at < $2 AND workos_revoked_at IS NOT NULL`, user.ID, now.Add(-2*a.MaxAge)); err != nil {
 				return fmt.Errorf("delete old MCP authorizations: %w", err)
 			}
 			return a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: user.ID, ActorType: audit.ActorUser, EventType: "mcp.authorization.connected",
@@ -126,9 +130,12 @@ func (a *Authorizer) Authorize(ctx context.Context, c Claims) (auth.User, error)
 // again. A failure is reported and asked again on the client's next call.
 func (a *Authorizer) revokeAtWorkOS(ctx context.Context, c Claims) {
 	if err := a.Revoker.RevokeWorkOSAuthorizedApplication(ctx, c.Subject, c.ClientID); err != nil {
-		supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp_auth", "workos_revoke", "mcp_workos_revoke_failed", err)
+		if ctx.Err() == nil && !a.revokeFailing.Swap(true) { // one report per run of failures
+			supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp_auth", "workos_revoke", "mcp_workos_revoke_failed", err)
+		}
 		return
 	}
+	a.revokeFailing.Store(false)
 	if _, err := a.DB.SQL().ExecContext(ctx, `UPDATE paperboat.mcp_authorizations SET workos_revoked_at=$2 WHERE consent_id=$1 AND revoked_at IS NOT NULL`, c.ConsentID, time.Now()); err != nil {
 		supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp_auth", "workos_revoke", "mcp_workos_revoke_record_failed", err)
 	}

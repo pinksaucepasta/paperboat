@@ -71,6 +71,9 @@ type Verifier struct {
 	client   *http.Client
 	now      func() time.Time
 
+	// fetchMu serializes JWKS fetches; mu guards the fields below and is never held across a fetch, so tokens
+	// signed with a known key never wait for one.
+	fetchMu   sync.Mutex
 	mu        sync.Mutex
 	keys      map[string]*rsa.PublicKey
 	fetchedAt time.Time
@@ -126,21 +129,20 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 // key returns the signing key kid names, reading AuthKit's JWKS when the key is unknown (a rotation), at most once
 // per keyRefetchPeriod so a flood of tokens with made-up key IDs cannot make this server hammer AuthKit.
 func (v *Verifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if key, ok := v.keys[kid]; ok {
-		return key, nil
+	if key, ok, err := v.cachedKey(kid); ok || err != nil {
+		return key, err
 	}
-	if !v.fetchedAt.IsZero() && v.now().Sub(v.fetchedAt) < keyRefetchPeriod {
-		if v.keys == nil {
-			return nil, ErrKeysUnavailable
-		}
-		return nil, ErrInvalidToken
+	v.fetchMu.Lock()
+	defer v.fetchMu.Unlock()
+	if key, ok, err := v.cachedKey(kid); ok || err != nil { // another request fetched while this one waited
+		return key, err
 	}
 	keys, err := v.fetchKeys(ctx)
 	if err != nil && ctx.Err() != nil {
 		return nil, ErrKeysUnavailable // the caller went away; neither a fetch nor an AuthKit failure to count
 	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	v.fetchedAt = v.now()
 	if err != nil {
 		// One report per run of failures (route_health.go's rule): the next report needs a successful fetch first.
@@ -159,6 +161,23 @@ func (v *Verifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) 
 		return key, nil
 	}
 	return nil, ErrInvalidToken
+}
+
+// cachedKey answers from the cached keys: the key, or a refusal when the keys were read too recently to read again,
+// or neither when a fetch is due.
+func (v *Verifier) cachedKey(kid string) (*rsa.PublicKey, bool, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if key, ok := v.keys[kid]; ok {
+		return key, true, nil
+	}
+	if !v.fetchedAt.IsZero() && v.now().Sub(v.fetchedAt) < keyRefetchPeriod {
+		if v.keys == nil {
+			return nil, false, ErrKeysUnavailable
+		}
+		return nil, false, ErrInvalidToken
+	}
+	return nil, false, nil
 }
 
 func (v *Verifier) fetchKeys(ctx context.Context) (map[string]*rsa.PublicKey, error) {

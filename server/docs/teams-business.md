@@ -186,6 +186,7 @@ Every action is `<namespace>.<verb>`. The namespaces, which a test keeps equal t
 | `helper` | Self-hosted helper enrollment and replacement. |
 | `machine` | Machine setup and access: `machine.access_started`, `machine.access_denied`. |
 | `managed_ssh` | Managed SSH targets and host keys. |
+| `mcp` | Hosted MCP: a cloud agent's sign-in connected, or ended after its maximum age. |
 | `mint` | Paperboat operations: credential signing keys. |
 | `operation` | Preview and tunnel operations completed or cancelled. |
 | `operator` | Paperboat operations: staff actions on an account. |

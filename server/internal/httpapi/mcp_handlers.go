@@ -22,7 +22,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
-	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
 )
 
@@ -115,6 +114,13 @@ func mcpAuthenticate(opts Options, failures, calls *ratelimit.Limiter, next http
 		claims, err := opts.MCPVerifier.Verify(r.Context(), token)
 		var user auth.User
 		if err == nil {
+			// Limited per signed-in WorkOS user before any database work: AuthKit takes open sign-ups, so a validly
+			// signed token is no proof of a Paperboat account.
+			if ok, wait := calls.Allow("mcp-sub:" + claims.Subject); !ok {
+				w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
+				writeError(w, r, http.StatusTooManyRequests, "rate_limited", "Too many MCP requests. Wait a moment and try again.")
+				return
+			}
 			user, err = opts.MCPAuthorizer.Authorize(r.Context(), claims)
 		}
 		switch {
@@ -132,11 +138,6 @@ func mcpAuthenticate(opts Options, failures, calls *ratelimit.Limiter, next http
 			return
 		case err != nil:
 			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Sign-in checks are temporarily unavailable. Retry in a minute.", err)
-			return
-		}
-		if ok, wait := calls.Allow("mcp-user:" + user.ID); !ok {
-			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
-			writeError(w, r, http.StatusTooManyRequests, "rate_limited", "Too many MCP requests. Wait a moment and try again.")
 			return
 		}
 		bindSupportOwner(r.Context(), user.ID)
@@ -190,7 +191,15 @@ func newMCPServer(routes http.Handler) *mcp.Server {
 }
 
 func mcpToolHandler(tool mcpcatalog.Tool, run hostedMCPTool, routes http.Handler) mcp.ToolHandler {
-	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return func(ctx context.Context, req *mcp.CallToolRequest) (result *mcp.CallToolResult, err error) {
+		// The SDK may call tool handlers outside net/http's per-request recovery, where a panic would end the
+		// process (netbird mcpapi/dispatch.go serveContained).
+		defer func() {
+			if p := recover(); p != nil {
+				supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp", "tool", "mcp_tool_panic", fmt.Errorf("hosted MCP tool %s panic: %v", tool.Name, p))
+				result, err = mcpToolError("the tool failed with an internal error"), nil
+			}
+		}()
 		p, ok := principalFromContext(ctx)
 		if !ok || !p.MCP {
 			return nil, errors.New("the MCP caller's identity is missing from the request")
@@ -201,7 +210,7 @@ func mcpToolHandler(tool mcpcatalog.Tool, run hostedMCPTool, routes http.Handler
 		}
 		ctx, cancel := context.WithTimeout(ctx, time.Duration(tool.TimeoutSeconds)*time.Second)
 		defer cancel()
-		out, err := runContained(ctx, run, mcpReplay(routes, p, argString(args, "workspace")), args)
+		out, err := run.run(ctx, mcpReplay(routes, p, argString(args, "workspace")), args)
 		if err != nil {
 			return mcpToolError(err.Error()), nil
 		}
@@ -211,18 +220,6 @@ func mcpToolHandler(tool mcpcatalog.Tool, run hostedMCPTool, routes http.Handler
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
 	}
-}
-
-// runContained runs a hosted tool and turns a panic into an error: the SDK may call tool handlers outside net/http's
-// per-request recovery, where a panic would end the process (netbird mcpapi/dispatch.go serveContained).
-func runContained(ctx context.Context, run hostedMCPTool, api clientapi.Request, args map[string]any) (out any, err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp", "tool", "mcp_tool_panic", fmt.Errorf("hosted MCP tool panic: %v", p))
-			out, err = nil, errors.New("the tool failed with an internal error")
-		}
-	}()
-	return run.run(ctx, api, args)
 }
 
 func mcpToolError(message string) *mcp.CallToolResult {

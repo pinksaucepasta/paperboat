@@ -29,12 +29,15 @@ type hostedMCPTool struct {
 	run        func(ctx context.Context, api clientapi.Request, args map[string]any) (any, error)
 }
 
-var inventoryFilterProperties = []string{"q", "state", "owner"}
+// maxMCPTags bounds one call's tag filter, which is matched against up to clientcaps ListAll machines.
+const maxMCPTags = 32
+
+var mcpInventoryFilters = []string{"q", "state", "owner"}
 
 var hostedMCPTools = map[string]hostedMCPTool{
-	"machine_list": {properties: append([]string{"workspace", "tag", "limit", "all"}, inventoryFilterProperties...), run: mcpMachineList},
-	"preview_list": {properties: append([]string{"workspace", "cursor", "limit", "all"}, inventoryFilterProperties...), run: mcpPreviewList},
-	"tunnel_list":  {properties: append([]string{"workspace", "cursor", "limit", "all", "ephemeral"}, inventoryFilterProperties...), run: mcpTunnelList},
+	"machine_list": {properties: append([]string{"workspace", "tag", "limit", "all"}, mcpInventoryFilters...), run: mcpMachineList},
+	"preview_list": {properties: append([]string{"workspace", "cursor", "limit", "all"}, mcpInventoryFilters...), run: mcpPreviewList},
+	"tunnel_list":  {properties: append([]string{"workspace", "cursor", "limit", "all", "ephemeral"}, mcpInventoryFilters...), run: mcpTunnelList},
 	"team_list":    {properties: []string{"workspace"}, run: mcpTeamList},
 	"team_get":     {properties: []string{"workspace", "team"}, run: mcpTeamGet},
 }
@@ -49,9 +52,12 @@ func mcpMachineList(ctx context.Context, api clientapi.Request, args map[string]
 	} else if maxItems < 1 || maxItems > caps.ListMax {
 		return nil, fmt.Errorf("limit must be between 1 and %d; use all for more", caps.ListMax)
 	}
-	query := inventoryQuery(args)
+	query := mcpInventoryQuery(args)
 	query.Set("sort", "alias")
 	tags := argStrings(args, "tag")
+	if len(tags) > maxMCPTags {
+		return nil, fmt.Errorf("give at most %d tags", maxMCPTags)
+	}
 	for i, tag := range tags {
 		tags[i] = "tag:" + strings.TrimPrefix(tag, "tag:")
 	}
@@ -80,7 +86,7 @@ func mcpMachineList(ctx context.Context, api clientapi.Request, args map[string]
 // mcpPreviewList is `pb preview list` (cli/cmd/pb/preview_command.go runPreviewListCobra): one page, active previews
 // unless all or a state is given.
 func mcpPreviewList(ctx context.Context, api clientapi.Request, args map[string]any) (any, error) {
-	query, err := pageQuery(args)
+	query, err := mcpPageQuery(args)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +104,7 @@ func mcpTunnelList(ctx context.Context, api clientapi.Request, args map[string]a
 	if argBool(args, "ephemeral") {
 		return mcpPreviewList(ctx, api, args)
 	}
-	query, err := pageQuery(args)
+	query, err := mcpPageQuery(args)
 	if err != nil {
 		return nil, err
 	}
@@ -152,9 +158,9 @@ func validTeamIdentifier(s string) bool {
 	return true
 }
 
-func inventoryQuery(args map[string]any) url.Values {
+func mcpInventoryQuery(args map[string]any) url.Values {
 	query := url.Values{}
-	for _, key := range inventoryFilterProperties {
+	for _, key := range mcpInventoryFilters {
 		if value := argString(args, key); value != "" {
 			query.Set(key, value)
 		}
@@ -162,8 +168,8 @@ func inventoryQuery(args map[string]any) url.Values {
 	return query
 }
 
-// pageQuery is the tunnel and preview list paging (cli/cmd/pb/tunnel_command.go tunnelPageFlags).
-func pageQuery(args map[string]any) (url.Values, error) {
+// mcpPageQuery is the tunnel and preview list paging (cli/cmd/pb/tunnel_command.go tunnelPageFlags).
+func mcpPageQuery(args map[string]any) (url.Values, error) {
 	limit := argInt(args, "limit", 100)
 	if limit < 1 || limit > 200 {
 		return nil, errors.New("limit must be between 1 and 200")
@@ -172,7 +178,7 @@ func pageQuery(args map[string]any) (url.Values, error) {
 	if len(cursor) > 4096 || strings.ContainsAny(cursor, "\x00\r\n") {
 		return nil, errors.New("cursor is invalid")
 	}
-	query := inventoryQuery(args)
+	query := mcpInventoryQuery(args)
 	query.Set("limit", fmt.Sprint(limit))
 	if cursor != "" {
 		query.Set("cursor", cursor)
