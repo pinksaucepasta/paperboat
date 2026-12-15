@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 const browserCallbackPath = "/.paperboat/access/callback"
@@ -44,6 +45,9 @@ type BrowserAccess struct {
 	NavigationGated func(host string) bool
 	// SignInTimeout bounds each sign-in call to control (the deployment's control_timeout); zero is browserSignInTimeout.
 	SignInTimeout time.Duration
+	// OnFailure receives the edge's own failures in sign-in (reporting.InternalFailure); control's are reported by
+	// the control client.
+	OnFailure func(context.Context, error)
 }
 type browserDecisionKey struct{}
 
@@ -151,7 +155,7 @@ func (b *BrowserAccess) signInTimeout() time.Duration {
 func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bool) {
 	browserSecurityHeaders(w)
 	if !b.validate() {
-		writeErrorPage(w, 503, "Paperboat could not check your access just now. Wait a moment and reload the page.")
+		answerInternalFailure(w, r, b.onFailure(), "browser_access", accessCheckUnavailable, errBrowserAccessUnconfigured)
 		return
 	}
 	if r.Method != http.MethodPost || len(r.Header.Values("Origin")) != 1 || !validLoginOrigin(r.Header.Get("Origin")) || browserReservedDuplicates(r) {
@@ -198,7 +202,7 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bo
 		return
 	}
 	if session.Token == "" || !session.ExpiresAt.After(time.Now()) || !safeBrowserReturn(session.ReturnPath) {
-		writeErrorPage(w, 503, "Paperboat could not check your access just now. Wait a moment and reload the page.")
+		answerInternalFailure(w, r, b.OnFailure, "browser_session", accessCheckUnavailable, errors.New("control issued an unusable browser session"))
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: browserEdgeCookie, Value: session.Token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: session.ExpiresAt})
@@ -340,7 +344,7 @@ func browserError(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Retry-After", "5") // control's own Retry-After for browser_access_busy
 		writeErrorPage(w, http.StatusTooManyRequests, "Too many sign-ins are in progress for this address. Wait a few seconds and reload the page.")
 	default:
-		writeErrorPage(w, 503, "Paperboat could not check your access just now. Wait a moment and reload the page.")
+		writeErrorPage(w, 503, accessCheckUnavailable)
 	}
 }
 
@@ -374,6 +378,18 @@ func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+const accessCheckUnavailable = "Paperboat could not check your access just now. Wait a moment and reload the page."
+
+var errBrowserAccessUnconfigured = errors.New("browser access has no authority")
+
+// onFailure is OnFailure on a BrowserAccess that may be nil.
+func (b *BrowserAccess) onFailure() func(context.Context, error) {
+	if b == nil {
+		return nil
+	}
+	return b.OnFailure
+}
+
 func (b *BrowserAccess) lazyAuthority() LazyAuthority {
 	if b == nil {
 		return nil
@@ -388,6 +404,9 @@ func (b *BrowserAccess) lazyAuthority() LazyAuthority {
 func (b *BrowserAccess) activateLazy(ctx context.Context, host, token string, machine bool) error {
 	authority := b.lazyAuthority()
 	if authority == nil {
+		if report := b.onFailure(); report != nil {
+			report(ctx, reporting.InternalFailure{Stage: "browser_lazy", Err: errors.New("lazy activation is not configured")})
+		}
 		return control.ErrControlUnavailable
 	}
 	input := control.BrowserAuthorizeRequest{Token: token, Host: host, ResourceKind: "lazy_policy"}
@@ -416,7 +435,7 @@ func (b *BrowserAccess) begin(w http.ResponseWriter, r *http.Request, host strin
 		return
 	}
 	if tx.TransactionID == "" || tx.State == "" || strings.Contains(tx.TransactionID, ".") || !tx.ExpiresAt.After(time.Now()) || !validLoginOrigin(tx.LoginOrigin) {
-		writeErrorPage(w, 503, "Paperboat could not check your access just now. Wait a moment and reload the page.")
+		answerInternalFailure(w, r, b.OnFailure, "browser_begin", accessCheckUnavailable, errors.New("control issued an unusable sign-in transaction"))
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: browserHandoffCookie, Value: tx.TransactionID + "." + tx.State, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteNoneMode, Expires: tx.ExpiresAt})
@@ -445,7 +464,7 @@ type navigationGateKey struct{}
 // transport's body and upgraded stream; permission is never cached across users.
 func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m route.RouteMatch) (*http.Request, func(), bool) {
 	if !b.validate() {
-		writeErrorPage(w, 503, "Paperboat could not check your access just now. Wait a moment and reload the page.")
+		answerInternalFailure(w, r, b.onFailure(), "browser_access", accessCheckUnavailable, errBrowserAccessUnconfigured)
 		return r, func() {}, false
 	}
 	if invalidCredentials(w, r) {

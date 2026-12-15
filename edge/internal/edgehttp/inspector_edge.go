@@ -68,8 +68,12 @@ func inspectorOperation(method, path string) (string, bool) {
 func (a *InspectorEdgeAccess) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
-	if a == nil || a.Authority == nil || a.Carriers == nil || a.PreviewCarriers == nil || r == nil {
-		writeErrorPage(w, http.StatusServiceUnavailable, "The inspector is not available right now. Wait a moment and reload the page.")
+	if a == nil || a.Authority == nil || a.Carriers == nil || a.PreviewCarriers == nil {
+		var report func(context.Context, error)
+		if a != nil {
+			report = a.OnFailure
+		}
+		answerInternalFailure(w, r, report, "inspector_access", "The inspector is not available right now. Wait a moment and reload the page.", errors.New("the inspector is not configured"))
 		return
 	}
 	action, ok := inspectorOperation(r.Method, r.URL.Path)

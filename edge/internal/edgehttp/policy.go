@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
@@ -259,11 +260,11 @@ func NewGatewayWithTransports(config Config, privateUpstream string, previewTran
 						runtimeHandler.ServeHTTP(writer, request)
 						return
 					}
-					writeErrorPage(writer, http.StatusNotFound, "")
+					answerInternalFailure(writer, request, config.OnFailure, "runtime_transport", "", errors.New("no runtime carrier transport"))
 					return
 				case route.TunnelHTTPSWSS:
 					if canonical == nil {
-						writeErrorPage(writer, http.StatusNotFound, "")
+						answerInternalFailure(writer, request, config.OnFailure, "tunnel_transport", "", errors.New("no tunnel carrier transport"))
 						return
 					}
 					canonical.ServeHTTP(writer, request)
@@ -273,6 +274,8 @@ func NewGatewayWithTransports(config Config, privateUpstream string, previewTran
 						preview.ServeHTTP(writer, request)
 						return
 					}
+					answerInternalFailure(writer, request, config.OnFailure, "preview_transport", "", errors.New("no preview carrier transport"))
+					return
 				}
 			}
 			if preview != nil && strings.HasSuffix(strings.ToLower(request.Host), "."+strings.ToLower(config.PreviewBaseDomain)) {
@@ -622,7 +625,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(control.WithClientIP(r.Context(), p.clientIP(r)))
 	if strings.HasPrefix(r.URL.Path, inspectorEdgePrefix) {
 		if p.config.InspectorAccess == nil {
-			writeErrorPage(w, http.StatusNotFound, "")
+			answerInternalFailure(w, r, p.config.OnFailure, "inspector_access", "", errors.New("inspector access is not configured"))
 		} else {
 			p.config.InspectorAccess.ServeHTTP(w, r)
 		}
@@ -655,6 +658,16 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				})
 				release()
 			}
+		}
+		if acquireErr != nil && !errors.Is(acquireErr, route.ErrNoMatch) {
+			// Our route state failed (an ambiguous match, a stale generation): never "does not exist". Starting or
+			// stopping is a moment, not a failure to report.
+			if errors.Is(acquireErr, route.ErrGenerationNotReady) || errors.Is(acquireErr, route.ErrGenerationClosed) {
+				writeErrorPage(w, http.StatusServiceUnavailable, "")
+			} else {
+				answerInternalFailure(w, r, p.config.OnFailure, "route_match", "", acquireErr)
+			}
+			return
 		}
 		if acquireErr != nil {
 			// The preview's lease persists while its owner machine sleeps (the server lists it as owner-offline): its page
@@ -783,7 +796,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// The match is this request's copy: the carrier route stays public, and the transport accepts the browser
 		// decision on it only when the decision is restricted (previewSignInDecision).
 		if p.config.BrowserAccess == nil {
-			writeErrorPage(w, http.StatusNotFound, "")
+			answerInternalFailure(w, r, p.config.OnFailure, "browser_access", "", errors.New("the preview needs sign-in and browser access is off"))
 			return
 		}
 		matched.Rule.AccessMode = "private"
@@ -882,7 +895,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		requestID, requestIDErr = p.trustedRequestID()
 	}
 	if requestIDErr != nil {
-		writeErrorPage(w, http.StatusServiceUnavailable, "")
+		answerInternalFailure(w, r, p.config.OnFailure, "request_id", "", requestIDErr)
 		return
 	}
 	r.Header.Set("Forwarded", formatForwarded(clientIP, host))
@@ -939,8 +952,12 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !found || kind != expectedKind || state != "ready" {
 			logUnserved("route_state", host, "found", found, "kind", kind, "state", state, "reason", reason, "observed", matched.Rule.ObservedState != "")
 		}
-		if !found || kind != expectedKind {
+		if !found {
 			writeErrorPage(w, http.StatusNotFound, "")
+			return
+		}
+		if kind != expectedKind {
+			answerInternalFailure(w, r, p.config.OnFailure, "route_kind", "", fmt.Errorf("route kind %q, host kind %q", kind, expectedKind))
 			return
 		}
 		if kind == "runtime_https_wss" && state != "ready" {
@@ -950,6 +967,10 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if (kind == "preview_public_https_wss" || kind == dataCarrierPreviewPrivateRouteKind) && state != "ready" {
 			status, retry := PreviewHTTPStatus(state, reason)
+			if status == 0 {
+				answerInternalFailure(w, r, p.config.OnFailure, "preview_state", "", fmt.Errorf("unknown preview state %q", state))
+				return
+			}
 			if retry {
 				w.Header().Set("Retry-After", "5")
 			}
@@ -965,8 +986,12 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if expectedKind == "runtime_https_wss" && r.URL.Path == "/v1/browser-terminal" && websocket {
-		if r.Method != http.MethodGet || r.URL.RawQuery != "" || p.config.BrowserTerminal == nil || p.config.BrowserTerminalHub == nil || p.config.RuntimeCarrierTransport == nil {
-			writeErrorPage(w, http.StatusServiceUnavailable, "The browser terminal is not available right now. Wait a moment and reload the page.")
+		if p.config.BrowserTerminal == nil || p.config.BrowserTerminalHub == nil || p.config.RuntimeCarrierTransport == nil {
+			answerInternalFailure(w, r, p.config.OnFailure, "browser_terminal", browserTerminalUnavailable, errors.New("the browser terminal is not configured"))
+			return
+		}
+		if r.Method != http.MethodGet || r.URL.RawQuery != "" {
+			writeErrorPage(w, http.StatusServiceUnavailable, browserTerminalUnavailable)
 			return
 		}
 		ticket, valid := browserTerminalTicket(r.Header)
@@ -1052,7 +1077,7 @@ func helperPublicPath(path string) bool {
 
 func (p *Policy) authorizeHelperAccess(w http.ResponseWriter, r *http.Request) (admission.Claims, bool) {
 	if p.config.HelperAccess == nil || p.config.Revocations == nil || p.config.RevocationCheckInterval <= 0 {
-		writeErrorPage(w, http.StatusServiceUnavailable, "")
+		answerInternalFailure(w, r, p.config.OnFailure, "helper_access", "", errors.New("helper access is not configured"))
 		return admission.Claims{}, false
 	}
 	authorization := strings.TrimSpace(r.Header.Get("Authorization"))
@@ -1152,6 +1177,9 @@ func writeWebSocketClose(writer *bufio.ReadWriter, payload []byte) error {
 	return writer.Flush()
 }
 
+const browserTerminalUnavailable = "The browser terminal is not available right now. Wait a moment and reload the page."
+
+// PreviewHTTPStatus is the answer for a preview route in state; 0 for a state the edge does not know.
 func PreviewHTTPStatus(state, reason string) (int, bool) {
 	switch state {
 	case "registering":
@@ -1170,7 +1198,7 @@ func PreviewHTTPStatus(state, reason string) (int, bool) {
 	case "ready":
 		return http.StatusOK, false
 	default:
-		return http.StatusNotFound, false
+		return 0, false // a state the edge does not know is its own failure (the caller's 503), not "not found"
 	}
 }
 

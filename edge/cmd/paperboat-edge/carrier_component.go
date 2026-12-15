@@ -27,6 +27,9 @@ const admissionMissWait = 3 * time.Second
 
 // reportCarrierFailure reports a server failure as one; one connection's failure is only logged.
 func reportCarrierFailure(ctx context.Context, reporter *reporting.Reporter, err error) {
+	if reportInternalFailure(ctx, reporter, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, datacarrier.ErrCarrierHTTPPanic):
 		reporter.CaptureFailure(ctx, "process_panic", reporting.PanicFailure{})

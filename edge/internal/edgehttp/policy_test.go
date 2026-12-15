@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 type readinessFunc func(string) (string, string, bool)
@@ -1466,5 +1467,40 @@ func TestServerWithheldNameAnswersUnavailableNotNotFound(t *testing.T) {
 		if recorder.Code != http.StatusServiceUnavailable || recorder.Header().Get("X-Paperboat-Error") != "control_unavailable" {
 			t.Fatalf("server-withheld name: status %d %q body %q", recorder.Code, recorder.Header().Get("X-Paperboat-Error"), recorder.Body.String())
 		}
+	}
+}
+
+// conflictingRoutes answers every name with an ambiguous match: the edge's own route state is broken.
+type conflictingRoutes struct{}
+
+func (conflictingRoutes) Match(string, string) (route.RouteMatch, error) {
+	return route.RouteMatch{}, route.ErrMatchConflict
+}
+
+func (conflictingRoutes) Acquire(context.Context, string, string) (*route.StreamLease, route.RouteMatch, error) {
+	return nil, route.RouteMatch{}, route.ErrMatchConflict
+}
+
+// A name the edge's own route state cannot resolve (two routes claim it) was answered 404 like a name that does not
+// exist. It is a 503 with a reference, and the failure goes to the reporter as the edge's own (stage route_match).
+func TestRouteConflictIsAnInternalFailureNotNotFound(t *testing.T) {
+	var reported []error
+	policy, err := New(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
+		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: conflictingRoutes{},
+		OnFailure: func(_ context.Context, err error) { reported = append(reported, err) },
+	}, http.NotFoundHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.Host = "app.preview.example.test"
+	policy.ServeHTTP(recorder, request)
+	var internal reporting.InternalFailure
+	if recorder.Code != http.StatusServiceUnavailable || recorder.Header().Get("X-Paperboat-Reference") == "" {
+		t.Fatalf("route conflict: status %d headers %v", recorder.Code, recorder.Header())
+	}
+	if len(reported) != 1 || !errors.As(reported[0], &internal) || internal.Stage != "route_match" || !errors.Is(reported[0], route.ErrMatchConflict) {
+		t.Fatalf("reported = %v", reported)
 	}
 }

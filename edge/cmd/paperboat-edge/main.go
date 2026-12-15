@@ -708,7 +708,8 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	privateConnections.Revalidate = revalidatePrivate
 	var browserAccess *edgehttp.BrowserAccess
 	if deployment.BrowserAccessEnabled {
-		browserAccess = &edgehttp.BrowserAccess{Authority: &control.BrowserAccessClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, SignInTimeout: deployment.ControlTimeout}
+		browserAccess = &edgehttp.BrowserAccess{Authority: &control.BrowserAccessClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, SignInTimeout: deployment.ControlTimeout,
+			OnFailure: func(ctx context.Context, cause error) { reportInternalFailure(ctx, reporter, cause) }}
 		publicTCP.SetBrowserAccess(browserAccess)
 	}
 	inspectorAccess := &edgehttp.InspectorEdgeAccess{OnFailure: func(ctx context.Context, cause error) {
@@ -720,7 +721,9 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 				ctx = reporting.WithSupportReference(ctx, reporting.SupportReference(processCtx))
 			}
 		}
-		reporter.ObserveFailure(ctx, "inspector_stream", cause)
+		if !reportInternalFailure(ctx, reporter, cause) {
+			reporter.ObserveFailure(ctx, "inspector_stream", cause)
+		}
 	}, Authority: &control.InspectorAccessClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, Carriers: durableRoutes, PreviewCarriers: previewRoutes}
 	gateway, err := edgehttp.NewGatewayWithTransports(edgehttp.Config{OnFailure: func(ctx context.Context, cause error) {
 		if reporting.SupportReference(ctx) == "" {
@@ -730,6 +733,9 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 			if processCtx != nil {
 				ctx = reporting.WithSupportReference(ctx, reporting.SupportReference(processCtx))
 			}
+		}
+		if reportInternalFailure(ctx, reporter, cause) {
+			return
 		}
 		// The reporter keeps only the error's class (an unclassified failure is just "errorString"); the text, bounded, is what names
 		// a one-off 502 afterwards, as the preview path already logs it (preview_carrier_request_failed). No headers, no bodies.
@@ -1478,4 +1484,15 @@ func reportPublicTCPFailure(reporter *reporting.Reporter) func(context.Context, 
 			reporter.FailStreak(ctx, "", phase, cause)
 		}
 	}
+}
+
+// reportInternalFailure reports a failure of the edge itself (reporting.InternalFailure: its configuration or its own
+// state, answered 503) once per streak of its stage, and says whether cause was one.
+func reportInternalFailure(ctx context.Context, reporter *reporting.Reporter, cause error) bool {
+	var internal reporting.InternalFailure
+	if !errors.As(cause, &internal) {
+		return false
+	}
+	reporter.FailStreak(ctx, internal.Stage, "edge_internal", cause)
+	return true
 }

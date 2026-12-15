@@ -16,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/quicend"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 
 	"github.com/quic-go/quic-go"
@@ -181,6 +182,7 @@ func (s *HTTPService) handler(endpoint EndpointConfig, alpn string) http.Handler
 		}
 		flusher, ok := w.(http.Flusher)
 		if !ok {
+			s.observeFailure(reporting.InternalFailure{Stage: "carrier_duplex", Err: errors.New("the carrier response writer cannot flush")})
 			http.Error(w, "duplex unavailable", http.StatusInternalServerError)
 			return
 		}

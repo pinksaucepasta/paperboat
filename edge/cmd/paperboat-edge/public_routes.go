@@ -42,11 +42,15 @@ func publicIngressHandler(routes []config.PublicRoute, infrastructureHost, healt
 		}}
 		proxy.ModifyResponse = func(response *http.Response) error {
 			httpaccess.MarkUpstream(response.Request.Context())
+			reporter.RecoverStreak(target.Host, "upstream_request")
 			return nil
 		}
 		proxy.ErrorLog = log.New(io.Discard, "", 0)
 		proxy.ErrorHandler = func(writer http.ResponseWriter, request *http.Request, err error) {
-			reporter.ObserveFailure(request.Context(), "upstream_request", err)
+			// Our own service behind this edge failed (not a customer's app): one event per streak of its upstream.
+			if request.Context().Err() == nil {
+				reporter.FailStreak(request.Context(), target.Host, "upstream_request", err)
+			}
 			http.Error(writer, "Paperboat could not forward the request to the service. Wait a moment and try again.", http.StatusBadGateway)
 		}
 		return proxy

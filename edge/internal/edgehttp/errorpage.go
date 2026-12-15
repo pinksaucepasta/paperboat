@@ -15,6 +15,7 @@ import (
 	"time"
 
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 // Every visitor-facing edge error is this page: the status code is kept, the body says in plain words what
@@ -286,4 +287,14 @@ type problem struct {
 	Code       string `json:"code"`
 	RetryAfter int    `json:"retry_after,omitempty"`
 	Reference  string `json:"reference"`
+}
+
+// answerInternalFailure answers a failure of the edge itself (its configuration or its own state, never the
+// visitor's request): 503 with the reference, reported once per streak of stage (reporting.InternalFailure) through
+// report, never the 404 of a name that does not exist. A visitor who already left is not reported.
+func answerInternalFailure(w http.ResponseWriter, r *http.Request, report func(context.Context, error), stage, message string, err error) {
+	if report != nil && r.Context().Err() == nil {
+		report(r.Context(), reporting.InternalFailure{Stage: stage, Err: err})
+	}
+	writeErrorPage(w, http.StatusServiceUnavailable, message)
 }
