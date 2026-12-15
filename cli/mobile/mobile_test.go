@@ -19,11 +19,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/getsentry/sentry-go"
 	"golang.org/x/net/dns/dnsmessage"
 	"tailscale.com/net/netmon"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
@@ -341,6 +343,46 @@ func TestShownErrorsNameTheStepAndCarryAReference(t *testing.T) {
 	_, err := c.Call("terminal.open", `{"machineId":""}`)
 	if err == nil || strings.Contains(err.Error(), "Something went wrong") {
 		t.Fatalf("a failed call: %v", err)
+	}
+}
+
+type sentEvents struct {
+	mu     sync.Mutex
+	events []*sentry.Event
+}
+
+func (s *sentEvents) Configure(sentry.ClientOptions) {}
+func (s *sentEvents) SendEvent(e *sentry.Event) {
+	s.mu.Lock()
+	s.events = append(s.events, e)
+	s.mu.Unlock()
+}
+func (s *sentEvents) Flush(time.Duration) bool              { return true }
+func (s *sentEvents) FlushWithContext(context.Context) bool { return true }
+func (s *sentEvents) Close()                                {}
+
+// Phone test 2026-12-16: a terminal and a file send to a machine that could not be reached showed a support
+// reference that was in neither the server nor GlitchTip, because the reporter drops timeouts and resets as expected
+// faults. Every reference the screen shows must be on an event; a server refusal keeps the server's own reference.
+func TestEveryShownReferenceHasAnEvent(t *testing.T) {
+	sent := &sentEvents{}
+	defer errorreport.Install(errorreport.NewReporterOn(sent))()
+	c := testCore(t)
+	for _, area := range []string{"terminal", "files"} {
+		shown := c.shown(area, connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "Retry.", syscall.ETIMEDOUT))
+		if shown.reference == "" {
+			t.Fatalf("%s: no reference shown", area)
+		}
+		sent.mu.Lock()
+		found := slices.ContainsFunc(sent.events, func(e *sentry.Event) bool { return e.Tags["support_reference"] == shown.reference })
+		sent.mu.Unlock()
+		if !found {
+			t.Fatalf("%s: reference %s shown but no event carries it", area, shown.reference)
+		}
+	}
+	server := c.shown("machines", apiFailure("Paperboat could not list machines", &api.APIError{Status: 500, SupportReference: "support_server1"}))
+	if server.reference != "support_server1" {
+		t.Fatalf("server refusal shows %q, want the server's own reference", server.reference)
 	}
 }
 

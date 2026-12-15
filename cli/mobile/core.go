@@ -255,7 +255,14 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 	if u != nil && u.reference != "" { // the server's reference for this refusal: one reference on both sides
 		ctx = supportref.WithContext(ctx, u.reference)
 	}
-	fault := errorreport.Current().CaptureFailure(ctx, "paperboat-mobile", operation, "command", code, err)
+	// The person is shown this reference, so the report must exist even for an expected fault (a timeout, a reset): the
+	// setup path sends those too. A refusal carrying the server's reference is already on the server, so it keeps the
+	// ordinary path.
+	capture := errorreport.Current().CaptureSetupFailure
+	if u != nil && u.reference != "" {
+		capture = errorreport.Current().CaptureFailure
+	}
+	fault := capture(ctx, "paperboat-mobile", operation, "command", code, err)
 	c.mu.Lock()
 	c.failing[area] = failureStreak{code: userCode, reference: fault.SupportReference}
 	c.mu.Unlock()
