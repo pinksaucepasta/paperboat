@@ -246,6 +246,11 @@ func (c *Core) transferEvent(t *transfer, state string, sent int64, message stri
 	if message != "" {
 		fields["message"] = message
 	}
+	if state == "sending" || state == "done" {
+		if path := c.carrier(t.machineID); path != "" {
+			fields["path"] = path
+		}
+	}
 	c.emit("transfer", fields)
 }
 

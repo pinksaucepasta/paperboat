@@ -314,6 +314,18 @@ func stepName(area string) string {
 	return "Paperboat"
 }
 
+// carrier is how the native runtime reaches machineID now, the same shared selection pb uses (direct, relay or wss:
+// tunnel.NativeTransport.PathTo), so the UI can show it; "" with no session or while no path is active.
+func (c *Core) carrier(machineID string) string {
+	c.mu.Lock()
+	s := c.session
+	c.mu.Unlock()
+	if s == nil {
+		return ""
+	}
+	return s.tunnel.NativeTransport().PathTo(machineID)
+}
+
 // emit sends one event to Dart. Events never carry secrets or terminal bytes.
 func (c *Core) emit(kind string, fields map[string]any) {
 	fields["type"] = kind
