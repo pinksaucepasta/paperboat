@@ -1,6 +1,6 @@
 """The pre-push hook refuses a pushed commit that does not build on a clean checkout.
 
-The build runs through the real tools/remote-test.sh. `ssh` and `rsync` are stand-ins that make a local
+With PB_PREPUSH_HOST the build runs through the real tools/remote-test.sh; `ssh` and `rsync` are stand-ins that make a local
 directory the remote host, so these tests compile here: run them where `go build` is allowed (not on oracle).
 """
 import atexit
@@ -71,8 +71,7 @@ class PrePushTest(unittest.TestCase):
 
     def environment(self, **extra):
         env = {"PATH": f"{REMOTE / 'bin'}:{subprocess.os.environ['PATH']}", "HOME": subprocess.os.environ["HOME"],
-               "GOFLAGS": "-mod=mod", "FAKE_REMOTE": str(REMOTE), "PB_RUNNER": "/nonexistent",
-               "PB_PREPUSH_HOST": "fakehost"}
+               "GOFLAGS": "-mod=mod", "FAKE_REMOTE": str(REMOTE), "PB_PREPUSH_HOST": "fakehost"}
         env.update(extra)
         return {name: value for name, value in env.items() if value is not None}
 
@@ -82,21 +81,6 @@ class PrePushTest(unittest.TestCase):
 
     def contacted(self):
         return list(dict.fromkeys((REMOTE / "hosts").read_text().split()))
-
-    def board(self, text):
-        """A runner board that prints text, guards nothing and refuses pbvm2, as if just taken."""
-        tool = Path(self.directory.name) / "runner"
-        tool.write_text(f"""#!/usr/bin/env bash
-case $1 in
-board) cat <<'BOARD'
-{text}
-BOARD
-;;
-guard) [ "$2" != pbvm2 ] || {{ echo "runner: pbvm2 is held by another lane" >&2; exit 3; }}; echo none ;;
-esac
-""")
-        tool.chmod(0o755)
-        return str(tool)
 
     def test_an_unformatted_go_file_is_refused_even_when_the_build_is_skipped(self):
         self.write("cli/a/b.go", "package a\nfunc B() int {return A()}\n")
@@ -169,8 +153,7 @@ esac
     def test_an_unreachable_host_refuses_the_push(self):
         result = self.push(self.go_commit(), self.base, PB_PREPUSH_HOST="unreachable")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("the check did not start", result.stderr)
-        self.assertIn("no host could run the remote check", result.stderr)
+        self.assertIn("did not start", result.stderr)
 
     def test_a_check_that_ends_without_its_verdict_refuses_the_push(self):
         # The connection drops after the check started: exit 0 and silence must not pass.
@@ -181,42 +164,80 @@ esac
         path = f"{cut}:{self.environment()['PATH']}"
         result = self.push(self.go_commit(), self.base, PATH=path)
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("the remote check on fakehost failed", result.stderr)
+        self.assertIn("the check on fakehost failed", result.stderr)
 
-    def test_without_a_board_or_a_chosen_host_the_push_is_refused(self):
-        result = self.push(self.go_commit(), self.base, PB_PREPUSH_HOST=None)
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("set PB_PREPUSH_HOST", result.stderr)
+    def ci_hook(self, fake):
+        """A copy of the hook beside a stand-in tools/circle-test.sh (fake is its body); returns the copy's path."""
+        tools = Path(self.directory.name) / "ci-tools"
+        (tools / "hooks").mkdir(parents=True)
+        shutil.copy2(HOOK, tools / "hooks" / "pre-push")
+        (tools / "circle-test.sh").write_text("#!/usr/bin/env bash\n" + fake)
+        (tools / "circle-test.sh").chmod(0o755)
+        return tools / "hooks" / "pre-push"
 
-    def test_only_free_own_hosts_are_picked_and_a_taken_one_is_passed_over(self):
-        board = self.board("""# linuxpool keep: pid 1 target 56
-apple up FREE
-az-cin-1 up FREE
-hermes up held 52m another lane
-linuxpool-9 up FREE | lease ends 04:24 IST (206m left)
-macpool-9 up FREE | lease ends 04:24 IST (206m left)
-pbvm2 up FREE
-pbvm3 up FREE""")
-        result = self.push(self.go_commit(), self.base, PB_PREPUSH_HOST=None, PB_RUNNER=board)
+    def push_ci(self, hook, local, remote):
+        env = self.environment(PB_PREPUSH_HOST=None)
+        return subprocess.run([str(hook)], cwd=self.repo, input=f"refs/heads/main {local} refs/heads/main {remote}\n",
+                              capture_output=True, text=True, env=env)
+
+    # What circle-test.sh does for the prepush job: unpack the commit it was given with the plan file added as
+    # .pb-prepush-plan.json, run the hook's own --check-tree on it, and keep the job's output as
+    # $TMPDIR/circle-test-<sha>-<pid>/prepush.log. The plan never rides on the command line.
+    CI_STAND_IN = """
+[ "$*" = prepush ] || { echo "unexpected arguments: $*" >&2; exit 2; }
+echo "$CIRCLE_TEST_COMMIT" > "$FAKE_REMOTE/ci-commit"
+tree=$(mktemp -d); git archive "$CIRCLE_TEST_COMMIT" | tar x -C "$tree"; cp "$CIRCLE_TEST_PLAN" "$tree/.pb-prepush-plan.json"
+log=$TMPDIR/circle-test-x-$$; mkdir -p "$log"
+(cd "$tree" && python3 "$(dirname "$0")/hooks/pre-push" --check-tree @.pb-prepush-plan.json) > "$log/prepush.log" 2>&1; code=$?
+echo "circle-test: prepush: $( [ $code = 0 ] && echo success || echo failed ) https://circleci.example.test/jobs/1" >&2
+exit $code
+"""
+
+    def test_by_default_the_check_runs_on_a_circleci_job_for_the_pushed_commit_not_on_a_host(self):
+        head = self.go_commit()
+        self.write("cli/a/c.go", "package a\n\nfunc C() int { return Missing() }\n")
+        self.commit("not pushed")
+        result = self.push_ci(self.ci_hook(self.CI_STAND_IN), head, self.base)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("pbvm2 is held by another lane", result.stderr)
-        self.assertIn("passed on pbvm3", result.stderr)
-        self.assertEqual(self.contacted(), ["pbvm2", "pbvm3"])  # no held host, no pool runner, no non-Linux host
-        # The refused host only got remote-test.sh's read-only OS probe, which runs before the board guard.
-        held = [line for line in (REMOTE / "commands").read_text().splitlines() if line.startswith("pbvm2 ")]
-        self.assertEqual(held, ["pbvm2 uname -s"])
+        self.assertIn("on a new CircleCI job", result.stderr)
+        self.assertEqual((REMOTE / "ci-commit").read_text().strip(), head)
+        self.assertEqual(self.contacted(), [])  # no ssh to any host
 
-    def test_a_pool_runner_alone_is_never_used(self):
-        board = self.board("linuxpool-9 up FREE | lease ends 04:24 IST (206m left)\nhermes up held 5m another lane")
-        result = self.push(self.go_commit(), self.base, PB_PREPUSH_HOST=None, PB_RUNNER=board)
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertEqual(self.contacted(), [])
+    def test_a_plan_far_over_a_pipeline_parameter_limit_reaches_the_job_as_a_file(self):
+        # CircleCI answered HTTP 400 to a long -run value: a branch with a big diff could not be pushed.
+        for n in range(2500):
+            self.write(f"cli/{'long_package_directory_name_' * 2}{n}/p.go", "package p\n")
+        head = self.commit("many packages")
+        hook = self.ci_hook("""
+[ "$*" = prepush ] || { echo "unexpected arguments: $*" >&2; exit 2; }
+size=$(wc -c < "$CIRCLE_TEST_PLAN"); [ "$size" -gt 100000 ] || { echo "plan is only $size bytes" >&2; exit 2; }
+log=$TMPDIR/circle-test-x-$$; mkdir -p "$log"
+printf 'pre-push-remote: checking\\npre-push-remote: ok cli\\npre-push-remote: passed\\n' > "$log/prepush.log"
+""")
+        result = self.push_ci(hook, head, self.base)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_a_board_without_a_free_linux_host_refuses_the_push(self):
-        board = self.board("apple up FREE\nhermes up held 5m another lane")
-        result = self.push(self.go_commit(), self.base, PB_PREPUSH_HOST=None, PB_RUNNER=board)
+    def test_a_failed_ci_check_refuses_the_push_and_names_the_job_link(self):
+        self.write("cli/a/b.go", "package a\n\nfunc B() int { return Missing() }\n")
+        head = self.commit("broken")
+        result = self.push_ci(self.ci_hook(self.CI_STAND_IN), head, self.base)
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("no FREE own host", result.stderr)
+        self.assertIn("undefined: Missing", result.stderr)
+        self.assertIn("https://circleci.example.test/jobs/1", result.stderr)
+
+    def test_a_ci_job_that_never_reports_refuses_the_push(self):
+        # CircleCI ended the job (or the API failed) without the check's verdict: green or silence must not pass.
+        hook = self.ci_hook('echo "circle-test: prepush: success https://circleci.example.test/jobs/2" >&2\n')
+        result = self.push_ci(hook, self.go_commit(), self.base)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("did not start", result.stderr)
+        self.assertIn("https://circleci.example.test/jobs/2", result.stderr)
+
+    def test_no_ci_runner_script_refuses_the_push(self):
+        hook = self.ci_hook("exit 2\n")
+        (hook.parent.parent / "circle-test.sh").unlink()
+        result = self.push_ci(hook, self.go_commit(), self.base)
+        self.assertEqual(result.returncode, 1, result.stderr)
 
     def test_recent_main_file_versions_need_an_explicit_revert(self):
         self.write("console/usage.txt", "old usage card\n")

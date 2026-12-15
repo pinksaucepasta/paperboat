@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pre-push: check what a push changes here, then build and vet its Go modules on a remote Linux host.
+"""Pre-push: check what a push changes here, then build and vet its Go modules on CI capacity started for this push.
 
 Installed by `make hooks`. Nothing compiles on the pushing machine (oracle's `go` refuses to).
 
@@ -9,22 +9,22 @@ Always here, with no way to skip them short of `git push --no-verify`:
   - tools/verify-source-policy.sh for every touched module in (cli, server, edge, relay, shared), on the
     pushed commit (a scratch archive, never the working tree); a violation fails the push the way CI would.
 
-On a remote host, through tools/remote-test.sh (only the modules and packages the push changed):
+On CI (only the modules and packages the push changed):
   - go build and go vet of the pushed commit, so a file left out of a commit (the usual way main stops compiling)
     shows although the working tree still has it; for cli/cmd/pb also the test of the generated CLI docs.
-A failed or unfinished remote check refuses the push.
+A failed or unfinished check refuses the push.
 
-The host is PB_PREPUSH_HOST (an SSH destination or target alias) when set. Otherwise it is one of our own hosts,
-pbvm2, pbvm3 or hermes, that `runner board` (PB_RUNNER, default ~/bin/runner) lists as FREE. The run holds the host's board lock;
-a host another lane holds is never used, and if a host cannot start the check the next FREE one is tried. No CI pool runner is
-ever started for this check.
+Where it runs: a CircleCI job of its own for each push (tools/circle-test.sh prepush: the pushed commit goes to a
+throwaway ci/ branch, one pipeline, the branch is deleted when it ends). Parallel pushes never queue behind each other,
+and nothing stays up afterwards. A failure names the CircleCI job link. It never runs on pbvm2, pbvm3, hermes or here.
+PB_PREPUSH_HOST (an SSH destination or target alias) runs the same check on that Linux host instead, through
+tools/remote-test.sh, which holds the host's runner-board lock.
 
-PB_PREPUSH_SKIP=1 skips the remote step only (never push a tree you have not built).
+PB_PREPUSH_SKIP=1 skips the build and vet only (never push a tree you have not built).
 PB_PREPUSH_CROSS=1 also builds the cli for darwin and windows.
 """
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -39,10 +39,11 @@ MODULES = ("cli", "relay", "edge", "server", "helper", "shared")
 POLICY_MODULES = ("cli", "server", "edge", "relay", "shared")
 TIMEOUT = 600
 GO_TIMEOUT = 900  # one go command on the remote host, cold cache included
-REMOTE_TIMEOUT = 2400  # one host's whole check: sync, wait for the host and every go command
-HOST_TRIES = 4
-REMOTE_TEST = Path(__file__).resolve().parents[1] / "remote-test.sh"
-MARKER = "pre-push-remote:"  # lines the remote check prints; only they say that it started and how it ended
+REMOTE_TIMEOUT = 2400  # one whole check: CI queue and start, or the host's sync, and every go command
+TOOLS = Path(__file__).resolve().parents[1]
+REMOTE_TEST = TOOLS / "remote-test.sh"
+CIRCLE_TEST = TOOLS / "circle-test.sh"
+MARKER = "pre-push-remote:"  # lines the check prints; only they say that it started and how it ended
 # Generated docs that a change to a package's non-test Go files can leave stale; the test regenerates them in memory and
 # compares (`make cli-docs` rewrites them). It only failed in CI before, when help text changed without the docs.
 DOC_TESTS = {"cli": ("cmd/pb", "TestCLIReference")}
@@ -283,17 +284,6 @@ def check_tree(plan):
     return 1 if failed else 0
 
 
-def free_hosts():
-    """Our own Linux hosts (pbvm2, pbvm3, hermes) that the runner board lists as FREE, in board order."""
-    board = os.environ.get("PB_RUNNER") or str(Path.home() / "bin" / "runner")
-    if not os.access(board, os.X_OK):
-        raise RuntimeError(f"no runner board at {board}; set PB_PREPUSH_HOST=<Linux SSH host>")
-    result = subprocess.run([board, "board"], capture_output=True, text=True, timeout=180, env=tree_env())
-    if result.returncode:
-        raise RuntimeError(f"`runner board` failed (exit {result.returncode}): {result.stderr.strip()}")
-    return [m[1] for m in (re.match(r"(pbvm[23]|hermes) up FREE(?:\s|$)", line) for line in result.stdout.splitlines()) if m]
-
-
 def run_group(argv, cwd, env):
     """Run argv in its own process group, so a timeout or Ctrl-C also stops its ssh and releases the board lock."""
     process = subprocess.Popen(argv, cwd=cwd, env=tree_env(env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -310,35 +300,44 @@ def run_group(argv, cwd, env):
     return process.returncode, output.strip()
 
 
+def verdict(where, modules, code, lines):
+    """The modules that passed and the failure lines of a check's output; a check that never started raises."""
+    if f"{MARKER} checking" not in lines:
+        raise RuntimeError(f"the check on {where} did not start (exit {code})\n" + "\n".join(lines[-15:]))
+    report = lines[lines.index(f"{MARKER} checking") + 1:]
+    passed = [module for module in modules if f"{MARKER} ok {module}" in report]
+    if code == 0 and f"{MARKER} passed" in report:
+        print(f"pre-push: go build and vet passed on {where}", file=sys.stderr)
+        return passed, []
+    return passed, [f"the check on {where} failed (exit {code})\n" + "\n".join(report)]
+
+
 def remote_check(commit, plan):
-    """Run the plan on a remote host. Returns the modules that passed and the failure lines."""
-    chosen = os.environ.get("PB_PREPUSH_HOST")
-    hosts = [chosen] if chosen else free_hosts()[:HOST_TRIES]
-    if not hosts:
-        raise RuntimeError("no FREE own host (pbvm2, pbvm3, hermes) on the runner board; "
-                           "set PB_PREPUSH_HOST=<Linux SSH host>")
+    """Run the plan on CI, or on PB_PREPUSH_HOST. Returns the modules that passed and the failure lines."""
     modules = [job["module"] for job in plan["jobs"]]
     root = git("rev-parse", "--show-toplevel").strip()
-    not_started = []
-    for host in hosts:
-        print(f"pre-push: go build and vet of {', '.join(modules)} at {commit[:10]} on {host}", file=sys.stderr, flush=True)
+    host = os.environ.get("PB_PREPUSH_HOST")
+    print(f"pre-push: go build and vet of {', '.join(modules)} at {commit[:10]} on {host or 'a new CircleCI job'}",
+          file=sys.stderr, flush=True)
+    if host:
         code, output = run_group([str(REMOTE_TEST), host, "prepush", json.dumps(plan, separators=(",", ":"))],
                                  root, dict(os.environ, PB_REMOTE_REV=commit))
-        lines = output.splitlines()
-        if f"{MARKER} checking" not in lines:
-            # Held by another lane since the board was read, unreachable, or the sync failed: nothing was checked.
-            detail = "\n".join(lines[-15:])
-            not_started.append(f"{host}: the check did not start (exit {code})\n{detail}")
-            print(f"pre-push: {not_started[-1]}", file=sys.stderr, flush=True)
-            continue
-        report = lines[lines.index(f"{MARKER} checking") + 1:]
-        passed = [module for module in modules if f"{MARKER} ok {module}" in report]
-        if code == 0 and f"{MARKER} passed" in report:
-            print(f"pre-push: remote go build and vet passed on {host}", file=sys.stderr)
-            return passed, []
-        return passed, [f"the remote check on {host} failed (exit {code})\n" + "\n".join(report)]
-    raise RuntimeError(f"no host could run the remote check (tried {', '.join(hosts)}); "
-                       "set PB_PREPUSH_HOST to a working Linux host")
+        return verdict(host, modules, code, output.splitlines())
+    with tempfile.TemporaryDirectory(prefix="pre-push-ci-") as scratch:  # circle-test.sh keeps the job's log under TMPDIR
+        plan_file = Path(scratch, "plan.json")  # any size: a pipeline parameter takes only a short value
+        plan_file.write_text(json.dumps(plan, separators=(",", ":")))
+        code, output = run_group([str(CIRCLE_TEST), "prepush"], root,
+                                 dict(os.environ, TMPDIR=scratch, CIRCLE_TEST_COMMIT=commit, CIRCLE_TEST_PLAN=str(plan_file)))
+        logs = list(Path(scratch).glob("circle-test-*/prepush.log"))
+        lines = [line.strip() for line in logs[0].read_text(errors="replace").splitlines()] if logs else []
+    links = "\n".join(line for line in output.splitlines() if "https://" in line or "kept ci/" in line)
+    if links:
+        print(links, file=sys.stderr)
+    try:
+        passed, failures = verdict("CircleCI", modules, code, lines)
+    except RuntimeError as error:
+        raise RuntimeError(f"{error}\ncircle-test output:\n" + "\n".join(output.splitlines()[-15:])) from None
+    return passed, failures
 
 
 def check(commit, modules, paths):
@@ -371,8 +370,9 @@ def check(commit, modules, paths):
 
 
 def main():
-    if sys.argv[1:2] == ["--check-tree"]:
-        return check_tree(json.loads(sys.argv[2]))
+    if sys.argv[1:2] == ["--check-tree"]:  # the plan: JSON, or @file holding it (a CI job reads it from the ci/ branch)
+        plan = sys.argv[2]
+        return check_tree(json.loads(Path(plan[1:]).read_text() if plan.startswith("@") else plan))
     skip_remote = os.environ.get("PB_PREPUSH_SKIP") == "1"
     failed = False
     main_tip = git("rev-parse", "--verify", "refs/remotes/origin/main", check=False).strip()
@@ -399,7 +399,7 @@ def main():
                           "this commit: do not push a tree you have not built.", file=sys.stderr)
                 elif modules:
                     failures = check(local, modules, paths)
-        except (RuntimeError, subprocess.TimeoutExpired) as error:
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             failures = [f"could not check the pushed commit: {error}"]
         for failure in failures:
             failed = True
