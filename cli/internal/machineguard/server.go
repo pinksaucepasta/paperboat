@@ -886,8 +886,9 @@ func (g *guardServer) watchPolicy(ctx context.Context) {
 		}
 		checkCtx, cancel := context.WithTimeout(ctx, operationTimeout)
 		g.mu.Lock()
-		// A pending lease waits for its daemon's apply, which makes it durable before it is reachable.
-		if !g.closing && !g.policyPending && g.rulesApplied {
+		// Persisted first, as the daemon's apply does: a pending lease is durable before it is reachable, and a release
+		// deferred to "the next apply" (releaseDefersPolicy) is retired even if no daemon applies again.
+		if !g.closing && g.rulesApplied && g.persist() == nil {
 			_ = g.ensurePolicy(checkCtx)
 		}
 		g.mu.Unlock()

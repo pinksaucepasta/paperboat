@@ -5,6 +5,7 @@ package machineguard
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,7 +23,18 @@ func fakeDarwinRun(t *testing.T, pf map[string]string) *[]string {
 		calls = append(calls, call)
 		return []byte(pf[call]), nil
 	}
-	t.Cleanup(func() { darwinRun = previous })
+	previousValidate := darwinValidate
+	darwinValidate = func(ctx context.Context) (bool, error) {
+		calls = append(calls, "validate")
+		switch {
+		case strings.Contains(pf["pfctl -s Interfaces"], "(skip)"):
+			return false, errors.New("PF is set to skip lo0")
+		case !strings.Contains(pf["pfctl -sr"], `anchor "com.apple/*" all`):
+			return true, nil
+		}
+		return false, nil
+	}
+	t.Cleanup(func() { darwinRun, darwinValidate = previous, previousValidate })
 	return &calls
 }
 
@@ -68,7 +80,8 @@ func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
 			"pfctl -s info": "Status: Enabled for 0 days 00:01:00\n",
 		}
 	}
-	// reads is how many PF reads the check makes before it stops at the removal: it reads in a fixed order and stops
+	// darwinValidate stands in for darwinValidatePolicy (pfpolicy_test.go covers its parsing): the fake reports what
+	// it reports for the root rules and lo0's skip flag. reads is how many PF reads the check makes before it stops at the removal: it reads in a fixed order and stops
 	// at the first missing piece, so each case proves its own read noticed it.
 	cases := map[string]struct {
 		change func(map[string]string)
@@ -76,6 +89,7 @@ func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
 	}{
 		"anchor flushed":        {func(pf map[string]string) { pf[anchorFilter] = "" }, 2},
 		"root reloaded":         {func(pf map[string]string) { pf["pfctl -sr"] = "scrub-anchor \"com.apple/*\" all fragment reassemble\n" }, 3},
+		"lo0 skipped":           {func(pf map[string]string) { pf["pfctl -s Interfaces"] = "lo0 (skip)" }, 3},
 		"translation reloaded":  {func(pf map[string]string) { pf["pfctl -s nat"] = "nat-anchor \"com.apple/*\" all\n" }, 4},
 		"pf disabled":           {func(pf map[string]string) { pf["pfctl -s info"] = "Status: Disabled\n" }, 5},
 		"machine alias removed": {func(map[string]string) {}, 5},
