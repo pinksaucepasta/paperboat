@@ -297,12 +297,12 @@ func (c *Core) localCA(domain string) (*splitdns.CA, error) {
 func (c *Core) CACertificatePEM() (string, error) {
 	if c.inventory.localDomain() == "" {
 		if _, _, err := c.refreshInventory(c.lifetime); err != nil {
-			return "", encodeError(err)
+			return "", c.encode("ca", err)
 		}
 	}
 	ca, err := c.localCA(c.inventory.localDomain())
 	if err != nil {
-		return "", encodeError(failure("ca", "Paperboat could not create this phone's certificate. Try again.", err))
+		return "", c.encode("ca", failure("ca", "Paperboat could not create this phone's certificate. Try again.", err))
 	}
 	return string(ca.CertPEM()), nil
 }

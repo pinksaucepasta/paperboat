@@ -22,7 +22,9 @@ no domain literal anywhere in code (tools/check_domains.py). Dart passes it to n
 MethodChannel `paperboat/core`. Every call: `invokeMethod(name, Map args)` → `Map` result (or `null`).
 Errors: `PlatformException(code, message)` where `code` is a stable string (below) and `message` is a
 user-facing sentence that names the step that failed and what to do (console wording rules: say "machine",
-≤20 words, no raw server codes). Dart shows `message` as is.
+≤20 words, no raw server codes). Unless the user caused it, `message` ends "Support reference: support_…."
+(the server's reference for a refusal, else the one the core reported it with). Dart shows `message` as is.
+Transfer and terminal event messages follow the same rule.
 
 EventChannel `paperboat/events`: stream of `Map` with key `type`.
 
@@ -38,6 +40,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `signOut` | `{}` | `null` (revokes this phone's session on the server, stops VPN, closes terminals, wipes keys) |
 | `machines.list` | `{}` | `{machines: [Machine], localDomain: String?}` |
 | `terminal.sessions` | `{machineId}` | `{sessions: [TerminalSession]}` |
+| `machines.links` | `{machineId}` | `{previews: [{id, url, target, state}], tunnels: [{id, name, url, state}]}`: the machine's active previews and its tunnels, `url` always https (open with `browser.open`); read only, at most 50 each |
 | `terminal.open` | `{machineId, sessionId?: String, name?: String}` | `{handle, sessionId, sessionName}` — starts streaming into the native terminal model for `handle`; state via events |
 | `terminal.reconnect` | `{handle}` | `null` |
 | `terminal.close` | `{handle}` | `null` (detach; the session keeps running on the machine) |
@@ -111,7 +114,7 @@ func New(dataDir, serverURL, phoneName string, p Platform) (*Core, error)
 func (c *Core) Call(method, argsJSON string) (string, error)   // the JSON methods of §1 handled in Go
 func (c *Core) TerminalWrite(handle string, data []byte) error
 func (c *Core) TerminalResize(handle string, cols, rows int) error
-func (c *Core) SendFiles(machineID string, filesJSON string) (string, error) // files carry detached fds: [{fd,name,size}]
+func (c *Core) SendFiles(machineID string, filesJSON string) (string, error) // files carry detached fds: [{fd,name,size}]; returns {transferId}
 func (c *Core) StartVPN(fd int) error   // TUN fd already established by Kotlin (routes 100.127.0.0/16, dns 100.127.0.1)
 func (c *Core) StopVPN()
 func (c *Core) NetworkChanged(dnsServersCSV, privateDNS string)  // underlying (non-VPN) network DNS, for forwarding; Private DNS hostname or ""

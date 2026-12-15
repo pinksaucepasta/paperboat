@@ -782,9 +782,10 @@ func (s *DeviceService) userCodeHashList(v string) string {
 	return s.hashList("user-code:" + normalizeUserCode(v))
 }
 
-// phoneScopes: a phone only reads the account and its machines and connects to them; it never revokes other
-// clients, uploads diagnostics or manages previews, tunnels and operations. Keep in step with cli api.PhoneScopes.
-var phoneScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh"}
+// phoneScopes: a phone reads the account, its machines and their previews and tunnels (to open them) and connects to
+// machines; it never revokes other clients, uploads diagnostics or manages previews, tunnels and operations. Keep in
+// step with cli api.PhoneScopes.
+var phoneScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read"}
 
 func requestableScopes(deviceType string, allowed []string) []string {
 	if deviceType != "phone" {

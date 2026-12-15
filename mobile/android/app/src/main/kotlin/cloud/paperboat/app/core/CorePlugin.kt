@@ -124,7 +124,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             }
             activity.runOnUiThread { result.success(value) }
         } catch (e: Exception) {
-            val (code, message) = coreError(e)
+            val (code, message) = coreError(method, e)
             activity.runOnUiThread { result.error(code, message, null) }
         }
     }
@@ -343,7 +343,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     }
 
     /** The core's errors are JSON {"code","message"}; anything else is a local failure with a plain sentence. */
-    private fun coreError(e: Exception): Pair<String, String> {
+    private fun coreError(method: String, e: Exception): Pair<String, String> {
         val text = e.message ?: ""
         runCatching { JSONObject(text) }.getOrNull()?.let { return it.optString("code", "internal") to it.optString("message", GENERIC) }
         return when (text) {
@@ -353,9 +353,13 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             ERROR_RISKY -> "refused" to "Paperboat opens photos, videos, audio, PDFs and text. Use Share to open other files in an app you trust."
             ERROR_FILE_TOO_BIG -> "file" to "This file is over 2 GB and its app does not tell Android its size. Send it from the Files app instead."
             ERROR_SAVE -> "file" to "Android could not save the certificate to Downloads. Free some space and try again."
-            else -> if (e is android.content.ActivityNotFoundException) "unavailable" to "No app on this phone can open this file." else "internal" to GENERIC
+            else -> if (e is android.content.ActivityNotFoundException) "unavailable" to "No app on this phone can open this file." else "internal" to platformFailure(method, e)
         }
     }
+
+    /** An unexpected exception, reported by the core: the sentence names the step and carries a support reference. */
+    private fun platformFailure(method: String, e: Exception): String =
+        runCatching { CoreHolder.current()?.platformFailure(method, e.javaClass.simpleName) }.getOrNull() ?: GENERIC
 
     private companion object {
         const val REQUEST_PICK = 4101

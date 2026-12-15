@@ -113,13 +113,26 @@ func TestSendFilesRefusesBadInputAndClosesTheFiles(t *testing.T) {
 	}
 }
 
+// transferID reads the transfer id out of SendFiles' JSON result.
+func transferID(t *testing.T) func(string, error) string {
+	return func(out string, err error) string {
+		t.Helper()
+		var result struct {
+			TransferID string `json:"transferId"`
+		}
+		if err != nil || json.Unmarshal([]byte(out), &result) != nil || result.TransferID == "" {
+			t.Fatalf("SendFiles = %q, %v; want {\"transferId\": ...}", out, err)
+		}
+		return result.TransferID
+	}
+}
+
 func TestSendFilesFailsSignedOutKeepsForRetryAndCancelFreesIt(t *testing.T) {
 	c, p := sendCore(t)
 	fd := detachedFD(t, "photo.jpg", "hello")
-	id, err := c.SendFiles("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"photo.jpg","size":5}]`, fd))
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The result is the contract's {transferId} (phone test 2026-12-15: a bare id failed Dart's map decode and the
+	// app said "something went wrong" for a send that had started).
+	id := transferID(t)(c.SendFiles("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"photo.jpg","size":5}]`, fd)))
 	if event := waitTransfer(t, p, "failed"); event["transferId"] != id || event["machineId"] != "mch_1" || event["name"] != "photo.jpg" || !strings.Contains(event["message"].(string), "Sign in") {
 		t.Fatalf("failed event = %v", event)
 	}
@@ -129,10 +142,7 @@ func TestSendFilesFailsSignedOutKeepsForRetryAndCancelFreesIt(t *testing.T) {
 	idle(t, c, id)
 	// The same machine refuses a second send only while the first runs; a failed one does not block.
 	fd2 := detachedFD(t, "b.txt", "b")
-	id2, err := c.SendFiles("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"b.txt","size":1}]`, fd2))
-	if err != nil {
-		t.Fatalf("second send after a failure: %v", err)
-	}
+	id2 := transferID(t)(c.SendFiles("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"b.txt","size":1}]`, fd2)))
 	waitTransfer(t, p, "failed")
 	idle(t, c, id2)
 	for _, transfer := range []string{id, id2} {

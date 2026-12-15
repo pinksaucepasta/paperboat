@@ -80,20 +80,20 @@ func (c *Core) StartVPN(fd int) error {
 	s, err := c.currentSession()
 	if err != nil {
 		_ = syscall.Close(fd)
-		return encodeError(err)
+		return c.encode("vpn", err)
 	}
 	if _, _, err := c.refreshInventory(c.lifetime); err != nil && c.inventory.localDomain() == "" {
 		// Addresses still work from the last list; only refuse when there was never one.
 		var u *userError
 		if errors.As(err, &u) && u.code == "signed_out" {
 			_ = syscall.Close(fd)
-			return encodeError(err)
+			return c.encode("vpn", err)
 		}
 	}
 	c.StopVPN()
 	v, err := c.newVPNStack(fd, s)
 	if err != nil {
-		return encodeError(failure("vpn", "Paperboat could not start the VPN on this phone. Turn it off and on again.", err))
+		return c.encode("vpn", failure("vpn", "Paperboat could not start the VPN on this phone. Turn it off and on again.", err))
 	}
 	c.mu.Lock()
 	if c.session != s { // signed out while the VPN was starting

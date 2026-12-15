@@ -120,8 +120,8 @@ type sendFile struct {
 	Size int64  `json:"size"`
 }
 
-// SendFiles sends files (fds detached by Kotlin; this call owns them from here) to a machine's Inbox and returns the
-// transfer id at once; progress arrives as transfer events.
+// SendFiles sends files (fds detached by Kotlin; this call owns them from here) to a machine's Inbox and returns
+// {"transferId"} at once, as the contract's files.send; progress arrives as transfer events.
 func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 	var picked []sendFile
 	if err := json.Unmarshal([]byte(filesJSON), &picked); err != nil || len(picked) == 0 {
@@ -148,7 +148,7 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 	batchID, err := filetransfer.NewBatchID()
 	if err != nil {
 		t.closeFiles()
-		return "", encodeError(failure("internal", "Paperboat could not start this send. Try again.", err))
+		return "", c.encode("files", failure("internal", "Paperboat could not start this send. Try again.", err))
 	}
 	t.batchID = batchID
 	t.name = t.files[0].Name()
@@ -171,7 +171,8 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 	c.transfers[t.id] = t
 	c.mu.Unlock()
 	c.startTransfer(t)
-	return t.id, nil
+	out, _ := json.Marshal(map[string]string{"transferId": t.id})
+	return string(out), nil
 }
 
 // closeFDs closes fds that were never wrapped: they belong to Go from the call on, sent or not.
@@ -219,11 +220,10 @@ func (c *Core) startTransfer(t *transfer) {
 		default:
 			// Kept with its open files so Retry resumes the same batch; Cancel or sign-out frees it.
 			var u *userError
-			message := "The send stopped. Tap Retry to continue where it left off."
-			if errors.As(err, &u) {
-				message = u.message
+			if !errors.As(err, &u) {
+				err = failure("network", "The send stopped. Tap Retry to continue where it left off.", err)
 			}
-			c.transferEvent(t, "failed", t.committed(), message)
+			c.transferEvent(t, "failed", t.committed(), c.shown("files", err).text())
 		}
 		t.mu.Lock()
 		t.cancel = nil // only now may Retry start it again, so its events follow this one

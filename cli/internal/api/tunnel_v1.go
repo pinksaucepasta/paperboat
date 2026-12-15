@@ -25,7 +25,7 @@ func (c *Client) ListTunnelsV1Filtered(ctx context.Context, cursor string, limit
 		if err != nil {
 			return TunnelPage{}, err
 		}
-		for _, key := range []string{"q", "state", "owner"} {
+		for _, key := range []string{"q", "state", "owner", "machine_id"} {
 			if value := filters.Get(key); value != "" {
 				values.Set(key, value)
 			}

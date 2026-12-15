@@ -299,6 +299,35 @@ func TestFlowGuardCapsMachineAndRemembersRefusals(t *testing.T) {
 	}
 }
 
+// Every failure the screen shows names its step and, unless the user caused it, carries the support reference that
+// finds it: the server's for a refusal, else the one it was reported with (phone test 2026-12-15: "something went
+// wrong" after picking a file, with nothing to look up).
+func TestShownErrorsNameTheStepAndCarryAReference(t *testing.T) {
+	c := testCore(t)
+	unexpected := c.shown("terminal", syscall.EIO)
+	if !strings.HasPrefix(unexpected.text(), "Opening the terminal failed.") || !strings.Contains(unexpected.text(), "Support reference: support_") {
+		t.Fatalf("unexpected failure: %q", unexpected.text())
+	}
+	if again := c.shown("terminal", syscall.EIO); again.reference != unexpected.reference {
+		t.Fatalf("the same failure in one streak changed reference: %q then %q", unexpected.reference, again.reference)
+	}
+	server := c.shown("files", apiFailure("Paperboat could not prepare the send", &api.APIError{Status: 500, SupportReference: "support_server1"}))
+	if !strings.HasPrefix(server.text(), "Paperboat could not prepare the send.") || !strings.HasSuffix(server.text(), "Support reference: support_server1.") {
+		t.Fatalf("server failure: %q", server.text())
+	}
+	refused := c.shown("files", apiFailure("Paperboat could not send", &api.APIError{Status: 403, Message: "Files are off for this machine.", SupportReference: "support_server2"}))
+	if !strings.Contains(refused.text(), "Files are off for this machine.") || !strings.Contains(refused.text(), "support_server2") {
+		t.Fatalf("refusal: %q", refused.text())
+	}
+	if own := c.shown("files", failure("invalid_request", "Choose at least one file to send.", nil)); own.text() != "Choose at least one file to send." {
+		t.Fatalf("a user outcome got a reference: %q", own.text())
+	}
+	_, err := c.Call("terminal.open", `{"machineId":""}`)
+	if err == nil || strings.Contains(err.Error(), "Something went wrong") {
+		t.Fatalf("a failed call: %v", err)
+	}
+}
+
 func TestFailureStreakIsReportedOnce(t *testing.T) {
 	c := testCore(t)
 	broken := failure("server", "Paperboat could not list the Inbox.", syscall.EIO)

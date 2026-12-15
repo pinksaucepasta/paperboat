@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 // Platform is implemented in Kotlin. Secrets live in the Android Keystore-backed store; Event lines go to the Dart
@@ -66,7 +67,7 @@ type Core struct {
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so.
 	privateDNS string
-	failing    map[string]string // area -> the failure already reported for its current streak
+	failing    map[string]failureStreak // area -> the failure already reported for its current streak
 	// signingOut is set while signOut stops and wipes: no call may load the saved sign-in into a new session then.
 	signingOut bool
 }
@@ -108,7 +109,7 @@ func New(dataDir, serverURL, phoneName string, platform Platform) (*Core, error)
 }
 
 // Call runs one JSON method of the contract and returns its JSON result. Errors are JSON {"code","message"} so the
-// Kotlin side can hand Dart a stable code and a sentence it shows as is.
+// Kotlin side can hand Dart a stable code and a sentence it shows as is (shown: the failed step and a reference).
 func (c *Core) Call(method, argsJSON string) (string, error) {
 	var args map[string]any
 	if argsJSON != "" {
@@ -123,8 +124,7 @@ func (c *Core) Call(method, argsJSON string) (string, error) {
 	result, err := handler(arguments(args))
 	area, _, _ := strings.Cut(method, ".")
 	if err != nil {
-		c.report(area, err)
-		return "", encodeError(err)
+		return "", c.encode(area, err)
 	}
 	c.mu.Lock()
 	delete(c.failing, area) // a success ends the area's failure streak
@@ -151,6 +151,7 @@ func (c *Core) methods() map[string]handler {
 		"signOut":           c.signOut,
 		"machines.list":     c.listMachines,
 		"terminal.sessions": c.terminalSessions,
+		"machines.links":    c.machineLinks,
 		"terminal.open":     c.terminalOpen,
 		"terminal.reconnect": func(a arguments) (any, error) {
 			return nil, c.withTerminal(a.str("handle"), func(t *terminal) error { t.reconnectNow(); return nil })
@@ -224,12 +225,11 @@ func (c *Core) report(area string, err error) (sent bool) {
 	}
 	c.mu.Lock()
 	if c.failing == nil {
-		c.failing = map[string]string{}
+		c.failing = map[string]failureStreak{}
 	}
 	previous, streak := c.failing[area]
-	c.failing[area] = userCode
 	c.mu.Unlock()
-	if streak && previous == userCode {
+	if streak && previous.code == userCode {
 		return false
 	}
 	operation, code := "session", "unexpected_failure"
@@ -245,8 +245,73 @@ func (c *Core) report(area string, err error) (sent bool) {
 	case "vpn", "ca":
 		operation, code = "access", "native_private_failed"
 	}
-	errorreport.Current().CaptureFailure(c.lifetime, "paperboat-mobile", operation, "command", code, err)
+	ctx := c.lifetime
+	if u != nil && u.reference != "" { // the server's reference for this refusal: one reference on both sides
+		ctx = supportref.WithContext(ctx, u.reference)
+	}
+	fault := errorreport.Current().CaptureFailure(ctx, "paperboat-mobile", operation, "command", code, err)
+	c.mu.Lock()
+	c.failing[area] = failureStreak{code: userCode, reference: fault.SupportReference}
+	c.mu.Unlock()
 	return true
+}
+
+// failureStreak is the failure reported for an area's current streak and the support reference it was sent with.
+type failureStreak struct{ code, reference string }
+
+// shown is err as the screen shows it: a sentence naming the step that failed and, unless the user caused it, a
+// support reference that finds the report (the server's for a refusal, else the one this failure was reported with).
+func (c *Core) shown(area string, err error) *userError {
+	var u *userError
+	if errors.As(err, &u) {
+		copied := *u
+		u = &copied
+	} else {
+		u = &userError{code: "internal", message: stepName(area) + " failed. Try again.", cause: err}
+	}
+	c.report(area, u)
+	if u.reference == "" { // user outcomes are never in the streak, so they stay without a reference
+		c.mu.Lock()
+		if streak, ok := c.failing[area]; ok && streak.code == u.code {
+			u.reference = streak.reference
+		}
+		c.mu.Unlock()
+	}
+	return u
+}
+
+// PlatformFailure reports a failure on the Android side of a method call (an exception Kotlin did not expect) and
+// returns the sentence to show, with the step and a support reference. detail is the exception type only: never a
+// file name or other content.
+func (c *Core) PlatformFailure(method, detail string) string {
+	area, _, _ := strings.Cut(method, ".")
+	return c.shown(area, errors.New("android "+method+": "+detail)).text()
+}
+
+// encode is shown, encoded for the platform channel.
+func (c *Core) encode(area string, err error) error { return encodeError(c.shown(area, err)) }
+
+// stepName names an area's step for a failure that carries no sentence of its own.
+func stepName(area string) string {
+	switch area {
+	case "signIn":
+		return "Signing in"
+	case "signOut":
+		return "Signing out"
+	case "machines", "machine_services":
+		return "Loading your machines"
+	case "terminal":
+		return "Opening the terminal"
+	case "files":
+		return "Sending the files"
+	case "inbox":
+		return "Reading the Inbox"
+	case "vpn":
+		return "Starting the VPN"
+	case "ca":
+		return "Setting up the certificate"
+	}
+	return "Paperboat"
 }
 
 // emit sends one event to Dart. Events never carry secrets or terminal bytes.
@@ -258,14 +323,24 @@ func (c *Core) emit(kind string, fields map[string]any) {
 	}
 }
 
-// userError is an error Dart shows as is: code is stable, message names the step that failed and what to do.
+// userError is an error Dart shows as is: code is stable, message names the step that failed and what to do, and
+// reference finds the failure in support's reports.
 type userError struct {
-	code    string
-	message string
-	cause   error
+	code      string
+	message   string
+	reference string
+	cause     error
 }
 
 func (e *userError) Error() string { return e.message }
+
+// text is the sentence for the screen, with its support reference.
+func (e *userError) text() string {
+	if e.reference == "" {
+		return e.message
+	}
+	return strings.TrimSuffix(e.message, ".") + ". Support reference: " + e.reference + "."
+}
 func (e *userError) Unwrap() error { return e.cause }
 
 func failure(code, message string, cause error) error {
@@ -277,7 +352,7 @@ func encodeError(err error) error {
 	if !errors.As(err, &u) {
 		u = &userError{code: "internal", message: "Something went wrong in Paperboat. Try again.", cause: err}
 	}
-	line, _ := json.Marshal(map[string]string{"code": u.code, "message": u.message})
+	line, _ := json.Marshal(map[string]string{"code": u.code, "message": u.text()})
 	return errors.New(string(line))
 }
 
