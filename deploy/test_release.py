@@ -42,6 +42,8 @@ class Fake:
             return self.code, "boom"
         if "update --server-image" in script:
             return 0, "Restore point (UTC, before the first migration): 2026-12-15T10:00:00Z\nUpgrade done: the new server serves every request.\n"
+        if "server/slot" in script:
+            return 0, self.serving + "\n"
         if "uname -m" in script:
             return 0, ("x86_64" if host == "local" else "aarch64") + "\n"
         if "sha256sum /home/pbt/pb" in script:
@@ -52,8 +54,6 @@ class Fake:
             return 0, "0\n"
         if "paperboat-backup" in script:
             return 0, "/var/backups/paperboat/database-1.dump\nDatabase backup completed.\n"
-        if "server.json" in script:
-            return 0, json.dumps({"domain": "example.test", "images": {"server": self.serving, "proxy": "caddy:2"}})
         if "image.revision" in script:
             return 0, (COMMIT if any(new in script for new in ("relay:new", "edge:new", "srv:new")) else SERVING) + "\n"
         if "docker ps --filter" in script:
@@ -302,6 +302,13 @@ class ReleaseTest(unittest.TestCase):
         self.assertTrue(state["steps"]["server"].startswith("stopped"))
         self.assertFalse(any("update --abort" in s for _, s in fake.calls))
         self.assertNotIn("restore-database.sh", said)
+
+    def test_pbh_exit_4_means_the_new_server_serves_and_stops_without_rollback(self):
+        fake = Fake(red="update --server-image", code=4)  # the serving container may still show the old image
+        code, state, said = run(fake)
+        self.assertEqual(code, 2)
+        self.assertTrue(state["steps"]["server"].startswith("stopped"))
+        self.assertFalse(any("update --abort" in s for _, s in fake.calls))
 
     def test_an_interrupt_during_the_upgrade_stops_pbh(self):
         fake = Fake()

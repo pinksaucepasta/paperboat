@@ -44,9 +44,13 @@ SERVER_5XX = ("select count(*) from paperboat.support_report_groups where last_s
               "and code <> 'edge_error_page' and stage <> 'http_unreported';")  # check-edges.sh's server5xx
 
 
-# The server host runs pbh (helper/README.md "Server"): its configuration names the serving image (no secret is in it).
+# The server host runs pbh (helper/README.md "Server"): the image of the server container in its serving slot, as it
+# runs (server.json is what pbh wants, which an unfinished upgrade has already changed).
 PBH_STATE = "/var/lib/paperboat-selfhost"
-SERVING_CONFIG = f"sudo -n cat {PBH_STATE}/server.json"
+SERVING_IMAGE = ("s=$(sudo -n cat " + PBH_STATE + "/server/slot 2>/dev/null || echo a); "
+                 "sudo -n docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | "
+                 "awk -v s=\"-server-$s\" 'substr($1, length($1) - length(s) + 1) == s {print $2}'")
+SERVED = 4  # pbh install's exit when it failed after the new server took every request: fix forward, never roll back
 RESTORE_POINT = re.compile(r"Restore point \(UTC, before the first migration\): (\S+)")
 
 
@@ -97,11 +101,9 @@ class Release:
         self.state_path.write_text(json.dumps(self.state, indent=1) + "\n")
 
     def serving_image(self):
-        rc, out = self.sh(self.c["server_host"], SERVING_CONFIG)
-        try:
-            return rc, json.loads(out)["images"]["server"]
-        except (ValueError, KeyError, TypeError):
-            return rc or 1, out
+        rc, out = self.sh(self.c["server_host"], SERVING_IMAGE)
+        image = (out.strip().splitlines() or [""])[-1].strip()
+        return (rc or (0 if image else 1)), image
 
     def must(self, rc, out, what):
         if rc != 0:
@@ -213,11 +215,13 @@ class Release:
         worker = threading.Thread(target=lambda: done.append(self.sh(host, command, timeout=(steps.count(",") + 3) * hold + 3600)), daemon=True)
         worker.start()
         red = None
-        while worker.is_alive() and red is None:
-            try:
-                self.hold(0, "while the server upgrades", since=self.since)
-            except Red as error:
-                red = error
+        while worker.is_alive():
+            if red is None:
+                try:
+                    self.hold(0, "while the server upgrades", since=self.since)
+                except Red as error:
+                    red = error
+            if red is not None:  # resent until pbh returns: an abort before its upgrade starts must not be missed
                 self.sh(host, f"sudo -n {gate.PBH} update --abort")  # pbh sends every request back and reports the failure
             worker.join(self.c.get("interval", 60))
         worker.join()
@@ -230,7 +234,7 @@ class Release:
             self.migrated = False
             return
         rc2, serving = self.serving_image()
-        if rc2 == 0 and serving == self.a.server_image:  # past pbh's promote: never "rolled back", fix forward
+        if rc == SERVED or (rc2 == 0 and serving == self.a.server_image):  # past pbh's switch: never "rolled back", fix forward
             self.migrated = False
             raise Fatal(f"the new server serves, but {red or 'the upgrade failed after the switch'}: {out.strip()[-300:]}")
         raise Red(f"{red}; pbh was stopped and the previous server serves" if red else
