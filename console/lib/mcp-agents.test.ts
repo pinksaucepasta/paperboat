@@ -1,15 +1,19 @@
 import { afterEach, expect, test } from "bun:test"
 import {
+  accessText,
   agentHost,
   agentName,
   approvalStateText,
+  argumentRows,
   argumentsText,
   decideMcpApproval,
   disconnectMcpClient,
   mcpEndpoint,
-  mcpEvent,
+  mcpPhrase,
+  newlyGranted,
   setMcpClientToolsets,
   setups,
+  toolTitle,
   toolsetsFor,
   withToolset,
   writeToolsets,
@@ -60,46 +64,83 @@ test("every known toolset is listed, and one the server adds later is listed too
   ])
 })
 
-test("a local tool call reads as agent, tool, outcome and where it ran", () => {
-  expect(
-    mcpEvent({
-      action: "mcp.tool_call",
-      details: { client_name: "Claude Code", tool: "machines_list", outcome: "ok", source: "local" },
-    }),
-  ).toMatchObject({ agent: "Claude Code", tool: "machines_list", outcome: "Succeeded", where: "Local" })
-  expect(
-    mcpEvent({
-      action: "mcp.tool_call.hosted",
-      details: { client_id: "https://claude.ai/c.json", tool: "machines_delete", outcome: "denied" },
-    }),
-  ).toMatchObject({ agent: "claude.ai", outcome: "Denied", where: "Hosted" })
+test("an agent's access reads as read only, or as the toolsets it may change", () => {
+  expect(accessText({ write_toolsets: [] })).toBe("Read only")
+  expect(accessText({ write_toolsets: ["machines", "tunnels"] })).toBe("Can change: Machines, Tunnels")
+  expect(accessText({ write_toolsets: ["future"] })).toBe("Can change: future")
 })
 
-test("a grant change names its toolsets; other events are not MCP events", () => {
-  expect(mcpEvent({ action: "mcp.authorization.updated", details: { write_toolsets: ["machines", "x"] } })?.toolsets).toEqual([
-    "Machines",
-    "x",
-  ])
-  expect(mcpEvent({ action: "auth.login", details: {} })).toBeUndefined()
-  expect(mcpEvent({ action: "mcp.authorization.connected" })?.where).toBeUndefined()
+test("only a toolset the agent doesn't hold yet asks for a confirmation", () => {
+  expect(newlyGranted(["machines"], ["machines", "tunnels"])).toEqual(["tunnels"])
+  expect(newlyGranted(["machines", "tunnels"], ["machines"])).toEqual([])
+  expect(newlyGranted([], [])).toEqual([])
 })
 
-test("every setup carries the hosted address and cites its docs; ChatGPT has no local install", () => {
+test("approval arguments are rows: text as it is, anything else as JSON, nothing cut", () => {
+  const rows = argumentRows({ machine: "m1", force: true, env: { A: "1" }, long: "x".repeat(500) })
+  expect(rows.map((row) => row.key)).toEqual(["machine", "force", "env", "long"])
+  expect(rows[0].value).toBe("m1")
+  expect(rows[1].value).toBe("true")
+  expect(JSON.parse(rows[2].value)).toEqual({ A: "1" })
+  expect(rows[3].value).toHaveLength(500)
+  expect(argumentRows({})).toEqual([])
+})
+
+test("a tool reads in plain words; one this console doesn't know reads as its name", () => {
+  expect(toolTitle("tunnel_delete")).toBe("Delete a tunnel")
+  expect(toolTitle("machine_revoke")).toBe("Revoke a machine")
+  expect(toolTitle("machine_list")).toBe("Machine list")
+})
+
+test("each agent event reads as a phrase with the agent, the tool, the outcome and where it ran", () => {
+  const phrase = (action: string, details?: Record<string, unknown>) => mcpPhrase({ action, details })
+  expect(phrase("mcp.authorization.connected", { client_name: "Claude Code", client_id: "https://claude.ai/c.json" })).toBe(
+    "Connected Claude Code",
+  )
+  expect(phrase("mcp.authorization.connected", { client_id: "https://claude.ai/c.json" })).toBe("Connected claude.ai")
+  expect(phrase("mcp.authorization.expired", { client_name: "Cursor" })).toBe("Cursor signed out: its sign-in expired")
+  expect(phrase("mcp.authorization.disconnected")).toBe("Disconnected an AI agent")
+  expect(
+    phrase("mcp.authorization.toolsets_changed", { client_name: "Cursor", gained: ["machines", "tunnels"], lost: ["previews"] }),
+  ).toBe("Allowed Cursor to change Machines, Tunnels; Stopped Cursor changing Previews")
+  expect(phrase("mcp.authorization.toolsets_changed", { client_name: "Cursor" })).toBe("Changed what Cursor can change")
+  expect(phrase("mcp.approval.requested", { tool: "tunnel_delete" })).toBe("Approval needed: Delete a tunnel")
+  expect(phrase("mcp.approval.approved", { tool: "tunnel_delete" })).toBe("Approved Delete a tunnel")
+  expect(phrase("mcp.approval.denied", { tool: "preview_stop" })).toBe("Denied Stop a preview")
+  expect(phrase("mcp.approval.used", { tool: "preview_stop" })).toBe("Ran Stop a preview with your approval")
+  expect(phrase("mcp.approval.expired", { tool: "preview_stop" })).toBe("Approval for Stop a preview expired")
+  expect(phrase("mcp.tool.called", { client_name: "Claude Code", tool: "machine_rename", outcome: "ok", source: "local" })).toBe(
+    "Claude Code used Rename a machine (succeeded, on your computer)",
+  )
+  expect(phrase("mcp.tool.called", { client_name: "Cursor", tool: "machine_list", outcome: "timeout", source: "hosted" })).toBe(
+    "Cursor used Machine list (timed out, hosted)",
+  )
+  expect(phrase("mcp.tool.called", { tool: "machine_list" })).toBe("an AI agent used Machine list")
+})
+
+test("other events are not agent events", () => {
+  expect(mcpPhrase({ action: "auth.login", details: {} })).toBeUndefined()
+  expect(mcpPhrase({ action: "mcp.something.new" })).toBeUndefined()
+})
+
+test("every setup says how to connect, cites its docs, and ChatGPT has no local install", () => {
   const url = "https://api.example.test/v1/mcp"
   const all = setups(url)
   expect(all.map((setup) => setup.id)).toEqual(["claude-code", "claude-desktop", "chatgpt", "cursor", "vscode", "codex"])
   for (const setup of all) {
-    expect(setup.blocks?.some((block) => block.code.includes(url))).toBe(true)
+    expect(setup.steps.length).toBeGreaterThan(0)
+    expect(setup.steps.some((step) => step.copy?.code.includes(url))).toBe(true)
     expect(setup.docs.startsWith("https://")).toBe(true)
   }
   expect(all.find((setup) => setup.id === "chatgpt")?.local).toBeUndefined()
-  expect(all.find((setup) => setup.id === "claude-code")?.blocks?.[0].code).toBe(
+  expect(all.find((setup) => setup.id === "claude-code")?.steps[0].copy?.code).toBe(
     `claude mcp add --transport http paperboat ${url}`,
   )
-  expect(JSON.parse(all.find((setup) => setup.id === "cursor")!.blocks![0].code)).toEqual({ mcpServers: { paperboat: { url } } })
-  expect(JSON.parse(all.find((setup) => setup.id === "vscode")!.blocks![0].code)).toEqual({
-    servers: { paperboat: { type: "http", url } },
-  })
+  expect(JSON.parse(all.find((setup) => setup.id === "cursor")!.steps[0].copy!.code)).toEqual({ mcpServers: { paperboat: { url } } })
+  expect(all.find((setup) => setup.id === "codex")?.steps.map((step) => step.copy?.code)).toEqual([
+    `codex mcp add paperboat --url ${url}`,
+    "codex mcp login paperboat",
+  ])
 })
 
 const real = globalThis.fetch

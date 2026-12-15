@@ -14,6 +14,7 @@ export const activityAreas = {
   files: "Files",
   environment: "Environment",
   team: "Team",
+  agents: "AI agents",
   billing: "Billing",
   support: "Support",
   other: "Other",
