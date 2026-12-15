@@ -143,6 +143,12 @@ func TestServerConfigAndSecretsAreOwnerOnlyAndApart(t *testing.T) {
 // show it.
 func TestServerContainersTakeSecretsByPath(t *testing.T) {
 	dir := t.TempDir()
+	releases := ReleasesRoot
+	ReleasesRoot = t.TempDir()
+	t.Cleanup(func() { ReleasesRoot = releases })
+	if err := os.MkdirAll(filepath.Join(ReleasesRoot, "current", "tuf"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	c := testServerConfig()
 	for name, value := range map[string]string{SecretWorkOSAPIKey: "sk_live_value", SecretDNSToken: "cf_token_value", SecretStripeAPIKey: "sk_stripe_value",
 		SecretStripeWebhook: "whsec_value", SecretDatabaseURL: "postgres://paperboat:pgpassvalue@db.example.test/paperboat",
@@ -187,6 +193,12 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 	server = strings.Join(serverArgs(dir, c, "owner", false, serverRun{slot: "a", in: LiveServerInputs(dir)}), " ")
 	if !strings.Contains(server, "PAPERBOAT_SENTRY_DSN_FILE="+dsn) || !strings.Contains(server, "src="+dsn+",dst="+dsn+",readonly") {
 		t.Errorf("the owner's DSN file is not passed by path: %s", server)
+	}
+	if err := os.RemoveAll(filepath.Join(ReleasesRoot, "current", "tuf")); err != nil {
+		t.Fatal(err)
+	}
+	if args := strings.Join(serverArgs(dir, c, "owner", false, serverRun{slot: "a", in: LiveServerInputs(dir)}), " "); strings.Contains(args, "RELEASE_DIRECTORY") {
+		t.Errorf("a server with no published release origin is told to watch one: %s", args)
 	}
 	if !strings.Contains(proxy, "--cap-add NET_BIND_SERVICE") || !strings.HasSuffix(proxy, "caddy:2") {
 		t.Errorf("proxy args: %s", proxy)
@@ -370,17 +382,16 @@ func TestServerProxyCompressesListsAndLogsEdgeControlOnTheAPISiteOnly(t *testing
 	}
 }
 
-// The server trusts the client address pbh's loopback proxy forwards, unless the operator's file names the proxies.
-func TestServerTrustsPbhsProxyUnlessTheEnvFileNamesProxies(t *testing.T) {
+// The server trusts only pbh's loopback proxy, which replaces X-Forwarded-For: an operator's file cannot widen it.
+func TestServerTrustsOnlyPbhsLoopbackProxy(t *testing.T) {
 	dir := t.TempDir()
-	if env := strings.Join(serverEnvironment(dir, testServerConfig(), serverSlots["a"], ServerInputs{}), " "); !strings.Contains(env, "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128") {
-		t.Fatalf("no loopback proxy trust: %s", env)
-	}
 	file := filepath.Join(dir, "env")
-	if err := os.WriteFile(file, []byte("PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,203.0.113.0/24\n"), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte("PAPERBOAT_TRUSTED_PROXY_CIDRS=203.0.113.0/24\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if env := strings.Join(serverEnvironment(dir, testServerConfig(), serverSlots["a"], ServerInputs{EnvFile: file}), " "); strings.Contains(env, "PAPERBOAT_TRUSTED_PROXY_CIDRS") {
-		t.Fatalf("pbh's value overrode the operator's: %s", env)
+	args := strings.Join(serverArgs(dir, testServerConfig(), "x", false, serverRun{slot: "a", in: ServerInputs{EnvFile: file}}), " ")
+	trust := strings.Index(args, "--env PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128")
+	if trust < 0 || strings.Index(args, "--env-file") > trust {
+		t.Fatalf("pbh's loopback trust does not come after the operator's file: %s", args)
 	}
 }

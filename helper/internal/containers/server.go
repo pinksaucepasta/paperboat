@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -282,8 +281,6 @@ func serverEnvironment(dir string, c ServerConfig, address string, in ServerInpu
 		"PAPERBOAT_DOMAIN=" + c.Domain, // the server derives api., app., apps. and its other names from it
 		"PAPERBOAT_STATE_DIRECTORY=" + serverDataDir(dir),
 		"PAPERBOAT_RELEASE_BASE_URL=https://" + c.DownloadHost(), // the host Caddy serves the signed origin on
-		// The signed origin the release workflow publishes (/tuf metadata, client update floors), mounted read-only.
-		"PAPERBOAT_RELEASE_DIRECTORY=" + releasesInContainer + "/current",
 		"PAPERBOAT_DATABASE_DSN_FILE=" + secret(SecretDatabaseURL),
 		"PAPERBOAT_WORKOS_CLIENT_ID_FILE=" + secret(SecretWorkOSClientID),
 		"PAPERBOAT_WORKOS_API_KEY_FILE=" + secret(SecretWorkOSAPIKey),
@@ -306,11 +303,14 @@ func serverEnvironment(dir string, c ServerConfig, address string, in ServerInpu
 	if fileExists(filepath.Join(in.Secrets, SecretResendAPIKey)) {
 		env = append(env, "PAPERBOAT_RESEND_API_KEY_FILE="+secret(SecretResendAPIKey), "PAPERBOAT_MAIL_FROM="+c.MailFrom)
 	}
-	// The proxy is pbh's own Caddy on loopback: the server takes the client address it forwards. An operator's file
-	// that names proxies in front of it (and loopback with them) wins.
-	if !envFileSets(in.EnvFile, "PAPERBOAT_TRUSTED_PROXY_CIDRS") {
-		env = append(env, "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128")
+	// The signed origin the release workflow publishes (/tuf metadata, client update floors), mounted read-only. Only
+	// once one is published (production): a self-hosted server has none, and would report its metadata unreadable.
+	if info, err := os.Stat(filepath.Join(ReleasesRoot, "current", "tuf")); err == nil && info.IsDir() {
+		env = append(env, "PAPERBOAT_RELEASE_DIRECTORY="+releasesInContainer+"/current")
 	}
+	// The proxy is pbh's own Caddy on loopback and it replaces X-Forwarded-For with its direct peer (no trusted_proxies),
+	// so the server trusts loopback and nothing else; this --env comes after the operator's file, so it wins.
+	env = append(env, "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128")
 	// The image embeds Paperboat's own error-reporting DSN: a self-hosted server reports nothing unless its owner
 	// puts a DSN of their own beside the installation (the same file the relay and edge read).
 	if in.DSNFile != "" {
@@ -319,14 +319,6 @@ func serverEnvironment(dir string, c ServerConfig, address string, in ServerInpu
 		env = append(env, "PAPERBOAT_SENTRY_ENABLED=false")
 	}
 	return env
-}
-
-// envFileSets reports whether the env file (pbh's normalized copy, KEY=value lines) sets name.
-func envFileSets(path, name string) bool {
-	data, err := os.ReadFile(path)
-	return err == nil && slices.ContainsFunc(strings.Split(string(data), "\n"), func(line string) bool {
-		return strings.HasPrefix(line, name+"=")
-	})
 }
 
 func fileExists(path string) bool {

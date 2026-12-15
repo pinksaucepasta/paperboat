@@ -74,7 +74,8 @@ Release container tags use `YYYY.MM.DD.X`. Run `tools/release-version.sh next` (
 that exact tag without a `v` prefix, and push it.
 
 The server image contains only `paperboat-server`. pbh mounts the host release root `/opt/paperboat/releases`
-read-only at `/srv/paperboat-releases` and points `PAPERBOAT_RELEASE_DIRECTORY` at its `current` child.
+read-only at `/srv/paperboat-releases` and, once `current/tuf` exists there (a published origin), points
+`PAPERBOAT_RELEASE_DIRECTORY` at its `current` child.
 
 The release publisher validates the parent mount and atomically exchanges the complete
 `current` directory only after staged consumer verification. Because the server resolves

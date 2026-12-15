@@ -5,7 +5,7 @@ The control-plane server runs on a host of its own under pbh, exactly as a self-
 `pbh update` upgrade it beside the serving one. There is no other way to run or upgrade it. The database is external
 (below). Configuration is the flags of `pbh install --server` and an owner-only settings file passed with `--env-file`
 (the names `shared/serverenv` allows: `PAPERBOAT_PUBLIC_BASE_URL`, `PAPERBOAT_BROWSER_LOGIN_ORIGIN`,
-`PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`, `PAPERBOAT_TRUSTED_PROXY_CIDRS` and the rest; pbh checks it with the new server
+`PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN` and the rest; pbh checks it with the new server
 before anything changes). pbh keeps the provider secrets in owner-only files under
 `/var/lib/paperboat-selfhost/server/secrets` and the keys the server creates once in `server/data` (mode 0600; back
 both up: losing `encryption_key` loses what it sealed). Never print the settings file or a secret.
@@ -14,7 +14,8 @@ pbh's Caddy owns API and download TLS; the server certificate coordinator owns t
 Configure DNS before installing. The release workflow publishes the three
 native-qualified CLI binaries to public GitHub Releases, then atomically activates
 signed TUF metadata and the product-pinned installer in `/opt/paperboat/releases/current/`, which pbh mounts read-only
-into the server (`PAPERBOAT_RELEASE_DIRECTORY`) and its proxy.
+into the server and its proxy; the server watches it (`PAPERBOAT_RELEASE_DIRECTORY`) from its next start once
+`current/tuf` exists (the production move below copies it there before the install).
 Installer and metadata requests reach the server; binary URLs in the signed metadata
 point to GitHub. The origin bundle keeps an empty `tuf/targets/` directory. Pairing
 custom builds is independent of this publication and needs no server release record.
@@ -78,9 +79,8 @@ v6-only host: `getent ahostsv6 <name>` returns a `64:ff9b::` address, `pb ping` 
 server and its Caddy proxy as one systemd service, `paperboat-selfhost.service`, on a host of its own:
 `paperboat-server migrate --pre-deploy` must succeed before the server starts, the full `migrate` runs once the server
 answers, and the proxy starts last. Caddy serves `api.<domain>` and `get.<domain>` (signed release targets from
-`/opt/paperboat/releases/current`, mounted read-only), compresses only the read-only lists, logs `/v1/edge/*` (below)
-and trusts nothing but its own loopback hop (`PAPERBOAT_TRUSTED_PROXY_CIDRS`, unless the settings file names the
-proxies in front, loopback included). Upgrades: helper/README.md "Upgrades". The database is external; edges and relays stay on their own hosts (`pbh install
+`/opt/paperboat/releases/current`, mounted read-only), compresses only the read-only lists, logs `/v1/edge/*` (below);
+the server takes client addresses only from Caddy on loopback (`PAPERBOAT_TRUSTED_PROXY_CIDRS`, set by pbh). Upgrades: helper/README.md "Upgrades". The database is external; edges and relays stay on their own hosts (`pbh install
 --both`). `--tls internal` gives a private install its own CA instead of Let's Encrypt.
 
 Nodes enrolling with such a server need public IP addresses: a production server refuses to claim a node on a
@@ -91,11 +91,12 @@ Moving production from the former Compose stack onto pbh happens once, only on t
 
 1. Put the WorkOS API key, the database URL, the Cloudflare token and the S3 keys into owner-only files on the new
    server host, and the settings of the old `server.env` that `shared/serverenv` allows into an owner-only settings
-   file; `PAPERBOAT_TRUSTED_PROXY_CIDRS` lists the CDN ranges in front and `127.0.0.1/32,::1/128`.
+   file.
 2. Give the diagnostics store (MinIO, above) a host of its own and its HTTPS name.
 3. `pbh install --server` with the production domain, email, WorkOS client ID, `--database-url-file`, the
    `--diagnostics-*` flags, `--dns-zone-id`, `--dns-token-file`, `--env-file`, the Stripe and Resend files, and
-   `--sentry-dsn`. Copy the old `state/` keys into `/var/lib/paperboat-selfhost/server/data` first.
+   `--sentry-dsn`. Copy the old `state/` keys into `/var/lib/paperboat-selfhost/server/data` and the old `releases/current` into
+   `/opt/paperboat/releases/current` first.
 4. Point `api.` and `get.` at it once it reports ready; stop the old stack after its streams drained.
 
 ## Building and deploying images
@@ -659,8 +660,8 @@ browsers isolate each name, and Safe Browsing and other blocklists list one name
 Checking by hand: `control_tunnel_nodes` (state, `last_heartbeat_at`), `workspace_edge_sets`
 (the set per workspace), `edge_dns_publications` (what DNS holds; `failed` rows carry a
 `failure_code`). The server trusts forwarded client addresses only from `trusted_proxy_cidrs`: pbh's own proxy on
-loopback, plus the CDN ranges the settings file names (`PAPERBOAT_TRUSTED_PROXY_CIDRS`, which then lists loopback
-too); a change is applied by `pbh update --env-file`.
+loopback, which replaces `X-Forwarded-For` with the address that connected to it; pbh sets it, the settings file
+cannot.
 
 ## Shared endpoint engine: rehearsal plan and chaos-test spec (PLAN.md 3a; no code yet)
 

@@ -104,8 +104,9 @@ func execute(ctx context.Context, reporter *reporting.Reporter, args []string, o
 			code = skewRefusedExitCode
 		}
 		// A refusal carries no underlying error: its message is everything there is to say.
-		if refusal, ok := err.(commandError); ok {
-			fmt.Fprintf(diagnostic, "pbh: %s\n", refusal.Error())
+		switch err.(type) {
+		case commandError, skewRefusal:
+			fmt.Fprintf(diagnostic, "pbh: %s\n", err.Error())
 			return code
 		}
 		message := "operation failed; state retained for retry"
