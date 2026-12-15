@@ -182,18 +182,31 @@ func (c *closeNotify) Close() error {
 	return err
 }
 
-// Lookup says whether a dial to address (for the connection in ctx) reaches an MCP server: its live policy, the
-// caller, and gated true. It must answer from the authorization made for this very connection.
-type Lookup func(ctx context.Context, address string) (policy func() (Policy, bool), principal string, gated bool)
+// Route is how GatedDial serves one dial. Gated: through Serve with the live Policy (ok false refuses each request)
+// for Principal. Otherwise raw, wrapped by Track when set (so the bridge can be ended if the port becomes gated).
+type Route struct {
+	Gated     bool
+	Policy    func() (Policy, bool)
+	Principal string
+	Track     func(net.Conn) net.Conn
+}
+
+// Lookup says how a dial to address (for the connection in ctx) is served. It must answer from the authorization
+// made for this very connection.
+type Lookup func(ctx context.Context, address string) Route
 
 // GatedDial wraps the daemon's private dial. A connection to a port an MCP server publishes is served by Serve over
 // an in-memory pipe, so the raw peer-network bridge reaches the origin only through the gate; any other dial is
 // unchanged.
 func GatedDial(dial Dial, lookup Lookup, recorder Recorder) Dial {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
-		policy, principal, gated := lookup(ctx, address)
-		if !gated {
-			return dial(ctx, network, address)
+		route := lookup(ctx, address)
+		if !route.Gated {
+			conn, err := dial(ctx, network, address)
+			if err != nil || route.Track == nil {
+				return conn, err
+			}
+			return route.Track(conn), nil
 		}
 		// Fail before the bridge starts when the server is down, as the raw dial would.
 		probe, err := dial(ctx, network, address)
@@ -205,7 +218,7 @@ func GatedDial(dial Dial, lookup Lookup, recorder Recorder) Dial {
 		go func() {
 			defer safego.Report()
 			defer gate.Close()
-			_ = Serve(ctx, gate, address, dial, policy, principal, recorder)
+			_ = Serve(ctx, gate, address, dial, route.Policy, route.Principal, recorder)
 		}()
 		return bridge, nil
 	}

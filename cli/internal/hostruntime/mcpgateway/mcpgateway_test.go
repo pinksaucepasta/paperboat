@@ -87,8 +87,8 @@ func TestServeForwardsOnlyAllowedCallsToTheOrigin(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	conn, err := GatedDial(dialer.DialContext, func(context.Context, string) (func() (Policy, bool), string, bool) {
-		return policy, "user1", true
+	conn, err := GatedDial(dialer.DialContext, func(context.Context, string) Route {
+		return Route{Gated: true, Policy: policy, Principal: "user1"}
 	}, rec)(ctx, "tcp", address)
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestServeForwardsOnlyAllowedCallsToTheOrigin(t *testing.T) {
 func TestGatedDialLeavesOtherPortsAlone(t *testing.T) {
 	want := errDial{}
 	_, err := GatedDial(func(context.Context, string, string) (net.Conn, error) { return nil, want },
-		func(context.Context, string) (func() (Policy, bool), string, bool) { return nil, "", false }, nil)(context.Background(), "tcp", "127.0.0.1:1")
+		func(context.Context, string) Route { return Route{} }, nil)(context.Background(), "tcp", "127.0.0.1:1")
 	if err != want {
 		t.Fatalf("ungated dial err %v", err)
 	}
