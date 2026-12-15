@@ -31,6 +31,12 @@ build signed with a release key cannot update it in place.
 - `flutter test` (widget and unit tests, `test/`), `dart format`, `flutter analyze`: the `flutter` job.
 - Go core: `go test -race ./mobile/` in `cli/`: the `go` job, plus vet for `GOOS=android`.
 - Kotlin terminal JVM tests (`android/app/src/test/`): the `apk` job.
+- End to end: the `e2e` job runs the release APK on an emulator against a real server, managed edge and two machines
+  (`server/internal/app` `TestE2EAndroidStack`, driven by `tools/android-e2e/run.sh` and `drive.py`): sign-in, VPN, the
+  gateway page, machine ports, the CA, a terminal, a file send, machine details and the gateway error page. Artifact
+  `paperboat-android-e2e` holds `flows.md` (pass/fail per flow), a screenshot and log excerpt per flow, and the
+  logcat, server, edge and machine logs. Not automated: Android's Settings "Install a certificate" picker (the saved CA goes
+  into the user store with adb, marked "emulator shortcut" in the table).
 
 ## Not supported yet
 
