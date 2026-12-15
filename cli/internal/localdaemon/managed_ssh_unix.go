@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,6 +30,10 @@ type ManagedSSHConfig struct {
 	Executable           string
 	OwnerUID             uint32
 	InheritedAgentSocket string
+	// LANPrefixes returns the published subnets the account may reach (the machine-services snapshot); OpenSSH sends
+	// raw addresses inside them to pb's proxy. Nil: none. Whoever holds the snapshot asks for an inventory refresh
+	// when the list changes.
+	LANPrefixes func() []netip.Prefix
 }
 
 type ManagedSSHRuntime struct {
@@ -69,7 +74,6 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 	if strings.ContainsAny(cfg.Executable, "'\"%") {
 		return nil, errors.Join(ErrInvalidInventoryConfig, errors.New("the pb executable path holds a quote or % that OpenSSH configuration cannot carry"))
 	}
-	command := strconv.Quote(cfg.Executable)
 	domain := new(string)
 	clientConfiguration := cachedClientConfiguration(client.ClientConfiguration, func() time.Time { return clientConfigurationNow() })
 	install := func(refreshCtx context.Context, machines []api.UserMachine) error {
@@ -84,13 +88,14 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 		}
 		_, err = managedssh.InstallOpenSSHConfig(managedssh.OpenSSHConfig{
 			Home: cfg.Home, OwnerUID: cfg.OwnerUID, AliasDomain: configuration.LocalAccessBaseDomain,
-			ProxyCommand:      managedSSHProxyCommand(command),
+			ProxyCommand:      ManagedSSHProxyCommandFor(cfg.Executable),
 			KnownHostsCommand: "/bin/cat " + strconv.Quote(knownHosts),
 			AgentSocket:       agent.Socket(),
 			IdentityFile:      managedssh.ManagedIdentityPublicKeyPath(cfg.Home),
 			// Match exec runs through the user's shell: single quotes keep the path one word.
 			CertificateCommand: "'" + cfg.Executable + "'",
 			Targets:            managedSSHAliasTargets(machines),
+			LANPrefixes:        managedSSHLANPrefixes(cfg.LANPrefixes),
 		})
 		if err == nil {
 			*domain = configuration.LocalAccessBaseDomain
@@ -106,6 +111,11 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 		return nil, errors.Join(err, agent.Close())
 	}
 	return &ManagedSSHRuntime{agent: agent, refresh: renewingManagedSSHInstall(install, client, cfg.Home, identity.PublicKey, cfg.CLIClientSessionID), domain: domain}, nil
+}
+
+// ManagedSSHProxyCommandFor is the fragment's ProxyCommand for executable, quoted for OpenSSH here.
+func ManagedSSHProxyCommandFor(executable string) string {
+	return managedSSHProxyCommand(strconv.Quote(executable))
 }
 
 // Refresh rewrites the managed aliases for machines, the inventory's latest list.
