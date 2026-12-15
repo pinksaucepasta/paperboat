@@ -710,6 +710,35 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 	if stale, staleErr := machineService.ConnectSharedTerminalSession(ctx, sharedUser, "network_shared_source_"+suffix, sharedCLI, ownerSharedTerminalID); !errors.Is(staleErr, usermachines.ErrTerminalSessionNotFound) || stale.Connectable {
 		t.Fatalf("join after a restart: connectable=%v err=%v", stale.Connectable, staleErr)
 	}
+	// Sharing needs no edge either: with the edge still unreachable, a new share binds the generation the host
+	// last reported, while that report is fresh (15 minutes, as for the running state).
+	regrant := func(operation string) error {
+		t.Helper()
+		team, teamErr := teams.NewService(store).Get(ctx, userID, teamID)
+		if teamErr != nil {
+			t.Fatal(teamErr)
+		}
+		_, grantErr := machineService.GrantTerminalSessionSharing(ctx, userID, teamID, ownerSharedTerminalID, teams.TerminalSessionGrantRequest{OperationID: operation + suffix, ExpectedGeneration: team.Generation, Audience: "selected_member", AccountID: sharedUser, Role: "viewer", Active: true})
+		return grantErr
+	}
+	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_sessions SET last_runtime_sync_at=now()-interval '20 minutes' WHERE id=$1`, ownerSharedTerminalID); err != nil {
+		t.Fatal(err)
+	}
+	if err = regrant("operation_terminal_stale_report_"); !errors.Is(err, usermachines.ErrMachineCapabilityUnavailable) {
+		t.Fatalf("share on a stale report with no live look: %v", err)
+	}
+	report(sharedAt + 1)
+	if err = regrant("operation_terminal_reported_"); err != nil {
+		t.Fatalf("share from the host's report with the edge unreachable: %v", err)
+	}
+	var reportedAt int64
+	if err = store.SQL().QueryRowContext(ctx, `SELECT terminal_process_generation FROM paperboat.team_resource_bindings WHERE team_id=$1 AND resource_kind='terminal_session' AND resource_id=$2 AND active`, teamID, ownerSharedTerminalID).Scan(&reportedAt); err != nil || reportedAt != sharedAt+1 {
+		t.Fatalf("share bound generation %d (err %v), want the reported %d", reportedAt, err, sharedAt+1)
+	}
+	report(sharedAt + 2) // and the host's next restart ends it, as before
+	if err = store.SQL().QueryRowContext(ctx, `SELECT active FROM paperboat.team_resource_bindings WHERE team_id=$1 AND resource_kind='terminal_session' AND resource_id=$2`, teamID, ownerSharedTerminalID).Scan(&stillShared); err != nil || stillShared {
+		t.Fatalf("reported share after a restart: active=%v err=%v", stillShared, err)
+	}
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.control_routes SET public_host=$2,managed_public_host=$2 WHERE id=$1`, "network_route_"+suffix, edgeHost); err != nil {
 		t.Fatal(err)
 	}

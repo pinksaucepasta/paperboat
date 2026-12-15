@@ -46,9 +46,6 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
 	if len(ids) == 0 {
 		return nil
 	}
-	if err := s.endRestartedTerminalShares(ctx, environment, machine, ids, generations); err != nil {
-		return err
-	}
 	closedReason := strings.ReplaceAll(terminalSnapshotClosedReasonSQL, "$2", "o.state")
 	// A session the host has is created: its pending create is settled (a native client's create-or-get started it).
 	_, err := s.db.Pool().Exec(ctx, `WITH created AS (UPDATE user_machine_terminal_session_operations SET state='applied',completed_at=now(),updated_at=now(),last_error=NULL
@@ -56,14 +53,19 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL))
  UPDATE user_machine_terminal_sessions s SET runtime_state=o.state,
  closed_at=CASE WHEN o.state IN ('closed','exited','deleted') THEN coalesce(s.closed_at,now()) ELSE NULL END,
- closed_reason=`+closedReason+`,last_runtime_sync_at=now(),updated_at=now()
- FROM unnest($3::text[],$4::text[]) AS o(id,state)
+ closed_reason=`+closedReason+`,runtime_generation=nullif(o.generation,0),last_runtime_sync_at=now(),updated_at=now()
+ FROM unnest($3::text[],$4::text[],$5::bigint[]) AS o(id,state,generation)
  WHERE s.id=o.id AND s.user_machine_id=$2 AND s.deleted_at IS NULL
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL)
  AND (s.desired_state='open' OR o.state IN ('closed','exited','deleted'))
- AND (s.runtime_state IS DISTINCT FROM o.state OR s.last_runtime_sync_at IS NULL OR s.last_runtime_sync_at < now()-interval '5 minutes')`,
-		environment, machine, ids, states)
-	return err
+ AND (s.runtime_state IS DISTINCT FROM o.state OR s.runtime_generation IS DISTINCT FROM nullif(o.generation,0)
+  OR s.last_runtime_sync_at IS NULL OR s.last_runtime_sync_at < now()-interval '5 minutes')`,
+		environment, machine, ids, states, generations)
+	if err != nil {
+		return err
+	}
+	// After the new generation is stored, so a share granted meanwhile binds it rather than the one ended here.
+	return s.endRestartedTerminalShares(ctx, environment, machine, ids, generations)
 }
 
 // restartedShares selects the active team shares ($5 narrows to one team) of this machine's sessions that the host

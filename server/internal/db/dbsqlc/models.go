@@ -3788,6 +3788,7 @@ type UserMachineTerminalSession struct {
 	ClosedAt                     sql.NullTime
 	OwnerTeamID                  sql.NullString
 	ClosedReason                 sql.NullString
+	RuntimeGeneration            sql.NullInt64
 }
 
 type UserMachineTerminalSessionOperation struct {
