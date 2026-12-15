@@ -342,7 +342,7 @@ func TestFailureStreakIsReportedOnce(t *testing.T) {
 	broken := failure("server", "Paperboat could not list the Inbox.", syscall.EIO)
 	sent := 0
 	for range 5 {
-		if _, sent := c.report("inbox", broken); sent {
+		if _, reported := c.report("inbox", broken); reported {
 			sent++
 		}
 	}
