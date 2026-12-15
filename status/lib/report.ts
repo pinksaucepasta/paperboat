@@ -12,9 +12,10 @@ import type { Env } from "./types.ts"
  * site with no success to observe (the API's catch-all) passes `rearmMs`, so a long outage still sends at most one event
  * per that interval. Reporting never throws and never waits more than a few seconds.
  */
-type Target = { db: D1Database; dsn?: string; release?: string; environment?: string }
+type Target = { db: D1Database; dsn?: string; release?: string }
 let target: Target | undefined
-const memory = new Map<string, boolean>() // site -> failing, as this isolate last saw it
+const memory = new Map<string, { failing: boolean; at: number }>() // site -> what this isolate last saw, and when
+const memoryTrustMs = 60_000 // another isolate may have started or ended the streak since: the database decides after this
 const sendTimeoutMs = 3000
 
 /** Called at each entry point (cron tick, API request) so the reporter knows the database and the DSN. */
@@ -60,10 +61,11 @@ export async function reportFailure(site: string, error: unknown, opts: { rearmM
   if (!t || !dsn) return
   try {
     const now = Date.now()
-    if (memory.get(site) === true && opts.rearmMs === undefined) return
+    const seen = memory.get(site)
+    if (seen?.failing && now - seen.at < (opts.rearmMs ?? memoryTrustMs)) return
     let first = true
-    try { first = await startsStreak(t.db, site, opts.rearmMs, now) } catch { first = memory.get(site) !== true } // D1 itself may be the outage: once per isolate then
-    memory.set(site, true)
+    try { first = await startsStreak(t.db, site, opts.rearmMs, now) } catch { first = !seen?.failing } // D1 itself may be the outage: once per isolate then
+    memory.set(site, { failing: true, at: now })
     if (!first) return
     const type = error instanceof Error && /^[A-Za-z][A-Za-z0-9_]{0,60}$/.test(error.name) ? error.name : "Error"
     const event = {
@@ -88,7 +90,8 @@ export async function reportFailure(site: string, error: unknown, opts: { rearmM
 
 /** `site` worked: its next failure starts a new streak. */
 export async function failureOver(site: string): Promise<void> {
-  if (memory.get(site) === false || !target) return
+  const seen = memory.get(site)
+  if (!target || (seen && !seen.failing && Date.now() - seen.at < memoryTrustMs)) return
   try { await target.db.prepare("DELETE FROM kv WHERE k = ?").bind(`failing:${site}`).run() } catch { return }
-  memory.set(site, false)
+  memory.set(site, { failing: false, at: Date.now() })
 }
