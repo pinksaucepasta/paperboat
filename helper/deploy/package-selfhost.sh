@@ -33,6 +33,13 @@ trap 'rm -rf "$package_tmp"' EXIT HUP INT TERM
 cp "$repo/LICENSE" "$package_tmp/LICENSE"
 (cd "$repo/relay" && cp "$(go list -m -f '{{.Dir}}' tailscale.com)/LICENSE" "$package_tmp/tailscale.LICENSE")
 printf '{"version":"%s","os":"linux","arch":"%s"}\n' "$version" "$arch" > "$package_tmp/manifest.json"
-tar -czf "$output/paperboat-selfhost-linux-$arch.tar.gz" -C "$package_tmp" pbh LICENSE tailscale.LICENSE manifest.json
+# Reproducible bytes: the release's stable publish rebuilds the package its next publish already released, and
+# release.yml accepts an existing selfhost-<version> release only when every byte is identical. Fixed modes, owner,
+# file order and mtime (the commit's), and no gzip name or timestamp.
+chmod 0755 "$package_tmp/pbh"
+chmod 0644 "$package_tmp/LICENSE" "$package_tmp/tailscale.LICENSE" "$package_tmp/manifest.json"
+tar --format=gnu --owner=0 --group=0 --numeric-owner --mtime="@$(git -C "$repo" log -1 --format=%ct "$commit")" \
+  -cf "$package_tmp/package.tar" -C "$package_tmp" pbh LICENSE tailscale.LICENSE manifest.json
+gzip -9 -n -c "$package_tmp/package.tar" > "$output/paperboat-selfhost-linux-$arch.tar.gz"
 (cd "$output" && sha256sum paperboat-selfhost-linux-*.tar.gz > SHA256SUMS)
 printf '%s\n' "$output/paperboat-selfhost-linux-$arch.tar.gz"
