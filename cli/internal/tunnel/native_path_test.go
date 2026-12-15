@@ -25,3 +25,20 @@ func TestNativeTransportPathToNamesTheCarrier(t *testing.T) {
 		}
 	}
 }
+
+// FailedStep names the last path a failed connection tried: only direct with no usable relay, else the relay's carrier.
+func TestNativeTransportFailedStepNamesTheLastPath(t *testing.T) {
+	for _, tc := range []struct {
+		relay tailnet.RegionalStatus
+		want  string
+	}{
+		{tailnet.RegionalStatus{}, "direct"},
+		{tailnet.RegionalStatus{Reason: "all_relays_unreachable", LocalTransport: "derp_wss"}, "direct"},
+		{tailnet.RegionalStatus{NodeID: "relay_a", LocalTransport: "derp_quic"}, "relay"},
+		{tailnet.RegionalStatus{NodeID: "relay_a", LocalTransport: "derp_wss"}, "wss"},
+	} {
+		if got := (NativeTransport{Relay: tc.relay}).FailedStep(); got != tc.want {
+			t.Errorf("FailedStep with relay %+v = %q, want %q", tc.relay, got, tc.want)
+		}
+	}
+}

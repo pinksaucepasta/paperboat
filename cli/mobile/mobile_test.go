@@ -319,6 +319,11 @@ func TestShownErrorsNameTheStepAndCarryAReference(t *testing.T) {
 	if !strings.Contains(refused.text(), "Files are off for this machine.") || !strings.Contains(refused.text(), "support_server2") {
 		t.Fatalf("refusal: %q", refused.text())
 	}
+	// A native connection that failed names the last path tried (here only direct: no relay is usable).
+	native := c.shown("terminal", unreachable(&session{}, "box", "It retries when the network is back.", syscall.ETIMEDOUT))
+	if !strings.HasPrefix(native.text(), "Paperboat could not connect to box: the direct connection failed and no relay is reachable from this phone.") || !strings.Contains(native.text(), "Support reference: support_") {
+		t.Fatalf("native connection failure: %q", native.text())
+	}
 	c.succeeded("terminal")
 	if fresh := c.shown("terminal", syscall.EIO); fresh.reference == unexpected.reference {
 		t.Fatal("a failure after a success reused the earlier failure's reference")

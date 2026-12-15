@@ -991,6 +991,19 @@ func (n NativeTransport) PathTo(machineID string) string {
 	return ""
 }
 
+// FailedStep is the last path a failed native connection tried, as the app names it: direct is always tried first,
+// so it is "direct" when no relay is usable from here, and otherwise the relay's carrier as PathTo names it
+// ("wss" over its HTTPS 443 WebSocket, else "relay").
+func (n NativeTransport) FailedStep() string {
+	switch {
+	case n.Relay.NodeID == "":
+		return "direct"
+	case n.Relay.LocalTransport == "derp_wss":
+		return "wss"
+	}
+	return "relay"
+}
+
 // noPathWindow is how long a failed dial keeps its machine reported as having no path: longer than the gap
 // between a user's retries, short enough that an old failure is not reported once nobody is trying.
 const noPathWindow = 2 * time.Minute

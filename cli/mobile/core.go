@@ -326,6 +326,19 @@ func (c *Core) carrier(machineID string) string {
 	return s.tunnel.NativeTransport().PathTo(machineID)
 }
 
+// unreachable is the error for a native connection to a machine that failed. It names the last path tried (direct,
+// relay or wss), and shown adds the support reference.
+func unreachable(s *session, alias, then string, err error) error {
+	why := "the direct connection and the relay both failed"
+	switch s.tunnel.NativeTransport().FailedStep() {
+	case "direct":
+		why = "the direct connection failed and no relay is reachable from this phone"
+	case "wss":
+		why = "the direct connection and the relay over HTTPS (WSS, port 443) both failed"
+	}
+	return failure("network", "Paperboat could not connect to "+alias+": "+why+". "+then, err)
+}
+
 // emit sends one event to Dart. Events never carry secrets or terminal bytes.
 func (c *Core) emit(kind string, fields map[string]any) {
 	fields["type"] = kind
