@@ -54,7 +54,7 @@ var hostTerminalStates = []string{"creating", "running", "exited", "restarting",
 // (desired_state) is never reopened by a live report; one the server presumed gone that the host still runs shows
 // running again. An unchanged state is rewritten at most every 5 minutes, which keeps it confirmed (lists trust a
 // report for 15 minutes) without a write per heartbeat. The report is the host's whole list: a pending create of a
-// listed session, a close of one listed as ended, and a delete of one no longer listed are settled.
+// listed session, a close of one listed as closed, and a delete of one no longer listed are settled.
 func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine string, in []TerminalStateObservation) ([]TerminalSessionOrder, error) {
 	if len(in) > maxTerminalStateObservations {
 		return nil, ErrTerminalStatesInvalid
@@ -83,7 +83,7 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
  WHERE op.user_machine_id=$2 AND op.state='pending'
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL)
  AND (op.operation='create' AND op.terminal_session_id=ANY($3::text[])
-  OR op.operation='close' AND EXISTS(SELECT 1 FROM unnest($3::text[],$4::text[]) AS o(id,state) WHERE o.id=op.terminal_session_id AND o.state IN ('closed','exited','deleted'))
+  OR op.operation='close' AND EXISTS(SELECT 1 FROM unnest($3::text[],$4::text[]) AS o(id,state) WHERE o.id=op.terminal_session_id AND o.state IN ('closed','deleted'))
   OR op.operation='delete_history' AND op.terminal_session_id<>ALL($3::text[])))
  UPDATE user_machine_terminal_sessions s SET runtime_state=o.state,
  closed_at=CASE WHEN o.state IN ('closed','exited','deleted') THEN coalesce(s.closed_at,now()) ELSE NULL END,
@@ -111,8 +111,9 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
 	return orders, nil
 }
 
-// terminalSessionOrders compares the report with what users asked for: a listed session someone closed that still
-// runs is closed, a listed session whose record was deleted is deleted. Sessions the server has no record of are
+// terminalSessionOrders compares the report with what users asked for: a listed session someone closed that is not
+// closed yet (an exited one keeps its scrollback until closed) is closed, a listed session whose record was deleted is
+// deleted. Sessions the server has no record of are
 // left alone.
 func (s *Service) terminalSessionOrders(ctx context.Context, environment, machine string, ids, states []string) ([]TerminalSessionOrder, error) {
 	rows, err := s.db.Pool().Query(ctx, `SELECT s.id,CASE WHEN s.deleted_at IS NULL THEN 'close' ELSE 'delete' END
@@ -120,7 +121,7 @@ func (s *Service) terminalSessionOrders(ctx context.Context, environment, machin
  JOIN user_machine_terminal_sessions s ON s.id=o.id AND s.user_machine_id=$2
  JOIN user_machines m ON m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL
  WHERE (s.deleted_at IS NOT NULL AND o.state<>'deleted')
-  OR (s.deleted_at IS NULL AND s.desired_state<>'open' AND o.state NOT IN ('closed','exited','deleted'))
+  OR (s.deleted_at IS NULL AND s.desired_state<>'open' AND o.state NOT IN ('closed','deleted'))
  ORDER BY s.id`, environment, machine, ids, states)
 	if err != nil {
 		return nil, err

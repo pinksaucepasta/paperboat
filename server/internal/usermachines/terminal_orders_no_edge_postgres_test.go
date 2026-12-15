@@ -74,6 +74,13 @@ func TestNoEdgeCloseAndDeleteReachTheHostPostgres(t *testing.T) {
 	if orders := report(running); !slices.Equal(orders, []TerminalSessionOrder{{ID: id, Action: "close"}}) {
 		t.Fatalf("the host still runs a closed session: orders %+v, want close %s", orders, id)
 	}
+	// An exited session still holds its scrollback on the host: it is closed too, and only closed settles the close.
+	if orders := report(TerminalStateObservation{ID: id, State: "exited", Generation: 1}); !slices.Equal(orders, []TerminalSessionOrder{{ID: id, Action: "close"}}) {
+		t.Fatalf("an exited closed session: orders %+v, want close %s", orders, id)
+	}
+	if state, _ := operation("close"); state != "pending" {
+		t.Fatalf("close after the host reported the session exited = %s, want pending until closed", state)
+	}
 	// A session the server has no record of is left alone.
 	if orders := report(running, TerminalStateObservation{ID: "unknown_" + f.suffix, State: "running"}); len(orders) != 1 {
 		t.Fatalf("a session the server has no record of was ordered: %+v", orders)
