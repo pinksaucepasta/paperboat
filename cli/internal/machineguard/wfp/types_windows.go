@@ -250,7 +250,6 @@ type wtIPProto uint32
 
 const (
 	cIPPROTO_TCP wtIPProto = 6
-	cIPPROTO_UDP wtIPProto = 17
 )
 
 const (
