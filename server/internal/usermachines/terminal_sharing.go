@@ -587,6 +587,8 @@ func (s *Service) describeTerminalSession(ctx context.Context, account string, i
 	}
 	snap, err := s.observeTerminal(ctx, item, page, httpIngressURL)
 	if err != nil {
+		// A live look that failed outweighs the host's earlier report: it no longer promises running.
+		item.State = terminalDisplayState(item.DesiredState, item.RuntimeState, false, 0)
 		if helperruntime.IsSessionUnknown(err) {
 			if closed, markErr := s.markConfirmedTerminalSessionAbsent(ctx, item.ID); markErr == nil && closed {
 				item.RuntimeState, item.State = "closed", terminalDisplayState(item.DesiredState, "closed", true, 0)
