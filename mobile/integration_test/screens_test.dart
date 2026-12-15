@@ -67,12 +67,16 @@ void main() {
       FakeCore signedOut() =>
           FakeCore()
             ..state = const CoreState(signedIn: false, vpn: VpnState.off);
-      FakeCore home() => FakeCore()
-        ..onMachines = () async => MachineList([nas, laptop, desk, pi])
-          ..onSessions = (_) async => const [
-            TerminalSession(id: 'work', name: 'work', attached: 1),
-            TerminalSession(id: 'logs', name: 'logs'),
-          ];
+      FakeCore home() {
+        final core = FakeCore();
+        core.onMachines = () async => MachineList([nas, laptop, desk, pi]);
+        core.onSessions = (_) async => const [
+          TerminalSession(id: 'work', name: 'work', attached: 1),
+          TerminalSession(id: 'logs', name: 'logs'),
+        ];
+        return core;
+      }
+
       const vpnOn = VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1'));
 
       // Sign-in: start, the code, a different server, a failure.

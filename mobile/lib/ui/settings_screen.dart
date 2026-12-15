@@ -408,7 +408,7 @@ class _Preview extends StatelessWidget {
     );
     return Container(
       color: tokens.background,
-      padding: const EdgeInsets.all(Space.x2),
+      padding: const EdgeInsets.all(6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -416,7 +416,7 @@ class _Preview extends StatelessWidget {
           const SizedBox(height: Space.x2),
           Container(
             height: 22,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
             decoration: BoxDecoration(
               color: tokens.surface,
               borderRadius: BorderRadius.circular(Radii.sm),
