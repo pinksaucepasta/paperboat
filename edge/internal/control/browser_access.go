@@ -96,6 +96,22 @@ func (c *BrowserAccessClient) Authorize(ctx context.Context, in BrowserAuthorize
 	return out, err
 }
 
+// MCPMetadata is what the edge serves as a published MCP server's protected resource metadata (RFC 9728).
+type MCPMetadata struct {
+	AuthorizationServer string `json:"authorization_server"`
+	Path                string `json:"path"`
+	Resource            string `json:"resource"`
+}
+
+// MCPMetadata asks whether host is an MCP server reachable with OAuth; ErrBrowserDenied means it is not.
+func (c *BrowserAccessClient) MCPMetadata(ctx context.Context, host string) (MCPMetadata, error) {
+	var out MCPMetadata
+	err := c.call(ctx, "mcp-metadata", struct {
+		Host string `json:"host"`
+	}{host}, &out)
+	return out, err
+}
+
 // Activate asks the browser authority to instantiate a dormant restricted
 // preview. The returned decision is evidence of server authorization; callers
 // still acquire the resulting route and authorize its concrete binding.

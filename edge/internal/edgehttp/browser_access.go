@@ -44,6 +44,8 @@ type BrowserAccess struct {
 	NavigationGated func(host string) bool
 	// SignInTimeout bounds each sign-in call to control (the deployment's control_timeout); zero is browserSignInTimeout.
 	SignInTimeout time.Duration
+
+	mcp mcpMetadataCache
 }
 type browserDecisionKey struct{}
 
@@ -451,10 +453,26 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	if invalidCredentials(w, r) {
 		return r, func() {}, false
 	}
+	if b.serveMCPMetadata(w, r, m.Host) {
+		return r, func() {}, false
+	}
 	token, ok := browserCookie(r, browserEdgeCookie)
-	machine := false
+	machine, mcp := false, false
 	if values := r.Header.Values("Paperboat-Access-Token"); len(values) > 0 {
 		token, ok, machine = values[0], true, true
+	}
+	var mcpMeta control.MCPMetadata
+	if !ok {
+		// An agent of a published MCP server: an OAuth access token, or the challenge that tells it where to get one.
+		if meta, isMCP := b.mcpMetadata(r.Context(), m.Host); isMCP {
+			mcpMeta = meta
+			bearer, presented := mcpBearer(r)
+			if !presented {
+				mcpChallenge(w, m.Host, meta, false)
+				return r, func() {}, false
+			}
+			token, ok, machine, mcp = bearer, true, true, true
+		}
 	}
 	if !ok {
 		// Only a page load can sign in. Anything else gets what a name that does not exist gets: a 401 here would tell
@@ -493,9 +511,16 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	if machine {
 		input.CredentialKind = "machine"
 	}
+	if mcp {
+		input.CredentialKind = "mcp_oauth"
+	}
 	lookup, stop := context.WithTimeout(r.Context(), 2*time.Second)
 	d, err := b.Authority.Authorize(lookup, input)
 	stop()
+	if mcp && errors.Is(err, control.ErrBrowserUnauthenticated) {
+		mcpChallenge(w, m.Host, mcpMeta, true)
+		return r, func() {}, false
+	}
 	// A real session that ended (it ran out, or the console session under it was replaced by a new sign-in) answers
 	// 401: a page load drops the dead cookie and signs in again. Control answers 401 only for a grant it issued, so a
 	// made-up cookie still gets what a missing name gets.
@@ -526,6 +551,9 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	if err != nil {
 		browserError(w, r, err)
 		return r, func() {}, false
+	}
+	if mcp {
+		r.Header.Del("Authorization") // the OAuth token is for Paperboat, never for the machine's MCP server
 	}
 	ctx := context.WithValue(lease.Context(), browserDecisionKey{}, d)
 	input.GrantID, input.Token = d.GrantID, ""
