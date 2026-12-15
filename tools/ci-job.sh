@@ -279,6 +279,7 @@ policy_job() {
   d=$(ls server/internal/db/migrations | sed -n 's/^\([0-9][0-9]*\)_.*/\1/p' | sort | uniq -d)
   [ -z "$d" ] || { echo "duplicate migration numbers: $d"; failed=1; }
   check python3 -m unittest discover -s tools/probe -p 'test_*.py'; check bash tools/probe/test_probe.sh
+  for t in tools/probe/device/test_*.sh; do check sh "$t"; done # the probe device's installer, network and scheduling scripts
   in_dir tools python3 -m unittest test_progress
   status_tests
 }

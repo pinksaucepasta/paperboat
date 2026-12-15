@@ -1,0 +1,28 @@
+{
+  "url": "https://status.example.test/api/probe",
+  "nodes_url": "https://status.example.test/api/probe/nodes",
+  "alert_url": "https://status.example.test/api/probe/alert",
+  "vantage": "device",
+  "key_file": "/status/status.key",
+  "net_urls": ["https://net-1.example.test/", "https://net-2.example.test/"],
+  "relay_set_cmd": "ssh -i /config/canary.key -o BatchMode=yes -o UserKnownHostsFile=/config/canary.known_hosts -o StrictHostKeyChecking=yes pbt@pb-canary-b env HOME=/home/pbt sh -c 'cat /var/lib/paperboat/user/runtime/peer-network/peer-network-relays-v1-*.json'",
+  "edge_check_url": "https://canary-tunnel.example.test/",
+  "runtime_base_domain": "runtime.example.test",
+  "checks": [
+    {"unit": "api_health", "kind": "http", "url": "https://api.example.test/readyz"},
+    {"unit": "api_read", "kind": "http", "url": "https://api.example.test/v1/public/discovery"},
+    {"unit": "api_signin", "kind": "http", "url": "https://api.example.test/v1/auth/sign-in", "redirect": true},
+    {"unit": "console_load", "kind": "http", "url": "https://console.example.test/", "redirect": true},
+    {"unit": "release_meta", "kind": "tuf", "url": "https://get.example.test/tuf/timestamp.json"},
+    {"unit": "website_home", "kind": "http", "url": "https://www.example.test/"},
+    {"unit": "tunnel_url", "kind": "http", "url": "https://canary-tunnel.example.test/", "resolve_all": true}
+  ],
+  "steps": {
+    "exec_a_to_b": "exec",
+    "ssh_a_to_b": "ssh",
+    "send_a_to_b": "send",
+    "env_exec": "env",
+    "api_auth_a": "api_auth",
+    "browser_status_preview": "previews"
+  }
+}

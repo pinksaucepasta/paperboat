@@ -1,0 +1,118 @@
+# The probe device
+
+All of Paperboat's probes run on ONE Linux host with Docker, outside every region they check. The region nodes (edge + relay) run nothing else.
+This is our own operations tooling (nothing here is part of `pb`, `pbh` or the server); the status page it feeds is `status/`.
+
+| Container | What | Limit |
+|---|---|---|
+| `pb-canary-a`, `pb-canary-b` | the two canary machines (systemd containers, `tools/probe/canary-setup.sh`): the user paths run between them (`exec`, `ssh`, `send`, ENV, signed-in API read, a preview, the console's reads, the standing tunnel) | 768 MB each |
+| `pb-pair` | the account probe's pair machine (`TOKEN_CMD` empty: the probe enrolls and revokes `canary-pair-*` machines on it) | 768 MB |
+| `pb-canary` | access canary + status page probe (`canary.py` every 2 minutes, `status_run.py` every minute): the steps above, the checks of every region, alerts | 256 MB |
+| `pb-account-canary` | account probe (`canary.py --account`, the browser image), once an hour: WorkOS sign-in, enroll, device login, revoke, sign-out | 768 MB |
+| `pb-browser-canary` | browser canary (`browser_canary.py`): headless Chromium (one engine) through every edge's own address, every 5 minutes | 400 MB |
+
+Containers are non-root, read-only root filesystem, no capabilities, no docker socket, restart unless stopped, `oom_score_adj` 800 and
+`cpu_shares` 128, and mount only their own files read-only. They reach the canary machines over ssh as `pbt` on the docker network `pb-probe`.
+On a canary machine pb is installed once for the computer: `/usr/local/bin/pb`, systemd system services, the operator gate (only `pbt` and root
+may use it; `cli/cmd/pb/operator_gate_unix.go`). The one-service pb keeps the machine's signed relay set in
+`/var/lib/paperboat/user/runtime/peer-network/`, and `relay_set_cmd` reads it there over the same ssh. The file name is a hash of issuer, account and
+endpoint and nothing removes an older one: with two `peer-network-relays-v1-*.json` present keep the newest and delete the other on the machine
+(with two, the relay checks fail with `relay set unreadable`).
+
+## What it covers
+
+- **Every edge by its own address.** `with-edges.sh` sets `CANARY_EDGES` from the status Worker's node list (`status_report.py --edges`: every IPv4 of every
+  edge node), so a region enrolled in the admin panel is probed from its first run and nobody keeps an address list. `probe.sh` fetches one fresh preview
+  through each address (`edge_<address>`), holds a WebSocket for 90 s through each (`ws_<address>`), and the browser canary loads the console's links through
+  each. A list that cannot be fetched fails the run.
+- **Every relay pinned.** `status_report.py` checks each relay's TLS port with the key the signed relay set names for it (`relay_set_cmd`) and the
+  `401 relay authorization required` body, never the public roots.
+- **The user paths** (`exec`, `ssh`, `send`, ENV, `api_auth`, preview, tunnel, console reads, the optional team fixture) run between the two local machines,
+  once, from the device's own place. They are no longer one run per region: nothing here proves exec across a region pair. Each region is covered by its
+  edge and relay checks, and the status page shows exec, SSH and Send as single rows, not per region.
+
+## Install (one command)
+
+```sh
+tools/probe/device/install.sh <config dir>
+```
+
+On the new host (Docker with the compose plugin, run as root or a sudoer; a checkout of this repository). It is safe to run again: a machine that exists is
+kept (its identity lives in its filesystem), every file is rewritten, the controllers are recreated. It writes `/etc/paperboat-probe` and
+`/var/lib/paperboat-probe`, makes the docker network (`network.sh`: IPv6 when the host has a default IPv6 route, `PROBE_IPV6=off` to force IPv4), makes the
+three machines with `canary-setup.sh` (the canary tunnel included), and runs `docker compose -f tools/probe/device/compose.yaml up -d --build`.
+
+### Config
+
+`<config dir>` holds what only the operator has, mode 0600, outside the repository:
+
+| File | What |
+|---|---|
+| `device.env` | `CANARY_SERVER`, `PB` (the release's pb for this host's architecture), `TOKEN_CMD`, the ENV fixture, the console origins (`device.env.example`) |
+| `status.json` | the status config (`status.example.json`): `vantage` `device`, `key_file` `/status/status.key`, the Worker's URLs, `net_urls`, the checks, `relay_set_cmd`, `edge_check_url`, `runtime_base_domain`, `steps` (probe.sh step to status unit). Start from a node's current `/etc/paperboat-probe/status.json`: set `vantage`, drop what was per node |
+| `status.key` | the vantage's signing key: the Worker's `PROBE_KEYS` holds the same key under `device` (`status/deploy.sh` reads it from `probe-device.key`) |
+| `browser-canary/{email,password}` | the console login of the browser canary and the account probe |
+
+`TOKEN_CMD` (the enrollment token on stdout only) is minted with the account probe's console session:
+`ORIGIN=<console origin> STATE=<its storage state> node tools/device-smoke/mint_enrollment_token.mjs`. The team fixture (`CANARY_TEAM`, `CANARY_TEAM_MACHINE`)
+is optional; make its machine with `canary-setup.sh`, transfer it to the team (`pb team machine transfer-to-team <team> <machine-id> --confirm <machine-id>
+--generation N`) and grant it to the canary account (`pb team machine grant <team> <machine-id> --member <member> --capability exec --generation N`).
+
+### Host files (written by `install.sh`)
+
+```
+/etc/paperboat-probe/status.json     status config (tools/probe/status_report.py)
+/etc/paperboat-probe/status.key      the vantage's signing key (mounted at /status/status.key, writable /var/lib/paperboat-probe/status holds <key_file>.nodes.json and .alerts.json)
+/etc/paperboat-probe/canary.env      pb-canary: RUN_A/RUN_B (the ssh prefixes), CANARY_A/B (the machines' names), CANARY_TUNNEL_URL, CANARY_ENV_NAME/VALUE, the team fixture
+/etc/paperboat-probe/canary.key(.pub), machines.known_hosts   the controllers' ssh key for pbt on the machines, and the machines' host keys
+/etc/paperboat-probe/account.env     ACCOUNT_RUN (ssh prefix to pb-pair), ACCOUNT_SERVER, ACCOUNT_ORIGIN, ACCOUNT_PASSWORD_FILE
+/etc/paperboat-probe/browser-canary.env, browser-canary/{email,password}   CANARY_TUNNEL_URL, BROWSER_CANARY_RUN (RUN_B's prefix), BROWSER_CANARY_CONSOLE, and the console login
+/var/lib/paperboat-probe/{canary,status,browser-canary}   state (alerts.log, alerts.spool, history, status.json)
+```
+
+Files are mode 0400, owned by uid 1000 (every monitoring container runs as 1000). RUN_A and RUN_B do not export `XDG_RUNTIME_DIR`: the daemon is a system
+service and its socket is under the state root. Hard memory limits (`CANARY_MEM`, `BROWSER_CANARY_MEM`, `ACCOUNT_CANARY_MEM` override the defaults) and the
+priorities above keep monitoring from endangering anything else on the host. `docker compose down` never removes a canary machine.
+
+## Which vantage this is, and what the status page does with one
+
+The device is the Worker's vantage `device` (`status/config/components.ts`). The page's rule is "red only when two independent vantage points fail" and
+the Worker's own `cloudflare` vantage is the second one where it can honestly be: the plain HTTP checks, and a TCP connect to every managed node each
+minute. For what only the device can check (exec, ssh, send, ENV, previews, the public tunnel, the signed-in and sign-in-start API checks) a unit with one
+declared vantage is decided by it after 5 failed checks in a row (3 or 4 is degraded), the length its recovery needs; `status/README.md` rule 1 and
+`status/lib/decide.ts` hold the rule and its tests. A runner that fails or times out reports nothing for the steps it did not run (those units go
+"delayed", never red, `status_report.py step_results`). What this does not cover: a device fault that leaves its internet and its runner up, for example a
+canary machine that is down, fails those units like a real outage after 5 minutes; the canary alert (`alerts.log`, the Worker's alert mail) tells the
+operator which step and why. A second device (one more name in `components.ts` `vantages` and its key in `PROBE_KEYS`) restores the two-witness rule by itself.
+
+## Identity during a server rollout
+
+During a server rollout the probes must reach the NEW server on the front door's rule. Everything the device sends to the server (the status checks, the
+canary machines' `pb` daemons and commands, the account probe, the browser canary) leaves the host through its public address, and a header cannot ride
+along on `pb`'s own traffic, so the identity is **the device's stable egress IP address**: a fixed public IPv4, and a fixed IPv6 only if the pb-probe network
+has IPv6 (`network.sh`; on a host whose IPv6 source address is not static run `PROBE_IPV6=off tools/probe/device/network.sh` and recreate the containers, so
+the probes always leave over IPv4). The front door matches on the source address (Caddy `remote_ip`, or pbh's routing for the server upgrade path); the
+address is the device's own, so it is configured where the host is provisioned (a reserved address) and in the front door's rule, never in this directory.
+The probes carry no marker header.
+
+## After recreating a canary machine
+
+1. A new tunnel has a new URL: `CANARY_TUNNEL_URL` in `canary.env` and `browser-canary.env`, and the `tunnel_url` and `edge_check_url` checks in `status.json`.
+2. Refresh `machines.known_hosts`: a new machine has new SSH host keys (`install.sh` rewrites it from the machines).
+3. Unlock the env vault on the new machine, as `pbt`: `pb env unlock` (unattended: `--password-file <file>`).
+4. Tag the machine's Sentry/GlitchTip reports `canary`: `canary-setup.sh` does it before `pb install`; a machine recreated by other means:
+   `tools/probe/device/canary-sentry-env.sh pb-canary-a pb-canary-b pb-pair`.
+5. Recreate the controllers: `docker compose -f tools/probe/device/compose.yaml up -d --force-recreate` (`docker restart` does not re-read `env_file`).
+6. Upgrading `pb` on the machines is `deploy/release.py`'s `clients` step (`canary_machines` in the release config lists the device's three containers).
+
+## Browser canary
+
+One engine, Playwright's headless Chromium (chromium-headless-shell): it is there to catch a broken deploy, the E2E suite covers browser compatibility.
+Measured over 22 runs: cgroup memory.peak 307 MB for chromium-headless-shell against 604 MB for WebKit alone; a 300 MB limit OOM-killed one run ('Page
+crashed'), so the limit is 400 MB. It pins each link host to one edge without a container per job by `--host-resolver-rules` (`BROWSER_CANARY_LOCAL=1`,
+`browser_canary.mjs launch`); Playwright reports the address reached, so the "reached the pinned edge" check is unchanged. Build contexts are the repository
+root (`.dockerignore` next to each Dockerfile keeps them small). The browser canary lists previews of the machines named `canary-*`
+(`BROWSER_CANARY_MACHINES`), which is why the device's machines are `canary-hub-a`, `canary-hub-b`.
+
+Alerts (red and recovery lines) go to `/state/alerts.log` and, through the spool `/state/alerts.spool`, to the status Worker (`alert_url`, signed with the
+vantage key); lines it did not take are sent again next run.

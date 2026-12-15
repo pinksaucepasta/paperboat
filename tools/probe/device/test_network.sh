@@ -34,4 +34,6 @@ ok "network connect --alias pb-canary --alias canary pb-probe pb-canary"; ok "ne
 run ""; no "network create"                                                      # ipv4 and still no IPv6: untouched
 echo "true 172.18.0.0/16 fda2:b3e8:88bc::/64" >"$w/net"                          # docker's ULA network is replaced
 run 2a01:4f9:c014:3ea2::1; ok "network rm pb-probe"; ok "$S"; ok "network connect --alias pb-canary --alias canary pb-probe pb-canary"
+echo "true 172.18.0.0/16 2a01:4f9:c014:3ea2:7072::/80" >"$w/net"                  # PROBE_IPV6=off: IPv4 only even on a host with a global /64
+rm -f "$w/log"; PROBE_IPV6=off W=$w DOCKER=$w/docker IP=$w/ip V6=2a01:4f9:c014:3ea2::1 sh "$here/network.sh" >/dev/null; ok "network rm pb-probe"; ok "network create pb-probe"
 echo ok

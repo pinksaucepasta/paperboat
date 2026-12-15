@@ -1,0 +1,82 @@
+#!/bin/sh
+# Installs (or updates) the probe device: ONE command on any Linux host with Docker (README.md).
+#   tools/probe/device/install.sh <config dir>
+# <config dir> holds what only the operator has (README.md "Config"): device.env (see device.env.example), status.json (status.example.json),
+# status.key and browser-canary/{email,password}. Safe to run again: a canary machine that exists is kept (its identity lives in its
+# filesystem, canary-setup.sh would replace it), every file is rewritten and the controllers are recreated.
+#   DOCKER, SETUP, ETC, VAR, OWNER   the docker command, canary-setup.sh, the config and state directories, their owner uid:gid (the test replaces them)
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+cfg=${1:?usage: install.sh <config dir>}
+D=${DOCKER:-docker} SETUP=${SETUP:-$here/../canary-setup.sh} ETC=${ETC:-/etc/paperboat-probe} VAR=${VAR:-/var/lib/paperboat-probe} OWNER=${OWNER:-1000:1000}
+for f in device.env status.json status.key browser-canary/email browser-canary/password; do
+  [ -s "$cfg/$f" ] || { echo "install: $cfg/$f is missing (README.md Config)" >&2; exit 2; }
+done
+. "$cfg/device.env"
+: "${CANARY_SERVER:?} ${TOKEN_CMD:?} ${PB:?} ${ACCOUNT_ORIGIN:?} ${BROWSER_CANARY_CONSOLE:?} ${CANARY_ENV_NAME:?} ${CANARY_ENV_VALUE:?}"
+[ -x "$PB" ] || { echo "install: PB=$PB is not an executable pb build for this host's architecture" >&2; exit 2; }
+$D info >/dev/null 2>&1 && $D compose version >/dev/null 2>&1 || { echo "install: this user cannot run docker and docker compose" >&2; exit 1; }
+A=${MACHINE_A:-canary-hub-a} B=${MACHINE_B:-canary-hub-b}
+
+# put SRC DEST: a private copy for the containers' uid
+put() { cp "$1" "$2.new" && chmod 0400 "$2.new" && chown "$OWNER" "$2.new" && mv -f "$2.new" "$2"; }
+mkdir -p "$ETC/browser-canary" "$VAR/canary" "$VAR/status" "$VAR/browser-canary"
+chown "$OWNER" "$VAR/canary" "$VAR/status" "$VAR/browser-canary" "$ETC/browser-canary"
+put "$cfg/status.json" "$ETC/status.json"; put "$cfg/status.key" "$ETC/status.key"
+put "$cfg/browser-canary/email" "$ETC/browser-canary/email"; put "$cfg/browser-canary/password" "$ETC/browser-canary/password"
+if [ ! -f "$ETC/canary.key" ]; then
+  rm -f "$ETC/canary.key.new" "$ETC/canary.key.new.pub"
+  ssh-keygen -q -t ed25519 -N '' -C paperboat-probe -f "$ETC/canary.key.new"
+  mv -f "$ETC/canary.key.new.pub" "$ETC/canary.key.pub"; mv -f "$ETC/canary.key.new" "$ETC/canary.key"
+fi
+chmod 0400 "$ETC/canary.key"; chown "$OWNER" "$ETC/canary.key"; chmod 0444 "$ETC/canary.key.pub"
+
+"$here/network.sh"
+
+# machine CONTAINER NAME TOKEN_CMD [origin]: made once. The tunnel URL of `origin` is the last line canary-setup.sh prints.
+tunnel=$(sed -n 's/^CANARY_TUNNEL_URL=//p' "$ETC/canary.env" 2>/dev/null || true)
+machine() {
+  if $D inspect "$1" >/dev/null 2>&1; then echo "install: $1 exists, kept"; return; fi
+  out=$(CANARY_PROBE_KEY=$ETC/canary.key.pub CANARY_DOCKER_ARGS='--network pb-probe --oom-score-adj 800 --cpu-shares 128' CANARY_SERVER=$CANARY_SERVER \
+    TOKEN_CMD=$3 "$SETUP" local "$1" "$2" "$PB" ${4:-}) || { echo "install: making $1 failed" >&2; exit 1; }
+  [ -z "${4:-}" ] || tunnel=$(printf '%s\n' "$out" | sed -n 's/^CANARY_TUNNEL_URL=//p' | tail -n 1)
+}
+machine pb-canary-a "$A" "$TOKEN_CMD" origin
+machine pb-canary-b "$B" "$TOKEN_CMD"
+machine pb-pair canary-hub-pair ""   # the account probe enrolls and revokes canary-pair-* machines on it
+[ -n "$tunnel" ] || { echo "install: no canary tunnel URL (pb-canary-a was made without one: remove it and run again)" >&2; exit 1; }
+
+# the machines' ssh host keys, read from the machines themselves
+hosts=$(mktemp); trap 'rm -f "$hosts"' EXIT
+for c in pb-canary-a pb-canary-b pb-pair; do printf '%s %s\n' "$c" "$($D exec "$c" cat /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1,2)" >>"$hosts"; done
+put "$hosts" "$ETC/machines.known_hosts"
+ssh_to() { echo "ssh -i /config/canary.key -o BatchMode=yes -o UserKnownHostsFile=/config/$2 -o StrictHostKeyChecking=yes pbt@$1 env HOME=/home/pbt"; }
+RUN_A=$(ssh_to pb-canary-a canary.known_hosts) RUN_B=$(ssh_to pb-canary-b canary.known_hosts)
+env_file() { f=$(mktemp); cat >"$f"; put "$f" "$ETC/$1"; rm -f "$f"; }
+env_file canary.env <<ENV
+RUN_A=$RUN_A
+RUN_B=$RUN_B
+CANARY_A=$A
+CANARY_B=$B
+CANARY_TUNNEL_URL=$tunnel
+CANARY_ENV_NAME=$CANARY_ENV_NAME
+CANARY_ENV_VALUE=$CANARY_ENV_VALUE
+${CANARY_TEAM:+CANARY_TEAM=$CANARY_TEAM}
+${CANARY_TEAM_MACHINE:+CANARY_TEAM_MACHINE=$CANARY_TEAM_MACHINE}
+ENV
+env_file account.env <<ENV
+ACCOUNT_RUN=$(ssh_to pb-pair pair.known_hosts)
+ACCOUNT_RUN_SHELL=1
+ACCOUNT_SERVER=$CANARY_SERVER
+ACCOUNT_ORIGIN=$ACCOUNT_ORIGIN
+ACCOUNT_PASSWORD_FILE=/secret/password
+ENV
+env_file browser-canary.env <<ENV
+CANARY_TUNNEL_URL=$tunnel
+BROWSER_CANARY_RUN=$RUN_B
+BROWSER_CANARY_CONSOLE=$BROWSER_CANARY_CONSOLE
+ENV
+
+$D compose -f "$here/compose.yaml" up -d --build --force-recreate
+echo "install: the probe device is up. Edge addresses it will test: $($D exec pb-canary python3 /opt/probe/status_report.py --edges 2>&1 || true)"
+echo "install: egress identity for a rollout front door: see README.md Identity"

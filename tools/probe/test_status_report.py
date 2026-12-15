@@ -339,6 +339,21 @@ class Nodes(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertIn("dns for no-such-host.invalid", r["error"])
 
+    def test_edge_addresses_are_every_ipv4_of_every_edge_node_and_nothing_else(self):
+        nodes = [{"role": "edge", "id": "eu-1", "host": "eu.node.example.test", "tcp_port": 443},
+                 {"role": "edge", "id": "us-1", "host": "us.node.example.test", "tcp_port": 443},
+                 {"role": "edge", "id": "gone", "host": "gone.node.example.test", "tcp_port": 443},
+                 {"role": "relay", "id": "eu-1", "host": "relay.node.example.test", "tcp_port": 443}]
+        answers = {"eu.node.example.test": ["10.0.0.2", "10.0.0.1"], "us.node.example.test": ["10.0.1.1", "10.0.0.1"]}
+        def resolve(host, port, family):
+            if host not in answers:
+                raise OSError("Name or service not known")
+            return [(family, 1, 6, "", (ip, port)) for ip in answers[host]]
+        with patch.object(sr, "fetch_nodes", return_value=nodes), patch.object(sr.socket, "getaddrinfo", side_effect=resolve):
+            self.assertEqual(sr.edge_addresses({}), ["10.0.0.1", "10.0.0.2", "10.0.1.1"])  # the relay is no edge, a name that does not resolve is left out
+        with patch.object(sr, "fetch_nodes", return_value=[]):
+            self.assertEqual(sr.edge_addresses({}), [])  # with-edges.sh turns an empty list into a failed run
+
     def test_the_node_list_request_is_signed_and_a_bad_answer_is_an_empty_list(self):
         import hashlib, hmac
         key = tempfile.NamedTemporaryFile("w", delete=False); key.write("secret\n"); key.close()

@@ -518,6 +518,19 @@ def check_only(cfg, api_host="", target_host=""):
     return [r for r in run_checks(with_identities(checks, pins, why)) if not r["ok"]]
 
 
+def edge_addresses(cfg):
+    """Every IPv4 address of every edge node the Worker lists, sorted: CANARY_EDGES for the access and browser canaries, so each edge is
+    fetched by its own address. A name that does not resolve is left out (its `edge:<id>` check already fails with the DNS error)."""
+    out = set()
+    for n in fetch_nodes(cfg):
+        if n["role"] == "edge":
+            try:
+                out.update(i[4][0] for i in socket.getaddrinfo(n["host"], 443, socket.AF_INET))
+            except OSError as error:
+                print(f"edge {n['id']}: no address for {n['host']}: {error}", file=sys.stderr)
+    return sorted(out)
+
+
 def load_config(path=None):
     path = path or os.environ.get("STATUS_PROBE_CONFIG")
     return json.load(open(path)) if path else None
@@ -527,6 +540,10 @@ if __name__ == "__main__":
     config = load_config()
     if not config:
         sys.exit("STATUS_PROBE_CONFIG is not set")
+    if sys.argv[1:2] == ["--edges"]:  # prints the edge addresses, space separated (tools/probe/device/with-edges.sh); exit 1 when there are none
+        found = edge_addresses(config)
+        print(" ".join(found))
+        sys.exit(0 if found else 1)
     if sys.argv[1:2] == ["--check"]:  # --check [<api host> <canary host>]: exit 1 when any check fails, nothing is posted
         failed = check_only(config, *sys.argv[2:4])
         print(json.dumps(failed))
