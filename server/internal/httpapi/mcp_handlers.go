@@ -130,7 +130,7 @@ func mcpAuthenticate(opts Options, failures, rate *ratelimit.Limiter, next http.
 			return
 		}
 		claims, err := opts.MCPVerifier.Verify(r.Context(), token)
-		var user auth.User
+		var grant mcpauth.Grant
 		if err == nil {
 			// Limited per signed-in WorkOS user before any database work: AuthKit takes open sign-ups, so a validly
 			// signed token is no proof of a Paperboat account.
@@ -139,7 +139,7 @@ func mcpAuthenticate(opts Options, failures, rate *ratelimit.Limiter, next http.
 				writeError(w, r, http.StatusTooManyRequests, "rate_limited", "Too many MCP requests. Wait a moment and try again.")
 				return
 			}
-			user, err = opts.MCPAuthorizer.Authorize(r.Context(), claims)
+			grant, err = opts.MCPAuthorizer.Grant(r.Context(), claims)
 		}
 		switch {
 		case errors.Is(err, mcpauth.ErrInvalidToken) || errors.Is(err, mcpauth.ErrAuthorizationEnded):
