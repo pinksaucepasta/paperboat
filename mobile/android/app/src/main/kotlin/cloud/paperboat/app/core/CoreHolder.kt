@@ -57,7 +57,9 @@ object CoreHolder {
     fun addListener(listener: (String) -> Unit) = listeners.add(listener)
     fun removeListener(listener: (String) -> Unit) = listeners.remove(listener)
 
-    fun emit(line: String) = main.post { listeners.forEach { it(line) } }
+    fun emit(line: String) {
+        main.post { listeners.forEach { it(line) } }
+    }
 
     private val platform = object : Platform {
         override fun secretGet(ref: String): String = secrets.get(ref)
