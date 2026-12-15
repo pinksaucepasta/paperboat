@@ -54,7 +54,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `inbox.open` | `{id}` | `null` (system viewer) |
 | `inbox.share` | `{id}` | `null` (system share sheet) |
 | `inbox.delete` | `{id}` | `null` |
-| `vpn.start` | `{}` | `VpnState` (Kotlin shows the system consent dialog first if needed; error `vpn_denied`) |
+| `vpn.start` | `{}` | `VpnState` (Android 13+: Kotlin first asks to allow notifications, once per tap, and goes on whatever the answer; then the system consent dialog if needed; error `vpn_denied`) |
 | `vpn.stop` | `{}` | `VpnState` |
 | `vpn.state` | `{}` | `VpnState` |
 | `ca.info` | `{}` | `{domain: String?, fingerprint: String, installed: bool?}` (`installed` null when unknown) |
@@ -63,6 +63,10 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `browser.open` | `{url}` | `null` (ACTION_VIEW). https anywhere; plain http only to a machine: a name under `localDomain` or a 100.127.x.y address |
 | `share.pending` | `{}` | `{files: [LocalFile]}` files shared into the app from another app, then cleared |
 | `app.info` | `{}` | `{version, build, serverUrl, phoneName}` |
+
+While the VPN is on, `PaperboatVpnService` shows an ongoing notification (title "Paperboat VPN is on", text "<account email> · Connected|Reconnecting", tap opens the app, action "Disconnect") and
+`PaperboatTileService` is a Quick Settings tile. Both read `VpnStatus`, fed by the `vpn` and `network` events (reconnecting = the phone's own network is
+down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`; no new Dart or core surface.
 
 ### Types (all Maps, snake-free camelCase keys)
 
