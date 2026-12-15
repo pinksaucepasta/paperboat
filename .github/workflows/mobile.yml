@@ -17,7 +17,7 @@ jobs:
   flutter:
     name: Flutter analyze and test
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: app
@@ -40,7 +40,7 @@ jobs:
   apk:
     name: Android APK
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     env:
       NDK_VERSION: 28.2.13676358
     steps:
@@ -213,7 +213,7 @@ jobs:
     needs: apk
     if: always()
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     env:
       OUT: ${{ github.workspace }}/smoke-out
     steps:
@@ -251,7 +251,7 @@ jobs:
     needs: apk
     if: always()
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     env:
       OUT: ${{ github.workspace }}/android-e2e-out
       APK: ${{ github.workspace }}/apk/app-release.apk
@@ -285,6 +285,7 @@ jobs:
           key: system-image-android-35-google_apis-x86_64
       # Boots the emulator (-writable-system: phone.sh puts the stack's CA and name in /system), then runs every flow.
       - name: Flows
+        timeout-minutes: 45 # a hang ends here, so the teardown and the uploads below still run
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -332,7 +333,7 @@ jobs:
   go:
     name: Go core (cli/mobile) vet and tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -350,7 +351,7 @@ jobs:
   pages:
     name: Gateway pages fit a phone (tests and screenshots)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
