@@ -37,11 +37,17 @@ var ErrInvalidToken = errors.New("the access token is not valid for this MCP ser
 var ErrKeysUnavailable = errors.New("the MCP authorization server's signing keys are unavailable")
 
 const (
-	maxTokenBytes    = 8 << 10
-	maxJWKSBytes     = 256 << 10
-	keyRefetchPeriod = time.Minute
-	clockLeeway      = 30 * time.Second
-	minRSABits       = 2048
+	maxTokenBytes = 8 << 10
+	maxJWKSBytes  = 256 << 10
+	// fetchCooldown is the least time between two JWKS reads, whoever asks: a token with an unknown key ID waits at
+	// most this long for a rotated key, and made-up key IDs cost AuthKit at most 12 reads a minute.
+	fetchCooldown = 5 * time.Second
+	// keyRefreshAge is when held keys are read again (in the background), so a key AuthKit removed stops being trusted.
+	keyRefreshAge = 5 * time.Minute
+	// keyHoldLimit is how long held keys stay trusted after their last successful read while AuthKit is unreachable.
+	keyHoldLimit = time.Hour
+	clockLeeway  = 30 * time.Second
+	minRSABits   = 2048
 )
 
 // Claims are the checked parts of an AuthKit access token.
@@ -71,13 +77,14 @@ type Verifier struct {
 	client   *http.Client
 	now      func() time.Time
 
-	// fetchMu serializes JWKS fetches; mu guards the fields below and is never held across a fetch, so tokens
-	// signed with a known key never wait for one.
-	fetchMu   sync.Mutex
-	mu        sync.Mutex
-	keys      map[string]*rsa.PublicKey
-	fetchedAt time.Time
-	failing   bool
+	// fetchMu serializes JWKS reads; mu guards the fields below and is never held across a read, so tokens signed
+	// with a held key never wait for one.
+	fetchMu     sync.Mutex
+	mu          sync.Mutex
+	keys        map[string]*rsa.PublicKey
+	fetchedAt   time.Time // last successful read
+	attemptedAt time.Time // last read started, whatever its outcome
+	failing     bool
 }
 
 // NewVerifier returns a verifier for tokens AuthKit (issuer, https://<authkit domain>) issued for resource, the
@@ -126,58 +133,72 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 	return Claims{Subject: parsed.Subject, ConsentID: parsed.SID, ClientID: parsed.ClientID, Scopes: strings.Fields(parsed.Scope), Expiry: parsed.ExpiresAt.Time}, nil
 }
 
-// key returns the signing key kid names, reading AuthKit's JWKS when the key is unknown (a rotation), at most once
-// per keyRefetchPeriod so a flood of tokens with made-up key IDs cannot make this server hammer AuthKit.
+// key returns the signing key kid names. Held keys answer at once and are refreshed in the background once stale;
+// an unknown key ID (a rotation) reads AuthKit's JWKS again, one read at a time and at most once per fetchCooldown,
+// so a flood of made-up key IDs cannot make this server hammer AuthKit.
 func (v *Verifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
-	if key, ok, err := v.cachedKey(kid); ok || err != nil {
-		return key, err
+	if key, _, refreshDue := v.heldKey(kid); key != nil {
+		if refreshDue && v.fetchMu.TryLock() {
+			go func() {
+				defer v.fetchMu.Unlock()
+				v.refresh(context.WithoutCancel(ctx))
+			}()
+		}
+		return key, nil
 	}
 	v.fetchMu.Lock()
-	defer v.fetchMu.Unlock()
-	if key, ok, err := v.cachedKey(kid); ok || err != nil { // another request fetched while this one waited
-		return key, err
+	if key, _, _ := v.heldKey(kid); key == nil { // another request may have read the keys while this one waited
+		v.refresh(ctx)
 	}
-	keys, err := v.fetchKeys(ctx)
-	if err != nil && ctx.Err() != nil {
-		return nil, ErrKeysUnavailable // the caller went away; neither a fetch nor an AuthKit failure to count
+	v.fetchMu.Unlock()
+	key, held, _ := v.heldKey(kid)
+	switch {
+	case key != nil:
+		return key, nil
+	case held:
+		return nil, ErrInvalidToken
+	default:
+		return nil, ErrKeysUnavailable
 	}
+}
+
+// heldKey returns kid's key from keys read less than keyHoldLimit ago, whether any such keys are held, and whether a
+// background refresh is due.
+func (v *Verifier) heldKey(kid string) (key *rsa.PublicKey, held, refreshDue bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.fetchedAt = v.now()
+	now := v.now()
+	age := now.Sub(v.fetchedAt)
+	if v.keys == nil || age >= keyHoldLimit {
+		return nil, false, false
+	}
+	return v.keys[kid], true, age >= keyRefreshAge && now.Sub(v.attemptedAt) >= fetchCooldown
+}
+
+// refresh reads the JWKS unless a read started less than fetchCooldown ago. The caller holds fetchMu.
+func (v *Verifier) refresh(ctx context.Context) {
+	v.mu.Lock()
+	if v.now().Sub(v.attemptedAt) < fetchCooldown {
+		v.mu.Unlock()
+		return
+	}
+	// Counted before the read, so callers that hang up mid-read cannot skip the cooldown.
+	v.attemptedAt = v.now()
+	v.mu.Unlock()
+	keys, err := v.fetchKeys(ctx)
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	if err != nil {
-		// One report per run of failures (route_health.go's rule): the next report needs a successful fetch first.
-		if !v.failing {
+		// One report per run of failures (route_health.go's rule): the next report needs a successful read first. A
+		// caller that went away is not an AuthKit failure.
+		if ctx.Err() == nil && !v.failing {
 			v.failing = true
 			supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp_auth", "jwks_fetch", "mcp_jwks_unavailable", err)
 		}
-		if v.keys == nil {
-			return nil, ErrKeysUnavailable
-		}
-		return nil, ErrInvalidToken
+		return
 	}
 	v.failing = false
-	v.keys = keys
-	if key, ok := keys[kid]; ok {
-		return key, nil
-	}
-	return nil, ErrInvalidToken
-}
-
-// cachedKey answers from the cached keys: the key, or a refusal when the keys were read too recently to read again,
-// or neither when a fetch is due.
-func (v *Verifier) cachedKey(kid string) (*rsa.PublicKey, bool, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if key, ok := v.keys[kid]; ok {
-		return key, true, nil
-	}
-	if !v.fetchedAt.IsZero() && v.now().Sub(v.fetchedAt) < keyRefetchPeriod {
-		if v.keys == nil {
-			return nil, false, ErrKeysUnavailable
-		}
-		return nil, false, ErrInvalidToken
-	}
-	return nil, false, nil
+	v.keys, v.fetchedAt = keys, v.now()
 }
 
 func (v *Verifier) fetchKeys(ctx context.Context) (map[string]*rsa.PublicKey, error) {
