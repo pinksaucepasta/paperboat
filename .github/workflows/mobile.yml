@@ -318,6 +318,15 @@ jobs:
             android-e2e-out/logs
           if-no-files-found: error
           retention-days: 14
+      # The APK the flows ran, from this run's apk job (no rebuild): ready to install when the table is green
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: paperboat-app-${{ github.sha }}
+          path: apk/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
       # Screenshots for design review: every screen in light, dark and the wallpaper's colours, named by the commit
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
