@@ -1,0 +1,88 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:paperboat/theme/app_theme.dart';
+
+import 'screens_flow.dart';
+
+/// Renders every redesigned screen to a PNG in light and dark, on the fake core, at a phone's size, with the app's own
+/// fonts: a design round in minutes, without gomobile, the APK or an emulator. CI uploads `build/screens`
+/// (`SCREENS_DIR` moves it). The emulator run (integration_test/screens_test.dart) is the final check on the APK.
+const _phone = Size(412, 915);
+const _ratio = 2.625;
+
+/// `flutter test` draws every glyph as a block until fonts are loaded: the manifest's (the app's Figtree and
+/// JetBrains Mono, the icons) and Roboto from the Flutter SDK, which Android's system font stands in for.
+Future<void> loadFonts() async {
+  final manifest = jsonDecode(
+    await rootBundle.loadString('FontManifest.json'),
+  ) as List<dynamic>;
+  for (final entry in manifest) {
+    final loader = FontLoader(entry['family'] as String);
+    for (final font in entry['fonts'] as List<dynamic>) {
+      loader.addFont(rootBundle.load(font['asset'] as String));
+    }
+    await loader.load();
+  }
+  final root = Platform.environment['FLUTTER_ROOT'];
+  final family = buildTheme(brandScheme(Brightness.light))
+      .textTheme
+      .bodyMedium
+      ?.fontFamily;
+  if (root == null) {
+    debugPrint('FLUTTER_ROOT is not set: text renders in the test font.');
+    return;
+  }
+  // The theme asks for [family] (Roboto unless the typography names another); register Roboto under both.
+  for (final name in {'Roboto', ?family}) {
+    final loader = FontLoader(name);
+    for (final file in ['Regular', 'Medium', 'Bold']) {
+      final path = '$root/bin/cache/artifacts/material_fonts/Roboto-$file.ttf';
+      if (File(path).existsSync()) {
+        loader.addFont(
+          Future.value(ByteData.sublistView(File(path).readAsBytesSync())),
+        );
+      }
+    }
+    await loader.load();
+  }
+}
+
+void main() {
+  final out = Directory(Platform.environment['SCREENS_DIR'] ?? 'build/screens')
+    ..createSync(recursive: true);
+
+  setUpAll(loadFonts);
+
+  for (final mode in ['light', 'dark']) {
+    testWidgets('every screen renders in $mode', (tester) async {
+      tester.view.physicalSize = _phone * _ratio;
+      tester.view.devicePixelRatio = _ratio;
+      addTearDown(tester.view.reset);
+      final key = GlobalKey();
+      final failures = await screensFlow(
+        tester,
+        mode: mode,
+        wallpaper: false,
+        wrap: (app) => RepaintBoundary(key: key, child: app),
+        capture: (name) async {
+          final boundary =
+              key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+          final bytes = await tester.runAsync(() async {
+            final image = await boundary.toImage(pixelRatio: _ratio);
+            final data = await image.toByteData(format: ui.ImageByteFormat.png);
+            return data!.buffer.asUint8List();
+          });
+          File('${out.path}/$name-$mode.png').writeAsBytesSync(bytes!);
+        },
+      );
+      expect(failures, isEmpty);
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  }
+}

@@ -36,6 +36,13 @@ jobs:
           flutter analyze || status=1
           flutter test || status=1
           exit "$status"
+      - if: always() && steps.app.outputs.present == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: paperboat-screens-render
+          path: mobile/build/screens/
+          if-no-files-found: ignore
+          retention-days: 14
 
   apk:
     name: Android APK
