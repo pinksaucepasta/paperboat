@@ -206,6 +206,12 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
               Text('Chrome trusts the certificate.', style: muted),
               const SizedBox(height: Space.x2),
               Text(
+                'If Chrome asks “Connect to nearby devices?”, tap Continue, then Allow. '
+                'If you said no: Settings > Apps > Chrome > Permissions > Nearby devices > Allow.',
+                style: muted,
+              ),
+              const SizedBox(height: Space.x2),
+              Text(
                 'Firefox needs its “third-party certificates” setting turned on.',
                 style: muted,
               ),

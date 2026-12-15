@@ -250,6 +250,15 @@ void main() {
       await tap(find.text('Files'));
       await shot('20-files-cannot-receive');
 
+      // The VPN tab, with the Chrome nearby-devices help at its foot.
+      core = home();
+      await boot(core);
+      core.emit(vpnOn);
+      await tap(find.text('VPN'));
+      await shot('25-vpn');
+      await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+      await shot('26-vpn-bottom');
+
       // Settings and the certificate.
       core = home();
       await boot(core);

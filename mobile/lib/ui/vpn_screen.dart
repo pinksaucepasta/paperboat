@@ -5,6 +5,7 @@ import '../state/app_models.dart';
 import '../theme/motion.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
+import '../widgets/reason_card.dart';
 import '../widgets/tap_row.dart';
 import 'ca_tutorial_screen.dart';
 import 'vpn_card.dart';
@@ -102,6 +103,16 @@ class VpnScreen extends StatelessWidget {
                 for (final m in withAddress)
                   CopyRow(label: m.alias, value: m.dnsName ?? m.address!),
               const _BrowserHttps(),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(Space.x4, Space.x4, Space.x4, 0),
+                child: ReasonCard(
+                  icon: Icons.info_outline,
+                  title: 'If Chrome asks “Connect to nearby devices?”',
+                  fix:
+                      'Tap Continue, then Allow. Android asks once for all of Chrome. '
+                      'If you said no: Settings > Apps > Chrome > Permissions > Nearby devices > Allow.',
+                ),
+              ),
               Padding(
                 padding: const EdgeInsets.all(Space.x4),
                 child: Text(

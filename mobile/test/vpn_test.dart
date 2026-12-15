@@ -33,6 +33,11 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Set up browser HTTPS'), findsOneWidget);
+    expect(
+      find.text('If Chrome asks “Connect to nearby devices?”'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Nearby devices > Allow'), findsOneWidget);
   });
 
   testWidgets('browser HTTPS is a step until the certificate is installed', (
