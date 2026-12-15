@@ -20,6 +20,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 commit=$(git -C "$repo" rev-parse HEAD)
 work=$HOME/release-rehearsal
 step() { printf '\n=== %s ===\n' "$*"; }
+trap 'jobs -p | xargs -r kill 2>/dev/null || true' EXIT # a background sampler or watcher must not keep the job open
 fail() { echo "REHEARSAL FAILED: $*" >&2; sudo journalctl -u paperboat-selfhost --no-pager -n 80 >&2 || true; exit 1; }
 domain=rehearsal.test api=api.rehearsal.test pbh_state=/var/lib/paperboat-selfhost
 proxy_image="caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7" # release.yml's pinned Caddy
