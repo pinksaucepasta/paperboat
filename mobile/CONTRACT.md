@@ -22,7 +22,9 @@ no domain literal anywhere in code (tools/check_domains.py). Dart passes it to n
 MethodChannel `paperboat/core`. Every call: `invokeMethod(name, Map args)` → `Map` result (or `null`).
 Errors: `PlatformException(code, message)` where `code` is a stable string (below) and `message` is a
 user-facing sentence that names the step that failed and what to do (console wording rules: say "machine",
-≤20 words, no raw server codes). Dart shows `message` as is.
+≤20 words, no raw server codes). Unless the user caused it, `message` ends "Support reference: support_…."
+(the server's reference for a refusal, else the one the core reported it with). Dart shows `message` as is.
+Transfer and terminal event messages follow the same rule.
 
 EventChannel `paperboat/events`: stream of `Map` with key `type`.
 

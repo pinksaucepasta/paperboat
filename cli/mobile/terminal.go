@@ -278,10 +278,10 @@ func (t *terminal) run(s *session) {
 			}
 			var u *userError
 			if errors.As(err, &u) && (u.code == "forbidden" || u.code == "not_found" || u.code == "signed_out") {
-				t.state("failed", u.message)
+				t.state("failed", t.core.shown("terminal", err).text())
 				return
 			}
-			t.state("reconnecting", reconnectReason(err))
+			t.state("reconnecting", t.core.shown("terminal", reconnectError(err)).text())
 			if !t.wait(delay) {
 				return
 			}
@@ -447,14 +447,11 @@ func (t *terminal) prepare(target *resolver.TerminalTarget, first bool) {
 	t.attachmentID = target.InputAttachmentID
 }
 
-func reconnectReason(err error) string {
+// reconnectError is an attach failure as a sentence that names the step, for the reconnecting overlay.
+func reconnectError(err error) error {
 	var u *userError
 	if errors.As(err, &u) {
-		return u.message
+		return err
 	}
-	var refused *api.APIError
-	if errors.As(err, &refused) {
-		return refusalText(refused)
-	}
-	return "Waiting for the network."
+	return apiFailure("Paperboat could not reach the terminal", err)
 }

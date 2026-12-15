@@ -329,6 +329,12 @@ func apiFailure(step string, err error) error {
 	if !errors.As(err, &refused) {
 		return failure("network", step+". Check the connection and try again.", err)
 	}
+	u := serverFailure(step, refused, err).(*userError)
+	u.reference = refused.SupportReference
+	return u
+}
+
+func serverFailure(step string, refused *api.APIError, err error) error {
 	switch {
 	case refused.Status == 401:
 		return failure("signed_out", "This phone was signed out of Paperboat. Sign in again.", err)

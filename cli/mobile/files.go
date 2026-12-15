@@ -148,7 +148,7 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 	batchID, err := filetransfer.NewBatchID()
 	if err != nil {
 		t.closeFiles()
-		return "", encodeError(failure("internal", "Paperboat could not start this send. Try again.", err))
+		return "", c.encode("files", failure("internal", "Paperboat could not start this send. Try again.", err))
 	}
 	t.batchID = batchID
 	t.name = t.files[0].Name()
@@ -220,11 +220,10 @@ func (c *Core) startTransfer(t *transfer) {
 		default:
 			// Kept with its open files so Retry resumes the same batch; Cancel or sign-out frees it.
 			var u *userError
-			message := "The send stopped. Tap Retry to continue where it left off."
-			if errors.As(err, &u) {
-				message = u.message
+			if !errors.As(err, &u) {
+				err = failure("network", "The send stopped. Tap Retry to continue where it left off.", err)
 			}
-			c.transferEvent(t, "failed", t.committed(), message)
+			c.transferEvent(t, "failed", t.committed(), c.shown("files", err).text())
 		}
 		t.mu.Lock()
 		t.cancel = nil // only now may Retry start it again, so its events follow this one
