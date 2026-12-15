@@ -11,6 +11,7 @@
 #   smoke                                 the device harness's and quick-update's Python unit tests
 #   policy                                the repository's own checks (tools, deploy, probe, migration numbers, domains, doc links)
 #   e2e | e2e-multi                       the end-to-end core / three server instances
+#   prepush                               go build and vet of a push (tools/hooks/pre-push --check-tree; RUN is its plan, from the hook); only when named
 #   release                               tools/release-rehearsal.sh (the whole release deploy on one machine; only when named)
 #   skew                                  the previous release's pb/edge/relay/pbh and server against this commit, client and schema skew
 #                                         (tools/device-smoke/skew_run.sh on this machine); RUN names the release being tagged, so
@@ -274,6 +275,13 @@ policy_job() {
   [ -z "$d" ] || { echo "duplicate migration numbers: $d"; failed=1; }
   check python3 -m unittest discover -s tools/probe -p 'test_*.py'; check bash tools/probe/test_probe.sh
   in_dir tools python3 -m unittest test_progress
+  check python3 -m unittest discover -s tools/hooks -p 'test_pre_push.py' # builds tiny fake modules with the runner's Go
+}
+
+prepush_job() { # the pre-push hook's build and vet of the changed packages, on a CI machine started for that push
+  install_go
+  step "go build and vet of the push"
+  check python3 tools/hooks/pre-push --check-tree "$RUN"
 }
 
 e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is set) or e2e-multi (tools/e2e/run.sh)
@@ -365,6 +373,7 @@ case $job in
   console | admin) bun_module ;;
   smoke) smoke_job ;;
   policy) policy_job ;;
+  prepush) prepush_job ;;
   e2e | e2e-multi) e2e_job ;;
   skip-audit) skip_audit ;;
   platform) platform_job ;;
