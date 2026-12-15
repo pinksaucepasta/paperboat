@@ -10,7 +10,8 @@
 #   tools/circle-test.sh                       # every Linux job (the full suite is tools/ci-test.sh with no argument)
 # Modules: shared cli relay edge helper server console admin smoke policy e2e e2e-multi, and release (tools/release-rehearsal.sh: the whole
 # release deploy on a throwaway machine; only when named: run it for every change to deploy/ or tools/probe/ and before each release).
-# prepush is the job tools/hooks/pre-push starts (go build and vet of a push; -run carries its plan, CIRCLE_TEST_COMMIT the pushed commit).
+# prepush is the job tools/hooks/pre-push starts (go build and vet of a push). CIRCLE_TEST_COMMIT is the pushed commit and CIRCLE_TEST_PLAN a
+# file with its plan: it travels in the ci/ branch as .pb-prepush-plan.json, since a pipeline parameter takes only short values (HTTP 400).
 # Only committed work is tested (HEAD, or CIRCLE_TEST_COMMIT). One CircleCI pipeline per module, all started at once (up to 30 jobs run together).
 # HEAD is pushed to a throwaway branch ci/<worktree>-<sha>-<time> (no build here, "[skip ci]") that is deleted at the end; the
 # pipeline runs the tested commit's .circleci/config.yml (CircleCI requires config and checkout refs to match)
@@ -19,7 +20,7 @@
 # The CircleCI token (~/.config/circleci/token) is handed to curl on stdin and never printed.
 set -euo pipefail
 
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 modules=() run="" count=1 packages="" lint="" shard="" shards=""
 while [ $# -gt 0 ]; do
@@ -62,7 +63,14 @@ logdir=${TMPDIR:-/tmp}/circle-test-$sha-$$; mkdir -p "$logdir"
 finished=0
 trap '[ $finished = 1 ] && git push -q --no-verify origin --delete "$branch" >/dev/null 2>&1 || echo "circle-test: kept $branch (its pipelines may still run); delete it by hand" >&2' EXIT
 
-commit=$(git commit-tree "$tested^{tree}" -p "$tested" -m "circle-test $worktree $sha [skip ci]")
+tree=$tested^{tree}
+if [ -n "${CIRCLE_TEST_PLAN:-}" ]; then # the plan file joins the tested tree through a scratch index
+  export GIT_INDEX_FILE=$logdir/plan-index
+  git read-tree "$tested" && git update-index --add --cacheinfo "100644,$(git hash-object -w "$CIRCLE_TEST_PLAN"),.pb-prepush-plan.json" &&
+    tree=$(git write-tree) || { echo "circle-test: could not add the plan to the ci commit" >&2; exit 1; }
+  unset GIT_INDEX_FILE
+fi
+commit=$(git commit-tree "$tree" -p "$tested" -m "circle-test $worktree $sha [skip ci]")
 push_err=$(git push -q --no-verify origin "$commit:refs/heads/$branch" 2>&1) ||
   { sleep 5; push_err=$(git push -q --no-verify origin "$commit:refs/heads/$branch" 2>&1); } ||
   { echo "circle-test: could not push the ci branch $branch: $push_err" >&2; finished=0; exit 1; }
