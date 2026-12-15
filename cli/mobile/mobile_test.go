@@ -476,7 +476,7 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 			t.Fatal(err)
 		}
 		tc.edit(&m)
-		row := machineRow(m, "local.example.test")
+		row := machineRow(m, "local.example.test", nil)
 		if row["canTerminal"] != tc.terminal || row["canReceiveFiles"] != tc.file {
 			t.Errorf("%s: canTerminal=%v canReceiveFiles=%v; want %v %v", tc.name, row["canTerminal"], row["canReceiveFiles"], tc.terminal, tc.file)
 		}
@@ -516,5 +516,20 @@ func TestGatewayRoutesAndPagesLikeTheLaptop(t *testing.T) {
 		if w := serve(host); w.Code != http.StatusNotFound || got != (route{}) {
 			t.Errorf("%s: status %d, routed %+v; want 404", host, w.Code, got)
 		}
+	}
+}
+
+// A machine lists its published ports with full host names, so the app opens a real URL (phone test 2026-12-15:
+// "Open in browser" only copied a bare name).
+func TestMachineRowListsPublishedServices(t *testing.T) {
+	c := testCore(t)
+	m, _ := c.inventory.machineNamed("homelab")
+	raw, err := json.Marshal(machineRow(m, "example.test", c.inventory.browserRoutes())["services"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"host":"8000.homelab.example.test","names":["photos"],"port":8000},{"host":"9000.homelab.example.test","names":[],"port":9000}]`
+	if string(raw) != want {
+		t.Fatalf("services = %s; want %s", raw, want)
 	}
 }

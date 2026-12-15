@@ -69,8 +69,9 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             "settings.openSecurity" -> ui(result) { activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
             "browser.open" -> {
                 val uri = Uri.parse(args["url"] as? String ?: "")
-                if (uri.scheme != "https" || uri.host.isNullOrEmpty()) result.error("invalid_request", "Paperboat sent a link this app will not open.", null)
-                else ui(result) { activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                if (uri.host.isNullOrEmpty() || !(uri.scheme == "https" || uri.scheme == "http" && machineHost(uri.host!!))) {
+                    result.error("invalid_request", "Paperboat sent a link this app will not open.", null)
+                } else ui(result) { activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
             }
             "share.pending" -> {
                 val files = synchronized(sharedIn) { sharedIn.toList().also { sharedIn.clear() } }
@@ -129,6 +130,17 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     }
 
     private fun core(): Core = CoreHolder.current() ?: throw IllegalStateException(ERROR_NOT_STARTED)
+
+    /**
+     * Plain http only for this phone's machines: a name under the local-access domain or a VPN address (100.127.x.y),
+     * which travel inside Paperboat's encrypted peer connection; everything else must be https.
+     */
+    private fun machineHost(host: String): Boolean {
+        val name = host.lowercase().trimEnd('.')
+        if (Regex("""100\.127\.\d{1,3}\.\d{1,3}""").matches(name)) return true
+        val domain = runCatching { JSONObject(core().call("core.state", "{}")).optString("localDomain") }.getOrDefault("")
+        return domain.isNotEmpty() && (name == domain || name.endsWith(".$domain"))
+    }
 
     private fun ui(result: MethodChannel.Result, action: () -> Unit) {
         try {

@@ -3,9 +3,11 @@ package mobile
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -153,11 +155,12 @@ func (c *Core) listMachines(arguments) (any, error) {
 		return nil, err
 	}
 	out := make([]map[string]any, 0, len(machines))
+	routes := c.inventory.browserRoutes()
 	for _, m := range machines {
 		if m.State == "deleted" {
 			continue
 		}
-		out = append(out, machineRow(m, domain))
+		out = append(out, machineRow(m, domain, routes))
 	}
 	result := map[string]any{"machines": out}
 	if domain != "" {
@@ -166,8 +169,8 @@ func (c *Core) listMachines(arguments) (any, error) {
 	return result, nil
 }
 
-// machineRow is one machine as the app shows it.
-func machineRow(m api.UserMachine, domain string) map[string]any {
+// machineRow is one machine as the app shows it, with its published ports as the gateway names them.
+func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.BrowserRoute) map[string]any {
 	row := map[string]any{
 		"id": m.ID, "alias": m.Alias, "online": m.Online, "state": m.State, "platform": m.Platform, "shared": m.Shared,
 		// As the console decides (console/components/terminal/new-terminal.tsx:16 canHostTerminal and
@@ -183,7 +186,35 @@ func machineRow(m api.UserMachine, domain string) map[string]any {
 	if domain != "" {
 		row["dnsName"] = strings.ToLower(m.Alias) + "." + domain
 	}
+	row["services"] = machineServices(m.ID, domain, routes)
 	return row
+}
+
+// machineServices lists a machine's published ports, each with its <port>.<machine> host and its names, by port.
+func machineServices(machineID, domain string, routes map[string]splitdns.BrowserRoute) []map[string]any {
+	byPort := map[int]map[string]any{}
+	for host, route := range routes {
+		_, label, err := splitdns.ParseBrowserHostname(host, domain)
+		if route.MachineID != machineID || err != nil || label == "" {
+			continue // the front desk (*.<machine>) is not a port of its own
+		}
+		service, ok := byPort[route.Port]
+		if !ok {
+			service = map[string]any{"port": route.Port, "names": []string{}}
+			byPort[route.Port] = service
+		}
+		if splitdns.NumericBrowserLabel(label) {
+			service["host"] = host
+		} else {
+			service["names"] = append(service["names"].([]string), label)
+		}
+	}
+	out := make([]map[string]any, 0, len(byPort))
+	for _, port := range slices.Sorted(maps.Keys(byPort)) {
+		slices.Sort(byPort[port]["names"].([]string))
+		out = append(out, byPort[port])
+	}
+	return out
 }
 
 // refreshInventory reads the account's machines and the deployment's local-access domain (server discovery, never a

@@ -164,7 +164,8 @@ func (c *Core) methods() map[string]handler {
 }
 
 func (c *Core) state(arguments) (any, error) {
-	out := map[string]any{"signedIn": false, "vpn": c.vpnState(), "serverUrl": c.issuer, "customServer": c.customServer}
+	out := map[string]any{"signedIn": false, "vpn": c.vpnState(), "serverUrl": c.issuer, "customServer": c.customServer,
+		"localDomain": c.inventory.localDomain()} // the names the app may open over plain http (browser.open)
 	if s, err := c.currentSession(); err == nil {
 		out["signedIn"] = true
 		out["account"] = s.account()

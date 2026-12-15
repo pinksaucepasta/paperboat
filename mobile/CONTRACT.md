@@ -30,7 +30,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 
 | Name | Args | Result |
 |---|---|---|
-| `core.init` | `{serverUrl, reportingDsn, release}` (both from `--dart-define=PAPERBOAT_MOBILE_DSN`/`PAPERBOAT_RELEASE`; empty = no reporting) | `{signedIn: bool, account?: Account, vpn: VpnState, serverUrl, customServer: bool}` |
+| `core.init` | `{serverUrl, reportingDsn, release}` (both from `--dart-define=PAPERBOAT_MOBILE_DSN`/`PAPERBOAT_RELEASE`; empty = no reporting) | `{signedIn: bool, account?: Account, vpn: VpnState, serverUrl, customServer: bool, localDomain: String ("" until known)}` |
 | `server.set` | `{url}` (signed out only; an https origin, checked to answer `/v1/client-configuration`; `""` = the build's server) | same as `core.init`; Kotlin reopens the core on the chosen server. Sign-out returns to the build's server |
 | `signIn.start` | `{}` | `{userCode, verificationUri, verificationUriComplete, expiresIn: int}` — Dart opens `verificationUriComplete` with `browser.open` |
 | `signIn.wait` | `{}` | `{account: Account}` when approved. Errors: `access_denied`, `expired`, `cancelled`, `network` |
@@ -57,14 +57,14 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `ca.info` | `{}` | `{domain: String?, fingerprint: String, installed: bool?}` (`installed` null when unknown) |
 | `ca.save` | `{}` | `{fileName}` — writes `Paperboat-local-CA.crt` to Downloads |
 | `settings.openSecurity` | `{}` | `null` (opens Android "Encryption & credentials" / security settings) |
-| `browser.open` | `{url}` | `null` (Custom Tab / ACTION_VIEW) |
+| `browser.open` | `{url}` | `null` (ACTION_VIEW). https anywhere; plain http only to a machine: a name under `localDomain` or a 100.127.x.y address |
 | `share.pending` | `{}` | `{files: [LocalFile]}` files shared into the app from another app, then cleared |
 | `app.info` | `{}` | `{version, build, serverUrl, phoneName}` |
 
 ### Types (all Maps, snake-free camelCase keys)
 
 - `Account {id, email, displayName}`
-- `Machine {id, alias, online: bool, state: String ("active"|"pending"|"revoked"|...), platform: String, address: String? ("100.127.x.y"), localAddress: String? ("127.100.x.y"), dnsName: String?, lastSeenAt: String? (RFC3339), canTerminal: bool, canReceiveFiles: bool, shared: bool}`
+- `Machine {id, alias, online: bool, state: String ("online"|"offline"|"pending"|"disconnected"|"revoked"), platform: String, address: String? ("100.127.x.y"), localAddress: String? ("127.100.x.y"), dnsName: String?, lastSeenAt: String? (RFC3339), canTerminal: bool, canReceiveFiles: bool, shared: bool, services: [{port: int, host: String ("<port>.<machine>.<domain>"), names: [String]}] (published ports, by port)}`
 - `TerminalSession {id, name, createdAt: String?, attached: int (viewers)}`
 - `LocalFile {uri, name, size: int}`
 - `InboxFile {id, name, size: int, receivedAt: String, fromMachine: String?, mime: String?}`
