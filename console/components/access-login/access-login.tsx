@@ -85,7 +85,8 @@ export async function issueHandoff(transaction: string, timeoutMs = handoffTimeo
     } catch (error) {
       if (error instanceof ApiError && error.code === "timeout") throw new HandoffFailed(error, attempt + 1)
       if (!transient(error)) throw error
-      if (attempt >= delays.length) throw new HandoffFailed(error, attempt + 1)
+      // The budget can run out while a failed answer is read (api() swallows a body-read abort): no wait then.
+      if (attempt >= delays.length || signal.aborted) throw new HandoffFailed(error, attempt + 1)
       const wait = Math.max(delays[attempt], error.retryAfterMs ?? 0)
       // The wait ends early when the budget does (a Retry-After can be longer than what is left).
       await new Promise<void>((resolve) => {

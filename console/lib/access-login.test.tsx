@@ -83,6 +83,22 @@ test("a network error and a 503 are retried; a 4xx answer and an unreadable answ
   expect(unreadable).toBe(1)
 })
 
+test("retry waits never outlast the 30 s budget: a long Retry-After, or an answer read after the budget ran out", async () => {
+  let started = Date.now()
+  globalThis.fetch = (async () => new Response("", { status: 429, headers: { "retry-after": "600" } })) as unknown as typeof fetch
+  expect(await issueHandoff("t", 50, [0, 0, 0]).catch((e: unknown) => e)).toBeInstanceOf(HandoffFailed)
+  expect(Date.now() - started).toBeLessThan(1000)
+
+  // The server answers 502 only after the budget is gone: no retry wait starts.
+  started = Date.now()
+  globalThis.fetch = (async () => {
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    return new Response("", { status: 502 })
+  }) as unknown as typeof fetch
+  expect(await issueHandoff("t", 30, [5_000, 5_000, 5_000]).catch((e: unknown) => e)).toBeInstanceOf(HandoffFailed)
+  expect(Date.now() - started).toBeLessThan(1000)
+})
+
 test("502 every time ends on the error page with a reference, and that reference reaches the tracker once", async () => {
   const calls = serve(502)
   const error = await issueHandoff("t", 5_000, [0, 0, 0]).catch((e: unknown) => e)

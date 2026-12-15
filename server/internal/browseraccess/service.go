@@ -315,8 +315,6 @@ type authority struct {
 // Issue answers a transaction not yet issued, or one issued to this same console session and not yet
 // redeemed. A repeat issue (the console retrying after a lost response) replaces handoff_hash, so the
 // earlier handoff stops working: one valid handoff at a time, and a redeemed one is never issued again. Prior art: headscale rotates an unredeemed AuthID (hscontrol/auth.go).
-// shortcut: a machine_service_pending transaction is rewritten to lazy_policy on issue, so its repeat issue
-// still fails the target check; upgrade if Services sign-ins show lost-response failures.
 func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, error) {
 	if in.TransactionID == "" || in.Principal.ID == "" || in.Principal.UserID == "" {
 		return IssueResult{}, ErrInvalid
