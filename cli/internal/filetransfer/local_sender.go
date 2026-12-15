@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
 type LocalSender struct {
@@ -49,7 +50,7 @@ func (s *LocalSender) Destinations(ctx context.Context, sessionID string) ([]str
 	request.Header.Set("Authorization", "Bearer "+s.Token)
 	client := s.HTTPClient
 	if client == nil {
-		client = http.DefaultClient
+		client = &http.Client{Transport: httptransport.Default()}
 	}
 	response, err := client.Do(request)
 	if err != nil {
