@@ -11,16 +11,21 @@ Future<void> openFiles(WidgetTester tester) async {
   await settle(tester);
 }
 
-Transfer transfer(TransferPhase phase, {int sent = 0, String? message}) =>
-    Transfer(
-      id: 't1',
-      machineId: 'm1',
-      name: 'photo.jpg',
-      sent: sent,
-      size: 2048,
-      phase: phase,
-      message: message,
-    );
+Transfer transfer(
+  TransferPhase phase, {
+  int sent = 0,
+  String? message,
+  ConnectionPath? path,
+}) => Transfer(
+  id: 't1',
+  machineId: 'm1',
+  name: 'photo.jpg',
+  sent: sent,
+  size: 2048,
+  phase: phase,
+  message: message,
+  path: path,
+);
 
 final report = InboxFile(
   id: 'f1',
@@ -93,6 +98,14 @@ void main() {
     await tester.tap(find.byTooltip('Cancel transfer'));
     await settle(tester);
     expect(core.calls, contains('files.cancel t1'));
+
+    core.emit(
+      TransferEvent(
+        transfer(TransferPhase.sending, sent: 1024, path: ConnectionPath.relay),
+      ),
+    );
+    await settle(tester);
+    expect(find.text('Via relay · end-to-end encrypted'), findsOneWidget);
 
     core.emit(TransferEvent(transfer(TransferPhase.cancelled)));
     await settle(tester);

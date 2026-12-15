@@ -19,6 +19,9 @@ class TerminalTab {
   final String name;
   TerminalPhase phase = TerminalPhase.connecting;
   String? message;
+
+  /// The carrier while attached, as the core reports it; null when it did not say.
+  ConnectionPath? path;
 }
 
 /// Every terminal the person has open, kept across navigation.
@@ -95,6 +98,7 @@ class TerminalHub extends ChangeNotifier {
       if (t.handle != event.handle) continue;
       t.phase = event.phase;
       t.message = event.message;
+      t.path = event.path;
       notifyListeners();
       return;
     }

@@ -470,6 +470,21 @@ class SignInStart {
   final int expiresIn;
 }
 
+/// The carrier of a terminal or a send; the core says it, and every one is end-to-end encrypted.
+enum ConnectionPath {
+  direct('Direct'),
+  relay('Via relay'),
+  wss('Via relay (HTTPS)');
+
+  const ConnectionPath(this.label);
+
+  final String label;
+
+  /// Null when the core did not say (or said something this app does not know), so nothing is shown.
+  static ConnectionPath? parse(Object? name) =>
+      ConnectionPath.values.where((p) => p.name == name).firstOrNull;
+}
+
 enum TerminalPhase { connecting, attached, reconnecting, closed, ended, failed }
 
 enum TransferPhase { preparing, sending, waiting, done, failed, cancelled }
@@ -486,6 +501,7 @@ class Transfer {
     this.phase = TransferPhase.preparing,
     this.message,
     this.incoming = false,
+    this.path,
   });
 
   factory Transfer.fromJson(Json j) => Transfer(
@@ -497,6 +513,7 @@ class Transfer {
     phase: _named(TransferPhase.values, j['state'], TransferPhase.preparing),
     message: asText(j['message']),
     incoming: j['incoming'] == true,
+    path: ConnectionPath.parse(j['path']),
   );
 
   final String id;
@@ -509,6 +526,9 @@ class Transfer {
 
   /// A file this device is receiving from a machine (shown as the Inbox's "Receiving"), not a send.
   final bool incoming;
+
+  /// How a send is travelling; set on `sending` and `done`.
+  final ConnectionPath? path;
 
   /// 0..1 when the size is known, otherwise null (indeterminate).
   double? get progress =>

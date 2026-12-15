@@ -13,6 +13,7 @@ sealed class CoreEvent {
         handle: asText(j['handle']) ?? '',
         phase: parseTerminalPhase(j['state']),
         message: asText(j['message']),
+        path: ConnectionPath.parse(j['path']),
       ),
       'transfer' => TransferEvent(Transfer.fromJson(j)),
       'inbox' => const InboxEvent(),
@@ -36,10 +37,12 @@ final class TerminalEvent extends CoreEvent {
     required this.handle,
     required this.phase,
     this.message,
+    this.path,
   });
   final String handle;
   final TerminalPhase phase;
   final String? message;
+  final ConnectionPath? path;
 }
 
 final class TransferEvent extends CoreEvent {
