@@ -106,8 +106,8 @@ set -eu
 r=\$1; relay=\$2; edge=\$3
 [ "\$r" = india ] && exec ssh rh-india "pbh install --relay-image \$relay --edge-image \$edge" # the real node
 docker rm -f rh-\$r-relay rh-\$r-edge >/dev/null 2>&1 || true
-docker run -d --name rh-\$r-relay "\$relay" caddy respond --listen :80 relay >/dev/null
-docker run -d --name rh-\$r-edge "\$edge" caddy respond --listen :80 edge >/dev/null
+docker create --name rh-\$r-relay "\$relay" >/dev/null # a stand-in only names its image: created, never started
+docker create --name rh-\$r-edge "\$edge" >/dev/null
 if [ -e $work/break-\$r ] && [ "\$relay" = rehearsal-relay:new ]; then touch $work/broken-\$r; else rm -f $work/broken-\$r; fi
 EOF
 cat > console.sh <<EOF
@@ -142,7 +142,7 @@ cfg = {"require_main": False, "server_host": "local", "directory": work, "api_ho
        "vantages": [{"name": n, "host": "local", "check": f"{work}/vantage.sh {n}"} for n in ("india", "eu", "us")],
        "regions": [{"name": "india", "host": "rh-india", "vantage": "india", "revision": "sudo -n " + revision, "images": india}] +
                   [{"name": n, "host": "local", "vantage": n, "revision": revision,
-                    "images": f"docker ps --filter name=rh-{n}- --format '{{{{.Names}}}} {{{{.Image}}}}'",
+                    "images": f"docker ps -a --filter name=rh-{n}- --format '{{{{.Names}}}} {{{{.Image}}}}'",
                     "install": f"{work}/region.sh {n} {{relay}} {{edge}}"} for n in ("eu", "us")]}
 open(f"{work}/release.json", "w").write(json.dumps(cfg, indent=1))
 EOF
@@ -154,7 +154,7 @@ release() { # release <log> <server image>: exit status of deploy/release.py
   rc=$(python3 -c "import json,sys; s=json.load(open('release-state/$commit.json'))['steps']; print(0 if list(s.values())[-1]=='ok' and len(s)==6 else 1)")
   return "$rc"
 }
-image_of() { docker ps --filter "name=^$1\$" --format '{{.Image}}'; }
+image_of() { docker ps -a --filter "name=^$1\$" --format '{{.Image}}'; }
 serving() { sh -c "$(python3 -c "import sys; sys.path.insert(0, '$repo/deploy'); import release; print(release.SERVING_IMAGE)")"; }
 split() { for _ in $(seq 900); do sudo grep -q 'lb_policy cookie' "$pbh_state/server/Caddyfile" && return; sleep 0.5; done; }
 servers() { docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | grep -- '-server-' | sort || true; }
