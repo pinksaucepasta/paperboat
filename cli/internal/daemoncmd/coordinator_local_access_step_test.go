@@ -103,8 +103,8 @@ func TestCoordinatorSharedMachineNameAnswersForNeither(t *testing.T) {
 func TestResolveMachineRefusesASharedName(t *testing.T) {
 	backend := daemonrpc.NewLiveDaemonBackend("test")
 	backend.ApplyPeerUpdates([]*daemonrpc.PeerUpdate{
-		{PeerId: "machine_personal", Alias: "mobiletest-m1", AssignedIp: "127.100.1.7"},
-		{PeerId: "machine_team", Alias: "MobileTest-M1", AssignedIp: "127.100.1.8"},
+		{PeerId: "machine_personal", Alias: "mobiletest-m1", AssignedIp: "127.100.1.7", Approved: true, Online: true},
+		{PeerId: "machine_team", Alias: "MobileTest-M1", AssignedIp: "127.100.1.8", Approved: true, Online: true},
 	}, 1, nil)
 	if _, err := backend.ResolveMachine(t.Context(), "mobiletest-m1"); !errors.Is(err, daemonrpc.ErrMachineNameShared) {
 		t.Fatalf("resolve shared name = %v, want ErrMachineNameShared", err)
