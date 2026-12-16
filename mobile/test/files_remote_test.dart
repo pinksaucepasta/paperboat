@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/state/remote_inbox_model.dart';
+import 'package:paperboat/ui/files/remote_inbox.dart';
 import 'package:paperboat/widgets/skeleton.dart';
 
 import 'fake_core.dart';
@@ -213,16 +214,21 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     await openNasInbox(tester);
-    expect(find.byType(Skeleton), findsWidgets);
+    // The Files screen under it keeps its own rows; only the machine's Inbox is asked about.
+    final loading = find.descendant(
+      of: find.byType(RemoteInboxSection),
+      matching: find.byType(Skeleton),
+    );
+    expect(loading, findsWidgets);
 
     await tester.pump(RemoteInboxModel.loadTimeout);
     await settle(tester);
-    expect(find.byType(Skeleton), findsNothing);
     expect(
       find.textContaining('could not read this machine’s Inbox'),
       findsOneWidget,
     );
     expect(find.text('Try again'), findsOneWidget);
+    expect(loading, findsNothing);
   });
 
   testWidgets('Share link: choose access and lifetime, then copy the link', (
