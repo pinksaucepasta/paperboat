@@ -131,6 +131,15 @@ class ChannelCore implements Core {
   }
 
   @override
+  Future<WorkspaceList> workspaces() async =>
+      WorkspaceList.fromJson(await _call('workspaces.list'));
+
+  @override
+  Future<Workspace> setWorkspace(String id) async => Workspace.fromJson(
+    asJson((await _call('workspace.set', {'id': id}))['current']),
+  );
+
+  @override
   Future<String> consoleUrl() async =>
       asText((await _call('console.url'))['url']) ?? '';
 

@@ -50,6 +50,13 @@ abstract class Core {
     String? cursor,
   });
 
+  /// The personal workspace and every team the account is in.
+  Future<WorkspaceList> workspaces();
+
+  /// Switches to [id]; a `workspace` event follows when it is done. Throws `not_found`, `forbidden` (the team needs an
+  /// SSO sign-in on the web console) or `invalid_request`.
+  Future<Workspace> setWorkspace(String id);
+
   /// The web console's https address, for the pages the app does not show itself.
   Future<String> consoleUrl();
   Future<TerminalOpen> terminalOpen(

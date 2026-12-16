@@ -4,6 +4,7 @@ import '../state/app_models.dart';
 import '../theme/space.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/section_header.dart';
+import 'workspace_switcher.dart';
 
 /// The screens the app shows itself, in the console sidebar's order.
 enum Destination {
@@ -121,6 +122,8 @@ class AppDrawer extends StatelessWidget {
                         child: BrandLockup(),
                       ),
                     ),
+                    const WorkspaceTile(),
+                    const SizedBox(height: Space.x2),
                     _tile(context, Destination.machines),
                     const SectionHeader('Connect'),
                     _tile(context, Destination.terminals),

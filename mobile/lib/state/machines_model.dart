@@ -8,9 +8,12 @@ enum LoadState { loading, ready, failed }
 
 /// The machine list. Silent refreshes keep what is on screen.
 class MachinesModel extends ChangeNotifier {
-  MachinesModel(this._core);
+  MachinesModel(this._core, this._workspace);
 
   final Core _core;
+
+  /// The id of the workspace the app shows, null when it is not known.
+  final String? Function() _workspace;
   LoadState state = LoadState.loading;
   List<Machine> machines = const [];
   String? localDomain;
@@ -24,21 +27,41 @@ class MachinesModel extends ChangeNotifier {
     return null;
   }
 
-  Future<void> load({bool silent = false}) =>
-      _inFlight ??= _load(silent).whenComplete(() => _inFlight = null);
+  /// Counts [clear]s: an answer, or a failure, of a load that began before one belongs to a workspace no longer shown.
+  int _epoch = 0;
+
+  Future<void> load({bool silent = false}) {
+    final running = _inFlight;
+    if (running != null) return running;
+    late final Future<void> started;
+    started = _load(silent).whenComplete(() {
+      if (identical(_inFlight, started)) _inFlight = null;
+    });
+    return _inFlight = started;
+  }
 
   Future<void> _load(bool silent) async {
+    final epoch = _epoch;
     if (!silent && state != LoadState.ready) {
       state = LoadState.loading;
       notifyListeners();
     }
     try {
       final list = await _core.machines();
+      // A reply that left before a switch of workspace and came after it: its machines are not the ones shown.
+      final shown = _workspace();
+      if (epoch != _epoch ||
+          (shown != null &&
+              list.workspace != null &&
+              list.workspace != shown)) {
+        return;
+      }
       machines = list.machines;
       localDomain = list.localDomain;
       state = LoadState.ready;
       error = null;
     } catch (e) {
+      if (epoch != _epoch) return; // the same, for a failure
       if (!silent || state != LoadState.ready) {
         state = LoadState.failed;
         error = errorText(e);
@@ -48,6 +71,8 @@ class MachinesModel extends ChangeNotifier {
   }
 
   void clear() {
+    _epoch++;
+    _inFlight = null; // a load still on its way is the old workspace's: the next one starts fresh
     machines = const [];
     localDomain = null;
     error = null;

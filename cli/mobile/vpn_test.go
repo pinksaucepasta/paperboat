@@ -145,7 +145,7 @@ func TestVPNPageConnectionsHoldTheirSlots(t *testing.T) {
 	if status, _ := x.getHTTP("100.127.1.7"); status != http.StatusOK {
 		t.Fatalf("page after the idle connections closed: status %d", status)
 	}
-	x.c.inventory.set([]api.UserMachine{{ID: "mch_1", Alias: "Homelab", State: "online", AssignedIP: "127.100.1.7"}}, nil, "example.test")
+	x.c.inventory.set(0, []api.UserMachine{{ID: "mch_1", Alias: "Homelab", State: "online", AssignedIP: "127.100.1.7"}}, nil, "example.test")
 	x.refusedPromptly(80)
 	x.slotsReturned()
 }

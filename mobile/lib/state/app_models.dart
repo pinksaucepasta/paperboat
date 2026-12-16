@@ -15,6 +15,7 @@ import 'session_model.dart';
 import 'settings.dart';
 import 'terminal_hub.dart';
 import 'vpn_model.dart';
+import 'workspace_model.dart';
 
 /// Everything the screens read, wired to one [Core] and its event stream.
 class AppModels {
@@ -26,9 +27,10 @@ class AppModels {
   }) : haptics = Haptics(settings) {
     vpn = VpnModel(core, haptics);
     files = FilesModel(core, haptics);
-    machines = MachinesModel(core);
+    machines = MachinesModel(core, () => workspace.current?.id);
     cert = CertModel(core);
     terminals = TerminalHub(core);
+    workspace = WorkspaceModel(core)..onSwitched = _switched;
     _events = core.events.listen(_onEvent);
   }
 
@@ -43,6 +45,7 @@ class AppModels {
   late final MachinesModel machines;
   late final CertModel cert;
   late final TerminalHub terminals;
+  late final WorkspaceModel workspace;
   late final StreamSubscription<CoreEvent> _events;
 
   Future<void> start() async {
@@ -50,6 +53,7 @@ class AppModels {
     try {
       final state = await core.init(serverUrl);
       vpn.set(state.vpn);
+      workspace.set(state.workspace);
       session.setServer(state);
       final account = state.account;
       if (state.signedIn && account != null) {
@@ -65,15 +69,29 @@ class AppModels {
   /// Shows the signed-in app and loads what it shows.
   void enter(Account account) {
     session.signedIn(account);
-    unawaited(machines.load());
-    unawaited(files.loadInbox());
+    _loadLists();
     unawaited(files.loadPending());
-    unawaited(files.loadShared());
-    unawaited(files.loadTransferMode());
-    unawaited(cert.refresh());
     unawaited(
       core.appInfo().then(session.setAppInfo).catchError((Object _) {}),
     );
+  }
+
+  /// Everything a workspace holds: loaded on sign-in and again after a switch.
+  void _loadLists() {
+    unawaited(machines.load());
+    unawaited(files.loadInbox());
+    unawaited(files.loadShared());
+    unawaited(files.loadTransferMode());
+    unawaited(cert.refresh());
+  }
+
+  /// Another workspace is in use: drop its predecessor's lists and fetch these. The VPN keeps running; the core has
+  /// already pointed its names at the new workspace, so only the state shown is read again.
+  void _switched() {
+    _noteClosedTerminals();
+    _invalidate(switching: true);
+    _loadLists();
+    unawaited(core.vpnState().then(vpn.set).catchError((Object _) {}));
   }
 
   Future<void> signOut() async {
@@ -116,14 +134,37 @@ class AppModels {
         session.signedOut(notice: e.message);
       case final NetworkEvent e:
         session.setOnline(e.online);
+      case final WorkspaceEvent e:
+        workspace.onEvent(e);
     }
   }
 
-  void _reset() {
+  /// The core closed the open terminals when it switched, and its reason is on their tabs. The tabs go with the
+  /// switch, so the reason is told once at Home; nothing is said when no terminal was open.
+  void _noteClosedTerminals() {
+    final tabs = terminals.tabs;
+    if (tabs.isEmpty) return;
+    final reason = tabs
+        .where((t) => t.phase == TerminalPhase.closed)
+        .map((t) => t.message)
+        .nonNulls
+        .firstOrNull;
+    final name = workspace.current?.name ?? '';
+    workspace.addNotice(
+      reason ?? 'Your open terminals were closed. Reopen them in $name.',
+    );
+  }
+
+  void _invalidate({bool switching = false}) {
     terminals.clear();
     machines.clear();
-    files.clear();
+    files.clear(keepDevice: switching);
     cert.clear();
+  }
+
+  void _reset() {
+    _invalidate();
+    workspace.clear();
     vpn.set(VpnState.off);
   }
 

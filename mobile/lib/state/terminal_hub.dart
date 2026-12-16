@@ -36,6 +36,8 @@ class TerminalHub extends ChangeNotifier {
   final List<TerminalTab> _tabs = [];
   final Map<String, String> _selected = {};
 
+  List<TerminalTab> get tabs => List.unmodifiable(_tabs);
+
   List<TerminalTab> tabsFor(String machineId) => [
     for (final t in _tabs)
       if (t.machineId == machineId) t,
