@@ -18,8 +18,9 @@ class LoadError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    // Scrolls when a long core message does not fit the room the screen gives it.
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(Space.x6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
