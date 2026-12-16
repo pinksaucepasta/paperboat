@@ -125,7 +125,10 @@ class _ScopeSheetState extends State<_ScopeSheet> {
                             ),
                             if (!m.filesReady)
                               Text(
-                                filesReason(m),
+                                filesReason(
+                                  m,
+                                  AppScope.of(context).workspace.current,
+                                ),
                                 style: text.bodySmall?.copyWith(
                                   color: cs.onSurface,
                                 ),

@@ -14,8 +14,8 @@ String _filesWord(List<LocalFile> files) =>
     files.length == 1 ? files.first.name : '${files.length} files';
 
 /// One line that says why [m] cannot take files and what to do about it.
-String filesReason(Machine m) {
-  final text = blockedText(m, m.filesWhy, what: 'files');
+String filesReason(Machine m, Workspace? workspace) {
+  final text = blockedText(m, m.filesWhy, what: 'files', workspace: workspace);
   return m.filesWhy == Blocked.offline
       ? text.fix
       : '${text.title}. ${text.fix}';
@@ -117,7 +117,10 @@ class _ChooseMachine extends StatelessWidget {
                               ),
                               if (!m.filesReady)
                                 Text(
-                                  filesReason(m),
+                                  filesReason(
+                                    m,
+                                    AppScope.of(context).workspace.current,
+                                  ),
                                   // The problem, in full strength: it is the one thing to read on a row you cannot pick.
                                   style: text.bodySmall?.copyWith(
                                     color: cs.onSurface,

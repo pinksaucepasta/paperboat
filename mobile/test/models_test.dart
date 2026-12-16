@@ -299,6 +299,40 @@ void main() {
         contains('open a terminal'),
       );
     });
+    test('not allowed in a team: who grants it, under Machine access', () {
+      const team = Workspace(id: 'w1', name: 'Acme', kind: 'team');
+      final t = blockedText(
+        m,
+        Blocked.notAllowed,
+        what: 'terminal',
+        workspace: team,
+      );
+      expect(
+        t.title,
+        'Acme has not given you access to open a terminal on desk',
+      );
+      expect(
+        t.fix,
+        'An owner or admin of Acme gives members access under Machine access '
+        'on the Team page in the console.',
+      );
+    });
+    test(
+      'not allowed in a personal workspace: the access rules, in Access',
+      () {
+        const mine = Workspace(id: 'w0', name: 'Personal');
+        final t = blockedText(
+          m,
+          Blocked.notAllowed,
+          what: 'files',
+          workspace: mine,
+        );
+        expect(t.title, contains('access rules'));
+        expect(t.title, contains('receive files on desk'));
+        expect(t.fix, contains('under Access'));
+        expect(t.fix, contains('policy file'));
+      },
+    );
     test('not set up: install or update Paperboat on the machine', () {
       final t = blockedText(m, Blocked.notSetUp, what: 'files');
       expect(t.fix, 'Install or update Paperboat on desk.');
