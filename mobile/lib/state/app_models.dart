@@ -27,7 +27,7 @@ class AppModels {
   }) : haptics = Haptics(settings) {
     vpn = VpnModel(core, haptics);
     files = FilesModel(core, haptics);
-    machines = MachinesModel(core);
+    machines = MachinesModel(core, () => workspace.current?.id);
     cert = CertModel(core);
     terminals = TerminalHub(core);
     workspace = WorkspaceModel(core)..onSwitched = _switched;

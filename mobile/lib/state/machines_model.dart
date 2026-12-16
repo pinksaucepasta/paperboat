@@ -8,9 +8,12 @@ enum LoadState { loading, ready, failed }
 
 /// The machine list. Silent refreshes keep what is on screen.
 class MachinesModel extends ChangeNotifier {
-  MachinesModel(this._core);
+  MachinesModel(this._core, this._workspace);
 
   final Core _core;
+
+  /// The id of the workspace the app shows, null when it is not known.
+  final String? Function() _workspace;
   LoadState state = LoadState.loading;
   List<Machine> machines = const [];
   String? localDomain;
@@ -34,6 +37,11 @@ class MachinesModel extends ChangeNotifier {
     }
     try {
       final list = await _core.machines();
+      // A reply that left before a switch of workspace and came after it: its machines are not the ones shown.
+      final shown = _workspace();
+      if (shown != null && list.workspace != null && list.workspace != shown) {
+        return;
+      }
       machines = list.machines;
       localDomain = list.localDomain;
       state = LoadState.ready;
@@ -48,6 +56,7 @@ class MachinesModel extends ChangeNotifier {
   }
 
   void clear() {
+    _inFlight = null; // a load still on its way is the old workspace's: the next one starts fresh
     machines = const [];
     localDomain = null;
     error = null;

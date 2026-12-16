@@ -192,14 +192,19 @@ class Machine {
 
 @immutable
 class MachineList {
-  const MachineList(this.machines, {this.localDomain});
+  const MachineList(this.machines, {this.localDomain, this.workspace});
 
-  factory MachineList.fromJson(Json j) => MachineList([
-    for (final m in asJsonList(j['machines'])) Machine.fromJson(m),
-  ], localDomain: asText(j['localDomain']));
+  factory MachineList.fromJson(Json j) => MachineList(
+    [for (final m in asJsonList(j['machines'])) Machine.fromJson(m)],
+    localDomain: asText(j['localDomain']),
+    workspace: asText(j['workspace']),
+  );
 
   final List<Machine> machines;
   final String? localDomain;
+
+  /// The id of the workspace these machines belong to; a reply for another one than the app shows is stale.
+  final String? workspace;
 }
 
 @immutable

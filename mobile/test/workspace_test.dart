@@ -276,6 +276,25 @@ void main() {
     expect(find.text(why), findsOneWidget);
   });
 
+  testWidgets('a late reply from the old workspace is dropped', (tester) async {
+    final core = coreIn(personal);
+    final models = await pumpApp(tester, core);
+    // A refresh asked in Personal is still on its way when the switch happens.
+    final stale = Completer<MachineList>();
+    core.onMachines = () => stale.future;
+    unawaited(models.machines.load(silent: true));
+    core.onMachines = () async => MachineList([desk]);
+    await openSwitcher(tester);
+    await choose(tester, 'Acme');
+    expect(find.text('desk'), findsOneWidget);
+
+    stale.complete(MachineList([nas]));
+    await settle(tester);
+    expect(models.machines.machines.map((m) => m.alias), ['desk']);
+    expect(find.text('nas'), findsNothing);
+    expect(find.text('desk'), findsOneWidget);
+  });
+
   const first = LocalFile(uri: 'content://a', name: 'a.txt', size: 1);
   const second = LocalFile(uri: 'content://b', name: 'b.txt', size: 2);
 
@@ -348,6 +367,10 @@ void main() {
       'current': 'w0',
     });
     expect(list.current, 'w0');
+    expect(
+      MachineList.fromJson({'machines': [], 'workspace': 'w0'}).workspace,
+      'w0',
+    );
     expect(list.items.map((w) => w.detail), [
       'Owner',
       'Needs SSO sign-in',

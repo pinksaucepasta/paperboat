@@ -127,7 +127,11 @@ class FakeCore implements Core {
   /// When set, `core.init` throws it once.
   Object? initError;
 
-  void emit(CoreEvent event) => _events.add(event);
+  void emit(CoreEvent event) {
+    // The core is in the workspace its event names from then on, and stamps its replies with it.
+    if (event is WorkspaceEvent) workspaceCurrent = event.id;
+    _events.add(event);
+  }
 
   @override
   Stream<CoreEvent> get events => _events.stream;
@@ -179,9 +183,18 @@ class FakeCore implements Core {
   }
 
   @override
-  Future<MachineList> machines() {
+  Future<MachineList> machines() async {
     calls.add('machines.list');
-    return onMachines();
+    // Like the core, the reply names the workspace it was asked in, even when it arrives after a switch.
+    final workspace = workspaceCurrent;
+    final list = await onMachines();
+    return list.workspace != null
+        ? list
+        : MachineList(
+            list.machines,
+            localDomain: list.localDomain,
+            workspace: workspace,
+          );
   }
 
   @override
