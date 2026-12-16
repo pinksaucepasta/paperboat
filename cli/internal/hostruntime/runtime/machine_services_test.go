@@ -121,9 +121,17 @@ func TestMachineServiceCurrentAuthorityExactBinding(t *testing.T) {
 	defer server.Close()
 	s := &runtimeObservationSender{endpoint: server.URL + "/v1/runtime-observations", machineID: "machine_a", environmentID: "env_a", installationGeneration: 7, lazyBootID: "boot_a", machineServicesGeneration: 3, machineServicesPorts: []api.MachineServicePort{{Port: 3000, AddressFamily: "ipv4"}}, tokens: livenessObservationTokenSource{}, proofs: livenessObservationProofSource{}, operationID: func() (string, error) { return "operation_a", nil }, client: server.Client()}
 	b := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "machine_a", OwnerEndpointID: "machine_a", RouteID: "tcp:3000", ResourceGeneration: 1, RouteGeneration: 1, TargetGeneration: 1, Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:3000", ExpiresAt: time.Now().Add(time.Minute), InstallationGeneration: 7, BootID: "boot_a", PolicyGeneration: 2, AnnouncementGeneration: 3, UserID: "user_a", CLIClientSessionID: "cli_a", AccessSessionID: "access_a"}
+	changed := make(chan struct{}, 1)
+	s.machineServiceGrants.changed = changed
 	if err := s.validateMachineService(context.Background(), b); err != nil {
 		t.Fatal(err)
 	}
+	for range 3 {
+		if err := s.validateMachineService(context.Background(), b); err != nil || calls != 1 {
+			t.Fatal("a fresh grant for the exact binding asked the server again", err, calls)
+		}
+	}
+	changed <- struct{}{} // a machine event drops every remembered grant
 	deadline = time.Now().Add(-time.Second)
 	if err := s.validateMachineService(context.Background(), b); err != nil {
 		t.Fatal("accepted flow treated credential metadata expiry as revocation", err)
