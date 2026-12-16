@@ -283,6 +283,9 @@ func (c *Core) signOut(arguments) (any, error) {
 		c.signingOut = false
 		c.mu.Unlock()
 	}()
+	// As a workspace switch: the account's machines, names, addresses and routes stop answering at once, and a refresh
+	// still in flight for it is dropped, so nothing of this account resolves after sign-out.
+	c.inventory.clear(c.scopes.Add(1))
 	c.StopVPN()
 	c.closeAllTerminals("")
 	c.cancelAllTransfers("")

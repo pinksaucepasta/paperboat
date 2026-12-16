@@ -327,3 +327,49 @@ func TestWorkspaceSwitchClosesTerminalsAndTransfersWithAMessage(t *testing.T) {
 		t.Fatalf("%d terminals and %d transfers survived the switch", terminals, transfers)
 	}
 }
+
+func TestSignOutDropsTheAccountsNamesAddressesAndFlows(t *testing.T) {
+	c, _, _ := workspaceCore(t)
+	call(t, c, "machines.list", "{}")
+	app := workspaceVPN(t, c)
+	c.mu.Lock()
+	c.vpn.gateway.dialMachine = func(context.Context, string, int) (net.Conn, error) {
+		_, device := net.Pipe() // the machine end is never read: the flow stays open until something closes it
+		return device, nil
+	}
+	c.mu.Unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	flow, err := dialMachine(ctx, app, [4]byte{100, 127, 1, 7}, 8000)
+	if err != nil {
+		t.Fatalf("flow to mac before sign-out: %v", err)
+	}
+	defer flow.Close()
+	_, oldScope := c.session.selected()
+
+	_, _ = c.signOut(nil) // the test server refuses the revoke; the device is signed out either way
+
+	_ = flow.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := flow.Read(make([]byte, 1)); err == nil || isTimeout(err) {
+		t.Fatalf("flow read after sign-out = %v; want it closed", err)
+	}
+	// A refresh that was in flight for the signed-out account lands late: it is dropped.
+	c.inventory.set(oldScope, []api.UserMachine{workspaceMachines["personal"]}, nil, "example.test")
+	if addr, code := resolveName(t, c, "mac.example.test."); addr != "" || code != dnsmessage.RCodeNameError {
+		t.Fatalf("mac after sign-out = %q %v; want NXDOMAIN", addr, code)
+	}
+	if _, ok := c.inventory.machineAt(netip.MustParseAddr("100.127.1.7")); ok || len(c.inventory.browserRoutes()) != 0 {
+		t.Fatal("the signed-out account's address or routes still answer")
+	}
+	// The next VPN (the next account's) refuses the old address at once.
+	vpnLink, appLink := pipe.New("", "", vpnMTU)
+	v, err := c.newStack(vpnLink, &session{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(v.close)
+	if conn, err := dialMachine(ctx, appStack(t, appLink), [4]byte{100, 127, 1, 7}, 8000); err == nil {
+		_ = conn.Close()
+		t.Fatal("a flow to the signed-out account's address connected")
+	}
+}
