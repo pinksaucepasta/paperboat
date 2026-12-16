@@ -277,6 +277,9 @@ func (c *Core) signOut(arguments) (any, error) {
 	c.mu.Lock()
 	s := c.session
 	c.session, c.signingOut = nil, true
+	// Drawn with the decision that ends the session, as a switch draws its own (workspace.go): a switch either drew
+	// earlier (this generation is newer and wins) or now finds the session gone and draws nothing.
+	scope := c.scopes.Add(1)
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
@@ -286,7 +289,7 @@ func (c *Core) signOut(arguments) (any, error) {
 	// As a workspace switch: the account's machines, names, addresses, routes and the pinned domain stop answering at
 	// once (before the VPN's flows end), and a refresh still in flight for it is dropped, so nothing of this account
 	// resolves after sign-out.
-	c.inventory.clear(c.scopes.Add(1), false)
+	c.inventory.clear(scope, false)
 	c.StopVPN()
 	c.closeAllTerminals("")
 	c.cancelAllTransfers("")
