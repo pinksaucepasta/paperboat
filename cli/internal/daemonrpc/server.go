@@ -319,6 +319,9 @@ func (s *Server) ResolveMachine(ctx context.Context, query *pb.MachineQuery) (*p
 		return nil, err
 	}
 	resp, err := s.backend.ResolveMachine(ctx, q)
+	if errors.Is(err, ErrMachineNameShared) {
+		return nil, refusalStatus(machineNameShared{})
+	}
 	if err != nil {
 		return nil, backendRPCFailure(ctx, "daemon could not resolve the requested machine", err)
 	}

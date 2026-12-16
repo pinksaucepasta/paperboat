@@ -57,10 +57,10 @@ type Coordinator struct {
 	// claimMachines is every machine of the last complete inventory read, online or not (guarded by mu);
 	// the guard releases claims only against it. Nil until the first complete read.
 	claimMachines []string
-	// portNames is each listed machine's server port names and front desk, and machineAliases the name of every
-	// inventory machine, from the last ApplyMachines (guarded by mu): browser routes read both.
+	// portNames is each listed machine's server port names and front desk, and machineAliases how many inventory
+	// machines carry each name, from the last ApplyMachines (guarded by mu): browser routes read both.
 	portNames       map[string]api.MachineServicesMachine
-	machineAliases  map[string]bool
+	machineAliases  map[string]int
 	cleanups        []*generationCleanup
 	reportMu        sync.Mutex
 	reconcileFailed bool
@@ -271,9 +271,11 @@ func (c *Coordinator) ApplyMachines(ctx context.Context, machines []api.UserMach
 			byID[service.MachineID] = service
 		}
 	}
-	machineAliases := make(map[string]bool, len(machines))
+	machineAliases := make(map[string]int, len(machines))
 	for _, m := range machines {
-		machineAliases[strings.ToLower(m.Alias)] = true
+		if m.State != "revoked" && m.State != "deleted" { // as the phone's inventory: a gone machine shares no name
+			machineAliases[strings.ToLower(m.Alias)]++
+		}
 	}
 	c.mu.Lock()
 	c.claimMachines = claimMachines

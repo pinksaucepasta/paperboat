@@ -48,7 +48,7 @@ func TestCoordinatorRoutesServerPortNamesFrontDeskAndTopLevelNames(t *testing.T)
 		TopLevelNames: []api.PortName{{Name: "jellyfin", Port: 3000}, {Name: "gateway", Port: 3000}},
 		FrontDesk:     api.FrontDesk{Port: 443, Scheme: "http"}, // a proxy speaking plain http on 443
 	}}
-	c.machineAliases = map[string]bool{"homelab": true}
+	c.machineAliases = map[string]int{"homelab": 1}
 	peer := &daemonrpc.PeerUpdate{PeerId: "home", Alias: "homelab", AssignedIp: "127.100.1.4", Approved: true, Online: true, ExportedPorts: []int32{443, 3000}}
 	if err := c.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func TestCoordinatorRoutesServerPortNamesFrontDeskAndTopLevelNames(t *testing.T)
 		t.Fatal("a top-level name took the gateway label")
 	}
 	// A machine named jellyfin joins: jellyfin.<domain> is that machine's, not the top-level name's.
-	c.machineAliases["jellyfin"] = true
+	c.machineAliases["jellyfin"] = 1
 	if err := c.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
 	}

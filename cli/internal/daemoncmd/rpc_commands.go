@@ -20,12 +20,15 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// rpcMachineFailure presents the daemon's NotFound answer as the shared unknown-machine error
-// (the same message every machine-taking command gives) and keeps every other failure behind
+// rpcMachineFailure presents the daemon's NotFound and shared-name answers as the shared unknown and ambiguous
+// machine errors (the same messages every machine-taking command gives) and keeps every other failure behind
 // the generic coordinator message.
 func rpcMachineFailure(message, query string, err error) error {
 	if mismatch := DaemonRequestFailure(err); mismatch != err {
 		return mismatch
+	}
+	if code, refused := daemonrpc.RefusalCode(err); refused && code == daemonrpc.RefusalMachineNameShared {
+		return fmt.Errorf("%w: %q is the name of more than one machine; use its machine ID", resolver.ErrMachineAmbiguous, query)
 	}
 	if status.Code(err) == codes.NotFound {
 		return fmt.Errorf("%w: %q", resolver.ErrMachineNotFound, query)

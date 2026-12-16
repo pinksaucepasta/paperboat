@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +16,19 @@ import (
 // machine lookup. Callers can distinguish it from failures that happen while
 // consulting the peer table without inspecting error text.
 var ErrMachineNotFound = errors.New("machine not found")
+
+// RefusalMachineNameShared is a name that more than one machine carries: it answers for neither, never for a guess.
+const RefusalMachineNameShared = "machine_name_shared"
+
+// ErrMachineNameShared reaches pb as the RefusalMachineNameShared refusal.
+var ErrMachineNameShared error = machineNameShared{}
+
+type machineNameShared struct{}
+
+func (machineNameShared) Error() string {
+	return "more than one machine has this name; use its machine ID"
+}
+func (machineNameShared) RefusalCode() string { return RefusalMachineNameShared }
 
 // LiveDaemonBackend connects the daemon's control sync client to the local IPC gRPC service.
 type LiveDaemonBackend struct {
@@ -154,20 +168,27 @@ func (b *LiveDaemonBackend) ResolveMachine(ctx context.Context, query string) (*
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 
-	for _, p := range b.peers {
-		if p.PeerId == query || p.Alias == query {
-			portsCopy := append([]int32(nil), p.ForwardedPorts...)
-			return &pb.MachineAddress{
-				MachineId:      p.PeerId,
-				Alias:          p.Alias,
-				AssignedIp:     p.AssignedIp,
-				ForwardedPorts: portsCopy,
-				BrowserUrls:    maps.Clone(p.BrowserUrls),
-			}, nil
+	match := b.peers[query] // keyed by machine ID: an ID wins over any name
+	if match == nil {
+		for _, p := range b.peers {
+			if strings.EqualFold(p.Alias, query) { // names are case-insensitive, as in DNS and the server
+				if match != nil {
+					return nil, fmt.Errorf("%w: %q", ErrMachineNameShared, query)
+				}
+				match = p
+			}
 		}
 	}
-
-	return nil, fmt.Errorf("%w: %q", ErrMachineNotFound, query)
+	if match == nil {
+		return nil, fmt.Errorf("%w: %q", ErrMachineNotFound, query)
+	}
+	return &pb.MachineAddress{
+		MachineId:      match.PeerId,
+		Alias:          match.Alias,
+		AssignedIp:     match.AssignedIp,
+		ForwardedPorts: append([]int32(nil), match.ForwardedPorts...),
+		BrowserUrls:    maps.Clone(match.BrowserUrls),
+	}, nil
 }
 
 // ApprovePeer delegates to the account-root-signed enrollment owner, never the

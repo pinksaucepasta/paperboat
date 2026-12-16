@@ -225,6 +225,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 	aliases, aliasesRefused := aliasSet.names, false
 	browserRoutes := make(map[string]splitdns.BrowserRoute)
 	conflictedPorts, firstConflictedPort := 0, 0
+	shared := sharedNames(peers, c.machineAliases)
 	peers, skippedMachines, skippedPorts := routableWithinLimits(peers)
 	var topLevel [][2]string // top-level name, numeric hostname of its port
 	for _, peer := range peers {
@@ -237,10 +238,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 			continue
 		}
 		hostname := strings.ToLower(alias) + "." + c.localDomain()
-		if prior, exists := names[hostname]; exists && prior != ip {
-			c.resetNameGenerationLocked(ctx)
-			return coordinatorOperationFailure("machine_names", localAccessReason("two machines in the snapshot share one name"))
-		}
+		named := !shared[strings.ToLower(alias)]
 		ports := peer.GetExportedPorts()
 		if len(ports) == 0 {
 			continue
@@ -249,7 +247,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 			Certificate(context.Context, string) (machineguard.CertificateBundle, error)
 		})
 		browserReady := c.cfg.IssueCertificate != nil || localCertificates
-		if browserReady {
+		if browserReady && named {
 			// Names come from the server's service list, for listed ports only: a name grants no access.
 			listed := c.portNames[peer.GetPeerId()]
 			frontDesk := listed.FrontDesk.Port
@@ -316,7 +314,10 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 			}
 			key := peer.GetPeerId() + "\x00" + hostname + "\x00" + ip.String() + "\x00" + strconv.Itoa(port)
 			if route, ok := c.routes[key]; ok {
-				wanted[key], names[hostname] = route, route.address
+				wanted[key] = route
+				if named {
+					names[hostname] = route.address
+				}
 				continue
 			}
 			listener, assigned, err := nameClient.AcquireMachine(ctx, c.cfg.AccountID, peer.GetPeerId(), hostname, ip, port)
@@ -336,7 +337,10 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 			}
 			routeCtx, routeCancel := context.WithCancel(c.ctx)
 			route := &guardedRoute{listener: listener, address: assigned, machineID: peer.GetPeerId(), port: port, ctx: routeCtx, cancel: routeCancel}
-			wanted[key], names[hostname] = route, assigned
+			wanted[key] = route
+			if named {
+				names[hostname] = assigned
+			}
 			c.routes[key] = route
 			c.wg.Add(1)
 			go c.serveRoute(route)
@@ -345,7 +349,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 	// <name>.<domain> opens the named port unless a machine has that name: the machine wins.
 	for _, named := range topLevel {
 		host := named[0] + "." + c.localDomain()
-		if _, exists := browserRoutes[host]; exists || c.machineAliases[named[0]] || named[0] == "gateway" {
+		if _, exists := browserRoutes[host]; exists || c.machineAliases[named[0]] > 0 || named[0] == "gateway" {
 			continue
 		}
 		if aliasSet.add(host, named[1]) {
@@ -557,4 +561,28 @@ func (c *Coordinator) cutWithdrawnDrainingLocked(ctx context.Context, peers []*d
 	case <-cleanup.done:
 	case <-ctx.Done():
 	}
+}
+
+// sharedNames is every machine name that means more than one machine across the snapshot and the inventory (a
+// personal and a team machine may share one). Such a name answers for neither, as in the phone app, so it never
+// leads to the wrong machine; each keeps its own address and every other name keeps working.
+func sharedNames(peers []*daemonrpc.PeerUpdate, inventory map[string]int) map[string]bool {
+	shared := make(map[string]bool)
+	for name, count := range inventory {
+		if count > 1 {
+			shared[name] = true
+		}
+	}
+	owner := make(map[string]string, len(peers))
+	for _, peer := range peers {
+		name := strings.ToLower(peer.GetAlias())
+		if name == "" {
+			continue
+		}
+		if id, seen := owner[name]; seen && id != peer.GetPeerId() {
+			shared[name] = true
+		}
+		owner[name] = peer.GetPeerId()
+	}
+	return shared
 }
