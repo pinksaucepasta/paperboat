@@ -27,6 +27,10 @@ type session struct {
 	private  *preview.NativePrivateTCPAccess
 	issuer   string
 	receiver *receiver // collects files sent to this device (inbox_receive.go)
+
+	scopeMu   sync.Mutex
+	workspace workspace // the selected workspace (workspace.go); zero is Personal
+	scope     uint64    // the inventory generation of the selection (Core.scopes)
 }
 
 func (s *session) account() map[string]any {
@@ -40,8 +44,28 @@ func (s *session) close() {
 	}
 }
 
-// client returns an API client with a fresh (refreshed when due) credential.
+// client returns an API client with a fresh (refreshed when due) credential, bound to the selected workspace: every
+// workspace resource request carries ?workspace=, as the console's and pb's do.
 func (c *Core) client(s *session) (*api.Client, error) {
+	client, _, err := c.scopedClient(s)
+	return client, err
+}
+
+// scopedClient is client and the inventory generation of the workspace it is bound to.
+func (c *Core) scopedClient(s *session) (*api.Client, uint64, error) {
+	client, err := c.unscopedClient(s)
+	if err != nil {
+		return nil, 0, err
+	}
+	w, scope := s.selected()
+	if err := client.SetWorkspace(w.ID); err != nil {
+		return nil, 0, failure("internal", "Paperboat could not use the selected workspace. Choose it again.", err)
+	}
+	return client, scope, nil
+}
+
+// unscopedClient is for account-wide discovery (the workspace list), so a workspace left since cannot hide the others.
+func (c *Core) unscopedClient(s *session) (*api.Client, error) {
 	credential, err := s.source.Credential()
 	if err != nil {
 		if errors.Is(err, config.ErrSecretNotFound) {
@@ -83,13 +107,16 @@ func (c *Core) openSession(profile config.Profile) (*session, error) {
 	if err != nil {
 		return nil, failure("internal", "Paperboat could not start its network on this device. Restart the app.", err)
 	}
-	s := &session{profile: profile, source: source, tunnel: peer, issuer: c.issuer}
+	s := &session{profile: profile, source: source, tunnel: peer, issuer: c.issuer, workspace: c.savedWorkspace(profile.Account.ID), scope: c.scopes.Add(1)}
 	s.private, err = preview.NewNativePrivateTCPAccess(preview.NativePrivateTCPAccessConfig{Grants: grantIssuer{c, s}, DialSession: peer.DialPrivateSession})
 	if err != nil {
 		_ = peer.Close()
 		return nil, failure("internal", "Paperboat could not start private access on this device. Restart the app.", err)
 	}
 	s.receiver = c.startReceiving(s)
+	if s.workspace.ID != personalWorkspace.ID {
+		go c.checkSavedWorkspace(s)
+	}
 	// Register with the peer network in the background, as the daemon does (daemoncmd/main.go:317-323); the first
 	// terminal or connection builds it on demand anyway.
 	go func() {
@@ -256,9 +283,13 @@ func (c *Core) signOut(arguments) (any, error) {
 		c.signingOut = false
 		c.mu.Unlock()
 	}()
+	// As a workspace switch: the account's machines, names, addresses, routes and the pinned domain stop answering at
+	// once (before the VPN's flows end), and a refresh still in flight for it is dropped, so nothing of this account
+	// resolves after sign-out.
+	c.inventory.clear(c.scopes.Add(1), false)
 	c.StopVPN()
-	c.closeAllTerminals()
-	c.cancelAllTransfers()
+	c.closeAllTerminals("")
+	c.cancelAllTransfers("")
 	var revokeErr error
 	if s != nil {
 		s.close()
@@ -281,6 +312,7 @@ func (c *Core) signOut(arguments) (any, error) {
 	_ = os.MkdirAll(filepath.Join(c.dataDir, "profiles"), 0o700)
 	_ = os.RemoveAll(c.inboxDir()) // the next account must not see this one's files
 	_ = os.Remove(c.domainFile())
+	_ = os.Remove(c.workspaceFile())
 	_ = os.Remove(filepath.Join(c.dataDir, serverFile)) // back to the build's server; Kotlin reopens the core
 	if revokeErr != nil {
 		where := "the console"

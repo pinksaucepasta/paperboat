@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -79,6 +80,10 @@ type Core struct {
 	receiveFailure string
 	// signingOut is set while signOut stops and wipes: no call may load the saved sign-in into a new session then.
 	signingOut bool
+
+	scopes    atomic.Uint64 // hands out inventory generations: one per session and per workspace switch
+	switching sync.Mutex    // one workspace switch at a time (workspace.go)
+	vpnMu     sync.Mutex    // StopVPN and the stack rebuild of a switch, one at a time (vpn.go)
 }
 
 // New opens the core over the app's private files directory. serverURL is the build's configured Paperboat API
@@ -158,6 +163,8 @@ func (c *Core) methods() map[string]handler {
 		"signIn.cancel":     c.signInCancel,
 		"signOut":           c.signOut,
 		"machines.list":     c.listMachines,
+		"workspaces.list":   c.workspacesList,
+		"workspace.set":     c.workspaceSet,
 		"terminal.sessions": c.terminalSessions,
 		"terminals.list":    c.terminalsList,
 		"previews.list":     c.previewsList,
@@ -194,6 +201,8 @@ func (c *Core) state(arguments) (any, error) {
 	if s, err := c.currentSession(); err == nil {
 		out["signedIn"] = true
 		out["account"] = s.account()
+		w, _ := s.selected()
+		out["workspace"] = map[string]any{"id": w.ID, "name": w.Name, "kind": w.Kind}
 	}
 	return out, nil
 }
@@ -350,6 +359,10 @@ func stepName(area string) string {
 		return "Listing tunnels"
 	case "console":
 		return "Finding the web console"
+	case "workspaces":
+		return "Loading your workspaces"
+	case "workspace":
+		return "Switching workspaces"
 	}
 	return "Paperboat"
 }

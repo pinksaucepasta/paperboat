@@ -44,6 +44,8 @@ type terminal struct {
 	pendingAt    time.Time
 	attached     bool   // a connection was adopted before
 	attachmentID string // InputAttachmentID, stable across redials so the host never runs input twice
+	// closedBy is why the core closed this attachment (a workspace switch), shown on its final "closed" state.
+	closedBy atomic.Pointer[string]
 }
 
 const (
@@ -97,7 +99,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := c.client(s)
+	client, scope, err := c.scopedClient(s)
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +128,13 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 		c.mu.Unlock()
 		t.cancel()
 		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
+	}
+	// A switch closes the terminals it finds after it changes the selection; one registered under the old selection
+	// after that would be missed and keep running there. The session stays on the machine, listed in its workspace.
+	if _, now := s.selected(); now != scope {
+		c.mu.Unlock()
+		t.cancel()
+		return nil, failure("conflict", "The workspace changed while the terminal was opening. Open it again.", nil)
 	}
 	c.terminals[t.handle] = t
 	c.mu.Unlock()
@@ -233,12 +242,17 @@ func (c *Core) terminalEnd(a arguments) (any, error) {
 	return c.terminalClose(a)
 }
 
-func (c *Core) closeAllTerminals() {
+// closeAllTerminals detaches every terminal (the sessions keep running on their machines). A message is shown on each
+// one's final "closed" state; sign-out passes none.
+func (c *Core) closeAllTerminals(message string) {
 	c.mu.Lock()
 	terminals := c.terminals
 	c.terminals = map[string]*terminal{}
 	c.mu.Unlock()
 	for _, t := range terminals {
+		if message != "" {
+			t.closedBy.Store(&message)
+		}
 		t.stop()
 	}
 }
@@ -276,6 +290,11 @@ func (t *terminal) state(state, message string) {
 
 // run attaches, pumps output to the native terminal and reattaches until the session ends or the user closes it.
 func (t *terminal) run(s *session) {
+	defer func() {
+		if message := t.closedBy.Load(); message != nil && t.ctx.Err() != nil {
+			t.state("closed", *message)
+		}
+	}()
 	t.state("connecting", "")
 	first := true
 	delay := time.Second
@@ -309,7 +328,9 @@ func (t *terminal) run(s *session) {
 			return
 		}
 		if t.ctx.Err() != nil {
-			t.state("closed", "")
+			if t.closedBy.Load() == nil {
+				t.state("closed", "")
+			}
 			return
 		}
 		t.state("reconnecting", "The connection dropped.")
