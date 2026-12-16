@@ -78,8 +78,9 @@ void main() {
     await settle(tester);
   }
 
-  FakeCore signedOutIn(Workspace current) => coreIn(current)
-    ..state = const CoreState(signedIn: false, vpn: VpnState.off);
+  FakeCore signedOutIn(Workspace current) =>
+      coreIn(current)
+        ..state = const CoreState(signedIn: false, vpn: VpnState.off);
 
   Finder inTile(String text) => find.descendant(
     of: find.byType(WorkspaceTile),
