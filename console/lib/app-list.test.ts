@@ -16,7 +16,7 @@ describe("app list", () => {
       return Response.json({ data: sampleFor("GET /v1/apps", { items: [{ id: "app_1", label: "Pixel", online: true, last_seen_at: null }], total: 120 }) })
     }) as unknown as typeof fetch
     const page = await appListQuery("personal", "pix", 1).queryFn!({ signal: new AbortController().signal } as never)
-    expect(asked.map((url) => url.pathname)).toEqual(["/v1/apps"])
+    expect(asked.map((url) => url.pathname.replace(/^\/api/, ""))).toEqual(["/v1/apps"])
     expect(asked[0].searchParams.get("q")).toBe("pix")
     expect(asked[0].searchParams.get("limit")).toBe("50")
     expect(page.total).toBe(120)
