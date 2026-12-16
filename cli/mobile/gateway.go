@@ -102,15 +102,21 @@ func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
 }
 
 // serveHTTP hands every request to the laptop proxy; http://100.127.0.1 is the bare domain's page there, as
-// 127.100.0.1 is on a laptop.
+// 127.100.0.1 is on a laptop, and http://<machine address> (a machine with nothing on 80) is that machine's page.
 func (g *gateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	p, err := g.currentProxy()
 	if err != nil {
 		splitdns.WriteError(w, http.StatusServiceUnavailable, "Paperboat is loading", "Paperboat is still loading your machines. Try again in a moment.", true)
 		return
 	}
-	if host, _, err := net.SplitHostPort(r.Host); r.Host == vpnGateway.String() || err == nil && host == vpnGateway.String() {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(r.Host); err == nil {
+		host = h
+	}
+	if host == vpnGateway.String() {
 		r.Host = g.core.inventory.localDomain()
+	} else if addr, err := netip.ParseAddr(host); err == nil && g.core.inventory.pageHost(addr) != "" {
+		r.Host = g.core.inventory.pageHost(addr)
 	}
 	p.ServeHTTP(w, r)
 }

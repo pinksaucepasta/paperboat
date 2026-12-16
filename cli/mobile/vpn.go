@@ -283,14 +283,21 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	// handshake completes, and a port the machine does not serve is refused with a RST. Accepting first and closing
 	// with no bytes showed a typed bare address as ERR_SSL_PROTOCOL_ERROR instead of falling back to http.
 	// 443 cannot be decided before the hello: a hello naming the machine is the front desk, answered here.
+	// http to a machine with nothing on 80 shows the machine's page, as https://<name> does, so a typed bare address
+	// opens the machine as its name does (phone test 2026-12-16: only 8765 served, the address opened nothing).
 	var remote net.Conn
+	page := false
 	if machineID != "" && port != 443 {
 		var err error
-		if !v.listing.serves(v.ctx, machineID, port) {
-			refuse()
-			return
-		}
-		if remote, err = v.guard.dial(v.ctx, v.gateway.dialMachine, machineID, port); err != nil {
+		switch {
+		case v.listing.serves(v.ctx, machineID, port):
+			if remote, err = v.guard.dial(v.ctx, v.gateway.dialMachine, machineID, port); err != nil {
+				refuse()
+				return
+			}
+		case port == 80 && c.inventory.pageHost(dst) != "":
+			page = true
+		default:
 			refuse()
 			return
 		}
@@ -316,6 +323,9 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 			v.dns.serveTCP(v.ctx, conn)
 		case dst == vpnGateway:
 			v.gateway.serve(conn, port == 443)
+		case page:
+			v.guard.done(machineID) // answered here, as the front desk
+			v.gateway.serve(conn, false)
 		case port == 443:
 			reset := func() {
 				ep.SocketOptions().SetLinger(tcpip.LingerOption{Enabled: true}) // a zero linger closes with a RST

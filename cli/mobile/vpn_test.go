@@ -92,6 +92,37 @@ func TestVPNMachine443FrontDeskPassThroughAndFreshListing(t *testing.T) {
 	x.slotsReturned()
 }
 
+// A typed bare machine address opens the machine as its name does. Phone test 2026-12-16: a machine serving only
+// 8765 opened nothing at 100.127.x.y (Chrome's no-SNI https attempt is reset with no 443, and its http fallback was
+// refused).
+// http to a machine with nothing on 80 now gets the machine's page, the page https://<name> shows; a machine that
+// serves 80 still gets its own.
+func TestVPNBareAddressOpensTheMachineAsItsNameDoes(t *testing.T) {
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "machine-80") }))
+	defer site.Close()
+	x := newVPNTest(t, map[int]func() (net.Conn, error){80: func() (net.Conn, error) { return net.Dial("tcp", site.Listener.Addr().String()) }})
+	listMachinePorts(x.c, 8765)
+	// What Chrome does for a typed address: https first (a hello with no SNI on 443), then http once that fails.
+	conn := x.connect(443)
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	err := tls.Client(conn, &tls.Config{InsecureSkipVerify: true}).Handshake() //nolint:gosec // only the hello matters
+	_ = conn.Close()
+	if err == nil || !strings.Contains(err.Error(), "reset") {
+		t.Fatalf("443 hello without a name: %v; want the connection reset so Chrome falls back to http", err)
+	}
+	for _, host := range []string{"100.127.1.7", "homelab.example.test"} {
+		if status, body := x.getHTTP(host); status != http.StatusOK || !strings.Contains(body, "8765") || len(x.dials()) != 0 {
+			t.Fatalf("http://%s/ with nothing on 80: status %d, body %.200q; want the machine's page listing 8765, no dial", host, status, body)
+		}
+	}
+	x.refusedPromptly(81) // any other port the machine does not serve is still refused
+	listMachinePorts(x.c, 80, 8765)
+	if status, body := x.getHTTP("100.127.1.7"); status != http.StatusOK || body != "machine-80" || !slices.Equal(x.dials(), []int{80}) {
+		t.Fatalf("http to a machine serving 80: status %d, body %q; want the machine's own", status, body)
+	}
+	x.slotsReturned()
+}
+
 // Only the server's refusals are remembered: a grant refused or a port not announced, never a path that failed.
 func TestFlowGuardDialRemembersOnlyServerRefusals(t *testing.T) {
 	g := newFlowGuard()
@@ -265,6 +296,22 @@ func (x *vpnTest) get(sni string) (int, string) {
 	response, err := client.Get("https://" + host + "/")
 	if err != nil {
 		x.t.Fatalf("https://%s/: %v", host, err)
+	}
+	defer response.Body.Close()
+	body, _ := io.ReadAll(response.Body)
+	return response.StatusCode, string(body)
+}
+
+// getHTTP fetches http://<host>/ through the machine address's port 80.
+func (x *vpnTest) getHTTP(host string) (int, string) {
+	x.t.Helper()
+	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
+		DialContext:       func(ctx context.Context, _, _ string) (net.Conn, error) { return x.dial(ctx, 80) },
+		DisableKeepAlives: true,
+	}}
+	response, err := client.Get("http://" + host + "/")
+	if err != nil {
+		x.t.Fatalf("http://%s/: %v", host, err)
 	}
 	defer response.Body.Close()
 	body, _ := io.ReadAll(response.Body)
