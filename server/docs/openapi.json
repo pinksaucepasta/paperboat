@@ -59271,6 +59271,162 @@
         }
       }
     },
+    "/v1/machines/{machine_id}/inbox/native": {
+      "parameters": [
+        {
+          "name": "machine_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "create_machine_inbox_native_access",
+        "summary": "Reach a machine's Paperboat Inbox over the app's native stream",
+        "description": "For an app session only. After the same Inbox authority the console's routes check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "operation"
+                ],
+                "properties": {
+                  "operation": {
+                    "type": "string",
+                    "enum": [
+                      "list",
+                      "read",
+                      "delete"
+                    ]
+                  },
+                  "file_ids": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{16}$"
+                    },
+                    "description": "Required for read and delete, absent for list."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stream grant and credentials, in the order of file_ids.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "stream",
+                        "credentials"
+                      ],
+                      "properties": {
+                        "stream": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "delivery_id",
+                            "environment_id",
+                            "machine_generation",
+                            "descriptor"
+                          ],
+                          "properties": {
+                            "delivery_id": {
+                              "type": "string"
+                            },
+                            "environment_id": {
+                              "type": "string"
+                            },
+                            "machine_generation": {
+                              "type": "integer",
+                              "format": "int64"
+                            },
+                            "descriptor": {
+                              "$ref": "#/components/schemas/FileTransfer"
+                            }
+                          }
+                        },
+                        "credentials": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "operation_id",
+                              "token",
+                              "expires_at"
+                            ],
+                            "properties": {
+                              "file_id": {
+                                "type": "string"
+                              },
+                              "operation_id": {
+                                "type": "string"
+                              },
+                              "token": {
+                                "type": "string"
+                              },
+                              "expires_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/machines/{machine_id}/network-latency": {
       "parameters": [
         {
