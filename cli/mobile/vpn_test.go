@@ -93,7 +93,8 @@ func TestVPNMachine443FrontDeskPassThroughAndFreshListing(t *testing.T) {
 }
 
 // A typed bare machine address opens the machine as its name does. Phone test 2026-12-16: a machine serving only
-// 8765 opened nothing at 100.127.x.y (Chrome's https attempt is reset with no 443, and its http fallback was refused).
+// 8765 opened nothing at 100.127.x.y (Chrome's no-SNI https attempt is reset with no 443, and its http fallback was
+// refused).
 // http to a machine with nothing on 80 now gets the machine's page, the page https://<name> shows; a machine that
 // serves 80 still gets its own.
 func TestVPNBareAddressOpensTheMachineAsItsNameDoes(t *testing.T) {
@@ -101,6 +102,14 @@ func TestVPNBareAddressOpensTheMachineAsItsNameDoes(t *testing.T) {
 	defer site.Close()
 	x := newVPNTest(t, map[int]func() (net.Conn, error){80: func() (net.Conn, error) { return net.Dial("tcp", site.Listener.Addr().String()) }})
 	listMachinePorts(x.c, 8765)
+	// What Chrome does for a typed address: https first (a hello with no SNI on 443), then http once that fails.
+	conn := x.connect(443)
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	err := tls.Client(conn, &tls.Config{InsecureSkipVerify: true}).Handshake() //nolint:gosec // only the hello matters
+	_ = conn.Close()
+	if err == nil || !strings.Contains(err.Error(), "reset") {
+		t.Fatalf("443 hello without a name: %v; want the connection reset so Chrome falls back to http", err)
+	}
 	for _, host := range []string{"100.127.1.7", "homelab.example.test"} {
 		if status, body := x.getHTTP(host); status != http.StatusOK || !strings.Contains(body, "8765") || len(x.dials()) != 0 {
 			t.Fatalf("http://%s/ with nothing on 80: status %d, body %.200q; want the machine's page listing 8765, no dial", host, status, body)
