@@ -44,6 +44,10 @@ func TestSwitchWorkspaceValidatesAndPersistsServerBoundDefault(t *testing.T) {
 	if got := output.String(); got == "" || !bytes.Contains(output.Bytes(), []byte("Team A")) {
 		t.Fatalf("switch output=%q, want selected team", got)
 	}
+	// No daemon runs here: the switch says the local names were not refreshed instead of hiding it.
+	if !bytes.Contains(output.Bytes(), []byte("Warning: refreshing local machine names failed")) {
+		t.Fatalf("switch output=%q, want the failed daemon refresh named", output.String())
+	}
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		t.Fatal(err)

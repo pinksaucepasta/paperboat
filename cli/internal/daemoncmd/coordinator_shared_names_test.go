@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/cli/internal/testcert"
+	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
 // A personal and a team machine both named mobiletest-m1 (mobiletest-host1, 2026-12-16) turned off local access for
@@ -71,7 +73,8 @@ func TestCoordinatorNamesFollowTheSelectedWorkspace(t *testing.T) {
 		route, ok := c.webRoutes[splitdns.BrowserGatewayHostname].browserRoutes[host]
 		return route, ok
 	}
-	expect := func(step string, want map[string]string) { // name -> machine; "" is a name that answers for neither
+	// name -> machine; "" is a name two machines carry (answers for neither), "-" a name no machine here carries
+	expect := func(step string, want map[string]string) {
 		t.Helper()
 		names.mu.Lock()
 		published := maps.Clone(names.names)
@@ -87,7 +90,9 @@ func TestCoordinatorNamesFollowTheSelectedWorkspace(t *testing.T) {
 			switch {
 			case id == "" && (dns || browser || !errors.Is(err, daemonrpc.ErrMachineNameShared)):
 				t.Fatalf("%s: shared %s published=%v browser=%v resolve=%v; want it to answer for neither", step, name, dns, browser, err)
-			case id != "" && (!dns || !browser || route.MachineID != id || err != nil || got.GetMachineId() != id):
+			case id == "-" && (dns || browser || !errors.Is(err, daemonrpc.ErrMachineNotFound)):
+				t.Fatalf("%s: %s published=%v browser=%v resolve=%v,%v; want no machine named so", step, name, dns, browser, got, err)
+			case id != "" && id != "-" && (!dns || !browser || route.MachineID != id || err != nil || got.GetMachineId() != id):
 				t.Fatalf("%s: %s dns=%v browser=%v(%s) resolve=%v,%v; want %s", step, name, dns, browser, route.MachineID, got, err, id)
 			}
 		}
@@ -110,8 +115,12 @@ func TestCoordinatorNamesFollowTheSelectedWorkspace(t *testing.T) {
 		t.Fatalf("pending step %q; a revoked machine shared a live machine's name", step)
 	}
 
-	apply("mobile-test", own, []api.UserMachine{team}) // pb switch mobile-test
-	expect("team", map[string]string{"mobiletest-m1": "machine_team", "studio": "machine_studio"})
+	// pb switch mobile-test: names are that workspace's alone, as on the phone; the personal studio keeps its address.
+	apply("mobile-test", own, []api.UserMachine{team})
+	expect("team", map[string]string{"mobiletest-m1": "machine_team", "studio": "-"})
+	if got, err := c.rpcBackend.ResolveMachine(t.Context(), "machine_studio"); err != nil || got.GetAssignedIp() != "127.100.1.9" {
+		t.Fatalf("personal studio by ID in the team workspace = %v, %v", got, err)
+	}
 
 	// Two personal machines named studio: the name answers for neither, doctor says so, both keep their addresses.
 	apply(personalWorkspace, []api.UserMachine{personal, studio, twin}, []api.UserMachine{team})
@@ -133,6 +142,12 @@ func TestCoordinatorNamesFollowTheSelectedWorkspace(t *testing.T) {
 		t.Fatalf("pending step %q after the name became unique", step)
 	}
 
+	// A revoked personal machine's name is not taken over by the team machine that shares it.
+	revoked := personal
+	revoked.State, revoked.Online = "revoked", false
+	apply(personalWorkspace, []api.UserMachine{revoked, studio}, []api.UserMachine{team})
+	expect("revoked personal", map[string]string{"mobiletest-m1": "-", "studio": "machine_studio"})
+
 	// The selected workspace's machine keeps its name while offline: DNS and pb resolve both refuse the other one.
 	offline := team
 	offline.Online, offline.State = false, "offline"
@@ -146,19 +161,39 @@ func TestCoordinatorNamesFollowTheSelectedWorkspace(t *testing.T) {
 	if got, err := c.rpcBackend.ResolveMachine(t.Context(), "machine_personal"); err != nil || got.GetAssignedIp() != "127.100.1.7" {
 		t.Fatalf("personal machine by ID = %v, %v", got, err)
 	}
+
+	// A listener that fails rewrites the peer table with the same names, never a flat list of every workspace.
+	apply(personalWorkspace, own, []api.UserMachine{team})
+	c.mu.Lock()
+	var failed *guardedRoute
+	for _, route := range c.routes {
+		if route.machineID == "machine_studio" {
+			failed = route
+		}
+	}
+	c.mu.Unlock()
+	c.retireFailedRoute(failed, errors.New("listener closed"))
+	if got, err := c.rpcBackend.ResolveMachine(t.Context(), "mobiletest-m1"); err != nil || got.GetMachineId() != "machine_personal" {
+		t.Fatalf("after a failed listener mobiletest-m1 = %v, %v; want the personal machine", got, err)
+	}
 }
 
-// One group claims names before the next; a name one group carries twice is shared, and the same machine listed in
-// two workspaces is one machine.
-func TestNameMachinesGivesTheFirstGroupItsNames(t *testing.T) {
-	names := daemonrpc.NameMachines(
-		[]daemonrpc.NamedMachine{{ID: "a", Alias: "X"}, {ID: "b", Alias: "dup"}, {ID: "c", Alias: "DUP"}, {ID: "s", Alias: "both"}},
-		[]daemonrpc.NamedMachine{{ID: "d", Alias: "x"}, {ID: "e", Alias: "dup"}, {ID: "f", Alias: "solo"}, {ID: "s", Alias: "both"}, {ID: "", Alias: ""}},
-	)
-	if want := map[string]string{"x": "a", "solo": "f", "both": "s"}; !maps.Equal(names.Owner, want) {
+// A name two machines of the workspace carry is shared; the same machine listed twice is one machine; the table is
+// capped.
+func TestNameMachinesSharesANameTwoMachinesCarry(t *testing.T) {
+	names := daemonrpc.NameMachines([]daemonrpc.NamedMachine{{ID: "a", Alias: "X"}, {ID: "b", Alias: "dup"}, {ID: "c", Alias: "DUP"},
+		{ID: "s", Alias: "both"}, {ID: "s", Alias: "both"}, {ID: "", Alias: ""}})
+	if want := map[string]string{"x": "a", "both": "s"}; !maps.Equal(names.Owner, want) {
 		t.Fatalf("owner = %v, want %v", names.Owner, want)
 	}
 	if len(names.Shared) != 1 || strings.Join(names.Shared["dup"], ",") != "b,c" {
 		t.Fatalf("shared = %v, want dup for b and c only", names.Shared)
+	}
+	many := make([]daemonrpc.NamedMachine, 4*peernetwork.MaxEndpoints+1)
+	for i := range many {
+		many[i] = daemonrpc.NamedMachine{ID: fmt.Sprint("machine_", i), Alias: fmt.Sprint("m", i)}
+	}
+	if got := len(daemonrpc.NameMachines(many).Owner); got != 4*peernetwork.MaxEndpoints {
+		t.Fatalf("named %d machines, want the cap %d", got, 4*peernetwork.MaxEndpoints)
 	}
 }

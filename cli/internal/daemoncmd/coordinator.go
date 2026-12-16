@@ -645,7 +645,7 @@ func (c *Coordinator) applySnapshotLocked(parent context.Context, peers []*daemo
 		if err != nil {
 			err = errors.Join(err, skipped)
 			c.reportReconcileError(fmt.Errorf("local machine access withdrawn; retry after repairing the machine guard or browser trust: %w", err))
-			c.rpcBackend.ApplyPeerUpdates(nil, revision, nil)
+			c.rpcBackend.ApplyPeerSnapshot(nil, revision, nil, daemonrpc.MachineNames{})
 			return err
 		}
 		// RPC status must describe acquired native listeners, while browser URLs

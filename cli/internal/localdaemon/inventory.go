@@ -849,7 +849,10 @@ func pendingStepRecovery(step string) string {
 		return "The rest of local access works; remove machines, exported ports or port names you do not use to serve these too"
 	}
 	if step == "machine_name_shared" {
-		return "Every other name works; reach these machines by machine ID, run `pb switch` to the workspace whose machine you mean, or rename one"
+		return "Every other name works; reach these machines by machine ID or rename one"
+	}
+	if step == "workspace_preference" {
+		return "Run `pb switch` to choose the workspace again"
 	}
 	return "The rest of local access works; Paperboat retries the step by itself"
 }
@@ -873,7 +876,9 @@ func pendingStepTitle(step, detail string) string {
 	case "machine_limit":
 		return "This account is above this computer's local access limits; not served locally: " + detail
 	case "machine_name_shared":
-		return "These names mean more than one machine in one workspace, so they answer for neither: " + detail
+		return "These names mean more than one machine in the selected workspace, so they answer for neither: " + detail
+	case "workspace_preference":
+		return "Local machine names follow the personal workspace because the workspace `pb switch` saved could not be read: " + detail
 	case "browser_certificate":
 		what = "Browser URLs are unavailable"
 	case "browser_port_listener":

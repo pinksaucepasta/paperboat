@@ -442,6 +442,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			}()
 		}
 		teamShared := &teamSharedMachines{}
+		var workspaceProblem string // logged once per change
 		return runLocalDaemon(ctx, hooks, localdaemon.DaemonConfig{
 			MachineEvents: events.receive, InventoryEvents: inventoryEvents, AccessEvents: accessEvents, LocalAccessChanged: coordinator.LocalAccessChanged(), Steps: steps,
 			CredentialsEnded: func() bool {
@@ -475,9 +476,19 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 				if sharedErr != nil {
 					diagnosticlog.TryWarn("machines shared by teams are unavailable; keeping the last known ones", "error", sharedErr)
 				}
-				names := teamShared.names(activeWorkspace(cfg, profile.Account.ID), own)
-				if err := coordinator.ApplyNamedMachines(ctx, machines, services, names); err != nil {
+				selected, workspaceErr := activeWorkspace(cfg, store)
+				if problem := fmt.Sprint(workspaceErr); workspaceErr != nil && problem != workspaceProblem {
+					diagnosticlog.TryWarn("the workspace pb switch saved could not be read; local machine names follow the personal workspace", "error", workspaceErr)
+				}
+				workspaceProblem = ""
+				if workspaceErr != nil {
+					workspaceProblem = workspaceErr.Error()
+				}
+				if err := coordinator.ApplyNamedMachines(ctx, machines, services, teamShared.names(selected, own)); err != nil {
 					return localAccessStepped(err)
+				}
+				if workspaceErr != nil {
+					return localdaemon.LocalAccessPendingError{Step: "workspace_preference", Detail: workspaceProblem}
 				}
 				if step := coordinator.PendingLocalAccessStep(); step != "" {
 					return localdaemon.LocalAccessPendingError{Step: step, Detail: coordinator.PendingLocalAccessDetail()}
