@@ -43,6 +43,9 @@ var (
 	ErrInvalidConfiguration = errors.New("inbox dispatcher configuration is invalid")
 	// ErrMachineOffline: the machine is not online, not allowed to receive files, or not manageable by the actor.
 	ErrMachineOffline = errors.New("inbox machine is offline")
+	// ErrRouteUnavailable: the machine is online, but no runtime carrier route through an edge is attached to it, so
+	// nothing could be dialled (an environment without an edge node never has one). It is not offline.
+	ErrRouteUnavailable = errors.New("inbox machine has no active route")
 	// ErrMachineUnreachable: the machine did not answer, or answered something unusable.
 	ErrMachineUnreachable = errors.New("inbox machine is unreachable")
 	ErrFileNotFound       = errors.New("inbox file not found")
@@ -175,8 +178,8 @@ func (d *Dispatcher) resolveRoute(ctx context.Context, request Request) (route, 
 	}
 	helper, err := d.db.Queries().GetActiveHelperRouteForMachine(ctx, dbsqlc.GetActiveHelperRouteForMachineParams{MachineID: request.MachineID, AccountID: found.OwnerID})
 	if errors.Is(err, sql.ErrNoRows) {
-		// No active route: nothing was dialled, the machine is simply not serving right now.
-		return route{}, ErrMachineOffline
+		// No active route: nothing was dialled. The machine passed the online check above, so it is not offline.
+		return route{}, ErrRouteUnavailable
 	}
 	if err != nil {
 		return route{}, err

@@ -96,9 +96,10 @@ func TestEligibleMachineHonoursAuthorityAvailabilityAndCapabilityOnPostgres(t *t
 			t.Errorf("team manager %s: %v", manager, err)
 		}
 	}
-	// An eligible machine with no active helper route was never dialled: offline (409), not unreachable (503).
+	// An eligible (online) machine with no active helper route was never dialled: no route, neither offline nor
+	// unreachable (pbvm2 2026-12-16: no edge node, the app called a connected machine offline).
 	_, err = dispatcher.resolveRoute(ctx, Request{ActorID: owner, MachineID: personal})
-	if !errors.Is(err, ErrMachineOffline) || errors.Is(err, ErrMachineUnreachable) {
+	if !errors.Is(err, ErrRouteUnavailable) || errors.Is(err, ErrMachineOffline) || errors.Is(err, ErrMachineUnreachable) {
 		t.Errorf("eligible machine without a helper route: %v", err)
 	}
 }

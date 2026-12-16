@@ -76,6 +76,7 @@ func TestInboxListIsServedLiveFromTheMachine(t *testing.T) {
 	}{
 		"offline machine": {fakeInboxAuthority{}, inboxdispatch.ErrMachineOffline, true, http.StatusConflict, "machine_offline"},
 		"unreachable":     {fakeInboxAuthority{}, inboxdispatch.ErrMachineUnreachable, true, http.StatusServiceUnavailable, "machine_unreachable"},
+		"no route":        {fakeInboxAuthority{}, inboxdispatch.ErrRouteUnavailable, true, http.StatusServiceUnavailable, "machine_unavailable"},
 		"stranger":        {fakeInboxAuthority{err: usermachines.ErrNotFound}, nil, true, http.StatusNotFound, "user_machine_not_found"},
 		"anonymous":       {fakeInboxAuthority{}, nil, false, http.StatusUnauthorized, "unauthenticated"},
 	} {
@@ -119,6 +120,7 @@ func TestInboxHandlersMapEveryFailureToItsStableCode(t *testing.T) {
 		{inboxdispatch.ErrMachineOutdated, http.StatusConflict, "machine_update_required"},
 		{inboxdispatch.ErrFileTooLarge, http.StatusRequestEntityTooLarge, "file_too_large"},
 		{errors.Join(inboxdispatch.ErrMachineUnreachable, errors.New("dial tcp")), http.StatusServiceUnavailable, "machine_unreachable"},
+		{inboxdispatch.ErrRouteUnavailable, http.StatusServiceUnavailable, "machine_unavailable"},
 		{errors.New("database exploded"), http.StatusInternalServerError, "internal_error"},
 	} {
 		read := httptest.NewRecorder()
