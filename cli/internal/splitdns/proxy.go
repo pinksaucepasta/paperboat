@@ -243,7 +243,7 @@ func (p *Proxy) RemovePortListener(port int) error {
 
 // pageHost is the name whose page the plain-HTTP address addr stands for: the gateway's own address (the
 // HTTPListenAddr host; the phone passes 100.127.0.1) is the bare domain, a machine's route address is that
-// machine. "" for any other address.
+// machine unless it announces port 80 itself. "" for any other address.
 func (p *Proxy) pageHost(addr netip.Addr) string {
 	if gateway, err := netip.ParseAddrPort(p.httpAddr); err == nil && gateway.Addr() == addr {
 		return p.domain
@@ -252,6 +252,9 @@ func (p *Proxy) pageHost(addr netip.Addr) string {
 	defer p.certCacheMu.RUnlock()
 	for host, route := range p.routes {
 		if _, base, _ := strings.Cut(host, "."); route.Address == addr && !strings.HasPrefix(host, "*.") && p.machines[base] != nil {
+			if _, announced := p.routes["80."+base]; announced {
+				return "" // the machine's own site answers on port 80, as the phone's and the laptop's listeners decide
+			}
 			return base
 		}
 	}
