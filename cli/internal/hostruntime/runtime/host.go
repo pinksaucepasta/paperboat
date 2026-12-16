@@ -373,9 +373,20 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 			return deliveryClient(config.MachineID, authorization, request, recipient)
 		},
 	}
-	nativeTransferHandler, err := server.NewNativeFileTransferHandler(transferHandlerConfig)
+	transferHandler, err := server.NewNativeFileTransferHandler(transferHandlerConfig)
 	if err != nil {
 		return nil, err
+	}
+	// The Inbox is served on the control plane's route (through the edge, for the console) and on native file streams
+	// (for the app, which reaches its machines only directly or relayed).
+	var nativeTransferHandler http.Handler = transferHandler
+	var inboxHandler http.Handler
+	if config.InboxPath != nil {
+		inboxHandler, err = server.NewInboxHandler(server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Capabilities: dependencies.Capabilities})
+		if err != nil {
+			return nil, err
+		}
+		nativeTransferHandler = server.NativeFilesHandler(transferHandler, inboxHandler)
 	}
 	providers := []protocol.CapabilityProvider{dispatcher}
 	available, err := protocol.AvailableCapabilities(providers...)
@@ -574,11 +585,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		}
 		mux.Handle("/v1/preview-launches", adoptSupportReference(previewDispatchHandler))
 	}
-	if config.InboxPath != nil {
-		inboxHandler, inboxErr := server.NewInboxHandler(server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Capabilities: dependencies.Capabilities})
-		if inboxErr != nil {
-			return nil, inboxErr
-		}
+	if inboxHandler != nil {
 		mux.Handle("/v1/inbox-files", inboxHandler)
 		mux.Handle("/v1/inbox-files/", inboxHandler)
 	}

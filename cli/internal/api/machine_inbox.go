@@ -12,23 +12,30 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/google/uuid"
 )
 
-// A machine's Inbox as the console's Files page reads it (console/lib/files.ts): the newest files with the server's
-// total, each file's bytes as a raw stream, and deletes. Everything the server sends is checked, ids and names included.
+// A machine's Inbox as the app reads it: the server signs a native stream to the machine and one single-use credential
+// per operation; the app sends each request to the machine itself, directly or relayed, never through an edge (the
+// console reads it through the server). Everything the server and the machine send is checked, ids and names included.
 const (
-	MaxMachineInboxItems    = 200     // the server's newest-first page
-	MaxMachineInboxDownload = 2 << 30 // the server refuses a larger download (file_too_large)
+	MaxMachineInboxItems    = 200     // the machine's newest-first page
+	MaxMachineInboxDownload = 2 << 30 // the most the app downloads from an Inbox
+	MaxMachineInboxBatch    = 20      // credentials one call signs: few enough to use before they expire (90 s)
 	machineInboxListBytes   = 1 << 20
 	machineInboxNameBytes   = 1024
 )
 
 var machineInboxFileID = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
-// ErrMachineInboxInvalid: the server's answer about a machine's Inbox broke the contract.
-var ErrMachineInboxInvalid = errors.New("the server's Inbox answer is not valid")
+// machineInboxMachineID is a machine id as the server gives it; it becomes the request's host name.
+var machineInboxMachineID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+// ErrMachineInboxInvalid: the server's or the machine's answer about an Inbox broke the contract.
+var ErrMachineInboxInvalid = errors.New("the Inbox answer is not valid")
+
+// ErrMachineInboxRefused: the machine did not accept the operation's credential (it ran out, or was already used).
+// A new request gets a new one.
+var ErrMachineInboxRefused = errors.New("the machine refused the Inbox credential")
 
 // ErrMachineInboxTooLarge: a download declared more than MaxMachineInboxDownload bytes.
 var ErrMachineInboxTooLarge = fmt.Errorf("%w: the file is over the download limit", ErrMachineInboxInvalid)
@@ -47,16 +54,110 @@ func machineInboxPath(machineID string) string {
 	return "/v1/machines/" + url.PathEscape(machineID) + "/inbox"
 }
 
-// MachineInbox lists the newest files in a machine's Inbox and the server's total.
-func (c *Client) MachineInbox(ctx context.Context, machineID string) ([]MachineInboxFile, int, error) {
+// MachineInboxCredential is one single-use Inbox operation on one machine (and one file, except a listing).
+type MachineInboxCredential struct {
+	FileID      string    `json:"file_id"`
+	OperationID string    `json:"operation_id"`
+	Token       string    `json:"token"`
+	ExpiresAt   time.Time `json:"expires_at"`
+}
+
+// MachineInboxAccess is a native stream grant on the machine and the operations to send over it.
+type MachineInboxAccess struct {
+	Stream      AppDeliveryGrant         `json:"stream"`
+	Credentials []MachineInboxCredential `json:"credentials"`
+}
+
+// MachineInboxNative is POST /v1/machines/{id}/inbox/native: operation "list" with no files, or "read" or "delete"
+// with up to MaxMachineInboxBatch files. Credentials come back in the order of fileIDs.
+func (c *Client) MachineInboxNative(ctx context.Context, machineID, operation string, fileIDs []string) (MachineInboxAccess, error) {
+	want := fileIDs
+	if operation == "list" {
+		want = []string{""}
+	}
+	if operation != "list" && operation != "read" && operation != "delete" || operation == "list" && len(fileIDs) != 0 || len(want) == 0 || len(want) > MaxMachineInboxBatch {
+		return MachineInboxAccess{}, fmt.Errorf("name list, or read or delete with 1 to %d files", MaxMachineInboxBatch)
+	}
+	if !machineInboxMachineID.MatchString(machineID) {
+		return MachineInboxAccess{}, fmt.Errorf("%w: machine id", ErrMachineInboxInvalid)
+	}
+	body := map[string]any{"operation": operation}
+	if operation != "list" {
+		for _, id := range fileIDs {
+			if !ValidMachineInboxFileID(id) {
+				return MachineInboxAccess{}, fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
+			}
+		}
+		body["file_ids"] = fileIDs
+	}
+	var out MachineInboxAccess
+	if err := c.do(ctx, http.MethodPost, machineInboxPath(machineID)+"/native", body, &out); err != nil {
+		return MachineInboxAccess{}, err
+	}
+	stream := out.Stream.Descriptor
+	if out.Stream.DeliveryID == "" || out.Stream.EnvironmentID == "" || stream.SourceMachineID != machineID || stream.Auth.Method != "bearer" || stream.Auth.Token == "" || len(out.Credentials) != len(want) {
+		return MachineInboxAccess{}, fmt.Errorf("%w: the stream grant or the credentials do not match the request", ErrMachineInboxInvalid)
+	}
+	for i, credential := range out.Credentials {
+		if credential.FileID != want[i] || credential.Token == "" || len(credential.OperationID) < 8 || len(credential.OperationID) > 128 || strings.ContainsAny(credential.OperationID, " \t\r\n") {
+			return MachineInboxAccess{}, fmt.Errorf("%w: a credential does not match its file", ErrMachineInboxInvalid)
+		}
+	}
+	return out, nil
+}
+
+// machineInboxCall sends one Inbox operation to the machine's own Inbox routes over h, the native stream to it. A
+// refusal comes back as an *APIError with the machine's code.
+func machineInboxCall(ctx context.Context, h *http.Client, method, machineID string, credential MachineInboxCredential) (*http.Response, error) {
+	if !machineInboxMachineID.MatchString(machineID) {
+		return nil, fmt.Errorf("%w: machine id", ErrMachineInboxInvalid)
+	}
+	path := "/v1/inbox-files"
+	if credential.FileID != "" {
+		path += "/" + credential.FileID
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "https://"+machineID+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+credential.Token)
+	req.Header.Set("X-Paperboat-Operation-Id", credential.OperationID)
+	resp, err := h.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("call %s %s on the machine: %w", method, path, err)
+	}
+	if resp.StatusCode/100 == 2 {
+		return resp, nil
+	}
+	defer resp.Body.Close()
+	var refusal struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&refusal)
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, fmt.Errorf("%w (HTTP %d %s)", ErrMachineInboxRefused, resp.StatusCode, refusal.Error.Code)
+	}
+	return nil, &APIError{Status: resp.StatusCode, Code: refusal.Error.Code, Message: "the machine refused the Inbox request"}
+}
+
+// MachineInbox lists the newest files in a machine's Inbox and its total.
+func MachineInbox(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential) ([]MachineInboxFile, int, error) {
+	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
 	var out struct {
 		Total *int                `json:"total"`
 		Items *[]MachineInboxFile `json:"items"`
 	}
-	if err := c.doRequestMetaLimited(ctx, http.MethodGet, machineInboxPath(machineID), nil, &out, nil, true, nil, machineInboxListBytes); err != nil {
-		return nil, 0, err
+	body, err := io.ReadAll(io.LimitReader(resp.Body, machineInboxListBytes+1))
+	if err != nil {
+		return nil, 0, fmt.Errorf("read the machine's Inbox list: %w", err)
 	}
-	if out.Total == nil || out.Items == nil || len(*out.Items) > MaxMachineInboxItems || *out.Total < len(*out.Items) {
+	if len(body) > machineInboxListBytes || json.Unmarshal(body, &out) != nil || out.Total == nil || out.Items == nil || len(*out.Items) > MaxMachineInboxItems || *out.Total < len(*out.Items) {
 		return nil, 0, fmt.Errorf("%w: missing or inconsistent total and items", ErrMachineInboxInvalid)
 	}
 	seen := map[string]bool{}
@@ -71,28 +172,15 @@ func (c *Client) MachineInbox(ctx context.Context, machineID string) ([]MachineI
 
 // MachineInboxContent opens a file's bytes. The caller reads at most size bytes (the declared Content-Length, never
 // over MaxMachineInboxDownload) and closes the body. The stream has no overall timeout: the caller bounds it.
-func (c *Client) MachineInboxContent(ctx context.Context, machineID, fileID string) (io.ReadCloser, int64, error) {
-	if !ValidMachineInboxFileID(fileID) {
+func MachineInboxContent(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential) (io.ReadCloser, int64, error) {
+	if !ValidMachineInboxFileID(credential.FileID) {
 		return nil, 0, fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
 	}
-	req, _, reference, path, err := c.newRequest(ctx, http.MethodGet, machineInboxPath(machineID)+"/"+fileID+"/content", nil, nil)
+	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential)
 	if err != nil {
 		return nil, 0, err
 	}
-	req.Header.Set("Accept", "application/octet-stream, application/json")
-	streaming := *c.http
-	streaming.Timeout = 0
-	resp, err := streaming.Do(req)
-	if err != nil {
-		return nil, 0, fmt.Errorf("call GET %s: %w", path, err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		defer resp.Body.Close()
-		var envelope apiEnvelope
-		decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&envelope)
-		return nil, 0, c.responseError(resp, path, reference, envelope, decodeErr)
-	}
-	if resp.ContentLength < 0 {
+	if resp.StatusCode != http.StatusOK || resp.ContentLength < 0 {
 		resp.Body.Close()
 		return nil, 0, fmt.Errorf("%w: the download has no length", ErrMachineInboxInvalid)
 	}
@@ -103,13 +191,17 @@ func (c *Client) MachineInboxContent(ctx context.Context, machineID, fileID stri
 	return resp.Body, resp.ContentLength, nil
 }
 
-// DeleteMachineInboxFile removes one file; each call carries its own Idempotency-Key, so a repeat after a lost answer
-// is the same delete.
-func (c *Client) DeleteMachineInboxFile(ctx context.Context, machineID, fileID string) error {
-	if !ValidMachineInboxFileID(fileID) {
+// DeleteMachineInboxFile removes one file; the credential is the operation, so a repeat needs a new one.
+func DeleteMachineInboxFile(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential) error {
+	if !ValidMachineInboxFileID(credential.FileID) {
 		return fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
 	}
-	return c.doWithHeaders(ctx, http.MethodDelete, machineInboxPath(machineID)+"/"+fileID, nil, nil, http.Header{"Idempotency-Key": {uuid.NewString()}})
+	resp, err := machineInboxCall(ctx, h, http.MethodDelete, machineID, credential)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+	return resp.Body.Close()
 }
 
 // ShareMachineInboxFile makes a share link (a file preview) for one Inbox file until expiresAt and returns the preview

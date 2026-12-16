@@ -43,6 +43,9 @@ var (
 	ErrInvalidConfiguration = errors.New("inbox dispatcher configuration is invalid")
 	// ErrMachineOffline: the machine is not online, not allowed to receive files, or not manageable by the actor.
 	ErrMachineOffline = errors.New("inbox machine is offline")
+	// ErrRouteUnavailable: the machine is online, but no runtime carrier route through an edge is attached to it, so
+	// nothing could be dialled (an environment without an edge node never has one). It is not offline.
+	ErrRouteUnavailable = errors.New("inbox machine has no active route")
 	// ErrMachineUnreachable: the machine did not answer, or answered something unusable.
 	ErrMachineUnreachable = errors.New("inbox machine is unreachable")
 	ErrFileNotFound       = errors.New("inbox file not found")
@@ -111,6 +114,7 @@ type Dispatcher struct {
 	now           func() time.Time
 	newJTI        func() (string, error)
 	resolve       func(context.Context, Request) (route, error)
+	eligible      func(context.Context, Request) (route, error)
 }
 
 type route struct {
@@ -149,7 +153,7 @@ func New(config Config) (*Dispatcher, error) {
 	copied.Timeout = 0
 	copied.CheckRedirect = func(*http.Request, []*http.Request) error { return errors.New("inbox dispatch redirect rejected") }
 	d.client = &copied
-	d.resolve = d.resolveRoute
+	d.resolve, d.eligible = d.resolveRoute, d.eligibleMachine
 	return d, nil
 }
 
@@ -169,14 +173,14 @@ func (d *Dispatcher) eligibleMachine(ctx context.Context, request Request) (rout
 
 // resolveRoute adds the machine's runtime ingress to an eligible machine.
 func (d *Dispatcher) resolveRoute(ctx context.Context, request Request) (route, error) {
-	found, err := d.eligibleMachine(ctx, request)
+	found, err := d.eligible(ctx, request)
 	if err != nil {
 		return route{}, err
 	}
 	helper, err := d.db.Queries().GetActiveHelperRouteForMachine(ctx, dbsqlc.GetActiveHelperRouteForMachineParams{MachineID: request.MachineID, AccountID: found.OwnerID})
 	if errors.Is(err, sql.ErrNoRows) {
-		// No active route: nothing was dialled, the machine is simply not serving right now.
-		return route{}, ErrMachineOffline
+		// No active route: nothing was dialled. The machine passed the online check above, so it is not offline.
+		return route{}, ErrRouteUnavailable
 	}
 	if err != nil {
 		return route{}, err
@@ -299,26 +303,9 @@ func (d *Dispatcher) call(ctx context.Context, method, class, scope string, requ
 	if err != nil {
 		return nil, errors.Join(ErrMachineUnreachable, err)
 	}
-	jti, err := d.newJTI()
-	if err != nil || jti == "" {
-		return nil, errors.Join(ErrMachineUnreachable, errors.New("credential could not be minted"))
-	}
-	now := d.now().UTC()
-	input := mint.CredentialInput{
-		Issuer: d.issuer, Audience: "paperboat-machine", Subject: request.ActorID, JTI: jti, IssuedAt: now, ExpiresAt: now.Add(credentialLifetime),
-		CredentialClass: class, Scopes: []string{scope}, EnvironmentID: found.EnvironmentID, AccountID: found.OwnerID, MachineID: request.MachineID,
-		UserID: request.ActorID, ActorID: request.ActorID, OperationID: request.OperationID, ResourceKind: mint.InboxResourceKind, ResourceID: request.FileID,
-		RequestID: request.RequestID, CorrelationID: request.CorrelationID,
-	}
-	if class == "inbox_delete" {
-		input.IdempotencyKey = request.IdempotencyKey
-	}
-	if listing {
-		input.ResourceKind, input.ResourceID = mint.InboxListResourceKind, request.MachineID
-	}
-	token, err := admission.Sign(d.signer, input)
+	token, _, err := d.sign(found, class, scope, request)
 	if err != nil {
-		return nil, errors.Join(ErrMachineUnreachable, errors.New("credential could not be signed"))
+		return nil, err
 	}
 	httpRequest, err := http.NewRequestWithContext(ctx, method, endpoint, nil)
 	if err != nil {
@@ -351,6 +338,78 @@ func (d *Dispatcher) call(ctx context.Context, method, class, scope string, requ
 			"refusal", strings.ToValidUTF8(strings.Join(strings.Fields(string(head)), " "), "?"), "server_header", response.Header.Get("Server"))
 	}
 	return response, nil
+}
+
+// sign mints the single-use credential for one Inbox operation on an eligible machine.
+func (d *Dispatcher) sign(found route, class, scope string, request Request) (string, time.Time, error) {
+	jti, err := d.newJTI()
+	if err != nil || jti == "" {
+		return "", time.Time{}, errors.Join(ErrMachineUnreachable, errors.New("credential could not be minted"))
+	}
+	now := d.now().UTC()
+	input := mint.CredentialInput{
+		Issuer: d.issuer, Audience: "paperboat-machine", Subject: request.ActorID, JTI: jti, IssuedAt: now, ExpiresAt: now.Add(credentialLifetime),
+		CredentialClass: class, Scopes: []string{scope}, EnvironmentID: found.EnvironmentID, AccountID: found.OwnerID, MachineID: request.MachineID,
+		UserID: request.ActorID, ActorID: request.ActorID, OperationID: request.OperationID, ResourceKind: mint.InboxResourceKind, ResourceID: request.FileID,
+		RequestID: request.RequestID, CorrelationID: request.CorrelationID,
+	}
+	if class == "inbox_delete" {
+		input.IdempotencyKey = request.IdempotencyKey
+	}
+	if class == "inbox_list" {
+		input.ResourceKind, input.ResourceID = mint.InboxListResourceKind, request.MachineID
+	}
+	token, err := admission.Sign(d.signer, input)
+	if err != nil {
+		return "", time.Time{}, errors.Join(ErrMachineUnreachable, errors.New("credential could not be signed"))
+	}
+	return token, input.ExpiresAt, nil
+}
+
+// MaxCredentials is how many files one Credentials call signs for: few enough for the client to use them all before
+// they expire (credentialLifetime).
+const MaxCredentials = 20
+
+// Credential is one Inbox operation a client carries to the machine itself.
+type Credential struct {
+	FileID      string    `json:"file_id,omitempty"`
+	OperationID string    `json:"operation_id"`
+	Token       string    `json:"token"`
+	ExpiresAt   time.Time `json:"expires_at"`
+}
+
+// Credentials signs, for a client that reaches the machine directly or relayed (the app), the same single-use
+// credentials List, Open and Delete send through the machine's edge route: one for the listing ("list"), or one per
+// file ("read", "delete"). It needs no edge route, only an eligible machine.
+func (d *Dispatcher) Credentials(ctx context.Context, operation string, request Request, fileIDs []string) ([]Credential, error) {
+	if operation == "list" {
+		fileIDs = []string{""}
+	}
+	if d == nil || operation != "list" && operation != "read" && operation != "delete" || len(fileIDs) == 0 || len(fileIDs) > MaxCredentials ||
+		strings.TrimSpace(request.ActorID) == "" || strings.TrimSpace(request.MachineID) == "" {
+		return nil, ErrInvalidConfiguration
+	}
+	for _, id := range fileIDs {
+		if operation != "list" && (len(id) != 16 || strings.Trim(id, "0123456789abcdef") != "") {
+			return nil, ErrInvalidConfiguration
+		}
+	}
+	found, err := d.eligible(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Credential, 0, len(fileIDs))
+	for _, id := range fileIDs {
+		one := request
+		one.FileID, one.OperationID = id, "inbox-"+uuid.NewString()
+		one.IdempotencyKey = one.OperationID
+		token, expires, err := d.sign(found, "inbox_"+operation, "inbox:"+operation, one)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Credential{FileID: id, OperationID: one.OperationID, Token: token, ExpiresAt: expires})
+	}
+	return out, nil
 }
 
 type readCloser struct {

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models.dart';
 import '../../state/app_models.dart';
 import '../../state/errors.dart';
+import '../../state/machines_model.dart';
 import '../../theme/space.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/status_dot.dart';
@@ -53,10 +54,19 @@ class _ChooseMachine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The list follows the machines: it is asked again right after a switch of workspace, while they load.
+    return ListenableBuilder(
+      listenable: AppScope.of(context).machines,
+      builder: _build,
+    );
+  }
+
+  Widget _build(BuildContext context, Widget? _) {
     final models = AppScope.of(context);
     final text = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     final all = models.machines.machines;
+    final loading = models.machines.state == LoadState.loading;
     // Ready machines first, in list order; the rest keep theirs under them.
     final machines = [
       ...all.where((m) => m.filesReady),
@@ -80,7 +90,7 @@ class _ChooseMachine extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(Space.x4),
             child: Text(
-              'No machines yet. Add one first.',
+              loading ? 'Loading machines…' : 'No machines yet. Add one first.',
               style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
             ),
           )

@@ -192,14 +192,19 @@ class Machine {
 
 @immutable
 class MachineList {
-  const MachineList(this.machines, {this.localDomain});
+  const MachineList(this.machines, {this.localDomain, this.workspace});
 
-  factory MachineList.fromJson(Json j) => MachineList([
-    for (final m in asJsonList(j['machines'])) Machine.fromJson(m),
-  ], localDomain: asText(j['localDomain']));
+  factory MachineList.fromJson(Json j) => MachineList(
+    [for (final m in asJsonList(j['machines'])) Machine.fromJson(m)],
+    localDomain: asText(j['localDomain']),
+    workspace: asText(j['workspace']),
+  );
 
   final List<Machine> machines;
   final String? localDomain;
+
+  /// The id of the workspace these machines belong to; a reply for another one than the app shows is stale.
+  final String? workspace;
 }
 
 @immutable
@@ -345,11 +350,14 @@ class TunnelLink {
 /// list needs it), or null on the last page.
 @immutable
 class Paged<T> {
-  const Paged(this.items, this.total, this.next);
+  const Paged(this.items, this.total, this.next, {this.workspace});
 
   final List<T> items;
   final int total;
   final String? next;
+
+  /// The id of the workspace the page was read in; a page of another one than the app shows is stale.
+  final String? workspace;
 }
 
 @immutable
@@ -499,6 +507,69 @@ class AppInfo {
   final String deviceName;
 }
 
+/// The console's role names (console/lib/teams.ts `roleLabels`).
+const roleLabels = {
+  'owner': 'Owner',
+  'admin': 'Admin',
+  'billing': 'Billing admin',
+  'auditor': 'Auditor',
+  'member': 'Member',
+};
+
+/// A workspace the account can work in: its personal one or a team (`workspaces.list`).
+@immutable
+class Workspace {
+  const Workspace({
+    required this.id,
+    required this.name,
+    this.kind = 'personal',
+    this.role = '',
+    this.ssoRequired = false,
+    this.ssoSignedIn = false,
+  });
+
+  factory Workspace.fromJson(Json j) => Workspace(
+    id: asText(j['id']) ?? '',
+    name: asText(j['name']) ?? '',
+    kind: asText(j['kind']) ?? 'personal',
+    role: asText(j['role']) ?? '',
+    ssoRequired: j['ssoRequired'] == true,
+    ssoSignedIn: j['ssoSignedIn'] == true,
+  );
+
+  final String id;
+  final String name;
+
+  /// "personal" or "team".
+  final String kind;
+  final String role;
+  final bool ssoRequired;
+  final bool ssoSignedIn;
+
+  /// The team demands an SSO sign-in this device has not done: the core refuses the switch.
+  bool get needsSso => ssoRequired && !ssoSignedIn;
+
+  /// What a row says under the name: "Needs SSO sign-in", or the role (a personal workspace says "Personal").
+  String get detail => needsSso
+      ? 'Needs SSO sign-in'
+      : roleLabels[role] ?? (kind == 'personal' ? 'Personal' : '');
+}
+
+/// The result of `workspaces.list`.
+@immutable
+class WorkspaceList {
+  const WorkspaceList(this.items, this.current);
+
+  factory WorkspaceList.fromJson(Json j) => WorkspaceList([
+    for (final w in asJsonList(j['items'])) Workspace.fromJson(w),
+  ], asText(j['current']) ?? '');
+
+  final List<Workspace> items;
+
+  /// The id of the workspace in use.
+  final String current;
+}
+
 /// The result of `core.init`.
 @immutable
 class CoreState {
@@ -509,6 +580,7 @@ class CoreState {
     this.serverUrl = '',
     this.customServer = false,
     this.localDomain = '',
+    this.workspace,
   });
 
   factory CoreState.fromJson(Json j) => CoreState(
@@ -520,11 +592,17 @@ class CoreState {
     serverUrl: asText(j['serverUrl']) ?? '',
     customServer: j['customServer'] == true,
     localDomain: asText(j['localDomain']) ?? '',
+    workspace: j['workspace'] == null
+        ? null
+        : Workspace.fromJson(asJson(j['workspace'])),
   );
 
   final bool signedIn;
   final Account? account;
   final VpnState vpn;
+
+  /// The workspace in use; null while signed out.
+  final Workspace? workspace;
 
   /// The domain machine names live under, empty until the core knows it.
   final String localDomain;

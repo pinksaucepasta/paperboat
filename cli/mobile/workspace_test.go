@@ -25,6 +25,7 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	hostserver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
@@ -75,11 +76,20 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 		expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 		_, _ = io.WriteString(w, `{"data":{"items":[{"machine_id":"mch_p","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"},`+
 			`{"machine_id":"mch_t","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"}]}}`)
-	case strings.HasSuffix(r.URL.Path, "/content"): // a download that stays in flight
-		w.Header().Set("Content-Length", "1000")
-		_, _ = io.WriteString(w, "partial")
-		w.(http.Flusher).Flush()
-		<-r.Context().Done()
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/inbox/native"): // the native Inbox grant
+		machineID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/machines/"), "/inbox/native")
+		var body struct {
+			Operation string   `json:"operation"`
+			FileIDs   []string `json:"file_ids"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		credentials := []api.MachineInboxCredential{}
+		for _, id := range body.FileIDs {
+			credentials = append(credentials, api.MachineInboxCredential{FileID: id, OperationID: "inbox-" + body.Operation + "-" + id, Token: body.Operation + ":" + id, ExpiresAt: time.Now().Add(time.Minute)})
+		}
+		stream := json.RawMessage(`{"delivery_id":"inbox_1","environment_id":"env_1","machine_generation":3,"descriptor":{"source_machine_id":"` + machineID +
+			`","destination_machine_id":"cli_1","auth":{"method":"bearer","token":"stream-token","expires_at":"2099-01-01T00:00:00Z","scopes":["file:transfer"],"access_session_id":"session_1"}}}`)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"stream": stream, "credentials": credentials}})
 	default:
 		refuse(w, http.StatusBadRequest, "invalid_request")
 	}
@@ -300,8 +310,30 @@ func isTimeout(err error) bool {
 	return ok && timeout.Timeout()
 }
 
+// stallingInbox puts a machine behind the native Inbox stream (as machineCore does) whose downloads send a first chunk
+// and then stay in flight until the app closes them.
+func stallingInbox(t *testing.T) {
+	t.Helper()
+	machine := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = io.WriteString(w, "partial")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	saved := openInboxStream
+	openInboxStream = func(context.Context, *session, string, api.AppDeliveryGrant) (func(context.Context) (net.Conn, error), func() error, error) {
+		return func(context.Context) (net.Conn, error) {
+			serverConn, clientConn := net.Pipe()
+			go func() { _ = hostserver.ServeHTTPConnection(context.Background(), serverConn, machine) }()
+			return clientConn, nil
+		}, func() error { return nil }, nil
+	}
+	t.Cleanup(func() { openInboxStream = saved })
+}
+
 func TestWorkspaceSwitchClosesTerminalsAndTransfersWithAMessage(t *testing.T) {
 	c, p, _ := workspaceCore(t)
+	stallingInbox(t)
 	// A terminal on Personal's machine, retrying its attach.
 	term := &terminal{core: c, handle: "t_old", machineID: "mch_p", machineName: "mac", sessionID: "ts_1", kick: make(chan struct{}, 1),
 		cols: 80, rows: 24, queue: resolver.NewTerminalInputQueue(256)}

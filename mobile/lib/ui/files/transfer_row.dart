@@ -48,7 +48,10 @@ class TransferRow extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final tr = transfer;
     final percent = tr.progress == null ? null : (tr.progress! * 100).round();
-    final failedText = tr.phase == TransferPhase.failed && tr.message != null;
+    final failed = tr.phase == TransferPhase.failed;
+    // A cancelled transfer says why too ("Switched to Acme; start this transfer again there."): not an error.
+    final note =
+        tr.message != null && (failed || tr.phase == TransferPhase.cancelled);
     return Container(
       constraints: const BoxConstraints(minHeight: 56),
       padding: const EdgeInsets.only(
@@ -85,10 +88,12 @@ class TransferRow extends StatelessWidget {
                         color: cs.onSurfaceVariant,
                       ),
                     ),
-                  if (failedText)
+                  if (note)
                     Text(
                       tr.message!,
-                      style: text.bodySmall?.copyWith(color: cs.error),
+                      style: text.bodySmall?.copyWith(
+                        color: failed ? cs.error : cs.onSurfaceVariant,
+                      ),
                     ),
                   if (tr.active) ...[
                     const SizedBox(height: Space.x2),

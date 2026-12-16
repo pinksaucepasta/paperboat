@@ -287,7 +287,10 @@ func (c *Core) forgetTransfer(t *transfer) {
 }
 
 func (c *Core) transferEvent(t *transfer, state string, sent int64, message string) {
-	fields := map[string]any{"transferId": t.id, "machineId": t.machineID, "name": t.name, "sent": sent, "size": t.size, "state": state}
+	t.mu.Lock()
+	size := t.size
+	t.mu.Unlock()
+	fields := map[string]any{"transferId": t.id, "machineId": t.machineID, "name": t.name, "sent": sent, "size": size, "state": state}
 	if message != "" {
 		fields["message"] = message
 	}
@@ -532,7 +535,9 @@ func (t *transfer) hash(platform string) error {
 		sources[i].Reader = f
 		total += size
 	}
+	t.mu.Lock()
 	t.sources, t.size = sources, total
+	t.mu.Unlock()
 	return nil
 }
 

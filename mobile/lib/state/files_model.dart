@@ -242,10 +242,14 @@ class FilesModel extends ChangeNotifier {
     }
   }
 
-  void clear() {
-    transfers = const [];
+  /// Drops everything this model holds. A switch of workspace keeps what is the device's, not the workspace's: files
+  /// shared into the app that wait for a machine, and the transfers (the core has cancelled those with its reason).
+  void clear({bool keepDevice = false}) {
+    if (!keepDevice) {
+      transfers = const [];
+      incoming = const [];
+    }
     _inbox = const [];
-    incoming = const [];
     _hidden.clear();
     _downloads.clear();
     requests = const [];

@@ -73,7 +73,11 @@ class _Card extends StatelessWidget {
     final busy =
         phase == TerminalPhase.connecting ||
         phase == TerminalPhase.reconnecting;
-    final detail = phase == TerminalPhase.failed ? message : null;
+    // A closed terminal says why when the core did ("Switched to Acme; reopen this terminal there.").
+    final detail =
+        phase == TerminalPhase.failed || phase == TerminalPhase.closed
+        ? message
+        : null;
     final button = switch (phase) {
       TerminalPhase.reconnecting => ('Reconnect now', onReconnect),
       TerminalPhase.closed ||

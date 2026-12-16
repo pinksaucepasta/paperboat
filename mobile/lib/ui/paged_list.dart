@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
+import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../state/machines_model.dart';
 import '../theme/app_theme.dart';
@@ -135,11 +136,17 @@ class _PagedListState<T> extends State<PagedList<T>>
     return _fetch();
   }
 
+  /// A page read in another workspace than the app shows (a reply that crossed a switch) is not this list's.
+  bool _stale(Paged<T> page) {
+    final shown = AppScope.read(context).workspace.current?.id;
+    return shown != null && page.workspace != null && page.workspace != shown;
+  }
+
   Future<void> _fetch() async {
     final generation = ++_generation;
     try {
       final page = await widget.fetch(_q, _filter, null);
-      if (!mounted || generation != _generation) return;
+      if (!mounted || generation != _generation || _stale(page)) return;
       setState(() {
         _items = [...page.items];
         _total = page.total;
@@ -170,7 +177,7 @@ class _PagedListState<T> extends State<PagedList<T>>
     });
     try {
       final page = await widget.fetch(_q, _filter, _next);
-      if (!mounted || generation != _generation) return;
+      if (!mounted || generation != _generation || _stale(page)) return;
       setState(() {
         _items = [..._items, ...page.items];
         _total = page.total;

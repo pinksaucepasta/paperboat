@@ -50,6 +50,13 @@ abstract class Core {
     String? cursor,
   });
 
+  /// The personal workspace and every team the account is in.
+  Future<WorkspaceList> workspaces();
+
+  /// Switches to [id]; a `workspace` event follows when it is done. Throws `not_found`, `forbidden` (the team needs an
+  /// SSO sign-in on the web console) or `invalid_request`.
+  Future<Workspace> setWorkspace(String id);
+
   /// The web console's https address, for the pages the app does not show itself.
   Future<String> consoleUrl();
   Future<TerminalOpen> terminalOpen(
@@ -76,7 +83,7 @@ abstract class Core {
   Future<void> inboxShare(String id);
   Future<void> inboxDelete(String id);
 
-  /// The newest files in a machine's Inbox; [q] narrows by name. Throws `machine_offline` or `machine_update_required`.
+  /// The newest files in a machine's Inbox; [q] narrows by name. Throws `machine_offline`, `machine_unavailable` (connected, no route) or `machine_update_required`.
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''});
 
   /// Starts copying one Inbox file to this device; progress comes as `transfer` events (`incoming`).

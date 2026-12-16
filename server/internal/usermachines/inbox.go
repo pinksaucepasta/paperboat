@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 )
 
 // CanManageInbox says whether the actor may read and delete a machine's Paperboat Inbox: its owner,
@@ -20,4 +22,26 @@ func (s *Service) CanManageInbox(ctx context.Context, userID, userMachineID stri
 		return ErrNotFound
 	}
 	return err
+}
+
+// InboxStream mints the app's native stream to a machine whose Inbox it manages. It is an app collection credential
+// (direction "receive") for a session no files are held for, so the stream reaches the host but no transfer on it; each
+// Inbox operation on the stream carries its own single-use Inbox credential (inboxdispatch.Credentials).
+func (s *Service) InboxStream(ctx context.Context, userID, appID, machineID string) (AppDeliveryGrant, error) {
+	if s.controlSigner == nil {
+		return AppDeliveryGrant{}, ErrNotFound
+	}
+	if err := s.CanManageInbox(ctx, userID, machineID); err != nil {
+		return AppDeliveryGrant{}, err
+	}
+	if app, err := s.appSession(ctx, userID, appID); err != nil {
+		return AppDeliveryGrant{}, err
+	} else if !app {
+		return AppDeliveryGrant{}, ErrNotFound
+	}
+	machine, err := s.appDeliveryMachine(ctx, userID, machineID)
+	if err != nil {
+		return AppDeliveryGrant{}, err
+	}
+	return s.appDeliveryGrant(ctx, userID, machine, newID("inbox"), appID, mint.CredentialInput{SourceMachineID: appID, CLIClientSessionID: appID, TransferDirection: "receive"})
 }

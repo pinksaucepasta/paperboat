@@ -66,6 +66,23 @@ const pi = Machine(
   filesBlocked: Blocked.notSetUp,
 );
 
+const personal = Workspace(
+  id: 'w0',
+  name: 'Personal',
+  kind: 'personal',
+  role: 'owner',
+);
+const acme = Workspace(id: 'w1', name: 'Acme', kind: 'team', role: 'admin');
+
+/// A team that demands an SSO sign-in this device has not done.
+const globex = Workspace(
+  id: 'w2',
+  name: 'Globex',
+  kind: 'team',
+  role: 'member',
+  ssoRequired: true,
+);
+
 /// A [Core] for tests: every call is recorded in [calls] and answers from a field you can replace.
 class FakeCore implements Core {
   final _events = StreamController<CoreEvent>.broadcast();
@@ -96,6 +113,13 @@ class FakeCore implements Core {
   var previews = <PreviewLink>[];
   var tunnels = <TunnelLink>[];
 
+  /// Overrides the workspace the lists name in their replies (a reply that crossed a switch).
+  String? listStamp;
+
+  /// Thrown by `terminal.open` and `files.send` while set.
+  Object? openError;
+  Object? sendError;
+
   /// Thrown by every list call while set.
   Object? listError;
   String consoleAddress = 'https://console.example.test';
@@ -110,7 +134,11 @@ class FakeCore implements Core {
   /// When set, `core.init` throws it once.
   Object? initError;
 
-  void emit(CoreEvent event) => _events.add(event);
+  void emit(CoreEvent event) {
+    // The core is in the workspace its event names from then on, and stamps its replies with it.
+    if (event is WorkspaceEvent) workspaceCurrent = event.id;
+    _events.add(event);
+  }
 
   @override
   Stream<CoreEvent> get events => _events.stream;
@@ -162,9 +190,18 @@ class FakeCore implements Core {
   }
 
   @override
-  Future<MachineList> machines() {
+  Future<MachineList> machines() async {
     calls.add('machines.list');
-    return onMachines();
+    // Like the core, the reply names the workspace it was asked in, even when it arrives after a switch.
+    final workspace = workspaceCurrent;
+    final list = await onMachines();
+    return list.workspace != null
+        ? list
+        : MachineList(
+            list.machines,
+            localDomain: list.localDomain,
+            workspace: workspace,
+          );
   }
 
   @override
@@ -181,6 +218,7 @@ class FakeCore implements Core {
       all.sublist(from, end),
       all.length,
       end < all.length ? '$end' : null,
+      workspace: listStamp ?? workspaceCurrent,
     );
   }
 
@@ -252,6 +290,32 @@ class FakeCore implements Core {
     );
   }
 
+  /// The workspaces `workspaces.list` answers, and the one in use.
+  var workspaceItems = <Workspace>[personal, acme, globex];
+  var workspaceCurrent = personal.id;
+
+  /// What `workspace.set` does: by default it switches and then sends the `workspace` event, like the core.
+  late Future<Workspace> Function(String id) onSetWorkspace = (id) async {
+    final w = workspaceItems.where((x) => x.id == id).firstOrNull;
+    if (w == null) throw failure('not_found', 'That workspace is gone.');
+    if (w.needsSso) throw failure('forbidden', 'This team needs SSO.');
+    workspaceCurrent = id;
+    scheduleMicrotask(() => emit(WorkspaceEvent(id: id, name: w.name)));
+    return w;
+  };
+
+  @override
+  Future<WorkspaceList> workspaces() async {
+    calls.add('workspaces.list');
+    return WorkspaceList(workspaceItems, workspaceCurrent);
+  }
+
+  @override
+  Future<Workspace> setWorkspace(String id) {
+    calls.add('workspace.set $id');
+    return onSetWorkspace(id);
+  }
+
   @override
   Future<String> consoleUrl() async => consoleAddress;
 
@@ -263,6 +327,8 @@ class FakeCore implements Core {
   }) async {
     _opened++;
     calls.add('terminal.open ${sessionId ?? 'new'}');
+    final error = openError;
+    if (error != null) throw error;
     return TerminalOpen(
       handle: 'h$_opened',
       sessionId: sessionId ?? 's$_opened',
@@ -295,6 +361,8 @@ class FakeCore implements Core {
   @override
   Future<String> filesSend(String machineId, List<LocalFile> files) async {
     calls.add('files.send $machineId');
+    final error = sendError;
+    if (error != null) throw error;
     return 't1';
   }
 

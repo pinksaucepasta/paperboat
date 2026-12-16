@@ -24,6 +24,9 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	mux.Handle("GET /v1/app-deliveries", read(appDeliveryList(opts.Machines)))
 	mux.Handle("POST /v1/app-deliveries/{delivery_id}/descriptor", connect(appDeliveryCollect(opts.Machines)))
 	mux.Handle("DELETE /v1/app-deliveries/{delivery_id}", connect(appDeliveryFinish(opts.Machines)))
+	if inbox, ok := opts.Inbox.(inboxCredentials); ok {
+		mux.Handle("POST /v1/machines/{machine_id}/inbox/native", connect(userMachineInboxNative(opts.Machines, inbox)))
+	}
 }
 
 func appList(service *usermachines.Service) http.HandlerFunc {

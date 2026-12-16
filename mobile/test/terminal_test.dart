@@ -137,6 +137,24 @@ void main() {
     expect(find.text('Reconnect'), findsOneWidget);
   });
 
+  testWidgets('a terminal the core closed says why, as a note not an error', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    const why = 'Switched to Acme; reopen this terminal there.';
+    core.emit(
+      const TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.closed,
+        message: why,
+      ),
+    );
+    await settle(tester);
+    expect(find.text('Terminal closed'), findsOneWidget);
+    expect(find.text(why), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('an ended session can be closed', (tester) async {
     final core = coreOf(await openTerminal(tester));
     core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.ended));
