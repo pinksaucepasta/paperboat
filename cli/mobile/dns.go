@@ -25,8 +25,11 @@ type resolverDNS struct {
 	lastRefresh time.Time
 }
 
+// Short TTLs, as Tailscale's MagicDNS (~/ref/tailscale/net/dns/resolver/tsdns.go:52-68): answers are local and cheap,
+// while a cached one keeps a renamed or switched-away machine's address alive in browsers for the whole TTL.
 const (
-	localTTL         = 30
+	localTTL         = 5                // positive answers
+	negativeTTL      = 10               // NXDOMAIN and no-data, through the SOA's TTL and minimum (RFC 2308)
 	dnsIdle          = 10 * time.Second // a TCP DNS connection waits this long for its next query
 	dnsUDPWait       = 2 * time.Second
 	upstreamTimeout  = 3 * time.Second
@@ -98,7 +101,7 @@ func (d *resolverDNS) answer(ctx context.Context, query []byte, network string) 
 	}
 	question, err := parser.Question()
 	if err != nil {
-		return reply(header, nil, dnsmessage.RCodeFormatError, nil)
+		return reply(header, nil, dnsmessage.RCodeFormatError, "", nil)
 	}
 	name := strings.ToLower(strings.TrimSuffix(question.Name.String(), "."))
 	domain := d.core.inventory.localDomain()
@@ -107,12 +110,12 @@ func (d *resolverDNS) answer(ctx context.Context, query []byte, network string) 
 	}
 	addr, found := d.lookup(ctx, strings.TrimSuffix(strings.TrimSuffix(name, domain), "."))
 	if !found {
-		return reply(header, &question, dnsmessage.RCodeNameError, nil)
+		return reply(header, &question, dnsmessage.RCodeNameError, domain, nil)
 	}
 	if question.Type != dnsmessage.TypeA && question.Type != dnsmessage.TypeALL {
-		return reply(header, &question, dnsmessage.RCodeSuccess, nil) // the name exists, with IPv4 only
+		return reply(header, &question, dnsmessage.RCodeSuccess, domain, nil) // the name exists, with IPv4 only
 	}
-	return reply(header, &question, dnsmessage.RCodeSuccess, &addr)
+	return reply(header, &question, dnsmessage.RCodeSuccess, domain, &addr)
 }
 
 // lookup maps the labels left of the domain: "" is the gateway, "<alias>" the machine, "<x>.<alias>" the gateway.
@@ -152,7 +155,8 @@ func (d *resolverDNS) refreshDue() bool {
 	return true
 }
 
-func reply(query dnsmessage.Header, question *dnsmessage.Question, code dnsmessage.RCode, addr *netip.Addr) []byte {
+// reply builds the response; zone, the local domain for local answers, puts an SOA on a negative one.
+func reply(query dnsmessage.Header, question *dnsmessage.Question, code dnsmessage.RCode, zone string, addr *netip.Addr) []byte {
 	builder := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: query.ID, Response: true, Authoritative: question != nil && code != dnsmessage.RCodeServerFailure, RecursionDesired: query.RecursionDesired, RecursionAvailable: true, RCode: code})
 	builder.EnableCompression()
 	if question != nil {
@@ -164,12 +168,30 @@ func reply(query dnsmessage.Header, question *dnsmessage.Question, code dnsmessa
 				return nil
 			}
 		}
+		if zone != "" && addr == nil && (code == dnsmessage.RCodeNameError || code == dnsmessage.RCodeSuccess) {
+			if builder.StartAuthorities() != nil || negativeSOA(&builder, zone) != nil {
+				return nil
+			}
+		}
 	}
 	out, err := builder.Finish()
 	if err != nil {
 		return nil
 	}
 	return out
+}
+
+// negativeSOA adds the zone's SOA, whose only job is to bound negative caching to negativeTTL (RFC 2308), as
+// Tailscale's marshalSOA (~/ref/tailscale/net/dns/resolver/tsdns.go:1203-1230).
+func negativeSOA(builder *dnsmessage.Builder, zone string) error {
+	name, err := dnsmessage.NewName(zone + ".")
+	if err != nil {
+		return err
+	}
+	return builder.SOAResource(dnsmessage.ResourceHeader{Name: name, Class: dnsmessage.ClassINET, TTL: negativeTTL}, dnsmessage.SOAResource{
+		NS: name, MBox: name, Serial: uint32(time.Now().Unix()), //nolint:gosec // Unix seconds fit until 2106; nothing reads the serial
+		Refresh: negativeTTL, Retry: negativeTTL, Expire: negativeTTL, MinTTL: negativeTTL,
+	})
 }
 
 // forward sends the query to the underlying network's DNS servers in turn. This app is excluded from its own VPN, so
@@ -180,7 +202,7 @@ func (d *resolverDNS) forward(ctx context.Context, query []byte, header dnsmessa
 			return response
 		}
 	}
-	return reply(header, &question, dnsmessage.RCodeServerFailure, nil)
+	return reply(header, &question, dnsmessage.RCodeServerFailure, "", nil)
 }
 
 func exchange(ctx context.Context, network, server string, query []byte) []byte {

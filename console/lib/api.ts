@@ -264,6 +264,9 @@ export type Me = Data<"/v1/me">
 export type Machine = Schemas["Machine"]
 export type MachineState = Machine["state"]
 
+/** A phone or TV signed in with the Paperboat app: one row of GET /v1/apps. */
+export type App = Data<"/v1/apps">["items"][number]
+
 export type MachineOverview = Data<"/v1/machines/overview">
 
 export type Usage = Schemas["ResourceBandwidthHistory"]

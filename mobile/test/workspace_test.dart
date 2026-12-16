@@ -465,6 +465,44 @@ void main() {
     expect(find.textContaining('Failed'), findsNothing);
   });
 
+  testWidgets('a team machine nobody was given says where to grant access', (
+    tester,
+  ) async {
+    final core = coreIn(acme);
+    core.onMachines = () async => MachineList([nas, desk]);
+    await pumpApp(tester, core);
+    await tester.tap(find.text('desk'));
+    await settle(tester);
+    expect(
+      find.text('Acme has not given you access to open a terminal on desk'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'An owner or admin of Acme gives members access under Machine access '
+        'on the Team page in the console.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a personal machine the rules deny names the access rules', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    core.onMachines = () async => MachineList([nas, desk]);
+    await pumpApp(tester, core);
+    await tester.tap(find.text('desk'));
+    await settle(tester);
+    expect(
+      find.text(
+        'Your access rules do not let this device open a terminal on desk',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('under Access'), findsOneWidget);
+  });
+
   const first = LocalFile(uri: 'content://a', name: 'a.txt', size: 1);
   const second = LocalFile(uri: 'content://b', name: 'b.txt', size: 2);
 

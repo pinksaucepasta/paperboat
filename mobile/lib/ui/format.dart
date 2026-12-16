@@ -28,13 +28,30 @@ String machineStatus(Machine m, DateTime now) {
   return seen == null ? 'Offline' : 'Last seen ${relativeTime(seen, now)}';
 }
 
-/// What a person can do about a [Blocked] reason, in console words. [what] is "terminal" or "files".
+/// What a person can do about a [Blocked] reason, in console words. [what] is "terminal" or "files". [workspace] is the
+/// one in use: a team's machine is opened to members under Machine access, a personal one by its policy under Access.
 ({String title, String fix}) blockedText(
   Machine m,
   Blocked why, {
   required String what,
+  Workspace? workspace,
 }) {
   final noun = what == 'files' ? 'receive files' : 'open a terminal';
+  if (why == Blocked.notAllowed && workspace?.kind == 'team') {
+    return (
+      title:
+          '${workspace!.name} has not given you access to $noun on ${m.alias}',
+      fix:
+          'An owner or admin of ${workspace.name} gives members access under '
+          'Machine access on the Team page in the console.',
+    );
+  }
+  if (why == Blocked.notAllowed && workspace?.kind == 'personal') {
+    return (
+      title: 'Your access rules do not let this device $noun on ${m.alias}',
+      fix: 'You can change them in the console under Access, in the policy file.',
+    );
+  }
   return switch (why) {
     Blocked.offline => (
       title: '${m.alias} is offline',

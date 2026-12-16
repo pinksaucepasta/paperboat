@@ -289,7 +289,10 @@ class _NoMachineCard extends StatelessWidget {
                           children: [
                             Text(m.alias, style: text.titleSmall),
                             Text(
-                              filesReason(m),
+                              filesReason(
+                                m,
+                                AppScope.of(context).workspace.current,
+                              ),
                               style: text.bodyMedium?.copyWith(
                                 color: cs.onSurfaceVariant,
                               ),

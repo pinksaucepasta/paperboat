@@ -36,7 +36,7 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
 	exec(`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`, f.machine)
 
-	apps, err := f.service.Apps(ctx, f.account)
+	apps, _, _, err := f.service.Apps(ctx, f.account, AppListOptions{Limit: 50})
 	if err != nil || len(apps) != 2 || apps[0].ID != app || !apps[0].Online || apps[1].ID != stale || apps[1].Online {
 		t.Fatalf("apps = %+v, %v; want the online app first and the stale one offline", apps, err)
 	}

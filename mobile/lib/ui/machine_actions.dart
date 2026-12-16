@@ -59,7 +59,12 @@ Future<void> showWhyBlocked(
   required bool files,
 }) {
   final why = files ? machine.filesWhy : machine.terminalWhy;
-  final text = blockedText(machine, why, what: files ? 'files' : 'terminal');
+  final text = blockedText(
+    machine,
+    why,
+    what: files ? 'files' : 'terminal',
+    workspace: AppScope.of(context).workspace.current,
+  );
   return showModalBottomSheet<void>(
     context: context,
     builder: (sheet) => Padding(

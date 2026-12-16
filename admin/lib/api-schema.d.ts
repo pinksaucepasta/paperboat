@@ -3019,7 +3019,7 @@ export interface paths {
         };
         /**
          * List the account's signed-in Paperboat apps as send destinations
-         * @description Devices signed in to this account with the Paperboat app, newest first. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.
+         * @description Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.
          */
         get: operations["list_apps"];
         put?: never;
@@ -7758,6 +7758,28 @@ export interface paths {
          * @description The machine deletes the file live. Requires an Idempotency-Key and the CSRF token. Errors: 404 inbox_file_not_found, 409 machine_offline, 503 machine_unreachable.
          */
         delete: operations["delete_v1_user_machines_machine_id_inbox_file_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/machines/{machine_id}/inbox/native": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reach a machine's Paperboat Inbox over the app's native stream
+         * @description For an app session only. After the same Inbox authority the console's routes check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.
+         */
+        post: operations["create_machine_inbox_native_access"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -22798,14 +22820,22 @@ export interface operations {
     };
     list_apps: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+                limit?: number;
+                /** @description Search text, at most 160 UTF-8 bytes; NUL is rejected. Matches the app's label, ignoring case. */
+                q?: string;
+                /** @description Keyset position from next_cursor: the page after it. */
+                cursor?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Paperboat apps. */
+            /** @description A page of Paperboat apps. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -22813,7 +22843,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            apps: {
+                            /** @description Every app matching q, not only this page. */
+                            total: number;
+                            /** @description Present when more apps follow this page. */
+                            next_cursor?: string;
+                            items: {
                                 /** @description The app's signed-in session id: the send destination. */
                                 id: string;
                                 label: string;
@@ -22826,6 +22860,7 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
         };
@@ -34736,6 +34771,60 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    create_machine_inbox_native_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    operation: "list" | "read" | "delete";
+                    /** @description Required for read and delete, absent for list. */
+                    file_ids?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Stream grant and credentials, in the order of file_ids. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            stream: {
+                                delivery_id: string;
+                                environment_id: string;
+                                /** Format: int64 */
+                                machine_generation: number;
+                                descriptor: components["schemas"]["FileTransfer"];
+                            };
+                            credentials: {
+                                file_id?: string;
+                                operation_id: string;
+                                token: string;
+                                /** Format: date-time */
+                                expires_at: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             503: components["responses"]["Error"];

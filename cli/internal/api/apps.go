@@ -36,13 +36,35 @@ type AppDeliveryGrant struct {
 	Descriptor        FileTransfer `json:"descriptor"`
 }
 
-// ListApps is GET /v1/apps.
+// maxAppPages bounds ListApps: 200 apps a page, so 10,000 apps.
+const maxAppPages = 50
+
+// ListApps is GET /v1/apps, every page.
 func (c *Client) ListApps(ctx context.Context) ([]App, error) {
-	var out struct {
-		Apps []App `json:"apps"`
+	var apps []App
+	cursor := ""
+	for range maxAppPages {
+		query := url.Values{"limit": {"200"}}
+		if cursor != "" {
+			query.Set("cursor", cursor)
+		}
+		var out struct {
+			Items      []App  `json:"items"`
+			NextCursor string `json:"next_cursor"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/v1/apps?"+query.Encode(), nil, &out); err != nil {
+			return nil, err
+		}
+		apps = append(apps, out.Items...)
+		if out.NextCursor == "" {
+			return apps, nil
+		}
+		if out.NextCursor == cursor {
+			return nil, errors.New("the server repeated an app page cursor; update pb or retry")
+		}
+		cursor = out.NextCursor
 	}
-	err := c.do(ctx, http.MethodGet, "/v1/apps", nil, &out)
-	return out.Apps, err
+	return nil, errors.New("too many apps to list; remove the ones you no longer use")
 }
 
 // AppSendDescriptor is POST /v1/apps/{id}/file-transfer-descriptor: the upload of one batch from this machine

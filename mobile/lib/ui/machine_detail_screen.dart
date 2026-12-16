@@ -249,7 +249,12 @@ class _Why extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = blockedText(machine, why, what: files ? 'files' : 'terminal');
+    final text = blockedText(
+      machine,
+      why,
+      what: files ? 'files' : 'terminal',
+      workspace: AppScope.of(context).workspace.current,
+    );
     return ReasonCard(
       icon: why == Blocked.offline ? Icons.cloud_off : Icons.lock_outline,
       title: text.title,

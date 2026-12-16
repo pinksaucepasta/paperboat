@@ -11,6 +11,8 @@ export const queryKeys = {
   /** One page of the Machines table: search text, filters, page number; `source` is a Machines page tab. */
   machineList: (workspace: string, text: string, filters: object, page: number, source?: string) =>
     ["machines", workspace, "list", text, filters, page, ...(source ? [source] : [])] as const,
+  /** One page of the Machines page's Apps tab: search text, page number. Under "machines", so a workspace change refetches it too. */
+  appList: (workspace: string, text: string, page: number) => ["machines", workspace, "apps", text, page] as const,
   usage: (workspace: string, period: string) => ["usage", period, workspace],
   billing: (workspace: string) => ["billing", workspace],
   billingProducts: (workspace: string) => ["billing-products", workspace],
