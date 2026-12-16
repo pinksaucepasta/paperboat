@@ -70,6 +70,8 @@ func (c *privateTCPRefusalConn) CloseWrite() error {
 	return c.Conn.Close()
 }
 
+// NativePrivateTCPCurrent admits one stream on binding now and watches its authority until ctx
+// ends; callers pass a context that ends with the stream, so no watch outlives it.
 type NativePrivateTCPCurrent func(context.Context, nativeprivate.Binding) (time.Time, <-chan struct{}, error)
 type NativePrivateTCPDial func(context.Context, string, string) (net.Conn, error)
 
@@ -90,6 +92,8 @@ func ServeNativePrivateTCP(ctx context.Context, header streamauth.Header, client
 		recordNativeAdmissionFailure("private_binding", cmp.Or(err, nativeprivate.ErrInvalid))
 		return ErrNativePrivateBinding
 	}
+	ctx, endStream := context.WithCancel(ctx)
+	defer endStream() // ends current's authority watch with this stream
 	validUntil, revoked, err := current(ctx, binding)
 	if err != nil {
 		if expectedNativePrivateBindingFailure(err) {

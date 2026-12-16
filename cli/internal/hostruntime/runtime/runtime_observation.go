@@ -313,6 +313,7 @@ type runtimeObservationSender struct {
 	sshUnreachable                                      func() bool // the machine's sshd does not answer (managedSSHService.ServerUnreachable)
 	machineServicesDiscover                             func(context.Context) ([]machineservices.Service, error)
 	machineServicesMu                                   sync.Mutex
+	machineServiceGrants                                machineServiceGrants // server authorizations of private machine-service streams
 	sentMu                                              sync.Mutex
 	sentDigest                                          [32]byte
 	machineServicesScan                                 []machineservices.Service

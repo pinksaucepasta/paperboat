@@ -109,7 +109,9 @@ func nativePrivateHTTP3Handler(session nativePrivateHTTP3Session, authorize func
 			http.Error(writer, "private HTTP access denied", http.StatusForbidden)
 			return
 		}
-		validUntil, revoked, currentErr := current(request.Context(), binding)
+		streamCtx, endStream := context.WithCancel(request.Context())
+		defer endStream() // ends current's authority watch with this stream
+		validUntil, revoked, currentErr := current(streamCtx, binding)
 		if currentErr != nil {
 			if expectedNativePrivateTermination(currentErr) {
 				http.Error(writer, "private HTTP access denied", http.StatusForbidden)
