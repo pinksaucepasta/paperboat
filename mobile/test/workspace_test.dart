@@ -207,6 +207,52 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  const first = LocalFile(uri: 'content://a', name: 'a.txt', size: 1);
+  const second = LocalFile(uri: 'content://b', name: 'b.txt', size: 2);
+
+  testWidgets('shared files wait through a switch and go to its machines', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    await pumpApp(tester, core);
+    core.emit(const ShareEvent([first]));
+    await settle(tester);
+    // A second share arrives while the list of machines for the first is open.
+    core.emit(const ShareEvent([second]));
+    await settle(tester);
+    expect(find.text('Send a.txt to'), findsOneWidget);
+    expect(find.text('laptop'), findsOneWidget);
+
+    core.onMachines = () async => MachineList([nas]);
+    core.emit(const WorkspaceEvent(id: 'w1', name: 'Acme'));
+    await settle(tester);
+    // Both files are asked about again, now with the new workspace's machines.
+    expect(find.text('Send 2 files to'), findsOneWidget);
+    expect(find.text('laptop'), findsNothing);
+
+    await tester.tap(find.text('nas'));
+    await settle(tester);
+    expect(core.calls, contains('files.send m1'));
+    expect(find.text('Send 2 files to'), findsNothing);
+  });
+
+  testWidgets('a file shared in during a switch is still asked about', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    core.onSetWorkspace = (id) async {
+      core.emit(const ShareEvent([first]));
+      core.emit(WorkspaceEvent(id: id, name: 'Acme'));
+      return acme;
+    };
+    final models = await pumpApp(tester, core);
+    await openSwitcher(tester);
+    await choose(tester, 'Acme');
+    expect(models.workspace.current?.name, 'Acme');
+    expect(find.text('Send a.txt to'), findsOneWidget);
+    expect(find.text('nas'), findsOneWidget);
+  });
+
   test('the contract’s workspace shapes parse', () {
     final event = CoreEvent.parse({
       'type': 'workspace',

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../theme/motion.dart';
@@ -25,6 +28,9 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   bool _prompting = false;
+
+  /// The shared files the open machine list is about; null when none is open.
+  List<LocalFile>? _asking;
   late final AppModels _models;
   final _search = TextEditingController();
   var _page = Destination.machines;
@@ -54,6 +60,9 @@ class _HomeShellState extends State<HomeShell> {
   void _workspace() {
     final workspace = _models.workspace;
     if (!mounted || workspace.generation == _generation) return;
+    // Shared files whose machine list is open go back to waiting: the sheet closes below and asks again at Home.
+    final asking = _asking;
+    if (asking != null) _models.files.addIncoming(asking);
     _generation = workspace.generation;
     Navigator.of(context).popUntil((route) => route.isFirst);
     _scaffold.currentState?.closeDrawer(); // a drawer is no route of its own
@@ -61,17 +70,23 @@ class _HomeShellState extends State<HomeShell> {
     setState(() => _page = Destination.machines);
     final notice = workspace.takeNotice();
     if (notice != null) showMessage(context, notice);
+    unawaited(_files());
   }
 
   /// Files shared into the app: open Files and ask which machine gets them.
   Future<void> _files() async {
     final files = _models.files;
     if (!mounted || _prompting || files.incoming.isEmpty) return;
+    // A switch of workspace is being applied: _workspace asks once the screens are back at Home.
+    if (_models.workspace.generation != _generation) return;
     _prompting = true;
-    final incoming = files.takeIncoming();
+    final incoming = _asking = files.takeIncoming();
     setState(() => _page = Destination.files);
     await chooseMachineAndSend(context, incoming);
+    _asking = null;
     _prompting = false;
+    // Files that went back to waiting while the sheet was open (a switch closed it) are asked about now.
+    unawaited(_files());
   }
 
   void _select(Destination d) {
