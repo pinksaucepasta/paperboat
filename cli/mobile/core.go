@@ -84,6 +84,9 @@ type Core struct {
 	scopes    atomic.Uint64 // hands out inventory generations: one per session and per workspace switch
 	switching sync.Mutex    // one workspace switch at a time (workspace.go)
 	vpnMu     sync.Mutex    // StopVPN and the stack rebuild of a switch, one at a time (vpn.go)
+	// filesMu orders the session's saved files (workspace choice, pinned domain): written only while their session is
+	// current, removed by sign-out, so a late write never brings one back. Held without c.mu across the file I/O.
+	filesMu sync.Mutex
 }
 
 // New opens the core over the app's private files directory. serverURL is the build's configured Paperboat API

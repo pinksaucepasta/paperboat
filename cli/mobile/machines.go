@@ -86,11 +86,15 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 }
 
 // clear empties the machines, names and routes for a new generation (scope): until its listing arrives nothing
-// resolves, rather than the old workspace's or account's machines. A switch keeps the deployment's domain; sign-out,
+// resolves, rather than the old workspace's or account's machines. An older scope than the current one changes nothing,
+// so a listing read under it can never be accepted again. A switch keeps the deployment's domain; sign-out,
 // which also unpins it, drops it (keepDomain false).
 func (i *inventory) clear(scope uint64, keepDomain bool) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	if scope < i.scope { // a generation never goes back: a later clear (sign-out racing a switch) already ran
+		return
+	}
 	i.byAddress, i.byAlias, i.services, i.routes, i.loaded, i.scope = nil, nil, nil, map[string]splitdns.BrowserRoute{}, time.Now(), scope
 	if !keepDomain {
 		i.domain = ""
@@ -230,8 +234,8 @@ func (c *Core) listMachines(arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, now := s.selected(); now != scope { // switched meanwhile: these rows may be the other workspace's
-		return nil, failure("conflict", "The workspace changed while your machines were loading. Refresh the list.", nil)
+	if err := c.stillCurrent(s, scope); err != nil { // signed out or switched meanwhile: not this selection's rows
+		return nil, err
 	}
 	out := make([]map[string]any, 0, len(machines))
 	routes := c.inventory.browserRoutes()
@@ -346,7 +350,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	domain := c.pinnedDomain()
 	if domain == "" {
 		if configuration, err := client.ClientConfiguration(ctx); err == nil {
-			domain = c.pinDomain(configuration.LocalAccessBaseDomain)
+			domain = c.pinDomain(s, configuration.LocalAccessBaseDomain)
 		}
 	}
 	c.inventory.set(scope, machines, services, domain)
@@ -370,9 +374,16 @@ func (c *Core) pinnedDomain() string {
 	return domain
 }
 
-func (c *Core) pinDomain(raw string) string {
+// pinDomain pins raw for s, only while s is signed in (under filesMu, as sign-out's removal): a refresh still in
+// flight at sign-out cannot pin its server's domain for whoever signs in next.
+func (c *Core) pinDomain(s *session, raw string) string {
 	domain, err := splitdns.NormalizeBrowserDomain(strings.TrimSuffix(strings.TrimSpace(raw), "."))
 	if err != nil || !c.domainAllowed(domain) {
+		return ""
+	}
+	c.filesMu.Lock()
+	defer c.filesMu.Unlock()
+	if !c.signedIn(s) {
 		return ""
 	}
 	if err := os.WriteFile(c.domainFile(), []byte(domain+"\n"), 0o600); err != nil {

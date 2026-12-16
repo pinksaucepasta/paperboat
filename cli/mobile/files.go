@@ -142,12 +142,6 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 		closeFDs(picked)
 		return "", encodeError(failure("invalid_request", fmt.Sprintf("Choose a machine and at most %d files.", maxSendFiles), nil))
 	}
-	// Signed out, the send still gets its id and fails as its first step, kept for Retry.
-	var scope uint64
-	s, _ := c.currentSession()
-	if s != nil {
-		_, scope = s.selected()
-	}
 	t := &transfer{id: "x_" + uuid.NewString(), machineID: machineID, sent: map[string]int64{}}
 	t.newRequest()
 	for _, f := range picked {
@@ -171,6 +165,11 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 	if len(t.files) > 1 {
 		t.name = fmt.Sprintf("%s and %d more", t.name, len(t.files)-1)
 	}
+	s, err := c.currentSession() // a send belongs to the signed-in session; signed out, nothing is kept
+	if err != nil {
+		t.closeFiles()
+		return "", c.encode("files", err)
+	}
 	c.mu.Lock()
 	if len(c.transfers) >= maxTransfers {
 		c.mu.Unlock()
@@ -184,15 +183,13 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 			return "", encodeError(failure("busy", "A send to this machine is still running. Wait for it to finish.", nil))
 		}
 	}
-	if err := c.registerTransfer(s, scope, t); err != nil {
-		c.mu.Unlock()
+	ctx, cancel, err := c.addTransfer(s, t)
+	c.mu.Unlock()
+	if err != nil {
 		t.closeFiles()
 		return "", encodeError(err)
 	}
-	c.mu.Unlock()
-	if err := c.begin(t); err != nil {
-		return "", encodeError(err)
-	}
+	go c.runClaimed(ctx, cancel, t)
 	out, _ := json.Marshal(map[string]string{"transferId": t.id})
 	return string(out), nil
 }
@@ -223,74 +220,75 @@ func (t *transfer) closeFiles() {
 	}
 }
 
-// startTransfer runs t, unless it is no longer registered (a switch or sign-out cancelled it and closed its files) or
-// already running; it says whether it started.
+// startTransfer runs t again (Retry), unless it is no longer registered (Cancel, a switch or sign-out dropped it and
+// closed its files since it was looked up) or already running; it says whether it started.
 func (c *Core) startTransfer(t *transfer) bool {
-	ctx, cancel := context.WithCancel(c.lifetime)
 	c.mu.Lock()
-	t.mu.Lock()
-	if c.transfers[t.id] != t || t.cancel != nil {
-		t.mu.Unlock()
-		c.mu.Unlock()
-		cancel()
-		return false
-	}
-	t.cancel = cancel
-	t.mu.Unlock()
+	ctx, cancel, ok := c.claim(t)
 	c.mu.Unlock()
-	go func() {
-		run := c.runTransfer
-		if t.incoming {
-			run = c.runDownload
-		}
-		err := run(ctx, t)
-		cancelled := ctx.Err() != nil
-		cancel()
-		switch {
-		case err == nil:
-			c.succeeded("files")
-			c.forgetTransfer(t)
-			c.transferEvent(t, "done", t.size, "")
-		case cancelled:
-			c.forgetTransfer(t)
-			t.mu.Lock()
-			why := t.stopped
-			t.mu.Unlock()
-			c.transferEvent(t, "cancelled", t.committed(), why)
-		default:
-			// Kept with its open files so Retry resumes the same batch; Cancel or sign-out frees it.
-			var u *userError
-			if !errors.As(err, &u) {
-				err = failure("network", "The transfer stopped. Tap Retry.", err)
-			}
-			c.transferEvent(t, "failed", t.committed(), c.shown("files", err).text())
-		}
-		t.mu.Lock()
-		t.cancel = nil // only now may Retry start it again, so its events follow this one
-		t.mu.Unlock()
-	}()
-	return true
+	if ok {
+		go c.runClaimed(ctx, cancel, t)
+	}
+	return ok
 }
 
-// registerTransfer adds t while s is signed in and its selection is still scope: a switch cancels the transfers it finds
-// after changing the selection, so one registered under the old selection after that would run in the wrong workspace.
-// s is nil for a send started signed out. The caller holds c.mu.
-func (c *Core) registerTransfer(s *session, scope uint64, t *transfer) error {
-	if s != nil {
-		if _, now := s.selected(); c.session != s || now != scope {
-			return failure("conflict", "The workspace changed while this transfer was starting. Start it again.", nil)
-		}
+// addTransfer registers t for session s and marks it running in one step, refusing when s is gone or signing out
+// (nothing registers for a session sign-out already swept, so no batch outlives its account). A switch or sign-out
+// takes the registered transfers under c.mu and cancels the running ones, so it either finds t and cancels it, or came
+// first and t runs wholly under the new selection, where the server authorizes its machine again. The caller holds
+// c.mu, then starts runClaimed.
+func (c *Core) addTransfer(s *session, t *transfer) (context.Context, context.CancelFunc, error) {
+	if c.session != s || c.signingOut {
+		return nil, nil, failure("signed_out", "This device signed out. Sign in again.", nil)
 	}
 	c.transfers[t.id] = t
-	return nil
+	ctx, cancel, _ := c.claim(t)
+	return ctx, cancel, nil
 }
 
-// begin starts a registered transfer; a switch that cancelled it in between already sent its cancelled event.
-func (c *Core) begin(t *transfer) error {
-	if !c.startTransfer(t) {
-		return failure("conflict", "The workspace changed while this transfer was starting. Start it again.", nil)
+// claim marks a registered, idle t running. The caller holds c.mu.
+func (c *Core) claim(t *transfer) (context.Context, context.CancelFunc, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if c.transfers[t.id] != t || t.cancel != nil {
+		return nil, nil, false
 	}
-	return nil
+	ctx, cancel := context.WithCancel(c.lifetime)
+	t.cancel = cancel
+	return ctx, cancel, true
+}
+
+// runClaimed runs a claimed transfer and reports how it ended.
+func (c *Core) runClaimed(ctx context.Context, cancel context.CancelFunc, t *transfer) {
+	run := c.runTransfer
+	if t.incoming {
+		run = c.runDownload
+	}
+	err := run(ctx, t)
+	t.mu.Lock()
+	why := t.stopped // set before a switch's or sign-out's cancel, so a cancel landing as run returns still counts
+	t.mu.Unlock()
+	cancelled := ctx.Err() != nil || why != ""
+	cancel()
+	switch {
+	case err == nil:
+		c.succeeded("files")
+		c.forgetTransfer(t)
+		c.transferEvent(t, "done", t.size, "")
+	case cancelled:
+		c.forgetTransfer(t)
+		c.transferEvent(t, "cancelled", t.committed(), why)
+	default:
+		// Kept with its open files so Retry resumes the same batch; Cancel or sign-out frees it.
+		var u *userError
+		if !errors.As(err, &u) {
+			err = failure("network", "The transfer stopped. Tap Retry.", err)
+		}
+		c.transferEvent(t, "failed", t.committed(), c.shown("files", err).text())
+	}
+	t.mu.Lock()
+	t.cancel = nil // only now may Retry start it again, so its events follow this one
+	t.mu.Unlock()
 }
 
 func (c *Core) forgetTransfer(t *transfer) {

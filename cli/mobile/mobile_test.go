@@ -265,11 +265,11 @@ func TestCallReturnsStableErrorJSON(t *testing.T) {
 func TestLocalDomainIsValidatedAndPinned(t *testing.T) {
 	c := testCore(t)
 	for _, bad := range []string{"", "com", "co.uk", "*.example.test", "203.0.113.1", "https://example.test"} {
-		if got := c.pinDomain(bad); got != "" || c.pinnedDomain() != "" {
+		if got := c.pinDomain(c.session, bad); got != "" || c.pinnedDomain() != "" {
 			t.Fatalf("pinDomain(%q) = %q, pinned %q; want refused", bad, got, c.pinnedDomain())
 		}
 	}
-	if got := c.pinDomain("Boats.Example.Test."); got != "boats.example.test" || c.pinnedDomain() != got {
+	if got := c.pinDomain(c.session, "Boats.Example.Test."); got != "boats.example.test" || c.pinnedDomain() != got {
 		t.Fatalf("pinDomain = %q, pinned %q", got, c.pinnedDomain())
 	}
 	if _, err := c.signOut(nil); err != nil {
@@ -534,10 +534,10 @@ func TestServerChoiceNeedsASignedOutDevice(t *testing.T) {
 func TestChosenServerOnlyPinsItsOwnDomain(t *testing.T) {
 	c := testCore(t)
 	c.issuer, c.customServer = "https://api.selfhost.test", true
-	if got := c.pinDomain("bank.example"); got != "" {
+	if got := c.pinDomain(c.session, "bank.example"); got != "" {
 		t.Fatalf("a chosen server pinned %q outside its own domain", got)
 	}
-	if got := c.pinDomain("boats.selfhost.test"); got != "boats.selfhost.test" {
+	if got := c.pinDomain(c.session, "boats.selfhost.test"); got != "boats.selfhost.test" {
 		t.Fatalf("pinDomain under the server's own domain = %q", got)
 	}
 }

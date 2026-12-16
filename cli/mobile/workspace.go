@@ -61,12 +61,13 @@ func (c *Core) savedWorkspace(account string) workspace {
 }
 
 // saveWorkspace keeps the selection w across restarts (Personal is the default, so it removes the file). It writes
-// only while s is the signed-in session and w still its selection, under c.mu: a late save never brings back a file
-// that sign-out or a newer switch removed. Failing to save only costs the choice at the next start.
+// only while s is the signed-in session and w still its selection (under filesMu, as sign-out's removal): a late save
+// never brings back a file that sign-out or a newer switch removed. Failing to save only costs the choice at the next
+// start.
 func (c *Core) saveWorkspace(s *session, w workspace) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if current, _ := s.selected(); c.session != s || current != w {
+	c.filesMu.Lock()
+	defer c.filesMu.Unlock()
+	if selected, _ := s.selected(); !c.signedIn(s) || selected != w {
 		return
 	}
 	if w.ID == personalWorkspace.ID {
@@ -105,6 +106,9 @@ func (c *Core) workspacesList(arguments) (any, error) {
 	current, err := c.reconcileWorkspace(s, page)
 	if err != nil {
 		return nil, err
+	}
+	if !c.signedIn(s) { // the signed-out account's workspaces must not reach the next one's screen
+		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
 	}
 	items := make([]map[string]any, 0, len(page.Items))
 	for _, item := range page.Items {
@@ -171,6 +175,25 @@ func (c *Core) reconcileWorkspace(s *session, page clientapi.WorkspacePage) (wor
 	return now, nil
 }
 
+// signedIn says whether s is still the signed-in session.
+func (c *Core) signedIn(s *session) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.session == s
+}
+
+// stillCurrent refuses a reply read for s under selection scope once s signed out (another account's Personal has the
+// same id, so the UI's workspace check cannot tell) or the workspace changed since.
+func (c *Core) stillCurrent(s *session, scope uint64) error {
+	if !c.signedIn(s) {
+		return failure("signed_out", "This device signed out. Sign in again.", nil)
+	}
+	if _, now := s.selected(); now != scope {
+		return failure("conflict", "The workspace changed while this list was loading. Refresh it.", nil)
+	}
+	return nil
+}
+
 // checkSavedWorkspace checks a restored selection once the session opens. When the list cannot be read the selection
 // stays: the server still checks membership on every request, and workspaces.list checks again.
 func (c *Core) checkSavedWorkspace(s *session) {
@@ -208,6 +231,9 @@ func (c *Core) switchWorkspace(s *session, w workspace, message, from string) (a
 	c.closeAllTerminals("Switched to " + w.Name + "; reopen this terminal there.")
 	c.cancelAllTransfers("Switched to " + w.Name + "; start this transfer again there.")
 	c.restartVPN(s)
+	if !c.signedIn(s) { // signed out during the switch: nothing of it is saved, read or announced
+		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
+	}
 	c.saveWorkspace(s, w)
 	_, _, err := c.refreshInventory(c.lifetime)
 	event := map[string]any{"id": w.ID, "name": w.Name}

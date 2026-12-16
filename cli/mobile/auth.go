@@ -311,8 +311,11 @@ func (c *Core) signOut(arguments) (any, error) {
 	_ = os.RemoveAll(filepath.Join(c.dataDir, "profiles"))
 	_ = os.MkdirAll(filepath.Join(c.dataDir, "profiles"), 0o700)
 	_ = os.RemoveAll(c.inboxDir()) // the next account must not see this one's files
+	// c.session went above: no save or pin of this session lands after these removals.
+	c.filesMu.Lock()
 	_ = os.Remove(c.domainFile())
 	_ = os.Remove(c.workspaceFile())
+	c.filesMu.Unlock()
 	_ = os.Remove(filepath.Join(c.dataDir, serverFile)) // back to the build's server; Kotlin reopens the core
 	if revokeErr != nil {
 		where := "the console"

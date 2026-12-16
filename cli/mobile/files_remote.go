@@ -155,6 +155,7 @@ func (c *Core) machineInbox(a arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	_, scope := s.selected() // the reply is refused if the session or the workspace changes meanwhile
 	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
 	const step = "Paperboat could not read this machine's Inbox"
@@ -166,6 +167,9 @@ func (c *Core) machineInbox(a arguments) (any, error) {
 	files, total, err := api.MachineInbox(ctx, stream.http, machineID, stream.credentials[0])
 	if err != nil {
 		return nil, nativeFailure(s, machineID, step, err)
+	}
+	if err := c.stillCurrent(s, scope); err != nil {
+		return nil, err
 	}
 	q = strings.ToLower(q)
 	items := make([]map[string]any, 0, len(files))
@@ -200,7 +204,6 @@ func (c *Core) machineInboxDownload(a arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, scope := s.selected()
 	t := &transfer{id: "x_" + uuid.NewString(), machineID: machineID, fileID: fileID, name: inboxName(a.str("name")), incoming: true, sent: map[string]int64{}}
 	c.mu.Lock()
 	for _, other := range c.transfers {
@@ -213,14 +216,12 @@ func (c *Core) machineInboxDownload(a arguments) (any, error) {
 		c.mu.Unlock()
 		return nil, failure("busy", "Too many transfers are open. Finish or cancel one first.", nil)
 	}
-	if err := c.registerTransfer(s, scope, t); err != nil {
-		c.mu.Unlock()
-		return nil, err
-	}
+	ctx, cancel, err := c.addTransfer(s, t)
 	c.mu.Unlock()
-	if err := c.begin(t); err != nil {
+	if err != nil {
 		return nil, err
 	}
+	go c.runClaimed(ctx, cancel, t)
 	return map[string]any{"transferId": t.id}, nil
 }
 
@@ -441,7 +442,7 @@ func (c *Core) deleteOne(s *session, machine *machineInboxStream, machineID stri
 // teamInboxRequests is every pending request addressed to the user (the console's "Waiting for you"), up to
 // maxTeamInboxRows.
 func (c *Core) teamInboxRequests(arguments) (any, error) {
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
@@ -449,6 +450,9 @@ func (c *Core) teamInboxRequests(arguments) (any, error) {
 	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"pending"}, "owner": {"mine"}}, maxTeamInboxRows)
 	if err != nil {
 		return nil, remoteFailure("Paperboat could not list the files waiting for you", err)
+	}
+	if err := done(); err != nil {
+		return nil, err
 	}
 	rows := make([]map[string]any, 0, len(requests))
 	for _, r := range requests {
@@ -505,7 +509,7 @@ func (c *Core) teamInboxDecide(a arguments) (any, error) {
 	if requestID == "" || decision != "approve" && decision != "decline" || generation < 0 {
 		return nil, failure("invalid_request", "This answer cannot be sent. Update the app.", nil)
 	}
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, _, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
@@ -538,7 +542,7 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 		return nil, err
 	}
 	me := s.profile.Account.ID
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
@@ -546,6 +550,9 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"approved"}}, maxTeamInboxRows)
 	if err != nil {
 		return nil, remoteFailure("Paperboat could not list your transfers", err)
+	}
+	if err := done(); err != nil {
+		return nil, err
 	}
 	now := serverclock.Now()
 	rows := []map[string]any{}
@@ -578,7 +585,7 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 
 // filesTransferMode and filesSetTransferMode read and change the account's transfer mode (console Files settings).
 func (c *Core) filesTransferMode(arguments) (any, error) {
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, _, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
@@ -595,7 +602,7 @@ func (c *Core) filesSetTransferMode(a arguments) (any, error) {
 	if mode != "automatic" && mode != "unlimited" {
 		return nil, failure("invalid_request", "That transfer mode is not allowed. Update the app.", nil)
 	}
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, _, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}

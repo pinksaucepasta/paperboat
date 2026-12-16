@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/ui/lists.dart';
 import 'package:paperboat/widgets/skeleton.dart';
 
 import 'fake_core.dart';
@@ -235,8 +236,9 @@ void main() {
       for (var y = 0; y < 300; y++) {
         for (var x = 0; x < width; x++) {
           if (at(x, y) != pillRgb) continue;
-          if (y < 40)
+          if (y < 40) {
             fail('the selected pill is painted in the status bar at ($x, $y)');
+          }
           pillBelow = true;
         }
       }
@@ -252,8 +254,9 @@ void main() {
             .first,
       );
       final surface = drawerMaterial.color!.toARGB32() & 0xFFFFFF;
+      // The drawer's end corners are rounded (16 dp, Material 3): the anti-aliased arc of the top one is not surface.
       for (var y = 0; y < 40; y++) {
-        for (var x = 0; x < width; x++) {
+        for (var x = 0; x < width - 16; x++) {
           expect(at(x, y), surface, reason: 'strip pixel ($x, $y)');
         }
       }
@@ -266,14 +269,25 @@ void main() {
     await pumpApp(tester, FakeCore(), size: const Size(360, 1600));
     await tester.tap(find.byTooltip('Open navigation menu'));
     await settle(tester);
+    // The app's own pages are destinations of the navigation drawer; the console's pages and Settings are rows.
     final inDrawer = find.descendant(
       of: find.byType(Drawer),
-      matching: find.byType(ListTile),
+      matching: find.byWidgetPredicate(
+        (w) => w is NavigationDrawerDestination || w is ListTile,
+      ),
     );
-    final titles = [
-      for (final tile in tester.widgetList<ListTile>(inDrawer))
-        (tile.title! as Text).data,
-    ];
+    String title(Widget w) => w is ListTile
+        ? (w.title! as Text).data!
+        : tester
+              .widgetList<Text>(
+                find.descendant(
+                  of: find.byWidget(w),
+                  matching: find.byType(Text),
+                ),
+              )
+              .last
+              .data!;
+    final titles = [for (final w in tester.widgetList(inDrawer)) title(w)];
     expect(titles, [
       'Machines',
       'Terminals',
@@ -731,7 +745,14 @@ void main() {
       await tester.scrollUntilVisible(
         find.text('Show more (70 left)'),
         300,
-        scrollable: find.byType(Scrollable).last,
+        // The list's own Scrollable: not the last one (the detail tab bar), not the search field's.
+        scrollable: find.descendant(
+          of: find.descendant(
+            of: find.byType(TunnelsList),
+            matching: find.byType(ListView),
+          ),
+          matching: find.byType(Scrollable),
+        ),
       );
       await tester.tap(find.text('Show more (70 left)'));
       await settle(tester);

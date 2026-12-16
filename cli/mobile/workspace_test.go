@@ -5,6 +5,7 @@ package mobile
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +26,7 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	hostserver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
@@ -68,15 +71,35 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": workspaceMachines["personal"]})
 	case r.URL.Path == "/v1/terminal-sessions":
 		_, _ = io.WriteString(w, `{"data":{"sessions":[],"pagination":{"limit":`+r.URL.Query().Get("limit")+`,"offset":0,"total":0,"next_offset":null}}}`)
+	case r.URL.Path == "/v1/previews" || r.URL.Path == "/v1/tunnels":
+		_, _ = io.WriteString(w, `{"data":{"items":[],"total":0}}`)
+	case r.URL.Path == "/v1/team-inbox/requests":
+		_, _ = io.WriteString(w, `{"data":{"requests":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
+	case r.URL.Path == "/v1/machines/mch_p/terminal-sessions":
+		_, _ = io.WriteString(w, `{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
+	case r.URL.Path == "/v1/client-configuration":
+		_, _ = io.WriteString(w, `{"data":{"version":"1","machines_url":"https://console.example.test/machines","local_access_base_domain":"example.test"}}`)
 	case r.URL.Path == "/v1/machine-services": // account-wide, as the server's: the inventory picks the selected machines
 		expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 		_, _ = io.WriteString(w, `{"data":{"items":[{"machine_id":"mch_p","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"},`+
 			`{"machine_id":"mch_t","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"}]}}`)
-	case strings.HasSuffix(r.URL.Path, "/content"): // a download that stays in flight
-		w.Header().Set("Content-Length", "1000")
-		_, _ = io.WriteString(w, "partial")
-		w.(http.Flusher).Flush()
-		<-r.Context().Done()
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/inbox/native"): // the native Inbox grant
+		machineID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/machines/"), "/inbox/native")
+		var body struct {
+			Operation string   `json:"operation"`
+			FileIDs   []string `json:"file_ids"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Operation == "list" { // one credential for the listing itself, as machineCore's server
+			body.FileIDs = []string{""}
+		}
+		credentials := []api.MachineInboxCredential{}
+		for _, id := range body.FileIDs {
+			credentials = append(credentials, api.MachineInboxCredential{FileID: id, OperationID: "inbox-" + body.Operation + "-" + id, Token: body.Operation + ":" + id, ExpiresAt: time.Now().Add(time.Minute)})
+		}
+		stream := json.RawMessage(`{"delivery_id":"inbox_1","environment_id":"env_1","machine_generation":3,"descriptor":{"source_machine_id":"` + machineID +
+			`","destination_machine_id":"cli_1","auth":{"method":"bearer","token":"stream-token","expires_at":"2099-01-01T00:00:00Z","scopes":["file:transfer"],"access_session_id":"session_1"}}}`)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"stream": stream, "credentials": credentials}})
 	default:
 		refuse(w, http.StatusBadRequest, "invalid_request")
 	}
@@ -297,8 +320,35 @@ func isTimeout(err error) bool {
 	return ok && timeout.Timeout()
 }
 
+// stallingInbox puts a machine behind the native Inbox stream whose downloads send a first chunk and then stay in
+// flight until the app closes them.
+func stallingInbox(t *testing.T) {
+	t.Helper()
+	nativeInbox(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = io.WriteString(w, "partial")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+}
+
+// nativeInbox puts machine behind the native Inbox stream of every machine, as machineCore does for one.
+func nativeInbox(t *testing.T, machine http.HandlerFunc) {
+	t.Helper()
+	saved := openInboxStream
+	openInboxStream = func(context.Context, *session, string, api.AppDeliveryGrant) (func(context.Context) (net.Conn, error), func() error, error) {
+		return func(context.Context) (net.Conn, error) {
+			serverConn, clientConn := net.Pipe()
+			go func() { _ = hostserver.ServeHTTPConnection(context.Background(), serverConn, machine) }()
+			return clientConn, nil
+		}, func() error { return nil }, nil
+	}
+	t.Cleanup(func() { openInboxStream = saved })
+}
+
 func TestWorkspaceSwitchClosesTerminalsAndTransfersWithAMessage(t *testing.T) {
 	c, p, _ := workspaceCore(t)
+	stallingInbox(t)
 	// A terminal on Personal's machine, retrying its attach.
 	term := &terminal{core: c, handle: "t_old", machineID: "mch_p", machineName: "mac", sessionID: "ts_1", kick: make(chan struct{}, 1),
 		cols: 80, rows: 24, queue: resolver.NewTerminalInputQueue(256)}
@@ -343,10 +393,15 @@ func TestSignOutDropsTheAccountsNamesAddressesAndFlows(t *testing.T) {
 	c, _, _ := workspaceCore(t)
 	call(t, c, "machines.list", "{}")
 	app := workspaceVPN(t, c)
+	var namedWhileClosing atomic.Bool // the flow is closed while the VPN stops: the name must be gone by then
 	c.mu.Lock()
 	c.vpn.gateway.dialMachine = func(context.Context, string, int) (net.Conn, error) {
 		_, device := net.Pipe() // the machine end is never read: the flow stays open until something closes it
-		return device, nil
+		return closeWatch{device, func() {
+			if _, ok := c.inventory.machineNamed("mac"); ok {
+				namedWhileClosing.Store(true)
+			}
+		}}, nil
 	}
 	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -363,6 +418,9 @@ func TestSignOutDropsTheAccountsNamesAddressesAndFlows(t *testing.T) {
 	_ = flow.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, err := flow.Read(make([]byte, 1)); err == nil || isTimeout(err) {
 		t.Fatalf("flow read after sign-out = %v; want it closed", err)
+	}
+	if namedWhileClosing.Load() {
+		t.Fatal("mac still resolved while sign-out was stopping the VPN; names must stop first")
 	}
 	// A refresh that was in flight for the signed-out account lands late: it is dropped.
 	c.inventory.set(oldScope, []api.UserMachine{workspaceMachines["personal"]}, nil, "example.test")
@@ -439,36 +497,144 @@ func TestWorkspaceSwitchDuringATerminalOpenOrAListRefusesTheStaleResult(t *testi
 	}
 }
 
-func TestTransferRegisteredAcrossASwitchNeverRuns(t *testing.T) {
+// closeWatch is a machine connection that reports when the VPN closes it.
+type closeWatch struct {
+	net.Conn
+	closing func()
+}
+
+func (w closeWatch) Close() error { w.closing(); return w.Conn.Close() }
+
+func TestTransferStartedAcrossASwitchIsCancelledNotRun(t *testing.T) {
 	c, p, _ := workspaceCore(t)
-	s := c.session
-	_, before := s.selected()
-	if _, err := c.switchWorkspace(s, ws3, "", ""); err != nil {
-		t.Fatal(err)
-	}
+	// A download registered, then a switch, then its runner starts: it reports cancelled with the reason, never runs.
 	tr := &transfer{id: "x_1", machineID: "mch_p", fileID: "0123456789abcdef", name: "a.txt", incoming: true, sent: map[string]int64{}}
 	c.mu.Lock()
-	err := c.registerTransfer(s, before, tr)
-	c.mu.Unlock()
-	var u *userError
-	if !asUserError(err, &u) || u.code != "conflict" {
-		t.Fatalf("registering under the old selection = %v; want conflict", err)
-	}
-
-	// Registered, then cancelled by a switch before it starts: it never runs.
-	_, now := s.selected()
-	c.mu.Lock()
-	err = c.registerTransfer(s, now, tr)
+	ctx, cancel, err := c.addTransfer(c.session, tr)
 	c.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.cancelAllTransfers("Switched to Personal; start this transfer again there.")
-	if e := waitTransfer(t, &p.eventPlatform, "cancelled"); e["message"] != "Switched to Personal; start this transfer again there." {
+	if !tr.running() {
+		t.Fatal("a registered transfer is not marked running, so a switch would not cancel it")
+	}
+	c.cancelAllTransfers("Switched to Workspace 3; start this transfer again there.")
+	c.runClaimed(ctx, cancel, tr)
+	if e := waitTransfer(t, &p.eventPlatform, "cancelled"); e["message"] != "Switched to Workspace 3; start this transfer again there." {
 		t.Fatalf("cancelled event = %v", e)
 	}
-	if c.startTransfer(tr) || tr.running() {
-		t.Fatal("a transfer cancelled before it started ran anyway")
+	assertNoTemps(t, c)
+
+	// One waiting for Retry, dropped by a switch after Retry looked it up: Retry says it is gone and nothing runs.
+	idle := &transfer{id: "x_2", machineID: "mch_p", fileID: "0123456789abcdef", name: "b.txt", incoming: true, sent: map[string]int64{}}
+	c.mu.Lock()
+	c.transfers[idle.id] = idle
+	c.mu.Unlock()
+	c.cancelAllTransfers("Switched to Workspace 3; start this transfer again there.")
+	if c.startTransfer(idle) || idle.running() {
+		t.Fatal("a transfer dropped by a switch started on Retry")
+	}
+	if code := callCode(c, "files.retry", `{"transferId":"x_2"}`); code != "not_found" {
+		t.Fatalf("files.retry of a dropped transfer = %q; want not_found", code)
+	}
+}
+
+// signOutOnce signs c out the first time a request matches, from inside the server: the sign-out lands while the call
+// that sent the request waits for its answer.
+func signOutOnce(c *Core, match func(*http.Request) bool) func(*http.Request) {
+	var once sync.Once
+	return func(r *http.Request) {
+		if match(r) {
+			once.Do(func() { _, _ = c.signOut(nil) })
+		}
+	}
+}
+
+func TestListRepliesInFlightAtSignOutAreRefused(t *testing.T) {
+	for _, tc := range []struct{ method, args, path string }{
+		{"machines.list", `{}`, "/v1/machines"},
+		{"terminals.list", `{}`, "/v1/terminal-sessions"},
+		{"previews.list", `{}`, "/v1/previews"},
+		{"tunnels.list", `{}`, "/v1/tunnels"},
+		{"teamInbox.requests", `{}`, "/v1/team-inbox/requests"},
+		{"teamInbox.transfers", `{}`, "/v1/team-inbox/requests"},
+		{"machines.inbox", `{"machineId":"mch_p"}`, "/v1/machines/mch_p/inbox/native"},
+		{"terminal.sessions", `{"machineId":"mch_p"}`, "/v1/machines/mch_p/terminal-sessions"},
+		{"workspaces.list", `{}`, "/v1/workspaces"},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			c, _, ws := workspaceCore(t)
+			nativeInbox(t, func(w http.ResponseWriter, _ *http.Request) { inboxList(w, 0) })
+			if _, err := c.Call(tc.method, tc.args); err != nil { // the fake answers are valid: the refusal below is the check's
+				t.Fatalf("%s while signed in: %v", tc.method, err)
+			}
+			ws.mu.Lock()
+			ws.hook = signOutOnce(c, func(r *http.Request) bool { return r.URL.Path == tc.path })
+			ws.mu.Unlock()
+			if out, err := c.Call(tc.method, tc.args); err == nil || !strings.Contains(err.Error(), `"signed_out"`) {
+				t.Fatalf("%s answered after sign-out: %s %v; want signed_out and no rows", tc.method, out, err)
+			}
+		})
+	}
+}
+
+func TestInventoryGenerationNeverGoesBack(t *testing.T) {
+	c, _, _ := workspaceCore(t)
+	call(t, c, "machines.list", "{}")
+	switching := c.scopes.Add(1)              // a switch takes its generation...
+	c.inventory.clear(c.scopes.Add(1), false) // ...sign-out clears with a later one...
+	c.inventory.clear(switching, true)        // ...then the switch's own clear runs
+	// A refresh read under the switch's generation (the signed-out account's machines) lands last.
+	c.inventory.set(switching, []api.UserMachine{workspaceMachines["personal"]}, nil, "example.test")
+	if _, ok := c.inventory.machineAt(netip.MustParseAddr("100.127.1.7")); ok {
+		t.Fatal("the signed-out account's address answers again: the generation went back")
+	}
+	if _, ok := c.inventory.machineNamed("mac"); ok {
+		t.Fatal("the signed-out account's name answers again: the generation went back")
+	}
+}
+
+func TestNothingRegistersForASignedOutSession(t *testing.T) {
+	c, _, _ := workspaceCore(t)
+	s := c.session
+	_, _ = c.signOut(nil)
+	fd := detachedFD(t, "a.txt", "a")
+	if _, err := c.SendFiles("mch_p", fmt.Sprintf(`[{"fd":%d,"name":"a.txt","size":1}]`, fd)); err == nil || !strings.Contains(err.Error(), `"signed_out"`) {
+		t.Fatalf("send after sign-out = %v; want signed_out", err)
+	}
+	if fdOpen(fd) {
+		t.Fatal("a refused send kept its file open")
+	}
+	if code := callCode(c, "machines.inboxDownload", `{"machineId":"mch_p","fileId":"0123456789abcdef","name":"a.txt"}`); code != "signed_out" {
+		t.Fatalf("download after sign-out = %q; want signed_out", code)
+	}
+	// A call that read the session just before sign-out swept the transfers registers nothing either.
+	c.mu.Lock()
+	_, _, err := c.addTransfer(s, &transfer{id: "x_late", machineID: "mch_p", sent: map[string]int64{}})
+	left := len(c.transfers)
+	c.mu.Unlock()
+	if err == nil || left != 0 {
+		t.Fatalf("late registration = %v with %d transfers; want signed_out and none", err, left)
+	}
+}
+
+func TestARefreshInFlightAtSignOutPinsNoDomain(t *testing.T) {
+	c, _, ws := workspaceCore(t)
+	if err := os.Remove(c.domainFile()); err != nil {
+		t.Fatal(err)
+	}
+	ws.mu.Lock()
+	ws.hook = signOutOnce(c, func(r *http.Request) bool { return r.URL.Path == "/v1/client-configuration" })
+	ws.mu.Unlock()
+	_, _, _ = c.refreshInventory(c.lifetime) // reads the domain only after the machines, so sign-out lands mid-refresh
+	if _, err := os.Stat(c.domainFile()); !os.IsNotExist(err) {
+		t.Fatalf("the signed-out session's refresh pinned its domain; stat = %v", err)
+	}
+	if domain := c.inventory.localDomain(); domain != "" {
+		t.Fatalf("local domain after sign-out = %q; want none", domain)
+	}
+	if addr, code := resolveName(t, c, "mac.example.test."); addr != "" || code == dnsmessage.RCodeSuccess {
+		t.Fatalf("mac after sign-out = %q %v; want no answer", addr, code)
 	}
 }
 

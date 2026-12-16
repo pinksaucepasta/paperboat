@@ -62,7 +62,7 @@ func (c *Core) terminalSessions(a arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := c.client(s)
+	client, scope, err := c.scopedClient(s)
 	if err != nil {
 		return nil, err
 	}
@@ -71,6 +71,9 @@ func (c *Core) terminalSessions(a arguments) (any, error) {
 	sessions, err := client.ListUserMachineTerminalSessions(ctx, machineID)
 	if err != nil {
 		return nil, apiFailure("Paperboat could not list this machine's terminals", err)
+	}
+	if err := c.stillCurrent(s, scope); err != nil {
+		return nil, err
 	}
 	out := make([]map[string]any, 0, len(sessions))
 	for _, session := range sessions {
