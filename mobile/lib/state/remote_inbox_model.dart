@@ -23,10 +23,15 @@ class RemoteInboxModel extends ChangeNotifier {
   String errorCode = '';
   String query = '';
   int _load = 0;
+  bool _busy = false;
 
   Future<void> load({String? query}) async {
+    // The screen's 30 s poll or a Retry while a load is out would only restart that load's clock, and a call that never
+    // returns would then never reach loadTimeout.
+    if (query == null && _busy) return;
     if (query != null) this.query = query;
     final mine = ++_load;
+    _busy = true;
     try {
       final list = await _core
           .machineInbox(machineId, q: this.query)
@@ -44,6 +49,7 @@ class RemoteInboxModel extends ChangeNotifier {
           : errors.errorText(e);
       errorCode = errors.errorCode(e);
     }
+    _busy = false;
     notifyListeners();
   }
 

@@ -227,7 +227,7 @@ void main() {
       find.textContaining('could not read this machine’s Inbox'),
       findsOneWidget,
     );
-    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
     expect(loading, findsNothing);
   });
 
