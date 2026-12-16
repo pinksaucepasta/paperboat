@@ -1,0 +1,26 @@
+appId: cloud.paperboat.app
+---
+# A machine that serves only a high port (e2e-b: 8000, nothing on 80 or 443) opens at its bare 100.127.x.y typed into
+# Chrome as its name does: Chrome's https attempt is reset, and its http fallback shows the machine's page with its
+# ports. Phone test 2026-12-16: a machine serving only 8765 opened nothing at its address.
+- launchApp:
+    stopApp: false
+- runFlow: _vpn-on.yaml
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-b"}
+- tapOn: "More"
+- tapOn: "Machine info"
+- extendedWaitUntil: {visible: "Address", timeout: 20000}
+- copyTextFrom: "100\\.127\\.\\d+\\.\\d+"
+- launchApp:
+    appId: com.android.chrome
+    stopApp: false
+- tapOn:
+    id: "com.android.chrome:id/(url_bar|search_box_text)"
+- inputText: ${maestro.copiedText}
+- pressKey: Enter
+- extendedWaitUntil: {visible: ".*8000.*", timeout: 60000}
+- assertVisible: ".*e2e-b.*"
+- assertNotVisible: ".*(ERR_|This site can.t be reached|refused to connect).*"
+- takeScreenshot: ${SHOTS}/04c-bare-address-high-port

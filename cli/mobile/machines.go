@@ -171,6 +171,19 @@ func (i *inventory) machineNamed(alias string) (api.UserMachine, bool) {
 	return m, ok
 }
 
+// pageHost is the name the gateway shows addr's machine page under (<alias>.<domain>), "" when the machine has none
+// (no domain yet, or a name that means two machines).
+func (i *inventory) pageHost(addr netip.Addr) string {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	m, ok := i.byAddress[addr]
+	alias := strings.ToLower(m.Alias)
+	if named, unique := i.byAlias[alias]; !ok || !unique || named.ID != m.ID || i.domain == "" {
+		return ""
+	}
+	return alias + "." + i.domain
+}
+
 // announces says whether the machine's live listing names port; known is false when there is no live listing for it.
 func (i *inventory) announces(machineID string, port int) (listed, known bool) {
 	i.mu.RLock()

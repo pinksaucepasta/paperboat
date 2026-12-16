@@ -176,6 +176,7 @@ flow 02e vpn-tile 02e-vpn-tile.yaml
 flow 03 gateway-page 03-gateway-page.yaml
 flow 04 machine-ports 04-machine-ports.yaml
 PRE=serve_http flow 04b bare-address 04b-bare-address.yaml; stop_http
+flow 04c bare-address-high-port 04c-bare-address-high-port.yaml
 PRE=pin_on flow 05 ca-install 05-ca-and-https.yaml v_ca; pin_off
 flow 05b https-name 05b-https-name.yaml
 flow 06 terminal 06-terminal.yaml v_term 06 1234 4321
