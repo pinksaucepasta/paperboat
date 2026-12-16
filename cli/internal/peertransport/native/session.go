@@ -176,6 +176,18 @@ func newSession(owner *Owner, peerID string, binding tailnet.NetworkBinding, ses
 }
 func (s *Session) PeerID() string { return s.peerID }
 
+// Path is how the peer is reached now: direct, peer_relay or regional_relay, "unknown" when not known.
+func (s *Session) Path() string {
+	if s == nil || s.owner == nil || s.owner.authority == nil {
+		return "unknown"
+	}
+	path, err := s.owner.authority.PeerPath(s.peerID)
+	if err != nil {
+		return "unknown"
+	}
+	return path
+}
+
 // Peer is the account and endpoint a native session proved.
 type Peer struct{ AccountID, EndpointID string }
 

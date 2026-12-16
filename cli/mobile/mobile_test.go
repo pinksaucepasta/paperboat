@@ -590,15 +590,33 @@ func TestGatewayRoutesAndPagesLikeTheLaptop(t *testing.T) {
 			t.Errorf("%s: status %d, dialed %q; want %q", host, w.Code, dialed(), want)
 		}
 	}
-	for _, host := range []string{"100.127.0.1", "example.test", "homelab.example.test"} {
+	for host, wantDial := range map[string]string{"100.127.0.1": "", "example.test": "", "homelab.example.test": "mch_1:8000"} { // a machine's page checks its machine once
 		w := serveGateway(g, host, "")
-		if w.Code != http.StatusOK || dialed() != "" || !strings.Contains(w.Body.String(), "8000") || !strings.Contains(w.Body.String(), "photos") {
-			t.Errorf("%s: status %d, dialed %q; want the page listing homelab's ports", host, w.Code, dialed())
+		if w.Code != http.StatusOK || dialed() != wantDial || !strings.Contains(w.Body.String(), "8000") || !strings.Contains(w.Body.String(), "photos") {
+			t.Errorf("%s: status %d, dialed %q; want the page listing homelab's ports and dial %q", host, w.Code, dialed(), wantDial)
 		}
 	}
 	for _, host := range []string{"8001.homelab.example.test", "twin.example.test", "8000.twin.example.test", "nobody.example.test"} {
 		if w := serveGateway(g, host, ""); w.Code < 400 || dialed() != "" {
 			t.Errorf("%s: status %d, dialed %q; want refused without a dial, as the laptop", host, w.Code, dialed())
+		}
+	}
+}
+
+type noPathDial struct{}
+
+func (noPathDial) Error() string           { return "no path" }
+func (noPathDial) DiagnosticReach() string { return "no_path" }
+
+// The phone's machine page checks its machine over the gateway's own dialer and still lists the ports when it fails.
+func TestGatewayMachinePageSaysWhenTheMachineCannotBeReached(t *testing.T) {
+	c := testCore(t)
+	g, _ := testGateway(t, c)
+	g.dialMachine = func(context.Context, string, int) (net.Conn, error) { return nil, noPathDial{} }
+	body := serveGateway(g, "homelab.example.test", "").Body.String()
+	for _, want := range []string{"Can&#39;t reach homelab right now", "There is no direct or relay path", `href="?retry=1"`, "8000"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q:\n%s", want, body)
 		}
 	}
 }

@@ -21,6 +21,9 @@ import (
 	"tailscale.com/types/key"
 )
 
+// ErrPeerUnreachable is a dial that found neither a direct address nor a relay for the peer.
+var ErrPeerUnreachable = errors.New("mesh: peer is reachable neither directly nor through a relay")
+
 // PeerContact is what the signed peer configuration says about reaching a peer directly: its disco key and
 // its own candidate UDP addresses (PLAN 3b "Direct paths without a relay").
 type PeerContact struct {
@@ -230,7 +233,7 @@ func (s *Server) awaitRelayOrDirect(ctx context.Context, peer key.NodePublic) er
 			return ctx.Err()
 		}
 		if relay == nil && direct == nil {
-			return errors.New("mesh: peer is reachable neither directly nor through a relay")
+			return ErrPeerUnreachable
 		}
 	}
 }
