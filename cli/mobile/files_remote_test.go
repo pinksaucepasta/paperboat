@@ -168,7 +168,8 @@ func TestFilesErrorsMapByTheServersCodeFirst(t *testing.T) {
 		want   string
 	}{
 		{409, "machine_offline", "machine_offline"},
-		{503, "machine_unreachable", "machine_offline"},
+		{503, "machine_unreachable", "machine_unavailable"},
+		{503, "machine_unavailable", "machine_unavailable"}, // pbvm2 2026-12-16: connected, no edge route; never "offline"
 		{409, "machine_update_required", "machine_update_required"},
 		{404, "user_machine_not_found", "not_found"},
 		{409, "inbox_unavailable", "refused"},

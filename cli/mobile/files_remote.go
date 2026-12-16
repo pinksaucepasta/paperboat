@@ -40,8 +40,12 @@ func remoteFailure(step string, err error) error {
 	var refused *api.APIError
 	if errors.As(err, &refused) {
 		switch refused.Code {
-		case "machine_offline", "machine_unreachable":
+		case "machine_offline":
 			return failure("machine_offline", step+": the machine is offline. Try again when it is back.", err)
+		case "machine_unavailable": // online, but the server has no route (edge carrier) to it
+			return failure("machine_unavailable", step+": the machine is connected, but Paperboat has no route to it right now. Try again in a minute.", err)
+		case "machine_unreachable":
+			return failure("machine_unavailable", step+": the machine did not answer. Try again in a minute.", err)
 		case "machine_update_required":
 			return failure("machine_update_required", step+": the machine runs an older Paperboat. Update Paperboat on it, then try again.", err)
 		case "file_too_large":
