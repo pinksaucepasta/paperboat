@@ -105,6 +105,17 @@ const (
 	sendAttempts       = 5 // resumes of one batch after cuts, each after the client's own 32-minute recovery window
 )
 
+// Seams for tests, which run a send without a peer network.
+var (
+	prepareSendLease = func(ctx context.Context, s *session, info resolver.ConnectInfo, operationID string) (tunnel.DirectTransferStreamOpener, error) {
+		return s.tunnel.PrepareNativeFileTransfer(ctx, info, operationID)
+	}
+	sendBatch = func(ctx context.Context, native *filetransfer.NativeClient, batchID string, sources []filetransfer.Source) error {
+		_, err := native.SendBatch(ctx, batchID, "", sources)
+		return err
+	}
+)
+
 // transfer is one send from the device to a machine's Inbox. Its batch, request and operation ids stay the same across
 // retries, so a retry resumes the receiver's durable offsets and re-reads the same inbox request.
 type transfer struct {
@@ -462,7 +473,7 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 		accessSessions = append(accessSessions, d.Auth.AccessSessionID)
 		info := resolver.ConnectInfo{TargetKind: "machine", MachineID: machine.ID, MachineGeneration: uint64(max(machine.InstallationGeneration, 0)), Terminal: &resolver.TerminalTarget{EnvironmentID: machine.EnvironmentID, Auth: resolver.AuthTarget{Method: "bearer", Token: d.Auth.Token, ExpiresAt: d.Auth.ExpiresAt.UTC().Format(time.RFC3339Nano), ResourceID: d.Auth.AccessSessionID}}}
 		opener, err := withStepTimeout(ctx, func(ctx context.Context) (tunnel.DirectTransferStreamOpener, error) {
-			return s.tunnel.PrepareNativeFileTransfer(ctx, info, t.batchID)
+			return prepareSendLease(ctx, s, info, t.batchID)
 		})
 		if err != nil {
 			return filetransfer.NativeGrant{}, unreachable(s, machine.ID, machine.Alias, "Tap Retry when the network is back.", err)
@@ -513,7 +524,7 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	native.Waiting = func(message string) { c.transferEvent(t, "waiting", t.committed(), message) }
 	c.transferEvent(t, "sending", t.committed(), "")
 	for attempt := 1; ; attempt++ {
-		_, err = native.SendBatch(sendCtx, t.batchID, "", t.sources)
+		err = sendBatch(sendCtx, native, t.batchID, t.sources)
 		var resume *filetransfer.ResumeRequiredError
 		if err == nil || sendCtx.Err() != nil || !errors.As(err, &resume) || attempt == sendAttempts {
 			break

@@ -1,0 +1,115 @@
+//go:build !windows
+
+package mobile
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+)
+
+const (
+	boundMachine    = `{"id":"mch_1","environment_id":"env_1","alias":"nas","platform":"linux","installation_generation":1,"capabilities":{"file_receive":{"configured":true,"observed":true}}}`
+	boundDescriptor = `{"endpoint":"https://mch_1/v1/file-transfers","source_machine_id":"cli_1","destination_machine_id":"mch_1","initiating_user_id":"acct_me","auth":{"method":"bearer","token":"t","expires_at":"2099-01-01T00:00:00Z","access_session_id":"sess_1"},"policy":{"revision":"r1","max_batch_files":10,"automatic_max_batch_bytes":1000000,"max_concurrent_transfers":1,"retention_seconds":3600,"delivery_timeout_seconds":60,"max_pending_spool_bytes":1000000}}`
+	boundPrepared   = `{"request":{"request_id":"req_1","status":"not_required"},"file_transfer_mode":"automatic","descriptor":` + boundDescriptor + `}`
+)
+
+// override sets a package variable for one test.
+func override[T any](t *testing.T, v *T, value T) {
+	t.Helper()
+	old := *v
+	*v = value
+	t.Cleanup(func() { *v = old })
+}
+
+type silentLease struct{}
+
+func (silentLease) OpenTransferStream(ctx context.Context) (net.Conn, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+func (silentLease) Close() error { return nil }
+
+// startBoundSend starts a send of one file against a server that answers it up to its stream (the machine, the
+// prepare, which is prepare or the approved answer when nil, and the release). The stream itself never answers, unless
+// the test replaces sendBatch. It returns where the send's events arrive.
+func startBoundSend(t *testing.T, prepare http.HandlerFunc) *eventPlatform {
+	t.Helper()
+	c, ap := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/machines/mch_1":
+			fmt.Fprint(w, `{"data":`+boundMachine+`}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/sends/prepare":
+			if prepare != nil {
+				prepare(w, r)
+				return
+			}
+			fmt.Fprint(w, `{"data":`+boundPrepared+`}`)
+		default:
+			fmt.Fprint(w, `{"data":{}}`)
+		}
+	})
+	override(t, &prepareSendLease, func(context.Context, *session, resolver.ConnectInfo, string) (tunnel.DirectTransferStreamOpener, error) {
+		return silentLease{}, nil
+	})
+	fd := detachedFD(t, "photo.jpg", "hello")
+	transferID(t)(c.SendFiles("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"photo.jpg","size":5}]`, fd)))
+	return &ap.eventPlatform
+}
+
+// A setup call that never answers ends at sendStep with the step named, not at the HTTP client's 10 s (or the app's
+// patience). Without withStepTimeout around PrepareSend the failure arrives only when the client gives up.
+func TestSendSetupStepEndsAtItsBound(t *testing.T) {
+	override(t, &sendStep, 300*time.Millisecond)
+	start := time.Now()
+	p := startBoundSend(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	failed := waitTransfer(t, p, "failed")
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("the send failed after %v, want about sendStep", took)
+	}
+	if msg, _ := failed["message"].(string); !strings.Contains(msg, "Paperboat could not send to nas") {
+		t.Fatalf("failed = %v, want the step named", failed)
+	}
+}
+
+// A send whose stream never carries a byte ends at sendStart with the connect error and Retry, instead of waiting in
+// the client's 32-minute recovery. Without the sendStart timer the send stays Waiting and no failed event comes.
+func TestSendWithNoBytesEndsAtItsBound(t *testing.T) {
+	override(t, &sendStart, 400*time.Millisecond)
+	p := startBoundSend(t, nil)
+	failed := waitTransfer(t, p, "failed")
+	if msg, _ := failed["message"].(string); !strings.Contains(msg, "Paperboat could not connect to nas") || !strings.Contains(msg, "tap Retry") {
+		t.Fatalf("failed = %v, want the connect error", failed)
+	}
+}
+
+// Once the first MiB is committed the no-data bound no longer applies: a send still running after sendStart is not
+// cut. Without noBytes.Stop in Committed the context is cancelled at sendStart and the send fails.
+func TestSendThatCommittedBytesIsNotCutAtTheNoDataBound(t *testing.T) {
+	var cut atomic.Bool
+	override(t, &sendStart, 300*time.Millisecond)
+	override(t, &sendBatch, func(ctx context.Context, native *filetransfer.NativeClient, _ string, _ []filetransfer.Source) error {
+		native.Committed("ft_1", 1<<20)
+		select {
+		case <-ctx.Done():
+			cut.Store(true)
+			return ctx.Err()
+		case <-time.After(900 * time.Millisecond):
+			return nil
+		}
+	})
+	p := startBoundSend(t, nil)
+	waitTransfer(t, p, "done")
+	if cut.Load() {
+		t.Fatal("the send was cancelled at the no-data bound after it committed bytes")
+	}
+}
