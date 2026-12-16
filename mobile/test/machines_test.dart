@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
@@ -534,6 +535,35 @@ void main() {
       expect(find.text('1.4.2'), findsOneWidget);
       expect(find.text('You'), findsOneWidget);
       expect(find.text('m1'), findsOneWidget);
+    });
+
+    testWidgets('every tab shows its whole label, count included, on a phone', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        FakeCore(),
+        size: const Size(360, 800),
+        textScale: 1.3,
+      );
+      await tester.tap(find.byTooltip('Actions for nas'));
+      await settle(tester);
+      await tester.tap(find.text('Details'));
+      await settle(tester);
+      for (final label in [
+        'Terminals · 0',
+        'Previews · 0',
+        'Tunnels · 0',
+        'Files',
+      ]) {
+        final tab = find.text(label);
+        expect(tab, findsOneWidget, reason: label);
+        expect(
+          tester.renderObject<RenderParagraph>(tab).didExceedMaxLines,
+          isFalse,
+          reason: '$label is cut off',
+        );
+      }
     });
 
     testWidgets('the Files tab is the machine’s Inbox', (tester) async {

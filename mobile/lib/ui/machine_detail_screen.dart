@@ -133,6 +133,9 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
         ],
         bottom: TabBar(
           controller: _tabs,
+          // Four tabs with counts do not fit a phone at equal width: they scroll, as the console's tab strip does.
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: [
             Tab(text: 'Terminals${_n(_terminals)}'),
             Tab(text: 'Previews${_n(_previews)}'),
