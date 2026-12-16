@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"html/template"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -34,6 +35,7 @@ ul{list-style:none;margin:0;padding:0}
 .card>li+li{border-top:1px solid var(--border)}
 .row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px;padding:10px 16px;color:inherit;text-decoration:none}
 a.row:hover,a.row:focus-visible,summary:hover,summary:focus-visible{background:var(--accent);outline:none}
+.addrs{display:flex;flex-direction:column;align-items:flex-end;gap:2px;min-width:0}
 .name{min-width:0;font-weight:500;overflow-wrap:anywhere}
 .sub{display:block;color:var(--muted-foreground);font-size:12px;font-weight:400}
 .url{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--link);font-family:var(--font-mono);font-size:13px;font-weight:400;white-space:nowrap}
@@ -50,7 +52,7 @@ details[open] .chev{transform:rotate(90deg)}
 .status{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:12px 0 4px;padding:10px 16px;border:1px solid var(--border);border-radius:calc(var(--radius)*1.4);background:var(--card)}
 .status.bad{border-color:var(--bad)}
 .retry{flex:none;color:var(--link);font-weight:500;text-decoration:none}
-@media (max-width:640px){body{font-size:16px;line-height:1.5}main{padding:20px 16px 40px}h1{font-size:22px;line-height:1.75rem}.row{flex-direction:column;align-items:flex-start;gap:4px;min-height:56px;padding:12px 16px}summary.row{flex-direction:column}.lead{width:100%}.url{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;font-size:14px}summary .url{padding-left:26px}.sub{font-size:13px}.services .row,.services .none{padding-left:16px}.services .none{padding-top:12px;padding-bottom:12px}}`
+@media (max-width:640px){body{font-size:16px;line-height:1.5}main{padding:20px 16px 40px}h1{font-size:22px;line-height:1.75rem}.row{flex-direction:column;align-items:flex-start;gap:4px;min-height:56px;padding:12px 16px}summary.row{flex-direction:column}.lead{width:100%}.url{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;font-size:14px}summary .url{padding-left:26px}.sub{font-size:13px}.addrs{align-items:flex-start}.services .row,.services .none{padding-left:16px}.services .none{padding-top:12px;padding-bottom:12px}}`
 
 // pageFontsURL loads only the brand weights the pages use: Geist 400/500, Figtree 600, JetBrains Mono 400.
 const pageFontsURL = "https://fonts.googleapis.com/css2?family=Figtree:wght@600&family=Geist:wght@400;500&family=JetBrains+Mono:wght@400&display=swap"
@@ -78,24 +80,32 @@ var pageTemplates = template.Must(template.New("page").Funcs(template.FuncMap{
 <main><h1>{{.Title}}</h1>
 {{with .Reach}}<div class="status{{if not .OK}} bad{{end}}" role="status"><span class="name">{{if .OK}}{{.Text}}{{else}}Can't reach {{$.Title}} right now<span class="sub">{{.Text}}</span>{{end}}</span>{{if not .OK}}<a class="retry" href="?retry=1">Retry</a>{{end}}</div>{{end}}
 {{if .Machine}}<p>Open ports on this machine. Only your own devices can reach these addresses.</p>
-{{if .Ports}}<ul class="card">{{range .Ports}}<li><a class="row" href="{{.URL}}"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span><span class="url" title="{{.Host}}">{{.Host}}</span></a></li>{{end}}</ul>
+{{if .Ports}}<ul class="card"><li class="row"><span class="name">This machine<span class="sub">{{.Count}}</span></span>{{template "addrs" .Addrs}}</li>{{range .Ports}}<li class="row"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span>{{template "addrs" .Addrs}}</li>{{end}}</ul>
 {{else}}<div class="empty">No open ports on {{.Title}} yet. Start a server and it appears here.</div>{{end}}
 {{else}}<p>Your machines, reachable by name from this device. Open one to see its running services.</p>
-{{if .Machines}}<ul class="card">{{range .Machines}}<li><details><summary class="row"><span class="lead"><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="name">{{.Label}}<span class="sub">{{.Count}}</span></span></span><span class="url" title="{{.Host}}">{{.Host}}</span></summary>
-<ul class="services"><li><a class="row" href="{{.URL}}"><span class="name">All ports<span class="sub">Machine page</span></span><span class="url" title="{{.Host}}">{{.Host}}</span></a></li>{{range .Ports}}<li><a class="row" href="{{.URL}}"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span><span class="url" title="{{.Host}}">{{.Host}}</span></a></li>{{else}}<li class="none">No open ports yet.</li>{{end}}</ul></details></li>{{end}}</ul>
+{{if .Machines}}<ul class="card">{{range .Machines}}<li><details><summary class="row"><span class="lead"><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="name">{{.Label}}<span class="sub">{{.Count}}</span></span></span>{{template "addrs" .Addrs}}</summary>
+<ul class="services"><li><a class="row" href="{{.URL}}"><span class="name">All ports<span class="sub">Machine page</span></span><span class="url" title="{{.Host}}">{{.Host}}</span></a></li>{{range .Ports}}<li class="row"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span>{{template "addrs" .Addrs}}</li>{{else}}<li class="none">No open ports yet.</li>{{end}}</ul></details></li>{{end}}</ul>
 {{else}}<div class="empty">No machines are reachable from this device yet. {{if .ConsoleURL}}<a href="{{.ConsoleURL}}">Open the Paperboat console</a> to add one.{{else}}Add one from the Paperboat console.{{end}}</div>{{end}}
 {{end}}</main></body></html>
+{{define "addrs"}}<span class="addrs">{{range .}}<a class="url" href="{{.URL}}" title="{{.Text}}">{{.Text}}</a>{{end}}</span>{{end}}
 `))
+
+// pageAddr is one clickable address of a machine or port: its name or its IP address on this platform.
+type pageAddr struct {
+	Text string
+	URL  template.URL
+}
 
 type pagePort struct {
 	Label, Names, Host string
-	URL                template.URL
+	Addrs              []pageAddr
 	port               int
 }
 
 type pageMachine struct {
 	Label, Count, Host string
 	URL                template.URL
+	Addrs              []pageAddr
 	Ports              []pagePort
 }
 
@@ -108,6 +118,8 @@ type pageReach struct {
 type pageData struct {
 	Title      string
 	Machine    bool
+	Count      string
+	Addrs      []pageAddr // the machine's own addresses, on its page
 	Reach      *pageReach // nil: the machine was not checked
 	Ports      []pagePort
 	Machines   []pageMachine
@@ -117,6 +129,24 @@ type pageData struct {
 // hostURL is https://host/ for a hostname the route table already validated (DNS labels only).
 func hostURL(host string) template.URL {
 	return template.URL((&url.URL{Scheme: "https", Host: host, Path: "/"}).String())
+}
+
+// pageAddrs are the addresses of a machine (port 0) or one of its ports: its name, and the IP address the route
+// holds, which is the platform's own (100.127.x.y on a phone, 127.100.x.y on a laptop) and never taken from the
+// request's Host, so a page lists the same links however it was opened.
+func pageAddrs(host string, route BrowserRoute, port int) []pageAddr {
+	addrs := []pageAddr{{host, hostURL(host)}}
+	if !route.Address.IsValid() {
+		return addrs
+	}
+	text, scheme := route.Address.String(), "http"
+	if port > 0 {
+		text = net.JoinHostPort(text, strconv.Itoa(port))
+	}
+	if route.HTTPS {
+		scheme = "https"
+	}
+	return append(addrs, pageAddr{text, template.URL((&url.URL{Scheme: scheme, Host: text, Path: "/"}).String())})
 }
 
 // machinePageData lists the published ports of one machine (base = <machine>.<domain>). services are the
@@ -133,12 +163,15 @@ func machinePageData(base, domain string, services []string, routes map[string]B
 			if err != nil {
 				continue
 			}
-			ports[port] = &pagePort{Label: "Port " + label, Host: host, URL: hostURL(host), port: port}
+			ports[port] = &pagePort{Label: "Port " + label, Host: host, Addrs: pageAddrs(host, route, port), port: port}
 			continue
 		}
 		names[route.Port] = append(names[route.Port], label)
 	}
 	data := pageData{Title: strings.TrimSuffix(base, "."+domain), Machine: true}
+	if len(services) > 0 { // every route of a machine shares its address
+		data.Addrs = pageAddrs(base, routes[services[0]], 0)
+	}
 	for port, entry := range ports {
 		if list := names[port]; len(list) > 0 {
 			sort.Strings(list)
@@ -147,6 +180,7 @@ func machinePageData(base, domain string, services []string, routes map[string]B
 		data.Ports = append(data.Ports, *entry)
 	}
 	sort.Slice(data.Ports, func(i, j int) bool { return data.Ports[i].port < data.Ports[j].port })
+	data.Count = portCount(len(data.Ports))
 	return data
 }
 
@@ -155,15 +189,18 @@ func machinePageData(base, domain string, services []string, routes map[string]B
 func rootPageData(domain, consoleURL string, machines map[string][]string, routes map[string]BrowserRoute) pageData {
 	data := pageData{Title: domain, ConsoleURL: safeConsoleURL(consoleURL)}
 	for base, services := range machines {
-		ports := machinePageData(base, domain, services, routes).Ports
-		count := strconv.Itoa(len(ports)) + " open ports"
-		if len(ports) == 1 {
-			count = "1 open port"
-		}
-		data.Machines = append(data.Machines, pageMachine{Label: strings.TrimSuffix(base, "."+domain), Count: count, Host: base, URL: hostURL(base), Ports: ports})
+		machine := machinePageData(base, domain, services, routes)
+		data.Machines = append(data.Machines, pageMachine{Label: machine.Title, Count: machine.Count, Host: base, URL: hostURL(base), Addrs: machine.Addrs, Ports: machine.Ports})
 	}
 	sort.Slice(data.Machines, func(i, j int) bool { return data.Machines[i].Label < data.Machines[j].Label })
 	return data
+}
+
+func portCount(n int) string {
+	if n == 1 {
+		return "1 open port"
+	}
+	return strconv.Itoa(n) + " open ports"
 }
 
 // safeConsoleURL keeps only an absolute https URL.

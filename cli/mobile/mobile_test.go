@@ -605,6 +605,25 @@ func TestGatewayRoutesAndPagesLikeTheLaptop(t *testing.T) {
 	}
 }
 
+// The phone's index and machine page list each machine and port by name and by its 100.127.x.y address, however the
+// page was opened (shared page code: splitdns TestPagesShowBothAddressesHoweverOpened).
+func TestGatewayPagesShowBothAddresses(t *testing.T) {
+	c := testCore(t)
+	g, _ := testGateway(t, c)
+	want := []string{
+		`href="https://homelab.example.test/"`, `href="http://100.127.1.7/"`,
+		`href="https://8000.homelab.example.test/"`, `href="http://100.127.1.7:8000/"`,
+	}
+	for _, host := range []string{"100.127.0.1", "example.test", "100.127.1.7", "homelab.example.test"} {
+		body := serveGateway(g, host, "").Body.String()
+		for _, link := range want {
+			if !strings.Contains(body, link) {
+				t.Errorf("page opened as %s lacks %s", host, link)
+			}
+		}
+	}
+}
+
 type noPathDial struct{}
 
 func (noPathDial) Error() string           { return "no path" }
