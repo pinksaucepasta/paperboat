@@ -3,6 +3,7 @@ package usermachines
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -184,5 +185,52 @@ func TestAppDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
 	var indexed bool
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='paperboat' AND tablename='app_deliveries' AND indexdef LIKE '%(user_id)')`).Scan(&indexed); err != nil || !indexed {
 		t.Fatalf("app_deliveries has no user_id index for the users cascade: %v", err)
+	}
+}
+
+// The app's native stream for a machine's Inbox is a collection credential for a session no files are held for, and
+// only for a machine whose Inbox the account manages, from an app session.
+func TestInboxStreamGrantsOnlyAManagedMachinesCollectionPostgres(t *testing.T) {
+	f, source, signer := newWorkspaceDescriptorFixture(t)
+	ctx := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
+	mate := addTeammate(t, f)
+	app, desktop, mateApp := "app_ix_"+f.suffix, "desktop_ix_"+f.suffix, "app_mate_ix_"+f.suffix
+	addCLISession(t, f, app, f.account, "app")
+	addCLISession(t, f, desktop, f.account, "desktop")
+	addCLISession(t, f, mateApp, mate, "app")
+	for _, query := range []string{
+		`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`,
+		`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`,
+	} {
+		if _, err := f.store.SQL().ExecContext(f.ctx, query, f.machine); err != nil {
+			t.Fatal(err)
+		}
+	}
+	grant, err := f.service.InboxStream(ctx, f.account, app, f.machine)
+	if err != nil {
+		t.Fatalf("inbox stream: %v", err)
+	}
+	claims, err := signer.VerifyCredential(grant.Descriptor.Auth.Token, "https://api.paperboat.test", "file_transfer", time.Now().UTC())
+	if err != nil || claims.MachineID != f.machine || claims.SourceMachineID != app || claims.CLIClientSessionID != app || claims.TransferDirection != "receive" ||
+		!strings.HasPrefix(claims.SessionID, "inbox_") || claims.SessionID != grant.DeliveryID || claims.DeliveryClientID != "" {
+		t.Fatalf("stream credential lost its binding: %+v %v", claims, err)
+	}
+	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.user_machines SET configured_capabilities='{}',observed_capabilities='{}' WHERE id=$1`, source); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name, account, session, machine string
+		want                            error
+	}{
+		{"another account's machine", mate, mateApp, f.machine, ErrNotFound},
+		{"a desktop session", f.account, desktop, f.machine, ErrNotFound},
+		{"another account's app", f.account, mateApp, f.machine, ErrNotFound},
+		{"a machine that does not receive files", f.account, app, source, ErrMachineCapabilityUnavailable},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if g, err := f.service.InboxStream(ctx, test.account, test.session, test.machine); !errors.Is(err, test.want) || g.Descriptor.Auth.Token != "" {
+				t.Fatalf("got %v, want %v", err, test.want)
+			}
+		})
 	}
 }

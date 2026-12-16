@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -12,7 +14,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -56,6 +60,10 @@ func remoteFailure(step string, err error) error {
 			return failure("expired", step+": the request expired. Ask the sender to send again.", err)
 		case "team_inbox_revoked", "team_inbox_forbidden":
 			return failure("forbidden", step+": you can no longer answer this request.", err)
+		case "capability_disabled": // the machine's own answer
+			return failure("machine_unavailable", step+": the machine has turned off receiving files.", err)
+		case "inbox_unavailable":
+			return failure("machine_unavailable", step+": the machine could not open its Inbox. Try again in a minute.", err)
 		case "user_machine_not_found", "inbox_file_not_found", "team_inbox_request_not_found":
 			return failure("not_found", step+". It was removed; refresh and try again.", err)
 		}
@@ -64,26 +72,96 @@ func remoteFailure(step string, err error) error {
 		return failure("file_too_large", step+": the file is over 2 GiB, the most Paperboat moves from an Inbox. Copy it from the machine.", err)
 	}
 	if errors.Is(err, api.ErrMachineInboxInvalid) {
-		return failure("server", step+". The server's answer was not valid; try again, and update the app if it repeats.", err)
+		return failure("server", step+". The answer was not valid; try again, and update the app if it repeats.", err)
 	}
 	return apiFailure(step, err)
 }
 
-// machineInbox lists a machine's Inbox (the server's newest 200) and filters it by name; truncated says the machine
-// holds more than the server listed, so a search may miss older files.
+// openInboxStream opens the native file stream to a machine for its Inbox (a var so tests run without a peer
+// network); end releases it.
+var openInboxStream = func(ctx context.Context, s *session, machineID string, grant api.AppDeliveryGrant) (open func(context.Context) (net.Conn, error), end func() error, err error) {
+	desc := grant.Descriptor
+	info := resolver.ConnectInfo{TargetKind: "machine", MachineID: machineID, MachineGeneration: uint64(max(grant.MachineGeneration, 0)), Terminal: &resolver.TerminalTarget{EnvironmentID: grant.EnvironmentID, Auth: resolver.AuthTarget{Method: "bearer", Token: desc.Auth.Token, ExpiresAt: desc.Auth.ExpiresAt.UTC().Format(time.RFC3339Nano), ResourceID: desc.Auth.AccessSessionID}}}
+	opener, err := s.tunnel.PrepareNativeFileTransfer(ctx, info, grant.DeliveryID)
+	if err != nil {
+		return nil, nil, err
+	}
+	lease, ok := opener.(interface {
+		OpenTransferStream(context.Context) (net.Conn, error)
+		Close() error
+	})
+	if !ok {
+		return nil, nil, errors.New("native transfer lease lacks ownership")
+	}
+	return lease.OpenTransferStream, lease.Close, nil
+}
+
+// machineInboxStream is a machine's Inbox reached the way a send reaches the machine: over the app's own native
+// stream to it, direct or relayed, never through an edge. The server signs the stream and one single-use credential
+// per operation (credentials, in the order of fileIDs); every request goes to the machine itself.
+type machineInboxStream struct {
+	http        *http.Client
+	credentials []api.MachineInboxCredential
+	end         func() error
+}
+
+func (c *Core) openMachineInbox(ctx context.Context, s *session, machineID, operation string, fileIDs []string, step string) (*machineInboxStream, error) {
+	client, err := c.client(s)
+	if err != nil {
+		return nil, err
+	}
+	access, err := client.MachineInboxNative(ctx, machineID, operation, fileIDs)
+	if err != nil {
+		return nil, remoteFailure(step, err)
+	}
+	open, end, err := openInboxStream(ctx, s, machineID, access.Stream)
+	if err != nil {
+		return nil, connectFailure(s.tunnel.NativeTransport(), machineID, step, "Try again in a minute.", err)
+	}
+	transport, err := filetransfer.NewNativeRoundTripper(open)
+	if err != nil {
+		_ = end()
+		return nil, failure("internal", step+". Restart the app.", err)
+	}
+	return &machineInboxStream{http: &http.Client{Transport: transport}, credentials: access.Credentials, end: end}, nil
+}
+
+func (m *machineInboxStream) close() {
+	m.http.CloseIdleConnections()
+	_ = m.end()
+}
+
+// nativeFailure is remoteFailure for a request to the machine itself: its refusal by code, else the path that broke.
+func nativeFailure(s *session, machineID, step string, err error) error {
+	var refused *api.APIError
+	if errors.As(err, &refused) || errors.Is(err, api.ErrMachineInboxInvalid) {
+		return remoteFailure(step, err)
+	}
+	return connectFailure(s.tunnel.NativeTransport(), machineID, step, "Try again in a minute.", err)
+}
+
+// machineInbox lists a machine's Inbox (the machine's newest 200) and filters it by name; truncated says the machine
+// holds more than it listed, so a search may miss older files.
 func (c *Core) machineInbox(a arguments) (any, error) {
 	machineID, q := a.str("machineId"), a.str("q")
 	if machineID == "" || len(q) > maxSearchBytes || strings.ContainsRune(q, 0) {
 		return nil, failure("invalid_request", "Choose a machine, and keep the search short.", nil)
 	}
-	client, ctx, cancel, err := c.listClient()
+	s, err := c.currentSession()
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
-	files, total, err := client.MachineInbox(ctx, machineID)
+	const step = "Paperboat could not read this machine's Inbox"
+	stream, err := c.openMachineInbox(ctx, s, machineID, "list", nil, step)
 	if err != nil {
-		return nil, remoteFailure("Paperboat could not read this machine's Inbox", err)
+		return nil, err
+	}
+	defer stream.close()
+	files, total, err := api.MachineInbox(ctx, stream.http, machineID, stream.credentials[0])
+	if err != nil {
+		return nil, nativeFailure(s, machineID, step, err)
 	}
 	q = strings.ToLower(q)
 	items := make([]map[string]any, 0, len(files))
@@ -139,7 +217,7 @@ func (c *Core) machineInboxDownload(a arguments) (any, error) {
 // publish under a free name (inbox.Publish, as the laptop Inbox does). The temp file is removed on every exit.
 func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 	t.mu.Lock()
-	t.sent = map[string]int64{} // a retry starts over: the server has no ranges
+	t.sent = map[string]int64{} // a retry starts over: the machine serves no ranges
 	t.mu.Unlock()
 	c.transferEvent(t, "preparing", 0, "")
 	s, err := c.currentSession()
@@ -157,10 +235,6 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 		}
 	}
 	defer func() { <-c.downloads }()
-	client, err := c.client(s)
-	if err != nil {
-		return err
-	}
 	stream, stop := context.WithCancel(ctx)
 	defer stop()
 	idle := time.AfterFunc(downloadIdle, stop)
@@ -172,12 +246,20 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 		}
 		return err
 	}
-	body, size, err := client.MachineInboxContent(stream, t.machineID, t.fileID)
+	machine, err := c.openMachineInbox(stream, s, t.machineID, "read", []string{t.fileID}, step)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return stalled(remoteFailure(step, err))
+		return stalled(err)
+	}
+	defer machine.close()
+	body, size, err := api.MachineInboxContent(stream, machine.http, t.machineID, machine.credentials[0])
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return stalled(nativeFailure(s, t.machineID, step, err))
 	}
 	defer body.Close()
 	t.mu.Lock()
@@ -214,7 +296,7 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 	case copyErr != nil:
 		return stalled(failure("network", "The download of "+t.name+" stopped. Tap Retry.", copyErr))
 	case written != size:
-		return failure("server", fmt.Sprintf("The server sent %d bytes of %s instead of %d. Tap Retry.", written, t.name, size), nil)
+		return failure("server", fmt.Sprintf("The machine sent %d bytes of %s instead of %d. Tap Retry.", written, t.name, size), nil)
 	case closeErr != nil:
 		return failure("inbox", "Paperboat could not save "+t.name+" on this device. Free some space, then tap Retry.", closeErr)
 	}
@@ -250,9 +332,9 @@ func (c *Core) transferProgress(t *transfer, n int64) {
 	c.transferEvent(t, "sending", n, "")
 }
 
-// machineInboxDelete deletes up to 200 files, each with its own Idempotency-Key. A file already gone or refused is a
-// failed row; the call fails only when nothing was deleted. Once the machine itself fails (offline, signed out), the
-// remaining files get that failure without more calls.
+// machineInboxDelete deletes up to 200 files over one native stream, each with its own single-use credential. A file
+// already gone or refused is a failed row; the call fails only when nothing was deleted. Once the machine itself fails
+// (unreachable, signed out), the remaining files get that failure without more calls.
 func (c *Core) machineInboxDelete(a arguments) (any, error) {
 	machineID := a.str("machineId")
 	raw, _ := a["fileIds"].([]any)
@@ -275,12 +357,20 @@ func (c *Core) machineInboxDelete(a arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	const step = "Paperboat could not delete this file"
+	openCtx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
+	defer cancel()
+	machine, err := c.openMachineInbox(openCtx, s, machineID, "delete", ids, step)
+	if err != nil {
+		return nil, err
+	}
+	defer machine.close()
 	deleted, failed := []string{}, []map[string]any{}
 	var first, machineWide *userError
-	for _, id := range ids {
+	for i, id := range ids {
 		u := machineWide
 		if u == nil {
-			err := c.deleteOne(s, machineID, id)
+			err := c.deleteOne(s, machine, machineID, machine.credentials[i], step)
 			if err == nil {
 				deleted = append(deleted, id)
 				continue
@@ -303,15 +393,11 @@ func (c *Core) machineInboxDelete(a arguments) (any, error) {
 	return map[string]any{"deleted": deleted, "failed": failed}, nil
 }
 
-func (c *Core) deleteOne(s *session, machineID, fileID string) error {
-	client, err := c.client(s)
-	if err != nil {
-		return err
-	}
+func (c *Core) deleteOne(s *session, machine *machineInboxStream, machineID string, credential api.MachineInboxCredential, step string) error {
 	ctx, cancel := context.WithTimeout(c.lifetime, deleteTimeout)
 	defer cancel()
-	if err := client.DeleteMachineInboxFile(ctx, machineID, fileID); err != nil {
-		return remoteFailure("Paperboat could not delete this file", err)
+	if err := api.DeleteMachineInboxFile(ctx, machine.http, machineID, credential); err != nil {
+		return nativeFailure(s, machineID, step, err)
 	}
 	return nil
 }

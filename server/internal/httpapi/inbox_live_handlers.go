@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -188,5 +189,46 @@ func userMachineInboxDelete(machines inboxAuthority, inbox InboxAPI) http.Handle
 		}
 		noStore(w)
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// inboxCredentials signs Inbox operations for a client that reaches the machine itself (*inboxdispatch.Dispatcher).
+type inboxCredentials interface {
+	Credentials(context.Context, string, inboxdispatch.Request, []string) ([]inboxdispatch.Credential, error)
+}
+
+// userMachineInboxNative gives the app what it needs to list ("list"), read or delete ("read", "delete" with file_ids)
+// a machine's Inbox over its own native stream, direct or relayed and never through an edge: a stream grant on that
+// machine and one single-use Inbox credential per operation, the same the edge route signs.
+func userMachineInboxNative(machines *usermachines.Service, inbox inboxCredentials) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok || p.Client == nil {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "CLI authentication is required.")
+			return
+		}
+		var body struct {
+			Operation string   `json:"operation"`
+			FileIDs   []string `json:"file_ids"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil || body.Operation == "list" && len(body.FileIDs) != 0 {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Name list, or read or delete with file_ids.")
+			return
+		}
+		stream, err := machines.InboxStream(r.Context(), p.User.ID, p.Client.SessionID, r.PathValue("machine_id"))
+		if errors.Is(err, usermachines.ErrNotFound) {
+			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
+			return
+		}
+		if writeAppDeliveryError(w, r, err) {
+			return
+		}
+		credentials, err := inbox.Credentials(r.Context(), body.Operation, inboxRequest(r, p.User.ID), body.FileIDs)
+		if err != nil {
+			writeInboxDispatchError(w, r, err)
+			return
+		}
+		noStore(w)
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"stream": stream, "credentials": credentials}})
 	}
 }

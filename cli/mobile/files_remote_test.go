@@ -3,8 +3,11 @@
 package mobile
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +22,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	hostauth "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	hostserver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 )
 
 // apiPlatform keeps secrets, so the core holds a real saved sign-in.
@@ -130,14 +137,93 @@ func TestInboxNameNeverLeavesTheInbox(t *testing.T) {
 	}
 }
 
-func TestMachineInboxFiltersByNameAndSaysWhenTruncated(t *testing.T) {
-	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != "api.example.test" || r.URL.Path != "/v1/machines/mch_1/inbox" || r.Header.Get("Authorization") != "Bearer a" {
-			t.Errorf("request = %s %s", r.Host, r.URL.Path)
+// nativeMachine is a machine the app reaches the way it does on a phone: the server signs only the native grant (any
+// other route, an edge one included, fails the test) and the stream it grants reaches the machine over a pipe, as the
+// direct or relayed path does.
+type nativeMachine struct {
+	grants  atomic.Int32 // the server's grant calls
+	streams atomic.Int32 // native streams opened
+	ended   atomic.Int32 // stream leases released
+	refusal atomic.Value // "status code": the server refuses the grant
+	dialErr atomic.Value // error: the native stream cannot be opened
+}
+
+// machineCore is apiCore with machine behind the native stream. Each request to it must carry the credential the
+// server signed for exactly that operation (token "operation:file id").
+func machineCore(t *testing.T, machine http.HandlerFunc) (*Core, *apiPlatform, *nativeMachine) {
+	t.Helper()
+	m := &nativeMachine{}
+	m.refusal.Store("")
+	c, p := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/machines/mch_1/inbox/native" || r.Header.Get("Authorization") != "Bearer a" {
+			t.Errorf("the app called %s %s: the Inbox goes to the machine, never through the server or an edge", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
 		}
-		_, _ = io.WriteString(w, `{"data":{"total":250,"items":[`+
-			`{"id":"0123456789abcdef","name":"Report.pdf","size":5,"received_at":"2026-12-01T10:00:00Z"},`+
-			`{"id":"fedcba9876543210","name":"photo.jpg","size":9,"received_at":"2026-12-01T09:00:00Z"}]}}`)
+		m.grants.Add(1)
+		if refusal := m.refusal.Load().(string); refusal != "" {
+			status, code, _ := strings.Cut(refusal, " ")
+			n, _ := strconv.Atoi(status)
+			refuse(w, n, code)
+			return
+		}
+		var body struct {
+			Operation string   `json:"operation"`
+			FileIDs   []string `json:"file_ids"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Operation == "list" {
+			body.FileIDs = []string{""}
+		}
+		credentials := []api.MachineInboxCredential{}
+		for _, id := range body.FileIDs {
+			credentials = append(credentials, api.MachineInboxCredential{FileID: id, OperationID: "inbox-" + body.Operation + "-" + id, Token: body.Operation + ":" + id, ExpiresAt: time.Now().Add(time.Minute)})
+		}
+		stream := json.RawMessage(`{"delivery_id":"inbox_1","environment_id":"env_1","machine_generation":3,"descriptor":{"source_machine_id":"mch_1","destination_machine_id":"cli_1","auth":{"method":"bearer","token":"stream-token","expires_at":"2099-01-01T00:00:00Z","scopes":["file:transfer"],"access_session_id":"session_1"}}}`)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"stream": stream, "credentials": credentials}})
+	})
+	checked := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strings.CutPrefix(r.URL.Path, "/v1/inbox-files")
+		id = strings.TrimPrefix(id, "/")
+		operation := map[string]string{http.MethodGet: "read", http.MethodDelete: "delete"}[r.Method]
+		if id == "" {
+			operation = "list"
+		}
+		if r.Header.Get("Authorization") != "Bearer "+operation+":"+id || r.Header.Get("X-Paperboat-Operation-Id") != "inbox-"+operation+"-"+id {
+			t.Errorf("%s %s carried %q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
+		}
+		machine(w, r)
+	})
+	saved := openInboxStream
+	openInboxStream = func(_ context.Context, _ *session, machineID string, grant api.AppDeliveryGrant) (func(context.Context) (net.Conn, error), func() error, error) {
+		if machineID != "mch_1" || grant.Descriptor.Auth.Token != "stream-token" || grant.Descriptor.Auth.AccessSessionID != "session_1" || grant.MachineGeneration != 3 {
+			t.Errorf("stream to %s with %+v", machineID, grant)
+		}
+		if err, _ := m.dialErr.Load().(error); err != nil {
+			return nil, nil, err
+		}
+		return func(context.Context) (net.Conn, error) {
+				m.streams.Add(1)
+				serverConn, clientConn := net.Pipe()
+				go func() { _ = hostserver.ServeHTTPConnection(context.Background(), serverConn, checked) }()
+				return clientConn, nil
+			}, func() error {
+				m.ended.Add(1)
+				return nil
+			}, nil
+	}
+	t.Cleanup(func() { openInboxStream = saved })
+	return c, p, m
+}
+
+func inboxList(w http.ResponseWriter, total int, items ...string) {
+	_, _ = io.WriteString(w, `{"total":`+strconv.Itoa(total)+`,"items":[`+strings.Join(items, ",")+`]}`)
+}
+
+func TestMachineInboxFiltersByNameAndSaysWhenTruncated(t *testing.T) {
+	c, _, m := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
+		inboxList(w, 250, `{"id":"0123456789abcdef","name":"Report.pdf","size":5,"received_at":"2026-12-01T10:00:00Z"}`,
+			`{"id":"fedcba9876543210","name":"photo.jpg","size":9,"received_at":"2026-12-01T09:00:00Z"}`)
 	})
 	out := call(t, c, "machines.inbox", `{"machineId":"mch_1","q":"REP"}`)
 	items := out["items"].([]any)
@@ -148,6 +234,9 @@ func TestMachineInboxFiltersByNameAndSaysWhenTruncated(t *testing.T) {
 	if row["id"] != "0123456789abcdef" || row["name"] != "Report.pdf" || row["size"] != float64(5) || row["receivedAt"] != "2026-12-01T10:00:00Z" {
 		t.Fatalf("row = %v", row)
 	}
+	if m.grants.Load() != 1 || m.streams.Load() != 1 || m.ended.Load() != 1 {
+		t.Fatalf("grants=%d streams=%d ended=%d, want one each", m.grants.Load(), m.streams.Load(), m.ended.Load())
+	}
 	for _, args := range []string{`{}`, `{"machineId":"mch_1","q":"` + strings.Repeat("a", 161) + `"}`, `{"machineId":"mch_1","q":"a\u0000b"}`} {
 		if code := callCode(c, "machines.inbox", args); code != "invalid_request" {
 			t.Errorf("machines.inbox %s = %q, want invalid_request", args, code)
@@ -155,39 +244,89 @@ func TestMachineInboxFiltersByNameAndSaysWhenTruncated(t *testing.T) {
 	}
 }
 
-// The server's error code decides the app's code before its status does.
+// The real host Inbox handler behind the native file stream lists, serves and deletes with no edge anywhere: the
+// server's only part is the grant.
+func TestMachineInboxNeedsNoEdge(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "report.pdf"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := inbox.FileID("report.pdf")
+	host, err := hostserver.NewInboxHandler(hostserver.InboxHandlerConfig{MachineID: "mch_1", InboxPath: func() (string, error) { return root, nil },
+		Authorizer: func(token string) (hostserver.Authorizer, error) {
+			operation, fileID, _ := strings.Cut(token, ":")
+			claims := hostauth.Claims{CredentialClass: "inbox_" + operation, Subject: "acct_me", ActorID: "acct_me", AccountID: "acct_me", MachineID: "mch_1",
+				ResourceKind: "inbox_file", ResourceID: fileID, OperationID: "inbox-" + operation + "-" + fileID, ExpiresAt: time.Now().Add(time.Minute).Unix()}
+			if operation == "list" {
+				claims.ResourceKind, claims.ResourceID = "inbox", "mch_1"
+			}
+			return hostAuthorizer{claims}, nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, p, _ := machineCore(t, hostserver.NativeFilesHandler(http.NotFoundHandler(), host).ServeHTTP)
+	if items := call(t, c, "machines.inbox", `{"machineId":"mch_1"}`)["items"].([]any); len(items) != 1 || items[0].(map[string]any)["id"] != id {
+		t.Fatalf("items = %v", items)
+	}
+	call(t, c, "machines.inboxDownload", `{"machineId":"mch_1","fileId":"`+id+`","name":"report.pdf"}`)
+	waitTransfer(t, &p.eventPlatform, "done")
+	if data, err := os.ReadFile(filepath.Join(c.inboxDir(), "report.pdf")); err != nil || string(data) != "hello" {
+		t.Fatalf("downloaded %q, %v", data, err)
+	}
+	if out := call(t, c, "machines.inboxDelete", `{"machineId":"mch_1","fileIds":["`+id+`"]}`); len(out["deleted"].([]any)) != 1 {
+		t.Fatalf("delete = %v", out)
+	}
+	if _, err := os.Stat(filepath.Join(root, "report.pdf")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the file is still on the machine: %v", err)
+	}
+}
+
+type hostAuthorizer struct{ claims hostauth.Claims }
+
+func (a hostAuthorizer) Authorize(context.Context, protocol.Frame) (hostserver.Authorization, error) {
+	return hostserver.Authorization{MachineID: a.claims.MachineID, Value: a.claims}, nil
+}
+
+// The server's code decides the app's code before its status does; the machine's own refusal maps by its code, and a
+// stream that cannot be opened names the path, never "offline".
 func TestFilesErrorsMapByTheServersCodeFirst(t *testing.T) {
-	var status atomic.Int32
-	var code atomic.Value
-	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
-		refuse(w, int(status.Load()), code.Load().(string))
+	var machine atomic.Value
+	machine.Store("")
+	c, _, m := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
+		status, code, _ := strings.Cut(machine.Load().(string), " ")
+		n, _ := strconv.Atoi(status)
+		refuse(w, n, code)
 	})
 	for _, tc := range []struct {
-		status int
-		code   string
-		want   string
+		server, machine, want string
 	}{
-		{409, "machine_offline", "machine_offline"},
-		{503, "machine_unreachable", "machine_unavailable"},
-		{503, "machine_unavailable", "machine_unavailable"}, // pbvm2 2026-12-16: connected, no edge route; never "offline"
-		{409, "machine_update_required", "machine_update_required"},
-		{404, "user_machine_not_found", "not_found"},
-		{409, "inbox_unavailable", "refused"},
-		{403, "insufficient_scope", "forbidden"},
-		{401, "unauthenticated", "signed_out"},
-		{500, "internal_error", "server"},
+		{"409 machine_offline", "", "machine_offline"},
+		{"503 machine_unreachable", "", "machine_unavailable"},
+		{"409 machine_update_required", "", "machine_update_required"},
+		{"404 user_machine_not_found", "", "not_found"},
+		{"403 insufficient_scope", "", "forbidden"},
+		{"401 unauthenticated", "", "signed_out"},
+		{"500 internal_error", "", "server"},
+		{"", "409 capability_disabled", "machine_unavailable"},
+		{"", "503 inbox_unavailable", "machine_unavailable"},
 	} {
-		status.Store(int32(tc.status))
-		code.Store(tc.code)
+		m.refusal.Store(tc.server)
+		machine.Store(tc.machine)
 		if got := callCode(c, "machines.inbox", `{"machineId":"mch_1"}`); got != tc.want {
-			t.Errorf("%d %s = %q, want %q", tc.status, tc.code, got, tc.want)
+			t.Errorf("server %q machine %q = %q, want %q", tc.server, tc.machine, got, tc.want)
 		}
+	}
+	m.refusal.Store("")
+	m.dialErr.Store(errors.New("no path"))
+	if got := callCode(c, "machines.inbox", `{"machineId":"mch_1"}`); got != "network" {
+		t.Errorf("a stream that cannot open = %q, want network", got)
 	}
 }
 
 func TestInboxDownloadSavesUnderACleanNameAndLeavesNoTemp(t *testing.T) {
-	c, p := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/machines/mch_1/inbox/0123456789abcdef/content" {
+	c, p, m := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/inbox-files/0123456789abcdef" {
 			t.Errorf("path = %s", r.URL.Path)
 		}
 		_, _ = io.WriteString(w, "hello")
@@ -202,6 +341,9 @@ func TestInboxDownloadSavesUnderACleanNameAndLeavesNoTemp(t *testing.T) {
 		if data, err := os.ReadFile(filepath.Join(c.inboxDir(), want)); err != nil || string(data) != "hello" {
 			t.Fatalf("%s = %q, %v", want, data, err)
 		}
+	}
+	if m.ended.Load() != m.grants.Load() {
+		t.Errorf("%d stream leases released of %d", m.ended.Load(), m.grants.Load())
 	}
 	assertNoTemps(t, c)
 	for _, bad := range []string{`{"machineId":"mch_1","fileId":"../x"}`, `{"fileId":"0123456789abcdef"}`} {
@@ -231,41 +373,31 @@ func inboxFiles(t *testing.T, c *Core) []string {
 }
 
 func TestInboxDownloadRefusesOversizeAndFullDisk(t *testing.T) {
-	var mode atomic.Value
-	c, p := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
-		switch mode.Load() {
-		case "declared":
-			w.Header().Set("Content-Length", "3221225472")
-			w.WriteHeader(http.StatusOK)
-		case "refused":
-			refuse(w, http.StatusRequestEntityTooLarge, "file_too_large")
-		default:
-			_, _ = io.WriteString(w, "hello")
-		}
+	c, p, _ := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "3221225472")
+		w.WriteHeader(http.StatusOK)
 	})
 	args := `{"machineId":"mch_1","fileId":"0123456789abcdef","name":"big.iso"}`
-	for _, m := range []string{"declared", "refused"} {
-		mode.Store(m)
-		call(t, c, "machines.inboxDownload", args)
-		failed := waitTransfer(t, &p.eventPlatform, "failed")
-		if !strings.Contains(failed["message"].(string), "2 GiB") {
-			t.Errorf("%s: failed = %v", m, failed)
-		}
-		cancelAll(t, c)
+	call(t, c, "machines.inboxDownload", args)
+	if failed := waitTransfer(t, &p.eventPlatform, "failed"); !strings.Contains(failed["message"].(string), "2 GiB") {
+		t.Errorf("a 3 GiB file: failed = %v", failed)
 	}
-	mode.Store("ok")
+	cancelAll(t, c)
+	c2, p2, _ := machineCore(t, func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "hello") })
 	saved := availableSpace
 	availableSpace = func(string) (uint64, error) { return freeReserve + 2, nil }
 	t.Cleanup(func() { availableSpace = saved })
-	call(t, c, "machines.inboxDownload", args)
-	if failed := waitTransfer(t, &p.eventPlatform, "failed"); !strings.Contains(failed["message"].(string), "no room") {
+	call(t, c2, "machines.inboxDownload", args)
+	if failed := waitTransfer(t, &p2.eventPlatform, "failed"); !strings.Contains(failed["message"].(string), "no room") {
 		t.Errorf("full disk: failed = %v", failed)
 	}
-	cancelAll(t, c)
-	if names := inboxFiles(t, c); len(names) != 0 {
-		t.Fatalf("Inbox = %v", names)
+	cancelAll(t, c2)
+	for _, core := range []*Core{c, c2} {
+		if names := inboxFiles(t, core); len(names) != 0 {
+			t.Fatalf("Inbox = %v", names)
+		}
+		assertNoTemps(t, core)
 	}
-	assertNoTemps(t, c)
 }
 
 // cancelAll waits for every runner to stop and drops the kept failed transfers.
@@ -285,19 +417,17 @@ func cancelAll(t *testing.T, c *Core) {
 
 func TestInboxDownloadCancelRemovesTheTempAndRetryStartsOver(t *testing.T) {
 	var calls atomic.Int32
-	c, p := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
-		switch calls.Add(1) {
-		case 1:
-			refuse(w, http.StatusConflict, "machine_offline")
-		case 2:
+	c, p, m := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
 			_, _ = io.WriteString(w, "hello")
-		default:
-			w.Header().Set("Content-Length", "1000")
-			_, _ = io.WriteString(w, "partial")
-			w.(http.Flusher).Flush()
-			<-r.Context().Done()
+			return
 		}
+		w.Header().Set("Content-Length", "1000")
+		_, _ = io.WriteString(w, "partial")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
 	})
+	m.refusal.Store("409 machine_offline")
 	args := `{"machineId":"mch_1","fileId":"0123456789abcdef","name":"notes.txt"}`
 	id := call(t, c, "machines.inboxDownload", args)["transferId"].(string)
 	if failed := waitTransfer(t, &p.eventPlatform, "failed"); !strings.Contains(failed["message"].(string), "offline") {
@@ -307,6 +437,7 @@ func TestInboxDownloadCancelRemovesTheTempAndRetryStartsOver(t *testing.T) {
 	if code := callCode(c, "machines.inboxDownload", args); code != "busy" {
 		t.Errorf("a second download of a file waiting for Retry = %q, want busy", code)
 	}
+	m.refusal.Store("")
 	call(t, c, "files.retry", `{"transferId":"`+id+`"}`)
 	waitTransfer(t, &p.eventPlatform, "done")
 
@@ -332,23 +463,15 @@ func TestInboxDownloadCancelRemovesTheTempAndRetryStartsOver(t *testing.T) {
 }
 
 func TestInboxDeleteReportsEachFileAndStopsAtAMachineFailure(t *testing.T) {
-	var mu sync.Mutex
-	keys := map[string]bool{}
-	offline := false
+	var broken atomic.Bool
 	var calls atomic.Int32
-	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+	c, _, m := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		mu.Lock()
-		key := r.Header.Get("Idempotency-Key")
-		if r.Method != http.MethodDelete || key == "" || keys[key] {
-			t.Errorf("delete %s key %q", r.Method, key)
-		}
-		keys[key] = true
-		gone := offline
-		mu.Unlock()
 		switch {
-		case gone:
-			refuse(w, http.StatusConflict, "machine_offline")
+		case r.Method != http.MethodDelete:
+			t.Errorf("delete went as %s", r.Method)
+		case broken.Load():
+			refuse(w, http.StatusServiceUnavailable, "inbox_unavailable")
 		case strings.HasSuffix(r.URL.Path, "/fedcba9876543210"):
 			refuse(w, http.StatusNotFound, "inbox_file_not_found")
 		default:
@@ -357,15 +480,18 @@ func TestInboxDeleteReportsEachFileAndStopsAtAMachineFailure(t *testing.T) {
 	})
 	out := call(t, c, "machines.inboxDelete", `{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210","0123456789abcdef"]}`)
 	deleted, failed := out["deleted"].([]any), out["failed"].([]any)
-	if len(deleted) != 1 || deleted[0] != "0123456789abcdef" || len(failed) != 1 || failed[0].(map[string]any)["code"] != "not_found" || calls.Load() != 2 {
-		t.Fatalf("machines.inboxDelete = %v after %d calls", out, calls.Load())
+	if len(deleted) != 1 || deleted[0] != "0123456789abcdef" || len(failed) != 1 || failed[0].(map[string]any)["code"] != "not_found" || calls.Load() != 2 || m.grants.Load() != 1 {
+		t.Fatalf("machines.inboxDelete = %v after %d calls and %d grants", out, calls.Load(), m.grants.Load())
 	}
-	mu.Lock()
-	offline = true
-	mu.Unlock()
+	broken.Store(true)
 	calls.Store(0)
-	if code := callCode(c, "machines.inboxDelete", `{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210","aaaaaaaaaaaaaaaa"]}`); code != "machine_offline" || calls.Load() != 1 {
-		t.Fatalf("an offline machine = %q after %d calls, want one call and machine_offline", code, calls.Load())
+	if code := callCode(c, "machines.inboxDelete", `{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210","aaaaaaaaaaaaaaaa"]}`); code != "machine_unavailable" || calls.Load() != 1 {
+		t.Fatalf("a machine that fails = %q after %d calls, want one call and machine_unavailable", code, calls.Load())
+	}
+	m.refusal.Store("409 machine_offline")
+	calls.Store(0)
+	if code := callCode(c, "machines.inboxDelete", `{"machineId":"mch_1","fileIds":["0123456789abcdef"]}`); code != "machine_offline" || calls.Load() != 0 {
+		t.Fatalf("an offline machine = %q after %d calls", code, calls.Load())
 	}
 	ids := make([]string, 201)
 	for i := range ids {
@@ -574,7 +700,7 @@ func TestInboxDownloadStallsOnATrickle(t *testing.T) {
 	saved := downloadIdle
 	downloadIdle = 300 * time.Millisecond
 	t.Cleanup(func() { downloadIdle = saved })
-	c, p := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+	c, p, _ := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "100000")
 		for {
 			if _, err := io.WriteString(w, "x"); err != nil {
