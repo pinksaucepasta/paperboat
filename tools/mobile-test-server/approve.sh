@@ -20,8 +20,9 @@ workspace=${3:-}
 user=usr_mobile_test
 # The console's origin, which the server checks on browser requests: pbh serves it at app.<domain>.
 origin=${ORIGIN:-$(sed -E 's#^https://api\.#https://app.#; s#/+$##' <<<"$api")}
-# A database with any other account is not a throwaway one: refuse before writing anything.
-others=$($PSQL -tAq -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM paperboat.users WHERE id <> '$user'")
+# A database with any real account is not a throwaway one: refuse before writing anything. Test accounts
+# (@example.test, e.g. the second user for session sharing) do not count.
+others=$($PSQL -tAq -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM paperboat.users WHERE id <> '$user' AND coalesce(lower(primary_email), '') NOT LIKE '%@example.test'")
 [[ $others == 0 ]] || { echo "approve.sh: the database has $others other accounts; refusing (throwaway test databases only)" >&2; exit 3; }
 
 state=${XDG_STATE_HOME:-$HOME/.local/state}/pb-mobile-test
