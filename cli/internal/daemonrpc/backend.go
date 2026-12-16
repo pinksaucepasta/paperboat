@@ -37,6 +37,7 @@ type LiveDaemonBackend struct {
 	state       string
 	generation  uint64
 	peers       map[string]*pb.PeerStatus
+	names       MachineNames
 	subscribers []chan *pb.StatusResponse
 	approve     func(context.Context, string, bool) error
 	accountID   string
@@ -54,11 +55,24 @@ func NewLiveDaemonBackend(version string) *LiveDaemonBackend {
 	return b
 }
 
-// ApplyPeerUpdates ingests peer updates received from the control plane sync stream.
+// ApplyPeerUpdates ingests peer updates received from the control plane sync stream, each named by its alias.
 func (b *LiveDaemonBackend) ApplyPeerUpdates(updates []*PeerUpdate, revision uint64, browserURLs map[string]map[int32]string) {
+	var named []NamedMachine
+	for _, u := range updates {
+		if u.GetApproved() && u.GetOnline() {
+			named = append(named, NamedMachine{ID: u.GetPeerId(), Alias: u.GetAlias()})
+		}
+	}
+	b.ApplyPeerSnapshot(updates, revision, browserURLs, NameMachines(named))
+}
+
+// ApplyPeerSnapshot ingests peer updates with the names the local machine names publish, so pb resolve and local
+// DNS always mean the same machine by a name.
+func (b *LiveDaemonBackend) ApplyPeerSnapshot(updates []*PeerUpdate, revision uint64, browserURLs map[string]map[int32]string, names MachineNames) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.generation = revision
+	b.names = names
 	b.peers = make(map[string]*pb.PeerStatus, len(updates))
 	for _, u := range updates {
 		if !u.GetApproved() || !u.GetOnline() {
@@ -170,14 +184,11 @@ func (b *LiveDaemonBackend) ResolveMachine(ctx context.Context, query string) (*
 
 	match := b.peers[query] // keyed by machine ID: an ID wins over any name
 	if match == nil {
-		for _, p := range b.peers {
-			if strings.EqualFold(p.Alias, query) { // names are case-insensitive, as in DNS and the server
-				if match != nil {
-					return nil, fmt.Errorf("%w: %q", ErrMachineNameShared, query)
-				}
-				match = p
-			}
+		name := strings.ToLower(query) // names are case-insensitive, as in DNS and the server
+		if b.names.Shared[name] != nil {
+			return nil, fmt.Errorf("%w: %q", ErrMachineNameShared, query)
 		}
+		match = b.peers[b.names.Owner[name]]
 	}
 	if match == nil {
 		return nil, fmt.Errorf("%w: %q", ErrMachineNotFound, query)

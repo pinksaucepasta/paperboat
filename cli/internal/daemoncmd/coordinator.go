@@ -54,13 +54,16 @@ type Coordinator struct {
 	inventoryMu       sync.Mutex
 	inventoryRevision uint64
 	inventoryMachines []api.UserMachine
+	inventoryNames    daemonrpc.MachineNames
 	// claimMachines is every machine of the last complete inventory read, online or not (guarded by mu);
 	// the guard releases claims only against it. Nil until the first complete read.
 	claimMachines []string
 	// portNames is each listed machine's server port names and front desk, and machineAliases how many inventory
 	// machines carry each name, from the last ApplyMachines (guarded by mu): browser routes read both.
-	portNames       map[string]api.MachineServicesMachine
-	machineAliases  map[string]int
+	portNames      map[string]api.MachineServicesMachine
+	machineAliases map[string]int
+	// names is which machine each local name means, from the last ApplyNamedMachines (guarded by mu).
+	names           daemonrpc.MachineNames
 	cleanups        []*generationCleanup
 	reportMu        sync.Mutex
 	reconcileFailed bool
@@ -72,6 +75,9 @@ type Coordinator struct {
 	// overLimit says what of the last reconciliation is above the machine guard's limits and not served on this
 	// computer, or "" (guarded by mu). It is not retried: only a smaller account changes it.
 	overLimit string
+	// sharedNames names the local names more than one machine of one workspace carries, which answer for neither,
+	// with those machines, or "" (guarded by mu). Only a rename or a pb switch changes it.
+	sharedNames string
 	// namesRefused is set while the guard refused some machine names of the last reconciliation (guarded by mu).
 	namesRefused bool
 	// browserPortsPending is set while a per-port browser listener of the last reconciliation could not be
@@ -228,17 +234,22 @@ func (c *Coordinator) ApplyServices(ctx context.Context, services []api.MachineS
 		return errors.New("local access coordinator is unavailable")
 	}
 	c.inventoryMu.Lock()
-	machines := slices.Clone(c.inventoryMachines)
+	machines, names := slices.Clone(c.inventoryMachines), c.inventoryNames
 	c.inventoryMu.Unlock()
 	if machines == nil {
 		return nil
 	}
-	return c.ApplyMachines(ctx, machines, services)
+	return c.ApplyNamedMachines(ctx, machines, services, names)
 }
 
-// ApplyMachines projects authenticated, unexpired service discovery when the
-// optional streaming topology endpoint is not configured.
+// ApplyMachines projects machines that are all named in one group (see ApplyNamedMachines).
 func (c *Coordinator) ApplyMachines(ctx context.Context, machines []api.UserMachine, services []api.MachineServicesMachine) error {
+	return c.ApplyNamedMachines(ctx, machines, services, daemonrpc.NameMachines(namedMachines(machines)))
+}
+
+// ApplyNamedMachines projects authenticated, unexpired service discovery when the optional streaming topology
+// endpoint is not configured. names says which machine each local name means (the selected workspace's first).
+func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.UserMachine, services []api.MachineServicesMachine, names daemonrpc.MachineNames) error {
 	if c == nil {
 		return errors.New("local access coordinator is unavailable")
 	}
@@ -256,7 +267,7 @@ func (c *Coordinator) ApplyMachines(ctx context.Context, machines []api.UserMach
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	c.inventoryMachines = slices.Clone(machines)
+	c.inventoryMachines, c.inventoryNames = slices.Clone(machines), names
 	claimMachines := make([]string, 0, len(machines))
 	for _, m := range machines {
 		if m.ID != "" {
@@ -279,7 +290,7 @@ func (c *Coordinator) ApplyMachines(ctx context.Context, machines []api.UserMach
 	}
 	c.mu.Lock()
 	c.claimMachines = claimMachines
-	c.portNames, c.machineAliases = byID, machineAliases
+	c.portNames, c.machineAliases, c.names = byID, machineAliases, names
 	c.mu.Unlock()
 	peers := make([]*daemonrpc.PeerUpdate, 0, len(machines))
 	for _, m := range machines {
@@ -571,6 +582,9 @@ func (c *Coordinator) PendingLocalAccessStep() string {
 	if c.overLimit != "" {
 		return "machine_limit"
 	}
+	if c.sharedNames != "" {
+		return "machine_name_shared"
+	}
 	return ""
 }
 
@@ -583,7 +597,10 @@ func (c *Coordinator) PendingLocalAccessDetail() string {
 		return c.browserGatewayOwner
 	}
 	if !c.namesRefused && !c.browserPending && !c.browserPortsPending {
-		return c.overLimit
+		if c.overLimit != "" {
+			return c.overLimit
+		}
+		return c.sharedNames
 	}
 	return ""
 }
@@ -662,7 +679,10 @@ func (c *Coordinator) applySnapshotLocked(parent context.Context, peers []*daemo
 		}
 		c.mu.Unlock()
 	}
-	c.rpcBackend.ApplyPeerUpdates(localPeers, revision, c.BrowserURLs())
+	c.mu.Lock()
+	names := c.machineNamesLocked(localPeers)
+	c.mu.Unlock()
+	c.rpcBackend.ApplyPeerSnapshot(localPeers, revision, c.BrowserURLs(), names)
 	c.reportReconcileError(skipped)
 	return skipped
 }
@@ -774,4 +794,28 @@ func (c *Coordinator) awaitBrowserRoute(ctx context.Context, state *browserGatew
 		case <-ticker.C:
 		}
 	}
+}
+
+// machineNamesLocked is the last inventory's names; a snapshot applied without an inventory read names its own peers.
+func (c *Coordinator) machineNamesLocked(peers []*daemonrpc.PeerUpdate) daemonrpc.MachineNames {
+	if c.names.Owner != nil {
+		return c.names
+	}
+	named := make([]daemonrpc.NamedMachine, 0, len(peers))
+	for _, peer := range peers {
+		named = append(named, daemonrpc.NamedMachine{ID: peer.GetPeerId(), Alias: peer.GetAlias()})
+	}
+	return daemonrpc.NameMachines(named)
+}
+
+// namedMachines is the machines that can carry a name: as in the phone's inventory, a revoked or deleted machine
+// keeps none, so it never takes a live machine's name.
+func namedMachines(machines []api.UserMachine) []daemonrpc.NamedMachine {
+	named := make([]daemonrpc.NamedMachine, 0, len(machines))
+	for _, m := range machines {
+		if m.State != "revoked" && m.State != "deleted" {
+			named = append(named, daemonrpc.NamedMachine{ID: m.ID, Alias: m.Alias})
+		}
+	}
+	return named
 }
