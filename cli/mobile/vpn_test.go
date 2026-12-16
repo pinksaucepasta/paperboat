@@ -100,7 +100,8 @@ func TestVPNMachine443FrontDeskPassThroughAndFreshListing(t *testing.T) {
 func TestVPNBareAddressOpensTheMachineAsItsNameDoes(t *testing.T) {
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "machine-80") }))
 	defer site.Close()
-	x := newVPNTest(t, map[int]func() (net.Conn, error){80: func() (net.Conn, error) { return net.Dial("tcp", site.Listener.Addr().String()) }})
+	toSite := func() (net.Conn, error) { return net.Dial("tcp", site.Listener.Addr().String()) }
+	x := newVPNTest(t, map[int]func() (net.Conn, error){80: toSite, 8765: toSite})
 	listMachinePorts(x.c, 8765)
 	// What Chrome does for a typed address: https first (a hello with no SNI on 443), then http once that fails.
 	conn := x.connect(443)
@@ -116,10 +117,36 @@ func TestVPNBareAddressOpensTheMachineAsItsNameDoes(t *testing.T) {
 		}
 	}
 	x.refusedPromptly(81) // any other port the machine does not serve is still refused
+	// A Host naming another route gets no more than the gateway at 100.127.0.1 gives any app: that route.
+	if status, body := x.getHTTP("8765.homelab.example.test"); status != http.StatusOK || body != "machine-80" || !slices.Equal(x.dials(), []int{8765}) {
+		t.Fatalf("Host 8765.homelab on the machine address: status %d, body %q; want the 8765 route, as at the gateway", status, body)
+	}
 	listMachinePorts(x.c, 80, 8765)
 	if status, body := x.getHTTP("100.127.1.7"); status != http.StatusOK || body != "machine-80" || !slices.Equal(x.dials(), []int{80}) {
 		t.Fatalf("http to a machine serving 80: status %d, body %q; want the machine's own", status, body)
 	}
+	x.slotsReturned()
+}
+
+// A connection handed to the gateway's http server (a machine's page, the front desk, 100.127.0.1) keeps its flow and
+// machine slots until it closes, so idle ones cannot pile up past the caps; an offline machine's page is refused.
+func TestVPNPageConnectionsHoldTheirSlots(t *testing.T) {
+	x := newVPNTest(t, nil)
+	listMachinePorts(x.c, 8765)
+	var idle []*gonet.TCPConn
+	for range maxMachineFlows {
+		idle = append(idle, x.connect(80))
+	}
+	x.refusedPromptly(80)
+	for _, conn := range idle {
+		_ = conn.Close()
+	}
+	x.slotsReturned()
+	if status, _ := x.getHTTP("100.127.1.7"); status != http.StatusOK {
+		t.Fatalf("page after the idle connections closed: status %d", status)
+	}
+	x.c.inventory.set([]api.UserMachine{{ID: "mch_1", Alias: "Homelab", State: "online", AssignedIP: "127.100.1.7"}}, nil, "example.test")
+	x.refusedPromptly(80)
 	x.slotsReturned()
 }
 

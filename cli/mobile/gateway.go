@@ -115,8 +115,10 @@ func (g *gateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if host == vpnGateway.String() {
 		r.Host = g.core.inventory.localDomain()
-	} else if addr, err := netip.ParseAddr(host); err == nil && g.core.inventory.pageHost(addr) != "" {
-		r.Host = g.core.inventory.pageHost(addr)
+	} else if addr, err := netip.ParseAddr(host); err == nil {
+		if name := g.core.inventory.pageHost(addr); name != "" {
+			r.Host = name
+		}
 	}
 	p.ServeHTTP(w, r)
 }
@@ -210,11 +212,9 @@ func (g *gateway) serveMachineTLS(ctx context.Context, conn net.Conn, machineID 
 	replay := &replayConn{Conn: conn, prefix: seen.Bytes()}
 	domain := g.core.inventory.localDomain()
 	if m, ok := g.core.inventory.machineNamed(strings.TrimSuffix(serverName, "."+domain)); ok && m.ID == machineID && domain != "" && strings.HasSuffix(serverName, "."+domain) {
-		g.guard.done(machineID) // answered here; the proxy dials the front desk under its own bounds
 		g.serve(replay, true)
 		return
 	}
-	defer g.guard.done(machineID)
 	if !serves() {
 		reset()
 		return

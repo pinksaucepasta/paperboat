@@ -313,33 +313,49 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	}
 	r.Complete(false)
 	ep.SocketOptions().SetKeepAlive(true)
-	conn := gonet.NewTCPConn(&wq, ep)
+	// The flow's slots go back when its connection closes, also after it is handed to the gateway's http server, so
+	// idle connections there stay within the pools.
+	conn := &heldConn{TCPConn: gonet.NewTCPConn(&wq, ep), free: func() {
+		release()
+		if machineID != "" {
+			v.guard.done(machineID)
+		}
+	}}
 	v.wg.Add(1)
 	go func() {
 		defer v.wg.Done()
-		defer release()
 		switch {
 		case dst == vpnGateway && port == 53:
+			defer conn.Close()
 			v.dns.serveTCP(v.ctx, conn)
-		case dst == vpnGateway:
-			v.gateway.serve(conn, port == 443)
-		case page:
-			v.guard.done(machineID) // answered here, as the front desk
-			v.gateway.serve(conn, false)
+		case dst == vpnGateway || page:
+			v.gateway.serve(conn, dst == vpnGateway && port == 443)
 		case port == 443:
 			reset := func() {
 				ep.SocketOptions().SetLinger(tcpip.LingerOption{Enabled: true}) // a zero linger closes with a RST
 				_ = conn.Close()
 			}
 			serves := func() bool { return !v.guard.refused(machineID, 443) && v.listing.serves(v.ctx, machineID, 443) }
-			v.gateway.serveMachineTLS(v.ctx, conn, machineID, serves, reset) // releases the machine slot through the guard
+			v.gateway.serveMachineTLS(v.ctx, conn, machineID, serves, reset)
 		default:
-			defer v.guard.done(machineID)
 			defer conn.Close()
 			defer remote.Close()
 			bridge(v.ctx, conn, remote)
 		}
 	}()
+}
+
+// heldConn is a flow's connection that hands back its slots once, when it is closed.
+type heldConn struct {
+	*gonet.TCPConn
+	once sync.Once
+	free func()
+}
+
+func (c *heldConn) Close() error {
+	err := c.TCPConn.Close()
+	c.once.Do(c.free)
+	return err
 }
 
 // portListing says whether a machine may answer on a port: its live listing names the port, or there is no live
