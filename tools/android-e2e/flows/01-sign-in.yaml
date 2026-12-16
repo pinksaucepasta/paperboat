@@ -6,7 +6,7 @@ appId: cloud.paperboat.app
 - extendedWaitUntil: {visible: "Sign in to Paperboat", timeout: 60000}
 - takeScreenshot: 01-sign-in
 - tapOn: "Use a different server|Change server"
-- tapOn: "Server address"
+# The address field has the focus when the dialog opens (autofocus), and Maestro cannot find it by its label then.
 - inputText: ${SERVER_URL}
 - takeScreenshot: 01-server-dialog
 - tapOn: "Use server"

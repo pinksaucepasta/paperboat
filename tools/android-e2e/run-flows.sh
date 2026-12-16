@@ -159,6 +159,13 @@ source "$root/tools/android-e2e/reconnect.sh"
 # ---------------------------------------------------------------- the flows
 extra=()
 flow 01 sign-in 01-sign-in.yaml
+# The home search bar, right after sign-in so it runs even when a later flow hangs: light, then dark
+for mode in light dark; do
+  extra=(-e "MODE=$mode")
+  quiet "mode-$mode.yaml"
+  flow "S-$mode-search" "search-$mode" 14-search.yaml
+done
+extra=(-e "MODE=light"); quiet mode-light.yaml; extra=()
 flow 02 vpn-on 02-vpn-on.yaml v_vpn_on
 flow 02b vpn-notification 02b-vpn-notification.yaml
 flow 02c vpn-notification-disconnect 02c-vpn-notification-disconnect.yaml
@@ -187,7 +194,6 @@ for mode in light dark wallpaper; do
   extra=(-e "MODE=$mode")
   quiet "mode-$mode.yaml"
   flow "S-$mode" "screens-$mode" screens.yaml
-  flow "S-$mode-search" "search-$mode" 14-search.yaml
   quiet sign-out.yaml
 done
 extra=()
