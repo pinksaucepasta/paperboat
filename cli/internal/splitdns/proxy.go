@@ -68,6 +68,7 @@ type Proxy struct {
 	issueCertificate func(context.Context, string) (tls.Certificate, error)
 	awaitRoute       func(context.Context, string) bool
 	consoleURL       func(context.Context) string
+	reach            reachCache
 	httpListener     net.Listener
 	httpsListener    net.Listener
 	portServers      []*http.Server
@@ -311,7 +312,15 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		p.certCacheMu.RLock()
 		data := machinePageData(host, p.domain, services, p.routes)
+		var first BrowserRoute
+		if len(data.Ports) > 0 {
+			first = p.routes[data.Ports[0].Host]
+		}
 		p.certCacheMu.RUnlock()
+		if first.MachineID != "" { // the page says whether the machine answers, over the dialer its ports use
+			address := net.JoinHostPort(first.Address.String(), strconv.Itoa(first.Port))
+			data.Reach = p.reach.check(r.Context(), first.MachineID, address, r.URL.RawQuery == retryQuery, p.dialContext).page()
+		}
 		writePage(w, r, data)
 		return
 	}
@@ -756,13 +765,16 @@ func (gatewayServerLog) Write(line []byte) (int, error) {
 }
 
 // localPageRequest admits GET or HEAD of / only for the local access pages.
+// retryQuery is the machine page's Retry link: it checks the machine again instead of reusing the last result.
+const retryQuery = "retry=1"
+
 func localPageRequest(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return false
 	}
-	if r.URL.Path != "/" || r.URL.RawQuery != "" {
+	if r.URL.Path != "/" || (r.URL.RawQuery != "" && r.URL.RawQuery != retryQuery) {
 		http.NotFound(w, r)
 		return false
 	}

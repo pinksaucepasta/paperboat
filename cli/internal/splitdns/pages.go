@@ -15,8 +15,8 @@ import (
 // pageCSS is the only inline style of the local access pages, admitted by its CSP hash. Colours and radii
 // are the console's tokens (console/app/globals.css); the lockup follows brand/src/components/Lockup.astro.
 // Brand fonts come from Google Fonts when online (pageFontsURL) and fall back to system fonts offline.
-const pageCSS = `:root{color-scheme:light dark;--radius:.625rem;--brand:oklch(.513 .236 264.4);--brand-from:oklch(.601 .204 264.9);--link:var(--brand);--cobalt:#1d52eb;--ink:#141414;--background:oklch(1 0 0);--foreground:oklch(.16 0 0);--card:oklch(1 0 0);--muted-foreground:oklch(.53 0 0);--accent:oklch(.955 0 0);--border:oklch(.928 0 0);--surface:oklch(.977 0 0);--font-sans:Geist,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-heading:Figtree,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root{--link:var(--brand-from);--ink:oklch(.97 0 0);--background:oklch(.18 0 0);--foreground:oklch(.97 0 0);--card:oklch(.215 0 0);--muted-foreground:oklch(.69 0 0);--accent:oklch(.26 0 0);--border:oklch(1 0 0/8%);--surface:oklch(.215 0 0)}}
+const pageCSS = `:root{color-scheme:light dark;--radius:.625rem;--brand:oklch(.513 .236 264.4);--brand-from:oklch(.601 .204 264.9);--link:var(--brand);--cobalt:#1d52eb;--bad:oklch(.577 .245 27.3);--ink:#141414;--background:oklch(1 0 0);--foreground:oklch(.16 0 0);--card:oklch(1 0 0);--muted-foreground:oklch(.53 0 0);--accent:oklch(.955 0 0);--border:oklch(.928 0 0);--surface:oklch(.977 0 0);--font-sans:Geist,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-heading:Figtree,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--link:var(--brand-from);--bad:oklch(.704 .191 22.2);--ink:oklch(.97 0 0);--background:oklch(.18 0 0);--foreground:oklch(.97 0 0);--card:oklch(.215 0 0);--muted-foreground:oklch(.69 0 0);--accent:oklch(.26 0 0);--border:oklch(1 0 0/8%);--surface:oklch(.215 0 0)}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;font-weight:400;line-height:1.43;-webkit-font-smoothing:antialiased}
@@ -47,6 +47,9 @@ details[open] .chev{transform:rotate(90deg)}
 .services .none{padding:10px 16px 10px 42px;color:var(--muted-foreground)}
 .empty{border:1px dashed var(--border);border-radius:calc(var(--radius)*1.4);padding:32px 16px;text-align:center;color:var(--muted-foreground)}
 .empty a,p a{color:var(--link);font-weight:500}
+.status{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:12px 0 4px;padding:10px 16px;border:1px solid var(--border);border-radius:calc(var(--radius)*1.4);background:var(--card)}
+.status.bad{border-color:var(--bad)}
+.retry{flex:none;color:var(--link);font-weight:500;text-decoration:none}
 @media (max-width:640px){body{font-size:16px;line-height:1.5}main{padding:20px 16px 40px}h1{font-size:22px;line-height:1.75rem}.row{flex-direction:column;align-items:flex-start;gap:4px;min-height:56px;padding:12px 16px}summary.row{flex-direction:column}.lead{width:100%}.url{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;font-size:14px}summary .url{padding-left:26px}.sub{font-size:13px}.services .row,.services .none{padding-left:16px}.services .none{padding-top:12px;padding-bottom:12px}}`
 
 // pageFontsURL loads only the brand weights the pages use: Geist 400/500, Figtree 600, JetBrains Mono 400.
@@ -73,6 +76,7 @@ var pageTemplates = template.Must(template.New("page").Funcs(template.FuncMap{
 <title>{{.Title}} · Paperboat</title><style>{{css}}</style></head>
 <body><header><div class="bar">{{mark}}<span class="tag">Local access</span></div></header>
 <main><h1>{{.Title}}</h1>
+{{with .Reach}}<div class="status{{if not .OK}} bad{{end}}" role="status"><span class="name">{{if .OK}}{{.Text}}{{else}}Can't reach {{$.Title}} right now<span class="sub">{{.Text}}</span>{{end}}</span>{{if not .OK}}<a class="retry" href="?retry=1">Retry</a>{{end}}</div>{{end}}
 {{if .Machine}}<p>Open ports on this machine. Only your own devices can reach these addresses.</p>
 {{if .Ports}}<ul class="card">{{range .Ports}}<li><a class="row" href="{{.URL}}"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span><span class="url" title="{{.Host}}">{{.Host}}</span></a></li>{{end}}</ul>
 {{else}}<div class="empty">No open ports on {{.Title}} yet. Start a server and it appears here.</div>{{end}}
@@ -95,9 +99,16 @@ type pageMachine struct {
 	Ports              []pagePort
 }
 
+// pageReach is the status line of a machine page: Text says how it is reached, or why it is not (Retry then shows).
+type pageReach struct {
+	OK   bool
+	Text string
+}
+
 type pageData struct {
 	Title      string
 	Machine    bool
+	Reach      *pageReach // nil: the machine was not checked
 	Ports      []pagePort
 	Machines   []pageMachine
 	ConsoleURL string

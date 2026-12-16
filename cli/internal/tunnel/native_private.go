@@ -2,11 +2,16 @@ package tunnel
 
 import (
 	"context"
+	"errors"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/clientauthority"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 )
 
 // DialPrivateSession shares the daemon's root-verified native runtime. Callers
@@ -43,5 +48,29 @@ func (t *PeerTerminalTunnel) DialPrivateSession(ctx context.Context, machineID s
 	}
 	// Machine access carries authorized raw TCP streams. The preview class
 	// negotiates HTTP/3 and is dispatched to a different host handler.
-	return runtime.Dial(ctx, machineID, peerquic.ClassInteractive)
+	session, err := runtime.Dial(ctx, machineID, peerquic.ClassInteractive)
+	return session, reachFailure(err)
+}
+
+// reachError names, as data, why a machine could not be dialed (errorreport.MachineReach reads it).
+type reachError struct {
+	cause errorreport.ReachCause
+	err   error
+}
+
+func (e *reachError) Error() string           { return e.err.Error() }
+func (e *reachError) Unwrap() error           { return e.err }
+func (e *reachError) DiagnosticReach() string { return string(e.cause) }
+
+func reachFailure(err error) error {
+	var notReady *native.PathNotReadyError
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, tailnet.ErrAdmission) || errors.Is(err, tailnet.ErrAuthority):
+		return &reachError{errorreport.ReachNotInNetwork, err}
+	case errors.As(err, &notReady) || errors.Is(err, mesh.ErrPeerUnreachable):
+		return &reachError{errorreport.ReachNoPath, err}
+	}
+	return err
 }

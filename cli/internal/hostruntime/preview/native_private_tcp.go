@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 )
 
@@ -29,6 +30,21 @@ func (e *nativePrivateTCPFailure) Error() string           { return e.public.Err
 func (e *nativePrivateTCPFailure) Unwrap() error           { return e.cause }
 func (e *nativePrivateTCPFailure) Is(target error) bool    { return target == e.public }
 func (e *nativePrivateTCPFailure) DiagnosticStage() string { return e.stage }
+
+// DiagnosticReach is why the machine could not be reached (errorreport.ReachCause), "" when no typed cause applies.
+func (e *nativePrivateTCPFailure) DiagnosticReach() string {
+	switch {
+	case e.public == context.DeadlineExceeded:
+		return string(errorreport.ReachTimeout)
+	case e.public == ErrPrivateTCPAccessAuthentication || e.public == ErrPrivateTCPAccessForbidden:
+		return string(errorreport.ReachGrantRefused)
+	}
+	var reach interface{ DiagnosticReach() string }
+	if errors.As(e.cause, &reach) {
+		return reach.DiagnosticReach()
+	}
+	return ""
+}
 
 func nativePrivateTCPFailed(ctx context.Context, stage string, err error) error {
 	if ctx.Err() != nil {
@@ -165,6 +181,14 @@ type nativePrivateTCPConnection struct {
 	session  NativePrivateSession
 	once     sync.Once
 	closeErr error
+}
+
+// Path is how the machine is reached (direct, peer_relay, regional_relay), "unknown" when the session cannot say.
+func (c *nativePrivateTCPConnection) Path() string {
+	if p, ok := c.session.(interface{ Path() string }); ok {
+		return p.Path()
+	}
+	return "unknown"
 }
 
 func (c *nativePrivateTCPConnection) Close() error {
