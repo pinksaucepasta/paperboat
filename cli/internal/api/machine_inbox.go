@@ -30,14 +30,14 @@ var machineInboxFileID = regexp.MustCompile(`^[0-9a-f]{16}$`)
 // machineInboxMachineID is a machine id as the server gives it; it becomes the request's host name.
 var machineInboxMachineID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
-// ErrMachineInboxInvalid: the server's or the machine's answer about an Inbox broke the contract.
+// ErrMachineInboxInvalid is returned when the server's or the machine's answer about an Inbox broke the contract.
 var ErrMachineInboxInvalid = errors.New("the Inbox answer is not valid")
 
-// ErrMachineInboxRefused: the machine did not accept the operation's credential (it ran out, or was already used).
+// ErrMachineInboxRefused is returned when the machine did not accept the operation's credential (it ran out, or was already used).
 // A new request gets a new one.
 var ErrMachineInboxRefused = errors.New("the machine refused the Inbox credential")
 
-// ErrMachineInboxTooLarge: a download declared more than MaxMachineInboxDownload bytes.
+// ErrMachineInboxTooLarge is returned when a download declared more than MaxMachineInboxDownload bytes.
 var ErrMachineInboxTooLarge = fmt.Errorf("%w: the file is over the download limit", ErrMachineInboxInvalid)
 
 // ValidMachineInboxFileID reports whether id has the form the server gives Inbox files.
