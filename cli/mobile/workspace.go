@@ -107,6 +107,9 @@ func (c *Core) workspacesList(arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !c.signedIn(s) { // the signed-out account's workspaces must not reach the next one's screen
+		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
+	}
 	items := make([]map[string]any, 0, len(page.Items))
 	for _, item := range page.Items {
 		row := workspace{ID: item.ID, Name: item.Name, Kind: item.Kind, Role: item.Role}.row()
@@ -228,6 +231,9 @@ func (c *Core) switchWorkspace(s *session, w workspace, message, from string) (a
 	c.closeAllTerminals("Switched to " + w.Name + "; reopen this terminal there.")
 	c.cancelAllTransfers("Switched to " + w.Name + "; start this transfer again there.")
 	c.restartVPN(s)
+	if !c.signedIn(s) { // signed out during the switch: nothing of it is saved, read or announced
+		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
+	}
 	c.saveWorkspace(s, w)
 	_, _, err := c.refreshInventory(c.lifetime)
 	event := map[string]any{"id": w.ID, "name": w.Name}

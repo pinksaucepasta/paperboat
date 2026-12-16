@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,13 +128,28 @@ func transferID(t *testing.T) func(string, error) string {
 	}
 }
 
-func TestSendFilesFailsSignedOutKeepsForRetryAndCancelFreesIt(t *testing.T) {
-	c, p := sendCore(t)
+func TestSendFilesSignedOutKeepsNothing(t *testing.T) {
+	c, _ := sendCore(t)
+	fd := detachedFD(t, "photo.jpg", "hello")
+	if _, err := c.SendFiles("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"photo.jpg","size":5}]`, fd)); err == nil || !strings.Contains(err.Error(), `"signed_out"`) {
+		t.Fatalf("signed-out send = %v; want signed_out", err)
+	}
+	c.mu.Lock()
+	kept := len(c.transfers)
+	c.mu.Unlock()
+	if fdOpen(fd) || kept != 0 {
+		t.Fatalf("a signed-out send kept %d transfers or its file open", kept)
+	}
+}
+
+func TestSendFilesFailsKeepsForRetryAndCancelFreesIt(t *testing.T) {
+	c, ap := apiCore(t, func(w http.ResponseWriter, _ *http.Request) { refuse(w, http.StatusBadRequest, "invalid_request") })
+	p := &ap.eventPlatform
 	fd := detachedFD(t, "photo.jpg", "hello")
 	// The result is the contract's {transferId} (phone test 2026-12-15: a bare id failed Dart's map decode and the
 	// app said "something went wrong" for a send that had started).
 	id := transferID(t)(c.SendFiles("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"photo.jpg","size":5}]`, fd)))
-	if event := waitTransfer(t, p, "failed"); event["transferId"] != id || event["machineId"] != "mch_1" || event["name"] != "photo.jpg" || !strings.Contains(event["message"].(string), "Sign in") {
+	if event := waitTransfer(t, p, "failed"); event["transferId"] != id || event["machineId"] != "mch_1" || event["name"] != "photo.jpg" || event["message"] == "" {
 		t.Fatalf("failed event = %v", event)
 	}
 	if !fdOpen(fd) {

@@ -86,11 +86,15 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 }
 
 // clear empties the machines, names and routes for a new generation (scope): until its listing arrives nothing
-// resolves, rather than the old workspace's or account's machines. A switch keeps the deployment's domain; sign-out,
+// resolves, rather than the old workspace's or account's machines. An older scope than the current one changes nothing,
+// so a listing read under it can never be accepted again. A switch keeps the deployment's domain; sign-out,
 // which also unpins it, drops it (keepDomain false).
 func (i *inventory) clear(scope uint64, keepDomain bool) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	if scope < i.scope { // a generation never goes back: a later clear (sign-out racing a switch) already ran
+		return
+	}
 	i.byAddress, i.byAlias, i.services, i.routes, i.loaded, i.scope = nil, nil, nil, map[string]splitdns.BrowserRoute{}, time.Now(), scope
 	if !keepDomain {
 		i.domain = ""

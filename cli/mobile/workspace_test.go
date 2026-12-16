@@ -5,6 +5,7 @@ package mobile
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -70,6 +71,12 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": workspaceMachines["personal"]})
 	case r.URL.Path == "/v1/terminal-sessions":
 		_, _ = io.WriteString(w, `{"data":{"sessions":[],"pagination":{"limit":`+r.URL.Query().Get("limit")+`,"offset":0,"total":0,"next_offset":null}}}`)
+	case r.URL.Path == "/v1/previews" || r.URL.Path == "/v1/tunnels":
+		_, _ = io.WriteString(w, `{"data":{"items":[],"total":0}}`)
+	case r.URL.Path == "/v1/team-inbox/requests":
+		_, _ = io.WriteString(w, `{"data":{"requests":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
+	case r.URL.Path == "/v1/machines/mch_p/terminal-sessions":
+		_, _ = io.WriteString(w, `{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
 	case r.URL.Path == "/v1/client-configuration":
 		_, _ = io.WriteString(w, `{"data":{"version":"1","machines_url":"https://console.example.test/machines","local_access_base_domain":"example.test"}}`)
 	case r.URL.Path == "/v1/machine-services": // account-wide, as the server's: the inventory picks the selected machines
@@ -310,16 +317,21 @@ func isTimeout(err error) bool {
 	return ok && timeout.Timeout()
 }
 
-// stallingInbox puts a machine behind the native Inbox stream (as machineCore does) whose downloads send a first chunk
-// and then stay in flight until the app closes them.
+// stallingInbox puts a machine behind the native Inbox stream whose downloads send a first chunk and then stay in
+// flight until the app closes them.
 func stallingInbox(t *testing.T) {
 	t.Helper()
-	machine := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	nativeInbox(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "1000")
 		_, _ = io.WriteString(w, "partial")
 		w.(http.Flusher).Flush()
 		<-r.Context().Done()
 	})
+}
+
+// nativeInbox puts machine behind the native Inbox stream of every machine, as machineCore does for one.
+func nativeInbox(t *testing.T, machine http.HandlerFunc) {
+	t.Helper()
 	saved := openInboxStream
 	openInboxStream = func(context.Context, *session, string, api.AppDeliveryGrant) (func(context.Context) (net.Conn, error), func() error, error) {
 		return func(context.Context) (net.Conn, error) {
@@ -495,8 +507,11 @@ func TestTransferStartedAcrossASwitchIsCancelledNotRun(t *testing.T) {
 	// A download registered, then a switch, then its runner starts: it reports cancelled with the reason, never runs.
 	tr := &transfer{id: "x_1", machineID: "mch_p", fileID: "0123456789abcdef", name: "a.txt", incoming: true, sent: map[string]int64{}}
 	c.mu.Lock()
-	ctx, cancel := c.addTransfer(tr)
+	ctx, cancel, err := c.addTransfer(c.session, tr)
 	c.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !tr.running() {
 		t.Fatal("a registered transfer is not marked running, so a switch would not cancel it")
 	}
@@ -533,15 +548,70 @@ func signOutOnce(c *Core, match func(*http.Request) bool) func(*http.Request) {
 }
 
 func TestListRepliesInFlightAtSignOutAreRefused(t *testing.T) {
-	for method, path := range map[string]string{"machines.list": "/v1/machines", "terminals.list": "/v1/terminal-sessions"} {
-		c, _, ws := workspaceCore(t)
-		ws.mu.Lock()
-		ws.hook = signOutOnce(c, func(r *http.Request) bool { return r.URL.Path == path })
-		ws.mu.Unlock()
-		out, err := c.Call(method, `{"limit":50}`)
-		if err == nil || !strings.Contains(err.Error(), `"signed_out"`) {
-			t.Errorf("%s answered after sign-out: %s %v; want signed_out and no rows", method, out, err)
-		}
+	for _, tc := range []struct{ method, args, path string }{
+		{"machines.list", `{}`, "/v1/machines"},
+		{"terminals.list", `{}`, "/v1/terminal-sessions"},
+		{"previews.list", `{}`, "/v1/previews"},
+		{"tunnels.list", `{}`, "/v1/tunnels"},
+		{"teamInbox.requests", `{}`, "/v1/team-inbox/requests"},
+		{"teamInbox.transfers", `{}`, "/v1/team-inbox/requests"},
+		{"machines.inbox", `{"machineId":"mch_p"}`, "/v1/machines/mch_p/inbox/native"},
+		{"terminal.sessions", `{"machineId":"mch_p"}`, "/v1/machines/mch_p/terminal-sessions"},
+		{"workspaces.list", `{}`, "/v1/workspaces"},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			c, _, ws := workspaceCore(t)
+			nativeInbox(t, func(w http.ResponseWriter, _ *http.Request) { inboxList(w, 0) })
+			if _, err := c.Call(tc.method, tc.args); err != nil { // the fake answers are valid: the refusal below is the check's
+				t.Fatalf("%s while signed in: %v", tc.method, err)
+			}
+			ws.mu.Lock()
+			ws.hook = signOutOnce(c, func(r *http.Request) bool { return r.URL.Path == tc.path })
+			ws.mu.Unlock()
+			if out, err := c.Call(tc.method, tc.args); err == nil || !strings.Contains(err.Error(), `"signed_out"`) {
+				t.Fatalf("%s answered after sign-out: %s %v; want signed_out and no rows", tc.method, out, err)
+			}
+		})
+	}
+}
+
+func TestInventoryGenerationNeverGoesBack(t *testing.T) {
+	c, _, _ := workspaceCore(t)
+	call(t, c, "machines.list", "{}")
+	switching := c.scopes.Add(1)              // a switch takes its generation...
+	c.inventory.clear(c.scopes.Add(1), false) // ...sign-out clears with a later one...
+	c.inventory.clear(switching, true)        // ...then the switch's own clear runs
+	// A refresh read under the switch's generation (the signed-out account's machines) lands last.
+	c.inventory.set(switching, []api.UserMachine{workspaceMachines["personal"]}, nil, "example.test")
+	if _, ok := c.inventory.machineAt(netip.MustParseAddr("100.127.1.7")); ok {
+		t.Fatal("the signed-out account's address answers again: the generation went back")
+	}
+	if _, ok := c.inventory.machineNamed("mac"); ok {
+		t.Fatal("the signed-out account's name answers again: the generation went back")
+	}
+}
+
+func TestNothingRegistersForASignedOutSession(t *testing.T) {
+	c, _, _ := workspaceCore(t)
+	s := c.session
+	_, _ = c.signOut(nil)
+	fd := detachedFD(t, "a.txt", "a")
+	if _, err := c.SendFiles("mch_p", fmt.Sprintf(`[{"fd":%d,"name":"a.txt","size":1}]`, fd)); err == nil || !strings.Contains(err.Error(), `"signed_out"`) {
+		t.Fatalf("send after sign-out = %v; want signed_out", err)
+	}
+	if fdOpen(fd) {
+		t.Fatal("a refused send kept its file open")
+	}
+	if code := callCode(c, "machines.inboxDownload", `{"machineId":"mch_p","fileId":"0123456789abcdef","name":"a.txt"}`); code != "signed_out" {
+		t.Fatalf("download after sign-out = %q; want signed_out", code)
+	}
+	// A call that read the session just before sign-out swept the transfers registers nothing either.
+	c.mu.Lock()
+	_, _, err := c.addTransfer(s, &transfer{id: "x_late", machineID: "mch_p", sent: map[string]int64{}})
+	left := len(c.transfers)
+	c.mu.Unlock()
+	if err == nil || left != 0 {
+		t.Fatalf("late registration = %v with %d transfers; want signed_out and none", err, left)
 	}
 }
 

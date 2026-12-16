@@ -165,6 +165,11 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 	if len(t.files) > 1 {
 		t.name = fmt.Sprintf("%s and %d more", t.name, len(t.files)-1)
 	}
+	s, err := c.currentSession() // a send belongs to the signed-in session; signed out, nothing is kept
+	if err != nil {
+		t.closeFiles()
+		return "", c.encode("files", err)
+	}
 	c.mu.Lock()
 	if len(c.transfers) >= maxTransfers {
 		c.mu.Unlock()
@@ -178,8 +183,12 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 			return "", encodeError(failure("busy", "A send to this machine is still running. Wait for it to finish.", nil))
 		}
 	}
-	ctx, cancel := c.addTransfer(t)
+	ctx, cancel, err := c.addTransfer(s, t)
 	c.mu.Unlock()
+	if err != nil {
+		t.closeFiles()
+		return "", encodeError(err)
+	}
 	go c.runClaimed(ctx, cancel, t)
 	out, _ := json.Marshal(map[string]string{"transferId": t.id})
 	return string(out), nil
@@ -223,13 +232,18 @@ func (c *Core) startTransfer(t *transfer) bool {
 	return ok
 }
 
-// addTransfer registers t and marks it running in one step. A switch or sign-out takes the registered transfers under
-// c.mu and cancels the running ones, so it either finds t and cancels it, or came first and t runs wholly under the new
-// selection, where the server authorizes its machine again. The caller holds c.mu, then starts runClaimed.
-func (c *Core) addTransfer(t *transfer) (context.Context, context.CancelFunc) {
+// addTransfer registers t for session s and marks it running in one step, refusing when s is gone or signing out
+// (nothing registers for a session sign-out already swept, so no batch outlives its account). A switch or sign-out
+// takes the registered transfers under c.mu and cancels the running ones, so it either finds t and cancels it, or came
+// first and t runs wholly under the new selection, where the server authorizes its machine again. The caller holds
+// c.mu, then starts runClaimed.
+func (c *Core) addTransfer(s *session, t *transfer) (context.Context, context.CancelFunc, error) {
+	if c.session != s || c.signingOut {
+		return nil, nil, failure("signed_out", "This device signed out. Sign in again.", nil)
+	}
 	c.transfers[t.id] = t
 	ctx, cancel, _ := c.claim(t)
-	return ctx, cancel
+	return ctx, cancel, nil
 }
 
 // claim marks a registered, idle t running. The caller holds c.mu.
@@ -251,7 +265,10 @@ func (c *Core) runClaimed(ctx context.Context, cancel context.CancelFunc, t *tra
 		run = c.runDownload
 	}
 	err := run(ctx, t)
-	cancelled := ctx.Err() != nil
+	t.mu.Lock()
+	why := t.stopped // set before a switch's or sign-out's cancel, so a cancel landing as run returns still counts
+	t.mu.Unlock()
+	cancelled := ctx.Err() != nil || why != ""
 	cancel()
 	switch {
 	case err == nil:
@@ -260,9 +277,6 @@ func (c *Core) runClaimed(ctx context.Context, cancel context.CancelFunc, t *tra
 		c.transferEvent(t, "done", t.size, "")
 	case cancelled:
 		c.forgetTransfer(t)
-		t.mu.Lock()
-		why := t.stopped
-		t.mu.Unlock()
 		c.transferEvent(t, "cancelled", t.committed(), why)
 	default:
 		// Kept with its open files so Retry resumes the same batch; Cancel or sign-out frees it.
