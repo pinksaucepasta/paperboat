@@ -733,9 +733,12 @@ void main() {
       await tester.scrollUntilVisible(
         find.text('Show more (70 left)'),
         300,
-        // Not the last Scrollable: that is now the detail page's horizontal tab bar.
+        // The list's own Scrollable: not the last one (the detail tab bar), not the search field's.
         scrollable: find.descendant(
-          of: find.byType(TunnelsList),
+          of: find.descendant(
+            of: find.byType(TunnelsList),
+            matching: find.byType(ListView),
+          ),
           matching: find.byType(Scrollable),
         ),
       );
