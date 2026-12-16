@@ -42,7 +42,8 @@ class WorkspaceModel extends ChangeNotifier {
   }
 
   Future<void> load() async {
-    if (state != LoadState.ready) {
+    // Only a retry has anything to announce; the first load runs from initState, where notifying would hit a build.
+    if (state == LoadState.failed) {
       state = LoadState.loading;
       notifyListeners();
     }
