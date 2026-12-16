@@ -95,7 +95,10 @@ func (c *Coordinator) retireFailedRoute(route *guardedRoute, cause error) {
 					updates = append(updates, &daemonrpc.PeerUpdate{PeerId: peer.PeerId, Alias: peer.Alias, AssignedIp: peer.AssignedIp, Approved: peer.Approved, Online: peer.Online, ExportedPorts: ports})
 					urls[peer.PeerId] = maps.Clone(peer.BrowserUrls)
 				}
-				c.rpcBackend.ApplyPeerUpdates(updates, status.Generation, urls)
+				c.mu.Lock()
+				names := c.machineNamesLocked(updates)
+				c.mu.Unlock()
+				c.rpcBackend.ApplyPeerSnapshot(updates, status.Generation, urls, names)
 			}
 		}
 		c.reconcileErr = failure
