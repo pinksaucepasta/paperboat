@@ -753,3 +753,49 @@ func TestCoordinatorKeepsOtherMachinesWhenOneSnapshotEntryIsBad(t *testing.T) {
 		t.Fatal("the bad entry was published")
 	}
 }
+
+// A machine that announces port 80 is reached at its own address by a raw forward to the machine, the way every
+// announced port is; the gateway's page is never in that path (the machine page is only for a machine without 80).
+func TestCoordinatorMachineAddressPort80ForwardsToTheMachine(t *testing.T) {
+	backend, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+	go func() {
+		conn, acceptErr := backend.Accept()
+		if acceptErr != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = io.Copy(io.Discard, io.LimitReader(conn, int64(len("request"))))
+		_, _ = io.WriteString(conn, "machine-80")
+	}()
+	dialed := make(chan int, 1)
+	coordinator, names := testRawRouteCoordinator(t, func(ctx context.Context, _ string, port int) (net.Conn, error) {
+		dialed <- port
+		return (&net.Dialer{}).DialContext(ctx, "tcp", backend.Addr().String())
+	})
+	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{80}}
+	if err := coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
+		t.Fatal(err)
+	}
+	names.mu.Lock()
+	address := names.addresses[80]
+	names.mu.Unlock()
+	client, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if _, err = io.WriteString(client, "request"); err != nil { // not HTTP: only a raw forward answers it
+		t.Fatal(err)
+	}
+	reply := make([]byte, len("machine-80"))
+	if _, err = io.ReadFull(client, reply); err != nil || string(reply) != "machine-80" {
+		t.Fatalf("reply %q err %v; want the machine's own answer", reply, err)
+	}
+	if port := <-dialed; port != 80 {
+		t.Fatalf("dialed machine port %d, want 80", port)
+	}
+}

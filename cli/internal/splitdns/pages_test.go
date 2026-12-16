@@ -305,3 +305,25 @@ func TestPagesShowBothAddressesHoweverOpened(t *testing.T) {
 		}
 	}
 }
+
+// A machine that announces port 80 answers there itself: its address is never the Paperboat machine page, on either
+// platform (the listener or the VPN stack forwards port 80 to the machine; the proxy agrees when a Host names it).
+func TestMachineAddressIsThePageOnlyWhenPort80IsNotAnnounced(t *testing.T) {
+	for _, prefix := range []string{"127.100", "100.127"} {
+		proxy := pageTestProxyAt(t, "", prefix, "")
+		address := netip.MustParseAddr(prefix + ".1.2")
+		if got := getPage(t, proxy, address.String()); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), "Port 3000") {
+			t.Fatalf("%s: no port 80 announced: status %d, want the machine page", prefix, got.Code)
+		}
+		routes := map[string]BrowserRoute{
+			"80.laptop." + testBrowserDomain:   {Address: address, Port: 80},
+			"3000.laptop." + testBrowserDomain: {Address: address, Port: 3000},
+		}
+		if err := proxy.SetRoutes(routes, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := getPage(t, proxy, address.String()); got.Code == http.StatusOK || strings.Contains(got.Body.String(), "Port 3000") {
+			t.Fatalf("%s: port 80 announced: status %d, the address showed the machine page", prefix, got.Code)
+		}
+	}
+}
