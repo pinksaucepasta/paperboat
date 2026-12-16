@@ -78,6 +78,7 @@ class AppModels {
 
   /// Everything a workspace holds: loaded on sign-in and again after a switch.
   void _loadLists() {
+    unawaited(workspace.load());
     unawaited(machines.load());
     unawaited(files.loadInbox());
     unawaited(files.loadShared());
