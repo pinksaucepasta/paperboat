@@ -16,6 +16,9 @@ class WorkspaceModel extends ChangeNotifier {
   /// How long a switch waits for the core's `workspace` event after `workspace.set` answered.
   static const eventWait = Duration(seconds: 10);
 
+  /// How long a failed `workspace.set` waits for the event of a switch that happened before it failed.
+  static const errorEventWait = Duration(milliseconds: 400);
+
   final Core _core;
   Workspace? current;
   List<Workspace> items = const [];
@@ -65,6 +68,7 @@ class WorkspaceModel extends ChangeNotifier {
   /// Switches to [id] and returns when the app shows it. Throws what `workspace.set` throws.
   Future<void> switchTo(String id) async {
     final waiting = _awaiting = Completer<void>();
+    final before = generation;
     try {
       final chosen = await _core.setWorkspace(id);
       // The core's event completes it; without one in time the answer to set is enough.
@@ -72,6 +76,15 @@ class WorkspaceModel extends ChangeNotifier {
         eventWait,
         onTimeout: () => _apply(chosen.id, chosen.name, null),
       );
+    } catch (e) {
+      // The core switches first and loads the machines after: when that fails it has sent the event and then the
+      // error. The switch stands (its lists are empty), so the error is a message at Home, not a refusal.
+      if (generation == before) {
+        await waiting.future.timeout(errorEventWait, onTimeout: () {});
+      }
+      if (generation == before) rethrow;
+      _notice = errorText(e);
+      notifyListeners();
     } finally {
       if (identical(_awaiting, waiting)) _awaiting = null;
     }

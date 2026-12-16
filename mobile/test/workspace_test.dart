@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
@@ -207,6 +209,73 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  const machinesFailed =
+      'Paperboat could not load your machines. Check the connection and try '
+      'again.';
+
+  testWidgets('a switch whose machines cannot load still switches', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    core.onSetWorkspace = (id) async {
+      // The core switches, sends the event, then fails loading the machines.
+      core.onMachines = () async => throw failure('network', machinesFailed);
+      core.emit(WorkspaceEvent(id: id, name: 'Acme'));
+      throw failure('network', machinesFailed);
+    };
+    final models = await pumpApp(tester, core);
+    await openSwitcher(tester);
+    await choose(tester, 'Acme');
+    expect(models.workspace.current?.name, 'Acme');
+    expect(inSheet, findsNothing);
+    expect(find.text('Search machines'), findsOneWidget);
+    expect(find.text(machinesFailed), findsWidgets);
+  });
+
+  testWidgets('an error that arrives before the event is the same switch', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    core.onSetWorkspace = (id) async {
+      Timer(
+        const Duration(milliseconds: 100),
+        () => core.emit(WorkspaceEvent(id: id, name: 'Acme')),
+      );
+      throw failure('network', machinesFailed);
+    };
+    final models = await pumpApp(tester, core);
+    await openSwitcher(tester);
+    await choose(tester, 'Acme');
+    expect(models.workspace.current?.name, 'Acme');
+    expect(inSheet, findsNothing);
+    expect(find.text(machinesFailed), findsOneWidget);
+  });
+
+  testWidgets('transfers the core cancelled stay, with its reason', (
+    tester,
+  ) async {
+    const why = 'Switched to Acme; start this transfer again there.';
+    final core = coreIn(personal);
+    await pumpApp(tester, core);
+    core.emit(
+      const TransferEvent(
+        Transfer(
+          id: 't1',
+          machineId: 'm1',
+          name: 'photo.jpg',
+          size: 2048,
+          phase: TransferPhase.cancelled,
+          message: why,
+        ),
+      ),
+    );
+    core.emit(const WorkspaceEvent(id: 'w1', name: 'Acme'));
+    await settle(tester);
+    await openDrawerTo(tester, 'Files');
+    expect(find.text('photo.jpg'), findsOneWidget);
+    expect(find.text(why), findsOneWidget);
+  });
+
   const first = LocalFile(uri: 'content://a', name: 'a.txt', size: 1);
   const second = LocalFile(uri: 'content://b', name: 'b.txt', size: 2);
 
@@ -289,5 +358,7 @@ void main() {
       'workspace': {'id': 'w1', 'name': 'Acme', 'kind': 'team'},
     });
     expect(state.workspace?.name, 'Acme');
+    // Signed out: no workspace at all.
+    expect(CoreState.fromJson({'signedIn': false}).workspace, isNull);
   });
 }

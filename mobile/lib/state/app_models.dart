@@ -88,10 +88,7 @@ class AppModels {
   /// Another workspace is in use: drop its predecessor's lists and fetch these. The VPN keeps running; the core has
   /// already pointed its names at the new workspace, so only the state shown is read again.
   void _switched() {
-    // Files shared into the app are the user's, not the workspace's: they wait for a machine of the new one.
-    final waiting = files.incoming;
-    _invalidate();
-    files.addIncoming(waiting);
+    _invalidate(switching: true);
     _loadLists();
     unawaited(core.vpnState().then(vpn.set).catchError((Object _) {}));
   }
@@ -141,10 +138,10 @@ class AppModels {
     }
   }
 
-  void _invalidate() {
+  void _invalidate({bool switching = false}) {
     terminals.clear();
     machines.clear();
-    files.clear();
+    files.clear(keepDevice: switching);
     cert.clear();
   }
 
