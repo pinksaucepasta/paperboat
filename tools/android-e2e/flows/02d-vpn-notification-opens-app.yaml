@@ -9,4 +9,4 @@ appId: cloud.paperboat.app
 - extendedWaitUntil: {visible: "Paperboat VPN is on", timeout: 15000}
 - tapOn: "Paperboat VPN is on"
 - extendedWaitUntil: {visible: "Search machines|VPN, On", timeout: 20000}
-- takeScreenshot: ${SHOTS}/02d-app-opened-from-notification
+- takeScreenshot: 02d-app-opened-from-notification

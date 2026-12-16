@@ -25,28 +25,3 @@ func TestNativeTransportPathToNamesTheCarrier(t *testing.T) {
 		}
 	}
 }
-
-// FailedStep names the last path a failed connection tried: only direct when the relays are known unusable, else the
-// relay's carrier; nothing while the relay state is unknown (a nil runtime's NativeTransport is the zero value).
-func TestNativeTransportFailedStepNamesTheLastPath(t *testing.T) {
-	for _, tc := range []struct {
-		relay tailnet.RegionalStatus
-		want  string
-	}{
-		{tailnet.RegionalStatus{}, ""}, // unknown: no runtime, or no pair bound yet
-		{tailnet.RegionalStatus{Reason: "no_authorized_common_node", LocalTransport: "derp_wss"}, "direct"},
-		{tailnet.RegionalStatus{NodeID: "relay_a", LocalTransport: "derp_quic"}, "relay"},
-		{tailnet.RegionalStatus{NodeID: "relay_a", LocalTransport: "derp_wss"}, "wss"},
-	} {
-		if got := (NativeTransport{Relay: tc.relay}).FailedStep(); got != tc.want {
-			t.Errorf("FailedStep with relay %+v = %q, want %q", tc.relay, got, tc.want)
-		}
-	}
-}
-
-func TestNilRuntimeNamesNoStep(t *testing.T) {
-	var tunnel *PeerTerminalTunnel
-	if step := tunnel.NativeTransport().FailedStep(); step != "" {
-		t.Fatalf("a nil tunnel names step %q", step)
-	}
-}

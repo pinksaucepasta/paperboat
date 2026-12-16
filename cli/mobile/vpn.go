@@ -44,6 +44,8 @@ const (
 	maxMachineFlows = 16 // per machine, so one app's port scan cannot hold every slot or flood grant requests
 	flowDialTimeout = 30 * time.Second
 	refusalMemory   = 10 * time.Second // a refused machine port answers at once for this long
+	listingRefresh  = 2 * time.Second  // a port missing from the listing reads it again at most this often
+	listingWait     = 5 * time.Second
 	flowIdle        = 10 * time.Minute
 	halfCloseWait   = time.Minute
 )
@@ -55,6 +57,7 @@ type vpnStack struct {
 	gatewayFlows chan struct{} // bounds concurrent TCP flows to 100.127.0.1
 	dnsSlots     chan struct{}
 	guard        *flowGuard
+	listing      *portListing
 	ctx          context.Context
 	cancel       context.CancelFunc
 	gateway      *gateway
@@ -163,39 +166,50 @@ func (c *Core) upstreamDNS() []string {
 }
 
 func (c *Core) newVPNStack(fd int, s *session) (*vpnStack, error) {
+	endpoint, err := fdbased.New(&fdbased.Options{FDs: []int{fd}, MTU: vpnMTU, RXChecksumOffload: true})
+	if err != nil {
+		_ = syscall.Close(fd)
+		return nil, err
+	}
+	v, err := c.newStack(endpoint, s)
+	if err != nil {
+		_ = syscall.Close(fd)
+		return nil, err
+	}
+	v.fd = fd
+	return v, nil
+}
+
+// newStack serves the flows arriving on endpoint: the TUN, or a test's pipe.
+func (c *Core) newStack(endpoint stack.LinkEndpoint, s *session) (*vpnStack, error) {
 	st := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
 	})
-	endpoint, err := fdbased.New(&fdbased.Options{FDs: []int{fd}, MTU: vpnMTU, RXChecksumOffload: true})
-	if err != nil {
-		st.Close()
-		_ = syscall.Close(fd)
-		return nil, err
-	}
 	if err := st.CreateNIC(vpnNIC, endpoint); err != nil {
 		st.Close()
-		_ = syscall.Close(fd)
 		return nil, errors.New(err.String())
 	}
 	// Promiscuous + spoofing: the stack accepts packets for every 100.127.x.y and answers as that address.
 	if err := st.SetPromiscuousMode(vpnNIC, true); err != nil {
 		st.Close()
-		_ = syscall.Close(fd)
 		return nil, errors.New(err.String())
 	}
 	if err := st.SetSpoofing(vpnNIC, true); err != nil {
 		st.Close()
-		_ = syscall.Close(fd)
 		return nil, errors.New(err.String())
 	}
 	st.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: vpnNIC}, {Destination: header.IPv6EmptySubnet, NIC: vpnNIC}})
 
 	ctx, cancel := context.WithCancel(c.lifetime)
-	v := &vpnStack{fd: fd, stack: st, flows: make(chan struct{}, maxVPNFlows), gatewayFlows: make(chan struct{}, maxGatewayFlows), dnsSlots: make(chan struct{}, maxDNSFlows), guard: newFlowGuard(), ctx: ctx, cancel: cancel}
+	v := &vpnStack{fd: -1, stack: st, flows: make(chan struct{}, maxVPNFlows), gatewayFlows: make(chan struct{}, maxGatewayFlows), dnsSlots: make(chan struct{}, maxDNSFlows), guard: newFlowGuard(), ctx: ctx, cancel: cancel}
 	v.dns = &resolverDNS{core: c}
+	v.listing = &portListing{core: c, refresh: func(ctx context.Context) error {
+		_, _, servicesErr, err := c.loadInventory(ctx)
+		return errors.Join(err, servicesErr)
+	}}
 	v.gateway = newGateway(c, s, v.guard)
-	tcpForwarder := tcp.NewForwarder(st, 0, maxVPNFlows, func(r *tcp.ForwarderRequest) { v.acceptTCP(c, s, r) })
+	tcpForwarder := tcp.NewForwarder(st, 0, maxVPNFlows, func(r *tcp.ForwarderRequest) { v.acceptTCP(c, r) })
 	st.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
 	udpForwarder := udp.NewForwarder(st, func(r *udp.ForwarderRequest) bool { return v.acceptUDP(r) })
 	st.SetTransportProtocolHandler(udp.ProtocolNumber, udpForwarder.HandlePacket)
@@ -220,7 +234,7 @@ func acquire(pool chan struct{}) bool {
 	}
 }
 
-func (v *vpnStack) acceptTCP(c *Core, s *session, r *tcp.ForwarderRequest) {
+func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	id := r.ID()
 	if id.LocalAddress.Len() != 4 {
 		r.Complete(true)
@@ -245,7 +259,8 @@ func (v *vpnStack) acceptTCP(c *Core, s *session, r *tcp.ForwarderRequest) {
 			return
 		}
 		machineID = m.ID
-		if !v.guard.admit(machineID, port) {
+		// 443's remembered refusal is checked after the hello: the front desk on that port never asks the server.
+		if port != 443 && v.guard.refused(machineID, port) || !v.guard.admit(machineID) {
 			release()
 			r.Complete(true)
 			return
@@ -255,14 +270,38 @@ func (v *vpnStack) acceptTCP(c *Core, s *session, r *tcp.ForwarderRequest) {
 		r.Complete(true)
 		return
 	}
-	var wq waiter.Queue
-	ep, err := r.CreateEndpoint(&wq)
-	if err != nil {
+	v.wg.Add(1) // the dial below runs before the flow's own goroutine exists
+	defer v.wg.Done()
+	refuse := func() {
 		release()
 		if machineID != "" {
 			v.guard.done(machineID)
 		}
 		r.Complete(true)
+	}
+	// As tailscale's forwardTCP (wgengine/netstack/netstack.go:1816-1853): a machine port is dialed before the app's
+	// handshake completes, and a port the machine does not serve is refused with a RST. Accepting first and closing
+	// with no bytes showed a typed bare address as ERR_SSL_PROTOCOL_ERROR instead of falling back to http.
+	// 443 cannot be decided before the hello: a hello naming the machine is the front desk, answered here.
+	var remote net.Conn
+	if machineID != "" && port != 443 {
+		var err error
+		if !v.listing.serves(v.ctx, machineID, port) {
+			refuse()
+			return
+		}
+		if remote, err = v.guard.dial(v.ctx, v.gateway.dialMachine, machineID, port); err != nil {
+			refuse()
+			return
+		}
+	}
+	var wq waiter.Queue
+	ep, err := r.CreateEndpoint(&wq)
+	if err != nil {
+		if remote != nil {
+			_ = remote.Close()
+		}
+		refuse()
 		return
 	}
 	r.Complete(false)
@@ -278,39 +317,89 @@ func (v *vpnStack) acceptTCP(c *Core, s *session, r *tcp.ForwarderRequest) {
 		case dst == vpnGateway:
 			v.gateway.serve(conn, port == 443)
 		case port == 443:
-			// https://<alias>.<domain> on the machine's address is the laptop's front desk name: terminate it with
-			// the local CA when the hello names it, otherwise carry the bytes to the machine's own 443.
-			v.gateway.serveMachineTLS(v.ctx, conn, machineID) // releases the machine slot through the guard
+			reset := func() {
+				ep.SocketOptions().SetLinger(tcpip.LingerOption{Enabled: true}) // a zero linger closes with a RST
+				_ = conn.Close()
+			}
+			serves := func() bool { return !v.guard.refused(machineID, 443) && v.listing.serves(v.ctx, machineID, 443) }
+			v.gateway.serveMachineTLS(v.ctx, conn, machineID, serves, reset) // releases the machine slot through the guard
 		default:
-			v.guard.bridgeToMachine(v.ctx, s, conn, machineID, port)
+			defer v.guard.done(machineID)
+			defer conn.Close()
+			defer remote.Close()
+			bridge(v.ctx, conn, remote)
 		}
 	}()
+}
+
+// portListing says whether a machine may answer on a port: its live listing names the port, or there is no live
+// listing to go by (the server decides when the port is dialed). A miss reads the listing again, so a service started
+// since is not refused: a miss waits for the refresh in flight rather than starting its own, refreshes start at most
+// every listingRefresh (a port scan cannot flood the server), and while the last one failed the server decides.
+type portListing struct {
+	core    *Core
+	refresh func(context.Context) error
+	mu      sync.Mutex // held while a refresh runs
+	at      time.Time  // when the last refresh finished
+	failed  bool
+}
+
+func (l *portListing) serves(ctx context.Context, machineID string, port int) bool {
+	listed := func() bool { listed, known := l.core.inventory.announces(machineID, port); return listed || !known }
+	if listed() {
+		return true
+	}
+	missed := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.at.Before(missed) || time.Since(l.at) < listingRefresh {
+		return l.failed || listed()
+	}
+	refreshCtx, cancel := context.WithTimeout(ctx, listingWait)
+	err := l.refresh(refreshCtx)
+	cancel()
+	l.at = time.Now() // a miss during this refresh takes its result
+	if l.failed = err != nil; l.failed {
+		if ctx.Err() == nil { // the VPN stopping is no failure
+			l.core.report("vpn_listing", err) // once per streak
+		}
+		return true
+	}
+	l.core.succeeded("vpn_listing")
+	return listed()
 }
 
 // flowGuard bounds what apps on the device can make the core do per machine: at most maxMachineFlows connections at
 // once, and a port the server just refused is refused locally for refusalMemory instead of asking for a grant again.
 type flowGuard struct {
-	mu      sync.Mutex
-	active  map[string]int
-	refused map[string]time.Time
+	mu       sync.Mutex
+	active   map[string]int
+	refusals map[string]time.Time
 }
 
 func newFlowGuard() *flowGuard {
-	return &flowGuard{active: map[string]int{}, refused: map[string]time.Time{}}
+	return &flowGuard{active: map[string]int{}, refusals: map[string]time.Time{}}
 }
 
 func refusalKey(machineID string, port int) string { return machineID + ":" + strconv.Itoa(port) }
 
-// admit takes a machine slot; the caller hands it back with done.
-func (g *flowGuard) admit(machineID string, port int) bool {
+// refused says whether the server refused the machine's port within refusalMemory.
+func (g *flowGuard) refused(machineID string, port int) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if until, ok := g.refused[refusalKey(machineID, port)]; ok {
+	if until, ok := g.refusals[refusalKey(machineID, port)]; ok {
 		if time.Now().Before(until) {
-			return false
+			return true
 		}
-		delete(g.refused, refusalKey(machineID, port))
+		delete(g.refusals, refusalKey(machineID, port))
 	}
+	return false
+}
+
+// admit takes a machine slot; the caller hands it back with done.
+func (g *flowGuard) admit(machineID string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	if g.active[machineID] >= maxMachineFlows {
 		return false
 	}
@@ -329,30 +418,23 @@ func (g *flowGuard) done(machineID string) {
 func (g *flowGuard) refuse(machineID string, port int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if len(g.refused) > 4096 {
-		clear(g.refused)
+	if len(g.refusals) > 4096 {
+		clear(g.refusals)
 	}
-	g.refused[refusalKey(machineID, port)] = time.Now().Add(refusalMemory)
+	g.refusals[refusalKey(machineID, port)] = time.Now().Add(refusalMemory)
 }
 
-// bridgeToMachine carries one app connection to the machine's port (coordinator_forward.go:143-170) and hands back
-// the machine slot taken by admit.
-func (g *flowGuard) bridgeToMachine(ctx context.Context, s *session, local net.Conn, machineID string, port int) {
-	defer g.done(machineID)
-	defer local.Close()
-	dialCtx, cancel := context.WithTimeout(ctx, flowDialTimeout)
-	remote, err := s.private.DialMachine(dialCtx, machineID, port)
-	cancel()
-	if err != nil {
-		var refused *api.APIError
-		if errors.Is(err, preview.ErrPrivateTCPAccessForbidden) || errors.As(err, &refused) && refused.Code == "service_not_announced" {
-			// The server said no, or nothing listens on that port: do not ask again for every retry (or port scan) of an app.
-			g.refuse(machineID, port)
-		}
-		return
+// dial asks for a connection to the machine's port (coordinator_forward.go:143-170). A refusal by the server is
+// remembered, so an app's retries (or a port scan) are refused locally instead of asking for a grant each time.
+func (g *flowGuard) dial(ctx context.Context, dial func(context.Context, string, int) (net.Conn, error), machineID string, port int) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, flowDialTimeout)
+	defer cancel()
+	remote, err := dial(ctx, machineID, port)
+	var refused *api.APIError
+	if errors.Is(err, preview.ErrPrivateTCPAccessForbidden) || errors.As(err, &refused) && refused.Code == "service_not_announced" {
+		g.refuse(machineID, port)
 	}
-	defer remote.Close()
-	bridge(ctx, local, remote)
+	return remote, err
 }
 
 // bridge copies both ways until both halves end, the flow sits idle for flowIdle, or one half has ended and the other

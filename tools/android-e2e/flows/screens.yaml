@@ -5,32 +5,31 @@ appId: cloud.paperboat.app
     stopApp: false
 - extendedWaitUntil: {visible: "e2e-a", timeout: 60000}
 - runFlow: _vpn-on.yaml
-- takeScreenshot: ${SHOTS}/${MODE}-home-machines-vpn-on
+- takeScreenshot: ${MODE}-home-machines-vpn-on
 - runFlow: _shade.yaml
 - extendedWaitUntil: {visible: "Paperboat VPN is on", timeout: 15000, optional: true}
-- takeScreenshot: ${SHOTS}/${MODE}-notification
+- takeScreenshot: ${MODE}-notification
 - pressKey: Back
 - tapOn: "Open navigation menu"
-- takeScreenshot: ${SHOTS}/${MODE}-drawer
+- takeScreenshot: ${MODE}-drawer
 - pressKey: Back
 - runFlow:
     file: _machine-page.yaml
     env: {ALIAS: "e2e-a"}
-- takeScreenshot: ${SHOTS}/${MODE}-machine-terminals
+- takeScreenshot: ${MODE}-machine-terminals
 - tapOn: "Previews.*"
-- takeScreenshot: ${SHOTS}/${MODE}-machine-previews
+- takeScreenshot: ${MODE}-machine-previews
 - tapOn: "Tunnels.*"
-- takeScreenshot: ${SHOTS}/${MODE}-machine-tunnels
-- tapOn: "More"
-- tapOn: "Machine info"
+- takeScreenshot: ${MODE}-machine-tunnels
+# The machine page's top line opens the machine info (status, OS, address, version, ids).
+- tapOn: "Connected|Offline|Last seen.*"
 - extendedWaitUntil: {visible: "Address", timeout: 20000}
-- takeScreenshot: ${SHOTS}/${MODE}-machine-info
-- pressKey: Back
+- takeScreenshot: ${MODE}-machine-info
 - tapOn: "Open in browser"
 - extendedWaitUntil: {visible: "Open e2e-a in the browser", timeout: 20000}
-- takeScreenshot: ${SHOTS}/${MODE}-browser-sheet
+- takeScreenshot: ${MODE}-browser-sheet
 - tapOn: {text: "Set up HTTPS", optional: true}
-- takeScreenshot: ${SHOTS}/${MODE}-ca-install-step
+- takeScreenshot: ${MODE}-ca-install-step
 - pressKey: Back
 - runFlow:
     file: 12-drawer-sections.yaml
@@ -40,10 +39,10 @@ appId: cloud.paperboat.app
     env: {ALIAS: "e2e-a"}
 - tapOn: "Quick terminal|New terminal"
 - extendedWaitUntil: {visible: "(.*, )?Connected", timeout: 90000, optional: true}
-- takeScreenshot: ${SHOTS}/${MODE}-terminal
+- takeScreenshot: ${MODE}-terminal
 - runFlow:
     file: _nav.yaml
     env: {SECTION: "Settings"}
 - extendedWaitUntil: {visible: "Appearance", timeout: 20000}
 - scrollUntilVisible: {element: {text: "Sign out"}}
-- takeScreenshot: ${SHOTS}/${MODE}-settings-more
+- takeScreenshot: ${MODE}-settings-more

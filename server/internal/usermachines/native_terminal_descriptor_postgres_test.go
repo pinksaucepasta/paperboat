@@ -102,16 +102,16 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 	}
 	running := []TerminalStateObservation{{ID: created.ID, State: "running"}}
 	// Another machine cannot report this session, nor can this machine id under another environment.
-	if err := f.service.RecordTerminalStates(f.ctx, "env_other", "um_other", running); err != nil {
+	if _, err := f.service.RecordTerminalStates(f.ctx, "env_other", "um_other", running); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.service.RecordTerminalStates(f.ctx, "env_other", f.machine, running); err != nil {
+	if _, err := f.service.RecordTerminalStates(f.ctx, "env_other", f.machine, running); err != nil {
 		t.Fatal(err)
 	}
 	if state := listed(); state != "unavailable" {
 		t.Fatalf("a report from the wrong machine or environment changed the session to %q", state)
 	}
-	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, running); err != nil {
+	if _, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, running); err != nil {
 		t.Fatal(err)
 	}
 	if state := listed(); state != "running" {
@@ -130,13 +130,13 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 	if operation, runtime := createState(); operation != "applied" || runtime != "running" {
 		t.Fatalf("a late give-up after the host's report: create %s, runtime %s", operation, runtime)
 	}
-	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: created.ID, State: "bogus"}}); !errors.Is(err, ErrTerminalStatesInvalid) {
+	if _, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: created.ID, State: "bogus"}}); !errors.Is(err, ErrTerminalStatesInvalid) {
 		t.Fatalf("an unknown state = %v, want ErrTerminalStatesInvalid", err)
 	}
 	// A session being deleted is part of the host's list; the rest of the report still counts.
 	other := "native_other_" + f.suffix
 	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd) VALUES($1,$2,$3,'other','/workspace')`, other, f.machine, f.account)
-	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: other, State: "deleted"}, {ID: created.ID, State: "exited"}}); err != nil {
+	if _, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: other, State: "deleted"}, {ID: created.ID, State: "exited"}}); err != nil {
 		t.Fatalf("a report listing a deleted session = %v", err)
 	}
 	if state := listed(); state != "closed" {
@@ -145,7 +145,7 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 	// A session someone closed stays closed whatever the host reports; one the server only presumed gone (desired
 	// still open) shows running again, as the host still runs it.
 	exec(`UPDATE paperboat.user_machine_terminal_sessions SET desired_state='closed' WHERE id=$1`, created.ID)
-	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, running); err != nil {
+	if _, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, running); err != nil {
 		t.Fatal(err)
 	}
 	var reopened string
@@ -153,7 +153,7 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 		t.Fatalf("a closed session after a live report: runtime %s, %v", reopened, err)
 	}
 	exec(`UPDATE paperboat.user_machine_terminal_sessions SET desired_state='open',runtime_state='closed',closed_reason='host_gone' WHERE id=$1`, created.ID)
-	if err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, running); err != nil {
+	if _, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, running); err != nil {
 		t.Fatal(err)
 	}
 	if state := listed(); state != "running" {

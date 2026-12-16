@@ -7,8 +7,8 @@ appId: cloud.paperboat.app
     env: {ALIAS: "e2e-a"}
 - tapOn: "Quick terminal|New terminal"
 - extendedWaitUntil: {visible: "(.*, )?Connected", timeout: 90000}
-- takeScreenshot: ${SHOTS}/${TAG}-terminal-connected
+- takeScreenshot: ${TAG}-terminal-connected
 - tapOn: {text: "Show keyboard", optional: true}
 - inputText: "echo e2e-$((${A}+${B})) | tee /tmp/e2e-term-${TAG}.txt"
 - pressKey: Enter
-- takeScreenshot: ${SHOTS}/${TAG}-terminal
+- takeScreenshot: ${TAG}-terminal

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/widgets/skeleton.dart';
 
@@ -137,19 +138,73 @@ void main() {
     expect(find.byType(NavigationRail), findsNothing);
     expect(find.byTooltip('Open navigation menu'), findsOneWidget);
     expect(find.byTooltip('Account and settings'), findsOneWidget);
-    // The app bar is the search field; there is no separate pill under it.
-    expect(find.widgetWithText(AppBar, 'Search machines'), findsOneWidget);
-    expect(find.byType(SearchBar), findsNothing);
+    // One M3 search bar holds the menu button, the hint and the avatar.
+    final bar = find.byType(SearchBar);
+    expect(bar, findsOneWidget);
+    expect(find.byType(AppBar), findsNothing);
+    for (final tip in ['Open navigation menu', 'Account and settings']) {
+      expect(
+        find.descendant(of: bar, matching: find.byTooltip(tip)),
+        findsOneWidget,
+      );
+    }
+    expect(find.text('Search machines'), findsOneWidget);
     // The phone's own address is not on the home screen (Settings holds it).
     expect(find.text('100.127.0.1'), findsNothing);
   });
 
-  testWidgets('typing in the app bar filters the machines', (tester) async {
+  testWidgets('search filters, clearing restores, back closes the search', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeCore());
+    await tester.enterText(find.byType(TextField), 'lap');
+    await settle(tester);
+    expect(find.text('laptop'), findsOneWidget);
+    expect(find.text('nas'), findsNothing);
+
+    await tester.tap(find.byTooltip('Clear search'));
+    await settle(tester);
+    expect(find.text('nas'), findsOneWidget);
+    expect(find.text('laptop'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'lap');
+    await settle(tester);
+    await tester.binding.handlePopRoute(); // the system Back
+    await settle(tester);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '',
+    );
+    expect(find.text('nas'), findsOneWidget);
+    expect(find.byTooltip('Clear search'), findsNothing);
+  });
+
+  testWidgets('typing in the search bar filters the machines', (tester) async {
     await pumpApp(tester, FakeCore());
     await tester.enterText(find.byType(TextField), 'nas');
     await settle(tester);
     expect(find.byTooltip('Actions for nas'), findsOneWidget);
     expect(find.byTooltip('Actions for laptop'), findsNothing);
+  });
+
+  testWidgets('a scrolled drawer is never painted above the status bar', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeCore(), size: const Size(360, 600));
+    // A 40 dp status bar.
+    tester.view.padding = const FakeViewPadding(top: 120);
+    tester.view.viewPadding = const FakeViewPadding(top: 120);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    final list = find.descendant(
+      of: find.byType(Drawer),
+      matching: find.byType(ListView),
+    );
+    await tester.drag(list, const Offset(0, -300));
+    await settle(tester);
+    // The list's box, which clips what scrolls, starts at the inset: nothing is drawn over the status bar.
+    expect(tester.getRect(list).top, 40);
   });
 
   testWidgets('the drawer is the console sidebar, entry for entry', (
@@ -232,36 +287,21 @@ void main() {
     expect(find.text('nas'), findsOneWidget);
   });
 
-  testWidgets('tapping a machine opens its terminal at once', (tester) async {
+  testWidgets('tapping a machine opens its page, not a terminal', (
+    tester,
+  ) async {
     final core = FakeCore();
     await pumpApp(tester, core);
     await tester.tap(find.text('nas'));
     await settle(tester);
-    expect(core.calls, contains('terminal.open new'));
-    expect(find.text('terminal h1'), findsOneWidget);
-  });
+    expect(core.calls, isNot(contains('terminal.open new')));
+    expect(find.textContaining('Terminals'), findsOneWidget);
+    expect(find.text('New terminal'), findsOneWidget);
 
-  testWidgets('a machine already running a session resumes its newest', (
-    tester,
-  ) async {
-    final core = FakeCore()
-      ..onSessions = (_) async => [
-        TerminalSession(
-          id: 'old',
-          name: 'old',
-          createdAt: DateTime(2026, 12, 1),
-        ),
-        TerminalSession(
-          id: 'new',
-          name: 'new',
-          createdAt: DateTime(2026, 12, 14),
-        ),
-      ];
-    await pumpApp(tester, core);
-    await tester.tap(find.text('nas'));
+    await tester.tap(find.text('New terminal'));
     await settle(tester);
     expect(core.calls, contains('terminal.open new'));
-    expect(core.calls, isNot(contains('terminal.open old')));
+    expect(find.text('terminal h1'), findsOneWidget);
   });
 
   testWidgets('a machine with terminals open on this device says so', (
@@ -270,6 +310,10 @@ void main() {
     await pumpApp(tester, FakeCore());
     expect(find.text('1 terminal open'), findsNothing);
     await tester.tap(find.text('nas'));
+    await settle(tester);
+    await tester.tap(find.text('New terminal'));
+    await settle(tester);
+    await tester.pageBack();
     await settle(tester);
     await tester.pageBack();
     await settle(tester);
@@ -460,15 +504,56 @@ void main() {
       expect(core.calls, contains('terminal.open new'));
     });
 
-    testWidgets('Machine info holds the names and addresses', (tester) async {
-      await openDetails(tester, FakeCore());
-      await tester.tap(find.byTooltip('More'));
-      await settle(tester);
-      await tester.tap(find.text('Machine info'));
+    testWidgets('the top of the page opens to the machine’s details', (
+      tester,
+    ) async {
+      final core = FakeCore()
+        ..onMachines = () async => MachineList([
+          Machine(
+            id: 'm1',
+            alias: 'nas',
+            online: true,
+            platform: 'linux',
+            architecture: 'amd64',
+            version: '1.4.2',
+            address: '100.127.0.5',
+            localAddress: '127.100.0.5',
+            dnsName: 'nas.example.test',
+            canTerminal: true,
+            canReceiveFiles: true,
+          ),
+        ]);
+      await openDetails(tester, core);
+      expect(find.text('Linux amd64'), findsOneWidget);
+      expect(find.text('Version'), findsNothing);
+      await tester.tap(find.text('Connected'));
       await settle(tester);
       expect(find.text('nas.example.test'), findsOneWidget);
       expect(find.text('100.127.0.5'), findsOneWidget);
       expect(find.text('127.100.0.5'), findsOneWidget);
+      expect(find.text('1.4.2'), findsOneWidget);
+      expect(find.text('You'), findsOneWidget);
+      expect(find.text('m1'), findsOneWidget);
+    });
+
+    testWidgets('the Files tab is the machine’s Inbox', (tester) async {
+      final core = FakeCore()
+        ..remoteFiles = [const RemoteFile(id: 'f1', name: 'backup.tar')]
+        ..requests = [
+          const FileRequest(
+            id: 'r1',
+            sourceName: 'laptop',
+            destinationId: 'm1',
+            destinationName: 'nas',
+            files: [(name: 'invoice.pdf', size: 10)],
+          ),
+        ];
+      await openDetails(tester, core);
+      await tab(tester, 'Files');
+      expect(core.calls, contains('machines.inbox m1 '));
+      expect(find.text('backup.tar'), findsOneWidget);
+      expect(find.text('Waiting for you'), findsOneWidget);
+      expect(find.text('invoice.pdf'), findsOneWidget);
     });
 
     testWidgets('previews and tunnels open at their https address', (

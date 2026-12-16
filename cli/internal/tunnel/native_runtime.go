@@ -971,6 +971,8 @@ type NativeTransport struct {
 	Reached, Failed map[string]time.Time
 	// Home is the relay this machine advertises as its home: its own lowest latency relay (tailnet.HomeRelay).
 	Home tailnet.HomeRelay
+	// NoRelay is the machines that have reported no relay connection (tailnet.Authority.PeersWithoutRelay).
+	NoRelay map[string]bool
 }
 
 // PathTo is the carrier this runtime uses to reach machineID now, as pb status and the app name it: "direct",
@@ -989,22 +991,6 @@ func (n NativeTransport) PathTo(machineID string) string {
 		return "relay"
 	}
 	return ""
-}
-
-// FailedStep is the last path a failed native connection tried, as the app names it: direct is always tried first,
-// so it is "direct" when the relays are known to be unusable from here (a reason is recorded), and otherwise the
-// relay's carrier as PathTo names it ("wss" over its HTTPS 443 WebSocket, else "relay"). It is "" while the relay
-// state is unknown (no runtime yet, no pair bound): no step can be named then.
-func (n NativeTransport) FailedStep() string {
-	switch {
-	case n.Relay.NodeID == "" && n.Relay.Reason == "":
-		return ""
-	case n.Relay.NodeID == "":
-		return "direct"
-	case n.Relay.LocalTransport == "derp_wss":
-		return "wss"
-	}
-	return "relay"
 }
 
 // noPathWindow is how long a failed dial keeps its machine reported as having no path: longer than the gap
@@ -1031,5 +1017,5 @@ func (t *PeerTerminalTunnel) NativeTransport() NativeTransport {
 		}
 		return true
 	})
-	return NativeTransport{Paths: runtime.authority.PeerPaths(), Relay: runtime.authority.RegionalStatus(), NoPath: noPath, Reached: reached, Failed: failed, Home: runtime.authority.HomeRelay()}
+	return NativeTransport{Paths: runtime.authority.PeerPaths(), Relay: runtime.authority.RegionalStatus(), NoPath: noPath, Reached: reached, Failed: failed, Home: runtime.authority.HomeRelay(), NoRelay: runtime.authority.PeersWithoutRelay()}
 }

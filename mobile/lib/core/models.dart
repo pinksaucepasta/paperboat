@@ -99,6 +99,12 @@ class Machine {
     this.filesBlocked = Blocked.none,
     this.shared = false,
     this.services = const [],
+    this.architecture,
+    this.version,
+    this.workspaceRoot,
+    this.enrolledAt,
+    this.publicIdentityKey,
+    this.tags = const [],
   });
 
   factory Machine.fromJson(Json j) => Machine(
@@ -118,6 +124,15 @@ class Machine {
     shared: j['shared'] == true,
     services: [
       for (final s in asJsonList(j['services'])) MachineService.fromJson(s),
+    ],
+    architecture: asText(j['architecture']),
+    version: asText(j['version']),
+    workspaceRoot: asText(j['workspaceRoot']),
+    enrolledAt: DateTime.tryParse(asText(j['enrolledAt']) ?? ''),
+    publicIdentityKey: asText(j['publicIdentityKey']),
+    tags: [
+      for (final t in j['tags'] is List ? j['tags'] as List : const [])
+        if (t is String && t.isNotEmpty) t,
     ],
   );
 
@@ -144,6 +159,16 @@ class Machine {
 
   /// Published ports, by port.
   final List<MachineService> services;
+
+  // What the console's machine page also shows; null until the core sends it.
+  final String? architecture;
+
+  /// The Paperboat version running on the machine.
+  final String? version;
+  final String? workspaceRoot;
+  final DateTime? enrolledAt;
+  final String? publicIdentityKey;
+  final List<String> tags;
 
   /// A terminal can be opened now.
   bool get terminalReady => online && canTerminal;

@@ -22,6 +22,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: app
         run: test -f mobile/pubspec.yaml && echo present=true >> "$GITHUB_OUTPUT" || echo present=false >> "$GITHUB_OUTPUT"
+      # aapt refuses XML that is not well formed (e.g. "--" inside a comment) deep in the APK build; this fails in seconds.
+      - name: Android XML resources are well formed
+        if: steps.app.outputs.present == 'true'
+        run: |
+          find mobile/android -name '*.xml' -not -path '*/build/*' -print0 | python3 -I -c '
+          import sys, xml.dom.minidom
+          bad = 0
+          for path in sys.stdin.read().split("\0")[:-1]:
+              try:
+                  xml.dom.minidom.parse(path)
+              except Exception as e:
+                  print(f"{path}: {e}"); bad = 1
+          sys.exit(bad)'
       - if: steps.app.outputs.present == 'true'
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with: {channel: stable, flutter-version: 3.50.3}
@@ -236,7 +249,7 @@ jobs:
     needs: apk
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       OUT: ${{ github.workspace }}/android-e2e-out
       APK: ${{ github.workspace }}/apk/app-release.apk
@@ -270,7 +283,7 @@ jobs:
           key: system-image-android-35-google_apis-x86_64
       # Boots the emulator (-writable-system: phone.sh puts the stack's CA and name in /system), then runs every flow.
       - name: Flows
-        timeout-minutes: 45 # a hang ends here, so the teardown and the uploads below still run
+        timeout-minutes: 75 # a hang ends here, so the teardown and the uploads below still run
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35

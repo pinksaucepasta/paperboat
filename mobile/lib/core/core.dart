@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'events.dart';
+import 'files_models.dart';
 import 'models.dart';
 
 /// The Dart side of CONTRACT.md §1. Every method either returns or throws a
@@ -74,6 +75,36 @@ abstract class Core {
   Future<void> inboxOpen(String id);
   Future<void> inboxShare(String id);
   Future<void> inboxDelete(String id);
+
+  /// The newest files in a machine's Inbox; [q] narrows by name. Throws `machine_offline` or `machine_update_required`.
+  Future<RemoteInbox> machineInbox(String machineId, {String q = ''});
+
+  /// Starts copying one Inbox file to this device; progress comes as `transfer` events (`incoming`).
+  Future<String> machineInboxDownload(
+    String machineId,
+    String fileId,
+    String name,
+  );
+  Future<DeleteResult> machineInboxDelete(
+    String machineId,
+    List<String> fileIds,
+  );
+
+  /// A link anyone (`public`) or only the signed-in owner (`private`) can open, for [lifetimeHours] hours.
+  Future<ShareLink> machineInboxShare(
+    String machineId,
+    String fileId, {
+    required String accessMode,
+    required int lifetimeHours,
+  });
+
+  Future<List<FileRequest>> teamRequests();
+
+  /// [approve] false declines. Throws `conflict` when the request changed meanwhile.
+  Future<void> teamDecide(String requestId, bool approve, int generation);
+  Future<List<ServerTransfer>> teamTransfers();
+  Future<TransferMode> transferMode();
+  Future<TransferMode> setTransferMode(TransferMode mode);
 
   Future<VpnState> vpnStart();
   Future<VpnState> vpnStop();

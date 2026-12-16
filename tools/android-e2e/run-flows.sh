@@ -35,7 +35,7 @@ j() { python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]
 if [ -n "$ready" ]; then
   host=$(j host); port=$(j port); gateway=$(j gateway); internal=$(j internal)
   ctr_a=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["containers"]["e2e-a"])' "$stack/ready.json")
-  menv=(-e "SERVER_URL=https://$host:$port" -e "SERVER_HOST=$host" -e "SHOTS=$out/shots" -e "INTERNAL=http://$internal"
+  menv=(-e "SERVER_URL=https://$host:$port" -e "SERVER_HOST=$host" -e "INTERNAL=http://$internal"
         -e "SESSION=$(j session)" -e "CSRF=$(j csrf)" -e "ORIGIN=https://$host:$port" -e "LOCAL_DOMAIN=$(j local_domain)")
 fi
 
@@ -91,6 +91,15 @@ v_recv() { # pb send returns once the app has collected the file
   echo "pb send says: $(tr '\n' ' ' <"$out/logs/send-to-app.log" | cut -c1-200)"
   grep -q 'delivered to' "$out/logs/send-to-app.log"
 }
+serve_http() { # e2e-a answers on its port 80 (root: a port under 1024), the default front desk a bare address falls back to
+  docker exec -u root "$ctr_a" bash -c 'mkdir -p /tmp/80 && printf %s e2e-a-http >/tmp/80/index.html && cd /tmp/80 && (setsid python3 -m http.server 80 --bind 127.0.0.1 >/dev/null 2>&1 & echo $! >/tmp/80/pid)' || return 1
+  for _ in $(seq 30); do # the machine announces a new listener within one fast scan (about 2 s)
+    [ -n "$(docker exec android-e2e-pg psql -U postgres -d e2e_test -Atc "SELECT 1 FROM paperboat.machine_service_snapshots s JOIN paperboat.user_machines m ON m.id=s.machine_id AND s.installation_generation=m.installation_generation WHERE m.alias='e2e-a' AND s.services::jsonb @> '[{\"port\":80}]'::jsonb" | tr -d '\r')" ] && { echo "e2e-a serves e2e-a-http on 127.0.0.1:80 (announced)"; return 0; }
+    sleep 1
+  done
+  echo "e2e-a did not announce port 80 within 30 s"; return 1
+}
+stop_http() { docker exec -u root "$ctr_a" bash -c 'kill "$(cat /tmp/80/pid)"; rm -rf /tmp/80' >/dev/null 2>&1; } # later flows see no port 80
 stop_edge() { # the e2e edge (supervisor, edge and relay) ends; the gateway's 443 must refuse
   local pid; pid=$(j edge_pid)
   kill -TERM "$pid" 2>/dev/null
@@ -115,6 +124,13 @@ table() {
   } >"$out/flows.md"
 }
 
+row() { # ID NAME STATUS SHOT EVIDENCE: a row that is not one maestro run (the reconnect matrix)
+  [ "$3" = PASS ] || failed=1
+  printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >>"$rows"
+  echo "[$3] $1 $2: $5"
+  table
+}
+
 # ---------------------------------------------------------------- running a flow
 extra=()
 flow() { # ID NAME FILE [CHECK ARGS...]: one row; PRE=function runs before, CHECK is a function above
@@ -127,7 +143,9 @@ flow() { # ID NAME FILE [CHECK ARGS...]: one row; PRE=function runs before, CHEC
   else
     if [ -n "${PRE:-}" ]; then ev=$($PRE 2>&1) || status=FAIL; fi
     maestro test "${menv[@]}" "${extra[@]}" --test-output-dir "$dir" "$flows/$file" >"$dir/maestro.log" 2>&1 || {
-      status=FAIL; line=$(grep -E '❌|Assertion|not found|Failed|Error' "$dir/maestro.log" | head -2 | tr '\n' ' ' | cut -c1-260); ev="$ev; maestro: ${line:-see maestro.log}"; }
+      status=FAIL; line=$(grep -E '❌|Assertion|not found|Failed|Error|FAILED|Invalid' "$dir/maestro.log" | head -2 | tr '\n' ' ' | cut -c1-260); ev="$ev; maestro: ${line:-see maestro.log}"; }
+    # Maestro 2.14 saves a flow's takeScreenshot (a bare name) under its own output folder; step-* are its failure shots
+    find "$dir" -path '*/screenshots/*.png' ! -name 'step-*' -exec cp {} "$out/shots/" \; 2>/dev/null
     if [ -n "$check" ]; then
       line=$($check "$@" 2>&1); [ $? = 0 ] || status=FAIL
       ev="$ev; $(echo "$line" | tr '\n' ' ')"
@@ -145,6 +163,8 @@ quiet() { # a helper flow (sign in again, a mode, sign out): no row
   return 0
 }
 
+source "$root/tools/android-e2e/reconnect.sh"
+
 # ---------------------------------------------------------------- the flows
 extra=()
 flow 01 sign-in 01-sign-in.yaml
@@ -155,6 +175,7 @@ flow 02d vpn-notification-opens-app 02d-vpn-notification-opens-app.yaml
 flow 02e vpn-tile 02e-vpn-tile.yaml
 flow 03 gateway-page 03-gateway-page.yaml
 flow 04 machine-ports 04-machine-ports.yaml
+PRE=serve_http flow 04b bare-address 04b-bare-address.yaml; stop_http
 PRE=pin_on flow 05 ca-install 05-ca-and-https.yaml v_ca; pin_off
 flow 05b https-name 05b-https-name.yaml
 flow 06 terminal 06-terminal.yaml v_term 06 1234 4321
@@ -163,6 +184,7 @@ flow 08 machine-details 08-machine-details.yaml
 flow 09 error-page 09-error-page.yaml v_error_page
 flow 12 drawer 12-drawer.yaml
 PRE=send_to_app flow 13 file-receive 13-file-receive.yaml v_recv
+reconnect_matrix
 prep_file 10b
 flow 10a vpn-off-terminal 10a-vpn-off-terminal.yaml v_term 10a 2000 3456
 flow 10b vpn-off-file-send 10b-vpn-off-file-send.yaml v_send 10b
@@ -175,6 +197,7 @@ for mode in light dark wallpaper; do
   extra=(-e "MODE=$mode")
   quiet "mode-$mode.yaml"
   flow "S-$mode" "screens-$mode" screens.yaml
+  flow "S-$mode-search" "search-$mode" 14-search.yaml
   quiet sign-out.yaml
 done
 extra=()

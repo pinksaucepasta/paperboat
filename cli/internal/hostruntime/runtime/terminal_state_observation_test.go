@@ -5,24 +5,65 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 )
 
 type fakeTerminalList []session.Snapshot
 
-func (f *fakeTerminalList) List() []session.Snapshot { return *f }
+// fakeTerminalMu guards the fakes: the host applies orders in parallel, as session.Manager allows.
+var fakeTerminalMu sync.Mutex
+
+func (f *fakeTerminalList) List() []session.Snapshot {
+	fakeTerminalMu.Lock()
+	defer fakeTerminalMu.Unlock()
+	return slices.Clone(*f)
+}
+
+func (f *fakeTerminalList) Close(_ context.Context, id string) (session.Snapshot, error) {
+	fakeTerminalMu.Lock()
+	defer fakeTerminalMu.Unlock()
+	for i := range *f {
+		if (*f)[i].ID == id {
+			(*f)[i].State, (*f)[i].Participants = session.Closed, nil
+			return (*f)[i], nil
+		}
+	}
+	return session.Snapshot{}, session.ErrSessionUnknown
+}
+
+func (f *fakeTerminalList) Delete(id string) error {
+	fakeTerminalMu.Lock()
+	defer fakeTerminalMu.Unlock()
+	at := slices.IndexFunc(*f, func(s session.Snapshot) bool { return s.ID == id })
+	if at < 0 {
+		return session.ErrSessionUnknown
+	}
+	*f = slices.Delete(*f, at, at+1)
+	return nil
+}
 
 // The server learns a native session's state from the host's own signed observation, not from an edge probe.
 func TestRuntimeObservationCarriesTerminalStates(t *testing.T) {
 	var body struct {
 		TerminalSessions []struct {
-			ID         string `json:"id"`
-			State      string `json:"state"`
-			Generation uint64 `json:"generation"`
+			ID           string `json:"id"`
+			State        string `json:"state"`
+			Generation   uint64 `json:"generation"`
+			Participants []struct {
+				AccountID string `json:"account_id"`
+			} `json:"participants"`
 		} `json:"terminal_sessions"`
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -30,7 +71,7 @@ func TestRuntimeObservationCarriesTerminalStates(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{}})
 	}))
 	defer server.Close()
-	terminals := fakeTerminalList{{ID: "ts_a", State: session.Running, Generation: 3}}
+	terminals := fakeTerminalList{{ID: "ts_a", State: session.Running, Generation: 3, Participants: []session.Participant{{AttachmentID: "at_a", AccountID: "usr_viewer", ClientID: "cli_a", Role: "viewer", ConnectedAt: time.Now()}}}}
 	s := &runtimeObservationSender{endpoint: server.URL, machineID: "machine_a", environmentID: "env_a", reporterVersion: "2026.11.1.1",
 		tokens: livenessObservationTokenSource{}, proofs: livenessObservationProofSource{}, operationID: func() (string, error) { return "operation_a", nil }, client: server.Client(), terminals: &terminals}
 	before, err := s.snapshot(context.Background(), 0)
@@ -43,6 +84,10 @@ func TestRuntimeObservationCarriesTerminalStates(t *testing.T) {
 	if len(body.TerminalSessions) != 1 || body.TerminalSessions[0].ID != "ts_a" || body.TerminalSessions[0].State != "running" || body.TerminalSessions[0].Generation != 3 {
 		t.Fatalf("terminal_sessions = %+v, want ts_a running at generation 3", body.TerminalSessions)
 	}
+	// Who is attached travels with the state, so participant lists need no edge.
+	if p := body.TerminalSessions[0].Participants; len(p) != 1 || p[0].AccountID != "usr_viewer" {
+		t.Fatalf("participants = %+v, want the attached viewer", p)
+	}
 	// An exit changes the observation, so the state poll sends it at once instead of at the heartbeat.
 	terminals[0].State = session.Exited
 	after, err := s.snapshot(context.Background(), 0)
@@ -51,5 +96,152 @@ func TestRuntimeObservationCarriesTerminalStates(t *testing.T) {
 	}
 	if before.digest == after.digest {
 		t.Fatal("an exited session did not change the observation digest")
+	}
+}
+
+// A session a user closed or deleted is closed or deleted on the host from the observation's answer (no edge), and the
+// host reports the result at once so the server settles the operation.
+func TestRuntimeObservationAppliesTerminalSessionOrders(t *testing.T) {
+	type reported struct {
+		ID    string `json:"id"`
+		State string `json:"state"`
+	}
+	var reports [][]reported
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			TerminalSessions []reported `json:"terminal_sessions"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		reports = append(reports, body.TerminalSessions)
+		data := map[string]any{}
+		if len(reports) == 1 {
+			data["terminal_session_orders"] = []map[string]string{{"id": "ts_closed", "action": "close"}, {"id": "ts_deleted", "action": "delete"}, {"id": "ts_gone", "action": "close"}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}))
+	defer server.Close()
+	terminals := fakeTerminalList{{ID: "ts_closed", State: session.Running, Generation: 1}, {ID: "ts_deleted", State: session.Closed, Generation: 1}, {ID: "ts_kept", State: session.Running, Generation: 1}}
+	s := &runtimeObservationSender{endpoint: server.URL, machineID: "machine_a", environmentID: "env_a", reporterVersion: "2026.11.1.1",
+		tokens: livenessObservationTokenSource{}, proofs: livenessObservationProofSource{}, operationID: func() (string, error) { return "operation_a", nil }, client: server.Client(), terminals: &terminals}
+	if err := s.Send(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := []reported{{"ts_closed", "closed"}, {"ts_kept", "running"}}
+	if len(reports) != 2 || !slices.Equal(reports[1], want) {
+		t.Fatalf("reports = %+v, want a second report right away with %+v", reports, want)
+	}
+	// The last session is deleted too: the host still says so ([]), so the server can settle the delete.
+	terminals = fakeTerminalList{}
+	if snapshot, err := s.snapshot(context.Background(), 0); err != nil || !json.Valid(snapshot.body) || !strings.Contains(string(snapshot.body), `"terminal_sessions":[]`) {
+		t.Fatalf("an empty session list is not reported: %s, %v", snapshot.body, err)
+	}
+}
+
+// stubbornTerminals is a host whose shells never end (Close fails); stuckTerminals one whose Close succeeds but leaves
+// the session running, and which lists only its first session.
+type stubbornTerminals struct{ fakeTerminalList }
+
+func (*stubbornTerminals) Close(context.Context, string) (session.Snapshot, error) {
+	return session.Snapshot{}, errors.New("shell did not end")
+}
+
+type stuckTerminals struct{ fakeTerminalList }
+
+func (*stuckTerminals) Close(context.Context, string) (session.Snapshot, error) {
+	return session.Snapshot{}, nil
+}
+
+func (f *stuckTerminals) List() []session.Snapshot { return f.fakeTerminalList[:1] }
+
+// Orders never hold back the rest of the answer: a shell that will not end still lets the heartbeat be accepted (its
+// receipt, written after the policies, exists), a session the observation did not list is not touched, and a close
+// that changes nothing on the server is sent again at most once, not in a loop.
+func TestRuntimeObservationTerminalOrdersNeverHoldBackTheAnswer(t *testing.T) {
+	sends := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sends++
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"terminal_session_orders": []map[string]string{{"id": "ts_a", "action": "close"}, {"id": "ts_unlisted", "action": "delete"}}}})
+	}))
+	defer server.Close()
+	sender := func(terminals interface {
+		List() []session.Snapshot
+		Close(context.Context, string) (session.Snapshot, error)
+		Delete(string) error
+	}, receipt string) *runtimeObservationSender {
+		return &runtimeObservationSender{endpoint: server.URL, machineID: "machine_a", environmentID: "env_a", reporterVersion: "2026.11.1.1",
+			tokens: livenessObservationTokenSource{}, proofs: livenessObservationProofSource{}, operationID: func() (string, error) { return "operation_a", nil }, client: server.Client(), terminals: terminals, receiptPath: receipt, workerGeneration: 1}
+	}
+	receipt := filepath.Join(t.TempDir(), "receipt.json")
+	stubborn := &stubbornTerminals{fakeTerminalList{{ID: "ts_a", State: session.Running, Generation: 1}}}
+	if err := sender(stubborn, receipt).Send(context.Background()); err != nil {
+		t.Fatalf("a shell that will not end failed the heartbeat: %v", err)
+	}
+	if _, err := os.Stat(receipt); err != nil || sends != 1 {
+		t.Fatalf("receipt %v after %d sends; want the heartbeat accepted once", err, sends)
+	}
+	sends = 0
+	stuck := &stuckTerminals{fakeTerminalList{{ID: "ts_a", State: session.Running, Generation: 1}, {ID: "ts_unlisted", State: session.Running}}}
+	if err := sender(stuck, "").Send(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if sends != 2 {
+		t.Fatalf("%d sends for a close the server keeps ordering; want the observation and one report after it", sends)
+	}
+	if len(stuck.fakeTerminalList) != 2 {
+		t.Fatalf("a session the observation did not list was deleted: %+v", stuck.fakeTerminalList)
+	}
+}
+
+// blockedTerminals is a host whose Close hangs, ignoring its context (a shell stuck in a PTY write), until released.
+type blockedTerminals struct {
+	fakeTerminalList
+	release chan struct{}
+	closes  atomic.Int32
+}
+
+func (b *blockedTerminals) Close(context.Context, string) (session.Snapshot, error) {
+	b.closes.Add(1)
+	<-b.release
+	return session.Snapshot{}, nil
+}
+
+// A close that hangs never stalls the observation past its deadline (heartbeats would stop and the machine show
+// offline), and the hung session is not ordered again while its order still runs. A session still starting is not
+// ordered (Close refuses it). A failed re-send after an accepted observation is not a failure.
+func TestRuntimeObservationTerminalOrdersAreBoundedByTheObservation(t *testing.T) {
+	var sends atomic.Int32
+	var failResend atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if sends.Add(1) > 1 && failResend.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"terminal_session_orders": []map[string]string{{"id": "ts_hung", "action": "close"}, {"id": "ts_starting", "action": "close"}}}})
+	}))
+	defer server.Close()
+	blocked := &blockedTerminals{fakeTerminalList: fakeTerminalList{{ID: "ts_hung", State: session.Running, Generation: 1}, {ID: "ts_starting", State: session.Creating}}, release: make(chan struct{})}
+	s := &runtimeObservationSender{endpoint: server.URL, machineID: "machine_a", environmentID: "env_a", reporterVersion: "2026.11.1.1",
+		tokens: livenessObservationTokenSource{}, proofs: livenessObservationProofSource{}, operationID: func() (string, error) { return "operation_a", nil }, client: server.Client(), terminals: blocked}
+	for range 2 {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		started := time.Now()
+		err := s.Send(ctx)
+		cancel()
+		if err != nil || time.Since(started) > 2*time.Second {
+			t.Fatalf("observation with a hung close: %v after %v; want accepted within its deadline", err, time.Since(started))
+		}
+	}
+	if closes := blocked.closes.Load(); closes != 1 {
+		t.Fatalf("%d closes; want the hung session ordered once and the starting one not at all", closes)
+	}
+	close(blocked.release)
+
+	sends.Store(0)
+	failResend.Store(true)
+	stuck := &stuckTerminals{fakeTerminalList{{ID: "ts_hung", State: session.Running, Generation: 1}}}
+	s = &runtimeObservationSender{endpoint: server.URL, machineID: "machine_a", environmentID: "env_a", reporterVersion: "2026.11.1.1",
+		tokens: livenessObservationTokenSource{}, proofs: livenessObservationProofSource{}, operationID: func() (string, error) { return "operation_a", nil }, client: server.Client(), terminals: stuck}
+	if err := s.Send(context.Background()); err != nil || sends.Load() != 2 {
+		t.Fatalf("a failed re-send after an accepted observation: %v after %d sends; want nil after 2", err, sends.Load())
 	}
 }

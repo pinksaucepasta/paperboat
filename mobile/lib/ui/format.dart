@@ -10,6 +10,15 @@ String relativeTime(DateTime when, DateTime now) {
   return '${d.inDays ~/ 30} mo ago';
 }
 
+/// "in 5 min", "in 3 h", "in 2 d"; "now" once [when] has passed.
+String untilText(DateTime when, DateTime now) {
+  final d = when.difference(now);
+  if (d.inMinutes < 1) return 'now';
+  if (d.inMinutes < 60) return 'in ${d.inMinutes} min';
+  if (d.inHours < 24) return 'in ${d.inHours} h';
+  return 'in ${d.inDays} d';
+}
+
 /// The console's status words (components/machine-status.tsx).
 String machineStatus(Machine m, DateTime now) {
   if (m.state == 'revoked') return 'Revoked';

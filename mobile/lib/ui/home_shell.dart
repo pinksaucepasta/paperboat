@@ -82,30 +82,65 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
-  Widget _title() {
-    if (_page != Destination.machines) return Text(_page.label);
-    return TextField(
-      controller: _search,
-      textInputAction: TextInputAction.search,
-      decoration: InputDecoration(
-        hintText: 'Search machines',
-        filled: false,
-        border: InputBorder.none,
-        enabledBorder: InputBorder.none,
-        focusedBorder: InputBorder.none,
-        suffixIcon: ListenableBuilder(
-          listenable: _search,
-          builder: (context, _) => _search.text.isEmpty
-              ? const SizedBox.shrink()
-              : IconButton(
-                  tooltip: 'Clear search',
-                  onPressed: _search.clear,
-                  icon: const Icon(Icons.close),
-                ),
-        ),
-      ),
+  Widget _avatar() {
+    final session = _models.session;
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final who = session.account?.displayName.isNotEmpty == true
+            ? session.account!.displayName
+            : (session.account?.email ?? '');
+        return IconButton(
+          tooltip: 'Account and settings',
+          onPressed: _openSettings,
+          icon: CircleAvatar(
+            radius: 14,
+            child: Text(
+              who.isEmpty
+                  ? '?'
+                  : String.fromCharCode(who.runes.first).toUpperCase(),
+            ),
+          ),
+        );
+      },
     );
   }
+
+  /// The Machines page's top: one M3 search bar holding the menu button, the hint and the avatar (Gmail's pattern).
+  Widget _searchBar() => SafeArea(
+    bottom: false,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(
+        Space.x4,
+        Space.x2,
+        Space.x4,
+        Space.x2,
+      ),
+      child: ListenableBuilder(
+        listenable: _search,
+        builder: (context, _) => SearchBar(
+          controller: _search,
+          hintText: 'Search machines',
+          elevation: const WidgetStatePropertyAll(0),
+          textInputAction: TextInputAction.search,
+          leading: IconButton(
+            tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
+            onPressed: () => Scaffold.of(context).openDrawer(),
+            icon: const Icon(Icons.menu),
+          ),
+          trailing: [
+            if (_search.text.isNotEmpty)
+              IconButton(
+                tooltip: 'Clear search',
+                onPressed: _search.clear,
+                icon: const Icon(Icons.close),
+              ),
+            _avatar(),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _body() => switch (_page) {
     Destination.machines => MachinesScreen(search: _search),
@@ -118,12 +153,22 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    return PopScope(
-      // Back from another page goes to Machines before it leaves the app.
-      canPop: _page == Destination.machines,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => _page = Destination.machines);
-      },
+    // Back from another page goes to Machines before it leaves the app; on Machines, back first closes the search.
+    return ListenableBuilder(
+      listenable: _search,
+      builder: (context, child) => PopScope(
+        canPop: _page == Destination.machines && _search.text.isEmpty,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          if (_page != Destination.machines) {
+            setState(() => _page = Destination.machines);
+          } else {
+            _search.clear();
+            FocusManager.instance.primaryFocus?.unfocus();
+          }
+        },
+        child: child!,
+      ),
       child: Scaffold(
         drawer: Builder(
           builder: (context) => AppDrawer(
@@ -136,37 +181,32 @@ class _HomeShellState extends State<HomeShell> {
             },
           ),
         ),
-        appBar: AppBar(
-          title: _title(),
-          actions: [
-            ListenableBuilder(
-              listenable: models.session,
-              builder: (context, _) {
-                final who =
-                    models.session.account?.displayName.isNotEmpty == true
-                    ? models.session.account!.displayName
-                    : (models.session.account?.email ?? '');
-                return IconButton(
-                  tooltip: 'Account and settings',
-                  onPressed: _openSettings,
-                  icon: CircleAvatar(
-                    radius: 14,
-                    child: Text(
-                      who.isEmpty
-                          ? '?'
-                          : String.fromCharCode(who.runes.first).toUpperCase(),
+        appBar: _page == Destination.machines
+            ? null
+            : AppBar(
+                title: Text(_page.label),
+                actions: [
+                  // The console's Send files, top right of its Files page.
+                  if (_page == Destination.files)
+                    ListenableBuilder(
+                      listenable: models.machines,
+                      builder: (context, _) => IconButton(
+                        tooltip: 'Send files',
+                        onPressed: noMachineTakesFiles(models.machines)
+                            ? null
+                            : () => pickAndSend(context),
+                        icon: const Icon(Icons.send),
+                      ),
                     ),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(width: Space.x2),
-          ],
-        ),
+                  _avatar(),
+                  const SizedBox(width: Space.x2),
+                ],
+              ),
         body: ListenableBuilder(
           listenable: models.session,
           builder: (context, _) => Column(
             children: [
+              if (_page == Destination.machines) _searchBar(),
               AnimatedSize(
                 duration: Motion.of(context, Motion.short4),
                 child: models.session.online

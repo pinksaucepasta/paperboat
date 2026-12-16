@@ -1,0 +1,25 @@
+appId: cloud.paperboat.app
+---
+# A machine's bare 100.127.x.y typed into Chrome with no scheme opens its port 80, as over Tailscale: Chrome tries https
+# first, the VPN refuses it at once (the machine serves no 443), and Chrome falls back to http. Phone test 2026-12-15:
+# ERR_SSL_PROTOCOL_ERROR after a long wait.
+- launchApp:
+    stopApp: false
+- runFlow: _vpn-on.yaml
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-a"}
+- tapOn: "More"
+- tapOn: "Machine info"
+- extendedWaitUntil: {visible: "Address", timeout: 20000}
+- copyTextFrom: "100\\.127\\.\\d+\\.\\d+"
+- launchApp:
+    appId: com.android.chrome
+    stopApp: false
+- tapOn:
+    id: "com.android.chrome:id/(url_bar|search_box_text)"
+- inputText: ${maestro.copiedText}
+- pressKey: Enter
+- extendedWaitUntil: {visible: ".*e2e-a-http.*", timeout: 60000}
+- assertNotVisible: ".*(ERR_|This site can.t be reached).*"
+- takeScreenshot: ${SHOTS}/04b-bare-address

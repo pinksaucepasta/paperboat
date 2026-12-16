@@ -21,7 +21,7 @@ import (
 func TestSnapshotStrictlyDecodesTerminalModesAndParticipants(t *testing.T) {
 	var snapshot Snapshot
 	raw := []byte(`{"id":"session_1","title":"vim main.go","current_directory":"/workspace/api","foreground_process":"vim","cwd":"/workspace","terminal_modes":{"alternate_screen":true,"mouse_click":true,"mouse_drag":true,"mouse_motion":true,"mouse_urxvt":true,"mouse_sgr":true,"focus_events":true,"bracketed_paste":true},"participants":[{"attachment_id":"attach_1","account_id":"account_1","client_id":"client_1","role":"viewer","connected_at":"2026-09-12T12:00:00Z"}]}`)
-	if err := decodeResponse(raw, &snapshot); err != nil || snapshot.Title != "vim main.go" || snapshot.CurrentDirectory != "/workspace/api" || snapshot.ForegroundProcess != "vim" || snapshot.CWD != "/workspace" || !snapshot.TerminalModes.BracketedPaste || !snapshot.TerminalModes.AlternateScreen || !snapshot.TerminalModes.MouseClick || !snapshot.TerminalModes.MouseDrag || !snapshot.TerminalModes.MouseMotion || !snapshot.TerminalModes.MouseURXVT || !snapshot.TerminalModes.MouseSGR || !snapshot.TerminalModes.FocusEvents || !validParticipants(snapshot.Participants) {
+	if err := decodeResponse(raw, &snapshot); err != nil || snapshot.Title != "vim main.go" || snapshot.CurrentDirectory != "/workspace/api" || snapshot.ForegroundProcess != "vim" || snapshot.CWD != "/workspace" || !snapshot.TerminalModes.BracketedPaste || !snapshot.TerminalModes.AlternateScreen || !snapshot.TerminalModes.MouseClick || !snapshot.TerminalModes.MouseDrag || !snapshot.TerminalModes.MouseMotion || !snapshot.TerminalModes.MouseURXVT || !snapshot.TerminalModes.MouseSGR || !snapshot.TerminalModes.FocusEvents || !ValidParticipants(snapshot.Participants) {
 		t.Fatalf("snapshot=%#v err=%v", snapshot, err)
 	}
 }

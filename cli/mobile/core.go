@@ -263,14 +263,21 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 		operation, code = "terminal", "terminal_session_failed"
 	case "files", "inbox", "teamInbox":
 		operation, code = "send", "file_transfer_failed"
-	case "vpn", "ca":
+	case "vpn", "vpn_listing", "ca":
 		operation, code = "access", "native_private_failed"
 	}
 	ctx := c.lifetime
 	if u != nil && u.reference != "" { // the server's reference for this refusal: one reference on both sides
 		ctx = supportref.WithContext(ctx, u.reference)
 	}
-	fault := errorreport.Current().CaptureFailure(ctx, "paperboat-mobile", operation, "command", code, err)
+	// The person is shown this reference, so the report must exist even for an expected fault (a timeout, a reset): the
+	// setup path sends those too. A refusal carrying the server's reference is already on the server, so it keeps the
+	// ordinary path.
+	capture := errorreport.Current().CaptureSetupFailure
+	if u != nil && u.reference != "" {
+		capture = errorreport.Current().CaptureFailure
+	}
+	fault := capture(ctx, "paperboat-mobile", operation, "command", code, err)
 	c.mu.Lock()
 	c.failing[area] = failureStreak{code: userCode, reference: fault.SupportReference}
 	c.mu.Unlock()
@@ -376,16 +383,35 @@ func connectFailure(native tunnel.NativeTransport, machineID, what, then string,
 // pathError reports whether a native connection failed for want of a working path (the dial's peer_connect stage, or
 // the network itself). An authorization or policy refusal is not one, so it names no path.
 func pathError(err error) bool {
-	var staged interface{ DiagnosticStage() string }
-	if errors.As(err, &staged) {
-		return staged.DiagnosticStage() == "peer_connect"
+	if stage := errorStage(err); stage != "" {
+		return stage == "peer_connect"
 	}
 	var network net.Error
 	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &network)
 }
 
-// pathFailure names the native path a connection to machineID broke on: the carrier still in use when there is one
-// (the machine stopped answering on it), else the last path tried; "" when err is no path failure or nothing is known.
+// errorStage is the first stage err's chain names; "" when none does. The terminal tunnel wraps every native failure
+// in an error whose own stage is "unknown", which must not hide the stage of the failure inside it.
+func errorStage(err error) string {
+	if staged, ok := err.(interface{ DiagnosticStage() string }); ok && staged.DiagnosticStage() != "unknown" {
+		return staged.DiagnosticStage()
+	}
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() error }:
+		return errorStage(wrapped.Unwrap())
+	case interface{ Unwrap() []error }:
+		for _, inner := range wrapped.Unwrap() {
+			if stage := errorStage(inner); stage != "" {
+				return stage
+			}
+		}
+	}
+	return ""
+}
+
+// pathFailure names what is known to have failed for machineID: the carrier still in use when there is one (the machine
+// stopped answering on it), or that the machine itself reported no relay. The relay status of this device describes the
+// machine last dialed, not this one, so it is never used; "" when err is no path failure or nothing is known.
 func pathFailure(native tunnel.NativeTransport, machineID string, err error) string {
 	if !pathError(err) {
 		return ""
@@ -398,13 +424,8 @@ func pathFailure(native tunnel.NativeTransport, machineID string, err error) str
 	case "wss":
 		return "the relay connection over HTTPS (WSS, port 443) dropped"
 	}
-	switch native.FailedStep() {
-	case "direct":
-		return "the direct connection failed and no relay is reachable from this device"
-	case "wss":
-		return "the direct connection and the relay over HTTPS (WSS, port 443) both failed"
-	case "relay":
-		return "the direct connection and the relay both failed"
+	if native.NoRelay[machineID] { // the machine's own signed entry: it never reported a relay, whatever this device reached
+		return "the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it"
 	}
 	return ""
 }

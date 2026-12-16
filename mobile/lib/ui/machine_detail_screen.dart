@@ -5,15 +5,16 @@ import '../state/app_models.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
-import '../widgets/status_dot.dart';
 import 'browser_sheet.dart';
+import 'files/machine_files.dart';
 import 'files/transfer_row.dart';
 import 'format.dart';
 import 'lists.dart';
 import 'machine_actions.dart';
+import 'machine_info.dart';
 
-/// One machine, as Termius and Tailscale show a host: a compact header, send file and browser as app-bar icons,
-/// and its terminals, previews and tunnels as tabs, each a list that scales. Names and addresses are in Machine info.
+/// One machine's page, as the console's: its status and details on top, send file and browser as app-bar icons,
+/// and its terminals, previews, tunnels and Files (the Inbox) as tabs, each a list that scales.
 class MachineDetailScreen extends StatelessWidget {
   const MachineDetailScreen({super.key, required this.machineId});
 
@@ -40,7 +41,7 @@ class MachineDetailScreen extends StatelessWidget {
   }
 }
 
-enum _Menu { info, copyName }
+enum _Menu { copyName }
 
 class _Detail extends StatefulWidget {
   const _Detail({required this.machine});
@@ -52,7 +53,7 @@ class _Detail extends StatefulWidget {
 }
 
 class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 3, vsync: this)
+  late final TabController _tabs = TabController(length: 4, vsync: this)
     ..addListener(() => setState(() {}));
 
   // The tab counts, from the server's totals (the console reads them with limit=1); null until known.
@@ -95,29 +96,11 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
     if (mounted) setState(() => _terminalsRev++);
   }
 
-  void _info() => showModalBottomSheet<void>(
-    context: context,
-    builder: (_) => Padding(
-      padding: const EdgeInsets.only(bottom: Space.x4),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (_m.dnsName != null) CopyRow(label: 'Name', value: _m.dnsName!),
-          if (_m.address != null) CopyRow(label: 'Address', value: _m.address!),
-          if (_m.localAddress != null)
-            CopyRow(label: 'Local address', value: _m.localAddress!),
-        ],
-      ),
-    ),
-  );
-
   String _n(int? n) => n == null ? '' : ' · $n';
 
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    final cs = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
     final m = _m;
     final transfers = [
       for (final tr in models.files.transfers)
@@ -141,11 +124,9 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
           PopupMenuButton<_Menu>(
             tooltip: 'More',
             onSelected: (a) => switch (a) {
-              _Menu.info => _info(),
               _Menu.copyName => copyText(context, m.dnsName ?? m.alias, 'name'),
             },
             itemBuilder: (_) => const [
-              PopupMenuItem(value: _Menu.info, child: Text('Machine info')),
               PopupMenuItem(value: _Menu.copyName, child: Text('Copy name')),
             ],
           ),
@@ -156,6 +137,7 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
             Tab(text: 'Terminals${_n(_terminals)}'),
             Tab(text: 'Previews${_n(_previews)}'),
             Tab(text: 'Tunnels${_n(_tunnels)}'),
+            const Tab(text: 'Files'),
           ],
         ),
       ),
@@ -169,36 +151,12 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
       body: FocusTraversalGroup(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                Space.x4,
-                Space.x3,
-                Space.x4,
-                Space.x2,
+            // Opened, the details scroll inside this height, so the tabs below keep their room.
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.45,
               ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: Space.x2,
-                  children: [
-                    StatusDot(on: m.online),
-                    Text(
-                      machineStatus(m, DateTime.now()),
-                      style: text.bodyMedium?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                    if (m.platform.isNotEmpty)
-                      Text(
-                        platformName(m.platform),
-                        style: text.bodyMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+              child: SingleChildScrollView(child: MachineInfo(machine: m)),
             ),
             if (!m.online)
               Padding(
@@ -221,7 +179,11 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
                 child: _Why(machine: m, why: m.terminalWhy, files: false),
               ),
             for (final tr in transfers)
-              TransferRow(transfer: tr, machineName: m.alias),
+              TransferRow(
+                transfer: tr,
+                machineName: m.alias,
+                download: models.files.isDownload(tr.id),
+              ),
             Expanded(
               child: TabBarView(
                 controller: _tabs,
@@ -247,6 +209,7 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
                     machine: m,
                     onTotal: (n) => setState(() => _tunnels = n),
                   ),
+                  MachineFiles(machine: m),
                 ],
               ),
             ),

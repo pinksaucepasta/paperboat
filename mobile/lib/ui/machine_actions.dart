@@ -12,14 +12,9 @@ import 'machine_detail_screen.dart';
 import 'machine_row.dart';
 import 'terminal/terminal_screen.dart';
 
-/// A tap on a machine: its terminal at once when it can open, otherwise the details, which say why not.
-void openMachine(BuildContext context, Machine machine) {
-  if (machine.terminalReady) {
-    openTerminal(context, machine);
-  } else {
+/// A tap on a machine: its page, as the console's machine page. A terminal opens from that page's New terminal or Terminals tab.
+void openMachine(BuildContext context, Machine machine) =>
     openDetails(context, machine);
-  }
-}
 
 Future<void> openTerminal(
   BuildContext context,
