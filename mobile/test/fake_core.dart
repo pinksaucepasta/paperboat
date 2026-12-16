@@ -304,9 +304,14 @@ class FakeCore implements Core {
     return w;
   };
 
+  /// Thrown by `workspaces.list` while set.
+  Object? workspacesError;
+
   @override
   Future<WorkspaceList> workspaces() async {
     calls.add('workspaces.list');
+    final error = workspacesError;
+    if (error != null) throw error;
     return WorkspaceList(workspaceItems, workspaceCurrent);
   }
 

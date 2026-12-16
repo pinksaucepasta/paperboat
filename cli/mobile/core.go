@@ -1,3 +1,5 @@
+//go:build linux
+
 // Package mobile is the Go core of the Paperboat app, bound with gomobile (Java package cloud.paperboat.core).
 //
 // The device is a signed-in cli identity: it signs in with the device-code flow without becoming a machine, opens

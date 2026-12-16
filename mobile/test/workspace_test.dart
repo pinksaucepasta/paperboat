@@ -58,15 +58,73 @@ void main() {
     expect(inSheet, findsNothing);
   });
 
-  testWidgets('a core that names no workspace shows no header', (tester) async {
+  testWidgets('a core that names no workspace shows Personal', (tester) async {
     await pumpApp(tester, FakeCore());
     await tester.tap(find.byTooltip('Open navigation menu'));
     await settle(tester);
-    final tile = find.byType(WorkspaceTile);
     expect(
-      find.descendant(of: tile, matching: find.byType(ListTile)),
-      findsNothing,
+      find.descendant(
+        of: find.byType(WorkspaceTile),
+        matching: find.text('Personal'),
+      ),
+      findsWidgets,
     );
+  });
+
+  // Before the fix nothing loaded the list after a sign-in (only a cold start seeded `current`), so the tile stayed
+  // empty: `current` was null and nothing but the tile itself opens the sheet that loads.
+  Future<void> signInFresh(WidgetTester tester) async {
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+  }
+
+  FakeCore signedOutIn(Workspace current) =>
+      coreIn(current)
+        ..state = const CoreState(signedIn: false, vpn: VpnState.off);
+
+  Finder inTile(String text) => find.descendant(
+    of: find.byType(WorkspaceTile),
+    matching: find.text(text),
+  );
+
+  testWidgets('a fresh sign-in shows the workspace in use', (tester) async {
+    await pumpApp(tester, signedOutIn(acme));
+    await signInFresh(tester);
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    expect(inTile('Acme'), findsOneWidget);
+  });
+
+  testWidgets('signing out and in again shows the workspace in use', (
+    tester,
+  ) async {
+    final core = coreIn(acme);
+    final models = await pumpApp(tester, core);
+    await models.signOut();
+    await settle(tester);
+    await signInFresh(tester);
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    expect(inTile('Acme'), findsOneWidget);
+  });
+
+  testWidgets('a failed list shows an error with Retry, and Retry loads it', (
+    tester,
+  ) async {
+    final core = signedOutIn(acme)
+      ..workspacesError = failure('network', 'No connection.');
+    await pumpApp(tester, core);
+    await signInFresh(tester);
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    expect(inTile('Couldn’t load workspaces.'), findsOneWidget);
+    expect(inTile('Retry'), findsOneWidget);
+
+    core.workspacesError = null;
+    await tester.tap(inTile('Retry'));
+    await settle(tester);
+    expect(inTile('Acme'), findsOneWidget);
+    expect(inTile('Retry'), findsNothing);
   });
 
   testWidgets('choosing another workspace switches and loads its lists', (

@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,17 +18,18 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/cli/internal/workspacepref"
 	"github.com/spf13/cobra"
 )
 
-const workspacePreferenceVersion = 1
+const workspacePreferenceVersion = workspacepref.Version
+
+var (
+	workspacePreferencePath = workspacepref.Path
+	loadWorkspaceDefault    = workspacepref.LoadActive
+)
 
 type workspaceInvocationKey struct{}
-
-type workspacePreferenceFile struct {
-	Version   int    `json:"version"`
-	Workspace string `json:"workspace"`
-}
 
 type workspaceEnvironmentFile struct {
 	Version   int    `json:"version"`
@@ -129,6 +128,7 @@ func saveSelectedWorkspace(command *cobra.Command, cfg *config.Config, accountID
 	if err := saveWorkspaceDefault(cfg, cfg.ServerURL, accountID, selector); err != nil {
 		return fmt.Errorf("save active workspace: %w", err)
 	}
+	_ = refreshLocalInventory(command.Context()) // best effort: the daemon names local machines after this workspace
 	if strings.TrimSpace(os.Getenv("PAPERBOAT_WORKSPACE")) == "" {
 		_, err := fmt.Fprintf(command.OutOrStdout(), "Switched active workspace to %s. New commands use this scope; running operations are unchanged.\n", selected.Name)
 		return err
@@ -391,43 +391,6 @@ func readOnlyWorkspaceProfileStore(cfg *config.Config) (config.ProfileStore, err
 	return config.ProfileStore{Path: filepath.Clean(dir)}, nil
 }
 
-func workspacePreferencePath(cfg *config.Config, server, accountID, scope string) (string, error) {
-	if cfg == nil || strings.TrimSpace(cfg.Path()) == "" || strings.TrimSpace(server) == "" || strings.TrimSpace(accountID) == "" {
-		return "", errors.New("workspace preferences require a config path, server, and account ID")
-	}
-	configPath, err := filepath.Abs(cfg.Path())
-	if err != nil {
-		return "", err
-	}
-	key := sha256.Sum256([]byte(strings.TrimSpace(server) + "\x00" + strings.TrimSpace(accountID) + "\x00" + scope))
-	return configPath + ".workspaces/" + hex.EncodeToString(key[:]) + ".json", nil
-}
-
-func loadWorkspaceDefault(cfg *config.Config, server, accountID string) (string, error) {
-	path, err := workspacePreferencePath(cfg, server, accountID, "active")
-	if err != nil {
-		return "", err
-	}
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	var stored workspacePreferenceFile
-	if err := json.Unmarshal(data, &stored); err != nil {
-		return "", fmt.Errorf("parse workspace preference: %w", err)
-	}
-	if stored.Version != workspacePreferenceVersion || stored.Workspace == "" {
-		return "", errors.New("unsupported or empty workspace preference")
-	}
-	if err := api.ValidateWorkspaceSelector(stored.Workspace); err != nil {
-		return "", fmt.Errorf("invalid saved workspace: %w", err)
-	}
-	return stored.Workspace, nil
-}
-
 func saveWorkspaceDefault(cfg *config.Config, server, accountID, selected string) error {
 	path, err := workspacePreferencePath(cfg, server, accountID, "active")
 	if err != nil {
@@ -436,7 +399,7 @@ func saveWorkspaceDefault(cfg *config.Config, server, accountID, selected string
 	if err := api.ValidateWorkspaceSelector(selected); err != nil {
 		return err
 	}
-	return writeWorkspaceRecord(path, workspacePreferenceFile{Version: workspacePreferenceVersion, Workspace: selected})
+	return writeWorkspaceRecord(path, workspacepref.File{Version: workspacePreferenceVersion, Workspace: selected})
 }
 
 func workspaceLastEnvironment(cfg *config.Config, server, accountID, selected string) (string, error) {

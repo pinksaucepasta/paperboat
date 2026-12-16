@@ -69,6 +69,8 @@ class AppModels {
   /// Shows the signed-in app and loads what it shows.
   void enter(Account account) {
     session.signedIn(account);
+    // A `workspace` event sets the workspace itself; only a sign-in has to ask for it.
+    unawaited(workspace.load());
     _loadLists();
     unawaited(files.loadPending());
     unawaited(

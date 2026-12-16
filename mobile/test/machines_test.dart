@@ -289,6 +289,7 @@ void main() {
               .data!;
     final titles = [for (final w in tester.widgetList(inDrawer)) title(w)];
     expect(titles, [
+      'Personal', // the workspace switcher
       'Machines',
       'Terminals',
       'Previews',
@@ -411,12 +412,14 @@ void main() {
     await tester.tap(find.text('desk'));
     await settle(tester);
     expect(
-      find.text('Access rules do not let this device open a terminal on desk'),
+      find.text(
+        'Your access rules do not let this device open a terminal on desk',
+      ),
       findsOneWidget,
     );
     expect(
       find.text(
-        'An owner or admin can change the access rules in the console.',
+        'You can change them in the console under Access, in the policy file.',
       ),
       findsOneWidget,
     );
@@ -425,7 +428,9 @@ void main() {
     await tester.tap(find.byTooltip('Send files'));
     await settle(tester);
     expect(
-      find.text('Access rules do not let this device receive files on desk'),
+      find.text(
+        'Your access rules do not let this device receive files on desk',
+      ),
       findsOneWidget,
     );
   });
@@ -931,7 +936,9 @@ void main() {
     await tester.tap(find.text('Send files'));
     await settle(tester);
     expect(
-      find.text('Access rules do not let this device receive files on desk'),
+      find.text(
+        'Your access rules do not let this device receive files on desk',
+      ),
       findsOneWidget,
     );
     expect(core.calls, isNot(contains('files.pick')));

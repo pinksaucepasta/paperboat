@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +17,19 @@ import (
 // consulting the peer table without inspecting error text.
 var ErrMachineNotFound = errors.New("machine not found")
 
+// RefusalMachineNameShared is a name that more than one machine carries: it answers for neither, never for a guess.
+const RefusalMachineNameShared = "machine_name_shared"
+
+// ErrMachineNameShared reaches pb as the RefusalMachineNameShared refusal.
+var ErrMachineNameShared error = machineNameShared{}
+
+type machineNameShared struct{}
+
+func (machineNameShared) Error() string {
+	return "more than one machine has this name; use its machine ID"
+}
+func (machineNameShared) RefusalCode() string { return RefusalMachineNameShared }
+
 // LiveDaemonBackend connects the daemon's control sync client to the local IPC gRPC service.
 type LiveDaemonBackend struct {
 	mu          sync.RWMutex
@@ -23,6 +37,7 @@ type LiveDaemonBackend struct {
 	state       string
 	generation  uint64
 	peers       map[string]*pb.PeerStatus
+	names       MachineNames
 	subscribers []chan *pb.StatusResponse
 	approve     func(context.Context, string, bool) error
 	accountID   string
@@ -40,11 +55,24 @@ func NewLiveDaemonBackend(version string) *LiveDaemonBackend {
 	return b
 }
 
-// ApplyPeerUpdates ingests peer updates received from the control plane sync stream.
+// ApplyPeerUpdates ingests peer updates received from the control plane sync stream, each named by its alias.
 func (b *LiveDaemonBackend) ApplyPeerUpdates(updates []*PeerUpdate, revision uint64, browserURLs map[string]map[int32]string) {
+	var named []NamedMachine
+	for _, u := range updates {
+		if u.GetApproved() && u.GetOnline() {
+			named = append(named, NamedMachine{ID: u.GetPeerId(), Alias: u.GetAlias()})
+		}
+	}
+	b.ApplyPeerSnapshot(updates, revision, browserURLs, NameMachines(named))
+}
+
+// ApplyPeerSnapshot ingests peer updates with the names the local machine names publish, so pb resolve and local
+// DNS always mean the same machine by a name.
+func (b *LiveDaemonBackend) ApplyPeerSnapshot(updates []*PeerUpdate, revision uint64, browserURLs map[string]map[int32]string, names MachineNames) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.generation = revision
+	b.names = names
 	b.peers = make(map[string]*pb.PeerStatus, len(updates))
 	for _, u := range updates {
 		if !u.GetApproved() || !u.GetOnline() {
@@ -154,20 +182,24 @@ func (b *LiveDaemonBackend) ResolveMachine(ctx context.Context, query string) (*
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 
-	for _, p := range b.peers {
-		if p.PeerId == query || p.Alias == query {
-			portsCopy := append([]int32(nil), p.ForwardedPorts...)
-			return &pb.MachineAddress{
-				MachineId:      p.PeerId,
-				Alias:          p.Alias,
-				AssignedIp:     p.AssignedIp,
-				ForwardedPorts: portsCopy,
-				BrowserUrls:    maps.Clone(p.BrowserUrls),
-			}, nil
+	match := b.peers[query] // keyed by machine ID: an ID wins over any name
+	if match == nil {
+		name := strings.ToLower(query) // names are case-insensitive, as in DNS and the server
+		if b.names.Shared[name] != nil {
+			return nil, fmt.Errorf("%w: %q", ErrMachineNameShared, query)
 		}
+		match = b.peers[b.names.Owner[name]]
 	}
-
-	return nil, fmt.Errorf("%w: %q", ErrMachineNotFound, query)
+	if match == nil {
+		return nil, fmt.Errorf("%w: %q", ErrMachineNotFound, query)
+	}
+	return &pb.MachineAddress{
+		MachineId:      match.PeerId,
+		Alias:          match.Alias,
+		AssignedIp:     match.AssignedIp,
+		ForwardedPorts: append([]int32(nil), match.ForwardedPorts...),
+		BrowserUrls:    maps.Clone(match.BrowserUrls),
+	}, nil
 }
 
 // ApprovePeer delegates to the account-root-signed enrollment owner, never the

@@ -2,6 +2,7 @@ package daemoncmd
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -83,4 +84,18 @@ func overLimitDetail(machines, ports, browserNames int) string {
 		}
 	}
 	return strings.Join(parts, ", ")
+}
+
+// sharedNamesDetail is pb doctor's list of the names that answer for neither machine, each with its machines.
+func sharedNamesDetail(shared map[string][]string) string {
+	const shown = 5 // shortcut: a long list is cut to its first names; pb machine list shows them all
+	names := slices.Sorted(maps.Keys(shared))
+	var parts []string
+	for _, name := range names[:min(len(names), shown)] {
+		parts = append(parts, name+" ("+strings.Join(shared[name], ", ")+")")
+	}
+	if len(names) > shown {
+		parts = append(parts, fmt.Sprintf("and %d more", len(names)-shown))
+	}
+	return strings.Join(parts, "; ")
 }

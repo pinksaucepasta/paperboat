@@ -1,3 +1,5 @@
+//go:build linux
+
 package mobile
 
 import (
@@ -599,6 +601,25 @@ func TestGatewayRoutesAndPagesLikeTheLaptop(t *testing.T) {
 	for _, host := range []string{"8001.homelab.example.test", "twin.example.test", "8000.twin.example.test", "nobody.example.test"} {
 		if w := serveGateway(g, host, ""); w.Code < 400 || dialed() != "" {
 			t.Errorf("%s: status %d, dialed %q; want refused without a dial, as the laptop", host, w.Code, dialed())
+		}
+	}
+}
+
+// The phone's index and machine page list each machine and port by name and by its 100.127.x.y address, however the
+// page was opened (shared page code: splitdns TestPagesShowBothAddressesHoweverOpened).
+func TestGatewayPagesShowBothAddresses(t *testing.T) {
+	c := testCore(t)
+	g, _ := testGateway(t, c)
+	want := []string{
+		`href="https://homelab.example.test/"`, `href="http://100.127.1.7/"`,
+		`href="https://8000.homelab.example.test/"`, `href="http://100.127.1.7:8000/"`,
+	}
+	for _, host := range []string{"100.127.0.1", "example.test", "100.127.1.7", "homelab.example.test"} {
+		body := serveGateway(g, host, "").Body.String()
+		for _, link := range want {
+			if !strings.Contains(body, link) {
+				t.Errorf("page opened as %s lacks %s", host, link)
+			}
 		}
 	}
 }
