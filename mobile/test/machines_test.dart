@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/ui/lists.dart';
 import 'package:paperboat/widgets/skeleton.dart';
 
 import 'fake_core.dart';
@@ -235,8 +236,9 @@ void main() {
       for (var y = 0; y < 300; y++) {
         for (var x = 0; x < width; x++) {
           if (at(x, y) != pillRgb) continue;
-          if (y < 40)
+          if (y < 40) {
             fail('the selected pill is painted in the status bar at ($x, $y)');
+          }
           pillBelow = true;
         }
       }
@@ -731,7 +733,11 @@ void main() {
       await tester.scrollUntilVisible(
         find.text('Show more (70 left)'),
         300,
-        scrollable: find.byType(Scrollable).last,
+        // Not the last Scrollable: that is now the detail page's horizontal tab bar.
+        scrollable: find.descendant(
+          of: find.byType(TunnelsList),
+          matching: find.byType(Scrollable),
+        ),
       );
       await tester.tap(find.text('Show more (70 left)'));
       await settle(tester);
