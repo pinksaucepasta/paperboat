@@ -633,6 +633,7 @@ func TestSignOutDuringASwitchLeavesNothingOfTheSession(t *testing.T) {
 // the fixed code passes every interleaving.
 func TestSwitchAndSignOutRacedNeverLeaveTheSessionANewerGeneration(t *testing.T) {
 	c, _, _ := workspaceCore(t)
+	_, _ = c.signOut(nil) // each round signs in afresh (signInTest saves a new profile)
 	for round := range 100 {
 		s := signInTest(t, c)
 		var wg sync.WaitGroup
