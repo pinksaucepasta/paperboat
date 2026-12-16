@@ -366,8 +366,10 @@ func TestSignOutDropsTheAccountsNamesAddressesAndFlows(t *testing.T) {
 	}
 	// A refresh that was in flight for the signed-out account lands late: it is dropped.
 	c.inventory.set(oldScope, []api.UserMachine{workspaceMachines["personal"]}, nil, "example.test")
-	if addr, code := resolveName(t, c, "mac.example.test."); addr != "" || code != dnsmessage.RCodeNameError {
-		t.Fatalf("mac after sign-out = %q %v; want NXDOMAIN", addr, code)
+	// The domain is unpinned too, so the device no longer answers for it: the name goes upstream (none here, SERVFAIL)
+	// and is never answered with the old address.
+	if addr, code := resolveName(t, c, "mac.example.test."); addr != "" || code == dnsmessage.RCodeSuccess {
+		t.Fatalf("mac after sign-out = %q %v; want no answer", addr, code)
 	}
 	if _, ok := c.inventory.machineAt(netip.MustParseAddr("100.127.1.7")); ok || len(c.inventory.browserRoutes()) != 0 {
 		t.Fatal("the signed-out account's address or routes still answer")
