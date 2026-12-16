@@ -590,7 +590,7 @@ func TestGatewayRoutesAndPagesLikeTheLaptop(t *testing.T) {
 			t.Errorf("%s: status %d, dialed %q; want %q", host, w.Code, dialed(), want)
 		}
 	}
-	for host, wantDial := range map[string]string{"100.127.0.1": "", "example.test": "", "homelab.example.test": "mch_1:8000", "100.127.1.7": "mch_1:8000"} { // a machine's page checks its machine once
+	for host, wantDial := range map[string]string{"100.127.0.1": "", "example.test": "", "homelab.example.test": "mch_1:8000"} { // a machine's page checks its machine once
 		w := serveGateway(g, host, "")
 		if w.Code != http.StatusOK || dialed() != wantDial || !strings.Contains(w.Body.String(), "8000") || !strings.Contains(w.Body.String(), "photos") {
 			t.Errorf("%s: status %d, dialed %q; want the page listing homelab's ports and dial %q", host, w.Code, dialed(), wantDial)

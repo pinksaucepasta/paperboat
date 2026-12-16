@@ -80,14 +80,16 @@ func assertPageSecurity(t *testing.T, recorder *httptest.ResponseRecorder) strin
 	if !strings.Contains(csp, "font-src https://fonts.gstatic.com;") || strings.Count(csp, "https://") != 2 {
 		t.Fatalf("CSP must allow only Google Fonts besides the page: %q", csp)
 	}
-	links := regexp.MustCompile(`https?://[^"\s)]+`).FindAllString(body, -1)
+	// A machine's or port's IP address link (a certificate cannot name an IP) is the page's only plain-http reference.
+	ipLink := regexp.MustCompile(`https?://\d+\.\d+\.\d+\.\d+(:\d+)?/`)
+	links := regexp.MustCompile(`https?://[^"\s)]+`).FindAllString(ipLink.ReplaceAllString(body, ""), -1)
 	for _, link := range links {
 		if !strings.HasPrefix(link, "https://fonts.googleapis.com/css2?") && link != "https://fonts.gstatic.com" && !strings.HasSuffix(strings.SplitN(strings.TrimPrefix(link, "https://"), "/", 2)[0], testBrowserDomain) && !strings.HasPrefix(link, "https://console.example.test/") {
 			t.Fatalf("page references %q", link)
 		}
 	}
 	body = strings.NewReplacer("https://fonts.googleapis.com", "", "https://fonts.gstatic.com", "").Replace(body)
-	lower := strings.ToLower(body)
+	lower := strings.ToLower(ipLink.ReplaceAllString(body, ""))
 	for _, banned := range []string{"<script", " on", "javascript:", "http://", "//fonts", "<img", "url(h", "url(/", "url('", `url("`} {
 		if banned == " on" {
 			// Quoted attribute values are escaped text, not handlers: drop them before looking for ` onxxx=`.
