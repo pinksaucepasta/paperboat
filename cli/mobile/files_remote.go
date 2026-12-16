@@ -106,11 +106,9 @@ func (c *Core) machineInboxDownload(a arguments) (any, error) {
 	if machineID == "" || !api.ValidMachineInboxFileID(fileID) {
 		return nil, failure("invalid_request", "This file cannot be downloaded. Refresh the machine's Inbox.", nil)
 	}
-	s, err := c.currentSession()
-	if err != nil {
+	if _, err := c.currentSession(); err != nil {
 		return nil, err
 	}
-	_, scope := s.selected()
 	t := &transfer{id: "x_" + uuid.NewString(), machineID: machineID, fileID: fileID, name: inboxName(a.str("name")), incoming: true, sent: map[string]int64{}}
 	c.mu.Lock()
 	for _, other := range c.transfers {
@@ -123,14 +121,9 @@ func (c *Core) machineInboxDownload(a arguments) (any, error) {
 		c.mu.Unlock()
 		return nil, failure("busy", "Too many transfers are open. Finish or cancel one first.", nil)
 	}
-	if err := c.registerTransfer(s, scope, t); err != nil {
-		c.mu.Unlock()
-		return nil, err
-	}
+	ctx, cancel := c.addTransfer(t)
 	c.mu.Unlock()
-	if err := c.begin(t); err != nil {
-		return nil, err
-	}
+	go c.runClaimed(ctx, cancel, t)
 	return map[string]any{"transferId": t.id}, nil
 }
 

@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,6 +69,8 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": workspaceMachines["personal"]})
 	case r.URL.Path == "/v1/terminal-sessions":
 		_, _ = io.WriteString(w, `{"data":{"sessions":[],"pagination":{"limit":`+r.URL.Query().Get("limit")+`,"offset":0,"total":0,"next_offset":null}}}`)
+	case r.URL.Path == "/v1/client-configuration":
+		_, _ = io.WriteString(w, `{"data":{"version":"1","machines_url":"https://console.example.test/machines","local_access_base_domain":"example.test"}}`)
 	case r.URL.Path == "/v1/machine-services": // account-wide, as the server's: the inventory picks the selected machines
 		expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 		_, _ = io.WriteString(w, `{"data":{"items":[{"machine_id":"mch_p","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"},`+
@@ -343,10 +346,15 @@ func TestSignOutDropsTheAccountsNamesAddressesAndFlows(t *testing.T) {
 	c, _, _ := workspaceCore(t)
 	call(t, c, "machines.list", "{}")
 	app := workspaceVPN(t, c)
+	var namedWhileClosing atomic.Bool // the flow is closed while the VPN stops: the name must be gone by then
 	c.mu.Lock()
 	c.vpn.gateway.dialMachine = func(context.Context, string, int) (net.Conn, error) {
 		_, device := net.Pipe() // the machine end is never read: the flow stays open until something closes it
-		return device, nil
+		return closeWatch{device, func() {
+			if _, ok := c.inventory.machineNamed("mac"); ok {
+				namedWhileClosing.Store(true)
+			}
+		}}, nil
 	}
 	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -363,6 +371,9 @@ func TestSignOutDropsTheAccountsNamesAddressesAndFlows(t *testing.T) {
 	_ = flow.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, err := flow.Read(make([]byte, 1)); err == nil || isTimeout(err) {
 		t.Fatalf("flow read after sign-out = %v; want it closed", err)
+	}
+	if namedWhileClosing.Load() {
+		t.Fatal("mac still resolved while sign-out was stopping the VPN; names must stop first")
 	}
 	// A refresh that was in flight for the signed-out account lands late: it is dropped.
 	c.inventory.set(oldScope, []api.UserMachine{workspaceMachines["personal"]}, nil, "example.test")
@@ -439,36 +450,86 @@ func TestWorkspaceSwitchDuringATerminalOpenOrAListRefusesTheStaleResult(t *testi
 	}
 }
 
-func TestTransferRegisteredAcrossASwitchNeverRuns(t *testing.T) {
+// closeWatch is a machine connection that reports when the VPN closes it.
+type closeWatch struct {
+	net.Conn
+	closing func()
+}
+
+func (w closeWatch) Close() error { w.closing(); return w.Conn.Close() }
+
+func TestTransferStartedAcrossASwitchIsCancelledNotRun(t *testing.T) {
 	c, p, _ := workspaceCore(t)
-	s := c.session
-	_, before := s.selected()
-	if _, err := c.switchWorkspace(s, ws3, "", ""); err != nil {
-		t.Fatal(err)
-	}
+	// A download registered, then a switch, then its runner starts: it reports cancelled with the reason, never runs.
 	tr := &transfer{id: "x_1", machineID: "mch_p", fileID: "0123456789abcdef", name: "a.txt", incoming: true, sent: map[string]int64{}}
 	c.mu.Lock()
-	err := c.registerTransfer(s, before, tr)
+	ctx, cancel := c.addTransfer(tr)
 	c.mu.Unlock()
-	var u *userError
-	if !asUserError(err, &u) || u.code != "conflict" {
-		t.Fatalf("registering under the old selection = %v; want conflict", err)
+	if !tr.running() {
+		t.Fatal("a registered transfer is not marked running, so a switch would not cancel it")
 	}
-
-	// Registered, then cancelled by a switch before it starts: it never runs.
-	_, now := s.selected()
-	c.mu.Lock()
-	err = c.registerTransfer(s, now, tr)
-	c.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.cancelAllTransfers("Switched to Personal; start this transfer again there.")
-	if e := waitTransfer(t, &p.eventPlatform, "cancelled"); e["message"] != "Switched to Personal; start this transfer again there." {
+	c.cancelAllTransfers("Switched to Workspace 3; start this transfer again there.")
+	c.runClaimed(ctx, cancel, tr)
+	if e := waitTransfer(t, &p.eventPlatform, "cancelled"); e["message"] != "Switched to Workspace 3; start this transfer again there." {
 		t.Fatalf("cancelled event = %v", e)
 	}
-	if c.startTransfer(tr) || tr.running() {
-		t.Fatal("a transfer cancelled before it started ran anyway")
+	assertNoTemps(t, c)
+
+	// One waiting for Retry, dropped by a switch after Retry looked it up: Retry says it is gone and nothing runs.
+	idle := &transfer{id: "x_2", machineID: "mch_p", fileID: "0123456789abcdef", name: "b.txt", incoming: true, sent: map[string]int64{}}
+	c.mu.Lock()
+	c.transfers[idle.id] = idle
+	c.mu.Unlock()
+	c.cancelAllTransfers("Switched to Workspace 3; start this transfer again there.")
+	if c.startTransfer(idle) || idle.running() {
+		t.Fatal("a transfer dropped by a switch started on Retry")
+	}
+	if code := callCode(c, "files.retry", `{"transferId":"x_2"}`); code != "not_found" {
+		t.Fatalf("files.retry of a dropped transfer = %q; want not_found", code)
+	}
+}
+
+// signOutOnce signs c out the first time a request matches, from inside the server: the sign-out lands while the call
+// that sent the request waits for its answer.
+func signOutOnce(c *Core, match func(*http.Request) bool) func(*http.Request) {
+	var once sync.Once
+	return func(r *http.Request) {
+		if match(r) {
+			once.Do(func() { _, _ = c.signOut(nil) })
+		}
+	}
+}
+
+func TestListRepliesInFlightAtSignOutAreRefused(t *testing.T) {
+	for method, path := range map[string]string{"machines.list": "/v1/machines", "terminals.list": "/v1/terminal-sessions"} {
+		c, _, ws := workspaceCore(t)
+		ws.mu.Lock()
+		ws.hook = signOutOnce(c, func(r *http.Request) bool { return r.URL.Path == path })
+		ws.mu.Unlock()
+		out, err := c.Call(method, `{"limit":50}`)
+		if err == nil || !strings.Contains(err.Error(), `"signed_out"`) {
+			t.Errorf("%s answered after sign-out: %s %v; want signed_out and no rows", method, out, err)
+		}
+	}
+}
+
+func TestARefreshInFlightAtSignOutPinsNoDomain(t *testing.T) {
+	c, _, ws := workspaceCore(t)
+	if err := os.Remove(c.domainFile()); err != nil {
+		t.Fatal(err)
+	}
+	ws.mu.Lock()
+	ws.hook = signOutOnce(c, func(r *http.Request) bool { return r.URL.Path == "/v1/client-configuration" })
+	ws.mu.Unlock()
+	_, _, _ = c.refreshInventory(c.lifetime) // reads the domain only after the machines, so sign-out lands mid-refresh
+	if _, err := os.Stat(c.domainFile()); !os.IsNotExist(err) {
+		t.Fatalf("the signed-out session's refresh pinned its domain; stat = %v", err)
+	}
+	if domain := c.inventory.localDomain(); domain != "" {
+		t.Fatalf("local domain after sign-out = %q; want none", domain)
+	}
+	if addr, code := resolveName(t, c, "mac.example.test."); addr != "" || code == dnsmessage.RCodeSuccess {
+		t.Fatalf("mac after sign-out = %q %v; want no answer", addr, code)
 	}
 }
 

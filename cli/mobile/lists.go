@@ -43,19 +43,19 @@ func (a arguments) listFilters() (url.Values, int, error) {
 	return filters, limit, nil
 }
 
-// listClient is the scoped client a list page is read with; the page carries client.Workspace(), so the UI can drop a
-// reply that arrives after a switch.
-func (c *Core) listClient() (*api.Client, context.Context, context.CancelFunc, error) {
+// listClient is the scoped client a list page is read with, and done checks the reply is still the signed-in
+// selection's before it goes out (stillCurrent); the page also carries client.Workspace().
+func (c *Core) listClient() (client *api.Client, ctx context.Context, cancel context.CancelFunc, done func() error, err error) {
 	s, err := c.currentSession()
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
-	client, err := c.client(s)
+	client, scope, err := c.scopedClient(s)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
-	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
-	return client, ctx, cancel, nil
+	ctx, cancel = context.WithTimeout(c.lifetime, 30*time.Second)
+	return client, ctx, cancel, func() error { return c.stillCurrent(s, scope) }, nil
 }
 
 // terminalsList is one page of terminal sessions: open ones, or closed ones with closed=true.
@@ -71,7 +71,7 @@ func (c *Core) terminalsList(a arguments) (any, error) {
 	offset := int(n)
 	closed, _ := a["closed"].(bool)
 	filters.Set("closed", boolWord(closed))
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
@@ -79,6 +79,9 @@ func (c *Core) terminalsList(a arguments) (any, error) {
 	sessions, total, next, err := client.SharedTerminalSessionsOffsetPage(ctx, filters, limit, offset)
 	if err != nil {
 		return nil, apiFailure("Paperboat could not list your terminals", err)
+	}
+	if err := done(); err != nil {
+		return nil, err
 	}
 	return map[string]any{"sessions": terminalRows(sessions), "total": total, "nextOffset": next, "workspace": client.Workspace()}, nil
 }
@@ -116,7 +119,7 @@ func (c *Core) previewsList(a arguments) (any, error) {
 		return nil, failure("invalid_request", "That filter is not allowed. Update the app.", nil)
 	}
 	filters.Set("state", state)
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +127,9 @@ func (c *Core) previewsList(a arguments) (any, error) {
 	page, err := client.ListPreviewLeasesFiltered(ctx, a.str("cursor"), limit, filters)
 	if err != nil {
 		return nil, apiFailure("Paperboat could not list your previews", err)
+	}
+	if err := done(); err != nil {
+		return nil, err
 	}
 	items := make([]map[string]any, 0, len(page.Items))
 	for _, p := range page.Items {
@@ -142,7 +148,7 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
@@ -150,6 +156,9 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 	page, err := client.ListTunnelsV1Filtered(ctx, a.str("cursor"), limit, filters)
 	if err != nil {
 		return nil, apiFailure("Paperboat could not list your tunnels", err)
+	}
+	if err := done(); err != nil {
+		return nil, err
 	}
 	items := make([]map[string]any, 0, len(page.Items))
 	for _, t := range page.Items {
@@ -177,7 +186,7 @@ func firstNonEmpty(values ...string) string {
 // consoleURL is the web console's address from the server's discovery answer (never a built-in domain), for the menu
 // entries the app does not show itself: they open in the browser, where the console already has them.
 func (c *Core) consoleURL(arguments) (any, error) {
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, _, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
