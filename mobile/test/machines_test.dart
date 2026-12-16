@@ -266,13 +266,18 @@ void main() {
     await pumpApp(tester, FakeCore(), size: const Size(360, 1600));
     await tester.tap(find.byTooltip('Open navigation menu'));
     await settle(tester);
+    // The app's own pages are destinations of the navigation drawer; the console's pages and Settings are rows.
     final inDrawer = find.descendant(
       of: find.byType(Drawer),
-      matching: find.byType(ListTile),
+      matching: find.byWidgetPredicate(
+        (w) => w is NavigationDrawerDestination || w is ListTile,
+      ),
     );
     final titles = [
-      for (final tile in tester.widgetList<ListTile>(inDrawer))
-        (tile.title! as Text).data,
+      for (final w in tester.widgetList(inDrawer))
+        ((w is ListTile ? w.title : (w as NavigationDrawerDestination).label)!
+                as Text)
+            .data,
     ];
     expect(titles, [
       'Machines',
