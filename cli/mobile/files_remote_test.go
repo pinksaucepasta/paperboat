@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -501,6 +502,30 @@ func TestInboxDeleteReportsEachFileAndStopsAtAMachineFailure(t *testing.T) {
 		if code := callCode(c, "machines.inboxDelete", bad); code != "invalid_request" {
 			t.Errorf("machines.inboxDelete %.60s = %q", bad, code)
 		}
+	}
+}
+
+// A large selection is signed in chunks, just before each is used, so no credential outlives a slow delete; a
+// credential the machine does not accept fails only its own file, with a retry code, never the whole selection.
+func TestInboxDeleteSignsPerChunkAndARefusedCredentialFailsAlone(t *testing.T) {
+	c, _, m := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/0000000000000003") {
+			refuse(w, http.StatusForbidden, "forbidden") // the host's answer to an expired or used credential
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	ids := make([]string, 45)
+	for i := range ids {
+		ids[i] = fmt.Sprintf(`"%016x"`, i)
+	}
+	out := call(t, c, "machines.inboxDelete", `{"machineId":"mch_1","fileIds":[`+strings.Join(ids, ",")+`]}`)
+	deleted, failed := out["deleted"].([]any), out["failed"].([]any)
+	if len(deleted) != 44 || len(failed) != 1 || failed[0].(map[string]any)["code"] != "expired" || failed[0].(map[string]any)["id"] != "0000000000000003" {
+		t.Fatalf("machines.inboxDelete = %d deleted, failed %v", len(deleted), failed)
+	}
+	if m.grants.Load() != 3 || m.ended.Load() != 3 {
+		t.Fatalf("grants=%d ended=%d, want one per chunk of %d", m.grants.Load(), m.ended.Load(), api.MaxMachineInboxBatch)
 	}
 }
 

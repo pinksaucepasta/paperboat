@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -133,6 +134,9 @@ func (m *machineInboxStream) close() {
 
 // nativeFailure is remoteFailure for a request to the machine itself: its refusal by code, else the path that broke.
 func nativeFailure(s *session, machineID, step string, err error) error {
+	if errors.Is(err, api.ErrMachineInboxRefused) {
+		return failure("expired", step+": the machine did not accept its authorization, which may have run out. Try again.", err)
+	}
 	var refused *api.APIError
 	if errors.As(err, &refused) || errors.Is(err, api.ErrMachineInboxInvalid) {
 		return remoteFailure(step, err)
@@ -357,40 +361,65 @@ func (c *Core) machineInboxDelete(a arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	const step = "Paperboat could not delete this file"
-	openCtx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
-	defer cancel()
-	machine, err := c.openMachineInbox(openCtx, s, machineID, "delete", ids, step)
-	if err != nil {
-		return nil, err
-	}
-	defer machine.close()
 	deleted, failed := []string{}, []map[string]any{}
 	var first, machineWide *userError
-	for i, id := range ids {
-		u := machineWide
-		if u == nil {
-			err := c.deleteOne(s, machine, machineID, machine.credentials[i], step)
-			if err == nil {
-				deleted = append(deleted, id)
-				continue
-			}
-			if !errors.As(err, &u) {
-				u = &userError{code: "internal", message: "Paperboat could not delete this file. Try again.", cause: err}
-			}
-			if u.code != "not_found" && u.code != "refused" {
-				machineWide = u
-			}
-		}
+	fail := func(id string, u *userError) {
 		if first == nil {
 			first = u
 		}
 		failed = append(failed, map[string]any{"id": id, "code": u.code, "message": u.text()})
 	}
+	// Credentials are signed per chunk, just before use, so a slow delete never outlives them.
+	for chunk := range slices.Chunk(ids, api.MaxMachineInboxBatch) {
+		if machineWide == nil {
+			machineWide = c.deleteChunk(s, machineID, chunk, func(id string) { deleted = append(deleted, id) }, fail)
+			continue
+		}
+		for _, id := range chunk {
+			fail(id, machineWide)
+		}
+	}
 	if len(deleted) == 0 {
 		return nil, first
 	}
 	return map[string]any{"deleted": deleted, "failed": failed}, nil
+}
+
+// deleteChunk deletes up to api.MaxMachineInboxBatch files over one native stream and returns the machine-wide
+// failure that stopped it (the rest of the chunk fails with it), or nil. A file already gone, refused, or whose
+// credential the machine did not accept fails alone.
+func (c *Core) deleteChunk(s *session, machineID string, ids []string, done func(string), fail func(string, *userError)) *userError {
+	const step = "Paperboat could not delete this file"
+	openCtx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
+	defer cancel()
+	var machineWide *userError
+	machine, err := c.openMachineInbox(openCtx, s, machineID, "delete", ids, step)
+	if err == nil {
+		defer machine.close()
+	}
+	for i, id := range ids {
+		u := machineWide
+		if u == nil {
+			if err == nil {
+				err = c.deleteOne(s, machine, machineID, machine.credentials[i], step)
+				if err == nil {
+					done(id)
+					continue
+				}
+			}
+			if !errors.As(err, &u) {
+				u = &userError{code: "internal", message: "Paperboat could not delete this file. Try again.", cause: err}
+			}
+			if u.code != "not_found" && u.code != "refused" && u.code != "expired" {
+				machineWide = u
+			}
+			if machine != nil {
+				err = nil // the next file tries with its own credential
+			}
+		}
+		fail(id, u)
+	}
+	return machineWide
 }
 
 func (c *Core) deleteOne(s *session, machine *machineInboxStream, machineID string, credential api.MachineInboxCredential, step string) error {

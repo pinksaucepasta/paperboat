@@ -69,6 +69,7 @@ func TestEligibleMachineHonoursAuthorityAvailabilityAndCapabilityOnPostgres(t *t
 	insert(offline, "offline", false, nil, "{file_receive}")
 
 	dispatcher := &Dispatcher{db: store}
+	dispatcher.eligible = dispatcher.eligibleMachine
 	ask := func(actor, machine string, teamID sql.NullString) (route, error) {
 		return dispatcher.eligibleMachine(ctx, Request{ActorID: actor, MachineID: machine, TeamID: teamID})
 	}

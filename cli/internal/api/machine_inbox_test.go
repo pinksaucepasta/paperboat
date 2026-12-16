@@ -156,6 +156,28 @@ func TestMachineInboxContentNeedsADeclaredBoundedLength(t *testing.T) {
 	}
 }
 
+// A credential the machine does not accept is ErrMachineInboxRefused, not a sign-in problem; a machine id never
+// becomes anything but a host name.
+func TestMachineInboxRefusedCredentialAndMachineID(t *testing.T) {
+	h := machineStream(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"error":{"code":"forbidden"}}`)
+	})
+	if err := DeleteMachineInboxFile(context.Background(), h, "mch_1", fileCredential); !errors.Is(err, ErrMachineInboxRefused) {
+		t.Fatalf("a refused credential = %v", err)
+	}
+	for _, bad := range []string{"", "mch_1/evil", "a.example.test:443", "mch 1"} {
+		if _, _, err := MachineInbox(context.Background(), h, bad, listCredential); !errors.Is(err, ErrMachineInboxInvalid) {
+			t.Errorf("machine id %q = %v", bad, err)
+		}
+	}
+	client := inboxTestClient(t, func(http.ResponseWriter, *http.Request) { t.Error("a bad machine id reached the server") })
+	if _, err := client.MachineInboxNative(context.Background(), "mch_1/evil", "list", nil); !errors.Is(err, ErrMachineInboxInvalid) {
+		t.Fatalf("native grant for a bad machine id = %v", err)
+	}
+}
+
 func TestDeleteMachineInboxFileSendsTheCredential(t *testing.T) {
 	h := machineStream(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete || r.URL.Path != "/v1/inbox-files/0123456789abcdef" || r.Header.Get("Authorization") != "Bearer file-token" || r.Header.Get("X-Paperboat-Operation-Id") != "inbox-operation-2" {
