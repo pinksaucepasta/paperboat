@@ -208,7 +208,7 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
                 vertical: Space.x1,
               ),
               child: Text(
-                'Showing the newest ${items.length} files of $alias’s Inbox.',
+                'Showing the newest 200 files of $alias’s Inbox.',
                 style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
             ),

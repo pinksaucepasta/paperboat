@@ -197,6 +197,7 @@ for mode in light dark wallpaper; do
   extra=(-e "MODE=$mode")
   quiet "mode-$mode.yaml"
   flow "S-$mode" "screens-$mode" screens.yaml
+  flow "S-$mode-search" "search-$mode" 14-search.yaml
   quiet sign-out.yaml
 done
 extra=()

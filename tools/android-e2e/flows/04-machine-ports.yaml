@@ -29,8 +29,8 @@ appId: cloud.paperboat.app
     file: _machine-page.yaml
     env: {ALIAS: "e2e-a"}
 - extendedWaitUntil: {visible: "Terminals.*", timeout: 30000}
-- tapOn: "More"
-- tapOn: "Machine info"
+# The machine page's top line opens the machine info (status, OS, address, version, ids).
+- tapOn: "Connected|Offline|Last seen.*"
 - extendedWaitUntil: {visible: "Address", timeout: 20000}
 - takeScreenshot: 04-machine-info
 - copyTextFrom: "100\\.127\\.\\d+\\.\\d+"

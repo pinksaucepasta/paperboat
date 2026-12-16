@@ -21,11 +21,10 @@ appId: cloud.paperboat.app
 - takeScreenshot: ${MODE}-machine-previews
 - tapOn: "Tunnels.*"
 - takeScreenshot: ${MODE}-machine-tunnels
-- tapOn: "More"
-- tapOn: "Machine info"
+# The machine page's top line opens the machine info (status, OS, address, version, ids).
+- tapOn: "Connected|Offline|Last seen.*"
 - extendedWaitUntil: {visible: "Address", timeout: 20000}
 - takeScreenshot: ${MODE}-machine-info
-- pressKey: Back
 - tapOn: "Open in browser"
 - extendedWaitUntil: {visible: "Open e2e-a in the browser", timeout: 20000}
 - takeScreenshot: ${MODE}-browser-sheet

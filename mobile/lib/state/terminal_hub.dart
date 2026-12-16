@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../core/core.dart';
@@ -16,7 +18,9 @@ class TerminalTab {
   final String handle;
   final String machineId;
   final String sessionId;
-  final String name;
+
+  /// Empty until known: a resumed session is opened without its name, which the hub reads afterwards.
+  String name;
   TerminalPhase phase = TerminalPhase.connecting;
   String? message;
 
@@ -90,7 +94,25 @@ class TerminalHub extends ChangeNotifier {
     );
     _tabs.add(tab);
     select(machine.id, tab.handle);
+    // Any tab on this machine still unnamed gets its name now; it is never left at its first, empty width.
+    for (final t in tabsFor(machine.id)) {
+      if (t.name.isEmpty) unawaited(_resolveName(t));
+    }
     return tab;
+  }
+
+  Future<void> _resolveName(TerminalTab tab) async {
+    try {
+      for (final s in await _core.terminalSessions(tab.machineId)) {
+        if (s.id == tab.sessionId && s.name.isNotEmpty) {
+          tab.name = s.name;
+          notifyListeners();
+          return;
+        }
+      }
+    } catch (_) {
+      // The tab shows "Terminal" until the next open asks again.
+    }
   }
 
   void onEvent(TerminalEvent event) {

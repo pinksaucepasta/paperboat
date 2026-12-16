@@ -266,7 +266,7 @@ class FakeCore implements Core {
     return TerminalOpen(
       handle: 'h$_opened',
       sessionId: sessionId ?? 's$_opened',
-      sessionName: name ?? 'shell $_opened',
+      sessionName: unnamedOpen ? '' : name ?? 'shell $_opened',
     );
   }
 
@@ -325,6 +325,9 @@ class FakeCore implements Core {
   var remoteFiles = <RemoteFile>[];
   Object? machineInboxError;
   Object? decideError;
+
+  /// Like the core resuming a session: `terminal.open` answers without the session's name.
+  var unnamedOpen = false;
   var requests = <FileRequest>[];
   var serverTransfers = <ServerTransfer>[];
   var mode = TransferMode.automatic;

@@ -387,7 +387,8 @@ class _TabChip extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '${tab.name}, ${_phaseWord(tab.phase)}',
+      label:
+          '${tab.name.isEmpty ? 'Terminal' : tab.name}, ${_phaseWord(tab.phase)}',
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(
@@ -409,7 +410,7 @@ class _TabChip extends StatelessWidget {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 140),
                 child: Text(
-                  tab.name,
+                  tab.name.isEmpty ? 'Terminal' : tab.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppText.mono(size: 13).copyWith(
