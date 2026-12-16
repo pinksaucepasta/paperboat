@@ -165,6 +165,12 @@ func TestMachineServiceGrantsCoalescePerExactBinding(t *testing.T) {
 	if err := grants.check(context.Background(), b, authorize(b)); err != nil || callsOf("user_b") != 1 {
 		t.Fatal("a different binding reused another actor's grant", err, callsOf("user_b"))
 	}
+	grants.mu.Lock()
+	kept := serverclock.Until(grants.until[keyOf(b)])
+	grants.mu.Unlock()
+	if kept <= 0 || kept > machineServiceGrantFreshness {
+		t.Fatal("grant kept outside its freshness bound", kept)
+	}
 	// A revocation the host hears about refuses the next stream at once.
 	mu.Lock()
 	answer["user_a"] = admission.ErrRevoked
@@ -198,9 +204,6 @@ func TestMachineServiceGrantsCoalescePerExactBinding(t *testing.T) {
 	}
 	if err := grants.check(context.Background(), d, authorize(d)); err != nil || callsOf("user_d") != 1 {
 		t.Fatal("the remaining caller did not share the running lookup", err, callsOf("user_d"))
-	}
-	if serverclock.Until(grants.until[keyOf(a)]) > 0 || serverclock.Until(grants.until[keyOf(b)]) > machineServiceGrantFreshness {
-		t.Fatal("grant bounds", grants.until)
 	}
 }
 

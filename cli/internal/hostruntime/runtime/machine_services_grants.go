@@ -13,13 +13,14 @@ import (
 )
 
 // machineServiceGrantFreshness is how long one successful authorize answers admission and lease
-// polls for its exact binding, counted from before the request. With one lease poll interval on
-// top, a live stream renews at least every 10 seconds (server/docs/api.md "Native machine_service
+// polls for its exact binding, counted from before the request. With one lease poll interval and
+// one bounded lookup (each at most admission.RevocationInterval) on top, a live stream renews at
+// least every 10 seconds (server/docs/api.md "Native machine_service
 // grants"; freshness bound in shared/docs/contracts/preview-tunnel-v1/contracts.md "Revocation and
 // loss of authority"). Like Tailscale's netmap-pushed filter (ipn/ipnlocal/local.go
 // UpdatePacketFilter, wgengine/filter/filter.go RunIn), connections are judged locally and control
 // is asked once per window, and the machine events that can withdraw a grant drop them all.
-const machineServiceGrantFreshness = 10*time.Second - admission.RevocationInterval
+const machineServiceGrantFreshness = 10*time.Second - 2*admission.RevocationInterval
 
 // machineServiceGrantLimit bounds remembered grants; past it, lookups are answered but not kept.
 const machineServiceGrantLimit = 4096
@@ -92,9 +93,12 @@ func (g *machineServiceGrants) finish(key nativeprivate.Binding, lookup *machine
 		delete(g.pending, key)
 	}
 	lookup.err = err
-	if err != nil || epoch != g.epoch {
+	if err != nil {
 		delete(g.until, key)
 		return
+	}
+	if epoch != g.epoch {
+		return // asked before a machine event: never kept, and a newer grant stays
 	}
 	for _, bound := range []time.Time{key.ExpiresAt, started.Add(machineServiceGrantFreshness)} {
 		if bound.Before(until) {
