@@ -1,0 +1,247 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/models.dart';
+import 'package:paperboat/ui/workspace_switcher.dart';
+
+import 'fake_core.dart';
+import 'harness.dart';
+
+FakeCore coreIn(Workspace current, {List<Workspace>? items}) => FakeCore()
+  ..state = CoreState(
+    signedIn: true,
+    account: ada,
+    vpn: VpnState.off,
+    workspace: current,
+  )
+  ..workspaceCurrent = current.id
+  ..workspaceItems = items ?? [personal, acme, globex];
+
+final inSheet = find.byType(BottomSheet);
+
+/// [text] inside the open list of workspaces.
+Finder row(String text) =>
+    find.descendant(of: inSheet, matching: find.text(text));
+
+int count(FakeCore core, String call) =>
+    core.calls.where((c) => c == call).length;
+
+Future<void> openSwitcher(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Open navigation menu'));
+  await settle(tester);
+  await tester.tap(find.byType(WorkspaceTile));
+  await settle(tester);
+}
+
+Future<void> choose(WidgetTester tester, String name) async {
+  await tester.tap(row(name));
+  await settle(tester);
+}
+
+void main() {
+  testWidgets('the drawer header shows the workspace in use', (tester) async {
+    await pumpApp(tester, coreIn(acme));
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    final tile = find.byType(WorkspaceTile);
+    expect(
+      find.descendant(of: tile, matching: find.text('Acme')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: tile, matching: find.text('Team')),
+      findsOneWidget,
+    );
+    expect(inSheet, findsNothing);
+  });
+
+  testWidgets('a core that names no workspace shows no header', (tester) async {
+    await pumpApp(tester, FakeCore());
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    final tile = find.byType(WorkspaceTile);
+    expect(
+      find.descendant(of: tile, matching: find.byType(ListTile)),
+      findsNothing,
+    );
+  });
+
+  testWidgets('choosing another workspace switches and loads its lists', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    await pumpApp(tester, core);
+    await openDrawerTo(tester, 'Terminals');
+    expect(find.text('Search machines'), findsNothing);
+    final machines = count(core, 'machines.list');
+    final inbox = count(core, 'inbox.list');
+
+    await openSwitcher(tester);
+    expect(row('Owner'), findsOneWidget);
+    expect(row('Admin'), findsOneWidget);
+    await choose(tester, 'Acme');
+
+    expect(core.calls, contains('workspace.set w1'));
+    expect(count(core, 'machines.list'), machines + 1);
+    expect(count(core, 'inbox.list'), inbox + 1);
+    // Back at Home with nothing of the old workspace open.
+    expect(inSheet, findsNothing);
+    expect(find.byType(Drawer), findsNothing);
+    expect(find.text('Search machines'), findsOneWidget);
+  });
+
+  testWidgets('the core’s message after a switch shows as a message', (
+    tester,
+  ) async {
+    const gone =
+        'Your saved workspace is no longer available; showing Personal';
+    final core = coreIn(acme);
+    core.onSetWorkspace = (id) async {
+      core.emit(WorkspaceEvent(id: id, name: 'Personal', message: gone));
+      return personal;
+    };
+    await pumpApp(tester, core);
+    await openSwitcher(tester);
+    await choose(tester, 'Personal');
+    expect(find.text(gone), findsOneWidget);
+  });
+
+  testWidgets('a switch whose event never comes still completes', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    core.onSetWorkspace = (_) async => acme;
+    final models = await pumpApp(tester, core);
+    final machines = count(core, 'machines.list');
+    await openSwitcher(tester);
+    await choose(tester, 'Acme');
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(count(core, 'machines.list'), machines);
+
+    await tester.pump(const Duration(seconds: 11));
+    await settle(tester);
+    expect(models.workspace.current?.name, 'Acme');
+    expect(count(core, 'machines.list'), machines + 1);
+    expect(inSheet, findsNothing);
+  });
+
+  testWidgets('search narrows hundreds of workspaces by name', (tester) async {
+    final many = [
+      personal,
+      for (var i = 0; i < 300; i++)
+        Workspace(id: 't$i', name: 'Team $i', kind: 'team', role: 'member'),
+    ];
+    await pumpApp(tester, coreIn(personal, items: many));
+    await openSwitcher(tester);
+    // Only the rows in view are built.
+    final built = find.descendant(of: inSheet, matching: find.byType(ListTile));
+    expect(built.evaluate().length, lessThan(30));
+
+    final field = find.descendant(
+      of: inSheet,
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(field, 'team 299');
+    await settle(tester);
+    expect(row('Team 299'), findsOneWidget);
+    expect(row('Team 1'), findsNothing);
+
+    await tester.enterText(field, 'zzz');
+    await settle(tester);
+    expect(find.text('No workspace matches “zzz”'), findsOneWidget);
+  });
+
+  testWidgets('a team that needs SSO says so and the refusal shows', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    await pumpApp(tester, core);
+    await openSwitcher(tester);
+    expect(row('Needs SSO sign-in'), findsOneWidget);
+
+    await choose(tester, 'Globex');
+    expect(core.calls, contains('workspace.set w2'));
+    expect(find.text(ssoFirst), findsOneWidget);
+    expect(inSheet, findsOneWidget);
+
+    await tester.tap(find.text('Open console'));
+    await settle(tester);
+    expect(core.calls, contains('browser.open ${core.consoleAddress}'));
+  });
+
+  testWidgets('another refusal shows the core’s message', (tester) async {
+    final core = coreIn(personal);
+    core.onSetWorkspace = (_) async =>
+        throw failure('not_found', 'That team no longer exists.');
+    await pumpApp(tester, core);
+    await openSwitcher(tester);
+    await choose(tester, 'Acme');
+    expect(find.text('That team no longer exists.'), findsOneWidget);
+    expect(find.text('Open console'), findsNothing);
+    // The list is usable again.
+    expect(row('Acme'), findsOneWidget);
+  });
+
+  testWidgets('it lays out at 360 dp with text scaled to 1.3', (tester) async {
+    const name = 'A very long team name that goes on and on and on';
+    const long = Workspace(id: 'l1', name: name, kind: 'team', role: 'billing');
+    const longSso = Workspace(
+      id: 'l2',
+      name: 'Another $name',
+      kind: 'team',
+      role: 'member',
+      ssoRequired: true,
+    );
+    final core = coreIn(long, items: [personal, long, longSso]);
+    await pumpApp(tester, core, textScale: 1.3);
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byType(WorkspaceTile));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+
+    await choose(tester, longSso.name);
+    expect(find.text(ssoFirst), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('the contract’s workspace shapes parse', () {
+    final event = CoreEvent.parse({
+      'type': 'workspace',
+      'id': 'w0',
+      'name': 'Personal',
+      'message': 'Showing Personal',
+    });
+    expect(event, isA<WorkspaceEvent>());
+    expect((event as WorkspaceEvent).message, 'Showing Personal');
+
+    final list = WorkspaceList.fromJson({
+      'items': [
+        {'id': 'w0', 'name': 'Personal', 'kind': 'personal', 'role': 'owner'},
+        {'id': 'w2', 'name': 'Globex', 'kind': 'team', 'ssoRequired': true},
+        {
+          'id': 'w3',
+          'name': 'Initech',
+          'kind': 'team',
+          'role': 'auditor',
+          'ssoRequired': true,
+          'ssoSignedIn': true,
+        },
+      ],
+      'current': 'w0',
+    });
+    expect(list.current, 'w0');
+    expect(list.items.map((w) => w.detail), [
+      'Owner',
+      'Needs SSO sign-in',
+      'Auditor',
+    ]);
+    final state = CoreState.fromJson({
+      'signedIn': true,
+      'workspace': {'id': 'w1', 'name': 'Acme', 'kind': 'team'},
+    });
+    expect(state.workspace?.name, 'Acme');
+  });
+}

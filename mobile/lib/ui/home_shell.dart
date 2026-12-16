@@ -28,20 +28,39 @@ class _HomeShellState extends State<HomeShell> {
   late final AppModels _models;
   final _search = TextEditingController();
   var _page = Destination.machines;
+  late int _generation;
+  final _scaffold = GlobalKey<ScaffoldState>();
 
   @override
   void initState() {
     super.initState();
     _models = AppScope.read(context);
     _models.files.addListener(_files);
+    _models.workspace.addListener(_workspace);
+    _generation = _models.workspace.generation;
     WidgetsBinding.instance.addPostFrameCallback((_) => _files());
   }
 
   @override
   void dispose() {
     _models.files.removeListener(_files);
+    _models.workspace.removeListener(_workspace);
     _search.dispose();
     super.dispose();
+  }
+
+  /// Another workspace is in use: every screen that was open showed the old one, so go back to Machines (the
+  /// drawer, the switcher and anything pushed above close) and say why when the core did.
+  void _workspace() {
+    final workspace = _models.workspace;
+    if (!mounted || workspace.generation == _generation) return;
+    _generation = workspace.generation;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _scaffold.currentState?.closeDrawer(); // a drawer is no route of its own
+    _search.clear();
+    setState(() => _page = Destination.machines);
+    final notice = workspace.takeNotice();
+    if (notice != null) showMessage(context, notice);
   }
 
   /// Files shared into the app: open Files and ask which machine gets them.
@@ -170,6 +189,7 @@ class _HomeShellState extends State<HomeShell> {
         child: child!,
       ),
       child: Scaffold(
+        key: _scaffold,
         drawer: Builder(
           builder: (context) => AppDrawer(
             current: _page,
@@ -217,7 +237,11 @@ class _HomeShellState extends State<HomeShell> {
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 720),
-                    child: _body(),
+                    // A new key per workspace: the lists fetch again instead of keeping the last one's rows.
+                    child: KeyedSubtree(
+                      key: ValueKey(_generation),
+                      child: _body(),
+                    ),
                   ),
                 ),
               ),

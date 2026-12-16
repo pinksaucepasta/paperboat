@@ -66,6 +66,23 @@ const pi = Machine(
   filesBlocked: Blocked.notSetUp,
 );
 
+const personal = Workspace(
+  id: 'w0',
+  name: 'Personal',
+  kind: 'personal',
+  role: 'owner',
+);
+const acme = Workspace(id: 'w1', name: 'Acme', kind: 'team', role: 'admin');
+
+/// A team that demands an SSO sign-in this device has not done.
+const globex = Workspace(
+  id: 'w2',
+  name: 'Globex',
+  kind: 'team',
+  role: 'member',
+  ssoRequired: true,
+);
+
 /// A [Core] for tests: every call is recorded in [calls] and answers from a field you can replace.
 class FakeCore implements Core {
   final _events = StreamController<CoreEvent>.broadcast();
@@ -250,6 +267,32 @@ class FakeCore implements Core {
       limit,
       int.tryParse(cursor ?? '') ?? 0,
     );
+  }
+
+  /// The workspaces `workspaces.list` answers, and the one in use.
+  var workspaceItems = <Workspace>[personal, acme, globex];
+  var workspaceCurrent = personal.id;
+
+  /// What `workspace.set` does: by default it switches and then sends the `workspace` event, like the core.
+  late Future<Workspace> Function(String id) onSetWorkspace = (id) async {
+    final w = workspaceItems.where((x) => x.id == id).firstOrNull;
+    if (w == null) throw failure('not_found', 'That workspace is gone.');
+    if (w.needsSso) throw failure('forbidden', 'This team needs SSO.');
+    workspaceCurrent = id;
+    scheduleMicrotask(() => emit(WorkspaceEvent(id: id, name: w.name)));
+    return w;
+  };
+
+  @override
+  Future<WorkspaceList> workspaces() async {
+    calls.add('workspaces.list');
+    return WorkspaceList(workspaceItems, workspaceCurrent);
+  }
+
+  @override
+  Future<Workspace> setWorkspace(String id) {
+    calls.add('workspace.set $id');
+    return onSetWorkspace(id);
   }
 
   @override

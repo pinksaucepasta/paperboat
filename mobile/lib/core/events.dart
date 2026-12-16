@@ -22,6 +22,11 @@ sealed class CoreEvent {
       ]),
       'session' => SessionEvent(asText(j['message']) ?? ''),
       'network' => NetworkEvent(j['online'] != false),
+      'workspace' => WorkspaceEvent(
+        id: asText(j['id']) ?? '',
+        name: asText(j['name']) ?? '',
+        message: asText(j['message']),
+      ),
       _ => null,
     };
   }
@@ -65,6 +70,16 @@ final class ShareEvent extends CoreEvent {
 final class SessionEvent extends CoreEvent {
   const SessionEvent(this.message);
   final String message;
+}
+
+/// The workspace in use changed (a switch finished, or the saved one was gone); everything the app shows is another's.
+final class WorkspaceEvent extends CoreEvent {
+  const WorkspaceEvent({required this.id, required this.name, this.message});
+  final String id;
+  final String name;
+
+  /// Why it changed, when the user did not ask: "Your saved workspace is no longer available; showing Personal".
+  final String? message;
 }
 
 final class NetworkEvent extends CoreEvent {
