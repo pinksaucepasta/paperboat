@@ -4,11 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	"github.com/pinksaucepasta/paperboat/cli/internal/workspacepref"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
 // privateAccessPermission is the team machine capability that lets a member reach the machine's
@@ -17,6 +22,9 @@ const privateAccessPermission = "private_access"
 
 // managedSSHPermission is the team machine capability that lets a member open managed SSH to it.
 const managedSSHPermission = "managed_ssh"
+
+// personalWorkspace is the selector of the account's own machines (shared/client/api Workspace ID).
+const personalWorkspace = "personal"
 
 const (
 	// A team lookup must not eat the inventory refresh's own time budget.
@@ -28,7 +36,7 @@ const (
 // machines already offered instead of withdrawing them for a refresh and letting flows flap.
 type teamSharedMachines struct {
 	mu   sync.Mutex
-	last []api.UserMachine
+	last map[string][]api.UserMachine // by team workspace
 }
 
 // join adds to the account's own machines every machine a team shared with this account together
@@ -47,7 +55,41 @@ func (c *teamSharedMachines) join(ctx context.Context, own []api.UserMachine, sc
 		shared = c.last
 	}
 	c.mu.Unlock()
-	return mergeSharedMachines(own, shared), err
+	return mergeSharedMachines(own, flatten(shared)), err
+}
+
+// names says which machine each local name means: the selected workspace's machines claim their names first (as
+// on the phone, where only they exist), the other workspaces' machines keep the names nothing selected carries.
+func (c *teamSharedMachines) names(selected string, own []api.UserMachine) daemonrpc.MachineNames {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	first, rest := own, flatten(c.last)
+	if selected != personalWorkspace {
+		first, rest = c.last[selected], append(slices.Clone(own), rest...)
+	}
+	return daemonrpc.NameMachines(namedMachines(first), namedMachines(rest))
+}
+
+// activeWorkspace is the workspace `pb switch` saved for this account (pb switch nudges a refresh); personal when
+// none is saved or the record cannot be read.
+func activeWorkspace(cfg *config.Config, accountID string) string {
+	selected, err := workspacepref.LoadActive(cfg, cfg.ServerURL, accountID)
+	if err != nil {
+		diagnosticlog.TryWarn("the active workspace could not be read; local machine names follow the personal workspace", "error", err)
+	}
+	if selected == "" {
+		return personalWorkspace
+	}
+	return selected
+}
+
+// flatten lists every team's machines in team order, so an unchanged answer gives an unchanged snapshot.
+func flatten(byTeam map[string][]api.UserMachine) []api.UserMachine {
+	var machines []api.UserMachine
+	for _, team := range slices.Sorted(maps.Keys(byTeam)) {
+		machines = append(machines, byTeam[team]...)
+	}
+	return machines
 }
 
 func mergeSharedMachines(own, shared []api.UserMachine) []api.UserMachine {
@@ -66,7 +108,7 @@ func mergeSharedMachines(own, shared []api.UserMachine) []api.UserMachine {
 	return machines
 }
 
-func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (*api.Client, error)) ([]api.UserMachine, error) {
+func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (*api.Client, error)) (map[string][]api.UserMachine, error) {
 	root, err := scoped("")
 	if err != nil {
 		return nil, fmt.Errorf("list Paperboat workspaces: %w", err)
@@ -112,9 +154,9 @@ func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (
 	if err := errors.Join(failures...); err != nil {
 		return nil, err
 	}
-	var shared []api.UserMachine
-	for _, machines := range results {
-		shared = append(shared, machines...)
+	shared := make(map[string][]api.UserMachine, len(teams))
+	for index, team := range teams {
+		shared[team] = results[index]
 	}
 	return shared, nil
 }
@@ -125,7 +167,7 @@ func (c *teamSharedMachines) sshMachines() []api.UserMachine {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var machines []api.UserMachine
-	for _, machine := range c.last {
+	for _, machine := range flatten(c.last) {
 		if slices.Contains(machine.Permissions, managedSSHPermission) {
 			machines = append(machines, machine)
 		}

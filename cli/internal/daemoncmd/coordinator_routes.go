@@ -225,7 +225,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 	aliases, aliasesRefused := aliasSet.names, false
 	browserRoutes := make(map[string]splitdns.BrowserRoute)
 	conflictedPorts, firstConflictedPort := 0, 0
-	shared := sharedNames(peers, c.machineAliases)
+	machineNames := c.machineNamesLocked(peers)
 	peers, skippedMachines, skippedPorts := routableWithinLimits(peers)
 	var topLevel [][2]string // top-level name, numeric hostname of its port
 	for _, peer := range peers {
@@ -238,7 +238,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 			continue
 		}
 		hostname := strings.ToLower(alias) + "." + c.localDomain()
-		named := !shared[strings.ToLower(alias)]
+		named := machineNames.Owner[strings.ToLower(alias)] == peer.GetPeerId()
 		ports := peer.GetExportedPorts()
 		if len(ports) == 0 {
 			continue
@@ -360,6 +360,12 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		c.overLimit = detail
 		if detail != "" {
 			diagnosticlog.TryWarn("this account is above this computer's local access limits; the rest is served", "not_served", detail)
+		}
+	}
+	if detail := sharedNamesDetail(machineNames.Shared); detail != c.sharedNames {
+		c.sharedNames = detail
+		if detail != "" {
+			diagnosticlog.TryWarn("these machine names mean more than one machine and answer for neither", "names", detail)
 		}
 	}
 	if conflictedPorts > 0 {
@@ -561,28 +567,4 @@ func (c *Coordinator) cutWithdrawnDrainingLocked(ctx context.Context, peers []*d
 	case <-cleanup.done:
 	case <-ctx.Done():
 	}
-}
-
-// sharedNames is every machine name that means more than one machine across the snapshot and the inventory (a
-// personal and a team machine may share one). Such a name answers for neither, as in the phone app, so it never
-// leads to the wrong machine; each keeps its own address and every other name keeps working.
-func sharedNames(peers []*daemonrpc.PeerUpdate, inventory map[string]int) map[string]bool {
-	shared := make(map[string]bool)
-	for name, count := range inventory {
-		if count > 1 {
-			shared[name] = true
-		}
-	}
-	owner := make(map[string]string, len(peers))
-	for _, peer := range peers {
-		name := strings.ToLower(peer.GetAlias())
-		if name == "" {
-			continue
-		}
-		if id, seen := owner[name]; seen && id != peer.GetPeerId() {
-			shared[name] = true
-		}
-		owner[name] = peer.GetPeerId()
-	}
-	return shared
 }

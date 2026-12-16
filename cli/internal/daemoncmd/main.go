@@ -469,12 +469,14 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 					return fmt.Errorf("refresh authorized local browser services: %w", coordinatorOperationFailure("browser_services", err))
 				}
 				// A team lookup failure must not take the account's own machines offline.
+				own := machines
 				var sharedErr error
 				machines, sharedErr = teamShared.join(ctx, machines, scoped)
 				if sharedErr != nil {
 					diagnosticlog.TryWarn("machines shared by teams are unavailable; keeping the last known ones", "error", sharedErr)
 				}
-				if err := coordinator.ApplyMachines(ctx, machines, services); err != nil {
+				names := teamShared.names(activeWorkspace(cfg, profile.Account.ID), own)
+				if err := coordinator.ApplyNamedMachines(ctx, machines, services, names); err != nil {
 					return localAccessStepped(err)
 				}
 				if step := coordinator.PendingLocalAccessStep(); step != "" {

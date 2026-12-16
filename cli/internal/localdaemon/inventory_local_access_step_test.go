@@ -46,6 +46,7 @@ func TestInventoryNamesTheFailingLocalAccessStep(t *testing.T) {
 		{"busy gateway port", "ready", "browser_urls_unavailable", "warning", "another program is using port 80/443", LocalAccessPendingError{Step: "browser_gateway_port", Detail: "nginx, PID 4242"}},
 		{"busy http port", "ready", "browser_urls_unavailable", "warning", "https:// browser URLs work", LocalAccessPendingError{Step: "browser_http_port", Detail: "nginx, PID 4242"}},
 		{"over the limit", "ready", "browser_urls_unavailable", "warning", "not served locally: 3 machines", LocalAccessPendingError{Step: "machine_limit", Detail: "3 machines"}},
+		{"shared name", "ready", "browser_urls_unavailable", "warning", "answer for neither: studio (machine_a, machine_b)", LocalAccessPendingError{Step: "machine_name_shared", Detail: "studio (machine_a, machine_b)"}},
 		{"failed", "degraded", "local_access_unavailable", "error", "machine names", stepFailure{step: "machine_names"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
