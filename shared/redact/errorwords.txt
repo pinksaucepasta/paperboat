@@ -8328,6 +8328,7 @@ workspace_policy
 workspace_policy_groups
 workspace_policy_rules
 workspace_policy_tags
+workspace_preference
 workspace_required
 workspace_root
 workspace_summary
