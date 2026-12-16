@@ -68,7 +68,7 @@ func (c *Core) machineInbox(a arguments) (any, error) {
 	if machineID == "" || len(q) > maxSearchBytes || strings.ContainsRune(q, 0) {
 		return nil, failure("invalid_request", "Choose a machine, and keep the search short.", nil)
 	}
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
@@ -76,6 +76,9 @@ func (c *Core) machineInbox(a arguments) (any, error) {
 	files, total, err := client.MachineInbox(ctx, machineID)
 	if err != nil {
 		return nil, remoteFailure("Paperboat could not read this machine's Inbox", err)
+	}
+	if err := done(); err != nil {
+		return nil, err
 	}
 	q = strings.ToLower(q)
 	items := make([]map[string]any, 0, len(files))
@@ -307,7 +310,7 @@ func (c *Core) deleteOne(s *session, machineID, fileID string) error {
 // teamInboxRequests is every pending request addressed to the user (the console's "Waiting for you"), up to
 // maxTeamInboxRows.
 func (c *Core) teamInboxRequests(arguments) (any, error) {
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
@@ -315,6 +318,9 @@ func (c *Core) teamInboxRequests(arguments) (any, error) {
 	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"pending"}, "owner": {"mine"}}, maxTeamInboxRows)
 	if err != nil {
 		return nil, remoteFailure("Paperboat could not list the files waiting for you", err)
+	}
+	if err := done(); err != nil {
+		return nil, err
 	}
 	rows := make([]map[string]any, 0, len(requests))
 	for _, r := range requests {
@@ -371,7 +377,7 @@ func (c *Core) teamInboxDecide(a arguments) (any, error) {
 	if requestID == "" || decision != "approve" && decision != "decline" || generation < 0 {
 		return nil, failure("invalid_request", "This answer cannot be sent. Update the app.", nil)
 	}
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, _, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
@@ -404,7 +410,7 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 		return nil, err
 	}
 	me := s.profile.Account.ID
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
@@ -412,6 +418,9 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"approved"}}, maxTeamInboxRows)
 	if err != nil {
 		return nil, remoteFailure("Paperboat could not list your transfers", err)
+	}
+	if err := done(); err != nil {
+		return nil, err
 	}
 	now := serverclock.Now()
 	rows := []map[string]any{}
@@ -444,7 +453,7 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 
 // filesTransferMode and filesSetTransferMode read and change the account's transfer mode (console Files settings).
 func (c *Core) filesTransferMode(arguments) (any, error) {
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, _, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
@@ -461,7 +470,7 @@ func (c *Core) filesSetTransferMode(a arguments) (any, error) {
 	if mode != "automatic" && mode != "unlimited" {
 		return nil, failure("invalid_request", "That transfer mode is not allowed. Update the app.", nil)
 	}
-	client, ctx, cancel, err := c.listClient()
+	client, ctx, cancel, _, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
