@@ -19,14 +19,21 @@ import (
 
 func pageTestProxy(t *testing.T, consoleURL string) *Proxy {
 	t.Helper()
-	address := netip.MustParseAddr("127.100.1.2")
+	return pageTestProxyAt(t, consoleURL, "127.100", "")
+}
+
+// pageTestProxyAt is the proxy of a platform whose machine addresses start with prefix (127.100 on a laptop,
+// 100.127 on a phone) and whose pages are opened at httpAddr ("" is the laptop's 127.100.0.1:80).
+func pageTestProxyAt(t *testing.T, consoleURL, prefix, httpAddr string) *Proxy {
+	t.Helper()
+	address := netip.MustParseAddr(prefix + ".1.2")
 	routes := map[string]BrowserRoute{
 		"3000.laptop." + testBrowserDomain:     {Address: address, Port: 3000},
 		"8080.laptop." + testBrowserDomain:     {Address: address, Port: 8080},
 		"jellyfin.laptop." + testBrowserDomain: {Address: address, Port: 8080},
-		"22.homelab." + testBrowserDomain:      {Address: netip.MustParseAddr("127.100.1.3"), Port: 22},
+		"22.homelab." + testBrowserDomain:      {Address: netip.MustParseAddr(prefix + ".1.3"), Port: 22},
 	}
-	proxy, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, Routes: routes, ConsoleURL: func(context.Context) string { return consoleURL },
+	proxy, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, Routes: routes, HTTPListenAddr: httpAddr, ConsoleURL: func(context.Context) string { return consoleURL },
 		DialContext: func(context.Context, string, string) (net.Conn, error) {
 			return nil, errors.New("no dial in page tests")
 		}})
@@ -184,9 +191,9 @@ func TestPagesEmptyStates(t *testing.T) {
 
 func TestPagesEscapeHostileNames(t *testing.T) {
 	hostile := `<script>alert(1)</script>"><img src=x onerror=alert(2)>`
-	data := pageData{Title: hostile, Machine: true, Ports: []pagePort{{Label: hostile, Names: hostile, Host: hostile, URL: hostURL("3000.laptop." + testBrowserDomain)}}}
+	data := pageData{Title: hostile, Machine: true, Ports: []pagePort{{Label: hostile, Names: hostile, Host: hostile, Addrs: []pageAddr{{hostile, hostURL("3000.laptop." + testBrowserDomain)}}}}}
 	machine := renderPage(t, data, "machine")
-	root := renderPage(t, pageData{Title: hostile, Machines: []pageMachine{{Label: hostile, Count: hostile, Host: hostile, URL: hostURL("laptop." + testBrowserDomain), Ports: []pagePort{{Label: hostile, Names: hostile, Host: hostile, URL: hostURL("3000.laptop." + testBrowserDomain)}}}}}, "root")
+	root := renderPage(t, pageData{Title: hostile, Machines: []pageMachine{{Label: hostile, Count: hostile, Host: hostile, URL: hostURL("laptop." + testBrowserDomain), Addrs: []pageAddr{{hostile, hostURL("laptop." + testBrowserDomain)}}, Ports: []pagePort{{Label: hostile, Names: hostile, Host: hostile, Addrs: []pageAddr{{hostile, hostURL("3000.laptop." + testBrowserDomain)}}}}}}}, "root")
 	for _, body := range []string{machine, root} {
 		if strings.Contains(body, "<script>") || strings.Contains(body, "<img") || !strings.Contains(body, "&lt;script&gt;") {
 			t.Fatalf("hostile name not escaped:\n%s", body)
@@ -248,6 +255,50 @@ func TestPagesFitPhoneWidths(t *testing.T) {
 		} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("%s page lacks %q for phone widths", name, want)
+			}
+		}
+	}
+}
+
+// Both addresses of every machine and port are links on the index and on each machine's page, on a laptop and on a
+// phone, and the same whether the page was opened by IP address or by name (the links come from the routes, never
+// from the request's Host).
+func TestPagesShowBothAddressesHoweverOpened(t *testing.T) {
+	for _, platform := range []struct{ name, prefix, gateway string }{
+		{"laptop", "127.100", "127.100.0.1"},
+		{"phone", "100.127", "100.127.0.1"},
+	} {
+		proxy := pageTestProxyAt(t, "", platform.prefix, platform.gateway+":80")
+		laptop, homelab := platform.prefix+".1.2", platform.prefix+".1.3"
+		machineLinks := []string{
+			`href="https://laptop.` + testBrowserDomain + `/"`, `href="http://` + laptop + `/"`,
+			`href="https://3000.laptop.` + testBrowserDomain + `/"`, `href="http://` + laptop + `:3000/"`,
+			`href="https://8080.laptop.` + testBrowserDomain + `/"`, `href="http://` + laptop + `:8080/"`,
+		}
+		pages := map[string]struct {
+			byName, byIP string
+			want         []string
+		}{
+			"index": {testBrowserDomain, platform.gateway, append([]string{
+				`href="https://homelab.` + testBrowserDomain + `/"`, `href="http://` + homelab + `/"`,
+				`href="https://22.homelab.` + testBrowserDomain + `/"`, `href="http://` + homelab + `:22/"`,
+			}, machineLinks...)},
+			"machine": {"laptop." + testBrowserDomain, laptop, machineLinks},
+		}
+		for page, c := range pages {
+			var bodies [2]string
+			for i, host := range []string{c.byName, c.byIP} {
+				t.Run(platform.name+"-"+page+"-opened-by-"+[]string{"name", "ip"}[i], func(t *testing.T) {
+					bodies[i] = assertPageSecurity(t, getPage(t, proxy, host))
+					for _, want := range c.want {
+						if !strings.Contains(bodies[i], want) {
+							t.Fatalf("%s page opened as %s lacks %q:\n%s", page, host, want, bodies[i])
+						}
+					}
+				})
+			}
+			if bodies[0] != bodies[1] {
+				t.Errorf("%s %s page differs between name and IP", platform.name, page)
 			}
 		}
 	}

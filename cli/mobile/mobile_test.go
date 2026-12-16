@@ -590,7 +590,7 @@ func TestGatewayRoutesAndPagesLikeTheLaptop(t *testing.T) {
 			t.Errorf("%s: status %d, dialed %q; want %q", host, w.Code, dialed(), want)
 		}
 	}
-	for host, wantDial := range map[string]string{"100.127.0.1": "", "example.test": "", "homelab.example.test": "mch_1:8000"} { // a machine's page checks its machine once
+	for host, wantDial := range map[string]string{"100.127.0.1": "", "example.test": "", "homelab.example.test": "mch_1:8000", "100.127.1.7": "mch_1:8000"} { // a machine's page checks its machine once
 		w := serveGateway(g, host, "")
 		if w.Code != http.StatusOK || dialed() != wantDial || !strings.Contains(w.Body.String(), "8000") || !strings.Contains(w.Body.String(), "photos") {
 			t.Errorf("%s: status %d, dialed %q; want the page listing homelab's ports and dial %q", host, w.Code, dialed(), wantDial)
@@ -599,6 +599,25 @@ func TestGatewayRoutesAndPagesLikeTheLaptop(t *testing.T) {
 	for _, host := range []string{"8001.homelab.example.test", "twin.example.test", "8000.twin.example.test", "nobody.example.test"} {
 		if w := serveGateway(g, host, ""); w.Code < 400 || dialed() != "" {
 			t.Errorf("%s: status %d, dialed %q; want refused without a dial, as the laptop", host, w.Code, dialed())
+		}
+	}
+}
+
+// The phone's index and machine page list each machine and port by name and by its 100.127.x.y address, however the
+// page was opened (shared page code: splitdns TestPagesShowBothAddressesHoweverOpened).
+func TestGatewayPagesShowBothAddresses(t *testing.T) {
+	c := testCore(t)
+	g, _ := testGateway(t, c)
+	want := []string{
+		`href="https://homelab.example.test/"`, `href="http://100.127.1.7/"`,
+		`href="https://8000.homelab.example.test/"`, `href="http://100.127.1.7:8000/"`,
+	}
+	for _, host := range []string{"100.127.0.1", "example.test", "100.127.1.7", "homelab.example.test"} {
+		body := serveGateway(g, host, "").Body.String()
+		for _, link := range want {
+			if !strings.Contains(body, link) {
+				t.Errorf("page opened as %s lacks %s", host, link)
+			}
 		}
 	}
 }

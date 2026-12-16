@@ -85,7 +85,9 @@ func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
 		if domain == "" {
 			return nil, errNotLoaded
 		}
-		p, err := splitdns.NewProxy(splitdns.ProxyConfig{Domain: domain, Routes: routes, DialContext: g.dial,
+		// HTTPListenAddr is the address http://… pages are opened at (g.Addr); the proxy maps it, and each machine's
+		// address, to the bare domain's and the machine's page, as on a laptop.
+		p, err := splitdns.NewProxy(splitdns.ProxyConfig{Domain: domain, Routes: routes, DialContext: g.dial, HTTPListenAddr: g.Addr().String(),
 			IssueCertificate: g.issueCertificate, AwaitRoute: g.awaitRoute})
 		if err != nil {
 			return nil, err
@@ -108,17 +110,6 @@ func (g *gateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		splitdns.WriteError(w, http.StatusServiceUnavailable, "Paperboat is loading", "Paperboat is still loading your machines. Try again in a moment.", true)
 		return
-	}
-	host := r.Host
-	if h, _, err := net.SplitHostPort(r.Host); err == nil {
-		host = h
-	}
-	if host == vpnGateway.String() {
-		r.Host = g.core.inventory.localDomain()
-	} else if addr, err := netip.ParseAddr(host); err == nil {
-		if name := g.core.inventory.pageHost(addr); name != "" {
-			r.Host = name
-		}
 	}
 	p.ServeHTTP(w, r)
 }
