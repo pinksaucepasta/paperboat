@@ -88,6 +88,7 @@ class AppModels {
   /// Another workspace is in use: drop its predecessor's lists and fetch these. The VPN keeps running; the core has
   /// already pointed its names at the new workspace, so only the state shown is read again.
   void _switched() {
+    _noteClosedTerminals();
     _invalidate(switching: true);
     _loadLists();
     unawaited(core.vpnState().then(vpn.set).catchError((Object _) {}));
@@ -136,6 +137,22 @@ class AppModels {
       case final WorkspaceEvent e:
         workspace.onEvent(e);
     }
+  }
+
+  /// The core closed the open terminals when it switched, and its reason is on their tabs. The tabs go with the
+  /// switch, so the reason is told once at Home; nothing is said when no terminal was open.
+  void _noteClosedTerminals() {
+    final tabs = terminals.tabs;
+    if (tabs.isEmpty) return;
+    final reason = tabs
+        .where((t) => t.phase == TerminalPhase.closed)
+        .map((t) => t.message)
+        .nonNulls
+        .firstOrNull;
+    final name = workspace.current?.name ?? '';
+    workspace.addNotice(
+      reason ?? 'Your open terminals were closed. Reopen them in $name.',
+    );
   }
 
   void _invalidate({bool switching = false}) {

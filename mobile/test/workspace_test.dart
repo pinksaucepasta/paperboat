@@ -295,6 +295,56 @@ void main() {
     expect(find.text('desk'), findsOneWidget);
   });
 
+  Future<void> openNasTerminal(WidgetTester tester) async {
+    await tester.tap(find.text('nas'));
+    await settle(tester);
+    await tester.tap(find.text('New terminal'));
+    await settle(tester);
+  }
+
+  testWidgets('open terminals closed by a switch are told once at Home', (
+    tester,
+  ) async {
+    const why = 'Switched to Acme; reopen this terminal there.';
+    final core = coreIn(personal);
+    await pumpApp(tester, core);
+    await openNasTerminal(tester);
+    core.emit(
+      const TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.closed,
+        message: why,
+      ),
+    );
+    core.emit(const WorkspaceEvent(id: 'w1', name: 'Acme'));
+    await settle(tester);
+    expect(find.text('Search machines'), findsOneWidget);
+    expect(find.text(why), findsOneWidget);
+    expect(find.text('Terminal closed'), findsNothing);
+  });
+
+  testWidgets('without a reason from the core the note still says it', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    await pumpApp(tester, core);
+    await openNasTerminal(tester);
+    core.emit(const WorkspaceEvent(id: 'w1', name: 'Acme'));
+    await settle(tester);
+    expect(
+      find.text('Your open terminals were closed. Reopen them in Acme.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('no terminal open, no note', (tester) async {
+    final core = coreIn(personal);
+    await pumpApp(tester, core);
+    core.emit(const WorkspaceEvent(id: 'w1', name: 'Acme'));
+    await settle(tester);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
   const first = LocalFile(uri: 'content://a', name: 'a.txt', size: 1);
   const second = LocalFile(uri: 'content://b', name: 'b.txt', size: 2);
 

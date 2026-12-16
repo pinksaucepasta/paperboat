@@ -90,6 +90,9 @@ class WorkspaceModel extends ChangeNotifier {
     }
   }
 
+  /// Adds a sentence to the message shown once at Home after this switch.
+  void addNotice(String text) => _notice = [?_notice, text].join(' ');
+
   void onEvent(WorkspaceEvent e) {
     _apply(e.id, e.name, e.message);
     final waiting = _awaiting;
