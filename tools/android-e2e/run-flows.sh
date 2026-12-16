@@ -56,6 +56,9 @@ v_send() { # TAG: the file the app sent is in e2e-a's inbox
   echo "machine inbox $inbox holds the file: ${found:-no}"
   [ -n "$found" ]
 }
+v_drawer_band() { # the status-bar strip of the drawer is one colour at the top, scrolled and back
+  python3 "$root/tools/android-e2e/drawer-band.py" "$out/shots/12b-drawer-top.png" "$out/shots/12b-drawer-scrolled.png" "$out/shots/12b-drawer-back.png"
+}
 v_error_page() { grep -ho 'SUPPORT_LOOKUP [^ ]* status [0-9]*' "$out/maestro/09-error-page/maestro.log" | head -1 || echo "no support lookup logged"; }
 v_ca() { # the saved CA is a user certificate: through Android's Settings when the flow got that far, else with adb
   local have; have=$(adb shell 'ls /data/misc/user/0/cacerts-added 2>/dev/null' | tr -d '\r')
@@ -183,6 +186,7 @@ prep_file 07;  flow 07 file-send 07-file-send.yaml v_send 07
 flow 08 machine-details 08-machine-details.yaml
 flow 09 error-page 09-error-page.yaml v_error_page
 flow 12 drawer 12-drawer.yaml
+flow 12b drawer-scroll 12b-drawer-scroll.yaml v_drawer_band
 PRE=send_to_app flow 13 file-receive 13-file-receive.yaml v_recv
 reconnect_matrix
 prep_file 10b
