@@ -9,6 +9,7 @@ appId: cloud.paperboat.app
 # The dialog autofocuses its field; the floating label is not a node Maestro can tap, so wait for the dialog and type.
 - extendedWaitUntil: {visible: "Use server", timeout: 15000}
 - tapOn: {text: "Server address", optional: true}
+- tapOn: {text: "https://paperboat.example.com", optional: true}
 - inputText: ${SERVER_URL}
 - takeScreenshot: 01-server-dialog
 - tapOn: "Use server"

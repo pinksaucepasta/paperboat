@@ -74,7 +74,7 @@ rc_case() { # N TAG TITLE SWITCH [PRE]
   local early=; { [ "$s" -ge "$rc_bytes" ] || [ "$r" -ge "$rc_bytes" ]; } && early=" (a transfer had finished before the switch: this case did not exercise it)"
 
   # terminal: reopen the open session and type a new command; up to three tries, each given 40 s to reach the machine
-  local tev tst=FAIL pid1 pid2 ocr
+  local tev= tst=FAIL pid1= pid2= ocr=
   for t0 in 1 2 3; do
     rcflow rc-term-reopen.yaml "MARK=$after" || tev="$tev try $t0: maestro failed;"
     for _ in $(seq 20); do machine test -s "/tmp/rc-$tag-b.txt" && break; sleep 2; done

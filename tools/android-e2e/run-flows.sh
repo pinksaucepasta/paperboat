@@ -103,7 +103,7 @@ put_in_inbox() { # a 3 MB file from e2e-b to e2e-a's inbox (pb send); a plain co
   docker exec -u pbt "$ctr_b" cat "/home/pbt/$name" | machine bash -c "cat >'$inbox/$name'" && echo "pb send did not finish in 90 s ($(tr '\n' ' ' <"$out/logs/inbox-e-send.log" | cut -c1-120)); the file was copied into e2e-a's inbox"
 }
 v_inbox_dl() { # the downloaded file in the phone's own Inbox has the sha256 of the file in e2e-a's inbox
-  local name sha f got; name=$(cat "$out/logs/inbox-e.name"); sha=$(cat "$out/logs/inbox-e.sha")
+  local f= got= name sha; name=$(cat "$out/logs/inbox-e.name"); sha=$(cat "$out/logs/inbox-e.sha")
   for _ in $(seq 20); do
     f=$(adb shell "find /data/user/0/cloud.paperboat.app/files/Inbox -type f -name '${name%.bin}*'" | tr -d '\r' | head -1)
     [ -n "$f" ] && { got=$(adb shell "sha256sum '$f'" | cut -d' ' -f1); break; }; sleep 3
