@@ -171,6 +171,18 @@ func (i *inventory) machineNamed(alias string) (api.UserMachine, bool) {
 	return m, ok
 }
 
+// announces says whether the machine's live listing names port; known is false when there is no live listing for it.
+func (i *inventory) announces(machineID string, port int) (listed, known bool) {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	for _, s := range i.services {
+		if s.MachineID == machineID && s.ExpiresAt.After(serverclock.Now()) {
+			return slices.ContainsFunc(s.Services, func(p api.MachineServicePort) bool { return p.Port == port }), true
+		}
+	}
+	return false, false
+}
+
 func (i *inventory) localDomain() string {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
@@ -265,24 +277,31 @@ func machineServices(machineID, domain string, routes map[string]splitdns.Browse
 // refreshInventory reads the account's machines and the deployment's local-access domain (server discovery, never a
 // built-in domain) and updates the VPN's view of them.
 func (c *Core) refreshInventory(parent context.Context) ([]api.UserMachine, string, error) {
+	machines, domain, _, err := c.loadInventory(parent)
+	return machines, domain, err
+}
+
+// loadInventory is refreshInventory that also returns a failed services read (whose last listing it kept), for the
+// VPN's port decisions, which must not take a stale listing for a fresh one.
+func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string, error, error) {
 	s, err := c.currentSession()
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	client, err := c.client(s)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	machines, err := client.ListUserMachines(ctx)
 	if err != nil {
-		return nil, "", apiFailure("Paperboat could not load your machines", err)
+		return nil, "", nil, apiFailure("Paperboat could not load your machines", err)
 	}
 	// The gateway's names and pages; without them machines still list and connect by address.
-	services, err := client.MachineServices(ctx)
-	if err != nil {
-		c.report("machine_services", err)
+	services, servicesErr := client.MachineServices(ctx)
+	if servicesErr != nil {
+		c.report("machine_services", servicesErr)
 		services = c.inventory.lastServices() // a failed listing keeps the names that worked until now
 	}
 	domain := c.pinnedDomain()
@@ -292,7 +311,7 @@ func (c *Core) refreshInventory(parent context.Context) ([]api.UserMachine, stri
 		}
 	}
 	c.inventory.set(machines, services, domain)
-	return machines, domain, nil
+	return machines, domain, servicesErr, nil
 }
 
 // The local-access domain decides which names the device answers itself and what its local CA may sign, so it is
