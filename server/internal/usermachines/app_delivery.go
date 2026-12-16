@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -65,29 +66,77 @@ type AppDeliveryGrant struct {
 	Descriptor        FileTransferDescriptor `json:"descriptor"`
 }
 
-// Apps lists the account's signed-in apps (newest last seen first).
-func (s *Service) Apps(ctx context.Context, userID string) ([]App, error) {
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT id,client_label,last_used_at FROM cli_client_sessions
- WHERE user_id=$1 AND device_type='app' AND state='active' AND revoked_at IS NULL AND user_machine_id IS NULL
- AND recipe_id IS NULL AND api_token_id IS NULL ORDER BY last_used_at DESC NULLS LAST,id LIMIT 100`, userID)
+// AppListOptions pages and searches the app list: Limit is 1–200, Q matches the label (case-insensitive), After is
+// the previous page's next position.
+type AppListOptions struct {
+	Limit int
+	Q     string
+	After *InventoryPosition
+}
+
+// appPosition is an app's keyset position in the list order (last seen newest first, never seen last, then id):
+// the sort key is the last use as a fixed-width UTC digit string, empty when never used (to_char in Apps).
+func appPosition(app App) InventoryPosition {
+	if app.LastSeenAt == nil {
+		return InventoryPosition{ID: app.ID}
+	}
+	at := app.LastSeenAt.UTC()
+	return InventoryPosition{Key: fmt.Sprintf("%s%06d", at.Format("20060102150405"), at.Nanosecond()/1000), ID: app.ID}
+}
+
+// Apps lists one page of the account's signed-in apps (newest last seen first) with the total of the whole
+// search, and the position the next page starts after (nil on the last page).
+func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) (apps []App, total int, next *InventoryPosition, err error) {
+	if opts.Limit < 1 || opts.Limit > 200 {
+		return nil, 0, nil, ErrInvalidMachineName
+	}
+	var afterKey, afterID any
+	if opts.After != nil {
+		afterKey, afterID = opts.After.Key, opts.After.ID
+	}
+	// The window counts the whole search before the cursor narrows it, so the total is the same on every page.
+	const filter = ` FROM cli_client_sessions WHERE user_id=$1 AND device_type='app' AND state='active' AND revoked_at IS NULL
+ AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL AND ($2='' OR strpos(lower(client_label),lower($2))>0)`
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT id,client_label,last_used_at,total FROM (
+ SELECT id,client_label,last_used_at,coalesce(to_char(last_used_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'') AS k,count(*) OVER () AS total`+filter+`) x
+ WHERE $3::text IS NULL OR x.k COLLATE "C" < $3::text COLLATE "C" OR (x.k=$3::text AND x.id>$4::text)
+ ORDER BY x.k COLLATE "C" DESC,x.id LIMIT $5`, userID, opts.Q, afterKey, afterID, opts.Limit+1)
 	if err != nil {
-		return nil, err
+		return nil, 0, nil, err
 	}
 	defer rows.Close()
-	out := []App{}
+	total = -1
 	for rows.Next() {
 		var app App
 		var seen sql.NullTime
-		if err := rows.Scan(&app.ID, &app.Label, &seen); err != nil {
-			return nil, err
+		if err := rows.Scan(&app.ID, &app.Label, &seen, &total); err != nil {
+			return nil, 0, nil, err
 		}
 		if seen.Valid {
 			at := seen.Time.UTC()
 			app.LastSeenAt, app.Online = &at, s.now().Sub(at) < appOnlineWindow
 		}
-		out = append(out, app)
+		apps = append(apps, app)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, nil, err
+	}
+	if total < 0 {
+		// A page past the end has no rows to carry the window's count.
+		total = 0
+		if opts.After != nil {
+			err = s.db.SQL().QueryRowContext(ctx, `SELECT count(*)`+filter, userID, opts.Q).Scan(&total)
+		}
+	}
+	if len(apps) > opts.Limit {
+		apps = apps[:opts.Limit]
+		last := appPosition(apps[opts.Limit-1])
+		next = &last
+	}
+	if apps == nil {
+		apps = []App{}
+	}
+	return apps, total, next, err
 }
 
 // SendToApp mints the sender's upload of one batch into its own machine's spool, held for the app. The sender

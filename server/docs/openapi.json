@@ -35616,8 +35616,11 @@
       "get": {
         "operationId": "list_apps",
         "summary": "List the account's signed-in Paperboat apps as send destinations",
-        "description": "Devices signed in to this account with the Paperboat app, newest first. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.",
+        "description": "Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.",
         "security": [
+          {
+            "cookieSession": []
+          },
           {
             "bearerAccess": []
           }
@@ -35625,9 +35628,52 @@
         "x-required-bearer-scopes": [
           "machines:read"
         ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "description": "Search text, at most 160 UTF-8 bytes; NUL is rejected. Matches the app's label, ignoring case."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "description": "Keyset position from next_cursor: the page after it."
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Paperboat apps.",
+            "description": "A page of Paperboat apps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -35640,10 +35686,19 @@
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "apps"
+                        "items",
+                        "total"
                       ],
                       "properties": {
-                        "apps": {
+                        "total": {
+                          "type": "integer",
+                          "description": "Every app matching q, not only this page."
+                        },
+                        "next_cursor": {
+                          "type": "string",
+                          "description": "Present when more apps follow this page."
+                        },
+                        "items": {
                           "type": "array",
                           "items": {
                             "type": "object",
@@ -35682,6 +35737,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
           },
           "401": {
             "$ref": "#/components/responses/Error"

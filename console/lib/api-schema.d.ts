@@ -3019,7 +3019,7 @@ export interface paths {
         };
         /**
          * List the account's signed-in Paperboat apps as send destinations
-         * @description Devices signed in to this account with the Paperboat app, newest first. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.
+         * @description Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.
          */
         get: operations["list_apps"];
         put?: never;
@@ -22798,14 +22798,22 @@ export interface operations {
     };
     list_apps: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+                limit?: number;
+                /** @description Search text, at most 160 UTF-8 bytes; NUL is rejected. Matches the app's label, ignoring case. */
+                q?: string;
+                /** @description Keyset position from next_cursor: the page after it. */
+                cursor?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Paperboat apps. */
+            /** @description A page of Paperboat apps. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -22813,7 +22821,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            apps: {
+                            /** @description Every app matching q, not only this page. */
+                            total: number;
+                            /** @description Present when more apps follow this page. */
+                            next_cursor?: string;
+                            items: {
                                 /** @description The app's signed-in session id: the send destination. */
                                 id: string;
                                 label: string;
@@ -22826,6 +22838,7 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
         };

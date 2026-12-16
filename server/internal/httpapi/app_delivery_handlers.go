@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -19,7 +20,8 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	connect := func(h http.Handler) http.Handler {
 		return requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, h)))
 	}
-	mux.Handle("GET /v1/apps", read(appList(opts.Machines)))
+	// The console's Apps tab lists them too, with its cookie session.
+	mux.Handle("GET /v1/apps", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, appList(opts.Machines)))))
 	mux.Handle("POST /v1/apps/{app_id}/file-transfer-descriptor", connect(appSendDescriptor(opts.Machines)))
 	mux.Handle("GET /v1/app-deliveries", read(appDeliveryList(opts.Machines)))
 	mux.Handle("POST /v1/app-deliveries/{delivery_id}/descriptor", connect(appDeliveryCollect(opts.Machines)))
@@ -32,17 +34,45 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 func appList(service *usermachines.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
-		if !ok || p.Client == nil {
-			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "CLI authentication is required.")
+		if !ok {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to list your apps.")
 			return
 		}
-		apps, err := service.Apps(r.Context(), p.User.ID)
+		opts, ok := readAppListQuery(w, r)
+		if !ok {
+			return
+		}
+		apps, total, next, err := service.Apps(r.Context(), p.User.ID, opts)
 		if err != nil {
 			writeError(w, r, http.StatusInternalServerError, "apps_unavailable", "Your Paperboat apps could not be listed. Retry.", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"apps": apps}})
+		data := map[string]any{"items": apps, "total": total}
+		if next != nil {
+			data["next_cursor"] = encodeKeyCursor(next.Key, next.ID)
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: data})
 	}
+}
+
+// readAppListQuery reads the app list's limit (default 50, 1–200), q and cursor; apps have no other filters or offset.
+func readAppListQuery(w http.ResponseWriter, r *http.Request) (usermachines.AppListOptions, bool) {
+	query, after, ok := readKeysetInventoryQuery(w, r, nil)
+	if !ok {
+		return usermachines.AppListOptions{}, false
+	}
+	values := r.URL.Query()
+	// The cursor's key is a last-use digit string or empty (never used); anything else is not one of ours.
+	keyOK := after == nil || len(after[0]) <= 20 && strings.Trim(after[0], "0123456789") == "" && !strings.ContainsRune(after[1], 0)
+	if values.Has("offset") || values.Has("sort") || query.Owner != "" || !keyOK {
+		writeError(w, r, http.StatusBadRequest, "invalid_inventory_query", "Use one valid limit (1–200), q and cursor.")
+		return usermachines.AppListOptions{}, false
+	}
+	opts := usermachines.AppListOptions{Limit: query.Limit, Q: query.Q}
+	if after != nil {
+		opts.After = &usermachines.InventoryPosition{Key: after[0], ID: after[1]}
+	}
+	return opts, true
 }
 
 func appSendDescriptor(service *usermachines.Service) http.HandlerFunc {

@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
 import { prefetchMachinesPage } from "@/lib/server/prefetch"
+import { parseMachineTab } from "@/lib/machine-tab"
 import { MachineQueryProvider, type MachineUrl } from "@/components/machine-query"
 import { MachineTable } from "@/components/machine-table"
 import { Crumb, PageHeader } from "@/components/page-header"
@@ -30,7 +31,7 @@ async function Prefetched({ searchParams }: Pick<PageProps<"/">, "searchParams">
   const q = typeof params.q === "string" ? params.q : ""
   return (
     <ServerData state={state} workspace={workspace}>
-      <MachinesPage initial={{ q, page: Number(params.page) || 1, tab: params.tab === "recipes" ? "recipes" : "direct" }} />
+      <MachinesPage initial={{ q, page: Number(params.page) || 1, tab: parseMachineTab(typeof params.tab === "string" ? params.tab : undefined) }} />
     </ServerData>
   )
 }
