@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -285,5 +287,55 @@ func TestInboxDispositionNameEncodesForAnExtendedFilename(t *testing.T) {
 		if got := inboxDispositionName(name); got != want {
 			t.Errorf("%q -> %q, want %q", name, got, want)
 		}
+	}
+}
+
+// The app reaches its machine only directly or relayed: the native file_transfer stream serves the Inbox with the same
+// single-use credentials the edge route takes, and everything else still goes to file transfers.
+func TestNativeFilesHandlerServesTheInboxOnTheTransferStream(t *testing.T) {
+	inboxHandler, _ := inboxFixture(t, goodInboxClaims)
+	refusing, _ := inboxFixture(t, func(id, _ string) auth.Claims {
+		claims := goodInboxClaims(id, "inbox_list")
+		claims.CredentialClass = "file_transfer" // a send or collection credential
+		return claims
+	})
+	transfers := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("X-Served-By", "transfers")
+		writer.WriteHeader(http.StatusNoContent)
+	})
+	roundTrip := func(handler http.Handler, method, id, path string) (*http.Response, string) {
+		t.Helper()
+		serverConn, clientConn := net.Pipe()
+		defer clientConn.Close()
+		go func() {
+			_ = ServeHTTPConnection(context.Background(), serverConn, NativeFilesHandler(transfers, handler))
+		}()
+		request := inboxRequest(method, id)
+		if path != "" {
+			request = httptest.NewRequest(method, path, nil)
+		}
+		request.RequestURI = ""
+		if err := request.Write(clientConn); err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.ReadResponse(bufio.NewReader(clientConn), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		return response, string(body)
+	}
+	if response, body := roundTrip(inboxHandler, http.MethodGet, "", ""); response.StatusCode != http.StatusOK || !strings.Contains(body, `"name":"report final.pdf"`) {
+		t.Fatalf("list: status=%d body=%s", response.StatusCode, body)
+	}
+	if response, body := roundTrip(inboxHandler, http.MethodGet, inbox.FileID("report final.pdf"), ""); response.StatusCode != http.StatusOK || body != "hello inbox" {
+		t.Fatalf("read: status=%d body=%q", response.StatusCode, body)
+	}
+	if response, _ := roundTrip(inboxHandler, http.MethodGet, "", "/v1/file-transfers/pending"); response.Header.Get("X-Served-By") != "transfers" {
+		t.Fatalf("transfer route went elsewhere: %v", response.Header)
+	}
+	if response, body := roundTrip(refusing, http.MethodGet, "", ""); response.StatusCode != http.StatusForbidden {
+		t.Fatalf("a file-transfer credential listed the Inbox: status=%d body=%s", response.StatusCode, body)
 	}
 }

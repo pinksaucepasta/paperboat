@@ -265,3 +265,47 @@ func TestListRefusesInvalidListingsAndMapsAnswers(t *testing.T) {
 		t.Errorf("offline: %v", err)
 	}
 }
+
+// The app carries the edge route's own credentials to the machine itself (direct or relayed): no edge route is looked
+// up, each file gets its own operation, and a machine the actor may not use gets none.
+func TestCredentialsSignTheEdgeRoutesCredentialsWithoutARoute(t *testing.T) {
+	dispatcher, _ := dispatcherFor(t, &fakeMachine{})
+	dispatcher.resolve = func(context.Context, Request) (route, error) {
+		t.Fatal("an edge route was looked up")
+		return route{}, nil
+	}
+	dispatcher.eligible = func(context.Context, Request) (route, error) {
+		return route{EnvironmentID: "env_1", OwnerID: "owner_1"}, nil
+	}
+	ids := []string{"0123456789abcdef", "fedcba9876543210"}
+	deletes, err := dispatcher.Credentials(context.Background(), "delete", request(), ids)
+	if err != nil || len(deletes) != 2 || deletes[0].OperationID == deletes[1].OperationID {
+		t.Fatalf("credentials=%+v err=%v", deletes, err)
+	}
+	for i, credential := range deletes {
+		claims, err := dispatcher.signer.VerifyCredential(credential.Token, testIssuer, "inbox_delete", time.Now().UTC())
+		if err != nil || credential.FileID != ids[i] || claims.ResourceID != ids[i] || claims.OperationID != credential.OperationID || claims.IdempotencyKey != credential.OperationID ||
+			claims.MachineID != "machine_1" || claims.AccountID != "owner_1" || claims.ActorID != "actor_1" || !credential.ExpiresAt.After(time.Now()) {
+			t.Fatalf("credential %d: claims=%+v err=%v", i, claims, err)
+		}
+	}
+	listing, err := dispatcher.Credentials(context.Background(), "list", request(), nil)
+	if err != nil || len(listing) != 1 {
+		t.Fatalf("list credentials=%+v err=%v", listing, err)
+	}
+	if claims, err := dispatcher.signer.VerifyCredential(listing[0].Token, testIssuer, "inbox_list", time.Now().UTC()); err != nil || claims.ResourceKind != mint.InboxListResourceKind || claims.ResourceID != "machine_1" {
+		t.Fatalf("list claims=%+v err=%v", claims, err)
+	}
+	for name, ids := range map[string][]string{"no file": nil, "bad id": {"../etc/passwd0000"}, "too many": make([]string, MaxCredentials+1)} {
+		if _, err := dispatcher.Credentials(context.Background(), "read", request(), ids); !errors.Is(err, ErrInvalidConfiguration) {
+			t.Fatalf("%s: err=%v", name, err)
+		}
+	}
+	if _, err := dispatcher.Credentials(context.Background(), "share", request(), ids); !errors.Is(err, ErrInvalidConfiguration) {
+		t.Fatalf("unknown operation: err=%v", err)
+	}
+	dispatcher.eligible = func(context.Context, Request) (route, error) { return route{}, ErrMachineOffline }
+	if _, err := dispatcher.Credentials(context.Background(), "read", request(), ids[:1]); !errors.Is(err, ErrMachineOffline) {
+		t.Fatalf("ineligible machine: err=%v", err)
+	}
+}
