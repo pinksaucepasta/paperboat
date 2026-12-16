@@ -273,7 +273,9 @@ func (c *Coordinator) ApplyMachines(ctx context.Context, machines []api.UserMach
 	}
 	machineAliases := make(map[string]int, len(machines))
 	for _, m := range machines {
-		machineAliases[strings.ToLower(m.Alias)]++
+		if m.State != "revoked" && m.State != "deleted" { // as the phone's inventory: a gone machine shares no name
+			machineAliases[strings.ToLower(m.Alias)]++
+		}
 	}
 	c.mu.Lock()
 	c.claimMachines = claimMachines
