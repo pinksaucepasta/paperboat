@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/state/machines_model.dart';
 import 'package:paperboat/ui/workspace_switcher.dart';
 
 import 'fake_core.dart';
@@ -343,6 +344,27 @@ void main() {
     core.emit(const WorkspaceEvent(id: 'w1', name: 'Acme'));
     await settle(tester);
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('a late failure from the old workspace is dropped too', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    final models = await pumpApp(tester, core);
+    final stale = Completer<MachineList>();
+    core.onMachines = () => stale.future;
+    unawaited(models.machines.load(silent: true));
+    core.onMachines = () async => MachineList([desk]);
+    await openSwitcher(tester);
+    await choose(tester, 'Acme');
+    expect(find.text('desk'), findsOneWidget);
+
+    stale.completeError(failure('network', machinesFailed));
+    await settle(tester);
+    expect(models.machines.state, LoadState.ready);
+    expect(models.machines.machines.map((m) => m.alias), ['desk']);
+    expect(find.text('desk'), findsOneWidget);
+    expect(find.text(machinesFailed), findsNothing);
   });
 
   const first = LocalFile(uri: 'content://a', name: 'a.txt', size: 1);
