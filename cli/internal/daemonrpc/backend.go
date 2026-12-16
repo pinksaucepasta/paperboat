@@ -55,7 +55,8 @@ func NewLiveDaemonBackend(version string) *LiveDaemonBackend {
 	return b
 }
 
-// ApplyPeerUpdates ingests peer updates received from the control plane sync stream, each named by its alias.
+// ApplyPeerUpdates ingests peer updates each named by its alias, for a backend without a coordinator; the daemon's
+// coordinator writes its names only through ApplyPeerSnapshot.
 func (b *LiveDaemonBackend) ApplyPeerUpdates(updates []*PeerUpdate, revision uint64, browserURLs map[string]map[int32]string) {
 	var named []NamedMachine
 	for _, u := range updates {

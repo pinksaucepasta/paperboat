@@ -3,6 +3,8 @@ package daemonrpc
 import (
 	"slices"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
 // NamedMachine is a machine's ID and the name it carries.
@@ -16,26 +18,26 @@ type MachineNames struct {
 	Shared map[string][]string
 }
 
-// NameMachines names machines group by group: each group claims only the names earlier groups left free, so the
-// selected workspace's machines come first and keep their names. Within a group a name two machines carry is shared.
-func NameMachines(groups ...[]NamedMachine) MachineNames {
+// maxNamedMachines bounds the name table: the routed limit with room for offline, revoked and deleted machines.
+const maxNamedMachines = 4 * peernetwork.MaxEndpoints
+
+// NameMachines names the machines of one workspace: a name two of them carry is shared and answers for neither.
+func NameMachines(machines []NamedMachine) MachineNames {
+	machines = machines[:min(len(machines), maxNamedMachines)] // shortcut: past the cap a machine has no name; raise it with the routed limit
 	names := MachineNames{Owner: map[string]string{}, Shared: map[string][]string{}}
-	for _, group := range groups {
-		claims := map[string][]string{}
-		for _, machine := range group {
-			name := strings.ToLower(machine.Alias)
-			if name == "" || names.Owner[name] != "" || names.Shared[name] != nil || slices.Contains(claims[name], machine.ID) {
-				continue
-			}
+	claims := map[string][]string{}
+	for _, machine := range machines {
+		name := strings.ToLower(machine.Alias)
+		if name != "" && !slices.Contains(claims[name], machine.ID) {
 			claims[name] = append(claims[name], machine.ID)
 		}
-		for name, ids := range claims {
-			if len(ids) == 1 {
-				names.Owner[name] = ids[0]
-			} else {
-				slices.Sort(ids)
-				names.Shared[name] = ids
-			}
+	}
+	for name, ids := range claims {
+		if len(ids) == 1 {
+			names.Owner[name] = ids[0]
+		} else {
+			slices.Sort(ids)
+			names.Shared[name] = ids
 		}
 	}
 	return names

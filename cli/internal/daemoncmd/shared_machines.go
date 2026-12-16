@@ -13,7 +13,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/workspacepref"
-	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
 // privateAccessPermission is the team machine capability that lets a member reach the machine's
@@ -35,9 +34,14 @@ const (
 // teamSharedMachines remembers the last good answer: a slow or failed team lookup keeps the
 // machines already offered instead of withdrawing them for a refresh and letting flows flap.
 type teamSharedMachines struct {
-	mu   sync.Mutex
-	last map[string][]api.UserMachine // by team workspace
+	mu     sync.Mutex
+	last   map[string][]api.UserMachine // by team workspace
+	lastAt time.Time
 }
+
+// sharedMachinesMaxAge is how long the last good team answer stands in for failed lookups: past it a team's machines
+// leave local access, so a membership the server has since ended is not offered on.
+const sharedMachinesMaxAge = 15 * time.Minute
 
 // join adds to the account's own machines every machine a team shared with this account together
 // with private access, so a permitted member reaches it by name and by its 127.100.x.y address
@@ -49,38 +53,42 @@ func (c *teamSharedMachines) join(ctx context.Context, own []api.UserMachine, sc
 	defer cancel()
 	shared, err := listTeamSharedMachines(ctx, scoped)
 	c.mu.Lock()
-	if err == nil {
-		c.last = shared
-	} else {
-		shared = c.last
+	switch {
+	case err == nil:
+		c.last, c.lastAt = shared, time.Now()
+	case time.Since(c.lastAt) > sharedMachinesMaxAge:
+		c.last = nil
 	}
+	shared = c.last
 	c.mu.Unlock()
 	return mergeSharedMachines(own, flatten(shared)), err
 }
 
-// names says which machine each local name means: the selected workspace's machines claim their names first (as
-// on the phone, where only they exist), the other workspaces' machines keep the names nothing selected carries.
+// names says which machine each local name means: only the selected workspace's machines carry names, as on the
+// phone; the other workspaces' machines keep their 127.100 addresses (pb access --workspace reaches them by ID).
 func (c *teamSharedMachines) names(selected string, own []api.UserMachine) daemonrpc.MachineNames {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	first, rest := own, flatten(c.last)
+	machines := own
 	if selected != personalWorkspace {
-		first, rest = c.last[selected], append(slices.Clone(own), rest...)
+		machines = c.last[selected]
 	}
-	return daemonrpc.NameMachines(namedMachines(first), namedMachines(rest))
+	return daemonrpc.NameMachines(namedMachines(machines))
 }
 
-// activeWorkspace is the workspace `pb switch` saved for this account (pb switch nudges a refresh); personal when
-// none is saved or the record cannot be read.
-func activeWorkspace(cfg *config.Config, accountID string) string {
-	selected, err := workspacepref.LoadActive(cfg, cfg.ServerURL, accountID)
+// activeWorkspace is the workspace `pb switch` saved for the signed-in account, read from the record pb switch
+// writes (workspacepref); personal when none is saved. A record it cannot read is returned as the error, with
+// personal, so pb doctor says why names follow the personal workspace.
+func activeWorkspace(cfg *config.Config, store config.ProfileStore) (string, error) {
+	profile, err := store.Load(cfg.ServerURL)
 	if err != nil {
-		diagnosticlog.TryWarn("the active workspace could not be read; local machine names follow the personal workspace", "error", err)
+		return personalWorkspace, fmt.Errorf("read the signed-in account: %w", err)
 	}
-	if selected == "" {
-		return personalWorkspace
+	selected, err := workspacepref.LoadActive(cfg, cfg.ServerURL, profile.Account.ID)
+	if err != nil || selected == "" {
+		return personalWorkspace, err
 	}
-	return selected
+	return selected, nil
 }
 
 // flatten lists every team's machines in team order, so an unchanged answer gives an unchanged snapshot.

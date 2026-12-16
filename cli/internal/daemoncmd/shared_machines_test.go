@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/workspacepref"
 )
 
 func sharedMachinesServer(t *testing.T, byWorkspace map[string][]api.UserMachine) *httptest.Server {
@@ -92,6 +96,54 @@ func TestFailedTeamLookupKeepsTheMachinesAlreadyOffered(t *testing.T) {
 	machines, err := cache.join(context.Background(), []api.UserMachine{{ID: "machine_own"}}, scopedTo(broken))
 	if err == nil || len(machines) != 2 {
 		t.Fatalf("machines = %v, err = %v; want the own and the already shared machine plus the failure", machines, err)
+	}
+	// Failing past the expiry: the team's machines leave, the own ones stay.
+	cache.lastAt = time.Now().Add(-sharedMachinesMaxAge - time.Minute)
+	machines, err = cache.join(context.Background(), []api.UserMachine{{ID: "machine_own"}}, scopedTo(broken))
+	if err == nil || len(machines) != 1 || machines[0].ID != "machine_own" {
+		t.Fatalf("machines = %v, err = %v; want only the own machine once the team answer expired", machines, err)
+	}
+}
+
+// The daemon reads the workspace from the record pb switch writes (workspacepref) for the signed-in account; a
+// record it cannot read is an error with personal, never a silent personal.
+func TestActiveWorkspaceReadsWhatPbSwitchSaved(t *testing.T) {
+	dir := t.TempDir()
+	configPath, profileDir := filepath.Join(dir, "config.json"), filepath.Join(dir, "credentials")
+	if err := os.WriteFile(configPath, []byte(`{"server_url":"https://api.example.test","auth":{"allow_file_fallback":true,"profile_dir":"`+profileDir+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := config.ProfileStore{Path: profileDir, Secrets: config.FileSecretStore{Dir: filepath.Join(profileDir, "secrets")}}
+	expires := time.Now().Add(time.Hour)
+	if err := store.Save(config.Profile{Issuer: cfg.ServerURL, Account: config.Account{ID: "account-1"}, CLIClientSessionID: "cls_test", AccessExpiresAt: expires},
+		config.Credential{AccessToken: "token", RefreshToken: "refresh", ExpiresAt: expires}); err != nil {
+		t.Fatal(err)
+	}
+	if selected, err := activeWorkspace(cfg, store); selected != personalWorkspace || err != nil {
+		t.Fatalf("nothing saved = %q, %v; want personal", selected, err)
+	}
+	path, err := workspacepref.Path(cfg, cfg.ServerURL, "account-1", "active")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"version":1,"workspace":"mobile-test"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if selected, err := activeWorkspace(cfg, store); selected != "mobile-test" || err != nil {
+		t.Fatalf("saved = %q, %v; want mobile-test", selected, err)
+	}
+	if err := os.WriteFile(path, []byte(`{"version":1,`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if selected, err := activeWorkspace(cfg, store); selected != personalWorkspace || err == nil {
+		t.Fatalf("unreadable = %q, %v; want personal with the error", selected, err)
 	}
 }
 
