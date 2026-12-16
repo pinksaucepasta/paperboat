@@ -189,7 +189,7 @@ func negativeSOA(builder *dnsmessage.Builder, zone string) error {
 		return err
 	}
 	return builder.SOAResource(dnsmessage.ResourceHeader{Name: name, Class: dnsmessage.ClassINET, TTL: negativeTTL}, dnsmessage.SOAResource{
-		NS: name, MBox: name, Serial: uint32(time.Now().Unix()), //nolint:gosec // Unix seconds fit until 2106; nothing reads the serial
+		NS: name, MBox: name, Serial: 1, // no zone transfers: nothing compares serials
 		Refresh: negativeTTL, Retry: negativeTTL, Expire: negativeTTL, MinTTL: negativeTTL,
 	})
 }

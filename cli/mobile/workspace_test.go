@@ -594,6 +594,42 @@ func TestInventoryGenerationNeverGoesBack(t *testing.T) {
 	}
 }
 
+func TestSignOutDuringASwitchLeavesNothingOfTheSession(t *testing.T) {
+	c, _, _ := workspaceCore(t)
+	call(t, c, "machines.list", "{}")
+	s := c.session
+	saved := afterSwitchDecided
+	afterSwitchDecided = func() { _, _ = c.signOut(nil) } // sign-out lands right after the switch drew its generation
+	t.Cleanup(func() { afterSwitchDecided = saved })
+	if _, err := c.switchWorkspace(s, ws3, "", ""); err == nil {
+		t.Fatal("a switch overtaken by sign-out succeeded")
+	}
+	// A refresh of the signed-out session still in flight reads its selection's generation now, and lands.
+	_, scope := s.selected()
+	c.inventory.set(scope, []api.UserMachine{workspaceMachines["personal"]}, nil, "example.test")
+	if _, ok := c.inventory.machineNamed("mac"); ok {
+		t.Fatal("the signed-out account's machine came back: its session carried a generation newer than sign-out's")
+	}
+	if domain := c.inventory.localDomain(); domain != "" {
+		t.Fatalf("local domain after sign-out = %q; want none", domain)
+	}
+}
+
+func TestRetryOfAKeptSendAfterSignOutFindsNothing(t *testing.T) {
+	c, ap := apiCore(t, func(w http.ResponseWriter, _ *http.Request) { refuse(w, http.StatusBadRequest, "invalid_request") })
+	fd := detachedFD(t, "a.txt", "a")
+	id := transferID(t)(c.SendFiles("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"a.txt","size":1}]`, fd)))
+	waitTransfer(t, &ap.eventPlatform, "failed")
+	idle(t, c, id) // kept for Retry with its file open
+	_, _ = c.signOut(nil)
+	if fdOpen(fd) {
+		t.Fatal("sign-out left the kept send's file open")
+	}
+	if code := callCode(c, "files.retry", `{"transferId":"`+id+`"}`); code != "not_found" {
+		t.Fatalf("files.retry after sign-out = %q; want not_found", code)
+	}
+}
+
 func TestNothingRegistersForASignedOutSession(t *testing.T) {
 	c, _, _ := workspaceCore(t)
 	s := c.session

@@ -202,6 +202,9 @@ func (c *Core) checkSavedWorkspace(s *session) {
 	}
 }
 
+// afterSwitchDecided runs once a switch has drawn its generation; tests use it to land a sign-out exactly there.
+var afterSwitchDecided = func() {}
+
 // switchWorkspace makes w the selection; with from set, only while the selection is still from (a fallback for a
 // workspace found gone must not undo a newer workspace.set). From the moment it is set every request is scoped to w, and the machines,
 // names, addresses and routes of the old workspace stop answering before anything else happens; then the old
@@ -214,16 +217,22 @@ func (c *Core) checkSavedWorkspace(s *session) {
 func (c *Core) switchWorkspace(s *session, w workspace, message, from string) (any, error) {
 	c.switching.Lock()
 	defer c.switching.Unlock()
+	if selected, _ := s.selected(); from != "" && selected.ID != from {
+		return map[string]any{"current": selected.row()}, nil
+	}
+	// The generation is drawn in the same critical section that finds s signed in, as sign-out draws its own when it
+	// ends s: the two are strictly ordered, so nothing of a signed-out session ever carries a newer generation.
 	c.mu.Lock()
 	current := c.session == s
+	var scope uint64
+	if current {
+		scope = c.scopes.Add(1)
+	}
 	c.mu.Unlock()
 	if !current {
 		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
 	}
-	if selected, _ := s.selected(); from != "" && selected.ID != from {
-		return map[string]any{"current": selected.row()}, nil
-	}
-	scope := c.scopes.Add(1)
+	afterSwitchDecided()
 	s.scopeMu.Lock()
 	s.workspace, s.scope = w, scope
 	s.scopeMu.Unlock()
