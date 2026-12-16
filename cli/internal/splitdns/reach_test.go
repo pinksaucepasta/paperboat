@@ -88,7 +88,7 @@ func TestMachinePageNamesEachFailureStepAndStillListsPorts(t *testing.T) {
 	} {
 		proxy, _ := reachProxy(t, func(context.Context) (net.Conn, error) { return nil, tc.err })
 		body := machinePage(t, proxy, "")
-		for _, want := range []string{"Can&#39;t reach laptop right now", tc.want, `<a class="retry" href="?retry=1">Retry</a>`, `href="https://3000.laptop.` + testBrowserDomain + `/"`} {
+		for _, want := range []string{"Can't reach laptop right now", tc.want, `<a class="retry" href="?retry=1">Retry</a>`, `href="https://3000.laptop.` + testBrowserDomain + `/"`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: page lacks %q:\n%s", tc.err.reach, want, body)
 			}
@@ -99,7 +99,7 @@ func TestMachinePageNamesEachFailureStepAndStillListsPorts(t *testing.T) {
 // A machine that answered but has nothing listening on the port is reachable: only the service failed.
 func TestMachinePageCountsAStoppedServiceAsReached(t *testing.T) {
 	proxy, _ := reachProxy(t, func(context.Context) (net.Conn, error) { return nil, reachTestErr{stage: "target_connect"} })
-	if body := machinePage(t, proxy, ""); !strings.Contains(body, "Connected.") || strings.Contains(body, "Can&#39;t reach") {
+	if body := machinePage(t, proxy, ""); !strings.Contains(body, "Connected.") || strings.Contains(body, "Can't reach") {
 		t.Fatalf("a stopped service made the machine unreachable:\n%s", body)
 	}
 }

@@ -614,7 +614,7 @@ func TestGatewayMachinePageSaysWhenTheMachineCannotBeReached(t *testing.T) {
 	g, _ := testGateway(t, c)
 	g.dialMachine = func(context.Context, string, int) (net.Conn, error) { return nil, noPathDial{} }
 	body := serveGateway(g, "homelab.example.test", "").Body.String()
-	for _, want := range []string{"Can&#39;t reach homelab right now", "There is no direct or relay path", `href="?retry=1"`, "8000"} {
+	for _, want := range []string{"Can't reach homelab right now", "There is no direct or relay path", `href="?retry=1"`, "8000"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q:\n%s", want, body)
 		}

@@ -3,6 +3,7 @@ package daemoncmd
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"net"
 	"net/http"
@@ -58,12 +59,17 @@ func TestCoordinatorMachinePageChecksTheMachineOverItsDialer(t *testing.T) {
 		t.Fatal(err)
 	}
 	names.mu.Lock()
-	address := names.addresses[80]
+	address := names.addresses[443]
 	names.mu.Unlock()
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(ca.CertPEM())
+	host := strings.TrimPrefix(testBrowserHostname(t, "studio", 3000), "3000.")
 	machinePage := func(query string) string {
-		req, _ := http.NewRequest(http.MethodGet, "http://"+address+"/"+query, nil)
-		req.Host = strings.TrimPrefix(testBrowserHostname(t, "studio", 3000), "3000.")
-		response, err := http.DefaultClient.Do(req)
+		transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: host, MinVersion: tls.VersionTLS12}}
+		defer transport.CloseIdleConnections()
+		req, _ := http.NewRequest(http.MethodGet, "https://"+address+"/"+query, nil)
+		req.Host = host
+		response, err := (&http.Client{Transport: transport}).Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,7 +83,7 @@ func TestCoordinatorMachinePageChecksTheMachineOverItsDialer(t *testing.T) {
 	dialErr = noPathDial{}
 	body := machinePage("?retry=1")
 	<-dialed
-	for _, want := range []string{"Can&#39;t reach studio right now", "There is no direct or relay path", "Retry", "Port 3000"} {
+	for _, want := range []string{"Can't reach studio right now", "There is no direct or relay path", "Retry", "Port 3000"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q:\n%s", want, body)
 		}

@@ -3,23 +3,24 @@ package splitdns
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 func TestLocalMachineIndexDoesNotForward(t *testing.T) {
-	var dials int
+	var dials atomic.Int32 // the index's own reachability check (reach.go) is the one dial, shared by every load
 	proxy, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, Routes: map[string]BrowserRoute{
 		"3000.laptop.local.example.test": {Address: netip.MustParseAddr("127.100.1.4"), Port: 3000, MachineID: "laptop"},
 		"5173.laptop.local.example.test": {Address: netip.MustParseAddr("127.100.1.4"), Port: 5173, MachineID: "laptop"},
 	}, DialContext: func(context.Context, string, string) (net.Conn, error) {
-		dials++
-		t.Fatal("machine index forwarded")
-		return nil, nil
+		dials.Add(1)
+		return nil, errors.New("machine not reachable")
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -48,11 +49,14 @@ func TestLocalMachineIndexDoesNotForward(t *testing.T) {
 			t.Fatal("HEAD included content")
 		}
 	}
+	if got := dials.Load(); got != 1 {
+		t.Fatalf("the index's loads made %d dials; want its one shared reachability check and no forwarding", got)
+	}
 	request := httptest.NewRequest("GET", "https://laptop.local.example.test/", nil)
 	request.TLS = &tls.ConnectionState{ServerName: "3000.laptop.local.example.test"}
 	recorder := httptest.NewRecorder()
 	proxy.ServeHTTP(recorder, request)
-	if recorder.Code != 421 || dials != 0 {
+	if recorder.Code != 421 || dials.Load() != 1 {
 		t.Fatal("mismatched authority accepted")
 	}
 }

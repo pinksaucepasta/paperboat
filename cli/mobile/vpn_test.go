@@ -77,8 +77,9 @@ func TestVPNMachine443FrontDeskPassThroughAndFreshListing(t *testing.T) {
 		return nil
 	}
 	x.v.guard.refuse("mch_1", 443)
-	if status, _ := x.get("homelab.example.test"); status != http.StatusOK || len(x.dials()) != 0 || x.refreshCount() != 0 {
-		t.Fatalf("front desk: status %d; want the machine's page with no dial and no listing read", status)
+	// The page's own reachability check is the one dial (its first listed port); the 443 itself is not dialed.
+	if status, _ := x.get("homelab.example.test"); status != http.StatusOK || !slices.Equal(x.dials(), []int{8000}) || x.refreshCount() != 0 {
+		t.Fatalf("front desk: status %d; want the machine's page with only its reachability dial and no listing read", status)
 	}
 	x.v.guard.mu.Lock()
 	delete(x.v.guard.refusals, refusalKey("mch_1", 443))
@@ -112,9 +113,13 @@ func TestVPNBareAddressOpensTheMachineAsItsNameDoes(t *testing.T) {
 		t.Fatalf("443 hello without a name: %v; want the connection reset so Chrome falls back to http", err)
 	}
 	for _, host := range []string{"100.127.1.7", "homelab.example.test"} {
-		if status, body := x.getHTTP(host); status != http.StatusOK || !strings.Contains(body, "8765") || len(x.dials()) != 0 {
-			t.Fatalf("http://%s/ with nothing on 80: status %d, body %.200q; want the machine's page listing 8765, no dial", host, status, body)
+		if status, body := x.getHTTP(host); status != http.StatusOK || !strings.Contains(body, "8765") {
+			t.Fatalf("http://%s/ with nothing on 80: status %d, body %.200q; want the machine's page listing 8765", host, status, body)
 		}
+	}
+	// Nothing was forwarded: the two page loads made the one shared reachability dial, of the machine's first port.
+	if d := x.dials(); !slices.Equal(d, []int{8765}) {
+		t.Fatalf("the machine's page dialed %v; want its one shared reachability check of 8765", d)
 	}
 	x.refusedPromptly(81) // any other port the machine does not serve is still refused
 	// A Host naming another route gets no more than the gateway at 100.127.0.1 gives any app: that route.
