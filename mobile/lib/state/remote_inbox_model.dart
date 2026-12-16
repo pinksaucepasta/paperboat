@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../core/core.dart';
@@ -12,18 +14,28 @@ class RemoteInboxModel extends ChangeNotifier {
   final Core _core;
   final String machineId;
 
+  /// The core ends a listing at 30 s; this is the app's own backstop, so no call that never returns leaves the rows loading.
+  static const loadTimeout = Duration(seconds: 45);
+
   LoadState state = LoadState.loading;
   RemoteInbox inbox = RemoteInbox.empty;
   String? error;
   String errorCode = '';
   String query = '';
   int _load = 0;
+  bool _busy = false;
 
   Future<void> load({String? query}) async {
+    // The screen's 30 s poll or a Retry while a load is out would only restart that load's clock, and a call that never
+    // returns would then never reach loadTimeout.
+    if (query == null && _busy) return;
     if (query != null) this.query = query;
     final mine = ++_load;
+    _busy = true;
     try {
-      final list = await _core.machineInbox(machineId, q: this.query);
+      final list = await _core
+          .machineInbox(machineId, q: this.query)
+          .timeout(loadTimeout);
       if (mine != _load) return;
       inbox = list;
       state = LoadState.ready;
@@ -32,9 +44,12 @@ class RemoteInboxModel extends ChangeNotifier {
     } catch (e) {
       if (mine != _load) return;
       if (state != LoadState.ready) state = LoadState.failed;
-      error = errors.errorText(e);
+      error = e is TimeoutException
+          ? 'Paperboat could not read this machine’s Inbox: it got no answer. Check that the machine is online, then try again.'
+          : errors.errorText(e);
       errorCode = errors.errorCode(e);
     }
+    _busy = false;
     notifyListeners();
   }
 

@@ -29,29 +29,38 @@ class VpnNotificationTest {
     private fun title(n: Notification) = n.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
 
     @Test
-    fun saysTheVpnIsOnForWhichAccountAndConnected() {
+    fun saysTheVpnIsOnForTheWorkspaceWithoutRepeatingConnected() {
         VpnStatus.phase = "on"
-        VpnStatus.account = "ada@example.test"
+        VpnStatus.workspace = "Acme Team"
         val n = VpnNotification.build(context)
         assertEquals("Paperboat VPN is on", title(n))
-        assertEquals("ada@example.test · Connected", text(n))
+        assertEquals("Acme Team", text(n))
         assertTrue(n.flags and Notification.FLAG_ONGOING_EVENT != 0)
     }
 
     @Test
     fun saysReconnectingWhileThePhoneHasNoNetwork() {
         VpnStatus.phase = "on"
-        VpnStatus.account = "ada@example.test"
+        VpnStatus.workspace = "Personal"
         VpnStatus.online = false
-        assertEquals("ada@example.test · Reconnecting", text(VpnNotification.build(context)))
+        assertEquals("Personal · Reconnecting", text(VpnNotification.build(context)))
     }
 
     @Test
-    fun startingIsNamedAndAnUnknownAccountIsLeftOut() {
+    fun startingIsNamedAndAnUnknownWorkspaceIsLeftOut() {
         VpnStatus.phase = "starting"
         val n = VpnNotification.build(context)
         assertEquals("Paperboat VPN is turning on", title(n))
         assertEquals("Connecting", text(n))
+    }
+
+    @Test
+    fun aWorkspaceSwitchChangesTheNameTheNotificationShows() {
+        VpnStatus.phase = "on"
+        VpnStatus.workspace = "Personal"
+        assertEquals("Personal", text(VpnNotification.build(context)))
+        assertTrue(VpnStatus.onEvent("""{"type":"workspace","id":"w2","name":"Acme Team"}"""))
+        assertEquals("Acme Team", text(VpnNotification.build(context)))
     }
 
     @Test

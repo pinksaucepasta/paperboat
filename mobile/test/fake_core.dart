@@ -392,6 +392,9 @@ class FakeCore implements Core {
   /// What `machines.inbox` answers for any machine; [machineInboxError] makes it throw instead.
   var remoteFiles = <RemoteFile>[];
   Object? machineInboxError;
+
+  /// `machines.inbox` never answers, as a call stuck below the core.
+  bool machineInboxHangs = false;
   Object? decideError;
 
   /// Like the core resuming a session: `terminal.open` answers without the session's name.
@@ -403,6 +406,7 @@ class FakeCore implements Core {
   @override
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''}) async {
     calls.add('machines.inbox $machineId $q');
+    if (machineInboxHangs) return Completer<RemoteInbox>().future;
     final error = machineInboxError;
     if (error != null) throw error;
     final needle = q.toLowerCase();

@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -102,6 +103,17 @@ const (
 	approvalPoll       = 2 * time.Second
 	offlinePoll        = 5 * time.Second
 	sendAttempts       = 5 // resumes of one batch after cuts, each after the client's own 32-minute recovery window
+)
+
+// Seams for tests, which run a send without a peer network.
+var (
+	prepareSendLease = func(ctx context.Context, s *session, info resolver.ConnectInfo, operationID string) (tunnel.DirectTransferStreamOpener, error) {
+		return s.tunnel.PrepareNativeFileTransfer(ctx, info, operationID)
+	}
+	sendBatch = func(ctx context.Context, native *filetransfer.NativeClient, batchID string, sources []filetransfer.Source) error {
+		_, err := native.SendBatch(ctx, batchID, "", sources)
+		return err
+	}
 )
 
 // transfer is one send from the device to a machine's Inbox. Its batch, request and operation ids stay the same across
@@ -353,7 +365,7 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	if err != nil {
 		return err
 	}
-	machine, err := client.GetUserMachine(ctx, t.machineID)
+	machine, err := withStepTimeout(ctx, func(ctx context.Context) (api.UserMachine, error) { return client.GetUserMachine(ctx, t.machineID) })
 	if err != nil {
 		return apiFailure("Paperboat could not find this machine", err)
 	}
@@ -376,7 +388,9 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 		if client, err = c.client(s); err != nil {
 			return err
 		}
-		prepared, err = client.PrepareSend(ctx, api.SendPrepareRequest{DestinationMachineID: machine.ID, SourceMachineID: source, RequestID: t.requestID, OperationID: t.operationID, BatchID: t.batchID, Files: files, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), DeclaredBytes: t.size})
+		prepared, err = withStepTimeout(ctx, func(ctx context.Context) (api.SendPrepareResponse, error) {
+			return client.PrepareSend(ctx, api.SendPrepareRequest{DestinationMachineID: machine.ID, SourceMachineID: source, RequestID: t.requestID, OperationID: t.operationID, BatchID: t.batchID, Files: files, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), DeclaredBytes: t.size})
+		})
 		return err
 	})
 	if err != nil {
@@ -399,7 +413,9 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 		if client, err = c.client(s); err != nil {
 			return err
 		}
-		if request, err = client.TeamInboxRequest(ctx, request.RequestID); err != nil {
+		if request, err = withStepTimeout(ctx, func(ctx context.Context) (api.TeamInboxRequest, error) {
+			return client.TeamInboxRequest(ctx, request.RequestID)
+		}); err != nil {
 			return sendFailure(machine.Alias, err)
 		}
 	}
@@ -435,7 +451,9 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 			if err != nil {
 				return err
 			}
-			out, err = client.MachineFileTransferDescriptorForRequest(ctx, machine.ID, source, "", requestID, digest, declared)
+			out, err = withStepTimeout(ctx, func(ctx context.Context) (api.FileTransfer, error) {
+				return client.MachineFileTransferDescriptorForRequest(ctx, machine.ID, source, "", requestID, digest, declared)
+			})
 			return err
 		})
 		return out, err
@@ -454,7 +472,9 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 		}
 		accessSessions = append(accessSessions, d.Auth.AccessSessionID)
 		info := resolver.ConnectInfo{TargetKind: "machine", MachineID: machine.ID, MachineGeneration: uint64(max(machine.InstallationGeneration, 0)), Terminal: &resolver.TerminalTarget{EnvironmentID: machine.EnvironmentID, Auth: resolver.AuthTarget{Method: "bearer", Token: d.Auth.Token, ExpiresAt: d.Auth.ExpiresAt.UTC().Format(time.RFC3339Nano), ResourceID: d.Auth.AccessSessionID}}}
-		opener, err := s.tunnel.PrepareNativeFileTransfer(ctx, info, t.batchID)
+		opener, err := withStepTimeout(ctx, func(ctx context.Context) (tunnel.DirectTransferStreamOpener, error) {
+			return prepareSendLease(ctx, s, info, t.batchID)
+		})
 		if err != nil {
 			return filetransfer.NativeGrant{}, unreachable(s, machine.ID, machine.Alias, "Tap Retry when the network is back.", err)
 		}
@@ -494,13 +514,19 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	}
 	defer native.Close()
 	native.DestinationName = machine.Alias
-	native.Committed = func(id string, offset int64) { c.progress(t, id, offset) }
+	// Bytes must start flowing within sendStart; waiting for a path or a busy receiver has no end of its own. The first
+	// committed offset (one MiB handed over) ends this bound, and the client's own stall timer takes over.
+	sendCtx, cut := context.WithCancel(ctx)
+	defer cut()
+	noBytes := time.AfterFunc(sendStart, cut)
+	defer noBytes.Stop()
+	native.Committed = func(id string, offset int64) { noBytes.Stop(); c.progress(t, id, offset) }
 	native.Waiting = func(message string) { c.transferEvent(t, "waiting", t.committed(), message) }
 	c.transferEvent(t, "sending", t.committed(), "")
 	for attempt := 1; ; attempt++ {
-		_, err = native.SendBatch(ctx, t.batchID, "", t.sources)
+		err = sendBatch(sendCtx, native, t.batchID, t.sources)
 		var resume *filetransfer.ResumeRequiredError
-		if err == nil || ctx.Err() != nil || !errors.As(err, &resume) || attempt == sendAttempts {
+		if err == nil || sendCtx.Err() != nil || !errors.As(err, &resume) || attempt == sendAttempts {
 			break
 		}
 		c.transferEvent(t, "waiting", t.committed(), "The connection to "+machine.Alias+" dropped; resuming.")
@@ -508,6 +534,9 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if sendCtx.Err() != nil { // no byte moved within sendStart
+			return unreachable(s, machine.ID, machine.Alias, "Check that it is online, then tap Retry.", context.DeadlineExceeded)
 		}
 		var u *userError
 		if errors.As(err, &u) {

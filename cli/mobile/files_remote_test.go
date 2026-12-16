@@ -719,6 +719,28 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 	}
 }
 
+// A machine whose stream opens but never answers ends the listing at its bound with an error that names the step and
+// says what to do, instead of leaving the app on its loading rows.
+func TestMachineInboxListEndsWhenTheStreamNeverAnswers(t *testing.T) {
+	saved := inboxListTimeout
+	inboxListTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { inboxListTimeout = saved })
+	c, _, m := machineCore(t, func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	start := time.Now()
+	_, err := c.Call("machines.inbox", `{"machineId":"mch_1"}`)
+	if err == nil || time.Since(start) > 10*time.Second {
+		t.Fatalf("machines.inbox = %v after %v, want an error within its bound", err, time.Since(start))
+	}
+	var shown struct{ Code, Message string }
+	_ = json.Unmarshal([]byte(err.Error()), &shown)
+	if shown.Code != "network" || !strings.Contains(shown.Message, "Paperboat could not read this machine's Inbox") || !strings.Contains(shown.Message, "did not answer") || !strings.Contains(shown.Message, "try again") {
+		t.Fatalf("error = %s", err)
+	}
+	if m.ended.Load() != 1 {
+		t.Fatalf("stream leases released = %d, want 1", m.ended.Load())
+	}
+}
+
 // A server that keeps the connection open with a byte now and then must not hold a download slot: each window has
 // to bring downloadMinProgress bytes.
 func TestInboxDownloadStallsOnATrickle(t *testing.T) {

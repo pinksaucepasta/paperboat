@@ -10,7 +10,7 @@ import cloud.paperboat.app.R
 
 /**
  * The ongoing notification of the VPN service, which Android requires of a foreground service: says the VPN is on, for
- * which account, and connected or reconnecting; tapping it opens the app; "Disconnect" stops the VPN through the
+ * which workspace, and what is wrong (starting, reconnecting); tapping it opens the app; "Disconnect" stops the VPN through the
  * service's own stop action (the one the app's toggle uses). As tailscale-android's App.buildStatusNotification
  * (android/src/main/java/com/tailscale/ipn/App.kt:719-767).
  */
@@ -19,12 +19,19 @@ object VpnNotification {
 
     fun build(context: Context): Notification {
         val title = if (VpnStatus.phase == "starting") R.string.vpn_starting_title else R.string.vpn_on_title
-        val account = VpnStatus.account
-        val status = status(context)
+        val workspace = VpnStatus.workspace
+        // The title already says the VPN is on, so "Connected" is not repeated; only a state that needs saying is.
+        val status = if (VpnStatus.phase == "on" && VpnStatus.online) "" else status(context)
         return NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(title))
-            .setContentText(if (account.isEmpty()) status else context.getString(R.string.vpn_account_status, account, status))
+            .setContentText(
+                when {
+                    workspace.isEmpty() -> status.ifEmpty { null }
+                    status.isEmpty() -> workspace
+                    else -> context.getString(R.string.vpn_workspace_status, workspace, status)
+                },
+            )
             .setContentIntent(openApp(context))
             .addAction(0, context.getString(R.string.vpn_disconnect), stop(context))
             .setOngoing(true)
