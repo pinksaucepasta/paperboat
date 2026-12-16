@@ -20,15 +20,22 @@ import (
 const (
 	MaxMachineInboxItems    = 200     // the machine's newest-first page
 	MaxMachineInboxDownload = 2 << 30 // the most the app downloads from an Inbox
-	MaxMachineInboxBatch    = 200     // credentials one call signs
+	MaxMachineInboxBatch    = 20      // credentials one call signs: few enough to use before they expire (90 s)
 	machineInboxListBytes   = 1 << 20
 	machineInboxNameBytes   = 1024
 )
 
 var machineInboxFileID = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
+// machineInboxMachineID is a machine id as the server gives it; it becomes the request's host name.
+var machineInboxMachineID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
 // ErrMachineInboxInvalid: the server's or the machine's answer about an Inbox broke the contract.
 var ErrMachineInboxInvalid = errors.New("the Inbox answer is not valid")
+
+// ErrMachineInboxRefused: the machine did not accept the operation's credential (it ran out, or was already used).
+// A new request gets a new one.
+var ErrMachineInboxRefused = errors.New("the machine refused the Inbox credential")
 
 // ErrMachineInboxTooLarge: a download declared more than MaxMachineInboxDownload bytes.
 var ErrMachineInboxTooLarge = fmt.Errorf("%w: the file is over the download limit", ErrMachineInboxInvalid)
@@ -69,7 +76,10 @@ func (c *Client) MachineInboxNative(ctx context.Context, machineID, operation st
 		want = []string{""}
 	}
 	if operation != "list" && operation != "read" && operation != "delete" || operation == "list" && len(fileIDs) != 0 || len(want) == 0 || len(want) > MaxMachineInboxBatch {
-		return MachineInboxAccess{}, errors.New("name list, or read or delete with 1 to 200 files")
+		return MachineInboxAccess{}, fmt.Errorf("name list, or read or delete with 1 to %d files", MaxMachineInboxBatch)
+	}
+	if !machineInboxMachineID.MatchString(machineID) {
+		return MachineInboxAccess{}, fmt.Errorf("%w: machine id", ErrMachineInboxInvalid)
 	}
 	body := map[string]any{"operation": operation}
 	if operation != "list" {
@@ -99,6 +109,9 @@ func (c *Client) MachineInboxNative(ctx context.Context, machineID, operation st
 // machineInboxCall sends one Inbox operation to the machine's own Inbox routes over h, the native stream to it. A
 // refusal comes back as an *APIError with the machine's code.
 func machineInboxCall(ctx context.Context, h *http.Client, method, machineID string, credential MachineInboxCredential) (*http.Response, error) {
+	if !machineInboxMachineID.MatchString(machineID) {
+		return nil, fmt.Errorf("%w: machine id", ErrMachineInboxInvalid)
+	}
 	path := "/v1/inbox-files"
 	if credential.FileID != "" {
 		path += "/" + credential.FileID
@@ -123,6 +136,9 @@ func machineInboxCall(ctx context.Context, h *http.Client, method, machineID str
 		} `json:"error"`
 	}
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&refusal)
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, fmt.Errorf("%w (HTTP %d %s)", ErrMachineInboxRefused, resp.StatusCode, refusal.Error.Code)
+	}
 	return nil, &APIError{Status: resp.StatusCode, Code: refusal.Error.Code, Message: "the machine refused the Inbox request"}
 }
 

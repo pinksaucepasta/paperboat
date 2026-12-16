@@ -366,8 +366,9 @@ func (d *Dispatcher) sign(found route, class, scope string, request Request) (st
 	return token, input.ExpiresAt, nil
 }
 
-// MaxCredentials is how many files one Credentials call signs for.
-const MaxCredentials = 200
+// MaxCredentials is how many files one Credentials call signs for: few enough for the client to use them all before
+// they expire (credentialLifetime).
+const MaxCredentials = 20
 
 // Credential is one Inbox operation a client carries to the machine itself.
 type Credential struct {
