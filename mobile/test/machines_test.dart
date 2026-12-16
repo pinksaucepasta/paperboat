@@ -235,8 +235,9 @@ void main() {
       for (var y = 0; y < 300; y++) {
         for (var x = 0; x < width; x++) {
           if (at(x, y) != pillRgb) continue;
-          if (y < 40)
+          if (y < 40) {
             fail('the selected pill is painted in the status bar at ($x, $y)');
+          }
           pillBelow = true;
         }
       }
@@ -252,8 +253,9 @@ void main() {
             .first,
       );
       final surface = drawerMaterial.color!.toARGB32() & 0xFFFFFF;
+      // The drawer's end corners are rounded (16 dp, Material 3): the anti-aliased arc of the top one is not surface.
       for (var y = 0; y < 40; y++) {
-        for (var x = 0; x < width; x++) {
+        for (var x = 0; x < width - 16; x++) {
           expect(at(x, y), surface, reason: 'strip pixel ($x, $y)');
         }
       }
