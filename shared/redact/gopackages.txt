@@ -180,6 +180,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/windowsfirewall
 github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh
 github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity
 github.com/pinksaucepasta/paperboat/cli/internal/winpipe
+github.com/pinksaucepasta/paperboat/cli/internal/workspacepref
 github.com/pinksaucepasta/paperboat/cli/mobile
 github.com/pinksaucepasta/paperboat/cli/tools/http3-probe
 github.com/pinksaucepasta/paperboat/cli/tools/metric-schema

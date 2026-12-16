@@ -3761,6 +3761,7 @@ machine_list_unavailable
 machine_manifest
 machine_name
 machine_name_conflict
+machine_name_shared
 machine_names
 machine_network
 machine_not_active
@@ -8333,6 +8334,7 @@ workspace_summary
 workspace_target_conflict
 workspace_unavailable
 workspacedomain
+workspacepref
 workspaces
 workstation
 worst_gap_ms
