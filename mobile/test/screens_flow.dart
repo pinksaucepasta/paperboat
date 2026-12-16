@@ -58,6 +58,8 @@ Future<List<String>> screensFlow(
   }
 
   Future<void> tap(Finder finder) async {
+    // Scrollable tab bars keep some tabs off screen until a swipe: bring the target into view first.
+    await tester.ensureVisible(finder.first);
     await tester.tap(finder.first);
     await settle();
   }

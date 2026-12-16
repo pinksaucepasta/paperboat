@@ -188,25 +188,68 @@ void main() {
     expect(find.byTooltip('Actions for laptop'), findsNothing);
   });
 
-  testWidgets('a scrolled drawer is never painted above the status bar', (
-    tester,
-  ) async {
-    await pumpApp(tester, FakeCore(), size: const Size(360, 600));
-    // A 40 dp status bar.
-    tester.view.padding = const FakeViewPadding(top: 120);
-    tester.view.viewPadding = const FakeViewPadding(top: 120);
-    await tester.pump();
-    await tester.tap(find.byTooltip('Open navigation menu'));
-    await settle(tester);
-    final list = find.descendant(
-      of: find.byType(Drawer),
-      matching: find.byType(ListView),
-    );
-    await tester.drag(list, const Offset(0, -300));
-    await settle(tester);
-    // The list's box, which clips what scrolls, starts at the inset: nothing is drawn over the status bar.
-    expect(tester.getRect(list).top, 40);
-  });
+  testWidgets(
+    'a scrolled drawer paints nothing but its surface in the status bar',
+    (tester) async {
+      await pumpApp(tester, FakeCore(), size: const Size(360, 600));
+      // What an edge-to-edge phone reports: a 40 dp status bar the app draws under.
+      tester.view.padding = const FakeViewPadding(top: 120);
+      tester.view.viewPadding = const FakeViewPadding(top: 120);
+      await tester.pump();
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await settle(tester);
+      final list = find.descendant(
+        of: find.byType(Drawer),
+        matching: find.byType(ListView),
+      );
+      // Scrolled so that the selected Machines pill reaches the status bar.
+      await tester.drag(list, const Offset(0, -100));
+      await settle(tester);
+
+      final pill = Theme.of(tester.element(find.byType(Drawer)))
+          .colorScheme
+          .secondaryContainer
+          .toARGB32();
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find
+            .ancestor(
+              of: find.byType(Drawer),
+              matching: find.byType(RepaintBoundary),
+            )
+            .first,
+      );
+      final bytes = (await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        return image.toByteData();
+      }))!;
+      final width = boundary.size.width.round();
+      int at(int x, int y) {
+        final i = (y * width + x) * 4;
+        return (bytes.getUint8(i) << 16) |
+            (bytes.getUint8(i + 1) << 8) |
+            bytes.getUint8(i + 2);
+      }
+
+      final pillRgb = pill & 0xFFFFFF;
+      var pillBelow = false;
+      for (var y = 0; y < 300; y++) {
+        for (var x = 0; x < width; x++) {
+          if (at(x, y) != pillRgb) continue;
+          if (y < 40)
+            fail('the selected pill is painted in the status bar at ($x, $y)');
+          pillBelow = true;
+        }
+      }
+      expect(pillBelow, isTrue, reason: 'the pill is on screen, below the bar');
+      // One colour in the whole strip: the drawer's surface.
+      final surface = at(width - 1, 0);
+      for (var y = 0; y < 40; y++) {
+        for (var x = 0; x < width; x++) {
+          expect(at(x, y), surface, reason: 'strip pixel ($x, $y)');
+        }
+      }
+    },
+  );
 
   testWidgets('the drawer is the console sidebar, entry for entry', (
     tester,
@@ -418,6 +461,9 @@ void main() {
     }
 
     Future<void> tab(WidgetTester tester, String name) async {
+      // The tab bar scrolls on a phone: bring the tab into view as a swipe would.
+      await tester.ensureVisible(find.textContaining(name).first);
+      await settle(tester);
       await tester.tap(find.textContaining(name).first);
       await settle(tester);
     }

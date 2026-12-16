@@ -88,75 +88,86 @@ class AppDrawer extends StatelessWidget {
     final models = AppScope.of(context);
     final inset = MediaQuery.viewPaddingOf(context);
     return Drawer(
-      // The list's own box starts below the status bar, so scrolled items are clipped there, never drawn over it.
+      // The list starts below the status bar and is clipped there. A ListTile's colour is painted by the nearest
+      // Material, not by the list, so the list gets a Material of its own inside the clip: otherwise a scrolled
+      // pill is drawn over the status bar (the Drawer's own Material is as tall as the screen).
       child: Padding(
         padding: EdgeInsets.only(top: inset.top),
-        child: ListenableBuilder(
-          listenable: Listenable.merge([models.files, models.session]),
-          builder: (context, _) {
-            final waiting = models.files.inbox.length;
-            return ListView(
-              padding: EdgeInsets.fromLTRB(
-                Space.x3,
-                0,
-                Space.x3,
-                inset.bottom + Space.x3,
-              ),
-              children: [
-                // Material 3's drawer header: 16 above and 16 below the lockup, 28 from the edge as the items' text.
-                const Padding(
+        child: ClipRect(
+          child: Material(
+            type: MaterialType.transparency,
+            child: ListenableBuilder(
+              listenable: Listenable.merge([models.files, models.session]),
+              builder: (context, _) {
+                final waiting = models.files.inbox.length;
+                return ListView(
                   padding: EdgeInsets.fromLTRB(
-                    Space.x4,
-                    Space.x4,
-                    Space.x4,
-                    Space.x4,
+                    Space.x3,
+                    0,
+                    Space.x3,
+                    inset.bottom + Space.x3,
                   ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: BrandLockup(),
-                  ),
-                ),
-                _tile(context, Destination.machines),
-                const SectionHeader('Connect'),
-                _tile(context, Destination.terminals),
-                _tile(context, Destination.previews),
-                _tile(context, Destination.tunnels),
-                _tile(
-                  context,
-                  Destination.files,
-                  trailing: waiting > 0 ? Badge(label: Text('$waiting')) : null,
-                ),
-                for (final (group, pages) in webGroups) ...[
-                  SectionHeader(group),
-                  for (final p in pages)
+                  children: [
+                    // Material 3's drawer header: 16 above and 16 below the lockup, 28 from the edge as the items' text.
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        Space.x4,
+                        Space.x4,
+                        Space.x4,
+                        Space.x4,
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: BrandLockup(),
+                      ),
+                    ),
+                    _tile(context, Destination.machines),
+                    const SectionHeader('Connect'),
+                    _tile(context, Destination.terminals),
+                    _tile(context, Destination.previews),
+                    _tile(context, Destination.tunnels),
+                    _tile(
+                      context,
+                      Destination.files,
+                      trailing: waiting > 0
+                          ? Badge(label: Text('$waiting'))
+                          : null,
+                    ),
+                    for (final (group, pages) in webGroups) ...[
+                      SectionHeader(group),
+                      for (final p in pages)
+                        ListTile(
+                          leading: Icon(p.icon),
+                          title: Text(p.label),
+                          shape: const StadiumBorder(),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: Space.x4,
+                          ),
+                          trailing: Icon(
+                            Icons.open_in_new,
+                            size: 18,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                          onTap: () => onWeb(p),
+                        ),
+                    ],
+                    const Divider(height: Space.x6),
                     ListTile(
-                      leading: Icon(p.icon),
-                      title: Text(p.label),
+                      leading: const Icon(Icons.settings_outlined),
+                      title: const Text('Settings'),
                       shape: const StadiumBorder(),
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: Space.x4,
                       ),
-                      trailing: Icon(
-                        Icons.open_in_new,
-                        size: 18,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                      onTap: () => onWeb(p),
+                      onTap: onSettings,
                     ),
-                ],
-                const Divider(height: Space.x6),
-                ListTile(
-                  leading: const Icon(Icons.settings_outlined),
-                  title: const Text('Settings'),
-                  shape: const StadiumBorder(),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: Space.x4,
-                  ),
-                  onTap: onSettings,
-                ),
-              ],
-            );
-          },
+                  ],
+                );
+              },
+            ),
+          ),
         ),
       ),
     );
