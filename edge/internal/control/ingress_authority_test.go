@@ -529,9 +529,12 @@ func TestIngressAuthorityPreviewMissesShareFetchesAndBackOff(t *testing.T) {
 	now := time.Now().UTC()
 	d := ingressAuthorityTestDecision(now)
 	d.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
-	var calls atomic.Int32
+	var mu sync.Mutex
+	var arrivals []time.Time // when each control fetch reached the server
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
+		mu.Lock()
+		arrivals = append(arrivals, time.Now())
+		mu.Unlock()
 		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{}})
 	}))
 	defer server.Close()
@@ -554,15 +557,32 @@ func TestIngressAuthorityPreviewMissesShareFetchesAndBackOff(t *testing.T) {
 		})
 	}
 	held.Wait()
-	if got := calls.Load(); got > 6 {
-		t.Fatalf("%d control fetches for 20 held names in 1.2 s, want a handful (<= 6)", got)
+	// Count the fetches of the 1.2 s window, as seen by the server. A loaded runner (CircleCI edge job #10240: -race
+	// beside the other packages) delays the last resolves of the loops by seconds, and the fetches they cause, each one
+	// 0.5 s after the last, are throttled and shared like the first ones, but fall after the window: counting every fetch
+	// until the loops return made that run 7 fetches in 3.0 s.
+	mu.Lock()
+	window := 0
+	for _, at := range arrivals {
+		if at.Sub(arrivals[0]) <= 1200*time.Millisecond {
+			window++
+		}
 	}
-	calls.Store(0)
+	mu.Unlock()
+	if window > 6 {
+		t.Fatalf("%d control fetches for 20 held names in 1.2 s, want a handful (<= 6)", window)
+	}
+	mu.Lock()
+	arrivals = nil
+	mu.Unlock()
 	start := time.Now()
 	for i := 20; i < 26; i++ {
 		resolve(i)
 	}
-	if got, most := calls.Load(), int32(time.Since(start)/previewRecheck)+1; got > most {
+	mu.Lock()
+	got := len(arrivals)
+	mu.Unlock()
+	if most := int(time.Since(start)/previewRecheck) + 1; got > most {
 		t.Fatalf("%d forced fetches in %v for names asked one after another, want at most %d (one per %v)", got, time.Since(start), most, previewRecheck)
 	}
 	if ttl := a.previewMissTTL(previewMissMaxStreak); ttl != 2*time.Second || a.previewMissTTL(0) != previewRecheck || a.previewMissTTL(1) != previewRecheck || a.previewMissTTL(2) != time.Second {
