@@ -37,6 +37,48 @@ const (
 	removedMachineLabel = "a removed machine" // console aliasOf
 )
 
+// Bounds for the steps before bytes flow (vars so tests can shorten them). Each ends in an error that names its step.
+var (
+	inboxListTimeout = 30 * time.Second // the whole Inbox listing: credential, grant, stream, list read
+	sendStep         = 30 * time.Second // one server call or stream preparation of a send
+	sendStart        = 2 * time.Minute  // a send's first bytes after its stream is wanted; waiting for a path has no end of its own
+)
+
+// withStepTimeout runs one step of a send under sendStep.
+func withStepTimeout[T any](ctx context.Context, step func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, sendStep)
+	defer cancel()
+	return step(ctx)
+}
+
+// untilDone returns fn's result, or ctx's error the moment ctx ends, so a layer that does not watch ctx cannot hold a
+// step past its bound. A result that arrives late is handed to release.
+func untilDone[T any](ctx context.Context, fn func() (T, error), release func(T)) (T, error) {
+	type result struct {
+		v   T
+		err error
+	}
+	done := make(chan result, 1)
+	go func() { v, err := fn(); done <- result{v, err} }()
+	select {
+	case r := <-done:
+		return r.v, r.err
+	case <-ctx.Done():
+		go func() {
+			if r := <-done; r.err == nil && release != nil {
+				release(r.v)
+			}
+		}()
+		var zero T
+		return zero, context.Cause(ctx)
+	}
+}
+
+// didNotAnswer is the error for a step of a machine's Inbox that ran out of time.
+func didNotAnswer(step string, err error) error {
+	return failure("network", step+": the machine did not answer in time. Check that it is online, then try again.", err)
+}
+
 // downloadIdle is the window in which a download must bring downloadMinProgress bytes (a var so tests can shorten it).
 var downloadIdle = 30 * time.Second
 
@@ -107,6 +149,16 @@ type machineInboxStream struct {
 }
 
 func (c *Core) openMachineInbox(ctx context.Context, s *session, machineID, operation string, fileIDs []string, step string) (*machineInboxStream, error) {
+	stream, err := untilDone(ctx, func() (*machineInboxStream, error) {
+		return c.dialMachineInbox(ctx, s, machineID, operation, fileIDs, step)
+	}, (*machineInboxStream).close)
+	if err != nil && errors.Is(err, context.DeadlineExceeded) {
+		return nil, didNotAnswer(step, err)
+	}
+	return stream, err
+}
+
+func (c *Core) dialMachineInbox(ctx context.Context, s *session, machineID, operation string, fileIDs []string, step string) (*machineInboxStream, error) {
 	client, err := c.client(s)
 	if err != nil {
 		return nil, err
@@ -134,6 +186,9 @@ func (m *machineInboxStream) close() {
 
 // nativeFailure is remoteFailure for a request to the machine itself: its refusal by code, else the path that broke.
 func nativeFailure(s *session, machineID, step string, err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return didNotAnswer(step, err)
+	}
 	if errors.Is(err, api.ErrMachineInboxRefused) {
 		return failure("expired", step+": the machine did not accept its authorization, which may have run out. Try again.", err)
 	}
@@ -156,7 +211,7 @@ func (c *Core) machineInbox(a arguments) (any, error) {
 		return nil, err
 	}
 	_, scope := s.selected() // the reply is refused if the session or the workspace changes meanwhile
-	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
+	ctx, cancel := context.WithTimeout(c.lifetime, inboxListTimeout)
 	defer cancel()
 	const step = "Paperboat could not read this machine's Inbox"
 	stream, err := c.openMachineInbox(ctx, s, machineID, "list", nil, step)
@@ -164,10 +219,18 @@ func (c *Core) machineInbox(a arguments) (any, error) {
 		return nil, err
 	}
 	defer stream.close()
-	files, total, err := api.MachineInbox(ctx, stream.http, machineID, stream.credentials[0])
+	type listed struct {
+		files []api.MachineInboxFile
+		total int
+	}
+	list, err := untilDone(ctx, func() (listed, error) {
+		files, total, err := api.MachineInbox(ctx, stream.http, machineID, stream.credentials[0])
+		return listed{files, total}, err
+	}, nil)
 	if err != nil {
 		return nil, nativeFailure(s, machineID, step, err)
 	}
+	files, total := list.files, list.total
 	if err := c.stillCurrent(s, scope); err != nil {
 		return nil, err
 	}
@@ -266,7 +329,15 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 		return stalled(err)
 	}
 	defer machine.close()
-	body, size, err := api.MachineInboxContent(stream, machine.http, t.machineID, machine.credentials[0])
+	type content struct {
+		body io.ReadCloser
+		size int64
+	}
+	opened, err := untilDone(stream, func() (content, error) {
+		body, size, err := api.MachineInboxContent(stream, machine.http, t.machineID, machine.credentials[0])
+		return content{body, size}, err
+	}, func(late content) { late.body.Close() })
+	body, size := opened.body, opened.size
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()

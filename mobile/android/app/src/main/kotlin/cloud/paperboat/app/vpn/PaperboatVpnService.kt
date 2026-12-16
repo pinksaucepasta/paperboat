@@ -52,8 +52,8 @@ class PaperboatVpnService : VpnService() {
             return
         }
         NetworkWatcher.start(this) // reconnecting is shown from the phone's network, also when the UI never started
-        VpnStatus.account = runCatching {
-            JSONObject(core.call("core.state", "{}")).getJSONObject("account").let { it.optString("email").ifEmpty { it.optString("displayName") } }
+        VpnStatus.workspace = runCatching {
+            JSONObject(core.call("core.state", "{}")).getJSONObject("workspace").optString("name")
         }.getOrDefault("")
         refresh()
         val tun: ParcelFileDescriptor? = try {
@@ -133,7 +133,7 @@ class PaperboatVpnService : VpnService() {
         }
     }
 
-    /** The same notification again with the current account and connected/reconnecting. */
+    /** The same notification again with the current workspace and what is wrong (starting, reconnecting). */
     private fun refresh() = getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, VpnNotification.build(this))
 
     companion object {

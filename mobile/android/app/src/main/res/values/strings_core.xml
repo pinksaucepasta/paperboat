@@ -3,7 +3,7 @@
     <string name="vpn_channel">VPN</string>
     <string name="vpn_on_title">Paperboat VPN is on</string>
     <string name="vpn_starting_title">Paperboat VPN is turning on</string>
-    <string name="vpn_account_status">%1$s · %2$s</string>
+    <string name="vpn_workspace_status">%1$s · %2$s</string>
     <string name="vpn_disconnect">Disconnect</string>
     <string name="vpn_tile_label">Paperboat VPN</string>
     <string name="vpn_status_connecting">Connecting</string>
