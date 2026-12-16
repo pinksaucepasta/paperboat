@@ -32,7 +32,8 @@ import (
 type workspaceServer struct {
 	mu        sync.Mutex
 	requests  []*url.URL
-	failLists bool // the machine list is refused
+	failLists bool                // the machine list is refused
+	hook      func(*http.Request) // runs before each request is answered
 }
 
 var workspaceMachines = map[string]api.UserMachine{
@@ -43,8 +44,11 @@ var workspaceMachines = map[string]api.UserMachine{
 func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 	ws.mu.Lock()
 	ws.requests = append(ws.requests, r.URL)
-	fail := ws.failLists
+	fail, hook := ws.failLists, ws.hook
 	ws.mu.Unlock()
+	if hook != nil {
+		hook(r)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case r.URL.Path == "/v1/workspaces":
@@ -60,6 +64,10 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": items,
 			"pagination": map[string]any{"limit": 200, "offset": 0, "total": len(items), "next_offset": nil}}})
+	case r.URL.Path == "/v1/machines/mch_p":
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": workspaceMachines["personal"]})
+	case r.URL.Path == "/v1/terminal-sessions":
+		_, _ = io.WriteString(w, `{"data":{"sessions":[],"pagination":{"limit":`+r.URL.Query().Get("limit")+`,"offset":0,"total":0,"next_offset":null}}}`)
 	case r.URL.Path == "/v1/machine-services": // account-wide, as the server's: the inventory picks the selected machines
 		expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 		_, _ = io.WriteString(w, `{"data":{"items":[{"machine_id":"mch_p","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"},`+
@@ -137,9 +145,12 @@ func TestWorkspaceSwitchMovesNamesAndScopesEveryRequest(t *testing.T) {
 	if got := call(t, c, "core.state", "{}")["workspace"].(map[string]any); got["id"] != "ws3" {
 		t.Fatalf("state workspace = %v; want ws3", got)
 	}
-	machines := call(t, c, "machines.list", "{}")["machines"].([]any)
-	if len(machines) != 1 || machines[0].(map[string]any)["id"] != "mch_t" {
-		t.Fatalf("machines after the switch = %v; want ws3's only", machines)
+	listed := call(t, c, "machines.list", "{}")
+	if machines := listed["machines"].([]any); len(machines) != 1 || machines[0].(map[string]any)["id"] != "mch_t" || listed["workspace"] != "ws3" {
+		t.Fatalf("machines after the switch = %v; want ws3's only, labelled ws3", listed)
+	}
+	if terminals := call(t, c, "terminals.list", `{"limit":50}`); terminals["workspace"] != "ws3" {
+		t.Fatalf("terminals.list = %v; want it labelled ws3", terminals)
 	}
 
 	list := call(t, c, "workspaces.list", "{}")
@@ -361,6 +372,9 @@ func TestSignOutDropsTheAccountsNamesAddressesAndFlows(t *testing.T) {
 	if _, ok := c.inventory.machineAt(netip.MustParseAddr("100.127.1.7")); ok || len(c.inventory.browserRoutes()) != 0 {
 		t.Fatal("the signed-out account's address or routes still answer")
 	}
+	if domain := c.inventory.localDomain(); domain != "" {
+		t.Fatalf("local domain after sign-out = %q; want none", domain)
+	}
 	// The next VPN (the next account's) refuses the old address at once.
 	vpnLink, appLink := pipe.New("", "", vpnMTU)
 	v, err := c.newStack(vpnLink, &session{})
@@ -371,5 +385,128 @@ func TestSignOutDropsTheAccountsNamesAddressesAndFlows(t *testing.T) {
 	if conn, err := dialMachine(ctx, appStack(t, appLink), [4]byte{100, 127, 1, 7}, 8000); err == nil {
 		_ = conn.Close()
 		t.Fatal("a flow to the signed-out account's address connected")
+	}
+}
+
+var ws3 = workspace{ID: "ws3", Name: "Workspace 3", Kind: "team", Role: "member"}
+
+// switchOnce switches c to ws3 the first time a request matches, from inside the server: the switch lands while the
+// call that sent the request is between reading and using the answer.
+func switchOnce(t *testing.T, c *Core, s *session, match func(*http.Request) bool) func(*http.Request) {
+	var once sync.Once
+	return func(r *http.Request) {
+		if match(r) {
+			once.Do(func() {
+				if _, err := c.switchWorkspace(s, ws3, "", ""); err != nil {
+					t.Errorf("switch: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestWorkspaceSwitchDuringATerminalOpenOrAListRefusesTheStaleResult(t *testing.T) {
+	c, _, ws := workspaceCore(t)
+	s := c.session
+	ws.mu.Lock()
+	ws.hook = switchOnce(t, c, s, func(r *http.Request) bool { return r.URL.Path == "/v1/machines/mch_p" })
+	ws.mu.Unlock()
+	if code := callCode(c, "terminal.open", `{"machineId":"mch_p","sessionId":"ts_1"}`); code != "conflict" {
+		t.Fatalf("terminal.open across a switch = %q; want conflict", code)
+	}
+	c.mu.Lock()
+	open := len(c.terminals)
+	c.mu.Unlock()
+	if open != 0 {
+		t.Fatalf("%d terminals registered under the old workspace", open)
+	}
+
+	if _, err := c.switchWorkspace(s, personalWorkspace, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	ws.mu.Lock()
+	ws.hook = switchOnce(t, c, s, func(r *http.Request) bool {
+		return r.URL.Path == "/v1/machines" && r.URL.Query().Get("workspace") == "personal"
+	})
+	ws.mu.Unlock()
+	if code := callCode(c, "machines.list", "{}"); code != "conflict" {
+		t.Fatalf("machines.list across a switch = %q; want conflict", code)
+	}
+	if addr, _ := resolveName(t, c, "mac.example.test."); addr != "100.127.2.9" {
+		t.Fatalf("after the late Personal listing mac = %q; want ws3's", addr)
+	}
+}
+
+func TestTransferRegisteredAcrossASwitchNeverRuns(t *testing.T) {
+	c, p, _ := workspaceCore(t)
+	s := c.session
+	_, before := s.selected()
+	if _, err := c.switchWorkspace(s, ws3, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	tr := &transfer{id: "x_1", machineID: "mch_p", fileID: "0123456789abcdef", name: "a.txt", incoming: true, sent: map[string]int64{}}
+	c.mu.Lock()
+	err := c.registerTransfer(s, before, tr)
+	c.mu.Unlock()
+	var u *userError
+	if !asUserError(err, &u) || u.code != "conflict" {
+		t.Fatalf("registering under the old selection = %v; want conflict", err)
+	}
+
+	// Registered, then cancelled by a switch before it starts: it never runs.
+	_, now := s.selected()
+	c.mu.Lock()
+	err = c.registerTransfer(s, now, tr)
+	c.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.cancelAllTransfers("Switched to Personal; start this transfer again there.")
+	if e := waitTransfer(t, &p.eventPlatform, "cancelled"); e["message"] != "Switched to Personal; start this transfer again there." {
+		t.Fatalf("cancelled event = %v", e)
+	}
+	if c.startTransfer(tr) || tr.running() {
+		t.Fatal("a transfer cancelled before it started ran anyway")
+	}
+}
+
+func TestWorkspaceFallbackAndSavesNeverUndoANewerChoice(t *testing.T) {
+	c, p, ws := workspaceCore(t)
+	s := c.session
+	call(t, c, "workspace.set", `{"id":"ws3"}`)
+	// A fallback for a workspace that is no longer selected changes nothing.
+	if _, err := c.switchWorkspace(s, personalWorkspace, "gone", "left"); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := s.selected(); now.ID != "ws3" {
+		t.Fatalf("a stale fallback moved the selection to %v", now)
+	}
+
+	// A selection that is gone falls back to Personal; the list still answers when the machines cannot be read.
+	s.scopeMu.Lock()
+	s.workspace = workspace{ID: "left", Name: "Left team", Kind: "team", Role: "member"}
+	s.scopeMu.Unlock()
+	ws.mu.Lock()
+	ws.failLists = true
+	ws.mu.Unlock()
+	if list := call(t, c, "workspaces.list", "{}"); list["current"] != "personal" {
+		t.Fatalf("workspaces.list = %v; want current personal", list)
+	}
+	event := waitEvent(t, &p.eventPlatform, func(e map[string]any) bool { return e["type"] == "workspace" && e["id"] == "personal" })
+	if message, _ := event["message"].(string); !strings.Contains(message, "Left team") || event["error"] == nil {
+		t.Fatalf("fallback event = %v; want the message and the refresh error", event)
+	}
+	if _, err := os.Stat(c.workspaceFile()); !os.IsNotExist(err) {
+		t.Fatalf("Personal is the default, so no choice is saved; stat = %v", err)
+	}
+
+	// A save that lands after sign-out writes nothing.
+	_, _ = c.signOut(nil)
+	s.scopeMu.Lock()
+	s.workspace = ws3
+	s.scopeMu.Unlock()
+	c.saveWorkspace(s, ws3)
+	if _, err := os.Stat(c.workspaceFile()); !os.IsNotExist(err) {
+		t.Fatalf("a late save recreated the choice after sign-out; stat = %v", err)
 	}
 }

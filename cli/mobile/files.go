@@ -142,6 +142,12 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 		closeFDs(picked)
 		return "", encodeError(failure("invalid_request", fmt.Sprintf("Choose a machine and at most %d files.", maxSendFiles), nil))
 	}
+	// Signed out, the send still gets its id and fails as its first step, kept for Retry.
+	var scope uint64
+	s, _ := c.currentSession()
+	if s != nil {
+		_, scope = s.selected()
+	}
 	t := &transfer{id: "x_" + uuid.NewString(), machineID: machineID, sent: map[string]int64{}}
 	t.newRequest()
 	for _, f := range picked {
@@ -178,9 +184,15 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 			return "", encodeError(failure("busy", "A send to this machine is still running. Wait for it to finish.", nil))
 		}
 	}
-	c.transfers[t.id] = t
+	if err := c.registerTransfer(s, scope, t); err != nil {
+		c.mu.Unlock()
+		t.closeFiles()
+		return "", encodeError(err)
+	}
 	c.mu.Unlock()
-	c.startTransfer(t)
+	if err := c.begin(t); err != nil {
+		return "", encodeError(err)
+	}
 	out, _ := json.Marshal(map[string]string{"transferId": t.id})
 	return string(out), nil
 }
@@ -211,11 +223,21 @@ func (t *transfer) closeFiles() {
 	}
 }
 
-func (c *Core) startTransfer(t *transfer) {
+// startTransfer runs t, unless it is no longer registered (a switch or sign-out cancelled it and closed its files) or
+// already running; it says whether it started.
+func (c *Core) startTransfer(t *transfer) bool {
 	ctx, cancel := context.WithCancel(c.lifetime)
+	c.mu.Lock()
 	t.mu.Lock()
+	if c.transfers[t.id] != t || t.cancel != nil {
+		t.mu.Unlock()
+		c.mu.Unlock()
+		cancel()
+		return false
+	}
 	t.cancel = cancel
 	t.mu.Unlock()
+	c.mu.Unlock()
 	go func() {
 		run := c.runTransfer
 		if t.incoming {
@@ -247,6 +269,28 @@ func (c *Core) startTransfer(t *transfer) {
 		t.cancel = nil // only now may Retry start it again, so its events follow this one
 		t.mu.Unlock()
 	}()
+	return true
+}
+
+// registerTransfer adds t while s is signed in and its selection is still scope: a switch cancels the transfers it finds
+// after changing the selection, so one registered under the old selection after that would run in the wrong workspace.
+// s is nil for a send started signed out. The caller holds c.mu.
+func (c *Core) registerTransfer(s *session, scope uint64, t *transfer) error {
+	if s != nil {
+		if _, now := s.selected(); c.session != s || now != scope {
+			return failure("conflict", "The workspace changed while this transfer was starting. Start it again.", nil)
+		}
+	}
+	c.transfers[t.id] = t
+	return nil
+}
+
+// begin starts a registered transfer; a switch that cancelled it in between already sent its cancelled event.
+func (c *Core) begin(t *transfer) error {
+	if !c.startTransfer(t) {
+		return failure("conflict", "The workspace changed while this transfer was starting. Start it again.", nil)
+	}
+	return nil
 }
 
 func (c *Core) forgetTransfer(t *transfer) {
@@ -575,10 +619,9 @@ func (c *Core) transferRetry(a arguments) (any, error) {
 	if t == nil {
 		return nil, failure("not_found", "This send is gone. Pick the files again.", nil)
 	}
-	if t.running() {
-		return nil, nil
+	if !c.startTransfer(t) && !t.running() { // cancelled since it was looked up
+		return nil, failure("not_found", "This send is gone. Pick the files again.", nil)
 	}
-	c.startTransfer(t)
 	return nil, nil
 }
 

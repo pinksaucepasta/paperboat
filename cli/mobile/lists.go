@@ -43,6 +43,8 @@ func (a arguments) listFilters() (url.Values, int, error) {
 	return filters, limit, nil
 }
 
+// listClient is the scoped client a list page is read with; the page carries client.Workspace(), so the UI can drop a
+// reply that arrives after a switch.
 func (c *Core) listClient() (*api.Client, context.Context, context.CancelFunc, error) {
 	s, err := c.currentSession()
 	if err != nil {
@@ -78,7 +80,7 @@ func (c *Core) terminalsList(a arguments) (any, error) {
 	if err != nil {
 		return nil, apiFailure("Paperboat could not list your terminals", err)
 	}
-	return map[string]any{"sessions": terminalRows(sessions), "total": total, "nextOffset": next}, nil
+	return map[string]any{"sessions": terminalRows(sessions), "total": total, "nextOffset": next, "workspace": client.Workspace()}, nil
 }
 
 func terminalRows(sessions []api.SharedTerminalSession) []map[string]any {
@@ -131,7 +133,7 @@ func (c *Core) previewsList(a arguments) (any, error) {
 		}
 		items = append(items, row)
 	}
-	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor}, nil
+	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor, "workspace": client.Workspace()}, nil
 }
 
 // tunnelsList is one page of tunnels.
@@ -153,7 +155,7 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 	for _, t := range page.Items {
 		items = append(items, map[string]any{"id": t.ID, "name": t.Name, "url": publicURL(t.StableEndpoint), "state": t.DesiredState, "status": t.SummaryCode, "accessMode": t.AccessMode})
 	}
-	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor}, nil
+	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor, "workspace": client.Workspace()}, nil
 }
 
 func boolWord(b bool) string {

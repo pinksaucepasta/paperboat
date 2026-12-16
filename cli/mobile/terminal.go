@@ -99,7 +99,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := c.client(s)
+	client, scope, err := c.scopedClient(s)
 	if err != nil {
 		return nil, err
 	}
@@ -128,6 +128,13 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 		c.mu.Unlock()
 		t.cancel()
 		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
+	}
+	// A switch closes the terminals it finds after it changes the selection; one registered under the old selection
+	// after that would be missed and keep running there. The session stays on the machine, listed in its workspace.
+	if _, now := s.selected(); now != scope {
+		c.mu.Unlock()
+		t.cancel()
+		return nil, failure("conflict", "The workspace changed while the terminal was opening. Open it again.", nil)
 	}
 	c.terminals[t.handle] = t
 	c.mu.Unlock()

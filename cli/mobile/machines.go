@@ -85,12 +85,16 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 	i.byAddress, i.byAlias, i.services, i.routes, i.domain, i.loaded, i.scope = byAddress, byAlias, services, routes, domain, time.Now(), scope
 }
 
-// clear empties the machines, names and routes for a newly selected workspace (scope), keeping the deployment's domain:
-// until the new workspace's listing arrives nothing resolves, rather than the old workspace's machines.
-func (i *inventory) clear(scope uint64) {
+// clear empties the machines, names and routes for a new generation (scope): until its listing arrives nothing
+// resolves, rather than the old workspace's or account's machines. A switch keeps the deployment's domain; sign-out,
+// which also unpins it, drops it (keepDomain false).
+func (i *inventory) clear(scope uint64, keepDomain bool) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.byAddress, i.byAlias, i.services, i.routes, i.loaded, i.scope = nil, nil, nil, map[string]splitdns.BrowserRoute{}, time.Now(), scope
+	if !keepDomain {
+		i.domain = ""
+	}
 }
 
 // browserRoutes names each online machine's published ports as the laptop gateway does
@@ -217,9 +221,17 @@ func (i *inventory) localDomain() string {
 }
 
 func (c *Core) listMachines(arguments) (any, error) {
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
+	w, scope := s.selected()
 	machines, domain, err := c.refreshInventory(c.lifetime)
 	if err != nil {
 		return nil, err
+	}
+	if _, now := s.selected(); now != scope { // switched meanwhile: these rows may be the other workspace's
+		return nil, failure("conflict", "The workspace changed while your machines were loading. Refresh the list.", nil)
 	}
 	out := make([]map[string]any, 0, len(machines))
 	routes := c.inventory.browserRoutes()
@@ -229,7 +241,7 @@ func (c *Core) listMachines(arguments) (any, error) {
 		}
 		out = append(out, machineRow(m, domain, routes))
 	}
-	result := map[string]any{"machines": out}
+	result := map[string]any{"machines": out, "workspace": w.ID}
 	if domain != "" {
 		result["localDomain"] = domain
 	}

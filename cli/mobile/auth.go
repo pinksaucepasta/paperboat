@@ -283,9 +283,10 @@ func (c *Core) signOut(arguments) (any, error) {
 		c.signingOut = false
 		c.mu.Unlock()
 	}()
-	// As a workspace switch: the account's machines, names, addresses and routes stop answering at once, and a refresh
-	// still in flight for it is dropped, so nothing of this account resolves after sign-out.
-	c.inventory.clear(c.scopes.Add(1))
+	// As a workspace switch: the account's machines, names, addresses, routes and the pinned domain stop answering at
+	// once (before the VPN's flows end), and a refresh still in flight for it is dropped, so nothing of this account
+	// resolves after sign-out.
+	c.inventory.clear(c.scopes.Add(1), false)
 	c.StopVPN()
 	c.closeAllTerminals("")
 	c.cancelAllTransfers("")

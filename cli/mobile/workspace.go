@@ -3,6 +3,7 @@ package mobile
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,9 +60,20 @@ func (c *Core) savedWorkspace(account string) workspace {
 	return saved.workspace
 }
 
-// saveWorkspace keeps the selection across restarts. Failing to save only costs the choice at the next start.
-func (c *Core) saveWorkspace(account string, w workspace) {
-	if raw, err := json.Marshal(workspaceChoice{Account: account, workspace: w}); err == nil {
+// saveWorkspace keeps the selection w across restarts (Personal is the default, so it removes the file). It writes
+// only while s is the signed-in session and w still its selection, under c.mu: a late save never brings back a file
+// that sign-out or a newer switch removed. Failing to save only costs the choice at the next start.
+func (c *Core) saveWorkspace(s *session, w workspace) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if current, _ := s.selected(); c.session != s || current != w {
+		return
+	}
+	if w.ID == personalWorkspace.ID {
+		_ = os.Remove(c.workspaceFile())
+		return
+	}
+	if raw, err := json.Marshal(workspaceChoice{Account: s.profile.Account.ID, workspace: w}); err == nil {
 		_ = os.WriteFile(c.workspaceFile(), raw, 0o600)
 	}
 }
@@ -127,7 +139,7 @@ func (c *Core) workspaceSet(a arguments) (any, error) {
 	if item.SSORequired && (item.SSOSignedIn == nil || !*item.SSOSignedIn) {
 		return nil, failure("forbidden", item.Name+" requires single sign-on. Sign in with SSO on the web console first.", nil)
 	}
-	return c.switchWorkspace(s, workspace{ID: item.ID, Name: item.Name, Kind: item.Kind, Role: item.Role}, "")
+	return c.switchWorkspace(s, workspace{ID: item.ID, Name: item.Name, Kind: item.Kind, Role: item.Role}, "", "")
 }
 
 // reconcileWorkspace checks the selection against a fresh workspace list: a workspace still there keeps its current name
@@ -145,16 +157,18 @@ func (c *Core) reconcileWorkspace(s *session, page clientapi.WorkspacePage) (wor
 				s.workspace = fresh
 			}
 			s.scopeMu.Unlock()
-			if fresh.ID != personalWorkspace.ID {
-				c.saveWorkspace(s.profile.Account.ID, fresh)
-			}
+			c.saveWorkspace(s, fresh)
 		}
 		return fresh, nil
 	}
-	if _, err := c.switchWorkspace(s, personalWorkspace, current.Name+" is no longer available to you, so Paperboat switched to Personal."); err != nil {
+	// The switch's own refresh failure is in its workspace event; only a sign-out stops the list.
+	_, err := c.switchWorkspace(s, personalWorkspace, current.Name+" is no longer available to you, so Paperboat switched to Personal.", current.ID)
+	var u *userError
+	if errors.As(err, &u) && u.code == "signed_out" {
 		return personalWorkspace, err
 	}
-	return personalWorkspace, nil
+	now, _ := s.selected()
+	return now, nil
 }
 
 // checkSavedWorkspace checks a restored selection once the session opens. When the list cannot be read the selection
@@ -165,7 +179,8 @@ func (c *Core) checkSavedWorkspace(s *session) {
 	}
 }
 
-// switchWorkspace makes w the selection. From the moment it is set every request is scoped to w, and the machines,
+// switchWorkspace makes w the selection; with from set, only while the selection is still from (a fallback for a
+// workspace found gone must not undo a newer workspace.set). From the moment it is set every request is scoped to w, and the machines,
 // names, addresses and routes of the old workspace stop answering before anything else happens; then the old
 // workspace's terminals, transfers and VPN flows end, and w's machines are read. When that read fails the switch
 // stands with an empty list, and the error says so: the old workspace's machines never come back.
@@ -173,7 +188,7 @@ func (c *Core) checkSavedWorkspace(s *session) {
 // Terminals and transfers are closed rather than kept running as pb keeps its running commands: the app has one
 // scoped client, so a terminal's reconnect or a transfer's next step would run under the new workspace, where the
 // machine may not exist or mean another machine. Each ends with a message naming the workspace to reopen it in.
-func (c *Core) switchWorkspace(s *session, w workspace, message string) (any, error) {
+func (c *Core) switchWorkspace(s *session, w workspace, message, from string) (any, error) {
 	c.switching.Lock()
 	defer c.switching.Unlock()
 	c.mu.Lock()
@@ -182,23 +197,25 @@ func (c *Core) switchWorkspace(s *session, w workspace, message string) (any, er
 	if !current {
 		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
 	}
+	if selected, _ := s.selected(); from != "" && selected.ID != from {
+		return map[string]any{"current": selected.row()}, nil
+	}
 	scope := c.scopes.Add(1)
 	s.scopeMu.Lock()
 	s.workspace, s.scope = w, scope
 	s.scopeMu.Unlock()
-	c.inventory.clear(scope)
+	c.inventory.clear(scope, true)
 	c.closeAllTerminals("Switched to " + w.Name + "; reopen this terminal there.")
 	c.cancelAllTransfers("Switched to " + w.Name + "; start this transfer again there.")
 	c.restartVPN(s)
-	if w.ID == personalWorkspace.ID {
-		_ = os.Remove(c.workspaceFile())
-	} else {
-		c.saveWorkspace(s.profile.Account.ID, w)
-	}
+	c.saveWorkspace(s, w)
 	_, _, err := c.refreshInventory(c.lifetime)
 	event := map[string]any{"id": w.ID, "name": w.Name}
 	if message != "" {
 		event["message"] = message
+	}
+	if err != nil {
+		event["error"] = c.shown("workspace", err).text()
 	}
 	c.emit("workspace", event)
 	if err != nil {
