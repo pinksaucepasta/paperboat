@@ -69,7 +69,11 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         when (call.method) {
             "files.pick" -> pick(result)
             "vpn.start" -> startVpn(result)
-            "settings.openSecurity" -> ui(result) { activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+            // No public intent goes deeper on Android 11+ (KeyChain.createInstallIntent refuses CA certs); HTTP Toolkit opens the same screen.
+            "settings.openSecurity" -> ui(result) {
+                try { activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+                catch (_: android.content.ActivityNotFoundException) { activity.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            }
             "browser.open" -> {
                 val uri = Uri.parse(args["url"] as? String ?: "")
                 if (uri.host.isNullOrEmpty() || !(uri.scheme == "https" || uri.scheme == "http" && machineHost(uri.host!!))) {
