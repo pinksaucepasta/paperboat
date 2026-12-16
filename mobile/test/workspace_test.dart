@@ -81,8 +81,10 @@ void main() {
   FakeCore signedOutIn(Workspace current) => coreIn(current)
     ..state = const CoreState(signedIn: false, vpn: VpnState.off);
 
-  Finder inTile(String text) =>
-      find.descendant(of: find.byType(WorkspaceTile), matching: find.text(text));
+  Finder inTile(String text) => find.descendant(
+    of: find.byType(WorkspaceTile),
+    matching: find.text(text),
+  );
 
   testWidgets('a fresh sign-in shows the workspace in use', (tester) async {
     await pumpApp(tester, signedOutIn(acme));

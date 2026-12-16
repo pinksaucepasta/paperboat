@@ -236,8 +236,8 @@ void main() {
       );
       expect(
         find.text(
-          'Access rules do not let this device receive files on desk. '
-          'An owner or admin can change the access rules in the console.',
+          'Your access rules do not let this device receive files on desk. '
+          'You can change them in the console under Access, in the policy file.',
         ),
         findsOneWidget,
       );

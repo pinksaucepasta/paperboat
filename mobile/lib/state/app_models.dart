@@ -69,6 +69,8 @@ class AppModels {
   /// Shows the signed-in app and loads what it shows.
   void enter(Account account) {
     session.signedIn(account);
+    // A `workspace` event sets the workspace itself; only a sign-in has to ask for it.
+    unawaited(workspace.load());
     _loadLists();
     unawaited(files.loadPending());
     unawaited(
@@ -78,7 +80,6 @@ class AppModels {
 
   /// Everything a workspace holds: loaded on sign-in and again after a switch.
   void _loadLists() {
-    unawaited(workspace.load());
     unawaited(machines.load());
     unawaited(files.loadInbox());
     unawaited(files.loadShared());
