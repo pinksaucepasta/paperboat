@@ -8,11 +8,21 @@ export const parseMachineTab = (value: string | null | undefined): MachineTab =>
 type TabCount = { total: number | undefined; isError: boolean }
 
 /**
- * The tabs to show, in order. A user who never used recipes or signed in an app sees no such tab, unless a
- * search is on, the tab is the one selected, or its list failed to load. `apps` is undefined where apps do not
- * belong (a team workspace).
+ * The tabs to show, in order. A user who never used recipes or signed in an app sees no such tab, unless a search
+ * is on, the tab is the one selected, or its list failed to load. Recipes are searched like machines (text and
+ * filters: `searching`); apps by text only (`text`). `apps` is undefined where apps do not belong (a team workspace).
  */
-export function shownTabs(selected: MachineTab, searching: boolean, recipes: TabCount, apps: TabCount | undefined): MachineTab[] {
-  const shown = (tab: MachineTab, count: TabCount) => selected === tab || searching || count.isError || (count.total ?? 0) > 0
-  return ["direct", ...(shown("recipes", recipes) ? (["recipes"] as const) : []), ...(apps && shown("apps", apps) ? (["apps"] as const) : [])]
+export function shownTabs(
+  selected: MachineTab,
+  searching: boolean,
+  text: boolean,
+  recipes: TabCount,
+  apps: TabCount | undefined,
+): MachineTab[] {
+  const shown = (tab: MachineTab, on: boolean, count: TabCount) => selected === tab || on || count.isError || (count.total ?? 0) > 0
+  return [
+    "direct",
+    ...(shown("recipes", searching, recipes) ? (["recipes"] as const) : []),
+    ...(apps && shown("apps", text, apps) ? (["apps"] as const) : []),
+  ]
 }

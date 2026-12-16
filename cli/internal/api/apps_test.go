@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -38,13 +39,29 @@ func TestListAppsFollowsEveryPage(t *testing.T) {
 	}
 }
 
-// A server that never ends its pages is bounded, not followed forever.
-func TestListAppsStopsAtTheBound(t *testing.T) {
+// A cursor the server sends twice in a row stops the listing at once, with an error that says so (not after 50 requests).
+func TestListAppsStopsOnARepeatedCursor(t *testing.T) {
+	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
 		writeData(w, http.StatusOK, map[string]any{"items": []App{}, "total": 0, "next_cursor": "again"})
 	}))
 	defer server.Close()
-	if _, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).ListApps(context.Background()); err == nil {
-		t.Fatal("endless pages were followed to the end")
+	_, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).ListApps(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "repeated") || requests != 2 {
+		t.Fatalf("err = %v after %d requests; want a repeated-cursor error after 2", err, requests)
+	}
+}
+
+// Pages that keep coming with fresh cursors are bounded, not followed forever.
+func TestListAppsStopsAtTheBound(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		writeData(w, http.StatusOK, map[string]any{"items": []App{}, "total": 0, "next_cursor": fmt.Sprint("c", requests)})
+	}))
+	defer server.Close()
+	if _, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).ListApps(context.Background()); err == nil || requests != maxAppPages {
+		t.Fatalf("err = %v after %d requests; want an error after %d", err, requests, maxAppPages)
 	}
 }

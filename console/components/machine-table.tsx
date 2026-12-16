@@ -69,7 +69,7 @@ export function MachineTable() {
   const filters = Object.fromEntries(applied)
   const direct = useMachineList(workspace?.id, parsed.text, filters, tab === "direct" ? pages.page : 1, "direct")
   const recipe = useMachineList(workspace?.id, parsed.text, filters, tab === "recipes" ? pages.page : 1, "recipe")
-  const apps = useAppList(workspace?.id, parsed.text, tab === "apps" ? pages.page : 1, appsHere)
+  const apps = useAppList(workspace?.id, parsed.text, tab === "apps" ? pages.page : 1, appsHere, tab === "apps")
   const machines = tab === "recipes" ? recipe : direct
   const list = tab === "apps" ? apps : machines
   const recipeTab = tab === "recipes"
@@ -79,6 +79,7 @@ export function MachineTable() {
   const tabs = shownTabs(
     tab,
     filtered,
+    Boolean(parsed.text),
     { total: totals.recipes, isError: recipe.isError },
     appsHere ? { total: totals.apps, isError: apps.isError } : undefined,
   ).map((id) => ({ id, title: titles[id], count: totals[id] }))
@@ -247,7 +248,7 @@ export function MachineTable() {
         {list.data && <ListPager page={list.data.page} size={cursorPageSize} total={total} go={pages.go} />}
         {appsTab && list.data && total === 0 && (
           <p className="py-12 text-center text-sm text-muted-foreground">
-            {filtered ? "No apps match this search" : "Apps you sign in on a phone or TV appear here"}
+            {parsed.text ? "No apps match this search" : "Apps you sign in on a phone or TV appear here"}
           </p>
         )}
         {!appsTab && list.data && total === 0 && !filtered && (
@@ -267,8 +268,8 @@ function useMachineList(workspace: string | undefined, text: string, filters: Fi
   return useApiQuery({ ...machineListQuery(workspace ?? "", text, filters, page, source), enabled: Boolean(workspace) })
 }
 
-function useAppList(workspace: string | undefined, text: string, page: number, enabled: boolean) {
-  return useApiQuery({ ...appListQuery(workspace ?? "", text, page), enabled: enabled && Boolean(workspace) })
+function useAppList(workspace: string | undefined, text: string, page: number, enabled: boolean, poll: boolean) {
+  return useApiQuery({ ...appListQuery(workspace ?? "", text, page, poll), enabled: enabled && Boolean(workspace) })
 }
 
 const idle: RunningCounts = { terminals: 0, tunnels: 0, previews: 0 }

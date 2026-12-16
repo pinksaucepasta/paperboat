@@ -59,6 +59,9 @@ func (c *Client) ListApps(ctx context.Context) ([]App, error) {
 		if out.NextCursor == "" {
 			return apps, nil
 		}
+		if out.NextCursor == cursor {
+			return nil, errors.New("the server repeated an app page cursor; update pb or retry")
+		}
 		cursor = out.NextCursor
 	}
 	return nil, errors.New("too many apps to list; remove the ones you no longer use")
