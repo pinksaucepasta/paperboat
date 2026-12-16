@@ -198,7 +198,8 @@ func TestPortListingSharesBoundsAndReportsRefreshes(t *testing.T) {
 	go func() { served <- l.serves(ctx, "mch_1", 7000) }() // misses while the first refresh runs
 	time.Sleep(20 * time.Millisecond)
 	release <- nil
-	if !<-served || !<-served || calls.Load() != 1 {
+	first, second := <-served, <-served // two receives: one per miss
+	if !first || !second || calls.Load() != 1 {
 		t.Fatalf("two misses during one refresh made %d refreshes; want both served by one", calls.Load())
 	}
 	if l.serves(ctx, "mch_1", 7001) || calls.Load() != 1 {
