@@ -198,11 +198,14 @@ func backendRPCFailure(ctx context.Context, message string, err error) error {
 	code := codes.Unavailable
 	safeMessage := message
 	notFound := onlyRPCLeavesMatch(err, ErrMachineNotFound)
+	shared := onlyRPCLeavesMatch(err, ErrMachineNameShared)
 	canceled := onlyRPCLeavesMatch(err, context.Canceled, io.EOF, io.ErrClosedPipe, net.ErrClosed)
 	deadline := onlyRPCLeavesMatch(err, context.DeadlineExceeded)
 	switch {
 	case notFound:
 		code, safeMessage = codes.NotFound, "machine not found"
+	case shared:
+		code, safeMessage = codes.FailedPrecondition, ErrMachineNameShared.Error()
 	case canceled:
 		code, safeMessage = codes.Canceled, "daemon request canceled"
 	case deadline:
