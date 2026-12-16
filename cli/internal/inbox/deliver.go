@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 )
@@ -32,15 +33,11 @@ func Deliver(root, name string, size int64, digest [sha256.Size]byte, content io
 	if !deliveredName(name) || size < 0 {
 		return "", fmt.Errorf("%q cannot be delivered to the Inbox", name)
 	}
-	var random [8]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return "", err
-	}
-	staging := filepath.Join(root, deliveryPrefix+hex.EncodeToString(random[:]))
-	file, err := os.OpenFile(staging, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	file, err := StageFile(root)
 	if err != nil {
 		return "", err
 	}
+	staging := file.Name()
 	defer func() {
 		if removeErr := os.Remove(staging); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
 			err = errors.Join(err, removeErr)
@@ -55,9 +52,54 @@ func Deliver(root, name string, size int64, digest [sha256.Size]byte, content io
 	if written != size || !hmacEqual(hash.Sum(nil), digest[:]) {
 		return "", ErrDeliveredDigest
 	}
+	return Publish(root, staging, name)
+}
+
+// StageFile creates an empty staging file in root for a delivery: hidden, owner-only, and named as OwnedFileName
+// knows it (deliveryPrefix + 16 hex), so pb uninstall and RemoveStaleStaging recognise it.
+func StageFile(root string) (*os.File, error) {
+	var random [8]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(filepath.Join(root, deliveryPrefix+hex.EncodeToString(random[:])), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+}
+
+// RemoveStaleStaging deletes the staging files in root that nothing has written for olderThan: a process killed
+// mid-delivery leaves them, while a live writer keeps its file's time fresh. No other file is touched.
+func RemoveStaleStaging(root string, olderThan time.Duration) error {
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !fullMatch(entry.Name(), deliveryPrefix, "0123456789abcdef", 16) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || time.Since(info.ModTime()) < olderThan {
+			continue
+		}
+		if err := os.Remove(filepath.Join(root, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Publish puts the complete file staged (in root) into root under name, or "name (2)", "name (3)" ... when taken,
+// never replacing a file, and returns the path it got. The caller removes staged afterwards.
+func Publish(root, staged, name string) (string, error) {
+	if !deliveredName(name) {
+		return "", fmt.Errorf("%q cannot be delivered to the Inbox", name)
+	}
 	for index := 1; index <= maxDeliveredNames; index++ {
 		candidate := filepath.Join(root, transfername.Numbered(name, index))
-		linkErr := publishExclusive(staging, candidate)
+		linkErr := publishExclusive(staged, candidate)
 		if linkErr == nil {
 			return candidate, nil
 		}

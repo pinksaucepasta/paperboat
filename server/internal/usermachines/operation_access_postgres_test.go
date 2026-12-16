@@ -15,7 +15,7 @@ SET configured_capabilities=array_append(configured_capabilities,'ssh_host'),
 	}
 	for _, tc := range []struct {
 		kind  operationKind
-		issue func(context.Context, string, string, string, string, string, bool) (ExecDescriptor, error)
+		issue func(context.Context, string, string, string, string, string) (ExecDescriptor, error)
 	}{{execOperation, f.service.ExecDescriptor}, {sshOperation, f.service.SSHDescriptor}} {
 		t.Run(tc.kind.capability, func(t *testing.T) {
 			const operationID = "operation_repeat"
@@ -27,7 +27,7 @@ SET configured_capabilities=array_append(configured_capabilities,'ssh_host'),
 			results := make(chan result, 2)
 			for range 2 {
 				go func() {
-					d, err := tc.issue(f.ctx, f.account, source, f.machine, client, operationID, true)
+					d, err := tc.issue(f.ctx, f.account, source, f.machine, client, operationID)
 					results <- result{d, err}
 				}()
 			}
@@ -49,7 +49,7 @@ SET configured_capabilities=array_append(configured_capabilities,'ssh_host'),
 			if jti(first.d) != jti(second.d) {
 				t.Fatal("retry changed the revocation identity")
 			}
-			fromOtherSource, err := tc.issue(f.ctx, f.account, f.machine, f.machine, client, operationID, true)
+			fromOtherSource, err := tc.issue(f.ctx, f.account, f.machine, f.machine, client, operationID)
 			if err != nil || fromOtherSource.Auth.AccessSessionID == first.d.Auth.AccessSessionID {
 				t.Fatalf("different source did not get distinct authority: %v", err)
 			}
@@ -68,7 +68,7 @@ SET configured_capabilities=array_append(configured_capabilities,'ssh_host'),
 	client := "cli_release_" + f.suffix
 	issue := func(kind operationKind, peer string) ExecDescriptor {
 		t.Helper()
-		d, err := f.service.operationDescriptor(f.ctx, kind, f.account, source, f.machine, peer, op, true)
+		d, err := f.service.operationDescriptor(f.ctx, kind, f.account, source, f.machine, peer, op)
 		if err != nil {
 			t.Fatal(err)
 		}

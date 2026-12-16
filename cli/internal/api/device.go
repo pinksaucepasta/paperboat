@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -20,6 +21,10 @@ var ClientScopes = []string{
 	"account:read", "clients:revoke", "machines:read", "machines:connect", "session:refresh", "diagnostics:upload",
 	"previews:read", "previews:write", "tunnels:read", "tunnels:write", "operations:read", "operations:write",
 }
+
+// AppScopes is what the mobile app asks for: the server refuses an app that asks for more
+// (server/internal/auth/device.go appScopes). inbox:share is accepted only on the Inbox share route.
+var AppScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read", "inbox:share"}
 
 type DeviceAuthorization struct {
 	DeviceCode              string `json:"device_code"`
@@ -39,9 +44,24 @@ type DeviceJoin struct {
 	Workspace         string
 }
 
+// Validate refuses an approval link the browser should not open: https only, no credentials or fragment, the same
+// page as verification_uri carrying this login's code, and bounded timings. pb and the Paperboat app both call it.
+func (a DeviceAuthorization) Validate() error {
+	u, e := url.Parse(a.VerificationURIComplete)
+	base, b := url.Parse(a.VerificationURI)
+	if e != nil || b != nil || u.User != nil || u.Fragment != "" || u.Scheme != "https" || u.Host == "" || u.Scheme != base.Scheme || u.Host != base.Host || u.Path != base.Path || u.Query().Get("code") != a.UserCode || a.UserCode == "" || a.ExpiresIn < 1 || a.ExpiresIn > 3600 || a.Interval < 1 || a.Interval > 60 {
+		return errors.New("server returned an invalid browser approval link")
+	}
+	return nil
+}
+
 func DeviceAuthorize(ctx context.Context, baseURL, label, deviceType, osName string, join DeviceJoin, hc *http.Client) (DeviceAuthorization, error) {
 	var out DeviceAuthorization
-	body := map[string]any{"client_id": ClientID, "client_label": label, "device_type": deviceType, "os": osName, "scopes": ClientScopes}
+	scopes := ClientScopes
+	if deviceType == "app" {
+		scopes = AppScopes
+	}
+	body := map[string]any{"client_id": ClientID, "client_label": label, "device_type": deviceType, "os": osName, "scopes": scopes}
 	if join.Enroll {
 		body["enroll"] = true
 		if join.Workspace != "" {

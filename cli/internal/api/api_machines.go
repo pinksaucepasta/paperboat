@@ -35,6 +35,7 @@ type UserMachine struct {
 	EnvironmentID string   `json:"environment_id"`
 	Alias         string   `json:"alias"`
 	State         string   `json:"state"`
+	SeatState     string   `json:"seat_state"`
 	Online        bool     `json:"online"`
 	Platform      string   `json:"platform"`
 	Architecture  string   `json:"architecture"`

@@ -29,6 +29,12 @@ scopes; ordering is not significant. Token responses return a normalized space-d
 list. Unknown clients return `invalid_client`; a non-exact or malformed scope set returns
 `invalid_scope`. Other malformed authorization requests return `validation_failed`.
 
+An `app` device (the Paperboat app) requests exactly `account:read`, `machines:read`,
+`machines:connect`, `session:refresh`, `previews:read`, `tunnels:read` and `inbox:share`.
+`inbox:share` narrows `previews:write`: it is requestable only where `previews:write` is
+allowed, is not part of the configured set above, and is accepted on one route only,
+`POST /v1/machines/{machine_id}/inbox/{file_id}/share`, with that route's Inbox authorization.
+
 Native send setup (`POST /v1/sends/prepare`) needs the file-transfer
 descriptor's `machines:connect` bearer scope; it introduces no new scope.
 Inventory reads in the same flow need `machines:read`.
@@ -39,7 +45,7 @@ Inventory reads in the same flow need `machines:read`.
 `client_label`, `device_type`, `os`, and `scopes`, plus the optional `enroll`, `workspace`
 and `enrolled_machine_id` for a device that joins the account as a machine (`enroll` and
 `enrolled_machine_id` are mutually exclusive; `workspace` requires `enroll`). `client_label`
-is presentation-only, trimmed, and length-limited. `device_type` is one of `desktop`, `server`, or `container`.
+is presentation-only, trimmed, and length-limited. `device_type` is one of `desktop`, `server`, `container`, or `app` (the Paperboat app on a phone, tablet or TV; device-code sign-in only).
 The response contains `device_code`, `user_code`, `verification_uri`,
 `verification_uri_complete`, `expires_in`, and `interval`.
 

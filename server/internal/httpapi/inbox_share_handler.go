@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
@@ -66,6 +67,11 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, previews Pre
 		if !found {
 			writeError(w, r, http.StatusNotFound, "inbox_file_not_found", "That file is no longer in the machine's Inbox.")
 			return
+		}
+		// inbox:share (the app's narrow scope, admitted on this route only) stands for previews:write in this one
+		// create, whose target is the authorized Inbox file and nothing else.
+		if scopes := requestContext.Actor.Scopes; slices.Contains(scopes, "inbox:share") && !slices.Contains(scopes, "previews:write") {
+			requestContext.Actor.Scopes = append(scopes, "previews:write")
 		}
 		// The owner session is derived from the Idempotency-Key, so a retry with the same key replays the
 		// same create instead of conflicting with it.

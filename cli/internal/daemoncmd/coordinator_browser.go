@@ -37,7 +37,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 		}
 		return c.updateBrowserGatewayLocked(ctx, client, old, routes, aliases)
 	}
-	byAddress, denied, err := browserGatewayRoutes(routes, aliases)
+	denied, err := browserGatewayRoutes(routes, aliases)
 	if err != nil {
 		return guardedWebRoute{}, err
 	}
@@ -71,7 +71,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 		return guardedWebRoute{}, err
 	}
 	state := &browserGatewayState{}
-	state.set(routes, byAddress, denied)
+	state.set(routes, denied)
 	life := c.ctx // the handshake's certificate and trust steps also end when Stop cancels the coordinator
 	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, DeniedHosts: denied, Domain: c.localDomain(), Routes: routes, IssueCertificate: func(certCtx context.Context, hostname string) (tls.Certificate, error) {
 		certCtx, cancel := context.WithCancel(certCtx)
@@ -79,7 +79,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 		if life != nil {
 			defer context.AfterFunc(life, cancel)()
 		}
-		current, _, deniedNow := state.get()
+		current, deniedNow := state.get()
 		if deniedNow[hostname] {
 			return tls.Certificate{}, errors.New("configured browser alias destination is unavailable")
 		}
@@ -98,7 +98,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 		if !ok {
 			return nil, nil, errors.New("local certificate status service is unavailable")
 		}
-		current, _, _ := state.get()
+		current, _ := state.get()
 		for name := range current {
 			if strings.HasPrefix(name, "*.") {
 				continue
@@ -117,10 +117,9 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 	}, AwaitRoute: func(ctx context.Context, hostname string) bool {
 		return c.awaitBrowserRoute(ctx, state, hostname)
 	}, DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
-		_, addresses, _ := state.get()
-		machineID, ok := addresses[address]
+		machineID, ok := splitdns.RouteMachine(ctx)
 		if !ok {
-			return nil, errors.New("unregistered browser service address")
+			return nil, errors.New("browser service dial without a matched route")
 		}
 		_, rawPort, err := net.SplitHostPort(address)
 		if err != nil {
@@ -185,7 +184,7 @@ func (c *Coordinator) retryBrowserHTTPLocked(ctx context.Context, client guarded
 // rebuild left a just-started service unreachable (TLS internal error, connection refused) until the
 // new gateway was up (private-https to a fresh port).
 func (c *Coordinator) updateBrowserGatewayLocked(ctx context.Context, client guardedNameClient, old guardedWebRoute, routes map[string]splitdns.BrowserRoute, aliases map[string]string) (guardedWebRoute, error) {
-	byAddress, denied, err := browserGatewayRoutes(routes, aliases)
+	denied, err := browserGatewayRoutes(routes, aliases)
 	if err != nil {
 		return guardedWebRoute{}, err
 	}
@@ -198,7 +197,7 @@ func (c *Coordinator) updateBrowserGatewayLocked(ctx context.Context, client gua
 	if err := old.proxy.SetRoutes(routes, denied); err != nil {
 		return guardedWebRoute{}, coordinatorOperationFailure("browser_proxy", err)
 	}
-	old.state.set(routes, byAddress, denied)
+	old.state.set(routes, denied)
 	wanted := browserListenerPorts(routes)
 	for port := range old.ports {
 		if !wanted[port] {
@@ -212,16 +211,16 @@ func (c *Coordinator) updateBrowserGatewayLocked(ctx context.Context, client gua
 	return old, nil
 }
 
-// browserGatewayRoutes validates routes and returns the dial index and the denied alias hostnames.
-func browserGatewayRoutes(routes map[string]splitdns.BrowserRoute, aliases map[string]string) (map[string]string, map[string]bool, error) {
+// browserGatewayRoutes validates routes and returns the denied alias hostnames.
+func browserGatewayRoutes(routes map[string]splitdns.BrowserRoute, aliases map[string]string) (map[string]bool, error) {
 	byAddress := make(map[string]string, len(routes))
 	for _, route := range routes {
 		if route.MachineID == "" {
-			return nil, nil, localAccessReason("a browser service has no authenticated machine identity")
+			return nil, localAccessReason("a browser service has no authenticated machine identity")
 		}
 		address := net.JoinHostPort(route.Address.String(), strconv.Itoa(route.Port))
 		if prior, exists := byAddress[address]; exists && prior != route.MachineID {
-			return nil, nil, localAccessReason("two machines claim one browser service address")
+			return nil, localAccessReason("two machines claim one browser service address")
 		}
 		byAddress[address] = route.MachineID
 	}
@@ -231,7 +230,7 @@ func browserGatewayRoutes(routes map[string]splitdns.BrowserRoute, aliases map[s
 			denied[name] = true
 		}
 	}
-	return byAddress, denied, nil
+	return denied, nil
 }
 
 // issueBrowserRouteCertificates issues the certificate of every routed name not in previous. The

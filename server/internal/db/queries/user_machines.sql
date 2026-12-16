@@ -1285,11 +1285,6 @@ UPDATE user_machine_terminal_session_operations
 SET state='applied',completed_at=now(),updated_at=now(),last_error=NULL
 WHERE id=sqlc.arg(id) AND state='pending';
 
--- name: FailUserMachineTerminalSessionOperation :exec
-UPDATE user_machine_terminal_session_operations
-SET state='failed',attempts=attempts+1,completed_at=now(),updated_at=now(),last_error=sqlc.arg(last_error)
-WHERE id=sqlc.arg(id) AND state='pending';
-
 -- name: MarkUserMachineTerminalSessionRuntimeFailed :exec
 UPDATE user_machine_terminal_sessions
 SET runtime_state='failed',updated_at=now(),version=version+1

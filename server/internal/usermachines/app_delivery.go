@@ -1,0 +1,333 @@
+package usermachines
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/admission"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
+)
+
+// Sending files to an app. An app hosts nothing and never listens, so a send to it is held on the sender's own
+// machine (that host's file-transfer spool, keyed by a delivery id) and the app collects it from there, dialing the
+// machine like any other client: no peer-network scope changes direction. app_deliveries tells the app where to
+// look. Prior art: Taildrop sends only to the sender's own user's devices (~/ref/tailscale/feature/taildrop/ext.go:348
+// FileTargets) and only while they are online; here the receiver pulls instead of serving.
+
+var (
+	ErrAppOffline       = errors.New("app is offline")
+	ErrAppDeliveryLimit = errors.New("too many sends wait for this app")
+)
+
+const (
+	// appOnlineWindow: the open app lists its deliveries every 20 s and the server touches a session's last use at
+	// most once a minute (config CLIAuth.ClientSessionTouchInterval), so three minutes of silence means it is closed.
+	appOnlineWindow     = 3 * time.Minute
+	appDeliveryLifetime = 30 * time.Minute // renewed with every descriptor, so a long upload keeps its delivery
+	maxAppDeliveries    = 50               // waiting for one app
+	maxAppBatchIDBytes  = 128
+)
+
+// appSessionWhere is an active device-code app session of the user ($1 the session, $2 the user).
+const appSessionWhere = `id=$1 AND user_id=$2 AND device_type='app' AND state='active' AND revoked_at IS NULL
+ AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL`
+
+// App is one of the account's signed-in apps, as a send destination.
+type App struct {
+	ID         string     `json:"id"`
+	Label      string     `json:"label"`
+	Online     bool       `json:"online"`
+	LastSeenAt *time.Time `json:"last_seen_at"`
+}
+
+// AppDelivery is a send held on one of the account's machines until this app collects it.
+type AppDelivery struct {
+	ID          string    `json:"id"`
+	MachineID   string    `json:"machine_id"`
+	MachineName string    `json:"machine_name"`
+	FileCount   int       `json:"file_count"`
+	TotalBytes  int64     `json:"total_bytes"`
+	ExpiresAt   time.Time `json:"expires_at"`
+}
+
+// AppDeliveryGrant is the file-transfer descriptor for one delivery: the sender's upload into its machine's spool,
+// or the app's collection from it. The machine identity lets the client open its native lease.
+type AppDeliveryGrant struct {
+	DeliveryID        string                 `json:"delivery_id"`
+	EnvironmentID     string                 `json:"environment_id"`
+	MachineGeneration int64                  `json:"machine_generation"`
+	Descriptor        FileTransferDescriptor `json:"descriptor"`
+}
+
+// AppListOptions pages and searches the app list: Limit is 1–200, Q matches the label (case-insensitive), After is
+// the previous page's next position.
+type AppListOptions struct {
+	Limit int
+	Q     string
+	After *InventoryPosition
+}
+
+// appPosition is an app's keyset position in the list order (last seen newest first, never seen last, then id):
+// the sort key is the last use as a fixed-width UTC digit string, empty when never used (to_char in Apps).
+func appPosition(app App) InventoryPosition {
+	if app.LastSeenAt == nil {
+		return InventoryPosition{ID: app.ID}
+	}
+	at := app.LastSeenAt.UTC()
+	return InventoryPosition{Key: fmt.Sprintf("%s%06d", at.Format("20060102150405"), at.Nanosecond()/1000), ID: app.ID}
+}
+
+// Apps lists one page of the account's signed-in apps (newest last seen first) with the total of the whole
+// search, and the position the next page starts after (nil on the last page).
+func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) (apps []App, total int, next *InventoryPosition, err error) {
+	if opts.Limit < 1 || opts.Limit > 200 {
+		return nil, 0, nil, ErrInvalidMachineName
+	}
+	var afterKey, afterID any
+	if opts.After != nil {
+		afterKey, afterID = opts.After.Key, opts.After.ID
+	}
+	// The window counts the whole search before the cursor narrows it, so the total is the same on every page.
+	const filter = ` FROM cli_client_sessions WHERE user_id=$1 AND device_type='app' AND state='active' AND revoked_at IS NULL
+ AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL AND ($2='' OR strpos(lower(client_label),lower($2))>0)`
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT id,client_label,last_used_at,total FROM (
+ SELECT id,client_label,last_used_at,coalesce(to_char(last_used_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'') AS k,count(*) OVER () AS total`+filter+`) x
+ WHERE $3::text IS NULL OR x.k COLLATE "C" < $3::text COLLATE "C" OR (x.k=$3::text AND x.id>$4::text)
+ ORDER BY x.k COLLATE "C" DESC,x.id LIMIT $5`, userID, opts.Q, afterKey, afterID, opts.Limit+1)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	defer rows.Close()
+	total = -1
+	for rows.Next() {
+		var app App
+		var seen sql.NullTime
+		if err := rows.Scan(&app.ID, &app.Label, &seen, &total); err != nil {
+			return nil, 0, nil, err
+		}
+		if seen.Valid {
+			at := seen.Time.UTC()
+			app.LastSeenAt, app.Online = &at, s.now().Sub(at) < appOnlineWindow
+		}
+		apps = append(apps, app)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, nil, err
+	}
+	if total < 0 {
+		// A page past the end has no rows to carry the window's count.
+		total = 0
+		if opts.After != nil {
+			err = s.db.SQL().QueryRowContext(ctx, `SELECT count(*)`+filter, userID, opts.Q).Scan(&total)
+		}
+	}
+	if len(apps) > opts.Limit {
+		apps = apps[:opts.Limit]
+		last := appPosition(apps[opts.Limit-1])
+		next = &last
+	}
+	if apps == nil {
+		apps = []App{}
+	}
+	return apps, total, next, err
+}
+
+// SendToApp mints the sender's upload of one batch into its own machine's spool, held for the app. The sender
+// runs on sourceMachineID; the app must be the same account's and open (online); the machine must receive files.
+func (s *Service) SendToApp(ctx context.Context, userID, sourceMachineID, appID, cliClientSessionID, batchID string, fileCount int, intent TransferIntent) (AppDeliveryGrant, error) {
+	if s.controlSigner == nil || sourceMachineID == "" || appID == "" || cliClientSessionID == "" || appID == cliClientSessionID || batchID == "" || len(batchID) > maxAppBatchIDBytes || fileCount < 1 ||
+		s.fileTransferPolicy.MaxBatchFiles > 0 && fileCount > s.fileTransferPolicy.MaxBatchFiles || intent.Direction != "" {
+		return AppDeliveryGrant{}, ErrInvalidTransferIntent
+	}
+	if err := s.checkTransferIntent(intent); err != nil {
+		return AppDeliveryGrant{}, err
+	}
+	// An app holds nothing, so it never sends to another app; every other caller passes the descriptor routes' own
+	// source gate (a token or recipe session only from the machine it is bound to).
+	if app, err := s.appSession(ctx, userID, cliClientSessionID); err != nil {
+		return AppDeliveryGrant{}, err
+	} else if app {
+		return AppDeliveryGrant{}, ErrNotFound
+	}
+	if err := s.descriptorSourceAllowed(ctx, userID, sourceMachineID, cliClientSessionID, appID, "files"); err != nil {
+		return AppDeliveryGrant{}, err
+	}
+	var lastSeen sql.NullTime
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT last_used_at FROM cli_client_sessions WHERE `+appSessionWhere, appID, userID).Scan(&lastSeen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AppDeliveryGrant{}, ErrNotFound
+	}
+	if err != nil {
+		return AppDeliveryGrant{}, err
+	}
+	if !lastSeen.Valid || s.now().Sub(lastSeen.Time) >= appOnlineWindow {
+		return AppDeliveryGrant{}, ErrAppOffline
+	}
+	machine, err := s.appDeliveryMachine(ctx, userID, sourceMachineID)
+	if err != nil {
+		return AppDeliveryGrant{}, err
+	}
+	now := s.now().UTC()
+	deliveryID, err := s.holdAppDelivery(ctx, userID, appID, sourceMachineID, batchID, fileCount, intent.DeclaredBytes, now)
+	if err != nil {
+		return AppDeliveryGrant{}, err
+	}
+	input := mint.CredentialInput{SourceMachineID: sourceMachineID, CLIClientSessionID: cliClientSessionID, DeliveryClientID: appID, TransferMode: intent.Mode, MaxBytes: signedMaxBytes(intent)}
+	return s.appDeliveryGrant(ctx, userID, machine, deliveryID, appID, input)
+}
+
+// AppDeliveries lists what waits for this app, after dropping its expired deliveries.
+func (s *Service) AppDeliveries(ctx context.Context, userID, appID string) ([]AppDelivery, error) {
+	if app, err := s.appSession(ctx, userID, appID); err != nil {
+		return nil, err
+	} else if !app {
+		return nil, ErrNotFound
+	}
+	now := s.now().UTC()
+	if _, err := s.db.SQL().ExecContext(ctx, `DELETE FROM app_deliveries WHERE app_session_id=$1 AND expires_at<=$2`, appID, now); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT d.id,d.source_machine_id,m.alias,d.file_count,d.total_bytes,d.expires_at
+ FROM app_deliveries d JOIN user_machines m ON m.id=d.source_machine_id
+ WHERE d.app_session_id=$1 AND d.user_id=$2 AND d.expires_at>$3 ORDER BY d.created_at,d.id LIMIT $4`, appID, userID, now, maxAppDeliveries)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AppDelivery{}
+	for rows.Next() {
+		var d AppDelivery
+		if err := rows.Scan(&d.ID, &d.MachineID, &d.MachineName, &d.FileCount, &d.TotalBytes, &d.ExpiresAt); err != nil {
+			return nil, err
+		}
+		d.ExpiresAt = d.ExpiresAt.UTC()
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// CollectAppDelivery mints this app's collection of one delivery from the machine that holds it. The credential
+// names the app (its session) as client and source and the delivery as session, so the host shows it only the
+// files held for it.
+func (s *Service) CollectAppDelivery(ctx context.Context, userID, appID, deliveryID string) (AppDeliveryGrant, error) {
+	if s.controlSigner == nil || deliveryID == "" {
+		return AppDeliveryGrant{}, ErrNotFound
+	}
+	if app, err := s.appSession(ctx, userID, appID); err != nil {
+		return AppDeliveryGrant{}, err
+	} else if !app {
+		return AppDeliveryGrant{}, ErrNotFound
+	}
+	var machineID string
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT source_machine_id FROM app_deliveries WHERE id=$1 AND user_id=$2 AND app_session_id=$3 AND expires_at>$4`, deliveryID, userID, appID, s.now().UTC()).Scan(&machineID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AppDeliveryGrant{}, ErrNotFound
+	}
+	if err != nil {
+		return AppDeliveryGrant{}, err
+	}
+	machine, err := s.appDeliveryMachine(ctx, userID, machineID)
+	if err != nil {
+		return AppDeliveryGrant{}, err
+	}
+	return s.appDeliveryGrant(ctx, userID, machine, deliveryID, appID, mint.CredentialInput{SourceMachineID: appID, CLIClientSessionID: appID, TransferDirection: "receive"})
+}
+
+// FinishAppDelivery forgets a delivery the app has collected.
+func (s *Service) FinishAppDelivery(ctx context.Context, userID, appID, deliveryID string) error {
+	result, err := s.db.SQL().ExecContext(ctx, `DELETE FROM app_deliveries WHERE id=$1 AND user_id=$2 AND app_session_id=$3`, deliveryID, userID, appID)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// appDeliveryMachine is the machine that holds an app's files: one the user may transfer files to, online and
+// receiving files (its spool is the receiving side of file transfer).
+func (s *Service) appDeliveryMachine(ctx context.Context, userID, machineID string) (dbsqlc.UserMachine, error) {
+	machine, err := s.machineForCapability(ctx, s.db.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: machineID, UserID: userID, Capability: "files"})
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (machine.State == "revoked" || machine.State == "disconnected" || machine.State == "deleted") {
+		return dbsqlc.UserMachine{}, ErrNotFound
+	}
+	if err != nil {
+		return dbsqlc.UserMachine{}, err
+	}
+	if !slices.Contains(machine.ConfiguredCapabilities, "file_receive") {
+		return dbsqlc.UserMachine{}, ErrMachineCapabilityUnavailable
+	}
+	if !machine.Online || machine.State != "online" || !slices.Contains(machine.ObservedCapabilities, "file_receive") {
+		return dbsqlc.UserMachine{}, ErrMachineOffline
+	}
+	return machine, nil
+}
+
+// holdAppDelivery records (or, for a renewal of the same batch, extends) where the app collects the batch. A
+// per-app advisory lock makes the count-then-insert limit exact under concurrent sends.
+func (s *Service) holdAppDelivery(ctx context.Context, userID, appID, machineID, batchID string, fileCount int, totalBytes int64, now time.Time) (string, error) {
+	expires := now.Add(appDeliveryLifetime)
+	var id string
+	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		id = ""
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('app_delivery:'||$1))`, appID); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `UPDATE app_deliveries SET expires_at=$5,file_count=$6,total_bytes=$7
+ WHERE app_session_id=$1 AND user_id=$2 AND source_machine_id=$3 AND batch_id=$4 RETURNING id`, appID, userID, machineID, batchID, expires, fileCount, totalBytes).Scan(&id)
+		if err == nil || !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var waiting int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM app_deliveries WHERE app_session_id=$1 AND expires_at>$2`, appID, now).Scan(&waiting); err != nil {
+			return err
+		}
+		if waiting >= maxAppDeliveries {
+			return ErrAppDeliveryLimit
+		}
+		id = newID("delivery")
+		_, err = tx.Exec(ctx, `INSERT INTO app_deliveries(id,user_id,app_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, userID, appID, machineID, batchID, fileCount, totalBytes, now, expires)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// appDeliveryGrant signs one file-transfer credential on the holding machine for the delivery's session and opens
+// the access session the peer network admits it by. input carries the side-specific bindings.
+func (s *Service) appDeliveryGrant(ctx context.Context, userID string, machine dbsqlc.UserMachine, deliveryID, appID string, input mint.CredentialInput) (AppDeliveryGrant, error) {
+	expiresAt := admission.Expiry(s.controlSigner, s.now())
+	jti, accessSessionID, operationID := newID("token"), newID("session"), newID("operation")
+	input.Issuer, input.Audience, input.Subject, input.JTI = s.issuer, "paperboat-machine", userID, jti
+	input.IssuedAt, input.ExpiresAt, input.CredentialClass, input.Scopes = s.now().UTC(), expiresAt, "file_transfer", []string{"file:transfer"}
+	input.EnvironmentID, input.MachineID, input.UserID, input.SessionID = machine.EnvironmentID, machine.ID, userID, deliveryID
+	input.OperationID, input.AssignmentID = operationID, accessSessionID
+	token, err := s.signProcessCredential(ctx, input)
+	if err != nil {
+		return AppDeliveryGrant{}, err
+	}
+	if err := s.createAccessSession(ctx, dbsqlc.CreateUserMachineAccessSessionParams{
+		Capabilities: []string{"files"}, OperationID: operationID, ID: accessSessionID, UserMachineID: machine.ID, UserID: userID, EnvironmentID: machine.EnvironmentID,
+		CLIClientSessionID: input.CLIClientSessionID, HelperFileSessionID: jti, ExpiresAt: expiresAt,
+	}); err != nil {
+		return AppDeliveryGrant{}, err
+	}
+	return AppDeliveryGrant{
+		DeliveryID: deliveryID, EnvironmentID: machine.EnvironmentID, MachineGeneration: machine.InstallationGeneration,
+		Descriptor: FileTransferDescriptor{
+			Endpoint: nativeFileTransferEndpoint("https://" + machine.ID), SourceMachineID: machine.ID, DestinationMachineID: appID, InitiatingUserID: userID, Policy: s.fileTransferPolicy,
+			Auth: terminalprotocol.Auth{Method: "bearer", Token: token, ExpiresAt: expiresAt, Scopes: []string{"file:transfer"}, AccessSessionID: accessSessionID},
+		},
+	}, nil
+}

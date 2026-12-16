@@ -10,7 +10,9 @@
 #   tools/circle-test.sh                       # every Linux job (the full suite is tools/ci-test.sh with no argument)
 # Modules: shared cli relay edge helper server console admin smoke policy e2e e2e-multi, and release (tools/release-rehearsal.sh: the whole
 # release deploy on a throwaway machine; only when named: run it for every change to deploy/ or tools/probe/ and before each release).
-# Only committed work is tested. One CircleCI pipeline per module, all started at once (up to 30 jobs run together).
+# prepush is the job tools/hooks/pre-push starts (go build and vet of a push). CIRCLE_TEST_COMMIT is the pushed commit and CIRCLE_TEST_PLAN a
+# file with its plan: it travels in the ci/ branch as .pb-prepush-plan.json, since a pipeline parameter takes only short values (HTTP 400).
+# Only committed work is tested (HEAD, or CIRCLE_TEST_COMMIT). One CircleCI pipeline per module, all started at once (up to 30 jobs run together).
 # HEAD is pushed to a throwaway branch ci/<worktree>-<sha>-<time> (no build here, "[skip ci]") that is deleted at the end; the
 # pipeline runs the tested commit's .circleci/config.yml (CircleCI requires config and checkout refs to match)
 # and checks out the ci branch, so its ci/circleci statuses land on that throwaway ci commit, never on main's head (#112).
@@ -18,7 +20,7 @@
 # The CircleCI token (~/.config/circleci/token) is handed to curl on stdin and never printed.
 set -euo pipefail
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 modules=() run="" count=1 packages="" lint="" shard="" shards=""
 while [ $# -gt 0 ]; do
@@ -30,7 +32,7 @@ while [ $# -gt 0 ]; do
     --shard) [ $# -ge 2 ] || usage; shard=$2; shift 2 ;;
     --shards) [ $# -ge 2 ] || usage; shards=$2; shift 2 ;;
     -h | --help) usage ;;
-    shared | cli | relay | edge | helper | server | console | admin | smoke | policy | e2e | e2e-multi | release | skew) modules+=("$1"); shift ;;
+    shared | cli | relay | edge | helper | server | console | admin | smoke | policy | e2e | e2e-multi | release | skew | prepush) modules+=("$1"); shift ;;
     *) echo "circle-test: unknown argument '$1'" >&2; usage ;;
   esac
 done
@@ -44,7 +46,8 @@ for f in "$conf/circlepool.project" "$conf/circlepool.definition" "$token"; do
   [ -s "$f" ] || { echo "circle-test: missing $f" >&2; exit 2; }
 done
 project=$(head -n1 "$conf/circlepool.project") definition=$(head -n1 "$conf/circlepool.definition")
-if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+tested=$(git rev-parse --verify "${CIRCLE_TEST_COMMIT:-HEAD}^{commit}") || exit 2
+if [ -z "${CIRCLE_TEST_COMMIT:-}" ] && [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "circle-test: note: uncommitted changes are NOT tested (only HEAD $(git rev-parse --short HEAD))" >&2
 fi
 
@@ -54,18 +57,28 @@ api() { # api PATH [JSON body]: the token goes to curl on stdin, not on a comman
 }
 
 worktree=$(printf %s "${root##*/}" | tr -c 'A-Za-z0-9._-' _)
-sha=$(git rev-parse --short HEAD)
+sha=$(git rev-parse --short "$tested")
 branch="ci/$worktree-$sha-$(date +%H%M%S)-$$"
 logdir=${TMPDIR:-/tmp}/circle-test-$sha-$$; mkdir -p "$logdir"
 finished=0
 trap '[ $finished = 1 ] && git push -q --no-verify origin --delete "$branch" >/dev/null 2>&1 || echo "circle-test: kept $branch (its pipelines may still run); delete it by hand" >&2' EXIT
 
-commit=$(git commit-tree "HEAD^{tree}" -p HEAD -m "circle-test $worktree $sha [skip ci]")
+tree=$tested^{tree}
+if [ -n "${CIRCLE_TEST_PLAN:-}" ]; then # the plan file joins the tested tree through a scratch index
+  export GIT_INDEX_FILE=$logdir/plan-index
+  git read-tree "$tested" && git update-index --add --cacheinfo "100644,$(git hash-object -w "$CIRCLE_TEST_PLAN"),.pb-prepush-plan.json" &&
+    tree=$(git write-tree) || { echo "circle-test: could not add the plan to the ci commit" >&2; exit 1; }
+  unset GIT_INDEX_FILE
+fi
+commit=$(git commit-tree "$tree" -p "$tested" -m "circle-test $worktree $sha [skip ci]")
 push_err=$(git push -q --no-verify origin "$commit:refs/heads/$branch" 2>&1) ||
   { sleep 5; push_err=$(git push -q --no-verify origin "$commit:refs/heads/$branch" 2>&1); } ||
   { echo "circle-test: could not push the ci branch $branch: $push_err" >&2; finished=0; exit 1; }
 
-declare -A pipeline job state started
+declare -A pipeline job state started workflow
+link() { # link PIPELINE_ID [PATH]: the CircleCI page of a pipeline (or of a job inside it)
+  api "pipeline/$1" | jq -r --arg s "${2:-}" '"https://app.circleci.com/pipelines/\(.project_slug)/\(.number)\($s)"'
+}
 start_epoch=$SECONDS
 for m in "${modules[@]}"; do
   body=$(jq -nc --arg d "$definition" --arg b "$branch" --arg m "$m" --arg r "$run" --arg c "$count" --arg p "$packages" --arg l "$lint" --arg s "$shard" --arg ss "$shards" \
@@ -74,6 +87,7 @@ for m in "${modules[@]}"; do
     { echo "circle-test: could not start the $m pipeline" >&2; exit 1; }
 done
 echo "circle-test: ${modules[*]}${run:+ -run $run}${packages:+ -p $packages}${lint:+ --lint}${shard:+ --shard $shard}${shards:+ --shards $shards} at $sha on $branch" >&2
+for m in "${modules[@]}"; do echo "circle-test: $m pipeline: $(link "${pipeline[$m]}" || echo unknown)" >&2; done
 
 # Poll until every module's workflow has ended (60 min of job time plus its queue; 90 min in all, like ci-test).
 pending=("${modules[@]}") deadline=$((SECONDS + 5400))
@@ -87,7 +101,7 @@ while [ ${#pending[@]} -gt 0 ]; do
     st=$(jq -r '.status // empty' <<<"$wf")
     case $st in
       "" | running | on_hold | not_run | failing) next+=("$m") ;;
-      *) state[$m]=$st; job[$m]=$(api "workflow/$(jq -r .id <<<"$wf")/job" | jq -c '.items[0]')
+      *) state[$m]=$st; workflow[$m]=$(jq -r .id <<<"$wf"); job[$m]=$(api "workflow/$(jq -r .id <<<"$wf")/job" | jq -c '.items[0]')
          echo "circle-test: $m: $st" >&2 ;;
     esac
   done
@@ -117,7 +131,8 @@ for m in "${modules[@]}"; do
     [ -z "$a" ] || [ -z "$stop" ] || { s=$(($(date -d "$stop" +%s) - $(date -d "$a" +%s))); dur="$((s / 60))m$((s % 60))s"; }
     fetch_log "$n" "$logdir/$m.log" || true
   fi
-  printf '%s\t%s\t%s\n' "$m" "${state[$m]}" "$dur"
+  url=""; [ -z "$n" ] || url=$(link "${pipeline[$m]}" "/workflows/${workflow[$m]}/jobs/$n" || true)
+  printf '%s\t%s\t%s\t%s\n' "$m" "${state[$m]}" "$dur" "$url"
 done | column -t -s "$(printf '\t')"
 for m in "${modules[@]}"; do [ "${state[$m]}" = success ] || failed=1; done
 if [ $failed = 1 ]; then

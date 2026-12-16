@@ -25,7 +25,40 @@ func (s *Service) sourceMachineAllowed(ctx context.Context, userID, machineID st
 	return allowed, err
 }
 
-// descriptorSourceAllowed accepts either an enrolled source or an API token or recipe session's own CLI peer endpoint.
+// appSession reports whether session is the user's active signed-in app (device-code type "app"). An app
+// hosts nothing and is never a machine, so its peer endpoint id (the session id) is its source; a desktop pb always
+// runs on an enrolled machine and keeps naming that machine.
+func (s *Service) appSession(ctx context.Context, userID, session string) (bool, error) {
+	if session == "" {
+		return false, nil
+	}
+	var app bool
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions WHERE id=$1 AND user_id=$2 AND device_type='app'
+ AND state='active' AND revoked_at IS NULL AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL)`, session, userID).Scan(&app)
+	return app, err
+}
+
+// terminalSourceAllowed is the terminal descriptor's source rule: an enrolled source machine the user may act from,
+// or no source from the user's signed-in app.
+func (s *Service) terminalSourceAllowed(ctx context.Context, userID, source, session string) error {
+	var allowed bool
+	var err error
+	if source == "" {
+		allowed, err = s.appSession(ctx, userID, session)
+	} else {
+		allowed, err = s.sourceMachineAllowed(ctx, userID, source)
+	}
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// descriptorSourceAllowed accepts either an enrolled source, an API token or recipe session's own CLI peer endpoint,
+// or a signed-in app naming its own endpoint (its session id) as the source.
 func (s *Service) descriptorSourceAllowed(ctx context.Context, user, source, session, target, capability string) error {
 	if tokenID, token := auth.APITokenFromContext(ctx); token {
 		if err := planlimits.AllowSDKRequest(user, tokenID, "descriptors"); err != nil {
@@ -63,6 +96,16 @@ func (s *Service) descriptorSourceAllowed(ctx context.Context, user, source, ses
 	}
 	if source == "" || session == "" {
 		return ErrNotFound
+	}
+	if source == session {
+		app, err := s.appSession(ctx, user, session)
+		if err != nil {
+			return err
+		}
+		if !app {
+			return ErrNotFound
+		}
+		return nil
 	}
 	allowed, err := s.sourceMachineAllowed(ctx, user, source)
 	if err != nil {

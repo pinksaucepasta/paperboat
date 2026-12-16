@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,6 +69,16 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	var destination api.UserMachine
 	if strings.TrimSpace(destinationRef) != "" {
 		destination, err = resolveUserMachine(ctx.Context, client, destinationRef)
+		if errors.Is(err, resolver.ErrMachineNotFound) && dependencies.peerLocal != nil {
+			// Not a machine: one of the account's apps may carry that name.
+			if apps, listErr := client.ListApps(ctx.Context); listErr == nil {
+				if app, appErr := resolveAppIn(apps, strings.TrimSpace(destinationRef)); appErr == nil {
+					return runSendToApp(ctx.Context, cobraCommand, client, dependencies.peerLocal, sourceMachineID, app, paths, jsonOutput)
+				} else if !errors.Is(appErr, errAppNotFound) {
+					return appErr
+				}
+			}
+		}
 		if err != nil {
 			return friendlyCommandError(err)
 		}
@@ -86,9 +97,9 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		if configured.Configured && configured.Machine != nil {
 			destination = *configured.Machine
 		} else if sessionID != "" {
-			eligible, eligibleErr := client.EligibleTerminalSessionTransferDestinations(ctx.Context, sessionID)
+			eligible, eligibleErr := sessionWriterMachines(ctx.Context, client, sessionID)
 			if eligibleErr != nil {
-				return friendlyCommandError(forSessionMachine(ctx.Context, client, sessionID, eligibleErr))
+				return friendlyCommandError(eligibleErr)
 			}
 			eligible = slices.DeleteFunc(eligible, func(machine api.UserMachine) bool { return machine.ID == sourceMachineID })
 			switch len(eligible) {
@@ -510,4 +521,43 @@ func releaseTransferAccess(ctx context.Context, client *api.Client, ids []string
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	_ = client.ReleaseFileTransferSessions(ctx, ids)
+}
+
+// sessionWriterMachines is where pb send inside a terminal session may send: the machines typing into it now, which
+// this host's runtime knows (no server round trip, so no edge is needed), each read through the machine API, which
+// leaves out machines the caller may not use. Outside a Paperboat terminal on its host, none are attached.
+func sessionWriterMachines(ctx context.Context, client *api.Client, sessionID string) ([]api.UserMachine, error) {
+	local, err := localFileTransferSenderFromEnvironment()
+	if err != nil || local == nil {
+		return nil, err
+	}
+	machineIDs, err := local.Destinations(ctx, sessionID)
+	if errors.Is(err, filetransfer.ErrSessionNotOnThisHost) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	machines := make([]api.UserMachine, 0, len(machineIDs))
+	for _, machineID := range machineIDs {
+		machine, lookupErr := client.GetUserMachine(ctx, machineID)
+		var refusal *api.APIError
+		if errors.As(lookupErr, &refusal) && (refusal.Status == http.StatusNotFound || refusal.Status == http.StatusForbidden || refusal.Status == http.StatusGone) {
+			continue
+		}
+		if lookupErr != nil {
+			return nil, lookupErr
+		}
+		if sendable(machine) {
+			machines = append(machines, machine)
+		}
+	}
+	return machines, nil
+}
+
+// sendable is whether the caller may send files to machine: the files permission there and a live seat. The send's
+// descriptor decides; this keeps the prompt to machines it would allow.
+func sendable(machine api.UserMachine) bool {
+	return slices.Contains(machine.Permissions, "files") && machine.SeatState == "occupied" &&
+		machine.State != "revoked" && machine.State != "disconnected" && machine.State != "deleted"
 }

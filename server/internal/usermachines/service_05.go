@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
@@ -483,9 +484,9 @@ func userMachineTerminalSessionUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-// CreateConfiguredTerminalSession is the console's create: it starts the shell on the host now, as ConnectTerminalSession
-// does for the CLI, so a browser attach never waits behind the worker's queue (an 80-create burst held one 110 s). A
-// host that does not answer leaves the operation pending for the worker.
+// CreateConfiguredTerminalSession is the console's create: it starts the shell on the host now through the edge, so a
+// browser attach never waits behind the worker's queue (an 80-create burst held one 110 s). A host that does not
+// answer leaves the operation pending for the worker, or for a native client's attach (ConnectTerminalSession).
 func (s *Service) CreateConfiguredTerminalSession(ctx context.Context, userID, userMachineID, name, idempotencyKey string) (TerminalSession, error) {
 	created, err := s.CreateTerminalSession(ctx, userID, userMachineID, name, idempotencyKey)
 	if err == nil {
@@ -495,10 +496,16 @@ func (s *Service) CreateConfiguredTerminalSession(ctx context.Context, userID, u
 }
 
 // CreateConfiguredTerminalSessionInDirectory creates an owner-machine session at
-// the invoking directory. Replays retain the original session and launch directory.
-func (s *Service) CreateConfiguredTerminalSessionInDirectory(ctx context.Context, userID, sourceMachineID, userMachineID, name, idempotencyKey, cwd string) (TerminalSession, error) {
+// the invoking directory. Replays retain the original session and launch directory. A signed-in app names no
+// source and no directory: it gets a plain session.
+func (s *Service) CreateConfiguredTerminalSessionInDirectory(ctx context.Context, userID, sourceMachineID, cliClientSessionID, userMachineID, name, idempotencyKey, cwd string) (TerminalSession, error) {
 	if sourceMachineID == "" {
-		return TerminalSession{}, ErrNotFound
+		if cwd != "" {
+			return TerminalSession{}, ErrNotFound
+		}
+		if err := s.terminalSourceAllowed(ctx, userID, "", cliClientSessionID); err != nil {
+			return TerminalSession{}, err
+		}
 	}
 	return s.createTerminalSession(ctx, userID, sourceMachineID, userMachineID, name, idempotencyKey, cwd)
 }
@@ -629,7 +636,11 @@ func (s *Service) transitionTerminalSession(ctx context.Context, userID, machine
 		if n == 0 {
 			return nil
 		}
-		return tx.Queries().QueueUserMachineTerminalSessionOperation(ctx, dbsqlc.QueueUserMachineTerminalSessionOperationParams{ID: newID("operation"), UserMachineID: machine, TerminalSessionID: id, Operation: operation})
+		if err := tx.Queries().QueueUserMachineTerminalSessionOperation(ctx, dbsqlc.QueueUserMachineTerminalSessionOperationParams{ID: newID("operation"), UserMachineID: machine, TerminalSessionID: id, Operation: operation}); err != nil {
+			return err
+		}
+		// The host reports at once on this topic, and the answer tells it to close or delete (RecordTerminalStates).
+		return machineevents.Publish(ctx, tx, []string{machine}, machineevents.TopicConfig)
 	})
 	if err != nil {
 		return false, err
@@ -640,38 +651,22 @@ func (s *Service) transitionTerminalSession(ctx context.Context, userID, machine
 	return true, nil
 }
 
-func (s *Service) ApplyTerminalSessionOperations(ctx context.Context, userMachineID string) error {
-	return s.applyTerminalSessionOperations(ctx, userMachineID, "", false)
-}
-
+// applyTerminalSessionOperationsForSession applies terminalSessionID's pending operations among the machine's oldest
+// 32 once, now; the worker applies the rest when they are due.
 func (s *Service) applyTerminalSessionOperationsForSession(ctx context.Context, userMachineID, terminalSessionID string) error {
-	return s.applyTerminalSessionOperations(ctx, userMachineID, terminalSessionID, false)
-}
-
-// applyTerminalSessionOperations applies the machine's pending operations (only terminalSessionID's when set).
-// skipCreate leaves a pending create to the worker: a CLI attach starts the shell itself (create-or-get), so a
-// connection descriptor must not hold the request open for a second host round trip that starts it first.
-func (s *Service) applyTerminalSessionOperations(ctx context.Context, userMachineID, terminalSessionID string, skipCreate bool) error {
-	for {
-		items, err := s.db.Queries().ListPendingUserMachineTerminalSessionOperations(ctx, dbsqlc.ListPendingUserMachineTerminalSessionOperationsParams{UserMachineID: userMachineID, BatchSize: 32})
-		if err != nil {
+	items, err := s.db.Queries().ListPendingUserMachineTerminalSessionOperations(ctx, dbsqlc.ListPendingUserMachineTerminalSessionOperationsParams{UserMachineID: userMachineID, BatchSize: 32})
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.TerminalSessionID != terminalSessionID {
+			continue
+		}
+		if err := s.applyTerminalSessionOperation(ctx, item.ID, item.UserMachineID, item.TerminalSessionID, item.Operation, item.Attempts, item.UserID, item.EnvironmentID, item.ProviderRouteHttpBaseUrl); err != nil {
 			return err
 		}
-		if len(items) == 0 {
-			return nil
-		}
-		for _, item := range items {
-			if terminalSessionID != "" && item.TerminalSessionID != terminalSessionID || skipCreate && item.Operation == "create" {
-				continue
-			}
-			if err := s.applyTerminalSessionOperation(ctx, item.ID, item.UserMachineID, item.TerminalSessionID, item.Operation, item.Attempts, item.UserID, item.EnvironmentID, item.ProviderRouteHttpBaseUrl); err != nil {
-				return err
-			}
-		}
-		if terminalSessionID != "" {
-			return nil
-		}
 	}
+	return nil
 }
 
 func (s *Service) processDueTerminalSessionOperations(ctx context.Context) error {
@@ -692,6 +687,24 @@ func (s *Service) processDueTerminalSessionOperations(ctx context.Context) error
  WHERE state='pending' AND operation IN ('close','delete_history') AND created_at < now()-make_interval(secs=>$1)`, age.Seconds()); err != nil {
 			return err
 		}
+	}
+	// A create waiting for an edge (awaitTerminalRoute) ends with its session: nothing starts a closed session.
+	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_session_operations o
+ SET state='failed',completed_at=now(),updated_at=now(),last_error='session_closed'
+ FROM paperboat.user_machine_terminal_sessions s
+ WHERE s.id=o.terminal_session_id AND o.state='pending' AND o.operation='create'
+ AND (s.deleted_at IS NOT NULL OR s.desired_state<>'open' OR s.runtime_state IN ('closed','exited','deleted'))`); err != nil {
+		return err
+	}
+	// A create still waiting for an edge after terminalCreateEdgeWait ends, and its session shows failed: a native
+	// client's create-or-get would have been reported within seconds, and only an edge starts it otherwise.
+	if _, err := s.db.SQL().ExecContext(ctx, `WITH ended AS (UPDATE paperboat.user_machine_terminal_session_operations
+ SET state='failed',completed_at=now(),updated_at=now(),last_error='no_edge_route_timeout'
+ WHERE state='pending' AND operation='create' AND last_error='no_edge_route' AND created_at < now()-make_interval(secs=>$1)
+ RETURNING terminal_session_id)
+ UPDATE paperboat.user_machine_terminal_sessions s SET runtime_state='failed',updated_at=now(),version=version+1
+ FROM ended WHERE s.id=ended.terminal_session_id AND s.deleted_at IS NULL AND s.runtime_state NOT IN ('closed','exited','deleted')`, terminalCreateEdgeWait.Seconds()); err != nil {
+		return err
 	}
 	items, err := s.db.Queries().ListDueUserMachineTerminalSessionOperations(ctx, 32)
 	if err != nil {
@@ -737,6 +750,13 @@ func (s *Service) expireClosedTerminalSessions(ctx context.Context) error {
 }
 
 func (s *Service) applyTerminalSessionOperation(ctx context.Context, operationID, userMachineID, terminalSessionID, operation string, attempts int32, userID, environmentID, route string) error {
+	if strings.TrimSpace(route) == "" && s.controlSigner != nil && s.controlRuntime != nil {
+		// No edge: the host's own report does the work (RecordTerminalStates). A native client's attach starts a
+		// created shell (create-or-get); a close or delete goes to the host in the report's answer; the next report
+		// settles the operation. Waiting for an edge spends no attempt, so the worker never fails what the host will
+		// do. (Without terminal control at all, creations still end.)
+		return s.awaitTerminalRoute(ctx, operationID)
+	}
 	if s.controlSigner == nil || s.controlRuntime == nil || strings.TrimSpace(route) == "" || strings.TrimSpace(s.issuer) == "" {
 		return s.terminalSessionOperationFailed(ctx, operationID, terminalSessionID, operation, attempts, errors.New("user-machine terminal control is unavailable"))
 	}
@@ -802,8 +822,9 @@ func (s *Service) terminalSessionOperationFailed(ctx context.Context, operationI
 // "failed" instead of waiting forever. Close and delete keep retrying, because they become true when the host returns.
 func (s *Service) failTerminalSessionCreation(ctx context.Context, operationID, terminalSessionID string, cause error) error {
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := tx.Queries().FailUserMachineTerminalSessionOperation(ctx, dbsqlc.FailUserMachineTerminalSessionOperationParams{ID: operationID, LastError: sql.NullString{String: terminalErrorSummary(ctx, cause), Valid: true}}); err != nil {
-			return err
+		failed, err := tx.Exec(ctx, `UPDATE user_machine_terminal_session_operations SET state='failed',attempts=attempts+1,completed_at=now(),updated_at=now(),last_error=$2 WHERE id=$1 AND state='pending'`, operationID, terminalErrorSummary(ctx, cause))
+		if err != nil || failed.RowsAffected() == 0 {
+			return err // the host reported the session meanwhile: it runs, and must not show failed
 		}
 		return tx.Queries().MarkUserMachineTerminalSessionRuntimeFailed(ctx, terminalSessionID)
 	})
@@ -812,6 +833,18 @@ func (s *Service) failTerminalSessionCreation(ctx context.Context, operationID, 
 	}
 	// The outcome is recorded (operation failed with its cause, session "failed"); a synchronous caller still gets it.
 	return terminalOperationEnded{cause: fmt.Errorf("terminal creation ended after %d attempts: %w", s.policy.TerminalCreateMaxAttempts, cause)}
+}
+
+// terminalCreateEdgeWait is how long a create may wait for an edge to start it through.
+const terminalCreateEdgeWait = 10 * time.Minute
+
+// awaitTerminalRoute looks again in a minute for an edge to apply a pending operation through while the host's report
+// may settle it first (a create waits at most terminalCreateEdgeWait, a close or delete TerminalOperationMaxAge).
+func (s *Service) awaitTerminalRoute(ctx context.Context, operationID string) error {
+	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_session_operations SET next_attempt_at=now()+interval '1 minute',last_error='no_edge_route',updated_at=now() WHERE id=$1 AND state='pending'`, operationID); err != nil {
+		return err
+	}
+	return terminalOperationRescheduled{cause: errors.New("no edge route; waiting for the host's report")}
 }
 
 // terminalOperationEnded is the outcome of a creation the host never accepted: it is settled in the database, so it is

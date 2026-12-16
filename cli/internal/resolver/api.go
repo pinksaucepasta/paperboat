@@ -158,7 +158,7 @@ func (r *APIResolver) Resolve(ctx context.Context, req ConnectRequest) (ConnectI
 	}
 
 	if !completeTerminalDescriptor(resp.Terminal) {
-		return ConnectInfo{}, fmt.Errorf("connect to environment %q: server did not return a terminal endpoint", req.Machine)
+		return ConnectInfo{}, fmt.Errorf("connect to environment %q: server did not return a terminal", req.Machine)
 	}
 
 	info := ConnectInfo{
@@ -167,13 +167,10 @@ func (r *APIResolver) Resolve(ctx context.Context, req ConnectRequest) (ConnectI
 		Machine:           target.name,
 		MachineState:      targetState(target, resp),
 		MachineGeneration: target.generation,
-		TunnelTarget:      resp.Terminal.Endpoints.WSS,
 		Local:             false,
 		Terminal: &TerminalTarget{
 			Protocol:      resp.Terminal.Protocol,
 			EnvironmentID: resp.Environment.ID,
-			QUICEndpoint:  resp.Terminal.Endpoints.QUIC,
-			WSSEndpoint:   resp.Terminal.Endpoints.WSS,
 			Auth:          mapAuth(resp.Terminal.Auth),
 			SessionID:     resp.Terminal.SessionID,
 			CWD:           resp.Terminal.CWD,
@@ -368,15 +365,7 @@ func (r *APIResolver) waitConnectable(ctx context.Context, target target, termin
 	pollCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	startupInterval := 100 * time.Millisecond
-	var pendingSince time.Time
 	for {
-		if resp.Reason != terminalOperationPending {
-			pendingSince = time.Time{}
-		} else if pendingSince.IsZero() {
-			pendingSince = time.Now()
-		} else if time.Since(pendingSince) >= pendingOperationBound {
-			return api.ConnectionDescriptor{}, machineUnreachable(target)
-		}
 		if time.Now().After(deadline) {
 			return api.ConnectionDescriptor{}, fmt.Errorf("timed out waiting for the machine to become ready: %w", context.DeadlineExceeded)
 		}
@@ -434,26 +423,6 @@ func (r *APIResolver) waitConnectable(ctx context.Context, target target, termin
 	}
 }
 
-// terminalOperationPending is the server's reason while a queued terminal operation (a session create) waits for
-// the target machine to apply it; the target applies it by asking the server, so a target cut off from the API never does.
-const terminalOperationPending = "terminal_session_operation_pending"
-
-// pendingOperationBound is how long connect waits for the target to apply that operation before saying it is not
-// reachable (the same grace exec gives a machine the server calls offline, machineBlipGrace).
-var pendingOperationBound = 15 * time.Second
-
-// MachineUnreachableCode is the code of the refusal for a target the server lists online but that never confirmed.
-const MachineUnreachableCode = "machine_unreachable"
-
-func machineUnreachable(target target) error {
-	name := target.name
-	if name == "" {
-		name = target.id
-	}
-	return &api.APIError{Status: http.StatusConflict, Code: MachineUnreachableCode, Message: fmt.Sprintf(
-		"%s is not reachable from Paperboat right now: it may be offline, or cut off from the Paperboat service. Check it with `pb status` and `pb doctor %s`, then retry", name, name)}
-}
-
 func terminalConnectionError(resp api.ConnectionDescriptor) error {
 	switch resp.Status {
 	case "machine_revoked":
@@ -489,19 +458,6 @@ func (r *APIResolver) validateDescriptor(resp api.ConnectionDescriptor, target t
 	if strings.TrimSpace(resp.Environment.Root) == "" || strings.TrimSpace(resp.Terminal.SessionID) == "" || strings.TrimSpace(resp.Terminal.CWD) == "" {
 		return api.ConnectionDescriptor{}, errors.New("server returned incomplete environment or terminal identity")
 	}
-	wsURL, err := secureEndpoint(resp.Terminal.Endpoints.WSS, "wss")
-	if err != nil {
-		return api.ConnectionDescriptor{}, fmt.Errorf("invalid terminal WebSocket endpoint: %w", err)
-	}
-	quicURL, quicErr := secureEndpoint(resp.Terminal.Endpoints.QUIC, "quic")
-	if quicErr != nil || endpointAuthority(quicURL) != endpointAuthority(wsURL) {
-		return api.ConnectionDescriptor{}, errors.New("terminal QUIC and WSS hosts do not match")
-	}
-	if len(r.cfg.Connect.AllowedRouteHosts) > 0 {
-		if !allowedHost(resp.Terminal.Endpoints.WSS, r.cfg.Connect.AllowedRouteHosts) || !allowedHost(resp.Terminal.Endpoints.QUIC, r.cfg.Connect.AllowedRouteHosts) {
-			return api.ConnectionDescriptor{}, errors.New("terminal descriptor host is not allowed by local policy")
-		}
-	}
 	validTerminalAuth := resp.Terminal.Auth.Method == "websocket_ticket" && resp.Terminal.Auth.Ticket != "" || resp.Terminal.Auth.Method == "bearer" && resp.Terminal.Auth.Token != ""
 	if !validTerminalAuth || !(exactScopes(resp.Terminal.Auth.Scopes, "terminal:operate") || exactScopes(resp.Terminal.Auth.Scopes, "terminal:view") || exactScopes(resp.Terminal.Auth.Scopes, "terminal:control")) {
 		return api.ConnectionDescriptor{}, errors.New("terminal descriptor has invalid scope or auth")
@@ -515,23 +471,21 @@ func (r *APIResolver) validateDescriptor(resp api.ConnectionDescriptor, target t
 			return api.ConnectionDescriptor{}, errors.New("shared terminal descriptor must not include file transfer authority")
 		}
 	} else if resp.FileTransfer != nil {
-		if err := r.validateFileTransfer(resp.FileTransfer, wsURL, resp.ExpiresAt); err != nil {
+		if err := r.validateFileTransfer(resp.FileTransfer, resp.ExpiresAt); err != nil {
 			return api.ConnectionDescriptor{}, err
 		}
 	}
 	return resp, nil
 }
 
-func (r *APIResolver) validateFileTransfer(transfer *api.FileTransfer, terminalURL *url.URL, descriptorExpiry time.Time) error {
+func (r *APIResolver) validateFileTransfer(transfer *api.FileTransfer, descriptorExpiry time.Time) error {
 	if transfer == nil {
 		return errors.New("server returned an incomplete file transfer descriptor")
 	}
+	// A native upload streams over the peer connection: its endpoint only names the destination machine (Taildrop model).
 	u, err := secureEndpoint(transfer.Endpoint, "https")
-	if err != nil || endpointAuthority(u) != endpointAuthority(terminalURL) || strings.TrimRight(u.Path, "/") != "/v1/file-transfers" {
-		return errors.New("file transfer endpoint is not on the validated terminal route")
-	}
-	if len(r.cfg.Connect.AllowedRouteHosts) > 0 && !allowedHost(transfer.Endpoint, r.cfg.Connect.AllowedRouteHosts) {
-		return errors.New("file transfer descriptor host is not allowed by local policy")
+	if err != nil || strings.TrimRight(u.Path, "/") != "/v1/file-transfers" || u.Hostname() != transfer.DestinationMachineID {
+		return errors.New("file transfer endpoint does not name its destination machine")
 	}
 	if transfer.Auth.Method != "bearer" || strings.TrimSpace(transfer.Auth.Token) == "" || !exactScopes(transfer.Auth.Scopes, "file:transfer") {
 		return errors.New("file transfer descriptor has invalid scope or auth")
@@ -553,19 +507,6 @@ func targetState(target target, resp api.ConnectionDescriptor) string {
 	return target.state
 }
 
-func endpointAuthority(u *url.URL) string {
-	port := u.Port()
-	if port == "" {
-		switch strings.ToLower(u.Scheme) {
-		case "https", "wss":
-			port = "443"
-		case "http", "ws":
-			port = "80"
-		}
-	}
-	return strings.ToLower(strings.TrimSuffix(u.Hostname(), ".")) + ":" + port
-}
-
 func secureEndpoint(raw, scheme string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -578,21 +519,6 @@ func secureEndpoint(raw, scheme string) (*url.URL, error) {
 }
 
 func exactScopes(scopes []string, want string) bool { return len(scopes) == 1 && scopes[0] == want }
-
-func allowedHost(raw string, allowed []string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" {
-		return false
-	}
-	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	for _, candidate := range allowed {
-		candidate = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(candidate), "."))
-		if candidate != "" && host == candidate {
-			return true
-		}
-	}
-	return false
-}
 
 func (r *APIResolver) wait(ctx context.Context, d time.Duration) error {
 	if r.sleep != nil {
@@ -623,7 +549,7 @@ func mapAuth(auth api.AuthMaterial) AuthTarget {
 }
 
 func completeTerminalDescriptor(term *api.Terminal) bool {
-	if term == nil || strings.TrimSpace(term.Protocol) == "" || strings.TrimSpace(term.Endpoints.QUIC) == "" || strings.TrimSpace(term.Endpoints.WSS) == "" {
+	if term == nil || strings.TrimSpace(term.Protocol) == "" {
 		return false
 	}
 	if strings.TrimSpace(term.Auth.Method) == "" {

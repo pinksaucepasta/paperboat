@@ -2864,25 +2864,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/terminal-sessions/{session_id}/transfer-destinations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        /** List live machine destinations attached to a terminal session */
-        get: operations["get_v1_terminal_session_transfer_destinations"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/terminal-sessions/{session_id}/transfer-destination": {
         parameters: {
             query?: never;
@@ -3024,6 +3005,103 @@ export interface paths {
          */
         post: operations["post_v1_file_transfer_sessions_release"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the account's signed-in Paperboat apps as send destinations
+         * @description Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.
+         */
+        get: operations["list_apps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/{app_id}/file-transfer-descriptor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send files to an app through this machine
+         * @description An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's and online (409 app_offline). Repeating the call for the same batch renews its descriptor and keeps its delivery.
+         */
+        post: operations["create_app_send_descriptor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/app-deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the sends waiting for this app
+         * @description For the calling app session only: sends held on the account's machines until this app collects them. Expired ones are dropped.
+         */
+        get: operations["list_app_deliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/app-deliveries/{delivery_id}/descriptor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Collect a send held for this app
+         * @description Mints the calling app's collection from the machine holding the delivery: list pending transfers with session_id set to delivery_id, download each and post its receipt.
+         */
+        post: operations["create_app_delivery_descriptor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/app-deliveries/{delivery_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget a send this app collected */
+        delete: operations["delete_app_delivery"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7475,6 +7553,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/machines/{machine_id}/inbox/native": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reach a machine's Paperboat Inbox over the app's native stream
+         * @description For an app session only. After the same Inbox authority the console's routes check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.
+         */
+        post: operations["create_machine_inbox_native_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/machines/{machine_id}/network-latency": {
         parameters: {
             query?: never;
@@ -10062,7 +10162,7 @@ export interface components {
             /** @description Launch directory; never relabeled as a current directory. */
             started_in: string;
             /** @enum {unknown} */
-            state: "attached" | "detached" | "closed" | "unavailable" | "closing" | "failed";
+            state: "attached" | "detached" | "running" | "closed" | "unavailable" | "closing" | "failed";
             /** Format: date-time */
             last_active_at?: string | null;
             is_default?: boolean;
@@ -10175,11 +10275,6 @@ export interface components {
                 terminal: {
                     /** @constant */
                     protocol: "paperboat.terminal.v1";
-                    endpoints: {
-                        quic?: string;
-                        /** Format: uri */
-                        wss?: string;
-                    };
                     auth: {
                         /** @constant */
                         method: "bearer";
@@ -10990,7 +11085,7 @@ export interface components {
             client_id: "paperboat";
             client_label: string;
             /** @enum {string} */
-            device_type: "desktop" | "server" | "container";
+            device_type: "desktop" | "server" | "container" | "app";
             os: string;
             scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "previews:read" | "previews:write" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
             /** @description The device is not a machine yet: approving the login also enrolls it. */
@@ -11042,7 +11137,7 @@ export interface components {
             user_code: string;
             client_label: string;
             /** @enum {string} */
-            device_type: "desktop" | "server" | "container";
+            device_type: "desktop" | "server" | "container" | "app";
             os: string;
             scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "previews:read" | "previews:write" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
             /** Format: date-time */
@@ -11104,11 +11199,6 @@ export interface components {
             terminal?: {
                 /** @constant */
                 protocol: "paperboat.terminal.v1";
-                endpoints: {
-                    quic?: string;
-                    /** Format: uri */
-                    wss?: string;
-                };
                 auth: components["schemas"]["TerminalAuth"];
                 session_id: string;
                 cwd: string;
@@ -11176,7 +11266,7 @@ export interface components {
             client_id: "paperboat";
             client_label: string;
             /** @enum {string} */
-            device_type: "desktop" | "server" | "container";
+            device_type: "desktop" | "server" | "container" | "app";
             os: string;
             scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "previews:read" | "previews:write" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
             /** @enum {string} */
@@ -11372,6 +11462,14 @@ export interface components {
             resource_id: string;
             lazy_runtime?: components["schemas"]["LazyRuntimeObservation"];
             machine_services?: components["schemas"]["MachineServicesSnapshot"];
+            /** @description The host's own terminal sessions and their lifecycle states. Sessions lists show a host-confirmed running session as running without an edge probe. */
+            terminal_sessions?: {
+                id: string;
+                /** @enum {unknown} */
+                state: "creating" | "running" | "exited" | "restarting" | "closing" | "closed" | "deleted";
+                /** @description The session's process generation; a share made at another generation ends. */
+                generation: number;
+            }[];
         };
         /** @description Join-only metadata; it cannot be mixed with presence, diagnostics, availability, relay, update, lazy-runtime, machine-capability, or ENV observations. */
         TerminalJoinObservation: {
@@ -13514,7 +13612,6 @@ export interface components {
         ConfigCompareNativeConnection: {
             operation_id: string;
             environment: Record<string, never>;
-            endpoints: Record<string, never>;
             auth: Record<string, never>;
             /** Format: date-time */
             expires_at: string;
@@ -22066,32 +22163,6 @@ export interface operations {
             409: components["responses"]["Error"];
         };
     };
-    get_v1_terminal_session_transfer_destinations: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Eligible attached machine destinations. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-        };
-    };
     get_v1_terminal_session_transfer_destination: {
         parameters: {
             query?: {
@@ -22388,6 +22459,196 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    list_apps: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+                limit?: number;
+                /** @description Search text, at most 160 UTF-8 bytes; NUL is rejected. Matches the app's label, ignoring case. */
+                q?: string;
+                /** @description Keyset position from next_cursor: the page after it. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of Paperboat apps. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description Every app matching q, not only this page. */
+                            total: number;
+                            /** @description Present when more apps follow this page. */
+                            next_cursor?: string;
+                            items: {
+                                /** @description The app's signed-in session id: the send destination. */
+                                id: string;
+                                label: string;
+                                /** @description Seen in the last three minutes: Paperboat is open on it. */
+                                online: boolean;
+                                /** Format: date-time */
+                                last_seen_at: string | null;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    create_app_send_descriptor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    source_machine_id: string;
+                    batch_id: string;
+                    file_count: number;
+                    /** @enum {string} */
+                    transfer_mode: "automatic" | "unlimited";
+                    /** Format: int64 */
+                    declared_bytes: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Upload descriptor for the held delivery. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            delivery_id: string;
+                            environment_id: string;
+                            /** Format: int64 */
+                            machine_generation: number;
+                            descriptor: components["schemas"]["FileTransfer"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    list_app_deliveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deliveries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            deliveries: {
+                                id: string;
+                                machine_id: string;
+                                machine_name: string;
+                                file_count: number;
+                                /** Format: int64 */
+                                total_bytes: number;
+                                /** Format: date-time */
+                                expires_at: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    create_app_delivery_descriptor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                delivery_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Collection descriptor. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            delivery_id: string;
+                            environment_id: string;
+                            /** Format: int64 */
+                            machine_generation: number;
+                            descriptor: components["schemas"]["FileTransfer"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_app_delivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                delivery_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     create_send_prepare: {
@@ -33795,6 +34056,60 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    create_machine_inbox_native_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    operation: "list" | "read" | "delete";
+                    /** @description Required for read and delete, absent for list. */
+                    file_ids?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Stream grant and credentials, in the order of file_ids. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            stream: {
+                                delivery_id: string;
+                                environment_id: string;
+                                /** Format: int64 */
+                                machine_generation: number;
+                                descriptor: components["schemas"]["FileTransfer"];
+                            };
+                            credentials: {
+                                file_id?: string;
+                                operation_id: string;
+                                token: string;
+                                /** Format: date-time */
+                                expires_at: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             503: components["responses"]["Error"];

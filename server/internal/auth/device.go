@@ -181,14 +181,15 @@ func (s *DeviceService) Authorize(ctx context.Context, in DeviceAuthorizationInp
 		return DeviceAuthorization{}, &DeviceError{Code: "invalid_client"}
 	}
 	in.ClientLabel = strings.TrimSpace(in.ClientLabel)
-	if in.ClientLabel == "" || len(in.ClientLabel) > s.cfg.MaxClientLabelLength || strings.TrimSpace(in.OS) == "" || !slices.Contains([]string{"desktop", "server", "container"}, in.DeviceType) {
+	if in.ClientLabel == "" || len(in.ClientLabel) > s.cfg.MaxClientLabelLength || strings.TrimSpace(in.OS) == "" || !slices.Contains([]string{"desktop", "server", "container", "app"}, in.DeviceType) {
 		return DeviceAuthorization{}, &DeviceError{Code: "validation_failed"}
 	}
-	if !exactScopes(in.Scopes, s.cfg.AllowedScopes) {
+	if !exactScopes(in.Scopes, requestableScopes(in.DeviceType, s.cfg.AllowedScopes)) {
 		return DeviceAuthorization{}, &DeviceError{Code: "invalid_scope"}
 	}
 	in.Workspace, in.EnrolledMachineID = strings.TrimSpace(in.Workspace), strings.TrimSpace(in.EnrolledMachineID)
-	if len(in.Workspace) > 64 || len(in.EnrolledMachineID) > 128 || in.Enroll && in.EnrolledMachineID != "" || !in.Enroll && in.Workspace != "" {
+	if len(in.Workspace) > 64 || len(in.EnrolledMachineID) > 128 || in.Enroll && in.EnrolledMachineID != "" || !in.Enroll && in.Workspace != "" ||
+		in.DeviceType == "app" && (in.Enroll || in.EnrolledMachineID != "") { // an app hosts nothing, so it never becomes a machine
 		return DeviceAuthorization{}, &DeviceError{Code: "validation_failed"}
 	}
 	verification := strings.TrimRight(s.cfg.VerificationURL, "/")
@@ -780,6 +781,28 @@ func (s *DeviceService) hashUserCode(v string) string {
 func (s *DeviceService) userCodeHashList(v string) string {
 	return s.hashList("user-code:" + normalizeUserCode(v))
 }
+
+// appScopes: an app reads the account, its machines and their previews and tunnels (to open them) and connects to
+// machines; it never revokes other clients, uploads diagnostics or manages previews, tunnels and operations. It may
+// share a machine's Inbox file as a link: inbox:share is accepted on POST /v1/machines/{id}/inbox/{file_id}/share
+// only (httpapi router), where it stands for previews:write. Keep in step with cli api.AppScopes.
+var appScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read", "inbox:share"}
+
+// requestableScopes is the exact scope set a device type must ask for. inbox:share is a narrowing of previews:write,
+// so an app may hold it wherever previews:write is allowed; it is not in the configured list, which desktop clients
+// must request exactly.
+func requestableScopes(deviceType string, allowed []string) []string {
+	if deviceType != "app" {
+		return allowed
+	}
+	return slices.DeleteFunc(slices.Clone(appScopes), func(v string) bool {
+		if v == "inbox:share" {
+			v = "previews:write"
+		}
+		return !slices.Contains(allowed, v)
+	})
+}
+
 func exactScopes(got, want []string) bool {
 	if len(got) != len(want) {
 		return false

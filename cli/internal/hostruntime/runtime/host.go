@@ -367,21 +367,26 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	transferHandlerConfig := server.FileTransferHandlerConfig{
 		Service: transferService, Journal: journal, Authorizer: dependencies.Authorizer,
 		AuthorizeCreate: func(authorization server.Authorization, request server.CreateFileTransferRequest) bool {
-			return (dependencies.Capabilities == nil || dependencies.Capabilities.Enabled("file-transfer.v1")) && authorization.MachineID == config.MachineID && authorization.UserID != "" &&
-				request.SourceMachineID == authorization.SourceMachineID && request.InitiatingUserID == authorization.UserID &&
-				(request.DestinationMachineID == config.MachineID || request.SessionID != "" && authorization.SessionID == request.SessionID) &&
-				(authorization.RequestHash == "" || authorization.RequestID != "" && authorization.IdempotencyKey == request.BatchID && authorization.RequestHash == server.FileTransferManifestDigest(request.Files))
+			return (dependencies.Capabilities == nil || dependencies.Capabilities.Enabled("file-transfer.v1")) && transferCreateAllowed(config.MachineID, authorization, request)
 		},
-		ResolveDeliveryClient: func(_ server.Authorization, request server.CreateFileTransferRequest) (string, error) {
-			if request.DestinationMachineID == config.MachineID {
-				return "", nil
-			}
-			return recipient(request.SessionID, request.DestinationMachineID)
+		ResolveDeliveryClient: func(authorization server.Authorization, request server.CreateFileTransferRequest) (string, error) {
+			return deliveryClient(config.MachineID, authorization, request, recipient)
 		},
 	}
-	nativeTransferHandler, err := server.NewNativeFileTransferHandler(transferHandlerConfig)
+	transferHandler, err := server.NewNativeFileTransferHandler(transferHandlerConfig)
 	if err != nil {
 		return nil, err
+	}
+	// The Inbox is served on the control plane's route (through the edge, for the console) and on native file streams
+	// (for the app, which reaches its machines only directly or relayed).
+	var nativeTransferHandler http.Handler = transferHandler
+	var inboxHandler http.Handler
+	if config.InboxPath != nil {
+		inboxHandler, err = server.NewInboxHandler(server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Capabilities: dependencies.Capabilities})
+		if err != nil {
+			return nil, err
+		}
+		nativeTransferHandler = server.NativeFilesHandler(transferHandler, inboxHandler)
 	}
 	providers := []protocol.CapabilityProvider{dispatcher}
 	available, err := protocol.AvailableCapabilities(providers...)
@@ -560,7 +565,14 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	if browserTerminalHandler != nil {
 		mux.Handle("/v1/browser-terminal", browserTerminalHandler)
 	}
-	localTransferHandler, localTransferErr := server.NewNativeLocalFileTransferHandler(server.LocalFileTransferConfig{Token: agentToken, MachineID: config.MachineID, Service: transferService, ResolveRecipient: recipient})
+	eligibleDestinations := func(sessionID string) ([]string, error) {
+		writers, err := sessions.ActiveWriters(sessionID)
+		if err != nil {
+			return nil, err
+		}
+		return filetransfer.EligibleWriterMachines(writers), nil
+	}
+	localTransferHandler, localTransferErr := server.NewNativeLocalFileTransferHandler(server.LocalFileTransferConfig{Token: agentToken, MachineID: config.MachineID, Service: transferService, ResolveRecipient: recipient, EligibleDestinations: eligibleDestinations})
 	if localTransferErr != nil {
 		return nil, localTransferErr
 	}
@@ -573,11 +585,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		}
 		mux.Handle("/v1/preview-launches", adoptSupportReference(previewDispatchHandler))
 	}
-	if config.InboxPath != nil {
-		inboxHandler, inboxErr := server.NewInboxHandler(server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Capabilities: dependencies.Capabilities})
-		if inboxErr != nil {
-			return nil, inboxErr
-		}
+	if inboxHandler != nil {
 		mux.Handle("/v1/inbox-files", inboxHandler)
 		mux.Handle("/v1/inbox-files/", inboxHandler)
 	}
@@ -1122,4 +1130,28 @@ func init() {
 	store.ResetReporter = func(ctx context.Context, _ string) {
 		errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "runtime_lifecycle", "lifecycle", "service_failed", store.ErrStateReset)
 	}
+}
+
+// transferCreateAllowed is the host's rule for a new incoming batch: the signed credential names this machine, the
+// sender and source; the batch lands here, or is held for a terminal session's client or for the one app the
+// credential names (an app never listens, so it collects the files itself). An app's collection credential only
+// downloads: it never creates a batch here.
+func transferCreateAllowed(machineID string, authorization server.Authorization, request server.CreateFileTransferRequest) bool {
+	return authorization.MachineID == machineID && authorization.UserID != "" && authorization.TransferDirection != "receive" &&
+		request.SourceMachineID == authorization.SourceMachineID && request.InitiatingUserID == authorization.UserID &&
+		(request.DestinationMachineID == machineID || request.SessionID != "" && authorization.SessionID == request.SessionID) &&
+		(authorization.DeliveryClientID == "" || request.DestinationMachineID == authorization.DeliveryClientID) &&
+		(authorization.RequestHash == "" || authorization.RequestID != "" && authorization.IdempotencyKey == request.BatchID && authorization.RequestHash == server.FileTransferManifestDigest(request.Files))
+}
+
+// deliveryClient is who collects a batch held here: nobody for this machine's own Inbox, the app the credential
+// names, else the terminal session's active writer on the destination machine.
+func deliveryClient(machineID string, authorization server.Authorization, request server.CreateFileTransferRequest, recipient func(sessionID, machineID string) (string, error)) (string, error) {
+	if request.DestinationMachineID == machineID {
+		return "", nil
+	}
+	if authorization.DeliveryClientID != "" {
+		return authorization.DeliveryClientID, nil
+	}
+	return recipient(request.SessionID, request.DestinationMachineID)
 }

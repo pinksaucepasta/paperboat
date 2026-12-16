@@ -5,12 +5,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"reflect"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
 type LocalSender struct {
@@ -30,6 +34,43 @@ func (s *LocalSender) SendNativeBatch(ctx context.Context, batchID, sourceMachin
 	defer lease.Close()
 	return s.sendBatch(lease.Context(), batchID, sourceMachineID, destinationMachineID, initiatingUserID, sessionID, sources, expiresAt)
 }
+
+// Destinations is the machines typing into the terminal session now, as this host's runtime knows them: where pb send
+// inside the session may send. The server still authorizes the send itself.
+func (s *LocalSender) Destinations(ctx context.Context, sessionID string) ([]string, error) {
+	if s == nil || ctx == nil || s.Endpoint == "" || len(s.Token) < 32 || sessionID == "" {
+		return nil, errors.New("invalid local destination request")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.Endpoint+"/destinations?session_id="+url.QueryEscape(sessionID), nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Authorization", "Bearer "+s.Token)
+	client := s.HTTPClient
+	if client == nil {
+		client = &http.Client{Transport: httptransport.Default()}
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("ask this machine's Paperboat runtime who is attached to the session: %w", err)
+	}
+	defer response.Body.Close()
+	var body struct {
+		MachineIDs []string `json:"machine_ids"`
+	}
+	if response.StatusCode == http.StatusNotFound {
+		return nil, ErrSessionNotOnThisHost
+	}
+	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&body) != nil || len(body.MachineIDs) > 256 {
+		return nil, fmt.Errorf("this machine's Paperboat runtime answered %d for the session's attached machines", response.StatusCode)
+	}
+	return body.MachineIDs, nil
+}
+
+// ErrSessionNotOnThisHost is a session this host's runtime does not run.
+var ErrSessionNotOnThisHost = errors.New("this terminal session does not run on this machine")
 
 // ErrFolderFromHostSession is a folder sent through the host-local runtime of a terminal session, which delivers through
 // the destination's session inbox and has no folder form.

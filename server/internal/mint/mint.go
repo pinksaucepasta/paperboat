@@ -212,6 +212,7 @@ type CredentialInput struct {
 	MachineID              string
 	SourceMachineID        string
 	TransferDirection      string
+	DeliveryClientID       string // file_transfer to an app: the only client that may collect the spooled files
 	UserID                 string
 	ActorID                string
 	CLIClientSessionID     string
@@ -307,6 +308,7 @@ type CredentialClaims struct {
 	UserID                 string   `json:"user_id,omitempty"`
 	ActorID                string   `json:"actor_id,omitempty"`
 	CLIClientSessionID     string   `json:"cli_client_session_id,omitempty"`
+	DeliveryClientID       string   `json:"delivery_client_id,omitempty"`
 	BrowserAttachmentID    string   `json:"browser_attachment_id,omitempty"`
 	BrowserPublicKeySHA256 string   `json:"browser_public_key_sha256,omitempty"`
 	SessionID              string   `json:"session_id,omitempty"`
@@ -839,7 +841,9 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		if input.MachineID == "" || input.UserID == "" || input.CLIClientSessionID == "" || !validFileSource(input.SourceMachineID, input.TransferDirection, input.TransferMode, input.OperationID, input.MaxBytes) {
 			return "", errors.New("machine transfer bindings are required")
 		}
-		if input.TransferDirection != "" {
+		if input.TransferDirection == "receive" {
+			claims["transfer_direction"] = input.TransferDirection
+		} else if input.TransferDirection != "" {
 			if input.TransferDirection != "send" {
 				return "", errors.New("file transfer direction is invalid")
 			}
@@ -862,6 +866,13 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		}
 		if input.SessionID != "" {
 			claims["session_id"] = input.SessionID
+		}
+		if input.DeliveryClientID != "" {
+			// A spool for an app is keyed by its delivery session; the claim names who may collect it.
+			if input.SessionID == "" || input.DeliveryClientID == input.CLIClientSessionID {
+				return "", errors.New("app delivery bindings are invalid")
+			}
+			claims["delivery_client_id"] = input.DeliveryClientID
 		}
 	}
 	return p.signClaims("paperboat-credential+jwt", claims)
@@ -1491,7 +1502,11 @@ func validProcessContext(class string, scopes []string, workspaceID, actorAccoun
 
 // Session-sourced file credentials are send-only and bind an explicit operation and byte policy.
 func validFileSource(machine, direction, mode, operation string, maxBytes int64) bool {
-	if direction != "" && direction != "send" {
+	switch direction {
+	case "", "send":
+	case "receive": // an app's collection: it only downloads what is held for it, from a named source
+		return machine != ""
+	default:
 		return false
 	}
 	return machine != "" || direction == "send" && ValidOperationID(operation) && validTransferMode(mode, maxBytes)

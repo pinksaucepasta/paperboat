@@ -1,0 +1,11 @@
+gradle-wrapper.jar
+/gradlew
+/gradlew.bat
+/local.properties
+GeneratedPluginRegistrant.java
+.cxx/
+
+# The release APK is signed with the debug key in this alpha; keep real keys out of git.
+key.properties
+**/*.keystore
+**/*.jks

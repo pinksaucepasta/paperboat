@@ -1,0 +1,102 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:paperboat/app.dart';
+import 'package:paperboat/state/app_models.dart';
+import 'package:paperboat/state/settings.dart';
+import 'package:paperboat/ui/terminal/terminal_view.dart';
+
+import 'fake_core.dart';
+
+/// Stands in for the native terminal: shows the handle and records the controller.
+class FakeTerminalController implements TerminalSurfaceController {
+  final calls = <String>[];
+  late TerminalViewRequest request;
+
+  @override
+  Future<bool> copy() async {
+    calls.add('copy');
+    return true;
+  }
+
+  @override
+  Future<void> paste() async => calls.add('paste');
+
+  @override
+  Future<void> selectAll() async => calls.add('selectAll');
+
+  @override
+  Future<void> focus() async => calls.add('focus');
+
+  @override
+  Future<void> setFontSize(double size) async => calls.add('size $size');
+
+  @override
+  Future<void> setDark(bool dark) async => calls.add('dark $dark');
+
+  @override
+  Future<void> sendKey(String key) async => calls.add('key $key');
+
+  @override
+  Future<void> sendText(String text) async => calls.add('text $text');
+
+  @override
+  Future<void> setModifiers({required bool ctrl, required bool alt}) async =>
+      calls.add('modifiers $ctrl $alt');
+}
+
+/// One controller per terminal handle, as the native view has one per terminal.
+final terminalControllers = <String, FakeTerminalController>{};
+
+Widget placeholderTerminal(BuildContext context, TerminalViewRequest request) {
+  final controller = terminalControllers.putIfAbsent(
+    request.handle,
+    FakeTerminalController.new,
+  )..request = request;
+  request.onCreated(controller);
+  return Center(child: Text('terminal ${request.handle}'));
+}
+
+const phone = Size(360, 800);
+const tablet = Size(800, 600);
+
+/// Starts the app on [core], at [size], and lets the first frames run.
+Future<AppModels> pumpApp(
+  WidgetTester tester,
+  FakeCore core, {
+  Size size = phone,
+  double textScale = 1.0,
+  Map<String, String> stored = const {},
+}) async {
+  tester.view.physicalSize = size * 3;
+  tester.view.devicePixelRatio = 3;
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(tester.view.reset);
+  addTearDown(tester.platformDispatcher.clearAllTestValues);
+  terminalControllers.clear();
+  final models = AppModels(
+    core: core,
+    settings: await Settings.load(MemorySettingsStore(stored)),
+    serverUrl: 'https://server.example.test',
+    terminalView: placeholderTerminal,
+  );
+  await tester.pumpWidget(PaperboatApp(models: models));
+  await settle(tester);
+  return models;
+}
+
+/// Runs the frames an animation or a load needs. Never waits for endless spinners.
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Opens the navigation drawer and picks [label], as a person does to reach Files or the global lists.
+Future<void> openDrawerTo(WidgetTester tester, String label) async {
+  await tester.tap(find.byTooltip('Open navigation menu'));
+  await settle(tester);
+  await tester.tap(
+    find.descendant(of: find.byType(Drawer), matching: find.text(label)),
+  );
+  await settle(tester);
+}

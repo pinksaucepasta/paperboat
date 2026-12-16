@@ -502,6 +502,51 @@ func TestRuntimeTerminalJoinRequiresSignedHostAndDurableAudit(t *testing.T) {
 	}
 }
 
+type fakeTerminalStateRepository struct {
+	environment, machine string
+	states               []usermachines.TerminalStateObservation
+	orders               []usermachines.TerminalSessionOrder
+	err                  error
+}
+
+func (s *fakeTerminalStateRepository) RecordTerminalStates(_ context.Context, environment, machine string, in []usermachines.TerminalStateObservation) ([]usermachines.TerminalSessionOrder, error) {
+	s.environment, s.machine, s.states = environment, machine, in
+	return s.orders, s.err
+}
+
+// A heartbeat's terminal_sessions reach storage bound to the signed machine, and the answer carries what the host
+// must close or delete (no edge needed); a refusal never drops presence.
+func TestRuntimeObservationRecordsTerminalStates(t *testing.T) {
+	body := `{"environment_id":"env_a","resource_id":"machine_a","sampled_at":"2026-09-12T10:00:00Z","terminal_sessions":[{"id":"ts_a","state":"running"}]}`
+	for _, tc := range []struct {
+		err    error
+		reject string
+	}{{nil, ""}, {usermachines.ErrTerminalStatesInvalid, "terminal_sessions_invalid"}, {errors.New("storage unavailable"), "terminal_sessions_unavailable"}} {
+		repo := &fakeRuntimeObservationRepository{}
+		states := &fakeTerminalStateRepository{err: tc.err}
+		if tc.err == nil {
+			states.orders = []usermachines.TerminalSessionOrder{{ID: "ts_a", Action: "close"}}
+		}
+		request := httptest.NewRequest(http.MethodPost, "/v1/runtime-observations", strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer token")
+		addRuntimeProof(request)
+		w := httptest.NewRecorder()
+		runtimeObservation(repo, &fakeRuntimeIdentity{}, 10, states).ServeHTTP(w, request)
+		if w.Code != http.StatusAccepted || repo.recorded == nil {
+			t.Fatalf("status=%d recorded=%v: presence must be stored", w.Code, repo.recorded != nil)
+		}
+		if states.environment != "env_a" || states.machine != "machine_a" || len(states.states) != 1 || states.states[0].ID != "ts_a" || states.states[0].State != "running" {
+			t.Fatalf("stored %s/%s %+v", states.environment, states.machine, states.states)
+		}
+		if got := strings.Contains(w.Body.String(), tc.reject); tc.reject != "" && !got {
+			t.Fatalf("response %s lacks rejection %s", w.Body.String(), tc.reject)
+		}
+		if ordered := strings.Contains(w.Body.String(), `"terminal_session_orders":[{"id":"ts_a","action":"close"}]`); ordered != (tc.err == nil) {
+			t.Fatalf("response %s: terminal_session_orders present=%v, want %v", w.Body.String(), ordered, tc.err == nil)
+		}
+	}
+}
+
 func TestRuntimeEnvironmentCapabilityUsesSeparateLayerObservationEndpoint(t *testing.T) {
 	body := `{"environment_id":"prj_test","resource_id":"machine_test","sampled_at":"2026-10-08T12:00:01Z","runtime_diagnostics":{"capabilities":["environment_injection"],"worker_generation":5,"os_boot_id":"boot-new","worker_service_scope":"system","connector_state":"ready","connector_generation":2,"observed_at":"2026-10-08T12:00:01Z"}}`
 	repository := &fakeRuntimeObservationRepository{}

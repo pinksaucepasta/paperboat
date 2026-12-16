@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
@@ -284,13 +285,18 @@ func writeDeviceAuthenticationError(w http.ResponseWriter, r *http.Request, err 
 }
 
 func requireScope(scope string, next http.Handler) http.Handler {
+	return requireAnyScope([]string{scope}, next)
+}
+
+// requireAnyScope admits a client holding at least one of scopes.
+func requireAnyScope(scopes []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
 		if !ok {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		if p.Client != nil && !p.Client.HasScope(scope) {
+		if p.Client != nil && !slices.ContainsFunc(scopes, p.Client.HasScope) {
 			writeError(w, r, http.StatusForbidden, "insufficient_scope", "The client is not authorized for this operation.")
 			return
 		}

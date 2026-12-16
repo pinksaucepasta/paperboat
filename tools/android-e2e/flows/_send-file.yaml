@@ -1,0 +1,23 @@
+appId: cloud.paperboat.app
+---
+# A file from Downloads to e2e-a through Files: Send files, the system picker, then the machine.
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Files"}
+- extendedWaitUntil: {visible: "Send files", timeout: 30000}
+- takeScreenshot: ${TAG}-files
+- tapOn: "Send files"
+- extendedWaitUntil: {visible: ".*(${FILE}|Recent|Downloads|Show roots).*", timeout: 30000}
+- runFlow:
+    when:
+      notVisible: "${FILE}"
+    commands:
+      - tapOn: {text: "Show roots", optional: true}
+      - tapOn: {text: "Downloads", optional: true}
+- extendedWaitUntil: {visible: "${FILE}", timeout: 20000}
+- takeScreenshot: ${TAG}-file-picker
+- tapOn: "${FILE}"
+- extendedWaitUntil: {visible: "Send .* to", timeout: 20000}
+- tapOn: "e2e-a"
+- extendedWaitUntil: {visible: ".*(Sending|Sent|Preparing|Waiting).*", timeout: 60000}
+- takeScreenshot: ${TAG}-file-sent

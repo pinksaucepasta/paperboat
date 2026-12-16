@@ -1,0 +1,97 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Where the app keeps its own small preferences, as text.
+abstract class SettingsStore {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+}
+
+class PrefsSettingsStore implements SettingsStore {
+  final _prefs = SharedPreferencesAsync();
+
+  @override
+  Future<String?> read(String key) => _prefs.getString(key);
+
+  @override
+  Future<void> write(String key, String value) => _prefs.setString(key, value);
+}
+
+class MemorySettingsStore implements SettingsStore {
+  MemorySettingsStore([Map<String, String>? values]) : _values = {...?values};
+
+  final Map<String, String> _values;
+
+  @override
+  Future<String?> read(String key) async => _values[key];
+
+  @override
+  Future<void> write(String key, String value) async => _values[key] = value;
+}
+
+/// Appearance, terminal text size and the haptics switch. Saved as they change.
+class Settings extends ChangeNotifier {
+  Settings._(this._store);
+
+  static const minFontSize = 9.0;
+  static const maxFontSize = 28.0;
+  static const defaultFontSize = 14.0;
+
+  static Future<Settings> load(SettingsStore store) async {
+    final s = Settings._(store);
+    final themeName = await store.read('themeMode');
+    s._themeMode = ThemeMode.values.firstWhere(
+      (m) => m.name == themeName,
+      orElse: () => ThemeMode.system,
+    );
+    s._dynamicColor = await store.read('dynamicColor') == 'on';
+    s._fontSize =
+        (double.tryParse(await store.read('fontSize') ?? '') ?? defaultFontSize)
+            .clamp(minFontSize, maxFontSize)
+            .toDouble();
+    s._haptics = await store.read('haptics') != 'off';
+    s._vpnExplained = await store.read('vpnExplained') == 'yes';
+    return s;
+  }
+
+  final SettingsStore _store;
+  ThemeMode _themeMode = ThemeMode.system;
+  double _fontSize = defaultFontSize;
+  bool _dynamicColor = false;
+  bool _haptics = true;
+  bool _vpnExplained = false;
+
+  ThemeMode get themeMode => _themeMode;
+  double get fontSize => _fontSize;
+
+  /// True when the person chose the wallpaper colours (Material You, Android 12+) over Paperboat's blue.
+  bool get dynamicColor => _dynamicColor;
+  bool get haptics => _haptics;
+
+  /// True once the person has seen the VPN permission explanation.
+  bool get vpnExplained => _vpnExplained;
+
+  void setThemeMode(ThemeMode mode) =>
+      _set('themeMode', mode.name, () => _themeMode = mode);
+
+  void setDynamicColor(bool on) =>
+      _set('dynamicColor', on ? 'on' : 'off', () => _dynamicColor = on);
+
+  void setFontSize(double size) {
+    final next = size.clamp(minFontSize, maxFontSize).toDouble();
+    if (next == _fontSize) return;
+    _set('fontSize', '$next', () => _fontSize = next);
+  }
+
+  void setHaptics(bool on) =>
+      _set('haptics', on ? 'on' : 'off', () => _haptics = on);
+
+  void markVpnExplained() =>
+      _set('vpnExplained', 'yes', () => _vpnExplained = true);
+
+  void _set(String key, String value, void Function() apply) {
+    apply();
+    notifyListeners();
+    _store.write(key, value).catchError((Object _) {});
+  }
+}

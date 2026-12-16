@@ -71,6 +71,7 @@ type Claims struct {
 	MachineID              string   `json:"machine_id,omitempty"`
 	InstallationGeneration int64    `json:"installation_generation,omitempty"`
 	SourceMachineID        string   `json:"source_machine_id,omitempty"`
+	DeliveryClientID       string   `json:"delivery_client_id,omitempty"`
 	SessionID              string   `json:"session_id,omitempty"`
 	OperationID            string   `json:"operation_id,omitempty"`
 	PreviewID              string   `json:"preview_id,omitempty"`
@@ -114,6 +115,7 @@ type Claims struct {
 	// "automatic" carries MaxBytes, the declared batch total (at most AutomaticTransferLimit); "unlimited" has none.
 	TransferMode string `json:"transfer_mode,omitempty"`
 	// TransferDirection is "send" on a credential the server issues to an API-token session; the destination only checks it.
+	// "receive" is an app's collection of files held for it: it may download, never create a batch.
 	TransferDirection string `json:"transfer_direction,omitempty"`
 	MaxBytes          int64  `json:"max_bytes,omitempty"`
 	CounterEpoch      string `json:"counter_epoch,omitempty"`
@@ -188,7 +190,7 @@ func (v Verifier) Verify(ctx context.Context, token string, policy Policy) (Clai
 	if err := VerifySigned(ctx, v.Keys, v.RefreshTimeout, "paperboat-credential+jwt", token, 12<<10, &claims); err != nil {
 		return Claims{}, err
 	}
-	if !validTransferModeClaims(claims) || claims.TransferDirection != "" && claims.TransferDirection != "send" {
+	if !validTransferModeClaims(claims) || claims.TransferDirection != "" && claims.TransferDirection != "send" && claims.TransferDirection != "receive" {
 		return Claims{}, &Error{Code: Malformed}
 	}
 	if claims.CredentialClass == "browser_terminal_operation" || claims.CredentialClass == "browser_inspector_operation" || claims.CredentialClass == recording.CredentialClass && claims.BrowserAttachmentID != "" {

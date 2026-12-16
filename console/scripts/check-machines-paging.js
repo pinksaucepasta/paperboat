@@ -52,31 +52,44 @@
   await until(() => rows() > 0 || direct === 0)
   pass("the table lists every machine of the Machines tab", direct > 50 ? range()?.endsWith(`of ${direct}`) : rows() === direct, range() ?? `${rows()} rows`)
 
-  // The tabs (shown only with recipe machines, a search or the recipe tab): WAI tab pattern, arrow keys move the
-  // selection and focus, and two ArrowRight presses bring the selection back to where it started.
+  // The tabs (Machines, plus Recipe machines and Apps once an account has them, a search is on or the tab is shown):
+  // WAI tab pattern. Arrow keys move the selection and focus through every tab and wrap at the real count, Home and
+  // End jump to the ends, and only the selected tab is in the tab order.
   const tabList = [...document.querySelectorAll('[role="tablist"] > [role="tab"][data-machine-tab]')]
-  if (tabList.length === 2) {
+  if (tabList.length >= 2) {
     const wired = tabList.every((tab) => tab.id && tab.getAttribute("aria-controls") === `machines-panel-${tab.dataset.machineTab}`)
     pass("each tab names its panel", wired, tabList.map((tab) => tab.id).join(", "))
     const selected = tabList.find((tab) => tab.getAttribute("aria-selected") === "true")
-    const other = tabList.find((tab) => tab !== selected)
     const panel = document.querySelector('[role="tabpanel"]')
     pass(
       "the panel is labelled by the selected tab",
       panel?.id === selected.getAttribute("aria-controls") && panel.getAttribute("aria-labelledby") === selected.id,
       selected.id,
     )
+    const count = tabList.length
     const key = (tab, name) => tab.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }))
+    const landed = (tab) => until(() => tab.getAttribute("aria-selected") === "true" && document.activeElement === tab)
+    const roving = (tab) => tabList.every((other) => other.tabIndex === (other === tab ? 0 : -1))
+    pass("only the selected tab is in the tab order", roving(selected), selected.id)
+    let at = tabList.indexOf(selected)
     selected.focus()
-    key(selected, "ArrowRight")
-    const moved = await until(() => other.getAttribute("aria-selected") === "true" && document.activeElement === other)
-    pass("ArrowRight moves the selection and focus to the other tab", Boolean(moved), other.id)
-    pass("only the selected tab is in the tab order", other.tabIndex === 0 && selected.tabIndex === -1, `${other.id} 0, ${selected.id} -1`)
-    key(other, "ArrowRight")
-    const back = await until(() => selected.getAttribute("aria-selected") === "true" && document.activeElement === selected)
-    pass("ArrowRight wraps back to the first tab", Boolean(back), selected.id)
+    let cycled = true
+    for (let step = 1; step <= count; step++) {
+      const from = tabList[at]
+      at = (at + 1) % count
+      key(from, "ArrowRight")
+      cycled = Boolean(await landed(tabList[at])) && roving(tabList[at]) && cycled
+    }
+    pass(`ArrowRight visits every one of the ${count} tabs and wraps back to the first`, cycled && tabList[at] === selected, tabList.map((tab) => tab.id).join(" > "))
+    key(selected, "ArrowLeft")
+    const last = tabList[(tabList.indexOf(selected) + count - 1) % count]
+    pass("ArrowLeft wraps to the previous tab", Boolean(await landed(last)), last.id)
+    key(last, "Home")
+    pass("Home goes to the first tab", Boolean(await landed(tabList[0])), tabList[0].id)
+    key(tabList[0], "End")
+    pass("End goes to the last tab", Boolean(await landed(tabList[count - 1])), tabList[count - 1].id)
   } else {
-    pass("tab keys checked", true, "no recipe tab on this account, skipped")
+    pass("tab keys checked", true, "one tab on this account (no recipe machines, no apps), skipped")
   }
   return steps
 })()

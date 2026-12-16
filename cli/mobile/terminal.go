@@ -1,0 +1,491 @@
+package mobile
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+)
+
+// A device terminal is one attachment to a durable session on a machine. The session lives on the machine; this
+// attachment reconnects after network changes and app backgrounding with the host's resume secret first (no new grant),
+// then with a fresh descriptor, replaying only the output it missed — the same order as `pb terminal`
+// (cli/cmd/pb/connect_run.go:654-690, resumeConnectInfo :1096).
+type terminal struct {
+	core        *Core
+	handle      string
+	machineID   string
+	machineName string
+	sessionID   string
+	sessionName string
+	generation  uint64
+
+	ctx    context.Context
+	cancel context.CancelFunc
+	kick   chan struct{} // reconnect now (network back, app foregrounded, user tapped)
+
+	mu           sync.Mutex
+	conn         tunnel.Conn
+	info         resolver.ConnectInfo
+	cols         uint16
+	rows         uint16
+	lastSeq      atomic.Int64
+	ended        bool
+	queue        *resolver.TerminalInputQueue
+	pending      []byte // input typed while no connection was attached
+	pendingAt    time.Time
+	attached     bool   // a connection was adopted before
+	attachmentID string // InputAttachmentID, stable across redials so the host never runs input twice
+	// closedBy is why the core closed this attachment (a workspace switch), shown on its final "closed" state.
+	closedBy atomic.Pointer[string]
+}
+
+const (
+	resumeBudget     = 10 * time.Second // the host keeps a detached attachment resumable for about this long
+	reconnectMaxWait = 30 * time.Second
+	terminalReadSize = 32 << 10
+	maxPendingInput  = 64 << 10
+	pendingInputAge  = 3 * time.Second
+)
+
+func (c *Core) terminalSessions(a arguments) (any, error) {
+	machineID := a.str("machineId")
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
+	client, scope, err := c.scopedClient(s)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
+	defer cancel()
+	sessions, err := client.ListUserMachineTerminalSessions(ctx, machineID)
+	if err != nil {
+		return nil, apiFailure("Paperboat could not list this machine's terminals", err)
+	}
+	if err := c.stillCurrent(s, scope); err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(sessions))
+	for _, session := range sessions {
+		if session.State == "ended" || session.State == "closed" {
+			continue
+		}
+		attached := 0
+		if session.AttachedCount != nil {
+			attached = *session.AttachedCount
+		}
+		row := map[string]any{"id": session.ID, "name": session.Name, "attached": attached, "createdAt": session.CreatedAt.UTC().Format(time.RFC3339)}
+		if session.Title != "" {
+			row["title"] = session.Title
+		}
+		out = append(out, row)
+	}
+	return map[string]any{"sessions": out}, nil
+}
+
+func (c *Core) terminalOpen(a arguments) (any, error) {
+	machineID, sessionID, name := a.str("machineId"), a.str("sessionId"), a.str("name")
+	if machineID == "" {
+		return nil, failure("invalid_request", "Choose a machine first.", nil)
+	}
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
+	client, scope, err := c.scopedClient(s)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(c.lifetime, time.Duration(config.DefaultReadyTimeoutSeconds)*time.Second)
+	defer cancel()
+	machine, err := client.GetUserMachine(ctx, machineID)
+	if err != nil {
+		return nil, apiFailure("Paperboat could not find this machine", err)
+	}
+	if machine.PolicyOff("terminal") {
+		return nil, failure("forbidden", "Your access rules do not allow terminals on "+machine.Alias+". Ask the workspace owner.", nil)
+	}
+	if sessionID == "" {
+		// A device is not a machine, so the create-and-connect shortcut (which names the source machine) does not
+		// apply; create the session, then ask for its descriptor (resolver.connect with a session id).
+		created, err := client.CreateUserMachineTerminalSession(ctx, machineID, name, uuid.NewString())
+		if err != nil {
+			return nil, apiFailure("Paperboat could not start a terminal on "+machine.Alias, err)
+		}
+		sessionID, name = created.ID, created.Name
+	}
+	t := &terminal{core: c, handle: "t_" + uuid.NewString(), machineID: machine.ID, machineName: machine.Alias, sessionID: sessionID, sessionName: name, generation: uint64(max(machine.InstallationGeneration, 0)), kick: make(chan struct{}, 1), cols: 80, rows: 24, queue: resolver.NewTerminalInputQueue(256)}
+	t.ctx, t.cancel = context.WithCancel(c.lifetime)
+	c.mu.Lock()
+	if c.session != s { // signed out while the terminal was being created
+		c.mu.Unlock()
+		t.cancel()
+		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
+	}
+	// A switch closes the terminals it finds after it changes the selection; one registered under the old selection
+	// after that would be missed and keep running there. The session stays on the machine, listed in its workspace.
+	if _, now := s.selected(); now != scope {
+		c.mu.Unlock()
+		t.cancel()
+		return nil, failure("conflict", "The workspace changed while the terminal was opening. Open it again.", nil)
+	}
+	c.terminals[t.handle] = t
+	c.mu.Unlock()
+	go t.run(s)
+	return map[string]any{"handle": t.handle, "sessionId": sessionID, "sessionName": name}, nil
+}
+
+func (c *Core) withTerminal(handle string, do func(*terminal) error) error {
+	c.mu.Lock()
+	t := c.terminals[handle]
+	c.mu.Unlock()
+	if t == nil {
+		return failure("closed", "This terminal is closed. Open it again from the machine.", nil)
+	}
+	return do(t)
+}
+
+// TerminalWrite sends typed input. Input written while reconnecting waits in the sequenced queue and is sent once.
+// Its errors are encoded like Call's: Kotlin shows them as the core's sentences, never as an unexpected exception.
+func (c *Core) TerminalWrite(handle string, data []byte) error {
+	err := c.withTerminal(handle, func(t *terminal) error {
+		t.mu.Lock()
+		conn := t.conn
+		t.mu.Unlock()
+		if conn == nil {
+			// Keys typed during a short reconnect wait here and are sent if the same session resumes within
+			// pendingInputAge; a fresh attach or a later one drops them (the prompt they were typed at may be gone).
+			t.mu.Lock()
+			defer t.mu.Unlock()
+			if len(t.pending)+len(data) > maxPendingInput {
+				return failure("reconnecting", "The terminal is reconnecting; type again in a moment.", nil)
+			}
+			if len(t.pending) == 0 {
+				t.pendingAt = time.Now()
+			}
+			t.pending = append(t.pending, data...)
+			return nil
+		}
+		_, err := conn.Write(append([]byte(nil), data...))
+		return err
+	})
+	if err != nil {
+		return c.encode("terminal", err)
+	}
+	return nil
+}
+
+// TerminalResize forwards the view's grid. The size is remembered for the next attach.
+func (c *Core) TerminalResize(handle string, cols, rows int) error {
+	if cols < 2 || rows < 2 || cols > 1000 || rows > 1000 {
+		return nil
+	}
+	return c.withTerminal(handle, func(t *terminal) error {
+		t.mu.Lock()
+		t.cols, t.rows = uint16(cols), uint16(rows)
+		conn := t.conn
+		t.mu.Unlock()
+		if conn != nil {
+			return conn.Resize(uint16(rows), uint16(cols))
+		}
+		return nil
+	})
+}
+
+// TerminalReconnectAll is called when the network comes back or the app returns to the foreground.
+func (c *Core) TerminalReconnectAll() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, t := range c.terminals {
+		t.reconnectNow()
+	}
+}
+
+func (c *Core) terminalClose(a arguments) (any, error) {
+	c.mu.Lock()
+	t := c.terminals[a.str("handle")]
+	delete(c.terminals, a.str("handle"))
+	c.mu.Unlock()
+	if t != nil {
+		t.stop()
+	}
+	return nil, nil
+}
+
+// terminalEnd ends the session on the machine (the shell exits), then detaches.
+func (c *Core) terminalEnd(a arguments) (any, error) {
+	handle := a.str("handle")
+	var machineID, sessionID string
+	if err := c.withTerminal(handle, func(t *terminal) error { machineID, sessionID = t.machineID, t.sessionID; return nil }); err != nil {
+		return nil, err
+	}
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
+	client, err := c.client(s)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
+	defer cancel()
+	if _, err := client.CloseUserMachineTerminalSession(ctx, machineID, sessionID); err != nil {
+		return nil, apiFailure("Paperboat could not end this terminal", err)
+	}
+	return c.terminalClose(a)
+}
+
+// closeAllTerminals detaches every terminal (the sessions keep running on their machines). A message is shown on each
+// one's final "closed" state; sign-out passes none.
+func (c *Core) closeAllTerminals(message string) {
+	c.mu.Lock()
+	terminals := c.terminals
+	c.terminals = map[string]*terminal{}
+	c.mu.Unlock()
+	for _, t := range terminals {
+		if message != "" {
+			t.closedBy.Store(&message)
+		}
+		t.stop()
+	}
+}
+
+func (t *terminal) reconnectNow() {
+	select {
+	case t.kick <- struct{}{}:
+	default:
+	}
+}
+
+func (t *terminal) stop() {
+	t.cancel()
+	t.mu.Lock()
+	conn := t.conn
+	t.conn = nil
+	t.mu.Unlock()
+	if conn != nil {
+		_ = conn.Close()
+	}
+}
+
+func (t *terminal) state(state, message string) {
+	fields := map[string]any{"handle": t.handle, "state": state}
+	if message != "" {
+		fields["message"] = message
+	}
+	if state == "attached" {
+		if path := t.core.carrier(t.machineID); path != "" {
+			fields["path"] = path
+		}
+	}
+	t.core.emit("terminal", fields)
+}
+
+// run attaches, pumps output to the native terminal and reattaches until the session ends or the user closes it.
+func (t *terminal) run(s *session) {
+	defer func() {
+		if message := t.closedBy.Load(); message != nil && t.ctx.Err() != nil {
+			t.state("closed", *message)
+		}
+	}()
+	t.state("connecting", "")
+	first := true
+	delay := time.Second
+	for t.ctx.Err() == nil {
+		conn, err := t.attach(s, first)
+		if err != nil {
+			if t.ctx.Err() != nil {
+				return
+			}
+			var u *userError
+			if errors.As(err, &u) && (u.code == "forbidden" || u.code == "not_found" || u.code == "signed_out") {
+				t.state("failed", t.core.shown("terminal", err).text())
+				return
+			}
+			t.state("reconnecting", t.core.shown("terminal", reconnectError(err)).text())
+			if !t.wait(delay) {
+				return
+			}
+			delay = min(2*delay, reconnectMaxWait)
+			continue
+		}
+		first, delay = false, time.Second
+		t.core.succeeded("terminal")
+		t.state("attached", "")
+		ended, code := t.pump(conn)
+		if ended {
+			t.mu.Lock()
+			t.ended = true
+			t.mu.Unlock()
+			t.state("ended", "The session ended (exit "+strconv.Itoa(code)+").")
+			return
+		}
+		if t.ctx.Err() != nil {
+			if t.closedBy.Load() == nil {
+				t.state("closed", "")
+			}
+			return
+		}
+		t.state("reconnecting", "The connection dropped.")
+	}
+}
+
+func (t *terminal) wait(delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-t.ctx.Done():
+		return false
+	case <-t.kick:
+		return true
+	case <-timer.C:
+		return true
+	}
+}
+
+// pump copies output until the stream ends; ended reports that the session itself finished (not the transport).
+func (t *terminal) pump(conn tunnel.Conn) (ended bool, code int) {
+	buf := make([]byte, terminalReadSize)
+	done := make(chan struct{})
+	go func() {
+		// A kick while attached means the network changed under a live stream: drop it so the loop resumes at once
+		// instead of waiting for the old path to time out.
+		select {
+		case <-t.kick:
+			_ = conn.Close()
+		case <-t.ctx.Done():
+			_ = conn.Close()
+		case <-done:
+		}
+	}()
+	defer close(done)
+	for {
+		n, err := conn.Read(buf)
+		if n > 0 {
+			t.core.platform.TerminalOutput(t.handle, append([]byte(nil), buf[:n]...))
+		}
+		if err != nil {
+			break
+		}
+	}
+	t.mu.Lock()
+	if t.conn == conn {
+		t.conn = nil
+	}
+	t.mu.Unlock()
+	code, waitErr := conn.Wait()
+	_ = conn.Close()
+	if t.ctx.Err() != nil || errors.Is(waitErr, tunnel.ErrTransportLost) {
+		return false, 0
+	}
+	return waitErr == nil, code
+}
+
+// attach dials the session: first a resume with the held secret, then a fresh descriptor.
+func (t *terminal) attach(s *session, first bool) (tunnel.Conn, error) {
+	t.mu.Lock()
+	previous := t.info
+	t.mu.Unlock()
+	if !first && previous.Terminal != nil && previous.Terminal.Auth.ResourceID != "" && len(previous.Terminal.ResumeSecret) > 0 {
+		target := *previous.Terminal
+		target.Resume, target.Auth.Token = true, ""
+		t.prepare(&target, false)
+		resumeInfo := previous
+		resumeInfo.Terminal = &target
+		ctx, cancel := context.WithTimeout(t.ctx, resumeBudget)
+		conn, err := s.tunnel.Dial(ctx, resumeInfo)
+		cancel()
+		if err == nil {
+			return t.adopt(resumeInfo, conn, true), nil
+		}
+	}
+	client, err := t.core.client(s)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(t.ctx, time.Duration(config.DefaultReadyTimeoutSeconds)*time.Second)
+	defer cancel()
+	cfg := &config.Config{ServerURL: t.core.issuer}
+	cfg.Connect.ReadyTimeoutSeconds, cfg.Connect.PollIntervalSeconds = config.DefaultReadyTimeoutSeconds, config.DefaultPollIntervalSeconds
+	request := resolver.ConnectRequest{Machine: t.machineID, TerminalSessionID: t.sessionID}
+	if t.generation > 0 {
+		request.ResolvedMachine = &resolver.ResolvedMachine{ID: t.machineID, Name: t.machineName, State: "online", Generation: t.generation}
+	}
+	info, err := resolver.NewAPIResolver(client, cfg).Resolve(ctx, request)
+	if err != nil {
+		return nil, apiFailure("Paperboat could not reach the terminal on "+t.machineName, err)
+	}
+	if info.Terminal == nil {
+		return nil, failure("server", "Paperboat did not return a terminal for "+t.machineName+". Try again.", nil)
+	}
+	t.prepare(info.Terminal, first)
+	if first {
+		t.core.platform.TerminalReset(t.handle)
+	}
+	conn, err := s.tunnel.Dial(ctx, info)
+	if err != nil {
+		return nil, unreachable(s, t.machineID, t.machineName, "It retries when the network is back.", err)
+	}
+	return t.adopt(info, conn, false), nil
+}
+
+func (t *terminal) adopt(info resolver.ConnectInfo, conn tunnel.Conn, resumed bool) tunnel.Conn {
+	t.mu.Lock()
+	t.info, t.conn = info, conn
+	cols, rows := t.cols, t.rows
+	pending := t.pending
+	if t.attached && !resumed || time.Since(t.pendingAt) > pendingInputAge {
+		pending = nil // a fresh attach after a drop may show another prompt; the very first attach is where they were typed for
+	}
+	t.attached = true
+	t.pending = nil
+	t.mu.Unlock()
+	_ = conn.Resize(rows, cols)
+	if len(pending) > 0 {
+		_, _ = conn.Write(pending)
+	}
+	return conn
+}
+
+// prepare fills the attach parameters: the whole history on the first attach, only what was missed afterwards.
+func (t *terminal) prepare(target *resolver.TerminalTarget, first bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	target.RestartIfNotRunning = false
+	target.ReplayHistory = first
+	target.AfterSequence = int(t.lastSeq.Load())
+	target.SequenceSink = func(sequence int) { t.lastSeq.Store(int64(sequence)) }
+	target.ReplayGapSink = func(requested, earliest, latest uint64) {
+		// Output the device never saw is gone from the host's history: start the screen over from what remains.
+		t.core.platform.TerminalReset(t.handle)
+	}
+	target.Env = map[string]string{"TERM": "xterm-256color", "COLORTERM": "truecolor"}
+	target.Cols, target.Rows = t.cols, t.rows
+	target.InputQueue = t.queue
+	if t.attachmentID != "" {
+		target.InputAttachmentID = t.attachmentID
+	}
+	if target.InputAttachmentID == "" {
+		target.InputAttachmentID = "app_" + uuid.NewString()
+	}
+	t.attachmentID = target.InputAttachmentID
+}
+
+// reconnectError is an attach failure as a sentence that names the step, for the reconnecting overlay.
+func reconnectError(err error) error {
+	var u *userError
+	if errors.As(err, &u) {
+		return err
+	}
+	return apiFailure("Paperboat could not reach the terminal", err)
+}

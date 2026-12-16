@@ -83,7 +83,9 @@ func assertPageSecurity(t *testing.T, recorder *httptest.ResponseRecorder) strin
 	lower := strings.ToLower(body)
 	for _, banned := range []string{"<script", " on", "javascript:", "http://", "//fonts", "<img", "url(h", "url(/", "url('", `url("`} {
 		if banned == " on" {
-			if regexp.MustCompile(`<[^>]*\son[a-z]+=`).MatchString(lower) {
+			// Quoted attribute values are escaped text, not handlers: drop them before looking for ` onxxx=`.
+			unquoted := regexp.MustCompile(`"[^"]*"`).ReplaceAllString(lower, `""`)
+			if regexp.MustCompile(`<[^>]*\son[a-z]+=`).MatchString(unquoted) {
 				t.Fatalf("page has an inline event handler: %s", body)
 			}
 			continue
@@ -211,5 +213,42 @@ func TestProxyAdmitsTheBareDomainForTLS(t *testing.T) {
 	}
 	if permitted, page := proxy.routedName("x" + testBrowserDomain); permitted || page {
 		t.Fatal("a look-alike of the bare domain was admitted")
+	}
+}
+
+// The phone's gateway must show the laptop's pages, not a copy (phone test 2026-12-15: 100.127.0.1 showed one line).
+func TestGatewayPageIsTheProxyPage(t *testing.T) {
+	proxy := pageTestProxy(t, "")
+	for _, host := range []string{testBrowserDomain, "laptop." + testBrowserDomain} {
+		want := getPage(t, proxy, host)
+		got := httptest.NewRecorder()
+		if !GatewayPage(got, httptest.NewRequest(http.MethodGet, "http://"+host+"/", nil), testBrowserDomain, host, proxy.routes) {
+			t.Fatalf("%s: no page", host)
+		}
+		if got.Code != want.Code || got.Body.String() != want.Body.String() || got.Header().Get("Content-Security-Policy") != want.Header().Get("Content-Security-Policy") {
+			t.Fatalf("%s: gateway page differs from the laptop's", host)
+		}
+	}
+	if GatewayPage(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://x/", nil), testBrowserDomain, "nobody."+testBrowserDomain, proxy.routes) {
+		t.Fatal("a machine with no published port got a page")
+	}
+}
+
+// The pages are one shared template for laptops and phones: a phone gets its layout from the viewport, not from
+// another page. These are the pieces that make it fit 360 dp without sideways scrolling.
+func TestPagesFitPhoneWidths(t *testing.T) {
+	long := "3000.a-very-long-machine-name-for-a-phone." + testBrowserDomain
+	machine := renderPage(t, machinePageData("a-very-long-machine-name-for-a-phone."+testBrowserDomain, testBrowserDomain, []string{long}, nil), "machine")
+	root := renderPage(t, rootPageData(testBrowserDomain, "", map[string][]string{"a-very-long-machine-name-for-a-phone." + testBrowserDomain: {long}}, nil), "root")
+	for name, body := range map[string]string{"machine": machine, "root": root} {
+		for _, want := range []string{
+			`<meta name="viewport" content="width=device-width,initial-scale=1">`,
+			"text-size-adjust:100%", "@media (max-width:640px)", "min-height:56px", "overflow-wrap:anywhere",
+			`title="` + long + `"`, "prefers-color-scheme:dark",
+		} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("%s page lacks %q for phone widths", name, want)
+			}
+		}
 	}
 }

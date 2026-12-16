@@ -41,6 +41,13 @@ func (s *runtimeObservationSender) validateMachineService(ctx context.Context, b
 	if !announced {
 		return admission.ErrRevoked
 	}
+	return s.machineServiceGrants.check(ctx, binding, func(ctx context.Context) (time.Time, error) {
+		return s.authorizeMachineService(ctx, binding)
+	})
+}
+
+// authorizeMachineService asks the server whether the exact binding is still granted and until when.
+func (s *runtimeObservationSender) authorizeMachineService(ctx context.Context, binding nativeprivate.Binding) (time.Time, error) {
 	// Outer fields identify the authenticated accessor; the expected target uses
 	// the existing runtime authorization schema, without the duplicated actor IDs.
 	expected := binding
@@ -56,11 +63,11 @@ func (s *runtimeObservationSender) validateMachineService(ctx context.Context, b
 		Expected           nativeprivate.Binding `json:"expected"`
 	}{s.environmentID, s.machineID, binding.UserID, binding.CLIClientSessionID, binding.AccessSessionID, expected})
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	endpoint, err := url.Parse(s.endpoint)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	endpoint.Path = "/v1/runtime-machine-services/authorize"
 	endpoint.RawQuery = ""
@@ -69,33 +76,33 @@ func (s *runtimeObservationSender) validateMachineService(ctx context.Context, b
 	defer cancel()
 	token, err := s.tokens.Token(callCtx)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	operation, err := s.operationID()
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	proof, err := s.proofs.Proof(callCtx, operation, http.MethodPost, endpoint.Path, body)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound {
-		return admission.ErrRevoked
+		return time.Time{}, admission.ErrRevoked
 	}
 	if resp.StatusCode != http.StatusOK {
-		return errorreport.HTTPStatusFailure(resp)
+		return time.Time{}, errorreport.HTTPStatusFailure(resp)
 	}
 	var result struct {
 		Data struct {
@@ -104,9 +111,9 @@ func (s *runtimeObservationSender) validateMachineService(ctx context.Context, b
 	}
 	decoder := json.NewDecoder(io.LimitReader(resp.Body, 4097))
 	if decoder.Decode(&result) != nil || decoder.Decode(&struct{}{}) != io.EOF || result.Data.ExpiresAt.IsZero() {
-		return errors.New("machine service authority response invalid")
+		return time.Time{}, errMachineServiceAuthorityInvalid
 	}
-	return nil
+	return result.Data.ExpiresAt, nil
 }
 
 // machineServiceAnnounced reports whether the announced set holds the loopback target address

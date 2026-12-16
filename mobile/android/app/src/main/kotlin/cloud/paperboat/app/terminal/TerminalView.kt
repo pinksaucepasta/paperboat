@@ -1,0 +1,231 @@
+package cloud.paperboat.app.terminal
+
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.max
+
+// Adapted from T3 Code (MIT): apps/mobile/modules/t3-terminal/android/src/main/java/expo/modules/t3terminal/T3TerminalView.kt
+// Changes: a plain FrameLayout over a TerminalModel (no Expo props/events), hardware keyboard through
+// TerminalKeyEncoder, paste, Paperboat themes, pinch-to-zoom, TalkBack description.
+
+private const val ALT_AND_CTRL = KeyEvent.META_ALT_MASK or KeyEvent.META_CTRL_MASK
+private const val MIN_COLS = 2
+private const val MAX_COLS = 400
+private const val MIN_ROWS = 2
+private const val MAX_ROWS = 200
+
+internal class TerminalView(
+  context: Context,
+  private val model: TerminalModel,
+  fontSize: Float,
+  dark: Boolean,
+  private val onFontSize: (Float) -> Unit,
+  onLatchChanged: (ctrl: Boolean, alt: Boolean) -> Unit
+) : FrameLayout(context) {
+  private val canvas = TerminalCanvasView(context)
+  private val sentText = TerminalSentText()
+  private val keys = TerminalKeys(model::appCursorKeys, onLatchChanged)
+  private val renderPending = AtomicBoolean(false)
+  private var measuredCols = 0
+  private var measuredRows = 0
+  private var clearingInput = false
+
+  // Newer Android can request autofill even with importantForAutofill=no.
+  // Reporting no autofill type keeps terminal input out of credential autofill.
+  private val inputView = object : EditText(context) {
+    override fun getAutofillType(): Int = View.AUTOFILL_TYPE_NONE
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? =
+      super.onCreateInputConnection(outAttrs)?.let { connection ->
+        TerminalInputConnection(connection, sentText, { true }) { count ->
+          model.input("\u007F".repeat(count))
+        }
+      }
+  }
+
+  private val renderRunnable = Runnable {
+    renderPending.set(false)
+    render()
+  }
+
+  init {
+    // TalkBack reads one description for the view; per-keystroke text changes are never announced.
+    contentDescription = "Terminal"
+    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    canvas.fontSizeSp = fontSize.coerceIn(TerminalCanvasView.MIN_FONT_SP, TerminalCanvasView.MAX_FONT_SP)
+    canvas.onRequestKeyboard = { requestKeyboardFocus() }
+    canvas.onScrollRows = { delta ->
+      model.scroll(delta)
+    }
+    canvas.onCellMetricsChanged = { emitResize() }
+    canvas.onPinchFontSize = { size -> setFontSize(size); onFontSize(canvas.fontSizeSp) }
+    canvas.selectionDelegate = SelectionDelegate()
+    canvas.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> emitResize() }
+    configureInputView()
+    addView(canvas, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    addView(inputView, LayoutParams(1, 1))
+    setDark(dark)
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    model.attach(this) { scheduleRender() }
+  }
+
+  override fun onDetachedFromWindow() {
+    model.detach(this)
+    removeCallbacks(renderRunnable)
+    super.onDetachedFromWindow()
+  }
+
+  fun setFontSize(size: Float) {
+    val clamped = size.coerceIn(TerminalCanvasView.MIN_FONT_SP, TerminalCanvasView.MAX_FONT_SP)
+    canvas.fontSizeSp = clamped
+    inputView.textSize = max(clamped, 13f)
+    emitResize()
+  }
+
+  fun setDark(dark: Boolean) {
+    val theme = TerminalTheme.of(dark)
+    setBackgroundColor(theme.background)
+    canvas.setBackgroundColor(theme.background)
+    canvas.selectionColor = theme.selection
+    model.setTheme(theme)
+  }
+
+  fun focusInput() = requestKeyboardFocus()
+
+  fun setModifiers(ctrl: Boolean, alt: Boolean) = keys.latch(ctrl, alt)
+
+  /** A named key of the extra-keys row, encoded like the same hardware key. */
+  fun sendKey(name: String): Boolean = keys.rowKey(name)?.also(model::input) != null
+
+  fun sendText(text: String) = model.input(keys.commit(text))
+
+  fun copy(): Boolean = canvas.copySelection()
+
+  fun paste() {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)
+    if (!text.isNullOrEmpty()) model.paste(text.toString())
+  }
+
+  fun selectAll() = canvas.selectAllFromOutside()
+
+  private fun scheduleRender() {
+    if (renderPending.compareAndSet(false, true)) post(renderRunnable)
+  }
+
+  private fun render() {
+    val frame = model.snapshot()?.let(TerminalFrame::decode) ?: return
+    canvas.setFrame(frame)
+    // New output cleared the selection inside the model.
+    if (canvas.hasActiveSelection() && !model.hasSelection()) canvas.resetSelectionState()
+  }
+
+  private fun emitResize() {
+    if (canvas.width <= 0 || canvas.height <= 0) return
+    val cols = (canvas.usableWidth() / canvas.cellWidthPx).toInt().coerceIn(MIN_COLS, MAX_COLS)
+    val rows = (canvas.usableHeight() / canvas.cellHeightPx).toInt().coerceIn(MIN_ROWS, MAX_ROWS)
+    if (cols == measuredCols && rows == measuredRows) return
+    measuredCols = cols
+    measuredRows = rows
+    model.resize(cols, rows, canvas.cellWidthPx.toInt(), canvas.cellHeightPx.toInt())
+  }
+
+  private fun requestKeyboardFocus() {
+    inputView.requestFocus()
+    val inputMethodManager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    inputMethodManager?.showSoftInput(inputView, InputMethodManager.SHOW_IMPLICIT)
+  }
+
+  private fun configureInputView() {
+    inputView.setSingleLine(true)
+    inputView.setTextColor(Color.TRANSPARENT)
+    inputView.setHintTextColor(Color.TRANSPARENT)
+    inputView.setBackgroundColor(Color.TRANSPARENT)
+    inputView.typeface = Typeface.MONOSPACE
+    inputView.alpha = 0.01f
+    inputView.isFocusableInTouchMode = true
+    inputView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    inputView.imeOptions = EditorInfo.IME_ACTION_SEND or
+      EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+      EditorInfo.IME_FLAG_NO_FULLSCREEN or
+      EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+    inputView.inputType = InputType.TYPE_CLASS_TEXT or
+      InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
+      InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    inputView.setPadding(0, 0, 0, 0)
+    // Enter must send CR: raw-mode TUIs treat LF as Ctrl+J (insert newline).
+    inputView.setOnEditorActionListener(TerminalEnterListener({ false }) { model.input("\r") })
+    inputView.setOnKeyListener { _, keyCode, event -> onHardwareKey(keyCode, event) }
+    inputView.addTextChangedListener(
+      object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+          if (clearingInput || s == null || count <= 0) return
+          val end = (start + count).coerceAtMost(s.length)
+          if (start < end) {
+            val inserted = s.subSequence(start, end).toString()
+            sentText.append(inserted)
+            model.input(keys.commit(inserted))
+          }
+        }
+
+        override fun afterTextChanged(editable: Editable?) {
+          if (clearingInput || editable.isNullOrEmpty()) return
+          clearingInput = true
+          editable.clear()
+          clearingInput = false
+        }
+      },
+    )
+  }
+
+  // Keys the encoder knows are consumed on both down and up so focus never leaves the terminal.
+  private fun onHardwareKey(keyCode: Int, event: KeyEvent): Boolean {
+    val withoutModifiers = event.getUnicodeChar(event.metaState and ALT_AND_CTRL.inv())
+    val unicode = if (withoutModifiers and KeyCharacterMap.COMBINING_ACCENT != 0) 0 else withoutModifiers
+    val down = event.action == KeyEvent.ACTION_DOWN
+    val sequence = keys.hardwareKey(keyCode, event.metaState, unicode, down) ?: return false
+    if (down) {
+      if (keyCode == KeyEvent.KEYCODE_DEL) sentText.removeCodePoints(1)
+      model.input(sequence)
+    }
+    return true
+  }
+
+  private inner class SelectionDelegate : TerminalSelectionDelegate {
+    override fun selectWordAt(col: Int, row: Int): Boolean = model.selectWordAt(col, row).also { render() }
+
+    override fun extendSelection(anchorCol: Int, anchorRow: Int, col: Int, row: Int) {
+      model.extendSelection(anchorCol, anchorRow, col, row)
+      render()
+    }
+
+    override fun selectAll(): Boolean = model.selectAll().also { render() }
+
+    override fun clearSelection() {
+      model.clearSelection()
+      render()
+    }
+
+    override fun selectionText(): String? = model.selectionText()
+  }
+}

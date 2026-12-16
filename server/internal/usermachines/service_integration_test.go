@@ -2991,8 +2991,8 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if !response.Connectable || response.Environment.ResourceID != userMachineID || response.Environment.ID != environmentID {
 		t.Fatalf("response = %#v", response)
 	}
-	terminalEndpoints := response.Terminal.Endpoints
-	if terminalEndpoints.WSS != "wss://machine-"+suffix+".example.test/v1/runtime" || terminalEndpoints.QUIC != "quic://machine-"+suffix+".example.test:443" || response.FileTransfer.Endpoint != "https://machine-"+suffix+".example.test/v1/file-transfers" || response.Terminal.Auth.Token == "" || response.FileTransfer.Auth.Token == "" {
+	// Native clients never dial the edge: even with one attached, the upload endpoint names the machine.
+	if response.FileTransfer.Endpoint != "https://"+userMachineID+"/v1/file-transfers" || response.Terminal.Auth.Token == "" || response.FileTransfer.Auth.Token == "" {
 		t.Fatalf("descriptor = %#v", response)
 	}
 	terminalAuth := response.Terminal.Auth
@@ -3072,7 +3072,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	}
 	service.ConfigureTerminalSessions(signer, nil)
 
-	created, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, userMachineID, "bench-run", "pb-mc-key", "/tmp/local project")
+	created, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, "", userMachineID, "bench-run", "pb-mc-key", "/tmp/local project")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3080,13 +3080,13 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if err := store.SQL().QueryRowContext(ctx, `SELECT launch_cwd FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, created.ID).Scan(&persistedCWD); err != nil || persistedCWD != "/tmp/local project" {
 		t.Fatalf("persisted launch directory = %q, %v", persistedCWD, err)
 	}
-	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, sourceMachineID, userMachineID, "other-source", "other-source-key", "/tmp/other"); !errors.Is(err, ErrNotFound) {
+	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, sourceMachineID, "", userMachineID, "other-source", "other-source-key", "/tmp/other"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-machine launch directory = %v", err)
 	}
-	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, "unauthorized-user", userMachineID, userMachineID, "unauthorized", "unauthorized-key", "/tmp/other"); !errors.Is(err, ErrNotFound) {
+	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, "unauthorized-user", userMachineID, "", userMachineID, "unauthorized", "unauthorized-key", "/tmp/other"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unauthorized launch directory = %v", err)
 	}
-	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, userMachineID, "invalid-cwd", "invalid-cwd-key", "relative"); !errors.Is(err, ErrTerminalSessionInvalidCWD) {
+	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, "", userMachineID, "invalid-cwd", "invalid-cwd-key", "relative"); !errors.Is(err, ErrTerminalSessionInvalidCWD) {
 		t.Fatalf("invalid launch directory = %v", err)
 	}
 	terminalUUID, err := uuid.Parse(strings.TrimPrefix(created.ID, "terminal_"))
@@ -3118,7 +3118,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if err := store.SQL().QueryRowContext(ctx, `SELECT o.state='applied' AND o.operation='create' AND s.runtime_state='running' FROM paperboat.user_machine_terminal_session_operations o JOIN paperboat.user_machine_terminal_sessions s ON s.id=o.terminal_session_id WHERE o.id=$1 AND s.id=$2`, runtime.operationID, created.ID).Scan(&applied); err != nil || !applied {
 		t.Fatalf("durable terminal create acknowledgment = %v, %v", applied, err)
 	}
-	replay, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, userMachineID, "bench-run", "pb-mc-key", "/tmp/changed")
+	replay, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, "", userMachineID, "bench-run", "pb-mc-key", "/tmp/changed")
 	if err != nil || replay.ID != created.ID || replay.StartedIn != "/tmp/local project" {
 		t.Fatalf("idempotent replay = %+v, %v", replay, err)
 	}
@@ -3176,7 +3176,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	configureSigned(t, service, "https://api.paperboat.test")
 	service.ConfigureTerminalSessions(signer, nil)
 	operationID := "operation_exec_" + suffix
-	descriptor, err := service.ExecDescriptor(ctx, userID, sourceMachineID, machineID, "cli_exec_1", operationID, false)
+	descriptor, err := service.ExecDescriptor(ctx, userID, sourceMachineID, machineID, "cli_exec_1", operationID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3193,7 +3193,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	// A local client and machine runtime remain distinct authenticated endpoints
 	// even when their enrolled machine ID is the same.
 	selfOperationID := "operation_exec_self_" + suffix
-	selfDescriptor, err := service.ExecDescriptor(ctx, userID, machineID, machineID, "cli_exec_1", selfOperationID, false)
+	selfDescriptor, err := service.ExecDescriptor(ctx, userID, machineID, machineID, "cli_exec_1", selfOperationID)
 	if err != nil {
 		t.Fatalf("owned self exec descriptor: %v", err)
 	}
@@ -3212,7 +3212,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if selfAccessID == "" || selfAccessID != selfClaims.AssignmentID {
 		t.Fatal("self exec descriptor does not identify its exact revocable authority")
 	}
-	if _, err := service.ExecDescriptor(ctx, "usr_unrelated_"+suffix, machineID, machineID, "cli_exec_1", "operation_exec_foreign_"+suffix, false); !errors.Is(err, ErrNotFound) {
+	if _, err := service.ExecDescriptor(ctx, "usr_unrelated_"+suffix, machineID, machineID, "cli_exec_1", "operation_exec_foreign_"+suffix); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("self IDs bypassed source ownership: %v", err)
 	}
 	// SSH for a session the server authorizes per operation (API token, recipe): an ssh_operation credential and a
@@ -3221,7 +3221,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 		t.Fatal(err)
 	}
 	sshOperationID := "operation_ssh_" + suffix
-	sshDescriptor, err := service.SSHDescriptor(ctx, userID, sourceMachineID, machineID, "cli_exec_1", sshOperationID, false)
+	sshDescriptor, err := service.SSHDescriptor(ctx, userID, sourceMachineID, machineID, "cli_exec_1", sshOperationID)
 	if err != nil {
 		t.Fatalf("ssh descriptor: %v", err)
 	}
@@ -3234,7 +3234,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if err := store.SQL().QueryRowContext(ctx, `SELECT array_to_string(capabilities, ',') FROM paperboat.user_machine_access_sessions WHERE id=$1`, sshDescriptor.Auth.AccessSessionID).Scan(&sshCapabilities); err != nil || sshCapabilities != "managed_ssh" {
 		t.Fatalf("ssh access session capabilities=%v err=%v", sshCapabilities, err)
 	}
-	if _, err := service.SSHDescriptor(ctx, "usr_unrelated_"+suffix, machineID, machineID, "cli_exec_1", "operation_ssh_foreign_"+suffix, false); !errors.Is(err, ErrNotFound) {
+	if _, err := service.SSHDescriptor(ctx, "usr_unrelated_"+suffix, machineID, machineID, "cli_exec_1", "operation_ssh_foreign_"+suffix); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("ssh descriptor for an unrelated account: %v", err)
 	}
 	if err := service.RevokeUserMachineSessions(ctx, machineID, "test_revocation"); err != nil {
@@ -3249,7 +3249,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if err := service.Disconnect(ctx, userID, machineID); err != nil {
 		t.Fatal(err)
 	}
-	blocked, err := service.ExecDescriptor(ctx, userID, machineID, machineID, "cli_exec_1", "operation_exec_revoked_"+suffix, false)
+	blocked, err := service.ExecDescriptor(ctx, userID, machineID, machineID, "cli_exec_1", "operation_exec_revoked_"+suffix)
 	if !errors.Is(err, ErrNotFound) || blocked.Auth.Token != "" || blocked.OperationID != "" {
 		t.Fatalf("removed machine must be absent without issuing authority: err=%v credential=%t operation=%t", err, blocked.Auth.Token != "", blocked.OperationID != "")
 	}
@@ -3351,7 +3351,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if err != nil {
 		t.Fatal(err)
 	}
-	if session.Endpoint != "https://host-"+suffix+".example.test/v1/file-transfers" || session.DestinationMachineID != destination.id {
+	if session.Endpoint != "https://"+host.id+"/v1/file-transfers" || session.DestinationMachineID != destination.id {
 		t.Fatalf("session descriptor = %+v", session)
 	}
 	token := session.Auth.Token

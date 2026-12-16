@@ -1390,6 +1390,7 @@
             "enum": [
               "attached",
               "detached",
+              "running",
               "closed",
               "unavailable",
               "closing",
@@ -1740,7 +1741,6 @@
                 "type": "object",
                 "required": [
                   "protocol",
-                  "endpoints",
                   "auth",
                   "session_id",
                   "cwd"
@@ -1748,21 +1748,6 @@
                 "properties": {
                   "protocol": {
                     "const": "paperboat.terminal.v1"
-                  },
-                  "endpoints": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                      "quic": {
-                        "type": "string",
-                        "minLength": 1
-                      },
-                      "wss": {
-                        "type": "string",
-                        "format": "uri",
-                        "pattern": "^wss://"
-                      }
-                    }
                   },
                   "auth": {
                     "type": "object",
@@ -5169,7 +5154,8 @@
             "enum": [
               "desktop",
               "server",
-              "container"
+              "container",
+              "app"
             ]
           },
           "os": {
@@ -5368,7 +5354,8 @@
             "enum": [
               "desktop",
               "server",
-              "container"
+              "container",
+              "app"
             ]
           },
           "os": {
@@ -5601,7 +5588,6 @@
             "additionalProperties": false,
             "required": [
               "protocol",
-              "endpoints",
               "auth",
               "session_id",
               "cwd"
@@ -5609,21 +5595,6 @@
             "properties": {
               "protocol": {
                 "const": "paperboat.terminal.v1"
-              },
-              "endpoints": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "quic": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "wss": {
-                    "type": "string",
-                    "format": "uri",
-                    "pattern": "^wss://"
-                  }
-                }
               },
               "auth": {
                 "$ref": "#/components/schemas/TerminalAuth"
@@ -5884,7 +5855,8 @@
             "enum": [
               "desktop",
               "server",
-              "container"
+              "container",
+              "app"
             ]
           },
           "os": {
@@ -6617,6 +6589,41 @@
           },
           "machine_services": {
             "$ref": "#/components/schemas/MachineServicesSnapshot"
+          },
+          "terminal_sessions": {
+            "type": "array",
+            "maxItems": 1024,
+            "description": "The host's own terminal sessions and their lifecycle states. Sessions lists show a host-confirmed running session as running without an edge probe.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "state",
+                "generation"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "creating",
+                    "running",
+                    "exited",
+                    "restarting",
+                    "closing",
+                    "closed",
+                    "deleted"
+                  ]
+                },
+                "generation": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The session's process generation; a share made at another generation ends."
+                }
+              }
+            }
           }
         }
       },
@@ -14653,9 +14660,6 @@
           "environment": {
             "type": "object"
           },
-          "endpoints": {
-            "type": "object"
-          },
           "auth": {
             "type": "object"
           },
@@ -14670,7 +14674,6 @@
         "required": [
           "operation_id",
           "environment",
-          "endpoints",
           "auth",
           "expires_at",
           "binding"
@@ -34500,56 +34503,6 @@
         ]
       }
     },
-    "/v1/terminal-sessions/{session_id}/transfer-destinations": {
-      "parameters": [
-        {
-          "name": "session_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "get": {
-        "summary": "List live machine destinations attached to a terminal session",
-        "security": [
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "responses": {
-          "200": {
-            "description": "Eligible attached machine destinations."
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "get_v1_terminal_session_transfer_destinations",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ]
-      }
-    },
     "/v1/terminal-sessions/{session_id}/transfer-destination": {
       "parameters": [
         {
@@ -35099,6 +35052,482 @@
         "x-required-bearer-scopes": [
           "machines:connect"
         ]
+      }
+    },
+    "/v1/apps": {
+      "get": {
+        "operationId": "list_apps",
+        "summary": "List the account's signed-in Paperboat apps as send destinations",
+        "description": "Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "description": "Search text, at most 160 UTF-8 bytes; NUL is rejected. Matches the app's label, ignoring case."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "description": "Keyset position from next_cursor: the page after it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of Paperboat apps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "total"
+                      ],
+                      "properties": {
+                        "total": {
+                          "type": "integer",
+                          "description": "Every app matching q, not only this page."
+                        },
+                        "next_cursor": {
+                          "type": "string",
+                          "description": "Present when more apps follow this page."
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "label",
+                              "online",
+                              "last_seen_at"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "The app's signed-in session id: the send destination."
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "online": {
+                                "type": "boolean",
+                                "description": "Seen in the last three minutes: Paperboat is open on it."
+                              },
+                              "last_seen_at": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/apps/{app_id}/file-transfer-descriptor": {
+      "post": {
+        "operationId": "create_app_send_descriptor",
+        "summary": "Send files to an app through this machine",
+        "description": "An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's and online (409 app_offline). Repeating the call for the same batch renews its descriptor and keeps its delivery.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source_machine_id",
+                  "batch_id",
+                  "file_count",
+                  "transfer_mode",
+                  "declared_bytes"
+                ],
+                "properties": {
+                  "source_machine_id": {
+                    "type": "string"
+                  },
+                  "batch_id": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "file_count": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "transfer_mode": {
+                    "type": "string",
+                    "enum": [
+                      "automatic",
+                      "unlimited"
+                    ]
+                  },
+                  "declared_bytes": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Upload descriptor for the held delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "delivery_id",
+                        "environment_id",
+                        "machine_generation",
+                        "descriptor"
+                      ],
+                      "properties": {
+                        "delivery_id": {
+                          "type": "string"
+                        },
+                        "environment_id": {
+                          "type": "string"
+                        },
+                        "machine_generation": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "descriptor": {
+                          "$ref": "#/components/schemas/FileTransfer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/app-deliveries": {
+      "get": {
+        "operationId": "list_app_deliveries",
+        "summary": "List the sends waiting for this app",
+        "description": "For the calling app session only: sends held on the account's machines until this app collects them. Expired ones are dropped.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "responses": {
+          "200": {
+            "description": "Deliveries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "deliveries"
+                      ],
+                      "properties": {
+                        "deliveries": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "machine_id",
+                              "machine_name",
+                              "file_count",
+                              "total_bytes",
+                              "expires_at"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "machine_id": {
+                                "type": "string"
+                              },
+                              "machine_name": {
+                                "type": "string"
+                              },
+                              "file_count": {
+                                "type": "integer"
+                              },
+                              "total_bytes": {
+                                "type": "integer",
+                                "format": "int64"
+                              },
+                              "expires_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/app-deliveries/{delivery_id}/descriptor": {
+      "post": {
+        "operationId": "create_app_delivery_descriptor",
+        "summary": "Collect a send held for this app",
+        "description": "Mints the calling app's collection from the machine holding the delivery: list pending transfers with session_id set to delivery_id, download each and post its receipt.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "delivery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Collection descriptor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "delivery_id",
+                        "environment_id",
+                        "machine_generation",
+                        "descriptor"
+                      ],
+                      "properties": {
+                        "delivery_id": {
+                          "type": "string"
+                        },
+                        "environment_id": {
+                          "type": "string"
+                        },
+                        "machine_generation": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "descriptor": {
+                          "$ref": "#/components/schemas/FileTransfer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/app-deliveries/{delivery_id}": {
+      "delete": {
+        "operationId": "delete_app_delivery",
+        "summary": "Forget a send this app collected",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "delivery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Forgotten."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     },
     "/v1/sends/prepare": {
@@ -57431,6 +57860,162 @@
             "$ref": "#/components/responses/Error"
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/machines/{machine_id}/inbox/native": {
+      "parameters": [
+        {
+          "name": "machine_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "create_machine_inbox_native_access",
+        "summary": "Reach a machine's Paperboat Inbox over the app's native stream",
+        "description": "For an app session only. After the same Inbox authority the console's routes check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "operation"
+                ],
+                "properties": {
+                  "operation": {
+                    "type": "string",
+                    "enum": [
+                      "list",
+                      "read",
+                      "delete"
+                    ]
+                  },
+                  "file_ids": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{16}$"
+                    },
+                    "description": "Required for read and delete, absent for list."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stream grant and credentials, in the order of file_ids.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "stream",
+                        "credentials"
+                      ],
+                      "properties": {
+                        "stream": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "delivery_id",
+                            "environment_id",
+                            "machine_generation",
+                            "descriptor"
+                          ],
+                          "properties": {
+                            "delivery_id": {
+                              "type": "string"
+                            },
+                            "environment_id": {
+                              "type": "string"
+                            },
+                            "machine_generation": {
+                              "type": "integer",
+                              "format": "int64"
+                            },
+                            "descriptor": {
+                              "$ref": "#/components/schemas/FileTransfer"
+                            }
+                          }
+                        },
+                        "credentials": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "operation_id",
+                              "token",
+                              "expires_at"
+                            ],
+                            "properties": {
+                              "file_id": {
+                                "type": "string"
+                              },
+                              "operation_id": {
+                                "type": "string"
+                              },
+                              "token": {
+                                "type": "string"
+                              },
+                              "expires_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
             "$ref": "#/components/responses/Error"
           },
           "404": {

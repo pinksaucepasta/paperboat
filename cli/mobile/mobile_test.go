@@ -1,0 +1,847 @@
+package mobile
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/getsentry/sentry-go"
+	"golang.org/x/net/dns/dnsmessage"
+	"tailscale.com/net/netmon"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+)
+
+func TestDeviceAddressKeepsTheLaptopSlot(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"127.100.1.1", "100.127.1.1", true},
+		{"127.100.127.254", "100.127.127.254", true},
+		{"127.100.0.1", "", false},   // the laptop gateway is not a machine
+		{"127.100.128.5", "", false}, // agentless block
+		{"127.101.1.1", "", false},
+		{"10.0.0.1", "", false},
+		{"", "", false},
+	} {
+		got, ok := deviceAddress(tc.in)
+		if ok != tc.ok || (ok && got.String() != tc.want) {
+			t.Errorf("deviceAddress(%q) = %v, %v; want %q, %v", tc.in, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+type fakePlatform struct {
+	events     []string
+	interfaces string // JSON as the app sends it; empty lists this host's own interfaces
+}
+
+func (f *fakePlatform) SecretGet(string) (string, error) { return "", nil }
+func (f *fakePlatform) SecretSet(string, string) error   { return nil }
+func (f *fakePlatform) SecretDelete(string) error        { return nil }
+func (f *fakePlatform) Event(line string)                { f.events = append(f.events, line) }
+func (f *fakePlatform) TerminalOutput(string, []byte)    {}
+func (f *fakePlatform) TerminalReset(string)             {}
+func (f *fakePlatform) Interfaces() (string, error) {
+	if f.interfaces != "" {
+		return f.interfaces, nil
+	}
+	var out []networkmonitor.InterfaceJSON
+	list, err := net.Interfaces()
+	for _, nif := range list {
+		it := networkmonitor.InterfaceJSON{Name: nif.Name, Index: nif.Index, MTU: nif.MTU, Up: nif.Flags&net.FlagUp != 0, Loopback: nif.Flags&net.FlagLoopback != 0}
+		addrs, _ := nif.Addrs()
+		for _, a := range addrs {
+			if prefix, err := netip.ParsePrefix(a.String()); err == nil {
+				it.Addrs = append(it.Addrs, struct {
+					IP        string `json:"ip"`
+					PrefixLen int    `json:"prefixLen"`
+				}{prefix.Addr().String(), prefix.Bits()})
+			}
+		}
+		out = append(out, it)
+	}
+	raw, _ := json.Marshal(out)
+	return string(raw), err
+}
+
+// Android denies net.Interfaces to apps, so a device published no endpoint and machines on its Wi-Fi could never reach
+// it (pbvm2 test 2026-12-15: endpoints_n=0). The core must take the app's list.
+func TestAndroidInterfacesReachThePeerTransport(t *testing.T) {
+	platform := &fakePlatform{interfaces: `[{"name":"wlan0","index":30,"mtu":1500,"up":true,"broadcast":true,"multicast":true,
+		"addrs":[{"ip":"192.0.2.50","prefixLen":24},{"ip":"fe80::1%wlan0","prefixLen":64},{"ip":"bogus","prefixLen":8}]},{"name":"","addrs":[]}]`}
+	c, err := New(t.TempDir(), "https://api.example.test", "Test device", platform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var seen []string
+	if err := netmon.ForeachInterfaceAddress(func(nif netmon.Interface, prefix netip.Prefix) {
+		seen = append(seen, nif.Name+" "+prefix.String())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"wlan0 192.0.2.50/24", "wlan0 fe80::1/128"}; !slices.Equal(seen, want) {
+		t.Fatalf("netmon saw %q; want %q from the app's list", seen, want)
+	}
+}
+
+func testCore(t *testing.T) *Core {
+	t.Helper()
+	c, err := New(t.TempDir(), "https://api.example.test", "Test device", &fakePlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	c.inventory.set(0, []api.UserMachine{
+		{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"},
+		{ID: "mch_2", Alias: "old", State: "revoked", AssignedIP: "127.100.1.8"},
+		{ID: "mch_3", Alias: "twin", State: "online", AssignedIP: "127.100.1.9"},
+		{ID: "mch_4", Alias: "Twin", State: "online", AssignedIP: "127.100.1.10"},
+	}, []api.MachineServicesMachine{
+		{MachineID: "mch_1", Alias: "Homelab", Services: []api.MachineServicePort{{Port: 8000}, {Port: 9000}}, ExpiresAt: time.Now().Add(time.Hour),
+			PortNames: []api.PortName{{Name: "photos", Port: 8000}, {Name: "photos", Port: 9000}}, FrontDesk: api.FrontDesk{Port: 9000}},
+		{MachineID: "mch_3", Services: []api.MachineServicePort{{Port: 22}}}, // an ambiguous name gets no routes
+	}, "example.test.")
+	return c
+}
+
+func query(t *testing.T, name string, kind dnsmessage.Type) []byte {
+	t.Helper()
+	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: 42, RecursionDesired: true})
+	if err := b.StartQuestions(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Question(dnsmessage.Question{Name: dnsmessage.MustNewName(name), Type: kind, Class: dnsmessage.ClassINET}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := b.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func parseAnswer(t *testing.T, msg []byte) (dnsmessage.RCode, []netip.Addr) {
+	t.Helper()
+	var p dnsmessage.Parser
+	h, err := p.Start(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SkipAllQuestions(); err != nil {
+		t.Fatal(err)
+	}
+	var addrs []netip.Addr
+	for {
+		rh, err := p.AnswerHeader()
+		if err != nil {
+			break
+		}
+		if rh.Type != dnsmessage.TypeA {
+			_ = p.SkipAnswer()
+			continue
+		}
+		a, err := p.AResource()
+		if err != nil {
+			t.Fatal(err)
+		}
+		addrs = append(addrs, netip.AddrFrom4(a.A))
+	}
+	return h.RCode, addrs
+}
+
+func TestLocalNamesAnswerMachineOrGateway(t *testing.T) {
+	c := testCore(t)
+	d := &resolverDNS{core: c, lastRefresh: time.Now()} // no refresh: no session in tests
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name string
+		kind dnsmessage.Type
+		code dnsmessage.RCode
+		want string
+	}{
+		{"homelab.example.test.", dnsmessage.TypeA, dnsmessage.RCodeSuccess, "100.127.1.7"},
+		{"HomeLab.Example.Test.", dnsmessage.TypeA, dnsmessage.RCodeSuccess, "100.127.1.7"},
+		{"8096.homelab.example.test.", dnsmessage.TypeA, dnsmessage.RCodeSuccess, "100.127.0.1"},
+		{"example.test.", dnsmessage.TypeA, dnsmessage.RCodeSuccess, "100.127.0.1"},
+		{"homelab.example.test.", dnsmessage.TypeAAAA, dnsmessage.RCodeSuccess, ""},
+		{"old.example.test.", dnsmessage.TypeA, dnsmessage.RCodeNameError, ""},
+		{"nobody.example.test.", dnsmessage.TypeA, dnsmessage.RCodeNameError, ""},
+		{"twin.example.test.", dnsmessage.TypeA, dnsmessage.RCodeNameError, ""},  // two machines share it: answer neither
+		{"elsewhere.test.", dnsmessage.TypeA, dnsmessage.RCodeServerFailure, ""}, // no upstream known
+	} {
+		code, addrs := parseAnswer(t, d.answer(ctx, query(t, tc.name, tc.kind), "udp"))
+		got := ""
+		if len(addrs) == 1 {
+			got = addrs[0].String()
+		}
+		if code != tc.code || got != tc.want || len(addrs) > 1 {
+			t.Errorf("%s %v: code %v addrs %v; want %v %q", tc.name, tc.kind, code, addrs, tc.code, tc.want)
+		}
+	}
+}
+
+func TestHelloServerNameReadsSNIAndKeepsBytes(t *testing.T) {
+	client, server := net.Pipe()
+	go func() {
+		_ = tls.Client(client, &tls.Config{ServerName: "homelab.example.test", InsecureSkipVerify: true}).Handshake() //nolint:gosec // test
+		_ = client.Close()
+	}()
+	var seen bytes.Buffer
+	_ = server.SetReadDeadline(time.Now().Add(5 * time.Second))
+	name := helloServerName(teeReader{server, &seen})
+	_ = server.Close()
+	if name != "homelab.example.test" {
+		t.Fatalf("server name = %q", name)
+	}
+	if seen.Len() < 5 || seen.Bytes()[0] != 0x16 { // a TLS handshake record, kept for the replay
+		t.Fatalf("hello bytes not kept: %d", seen.Len())
+	}
+}
+
+type teeReader struct {
+	conn net.Conn
+	out  *bytes.Buffer
+}
+
+func (r teeReader) Read(p []byte) (int, error) {
+	n, err := r.conn.Read(p)
+	r.out.Write(p[:n])
+	return n, err
+}
+
+func TestAPIFailureNeverShowsServerCodes(t *testing.T) {
+	err := apiFailure("Paperboat could not load your machines", &api.APIError{Status: 401, Code: "invalid_token"})
+	var u *userError
+	if !asUserError(err, &u) || u.code != "signed_out" {
+		t.Fatalf("401 = %v", err)
+	}
+	err = apiFailure("Paperboat could not load your machines", &api.APIError{Status: 500, Code: "internal_error"})
+	if !asUserError(err, &u) || u.code != "server" || bytes.Contains([]byte(u.message), []byte("internal_error")) {
+		t.Fatalf("500 = %v", err)
+	}
+}
+
+func asUserError(err error, target **userError) bool {
+	u, ok := err.(*userError)
+	*target = u
+	return ok
+}
+
+func TestCallReturnsStableErrorJSON(t *testing.T) {
+	c := testCore(t)
+	_, err := c.Call("no.such.method", "{}")
+	if err == nil || !bytes.Contains([]byte(err.Error()), []byte(`"code":"invalid_request"`)) {
+		t.Fatalf("error = %v", err)
+	}
+	out, err := c.Call("core.state", "")
+	if err != nil || !bytes.Contains([]byte(out), []byte(`"signedIn":false`)) {
+		t.Fatalf("state = %s, %v", out, err)
+	}
+}
+
+func TestLocalDomainIsValidatedAndPinned(t *testing.T) {
+	c := testCore(t)
+	for _, bad := range []string{"", "com", "co.uk", "*.example.test", "203.0.113.1", "https://example.test"} {
+		if got := c.pinDomain(c.session, bad); got != "" || c.pinnedDomain() != "" {
+			t.Fatalf("pinDomain(%q) = %q, pinned %q; want refused", bad, got, c.pinnedDomain())
+		}
+	}
+	if got := c.pinDomain(c.session, "Boats.Example.Test."); got != "boats.example.test" || c.pinnedDomain() != got {
+		t.Fatalf("pinDomain = %q, pinned %q", got, c.pinnedDomain())
+	}
+	if _, err := c.signOut(nil); err != nil {
+		t.Fatal(err)
+	}
+	if c.pinnedDomain() != "" {
+		t.Fatal("sign-out kept the pinned domain")
+	}
+}
+
+func TestFlowGuardCapsMachineAndRemembersRefusals(t *testing.T) {
+	g := newFlowGuard()
+	for i := range maxMachineFlows {
+		if !g.admit("mch_1") {
+			t.Fatalf("flow %d refused under the cap", i)
+		}
+	}
+	if g.admit("mch_1") {
+		t.Fatal("flow over the per-machine cap admitted")
+	}
+	if !g.admit("mch_2") {
+		t.Fatal("another machine's flow refused")
+	}
+	g.done("mch_1")
+	if !g.admit("mch_1") {
+		t.Fatal("slot not handed back by done")
+	}
+	g.refuse("mch_2", 22)
+	if !g.refused("mch_2", 22) || g.refused("mch_2", 23) {
+		t.Fatal("refusal not remembered for exactly its port inside refusalMemory")
+	}
+}
+
+// Every failure the screen shows names its step and, unless the user caused it, carries the support reference that
+// finds it: the server's for a refusal, else the one it was reported with (phone test 2026-12-15: "something went
+// wrong" after picking a file, with nothing to look up).
+func TestShownErrorsNameTheStepAndCarryAReference(t *testing.T) {
+	c := testCore(t)
+	unexpected := c.shown("terminal", syscall.EIO)
+	if !strings.HasPrefix(unexpected.text(), "Opening the terminal failed.") || !strings.Contains(unexpected.text(), "Support reference: support_") {
+		t.Fatalf("unexpected failure: %q", unexpected.text())
+	}
+	if again := c.shown("terminal", syscall.EIO); again.reference != unexpected.reference {
+		t.Fatalf("the same failure in one streak changed reference: %q then %q", unexpected.reference, again.reference)
+	}
+	server := c.shown("files", apiFailure("Paperboat could not prepare the send", &api.APIError{Status: 500, SupportReference: "support_server1"}))
+	if !strings.HasPrefix(server.text(), "Paperboat could not prepare the send.") || !strings.HasSuffix(server.text(), "Support reference: support_server1.") {
+		t.Fatalf("server failure: %q", server.text())
+	}
+	refused := c.shown("files", apiFailure("Paperboat could not send", &api.APIError{Status: 403, Message: "Files are off for this machine.", SupportReference: "support_server2"}))
+	if !strings.Contains(refused.text(), "Files are off for this machine.") || !strings.Contains(refused.text(), "support_server2") {
+		t.Fatalf("refusal: %q", refused.text())
+	}
+	// A native connection that failed claims nothing about this device's relay: that status describes another machine.
+	native := c.shown("terminal", connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "It retries when the network is back.", syscall.ETIMEDOUT))
+	if !strings.HasPrefix(native.text(), "Paperboat could not connect to box. It retries when the network is back.") || !strings.Contains(native.text(), "Support reference: support_") {
+		t.Fatalf("native connection failure: %q", native.text())
+	}
+	c.succeeded("terminal")
+	if fresh := c.shown("terminal", syscall.EIO); fresh.reference == unexpected.reference {
+		t.Fatal("a failure after a success reused the earlier failure's reference")
+	}
+	for _, status := range []int{401, 404, 429} {
+		if u := c.shown("files", apiFailure("Paperboat could not send", &api.APIError{Status: status, SupportReference: "support_client"})); u.reference != "" {
+			t.Fatalf("status %d (the user's outcome) carries reference %q", status, u.reference)
+		}
+	}
+	if own := c.shown("files", failure("invalid_request", "Choose at least one file to send.", nil)); own.text() != "Choose at least one file to send." {
+		t.Fatalf("a user outcome got a reference: %q", own.text())
+	}
+	_, err := c.Call("terminal.open", `{"machineId":""}`)
+	if err == nil || strings.Contains(err.Error(), "Something went wrong") {
+		t.Fatalf("a failed call: %v", err)
+	}
+}
+
+type sentEvents struct {
+	mu     sync.Mutex
+	events []*sentry.Event
+}
+
+func (s *sentEvents) Configure(sentry.ClientOptions) {}
+func (s *sentEvents) SendEvent(e *sentry.Event) {
+	s.mu.Lock()
+	s.events = append(s.events, e)
+	s.mu.Unlock()
+}
+func (s *sentEvents) Flush(time.Duration) bool              { return true }
+func (s *sentEvents) FlushWithContext(context.Context) bool { return true }
+func (s *sentEvents) Close()                                {}
+
+// Phone test 2026-12-16: a terminal and a file send to a machine that could not be reached showed a support
+// reference that was in neither the server nor GlitchTip, because the reporter drops timeouts and resets as expected
+// faults. Every reference the screen shows must be on an event; a server refusal keeps the server's own reference.
+func TestEveryShownReferenceHasAnEvent(t *testing.T) {
+	sent := &sentEvents{}
+	defer errorreport.Install(errorreport.NewReporterOn(sent))()
+	c := testCore(t)
+	for _, area := range []string{"terminal", "files"} {
+		shown := c.shown(area, connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "Retry.", syscall.ETIMEDOUT))
+		if shown.reference == "" {
+			t.Fatalf("%s: no reference shown", area)
+		}
+		sent.mu.Lock()
+		found := slices.ContainsFunc(sent.events, func(e *sentry.Event) bool { return e.Tags["support_reference"] == shown.reference })
+		sent.mu.Unlock()
+		if !found {
+			t.Fatalf("%s: reference %s shown but no event carries it", area, shown.reference)
+		}
+	}
+	server := c.shown("machines", apiFailure("Paperboat could not list machines", &api.APIError{Status: 500, SupportReference: "support_server1"}))
+	if server.reference != "support_server1" {
+		t.Fatalf("server refusal shows %q, want the server's own reference", server.reference)
+	}
+}
+
+func TestFailureStreakIsReportedOnce(t *testing.T) {
+	c := testCore(t)
+	broken := failure("server", "Paperboat could not list the Inbox.", syscall.EIO)
+	sent := 0
+	for range 5 {
+		if _, reported := c.report("inbox", broken); reported {
+			sent++
+		}
+	}
+	if sent != 1 {
+		t.Fatalf("a streak of 5 identical failures was reported %d times", sent)
+	}
+	if _, sent := c.report("inbox", failure("network", "other", nil)); !sent {
+		t.Fatal("a different failure in the same streak was not reported")
+	}
+	if _, sent := c.report("inbox", failure("signed_out", "signed out", nil)); sent {
+		t.Fatal("a user outcome was reported")
+	}
+	if _, err := c.Call("inbox.list", "{}"); err != nil {
+		t.Fatal(err)
+	}
+	if _, sent := c.report("inbox", broken); !sent {
+		t.Fatal("the first failure after a success was not reported")
+	}
+}
+
+func TestSignedInDeviceRefusesASecondSignIn(t *testing.T) {
+	c := testCore(t)
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1"}
+	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.signInStart(nil)
+	var u *userError
+	if !errors.As(err, &u) || u.code != "invalid_request" {
+		t.Fatalf("signInStart on a signed-in device = %v, want invalid_request", err)
+	}
+}
+
+func TestNoSessionLoadsWhileSigningOut(t *testing.T) {
+	c := testCore(t)
+	c.mu.Lock()
+	c.signingOut = true
+	c.mu.Unlock()
+	_, err := c.currentSession()
+	var u *userError
+	if !errors.As(err, &u) || u.code != "signed_out" {
+		t.Fatalf("currentSession while signing out = %v, want signed_out", err)
+	}
+}
+
+func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
+	c := testCore(t)
+	term := &terminal{core: c, handle: "t_1"}
+	c.mu.Lock()
+	c.terminals[term.handle] = term
+	c.mu.Unlock()
+	if err := c.TerminalWrite("t_1", []byte("ls\r")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.TerminalWrite("t_1", make([]byte, maxPendingInput)); err == nil {
+		t.Fatal("input over the reconnect buffer was accepted silently")
+	}
+	for _, tc := range []struct {
+		name    string
+		resumed bool
+		age     time.Duration
+		want    string
+	}{
+		{"first attach", false, 0, "ls\r"},
+		{"quick resume", true, 0, "ls\r"},
+		{"fresh attach after a drop", false, 0, ""},
+		{"late resume", true, 2 * pendingInputAge, ""},
+	} {
+		term.mu.Lock()
+		term.conn, term.pending, term.pendingAt = nil, []byte("ls\r"), time.Now().Add(-tc.age)
+		term.mu.Unlock()
+		conn := &recordingConn{}
+		term.adopt(resolver.ConnectInfo{}, conn, tc.resumed)
+		if got := string(conn.written); got != tc.want {
+			t.Errorf("%s: replayed %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+type recordingConn struct{ written []byte }
+
+func (r *recordingConn) Read([]byte) (int, error) { return 0, io.EOF }
+func (r *recordingConn) Write(p []byte) (int, error) {
+	r.written = append(r.written, p...)
+	return len(p), nil
+}
+func (r *recordingConn) Close() error                { return nil }
+func (r *recordingConn) Resize(uint16, uint16) error { return nil }
+func (r *recordingConn) Wait() (int, error)          { return 0, nil }
+
+func TestServerChoiceIsHTTPSOnlySavedAndClearedBySignOut(t *testing.T) {
+	c := testCore(t)
+	checked := ""
+	original := checkServer
+	t.Cleanup(func() { checkServer = original })
+	checkServer = func(_ context.Context, _ *Core, issuer string) error { checked = issuer; return nil }
+	for _, bad := range []string{"http://pb.example.test", "https://user@pb.example.test", "https://pb.example.test/api", "https://pb.example.test/?x=1", "ftp://pb.example.test", "https://pb.example.test.", "https://pаypal.example.test"} {
+		if _, err := c.Call("server.set", `{"url":"`+bad+`"}`); err == nil {
+			t.Errorf("server.set accepted %q", bad)
+		}
+	}
+	if _, err := c.Call("server.set", `{"url":"PB.Example.test:8443/"}`); err != nil {
+		t.Fatal(err)
+	}
+	if checked != "https://pb.example.test:8443" {
+		t.Fatalf("checked %q", checked)
+	}
+	reopened, err := New(c.dataDir, "https://api.example.test", "Test device", &fakePlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if reopened.issuer != "https://pb.example.test:8443" || !reopened.customServer {
+		t.Fatalf("reopened on %q (custom %v)", reopened.issuer, reopened.customServer)
+	}
+	if _, err := reopened.signOut(nil); err != nil {
+		t.Fatal(err)
+	}
+	again, err := New(c.dataDir, "https://api.example.test", "Test device", &fakePlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if again.issuer != "https://api.example.test" || again.customServer {
+		t.Fatalf("after sign-out the device is on %q, want the build's server", again.issuer)
+	}
+}
+
+func TestServerChoiceNeedsASignedOutDevice(t *testing.T) {
+	c := testCore(t)
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1"}
+	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Call("server.set", `{"url":"https://pb.example.test"}`); err == nil {
+		t.Fatal("a signed-in device changed its server")
+	}
+}
+
+func TestChosenServerOnlyPinsItsOwnDomain(t *testing.T) {
+	c := testCore(t)
+	c.issuer, c.customServer = "https://api.selfhost.test", true
+	if got := c.pinDomain(c.session, "bank.example"); got != "" {
+		t.Fatalf("a chosen server pinned %q outside its own domain", got)
+	}
+	if got := c.pinDomain(c.session, "boats.selfhost.test"); got != "boats.selfhost.test" {
+		t.Fatalf("pinDomain under the server's own domain = %q", got)
+	}
+}
+
+// The server's machine states are pending|online|offline|disconnected|revoked|deleted (user_machines_state_check);
+// the device once compared with "active", so no machine ever offered a terminal or took files (pbvm2, 2026-12-15).
+func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
+	// One machine exactly as the test server listed it to its account.
+	const listed = `{"permissions":["terminal","exec","managed_ssh","files","preview_manage","tunnel_manage","private_access"],
+		"id":"machine_83d685c7","alias":"mobiletest-m1","state":"online","online":true,"platform":"linux",
+		"capabilities":{"file_receive":{"configured":true,"observed":true},"terminal_host":{"configured":true,"observed":true}},
+		"assigned_ip":"127.100.1.1"}`
+	for _, tc := range []struct {
+		name           string
+		edit           func(*api.UserMachine)
+		terminal, file bool
+	}{
+		{"online", func(*api.UserMachine) {}, true, true},
+		{"offline", func(m *api.UserMachine) { m.State, m.Online = "offline", false }, false, false},
+		{"no terminal host", func(m *api.UserMachine) { m.Capabilities.TerminalHost.Observed = false }, false, true},
+		{"policy off", func(m *api.UserMachine) { m.Permissions = []string{"files"} }, false, true},
+		{"no file receiver", func(m *api.UserMachine) { m.Capabilities.FileReceive.Configured = false }, true, false},
+	} {
+		var m api.UserMachine
+		if err := json.Unmarshal([]byte(listed), &m); err != nil {
+			t.Fatal(err)
+		}
+		tc.edit(&m)
+		row := machineRow(m, "local.example.test", nil)
+		if (row["terminalBlocked"] == "") != tc.terminal || (row["filesBlocked"] == "") != tc.file {
+			t.Errorf("%s: blocked reasons %q %q disagree with canTerminal/canReceiveFiles", tc.name, row["terminalBlocked"], row["filesBlocked"])
+		}
+		if row["canTerminal"] != tc.terminal || row["canReceiveFiles"] != tc.file {
+			t.Errorf("%s: canTerminal=%v canReceiveFiles=%v; want %v %v", tc.name, row["canTerminal"], row["canReceiveFiles"], tc.terminal, tc.file)
+		}
+	}
+}
+
+// The phone gateway is the laptop's proxy over the published services (phone test 2026-12-15: http://100.127.0.1
+// showed one line where a laptop lists machines and ports).
+func TestGatewayRoutesAndPagesLikeTheLaptop(t *testing.T) {
+	c := testCore(t)
+	g, dialed := testGateway(t, c)
+	for host, want := range map[string]string{
+		"8000.homelab.example.test":   "mch_1:8000",
+		"photos.homelab.example.test": "mch_1:8000", // a port's name
+		"app.homelab.example.test":    "mch_1:9000", // any other name: the front desk
+	} {
+		if w := serveGateway(g, host, ""); w.Code != http.StatusOK || dialed() != want {
+			t.Errorf("%s: status %d, dialed %q; want %q", host, w.Code, dialed(), want)
+		}
+	}
+	for host, wantDial := range map[string]string{"100.127.0.1": "", "example.test": "", "homelab.example.test": "mch_1:8000"} { // a machine's page checks its machine once
+		w := serveGateway(g, host, "")
+		if w.Code != http.StatusOK || dialed() != wantDial || !strings.Contains(w.Body.String(), "8000") || !strings.Contains(w.Body.String(), "photos") {
+			t.Errorf("%s: status %d, dialed %q; want the page listing homelab's ports and dial %q", host, w.Code, dialed(), wantDial)
+		}
+	}
+	for _, host := range []string{"8001.homelab.example.test", "twin.example.test", "8000.twin.example.test", "nobody.example.test"} {
+		if w := serveGateway(g, host, ""); w.Code < 400 || dialed() != "" {
+			t.Errorf("%s: status %d, dialed %q; want refused without a dial, as the laptop", host, w.Code, dialed())
+		}
+	}
+}
+
+type noPathDial struct{}
+
+func (noPathDial) Error() string           { return "no path" }
+func (noPathDial) DiagnosticReach() string { return "no_path" }
+
+// The phone's machine page checks its machine over the gateway's own dialer and still lists the ports when it fails.
+func TestGatewayMachinePageSaysWhenTheMachineCannotBeReached(t *testing.T) {
+	c := testCore(t)
+	g, _ := testGateway(t, c)
+	g.dialMachine = func(context.Context, string, int) (net.Conn, error) { return nil, noPathDial{} }
+	body := serveGateway(g, "homelab.example.test", "").Body.String()
+	for _, want := range []string{"Can't reach homelab right now", "There is no direct or relay path", `href="?retry=1"`, "8000"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q:\n%s", want, body)
+		}
+	}
+}
+
+// testGateway is a gateway whose machines are one local web server: each dial records "<machine>:<port>".
+func testGateway(t *testing.T, c *Core) (*gateway, func() string) {
+	t.Helper()
+	service := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "service") }))
+	service.Config.SetKeepAlivesEnabled(false) // one dial per request; pool reuse is splitdns's own test
+	service.Start()
+	t.Cleanup(service.Close)
+	var mu sync.Mutex
+	last := ""
+	g := &gateway{core: c, certs: map[string]*tls.Certificate{}, dialMachine: func(ctx context.Context, machineID string, port int) (net.Conn, error) {
+		mu.Lock()
+		last = machineID + ":" + strconv.Itoa(port)
+		mu.Unlock()
+		return (&net.Dialer{}).DialContext(ctx, "tcp", service.Listener.Addr().String())
+	}}
+	return g, func() string { mu.Lock(); defer mu.Unlock(); d := last; last = ""; return d }
+}
+
+func serveGateway(g *gateway, host, sni string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "http://"+host+"/", nil)
+	if sni != "" {
+		r.TLS = &tls.ConnectionState{ServerName: sni}
+	}
+	g.serveHTTP(w, r)
+	return w
+}
+
+// A machine lists its published ports with full host names, so the app opens a real URL (phone test 2026-12-15:
+// "Open in browser" only copied a bare name).
+func TestMachineRowListsPublishedServices(t *testing.T) {
+	c := testCore(t)
+	m, _ := c.inventory.machineNamed("homelab")
+	raw, err := json.Marshal(machineRow(m, "example.test", c.inventory.browserRoutes())["services"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"host":"8000.homelab.example.test","names":["photos"],"port":8000},{"host":"9000.homelab.example.test","names":[],"port":9000}]`
+	if string(raw) != want {
+		t.Fatalf("services = %s; want %s", raw, want)
+	}
+}
+
+// Review of the gateway (2026-12-15): routes follow the laptop's rules, and a connection never carries a request to a
+// machine that no longer holds the address.
+func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
+	c := testCore(t)
+	g, dialed := testGateway(t, c)
+	if w := serveGateway(g, "8000.homelab.example.test", "8000.homelab.example.test"); w.Code != http.StatusOK || dialed() != "mch_1:8000" {
+		t.Fatalf("matching SNI: %d", w.Code)
+	}
+	if w := serveGateway(g, "8000.homelab.example.test", "photos.homelab.example.test"); w.Code != http.StatusMisdirectedRequest {
+		t.Fatalf("Host and SNI differ: %d; want 421 as the laptop", w.Code)
+	}
+	if route := c.inventory.browserRoutes()["photos.homelab.example.test"]; route.Port != 8000 {
+		t.Fatalf("a name listed twice keeps its first port, as the laptop: %+v", route)
+	}
+	// The device's CA signs only for names the gateway routes: not another domain, not a machine nobody published.
+	p, err := g.currentProxy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"www.bank.test", "8000.nobody.example.test"} {
+		if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: name}); err == nil {
+			t.Errorf("%s: the gateway issued a certificate", name)
+		}
+	}
+	if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: "8000.homelab.example.test"}); err != nil {
+		t.Errorf("a routed name got no certificate: %v", err)
+	}
+	// homelab's address now belongs to another machine: the kept connection to mch_1 must not carry the request.
+	moved := []api.UserMachine{{ID: "mch_9", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}}
+	services := []api.MachineServicesMachine{{MachineID: "mch_9", Services: []api.MachineServicePort{{Port: 8000}}, ExpiresAt: time.Now().Add(time.Hour)}}
+	c.inventory.set(0, moved, services, "example.test")
+	if w := serveGateway(g, "8000.homelab.example.test", ""); w.Code != http.StatusOK || dialed() != "mch_9:8000" {
+		t.Fatalf("after the address moved: status %d, dialed %q; want a new dial to mch_9", w.Code, dialed())
+	}
+	c.inventory.set(0, []api.UserMachine{{ID: "mch_9", Alias: "Homelab", State: "offline", AssignedIP: "127.100.1.7", NetworkApproved: true}}, services, "example.test")
+	if w := serveGateway(g, "8000.homelab.example.test", ""); w.Code < 400 || dialed() != "" {
+		t.Fatalf("offline machine: status %d, dialed %q; want refused", w.Code, dialed())
+	}
+	for name, edit := range map[string]func(*api.UserMachine, *api.MachineServicesMachine){
+		"unapproved":      func(m *api.UserMachine, _ *api.MachineServicesMachine) { m.NetworkApproved = false },
+		"expired listing": func(_ *api.UserMachine, s *api.MachineServicesMachine) { s.ExpiresAt = time.Now().Add(-time.Minute) },
+	} {
+		m := api.UserMachine{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}
+		s := api.MachineServicesMachine{MachineID: "mch_1", Services: []api.MachineServicePort{{Port: 8000}}, ExpiresAt: time.Now().Add(time.Hour)}
+		edit(&m, &s)
+		if routes := browserRoutes(map[string]api.UserMachine{"homelab": m}, []api.MachineServicesMachine{s}, "example.test"); len(routes) != 0 {
+			t.Errorf("%s: routed %v", name, routes)
+		}
+	}
+}
+
+// Android's Private DNS in hostname mode bypasses the VPN's DNS, so machine names fail (tailscale/tailscale#915).
+// The VPN state names it while the VPN is on, and a change while on is announced.
+func TestVPNStateNamesPrivateDNS(t *testing.T) {
+	platform := &eventPlatform{events: make(chan map[string]any, 16)}
+	c, err := New(t.TempDir(), "https://api.example.test", "Test device", platform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.NetworkChanged("192.0.2.1", "dns.adguard-dns.com")
+	if _, shown := c.vpnState()["privateDns"]; shown {
+		t.Fatal("named while the VPN is off")
+	}
+	c.mu.Lock()
+	c.vpn = &vpnStack{}
+	c.mu.Unlock()
+	defer func() { c.mu.Lock(); c.vpn = nil; c.mu.Unlock() }()
+	if got := c.vpnState()["privateDns"]; got != "dns.adguard-dns.com" {
+		t.Fatalf("privateDns = %v", got)
+	}
+	c.NetworkChanged("192.0.2.1", "")
+	select {
+	case event := <-platform.events:
+		if event["type"] != "vpn" || event["privateDns"] != nil {
+			t.Fatalf("event %v; want a vpn state without privateDns", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("turning Private DNS off while on was not announced")
+	}
+}
+
+// Receiving runs in the background, so a failed collection shows in the inbox: the path that failed and its support
+// reference, gone once a collection connects again or the account signs out.
+func TestReceiveFailureShowsInTheInboxWithItsStep(t *testing.T) {
+	c := testCore(t)
+	c.receiveFailed(t.Context(), connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "This device tries again on its own.", syscall.ETIMEDOUT))
+	listed, err := c.inboxList(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _ := listed.(map[string]any)["error"].(string)
+	if !strings.HasPrefix(text, "Paperboat could not connect to box. This device tries again on its own.") || !strings.Contains(text, "Support reference: support_") {
+		t.Fatalf("inbox error = %q", text)
+	}
+	c.receiveFailed(t.Context(), nil)
+	if listed, _ := c.inboxList(nil); listed.(map[string]any)["error"] != nil {
+		t.Fatalf("a started collection left the error: %v", listed)
+	}
+	c.receiveFailed(t.Context(), connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "This device tries again on its own.", syscall.ETIMEDOUT))
+	if _, err := c.signOut(nil); err != nil {
+		t.Fatal(err)
+	}
+	if listed, _ := c.inboxList(nil); listed.(map[string]any)["error"] != nil {
+		t.Fatalf("sign-out kept the last account's receive failure: %v", listed)
+	}
+}
+
+// relaysUnusable is a runtime that tried direct and knows no relay is usable from here.
+var relaysUnusable = tunnel.NativeTransport{Relay: tailnet.RegionalStatus{Reason: "no_authorized_common_node"}}
+
+type stagedFailure string
+
+func (s stagedFailure) Error() string           { return "peer operation failed at " + string(s) }
+func (s stagedFailure) DiagnosticStage() string { return string(s) }
+
+// outerUnknown is the terminal tunnel's wrapper: it names no stage of its own.
+type outerUnknown struct{ inner error }
+
+func (o outerUnknown) Error() string           { return "native terminal transport unavailable" }
+func (o outerUnknown) Unwrap() error           { return o.inner }
+func (o outerUnknown) DiagnosticStage() string { return "unknown" }
+
+// A shown connection error names only what is known for that machine: the path still in use that dropped, or the
+// machine's own report of no relay. This device's relay status describes the machine last dialed, so it is never named;
+// an authorization refusal or a non-network error gets the plain sentence.
+func TestConnectFailureNamesOnlyAKnownPath(t *testing.T) {
+	const plain = "Paperboat could not connect to box. Retry."
+	wss := tunnel.NativeTransport{Relay: tailnet.RegionalStatus{NodeID: "n1", LocalTransport: "derp_wss"}}
+	active := tunnel.NativeTransport{Paths: map[string]string{"m_box": "direct"}}
+	relay := tailnet.RegionalStatus{NodeID: "n1", LocalTransport: "derp_udp"}
+	offRelay := tunnel.NativeTransport{Relay: relay, NoRelay: map[string]bool{"m_box": true}}
+	otherOffRelay := tunnel.NativeTransport{Relay: relay, NoRelay: map[string]bool{"m_other": true}}
+	for _, tc := range []struct {
+		name   string
+		native tunnel.NativeTransport
+		err    error
+		want   string
+	}{
+		{"relays unusable here says nothing of the machine", relaysUnusable, stagedFailure("peer_connect"), plain},
+		{"relay up on this device says nothing of the machine", wss, stagedFailure("peer_connect"), plain},
+		{"active path dropped", active, context.DeadlineExceeded, "Paperboat could not connect to box: the direct connection dropped. Retry."},
+		// Phone test 2026-12-16: the phone reached the relay; the machine never did (private addresses only).
+		{"machine not on the relay", offRelay, stagedFailure("peer_connect"), "Paperboat could not connect to box: the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it. Retry."},
+		{"terminal wrapper hides the stage", offRelay, outerUnknown{stagedFailure("peer_connect")}, "Paperboat could not connect to box: the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it. Retry."},
+		{"another machine is off the relay", otherOffRelay, stagedFailure("peer_connect"), plain},
+		{"wrapper over an authorization refusal", offRelay, outerUnknown{stagedFailure("peer_authority")}, plain},
+		{"authorization refusal", relaysUnusable, stagedFailure("peer_authority"), plain},
+		{"not a network error", relaysUnusable, errors.New("bad grant"), plain},
+		{"relay state unknown", tunnel.NativeTransport{}, syscall.ETIMEDOUT, plain},
+		{"no runtime", (*tunnel.PeerTerminalTunnel)(nil).NativeTransport(), syscall.ETIMEDOUT, plain},
+	} {
+		var shown *userError
+		if !errors.As(connectFailure(tc.native, "m_box", "Paperboat could not connect to box", "Retry.", tc.err), &shown) {
+			t.Fatalf("%s: not a shown failure", tc.name)
+		}
+		if shown.message != tc.want || shown.code != "network" {
+			t.Fatalf("%s: %s %q, want %q", tc.name, shown.code, shown.message, tc.want)
+		}
+	}
+}
+
+// A collection stopped while its failure is being recorded (sign-out clears the inbox error, maybe after the
+// receiver's stop budget ran out) records nothing: the next account must not see it.
+func TestReceiveFailureOfAStoppedCollectionIsDropped(t *testing.T) {
+	c := testCore(t)
+	parent, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	c.mu.Lock()
+	go func() {
+		defer close(done)
+		c.receiveFailed(parent, connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "This device tries again on its own.", syscall.ETIMEDOUT))
+	}()
+	time.Sleep(50 * time.Millisecond) // past its first stopped check, waiting for the lock
+	stop()
+	c.mu.Unlock()
+	<-done
+	if listed, _ := c.inboxList(nil); listed.(map[string]any)["error"] != nil {
+		t.Fatalf("a stopped collection recorded its failure: %v", listed)
+	}
+}

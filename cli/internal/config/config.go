@@ -166,11 +166,8 @@ type ConnectConfig struct {
 	// PollIntervalSeconds is the gap between readiness polls. Defaults to
 	// DefaultPollIntervalSeconds.
 	PollIntervalSeconds int `json:"poll_interval_seconds,omitempty"`
-	// AllowedRouteHosts restricts descriptor endpoint hosts. Empty preserves
-	// server-authored routing while a managed install can pin its relay hosts.
-	AllowedRouteHosts []string `json:"allowed_route_hosts,omitempty"`
-	DialRetries       int      `json:"dial_retries"`
-	DialRetrySeconds  int      `json:"dial_retry_seconds,omitempty"`
+	DialRetries         int `json:"dial_retries"`
+	DialRetrySeconds    int `json:"dial_retry_seconds,omitempty"`
 	// TerminalOutputQueueChunks bounds buffered remote output events: pb connect's queue between the link and the screen and the
 	// daemon's queue before its local stream. What waits there is painted after a Ctrl-C however slow the screen is, so it
 	// stays at a couple of chunks (X-24: 256 chunks of 32 KiB were 8 MB, 14 s on a console painting 600 KB/s).

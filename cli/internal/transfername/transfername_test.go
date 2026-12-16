@@ -58,6 +58,24 @@ func TestPortableNameIsSavedUnchangedOnEveryOS(t *testing.T) {
 	}
 }
 
+// A name that hides its real extension behind a right-to-left override, or any other invisible format character, is
+// saved with the character visible as "_"; a cut keeps the extension.
+func TestPortableNeutralisesFormatCharactersAndKeepsTheExtension(t *testing.T) {
+	if got := Portable("invoice\u202Efdp.exe"); got != "invoice_fdp.exe" {
+		t.Errorf("RLO name = %q", got)
+	}
+	if got := Portable("a\u200Bb\uFEFF.txt"); got != "a_b_.txt" {
+		t.Errorf("zero-width name = %q", got)
+	}
+	long := Portable(strings.Repeat("é", 200) + ".pdf")
+	if len(long) > MaxBytes || !utf8.ValidString(long) || !strings.HasSuffix(long, ".pdf") {
+		t.Errorf("a 404 byte name became %d bytes %q", len(long), long[len(long)-8:])
+	}
+	if got := Portable(strings.Repeat("x", 254) + " y"); len(got) > MaxBytes || Refusal("windows", got) != "" {
+		t.Errorf("a cut name = %q is refused by Windows", got)
+	}
+}
+
 func TestNumberedNameStaysWithinTheFileSystemLimit(t *testing.T) {
 	long := strings.Repeat("x", 250) + ".txt"
 	multibyte := strings.Repeat("é", 125) + ".txt" // 254 bytes, every character two bytes

@@ -121,6 +121,35 @@ func TestSharedAttachZeroStartsAtBoundedRetainedTailAfterOverflow(t *testing.T) 
 	}
 }
 
+// The server signs a shared join for the process generation it was shared at and no longer asks the host first:
+// the host itself refuses a grant for any other generation.
+func TestSharedAttachAtAnotherGenerationIsRefused(t *testing.T) {
+	dispatcher, root := execDispatcher(t)
+	joins := 0
+	dispatcher.config.RecordTerminalJoin = func(context.Context, TerminalJoin) error { joins++; return nil }
+	created, err := dispatcher.config.Sessions.Create(context.Background(), session.CreateRequest{ID: "ses_generation", Name: "generation", Command: pty.Command{Path: "/bin/sh", Args: []string{"-c", "cat"}, CWD: root, Dimensions: pty.Dimensions{Columns: 80, Rows: 24}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attach, _ := json.Marshal(map[string]any{"action": "attach", "session_id": created.ID, "from_sequence": 0})
+	for _, generation := range []uint64{created.Generation + 1, created.Generation - 1} {
+		viewer := Authorization{AccountID: "acc_view", ClientID: "cli_view", ResourceID: "access_g", SessionID: created.ID, TerminalRole: TerminalRoleViewer, TerminalGeneration: generation}
+		if generation == 0 {
+			continue // a shared grant always names a generation (credential.go requires expected_generation >= 1)
+		}
+		if outcome := dispatcher.Handle(context.Background(), viewer, "terminal.v1", attach); outcome.ErrorCode == "" {
+			t.Fatalf("attach with a grant for generation %d (current %d) = %#v", generation, created.Generation, outcome)
+		}
+	}
+	if joins != 0 {
+		t.Fatal("a refused attach recorded a join")
+	}
+	current := Authorization{AccountID: "acc_view", ClientID: "cli_view", ResourceID: "access_g", SessionID: created.ID, TerminalRole: TerminalRoleViewer, TerminalGeneration: created.Generation}
+	if outcome := dispatcher.Handle(context.Background(), current, "terminal.v1", attach); outcome.ErrorCode != "" || joins != 1 {
+		t.Fatalf("attach at the current generation = %#v, joins %d", outcome, joins)
+	}
+}
+
 func TestRestartDetachesSharedGenerationBeforeReplacementOutput(t *testing.T) {
 	root := t.TempDir()
 	adapter, err := pty.NewAdapter(root)

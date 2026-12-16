@@ -1,0 +1,263 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:paperboat/core/files_models.dart';
+import 'package:paperboat/state/remote_inbox_model.dart';
+import 'package:paperboat/ui/files/remote_inbox.dart';
+import 'package:paperboat/widgets/skeleton.dart';
+
+import 'fake_core.dart';
+import 'files_test.dart' show openFiles;
+import 'harness.dart';
+import 'settings_test.dart' show openSettings;
+
+final request = FileRequest(
+  id: 'r1',
+  sourceName: 'laptop',
+  destinationId: 'm1',
+  destinationName: 'nas',
+  files: const [(name: 'invoice.pdf', size: 4096), (name: 'b.txt', size: 1)],
+  totalBytes: 4097,
+  expiresAt: DateTime.now().add(const Duration(hours: 3)),
+  generation: 7,
+);
+
+final files = [
+  RemoteFile(
+    id: 'f1',
+    name: 'backup.tar',
+    size: 2048,
+    receivedAt: DateTime.now().subtract(const Duration(hours: 2)),
+  ),
+  const RemoteFile(id: 'f2', name: 'notes.txt', size: 12),
+];
+
+Future<void> openNasInbox(WidgetTester tester) async {
+  await tester.tap(find.text('Inbox of This device'));
+  await settle(tester);
+  await tester.tap(
+    find.descendant(of: find.byType(BottomSheet), matching: find.text('nas')),
+  );
+  await settle(tester);
+}
+
+Future<void> pickAction(WidgetTester tester, String file, String action) async {
+  await tester.tap(find.byTooltip('Actions for $file'));
+  await settle(tester);
+  await tester.tap(find.text(action));
+  await settle(tester);
+}
+
+void main() {
+  testWidgets('Waiting for you: approve sends the request’s generation', (
+    tester,
+  ) async {
+    final core = FakeCore()..requests = [request];
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    expect(find.text('Waiting for you'), findsOneWidget);
+    expect(find.text('invoice.pdf and 1 more'), findsOneWidget);
+
+    await tester.tap(find.text('Approve'));
+    await settle(tester);
+    expect(core.calls, contains('teamInbox.decide r1 approve 7'));
+    expect(find.text('Approved; it arrives in nas’s Inbox'), findsOneWidget);
+    expect(find.text('Waiting for you'), findsNothing);
+  });
+
+  testWidgets('a request that changed meanwhile is re-read and says so', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..requests = [request]
+      ..decideError = failure('conflict', 'This request changed. Try again.');
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    final before = core.calls.where((c) => c == 'teamInbox.requests').length;
+
+    await tester.tap(find.text('Decline'));
+    await settle(tester);
+    expect(find.text('This request changed. Try again.'), findsOneWidget);
+    expect(
+      core.calls.where((c) => c == 'teamInbox.requests').length,
+      before + 1,
+    );
+  });
+
+  testWidgets('a sealed request can be declined here, not approved', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..requests = [
+        const FileRequest(
+          id: 'r2',
+          sourceName: 'laptop',
+          destinationName: 'nas',
+          fileCount: 3,
+          stored: true,
+        ),
+      ];
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    expect(find.text('3 files'), findsOneWidget);
+    expect(find.text('Approve'), findsNothing);
+    expect(find.text('Decline'), findsOneWidget);
+  });
+
+  testWidgets('Transfers lists the server’s paused and failed ones', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..serverTransfers = [
+        const ServerTransfer(
+          id: 's1',
+          name: 'big.iso',
+          destinationName: 'nas',
+          committedBytes: 1024,
+          totalBytes: 4096,
+          state: ServerTransferState.paused,
+          pauseReason: 'destination_offline',
+        ),
+        const ServerTransfer(
+          id: 's2',
+          name: 'old.zip',
+          sourceName: 'laptop',
+          destinationName: 'nas',
+          state: ServerTransferState.failed,
+        ),
+      ];
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    expect(find.text('Transfers'), findsOneWidget);
+    expect(
+      find.text('nas is offline. It continues when it is back.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Failed. Send the file again from laptop.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a machine’s Inbox: list, search, download', (tester) async {
+    final core = FakeCore()..remoteFiles = files;
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    expect(core.calls, contains('machines.inbox m1 '));
+    expect(find.text('backup.tar'), findsOneWidget);
+    expect(find.text('notes.txt'), findsOneWidget);
+
+    await tester.enterText(find.byType(SearchBar), 'backup');
+    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
+    expect(core.calls, contains('machines.inbox m1 backup'));
+    expect(find.text('notes.txt'), findsNothing);
+
+    await pickAction(tester, 'backup.tar', 'Download');
+    expect(core.calls, contains('machines.inboxDownload m1 f1'));
+    expect(find.text('From nas · Preparing'), findsOneWidget);
+  });
+
+  testWidgets('delete asks first, then removes the file', (tester) async {
+    final core = FakeCore()..remoteFiles = files;
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+
+    await pickAction(tester, 'notes.txt', 'Delete');
+    expect(find.text('Delete notes.txt?'), findsOneWidget);
+    expect(
+      find.text('It’s removed from nas’s Inbox. This can’t be undone.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await settle(tester);
+    expect(core.calls, contains('machines.inboxDelete m1 f2'));
+    expect(find.text('notes.txt'), findsNothing);
+  });
+
+  testWidgets('long press selects files and deletes them together', (
+    tester,
+  ) async {
+    final core = FakeCore()..remoteFiles = files;
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+
+    await tester.longPress(find.text('backup.tar'));
+    await settle(tester);
+    await tester.tap(find.text('notes.txt'));
+    await settle(tester);
+    expect(find.text('2 selected'), findsOneWidget);
+    await tester.tap(find.byTooltip('Delete selected files'));
+    await settle(tester);
+    expect(find.text('Delete 2 files?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await settle(tester);
+    expect(core.calls, contains('machines.inboxDelete m1 f1,f2'));
+  });
+
+  testWidgets('an offline machine says so and offers Try again', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..machineInboxError = failure('machine_offline', 'nas is offline');
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    expect(find.text('nas is offline'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+  });
+
+  testWidgets('a listing that never answers ends in an error', (tester) async {
+    final core = FakeCore()..machineInboxHangs = true;
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    // The Files screen under it keeps its own rows; only the machine's Inbox is asked about.
+    final loading = find.descendant(
+      of: find.byType(RemoteInboxSection),
+      matching: find.byType(Skeleton),
+    );
+    expect(loading, findsWidgets);
+
+    await tester.pump(RemoteInboxModel.loadTimeout);
+    await settle(tester);
+    expect(
+      find.textContaining('could not read this machine’s Inbox'),
+      findsOneWidget,
+    );
+    expect(find.text('Retry'), findsOneWidget);
+    expect(loading, findsNothing);
+  });
+
+  testWidgets('Share link: choose access and lifetime, then copy the link', (
+    tester,
+  ) async {
+    final core = FakeCore()..remoteFiles = files;
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+
+    await pickAction(tester, 'backup.tar', 'Share link…');
+    await tester.tap(find.text('Only you'));
+    await tester.tap(find.text('8 hours'));
+    await tester.tap(find.text('Create link'));
+    await settle(tester);
+    expect(core.calls, contains('machines.inboxShare m1 f1 private 8'));
+    expect(find.text('https://share.example.test/f/f1'), findsOneWidget);
+    expect(find.text('Copy link'), findsOneWidget);
+  });
+
+  testWidgets('Settings: the file transfer mode can be changed', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    await openSettings(tester);
+    await tester.scrollUntilVisible(find.text('Unlimited'), 200);
+    await tester.tap(find.text('Unlimited'));
+    await settle(tester);
+    expect(core.calls, contains('files.setTransferMode unlimited'));
+  });
+}

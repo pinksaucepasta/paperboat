@@ -1,0 +1,24 @@
+appId: cloud.paperboat.app
+---
+# A fresh install goes straight to sign-in: the test server, the sign-in code approved from the script, the machine list.
+- clearState
+- launchApp
+- extendedWaitUntil: {visible: "Sign in to Paperboat", timeout: 60000}
+- takeScreenshot: 01-sign-in
+- tapOn: "Use a different server|Change server"
+- tapOn: "Server address"
+- inputText: ${SERVER_URL}
+- takeScreenshot: 01-server-dialog
+- tapOn: "Use server"
+- extendedWaitUntil: {visible: "Server: .*", timeout: 30000}
+- tapOn: "Sign in"
+- extendedWaitUntil: {visible: "Waiting for approval", timeout: 60000}
+- copyTextFrom: "Sign-in code.*"
+- takeScreenshot: 01-sign-in-code
+- runScript:
+    file: approve.js
+    env:
+      CODE: ${maestro.copiedText}
+- extendedWaitUntil: {visible: "e2e-a", timeout: 120000}
+- assertVisible: "e2e-b"
+- takeScreenshot: 01-machine-list

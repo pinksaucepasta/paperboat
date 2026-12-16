@@ -152,6 +152,7 @@ const platforms: Record<string, string> = {
   linux: "Linux",
   windows: "Windows",
   freebsd: "FreeBSD",
+  android: "Android",
 }
 
 export function formatPlatform(platform: string): string {

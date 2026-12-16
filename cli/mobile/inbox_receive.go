@@ -1,0 +1,391 @@
+package mobile
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/diskspace"
+	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+)
+
+// Receiving files on the device. A device never listens: a send to it is held on the sender's machine, and while a
+// session is open the device asks the server what waits for it and collects each delivery from the holding machine
+// with the laptop Inbox's own downloader (inbox.Run: resumable, digest-checked, written to a temp file in the Inbox and
+// renamed into place, names cleaned as on the laptop). Listing every 20 s also keeps the device "online" for senders.
+
+const (
+	deliveryPoll          = 20 * time.Second
+	deliveryPollMax       = 2 * time.Minute // backoff after failed lists
+	maxActiveCollections  = 2
+	receiveStopBudget     = 10 * time.Second
+	collectionStartBudget = time.Minute
+	// A delivery with nothing ready for this long gives its collector back (a send that never uploads must not hold
+	// one until it expires) and rests before the device looks again; the host lists a file only once it is uploaded.
+	collectionIdle = 2 * time.Minute
+	deliveryRest   = 2 * time.Minute
+	freeReserve    = 64 << 20 // bytes the device keeps free after a received file
+)
+
+// availableSpace is the free space where the Inbox writes (a var only so tests can fill the disk).
+var availableSpace = diskspace.Available
+
+// receiver is one session's collection loop. busy reports a collection in progress (inbox.list's receiving).
+type receiver struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	active atomic.Int32
+}
+
+func (c *Core) startReceiving(s *session) *receiver {
+	ctx, cancel := context.WithCancel(c.lifetime)
+	r := &receiver{cancel: cancel, done: make(chan struct{})}
+	go func() {
+		defer close(r.done)
+		c.receiveLoop(ctx, s, r)
+	}()
+	return r
+}
+
+// stop ends the loop and waits for running collections, so nothing writes into the Inbox after sign-out removes it.
+func (r *receiver) stop() {
+	if r == nil {
+		return
+	}
+	r.cancel()
+	select {
+	case <-r.done:
+	case <-time.After(receiveStopBudget):
+	}
+}
+
+func (r *receiver) busy() bool { return r != nil && r.active.Load() > 0 }
+
+func (c *Core) receiving() bool {
+	c.mu.Lock()
+	s := c.session
+	c.mu.Unlock()
+	return s != nil && s.receiver.busy()
+}
+
+func (c *Core) receiveLoop(ctx context.Context, s *session, r *receiver) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	var mu sync.Mutex
+	collecting := map[string]bool{}
+	resting := map[string]time.Time{} // idle deliveries and when the device looks at them again
+	progress := map[string]*deliveryProgress{}
+	wait := deliveryPoll
+	for {
+		deliveries, err := c.listDeliveries(ctx, s)
+		if err != nil {
+			wait = min(2*wait, deliveryPollMax)
+		} else {
+			wait = deliveryPoll
+		}
+		mu.Lock()
+		listed := map[string]bool{}
+		for _, d := range deliveries {
+			listed[d.ID] = true
+		}
+		for id := range resting {
+			if !listed[id] && err == nil {
+				delete(resting, id)
+			}
+		}
+		for id := range progress {
+			if !listed[id] && err == nil && !collecting[id] {
+				delete(progress, id)
+			}
+		}
+		mu.Unlock()
+		for _, d := range deliveries {
+			mu.Lock()
+			start := !collecting[d.ID] && len(collecting) < maxActiveCollections && !time.Now().Before(resting[d.ID])
+			if start {
+				collecting[d.ID] = true
+				if progress[d.ID] == nil {
+					progress[d.ID] = &deliveryProgress{}
+				}
+			}
+			p := progress[d.ID]
+			mu.Unlock()
+			if !start {
+				continue
+			}
+			wg.Add(1)
+			r.active.Add(1)
+			go func(d api.AppDelivery, p *deliveryProgress) {
+				defer wg.Done()
+				defer r.active.Add(-1)
+				idle := c.collect(ctx, s, d, p)
+				mu.Lock()
+				delete(collecting, d.ID)
+				if idle {
+					resting[d.ID] = time.Now().Add(deliveryRest)
+				}
+				mu.Unlock()
+			}(d, p)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+func (c *Core) listDeliveries(ctx context.Context, s *session) ([]api.AppDelivery, error) {
+	client, err := c.client(s)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return client.AppDeliveries(ctx)
+}
+
+// collect downloads one delivery into the Inbox until every file of it has a receipt or it expires, then tells the
+// server it is done. Failures leave it listed, so the next poll tries again. It reports a delivery left idle (nothing
+// ready for collectionIdle), which rests before the next try.
+func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p *deliveryProgress) (idle bool) {
+	ctx, cancel := context.WithDeadline(parent, d.ExpiresAt)
+	defer cancel()
+	appID := s.profile.CLIClientSessionID
+	grantFor := func(ctx context.Context) (filetransfer.NativeGrant, error) {
+		client, err := c.client(s)
+		if err != nil {
+			return filetransfer.NativeGrant{}, err
+		}
+		grant, err := client.CollectAppDelivery(ctx, d.ID)
+		if err != nil {
+			return filetransfer.NativeGrant{}, err
+		}
+		desc := grant.Descriptor
+		if grant.DeliveryID != d.ID || desc.SourceMachineID != d.MachineID || desc.DestinationMachineID != appID || desc.Auth.Method != "bearer" || desc.Auth.Token == "" {
+			return filetransfer.NativeGrant{}, errors.New("the server returned a different delivery")
+		}
+		info := resolver.ConnectInfo{TargetKind: "machine", MachineID: d.MachineID, MachineGeneration: uint64(max(grant.MachineGeneration, 0)), Terminal: &resolver.TerminalTarget{EnvironmentID: grant.EnvironmentID, Auth: resolver.AuthTarget{Method: "bearer", Token: desc.Auth.Token, ExpiresAt: desc.Auth.ExpiresAt.UTC().Format(time.RFC3339Nano), ResourceID: desc.Auth.AccessSessionID}}}
+		opener, err := s.tunnel.PrepareNativeFileTransfer(ctx, info, d.ID)
+		if err != nil {
+			return filetransfer.NativeGrant{}, unreachable(s, d.MachineID, d.MachineName, "This device tries again on its own.", err)
+		}
+		lease, ok := opener.(interface {
+			OpenTransferStream(context.Context) (net.Conn, error)
+			Close() error
+		})
+		if !ok {
+			return filetransfer.NativeGrant{}, errors.New("native transfer lease lacks ownership")
+		}
+		policy := desc.Policy
+		return filetransfer.NativeGrant{Endpoint: desc.Endpoint, Auth: filetransfer.Auth{Token: desc.Auth.Token, ExpiresAt: desc.Auth.ExpiresAt}, Binding: filetransfer.Binding{SourceMachineID: desc.SourceMachineID, DestinationMachineID: desc.DestinationMachineID, InitiatingUserID: desc.InitiatingUserID},
+			Policy: filetransfer.Policy{Revision: policy.Revision, MaxBatchFiles: policy.MaxBatchFiles, MaxConcurrentTransfers: policy.MaxConcurrentTransfers, RetentionSeconds: policy.RetentionSeconds, DeliveryTimeoutSeconds: policy.DeliveryTimeoutSeconds, MaxPendingSpoolBytes: policy.MaxPendingSpoolBytes}, Lease: lease}, nil
+	}
+	startCtx, startCancel := context.WithTimeout(ctx, collectionStartBudget)
+	initial, err := grantFor(startCtx)
+	startCancel()
+	if err != nil {
+		c.receiveFailed(parent, err)
+		return false
+	}
+	c.receiveFailed(parent, nil)
+	native, err := filetransfer.NewRenewableNativeClient(initial, grantFor)
+	if err != nil {
+		_ = initial.Lease.Close()
+		return false
+	}
+	defer native.Close()
+	runCtx, stopRun := context.WithCancel(ctx)
+	defer stopRun()
+	counted := newCollection(native, c, d, stopRun, p)
+	in, err := inbox.New(inbox.Config{Client: counted, MachineID: appID, SessionID: d.ID, Path: counted.dir, PollSeconds: 30})
+	if err != nil {
+		return false
+	}
+	if runErr := in.Run(runCtx); runErr != nil && !counted.complete() && runCtx.Err() == nil {
+		c.receiveFailed(parent, connectFailure(s.tunnel.NativeTransport(), d.MachineID, "Receiving files from "+d.MachineName+" stopped", "This device tries again on its own.", runErr))
+	}
+	if counted.complete() && parent.Err() == nil {
+		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(parent), 15*time.Second)
+		defer finishCancel()
+		if client, err := c.client(s); err == nil {
+			_ = client.FinishAppDelivery(finishCtx, d.ID)
+		}
+	}
+	return counted.idle()
+}
+
+// receiveFailed records how the last collection ended for inbox.list: err's sentence with its step and support
+// reference, or nothing once a collection connects. A stopped core (parent cancelled) records nothing.
+func (c *Core) receiveFailed(parent context.Context, err error) {
+	if parent.Err() != nil {
+		return
+	}
+	text := ""
+	if err != nil {
+		text = c.shown("inbox", err).text()
+	} else {
+		c.succeeded("inbox")
+	}
+	c.mu.Lock()
+	if parent.Err() != nil { // stopped meanwhile (sign-out cleared it, maybe after its stop budget ran out)
+		c.mu.Unlock()
+		return
+	}
+	changed := c.receiveFailure != text
+	c.receiveFailure = text
+	c.mu.Unlock()
+	if changed {
+		c.emit("inbox", map[string]any{})
+	}
+}
+
+// collection is inbox.Client over the holding machine that reports each file to the app and ends the run once every
+// file of the delivery has a receipt, or once nothing has been ready for collectionIdle. The holding machine may be a
+// team host someone else runs: it gets at most the files and bytes the sender declared to the server, and each file
+// only while the device has room for it.
+type collection struct {
+	inbox.Client
+	core      *Core
+	dir       string
+	machineID string
+	want      int
+	maxBytes  int64
+	finished  context.CancelFunc
+
+	mu       sync.Mutex
+	progress *deliveryProgress
+	active   time.Time // last file ready or saved
+	gaveUp   bool
+}
+
+// deliveryProgress is what one delivery has given the device so far. It outlives a collection run: a retry sees only
+// the files still held, so the cap and the receipt count must include the ones already saved.
+type deliveryProgress struct {
+	names    map[string]filetransfer.Manifest // accepted files, as first listed
+	bytes    int64                            // their total size
+	receipts int
+}
+
+func newCollection(client inbox.Client, core *Core, d api.AppDelivery, finished context.CancelFunc, p *deliveryProgress) *collection {
+	if p.names == nil {
+		p.names = map[string]filetransfer.Manifest{}
+	}
+	return &collection{Client: client, core: core, dir: core.inboxDir(), machineID: d.MachineID, want: d.FileCount, maxBytes: d.TotalBytes,
+		finished: finished, progress: p, active: time.Now()}
+}
+
+func (c *collection) Pending(ctx context.Context, sessionID string, waitSeconds int) ([]filetransfer.Manifest, error) {
+	manifests, err := c.Client.Pending(ctx, sessionID, waitSeconds)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var accepted []filetransfer.Manifest
+	p := c.progress
+	for _, m := range manifests {
+		if first, known := p.names[m.TransferID]; known {
+			if m.Size != first.Size || m.SHA256 != first.SHA256 {
+				continue // re-listed as a different file: the cap was checked against the first listing only
+			}
+		} else {
+			if len(p.names) >= c.want || m.Size < 0 || m.Size > c.maxBytes-p.bytes {
+				continue // beyond the declared delivery: never downloaded, it expires on the holding machine
+			}
+			p.names[m.TransferID] = m
+			p.bytes += m.Size
+		}
+		accepted = append(accepted, m)
+	}
+	if len(accepted) > 0 {
+		c.active = time.Now()
+	} else if err == nil && time.Since(c.active) >= collectionIdle {
+		c.gaveUp = true
+		c.finished()
+	}
+	return accepted, err
+}
+
+func (c *collection) Content(ctx context.Context, m filetransfer.Manifest, offset int64) (*http.Response, error) {
+	if free, err := availableSpace(c.dir); err != nil || free < uint64(max(m.Size-offset, 0))+freeReserve {
+		// The receipt tells the sender (storage_unavailable); nothing is written.
+		return nil, &filetransfer.Error{Code: "storage_unavailable", Message: "not enough free space on the device", StatusCode: http.StatusInsufficientStorage}
+	}
+	response, err := c.Client.Content(ctx, m, offset)
+	if err == nil && response != nil && response.Body != nil {
+		c.event(m, "sending", offset, "")
+		response.Body = &progressBody{ReadCloser: response.Body, report: func(n int64) { c.event(m, "sending", n, "") }, sent: offset}
+	}
+	return response, err
+}
+
+func (c *collection) Receipt(ctx context.Context, id, code, path string) error {
+	err := c.Client.Receipt(ctx, id, code, path)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	m := c.progress.names[id]
+	c.progress.receipts++
+	c.active = time.Now()
+	done := c.progress.receipts >= c.want
+	c.mu.Unlock()
+	switch code {
+	case "stored":
+		c.event(m, "done", m.Size, "")
+		c.core.emit("inbox", map[string]any{})
+	case "storage_unavailable":
+		c.event(m, "failed", 0, "The device has no room for a file from this machine. Free some space, then ask for it again.")
+	default:
+		c.event(m, "failed", 0, "A file from this machine could not be saved on the device. Ask for it again.")
+	}
+	if done {
+		c.finished()
+	}
+	return nil
+}
+
+func (c *collection) complete() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.progress.receipts >= c.want
+}
+
+func (c *collection) idle() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gaveUp && c.progress.receipts < c.want
+}
+
+// event reports one incoming file in the transfer event's shape; incoming marks it as received, not sent.
+func (c *collection) event(m filetransfer.Manifest, state string, sent int64, message string) {
+	fields := map[string]any{"transferId": m.TransferID, "machineId": c.machineID, "name": m.Basename, "sent": min(sent, m.Size), "size": m.Size, "state": state, "incoming": true}
+	if message != "" {
+		fields["message"] = message
+	}
+	c.core.emit("transfer", fields)
+}
+
+// progressBody counts downloaded bytes and reports them at most every transferEventEvery.
+type progressBody struct {
+	io.ReadCloser
+	report func(int64)
+	sent   int64
+	last   time.Time
+}
+
+func (b *progressBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.sent += int64(n)
+	if now := time.Now(); now.Sub(b.last) >= transferEventEvery {
+		b.last = now
+		b.report(b.sent)
+	}
+	return n, err
+}

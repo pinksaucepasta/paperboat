@@ -33,3 +33,9 @@ func collectCursorInventory[T any](ctx context.Context, c *Client, path string) 
 func collectKeysetPage[T any](ctx context.Context, c *Client, path string, filters url.Values, maxItems int) ([]T, int, error) {
 	return clientapi.CollectKeysetPage[T](ctx, c.inventoryRequest(), path, filters, maxItems)
 }
+
+// SharedTerminalSessionsOffsetPage reads one page of the terminal catalog at offset with the server's total and the next
+// offset (nil on the last page): the console's Terminals list pages the same way.
+func (c *Client) SharedTerminalSessionsOffsetPage(ctx context.Context, filters url.Values, limit, offset int) ([]SharedTerminalSession, int, *int, error) {
+	return clientapi.FetchOffsetPage[SharedTerminalSession](ctx, c.retryingInventoryRequest(), "/v1/terminal-sessions", "sessions", filters, limit, offset)
+}

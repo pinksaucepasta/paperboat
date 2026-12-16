@@ -1,0 +1,27 @@
+// CI only: Maven Central answers 429 to shared GitHub runners. Google's official mirror of Maven Central serves the
+// same artifacts; this points every build in the composite (ours and Flutter's included flutter_tools build) at it.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def redirect = { RepositoryHandler repos ->
+    repos.withType(MavenArtifactRepository).configureEach { r ->
+        if (r.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {
+            r.url = mirror
+        }
+    }
+}
+beforeSettings { s ->
+    redirect(s.pluginManagement.repositories)
+    redirect(s.buildscript.repositories)
+}
+settingsEvaluated { s -> redirect(s.dependencyResolutionManagement.repositories) }
+allprojects {
+    redirect(buildscript.repositories)
+    redirect(repositories)
+}
+// Robolectric fetches its Android runtime jars itself, outside Gradle's repositories (MavenArtifactFetcher), from
+// repo1.maven.org unless told otherwise: point it at the same mirror (robolectric.dependency.repo.url).
+allprojects {
+    tasks.withType(Test).configureEach {
+        systemProperty 'robolectric.dependency.repo.url', mirror
+        systemProperty 'robolectric.dependency.repo.id', 'maven-central-mirror'
+    }
+}

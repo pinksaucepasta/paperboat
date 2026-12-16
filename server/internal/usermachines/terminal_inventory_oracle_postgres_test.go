@@ -230,6 +230,7 @@ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,team_i
 							t.Fatalf("%v: %d rows, old %d", pageArgs, len(got), len(want))
 						}
 						for i, row := range got {
+							row = append(row[:19:19], row[22:]...) // host_confirmed, runtime_generation and runtime_participants (19-21) are newer than the oracle
 							last := len(row) - 1
 							if row[last] != int64(total) || !reflect.DeepEqual(row[:last], want[i]) {
 								t.Fatalf("%v row %d:\n new %v\n old %v count %d", pageArgs, i, row, want[i], total)

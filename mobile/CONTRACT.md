@@ -1,0 +1,149 @@
+# Paperboat Android app: layer contract
+
+Every layer change updates this file with its producers and consumers in the same commit.
+
+| Layer | Path |
+|---|---|
+| Go core (gomobile) | `cli/mobile/` (package `mobile`, Java package `cloud.paperboat.core`) |
+| Android native: core plugin, VPN service, Keystore, share-in, manifest | `mobile/android/app/src/main/kotlin/cloud/paperboat/app/{MainActivity.kt,core/,vpn/}`, `AndroidManifest.xml` |
+| Android native: terminal view (libghostty-vt + JNI + Canvas) | `mobile/android/app/src/main/kotlin/cloud/paperboat/app/terminal/`, `mobile/android/app/src/main/cpp/`, `mobile/native/libghostty-vt/` |
+| Build and CI | `mobile/android/**/*.gradle.kts`, `mobile/tool/`, `.github/workflows/mobile.yml`, `tools/android-e2e/` (the emulator job: Maestro flows read the UI by the labels Flutter exposes, so renaming a button or a tab changes a flow) |
+| Flutter UI | `mobile/lib/`, `mobile/test/`, `mobile/pubspec.yaml`, `mobile/assets/` |
+
+applicationId / namespace: `cloud.paperboat.app`. App name: `Paperboat`. minSdk 26 (VpnService + Keystore AES/GCM
+behave uniformly from 26; gomobile `-androidapi 26`, as tailscale-android does), targetSdk/compileSdk 36.
+Toolchain pins (in `.github/workflows/mobile.yml` and `mobile/android/`): Flutter 3.50.3, AGP 9.3.1, Gradle 9.5.0, Kotlin
+2.4.20, JDK 17, NDK 28.2.13676358, zig 0.17.0, gomobile v0.0.0-20261210021432-8278c22f72ca.
+Server URL: build-time `--dart-define=PAPERBOAT_SERVER_URL=...` from the workflow's `vars.PAPERBOAT_DEFAULT_SERVER_URL`;
+no domain literal anywhere in code (tools/check_domains.py). Dart passes it to native in `core.init`.
+
+## 1. Dart ↔ Kotlin
+
+MethodChannel `paperboat/core`. Every call: `invokeMethod(name, Map args)` → `Map` result (or `null`).
+Errors: `PlatformException(code, message)` where `code` is a stable string (below) and `message` is a
+user-facing sentence that names the step that failed and what to do (console wording rules: say "machine",
+≤20 words, no raw server codes). Unless the user caused it, `message` ends "Support reference: support_…."
+(the server's reference for a refusal, else the one the core reported it with). Dart shows `message` as is.
+Transfer and terminal event messages follow the same rule.
+
+EventChannel `paperboat/events`: stream of `Map` with key `type`.
+
+### Methods
+
+| Name | Args | Result |
+|---|---|---|
+| `core.init` | `{serverUrl, reportingDsn, release}` (both from `--dart-define=PAPERBOAT_MOBILE_DSN`/`PAPERBOAT_RELEASE`; empty = no reporting) | `{signedIn: bool, account?: Account, vpn: VpnState, serverUrl, customServer: bool, localDomain: String ("" until known), workspace?: {id, name, kind} (signed in only)}` |
+| `server.set` | `{url}` (signed out only; an https origin, checked to answer `/v1/client-configuration`; `""` = the build's server) | same as `core.init`; Kotlin reopens the core on the chosen server. Sign-out returns to the build's server |
+| `signIn.start` | `{}` | `{userCode, verificationUri, verificationUriComplete, expiresIn: int}` — Dart opens `verificationUriComplete` with `browser.open` |
+| `signIn.wait` | `{}` | `{account: Account}` when approved. Errors: `access_denied`, `expired`, `cancelled`, `network` |
+| `signIn.cancel` | `{}` | `null` |
+| `signOut` | `{}` | `null` (first the account's machine names, addresses, routes and local domain stop answering; then it stops the VPN, closes terminals, cancels transfers, revokes this device's session on the server and wipes keys. A reply still in flight from `machines.list`, `terminals.list`, `previews.list`, `tunnels.list`, `terminal.sessions`, `workspaces.list`, `machines.inbox`, `teamInbox.requests` or `teamInbox.transfers` fails with `signed_out`; `files.send` and `machines.inboxDownload` are refused with `signed_out` once signed out, keeping nothing) |
+| `machines.list` | `{}` | `{machines: [Machine], localDomain: String?, workspace: String (id)}`: `workspace` is the workspace the rows are from; drop a reply whose `workspace` is not the current one. Error `conflict` when the workspace changed while loading, `signed_out` when the device signed out meanwhile (the same for the lists named under `signOut`) |
+| `workspaces.list` | `{}` | `{items: [Workspace], current: String (id)}`: every workspace of the account, Personal first, read unscoped. A selected workspace no longer listed falls back to Personal (a `workspace` event with `message`) |
+| `workspace.set` | `{id}` | `{current: {id, name, kind, role}}`: from now on every list, terminal, transfer, Files call and the VPN's names, addresses and routes are that workspace's (`?workspace=<id>` on each workspace request, as the console and `pb switch`). Open terminals close (`closed`, message "Switched to <name>; reopen this terminal there."), sends and downloads are cancelled (message "Switched to <name>; start this transfer again there."), live VPN flows are reset while the VPN stays on; received files keep arriving. Kept per account across restarts; default Personal. Errors: `invalid_request`, `not_found` (unknown or left), `forbidden` (SSO needed: sign in with SSO on the web console first); when the new workspace's machines cannot be read the switch stands with an empty list and the error names that step. Then reload every list. A `terminal.open` that crosses a switch fails with `conflict` (open it again); a `files.send` or `machines.inboxDownload` started during one is either cancelled by it (with the message above) or runs wholly in the new workspace |
+| `terminal.sessions` | `{machineId}` | `{sessions: [TerminalSession]}` |
+| `terminals.list` | `{machineId?, closed?: bool, q?, limit?: int (1-200, default 50), offset?: int}` | `{sessions: [TerminalRow], total: int, nextOffset: int?}`: the console's Terminals list (open ones, or closed with `closed: true`), all machines or one; `nextOffset` is null on the last page. `terminals.list`, `previews.list` and `tunnels.list` also return `workspace` (id), as `machines.list` |
+| `previews.list` | `{machineId?, state?: "active"\|"ended" (default active), q?, cursor?, limit?}` | `{items: [{id, url, target, state, machineId, accessMode, endsAt?}], total: int, nextCursor: String ("" on the last page)}`: `url` is https or "" (nothing to open), `endsAt` only when the preview has a deadline |
+| `tunnels.list` | `{machineId?, q?, cursor?, limit?}` | `{items: [{id, name, url, state, status, accessMode}], total: int, nextCursor: String}`: `state` is the tunnel's desired state (active/paused/deleted), `status` the server's summary code |
+| `console.url` | `{}` | `{url}`: the web console's https address from the server's discovery answer (menu entries the app does not show itself open there with `browser.open`); error `not_found` when the server has none |
+| `terminal.open` | `{machineId, sessionId?: String, name?: String}` | `{handle, sessionId, sessionName}` — starts streaming into the native terminal model for `handle`; state via events |
+| `terminal.reconnect` | `{handle}` | `null` |
+| `terminal.close` | `{handle}` | `null` (detach; the session keeps running on the machine) |
+| `terminal.end` | `{handle}` | `null` (ends the session on the machine) |
+| `terminal.input` | `{handle, data: Uint8List}` | `null` (extra-keys row; the native view sends typed keys itself) |
+| `files.pick` | `{}` | `{files: [LocalFile]}` (system picker; empty list if cancelled) |
+| `files.send` | `{machineId, files: [LocalFile]}` | `{transferId}`; progress via events |
+| `files.cancel` | `{transferId}` | `null` |
+| `files.retry` | `{transferId}` | `null`. Error `not_found` when the transfer is gone (cancelled, or dropped by a workspace switch or sign-out, even after the app last saw it) |
+| `inbox.list` | `{}` | `{files: [InboxFile], receiving: bool, error?: String}`; `error` is why the last collection of files sent to this device failed (the path that failed and a support reference), gone once a collection connects again or the account signs out |
+| `inbox.open` | `{id}` | `null` (system viewer) |
+| `inbox.share` | `{id}` | `null` (system share sheet) |
+| `inbox.delete` | `{id}` | `null` |
+| `machines.inbox` | `{machineId, q?}` (`q`: case-insensitive name filter, ≤160 bytes, no NUL) | `{items: [MachineInboxFile], total: int, truncated: bool}`: the machine's newest 200 files, filtered by `q` in the core; `total` is the machine's file count, `truncated` = `total` > the files listed (a search may miss older files). List, download and delete go to the machine itself over the app's native stream (direct or relay, never an edge); the server only signs the stream and one single-use credential per operation (`POST /v1/machines/{id}/inbox/native`). A team owner or admin who manages a member's machine but has no file access to it gets `not_found` (fails closed). Errors: `machine_offline` (the server says it is offline), `machine_unavailable` (the machine turned off receiving files or could not open its Inbox: retry later; never shown as offline), `network` (no direct or relay path; the message names it), `machine_update_required`, `not_found` |
+| `machines.inboxDownload` | `{machineId, fileId, name}` | `{transferId}`: downloads into this device's Inbox (`inbox.list`) under a cleaned name (last path element, no leading dot, portable characters, ≤255 bytes; a taken name gets " (2)"); progress as `transfer` events with `incoming: true`; `files.cancel` and `files.retry` take the id (a retry starts over). Two run at once, the rest wait. Failures arrive as a `failed` event (offline, over 2 GiB, no room on the device, stalled 30 s) |
+| `machines.inboxDelete` | `{machineId, fileIds: [String] (1-200)}` | `{deleted: [id], failed: [{id, code, message}]}`; an error only when nothing was deleted. Credentials are signed per 20 files, just before use, each chunk on its own native stream; a file whose credential the machine did not accept fails alone with `expired` (try again). After a machine-wide failure (offline, unreachable, signed out) the remaining files fail with it, without more calls |
+| `machines.inboxShare` | `{machineId, fileId, accessMode: "public"\|"private", lifetimeHours: 1\|8\|24}` | `{url, expiresAt, accessMode}`: a share link (file preview) like the console's Share link; the core waits up to 30 s for the edge to route it. `url` is https. Errors: `machine_offline`, `not_found`, `file_too_large`, `forbidden`, `busy` (not ready yet: try again) |
+| `teamInbox.requests` | `{}` | `{requests: [TeamInboxRequest]}`: pending requests addressed to the user ("Waiting for you"), up to 1000 |
+| `teamInbox.decide` | `{requestId, decision: "approve"\|"decline", expectedGeneration: int}` | `TeamInboxRequest` (updated). A `stored` request is approved on the web console: `refused`. Errors: `conflict` (changed or already answered: refresh), `expired`, `forbidden`, `not_found` |
+| `teamInbox.transfers` | `{}` | `{transfers: [{requestId, name, fileCount, sourceMachineName, destinationMachineName, committedBytes, totalBytes, state: "sending"\|"paused"\|"failed", pauseReason?, outgoing: bool}]}`: the console's Transfers list (approved requests the user sends or receives, failed ones until they expire) |
+| `files.transferMode` | `{}` | `{mode: "automatic"\|"unlimited"}` |
+| `files.setTransferMode` | `{mode: "automatic"\|"unlimited"}` | `{mode}`; another mode: `invalid_request` |
+| `vpn.start` | `{}` | `VpnState` (Android 13+: Kotlin first asks to allow notifications, once per tap, and goes on whatever the answer; then the system consent dialog if needed; error `vpn_denied`) |
+| `vpn.stop` | `{}` | `VpnState` |
+| `vpn.state` | `{}` | `VpnState` |
+| `ca.info` | `{}` | `{domain: String?, fingerprint: String, installed: bool?}` (`installed` null when unknown) |
+| `ca.save` | `{}` | `{fileName}` — writes `Paperboat-local-CA.crt` to Downloads |
+| `settings.openSecurity` | `{}` | `null` (opens Android "Encryption & credentials" / security settings) |
+| `browser.open` | `{url}` | `null` (ACTION_VIEW). https anywhere; plain http only to a machine: a name under `localDomain` or a 100.127.x.y address |
+| `share.pending` | `{}` | `{files: [LocalFile]}` files shared into the app from another app, then cleared |
+| `app.info` | `{}` | `{version, build, serverUrl, deviceName}` |
+
+While the VPN is on, `PaperboatVpnService` shows an ongoing notification (title "Paperboat VPN is on", text "<account email> · Connected|Reconnecting", tap opens the app, action "Disconnect") and
+`PaperboatTileService` is a Quick Settings tile. Both read `VpnStatus`, fed by the `vpn` and `network` events (reconnecting = the device's own network is
+down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`; no new Dart or core surface.
+
+### Types (all Maps, snake-free camelCase keys)
+
+- `Account {id, email, displayName}`
+- `Workspace {id ("personal" or the team slug), name, kind: "personal"|"team", role, ssoRequired?: bool, ssoSignedIn?: bool (with ssoRequired)}`
+- `Machine {id, alias, online: bool, state: String ("online"|"offline"|"pending"|"disconnected"|"revoked"), platform: String, address: String? ("100.127.x.y"), localAddress: String? ("127.100.x.y"), dnsName: String?, lastSeenAt: String? (RFC3339), canTerminal: bool, canReceiveFiles: bool, terminalBlocked/filesBlocked: String (""|"offline"|"not_allowed": access rules, changed in the console by an owner/admin|"not_set_up": install or update Paperboat on the machine), shared: bool, services: [{port: int, host: String ("<port>.<machine>.<domain>"), names: [String]}] (published ports, by port)}`
+- `TerminalSession {id, name, createdAt: String?, attached: int (viewers)}` (`terminal.sessions`: the machine's open sessions, to resume one)
+- `TerminalRow {id, name, machineId, machine: String (alias), state, folder: String, createdAt, lastActiveAt?, title?, running?: String (foreground program), shared: bool (someone else's, shared with you)}` (`terminals.list`)
+- `LocalFile {uri, name, size: int}`
+- `InboxFile {id, name, size: int, receivedAt: String, fromMachine: String?, mime: String?}`
+- `MachineInboxFile {id: String (16 hex), name, size: int, receivedAt: String}` (a file in a machine's Inbox; `name` is the server's, shown only)
+- `TeamInboxRequest {requestId, sourceMachineId, sourceMachineName, destinationMachineId, destinationMachineName ("a removed machine" when gone), files: [{name, size: int}] (empty when stored), fileCount: int, totalBytes: int, stored: bool, expiresAt: String, decisionGeneration: int}`
+- `VpnState {state: "off"|"starting"|"on"|"stopping"|"error", message?: String, address?: "100.127.0.1", privateDns?: String (Android Private DNS hostname: machine names cannot resolve)}`
+
+### Events (`type`)
+
+- `vpn` → `VpnState`
+- `terminal` → `{handle, state: "connecting"|"attached"|"reconnecting"|"closed"|"ended"|"failed", message?: String, path?: "direct"|"relay"|"wss"}`; `path` (on `attached`) is the carrier in use, end-to-end encrypted on each: `wss` is a relay over HTTPS 443
+- `transfer` → `{transferId, machineId, name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String, incoming?: bool, path?: "direct"|"relay"|"wss"}`; `path` (on `sending` and `done` of a send) is the carrier in use; `incoming: true` is a file this device is receiving: one collected in the background has no cancel or retry; a `machines.inboxDownload` id takes both
+- `inbox` → `{}` (the inbox changed; reload)
+- `share` → `{files: [LocalFile]}` (files shared into the running app)
+- `session` → `{signedIn: false, message: String}` (the server revoked this device; go to sign-in)
+- `network` → `{online: bool}`
+- `workspace` → `{id, name, message?: String, error?: String}` (the selection changed; reload every list. `message` says why when the core switched on its own, e.g. the saved workspace is gone; `error` when the new workspace's machines could not be read)
+
+### Native terminal view
+
+Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize: double, dark: bool})`.
+Native side attaches the view to the terminal model for `handle` (model survives view recreation).
+Method channel `paperboat/terminal/<viewId>` for view-local calls: `setFontSize {size}`, `setDark {dark}`,
+`focus {}`, `copy {}` (copies selection, returns `{copied: bool}`), `paste {}` (pastes clipboard as bracketed paste
+when the app enabled it), `selectAll {}`, `setModifiers {ctrl, alt}` (one-shot latch for the next typed key),
+`sendKey {key}` (a named key: `up`, `down`, `left`, `right`, `home`, `end`, `pageUp`, `pageDown`, `esc`, `tab`;
+encoded with the terminal's cursor mode and the latch), `sendText {text}`. The view calls Dart's `event` method with
+`{type:"fontSize", size}` after a pinch zoom (Dart persists it) and `{type:"modifiers", ctrl, alt}` when a key used
+the latch up.
+
+## 2. Kotlin ↔ Go (gomobile, package `cloud.paperboat.core.Mobile`)
+
+Go owns everything that touches the account, keys and the network; Kotlin owns OS objects (fds, consent, Keystore).
+
+```go
+type Platform interface {          // implemented in Kotlin
+    SecretGet(ref string) (string, error)   // "" + nil when missing
+    SecretSet(ref, value string) error
+    SecretDelete(ref string) error
+    Event(json string)                      // forwarded to the Dart events stream as is
+    TerminalOutput(handle string, data []byte)
+    TerminalReset(handle string)            // before a full replay
+    Interfaces() (string, error)            // JSON list of java.net.NetworkInterface: Android denies Go its own
+}
+func StartErrorReporting(dsn, release, dataDir string) // once, before New
+func New(dataDir, serverURL, deviceName string, p Platform) (*Core, error)
+func (c *Core) Call(method, argsJSON string) (string, error)   // the JSON methods of §1 handled in Go
+func (c *Core) TerminalWrite(handle string, data []byte) error
+func (c *Core) TerminalResize(handle string, cols, rows int) error
+func (c *Core) SendFiles(machineID string, filesJSON string) (string, error) // files carry detached fds: [{fd,name,size}]; returns {transferId}
+func (c *Core) StartVPN(fd int) error   // TUN fd already established by Kotlin (routes 100.127.0.0/16, dns 100.127.0.1)
+func (c *Core) StopVPN()
+func (c *Core) NetworkChanged(dnsServersCSV, privateDNS string)  // underlying (non-VPN) network DNS, for forwarding; Private DNS hostname or ""
+func (c *Core) CACertificatePEM() (string, error)
+func (c *Core) PlatformFailure(method, detail string) string // an unexpected Kotlin exception (detail = its class name only): reports it, returns the sentence with step + support reference
+```
+Kotlin `TerminalModel` (terminal writer) exposes: `TerminalRegistry.model(handle): TerminalModel`,
+`model.feed(ByteArray)`, `model.reset()`, and calls back `TerminalSink.write(ByteArray)` / `TerminalSink.resize(cols, rows)`,
+which the core plugin routes to `Core.TerminalWrite/TerminalResize`.

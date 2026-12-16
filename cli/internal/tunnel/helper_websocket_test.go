@@ -315,8 +315,8 @@ func TestCanonicalHelperTerminalFramingIOResizeAndExit(t *testing.T) {
 	u, _ := url.Parse(server.URL)
 	u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1)
 	u.Path = "/v1/runtime"
-	target := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", WSSEndpoint: u.String(), Auth: resolver.AuthTarget{Method: "bearer", Token: "helper-token"}, SessionID: "terminal_00000000-0000-4000-8000-000000000001", CWD: "/workspace", Cols: 100, Rows: 30, Env: map[string]string{"TERM": "xterm-ghostty", "COLORTERM": "truecolor"}}
-	conn, err := dialTestHelperTerminal(context.Background(), target)
+	target := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", Auth: resolver.AuthTarget{Method: "bearer", Token: "helper-token"}, SessionID: "terminal_00000000-0000-4000-8000-000000000001", CWD: "/workspace", Cols: 100, Rows: 30, Env: map[string]string{"TERM": "xterm-ghostty", "COLORTERM": "truecolor"}}
+	conn, err := dialTestHelperTerminal(context.Background(), u.String(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -462,8 +462,8 @@ func TestCanonicalHelperExistingSessionDoesNotInjectTerminalInput(t *testing.T) 
 	u, _ := url.Parse(server.URL)
 	u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1)
 	u.Path = "/v1/runtime"
-	target := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", WSSEndpoint: u.String(), Auth: resolver.AuthTarget{Method: "bearer", Token: "helper-token"}, SessionID: "ses_gap", CWD: "/workspace"}
-	conn, err := dialTestHelperTerminal(context.Background(), target)
+	target := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", Auth: resolver.AuthTarget{Method: "bearer", Token: "helper-token"}, SessionID: "ses_gap", CWD: "/workspace"}
+	conn, err := dialTestHelperTerminal(context.Background(), u.String(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -557,8 +557,8 @@ func TestCanonicalHelperRestartIsLimitedToInitialAttach(t *testing.T) {
 			u, _ := url.Parse(server.URL)
 			u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1)
 			u.Path = "/v1/runtime"
-			target := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", WSSEndpoint: u.String(), Auth: resolver.AuthTarget{Method: "bearer", Token: "helper-token"}, SessionID: "ses_retained", RestartIfNotRunning: test.restart, AfterSequence: 9}
-			conn, err := dialTestHelperTerminal(context.Background(), target)
+			target := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", Auth: resolver.AuthTarget{Method: "bearer", Token: "helper-token"}, SessionID: "ses_retained", RestartIfNotRunning: test.restart, AfterSequence: 9}
+			conn, err := dialTestHelperTerminal(context.Background(), u.String(), target)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -642,8 +642,8 @@ func TestCanonicalHelperStaleReconnectCursorReportsReplayGap(t *testing.T) {
 	u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1)
 	u.Path = "/v1/runtime"
 	var cursor atomic.Int64
-	target := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", WSSEndpoint: u.String(), Auth: resolver.AuthTarget{Method: "bearer", Token: "helper-token"}, SessionID: "ses_gap", AfterSequence: 2, SequenceSink: func(value int) { cursor.Store(int64(value)) }}
-	conn, err := dialTestHelperTerminal(context.Background(), target)
+	target := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", Auth: resolver.AuthTarget{Method: "bearer", Token: "helper-token"}, SessionID: "ses_gap", AfterSequence: 2, SequenceSink: func(value int) { cursor.Store(int64(value)) }}
+	conn, err := dialTestHelperTerminal(context.Background(), u.String(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -740,8 +740,8 @@ func TestCanonicalHelperTerminalErrorCarriesValidatedReferenceWithoutRemoteText(
 			u.Path = "/v1/runtime"
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			target := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", WSSEndpoint: u.String(), Auth: resolver.AuthTarget{Method: "bearer", Token: "helper-token"}, SessionID: "terminal_00000000-0000-4000-8000-000000000001"}
-			_, err = dialTestHelperTerminal(ctx, target)
+			target := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", Auth: resolver.AuthTarget{Method: "bearer", Token: "helper-token"}, SessionID: "terminal_00000000-0000-4000-8000-000000000001"}
+			_, err = dialTestHelperTerminal(ctx, u.String(), target)
 			if err == nil {
 				t.Fatal("remote create failure returned a terminal connection")
 			}
@@ -773,8 +773,8 @@ func TestCanonicalHelperTerminalErrorCarriesValidatedReferenceWithoutRemoteText(
 
 const helperWebSocketSubprotocol = "paperboat.terminal.v1"
 
-func dialTestHelperTerminal(ctx context.Context, target *resolver.TerminalTarget) (Conn, error) {
-	connection, _, err := websocket.Dial(ctx, target.WSSEndpoint, &websocket.DialOptions{
+func dialTestHelperTerminal(ctx context.Context, endpoint string, target *resolver.TerminalTarget) (Conn, error) {
+	connection, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{
 		HTTPHeader:      http.Header{"Authorization": []string{"Bearer " + target.Auth.Token}},
 		Subprotocols:    []string{helperWebSocketSubprotocol},
 		CompressionMode: websocket.CompressionDisabled,

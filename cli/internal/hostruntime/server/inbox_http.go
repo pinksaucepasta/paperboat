@@ -116,6 +116,20 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 	}), nil
 }
 
+// NativeFilesHandler serves the Inbox routes beside file transfers on a native file_transfer stream, so a client that
+// reaches the machine itself (direct or relayed, never through an edge) lists, reads and deletes its Inbox. Each
+// request carries the same single-use Inbox credential the control plane sends through the edge, checked by inbox; a
+// file-transfer credential never passes it.
+func NativeFilesHandler(transfers, inbox http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == inboxListPath || strings.HasPrefix(request.URL.Path, inboxFilesPath) {
+			inbox.ServeHTTP(writer, request)
+			return
+		}
+		transfers.ServeHTTP(writer, request)
+	})
+}
+
 func serveInboxList(writer http.ResponseWriter, root string) {
 	files, err := inbox.Files(root)
 	if err != nil {

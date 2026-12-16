@@ -34,10 +34,6 @@ func TestCovR2SSHConnectInfo(t *testing.T) {
 			State:      "covr2ssh-environment-state",
 			Root:       "/covr2ssh-environment-root",
 		},
-		Endpoints: api.TerminalEndpoints{
-			QUIC: "quic://covr2ssh-quic.example.test:443",
-			WSS:  "wss://covr2ssh-wss.example.test/v1/runtime",
-		},
 		Auth: api.AuthMaterial{
 			Method:          "covr2ssh-auth-method",
 			Ticket:          "covr2ssh-auth-ticket",
@@ -57,13 +53,10 @@ func TestCovR2SSHConnectInfo(t *testing.T) {
 		Machine:           "covr2ssh-machine-alias",
 		MachineState:      "covr2ssh-machine-state",
 		MachineGeneration: 42,
-		TunnelTarget:      "wss://covr2ssh-wss.example.test/v1/runtime",
 		Terminal: &resolver.TerminalTarget{
 			LoginUser:     "covr2ssh-login-user",
 			Protocol:      "paperboat.ssh.v1",
 			EnvironmentID: "covr2ssh-environment-id",
-			QUICEndpoint:  "quic://covr2ssh-quic.example.test:443",
-			WSSEndpoint:   "wss://covr2ssh-wss.example.test/v1/runtime",
 			Auth: resolver.AuthTarget{
 				Method:     "covr2ssh-auth-method",
 				Token:      "covr2ssh-auth-token",

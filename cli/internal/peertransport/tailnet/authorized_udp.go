@@ -85,6 +85,27 @@ func (a *Authority) peerHasEndpointsLocked(endpointID string) bool {
 	return false
 }
 
+// PeersWithoutRelay lists, by endpoint ID, the admitted peers whose signed entry reports no home relay: they never
+// connected to a relay, so only a direct path can reach them. Empty when this engine has no relay at all (then
+// every peer lacks one and it says nothing about any of them).
+func (a *Authority) PeersWithoutRelay() map[string]bool {
+	if !a.HasRelay() {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.current == nil {
+		return nil
+	}
+	none := map[string]bool{}
+	for _, p := range a.current.Peers {
+		if p.HomeRelay == "" {
+			none[p.Identity.EndpointID] = true
+		}
+	}
+	return none
+}
+
 // PeerIsLocal identifies this machine's own host runtime by its signed machine ID. Private endpoint
 // addresses can overlap across hosts and must not make a remote peer skip relay preparation.
 func (a *Authority) PeerIsLocal(endpointID string) bool {

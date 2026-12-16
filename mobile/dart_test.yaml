@@ -1,0 +1,2 @@
+tags:
+  render: # the screen renders: CI runs them in their own step (mobile.yml)

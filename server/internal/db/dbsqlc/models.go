@@ -153,6 +153,18 @@ type ApiTokenScopeRule struct {
 	Ports      pgtype.Range[pgtype.Int4]
 }
 
+type AppDelivery struct {
+	ID              string
+	UserID          string
+	AppSessionID    string
+	SourceMachineID string
+	BatchID         string
+	FileCount       int32
+	TotalBytes      int64
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+}
+
 type AuditEvent struct {
 	ID                  string
 	ActorUserID         sql.NullString
@@ -3772,6 +3784,8 @@ type UserMachineTerminalSession struct {
 	ClosedAt                     sql.NullTime
 	OwnerTeamID                  sql.NullString
 	ClosedReason                 sql.NullString
+	RuntimeGeneration            sql.NullInt64
+	RuntimeParticipants          []byte
 }
 
 type UserMachineTerminalSessionOperation struct {

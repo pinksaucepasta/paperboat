@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
@@ -114,6 +115,21 @@ func TestNativeConfigCompareDescriptorAndMeterPostgres(t *testing.T) {
 	var kind, id, caps string
 	if err = store.SQL().QueryRowContext(ctx, `SELECT resource_kind,resource_id,array_to_string(capabilities,',') FROM native_usage_authorities WHERE access_session_id=$1`, nativeClaims.JTI).Scan(&kind, &id, &caps); err != nil || kind != "config" || id != assignment || caps != "config_compare" {
 		t.Fatalf("native meter=%s/%s/%s err=%v", kind, id, caps, err)
+	}
+	// The comparison runs over the native path: with the machine's edge gone it is still issued, and it names
+	// no edge address.
+	execute(`DELETE FROM runtime_carrier_attachments WHERE route_id=$1`, route)
+	execute(`DELETE FROM control_routes WHERE id=$1`, route)
+	withoutEdge, err := machines.ConfigCompareDescriptor(scoped, account, environment, machine, client, binding)
+	if err != nil {
+		t.Fatalf("config compare without an edge: %v", err)
+	}
+	encoded, err := json.Marshal(withoutEdge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withoutEdge.Environment.ResourceID != machine || withoutEdge.Auth.Token == "" || strings.Contains(string(encoded), "endpoints") || strings.Contains(string(encoded), "machine.compare.test") || strings.Contains(string(encoded), "edge.compare.test") {
+		t.Fatalf("no-edge config compare descriptor = %s", encoded)
 	}
 	var terminals int
 	if err := store.SQL().QueryRowContext(ctx, "SELECT count(*) FROM user_machine_terminal_sessions WHERE user_machine_id=$1", machine).Scan(&terminals); err != nil {

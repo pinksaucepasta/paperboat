@@ -1,0 +1,529 @@
+// Package mobile is the Go core of the Paperboat app, bound with gomobile (Java package cloud.paperboat.core).
+//
+// The device is a signed-in cli identity: it signs in with the device-code flow without becoming a machine, opens
+// terminals and private connections to machines over the peer network, and sends files. The layer contract with the
+// Kotlin side is in mobile/CONTRACT.md. Prior art for the binding shape: tailscale-android's
+// libtailscale (~/ref/tailscale-android/libtailscale/interfaces.go:88-123: a narrow Go<->Kotlin interface, the OS objects
+// stay on the Kotlin side).
+package mobile
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/capver"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
+)
+
+// Platform is implemented in Kotlin. Secrets live in the Android Keystore-backed store; Event lines go to the Dart
+// event stream as they are; terminal bytes go straight to the native terminal model (never through Dart).
+type Platform interface {
+	// SecretGet returns "" and no error when the secret does not exist.
+	SecretGet(ref string) (string, error)
+	SecretSet(ref, value string) error
+	SecretDelete(ref string) error
+	Event(json string)
+	TerminalOutput(handle string, data []byte)
+	TerminalReset(handle string)
+	// Interfaces lists the network interfaces as JSON (interfaces.go): Android denies Go's own listing to apps.
+	Interfaces() (string, error)
+}
+
+// Core is the one process-wide Paperboat client. Kotlin keeps a single instance for the app's lifetime.
+type Core struct {
+	dataDir string
+	issuer  string
+	// customServer: the user chose this server on the sign-in screen (server.go); otherwise it is the build's.
+	customServer bool
+	deviceName   string
+	platform     Platform
+	store        config.ProfileStore
+	http         *http.Client
+	tls          *tls.Config // peer relays and control plane: TLS 1.3 only, like the daemon (daemoncmd/main.go:283-290)
+
+	lifetime context.Context
+	stop     context.CancelFunc
+
+	mu        sync.Mutex
+	session   *session // nil when signed out
+	signIn    *pendingSignIn
+	terminals map[string]*terminal
+	transfers map[string]*transfer
+	downloads chan struct{} // slots for Inbox downloads running at once (files_remote.go)
+	// downloading is the bytes of the running Inbox downloads, held against the free space each new one needs.
+	downloading int64
+	vpn         *vpnStack
+	inventory   inventory
+	dns         []string // the underlying network's DNS servers, for forwarding
+	// privateDNS is the hostname Android's Private DNS is set to on the underlying network (strict mode), or "": Android
+	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
+	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so.
+	privateDNS string
+	failing    map[string]failureStreak // area -> the failure already reported for its current streak
+	// receiveFailure is the last failed collection of files sent to this device, as inbox.list shows it ("" once one
+	// starts again): receiving runs in the background, so nothing else would show it.
+	receiveFailure string
+	// signingOut is set while signOut stops and wipes: no call may load the saved sign-in into a new session then.
+	signingOut bool
+
+	scopes    atomic.Uint64 // hands out inventory generations: one per session and per workspace switch
+	switching sync.Mutex    // one workspace switch at a time (workspace.go)
+	vpnMu     sync.Mutex    // StopVPN and the stack rebuild of a switch, one at a time (vpn.go)
+	// filesMu orders the session's saved files (workspace choice, pinned domain): written only while their session is
+	// current, removed by sign-out, so a late write never brings one back. Held without c.mu across the file I/O.
+	filesMu sync.Mutex
+}
+
+// New opens the core over the app's private files directory. serverURL is the build's configured Paperboat API
+// address; deviceName labels this device in the console ("Pixel 9").
+func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error) {
+	if platform == nil || !filepath.IsAbs(dataDir) {
+		return nil, errors.New("the app storage could not be opened")
+	}
+	issuer, err := serverAddress(serverURL)
+	if err != nil {
+		return nil, errors.New("this build has no valid Paperboat server address")
+	}
+	custom := false
+	if chosen, err := os.ReadFile(filepath.Join(dataDir, serverFile)); err == nil {
+		if chosenIssuer, err := serverAddress(string(chosen)); err == nil {
+			issuer, custom = chosenIssuer, true
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(dataDir, "profiles"), 0o700); err != nil {
+		return nil, fmt.Errorf("the app storage could not be prepared: %w", err)
+	}
+	lifetime, stop := context.WithCancel(context.Background())
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13}
+	c := &Core{
+		dataDir: dataDir, issuer: issuer, customServer: custom, deviceName: strings.TrimSpace(deviceName), platform: platform,
+		store:    config.ProfileStore{Path: filepath.Join(dataDir, "profiles"), Secrets: platformSecrets{platform}},
+		tls:      tlsConfig,
+		http:     &http.Client{Timeout: 60 * time.Second, Transport: capver.Transport(&http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second})}, // capver: signed peer configs then carry the home relay (shared/peernetwork/capver.go:26)
+		lifetime: lifetime, stop: stop,
+		terminals: map[string]*terminal{}, transfers: map[string]*transfer{}, downloads: make(chan struct{}, maxDownloads),
+	}
+	if c.deviceName == "" {
+		c.deviceName = "Android device"
+	}
+	_ = inbox.RemoveStaleStaging(c.inboxDir(), staleStaging) // downloads a killed app left half-written; never blocks start
+	useInterfacesFrom(platform)
+	return c, nil
+}
+
+// Call runs one JSON method of the contract and returns its JSON result. Errors are JSON {"code","message"} so the
+// Kotlin side can hand Dart a stable code and a sentence it shows as is (shown: the failed step and a reference).
+func (c *Core) Call(method, argsJSON string) (string, error) {
+	var args map[string]any
+	if argsJSON != "" {
+		if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+			return "", encodeError(failure("invalid_request", "The app sent a request Paperboat could not read. Update the app.", err))
+		}
+	}
+	handler, ok := c.methods()[method]
+	if !ok {
+		return "", encodeError(failure("invalid_request", "This app version asked for something the core does not know. Update the app.", nil))
+	}
+	result, err := handler(arguments(args))
+	area, _, _ := strings.Cut(method, ".")
+	if err != nil {
+		return "", c.encode(area, err)
+	}
+	c.succeeded(area)
+	if result == nil {
+		return "null", nil
+	}
+	out, err := json.Marshal(result)
+	if err != nil {
+		return "", encodeError(failure("internal", "Paperboat could not answer the app. Restart the app.", err))
+	}
+	return string(out), nil
+}
+
+type handler func(arguments) (any, error)
+
+func (c *Core) methods() map[string]handler {
+	return map[string]handler{
+		"core.state":        c.state,
+		"server.set":        c.serverSet,
+		"signIn.start":      c.signInStart,
+		"signIn.wait":       c.signInWait,
+		"signIn.cancel":     c.signInCancel,
+		"signOut":           c.signOut,
+		"machines.list":     c.listMachines,
+		"workspaces.list":   c.workspacesList,
+		"workspace.set":     c.workspaceSet,
+		"terminal.sessions": c.terminalSessions,
+		"terminals.list":    c.terminalsList,
+		"previews.list":     c.previewsList,
+		"tunnels.list":      c.tunnelsList,
+		"console.url":       c.consoleURL,
+		"terminal.open":     c.terminalOpen,
+		"terminal.reconnect": func(a arguments) (any, error) {
+			return nil, c.withTerminal(a.str("handle"), func(t *terminal) error { t.reconnectNow(); return nil })
+		},
+		"terminal.close":         c.terminalClose,
+		"terminal.end":           c.terminalEnd,
+		"files.cancel":           c.transferCancel,
+		"files.retry":            c.transferRetry,
+		"inbox.list":             c.inboxList,
+		"inbox.delete":           c.inboxDelete,
+		"inbox.path":             c.inboxPath,
+		"machines.inbox":         c.machineInbox,
+		"machines.inboxDownload": c.machineInboxDownload,
+		"machines.inboxDelete":   c.machineInboxDelete,
+		"machines.inboxShare":    c.machineInboxShare,
+		"teamInbox.requests":     c.teamInboxRequests,
+		"teamInbox.decide":       c.teamInboxDecide,
+		"teamInbox.transfers":    c.teamInboxTransfers,
+		"files.transferMode":     c.filesTransferMode,
+		"files.setTransferMode":  c.filesSetTransferMode,
+		"vpn.state":              func(arguments) (any, error) { return c.vpnState(), nil },
+		"ca.info":                c.caInfo,
+	}
+}
+
+func (c *Core) state(arguments) (any, error) {
+	out := map[string]any{"signedIn": false, "vpn": c.vpnState(), "serverUrl": c.issuer, "customServer": c.customServer,
+		"localDomain": c.inventory.localDomain()} // the names the app may open over plain http (browser.open)
+	if s, err := c.currentSession(); err == nil {
+		out["signedIn"] = true
+		out["account"] = s.account()
+		w, _ := s.selected()
+		out["workspace"] = map[string]any{"id": w.ID, "name": w.Name, "kind": w.Kind}
+	}
+	return out, nil
+}
+
+// Close stops every terminal, transfer and the VPN. Kotlin calls it when the process ends.
+func (c *Core) Close() {
+	c.StopVPN()
+	c.mu.Lock()
+	s := c.session
+	c.session = nil
+	c.mu.Unlock()
+	c.stop()
+	if s != nil {
+		s.close()
+	}
+}
+
+// StartErrorReporting sends the core's failures to the build's GlitchTip project ("mobile"), through the same
+// errorreport path as pb: one event per failure streak, no traces, sanitized events (errorreport.go sanitize).
+// Kotlin calls it once before New with the build-time DSN; an empty DSN (a local build) reports nothing.
+// The flood state lives in dataDir, so a crash-looping app still sends one event per streak.
+func StartErrorReporting(dsn, release, dataDir string) {
+	if strings.TrimSpace(dsn) == "" || errorreport.Current() != nil {
+		return
+	}
+	for key, value := range map[string]string{"PB_TELEMETRY": "on", "PB_SENTRY_DSN": dsn, "PB_SENTRY_RELEASE": release, "PB_SENTRY_TRACES_SAMPLE_RATE": "0", "PB_SENTRY_METRICS_ENABLED": "false"} {
+		_ = os.Setenv(key, value)
+	}
+	reporter := errorreport.FromEnvironment()
+	if filepath.IsAbs(dataDir) {
+		reporter.PersistFloodState(filepath.Join(dataDir, "error-report-flood.json"))
+	}
+	errorreport.Install(reporter)
+}
+
+// report records a failure that reached the user, once per streak: the same failure in the same area is not sent
+// again until a call in that area succeeds (a retry loop on a dead network is one event, not one per tap). The
+// reporter's flood guard still bounds everything else. Outcomes the user caused or must act on (denied, expired,
+// signed out, not allowed) are not failures of the app and are not sent.
+func (c *Core) report(area string, err error) (reference string, sent bool) {
+	var u *userError
+	userCode := ""
+	if errors.As(err, &u) {
+		switch u.code {
+		case "cancelled", "access_denied", "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request",
+			"machine_offline", "machine_update_required", "file_too_large", "conflict":
+			return "", false
+		}
+		userCode = u.code
+	}
+	c.mu.Lock()
+	if c.failing == nil {
+		c.failing = map[string]failureStreak{}
+	}
+	previous, streak := c.failing[area]
+	c.mu.Unlock()
+	if streak && previous.code == userCode {
+		return previous.reference, false
+	}
+	operation, code := "session", "unexpected_failure"
+	switch area {
+	case "signIn", "signOut":
+		operation, code = "login", "command_failed"
+	case "machines":
+		operation, code = "machine", "command_failed"
+	case "terminal":
+		operation, code = "terminal", "terminal_session_failed"
+	case "files", "inbox", "teamInbox":
+		operation, code = "send", "file_transfer_failed"
+	case "vpn", "vpn_listing", "ca":
+		operation, code = "access", "native_private_failed"
+	}
+	ctx := c.lifetime
+	if u != nil && u.reference != "" { // the server's reference for this refusal: one reference on both sides
+		ctx = supportref.WithContext(ctx, u.reference)
+	}
+	// The person is shown this reference, so the report must exist even for an expected fault (a timeout, a reset): the
+	// setup path sends those too. A refusal carrying the server's reference is already on the server, so it keeps the
+	// ordinary path.
+	capture := errorreport.Current().CaptureSetupFailure
+	if u != nil && u.reference != "" {
+		capture = errorreport.Current().CaptureFailure
+	}
+	fault := capture(ctx, "paperboat-mobile", operation, "command", code, err)
+	c.mu.Lock()
+	c.failing[area] = failureStreak{code: userCode, reference: fault.SupportReference}
+	c.mu.Unlock()
+	return fault.SupportReference, true
+}
+
+// succeeded ends an area's failure streak: the next failure there is a new one, with its own report and reference.
+func (c *Core) succeeded(area string) {
+	c.mu.Lock()
+	delete(c.failing, area)
+	c.mu.Unlock()
+}
+
+// failureStreak is the failure reported for an area's current streak and the support reference it was sent with.
+type failureStreak struct{ code, reference string }
+
+// shown is err as the screen shows it: a sentence naming the step that failed and, unless the user caused it, a
+// support reference that finds the report (the server's for a refusal, else the one this failure was reported with).
+func (c *Core) shown(area string, err error) *userError {
+	var u *userError
+	if errors.As(err, &u) {
+		copied := *u
+		u = &copied
+	} else {
+		u = &userError{code: "internal", message: stepName(area) + " failed. Try again.", cause: err}
+	}
+	if reference, _ := c.report(area, u); u.reference == "" { // user outcomes get none: they are not reported
+		u.reference = reference
+	}
+	return u
+}
+
+// PlatformFailure reports a failure on the Android side of a method call (an exception Kotlin did not expect) and
+// returns the sentence to show, with the step and a support reference. detail is the exception type only: never a
+// file name or other content.
+func (c *Core) PlatformFailure(method, detail string) string {
+	area, _, _ := strings.Cut(method, ".")
+	return c.shown(area, errors.New("android "+method+": "+detail)).text()
+}
+
+// encode is shown, encoded for the platform channel.
+func (c *Core) encode(area string, err error) error { return encodeError(c.shown(area, err)) }
+
+// stepName names an area's step for a failure that carries no sentence of its own.
+func stepName(area string) string {
+	switch area {
+	case "signIn":
+		return "Signing in"
+	case "signOut":
+		return "Signing out"
+	case "machines", "machine_services":
+		return "Loading your machines"
+	case "terminal":
+		return "Opening the terminal"
+	case "files":
+		return "Sending the files"
+	case "inbox":
+		return "Reading the Inbox"
+	case "teamInbox":
+		return "Loading your file requests and transfers"
+	case "vpn":
+		return "Starting the VPN"
+	case "ca":
+		return "Setting up the certificate"
+	case "terminals":
+		return "Listing terminals"
+	case "previews":
+		return "Listing previews"
+	case "tunnels":
+		return "Listing tunnels"
+	case "console":
+		return "Finding the web console"
+	case "workspaces":
+		return "Loading your workspaces"
+	case "workspace":
+		return "Switching workspaces"
+	}
+	return "Paperboat"
+}
+
+// carrier is how the native runtime reaches machineID now, the same shared selection pb uses (direct, relay or wss:
+// tunnel.NativeTransport.PathTo), so the UI can show it; "" with no session or while no path is active.
+func (c *Core) carrier(machineID string) string {
+	c.mu.Lock()
+	s := c.session
+	c.mu.Unlock()
+	if s == nil {
+		return ""
+	}
+	return s.tunnel.NativeTransport().PathTo(machineID)
+}
+
+// unreachable is the error for a native connection to a machine that failed. It names the last path tried (direct,
+// relay or wss), and shown adds the support reference.
+func unreachable(s *session, machineID, alias, then string, err error) error {
+	return connectFailure(s.tunnel.NativeTransport(), machineID, "Paperboat could not connect to "+alias, then, err)
+}
+
+// connectFailure is what failed and then what to do, with the path that broke when one can be named.
+func connectFailure(native tunnel.NativeTransport, machineID, what, then string, err error) error {
+	if why := pathFailure(native, machineID, err); why != "" {
+		what += ": " + why
+	}
+	return failure("network", what+". "+then, err)
+}
+
+// pathError reports whether a native connection failed for want of a working path (the dial's peer_connect stage, or
+// the network itself). An authorization or policy refusal is not one, so it names no path.
+func pathError(err error) bool {
+	if stage := errorStage(err); stage != "" {
+		return stage == "peer_connect"
+	}
+	var network net.Error
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &network)
+}
+
+// errorStage is the first stage err's chain names; "" when none does. The terminal tunnel wraps every native failure
+// in an error whose own stage is "unknown", which must not hide the stage of the failure inside it.
+func errorStage(err error) string {
+	if staged, ok := err.(interface{ DiagnosticStage() string }); ok && staged.DiagnosticStage() != "unknown" {
+		return staged.DiagnosticStage()
+	}
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() error }:
+		return errorStage(wrapped.Unwrap())
+	case interface{ Unwrap() []error }:
+		for _, inner := range wrapped.Unwrap() {
+			if stage := errorStage(inner); stage != "" {
+				return stage
+			}
+		}
+	}
+	return ""
+}
+
+// pathFailure names what is known to have failed for machineID: the carrier still in use when there is one (the machine
+// stopped answering on it), or that the machine itself reported no relay. The relay status of this device describes the
+// machine last dialed, not this one, so it is never used; "" when err is no path failure or nothing is known.
+func pathFailure(native tunnel.NativeTransport, machineID string, err error) string {
+	if !pathError(err) {
+		return ""
+	}
+	switch native.PathTo(machineID) {
+	case "direct":
+		return "the direct connection dropped"
+	case "relay":
+		return "the relay connection dropped"
+	case "wss":
+		return "the relay connection over HTTPS (WSS, port 443) dropped"
+	}
+	if native.NoRelay[machineID] { // the machine's own signed entry: it never reported a relay, whatever this device reached
+		return "the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it"
+	}
+	return ""
+}
+
+// emit sends one event to Dart. Events never carry secrets or terminal bytes.
+func (c *Core) emit(kind string, fields map[string]any) {
+	fields["type"] = kind
+	line, err := json.Marshal(fields)
+	if err == nil {
+		c.platform.Event(string(line))
+	}
+}
+
+// userError is an error Dart shows as is: code is stable, message names the step that failed and what to do, and
+// reference finds the failure in support's reports.
+type userError struct {
+	code      string
+	message   string
+	reference string
+	cause     error
+}
+
+func (e *userError) Error() string { return e.message }
+
+// text is the sentence for the screen, with its support reference.
+func (e *userError) text() string {
+	if e.reference == "" {
+		return e.message
+	}
+	return strings.TrimSuffix(e.message, ".") + ". Support reference: " + e.reference + "."
+}
+func (e *userError) Unwrap() error { return e.cause }
+
+func failure(code, message string, cause error) error {
+	return &userError{code: code, message: message, cause: cause}
+}
+
+func encodeError(err error) error {
+	var u *userError
+	if !errors.As(err, &u) {
+		u = &userError{code: "internal", message: "Something went wrong in Paperboat. Try again.", cause: err}
+	}
+	line, _ := json.Marshal(map[string]string{"code": u.code, "message": u.text()})
+	return errors.New(string(line))
+}
+
+// arguments reads the JSON object Dart sent.
+type arguments map[string]any
+
+func (a arguments) str(key string) string {
+	value, _ := a[key].(string)
+	return strings.TrimSpace(value)
+}
+
+func (a arguments) integer(key string) int64 {
+	switch value := a[key].(type) {
+	case float64:
+		return int64(value)
+	case json.Number:
+		n, _ := value.Int64()
+		return n
+	}
+	return 0
+}
+
+// platformSecrets is the config.SecretStore over the Kotlin Keystore-backed store.
+type platformSecrets struct{ platform Platform }
+
+// errSecretUnreadable: Android's Keystore could not be used right now (busy, or not unlocked yet after a reboot). A
+// key that is gone for good is not this: Kotlin forgets that secret and answers "not found" (signed out).
+var errSecretUnreadable = errors.New("the device's secure storage could not be read")
+
+func (s platformSecrets) Get(ref string) (string, error) {
+	value, err := s.platform.SecretGet(ref)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errSecretUnreadable, err)
+	}
+	if value == "" {
+		return "", config.ErrSecretNotFound
+	}
+	return value, nil
+}
+
+func (s platformSecrets) Set(ref, value string) error { return s.platform.SecretSet(ref, value) }
+func (s platformSecrets) Delete(ref string) error     { return s.platform.SecretDelete(ref) }

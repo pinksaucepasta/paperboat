@@ -67,12 +67,12 @@ func TestOpenAPIFreezesCLIContractSchemas(t *testing.T) {
 	}
 	terminal := objectValue(t, descriptorProperties["terminal"], "EnvironmentConnectionDescriptor.terminal")
 	terminalProperties := objectValue(t, terminal["properties"], "EnvironmentConnectionDescriptor.terminal.properties")
-	for _, field := range []string{"endpoints", "auth", "session_id", "cwd"} {
+	for _, field := range []string{"auth", "session_id", "cwd"} {
 		if _, present := terminalProperties[field]; !present {
 			t.Fatalf("EnvironmentConnectionDescriptor.terminal lacks canonical field %q", field)
 		}
 	}
-	for _, field := range []string{"kind", "websocket_base_url", "http_base_url"} {
+	for _, field := range []string{"kind", "endpoints", "websocket_base_url", "http_base_url"} {
 		if _, present := terminalProperties[field]; present {
 			t.Fatalf("EnvironmentConnectionDescriptor.terminal retains legacy field %q", field)
 		}

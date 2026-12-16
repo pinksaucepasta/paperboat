@@ -2,9 +2,7 @@ package usermachines
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"testing"
 	"time"
 
@@ -71,7 +69,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	service.ConfigureRuntimeQuota(quota)
 	// At the cap a CLI descriptor is still issued: the server cannot know whether the
 	// connection will be direct, and direct machine-to-machine traffic is always free.
-	descriptor, err := service.ExecDescriptor(ctx, userID, sourceMachineID, machineID, "cli_rq_1", "operation_rq_cap_"+suffix, false)
+	descriptor, err := service.ExecDescriptor(ctx, userID, sourceMachineID, machineID, "cli_rq_1", "operation_rq_cap_"+suffix)
 	if err != nil {
 		t.Fatalf("exec descriptor at the cap: %v", err)
 	}
@@ -102,19 +100,14 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 		t.Fatalf("a throttled browser terminal is still accounted: %d err=%v", capped, err)
 	}
 
-	// N3: after an outage the edge carrier re-attaches up to ~30 s after presence returns, and
-	// native exec does not need it. Without a current edge route, a client that accepts native-only gets
-	// the descriptor with no edge endpoints and an access session without an edge base URL; a client that
-	// does not still gets machine_not_ready.
+	// N3: after an outage the edge carrier re-attaches up to ~30 s after presence returns, and native exec does not need
+	// it: without a current edge route the descriptor is issued, with an access session without an edge base URL.
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.runtime_carrier_attachments SET ready=false,observed_at=now()-interval '5 minutes' WHERE route_id=$1`, "route_rq_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.ExecDescriptor(ctx, userID, sourceMachineID, machineID, "cli_rq_1", "operation_rq_noroute_"+suffix, false); !errors.Is(err, ErrMachineCapabilityUnavailable) {
-		t.Fatalf("descriptor without an edge route for a client that needs it: %v", err)
-	}
-	native, err := service.ExecDescriptor(ctx, userID, sourceMachineID, machineID, "cli_rq_1", "operation_rq_native_"+suffix, true)
-	if err != nil || native.Endpoints != (terminalprotocol.TerminalEndpoints{}) || native.Auth.Token == "" {
-		t.Fatalf("native-only descriptor = %+v err=%v", native, err)
+	native, err := service.ExecDescriptor(ctx, userID, sourceMachineID, machineID, "cli_rq_1", "operation_rq_native_"+suffix)
+	if err != nil || native.Auth.Token == "" {
+		t.Fatalf("exec descriptor without an edge route = %+v err=%v", native, err)
 	}
 	var base string
 	if err := store.SQL().QueryRowContext(ctx, `SELECT http_base_url FROM paperboat.user_machine_access_sessions WHERE id=$1`, native.Auth.AccessSessionID).Scan(&base); err != nil || base != "" {

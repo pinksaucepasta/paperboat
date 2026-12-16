@@ -1,0 +1,328 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/models.dart';
+import 'package:paperboat/state/app_models.dart';
+import 'package:paperboat/ui/terminal/extra_keys.dart';
+import 'package:paperboat/ui/terminal/terminal_overlay.dart';
+
+import 'fake_core.dart';
+import 'harness.dart';
+
+const wide = Size(1400, 800);
+
+/// Opens `nas`'s page, then New terminal, and returns the app's models.
+Future<AppModels> openTerminal(WidgetTester tester, {Size size = phone}) async {
+  final models = await pumpApp(tester, FakeCore(), size: size);
+  await tester.tap(find.text('nas'));
+  await settle(tester);
+  await tester.tap(find.text('New terminal'));
+  await settle(tester);
+  return models;
+}
+
+FakeCore coreOf(AppModels models) => models.core as FakeCore;
+
+void main() {
+  testWidgets('a new terminal opens on the machine and says Connecting', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    expect(core.calls, contains('terminal.open new'));
+    expect(find.text('terminal h1'), findsOneWidget);
+    expect(find.text('Connecting'), findsOneWidget);
+  });
+
+  testWidgets('attached removes the overlay', (tester) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await settle(tester);
+    expect(find.text('Connecting'), findsNothing);
+    expect(find.byType(TerminalOverlay), findsOneWidget);
+    expect(find.text('terminal h1'), findsOneWidget);
+  });
+
+  testWidgets('the connection path shows under the name, only when said', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await settle(tester);
+    expect(find.textContaining('end-to-end encrypted'), findsNothing);
+
+    for (final (path, word) in [
+      (ConnectionPath.direct, 'Direct'),
+      (ConnectionPath.relay, 'Via relay'),
+      (ConnectionPath.wss, 'Via relay (HTTPS)'),
+    ]) {
+      core.emit(
+        TerminalEvent(handle: 'h1', phase: TerminalPhase.attached, path: path),
+      );
+      await settle(tester);
+      expect(find.text('$word · end-to-end encrypted'), findsOneWidget);
+    }
+
+    core.emit(
+      const TerminalEvent(handle: 'h1', phase: TerminalPhase.reconnecting),
+    );
+    await settle(tester);
+    expect(find.textContaining('end-to-end encrypted'), findsNothing);
+  });
+
+  test('a path the app does not know is not shown', () {
+    final event = CoreEvent.parse({
+      'type': 'terminal',
+      'handle': 'h1',
+      'state': 'attached',
+      'path': 'carrier-pigeon',
+    });
+    expect((event as TerminalEvent).path, isNull);
+    expect(ConnectionPath.parse('wss'), ConnectionPath.wss);
+  });
+
+  testWidgets('reconnecting shows the reason and Reconnect now works', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(
+      const TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.reconnecting,
+        message: 'timeout',
+      ),
+    );
+    await settle(tester);
+    expect(find.text('Reconnecting: timeout'), findsOneWidget);
+
+    await tester.tap(find.text('Reconnect now'));
+    await settle(tester);
+    expect(core.calls, contains('terminal.reconnect h1'));
+  });
+
+  testWidgets('offline while reconnecting says it will retry', (tester) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(const NetworkEvent(false));
+    core.emit(
+      const TerminalEvent(handle: 'h1', phase: TerminalPhase.reconnecting),
+    );
+    await settle(tester);
+    expect(
+      find.text('You are offline. Reconnecting when the network is back.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a lost connection offers Reconnect', (tester) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(
+      const TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.failed,
+        message: 'The machine stopped answering.',
+      ),
+    );
+    await settle(tester);
+    expect(find.text('Connection lost'), findsOneWidget);
+    expect(find.text('The machine stopped answering.'), findsOneWidget);
+    await tester.tap(find.text('Reconnect'));
+    await settle(tester);
+    expect(core.calls, contains('terminal.reconnect h1'));
+  });
+
+  testWidgets('a closed terminal says so', (tester) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.closed));
+    await settle(tester);
+    expect(find.text('Terminal closed'), findsOneWidget);
+    expect(find.text('Reconnect'), findsOneWidget);
+  });
+
+  testWidgets('a terminal the core closed says why, as a note not an error', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    const why = 'Switched to Acme; reopen this terminal there.';
+    core.emit(
+      const TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.closed,
+        message: why,
+      ),
+    );
+    await settle(tester);
+    expect(find.text('Terminal closed'), findsOneWidget);
+    expect(find.text(why), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an ended session can be closed', (tester) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.ended));
+    await settle(tester);
+    expect(find.text('Terminal closed'), findsOneWidget);
+    await tester.tap(find.text('Close terminal'));
+    await settle(tester);
+    expect(core.calls, contains('terminal.close h1'));
+    expect(find.text('terminal h1'), findsNothing);
+  });
+
+  testWidgets('extra keys go to the native view by name', (tester) async {
+    await openTerminal(tester, size: wide);
+    for (final label in ['Esc', 'Tab', '↑', 'PgDn', '/']) {
+      await tester.tap(find.text(label));
+    }
+    await settle(tester);
+    expect(terminalControllers['h1']!.calls, [
+      'key esc',
+      'key tab',
+      'key up',
+      'key pageDown',
+      'text /',
+    ]);
+  });
+
+  testWidgets('Ctrl latches in the native view until it reports it used up', (
+    tester,
+  ) async {
+    await openTerminal(tester, size: wide);
+    final view = terminalControllers['h1']!;
+    bool lit() => tester.widget<ExtraKeys>(find.byType(ExtraKeys)).ctrl;
+    await tester.tap(find.text('Ctrl'));
+    await settle(tester);
+    expect(view.calls, contains('modifiers true false'));
+    expect(lit(), isTrue);
+
+    // A key typed on Android's keyboard used the latch: the chip lets go.
+    view.request.onModifiers(false, false);
+    await settle(tester);
+    expect(lit(), isFalse);
+  });
+
+  testWidgets('Alt and Ctrl latch together', (tester) async {
+    await openTerminal(tester, size: wide);
+    await tester.tap(find.text('Alt'));
+    await tester.pump(); // a frame between taps, as on a device: the row shows the latch it is given
+    await tester.tap(find.text('Ctrl'));
+    await settle(tester);
+    expect(terminalControllers['h1']!.calls.last, 'modifiers true true');
+  });
+
+  testWidgets('copy, paste and select all go to the native view', (
+    tester,
+  ) async {
+    await openTerminal(tester);
+    // Copy last: its message floats over the extra-keys row.
+    await tester.tap(find.byTooltip('Paste').first);
+    await settle(tester);
+    await tester.tap(find.byTooltip('More'));
+    await settle(tester);
+    await tester.tap(find.text('Select all'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Copy'));
+    await settle(tester);
+    expect(
+      terminalControllers['h1']!.calls,
+      containsAll(['copy', 'paste', 'selectAll']),
+    );
+    expect(find.text('Copied'), findsOneWidget);
+  });
+
+  testWidgets('text size changes are saved and reach the view', (tester) async {
+    final models = await openTerminal(tester);
+    expect(models.settings.fontSize, 14);
+    await tester.tap(find.byTooltip('More'));
+    await settle(tester);
+    await tester.tap(find.text('Larger text'));
+    await settle(tester);
+    expect(models.settings.fontSize, 15);
+    expect(find.text('terminal h1'), findsOneWidget);
+  });
+
+  testWidgets('a second terminal adds a tab and keeps the first', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    await tester.tap(find.byTooltip('New terminal'));
+    await settle(tester);
+    expect(core.calls.where((c) => c == 'terminal.open new').length, 2);
+    expect(find.text('shell 1'), findsOneWidget);
+    expect(find.text('shell 2'), findsOneWidget);
+    expect(find.text('terminal h2'), findsOneWidget);
+
+    await tester.tap(find.text('shell 1'));
+    await settle(tester);
+    expect(find.text('terminal h1'), findsOneWidget);
+  });
+
+  testWidgets('a tab opened without its name gets it, at full width', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..unnamedOpen = true
+      ..onSessions = (_) async => const [
+        TerminalSession(id: 's1', name: 'build-server'),
+      ];
+    await pumpApp(tester, core);
+    await tester.tap(find.text('nas'));
+    await settle(tester);
+    await tester.tap(find.text('New terminal'));
+    await settle(tester);
+    expect(find.text('build-server'), findsOneWidget);
+    final chip = find.ancestor(
+      of: find.text('build-server'),
+      matching: find.byType(InkWell),
+    );
+    // Dot, gap, the whole name and the padding: not the 48 dp an empty label leaves.
+    final name = tester.getSize(find.text('build-server')).width;
+    expect(tester.getSize(chip.first).width, greaterThanOrEqualTo(name + 40));
+  });
+
+  testWidgets('a tab whose name is not known yet says Terminal', (
+    tester,
+  ) async {
+    final core = FakeCore()..unnamedOpen = true;
+    await pumpApp(tester, core);
+    await tester.tap(find.text('nas'));
+    await settle(tester);
+    await tester.tap(find.text('New terminal'));
+    await settle(tester);
+    expect(find.text('Terminal'), findsAtLeastNWidgets(1));
+  });
+
+  testWidgets('a terminal stays open when leaving it for the machine page', (
+    tester,
+  ) async {
+    final models = await openTerminal(tester);
+    await tester.pageBack();
+    await settle(tester);
+    expect(find.text('New terminal'), findsOneWidget);
+    expect(models.terminals.tabsFor('m1').length, 1);
+  });
+
+  testWidgets('New terminal on the details starts another session', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..onSessions = (_) async => const [
+        TerminalSession(id: 'work', name: 'work', attached: 1),
+      ];
+    await pumpApp(tester, core);
+    await tester.tap(find.byTooltip('Actions for nas'));
+    await settle(tester);
+    await tester.tap(find.text('Details'));
+    await settle(tester);
+    await tester.tap(find.text('New terminal'));
+    await settle(tester);
+    expect(core.calls, contains('terminal.open new'));
+    expect(find.text('terminal h1'), findsOneWidget);
+  });
+
+  testWidgets('every terminal control meets the tap target guideline', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await openTerminal(tester);
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    handle.dispose();
+  });
+}

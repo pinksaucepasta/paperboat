@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 )
 
@@ -22,6 +23,8 @@ type LocalFileTransferConfig struct {
 	MachineID        string
 	Service          *filetransfer.Service
 	ResolveRecipient func(sessionID, destinationMachineID string) (string, error)
+	// EligibleDestinations is the machines typing into a session now: where pb send inside it may send.
+	EligibleDestinations func(sessionID string) ([]string, error)
 }
 
 type LocalFileTransferHandler struct {
@@ -38,7 +41,7 @@ type localFileTransferCreate struct {
 }
 
 func NewNativeLocalFileTransferHandler(config LocalFileTransferConfig) (*LocalFileTransferHandler, error) {
-	if len(config.Token) < 32 || config.MachineID == "" || config.Service == nil || config.ResolveRecipient == nil {
+	if len(config.Token) < 32 || config.MachineID == "" || config.Service == nil || config.ResolveRecipient == nil || config.EligibleDestinations == nil {
 		return nil, ErrInvalidConfiguration
 	}
 	return &LocalFileTransferHandler{config: config}, nil
@@ -56,6 +59,10 @@ func (h *LocalFileTransferHandler) ServeHTTP(writer http.ResponseWriter, request
 		return
 	}
 	parts := strings.Split(strings.Trim(relative, "/"), "/")
+	if len(parts) == 1 && parts[0] == "destinations" {
+		h.destinations(writer, request)
+		return
+	}
 	if len(parts) == 1 {
 		h.status(writer, request, parts[0])
 		return
@@ -163,6 +170,34 @@ func (h *LocalFileTransferHandler) recover(request *http.Request, input localFil
 
 func (h *LocalFileTransferHandler) matchesNative(transfer store.FileTransfer, input localFileTransferCreate, file filetransfer.File, clientID string) bool {
 	return transfer.Basename == file.Basename && transfer.Size == file.Size && transfer.SHA256 == file.SHA256 && transfer.SourceMachineID == h.config.MachineID && transfer.DestinationMachineID == input.DestinationMachineID && transfer.InitiatingUserID == input.InitiatingUserID && transfer.SessionID == input.SessionID && transfer.DeliveryClientID == clientID
+}
+
+// destinations answers pb send inside a terminal session with the machines typing into it, from this host's own
+// session manager: no server round trip, so it works with or without an edge. The server still authorizes the send.
+// Its scope is the runtime's OS user, as the agent token's is: every session runs as that user, which can already read
+// every session's environment and the token, so session_id is a selector, not a credential.
+func (h *LocalFileTransferHandler) destinations(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		methodNotAllowed(writer, http.MethodGet)
+		return
+	}
+	sessionID := request.URL.Query().Get("session_id")
+	if sessionID == "" || len(sessionID) > 128 {
+		writeHTTPError(writer, request.Header.Get(HeaderRequestID), "invalid_request", http.StatusBadRequest, false)
+		return
+	}
+	machineIDs, err := h.config.EligibleDestinations(sessionID)
+	if errors.Is(err, session.ErrSessionUnknown) {
+		writeHTTPError(writer, request.Header.Get(HeaderRequestID), "not_found", http.StatusNotFound, false)
+		return
+	}
+	if err != nil {
+		writeFileTransferError(request.Context(), "command", writer, request.Header.Get(HeaderRequestID), err)
+		return
+	}
+	writeJSON(writer, http.StatusOK, struct {
+		MachineIDs []string `json:"machine_ids"`
+	}{machineIDs})
 }
 
 func (h *LocalFileTransferHandler) status(writer http.ResponseWriter, request *http.Request, id string) {

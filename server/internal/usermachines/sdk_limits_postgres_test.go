@@ -40,7 +40,7 @@ func TestSDKSessionRateLimits(t *testing.T) {
 		wg.Add(1)
 		go func(op string) {
 			defer wg.Done()
-			_, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, op, true)
+			_, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, op)
 			results <- err
 		}(op)
 	}
@@ -76,19 +76,19 @@ func TestSDKSessionRateLimits(t *testing.T) {
 	// Account quotas span different tokens; ordinary pb login remains independent.
 	limits.SDK.OperationsPerToken = 2
 	planlimits.Configure(limits, "")
-	if _, err := f.service.ExecDescriptor(otherCtx, f.account, "", f.machine, otherSession, "operation_sdk_limit_other", true); err != nil {
+	if _, err := f.service.ExecDescriptor(otherCtx, f.account, "", f.machine, otherSession, "operation_sdk_limit_other"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_limit_account", true)
+	_, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_limit_account")
 	limited(err, "operations")
 	// Recipe token expiry does not release an outstanding operation reservation.
 	if _, err := f.store.SQL().ExecContext(ctx, `UPDATE paperboat.recipes SET created_at=now()-interval '2 hours',expires_at=now()-interval '1 minute' WHERE id=$1`, token); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.service.ExecDescriptor(otherCtx, f.account, "", f.machine, otherSession, "operation_sdk_limit_expired_token", true)
+	_, err = f.service.ExecDescriptor(otherCtx, f.account, "", f.machine, otherSession, "operation_sdk_limit_expired_token")
 	limited(err, "operations")
 	personal := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
-	if _, err := f.service.ExecDescriptor(personal, f.account, source, f.machine, "ordinary-cli", "operation_ordinary_login", true); err != nil {
+	if _, err := f.service.ExecDescriptor(personal, f.account, source, f.machine, "ordinary-cli", "operation_ordinary_login"); err != nil {
 		t.Fatal("SDK quota affected ordinary login")
 	}
 	// An operation nobody ends (a terminal, a client dropped before it connected) is released when its admission
@@ -96,11 +96,11 @@ func TestSDKSessionRateLimits(t *testing.T) {
 	if _, err := f.store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_access_sessions SET expires_at=now()-interval '1 minute' WHERE cli_client_session_id=$1`, session); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_limit_expired", true); err != nil {
+	if _, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_limit_expired"); err != nil {
 		t.Fatalf("expired admissions still held the reservation: %v", err)
 	}
 	// A live operation still holds it until its destination outcome.
-	_, err = f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_limit_live", true)
+	_, err = f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_limit_live")
 	limited(err, "operations")
 	var access, operation string
 	if err := f.store.SQL().QueryRowContext(ctx, `SELECT id,operation_id FROM paperboat.user_machine_access_sessions WHERE cli_client_session_id=$1 AND state='active' AND expires_at>now()`, session).Scan(&access, &operation); err != nil {
@@ -110,7 +110,7 @@ func TestSDKSessionRateLimits(t *testing.T) {
 	if _, err := f.service.RecordOfflineAuditBacklog(ctx, f.machine, 1, []OfflineAuditEvent{end}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_limit_released", true); err != nil {
+	if _, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_limit_released"); err != nil {
 		t.Fatal("destination outcome did not free reservation")
 	}
 	t.Run("request rates", func(t *testing.T) { testSDKRequestRates(t, f) })
@@ -154,12 +154,12 @@ func testSDKRequestRates(t *testing.T, f workspaceMachineFixture) {
 	rates.SDKDescriptorPerMinute = 1
 	rates.SDKDescriptorBurst = 1
 	planlimits.ConfigureSDKRates(rates)
-	if _, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_rate_first", true); err != nil {
+	if _, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_rate_first"); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_rate_second", true)
+	_, err = f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_rate_second")
 	limited(err, "descriptors")
-	_, err = f.service.ExecDescriptor(otherCtx, f.account, "", f.machine, otherSession, "operation_sdk_rate_other_token", true)
+	_, err = f.service.ExecDescriptor(otherCtx, f.account, "", f.machine, otherSession, "operation_sdk_rate_other_token")
 	limited(err, "descriptors")
 	if err := start(token); err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func testSDKRequestRates(t *testing.T, f workspaceMachineFixture) {
 	configureSigned(t, independent.service, f.service.issuer)
 	independent.service.ConfigureTerminalSessions(f.service.controlSigner, nil)
 	independentCtx, independentToken, independentSession := sdkSession(t, independent, "exec")
-	if _, err := independent.service.ExecDescriptor(independentCtx, independent.account, "", independent.machine, independentSession, "operation_sdk_rate_independent", true); err != nil {
+	if _, err := independent.service.ExecDescriptor(independentCtx, independent.account, "", independent.machine, independentSession, "operation_sdk_rate_independent"); err != nil {
 		t.Fatal("one account exhausted another account's descriptor quota")
 	}
 	if err := start(independentToken); err != nil {

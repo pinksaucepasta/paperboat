@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/errorpage"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -76,6 +77,11 @@ func TestProxyFailureIsDiagnosableOfflineAndRecovers(t *testing.T) {
 			if !strings.Contains(body, "authorize") || !strings.Contains(body, reference) || strings.Contains(body, "credential") || strings.Contains(body, "127.100") {
 				t.Fatal("failure response lacks useful safe recovery")
 			}
+			// The same branded page as the edge: HTML, the reference header, Try again, and the status kept.
+			if !strings.HasPrefix(response.Header().Get("Content-Type"), "text/html") || response.Header().Get(errorpage.ReferenceHeader) != reference ||
+				!strings.Contains(body, "Try again") || !strings.Contains(body, "<title>This app isn&#39;t responding - Paperboat</title>") {
+				t.Fatalf("failure is not the branded page: %q", body)
+			}
 		}
 	}
 	events := recorder.Recent()
@@ -84,5 +90,17 @@ func TestProxyFailureIsDiagnosableOfflineAndRecovers(t *testing.T) {
 	}
 	if !errors.Is(stagedProxyFailure{cause: context.DeadlineExceeded}, context.DeadlineExceeded) {
 		t.Fatal("cause wrapper violated errors.Is")
+	}
+}
+
+// A gateway refusal that minted no reference of its own (unknown host, the phone's loading 503) still shows one, in
+// the header and on the page, with its status.
+func TestWriteErrorMintsReferenceAndKeepsStatus(t *testing.T) {
+	w := httptest.NewRecorder()
+	WriteError(w, http.StatusServiceUnavailable, "Paperboat is loading", "Still loading.", true)
+	ref := w.Header().Get(supportref.Header)
+	if w.Code != http.StatusServiceUnavailable || !supportref.Valid(ref) || w.Header().Get(errorpage.ReferenceHeader) != ref ||
+		!strings.Contains(w.Body.String(), ref) || !strings.Contains(w.Body.String(), "Still loading.") || !strings.Contains(w.Body.String(), "Try again") {
+		t.Fatalf("status %d reference %q body %q", w.Code, ref, w.Body.String())
 	}
 }

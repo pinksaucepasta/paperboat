@@ -27,6 +27,9 @@ var (
 	ErrExpired              = errors.New("team invitation expired or already used")
 	ErrAlreadyMember        = errors.New("this person is already a member of the team")
 	ErrLimit                = errors.New("team capacity reached")
+	// ErrTerminalProcessChanged is a share of a terminal whose host has since reported another process generation:
+	// the share would bind a process that is gone.
+	ErrTerminalProcessChanged = errors.New("the terminal session restarted while it was being shared")
 	// ErrReceiptTooLarge is a team change whose result is larger than the stored operation receipt bound
 	// (MaximumReceiptBytes); nothing was changed. It is a server bound, not a team limit the user reached.
 	ErrReceiptTooLarge = errors.New("team operation result is larger than its stored receipt")

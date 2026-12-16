@@ -284,6 +284,7 @@ ancestors
 anchor
 and
 and/or
+android
 announced
 announced_at
 announcement
@@ -324,7 +325,10 @@ api_tokens_live_name
 api_version
 apitokens
 app
+app_deliveries
+app_delivery_limit
 app_id
+app_offline
 app_slug
 appears
 append_after_commit
@@ -362,6 +366,8 @@ approved
 approved_at
 approved_version
 approves
+apps
+apps_unavailable
 architecture
 archive
 archived
@@ -1665,7 +1671,9 @@ deliver
 delivered
 delivered_mbit_total
 delivery
+delivery_client_id
 delivery_generation
+delivery_id
 delivery_state
 delivery_timeout
 delivery_timeout_seconds
@@ -2077,7 +2085,6 @@ elevated
 elevation
 eligibility
 eligible
-eligible_transfer_destination_machine_ids
 else
 email
 email_already_registered
@@ -2245,6 +2252,7 @@ error_message
 error_page
 error_page_served
 error_type
+errorpage
 errorreport
 errors
 errors_flood_limited
@@ -2428,6 +2436,7 @@ file_bytes
 file_count
 file_failed
 file_id
+file_ids
 file_limit
 file_limit_bytes
 file_limit_low
@@ -2700,6 +2709,7 @@ grant_id
 grant_issue
 grant_machine_tunnel_access
 grant_polls_per_minute
+grant_refused
 grant_request_binding
 grant_required
 grant_type
@@ -2805,7 +2815,6 @@ helper_identity_renewals
 helper_listen_address
 helper_machine_unavailable
 helper_not_active
-helper_starting
 helperruntime
 here
 hex
@@ -3188,6 +3197,7 @@ interactive_email_count
 interactive_emails
 interface
 interface_address
+interfaces
 interim
 internal
 internal_error
@@ -3920,6 +3930,7 @@ master_key_reference
 match
 match_hostname
 match_type
+matched
 matches
 matching
 material
@@ -4080,6 +4091,7 @@ mixed_targets
 mkdir
 mkwinres
 mm
+mobile
 mod_time
 mode
 mode_change
@@ -4147,7 +4159,6 @@ native_access_widening_denied
 native_dispatch
 native_listener
 native_machine_id
-native_only_accepted
 native_private
 native_private_failed
 native_private_h3
@@ -4240,7 +4251,6 @@ no_authorized_common_node
 no_context
 no_daemon
 no_edge_decision
-no_edge_for_account
 no_eligible_path
 no_fresh_probe
 no_heartbeat
@@ -4312,6 +4322,7 @@ normally
 not
 not-before
 not_after
+not_allowed
 not_allowed_in_tag
 not_applicable
 not_applied
@@ -4324,6 +4335,7 @@ not_found
 not_found_or_forbidden
 not_found_page
 not_holder
+not_in_network
 not_installed
 not_listed
 not_observed
@@ -4433,6 +4445,7 @@ one-shot
 one-time
 one_label_wildcard
 one_time
+ones
 online
 online_machines
 online_window
@@ -4527,6 +4540,8 @@ options
 or
 order
 order_authorization
+ordered
+orders
 ordinary
 organization
 organization_id
@@ -6808,6 +6823,7 @@ shared_file_max_bytes
 shared_miss
 shared_output
 shared_payload_parents
+shares
 sharing
 sharing_public
 sharing_public_key
@@ -7069,6 +7085,7 @@ statedir
 stateless_reset
 statement
 statement_timeout
+states
 static
 statistics
 statm
@@ -7432,13 +7449,15 @@ terminal_session_name_conflict
 terminal_session_not_closed
 terminal_session_not_found
 terminal_session_operation
-terminal_session_operation_pending
+terminal_session_orders
 terminal_session_orphans
 terminal_session_reserved
 terminal_sessions
 terminal_sessions_closed_total
 terminal_sessions_created_total
 terminal_sessions_deleted_total
+terminal_sessions_invalid
+terminal_sessions_unavailable
 terminal_sharing_not_applied
 terminal_snapshot
 terminal_snapshot_failures_total
@@ -7631,7 +7650,6 @@ transfer
 transfer_destination_default_failed
 transfer_destination_session_failed
 transfer_destination_unavailable
-transfer_destinations_unavailable
 transfer_direction
 transfer_id
 transfer_mode
@@ -8050,7 +8068,6 @@ valid_before
 valid_until
 validate
 validate-signers
-validated
 validated_at
 validation
 validation_failed
@@ -8125,6 +8142,7 @@ visitor_tcp
 visitors
 volume
 volumes
+vpn_listing
 wait
 wait_canceled
 wait_for_change
@@ -8362,6 +8380,7 @@ yet
 you
 your
 zero
+zip
 zone
 zone_id
 zones

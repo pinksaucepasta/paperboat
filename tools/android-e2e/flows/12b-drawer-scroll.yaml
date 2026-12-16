@@ -1,0 +1,23 @@
+appId: cloud.paperboat.app
+---
+# The drawer scrolled by a thumb and back: the status-bar strip stays the drawer's surface (drawer-band.py compares it in
+# the three shots). The first swipe is short, so the selected Machines pill reaches the status bar.
+- launchApp:
+    stopApp: false
+- runFlow:
+    when: {notVisible: "Open navigation menu"}
+    commands: [{pressKey: Back}]
+- runFlow:
+    when: {notVisible: "Open navigation menu"}
+    commands: [{pressKey: Back}]
+- tapOn: "Open navigation menu"
+- extendedWaitUntil: {visible: "Machines", timeout: 15000}
+- takeScreenshot: 12b-drawer-top
+- swipe: {start: "30%, 40%", end: "30%, 30%"}
+- takeScreenshot: 12b-drawer-scrolled
+- scrollUntilVisible: {element: {text: "Settings"}}
+- takeScreenshot: 12b-drawer-bottom
+- swipe: {start: "30%, 30%", end: "30%, 90%"}
+- swipe: {start: "30%, 30%", end: "30%, 90%"}
+- takeScreenshot: 12b-drawer-back
+- pressKey: Back

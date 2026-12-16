@@ -85,11 +85,11 @@ func TestMachineExecDescriptorBindsSourceAndOperation(t *testing.T) {
 			return
 		}
 		var body operationDescriptorRequest
-		if json.NewDecoder(r.Body).Decode(&body) != nil || body.SourceMachineID != "um_source" || body.OperationID != "operation_exec_1" || !body.NativeOnlyAccepted {
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.SourceMachineID != "um_source" || body.OperationID != "operation_exec_1" {
 			t.Fatalf("body=%#v", body)
 		}
 		expiresAt := time.Now().Add(time.Minute)
-		writeData(w, http.StatusOK, ExecDescriptor{OperationID: "operation_exec_1", Environment: Environment{ID: "env_1", Kind: "machine", ResourceID: "um_1", State: "ready", Root: "/workspace"}, Endpoints: TerminalEndpoints{QUIC: "quic://machine.test:443", WSS: "wss://machine.test/v1/runtime"}, Auth: AuthMaterial{Method: "bearer", Token: "exec-token", ExpiresAt: expiresAt, Scopes: []string{"exec:operate"}}, ExpiresAt: expiresAt})
+		writeData(w, http.StatusOK, ExecDescriptor{OperationID: "operation_exec_1", Environment: Environment{ID: "env_1", Kind: "machine", ResourceID: "um_1", State: "ready", Root: "/workspace"}, Auth: AuthMaterial{Method: "bearer", Token: "exec-token", ExpiresAt: expiresAt, Scopes: []string{"exec:operate"}}, ExpiresAt: expiresAt})
 	}))
 	defer server.Close()
 	client := New(server.URL, config.Credential{AccessToken: "token"}, nil)
@@ -97,30 +97,6 @@ func TestMachineExecDescriptorBindsSourceAndOperation(t *testing.T) {
 	descriptor, err := client.MachineExecDescriptor(context.Background(), "um_1", "operation_exec_1")
 	if err != nil || descriptor.Auth.Token != "exec-token" || descriptor.Environment.Root != "/workspace" {
 		t.Fatalf("descriptor=%#v err=%v", descriptor, err)
-	}
-}
-
-// N3: after a restart or an outage the machine's edge runtime carrier is not current, and the server
-// refused exec with machine_not_ready for 30 s to 8 min although exec runs over the native peer
-// connection. The client asks for a native-only descriptor and accepts one without edge endpoints;
-// half an edge endpoint pair is still refused.
-func TestOperationDescriptorAcceptsNativeOnlyAnswers(t *testing.T) {
-	// "path ingress" is what a path-based edge ingress produces (staging): a wss endpoint under a prefix, no QUIC.
-	refused := map[string]bool{"half an edge pair": true, "quic without wss": true, "path ingress with quic": true, "wss not the runtime": true}
-	for name, endpoints := range map[string]TerminalEndpoints{
-		"native only": {}, "edge": {QUIC: "quic://machine.test:443", WSS: "wss://machine.test/v1/runtime"},
-		"path ingress":           {WSS: "wss://192.168.31.149/v1/runtime/machine-abc.192.168.31.149/v1/runtime"},
-		"half an edge pair":      {WSS: "wss://machine.test/v1/runtime"},
-		"quic without wss":       {QUIC: "quic://machine.test:443"},
-		"path ingress with quic": {QUIC: "quic://machine.test:443", WSS: "wss://machine.test/prefix/v1/runtime"},
-		"wss not the runtime":    {WSS: "wss://machine.test/prefix/other"},
-	} {
-		expiresAt := time.Now().Add(time.Minute)
-		descriptor := ExecDescriptor{OperationID: "operation_exec_1", Environment: Environment{ID: "env_1", Kind: "machine", ResourceID: "um_1", State: "ready", Root: "/workspace"}, Endpoints: endpoints, Auth: AuthMaterial{Method: "bearer", Token: "exec-token", ExpiresAt: expiresAt, Scopes: []string{"exec:operate"}}, ExpiresAt: expiresAt}
-		err := validateOperationDescriptor(descriptor, "um_1", "operation_exec_1", "exec:operate", "exec")
-		if (err == nil) == refused[name] {
-			t.Errorf("%s: %v", name, err)
-		}
 	}
 }
 
@@ -710,7 +686,7 @@ func TestNormalizeCanonicalConnectionDescriptor(t *testing.T) {
 	response := ConnectionDescriptor{
 		Schema: ConnectionSchemaV1, Issuer: "https://api.paperboat.test", Connectable: true, ExpiresAt: expires,
 		Environment:  Environment{ID: "env_1", Kind: "machine", ResourceID: "um_1", Alias: "studio", State: "ready", Root: "/Users/paperboat"},
-		Terminal:     &Terminal{Protocol: "paperboat.terminal.v1", Endpoints: TerminalEndpoints{QUIC: "quic://edge.paperboat.test:443", WSS: "wss://edge.paperboat.test/v1/runtime"}, SessionID: "session_1"},
+		Terminal:     &Terminal{Protocol: "paperboat.terminal.v1", SessionID: "session_1"},
 		FileTransfer: &FileTransfer{Endpoint: "https://edge.paperboat.test/v1/file-transfers"},
 	}
 	if err := NormalizeConnectionDescriptor(&response); err != nil {
@@ -719,7 +695,7 @@ func TestNormalizeCanonicalConnectionDescriptor(t *testing.T) {
 	if response.Environment.ResourceID != "um_1" || response.Environment.ID != "env_1" || response.Environment.Root != "/Users/paperboat" {
 		t.Fatalf("canonical environment was not normalized: %#v", response)
 	}
-	if response.Terminal.Protocol != "paperboat.terminal.v1" || response.Terminal.Endpoints.WSS == "" {
+	if response.Terminal.Protocol != "paperboat.terminal.v1" {
 		t.Fatalf("canonical terminal was not normalized: %#v", response.Terminal)
 	}
 	if response.FileTransfer.Endpoint != "https://edge.paperboat.test/v1/file-transfers" {
@@ -743,7 +719,7 @@ func TestUserMachineConnectionDescriptorDecodesCanonicalDescriptor(t *testing.T)
 		writeData(w, http.StatusOK, map[string]any{
 			"schema": ConnectionSchemaV1, "issuer": "https://api.paperboat.test", "connectable": true, "expires_at": expires,
 			"environment":   map[string]any{"id": "env_1", "kind": "machine", "resource_id": "um_1", "state": "ready", "root": "/workspace"},
-			"terminal":      map[string]any{"protocol": "paperboat.terminal.v1", "endpoints": map[string]any{"quic": "quic://edge.paperboat.test:443", "wss": "wss://edge.paperboat.test/v1/runtime"}, "session_id": "session_1", "cwd": "/workspace"},
+			"terminal":      map[string]any{"protocol": "paperboat.terminal.v1", "session_id": "session_1", "cwd": "/workspace"},
 			"file_transfer": map[string]any{"endpoint": "https://edge.paperboat.test/v1/file-transfers"},
 		})
 	}))
@@ -754,7 +730,7 @@ func TestUserMachineConnectionDescriptorDecodesCanonicalDescriptor(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Environment.ResourceID != "um_1" || response.Terminal.Endpoints.WSS != "wss://edge.paperboat.test/v1/runtime" || response.FileTransfer.Endpoint != "https://edge.paperboat.test/v1/file-transfers" {
+	if response.Environment.ResourceID != "um_1" || response.Terminal.SessionID != "session_1" || response.FileTransfer.Endpoint != "https://edge.paperboat.test/v1/file-transfers" {
 		t.Fatalf("canonical response not decoded: %#v", response)
 	}
 }

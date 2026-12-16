@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Builds the Go core (cli/mobile) into android/app/libs/core.aar (gitignored) with gomobile, stamped like pb's
+# device builds (AGENTS.md): Version=dev-<sha>, Commit, ProtocolVersion=1. gomobile is pinned (E8-versions.md).
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+GOMOBILE_VERSION="v0.0.0-20261210021432-8278c22f72ca"
+OUT="${REPO_DIR}/mobile/android/app/libs/core.aar"
+
+COMMIT="$(git -C "${REPO_DIR}" rev-parse HEAD)"
+BUILDINFO="github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+STAMP="-X ${BUILDINFO}.Version=dev-${COMMIT:0:10} -X ${BUILDINFO}.Commit=${COMMIT} -X ${BUILDINFO}.ProtocolVersion=1"
+
+mkdir -p "$(dirname "${OUT}")"
+cd "${REPO_DIR}/cli"
+go install "golang.org/x/mobile/cmd/gomobile@${GOMOBILE_VERSION}"
+go install "golang.org/x/mobile/cmd/gobind@${GOMOBILE_VERSION}"
+export PATH="$(go env GOPATH)/bin:${PATH}"
+gomobile init
+# gobind's generated code imports golang.org/x/mobile/bind, which pb itself never needs: add it for this build only.
+cp go.mod go.mod.build-core && cp go.sum go.sum.build-core
+trap 'mv go.mod.build-core go.mod; mv go.sum.build-core go.sum' EXIT
+go get "golang.org/x/mobile@${GOMOBILE_VERSION}"
+gomobile bind \
+  -target android/arm64,android/amd64 \
+  -androidapi 26 \
+  -javapkg cloud.paperboat.core \
+  -ldflags "-checklinkname=0 ${STAMP} -extldflags=-Wl,-z,max-page-size=16384" \
+  -o "${OUT}" \
+  ./mobile
+echo "[build-core] wrote ${OUT}"

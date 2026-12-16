@@ -537,41 +537,6 @@ func terminalSessionTransferDestination(service *usermachines.Service) http.Hand
 	}
 }
 
-func terminalSessionTransferDestinations(service *usermachines.Service) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		p, ok := principalFromContext(r.Context())
-		if !ok || p.Client == nil {
-			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "CLI authentication is required.")
-			return
-		}
-		sessionID := r.PathValue("session_id")
-		var items []usermachines.UserMachine
-		var err error
-		items, err = service.EligibleTerminalSessionTransferDestinations(r.Context(), p.User.ID, p.Client.SessionID, sessionID)
-		if errors.Is(err, usermachines.ErrTerminalSessionNotFound) {
-			writeError(w, r, http.StatusNotFound, "terminal_session_not_found", "Terminal session was not found.")
-			return
-		}
-		if errors.Is(err, access.ErrTunnelUnavailable) || errors.Is(err, access.ErrTerminalRuntimeUnavailable) {
-			writeError(w, r, http.StatusConflict, "machine_offline", "Session host is offline.")
-			return
-		}
-		if errors.Is(err, usermachines.ErrNoEdgeForAccount) {
-			writeNoEdgeForAccount(w, r)
-			return
-		}
-		if errors.Is(err, usermachines.ErrProvisioningUnavailable) {
-			writeError(w, r, http.StatusConflict, "machine_offline", "Session host is offline.")
-			return
-		}
-		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "transfer_destinations_unavailable", "Eligible transfer destinations are unavailable.", err)
-			return
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": items}})
-	}
-}
-
 func userMachineGet(service *usermachines.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
@@ -677,7 +642,7 @@ func userMachineConnectionDescriptor(service *usermachines.Service) http.Handler
 					return
 				}
 			}
-			item, err := service.CreateConfiguredTerminalSessionInDirectory(r.Context(), p.User.ID, body.SourceMachineID, r.PathValue("machine_id"), body.CreateSession.Name, body.CreateSession.IdempotencyKey, cwd)
+			item, err := service.CreateConfiguredTerminalSessionInDirectory(r.Context(), p.User.ID, body.SourceMachineID, p.Client.SessionID, r.PathValue("machine_id"), body.CreateSession.Name, body.CreateSession.IdempotencyKey, cwd)
 			if userMachineTerminalSessionError(w, r, err) {
 				return
 			}
@@ -746,7 +711,7 @@ func userMachineSSHDescriptor(service *usermachines.Service) http.HandlerFunc {
 	return userMachineOperationDescriptor(service.SSHDescriptor)
 }
 
-func userMachineOperationDescriptor(issue func(context.Context, string, string, string, string, string, bool) (usermachines.ExecDescriptor, error)) http.HandlerFunc {
+func userMachineOperationDescriptor(issue func(context.Context, string, string, string, string, string) (usermachines.ExecDescriptor, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
 		if !ok || p.Client == nil {
@@ -756,16 +721,13 @@ func userMachineOperationDescriptor(issue func(context.Context, string, string, 
 		var body struct {
 			SourceMachineID string `json:"source_machine_id"`
 			OperationID     string `json:"operation_id"`
-			// NativeOnlyAccepted: the client runs the operation over its native connection when the
-			// machine has no edge route, so it accepts a descriptor with empty endpoints.
-			NativeOnlyAccepted bool `json:"native_only_accepted"`
 		}
 		decoder := json.NewDecoder(r.Body)
 		if decoder.Decode(&body) != nil || decoder.Decode(&struct{}{}) != io.EOF {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Request body must contain a valid source machine and operation ID.")
 			return
 		}
-		response, err := issue(r.Context(), p.User.ID, body.SourceMachineID, r.PathValue("machine_id"), p.Client.SessionID, body.OperationID, body.NativeOnlyAccepted)
+		response, err := issue(r.Context(), p.User.ID, body.SourceMachineID, r.PathValue("machine_id"), p.Client.SessionID, body.OperationID)
 		if writeSDKLimitError(w, r, err) {
 			return
 		}
@@ -876,10 +838,6 @@ func userMachineFileTransferDescriptor(service *usermachines.Service) http.Handl
 		}
 		if errors.Is(err, access.ErrTunnelUnavailable) || errors.Is(err, access.ErrTerminalRuntimeUnavailable) {
 			writeError(w, r, http.StatusConflict, "machine_offline", "Session host is offline.")
-			return
-		}
-		if errors.Is(err, usermachines.ErrNoEdgeForAccount) {
-			writeNoEdgeForAccount(w, r)
 			return
 		}
 		if errors.Is(err, usermachines.ErrProvisioningUnavailable) {

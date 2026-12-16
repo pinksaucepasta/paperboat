@@ -1,0 +1,202 @@
+package cloud.paperboat.app.terminal
+
+/**
+ * One terminal: the libghostty handle and the output that arrived before the first layout.
+ * It outlives views: a view attaches to draw and to type, and detaches when Flutter disposes it.
+ * [feed] and [reset] come from the core's thread, everything else from the UI thread.
+ */
+class TerminalModel internal constructor(val handle: String) {
+  /** Set by the core plugin: typed bytes and the grid size go here. */
+  @Volatile var sink: TerminalSink? = null
+
+  private val lock = Any()
+  private var session = 0L
+  private var closed = false
+  private var cols = 0
+  private var rows = 0
+  private var cellWidth = 1
+  private var cellHeight = 1
+  private var selecting = false
+  private var theme = TerminalTheme.DARK
+
+  // Output before the first layout: the grid size is unknown, so it is replayed into the
+  // terminal when it is created. Bounded (512 KiB) like T3 Code's replay ring.
+  private var pending: TerminalOutputBuffer? = TerminalOutputBuffer()
+
+  @Volatile private var viewOwner: Any? = null
+  @Volatile private var onChanged: (() -> Unit)? = null
+
+  /** Output from the machine. */
+  fun feed(data: ByteArray) {
+    if (data.isEmpty()) return
+    val responses = synchronized(lock) {
+      when {
+        closed -> null
+        session == 0L -> {
+          pending?.write(data, false)
+          null
+        }
+        else -> {
+          val replies = GhosttyBridge.nativeFeed(session, data)
+          // New output invalidates a selection, otherwise the copy toolbar drifts off the grid.
+          clearSelectionLocked()
+          replies
+        }
+      }
+    }
+    changed(responses)
+  }
+
+  /** Forget everything before a full replay of the session. */
+  fun reset() {
+    val responses = synchronized(lock) {
+      if (closed) return
+      destroyLocked()
+      pending = TerminalOutputBuffer()
+      createLocked()
+    }
+    changed(responses)
+  }
+
+  internal fun attach(owner: Any, listener: () -> Unit) {
+    viewOwner = owner
+    onChanged = listener
+    listener()
+  }
+
+  internal fun detach(owner: Any) {
+    if (viewOwner !== owner) return
+    viewOwner = null
+    onChanged = null
+  }
+
+  internal fun close() {
+    synchronized(lock) {
+      closed = true
+      destroyLocked()
+      pending = null
+    }
+    sink = null
+    onChanged = null
+  }
+
+  internal fun resize(newCols: Int, newRows: Int, cellWidthPx: Int, cellHeightPx: Int) {
+    val responses = synchronized(lock) {
+      if (closed) return
+      cols = newCols
+      rows = newRows
+      cellWidth = cellWidthPx
+      cellHeight = cellHeightPx
+      if (session == 0L) {
+        createLocked()
+      } else {
+        GhosttyBridge.nativeResize(session, cols, rows, cellWidth, cellHeight)
+      }
+    }
+    sink?.resize(newCols, newRows)
+    changed(responses)
+  }
+
+  internal fun setTheme(value: TerminalTheme) {
+    synchronized(lock) {
+      theme = value
+      if (session != 0L) applyThemeLocked()
+    }
+    changed(null)
+  }
+
+  internal fun snapshot(): ByteArray? =
+    synchronized(lock) { if (session == 0L) null else GhosttyBridge.nativeSnapshot(session) }
+
+  internal fun hasSelection(): Boolean = synchronized(lock) { selecting }
+
+  internal fun scroll(rows: Int) {
+    synchronized(lock) { if (session != 0L) GhosttyBridge.nativeScroll(session, rows) }
+    changed(null)
+  }
+
+  internal fun selectWordAt(col: Int, row: Int): Boolean =
+    selection { GhosttyBridge.nativeSelectWordAt(it, col, row) }
+
+  internal fun selectAll(): Boolean = selection { GhosttyBridge.nativeSelectAll(it) }
+
+  internal fun extendSelection(anchorCol: Int, anchorRow: Int, col: Int, row: Int) {
+    selection {
+      GhosttyBridge.nativeExtendSelection(it, anchorCol, anchorRow, col, row)
+      true
+    }
+  }
+
+  internal fun clearSelection() {
+    synchronized(lock) { clearSelectionLocked() }
+    changed(null)
+  }
+
+  internal fun selectionText(): String? = synchronized(lock) {
+    if (session == 0L) {
+      null
+    } else {
+      GhosttyBridge.nativeGetSelectionText(session)?.let { String(it, Charsets.UTF_8) }
+    }
+  }
+
+  internal fun appCursorKeys(): Boolean = mode(GhosttyBridge.MODE_CURSOR_KEYS)
+
+  internal fun bracketedPaste(): Boolean = mode(GhosttyBridge.MODE_BRACKETED_PASTE)
+
+  /** Typed text or keys: back to the live screen, then to the machine. */
+  internal fun input(text: String) {
+    if (text.isEmpty()) return
+    synchronized(lock) { if (session != 0L) GhosttyBridge.nativeScrollToBottom(session) }
+    sink?.write(text.toByteArray(Charsets.UTF_8))
+    changed(null)
+  }
+
+  internal fun paste(text: String) = input(TerminalPaste.encode(text, bracketedPaste()))
+
+  private fun mode(id: Int): Boolean =
+    synchronized(lock) { session != 0L && GhosttyBridge.nativeModeEnabled(session, id) }
+
+  private fun selection(action: (Long) -> Boolean): Boolean {
+    val result = synchronized(lock) {
+      if (session == 0L) return false
+      action(session).also { if (it) selecting = true }
+    }
+    changed(null)
+    return result
+  }
+
+  private fun clearSelectionLocked() {
+    if (!selecting) return
+    selecting = false
+    if (session != 0L) GhosttyBridge.nativeClearSelection(session)
+  }
+
+  /** Creates the terminal once the grid size is known; returns the terminal's replies. */
+  private fun createLocked(): ByteArray? {
+    if (cols <= 0 || rows <= 0) return null
+    session = GhosttyBridge.nativeCreate(
+      cols, rows, cellWidth, cellHeight,
+      theme.foreground, theme.background, theme.cursor, theme.palette,
+    )
+    if (session == 0L) return null
+    val replay = pending?.data
+    pending = null
+    return if (replay == null || replay.isEmpty()) null else GhosttyBridge.nativeFeed(session, replay)
+  }
+
+  private fun applyThemeLocked() =
+    GhosttyBridge.nativeSetTheme(session, theme.foreground, theme.background, theme.cursor, theme.palette)
+
+  private fun destroyLocked() {
+    if (session != 0L) GhosttyBridge.nativeDestroy(session)
+    session = 0L
+    selecting = false
+  }
+
+  // The sink is called outside the lock: it may block on the core.
+  private fun changed(responses: ByteArray?) {
+    if (responses != null && responses.isNotEmpty()) sink?.write(responses)
+    onChanged?.invoke()
+  }
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Paperboat mark (brand/src/brand.ts boatPath, 600x360 grid), monochrome for the status bar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="600" android:viewportHeight="600">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M270,120 H330 V180 H390 V240 H450 V300 H150 V240 H210 V180 H270 Z M0,300 H120 V360 H480 V300 H600 V360 H540 V420 H480 V480 H120 V420 H60 V360 H0 Z" />
+</vector>

@@ -180,6 +180,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/windowsfirewall
 github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh
 github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity
 github.com/pinksaucepasta/paperboat/cli/internal/winpipe
+github.com/pinksaucepasta/paperboat/cli/mobile
 github.com/pinksaucepasta/paperboat/cli/tools/http3-probe
 github.com/pinksaucepasta/paperboat/cli/tools/metric-schema
 github.com/pinksaucepasta/paperboat/cli/tools/mkwinres
@@ -366,6 +367,7 @@ github.com/pinksaucepasta/paperboat/shared/dnscap
 github.com/pinksaucepasta/paperboat/shared/edgelimits
 github.com/pinksaucepasta/paperboat/shared/edgeports
 github.com/pinksaucepasta/paperboat/shared/envname
+github.com/pinksaucepasta/paperboat/shared/errorpage
 github.com/pinksaucepasta/paperboat/shared/health
 github.com/pinksaucepasta/paperboat/shared/httpaccess
 github.com/pinksaucepasta/paperboat/shared/httptransport

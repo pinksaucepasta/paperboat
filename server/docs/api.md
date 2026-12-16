@@ -59,6 +59,9 @@ capabilities enabled by default. Peer relay is explicitly opt-in.
 CLI sign-in uses the device authorization and rotating client-session contract in
 [CLI authorization](contracts/cli-authorization.md). Machine reads require
 `machines:read`; native connection descriptors and readiness require `machines:connect`.
+`GET /v1/apps` (the account's signed-in phones and TVs, paged by `limit`, `q` and `cursor`)
+also answers a console session, and a raw `pbat_` API token reads it as its creator, as a
+CLI session does.
 Browser approval and dashboard installation tokens are approval methods for the same
 CLI session authority, token policy, refresh and revocation system. Installation
 bootstrap retains its machine setup behavior; interactive CLI login uses browser approval.
@@ -129,9 +132,6 @@ machine; normal CLI authentication and exact resource authorization still apply.
 `GET /v1/machines/{machine_id}/connection-readiness` accepts the same optional
 `terminal_session_id` query parameter. CLI readiness polls and the final descriptor
 re-broker therefore retain the selected session rather than reverting to `default`.
-When any terminal close or closed-record deletion is awaiting Helper reconciliation, the endpoint
-returns the retryable `helper_starting` / `terminal_session_operation_pending` state until
-the cleanup is complete.
 
 - `GET /v1/machines/{machine_id}/terminal-sessions` requires `machines:read` and accepts
   `limit` (1-200) and `offset`.
@@ -163,8 +163,9 @@ stable launch directory `started_in`, `state`, nullable `attached_count`, termin
 closed rows are hidden, their server metadata is scrubbed, and a host record-deletion
 operation is queued in bounded worker batches. The operation remains pending while the host
 is offline. State is
-`attached` or `detached` after a successful live observation, `closed` for an ended process,
-and `unavailable` when live metadata cannot be established; unavailable data is never guessed.
+`attached` or `detached` after a successful live observation, `running` when the host reported
+the process alive but no live look was taken, `closed` for an ended process, and `unavailable`
+when live metadata cannot be established; unavailable data is never guessed.
 
 `title` comes from the running application's OSC 0/2 output. Optional `foreground_process`
 provides a process-name fallback when the application has not supplied a title. Optional
@@ -282,7 +283,6 @@ Documented public codes currently emitted by the handlers include:
 - `terminal_session_name_conflict`
 - `terminal_session_reserved`
 - `terminal_session_not_closed`
-- `terminal_session_operation_pending`
 - `invalid_terminal_access_policy`
 - `interactive_confirmation_required`
 - `terminal_access_policy_changed`

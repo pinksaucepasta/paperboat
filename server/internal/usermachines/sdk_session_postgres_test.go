@@ -59,7 +59,7 @@ func sdkSession(t *testing.T, f workspaceMachineFixture, capability string) (con
 func TestSDKSessionExecSourceAuthorization(t *testing.T) {
 	f, source, signer := newWorkspaceDescriptorFixture(t)
 	ctx, token, session := sdkSession(t, f, "exec")
-	descriptor, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_exec", true)
+	descriptor, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_exec")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestSDKSessionExecSourceAuthorization(t *testing.T) {
 		{"workspace substitution", "", f.machine, session, workspace.WithContext(ctx, workspace.Scope{ID: f.teamOne, TeamID: f.teamOne})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d, err := f.service.ExecDescriptor(tc.ctx, f.account, tc.source, tc.target, tc.peer, "operation_sdk_denied", true)
+			d, err := f.service.ExecDescriptor(tc.ctx, f.account, tc.source, tc.target, tc.peer, "operation_sdk_denied")
 			if err == nil || d.Auth.Token != "" {
 				t.Fatal("unauthorized descriptor issued")
 			}
@@ -89,16 +89,16 @@ func TestSDKSessionExecSourceAuthorization(t *testing.T) {
 	if _, err := f.store.SQL().ExecContext(ctx, `UPDATE paperboat.cli_client_sessions SET user_machine_id=$2 WHERE id=$1`, session, source); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.ExecDescriptor(ctx, f.account, source, f.machine, session, "operation_token_paired", true); err != nil {
+	if _, err := f.service.ExecDescriptor(ctx, f.account, source, f.machine, session, "operation_token_paired"); err != nil {
 		t.Fatalf("a token session on its paired machine was refused: %v", err)
 	}
-	if _, err := f.service.ExecDescriptor(ctx, f.account, f.machine, f.machine, session, "operation_token_other_source", true); !errors.Is(err, auth.ErrOutsideReach) {
+	if _, err := f.service.ExecDescriptor(ctx, f.account, f.machine, f.machine, session, "operation_token_other_source"); !errors.Is(err, auth.ErrOutsideReach) {
 		t.Fatalf("a token session named a machine it is not bound to: %v", err)
 	}
 	if _, err := f.store.SQL().ExecContext(ctx, `DELETE FROM paperboat.recipe_reach_rules WHERE recipe_id=$1`, token); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_scope", true); !errors.Is(err, auth.ErrOutsideReach) {
+	if _, err := f.service.ExecDescriptor(ctx, f.account, "", f.machine, session, "operation_sdk_scope"); !errors.Is(err, auth.ErrOutsideReach) {
 		t.Fatalf("missing exec scope: %v", err)
 	}
 }

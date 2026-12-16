@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -88,5 +89,54 @@ func TestUserCodesAreReadableAndNormalizeCaseAndSeparator(t *testing.T) {
 		if normalizeUserCode(code) != normalizeUserCode(string([]byte{code[0], code[1], code[2], code[3], code[5], code[6], code[7], code[8]})) {
 			t.Fatalf("normalization mismatch for %q", code)
 		}
+	}
+}
+
+// inbox:share narrows previews:write: an app may hold it only where previews:write is allowed, and it never joins the
+// configured set desktop clients request exactly.
+func TestInboxShareIsRequestableOnlyWithPreviewsWrite(t *testing.T) {
+	allowed := config.Default().CLIAuth.AllowedScopes
+	if slices.Contains(allowed, "inbox:share") || !slices.Contains(requestableScopes("app", allowed), "inbox:share") {
+		t.Fatalf("app scopes with previews:write allowed = %v", requestableScopes("app", allowed))
+	}
+	without := slices.DeleteFunc(slices.Clone(allowed), func(v string) bool { return v == "previews:write" })
+	if slices.Contains(requestableScopes("app", without), "inbox:share") {
+		t.Fatal("inbox:share was requestable without previews:write")
+	}
+}
+
+func TestAuthorizeAcceptsAppOnlyWithoutEnrollment(t *testing.T) {
+	cfg := config.Default().CLIAuth
+	cfg.VerificationURL = "dashboard.example.com/cli/authorize" // fails after validation, so reaching it means the input was accepted
+	service := NewDeviceService(nil, nil, cfg, []string{"test-key"})
+	for _, tc := range []struct {
+		name string
+		in   DeviceAuthorizationInput
+		want string
+	}{
+		{"app sign-in", DeviceAuthorizationInput{DeviceType: "app", Scopes: appScopes}, "verification URL is invalid"},
+		{"app asking for every CLI scope", DeviceAuthorizationInput{DeviceType: "app", Scopes: cfg.AllowedScopes}, "invalid_scope"},
+		{"desktop asking for app scopes", DeviceAuthorizationInput{DeviceType: "desktop", Scopes: appScopes}, "invalid_scope"},
+		{"app enrolling", DeviceAuthorizationInput{DeviceType: "app", Enroll: true, Scopes: appScopes}, "validation_failed"},
+		{"app re-sign-in as machine", DeviceAuthorizationInput{DeviceType: "app", EnrolledMachineID: "mch_1", Scopes: appScopes}, "validation_failed"},
+		{"unknown type", DeviceAuthorizationInput{DeviceType: "tablet", Scopes: cfg.AllowedScopes}, "validation_failed"},
+		{"desktop adding inbox:share", DeviceAuthorizationInput{DeviceType: "desktop", Scopes: append(slices.Clone(cfg.AllowedScopes), "inbox:share")}, "invalid_scope"},
+		{"app without inbox:share", DeviceAuthorizationInput{DeviceType: "app", Scopes: slices.DeleteFunc(slices.Clone(appScopes), func(v string) bool { return v == "inbox:share" })}, "invalid_scope"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := tc.in
+			in.ClientID, in.ClientLabel, in.OS = cfg.ClientID, "Pixel 9", "android"
+			_, err := service.Authorize(context.Background(), in)
+			var deviceErr *DeviceError
+			got := ""
+			if errors.As(err, &deviceErr) {
+				got = deviceErr.Code
+			} else if err != nil {
+				got = err.Error()
+			}
+			if got != tc.want {
+				t.Fatalf("error = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

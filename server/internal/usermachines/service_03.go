@@ -14,10 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
-	"net/url"
 	"slices"
 	"strings"
-	"time"
 )
 
 func (s *Service) fileTransferDescriptor(ctx context.Context, userID, sourceMachineID, destinationMachineID, cliClientSessionID, sessionID, requestID, manifestDigest string, intent TransferIntent) (FileTransferDescriptor, error) {
@@ -133,22 +131,10 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 	if routeMachine.State == "revoked" || routeMachine.State == "disconnected" || routeMachine.State == "deleted" || sessionID != "" && !slices.Contains(routeMachine.ObservedCapabilities, "terminal_host") {
 		return FileTransferDescriptor{}, ErrProvisioningUnavailable
 	}
-	// A terminal-session upload reaches the host through its edge route; a native send streams peer to peer through
-	// the local daemon, so it needs no route and its endpoint only names the destination machine (Taildrop model).
-	httpBaseURL, endpoint := "", nativeFileTransferEndpoint("https://"+destination.ID)
-	if sessionID != "" {
-		route, err := s.activeHelperRoute(ctx, routeMachine.EnvironmentID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return FileTransferDescriptor{}, s.noRouteError(ctx, routeMachine.UserID, routeMachine.OwnerTeamID)
-		}
-		if err != nil {
-			return FileTransferDescriptor{}, err
-		}
-		if httpBaseURL, err = s.runtimeIngressURL(ctx, routeMachine.EnvironmentID, route.PublicHost); err != nil {
-			return FileTransferDescriptor{}, err
-		}
-		endpoint = nativeFileTransferEndpoint(httpBaseURL)
-	}
+	// Every send, a terminal-session upload too, streams peer to peer (or relayed) through the native runtime, so it
+	// needs no edge route and its endpoint only names the machine its credential is for (Taildrop model): the
+	// destination, or the session's host for a terminal-session upload.
+	endpoint := nativeFileTransferEndpoint("https://" + routeMachine.ID)
 	expiresAt := admission.Expiry(s.controlSigner, s.now())
 	jti := newID("token")
 	accessSessionID := newID("session")
@@ -171,7 +157,7 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 	}
 	if err := s.createAccessSession(ctx, dbsqlc.CreateUserMachineAccessSessionParams{
 		Capabilities: []string{"files"}, OperationID: operationID, ID: accessSessionID, UserMachineID: routeMachine.ID, UserID: userID, EnvironmentID: routeMachine.EnvironmentID,
-		CLIClientSessionID: cliClientSessionID, HttpBaseUrl: httpBaseURL, HelperFileSessionID: jti, ExpiresAt: expiresAt,
+		CLIClientSessionID: cliClientSessionID, HelperFileSessionID: jti, ExpiresAt: expiresAt,
 	}); err != nil {
 		return FileTransferDescriptor{}, err
 	}
@@ -252,46 +238,11 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 		response.Status, response.Reason = "machine_offline", "terminal_host_unavailable"
 		return response, nil
 	}
-	route, err := s.db.Queries().GetActiveHelperRouteForEnvironment(ctx, row.EnvironmentID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return response, nil
-	}
-	if err != nil {
-		return ConnectionDescriptor{}, err
-	}
+	// No server-to-host round trip: the grant is signed for the process generation it was shared at
+	// (ExpectedGeneration), and the host refuses an attach at any other one. The host's own report ends a share whose
+	// process restarted (RecordTerminalStates), so this works with or without an edge.
 	if s.controlSigner == nil {
 		return ConnectionDescriptor{}, errors.New("user-machine credential issuer is unavailable")
-	}
-	now := s.now().UTC()
-	snapshotToken, err := s.signProcessCredential(ctx, mint.CredentialInput{Issuer: s.issuer, Audience: "paperboat-machine", Subject: decision.OwnerAccount, JTI: newID("token"), IssuedAt: now, ExpiresAt: now.Add(time.Minute), CredentialClass: "terminal_operation", Scopes: []string{"terminal:operate"}, EnvironmentID: row.EnvironmentID, MachineID: row.ID, UserID: decision.OwnerAccount, CLIClientSessionID: "control-plane", SessionID: sessionID})
-	if err != nil {
-		return ConnectionDescriptor{}, err
-	}
-	httpIngressURL, ingressErr := s.runtimeIngressURL(ctx, row.EnvironmentID, route.PublicHost)
-	if ingressErr != nil {
-		return ConnectionDescriptor{}, ingressErr
-	}
-	snapshot, err := s.controlRuntime.Terminal(ctx, httpIngressURL, snapshotToken, "snapshot", sessionID, newID("operation"))
-	if err != nil {
-		return ConnectionDescriptor{}, err
-	}
-	if _, err = s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_sessions SET runtime_state=$2,closed_at=CASE WHEN $2 IN ('closed','exited','deleted') THEN coalesce(closed_at,now()) ELSE NULL END,closed_reason=`+terminalSnapshotClosedReasonSQL+`,launch_cwd=coalesce(nullif($3,''),launch_cwd),last_runtime_sync_at=now(),last_runtime_sequence=$4,last_activity_at=CASE WHEN $5::timestamptz IS NULL THEN last_activity_at ELSE greatest(coalesce(last_activity_at,$5),$5) END,updated_at=now() WHERE id=$1`, sessionID, snapshot.State, cleanTerminalMetadata(snapshot.CWD, 1024), int64(snapshot.LatestSequence), snapshot.LastActiveAt); err != nil {
-		return ConnectionDescriptor{}, err
-	}
-	if snapshot.State == "closed" || snapshot.State == "exited" || snapshot.State == "deleted" {
-		return ConnectionDescriptor{}, ErrTerminalSessionNotFound
-	}
-	if snapshot.Generation != decision.ProcessGeneration {
-		if fenceErr := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			if err := teams.LockFor(ctx, tx, decision.TeamID); err != nil {
-				return err
-			}
-			_, err := tx.Exec(ctx, `UPDATE team_resource_bindings SET active=false,generation=generation+1 WHERE team_id=$1 AND resource_kind='terminal_session' AND resource_id=$2 AND active AND terminal_process_generation=$3`, decision.TeamID, sessionID, decision.ProcessGeneration)
-			return err
-		}); fenceErr != nil {
-			return ConnectionDescriptor{}, fenceErr
-		}
-		return ConnectionDescriptor{}, ErrTerminalSessionNotFound
 	}
 	var cwd string
 	if decision.TargetKind != "machine" {
@@ -304,6 +255,9 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	if e != nil {
 		return ConnectionDescriptor{}, e
 	}
+	if session.DesiredState != "open" || terminalSessionRuntimeClosed(session.RuntimeState) {
+		return ConnectionDescriptor{}, ErrTerminalSessionNotFound
+	}
 	cwd = session.LaunchCwd
 	accessID, jti := newID("session"), newID("token")
 	scope := "terminal:view"
@@ -314,7 +268,7 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	if err != nil {
 		return ConnectionDescriptor{}, err
 	}
-	params := dbsqlc.CreateUserMachineAccessSessionParams{ID: accessID, UserMachineID: row.ID, UserID: userID, EnvironmentID: row.EnvironmentID, CLIClientSessionID: cliClientSessionID, HttpBaseUrl: httpIngressURL, HelperTerminalSessionID: jti, ExpiresAt: expires, TeamID: sql.NullString{String: decision.TeamID, Valid: true}, Capabilities: []string{}, OperationID: sessionID, TerminalSessionID: sessionID, TerminalRole: decision.Role, TerminalGrantGeneration: sql.NullInt64{Int64: int64(decision.GrantGeneration), Valid: true}, TerminalBindingGeneration: sql.NullInt64{Int64: int64(decision.BindingGeneration), Valid: true}, TerminalMembershipGeneration: sql.NullInt64{Int64: int64(decision.MembershipGeneration), Valid: true}, TerminalTeamGeneration: sql.NullInt64{Int64: int64(decision.TeamGeneration), Valid: true}}
+	params := dbsqlc.CreateUserMachineAccessSessionParams{ID: accessID, UserMachineID: row.ID, UserID: userID, EnvironmentID: row.EnvironmentID, CLIClientSessionID: cliClientSessionID, HelperTerminalSessionID: jti, ExpiresAt: expires, TeamID: sql.NullString{String: decision.TeamID, Valid: true}, Capabilities: []string{}, OperationID: sessionID, TerminalSessionID: sessionID, TerminalRole: decision.Role, TerminalGrantGeneration: sql.NullInt64{Int64: int64(decision.GrantGeneration), Valid: true}, TerminalBindingGeneration: sql.NullInt64{Int64: int64(decision.BindingGeneration), Valid: true}, TerminalMembershipGeneration: sql.NullInt64{Int64: int64(decision.MembershipGeneration), Valid: true}, TerminalTeamGeneration: sql.NullInt64{Int64: int64(decision.TeamGeneration), Valid: true}}
 	if err = s.createSharedTerminalAccessSession(ctx, params, sourceMachineID, decision); err != nil {
 		return ConnectionDescriptor{}, err
 	}
@@ -323,7 +277,7 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	// A session grant is the complete authority: it never advertises file or preview access,
 	// and the CLI refuses a shared descriptor that claims more than the terminal.
 	response.Capabilities = []string{terminalprotocol.CapabilityTerminal}
-	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, Endpoints: machineTerminalEndpoints(runtimeWebsocketBase(httpIngressURL)), SessionID: sessionID, CWD: cwd,
+	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: sessionID, CWD: cwd,
 		Auth: terminalprotocol.Auth{Method: "bearer", Token: token, ExpiresAt: expires, Scopes: []string{scope}, AccessSessionID: accessID}}
 	return response, nil
 }
@@ -377,13 +331,12 @@ func (s *Service) Connect(ctx context.Context, userID, sourceMachineID, userMach
 }
 
 func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMachineID, userMachineID, cliClientSessionID, terminalSessionID string) (ConnectionDescriptor, error) {
-	if sourceMachineID == "" {
-		return ConnectionDescriptor{}, ErrNotFound
-	}
-	if allowed, err := s.sourceMachineAllowed(ctx, userID, sourceMachineID); err != nil {
+	if err := s.terminalSourceAllowed(ctx, userID, sourceMachineID, cliClientSessionID); err != nil {
 		return ConnectionDescriptor{}, err
-	} else if !allowed {
-		return ConnectionDescriptor{}, ErrNotFound
+	}
+	if sourceMachineID == "" {
+		// An app is its own endpoint: its credentials (and the in-terminal upload's) name its session as the source.
+		sourceMachineID = cliClientSessionID
 	}
 	row, err := s.machineForCapability(ctx, s.db.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: userMachineID, UserID: userID, Capability: "terminal"})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -411,29 +364,14 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 		response.Status, response.Reason = "machine_offline", "terminal_host_unavailable"
 		return response, nil
 	}
-	route, routeErr := s.db.Queries().GetActiveHelperRouteForEnvironment(ctx, row.EnvironmentID)
-	if errors.Is(routeErr, sql.ErrNoRows) {
-		return response, nil
-	}
-	if routeErr != nil {
-		return ConnectionDescriptor{}, routeErr
-	}
-	httpIngressURL, ingressErr := s.runtimeIngressURL(ctx, row.EnvironmentID, route.PublicHost)
-	if ingressErr != nil {
-		return ConnectionDescriptor{}, ingressErr
-	}
-	httpBaseURL, websocketBaseURL := httpIngressURL, runtimeWebsocketBase(httpIngressURL)
 	if cliClientSessionID == "" || s.controlSigner == nil {
 		return ConnectionDescriptor{}, errors.New("user-machine credential issuer is unavailable")
 	}
-	input := access.CredentialInput{UserID: userID, MachineID: row.ID, EnvironmentID: row.EnvironmentID, SourceMachineID: sourceMachineID, CLIClientSessionID: cliClientSessionID, HTTPBaseURL: httpBaseURL, ExpiresAt: expires}
-	// A pending create is left to the CLI's create-or-get on attach (and the worker): starting the shell here held
-	// every new-session descriptor ~2 s on a second edge round trip (prod p50 2.6 s per create).
-	if err := s.applyTerminalSessionOperations(ctx, row.ID, terminalSession.ID, true); err != nil {
-		response.Status = "helper_starting"
-		response.Reason = "terminal_session_operation_pending"
-		return response, nil
-	}
+	// This descriptor is only for native clients (pb, the app): their streams run peer to peer or over a relay, so it
+	// needs no edge route (as tsnet dials a peer in process, ~/ref/tailscale/tsnet/tsnet.go Server.Dial). The attach
+	// starts the shell itself (create-or-get); a pending create is settled when the host reports the session
+	// (RecordTerminalStates), not here, so a client that never attaches leaves it for the worker.
+	input := access.CredentialInput{UserID: userID, MachineID: row.ID, EnvironmentID: row.EnvironmentID, SourceMachineID: sourceMachineID, CLIClientSessionID: cliClientSessionID, ExpiresAt: expires}
 	accessSessionID := newID("session")
 	input.AccessSessionID = accessSessionID
 	personal := row.UserID == userID && !row.OwnerTeamID.Valid
@@ -471,7 +409,7 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 	}
 	if err := s.createAccessSession(ctx, dbsqlc.CreateUserMachineAccessSessionParams{
 		Capabilities: capabilities, OperationID: terminalSession.ID, ID: accessSessionID, UserMachineID: row.ID, UserID: userID, EnvironmentID: row.EnvironmentID,
-		CLIClientSessionID: cliClientSessionID, HttpBaseUrl: httpBaseURL,
+		CLIClientSessionID:      cliClientSessionID,
 		HelperTerminalSessionID: credentials.TerminalSessionID, HelperFileSessionID: credentials.FileSessionID,
 		ExpiresAt: expires,
 	}); err != nil {
@@ -479,23 +417,12 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 	}
 	response.Connectable, response.Status, response.Reason, response.RetryAfterSeconds = true, "ready", "ready", 0
 	setCanonicalMachineIdentity(&response, row)
-	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, Endpoints: machineTerminalEndpoints(websocketBaseURL), SessionID: terminalSession.ID, CWD: terminalSession.LaunchCwd, Auth: *credentials.TerminalAuth}
+	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: terminalSession.ID, CWD: terminalSession.LaunchCwd, Auth: *credentials.TerminalAuth}
 	if credentials.FileTransferAuth != nil {
-		response.FileTransfer = &terminalprotocol.FileTransfer{Endpoint: nativeFileTransferEndpoint(httpBaseURL), SourceMachineID: sourceMachineID, DestinationMachineID: row.ID, InitiatingUserID: userID, Policy: s.fileTransferPolicy, Auth: *credentials.FileTransferAuth}
+		// Like a native send, the endpoint only names the destination machine (Taildrop model, FileTransferDescriptor).
+		response.FileTransfer = &terminalprotocol.FileTransfer{Endpoint: nativeFileTransferEndpoint("https://" + row.ID), SourceMachineID: sourceMachineID, DestinationMachineID: row.ID, InitiatingUserID: userID, Policy: s.fileTransferPolicy, Auth: *credentials.FileTransferAuth}
 	}
 	return response, nil
-}
-
-func machineTerminalEndpoints(wss string) terminalprotocol.TerminalEndpoints {
-	u, err := url.Parse(wss)
-	if err != nil || u.Hostname() == "" {
-		return terminalprotocol.TerminalEndpoints{}
-	}
-	host := u.Host
-	if u.Port() == "" {
-		host += ":443"
-	}
-	return terminalprotocol.TerminalEndpoints{QUIC: "quic://" + host, WSS: "wss://" + u.Host + "/v1/runtime"}
 }
 
 func (s *Service) issueUserMachineCredentials(ctx context.Context, input access.CredentialInput, terminalSessionID string, includeFiles bool) (access.CLICredentials, error) {
@@ -549,10 +476,10 @@ func (s *Service) ConnectionReadinessForTerminalSession(ctx context.Context, use
 		response.Reason = "access_revoked"
 		return response, nil
 	}
-	if _, err := s.db.Queries().GetActiveHelperRouteForEnvironment(ctx, row.EnvironmentID); errors.Is(err, sql.ErrNoRows) {
+	// The same gate as the native descriptor (ConnectTerminalSession): the host, not an edge route.
+	if !row.Online || !slices.Contains(row.ObservedCapabilities, "terminal_host") {
+		response.Status, response.Reason = "machine_offline", "terminal_host_unavailable"
 		return response, nil
-	} else if err != nil {
-		return ConnectionDescriptor{}, err
 	}
 	response.Connectable, response.Status, response.Reason, response.RetryAfterSeconds = true, "ready", "ready", 0
 	setCanonicalMachineIdentity(&response, row)

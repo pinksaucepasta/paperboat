@@ -1,0 +1,74 @@
+package cloud.paperboat.app.terminal
+
+// Adapted from T3 Code (MIT): apps/mobile/modules/t3-terminal/android/src/main/java/expo/modules/t3terminal/GhosttyBridge.kt
+
+internal object GhosttyBridge {
+  init {
+    System.loadLibrary("ghostty-vt")
+    System.loadLibrary("paperboatterminal")
+  }
+
+  @JvmStatic
+  @Suppress("LongParameterList")
+  external fun nativeCreate(
+    cols: Int,
+    rows: Int,
+    cellWidth: Int,
+    cellHeight: Int,
+    foreground: Int,
+    background: Int,
+    cursor: Int,
+    palette: IntArray
+  ): Long
+
+  @JvmStatic external fun nativeDestroy(handle: Long)
+
+  @JvmStatic external fun nativeFeed(handle: Long, data: ByteArray): ByteArray
+
+  @JvmStatic
+  external fun nativeResize(
+    handle: Long,
+    cols: Int,
+    rows: Int,
+    cellWidth: Int,
+    cellHeight: Int
+  ): ByteArray
+
+  @JvmStatic external fun nativeScroll(handle: Long, rows: Int)
+
+  @JvmStatic
+  external fun nativeSetTheme(
+    handle: Long,
+    foreground: Int,
+    background: Int,
+    cursor: Int,
+    palette: IntArray
+  )
+
+  @JvmStatic external fun nativeSnapshot(handle: Long): ByteArray
+
+  @JvmStatic external fun nativeSelectWordAt(handle: Long, col: Int, row: Int): Boolean
+
+  @JvmStatic
+  external fun nativeExtendSelection(
+    handle: Long,
+    anchorCol: Int,
+    anchorRow: Int,
+    col: Int,
+    row: Int
+  )
+
+  @JvmStatic external fun nativeSelectAll(handle: Long): Boolean
+
+  @JvmStatic external fun nativeClearSelection(handle: Long)
+
+  @JvmStatic external fun nativeGetSelectionText(handle: Long): ByteArray?
+
+  @JvmStatic external fun nativeModeEnabled(handle: Long, mode: Int): Boolean
+
+  @JvmStatic external fun nativeScrollToBottom(handle: Long)
+
+  // Mode ids understood by nativeModeEnabled.
+  const val MODE_CURSOR_KEYS = 1
+  const val MODE_BRACKETED_PASTE = 2
+}

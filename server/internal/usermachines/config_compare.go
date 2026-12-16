@@ -39,14 +39,6 @@ func (s *Service) ConfigCompareDescriptor(ctx context.Context, account, environm
 	if !row.Online || row.State != "online" {
 		return ConfigCompareDescriptor{}, ErrMachineCapabilityUnavailable
 	}
-	route, err := s.db.Queries().GetActiveHelperRouteForEnvironment(ctx, environment)
-	if err != nil {
-		return ConfigCompareDescriptor{}, ErrMachineCapabilityUnavailable
-	}
-	httpIngressURL, err := s.runtimeIngressURL(ctx, environment, route.PublicHost)
-	if err != nil {
-		return ConfigCompareDescriptor{}, err
-	}
 	var cliActive bool
 	if err = s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions WHERE id=$1 AND user_id=$2 AND state='active' AND revoked_at IS NULL)`, cli, account).Scan(&cliActive); err != nil {
 		return ConfigCompareDescriptor{}, err
@@ -93,5 +85,5 @@ func (s *Service) ConfigCompareDescriptor(ctx context.Context, account, environm
 	if err = tx.Commit(); err != nil {
 		return ConfigCompareDescriptor{}, err
 	}
-	return ConfigCompareDescriptor{ExecDescriptor: ExecDescriptor{OperationID: operationID, Environment: terminalprotocol.Environment{ID: environment, Kind: terminalprotocol.EnvironmentMachine, ResourceID: machineID, Alias: row.Alias, State: "ready", Root: row.WorkspaceRoot}, Endpoints: machineTerminalEndpoints(runtimeWebsocketBase(httpIngressURL)), Auth: terminalprotocol.Auth{Method: "bearer", Token: token, AccessSessionID: jti, ExpiresAt: expires, Scopes: []string{"config:compare"}}, ExpiresAt: expires}, Binding: binding}, nil
+	return ConfigCompareDescriptor{ExecDescriptor: ExecDescriptor{OperationID: operationID, Environment: terminalprotocol.Environment{ID: environment, Kind: terminalprotocol.EnvironmentMachine, ResourceID: machineID, Alias: row.Alias, State: "ready", Root: row.WorkspaceRoot}, Auth: terminalprotocol.Auth{Method: "bearer", Token: token, AccessSessionID: jti, ExpiresAt: expires, Scopes: []string{"config:compare"}}, ExpiresAt: expires}, Binding: binding}, nil
 }

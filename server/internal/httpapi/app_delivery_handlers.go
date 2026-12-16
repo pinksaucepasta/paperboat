@@ -1,0 +1,177 @@
+package httpapi
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+)
+
+// Sending files to an app: the sender lists the account's apps and mints its upload into its own machine's spool;
+// the app lists what waits for it, mints its collection from that machine and forgets the delivery when done.
+// Every route takes a CLI bearer; the app's routes act only for the calling app session.
+func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
+	read := func(h http.Handler) http.Handler {
+		return requireBearerAuth(opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, h)))
+	}
+	connect := func(h http.Handler) http.Handler {
+		return requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, h)))
+	}
+	// The console's Apps tab lists them too, with its cookie session.
+	mux.Handle("GET /v1/apps", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, appList(opts.Machines)))))
+	mux.Handle("POST /v1/apps/{app_id}/file-transfer-descriptor", connect(appSendDescriptor(opts.Machines)))
+	mux.Handle("GET /v1/app-deliveries", read(appDeliveryList(opts.Machines)))
+	mux.Handle("POST /v1/app-deliveries/{delivery_id}/descriptor", connect(appDeliveryCollect(opts.Machines)))
+	mux.Handle("DELETE /v1/app-deliveries/{delivery_id}", connect(appDeliveryFinish(opts.Machines)))
+	if inbox, ok := opts.Inbox.(inboxCredentials); ok {
+		mux.Handle("POST /v1/machines/{machine_id}/inbox/native", connect(userMachineInboxNative(opts.Machines, inbox)))
+	}
+}
+
+func appList(service *usermachines.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to list your apps.")
+			return
+		}
+		opts, ok := readAppListQuery(w, r)
+		if !ok {
+			return
+		}
+		apps, total, next, err := service.Apps(r.Context(), p.User.ID, opts)
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "apps_unavailable", "Your Paperboat apps could not be listed. Retry.", err)
+			return
+		}
+		data := map[string]any{"items": apps, "total": total}
+		if next != nil {
+			data["next_cursor"] = encodeKeyCursor(next.Key, next.ID)
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: data})
+	}
+}
+
+// readAppListQuery reads the app list's limit (default 50, 1–200), q and cursor; apps have no other filters or offset.
+func readAppListQuery(w http.ResponseWriter, r *http.Request) (usermachines.AppListOptions, bool) {
+	query, after, ok := readKeysetInventoryQuery(w, r, nil)
+	if !ok {
+		return usermachines.AppListOptions{}, false
+	}
+	values := r.URL.Query()
+	// The cursor's key is a last-use digit string or empty (never used); anything else is not one of ours.
+	keyOK := after == nil || len(after[0]) <= 20 && strings.Trim(after[0], "0123456789") == "" && !strings.ContainsRune(after[1], 0)
+	if values.Has("offset") || values.Has("sort") || query.Owner != "" || !keyOK {
+		writeError(w, r, http.StatusBadRequest, "invalid_inventory_query", "Use one valid limit (1–200), q and cursor.")
+		return usermachines.AppListOptions{}, false
+	}
+	opts := usermachines.AppListOptions{Limit: query.Limit, Q: query.Q}
+	if after != nil {
+		opts.After = &usermachines.InventoryPosition{Key: after[0], ID: after[1]}
+	}
+	return opts, true
+}
+
+func appSendDescriptor(service *usermachines.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok || p.Client == nil {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "CLI authentication is required.")
+			return
+		}
+		limitEnvironmentJSON(w, r, 4096)
+		var body struct {
+			SourceMachineID string `json:"source_machine_id"`
+			BatchID         string `json:"batch_id"`
+			FileCount       int    `json:"file_count"`
+			TransferMode    string `json:"transfer_mode"`
+			DeclaredBytes   int64  `json:"declared_bytes"`
+		}
+		if !decodeStrictJSON(w, r, &body) {
+			return
+		}
+		grant, err := service.SendToApp(r.Context(), p.User.ID, body.SourceMachineID, r.PathValue("app_id"), p.Client.SessionID, body.BatchID, body.FileCount, usermachines.TransferIntent{Mode: body.TransferMode, DeclaredBytes: body.DeclaredBytes})
+		if writeAppDeliveryError(w, r, err) {
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: grant})
+	}
+}
+
+func appDeliveryList(service *usermachines.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok || p.Client == nil {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "CLI authentication is required.")
+			return
+		}
+		deliveries, err := service.AppDeliveries(r.Context(), p.User.ID, p.Client.SessionID)
+		if writeAppDeliveryError(w, r, err) {
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"deliveries": deliveries}})
+	}
+}
+
+func appDeliveryCollect(service *usermachines.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok || p.Client == nil {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "CLI authentication is required.")
+			return
+		}
+		grant, err := service.CollectAppDelivery(r.Context(), p.User.ID, p.Client.SessionID, r.PathValue("delivery_id"))
+		if writeAppDeliveryError(w, r, err) {
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: grant})
+	}
+}
+
+func appDeliveryFinish(service *usermachines.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok || p.Client == nil {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "CLI authentication is required.")
+			return
+		}
+		if writeAppDeliveryError(w, r, service.FinishAppDelivery(r.Context(), p.User.ID, p.Client.SessionID, r.PathValue("delivery_id"))) {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// writeAppDeliveryError answers a failed app delivery call; it reports whether it wrote a response.
+func writeAppDeliveryError(w http.ResponseWriter, r *http.Request, err error) bool {
+	var tooLarge *usermachines.TransferTooLargeError
+	switch {
+	case err == nil:
+		return false
+	case writeSDKLimitError(w, r, err):
+	case errors.Is(err, auth.ErrOutsideTokenScope):
+		writeError(w, r, http.StatusForbidden, "outside_token_scope", "The API token does not allow sending files from this machine.")
+	case errors.Is(err, auth.ErrOutsideReach):
+		writeError(w, r, http.StatusForbidden, "outside_recipe_reach", "This recipe session may send files only from the machine it paired.")
+	case errors.As(err, &tooLarge):
+		writeErrorDetails(w, r, http.StatusConflict, "transfer_too_large", fmt.Sprintf("This transfer is %d bytes. Automatic sends up to %d bytes. Use --unlimited to send directly or through your own relay.", tooLarge.TotalBytes, tooLarge.MaxBytes), map[string]any{"total_bytes": tooLarge.TotalBytes, "max_bytes": tooLarge.MaxBytes})
+	case errors.Is(err, usermachines.ErrInvalidTransferIntent):
+		writeError(w, r, http.StatusBadRequest, "invalid_transfer_intent", "source_machine_id, batch_id, a file_count within the policy, transfer_mode (automatic or unlimited) and declared_bytes are required.")
+	case errors.Is(err, usermachines.ErrAppOffline):
+		writeError(w, r, http.StatusConflict, "app_offline", "The Paperboat app is offline. Open it on that device, then send again.")
+	case errors.Is(err, usermachines.ErrAppDeliveryLimit):
+		writeError(w, r, http.StatusTooManyRequests, "app_delivery_limit", "Too many sends wait for this app. Open Paperboat on it to collect them first.")
+	case errors.Is(err, usermachines.ErrNotFound):
+		writeError(w, r, http.StatusNotFound, "not_found", "The app, machine or delivery was not found.")
+	case errors.Is(err, usermachines.ErrMachineCapabilityUnavailable):
+		writeError(w, r, http.StatusConflict, "machine_capability_unavailable", "This machine does not receive files, so it cannot hold them for the app. Turn on receiving files on it.")
+	case errors.Is(err, usermachines.ErrMachineOffline):
+		writeError(w, r, http.StatusConflict, "machine_offline", "The machine holding the files is offline.")
+	default:
+		writeError(w, r, http.StatusServiceUnavailable, "file_transfer_unavailable", "File transfer credentials are unavailable.", err)
+	}
+	return true
+}

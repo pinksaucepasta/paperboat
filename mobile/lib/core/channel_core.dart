@@ -1,0 +1,330 @@
+import 'package:flutter/services.dart';
+
+import 'core.dart';
+import 'events.dart';
+import 'files_models.dart';
+import 'models.dart';
+
+/// [Core] over the `paperboat/core` method channel and `paperboat/events` event channel.
+class ChannelCore implements Core {
+  /// [reportingDsn] and [release] reach the Go core's error reporter (empty DSN: reporting off).
+  ChannelCore({this.reportingDsn = '', this.release = ''});
+
+  final String reportingDsn;
+  final String release;
+
+  static const _methods = MethodChannel('paperboat/core');
+  static const _eventChannel = EventChannel('paperboat/events');
+
+  @override
+  late final Stream<CoreEvent> events = _eventChannel
+      .receiveBroadcastStream()
+      .map(CoreEvent.parse)
+      .where((e) => e != null)
+      .cast<CoreEvent>();
+
+  Future<Json> _call(String method, [Json args = const {}]) async =>
+      await _methods.invokeMapMethod<String, Object?>(method, args) ?? {};
+
+  @override
+  Future<CoreState> init(String serverUrl) async => CoreState.fromJson(
+    await _call('core.init', {
+      'serverUrl': serverUrl,
+      'reportingDsn': reportingDsn,
+      'release': release,
+    }),
+  );
+
+  @override
+  Future<CoreState> setServer(String url) async =>
+      CoreState.fromJson(await _call('server.set', {'url': url}));
+
+  @override
+  Future<SignInStart> signInStart() async =>
+      SignInStart.fromJson(await _call('signIn.start'));
+
+  @override
+  Future<Account> signInWait() async =>
+      Account.fromJson(asJson((await _call('signIn.wait'))['account']));
+
+  @override
+  Future<void> signInCancel() => _call('signIn.cancel');
+
+  @override
+  Future<void> signOut() => _call('signOut');
+
+  @override
+  Future<MachineList> machines() async =>
+      MachineList.fromJson(await _call('machines.list'));
+
+  @override
+  Future<List<TerminalSession>> terminalSessions(String machineId) async => [
+    for (final s in asJsonList(
+      (await _call('terminal.sessions', {'machineId': machineId}))['sessions'],
+    ))
+      TerminalSession.fromJson(s),
+  ];
+
+  @override
+  Future<Paged<TerminalRow>> terminalsList({
+    String? machineId,
+    bool closed = false,
+    String q = '',
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final j = await _call('terminals.list', {
+      'machineId': ?machineId,
+      'closed': closed,
+      'q': q,
+      'limit': limit,
+      'offset': offset,
+    });
+    final next = j['nextOffset'];
+    return Paged(
+      [for (final s in asJsonList(j['sessions'])) TerminalRow.fromJson(s)],
+      asInt(j['total']),
+      next is num ? '${next.toInt()}' : null,
+      workspace: asText(j['workspace']),
+    );
+  }
+
+  @override
+  Future<Paged<PreviewLink>> previewsList({
+    String? machineId,
+    String state = 'active',
+    String q = '',
+    int limit = 50,
+    String? cursor,
+  }) async {
+    final j = await _call('previews.list', {
+      'machineId': ?machineId,
+      'state': state,
+      'q': q,
+      'limit': limit,
+      'cursor': ?cursor,
+    });
+    return Paged(
+      [for (final p in asJsonList(j['items'])) PreviewLink.fromJson(p)],
+      asInt(j['total']),
+      asText(j['nextCursor']),
+      workspace: asText(j['workspace']),
+    );
+  }
+
+  @override
+  Future<Paged<TunnelLink>> tunnelsList({
+    String? machineId,
+    String q = '',
+    int limit = 50,
+    String? cursor,
+  }) async {
+    final j = await _call('tunnels.list', {
+      'machineId': ?machineId,
+      'q': q,
+      'limit': limit,
+      'cursor': ?cursor,
+    });
+    return Paged(
+      [for (final t in asJsonList(j['items'])) TunnelLink.fromJson(t)],
+      asInt(j['total']),
+      asText(j['nextCursor']),
+      workspace: asText(j['workspace']),
+    );
+  }
+
+  @override
+  Future<WorkspaceList> workspaces() async =>
+      WorkspaceList.fromJson(await _call('workspaces.list'));
+
+  @override
+  Future<Workspace> setWorkspace(String id) async => Workspace.fromJson(
+    asJson((await _call('workspace.set', {'id': id}))['current']),
+  );
+
+  @override
+  Future<String> consoleUrl() async =>
+      asText((await _call('console.url'))['url']) ?? '';
+
+  @override
+  Future<TerminalOpen> terminalOpen(
+    String machineId, {
+    String? sessionId,
+    String? name,
+  }) async => TerminalOpen.fromJson(
+    await _call('terminal.open', {
+      'machineId': machineId,
+      'sessionId': ?sessionId,
+      'name': ?name,
+    }),
+  );
+
+  @override
+  Future<void> terminalReconnect(String handle) =>
+      _call('terminal.reconnect', {'handle': handle});
+
+  @override
+  Future<void> terminalClose(String handle) =>
+      _call('terminal.close', {'handle': handle});
+
+  @override
+  Future<void> terminalEnd(String handle) =>
+      _call('terminal.end', {'handle': handle});
+
+  @override
+  Future<void> terminalInput(String handle, Uint8List data) =>
+      _call('terminal.input', {'handle': handle, 'data': data});
+
+  @override
+  Future<List<LocalFile>> filesPick() async =>
+      _files(await _call('files.pick'));
+
+  @override
+  Future<String> filesSend(String machineId, List<LocalFile> files) async =>
+      asText(
+        (await _call('files.send', {
+          'machineId': machineId,
+          'files': [for (final f in files) f.toJson()],
+        }))['transferId'],
+      ) ??
+      '';
+
+  @override
+  Future<void> filesCancel(String transferId) =>
+      _call('files.cancel', {'transferId': transferId});
+
+  @override
+  Future<void> filesRetry(String transferId) =>
+      _call('files.retry', {'transferId': transferId});
+
+  @override
+  Future<InboxList> inboxList() async =>
+      InboxList.fromJson(await _call('inbox.list'));
+
+  @override
+  Future<void> inboxOpen(String id) => _call('inbox.open', {'id': id});
+
+  @override
+  Future<void> inboxShare(String id) => _call('inbox.share', {'id': id});
+
+  @override
+  Future<void> inboxDelete(String id) => _call('inbox.delete', {'id': id});
+
+  @override
+  Future<RemoteInbox> machineInbox(String machineId, {String q = ''}) async =>
+      RemoteInbox.fromJson(
+        await _call('machines.inbox', {'machineId': machineId, 'q': q}),
+      );
+
+  @override
+  Future<String> machineInboxDownload(
+    String machineId,
+    String fileId,
+    String name,
+  ) async =>
+      asText(
+        (await _call('machines.inboxDownload', {
+          'machineId': machineId,
+          'fileId': fileId,
+          'name': name,
+        }))['transferId'],
+      ) ??
+      '';
+
+  @override
+  Future<DeleteResult> machineInboxDelete(
+    String machineId,
+    List<String> fileIds,
+  ) async => DeleteResult.fromJson(
+    await _call('machines.inboxDelete', {
+      'machineId': machineId,
+      'fileIds': fileIds,
+    }),
+  );
+
+  @override
+  Future<ShareLink> machineInboxShare(
+    String machineId,
+    String fileId, {
+    required String accessMode,
+    required int lifetimeHours,
+  }) async => ShareLink.fromJson(
+    await _call('machines.inboxShare', {
+      'machineId': machineId,
+      'fileId': fileId,
+      'accessMode': accessMode,
+      'lifetimeHours': lifetimeHours,
+    }),
+  );
+
+  @override
+  Future<List<FileRequest>> teamRequests() async => [
+    for (final r in asJsonList((await _call('teamInbox.requests'))['requests']))
+      FileRequest.fromJson(r),
+  ];
+
+  @override
+  Future<void> teamDecide(String requestId, bool approve, int generation) =>
+      _call('teamInbox.decide', {
+        'requestId': requestId,
+        'decision': approve ? 'approve' : 'decline',
+        'expectedGeneration': generation,
+      });
+
+  @override
+  Future<List<ServerTransfer>> teamTransfers() async => [
+    for (final t in asJsonList(
+      (await _call('teamInbox.transfers'))['transfers'],
+    ))
+      ServerTransfer.fromJson(t),
+  ];
+
+  @override
+  Future<TransferMode> transferMode() async =>
+      _mode(await _call('files.transferMode'));
+
+  @override
+  Future<TransferMode> setTransferMode(TransferMode mode) async =>
+      _mode(await _call('files.setTransferMode', {'mode': mode.name}));
+
+  TransferMode _mode(Json j) => TransferMode.values.firstWhere(
+    (m) => m.name == j['mode'],
+    orElse: () => TransferMode.automatic,
+  );
+
+  @override
+  Future<VpnState> vpnStart() async =>
+      VpnState.fromJson(await _call('vpn.start'));
+
+  @override
+  Future<VpnState> vpnStop() async =>
+      VpnState.fromJson(await _call('vpn.stop'));
+
+  @override
+  Future<VpnState> vpnState() async =>
+      VpnState.fromJson(await _call('vpn.state'));
+
+  @override
+  Future<CaInfo> caInfo() async => CaInfo.fromJson(await _call('ca.info'));
+
+  @override
+  Future<String> caSave() async =>
+      asText((await _call('ca.save'))['fileName']) ?? '';
+
+  @override
+  Future<void> openSecuritySettings() => _call('settings.openSecurity');
+
+  @override
+  Future<void> openBrowser(String url) => _call('browser.open', {'url': url});
+
+  @override
+  Future<List<LocalFile>> sharePending() async =>
+      _files(await _call('share.pending'));
+
+  @override
+  Future<AppInfo> appInfo() async => AppInfo.fromJson(await _call('app.info'));
+
+  List<LocalFile> _files(Json result) => [
+    for (final f in asJsonList(result['files'])) LocalFile.fromJson(f),
+  ];
+}

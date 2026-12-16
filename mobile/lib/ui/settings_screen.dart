@@ -1,0 +1,395 @@
+import 'package:dynamic_color/dynamic_color.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../core/files_models.dart';
+import '../core/models.dart';
+import '../state/app_models.dart';
+import '../state/errors.dart';
+import '../state/settings.dart';
+import '../theme/app_theme.dart';
+import '../theme/space.dart';
+import '../widgets/copy.dart';
+import '../widgets/section_header.dart';
+import '../widgets/tap_row.dart';
+import 'ca_tutorial_screen.dart';
+
+/// Settings: account, appearance, browser HTTPS, terminal text size, server and version, Sign out.
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  Future<void> _signOut(BuildContext context) async {
+    final models = AppScope.of(context);
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Sign out of Paperboat on this device?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(dialog).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    models.haptics.medium();
+    try {
+      await models.signOut();
+    } catch (e) {
+      if (context.mounted) showMessage(context, errorText(e));
+    }
+  }
+
+  Future<void> _setMode(BuildContext context, TransferMode mode) async {
+    try {
+      await AppScope.of(context).files.setTransferMode(mode);
+    } catch (e) {
+      if (context.mounted) showMessage(context, errorText(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final models = AppScope.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        models.settings,
+        models.session,
+        models.cert,
+        models.vpn,
+        models.files,
+      ]),
+      builder: (context, _) {
+        final settings = models.settings;
+        final account = models.session.account;
+        final info = models.session.appInfo;
+        return FocusTraversalGroup(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: Space.x8),
+            children: [
+              if (account != null) _AccountCard(account: account),
+              if (info != null && info.deviceName.isNotEmpty)
+                _Value(label: 'This device', value: info.deviceName),
+              if (models.vpn.state.address != null)
+                CopyRow(label: 'VPN address', value: models.vpn.state.address!),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Space.x4,
+                  Space.x2,
+                  Space.x4,
+                  0,
+                ),
+                child: Text(
+                  'Signed in on this device as the Paperboat app',
+                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+              const SectionHeader('Appearance'),
+              _ThemePicker(settings: settings, models: models),
+              if (models.files.transferMode != null) ...[
+                const SectionHeader('File transfers'),
+                for (final mode in TransferMode.values)
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: Space.x4,
+                    ),
+                    title: Text(mode.label),
+                    subtitle: Text(mode.detail),
+                    trailing: models.files.transferMode == mode
+                        ? const Icon(Icons.check)
+                        : null,
+                    selected: models.files.transferMode == mode,
+                    onTap: () => _setMode(context, mode),
+                  ),
+              ],
+              const SectionHeader('Browser'),
+              _CertRow(installed: models.cert.installed),
+              const SectionHeader('Terminal'),
+              _FontSize(settings: settings, models: models),
+              SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: Space.x4,
+                ),
+                title: const Text('Vibration feedback'),
+                value: settings.haptics,
+                onChanged: settings.setHaptics,
+              ),
+              const SectionHeader('About'),
+              if (info != null && info.serverUrl.isNotEmpty)
+                _Value(label: 'Server', value: info.serverUrl, mono: true),
+              if (info != null)
+                _Value(
+                  label: 'Version',
+                  value: '${info.version} (${info.build})',
+                ),
+              Padding(
+                padding: const EdgeInsets.all(Space.x4),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: cs.error,
+                      side: BorderSide(color: cs.error.withValues(alpha: 0.5)),
+                    ),
+                    onPressed: () => _signOut(context),
+                    icon: const Icon(Icons.logout, size: 20),
+                    label: const Text('Sign out'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AccountCard extends StatelessWidget {
+  const _AccountCard({required this.account});
+
+  final Account account;
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = (account.displayName.isNotEmpty
+        ? account.displayName
+        : account.email);
+    return Card.filled(
+      margin: const EdgeInsets.all(Space.x4),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: Space.x4,
+          vertical: Space.x1,
+        ),
+        leading: ExcludeSemantics(
+          child: CircleAvatar(
+            child: Text(
+              initial.isEmpty
+                  ? '?'
+                  : String.fromCharCode(initial.runes.first).toUpperCase(),
+            ),
+          ),
+        ),
+        title: Text(
+          account.displayName.isNotEmpty ? account.displayName : account.email,
+        ),
+        subtitle: account.displayName.isNotEmpty ? Text(account.email) : null,
+      ),
+    );
+  }
+}
+
+/// Browser HTTPS: whether this device's certificate is installed; opens the steps.
+class _CertRow extends StatelessWidget {
+  const _CertRow({required this.installed});
+
+  final bool? installed;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final word = switch (installed) {
+      true => 'Certificate installed',
+      false => 'Certificate not installed',
+      null => 'Set up so Chrome trusts machine names',
+    };
+    return TapRow(
+      onTap: () async {
+        final models = AppScope.of(context);
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const CaTutorialScreen()),
+        );
+        await models.cert.refresh();
+      },
+      child: Row(
+        children: [
+          Icon(
+            installed == true
+                ? Icons.check_circle_outline
+                : Icons.workspace_premium_outlined,
+            size: 22,
+            color: installed == true ? cs.success : cs.onSurfaceVariant,
+          ),
+          const SizedBox(width: Space.x3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Browser HTTPS', style: text.titleMedium),
+                Text(
+                  word,
+                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_right, size: 18, color: cs.onSurfaceVariant),
+        ],
+      ),
+    );
+  }
+}
+
+class _Value extends StatelessWidget {
+  const _Value({required this.label, required this.value, this.mono = false});
+
+  final String label;
+  final String value;
+  final bool mono;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return TapRow(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          Text(
+            value,
+            style: mono
+                ? AppText.mono().copyWith(color: cs.onSurface)
+                : text.bodyMedium,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// System, Light, Dark as a segmented button; the choice applies at once. Wallpaper colours below it, on Android 12+.
+class _ThemePicker extends StatelessWidget {
+  const _ThemePicker({required this.settings, required this.models});
+
+  final Settings settings;
+  final AppModels models;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<ThemeMode>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: ThemeMode.system,
+                  icon: Icon(Icons.contrast),
+                  label: Text('System'),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.light,
+                  icon: Icon(Icons.light_mode_outlined),
+                  label: Text('Light'),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.dark,
+                  icon: Icon(Icons.dark_mode_outlined),
+                  label: Text('Dark'),
+                ),
+              ],
+              selected: {settings.themeMode},
+              onSelectionChanged: (modes) {
+                models.haptics.selection();
+                settings.setThemeMode(modes.single);
+              },
+            ),
+          ),
+        ),
+        // Hidden where the OS gives no wallpaper colours: before Android 12, and off Android.
+        DynamicColorBuilder(
+          builder: (light, dark) => light == null
+              ? const SizedBox.shrink()
+              : SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: Space.x4,
+                  ),
+                  title: const Text('Use wallpaper colours'),
+                  subtitle: const Text(
+                    'Take the app’s colours from your wallpaper instead of Paperboat blue.',
+                  ),
+                  value: settings.dynamicColor,
+                  onChanged: (on) {
+                    models.haptics.selection();
+                    settings.setDynamicColor(on);
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Terminal text size: A−, the size, A+.
+class _FontSize extends StatelessWidget {
+  const _FontSize({required this.settings, required this.models});
+
+  final Settings settings;
+  final AppModels models;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final size = settings.fontSize;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.only(left: Space.x4, right: Space.x2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Terminal text size',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Smaller terminal text',
+            onPressed: size <= Settings.minFontSize
+                ? null
+                : () {
+                    models.haptics.selection();
+                    settings.setFontSize(settings.fontSize - 1);
+                  },
+            icon: const Text('A−'),
+          ),
+          Semantics(
+            label: 'Terminal text size ${size.round()}',
+            excludeSemantics: true,
+            child: Text(
+              '${size.round()}',
+              style: AppText.mono().copyWith(color: cs.onSurface),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Larger terminal text',
+            onPressed: size >= Settings.maxFontSize
+                ? null
+                : () {
+                    models.haptics.selection();
+                    settings.setFontSize(settings.fontSize + 1);
+                  },
+            icon: const Text('A+'),
+          ),
+        ],
+      ),
+    );
+  }
+}

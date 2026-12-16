@@ -10,10 +10,11 @@ import { LoadError } from "@/components/load-error"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Section } from "@/components/section"
 import { Time } from "@/components/time"
+import { formatPlatform } from "@/lib/format"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
-const kinds = { desktop: "Computer", server: "Server", container: "Container" }
+const kinds = { desktop: "Computer", server: "Server", container: "Container", app: "Paperboat app" }
 
 /** The command-line sign-ins on this account, each one ended from here. */
 export function CliSessions() {
@@ -44,7 +45,7 @@ export function CliSessions() {
             <div className="flex min-w-0 flex-col">
               <span className="truncate font-medium">{session.client_label}</span>
               <span className="truncate text-muted-foreground">
-                {kinds[session.device_type]} · {session.os} ·{" "}
+                {kinds[session.device_type]} · {formatPlatform(session.os)} ·{" "}
                 {session.last_used_at ? (
                   <>
                     used <Time iso={session.last_used_at} relative />

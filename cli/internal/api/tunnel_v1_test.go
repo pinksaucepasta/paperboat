@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -697,5 +698,18 @@ func TestCreateTunnelV1RetriesUnavailableWithSameKey(t *testing.T) {
 	}, "create_1")
 	if err != nil || posts != 2 || out.Tunnel.ID != tunnel.ID {
 		t.Fatalf("posts=%d out=%#v err=%v", posts, out, err)
+	}
+}
+
+// The app lists one machine's tunnels as the console's machine page does (machine_id filter).
+func TestTunnelV1ListPassesTheMachineFilter(t *testing.T) {
+	client := tunnelTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("machine_id"); got != "mch_1" {
+			t.Errorf("machine_id = %q", got)
+		}
+		writeTunnelTestData(t, w, TunnelPage{})
+	})
+	if _, err := client.ListTunnelsV1Filtered(context.Background(), "", 10, url.Values{"machine_id": {"mch_1"}}); err != nil {
+		t.Fatal(err)
 	}
 }

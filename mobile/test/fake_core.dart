@@ -1,0 +1,545 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:paperboat/core/core.dart';
+import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/files_models.dart';
+import 'package:paperboat/core/models.dart';
+
+PlatformException failure(String code, String message) =>
+    PlatformException(code: code, message: message);
+
+const ada = Account(id: 'a1', email: 'ada@example.test', displayName: 'Ada');
+
+final nas = Machine(
+  id: 'm1',
+  alias: 'nas',
+  online: true,
+  platform: 'linux',
+  address: '100.127.0.5',
+  localAddress: '127.100.0.5',
+  dnsName: 'nas.example.test',
+  canTerminal: true,
+  canReceiveFiles: true,
+  services: const [
+    MachineService(
+      port: 3000,
+      host: '3000.nas.example.test',
+      names: ['grafana.example.test'],
+    ),
+    MachineService(port: 8080, host: '8080.nas.example.test'),
+  ],
+);
+
+final laptop = Machine(
+  id: 'm2',
+  alias: 'laptop',
+  platform: 'darwin',
+  address: '100.127.0.6',
+  dnsName: 'laptop.example.test',
+  lastSeenAt: DateTime.now().subtract(const Duration(hours: 3)),
+  canTerminal: true,
+  canReceiveFiles: true,
+);
+
+/// Online, but the access rules keep this device out of its terminal and files.
+const desk = Machine(
+  id: 'm3',
+  alias: 'desk',
+  online: true,
+  platform: 'windows',
+  address: '100.127.0.7',
+  dnsName: 'desk.example.test',
+  terminalBlocked: Blocked.notAllowed,
+  filesBlocked: Blocked.notAllowed,
+);
+
+/// Online, with a Paperboat that does not offer files yet.
+const pi = Machine(
+  id: 'm4',
+  alias: 'pi',
+  online: true,
+  platform: 'linux',
+  address: '100.127.0.8',
+  dnsName: 'pi.example.test',
+  canTerminal: true,
+  filesBlocked: Blocked.notSetUp,
+);
+
+const personal = Workspace(
+  id: 'w0',
+  name: 'Personal',
+  kind: 'personal',
+  role: 'owner',
+);
+const acme = Workspace(id: 'w1', name: 'Acme', kind: 'team', role: 'admin');
+
+/// A team that demands an SSO sign-in this device has not done.
+const globex = Workspace(
+  id: 'w2',
+  name: 'Globex',
+  kind: 'team',
+  role: 'member',
+  ssoRequired: true,
+);
+
+/// A [Core] for tests: every call is recorded in [calls] and answers from a field you can replace.
+class FakeCore implements Core {
+  final _events = StreamController<CoreEvent>.broadcast();
+  final calls = <String>[];
+  final inputs = <Uint8List>[];
+  var _opened = 0;
+
+  CoreState state = const CoreState(
+    signedIn: true,
+    account: ada,
+    vpn: VpnState.off,
+  );
+  Future<MachineList> Function() onMachines = () async =>
+      MachineList([nas, laptop]);
+  Future<SignInStart> Function() onSignInStart = () async => const SignInStart(
+    userCode: 'ABCD-EFGH',
+    verificationUri: 'https://sign-in.example.test/device',
+    verificationUriComplete: 'https://sign-in.example.test/device?code=ABCD',
+    expiresIn: 600,
+  );
+  Future<Account> Function() onSignInWait = () async => ada;
+  Future<List<TerminalSession>> Function(String machineId) onSessions = (
+    _,
+  ) async => const [];
+
+  /// What the console's lists hold; the list calls filter and page them like the server does.
+  var terminals = <TerminalRow>[];
+  var previews = <PreviewLink>[];
+  var tunnels = <TunnelLink>[];
+
+  /// Overrides the workspace the lists name in their replies (a reply that crossed a switch).
+  String? listStamp;
+
+  /// Thrown by `terminal.open` and `files.send` while set.
+  Object? openError;
+  Object? sendError;
+
+  /// Thrown by every list call while set.
+  Object? listError;
+  String consoleAddress = 'https://console.example.test';
+  Future<List<LocalFile>> Function() onPick = () async => const [
+    LocalFile(uri: 'content://a', name: 'photo.jpg', size: 2048),
+  ];
+  Future<InboxList> Function() onInbox = () async => const InboxList([]);
+  Future<VpnState> Function() onVpnStart = () async =>
+      const VpnState(VpnPhase.starting);
+  Future<void> Function() onSignOut = () async {};
+
+  /// When set, `core.init` throws it once.
+  Object? initError;
+
+  void emit(CoreEvent event) {
+    // The core is in the workspace its event names from then on, and stamps its replies with it.
+    if (event is WorkspaceEvent) workspaceCurrent = event.id;
+    _events.add(event);
+  }
+
+  @override
+  Stream<CoreEvent> get events => _events.stream;
+
+  @override
+  Future<CoreState> init(String serverUrl) async {
+    calls.add('init');
+    final error = initError;
+    if (error != null) {
+      initError = null;
+      throw error;
+    }
+    return state;
+  }
+
+  /// What server.set answers; throw to refuse the address.
+  Future<CoreState> Function(String url) onSetServer = (url) async => CoreState(
+    signedIn: false,
+    vpn: VpnState.off,
+    serverUrl: url,
+    customServer: url.isNotEmpty,
+  );
+
+  @override
+  Future<CoreState> setServer(String url) {
+    calls.add('server.set $url');
+    return onSetServer(url);
+  }
+
+  @override
+  Future<SignInStart> signInStart() {
+    calls.add('signIn.start');
+    return onSignInStart();
+  }
+
+  @override
+  Future<Account> signInWait() {
+    calls.add('signIn.wait');
+    return onSignInWait();
+  }
+
+  @override
+  Future<void> signInCancel() async => calls.add('signIn.cancel');
+
+  @override
+  Future<void> signOut() {
+    calls.add('signOut');
+    return onSignOut();
+  }
+
+  @override
+  Future<MachineList> machines() async {
+    calls.add('machines.list');
+    // Like the core, the reply names the workspace it was asked in, even when it arrives after a switch.
+    final workspace = workspaceCurrent;
+    final list = await onMachines();
+    return list.workspace != null
+        ? list
+        : MachineList(
+            list.machines,
+            localDomain: list.localDomain,
+            workspace: workspace,
+          );
+  }
+
+  @override
+  Future<List<TerminalSession>> terminalSessions(String machineId) {
+    calls.add('terminal.sessions');
+    return onSessions(machineId);
+  }
+
+  Paged<T> _page<T>(List<T> all, int limit, int from) {
+    final error = listError;
+    if (error != null) throw error;
+    final end = from + limit < all.length ? from + limit : all.length;
+    return Paged(
+      all.sublist(from, end),
+      all.length,
+      end < all.length ? '$end' : null,
+      workspace: listStamp ?? workspaceCurrent,
+    );
+  }
+
+  bool _matches(String q, List<String?> fields) =>
+      q.isEmpty ||
+      fields.any((f) => (f ?? '').toLowerCase().contains(q.toLowerCase()));
+
+  @override
+  Future<Paged<TerminalRow>> terminalsList({
+    String? machineId,
+    bool closed = false,
+    String q = '',
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    calls.add(
+      'terminals.list ${machineId ?? '*'} ${closed ? 'closed' : 'open'} "$q" $offset',
+    );
+    return _page(
+      [
+        for (final t in terminals)
+          if ((machineId == null || t.machineId == machineId) &&
+              (t.state == 'closed') == closed &&
+              _matches(q, [t.name, t.title, t.machine, t.folder]))
+            t,
+      ],
+      limit,
+      offset,
+    );
+  }
+
+  @override
+  Future<Paged<PreviewLink>> previewsList({
+    String? machineId,
+    String state = 'active',
+    String q = '',
+    int limit = 50,
+    String? cursor,
+  }) async {
+    calls.add('previews.list ${machineId ?? '*'} $state "$q" ${cursor ?? ''}');
+    return _page(
+      [
+        for (final p in previews)
+          if ((machineId == null || p.machineId == machineId) &&
+              (p.state == 'ended') == (state == 'ended') &&
+              _matches(q, [p.url, p.target]))
+            p,
+      ],
+      limit,
+      int.tryParse(cursor ?? '') ?? 0,
+    );
+  }
+
+  @override
+  Future<Paged<TunnelLink>> tunnelsList({
+    String? machineId,
+    String q = '',
+    int limit = 50,
+    String? cursor,
+  }) async {
+    calls.add('tunnels.list ${machineId ?? '*'} "$q" ${cursor ?? ''}');
+    return _page(
+      [
+        for (final t in tunnels)
+          if (_matches(q, [t.name, t.url])) t,
+      ],
+      limit,
+      int.tryParse(cursor ?? '') ?? 0,
+    );
+  }
+
+  /// The workspaces `workspaces.list` answers, and the one in use.
+  var workspaceItems = <Workspace>[personal, acme, globex];
+  var workspaceCurrent = personal.id;
+
+  /// What `workspace.set` does: by default it switches and then sends the `workspace` event, like the core.
+  late Future<Workspace> Function(String id) onSetWorkspace = (id) async {
+    final w = workspaceItems.where((x) => x.id == id).firstOrNull;
+    if (w == null) throw failure('not_found', 'That workspace is gone.');
+    if (w.needsSso) throw failure('forbidden', 'This team needs SSO.');
+    workspaceCurrent = id;
+    scheduleMicrotask(() => emit(WorkspaceEvent(id: id, name: w.name)));
+    return w;
+  };
+
+  @override
+  Future<WorkspaceList> workspaces() async {
+    calls.add('workspaces.list');
+    return WorkspaceList(workspaceItems, workspaceCurrent);
+  }
+
+  @override
+  Future<Workspace> setWorkspace(String id) {
+    calls.add('workspace.set $id');
+    return onSetWorkspace(id);
+  }
+
+  @override
+  Future<String> consoleUrl() async => consoleAddress;
+
+  @override
+  Future<TerminalOpen> terminalOpen(
+    String machineId, {
+    String? sessionId,
+    String? name,
+  }) async {
+    _opened++;
+    calls.add('terminal.open ${sessionId ?? 'new'}');
+    final error = openError;
+    if (error != null) throw error;
+    return TerminalOpen(
+      handle: 'h$_opened',
+      sessionId: sessionId ?? 's$_opened',
+      sessionName: unnamedOpen ? '' : name ?? 'shell $_opened',
+    );
+  }
+
+  @override
+  Future<void> terminalReconnect(String handle) async =>
+      calls.add('terminal.reconnect $handle');
+
+  @override
+  Future<void> terminalClose(String handle) async =>
+      calls.add('terminal.close $handle');
+
+  @override
+  Future<void> terminalEnd(String handle) async =>
+      calls.add('terminal.end $handle');
+
+  @override
+  Future<void> terminalInput(String handle, Uint8List data) async =>
+      inputs.add(data);
+
+  @override
+  Future<List<LocalFile>> filesPick() {
+    calls.add('files.pick');
+    return onPick();
+  }
+
+  @override
+  Future<String> filesSend(String machineId, List<LocalFile> files) async {
+    calls.add('files.send $machineId');
+    final error = sendError;
+    if (error != null) throw error;
+    return 't1';
+  }
+
+  @override
+  Future<void> filesCancel(String transferId) async =>
+      calls.add('files.cancel $transferId');
+
+  @override
+  Future<void> filesRetry(String transferId) async =>
+      calls.add('files.retry $transferId');
+
+  @override
+  Future<InboxList> inboxList() {
+    calls.add('inbox.list');
+    return onInbox();
+  }
+
+  @override
+  Future<void> inboxOpen(String id) async => calls.add('inbox.open $id');
+
+  @override
+  Future<void> inboxShare(String id) async => calls.add('inbox.share $id');
+
+  @override
+  Future<void> inboxDelete(String id) async => calls.add('inbox.delete $id');
+
+  /// What `machines.inbox` answers for any machine; [machineInboxError] makes it throw instead.
+  var remoteFiles = <RemoteFile>[];
+  Object? machineInboxError;
+
+  /// `machines.inbox` never answers, as a call stuck below the core.
+  bool machineInboxHangs = false;
+  Object? decideError;
+
+  /// Like the core resuming a session: `terminal.open` answers without the session's name.
+  var unnamedOpen = false;
+  var requests = <FileRequest>[];
+  var serverTransfers = <ServerTransfer>[];
+  var mode = TransferMode.automatic;
+
+  @override
+  Future<RemoteInbox> machineInbox(String machineId, {String q = ''}) async {
+    calls.add('machines.inbox $machineId $q');
+    if (machineInboxHangs) return Completer<RemoteInbox>().future;
+    final error = machineInboxError;
+    if (error != null) throw error;
+    final needle = q.toLowerCase();
+    final items = [
+      for (final f in remoteFiles)
+        if (f.name.toLowerCase().contains(needle)) f,
+    ];
+    return RemoteInbox(
+      items,
+      total: items.length,
+      truncated: items.length > 200,
+    );
+  }
+
+  @override
+  Future<String> machineInboxDownload(
+    String machineId,
+    String fileId,
+    String name,
+  ) async {
+    calls.add('machines.inboxDownload $machineId $fileId');
+    return 'd1';
+  }
+
+  @override
+  Future<DeleteResult> machineInboxDelete(
+    String machineId,
+    List<String> fileIds,
+  ) async {
+    calls.add('machines.inboxDelete $machineId ${fileIds.join(',')}');
+    return DeleteResult(fileIds, const []);
+  }
+
+  @override
+  Future<ShareLink> machineInboxShare(
+    String machineId,
+    String fileId, {
+    required String accessMode,
+    required int lifetimeHours,
+  }) async {
+    calls.add(
+      'machines.inboxShare $machineId $fileId $accessMode $lifetimeHours',
+    );
+    return ShareLink(
+      url: 'https://share.example.test/f/$fileId',
+      expiresAt: DateTime.utc(2030),
+      accessMode: accessMode,
+    );
+  }
+
+  @override
+  Future<List<FileRequest>> teamRequests() async {
+    calls.add('teamInbox.requests');
+    return requests;
+  }
+
+  @override
+  Future<void> teamDecide(
+    String requestId,
+    bool approve,
+    int generation,
+  ) async {
+    calls.add(
+      'teamInbox.decide $requestId ${approve ? 'approve' : 'decline'} $generation',
+    );
+    final error = decideError;
+    if (error != null) {
+      decideError = null;
+      throw error;
+    }
+    requests = [
+      for (final r in requests)
+        if (r.id != requestId) r,
+    ];
+  }
+
+  @override
+  Future<List<ServerTransfer>> teamTransfers() async {
+    calls.add('teamInbox.transfers');
+    return serverTransfers;
+  }
+
+  @override
+  Future<TransferMode> transferMode() async => mode;
+
+  @override
+  Future<TransferMode> setTransferMode(TransferMode next) async {
+    calls.add('files.setTransferMode ${next.name}');
+    return mode = next;
+  }
+
+  @override
+  Future<VpnState> vpnStart() {
+    calls.add('vpn.start');
+    return onVpnStart();
+  }
+
+  @override
+  Future<VpnState> vpnStop() async {
+    calls.add('vpn.stop');
+    return VpnState.off;
+  }
+
+  @override
+  Future<VpnState> vpnState() async => VpnState.off;
+
+  bool? caInstalled = false;
+
+  @override
+  Future<CaInfo> caInfo() async =>
+      CaInfo(fingerprint: 'AB:CD:EF', installed: caInstalled);
+
+  @override
+  Future<String> caSave() async {
+    calls.add('ca.save');
+    return 'Paperboat-local-CA.crt';
+  }
+
+  @override
+  Future<void> openSecuritySettings() async =>
+      calls.add('settings.openSecurity');
+
+  @override
+  Future<void> openBrowser(String url) async => calls.add('browser.open $url');
+
+  @override
+  Future<List<LocalFile>> sharePending() async => const [];
+
+  @override
+  Future<AppInfo> appInfo() async => const AppInfo(
+    version: '0.1.0',
+    build: 1,
+    serverUrl: 'https://server.example.test',
+    deviceName: 'Pixel 9',
+  );
+}

@@ -19,7 +19,6 @@ type CredentialInput struct {
 	EnvironmentID      string
 	SourceMachineID    string
 	CLIClientSessionID string
-	HTTPBaseURL        string
 	ExpiresAt          time.Time
 	AccessSessionID    string
 }

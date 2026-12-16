@@ -36,11 +36,14 @@ func Install(r *Reporter) func() {
 }
 func Current() *Reporter { return process.Load() }
 func safeComponent(s string) bool {
-	return s == "paperboat-cli" || s == "paperboat-daemon" || s == "pb" || s == "paperboatd"
+	return s == "paperboat-cli" || s == "paperboat-daemon" || s == "pb" || s == "paperboatd" || s == "paperboat-mobile"
 }
 func Component(s string) string {
 	if s == "paperboatd" || s == "paperboat-daemon" {
 		return "paperboat-daemon"
+	}
+	if s == "paperboat-mobile" {
+		return s
 	}
 	return "paperboat-cli"
 }

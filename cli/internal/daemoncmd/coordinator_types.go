@@ -231,25 +231,25 @@ type guardedWebRoute struct {
 	ports         map[int]bool // machine ports with a per-port listener
 }
 
-// browserGatewayState is the running browser gateway's current routes, read by its certificate,
-// revocation and dial callbacks; a route change swaps it without restarting the gateway.
+// browserGatewayState is the running browser gateway's current routes, read by its certificate
+// and revocation callbacks; a route change swaps it without restarting the gateway. Dials take the machine of the
+// route the request matched (splitdns.RouteMachine), not this state.
 type browserGatewayState struct {
-	mu        sync.RWMutex
-	routes    map[string]splitdns.BrowserRoute
-	byAddress map[string]string
-	denied    map[string]bool
+	mu     sync.RWMutex
+	routes map[string]splitdns.BrowserRoute
+	denied map[string]bool
 }
 
-func (s *browserGatewayState) set(routes map[string]splitdns.BrowserRoute, byAddress map[string]string, denied map[string]bool) {
+func (s *browserGatewayState) set(routes map[string]splitdns.BrowserRoute, denied map[string]bool) {
 	s.mu.Lock()
-	s.routes, s.byAddress, s.denied = routes, byAddress, denied
+	s.routes, s.denied = routes, denied
 	s.mu.Unlock()
 }
 
-func (s *browserGatewayState) get() (map[string]splitdns.BrowserRoute, map[string]string, map[string]bool) {
+func (s *browserGatewayState) get() (map[string]splitdns.BrowserRoute, map[string]bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.routes, s.byAddress, s.denied
+	return s.routes, s.denied
 }
 
 type limitedListener struct {

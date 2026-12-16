@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react"
 import { useShellState } from "@/lib/use-shell-state"
+import { parseMachineTab, type MachineTab } from "@/lib/machine-tab"
 
 /**
  * The machines page's search text (which also carries `key:value` filters, see
@@ -9,14 +10,14 @@ import { useShellState } from "@/lib/use-shell-state"
  */
 const MachineQuery = createContext<[string, (query: string) => void] | null>(null)
 
-/** The page's URL as it was when the page was last shown: `?q=`, `?page=` and `?tab=recipes`. */
-export type MachineTab = "direct" | "recipes"
+/** The page's URL as it was when the page was last shown: `?q=`, `?page=` and `?tab=` (recipes, apps). */
+export type { MachineTab }
 export type MachineUrl = { q: string; page: number; tab: MachineTab }
 const UrlContext = createContext<MachineUrl>({ q: "", page: 1, tab: "direct" })
 
 const readUrl = (): MachineUrl => {
   const params = new URLSearchParams(window.location.search)
-  return { q: params.get("q") ?? "", page: Number(params.get("page")) || 1, tab: params.get("tab") === "recipes" ? "recipes" : "direct" }
+  return { q: params.get("q") ?? "", page: Number(params.get("page")) || 1, tab: parseMachineTab(params.get("tab")) }
 }
 
 /**

@@ -1,0 +1,72 @@
+package cloud.paperboat.app
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import cloud.paperboat.app.core.CorePlugin
+import cloud.paperboat.app.terminal.TerminalPlugin
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+
+/** Hosts the Flutter UI, the core bridge and the native terminal; receives files shared from other apps. */
+class MainActivity : FlutterActivity() {
+    private var core: CorePlugin? = null
+
+    // The activity is exported (launcher, share sheet): another app's intent must not pick the first screen.
+    override fun getInitialRoute(): String = "/"
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        core = CorePlugin(this, flutterEngine)
+        TerminalPlugin.register(flutterEngine)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        core?.dispose()
+        core = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) shared(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        shared(intent)
+    }
+
+    @Deprecated("FlutterActivity is not a ComponentActivity; results arrive here")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (core?.onActivityResult(requestCode, resultCode, data) != true) {
+            @Suppress("DEPRECATION")
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        if (core?.onPermissionResult(requestCode) != true) super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    private fun shared(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val uris: List<Uri> = runCatching {
+            when (intent.action) {
+                Intent.ACTION_SEND -> listOfNotNull(stream(intent))
+                Intent.ACTION_SEND_MULTIPLE -> streams(intent)
+                else -> emptyList()
+            }
+        }.getOrDefault(emptyList())
+        if (uris.isNotEmpty()) core?.onShared(uris)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun stream(intent: Intent): Uri? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableExtra(Intent.EXTRA_STREAM)
+
+    @Suppress("DEPRECATION")
+    private fun streams(intent: Intent): List<Uri> =
+        (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)).orEmpty()
+}

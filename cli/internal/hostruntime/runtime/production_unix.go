@@ -300,6 +300,8 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		}
 		updaterClient := adminUpdateState{}
 		sender := &runtimeObservationSender{endpoint: runtimeEndpoint, tokens: observationTokens, proofs: enrollment.ProofSource{StateRoot: runtimeConfig.StateRoot}, operationID: operationID, environmentID: identity.EnvironmentID, machineID: machineID, reporterVersion: version, reporterSHA256: executableSHA256(), client: &http.Client{Transport: errorreport.TransportOperation(transport, controlURL.String(), "runtime_observation"), Timeout: 10 * time.Second, CheckRedirect: rejectRuntimePolicyRedirect}, availability: updateHealthAvailability{availabilityService, updaterClient}, receiptPath: ServerHeartbeatReceiptPath(runtimeConfig.StateRoot), machineServicesNoticePath: filepath.Join(runtimeConfig.StateRoot, "runtime", MachineServicesNoticeFile), installationGeneration: uint64(machineRegistration.InstallationGeneration), workerGeneration: bootState.Generation, osBootID: bootState.OSBootID, lazyBootID: lazyBootID, lazyStartedAt: lazyStartedAt, serviceScope: scope, transferPolicy: transferPolicy, capabilitiesController: capabilityController, capabilities: capabilities}
+		// Revoked access, a withdrawn port, a moved route or a policy change drops every remembered grant at once.
+		sender.machineServiceGrants.changed = machineEvents.Subscribe(machineevents.TopicMachineAccess, machineevents.TopicMachineServices, machineevents.TopicPrivateRoutes, machineevents.TopicConfig).Changed()
 		machineServiceObserver = sender
 		if runtimeLayers != nil {
 			sender.layers = runtimeLayers
@@ -446,6 +448,9 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	result, err := NewHost(ctx, HostConfig{Runtime: runtimeConfig, ListenAddress: listen, WorkspaceRoot: workspaceRoot, ShellPath: agentShell, AgentEnvironment: agentEnvironment, EnvironmentID: identity.EnvironmentID, MachineID: machineID, InboxPath: inboxPath, ShutdownTimeout: shutdownTimeout, RecoveryExitSignal: recoveryExitSignal, FileTransferPolicy: transferPolicy}, dependencies)
 	if err == nil {
 		capabilityController.SetReconciler(result.reconcileMachineCapabilities)
+		if runtimeObservation != nil {
+			runtimeObservation.sender.terminals = result.sessions // set before Run starts the observation loop
+		}
 	}
 	return result, err
 }

@@ -1,0 +1,236 @@
+package usermachines
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+)
+
+// A send to an app is held on the sender's own machine for exactly that app; only that app lists and collects
+// it, and every credential binds the delivery session, the holding machine and who may collect.
+func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
+	f, source, signer := newWorkspaceDescriptorFixture(t)
+	ctx := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
+	mate := addTeammate(t, f)
+	app, stale, desktop, mateApp := "app_rx_"+f.suffix, "app_stale_"+f.suffix, "desktop_rx_"+f.suffix, "app_mate_rx_"+f.suffix
+	addCLISession(t, f, app, f.account, "app")
+	addCLISession(t, f, stale, f.account, "app")
+	addCLISession(t, f, desktop, f.account, "desktop")
+	addCLISession(t, f, mateApp, mate, "app")
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.store.SQL().ExecContext(f.ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.app_deliveries WHERE user_id=ANY($1::text[])`, []string{f.account, mate})
+	})
+	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now() WHERE id=ANY($1::text[])`, []string{app, mateApp})
+	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now()-interval '1 hour' WHERE id=$1`, stale)
+	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
+	exec(`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`, f.machine)
+
+	apps, _, _, err := f.service.Apps(ctx, f.account, AppListOptions{Limit: 50})
+	if err != nil || len(apps) != 2 || apps[0].ID != app || !apps[0].Online || apps[1].ID != stale || apps[1].Online {
+		t.Fatalf("apps = %+v, %v; want the online app first and the stale one offline", apps, err)
+	}
+	intent := TransferIntent{Mode: "automatic", DeclaredBytes: 10}
+	grant, err := f.service.SendToApp(ctx, f.account, f.machine, app, desktop, "fb_rx_1", 2, intent)
+	if err != nil {
+		t.Fatalf("send to app: %v", err)
+	}
+	claims, err := signer.VerifyCredential(grant.Descriptor.Auth.Token, "https://api.paperboat.test", "file_transfer", time.Now().UTC())
+	if err != nil || claims.MachineID != f.machine || claims.SourceMachineID != f.machine || claims.CLIClientSessionID != desktop || claims.SessionID != grant.DeliveryID || claims.DeliveryClientID != app || claims.MaxBytes != 10 ||
+		grant.Descriptor.SourceMachineID != f.machine || grant.Descriptor.DestinationMachineID != app {
+		t.Fatalf("upload credential lost its exact delivery binding: %v", err)
+	}
+	if again, err := f.service.SendToApp(ctx, f.account, f.machine, app, desktop, "fb_rx_1", 2, intent); err != nil || again.DeliveryID != grant.DeliveryID {
+		t.Fatalf("renewal moved the delivery: %v", err)
+	}
+	exec(`UPDATE paperboat.user_machines SET configured_capabilities='{}',observed_capabilities='{}' WHERE id=$1`, source)
+	for _, test := range []struct {
+		name, account, machine, to, cli string
+		want                            error
+	}{
+		{"offline app", f.account, f.machine, stale, desktop, ErrAppOffline},
+		{"another account's app", f.account, f.machine, mateApp, desktop, ErrNotFound},
+		{"a desktop session as app", f.account, f.machine, desktop, app, ErrNotFound},
+		{"an app sending to itself", f.account, f.machine, app, app, ErrInvalidTransferIntent},
+		{"a machine of another account", mate, f.machine, mateApp, desktop, ErrNotFound},
+		{"a machine that does not receive files", f.account, source, app, desktop, ErrMachineCapabilityUnavailable},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if g, err := f.service.SendToApp(ctx, test.account, test.machine, test.to, test.cli, "fb_rx_refused", 1, intent); !errors.Is(err, test.want) || g.Descriptor.Auth.Token != "" {
+				t.Fatalf("got %v, want %v", err, test.want)
+			}
+		})
+	}
+
+	// An app never sends to an app, and a token or recipe session sends only from the machine it is bound to; these
+	// sessions are bound to none.
+	for name, test := range map[string]struct {
+		ctx  context.Context
+		cli  string
+		want error
+	}{
+		"another app of the account":               {ctx, stale, ErrNotFound},
+		"an API token session bound to no machine": {auth.WithAPIToken(ctx, "tok_rx_"+f.suffix), desktop, auth.ErrOutsideTokenScope},
+		"a recipe session bound to no machine":     {auth.WithRecipe(ctx, "rcp_rx_"+f.suffix, ""), desktop, auth.ErrOutsideReach},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if g, err := f.service.SendToApp(test.ctx, f.account, f.machine, app, test.cli, "fb_rx_scope", 1, intent); !errors.Is(err, test.want) || g.Descriptor.Auth.Token != "" {
+				t.Fatalf("got %v, want %v", err, test.want)
+			}
+		})
+	}
+
+	deliveries, err := f.service.AppDeliveries(ctx, f.account, app)
+	if err != nil || len(deliveries) != 1 || deliveries[0].ID != grant.DeliveryID || deliveries[0].MachineID != f.machine || deliveries[0].FileCount != 2 || deliveries[0].TotalBytes != 10 {
+		t.Fatalf("deliveries = %+v, %v", deliveries, err)
+	}
+	for _, other := range []struct{ account, session string }{{f.account, desktop}, {mate, mateApp}, {f.account, stale}} {
+		if list, err := f.service.AppDeliveries(ctx, other.account, other.session); err == nil && len(list) != 0 || err != nil && !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s sees another app's deliveries: %v %v", other.session, list, err)
+		}
+		if g, err := f.service.CollectAppDelivery(ctx, other.account, other.session, grant.DeliveryID); !errors.Is(err, ErrNotFound) || g.Descriptor.Auth.Token != "" {
+			t.Fatalf("%s collected another app's delivery: %v", other.session, err)
+		}
+	}
+	collect, err := f.service.CollectAppDelivery(ctx, f.account, app, grant.DeliveryID)
+	if err != nil {
+		t.Fatalf("collect: %v", err)
+	}
+	pull, err := signer.VerifyCredential(collect.Descriptor.Auth.Token, "https://api.paperboat.test", "file_transfer", time.Now().UTC())
+	if err != nil || pull.MachineID != f.machine || pull.SourceMachineID != app || pull.CLIClientSessionID != app || pull.SessionID != grant.DeliveryID || pull.DeliveryClientID != "" || pull.TransferDirection != "receive" {
+		t.Fatalf("collection credential lost its exact binding: %v", err)
+	}
+	if err := f.service.FinishAppDelivery(ctx, f.account, mateApp, grant.DeliveryID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another app finished the delivery: %v", err)
+	}
+	if err := f.service.FinishAppDelivery(ctx, f.account, app, grant.DeliveryID); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := f.service.AppDeliveries(ctx, f.account, app); err != nil || len(list) != 0 {
+		t.Fatalf("finished delivery still listed: %v %v", list, err)
+	}
+
+	// An expired delivery is dropped when the app lists.
+	expired, err := f.service.SendToApp(ctx, f.account, f.machine, app, desktop, "fb_rx_2", 1, intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE paperboat.app_deliveries SET expires_at=now()-interval '1 minute' WHERE id=$1`, expired.DeliveryID)
+	if list, err := f.service.AppDeliveries(ctx, f.account, app); err != nil || len(list) != 0 {
+		t.Fatalf("expired delivery listed: %v %v", list, err)
+	}
+	var left int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.app_deliveries WHERE id=$1`, expired.DeliveryID).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("expired delivery kept: %d %v", left, err)
+	}
+}
+
+// The per-app limit holds when sends race: a hold waits for a competing one that took the last place. The account's rows cascade through an index on user_id.
+func TestAppDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	app := "app_limit_" + f.suffix
+	addCLISession(t, f, app, f.account, "app")
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.app_deliveries WHERE user_id=$1`, f.account)
+	})
+	now := time.Now().UTC()
+	if _, err := f.store.SQL().ExecContext(f.ctx, `INSERT INTO paperboat.app_deliveries(id,user_id,app_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
+ SELECT 'delivery_fill_'||$4||'_'||n,$1,$2,$3,'fb_fill_'||n,1,1,$5::timestamptz,$5::timestamptz+interval '30 minutes' FROM generate_series(1,$6::int-1) n`, f.account, app, f.machine, f.suffix, now, maxAppDeliveries); err != nil {
+		t.Fatal(err)
+	}
+	// A competing hold has inserted the last free place but not committed yet. The old count-in-INSERT did not see
+	// it and inserted a 51st; under the per-app lock this hold waits for it and is refused.
+	competitor, err := f.store.SQL().BeginTx(f.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer competitor.Rollback()
+	if _, err := competitor.ExecContext(f.ctx, `SELECT pg_advisory_xact_lock(hashtext('app_delivery:'||$1))`, app); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := competitor.ExecContext(f.ctx, `INSERT INTO paperboat.app_deliveries(id,user_id,app_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
+ VALUES('delivery_last_'||$4,$1,$2,$3,'fb_last',1,1,$5::timestamptz,$5::timestamptz+interval '30 minutes')`, f.account, app, f.machine, f.suffix, now); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := f.service.holdAppDelivery(f.ctx, f.account, app, f.machine, "fb_race", 1, 1, now)
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		t.Fatalf("the hold did not wait for the competing one: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := competitor.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; !errors.Is(err, ErrAppDeliveryLimit) {
+		t.Fatalf("hold after the last place was taken: %v, want ErrAppDeliveryLimit", err)
+	}
+	var waiting int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.app_deliveries WHERE app_session_id=$1`, app).Scan(&waiting); err != nil || waiting != maxAppDeliveries {
+		t.Fatalf("%d deliveries wait (%v); want %d", waiting, err, maxAppDeliveries)
+	}
+	var indexed bool
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='paperboat' AND tablename='app_deliveries' AND indexdef LIKE '%(user_id)')`).Scan(&indexed); err != nil || !indexed {
+		t.Fatalf("app_deliveries has no user_id index for the users cascade: %v", err)
+	}
+}
+
+// The app's native stream for a machine's Inbox is a collection credential for a session no files are held for, and
+// only for a machine whose Inbox the account manages, from an app session.
+func TestInboxStreamGrantsOnlyAManagedMachinesCollectionPostgres(t *testing.T) {
+	f, source, signer := newWorkspaceDescriptorFixture(t)
+	ctx := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
+	mate := addTeammate(t, f)
+	app, desktop, mateApp := "app_ix_"+f.suffix, "desktop_ix_"+f.suffix, "app_mate_ix_"+f.suffix
+	addCLISession(t, f, app, f.account, "app")
+	addCLISession(t, f, desktop, f.account, "desktop")
+	addCLISession(t, f, mateApp, mate, "app")
+	for _, query := range []string{
+		`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`,
+		`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`,
+	} {
+		if _, err := f.store.SQL().ExecContext(f.ctx, query, f.machine); err != nil {
+			t.Fatal(err)
+		}
+	}
+	grant, err := f.service.InboxStream(ctx, f.account, app, f.machine)
+	if err != nil {
+		t.Fatalf("inbox stream: %v", err)
+	}
+	claims, err := signer.VerifyCredential(grant.Descriptor.Auth.Token, "https://api.paperboat.test", "file_transfer", time.Now().UTC())
+	if err != nil || claims.MachineID != f.machine || claims.SourceMachineID != app || claims.CLIClientSessionID != app || claims.TransferDirection != "receive" ||
+		!strings.HasPrefix(claims.SessionID, "inbox_") || claims.SessionID != grant.DeliveryID || claims.DeliveryClientID != "" {
+		t.Fatalf("stream credential lost its binding: %+v %v", claims, err)
+	}
+	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.user_machines SET configured_capabilities='{}',observed_capabilities='{}' WHERE id=$1`, source); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name, account, session, machine string
+		want                            error
+	}{
+		{"another account's machine", mate, mateApp, f.machine, ErrNotFound},
+		{"a desktop session", f.account, desktop, f.machine, ErrNotFound},
+		{"another account's app", f.account, mateApp, f.machine, ErrNotFound},
+		{"a machine that does not receive files", f.account, app, source, ErrMachineCapabilityUnavailable},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if g, err := f.service.InboxStream(ctx, test.account, test.session, test.machine); !errors.Is(err, test.want) || g.Descriptor.Auth.Token != "" {
+				t.Fatalf("got %v, want %v", err, test.want)
+			}
+		})
+	}
+}

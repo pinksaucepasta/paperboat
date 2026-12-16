@@ -1,0 +1,712 @@
+import 'package:flutter/foundation.dart';
+
+/// The types of CONTRACT.md §1. Values arrive from the platform channel as loosely typed maps.
+typedef Json = Map<String, Object?>;
+
+Json asJson(Object? value) =>
+    value is Map ? Json.from(value) : <String, Object?>{};
+
+List<Json> asJsonList(Object? value) =>
+    value is List ? [for (final e in value) asJson(e)] : const <Json>[];
+
+int asInt(Object? value, [int fallback = 0]) =>
+    value is num ? value.toInt() : fallback;
+
+String? asText(Object? value) =>
+    value is String && value.isNotEmpty ? value : null;
+
+T _named<T extends Enum>(List<T> values, Object? name, T fallback) {
+  for (final v in values) {
+    if (v.name == name) return v;
+  }
+  return fallback;
+}
+
+@immutable
+class Account {
+  const Account({required this.id, required this.email, this.displayName = ''});
+
+  factory Account.fromJson(Json j) => Account(
+    id: asText(j['id']) ?? '',
+    email: asText(j['email']) ?? '',
+    displayName: asText(j['displayName']) ?? '',
+  );
+
+  final String id;
+  final String email;
+  final String displayName;
+}
+
+/// Why a machine cannot do something, from `terminalBlocked` / `filesBlocked` (CONTRACT.md).
+enum Blocked {
+  none,
+
+  /// The machine is not connected.
+  offline,
+
+  /// The access rules do not allow it; an owner or admin changes them in the console.
+  notAllowed,
+
+  /// Paperboat on the machine does not offer it: install or update Paperboat there.
+  notSetUp;
+
+  static Blocked parse(Object? value) => switch (value) {
+    'offline' => offline,
+    'not_allowed' => notAllowed,
+    'not_set_up' => notSetUp,
+    _ => none,
+  };
+}
+
+/// A published port on a machine, reached at [host] (`<port>.<machine>.<domain>`) and any custom [names].
+@immutable
+class MachineService {
+  const MachineService({
+    required this.port,
+    required this.host,
+    this.names = const [],
+  });
+
+  factory MachineService.fromJson(Json j) => MachineService(
+    port: asInt(j['port']),
+    host: asText(j['host']) ?? '',
+    names: [
+      for (final n in j['names'] is List ? j['names'] as List : const [])
+        if (n is String && n.isNotEmpty) n,
+    ],
+  );
+
+  final int port;
+  final String host;
+  final List<String> names;
+}
+
+@immutable
+class Machine {
+  const Machine({
+    required this.id,
+    required this.alias,
+    this.online = false,
+    this.state = 'online',
+    this.platform = '',
+    this.address,
+    this.localAddress,
+    this.dnsName,
+    this.lastSeenAt,
+    this.canTerminal = false,
+    this.canReceiveFiles = false,
+    this.terminalBlocked = Blocked.none,
+    this.filesBlocked = Blocked.none,
+    this.shared = false,
+    this.services = const [],
+    this.architecture,
+    this.version,
+    this.workspaceRoot,
+    this.enrolledAt,
+    this.publicIdentityKey,
+    this.tags = const [],
+  });
+
+  factory Machine.fromJson(Json j) => Machine(
+    id: asText(j['id']) ?? '',
+    alias: asText(j['alias']) ?? '',
+    online: j['online'] == true,
+    state: asText(j['state']) ?? 'online',
+    platform: asText(j['platform']) ?? '',
+    address: asText(j['address']),
+    localAddress: asText(j['localAddress']),
+    dnsName: asText(j['dnsName']),
+    lastSeenAt: DateTime.tryParse(asText(j['lastSeenAt']) ?? ''),
+    canTerminal: j['canTerminal'] == true,
+    canReceiveFiles: j['canReceiveFiles'] == true,
+    terminalBlocked: Blocked.parse(j['terminalBlocked']),
+    filesBlocked: Blocked.parse(j['filesBlocked']),
+    shared: j['shared'] == true,
+    services: [
+      for (final s in asJsonList(j['services'])) MachineService.fromJson(s),
+    ],
+    architecture: asText(j['architecture']),
+    version: asText(j['version']),
+    workspaceRoot: asText(j['workspaceRoot']),
+    enrolledAt: DateTime.tryParse(asText(j['enrolledAt']) ?? ''),
+    publicIdentityKey: asText(j['publicIdentityKey']),
+    tags: [
+      for (final t in j['tags'] is List ? j['tags'] as List : const [])
+        if (t is String && t.isNotEmpty) t,
+    ],
+  );
+
+  final String id;
+  final String alias;
+  final bool online;
+
+  /// "online", "offline", "pending", "disconnected", "revoked"
+  final String state;
+  final String platform;
+
+  /// 100.127.x.y
+  final String? address;
+
+  /// 127.100.x.y
+  final String? localAddress;
+  final String? dnsName;
+  final DateTime? lastSeenAt;
+  final bool canTerminal;
+  final bool canReceiveFiles;
+  final Blocked terminalBlocked;
+  final Blocked filesBlocked;
+  final bool shared;
+
+  /// Published ports, by port.
+  final List<MachineService> services;
+
+  // What the console's machine page also shows; null until the core sends it.
+  final String? architecture;
+
+  /// The Paperboat version running on the machine.
+  final String? version;
+  final String? workspaceRoot;
+  final DateTime? enrolledAt;
+  final String? publicIdentityKey;
+  final List<String> tags;
+
+  /// A terminal can be opened now.
+  bool get terminalReady => online && canTerminal;
+
+  /// Files can be sent now.
+  bool get filesReady => online && canReceiveFiles;
+
+  /// What stops a terminal, or [Blocked.none] when it can open.
+  Blocked get terminalWhy => _why(canTerminal, terminalBlocked);
+
+  /// What stops files, or [Blocked.none] when they can be sent.
+  Blocked get filesWhy => _why(canReceiveFiles, filesBlocked);
+
+  // An offline machine is first of all offline, whatever else the core says about it.
+  Blocked _why(bool can, Blocked reason) {
+    if (!online) return Blocked.offline;
+    if (can) return Blocked.none;
+    return reason == Blocked.none ? Blocked.notSetUp : reason;
+  }
+}
+
+@immutable
+class MachineList {
+  const MachineList(this.machines, {this.localDomain, this.workspace});
+
+  factory MachineList.fromJson(Json j) => MachineList(
+    [for (final m in asJsonList(j['machines'])) Machine.fromJson(m)],
+    localDomain: asText(j['localDomain']),
+    workspace: asText(j['workspace']),
+  );
+
+  final List<Machine> machines;
+  final String? localDomain;
+
+  /// The id of the workspace these machines belong to; a reply for another one than the app shows is stale.
+  final String? workspace;
+}
+
+@immutable
+class TerminalSession {
+  const TerminalSession({
+    required this.id,
+    required this.name,
+    this.createdAt,
+    this.attached = 0,
+    this.title,
+  });
+
+  factory TerminalSession.fromJson(Json j) => TerminalSession(
+    id: asText(j['id']) ?? '',
+    name: asText(j['name']) ?? '',
+    createdAt: DateTime.tryParse(asText(j['createdAt']) ?? ''),
+    attached: asInt(j['attached']),
+    title: asText(j['title']),
+  );
+
+  final String id;
+  final String name;
+
+  /// What the program in the session set as its title, when it did.
+  final String? title;
+  final DateTime? createdAt;
+
+  /// How many viewers are attached.
+  final int attached;
+}
+
+/// One terminal in the console's Terminals list (`terminals.list`): open or closed, on any machine.
+@immutable
+class TerminalRow {
+  const TerminalRow({
+    required this.id,
+    required this.name,
+    required this.machineId,
+    this.machine = '',
+    this.state = '',
+    this.folder = '',
+    this.title,
+    this.running,
+    this.lastActiveAt,
+    this.shared = false,
+  });
+
+  factory TerminalRow.fromJson(Json j) => TerminalRow(
+    id: asText(j['id']) ?? '',
+    name: asText(j['name']) ?? '',
+    machineId: asText(j['machineId']) ?? '',
+    machine: asText(j['machine']) ?? '',
+    state: asText(j['state']) ?? '',
+    folder: asText(j['folder']) ?? '',
+    title: asText(j['title']),
+    running: asText(j['running']),
+    lastActiveAt: DateTime.tryParse(asText(j['lastActiveAt']) ?? ''),
+    shared: j['shared'] == true,
+  );
+
+  final String id;
+  final String name;
+  final String machineId;
+
+  /// The machine's name.
+  final String machine;
+  final String state;
+  final String folder;
+  final String? title;
+
+  /// The program in the foreground, when the machine says.
+  final String? running;
+  final DateTime? lastActiveAt;
+
+  /// Someone else's terminal, shared with this account.
+  final bool shared;
+}
+
+/// A preview of a port on a machine; [url] is https, or empty when there is nothing to open.
+@immutable
+class PreviewLink {
+  const PreviewLink({
+    required this.id,
+    required this.url,
+    this.target = '',
+    this.state = '',
+    this.machineId = '',
+    this.endsAt,
+  });
+
+  factory PreviewLink.fromJson(Json j) => PreviewLink(
+    id: asText(j['id']) ?? '',
+    url: asText(j['url']) ?? '',
+    target: asText(j['target']) ?? '',
+    state: asText(j['state']) ?? '',
+    machineId: asText(j['machineId']) ?? '',
+    endsAt: DateTime.tryParse(asText(j['endsAt']) ?? ''),
+  );
+
+  final String id;
+  final String url;
+
+  /// What the preview points at on the machine, e.g. "localhost:3000".
+  final String target;
+  final String state;
+  final String machineId;
+
+  /// When it ends; null when it lasts until it is stopped.
+  final DateTime? endsAt;
+}
+
+/// A tunnel to a machine; [url] is https, or empty when there is nothing to open.
+@immutable
+class TunnelLink {
+  const TunnelLink({
+    required this.id,
+    required this.name,
+    required this.url,
+    this.state = '',
+    this.status = '',
+  });
+
+  factory TunnelLink.fromJson(Json j) => TunnelLink(
+    id: asText(j['id']) ?? '',
+    name: asText(j['name']) ?? '',
+    url: asText(j['url']) ?? '',
+    state: asText(j['state']) ?? '',
+    status: asText(j['status']) ?? '',
+  );
+
+  final String id;
+  final String name;
+  final String url;
+
+  /// active, paused or deleted.
+  final String state;
+
+  /// The server's summary code (e.g. healthy, connecting).
+  final String status;
+}
+
+/// One page of a list with the server's total. [next] is where the following page starts (an offset or a cursor, as the
+/// list needs it), or null on the last page.
+@immutable
+class Paged<T> {
+  const Paged(this.items, this.total, this.next, {this.workspace});
+
+  final List<T> items;
+  final int total;
+  final String? next;
+
+  /// The id of the workspace the page was read in; a page of another one than the app shows is stale.
+  final String? workspace;
+}
+
+@immutable
+class TerminalOpen {
+  const TerminalOpen({
+    required this.handle,
+    required this.sessionId,
+    required this.sessionName,
+  });
+
+  factory TerminalOpen.fromJson(Json j) => TerminalOpen(
+    handle: asText(j['handle']) ?? '',
+    sessionId: asText(j['sessionId']) ?? '',
+    sessionName: asText(j['sessionName']) ?? '',
+  );
+
+  final String handle;
+  final String sessionId;
+  final String sessionName;
+}
+
+@immutable
+class LocalFile {
+  const LocalFile({required this.uri, required this.name, this.size = -1});
+
+  factory LocalFile.fromJson(Json j) => LocalFile(
+    uri: asText(j['uri']) ?? '',
+    name: asText(j['name']) ?? '',
+    size: asInt(j['size'], -1),
+  );
+
+  Json toJson() => {'uri': uri, 'name': name, 'size': size};
+
+  final String uri;
+  final String name;
+
+  /// Bytes, or -1 when Android does not say.
+  final int size;
+}
+
+@immutable
+class InboxFile {
+  const InboxFile({
+    required this.id,
+    required this.name,
+    this.size = -1,
+    this.receivedAt,
+    this.fromMachine,
+    this.mime,
+  });
+
+  factory InboxFile.fromJson(Json j) => InboxFile(
+    id: asText(j['id']) ?? '',
+    name: asText(j['name']) ?? '',
+    size: asInt(j['size'], -1),
+    receivedAt: DateTime.tryParse(asText(j['receivedAt']) ?? ''),
+    fromMachine: asText(j['fromMachine']),
+    mime: asText(j['mime']),
+  );
+
+  final String id;
+  final String name;
+  final int size;
+  final DateTime? receivedAt;
+  final String? fromMachine;
+  final String? mime;
+}
+
+@immutable
+class InboxList {
+  const InboxList(this.files, {this.receiving = false, this.error});
+
+  factory InboxList.fromJson(Json j) => InboxList(
+    [for (final f in asJsonList(j['files'])) InboxFile.fromJson(f)],
+    receiving: j['receiving'] == true,
+    error: asText(j['error']),
+  );
+
+  final List<InboxFile> files;
+  final bool receiving;
+
+  /// Why the last collection of files sent to this device failed (the path and a support reference); null when none.
+  final String? error;
+}
+
+enum VpnPhase { off, starting, on, stopping, error }
+
+@immutable
+class VpnState {
+  const VpnState(this.phase, {this.message, this.address, this.privateDns});
+
+  factory VpnState.fromJson(Json j) => VpnState(
+    _named(VpnPhase.values, j['state'], VpnPhase.off),
+    message: asText(j['message']),
+    address: asText(j['address']),
+    privateDns: asText(j['privateDns']),
+  );
+
+  static const off = VpnState(VpnPhase.off);
+
+  final VpnPhase phase;
+  final String? message;
+
+  /// The VPN's own address, "100.127.0.1".
+  final String? address;
+
+  /// Android's Private DNS hostname while it is set to one: machine names cannot resolve then.
+  final String? privateDns;
+}
+
+@immutable
+class CaInfo {
+  const CaInfo({this.domain, required this.fingerprint, this.installed});
+
+  factory CaInfo.fromJson(Json j) => CaInfo(
+    domain: asText(j['domain']),
+    fingerprint: asText(j['fingerprint']) ?? '',
+    installed: j['installed'] is bool ? j['installed'] as bool : null,
+  );
+
+  final String? domain;
+  final String fingerprint;
+
+  /// Null when Android cannot tell.
+  final bool? installed;
+}
+
+@immutable
+class AppInfo {
+  const AppInfo({
+    required this.version,
+    this.build = 0,
+    this.serverUrl = '',
+    this.deviceName = '',
+  });
+
+  factory AppInfo.fromJson(Json j) => AppInfo(
+    version: asText(j['version']) ?? '',
+    build: asInt(j['build']),
+    serverUrl: asText(j['serverUrl']) ?? '',
+    deviceName: asText(j['deviceName']) ?? '',
+  );
+
+  final String version;
+  final int build;
+  final String serverUrl;
+  final String deviceName;
+}
+
+/// The console's role names (console/lib/teams.ts `roleLabels`).
+const roleLabels = {
+  'owner': 'Owner',
+  'admin': 'Admin',
+  'billing': 'Billing admin',
+  'auditor': 'Auditor',
+  'member': 'Member',
+};
+
+/// A workspace the account can work in: its personal one or a team (`workspaces.list`).
+@immutable
+class Workspace {
+  const Workspace({
+    required this.id,
+    required this.name,
+    this.kind = 'personal',
+    this.role = '',
+    this.ssoRequired = false,
+    this.ssoSignedIn = false,
+  });
+
+  factory Workspace.fromJson(Json j) => Workspace(
+    id: asText(j['id']) ?? '',
+    name: asText(j['name']) ?? '',
+    kind: asText(j['kind']) ?? 'personal',
+    role: asText(j['role']) ?? '',
+    ssoRequired: j['ssoRequired'] == true,
+    ssoSignedIn: j['ssoSignedIn'] == true,
+  );
+
+  final String id;
+  final String name;
+
+  /// "personal" or "team".
+  final String kind;
+  final String role;
+  final bool ssoRequired;
+  final bool ssoSignedIn;
+
+  /// The team demands an SSO sign-in this device has not done: the core refuses the switch.
+  bool get needsSso => ssoRequired && !ssoSignedIn;
+
+  /// What a row says under the name: "Needs SSO sign-in", or the role (a personal workspace says "Personal").
+  String get detail => needsSso
+      ? 'Needs SSO sign-in'
+      : roleLabels[role] ?? (kind == 'personal' ? 'Personal' : '');
+}
+
+/// The result of `workspaces.list`.
+@immutable
+class WorkspaceList {
+  const WorkspaceList(this.items, this.current);
+
+  factory WorkspaceList.fromJson(Json j) => WorkspaceList([
+    for (final w in asJsonList(j['items'])) Workspace.fromJson(w),
+  ], asText(j['current']) ?? '');
+
+  final List<Workspace> items;
+
+  /// The id of the workspace in use.
+  final String current;
+}
+
+/// The result of `core.init`.
+@immutable
+class CoreState {
+  const CoreState({
+    required this.signedIn,
+    this.account,
+    required this.vpn,
+    this.serverUrl = '',
+    this.customServer = false,
+    this.localDomain = '',
+    this.workspace,
+  });
+
+  factory CoreState.fromJson(Json j) => CoreState(
+    signedIn: j['signedIn'] == true,
+    account: j['account'] == null
+        ? null
+        : Account.fromJson(asJson(j['account'])),
+    vpn: VpnState.fromJson(asJson(j['vpn'])),
+    serverUrl: asText(j['serverUrl']) ?? '',
+    customServer: j['customServer'] == true,
+    localDomain: asText(j['localDomain']) ?? '',
+    workspace: j['workspace'] == null
+        ? null
+        : Workspace.fromJson(asJson(j['workspace'])),
+  );
+
+  final bool signedIn;
+  final Account? account;
+  final VpnState vpn;
+
+  /// The workspace in use; null while signed out.
+  final Workspace? workspace;
+
+  /// The domain machine names live under, empty until the core knows it.
+  final String localDomain;
+
+  /// The server this device signs in to; [customServer] when the user chose it instead of the build's.
+  final String serverUrl;
+  final bool customServer;
+}
+
+/// The result of `signIn.start`.
+@immutable
+class SignInStart {
+  const SignInStart({
+    required this.userCode,
+    required this.verificationUri,
+    required this.verificationUriComplete,
+    this.expiresIn = 0,
+  });
+
+  factory SignInStart.fromJson(Json j) => SignInStart(
+    userCode: asText(j['userCode']) ?? '',
+    verificationUri: asText(j['verificationUri']) ?? '',
+    verificationUriComplete: asText(j['verificationUriComplete']) ?? '',
+    expiresIn: asInt(j['expiresIn']),
+  );
+
+  final String userCode;
+  final String verificationUri;
+  final String verificationUriComplete;
+  final int expiresIn;
+}
+
+/// The carrier of a terminal or a send; the core says it, and every one is end-to-end encrypted.
+enum ConnectionPath {
+  direct('Direct'),
+  relay('Via relay'),
+  wss('Via relay (HTTPS)');
+
+  const ConnectionPath(this.label);
+
+  final String label;
+
+  /// Null when the core did not say (or said something this app does not know), so nothing is shown.
+  static ConnectionPath? parse(Object? name) =>
+      ConnectionPath.values.where((p) => p.name == name).firstOrNull;
+}
+
+enum TerminalPhase { connecting, attached, reconnecting, closed, ended, failed }
+
+enum TransferPhase { preparing, sending, waiting, done, failed, cancelled }
+
+/// One file transfer to a machine, updated by `transfer` events.
+@immutable
+class Transfer {
+  const Transfer({
+    required this.id,
+    required this.machineId,
+    required this.name,
+    this.sent = 0,
+    this.size = -1,
+    this.phase = TransferPhase.preparing,
+    this.message,
+    this.incoming = false,
+    this.path,
+  });
+
+  factory Transfer.fromJson(Json j) => Transfer(
+    id: asText(j['transferId']) ?? '',
+    machineId: asText(j['machineId']) ?? '',
+    name: asText(j['name']) ?? '',
+    sent: asInt(j['sent']),
+    size: asInt(j['size'], -1),
+    phase: _named(TransferPhase.values, j['state'], TransferPhase.preparing),
+    message: asText(j['message']),
+    incoming: j['incoming'] == true,
+    path: ConnectionPath.parse(j['path']),
+  );
+
+  final String id;
+  final String machineId;
+  final String name;
+  final int sent;
+  final int size;
+  final TransferPhase phase;
+  final String? message;
+
+  /// A file this device is receiving from a machine (shown as the Inbox's "Receiving"), not a send.
+  final bool incoming;
+
+  /// How a send is travelling; set on `sending` and `done`.
+  final ConnectionPath? path;
+
+  /// 0..1 when the size is known, otherwise null (indeterminate).
+  double? get progress =>
+      size > 0 ? (sent / size).clamp(0.0, 1.0).toDouble() : null;
+
+  bool get active =>
+      phase == TransferPhase.preparing ||
+      phase == TransferPhase.sending ||
+      phase == TransferPhase.waiting;
+
+  bool get canRetry =>
+      phase == TransferPhase.failed || phase == TransferPhase.cancelled;
+}
+
+TerminalPhase parseTerminalPhase(Object? name) =>
+    _named(TerminalPhase.values, name, TerminalPhase.connecting);

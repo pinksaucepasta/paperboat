@@ -38,6 +38,10 @@ type terminalJoinRepository interface {
 	RecordTerminalJoin(context.Context, string, string, usermachines.TerminalJoinObservation) error
 }
 
+type terminalStateRepository interface {
+	RecordTerminalStates(context.Context, string, string, []usermachines.TerminalStateObservation) ([]usermachines.TerminalSessionOrder, error)
+}
+
 type runtimeIdentityVerifier interface {
 	VerifyRuntimeObservation(context.Context, string, []byte, []byte, string, string) error
 }
@@ -73,6 +77,7 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 		RecordLazyRuntimeObservation(context.Context, string, string, lazyaccess.RuntimeObservation) error
 	}
 	var terminalJoins terminalJoinRepository
+	var terminalStates terminalStateRepository
 	var availability availabilityObservationRepository
 	var updates updateObservationRepository
 	var machineCapabilities machineCapabilitiesRepository
@@ -110,6 +115,9 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 		if candidate, ok := sink.(terminalJoinRepository); ok {
 			terminalJoins = candidate
 		}
+		if candidate, ok := sink.(terminalStateRepository); ok {
+			terminalStates = candidate
+		}
 		if candidate, ok := sink.(availabilityObservationRepository); ok {
 			availability = candidate
 		}
@@ -143,7 +151,8 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 				ConnectorGeneration uint64    `json:"connector_generation"`
 				ObservedAt          time.Time `json:"observed_at"`
 			} `json:"runtime_diagnostics"`
-			Update *usermachines.UpdateObservation `json:"update,omitempty"`
+			Update           *usermachines.UpdateObservation         `json:"update,omitempty"`
+			TerminalSessions []usermachines.TerminalStateObservation `json:"terminal_sessions,omitempty"`
 			// Offline is the machine's goodbye (`pb service stop`): it goes offline now, not after OfflineAfter.
 			Offline bool `json:"offline,omitempty"`
 		}
@@ -185,7 +194,7 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 		}
 		if req.Offline {
 			offline, ok := repo.(runtimeOfflineRepository)
-			if req.TerminalJoin != nil || req.MachineServices != nil || req.LazyRuntime != nil || req.Availability != nil || req.RuntimeDiagnostics != nil || req.Update != nil {
+			if req.TerminalJoin != nil || req.MachineServices != nil || req.LazyRuntime != nil || req.Availability != nil || req.RuntimeDiagnostics != nil || req.Update != nil || req.TerminalSessions != nil {
 				writeError(w, r, http.StatusBadRequest, "invalid_request", "An offline goodbye carries no other observation.")
 				return
 			}
@@ -211,7 +220,7 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 				writeError(w, r, http.StatusForbidden, "terminal_join_denied", "Current signed host identity is required to record attachment.")
 				return
 			}
-			if req.MachineServices != nil || req.LazyRuntime != nil || req.Availability != nil || req.RuntimeDiagnostics != nil || req.Update != nil {
+			if req.MachineServices != nil || req.LazyRuntime != nil || req.Availability != nil || req.RuntimeDiagnostics != nil || req.Update != nil || req.TerminalSessions != nil {
 				writeError(w, r, http.StatusBadRequest, "invalid_request", "Terminal join must be reported separately from presence.")
 				return
 			}
@@ -327,6 +336,18 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 				}
 			}
 		}
+		var terminalOrders []usermachines.TerminalSessionOrder
+		if req.TerminalSessions != nil {
+			var err error
+			terminalOrders, err = recordTerminalStates(r.Context(), terminalStates, req.EnvironmentID, req.ResourceID, req.TerminalSessions)
+			switch {
+			case errors.Is(err, usermachines.ErrTerminalStatesInvalid):
+				auxiliaryRejections = append(auxiliaryRejections, runtimeAuxiliaryRejection{Observation: "terminal_sessions", Code: "terminal_sessions_invalid"})
+			case err != nil:
+				auxiliaryRejections = append(auxiliaryRejections, runtimeAuxiliaryRejection{Observation: "terminal_sessions", Code: "terminal_sessions_unavailable"})
+				captureRuntimeObservationFailure(r, "terminal_sessions_unavailable", err)
+			}
+		}
 		updateRecorded := false
 		if req.Update != nil {
 			if usermachines.ValidateUpdateObservation(*req.Update, time.Now().UTC()) != nil {
@@ -390,6 +411,9 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 			}
 			response["machine_capabilities"] = policy
 		}
+		if len(terminalOrders) > 0 {
+			response["terminal_session_orders"] = terminalOrders
+		}
 		if len(auxiliaryRejections) > 0 {
 			response["auxiliary_rejections"] = auxiliaryRejections
 		}
@@ -433,4 +457,11 @@ func normalizeStatusTimestamps(statusUpdated, sampledAt, serverNow time.Time) (t
 		return observed, observed, true
 	}
 	return statusUpdated, observed, true
+}
+
+func recordTerminalStates(ctx context.Context, repo terminalStateRepository, environment, machine string, in []usermachines.TerminalStateObservation) ([]usermachines.TerminalSessionOrder, error) {
+	if repo == nil {
+		return nil, errors.New("terminal session state storage is unavailable")
+	}
+	return repo.RecordTerminalStates(ctx, environment, machine, in)
 }
