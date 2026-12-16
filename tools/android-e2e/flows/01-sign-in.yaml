@@ -6,7 +6,9 @@ appId: cloud.paperboat.app
 - extendedWaitUntil: {visible: "Sign in to Paperboat", timeout: 60000}
 - takeScreenshot: 01-sign-in
 - tapOn: "Use a different server|Change server"
-- tapOn: "Server address"
+# The dialog autofocuses its field; the floating label is not a node Maestro can tap, so wait for the dialog and type.
+- extendedWaitUntil: {visible: "Use server", timeout: 15000}
+- tapOn: {text: "Server address", optional: true}
 - inputText: ${SERVER_URL}
 - takeScreenshot: 01-server-dialog
 - tapOn: "Use server"

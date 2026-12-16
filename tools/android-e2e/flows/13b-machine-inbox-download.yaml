@@ -1,0 +1,23 @@
+appId: cloud.paperboat.app
+---
+# Another machine's Inbox: e2e-a's (a file e2e-b sent it, put there by run-flows.sh) is browsed from e2e-a's page, the file is
+# downloaded, the transfer ends Downloaded and the file is in this device's own Inbox list.
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-a"}
+- tapOn: "Files"
+- extendedWaitUntil: {visible: "${FILE}", timeout: 120000}
+- takeScreenshot: 13b-machine-inbox
+- tapOn: "Actions for ${FILE}"
+- tapOn: "Download"
+- extendedWaitUntil: {visible: ".*(Downloading|Preparing|Downloaded).*", timeout: 60000}
+- takeScreenshot: 13b-downloading
+- extendedWaitUntil: {visible: ".*Downloaded.*", timeout: 240000}
+- takeScreenshot: 13b-downloaded
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Files"}
+- extendedWaitUntil: {visible: "${FILE}", timeout: 60000}
+- takeScreenshot: 13b-own-inbox

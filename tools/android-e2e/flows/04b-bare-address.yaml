@@ -9,8 +9,8 @@ appId: cloud.paperboat.app
 - runFlow:
     file: _machine-page.yaml
     env: {ALIAS: "e2e-a"}
-- tapOn: "More"
-- tapOn: "Machine info"
+# The machine page's top line opens the machine info (status, OS, address, version, ids).
+- tapOn: "Connected|Offline|Last seen.*"
 - extendedWaitUntil: {visible: "Address", timeout: 20000}
 - copyTextFrom: "100\\.127\\.\\d+\\.\\d+"
 - launchApp:
@@ -22,4 +22,4 @@ appId: cloud.paperboat.app
 - pressKey: Enter
 - extendedWaitUntil: {visible: ".*e2e-a-http.*", timeout: 60000}
 - assertNotVisible: ".*(ERR_|This site can.t be reached).*"
-- takeScreenshot: ${SHOTS}/04b-bare-address
+- takeScreenshot: 04b-bare-address

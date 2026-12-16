@@ -91,6 +91,26 @@ v_recv() { # pb send returns once the app has collected the file
   echo "pb send says: $(tr '\n' ' ' <"$out/logs/send-to-app.log" | cut -c1-200)"
   grep -q 'delivered to' "$out/logs/send-to-app.log"
 }
+put_in_inbox() { # a 3 MB file from e2e-b to e2e-a's inbox (pb send); a plain copy when the send does not finish in time
+  local ctr_b name sha; ctr_b=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["containers"]["e2e-b"])' "$stack/ready.json")
+  name=e2e-inbox-$(date +%s).bin
+  docker exec -u pbt "$ctr_b" bash -c "head -c 3M /dev/urandom >/home/pbt/$name" || return 1
+  sha=$(docker exec -u pbt "$ctr_b" sha256sum "/home/pbt/$name" | cut -d' ' -f1)
+  printf '%s\n' "$name" >"$out/logs/inbox-e.name"; printf '%s\n' "$sha" >"$out/logs/inbox-e.sha"
+  (timeout 120 docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 "$ctr_b" /usr/local/bin/pb send "/home/pbt/$name" --to e2e-a >"$out/logs/inbox-e-send.log" 2>&1 </dev/null &)
+  local inbox; inbox=$(machine /usr/local/bin/pb inbox path | tr -d '\r')
+  for _ in $(seq 45); do machine test -s "$inbox/$name" && { echo "e2e-b sent $name to e2e-a's inbox (pb send)"; return 0; }; sleep 2; done
+  docker exec -u pbt "$ctr_b" cat "/home/pbt/$name" | machine bash -c "cat >'$inbox/$name'" && echo "pb send did not finish in 90 s ($(tr '\n' ' ' <"$out/logs/inbox-e-send.log" | cut -c1-120)); the file was copied into e2e-a's inbox"
+}
+v_inbox_dl() { # the downloaded file in the phone's own Inbox has the sha256 of the file in e2e-a's inbox
+  local name sha f got; name=$(cat "$out/logs/inbox-e.name"); sha=$(cat "$out/logs/inbox-e.sha")
+  for _ in $(seq 20); do
+    f=$(adb shell "find /data/user/0/cloud.paperboat.app/files/Inbox -type f -name '${name%.bin}*'" | tr -d '\r' | head -1)
+    [ -n "$f" ] && { got=$(adb shell "sha256sum '$f'" | cut -d' ' -f1); break; }; sleep 3
+  done
+  echo "phone Inbox ${f:-has no $name}: sha256 ${got:0:12} want ${sha:0:12}"
+  [ -n "$got" ] && [ "$got" = "$sha" ]
+}
 serve_http() { # e2e-a answers on its port 80 (root: a port under 1024), the default front desk a bare address falls back to
   docker exec -u root "$ctr_a" bash -c 'mkdir -p /tmp/80 && printf %s e2e-a-http >/tmp/80/index.html && cd /tmp/80 && (setsid python3 -m http.server 80 --bind 127.0.0.1 >/dev/null 2>&1 & echo $! >/tmp/80/pid)' || return 1
   for _ in $(seq 30); do # the machine announces a new listener within one fast scan (about 2 s)
@@ -181,9 +201,14 @@ flow 05b https-name 05b-https-name.yaml
 flow 06 terminal 06-terminal.yaml v_term 06 1234 4321
 prep_file 07;  flow 07 file-send 07-file-send.yaml v_send 07
 flow 08 machine-details 08-machine-details.yaml
+flow 08b machine-page-no-terminal 08b-machine-page.yaml
 flow 09 error-page 09-error-page.yaml v_error_page
 flow 12 drawer 12-drawer.yaml
 PRE=send_to_app flow 13 file-receive 13-file-receive.yaml v_recv
+[ -z "$ready" ] || put_in_inbox >"$out/logs/inbox-e-put.log" 2>&1
+extra=(-e "FILE=$(cat "$out/logs/inbox-e.name" 2>/dev/null)")
+PRE="cat $out/logs/inbox-e-put.log" flow 13b machine-inbox-download 13b-machine-inbox-download.yaml v_inbox_dl
+extra=()
 reconnect_matrix
 prep_file 10b
 flow 10a vpn-off-terminal 10a-vpn-off-terminal.yaml v_term 10a 2000 3456

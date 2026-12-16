@@ -1,0 +1,26 @@
+appId: cloud.paperboat.app
+---
+# A tap on a machine in the home list opens the machine page (machine info on top, tabs Terminals | Previews | Tunnels | Files),
+# not a terminal: nothing that only a terminal screen shows is there.
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Machines"}
+- extendedWaitUntil: {visible: "e2e-a", timeout: 60000}
+- tapOn: "e2e-a"
+- extendedWaitUntil: {visible: "Terminals.*", timeout: 30000}
+- assertVisible: "Terminals.*"
+- assertVisible: "Previews.*"
+- assertVisible: "Tunnels.*"
+- assertVisible: "Files"
+- assertVisible: "Connected|Offline|Last seen.*"
+- assertNotVisible: "Show keyboard"
+- assertNotVisible: ".*end-to-end encrypted.*"
+- assertNotVisible: "Terminal, .*"
+- takeScreenshot: 08b-machine-page
+# the machine info on top: its status line opens address, version and ids
+- tapOn: "Connected|Offline|Last seen.*"
+- extendedWaitUntil: {visible: "Address", timeout: 20000}
+- takeScreenshot: 08b-machine-info
+- assertNotVisible: "Show keyboard"
