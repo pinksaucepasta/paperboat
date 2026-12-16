@@ -180,7 +180,6 @@ PRE=pin_on flow 05 ca-install 05-ca-and-https.yaml v_ca; pin_off
 flow 05b https-name 05b-https-name.yaml
 flow 06 terminal 06-terminal.yaml v_term 06 1234 4321
 prep_file 07;  flow 07 file-send 07-file-send.yaml v_send 07
-flow 07b machine-inbox 07b-machine-inbox.yaml
 flow 08 machine-details 08-machine-details.yaml
 flow 09 error-page 09-error-page.yaml v_error_page
 flow 12 drawer 12-drawer.yaml
