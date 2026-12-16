@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -188,5 +189,59 @@ func TestRuntimeObservationTerminalOrdersNeverHoldBackTheAnswer(t *testing.T) {
 	}
 	if len(stuck.fakeTerminalList) != 2 {
 		t.Fatalf("a session the observation did not list was deleted: %+v", stuck.fakeTerminalList)
+	}
+}
+
+// blockedTerminals is a host whose Close hangs, ignoring its context (a shell stuck in a PTY write), until released.
+type blockedTerminals struct {
+	fakeTerminalList
+	release chan struct{}
+	closes  atomic.Int32
+}
+
+func (b *blockedTerminals) Close(context.Context, string) (session.Snapshot, error) {
+	b.closes.Add(1)
+	<-b.release
+	return session.Snapshot{}, nil
+}
+
+// A close that hangs never stalls the observation past its deadline (heartbeats would stop and the machine show
+// offline), and the hung session is not ordered again while its order still runs. A session still starting is not
+// ordered (Close refuses it). A failed re-send after an accepted observation is not a failure.
+func TestRuntimeObservationTerminalOrdersAreBoundedByTheObservation(t *testing.T) {
+	var sends atomic.Int32
+	var failResend atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if sends.Add(1) > 1 && failResend.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"terminal_session_orders": []map[string]string{{"id": "ts_hung", "action": "close"}, {"id": "ts_starting", "action": "close"}}}})
+	}))
+	defer server.Close()
+	blocked := &blockedTerminals{fakeTerminalList: fakeTerminalList{{ID: "ts_hung", State: session.Running, Generation: 1}, {ID: "ts_starting", State: session.Creating}}, release: make(chan struct{})}
+	s := &runtimeObservationSender{endpoint: server.URL, machineID: "machine_a", environmentID: "env_a", reporterVersion: "2026.11.1.1",
+		tokens: livenessObservationTokenSource{}, proofs: livenessObservationProofSource{}, operationID: func() (string, error) { return "operation_a", nil }, client: server.Client(), terminals: blocked}
+	for range 2 {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		started := time.Now()
+		err := s.Send(ctx)
+		cancel()
+		if err != nil || time.Since(started) > 2*time.Second {
+			t.Fatalf("observation with a hung close: %v after %v; want accepted within its deadline", err, time.Since(started))
+		}
+	}
+	if closes := blocked.closes.Load(); closes != 1 {
+		t.Fatalf("%d closes; want the hung session ordered once and the starting one not at all", closes)
+	}
+	close(blocked.release)
+
+	sends.Store(0)
+	failResend.Store(true)
+	stuck := &stuckTerminals{fakeTerminalList{{ID: "ts_hung", State: session.Running, Generation: 1}}}
+	s = &runtimeObservationSender{endpoint: server.URL, machineID: "machine_a", environmentID: "env_a", reporterVersion: "2026.11.1.1",
+		tokens: livenessObservationTokenSource{}, proofs: livenessObservationProofSource{}, operationID: func() (string, error) { return "operation_a", nil }, client: server.Client(), terminals: stuck}
+	if err := s.Send(context.Background()); err != nil || sends.Load() != 2 {
+		t.Fatalf("a failed re-send after an accepted observation: %v after %d sends; want nil after 2", err, sends.Load())
 	}
 }
