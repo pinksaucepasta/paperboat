@@ -5,6 +5,7 @@ package mobile
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -40,17 +41,24 @@ func (silentLease) OpenTransferStream(ctx context.Context) (net.Conn, error) {
 func (silentLease) Close() error { return nil }
 
 // startBoundSend starts a send of one file against a server that answers it up to its stream (the machine, the
-// prepare, which is prepare or the approved answer when nil, and the release). The stream itself never answers, unless
-// the test replaces sendBatch. It returns where the send's events arrive.
-func startBoundSend(t *testing.T, prepare http.HandlerFunc) *eventPlatform {
+// prepare, which never answers when hang is set, and the release). The stream itself never answers, unless the test
+// replaces sendBatch. It returns where the send's events arrive.
+func startBoundSend(t *testing.T, hang bool) *eventPlatform {
 	t.Helper()
+	free := make(chan struct{})
 	c, ap := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/machines/mch_1":
 			fmt.Fprint(w, `{"data":`+boundMachine+`}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/sends/prepare":
-			if prepare != nil {
-				prepare(w, r)
+			if hang {
+				// The server notices a closed client only after the body is read; unread, the handler would outlive
+				// the request and block the test server's Close.
+				_, _ = io.Copy(io.Discard, r.Body)
+				select {
+				case <-r.Context().Done():
+				case <-free:
+				}
 				return
 			}
 			fmt.Fprint(w, `{"data":`+boundPrepared+`}`)
@@ -58,6 +66,7 @@ func startBoundSend(t *testing.T, prepare http.HandlerFunc) *eventPlatform {
 			fmt.Fprint(w, `{"data":{}}`)
 		}
 	})
+	t.Cleanup(func() { close(free) }) // runs before the server's Close
 	override(t, &prepareSendLease, func(context.Context, *session, resolver.ConnectInfo, string) (tunnel.DirectTransferStreamOpener, error) {
 		return silentLease{}, nil
 	})
@@ -71,7 +80,7 @@ func startBoundSend(t *testing.T, prepare http.HandlerFunc) *eventPlatform {
 func TestSendSetupStepEndsAtItsBound(t *testing.T) {
 	override(t, &sendStep, 300*time.Millisecond)
 	start := time.Now()
-	p := startBoundSend(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	p := startBoundSend(t, true)
 	failed := waitTransfer(t, p, "failed")
 	if took := time.Since(start); took > 5*time.Second {
 		t.Fatalf("the send failed after %v, want about sendStep", took)
@@ -85,7 +94,7 @@ func TestSendSetupStepEndsAtItsBound(t *testing.T) {
 // the client's 32-minute recovery. Without the sendStart timer the send stays Waiting and no failed event comes.
 func TestSendWithNoBytesEndsAtItsBound(t *testing.T) {
 	override(t, &sendStart, 400*time.Millisecond)
-	p := startBoundSend(t, nil)
+	p := startBoundSend(t, false)
 	failed := waitTransfer(t, p, "failed")
 	if msg, _ := failed["message"].(string); !strings.Contains(msg, "Paperboat could not connect to nas") || !strings.Contains(msg, "tap Retry") {
 		t.Fatalf("failed = %v, want the connect error", failed)
@@ -107,7 +116,7 @@ func TestSendThatCommittedBytesIsNotCutAtTheNoDataBound(t *testing.T) {
 			return nil
 		}
 	})
-	p := startBoundSend(t, nil)
+	p := startBoundSend(t, false)
 	waitTransfer(t, p, "done")
 	if cut.Load() {
 		t.Fatal("the send was cancelled at the no-data bound after it committed bytes")
