@@ -48,9 +48,9 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case r.URL.Path == "/v1/workspaces":
-		_, _ = io.WriteString(w, `{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},`+
+		_, _ = io.WriteString(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},`+
 			`{"id":"ws3","name":"Workspace 3","kind":"team","role":"member"},`+
-			`{"id":"sso","name":"SSO team","kind":"team","role":"member","sso_required":true,"sso_signed_in":false}]}`)
+			`{"id":"sso","name":"SSO team","kind":"team","role":"member","sso_required":true,"sso_signed_in":false}]}}`)
 	case r.URL.Path == "/v1/machines" && fail:
 		refuse(w, http.StatusBadRequest, "invalid_request")
 	case r.URL.Path == "/v1/machines":
@@ -58,12 +58,12 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 		if m, ok := workspaceMachines[r.URL.Query().Get("workspace")]; ok {
 			items = append(items, m)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"items": items,
-			"pagination": map[string]any{"limit": 200, "offset": 0, "total": len(items), "next_offset": nil}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": items,
+			"pagination": map[string]any{"limit": 200, "offset": 0, "total": len(items), "next_offset": nil}}})
 	case r.URL.Path == "/v1/machine-services": // account-wide, as the server's: the inventory picks the selected machines
 		expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-		_, _ = io.WriteString(w, `{"items":[{"machine_id":"mch_p","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"},`+
-			`{"machine_id":"mch_t","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"}]}`)
+		_, _ = io.WriteString(w, `{"data":{"items":[{"machine_id":"mch_p","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"},`+
+			`{"machine_id":"mch_t","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"}]}}`)
 	case strings.HasSuffix(r.URL.Path, "/content"): // a download that stays in flight
 		w.Header().Set("Content-Length", "1000")
 		_, _ = io.WriteString(w, "partial")
