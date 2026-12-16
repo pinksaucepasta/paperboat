@@ -276,8 +276,8 @@ void main() {
     });
 
     test('.dev and .app names are sent to https by Chrome', () {
-      expect(forcedHttps('3000.nas.pprbt.dev'), isTrue);
-      expect(forcedHttps('3000.nas.pprbt.app'), isTrue);
+      expect(forcedHttps('3000.nas.example.dev'), isTrue);
+      expect(forcedHttps('3000.nas.example.app'), isTrue);
       expect(forcedHttps('3000.nas.example.test'), isFalse);
     });
   });
