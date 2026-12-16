@@ -26,6 +26,7 @@ sealed class CoreEvent {
         id: asText(j['id']) ?? '',
         name: asText(j['name']) ?? '',
         message: asText(j['message']),
+        error: asText(j['error']),
       ),
       _ => null,
     };
@@ -74,12 +75,20 @@ final class SessionEvent extends CoreEvent {
 
 /// The workspace in use changed (a switch finished, or the saved one was gone); everything the app shows is another's.
 final class WorkspaceEvent extends CoreEvent {
-  const WorkspaceEvent({required this.id, required this.name, this.message});
+  const WorkspaceEvent({
+    required this.id,
+    required this.name,
+    this.message,
+    this.error,
+  });
   final String id;
   final String name;
 
   /// Why it changed, when the user did not ask: "Your saved workspace is no longer available; showing Personal".
   final String? message;
+
+  /// Why the new workspace's machines could not be loaded; the switch stands with empty lists.
+  final String? error;
 }
 
 final class NetworkEvent extends CoreEvent {

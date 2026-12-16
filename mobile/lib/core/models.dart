@@ -350,11 +350,14 @@ class TunnelLink {
 /// list needs it), or null on the last page.
 @immutable
 class Paged<T> {
-  const Paged(this.items, this.total, this.next);
+  const Paged(this.items, this.total, this.next, {this.workspace});
 
   final List<T> items;
   final int total;
   final String? next;
+
+  /// The id of the workspace the page was read in; a page of another one than the app shows is stale.
+  final String? workspace;
 }
 
 @immutable

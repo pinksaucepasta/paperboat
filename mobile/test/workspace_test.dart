@@ -221,7 +221,7 @@ void main() {
     core.onSetWorkspace = (id) async {
       // The core switches, sends the event, then fails loading the machines.
       core.onMachines = () async => throw failure('network', machinesFailed);
-      core.emit(WorkspaceEvent(id: id, name: 'Acme'));
+      core.emit(WorkspaceEvent(id: id, name: 'Acme', error: machinesFailed));
       throw failure('network', machinesFailed);
     };
     final models = await pumpApp(tester, core);
@@ -233,14 +233,16 @@ void main() {
     expect(find.text(machinesFailed), findsWidgets);
   });
 
-  testWidgets('an error that arrives before the event is the same switch', (
+  testWidgets('an error that arrives before the event ends at Home too', (
     tester,
   ) async {
     final core = coreIn(personal);
     core.onSetWorkspace = (id) async {
       Timer(
         const Duration(milliseconds: 100),
-        () => core.emit(WorkspaceEvent(id: id, name: 'Acme')),
+        () => core.emit(
+          WorkspaceEvent(id: id, name: 'Acme', error: machinesFailed),
+        ),
       );
       throw failure('network', machinesFailed);
     };
@@ -367,6 +369,102 @@ void main() {
     expect(find.text(machinesFailed), findsNothing);
   });
 
+  testWidgets('a fallback says why and what failed in one message', (
+    tester,
+  ) async {
+    const gone = 'Acme is no longer available to you, so Paperboat switched.';
+    final core = coreIn(acme);
+    await pumpApp(tester, core);
+    core.emit(
+      const WorkspaceEvent(
+        id: 'w0',
+        name: 'Personal',
+        message: gone,
+        error: machinesFailed,
+      ),
+    );
+    await settle(tester);
+    expect(find.text('$gone $machinesFailed'), findsOneWidget);
+  });
+
+  testWidgets('a conflict from machines.list is stale, not an error', (
+    tester,
+  ) async {
+    const conflict =
+        'The workspace changed while your machines were loading. '
+        'Refresh the list.';
+    final core = coreIn(personal);
+    final models = await pumpApp(tester, core);
+    core.onMachines = () async => throw failure('conflict', conflict);
+    await models.machines.load();
+    await settle(tester);
+    expect(models.machines.state, LoadState.ready);
+    expect(models.machines.error, isNull);
+    expect(find.text(conflict), findsNothing);
+    expect(find.text('nas'), findsOneWidget);
+  });
+
+  testWidgets('a list page read in another workspace is dropped', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    core.terminals = [
+      const TerminalRow(
+        id: 's1',
+        name: 'build',
+        machineId: 'm1',
+        machine: 'nas',
+        state: 'open',
+      ),
+    ];
+    await pumpApp(tester, core);
+    await openSwitcher(tester);
+    await choose(tester, 'Acme');
+
+    core.listStamp = 'w0'; // the page was read before the switch
+    await openDrawerTo(tester, 'Terminals');
+    expect(find.text('build'), findsNothing);
+
+    core.listStamp = null;
+    await openDrawerTo(tester, 'Previews');
+    await openDrawerTo(tester, 'Terminals');
+    expect(find.text('build'), findsOneWidget);
+  });
+
+  testWidgets('a terminal that cannot open during a switch is a plain note', (
+    tester,
+  ) async {
+    const again =
+        'The workspace changed while the terminal was opening. '
+        'Open it again.';
+    final core = coreIn(personal);
+    core.openError = failure('conflict', again);
+    await pumpApp(tester, core);
+    await openNasTerminal(tester);
+    expect(find.text(again), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a send that cannot start during a switch is a plain note', (
+    tester,
+  ) async {
+    const again =
+        'The workspace changed while this transfer was starting. '
+        'Start it again.';
+    final core = coreIn(personal);
+    core.sendError = failure('conflict', again);
+    await pumpApp(tester, core);
+    core.emit(
+      const ShareEvent([LocalFile(uri: 'content://a', name: 'a.txt', size: 1)]),
+    );
+    await settle(tester);
+    await tester.tap(find.text('nas'));
+    await settle(tester);
+    expect(find.text(again), findsOneWidget);
+    expect(find.textContaining('Failed'), findsNothing);
+  });
+
   const first = LocalFile(uri: 'content://a', name: 'a.txt', size: 1);
   const second = LocalFile(uri: 'content://b', name: 'b.txt', size: 2);
 
@@ -419,9 +517,11 @@ void main() {
       'id': 'w0',
       'name': 'Personal',
       'message': 'Showing Personal',
+      'error': 'Could not load your machines.',
     });
     expect(event, isA<WorkspaceEvent>());
     expect((event as WorkspaceEvent).message, 'Showing Personal');
+    expect(event.error, 'Could not load your machines.');
 
     final list = WorkspaceList.fromJson({
       'items': [

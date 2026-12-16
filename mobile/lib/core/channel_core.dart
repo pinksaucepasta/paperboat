@@ -85,6 +85,7 @@ class ChannelCore implements Core {
       [for (final s in asJsonList(j['sessions'])) TerminalRow.fromJson(s)],
       asInt(j['total']),
       next is num ? '${next.toInt()}' : null,
+      workspace: asText(j['workspace']),
     );
   }
 
@@ -107,6 +108,7 @@ class ChannelCore implements Core {
       [for (final p in asJsonList(j['items'])) PreviewLink.fromJson(p)],
       asInt(j['total']),
       asText(j['nextCursor']),
+      workspace: asText(j['workspace']),
     );
   }
 
@@ -127,6 +129,7 @@ class ChannelCore implements Core {
       [for (final t in asJsonList(j['items'])) TunnelLink.fromJson(t)],
       asInt(j['total']),
       asText(j['nextCursor']),
+      workspace: asText(j['workspace']),
     );
   }
 

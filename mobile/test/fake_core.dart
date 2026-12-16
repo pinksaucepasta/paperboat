@@ -113,6 +113,13 @@ class FakeCore implements Core {
   var previews = <PreviewLink>[];
   var tunnels = <TunnelLink>[];
 
+  /// Overrides the workspace the lists name in their replies (a reply that crossed a switch).
+  String? listStamp;
+
+  /// Thrown by `terminal.open` and `files.send` while set.
+  Object? openError;
+  Object? sendError;
+
   /// Thrown by every list call while set.
   Object? listError;
   String consoleAddress = 'https://console.example.test';
@@ -211,6 +218,7 @@ class FakeCore implements Core {
       all.sublist(from, end),
       all.length,
       end < all.length ? '$end' : null,
+      workspace: listStamp ?? workspaceCurrent,
     );
   }
 
@@ -319,6 +327,8 @@ class FakeCore implements Core {
   }) async {
     _opened++;
     calls.add('terminal.open ${sessionId ?? 'new'}');
+    final error = openError;
+    if (error != null) throw error;
     return TerminalOpen(
       handle: 'h$_opened',
       sessionId: sessionId ?? 's$_opened',
@@ -351,6 +361,8 @@ class FakeCore implements Core {
   @override
   Future<String> filesSend(String machineId, List<LocalFile> files) async {
     calls.add('files.send $machineId');
+    final error = sendError;
+    if (error != null) throw error;
     return 't1';
   }
 

@@ -16,9 +16,6 @@ class WorkspaceModel extends ChangeNotifier {
   /// How long a switch waits for the core's `workspace` event after `workspace.set` answered.
   static const eventWait = Duration(seconds: 10);
 
-  /// How long a failed `workspace.set` waits for the event of a switch that happened before it failed.
-  static const errorEventWait = Duration(milliseconds: 400);
-
   final Core _core;
   Workspace? current;
   List<Workspace> items = const [];
@@ -74,17 +71,13 @@ class WorkspaceModel extends ChangeNotifier {
       // The core's event completes it; without one in time the answer to set is enough.
       await waiting.future.timeout(
         eventWait,
-        onTimeout: () => _apply(chosen.id, chosen.name, null),
+        onTimeout: () => _apply(chosen.id, chosen.name, null, null),
       );
-    } catch (e) {
-      // The core switches first and loads the machines after: when that fails it has sent the event and then the
-      // error. The switch stands (its lists are empty), so the error is a message at Home, not a refusal.
-      if (generation == before) {
-        await waiting.future.timeout(errorEventWait, onTimeout: () {});
-      }
+    } catch (_) {
+      // The core switches, sends the event, then fails loading the machines and returns that error too. The event
+      // carries the same sentence (shown at Home), so an error after it is the same switch, not a refusal. An error
+      // before it is shown in the switcher, and the event, if one follows, shows the sentence at Home.
       if (generation == before) rethrow;
-      _notice = errorText(e);
-      notifyListeners();
     } finally {
       if (identical(_awaiting, waiting)) _awaiting = null;
     }
@@ -94,12 +87,12 @@ class WorkspaceModel extends ChangeNotifier {
   void addNotice(String text) => _notice = [?_notice, text].join(' ');
 
   void onEvent(WorkspaceEvent e) {
-    _apply(e.id, e.name, e.message);
+    _apply(e.id, e.name, e.message, e.error);
     final waiting = _awaiting;
     if (waiting != null && !waiting.isCompleted) waiting.complete();
   }
 
-  void _apply(String id, String name, String? message) {
+  void _apply(String id, String name, String? message, String? error) {
     final known = _byId(id);
     current = Workspace(
       id: id,
@@ -109,7 +102,8 @@ class WorkspaceModel extends ChangeNotifier {
       ssoRequired: known?.ssoRequired ?? false,
       ssoSignedIn: known?.ssoSignedIn ?? false,
     );
-    _notice = message;
+    final said = [?message, ?error].join(' ');
+    _notice = said.isEmpty ? null : said;
     generation++;
     onSwitched?.call();
     notifyListeners();

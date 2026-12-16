@@ -61,7 +61,9 @@ class MachinesModel extends ChangeNotifier {
       state = LoadState.ready;
       error = null;
     } catch (e) {
-      if (epoch != _epoch) return; // the same, for a failure
+      // The same for a failure; `conflict` is the core saying the workspace changed meanwhile: the load that the
+      // switch starts covers it.
+      if (epoch != _epoch || errorCode(e) == 'conflict') return;
       if (!silent || state != LoadState.ready) {
         state = LoadState.failed;
         error = errorText(e);
