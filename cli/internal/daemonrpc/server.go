@@ -198,14 +198,11 @@ func backendRPCFailure(ctx context.Context, message string, err error) error {
 	code := codes.Unavailable
 	safeMessage := message
 	notFound := onlyRPCLeavesMatch(err, ErrMachineNotFound)
-	shared := onlyRPCLeavesMatch(err, ErrMachineNameShared)
 	canceled := onlyRPCLeavesMatch(err, context.Canceled, io.EOF, io.ErrClosedPipe, net.ErrClosed)
 	deadline := onlyRPCLeavesMatch(err, context.DeadlineExceeded)
 	switch {
 	case notFound:
 		code, safeMessage = codes.NotFound, "machine not found"
-	case shared:
-		code, safeMessage = codes.FailedPrecondition, ErrMachineNameShared.Error()
 	case canceled:
 		code, safeMessage = codes.Canceled, "daemon request canceled"
 	case deadline:
@@ -322,6 +319,9 @@ func (s *Server) ResolveMachine(ctx context.Context, query *pb.MachineQuery) (*p
 		return nil, err
 	}
 	resp, err := s.backend.ResolveMachine(ctx, q)
+	if errors.Is(err, ErrMachineNameShared) {
+		return nil, refusalStatus(machineNameShared{})
+	}
 	if err != nil {
 		return nil, backendRPCFailure(ctx, "daemon could not resolve the requested machine", err)
 	}

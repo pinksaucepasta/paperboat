@@ -17,8 +17,18 @@ import (
 // consulting the peer table without inspecting error text.
 var ErrMachineNotFound = errors.New("machine not found")
 
-// ErrMachineNameShared is a name that more than one machine carries: it answers for neither, never for a guess.
-var ErrMachineNameShared = errors.New("more than one machine has this name; use its machine ID")
+// RefusalMachineNameShared is a name that more than one machine carries: it answers for neither, never for a guess.
+const RefusalMachineNameShared = "machine_name_shared"
+
+// ErrMachineNameShared reaches pb as the RefusalMachineNameShared refusal.
+var ErrMachineNameShared error = machineNameShared{}
+
+type machineNameShared struct{}
+
+func (machineNameShared) Error() string {
+	return "more than one machine has this name; use its machine ID"
+}
+func (machineNameShared) RefusalCode() string { return RefusalMachineNameShared }
 
 // LiveDaemonBackend connects the daemon's control sync client to the local IPC gRPC service.
 type LiveDaemonBackend struct {

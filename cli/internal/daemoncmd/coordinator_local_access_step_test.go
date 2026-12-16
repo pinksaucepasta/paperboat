@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	daemonpb "github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc/proto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
 
 // pb doctor names the failed local access step and its cause on every OS. A fresh Mac said only "a local access
@@ -109,6 +111,12 @@ func TestResolveMachineRefusesASharedName(t *testing.T) {
 	}
 	if got, err := backend.ResolveMachine(t.Context(), "machine_team"); err != nil || got.GetAssignedIp() != "127.100.1.8" {
 		t.Fatalf("resolve by ID = %v, %v", got, err)
+	}
+	// pb resolve gets it as a refusal it can name, not a support reference (pbvm2 host1 live check, 2026-12-16).
+	backend.SetAccount("user_test", "test")
+	_, err := daemonrpc.NewServer(backend).ResolveMachine(t.Context(), &daemonpb.MachineQuery{Query: "mobiletest-m1", AccountId: "user_test"})
+	if !errors.Is(rpcMachineFailure("generic", "mobiletest-m1", err), resolver.ErrMachineAmbiguous) {
+		t.Fatalf("pb resolve of a shared name = %v, want the ambiguous-machine error", err)
 	}
 }
 
