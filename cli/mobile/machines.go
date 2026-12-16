@@ -49,9 +49,12 @@ type inventory struct {
 	routes    map[string]splitdns.BrowserRoute // the gateway's published services, as the laptop's
 	domain    string
 	loaded    time.Time
+	scope     uint64 // the workspace generation this listing belongs to
 }
 
-func (i *inventory) set(machines []api.UserMachine, services []api.MachineServicesMachine, domain string) {
+// set takes a listing read under workspace generation scope. One read before a later switch is dropped, so a refresh
+// that raced the switch can never bring back the old workspace's names, addresses or routes.
+func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api.MachineServicesMachine, domain string) {
 	byAddress := map[netip.Addr]api.UserMachine{}
 	byAlias := map[string]api.UserMachine{}
 	ambiguous := map[string]bool{}
@@ -75,8 +78,19 @@ func (i *inventory) set(machines []api.UserMachine, services []api.MachineServic
 	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
 	routes := browserRoutes(byAlias, services, domain)
 	i.mu.Lock()
-	i.byAddress, i.byAlias, i.services, i.routes, i.domain, i.loaded = byAddress, byAlias, services, routes, domain, time.Now()
-	i.mu.Unlock()
+	defer i.mu.Unlock()
+	if scope < i.scope {
+		return
+	}
+	i.byAddress, i.byAlias, i.services, i.routes, i.domain, i.loaded, i.scope = byAddress, byAlias, services, routes, domain, time.Now(), scope
+}
+
+// clear empties the machines, names and routes for a newly selected workspace (scope), keeping the deployment's domain:
+// until the new workspace's listing arrives nothing resolves, rather than the old workspace's machines.
+func (i *inventory) clear(scope uint64) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.byAddress, i.byAlias, i.services, i.routes, i.loaded, i.scope = nil, nil, nil, map[string]splitdns.BrowserRoute{}, time.Now(), scope
 }
 
 // browserRoutes names each online machine's published ports as the laptop gateway does
@@ -301,7 +315,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	if err != nil {
 		return nil, "", nil, err
 	}
-	client, err := c.client(s)
+	client, scope, err := c.scopedClient(s)
 	if err != nil {
 		return nil, "", nil, err
 	}
@@ -323,7 +337,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 			domain = c.pinDomain(configuration.LocalAccessBaseDomain)
 		}
 	}
-	c.inventory.set(machines, services, domain)
+	c.inventory.set(scope, machines, services, domain)
 	return machines, domain, servicesErr, nil
 }
 

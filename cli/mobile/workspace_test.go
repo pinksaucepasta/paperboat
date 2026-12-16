@@ -1,0 +1,329 @@
+//go:build !windows
+
+package mobile
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/net/dns/dnsmessage"
+	"gvisor.dev/gvisor/pkg/tcpip"
+	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
+	"gvisor.dev/gvisor/pkg/tcpip/link/pipe"
+	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
+	"gvisor.dev/gvisor/pkg/tcpip/stack"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+)
+
+// workspaceServer is a server where Personal and team ws3 each hold a machine named "mac" at different addresses.
+type workspaceServer struct {
+	mu        sync.Mutex
+	requests  []*url.URL
+	failLists bool // the machine list is refused
+}
+
+var workspaceMachines = map[string]api.UserMachine{
+	"personal": {ID: "mch_p", Alias: "mac", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"},
+	"ws3":      {ID: "mch_t", Alias: "mac", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.2.9"},
+}
+
+func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
+	ws.mu.Lock()
+	ws.requests = append(ws.requests, r.URL)
+	fail := ws.failLists
+	ws.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case r.URL.Path == "/v1/workspaces":
+		_, _ = io.WriteString(w, `{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},`+
+			`{"id":"ws3","name":"Workspace 3","kind":"team","role":"member"},`+
+			`{"id":"sso","name":"SSO team","kind":"team","role":"member","sso_required":true,"sso_signed_in":false}]}`)
+	case r.URL.Path == "/v1/machines" && fail:
+		refuse(w, http.StatusBadRequest, "invalid_request")
+	case r.URL.Path == "/v1/machines":
+		items := []api.UserMachine{}
+		if m, ok := workspaceMachines[r.URL.Query().Get("workspace")]; ok {
+			items = append(items, m)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": items,
+			"pagination": map[string]any{"limit": 200, "offset": 0, "total": len(items), "next_offset": nil}})
+	case r.URL.Path == "/v1/machine-services": // account-wide, as the server's: the inventory picks the selected machines
+		expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+		_, _ = io.WriteString(w, `{"items":[{"machine_id":"mch_p","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"},`+
+			`{"machine_id":"mch_t","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"}]}`)
+	case strings.HasSuffix(r.URL.Path, "/content"): // a download that stays in flight
+		w.Header().Set("Content-Length", "1000")
+		_, _ = io.WriteString(w, "partial")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	default:
+		refuse(w, http.StatusBadRequest, "invalid_request")
+	}
+}
+
+func (ws *workspaceServer) seen() []*url.URL {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	return append([]*url.URL(nil), ws.requests...)
+}
+
+func workspaceCore(t *testing.T) (*Core, *apiPlatform, *workspaceServer) {
+	t.Helper()
+	ws := &workspaceServer{}
+	c, p := apiCore(t, ws.serve)
+	if err := os.WriteFile(c.domainFile(), []byte("example.test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return c, p, ws
+}
+
+// resolveName is what the device's DNS answers for name: the address, or "" with the response code.
+func resolveName(t *testing.T, c *Core, name string) (string, dnsmessage.RCode) {
+	t.Helper()
+	d := &resolverDNS{core: c}
+	code, addrs := parseAnswer(t, d.answer(context.Background(), query(t, name, dnsmessage.TypeA), "udp"))
+	if len(addrs) != 1 {
+		return "", code
+	}
+	return addrs[0].String(), code
+}
+
+func waitEvent(t *testing.T, p *eventPlatform, match func(map[string]any) bool) map[string]any {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case event := <-p.events:
+			if match(event) {
+				return event
+			}
+		case <-deadline:
+			t.Fatal("the expected event did not arrive")
+		}
+	}
+}
+
+func TestWorkspaceSwitchMovesNamesAndScopesEveryRequest(t *testing.T) {
+	c, p, ws := workspaceCore(t)
+	call(t, c, "machines.list", "{}")
+	if addr, _ := resolveName(t, c, "mac.example.test."); addr != "100.127.1.7" {
+		t.Fatalf("before the switch mac = %q; want Personal's 100.127.1.7", addr)
+	}
+	if got := call(t, c, "core.state", "{}")["workspace"].(map[string]any); got["id"] != "personal" {
+		t.Fatalf("state workspace = %v; want personal", got)
+	}
+
+	out := call(t, c, "workspace.set", `{"id":"ws3"}`)
+	if current := out["current"].(map[string]any); current["id"] != "ws3" || current["name"] != "Workspace 3" || current["kind"] != "team" {
+		t.Fatalf("workspace.set = %v", out)
+	}
+	waitEvent(t, &p.eventPlatform, func(e map[string]any) bool { return e["type"] == "workspace" && e["id"] == "ws3" })
+	if addr, _ := resolveName(t, c, "mac.example.test."); addr != "100.127.2.9" {
+		t.Fatalf("after the switch mac = %q; want ws3's 100.127.2.9", addr)
+	}
+	if got := call(t, c, "core.state", "{}")["workspace"].(map[string]any); got["id"] != "ws3" {
+		t.Fatalf("state workspace = %v; want ws3", got)
+	}
+	machines := call(t, c, "machines.list", "{}")["machines"].([]any)
+	if len(machines) != 1 || machines[0].(map[string]any)["id"] != "mch_t" {
+		t.Fatalf("machines after the switch = %v; want ws3's only", machines)
+	}
+
+	list := call(t, c, "workspaces.list", "{}")
+	items := list["items"].([]any)
+	if list["current"] != "ws3" || len(items) != 3 {
+		t.Fatalf("workspaces.list = %v", list)
+	}
+	if sso := items[2].(map[string]any); sso["ssoRequired"] != true || sso["ssoSignedIn"] != false {
+		t.Fatalf("sso item = %v", sso)
+	}
+	for args, want := range map[string]string{`{"id":"sso"}`: "forbidden", `{"id":"gone"}`: "not_found", `{"id":"Not A Slug"}`: "invalid_request", `{}`: "invalid_request"} {
+		if code := callCode(c, "workspace.set", args); code != want {
+			t.Errorf("workspace.set %s = %q; want %q", args, code, want)
+		}
+	}
+	if saved := c.savedWorkspace("acct_me"); saved.ID != "ws3" {
+		t.Errorf("saved workspace = %v; want ws3", saved)
+	}
+	if saved := c.savedWorkspace("acct_other"); saved.ID != "personal" {
+		t.Errorf("another account's saved workspace = %v; want personal", saved)
+	}
+
+	// Every workspace resource request carries the selection; the workspace list carries none.
+	switched := false
+	for _, u := range ws.seen() {
+		scope := u.Query().Get("workspace")
+		switch {
+		case u.Path == "/v1/workspaces":
+			switched = true // the first list is workspace.set's
+			if u.Query().Has("workspace") {
+				t.Errorf("%s carries a workspace", u)
+			}
+		case clientapi.WorkspaceScopedPath(u.Path) && !switched && scope != "personal",
+			clientapi.WorkspaceScopedPath(u.Path) && switched && scope != "ws3":
+			t.Errorf("%s: workspace %q", u, scope)
+		}
+	}
+}
+
+// workspaceVPN runs the core's VPN on a pipe, with another app's stack on the device in front of it.
+func workspaceVPN(t *testing.T, c *Core) *stack.Stack {
+	t.Helper()
+	vpnLink, appLink := pipe.New("", "", vpnMTU)
+	v, err := c.stackOn(func() (stack.LinkEndpoint, error) { return vpnLink, nil }, c.session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	c.vpn = v
+	c.mu.Unlock()
+	return appStack(t, appLink)
+}
+
+func dialMachine(ctx context.Context, app *stack.Stack, addr [4]byte, port uint16) (*gonet.TCPConn, error) {
+	return gonet.DialContextTCP(ctx, app, tcpip.FullAddress{NIC: 1, Addr: tcpip.AddrFrom4(addr), Port: port}, ipv4.ProtocolNumber)
+}
+
+func TestWorkspaceSwitchDropsTheOldWorkspaceEvenWhenTheRefreshFails(t *testing.T) {
+	c, p, ws := workspaceCore(t)
+	call(t, c, "machines.list", "{}")
+	app := workspaceVPN(t, c)
+	c.mu.Lock()
+	old := c.vpn
+	c.mu.Unlock()
+	machineEnds := make(chan net.Conn, 1)
+	old.gateway.dialMachine = func(context.Context, string, int) (net.Conn, error) {
+		machine, device := net.Pipe()
+		machineEnds <- machine
+		return device, nil
+	}
+	if routes := c.inventory.browserRoutes(); routes["8000.mac.example.test"].MachineID != "mch_p" {
+		t.Fatalf("routes before the switch = %v", routes)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	flow, err := dialMachine(ctx, app, [4]byte{100, 127, 1, 7}, 8000)
+	if err != nil {
+		t.Fatalf("flow to Personal's mac: %v", err)
+	}
+	defer flow.Close()
+	<-machineEnds
+	_, oldScope := c.session.selected()
+
+	ws.mu.Lock()
+	ws.failLists = true
+	ws.mu.Unlock()
+	if code := callCode(c, "workspace.set", `{"id":"ws3"}`); code == "" {
+		t.Fatal("workspace.set succeeded with the machine list refused; want its error")
+	}
+	waitEvent(t, &p.eventPlatform, func(e map[string]any) bool { return e["type"] == "workspace" && e["id"] == "ws3" })
+
+	// The live flow to the old workspace's machine is reset.
+	_ = flow.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := flow.Read(make([]byte, 1)); err == nil || isTimeout(err) {
+		t.Fatalf("old flow read = %v; want it closed by the switch", err)
+	}
+	// The VPN stays on with a fresh stack, guard and gateway.
+	c.mu.Lock()
+	now := c.vpn
+	c.mu.Unlock()
+	if now == nil || now == old || now.guard == old.guard || c.vpnState()["state"] != "on" {
+		t.Fatalf("VPN after the switch: %v (old %p, now %p)", c.vpnState(), old, now)
+	}
+	// Nothing of the old workspace answers: not the name, the address, a route or the machine page.
+	assertOldWorkspaceGone := func() {
+		t.Helper()
+		if addr, code := resolveName(t, c, "mac.example.test."); addr == "100.127.1.7" || addr == "" && code != dnsmessage.RCodeNameError {
+			t.Fatalf("mac after the switch = %q %v", addr, code)
+		}
+		if _, ok := c.inventory.machineAt(netip.MustParseAddr("100.127.1.7")); ok {
+			t.Fatal("Personal's address still maps to a machine")
+		}
+		if route, ok := c.inventory.browserRoutes()["8000.mac.example.test"]; ok && route.MachineID == "mch_p" {
+			t.Fatal("Personal's browser route survived the switch")
+		}
+		if host := c.inventory.pageHost(netip.MustParseAddr("100.127.1.7")); host != "" {
+			t.Fatalf("Personal's machine page %q survived the switch", host)
+		}
+		if conn, err := dialMachine(ctx, app, [4]byte{100, 127, 1, 7}, 8000); err == nil {
+			_ = conn.Close()
+			t.Fatal("a new flow to Personal's address connected after the switch")
+		}
+	}
+	assertOldWorkspaceGone()
+	if addr, code := resolveName(t, c, "mac.example.test."); addr != "" || code != dnsmessage.RCodeNameError {
+		t.Fatalf("with the refresh failing mac = %q %v; want NXDOMAIN", addr, code)
+	}
+	// A listing read under the old selection (a refresh that raced the switch) is dropped.
+	c.inventory.set(oldScope, []api.UserMachine{workspaceMachines["personal"]}, nil, "example.test")
+	assertOldWorkspaceGone()
+
+	ws.mu.Lock()
+	ws.failLists = false
+	ws.mu.Unlock()
+	call(t, c, "machines.list", "{}")
+	if addr, _ := resolveName(t, c, "mac.example.test."); addr != "100.127.2.9" {
+		t.Fatalf("after a good refresh mac = %q; want ws3's", addr)
+	}
+	assertOldWorkspaceGone()
+}
+
+func isTimeout(err error) bool {
+	timeout, ok := err.(net.Error)
+	return ok && timeout.Timeout()
+}
+
+func TestWorkspaceSwitchClosesTerminalsAndTransfersWithAMessage(t *testing.T) {
+	c, p, _ := workspaceCore(t)
+	// A terminal on Personal's machine, retrying its attach.
+	term := &terminal{core: c, handle: "t_old", machineID: "mch_p", machineName: "mac", sessionID: "ts_1", kick: make(chan struct{}, 1),
+		cols: 80, rows: 24, queue: resolver.NewTerminalInputQueue(256)}
+	term.ctx, term.cancel = context.WithCancel(c.lifetime)
+	c.mu.Lock()
+	c.terminals[term.handle] = term
+	s := c.session
+	c.mu.Unlock()
+	go term.run(s)
+	waitEvent(t, &p.eventPlatform, func(e map[string]any) bool {
+		return e["type"] == "terminal" && e["handle"] == "t_old" && e["state"] == "reconnecting"
+	})
+	// A download from Personal's machine, in flight.
+	id := call(t, c, "machines.inboxDownload", `{"machineId":"mch_p","fileId":"0123456789abcdef","name":"notes.txt"}`)["transferId"].(string)
+	waitEvent(t, &p.eventPlatform, func(e map[string]any) bool {
+		return e["type"] == "transfer" && e["transferId"] == id && e["state"] == "sending"
+	})
+
+	call(t, c, "workspace.set", `{"id":"ws3"}`)
+	closed := waitEvent(t, &p.eventPlatform, func(e map[string]any) bool {
+		return e["type"] == "terminal" && e["handle"] == "t_old" && e["state"] == "closed"
+	})
+	if closed["message"] != "Switched to Workspace 3; reopen this terminal there." {
+		t.Fatalf("terminal closed with %v", closed)
+	}
+	cancelled := waitEvent(t, &p.eventPlatform, func(e map[string]any) bool {
+		return e["type"] == "transfer" && e["transferId"] == id && e["state"] == "cancelled"
+	})
+	if cancelled["message"] != "Switched to Workspace 3; start this transfer again there." {
+		t.Fatalf("transfer cancelled with %v", cancelled)
+	}
+	assertNoTemps(t, c)
+	c.mu.Lock()
+	terminals, transfers := len(c.terminals), len(c.transfers)
+	c.mu.Unlock()
+	if terminals != 0 || transfers != 0 {
+		t.Fatalf("%d terminals and %d transfers survived the switch", terminals, transfers)
+	}
+}

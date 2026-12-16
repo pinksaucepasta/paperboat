@@ -32,13 +32,15 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 
 | Name | Args | Result |
 |---|---|---|
-| `core.init` | `{serverUrl, reportingDsn, release}` (both from `--dart-define=PAPERBOAT_MOBILE_DSN`/`PAPERBOAT_RELEASE`; empty = no reporting) | `{signedIn: bool, account?: Account, vpn: VpnState, serverUrl, customServer: bool, localDomain: String ("" until known)}` |
+| `core.init` | `{serverUrl, reportingDsn, release}` (both from `--dart-define=PAPERBOAT_MOBILE_DSN`/`PAPERBOAT_RELEASE`; empty = no reporting) | `{signedIn: bool, account?: Account, vpn: VpnState, serverUrl, customServer: bool, localDomain: String ("" until known), workspace?: {id, name, kind} (signed in only)}` |
 | `server.set` | `{url}` (signed out only; an https origin, checked to answer `/v1/client-configuration`; `""` = the build's server) | same as `core.init`; Kotlin reopens the core on the chosen server. Sign-out returns to the build's server |
 | `signIn.start` | `{}` | `{userCode, verificationUri, verificationUriComplete, expiresIn: int}` — Dart opens `verificationUriComplete` with `browser.open` |
 | `signIn.wait` | `{}` | `{account: Account}` when approved. Errors: `access_denied`, `expired`, `cancelled`, `network` |
 | `signIn.cancel` | `{}` | `null` |
 | `signOut` | `{}` | `null` (revokes this device's session on the server, stops VPN, closes terminals, wipes keys) |
 | `machines.list` | `{}` | `{machines: [Machine], localDomain: String?}` |
+| `workspaces.list` | `{}` | `{items: [Workspace], current: String (id)}`: every workspace of the account, Personal first, read unscoped. A selected workspace no longer listed falls back to Personal (a `workspace` event with `message`) |
+| `workspace.set` | `{id}` | `{current: {id, name, kind, role}}`: from now on every list, terminal, transfer, Files call and the VPN's names, addresses and routes are that workspace's (`?workspace=<id>` on each workspace request, as the console and `pb switch`). Open terminals close (`closed`, message "Switched to <name>; reopen this terminal there."), sends and downloads are cancelled (message "Switched to <name>; start this transfer again there."), live VPN flows are reset while the VPN stays on; received files keep arriving. Kept per account across restarts; default Personal. Errors: `invalid_request`, `not_found` (unknown or left), `forbidden` (SSO needed: sign in with SSO on the web console first); when the new workspace's machines cannot be read the switch stands with an empty list and the error names that step. Then reload every list |
 | `terminal.sessions` | `{machineId}` | `{sessions: [TerminalSession]}` |
 | `terminals.list` | `{machineId?, closed?: bool, q?, limit?: int (1-200, default 50), offset?: int}` | `{sessions: [TerminalRow], total: int, nextOffset: int?}`: the console's Terminals list (open ones, or closed with `closed: true`), all machines or one; `nextOffset` is null on the last page |
 | `previews.list` | `{machineId?, state?: "active"\|"ended" (default active), q?, cursor?, limit?}` | `{items: [{id, url, target, state, machineId, accessMode, endsAt?}], total: int, nextCursor: String ("" on the last page)}`: `url` is https or "" (nothing to open), `endsAt` only when the preview has a deadline |
@@ -83,6 +85,7 @@ down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`;
 ### Types (all Maps, snake-free camelCase keys)
 
 - `Account {id, email, displayName}`
+- `Workspace {id ("personal" or the team slug), name, kind: "personal"|"team", role, ssoRequired?: bool, ssoSignedIn?: bool (with ssoRequired)}`
 - `Machine {id, alias, online: bool, state: String ("online"|"offline"|"pending"|"disconnected"|"revoked"), platform: String, address: String? ("100.127.x.y"), localAddress: String? ("127.100.x.y"), dnsName: String?, lastSeenAt: String? (RFC3339), canTerminal: bool, canReceiveFiles: bool, terminalBlocked/filesBlocked: String (""|"offline"|"not_allowed": access rules, changed in the console by an owner/admin|"not_set_up": install or update Paperboat on the machine), shared: bool, services: [{port: int, host: String ("<port>.<machine>.<domain>"), names: [String]}] (published ports, by port)}`
 - `TerminalSession {id, name, createdAt: String?, attached: int (viewers)}` (`terminal.sessions`: the machine's open sessions, to resume one)
 - `TerminalRow {id, name, machineId, machine: String (alias), state, folder: String, createdAt, lastActiveAt?, title?, running?: String (foreground program), shared: bool (someone else's, shared with you)}` (`terminals.list`)
@@ -101,6 +104,7 @@ down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`;
 - `share` → `{files: [LocalFile]}` (files shared into the running app)
 - `session` → `{signedIn: false, message: String}` (the server revoked this device; go to sign-in)
 - `network` → `{online: bool}`
+- `workspace` → `{id, name, message?: String}` (the selection changed; reload every list. `message` says why when the core switched on its own, e.g. the saved workspace is gone)
 
 ### Native terminal view
 

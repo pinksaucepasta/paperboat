@@ -121,6 +121,7 @@ type transfer struct {
 	cancel   context.CancelFunc // set while running
 	sent     map[string]int64   // committed bytes per receiver transfer id
 	lastSent time.Time
+	stopped  string // why the core cancelled it (a workspace switch), shown on its "cancelled" event
 }
 
 type sendFile struct {
@@ -230,7 +231,10 @@ func (c *Core) startTransfer(t *transfer) {
 			c.transferEvent(t, "done", t.size, "")
 		case cancelled:
 			c.forgetTransfer(t)
-			c.transferEvent(t, "cancelled", t.committed(), "")
+			t.mu.Lock()
+			why := t.stopped
+			t.mu.Unlock()
+			c.transferEvent(t, "cancelled", t.committed(), why)
 		default:
 			// Kept with its open files so Retry resumes the same batch; Cancel or sign-out frees it.
 			var u *userError
@@ -578,8 +582,9 @@ func (c *Core) transferRetry(a arguments) (any, error) {
 	return nil, nil
 }
 
-// cancelAllTransfers stops every send (sign-out, app close) and frees its files.
-func (c *Core) cancelAllTransfers() {
+// cancelAllTransfers stops every send and download (sign-out, a workspace switch) and frees its files. A message is
+// shown on each one's "cancelled" event, including those waiting for Retry; sign-out passes none.
+func (c *Core) cancelAllTransfers(message string) {
 	c.mu.Lock()
 	transfers := c.transfers
 	c.transfers = map[string]*transfer{}
@@ -587,9 +592,12 @@ func (c *Core) cancelAllTransfers() {
 	for _, t := range transfers {
 		t.mu.Lock()
 		cancel := t.cancel
+		t.stopped = message
 		t.mu.Unlock()
 		if cancel != nil {
-			cancel()
+			cancel() // the runner sends the cancelled event
+		} else if message != "" {
+			c.transferEvent(t, "cancelled", t.committed(), message)
 		}
 		t.closeFiles()
 	}

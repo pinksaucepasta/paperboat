@@ -51,7 +51,8 @@ const (
 )
 
 type vpnStack struct {
-	fd           int // the TUN; Android keeps the VPN up until it is closed
+	fd           int                                // the TUN; Android keeps the VPN up until it is closed
+	link         func() (stack.LinkEndpoint, error) // a new endpoint on the same TUN, for a rebuild (restartVPN)
 	stack        *stack.Stack
 	flows        chan struct{} // bounds concurrent flows to machines
 	gatewayFlows chan struct{} // bounds concurrent TCP flows to 100.127.0.1
@@ -113,6 +114,8 @@ func (c *Core) StartVPN(fd int) error {
 
 // StopVPN stops the stack and closes the TUN fd; Kotlin then tears the VpnService down.
 func (c *Core) StopVPN() {
+	c.vpnMu.Lock()
+	defer c.vpnMu.Unlock()
 	c.mu.Lock()
 	v := c.vpn
 	c.vpn = nil
@@ -124,13 +127,55 @@ func (c *Core) StopVPN() {
 	c.emit("vpn", c.vpnState())
 }
 
+// restartVPN rebuilds the running VPN's stack on the same TUN for a newly selected workspace: every flow (reset), the
+// gateway's connections, the per-machine guard and the port listing end with the old workspace, while Android's VPN
+// stays up. Packets that arrive meanwhile wait in the TUN. If the rebuild fails the VPN is stopped, which Kotlin and the
+// UI see as an ordinary vpn event.
+func (c *Core) restartVPN(s *session) {
+	c.vpnMu.Lock()
+	defer c.vpnMu.Unlock()
+	c.mu.Lock()
+	v := c.vpn
+	c.mu.Unlock()
+	if v == nil {
+		return
+	}
+	v.stop()
+	next, err := c.stackOn(v.link, s)
+	c.mu.Lock()
+	if err == nil && c.vpn == v {
+		next.fd = v.fd
+		c.vpn = next
+		c.mu.Unlock()
+		return
+	}
+	ours := c.vpn == v
+	if ours {
+		c.vpn = nil
+	}
+	c.mu.Unlock()
+	if next != nil {
+		next.stop()
+	}
+	if ours {
+		_ = syscall.Close(v.fd)
+		c.report("vpn", err)
+		c.emit("vpn", c.vpnState())
+	}
+}
+
 func (v *vpnStack) close() {
+	v.stop()
+	_ = syscall.Close(v.fd)
+}
+
+// stop ends everything but the TUN fd.
+func (v *vpnStack) stop() {
 	v.cancel()
 	v.gateway.close()
 	v.stack.Close()
-	v.stack.Wait() // the fd's readers have stopped before it is closed (fdbased does not own it)
+	v.stack.Wait() // the fd's readers have stopped before it is closed or reused (fdbased does not own it)
 	v.wg.Wait()
-	_ = syscall.Close(v.fd)
 }
 
 // NetworkChanged gives the underlying network's DNS servers (comma separated) for names outside the local domain and
@@ -166,17 +211,28 @@ func (c *Core) upstreamDNS() []string {
 }
 
 func (c *Core) newVPNStack(fd int, s *session) (*vpnStack, error) {
-	endpoint, err := fdbased.New(&fdbased.Options{FDs: []int{fd}, MTU: vpnMTU, RXChecksumOffload: true})
-	if err != nil {
-		_ = syscall.Close(fd)
-		return nil, err
-	}
-	v, err := c.newStack(endpoint, s)
+	v, err := c.stackOn(func() (stack.LinkEndpoint, error) {
+		return fdbased.New(&fdbased.Options{FDs: []int{fd}, MTU: vpnMTU, RXChecksumOffload: true})
+	}, s)
 	if err != nil {
 		_ = syscall.Close(fd)
 		return nil, err
 	}
 	v.fd = fd
+	return v, nil
+}
+
+// stackOn serves a new endpoint from link, and keeps link for a rebuild.
+func (c *Core) stackOn(link func() (stack.LinkEndpoint, error), s *session) (*vpnStack, error) {
+	endpoint, err := link()
+	if err != nil {
+		return nil, err
+	}
+	v, err := c.newStack(endpoint, s)
+	if err != nil {
+		return nil, err
+	}
+	v.link = link
 	return v, nil
 }
 

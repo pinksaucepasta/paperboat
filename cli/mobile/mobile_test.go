@@ -114,7 +114,7 @@ func testCore(t *testing.T) *Core {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Close)
-	c.inventory.set([]api.UserMachine{
+	c.inventory.set(0, []api.UserMachine{
 		{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"},
 		{ID: "mch_2", Alias: "old", State: "revoked", AssignedIP: "127.100.1.8"},
 		{ID: "mch_3", Alias: "twin", State: "online", AssignedIP: "127.100.1.9"},
@@ -676,11 +676,11 @@ func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 	// homelab's address now belongs to another machine: the kept connection to mch_1 must not carry the request.
 	moved := []api.UserMachine{{ID: "mch_9", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}}
 	services := []api.MachineServicesMachine{{MachineID: "mch_9", Services: []api.MachineServicePort{{Port: 8000}}, ExpiresAt: time.Now().Add(time.Hour)}}
-	c.inventory.set(moved, services, "example.test")
+	c.inventory.set(0, moved, services, "example.test")
 	if w := serveGateway(g, "8000.homelab.example.test", ""); w.Code != http.StatusOK || dialed() != "mch_9:8000" {
 		t.Fatalf("after the address moved: status %d, dialed %q; want a new dial to mch_9", w.Code, dialed())
 	}
-	c.inventory.set([]api.UserMachine{{ID: "mch_9", Alias: "Homelab", State: "offline", AssignedIP: "127.100.1.7", NetworkApproved: true}}, services, "example.test")
+	c.inventory.set(0, []api.UserMachine{{ID: "mch_9", Alias: "Homelab", State: "offline", AssignedIP: "127.100.1.7", NetworkApproved: true}}, services, "example.test")
 	if w := serveGateway(g, "8000.homelab.example.test", ""); w.Code < 400 || dialed() != "" {
 		t.Fatalf("offline machine: status %d, dialed %q; want refused", w.Code, dialed())
 	}
