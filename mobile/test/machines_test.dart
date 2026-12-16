@@ -275,12 +275,18 @@ void main() {
         (w) => w is NavigationDrawerDestination || w is ListTile,
       ),
     );
-    final titles = [
-      for (final w in tester.widgetList(inDrawer))
-        ((w is ListTile ? w.title : (w as NavigationDrawerDestination).label)!
-                as Text)
-            .data,
-    ];
+    String title(Widget w) => w is ListTile
+        ? (w.title! as Text).data!
+        : tester
+              .widgetList<Text>(
+                find.descendant(
+                  of: find.byWidget(w),
+                  matching: find.byType(Text),
+                ),
+              )
+              .last
+              .data!;
+    final titles = [for (final w in tester.widgetList(inDrawer)) title(w)];
     expect(titles, [
       'Machines',
       'Terminals',

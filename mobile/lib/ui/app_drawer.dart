@@ -80,15 +80,22 @@ class AppDrawer extends StatelessWidget {
     child: child,
   );
 
-  // The stock destination has no trailing slot and lays its label out unbounded, so Files' count sits on its icon. One
-  // icon, chosen here, so that exactly one badge is built.
+  /// The stock destination lays its label out in a Row with no width limit, so a long label (a large text size) runs
+  /// off the drawer. This is what is left of the 304 dp drawer's tile (12 + 12 margin, 16 + 24 + 12 before the label).
+  static const _labelWidth = 228.0;
+
+  // The stock destination has no trailing slot, so Files' count sits on its icon. One icon, chosen here, so that exactly
+  // one badge is built.
   NavigationDrawerDestination _destination(Destination d, int waiting) {
     final data = current == d ? d.selectedIcon : d.icon;
     return NavigationDrawerDestination(
       icon: d == Destination.files && waiting > 0
           ? Badge(label: Text('$waiting'), child: Icon(data))
           : Icon(data),
-      label: Text(d.label),
+      label: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _labelWidth),
+        child: Text(d.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
     );
   }
 
