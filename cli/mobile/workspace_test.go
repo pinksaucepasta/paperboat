@@ -26,6 +26,8 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	hostserver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
@@ -594,13 +596,21 @@ func TestInventoryGenerationNeverGoesBack(t *testing.T) {
 	}
 }
 
+// TestSignOutDuringASwitchLeavesNothingOfTheSession pins the order once a switch has drawn its generation: a sign-out
+// landing then draws a newer one, so the switch's own clear and any later refresh of the old session are dropped and
+// the domain stays gone. The gap the fix closed (between the session check and the draw) no longer exists for a hook
+// to reach; TestSwitchAndSignOutRacedNeverLeaveTheSessionANewerGeneration covers it by racing the two.
 func TestSignOutDuringASwitchLeavesNothingOfTheSession(t *testing.T) {
 	c, _, _ := workspaceCore(t)
 	call(t, c, "machines.list", "{}")
 	s := c.session
-	saved := afterSwitchDecided
-	afterSwitchDecided = func() { _, _ = c.signOut(nil) } // sign-out lands right after the switch drew its generation
-	t.Cleanup(func() { afterSwitchDecided = saved })
+	hook := func(core *Core) {
+		if core == c {
+			_, _ = c.signOut(nil) // sign-out lands right after the switch drew its generation
+		}
+	}
+	afterSwitchDecided.Store(&hook)
+	t.Cleanup(func() { afterSwitchDecided.Store(nil) })
 	if _, err := c.switchWorkspace(s, ws3, "", ""); err == nil {
 		t.Fatal("a switch overtaken by sign-out succeeded")
 	}
@@ -613,6 +623,51 @@ func TestSignOutDuringASwitchLeavesNothingOfTheSession(t *testing.T) {
 	if domain := c.inventory.localDomain(); domain != "" {
 		t.Fatalf("local domain after sign-out = %q; want none", domain)
 	}
+}
+
+// TestSwitchAndSignOutRacedNeverLeaveTheSessionANewerGeneration races a switch against the sign-out of its session.
+// Whatever the order, the signed-out session's generation must stay below the inventory's, so a refresh of it can
+// never be accepted. Before the fix both drew outside the decision's critical section, and a switch whose session check
+// passed just before sign-out could draw after it: then s.scope == i.scope and the late refresh landed. That gap is a
+// few instructions wide, so this catches the old code only sometimes (-race and many rounds widen the odds), while
+// the fixed code passes every interleaving.
+func TestSwitchAndSignOutRacedNeverLeaveTheSessionANewerGeneration(t *testing.T) {
+	c, _, _ := workspaceCore(t)
+	for round := range 100 {
+		s := signInTest(t, c)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); _, _ = c.switchWorkspace(s, ws3, "", "") }()
+		go func() { defer wg.Done(); _, _ = c.signOut(nil) }()
+		wg.Wait()
+		_, sessionScope := s.selected()
+		c.inventory.mu.RLock()
+		inventoryScope := c.inventory.scope
+		c.inventory.mu.RUnlock()
+		if sessionScope >= inventoryScope {
+			t.Fatalf("round %d: the signed-out session holds generation %d, the inventory %d", round, sessionScope, inventoryScope)
+		}
+		c.inventory.set(sessionScope, []api.UserMachine{workspaceMachines["personal"]}, nil, "example.test")
+		if _, ok := c.inventory.machineNamed("mac"); ok {
+			t.Fatalf("round %d: a refresh of the signed-out session was accepted", round)
+		}
+	}
+}
+
+// signInTest signs c in again as acct_me, as apiCore does, with a session generation drawn as openSession draws it.
+func signInTest(t *testing.T, c *Core) *session {
+	t.Helper()
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", Account: config.Account{ID: "acct_me"},
+		AccessExpiresAt: time.Now().Add(time.Hour)}
+	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	s := &session{profile: profile, source: (&auth.Source{Store: c.store, Issuer: c.issuer}).WithContext(c.lifetime), issuer: c.issuer}
+	c.mu.Lock()
+	s.scope = c.scopes.Add(1)
+	c.session = s
+	c.mu.Unlock()
+	return s
 }
 
 func TestRetryOfAKeptSendAfterSignOutFindsNothing(t *testing.T) {

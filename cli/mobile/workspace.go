@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
@@ -202,8 +203,9 @@ func (c *Core) checkSavedWorkspace(s *session) {
 	}
 }
 
-// afterSwitchDecided runs once a switch has drawn its generation; tests use it to land a sign-out exactly there.
-var afterSwitchDecided = func() {}
+// afterSwitchDecided, when set, runs once a switch of the core has drawn its generation; tests use it to land a
+// sign-out exactly there. Atomic, so a switch running from another test never races the write.
+var afterSwitchDecided atomic.Pointer[func(*Core)]
 
 // switchWorkspace makes w the selection; with from set, only while the selection is still from (a fallback for a
 // workspace found gone must not undo a newer workspace.set). From the moment it is set every request is scoped to w, and the machines,
@@ -232,7 +234,9 @@ func (c *Core) switchWorkspace(s *session, w workspace, message, from string) (a
 	if !current {
 		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
 	}
-	afterSwitchDecided()
+	if hook := afterSwitchDecided.Load(); hook != nil {
+		(*hook)(c)
+	}
 	s.scopeMu.Lock()
 	s.workspace, s.scope = w, scope
 	s.scopeMu.Unlock()
