@@ -90,6 +90,9 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 			FileIDs   []string `json:"file_ids"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Operation == "list" { // one credential for the listing itself, as machineCore's server
+			body.FileIDs = []string{""}
+		}
 		credentials := []api.MachineInboxCredential{}
 		for _, id := range body.FileIDs {
 			credentials = append(credentials, api.MachineInboxCredential{FileID: id, OperationID: "inbox-" + body.Operation + "-" + id, Token: body.Operation + ":" + id, ExpiresAt: time.Now().Add(time.Minute)})
