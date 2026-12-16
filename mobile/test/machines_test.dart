@@ -241,8 +241,17 @@ void main() {
         }
       }
       expect(pillBelow, isTrue, reason: 'the pill is on screen, below the bar');
-      // One colour in the whole strip: the drawer's surface.
-      final surface = at(width - 1, 0);
+      // The list stays below the status bar, and the strip is the drawer's surface colour, all of it.
+      expect(tester.getRect(list).top, 40);
+      final drawerMaterial = tester.widget<Material>(
+        find
+            .descendant(
+              of: find.byType(Drawer),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      final surface = drawerMaterial.color!.toARGB32() & 0xFFFFFF;
       for (var y = 0; y < 40; y++) {
         for (var x = 0; x < width; x++) {
           expect(at(x, y), surface, reason: 'strip pixel ($x, $y)');
