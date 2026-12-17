@@ -38,8 +38,9 @@ var (
 	ErrDataCarrierRouteTransport   = errors.New("durable data-carrier route transport failed")
 	// ErrDataCarrierDetached is the route unavailable because its tunnel's carrier was lost here and none is attached
 	// (carrierDetachedWindow): the machine stopped or lost its connection. A route still listed as pending is then not
-	// starting. A tunnel whose carrier never attached here (a runtime carrier the durable admissions do not name yet)
-	// stays plain unavailable.
+	// starting. A tunnel whose carrier never attached here (a runtime carrier the durable admissions do not name yet, or
+	// any carrier after this edge restarted) stays plain unavailable. Only public replica selection (entriesFor) knows
+	// that no carrier of the tunnel is attached; an exact assignment's missing session may have live siblings.
 	ErrDataCarrierDetached = fmt.Errorf("%w: the tunnel's carrier was lost and none is attached", ErrDataCarrierRouteUnavailable)
 )
 
@@ -470,11 +471,7 @@ func (r *DataCarrierRouteRegistry) entryForExactAssignment(rule route.RouteRule)
 	defer r.mu.RUnlock()
 	entry := r.byKey[carrierRouteIdentityKey(identity)]
 	if entry == nil {
-		missing := ErrDataCarrierRouteUnavailable
-		if r.lost.within(tunnelLossKey(rule.AccountID, rule.TunnelID), carrierDetachedWindow) {
-			missing = ErrDataCarrierDetached
-		}
-		return nil, fmt.Errorf("%w: exact carrier missing for %s (host %s session %s)", missing, rule.RouteID, rule.HostID, rule.ConnectorSessionID)
+		return nil, fmt.Errorf("%w: exact carrier missing for %s (host %s session %s)", ErrDataCarrierRouteUnavailable, rule.RouteID, rule.HostID, rule.ConnectorSessionID)
 	}
 	if entry.identity != identity || entry.server == nil || !entry.state.Ready || entry.state.Generation != rule.ConfigGeneration || uint32(entry.server.ActiveStreams()) >= entry.state.Capacity {
 		return nil, fmt.Errorf("%w: exact carrier is not ready", ErrDataCarrierRouteUnavailable)

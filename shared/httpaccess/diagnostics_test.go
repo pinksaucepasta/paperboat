@@ -3,13 +3,9 @@ package httpaccess
 import (
 	"fmt"
 	"log"
-	"net"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // 12-17: every machine's relay latency probe (a TCP connect and close) became a relay "http: TLS handshake error ...
@@ -22,17 +18,11 @@ func TestServerLogFilterDropsPeerCausedLines(t *testing.T) {
 		defer mu.Unlock()
 		kept = append(kept, fmt.Sprintf(format, args...))
 	}
-	server := httptest.NewUnstartedServer(http.NotFoundHandler())
-	server.Config.ErrorLog = log.New(ServerLogFilter(keep), "", 0)
-	server.StartTLS()
-	defer server.Close()
-	probe, err := net.Dial("tcp", server.Listener.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = probe.Close()
-	time.Sleep(100 * time.Millisecond) // the server's handshake read ends with EOF and logs
-	_ = server.Config.ErrorLog.Output(0, "http: Accept error: too many open files; retrying in 5ms")
+	errorLog := log.New(ServerLogFilter(keep), "", 0)
+	// The lines net/http writes for a TCP connect and close, and for its own accept failure.
+	_ = errorLog.Output(0, "http: TLS handshake error from 192.0.2.1:41234: EOF")
+	_ = errorLog.Output(0, "http2: server: error reading preface from client 192.0.2.1:41234: unexpected EOF")
+	_ = errorLog.Output(0, "http: Accept error: too many open files; retrying in 5ms")
 	mu.Lock()
 	defer mu.Unlock()
 	if len(kept) != 1 || !strings.HasPrefix(kept[0], "http: Accept error") {

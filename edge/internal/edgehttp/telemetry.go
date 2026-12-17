@@ -709,16 +709,24 @@ func (b *responseBody) Close() error {
 		if b.body != nil {
 			b.err = b.body.Close()
 		}
-		b.finish(b.err)
+		b.end(b.err) // the close's own error still counts
 	})
 	return b.err
 }
 
+// finish ends the request with a read's error; one after the edge's own Close is that close's doing.
 func (b *responseBody) finish(err error) {
+	if b != nil && b.closing.Load() {
+		err = nil
+	}
+	b.end(err)
+}
+
+func (b *responseBody) end(err error) {
 	if b == nil || b.lifecycle == nil {
 		return
 	}
-	if b.closing.Load() || requestErrorLeaves(err, func(leaf error) bool { return leaf == io.EOF }, true) {
+	if requestErrorLeaves(err, func(leaf error) bool { return leaf == io.EOF }, true) {
 		err = nil
 	}
 	b.lifecycle.finishWith(err)
