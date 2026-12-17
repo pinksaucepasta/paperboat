@@ -1,5 +1,7 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/reporting.dart';
+import 'package:paperboat/state/errors.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 SentryEvent failure({String type = 'StateError', SentryLevel? level}) =>
@@ -18,6 +20,9 @@ SentryEvent failure({String type = 'StateError', SentryLevel? level}) =>
       breadcrumbs: [Breadcrumb(message: 'machine homelab')],
       user: SentryUser(id: 'usr_1'),
     );
+
+SentryEvent shown(String reference) =>
+    failure()..tags = {referenceTag: reference};
 
 void main() {
   test('a failure repeated in a loop is one event', () {
@@ -65,4 +70,46 @@ void main() {
     expect(options.attachScreenshot, isFalse);
     expect(options.beforeSend, isNotNull);
   });
+
+  const ref = 'support_0b6f7c1e-3d2a-4c5b-9e8f-1a2b3c4d5e6f';
+  const sentence =
+      'Paperboat could not list your previews. Support reference: $ref.';
+
+  test('distinct failures from one place each keep their own reference', () {
+    final filter = ReportFilter();
+    final a = filter(shown(ref), Hint());
+    final b = filter(
+      shown('support_11111111-2222-4333-8444-555555555555'),
+      Hint(),
+    );
+    expect(a!.tags![referenceTag], ref);
+    expect(b, isNotNull);
+    expect(filter(shown(ref), Hint()), isNull, reason: 'same ref');
+  });
+
+  test(
+    'showing a failure reports it with the reference the user saw',
+    () async {
+      final sent = <SentryEvent>[];
+      await Sentry.init((o) {
+        o.dsn = 'https://key@example.test/1';
+        o.beforeSend = (event, hint) {
+          sent.add(event);
+          return null;
+        };
+      });
+      final text = errorText(
+        PlatformException(code: 'server', message: sentence, details: ref),
+      );
+      errorText(
+        PlatformException(code: 'network', message: 'Check the connection.'),
+      );
+      errorText(PlatformException(code: 'x', message: sentence, details: ''));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await Sentry.close();
+      expect(text, sentence);
+      expect(sent, hasLength(1), reason: 'no reference sent, no event');
+      expect(sent.single.tags![referenceTag], ref);
+    },
+  );
 }
