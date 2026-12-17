@@ -32,7 +32,7 @@ func TestPairLoginEnrollmentPassesTheSignedInAccount(t *testing.T) {
 	var out, errOut bytes.Buffer
 	enrollment := &config.LoginEnrollment{BootstrapToken: "one-shot-token", WorkspaceID: "personal",
 		ExpiresAt: time.Now().Add(10 * time.Minute), AccountID: "user_signed_in"}
-	if err := pairLoginEnrollment(covEnrollPairCommand(t, ctx, &out, &errOut), "https://api.example.test", enrollment, ""); err != nil {
+	if err := pairLoginEnrollment(covEnrollPairCommand(t, ctx, &out, &errOut), "https://api.example.test", enrollment); err != nil {
 		t.Fatalf("pair login enrollment: %v", err)
 	}
 	if asked != "user_signed_in" || !slices.Equal(captured[len(captured)-3:], []string{"--yes", "--account", "user_signed_in"}) {

@@ -43,7 +43,7 @@ func TestLoginPinsTheSignedInAccountThroughTheService(t *testing.T) {
 	srv := loginDeviceServer(t, f)
 	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
 		d.localMachineID = func(*config.Config) (string, error) { return "machine_abc", nil }
-		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment, string) error { return nil }
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment) error { return nil }
 	})
 	path, _ := browserLoginFixture(t, srv.URL)
 	sent := fakeServiceOwner(t, true, nil)
@@ -86,7 +86,7 @@ func TestSetupPinsTheSignedInAccountThroughTheService(t *testing.T) {
 	srv := loginDeviceServer(t, f)
 	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
 		d.localMachineID = func(*config.Config) (string, error) { return "machine_abc", nil }
-		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment, string) error { return nil }
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment) error { return nil }
 	})
 	ctx = withInstallDependencies(ctx, func(d *installDependencies) {
 		d.setupBackend = func(*command.Context) (*api.Client, error) {

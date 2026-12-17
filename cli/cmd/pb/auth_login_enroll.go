@@ -79,7 +79,7 @@ var bootstrapExecute = hostruntimecmd.Execute
 
 // pairLoginEnrollment adds this device to the account with the enrollment its approved login
 // carried: the same pairing `pb pair` runs with a dashboard token.
-func pairLoginEnrollment(c *command.Context, server string, enrollment *config.LoginEnrollment, name string) error {
+func pairLoginEnrollment(c *command.Context, server string, enrollment *config.LoginEnrollment) error {
 	if !serverclock.Now().Before(enrollment.ExpiresAt) {
 		return errors.New("the approval to add this computer expired; run `pb login` again")
 	}
@@ -93,9 +93,6 @@ func pairLoginEnrollment(c *command.Context, server string, enrollment *config.L
 		return fmt.Errorf("prepare pairing: %w", err)
 	}
 	arguments := []string{"bootstrap", "--server", server, "--enrollment-token-file", tokenFile}
-	if name != "" {
-		arguments = append(arguments, "--name", name)
-	}
 	arguments = append(arguments, loginOwnerArguments(enrollment.AccountID)...)
 	// Progress and administrator prompts reach the terminal; JSON callers get only the final result.
 	var failure boundedTailBuffer

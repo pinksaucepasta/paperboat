@@ -18,7 +18,7 @@ func TestLoginOnASignedInComputerWhoseDaemonIsNotEnrolledAsksForApprovalAgain(t 
 	awaiting := false
 	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
 		d.localMachineID = func(*config.Config) (string, error) { return "machine_abc", nil }
-		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment, string) error { return nil }
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment) error { return nil }
 		d.daemonAwaitingEnrollment = func(context.Context) bool { return awaiting }
 	})
 	path, _ := browserLoginFixture(t, srv.URL)

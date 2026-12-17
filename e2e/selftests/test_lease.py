@@ -59,7 +59,7 @@ class Claiming(unittest.TestCase):
     """devices.acquire asks the pool, and the runner itself, for the measured need; the browser runner goes the same
     way."""
 
-    def acquire(self, left, role='browser'):
+    def acquire(self, left, role='browser', promised=None):
         asked, watched = [], []
         host = mock.Mock(**{'probe.return_value': True})
         device = mock.Mock(host=host, label='x', os='linux')
@@ -81,6 +81,7 @@ class Claiming(unittest.TestCase):
                 mock.patch.object(devices, 'ensure_clean'), \
                 mock.patch.object(devices, 'make', return_value=device), \
                 mock.patch.object(durations, 'load', return_value=DATA), \
+                mock.patch.dict(devices.PROMISED, promised or {}, clear=True), \
                 mock.patch.dict('os.environ', {'E2E_BUILD': ''}):
             devices.acquire(t, role, P.LINUX)
         return asked, watched
@@ -91,6 +92,12 @@ class Claiming(unittest.TestCase):
         self.assertEqual(asked, [3750, 3750])  # the cell's platform (windows: across platforms), not the runner's
         self.assertEqual(watched[0].name, 'linuxpool-3')
         self.assertTrue(before + 4000 <= watched[0].lease_end <= time.time() + 4000)
+
+    def test_a_host_checked_when_reserved_owes_only_the_rest_of_that_need(self):
+        # golden GROUP-pair windows #3 2026-12-17: reserved at 1952 s for 1800 s, refused 286 s later at 1666 s
+        asked, _ = self.acquire(1666, promised={('abc', 'linuxpool-3'): time.time() + 1514})
+        self.assertEqual(asked[0], 3750)  # the pool is still asked for the cell's need
+        self.assertTrue(1500 <= asked[1] <= 1514, asked)
 
     def test_a_static_host_has_no_lease_end(self):
         _, watched = self.acquire(None)

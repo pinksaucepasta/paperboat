@@ -101,7 +101,7 @@ func newRemovedScenario(t *testing.T, f *loginDeviceFixture) removedScenario {
 			}
 			return "machine_login", nil
 		}
-		d.pairLoginDevice = func(_ *command.Context, _ string, e *config.LoginEnrollment, _ string) error {
+		d.pairLoginDevice = func(_ *command.Context, _ string, e *config.LoginEnrollment) error {
 			*steps = append(*steps, "pair")
 			token, paired = e.BootstrapToken, e.WorkspaceID
 			return nil

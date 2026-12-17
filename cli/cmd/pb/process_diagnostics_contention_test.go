@@ -13,12 +13,18 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
 func sharedRingContext(t *testing.T) (context.Context, string) {
 	t.Helper()
+	// An installed machine (root/ exists): before install no process keeps disk diagnostics (notInstalled).
+	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	root := t.TempDir()
 	return withHostDependencies(t.Context(), func(d *hostDependencies) {
 		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{StateRoot: root}, nil }

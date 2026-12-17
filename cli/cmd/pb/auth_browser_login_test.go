@@ -779,7 +779,7 @@ func TestBrowserLoginAddsUnenrolledDevice(t *testing.T) {
 	var pairedToken, pairedServer, pairedAccount string
 	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
 		d.localMachineID = func(*config.Config) (string, error) { return "", nil }
-		d.pairLoginDevice = func(_ *command.Context, server string, e *config.LoginEnrollment, _ string) error {
+		d.pairLoginDevice = func(_ *command.Context, server string, e *config.LoginEnrollment) error {
 			pairedToken, pairedServer, pairedAccount = e.BootstrapToken, server, e.AccountID
 			return nil
 		}
@@ -807,7 +807,7 @@ func TestBrowserLoginSignsInEnrolledDeviceOnly(t *testing.T) {
 	srv := loginDeviceServer(t, f)
 	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
 		d.localMachineID = func(*config.Config) (string, error) { return "machine_abc", nil }
-		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment, string) error {
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment) error {
 			t.Fatal("an enrolled machine paired again")
 			return nil
 		}
@@ -835,7 +835,7 @@ func TestBrowserLoginReportsComputerWaitingForTeamAdmin(t *testing.T) {
 	srv := loginDeviceServer(t, f)
 	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
 		d.localMachineID = func(*config.Config) (string, error) { return "", nil }
-		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment, string) error { return nil }
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment) error { return nil }
 	})
 	path, _ := browserLoginFixture(t, srv.URL)
 	out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser", "--workspace", "myteam")
@@ -863,7 +863,7 @@ func TestBrowserLoginFreshRemovesThenAdds(t *testing.T) {
 			}
 			return "", nil
 		}
-		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment, string) error {
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment) error {
 			steps = append(steps, "pair")
 			return nil
 		}
@@ -891,7 +891,7 @@ func TestBrowserLoginShowsAStepBeforeTheLinkAndEndsTheLinkWithANewline(t *testin
 	srv := loginDeviceServer(t, f)
 	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
 		d.localMachineID = func(*config.Config) (string, error) { return "", nil }
-		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment, string) error { return nil }
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment) error { return nil }
 	})
 	path, _ := browserLoginFixture(t, srv.URL)
 	out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser", "--workspace", "myteam")
@@ -921,7 +921,7 @@ func TestBrowserLoginResumedFromSavedStatePairsWithoutTheAccount(t *testing.T) {
 	var accounts []string
 	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
 		d.localMachineID = func(*config.Config) (string, error) { return "", nil }
-		d.pairLoginDevice = func(_ *command.Context, _ string, e *config.LoginEnrollment, _ string) error {
+		d.pairLoginDevice = func(_ *command.Context, _ string, e *config.LoginEnrollment) error {
 			accounts = append(accounts, e.AccountID)
 			if len(accounts) == 1 {
 				return errors.New("pairing failed")

@@ -54,9 +54,11 @@ DAEMON_LOG = '/var/log/pbe2e/daemon.log'
 DAEMON_PID = '/var/log/pbe2e/daemon.pid'
 DAEMON_EXIT = '/var/log/pbe2e/daemon.exit'
 # Made by `pb daemon --foreground` once the machine is enrolled and its host child serves.
-# Sets $s to hostd's socket in the host child (cli statedir.RuntimeDir()/hostd): the foreground daemon runs as root
+# Sets $s to hostd's handover socket in the host child (cli statedir.RuntimeDir()/hostd; hostdproto.HandoverPath): the
+# one socket every hostd generation serves since cc93b97637 (each has its own hostd.sock.<pid>; there is no hostd.sock,
+# so a healthy daemon looked unready for 330 s: golden G-15/G-21/G-57, 2026-12-17). The foreground daemon runs as root
 # here, so the state is the system layout's.
-HOST_SOCKET_PATH = '/var/lib/paperboat/user/runtime/hostd/hostd.sock'
+HOST_SOCKET_PATH = '/var/lib/paperboat/user/runtime/hostd/hostd.sock.handover'
 HOST_SOCKET = f's={HOST_SOCKET_PATH}; '
 
 # Fixture web server. Debian and Ubuntu images have perl-base; Alpine has busybox nc.
@@ -500,6 +502,12 @@ class ContainerDevice(PosixDevice):
                 'runtime': 'find /var/lib/paperboat/user/logs /var/lib/paperboat/user/runtime "$HOME/.local/state/paperboat-container" /run/paperboat-machineguard -type f -size -2000k 2>/dev/null | head -60 | '
                            'while read -r f; do case "$f" in *.log|*.ndjson|*.txt) echo "== $f"; tail -c 100000 "$f";; '
                            '*) echo "-- $f";; esac; done; true',
+                # "invalid machine identity store" after an accepted enrollment (golden G-15/G-21 windows, 2026-12-17):
+                # the identity's key id beside the one the registration names, with owner, mode and times; no seed
+                'identity': 'for f in /var/lib/paperboat/user/runtime/machine-identity.json '
+                            '/var/lib/paperboat/user/runtime/machine-registration.json; do '
+                            'stat -c "%n %U:%G %a %s bytes mtime %y ctime %z" "$f" 2>&1; '
+                            'grep -o \'"\\(key_id\\|public_key_id\\|created_at\\|machine_id\\)": *"[^"]*"\' "$f" 2>/dev/null; done; true',
                 'doctor': f'{self.pb_path} doctor --json 2>&1; true',
                 'status': f'{self.pb_path} status 2>&1; {self.pb_path} service status --json 2>&1; true',
                 'state': 'cat /etc/os-release; echo; id; echo "HOME=$HOME PATH=$PATH"; '
