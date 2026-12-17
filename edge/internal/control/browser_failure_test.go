@@ -176,12 +176,16 @@ func TestBrowserBeginCarriesTheVisitorAddress(t *testing.T) {
 // context ended with a cause (route.ErrStreamLeaseEnded), net/http returned that cause, and the call was reported as
 // "private control is unavailable" though the server was up (it logged the request as 499).
 func TestControlCallCanceledWithCauseIsNotAControlFailure(t *testing.T) {
-	arrived := make(chan struct{})
+	arrived, release := make(chan struct{}), make(chan struct{})
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(arrived)
-		<-r.Context().Done()
+		select { // the canceled client's connection may stay open: the test's end releases the handler
+		case <-r.Context().Done():
+		case <-release:
+		}
 	}))
 	defer server.Close()
+	defer close(release)
 	var failures []error
 	var outcomes []string
 	client, err := NewHTTPClient(HTTPConfig{BaseURL: server.URL, Credential: testControlCredential, Client: server.Client(), Timeout: 5 * time.Second,
