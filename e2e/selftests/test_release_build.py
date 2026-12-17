@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -161,6 +162,27 @@ class DevBuild(unittest.TestCase):
         self.assertEqual(started, [('G-04', {}), ('G-64', {'E2E_BUILD': '/c/dev-x/manifest.json'})])
         from e2e.core import meta
         self.assertIn('dev-build', meta.collect()['G-64'].needs)
+
+
+class PoolLimits(unittest.TestCase):
+    def test_no_more_cells_of_a_platform_run_at_once_than_its_runner_pool_holds(self):
+        """221 cells at once against 10 Macs: the macOS cells beyond 10 waited for a Mac in their claim, whose wait for
+        runners (40 minutes) ends in SETUP-FAIL. A cell beyond the pool's size waits to start instead, holding nothing."""
+        live, most, lock = [], [], threading.Lock()
+
+        def launch(run_dir, run_id, test, platform, copy, broken, lock_, announce, extra=None):
+            with lock:
+                live.append(platform)
+                most.append(live.count(P.MACOS))
+            time.sleep(0.05)
+            with lock:
+                live.remove(platform)
+            return {'id': test.id, 'platform': platform, 'copy': copy, 'verdict': V.PASS}
+        cells = [(cell(f'G-0{n}')[0], P.MACOS, 1) for n in range(1, 5)] + [cell('G-07'), cell('G-08')]
+        with mock.patch.object(runner, 'launch', launch), mock.patch.object(runner.durations, 'load', side_effect=OSError):
+            records = runner.run(temporary(self), 'r', cells, 6, announce=lambda *a, **k: None, limits={P.MACOS: 2})
+        self.assertEqual(len(records), 6)
+        self.assertEqual(max(most), 2)
 
 
 class Background(unittest.TestCase):

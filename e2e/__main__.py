@@ -264,7 +264,7 @@ def run_cells(cells, run_id, run_dir, manifest, args, broken, previous=()):
         if claims and plans.wants_browser(cells, args.jobs):
             warm.prewarm(claims, lambda text: print(text, flush=True))  # before the first cell: none pays a cold Playwright install
         records = runner.run(run_dir, run_id, cells, args.jobs, broken, broken_env=build.broken_env, left=left,
-                             dev_env=build.dev_env,
+                             dev_env=build.dev_env, limits={key: sizes[key] for key in ('macos', 'windows')},
                              **({'previous': previous} if previous else {}))
     print((run_dir / 'report.md').read_text(), end='')
     code = V.EXIT[V.worst(record['verdict'] for record in runner.fold(records))]

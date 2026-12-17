@@ -241,7 +241,8 @@ def cell_key(record):
     return (record['id'], record['platform'], record['copy'])
 
 
-def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=None, previous=(), left=None, dev_env=None):
+def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=None, previous=(), left=None, dev_env=None,
+        limits=None):
     """broken: {test_id: sabotage name}. Returns the records of every attempt; results.json and report.md are rewritten as
     they come. A cell is (Test, platform, copy), or a plan.Group: one process for its rows (`e2e run --grouped`).
     broken_env: () -> env, called (it waits for the background build) only before a cell that needs the broken candidates
@@ -249,7 +250,9 @@ def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=No
     previous: the attempts an earlier `run` of this run dir made. A plain cell in `cells` that has one is a rerun: its next
     attempt, in its own `attempt-N` directory, same copy number.
     left: a list the runner keeps to the cells that have not finished (fixtures/poolwatch.py starts runners for them).
-    dev_env: () -> env, as broken_env, before a cell that needs a dev build (build.dev_env)."""
+    dev_env: () -> env, as broken_env, before a cell that needs a dev build (build.dev_env).
+    limits: {job pool (plan.job_pool): cells at once}, what a pool of real runners holds (macOS 10): a cell beyond it
+    waits holding nothing, never in a claim whose wait for a runner (context.RUNNER_WAIT) runs out."""
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     operator_lock, write_lock, records = threading.Lock(), threading.Lock(), list(previous)
@@ -265,8 +268,16 @@ def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=No
                 log.write(line + '\n')
 
     pool = futures.ThreadPoolExecutor(max_workers=jobs)
+    gates = {name: threading.BoundedSemaphore(count) for name, count in (limits or {}).items()}
 
     def start(cell):
+        gate = gates.get(plans.job_pool(cell.platform if isinstance(cell, plans.Group) else cell[1]))
+        if gate is None:
+            return started(cell)
+        with gate:
+            return started(cell)
+
+    def started(cell):
         extra = {}
         if broken_env and needs_broken(cell):
             try:
