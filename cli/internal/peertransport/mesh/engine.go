@@ -432,11 +432,10 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, nonce
 		s.resetRestartedPeer(src) // before the dial is released, so its first packets handshake at once
 	}
 	_ = s.lb.setPeerRelayRegion(src, regionID) // a reply route, not the peer's home; takes policyMu and b.mu: never under peerReadyMu
-	s.peerReadyMu.Lock()
-	defer s.peerReadyMu.Unlock()
-	if s.peerReady[src] == w { // not invalidated meanwhile
-		close(w.ready)
-	}
+	// The claimant always releases the dial, even when an invalidation removed the waiter meanwhile: the dial
+	// re-checks admission after its wait (prepareAuthorizedPeer). A claimed waiter left open stalled it to its deadline,
+	// since awaitMeow puts that same waiter back and later answers skip a claimed one.
+	close(w.ready)
 }
 
 // notePeerStartLocked records the start id from an answer to one of our own fresh nonces and reports whether it
