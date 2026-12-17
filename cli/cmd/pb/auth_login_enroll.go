@@ -71,6 +71,9 @@ func workspaceLabel(id string) string {
 	return id
 }
 
+// loginOwnerArguments are the Windows owner-confirmation flags for the account this login signed in as (a test seam).
+var loginOwnerArguments = hostruntimecmd.LoginOwnerArguments
+
 // bootstrapExecute runs the pairing bootstrap for pairLoginEnrollment; a var so tests can fake it.
 var bootstrapExecute = hostruntimecmd.Execute
 
@@ -93,6 +96,7 @@ func pairLoginEnrollment(c *command.Context, server string, enrollment *config.L
 	if name != "" {
 		arguments = append(arguments, "--name", name)
 	}
+	arguments = append(arguments, loginOwnerArguments(enrollment.AccountID)...)
 	// Progress and administrator prompts reach the terminal; JSON callers get only the final result.
 	var failure boundedTailBuffer
 	var out io.Writer = c.Writer

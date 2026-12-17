@@ -86,6 +86,17 @@ func windowsInstallRequestFor(request windowsPairRequest, account, sid, home str
 		MachineName: request.Name, SourceLength: source.Length, SourceSHA256: source.SHA256}, nil
 }
 
+// LoginOwnerArguments are the bootstrap flags pb login adds for the account it just signed in as. The person approved
+// that sign-in in the browser, so the pairing does not ask them to confirm the same account again: `[y/N]` at a
+// console, a refusal naming --yes --account without one (G-03, G-33 Windows, golden 2026-12-17). Only an elevated pb
+// passes them: an unelevated pb's UAC re-run would refuse --yes, and keeps the question in its administrator window.
+func LoginOwnerArguments(accountID string) []string {
+	if accountID == "" || !windowsProcessElevated() {
+		return nil
+	}
+	return []string{"--yes", "--account", accountID}
+}
+
 func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdout, stderr io.Writer) error {
 	if !windowsProcessElevated() {
 		if request.Confirm.Yes {

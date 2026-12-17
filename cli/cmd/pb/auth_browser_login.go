@@ -337,6 +337,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 		pinServiceOwner(c.Context, c.ErrWriter, store, issuer, account)
 		joinedWorkspace, joinedAdmission := "", ""
 		if state.Enrollment != nil {
+			state.Enrollment.AccountID = account.ID
 			if err = deps.pairLoginDevice(c, issuer, state.Enrollment, ""); err != nil {
 				return browserLoginFailure{message: "Signed in, but this computer could not be added: " + err.Error() + ". Run pb login again to retry.", cause: err}
 			}

@@ -38,6 +38,9 @@ type LoginEnrollment struct {
 	WorkspaceID    string    `json:"workspace_id"`
 	Admission      string    `json:"admission,omitempty"`
 	ExpiresAt      time.Time `json:"expires_at"`
+	// AccountID is the account this login signed in as, set just before the pairing (never stored): the account the
+	// person approved in the browser, which a Windows pairing then does not ask them to confirm again.
+	AccountID string `json:"-"`
 }
 
 func (s ProfileStore) WithBrowserLogin(issuer string, fn func(*BrowserLoginState, func() error) error) (resultErr error) {
