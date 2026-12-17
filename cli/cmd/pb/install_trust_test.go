@@ -7,6 +7,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ func TestBrowserTrustPendingMessageNamesTheDomainTheReasonAndTheRetry(t *testing
 	for _, c := range []struct{ goos, domain, why, want string }{
 		{"darwin", "example.test", trustNotApproved, "Browser HTTPS for *.example.test isn't set up: the certificate prompt wasn't approved, or macOS refused the certificate. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."},
 		{"darwin", "example.test", trustNoScreen, "Browser HTTPS for *.example.test isn't set up: macOS asks for approval on the Mac's screen and nobody is signed in there. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."},
+		{"darwin", "example.test", trustOverSSH, "Browser HTTPS for *.example.test isn't set up: this is an SSH session, and macOS shows the certificate prompt only on the Mac's screen. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."},
 		{"windows", "example.test", trustNotTrusted, "Browser HTTPS for *.example.test isn't set up: the certificate isn't trusted yet. Everything else works. To enable it, run `pb trust`."},
 		{"linux", "", trustNotTrusted, "Browser HTTPS isn't set up: the certificate isn't trusted yet. Everything else works. To enable it, run `pb trust`."},
 	} {
@@ -107,8 +109,8 @@ func TestInstallSaysWhyItCannotAskForBrowserTrust(t *testing.T) {
 		t.Errorf("pb status: %q", got)
 	}
 	t.Setenv("SSH_CLIENT", "192.0.2.1 50000 22")
-	if got := warn(true); !strings.Contains(got, ": "+trustOverSSH+".") || !strings.Contains(got, "run `pb trust` while at this Mac") {
-		t.Errorf("over SSH: %q, want the SSH reason and the command to run at the Mac", got)
+	if got, want := warn(true), browserTrustPendingMessage(runtime.GOOS, "example.test", trustOverSSH); got != want {
+		t.Errorf("over SSH: %q, want %q", got, want)
 	}
 	t.Setenv("SSH_CLIENT", "")
 	macScreenUser = func(context.Context) bool { return false }
