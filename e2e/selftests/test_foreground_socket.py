@@ -38,22 +38,26 @@ class ForegroundSocket(unittest.TestCase):
             box = Box({'PATH': '/usr/bin:/bin', **{key: str(root / value) for key, value in env.items()}},
                       root / relative)
             with mock.patch.multiple(container, DAEMON_EXIT=str(root / 'exit'), DAEMON_PID=str(root / 'pid'),
-                                     DAEMON_LOG=str(root / 'log'), HOST_SOCKET=f's={root / "run/hostd.sock"}; '):
+                                     DAEMON_LOG=str(root / 'log'), HOST_SOCKETS=container.host_sockets(root / 'run')):
                 try:
                     return box.start_daemon(timeout=3).code
                 finally:
                     if box.server:
                         box.server.close()
 
-    def test_serving_is_the_socket_of_the_host_child(self):
-        self.assertEqual(self.start({'HOME': 'h'}, 'run/hostd.sock'), 0)
+    def test_serving_is_the_socket_of_a_hostd_generation(self):
+        self.assertEqual(self.start({'HOME': 'h'}, 'run/hostd.sock.4242'), 0)
+
+    def test_the_handover_socket_is_not_serving(self):
+        # it passes between generations, so it is no proof that the one just started serves
+        self.assertEqual(self.start({'HOME': 'h'}, 'run/hostd.sock.handover'), 124)
 
     def test_a_socket_somewhere_else_is_not_serving(self):
         self.assertEqual(self.start({'HOME': 'h'}, 'run/other.sock'), 124)
 
-    def test_the_socket_is_where_the_host_child_puts_it(self):
-        # cli/internal/daemoncmd/host_child.go: statedir.RuntimeDir() (Base()/user/runtime) + hostd/hostd.sock, system layout
-        self.assertEqual(container.HOST_SOCKET_PATH, '/var/lib/paperboat/user/runtime/hostd/hostd.sock')
+    def test_the_sockets_are_where_the_host_child_puts_them(self):
+        # cli/internal/daemoncmd/host_child.go: statedir.RuntimeDir() (Base()/user/runtime) + hostd, system layout
+        self.assertEqual(container.HOST_SOCKET_DIR, '/var/lib/paperboat/user/runtime/hostd')
 
     @unittest.skipUnless(os.path.isdir('/proc/self'), 'reads /proc')
     def test_foreground_pids_names_a_foreground_daemon(self):

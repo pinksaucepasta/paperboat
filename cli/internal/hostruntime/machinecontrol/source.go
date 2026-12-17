@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 )
@@ -150,10 +152,7 @@ type Source struct {
 	config   Config
 	endpoint *url.URL
 	client   *http.Client
-	// renewal admits one renewal or mint at a time (the "Locked" functions run in it); callers wait for it only
-	// as long as their context allows, and a credential still valid serves them meanwhile.
-	renewal chan struct{}
-	mu      sync.Mutex // guards rejected and the recovery backoff below
+	mu       sync.Mutex // guards rejected and the recovery backoff below
 	// A credential the control plane no longer accepts is replaced through the
 	// enrolled machine identity; failures back off so a revoked machine does
 	// not hammer the control plane.
@@ -200,7 +199,20 @@ func NewSource(config Config) (*Source, error) {
 	if config.OperationID == nil {
 		config.OperationID = randomOperationID
 	}
-	return &Source{config: config, endpoint: endpoint, client: &http.Client{Transport: errorreport.TransportOperation(config.Transport, endpoint.String(), "machine_control"), Timeout: config.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return errControlRedirect }}, renewal: make(chan struct{}, 1)}, nil
+	return &Source{config: config, endpoint: endpoint, client: &http.Client{Transport: errorreport.TransportOperation(config.Transport, endpoint.String(), "machine_control"), Timeout: config.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return errControlRedirect }}}, nil
+}
+
+// LockState admits one writer of stateRoot's machine-control credential at a time, across every Source and process:
+// pairing, pb setup and each part of the host child mint for themselves, and a second mint supersedes the first one's
+// credential (machine_not_active on its next proof). The holder re-reads the store, so a caller that waited gets the
+// credential the previous holder saved. A done ctx tries once.
+func LockState(ctx context.Context, stateRoot string) (func() error, error) {
+	return filelock.Lock(ctx, filepath.Join(stateRoot, "machine-control.json")+".lock")
+}
+
+// lockRenewal is LockState for this Source (the "Locked" functions run under it).
+func (s *Source) lockRenewal(ctx context.Context) (func() error, error) {
+	return LockState(ctx, s.config.StateRoot)
 }
 
 func (s *Source) Token(ctx context.Context) (string, error) {
@@ -221,19 +233,18 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 	}
 	// One renewal at a time. A slow renewal used to hold every caller, even one with a valid credential, for up to
 	// the request timeout, beyond its context (audit A P2-8).
-	select {
-	case s.renewal <- struct{}{}:
-	default:
+	once, cancel := context.WithCancel(ctx)
+	cancel()
+	release, err := s.lockRenewal(once)
+	if err != nil {
 		if usable {
 			return current.Credential, nil
 		}
-		select {
-		case s.renewal <- struct{}{}:
-		case <-ctx.Done():
-			return "", unavailable(ctx.Err())
+		if release, err = s.lockRenewal(ctx); err != nil {
+			return "", unavailable(err)
 		}
 	}
-	defer func() { <-s.renewal }()
+	defer func() { _ = release() }() // the kernel drops the lock with the descriptor
 	return s.tokenLocked(ctx, store)
 }
 
@@ -347,16 +358,15 @@ func (s *Source) EnsureInitial(ctx context.Context) (string, error) {
 	if s == nil || ctx == nil {
 		return "", ErrInvalid
 	}
-	select {
-	case s.renewal <- struct{}{}:
-	case <-ctx.Done():
-		return "", unavailable(ctx.Err())
-	}
-	defer func() { <-s.renewal }()
 	store, err := identity.Open(identity.Config{StateRoot: s.config.StateRoot})
 	if err != nil {
 		return "", unavailable(err)
 	}
+	release, err := s.lockRenewal(ctx)
+	if err != nil {
+		return "", unavailable(err)
+	}
+	defer func() { _ = release() }()
 	if current, currentErr := store.MachineControl(s.config.Clock().UTC(), 0); currentErr == nil {
 		return current.Credential, nil
 	} else if !expectedInvalidMachineControl(currentErr) {

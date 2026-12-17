@@ -2,6 +2,7 @@ package identity
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
@@ -9,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
 )
 
 var (
@@ -40,6 +43,9 @@ type Key struct {
 	CreatedAt  time.Time
 	private    ed25519.PrivateKey
 }
+
+// createLockLimit bounds the wait for another process creating the key; creating one takes milliseconds.
+const createLockLimit = 30 * time.Second
 
 const environmentWrappingDomain = "paperboat-environment-host-at-rest-wrap-v1\x00"
 
@@ -102,16 +108,34 @@ func Open(config Config) (*Store, error) {
 	store := &Store{config: config, path: filepath.Join(config.StateRoot, "machine-identity.json")}
 	key, err := store.load()
 	if errors.Is(err, os.ErrNotExist) {
-		key, err = store.generate()
-		if err == nil {
-			err = store.write(key)
-		}
+		key, err = store.create()
 	}
 	if err != nil {
 		return nil, err
 	}
 	store.key = key
 	return store, nil
+}
+
+// create makes the key once across processes. On a fresh machine pairing and the host child's parts open the store
+// at the same moment; two generated keys leave the registration naming the key that lost the rename, and every
+// later Registration fails with ErrInvalidStore.
+func (s *Store) create() (Key, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), createLockLimit)
+	defer cancel()
+	release, err := filelock.Lock(ctx, s.path+".lock")
+	if err != nil {
+		return Key{}, fmt.Errorf("waiting to create the machine identity: %w", err)
+	}
+	defer func() { _ = release() }() // nothing to recover: the kernel drops the lock with the descriptor
+	key, err := s.load()
+	if !errors.Is(err, os.ErrNotExist) {
+		return key, err
+	}
+	if key, err = s.generate(); err != nil {
+		return Key{}, err
+	}
+	return key, s.write(key)
 }
 
 func (s *Store) Current() Key { s.mu.RLock(); defer s.mu.RUnlock(); return cloneKey(s.key) }
