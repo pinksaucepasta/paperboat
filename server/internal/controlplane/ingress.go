@@ -285,10 +285,51 @@ ORDER BY p.id,publication.hostname`, nodeID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	offline := []wire.IngressOffline{}
 	for rows.Next() {
 		var o wire.IngressOffline
+		if err := rows.Scan(&o.Hostname); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		offline = append(offline, o)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	tunnels, err := offlineTunnels(ctx, store, nodeID)
+	return append(offline, tunnels...), err
+}
+
+// offlineTunnels lists the managed hostname of each active HTTP tunnel whose machine stopped serving it: every
+// runtime carrier of the machine ended after it was ready (the machine stopped or its daemon is restarting: seconds,
+// not the 90 s before it is swept offline), or the machine is offline. The edge answers it 502 upstream_unavailable on
+// every edge instead of 503 tunnel_starting where the route lingers until its admission lapses and 404 elsewhere
+// (G-17). A tunnel whose machine never had a ready carrier is starting and is not listed. Prior art: cloudflared's
+// 1033 and ngrok's ERR_NGROK_3200 pages for a tunnel whose connector is gone. It grants no authority.
+func offlineTunnels(ctx context.Context, store *db.DB, nodeID string) ([]wire.IngressOffline, error) {
+	rows, err := store.Pool().Query(ctx, `SELECT DISTINCT substring(t.stable_endpoint from 9) FROM tunnels t
+JOIN endpoints e ON e.tunnel_id=t.id AND e.kind='tunnel' AND e.desired_state='active'
+JOIN users owner ON owner.id=t.account_id AND owner.status='active'
+JOIN user_machines m ON m.id=e.agent_machine_id
+WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
+ AND t.stable_endpoint LIKE 'https://%'
+ AND EXISTS (SELECT 1 FROM tunnel_routes tr WHERE tr.tunnel_id=t.id AND tr.protocol='http' AND tr.desired_state='active')
+ AND m.revoked_at IS NULL AND m.deleted_at IS NULL
+ AND (NOT (m.state='online' AND m.online)
+  OR (EXISTS (SELECT 1 FROM runtime_carrier_attachments a WHERE a.machine_id=m.id AND a.ever_ready)
+   AND NOT EXISTS (SELECT 1 FROM runtime_carrier_attachments a WHERE a.machine_id=m.id AND a.ready)))
+ AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only'
+ AND paperboat.node_workspace_edge_eligible($1,t.account_id,t.owner_team_id)
+ORDER BY 1`, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	offline := []wire.IngressOffline{}
+	for rows.Next() {
+		o := wire.IngressOffline{Tunnel: true}
 		if err := rows.Scan(&o.Hostname); err != nil {
 			return nil, err
 		}

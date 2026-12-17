@@ -418,7 +418,7 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 	}
 	a.offline = make(map[string]bool, len(snapshot.Offline))
 	for _, o := range snapshot.Offline {
-		a.offline[o.Hostname] = true
+		a.offline[o.Hostname] = o.Tunnel || a.offline[o.Hostname]
 	}
 	a.unavailable = make(map[string]bool, len(snapshot.Unavailable))
 	for _, u := range snapshot.Unavailable {
@@ -670,10 +670,22 @@ func (a *IngressAuthority) NavigationGated(hostname string) bool {
 	return a.navGated[hostname]
 }
 
-// OwnerOffline reports whether the last server snapshot lists the preview hostname as active with its owner
-// machine offline or asleep: its lease persists and it returns on the same URL, so the request gets the
-// "machine offline" page (503) instead of a 404.
+// OwnerOffline reports whether the last server snapshot lists the hostname as active with its machine offline: a
+// preview whose lease persists (the "machine offline" page, 503) or a tunnel (TunnelOffline). Either gets TLS for its
+// page instead of a 404.
 func (a *IngressAuthority) OwnerOffline(hostname string) bool {
+	if a == nil {
+		return false
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	_, listed := a.offline[hostname]
+	return listed
+}
+
+// TunnelOffline reports whether the last server snapshot lists hostname as an active tunnel whose machine stopped
+// serving it: the request gets the 502 upstream_unavailable page.
+func (a *IngressAuthority) TunnelOffline(hostname string) bool {
 	if a == nil {
 		return false
 	}
