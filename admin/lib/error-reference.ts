@@ -5,6 +5,10 @@
  */
 const minted = new WeakMap<object, string>()
 
+const supportReference = /^support_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** Whether `value` is a support reference as the control plane writes them: the only text shown or reported as one. */
+export const isSupportReference = (value: unknown): value is string => typeof value === "string" && supportReference.test(value)
+
 /** `support_` + a random UUID v4, the form the control plane accepts (server supportreport.ValidReference). `crypto.randomUUID` exists only on HTTPS pages, so getRandomValues. */
 export function newReference(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16))

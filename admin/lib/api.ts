@@ -3,6 +3,7 @@
 import { useQuery, type QueryKey, type UseQueryResult } from "@tanstack/react-query"
 import type { components, paths } from "@/lib/api-schema"
 import { withDeadline } from "@/lib/deadline"
+import { isSupportReference } from "@/lib/error-reference"
 
 /** Server schemas, generated from server/docs/openapi.json (`bun run api:types`). */
 export type Schemas = components["schemas"]
@@ -19,7 +20,7 @@ export type Operator = Data<"/v1/operator/me">
 export type MfaState = Operator["mfa"]
 
 /**
- * Error envelope of the control plane: `{ error: { code, message, request_id, support_reference } }`. Every
+ * Error envelope of the control plane: `{ error: { code, message, support_reference } }`. Every
  * failure the panel shows carries `reference`, the id support can search for.
  */
 export class ApiError extends Error {
@@ -27,7 +28,7 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
-    /** support_reference, else request_id: what to quote when asking about this failure. */
+    /** The server's support reference (support_<uuid>) for this failure: what to quote when asking about it. */
     readonly reference?: string,
   ) {
     super(message)
@@ -36,15 +37,9 @@ export class ApiError extends Error {
 
 const readTimeoutMs = 30_000
 
-/** The server's support reference for an answer: its body's, else its header's; the request id only when it sent no reference. */
-function referenceOf(response: Response, error?: { support_reference?: string; request_id?: string }): string | undefined {
-  return (
-    error?.support_reference ??
-    response.headers.get("support-reference") ??
-    error?.request_id ??
-    response.headers.get("request-id") ??
-    undefined
-  )
+/** The server's support reference for an answer: its body's, else its header's, whichever is in the reference form; the request id and any other text are dropped, never shown as one. */
+function referenceOf(response: Response, error?: { support_reference?: string }): string | undefined {
+  return [error?.support_reference, response.headers.get("support-reference")].find(isSupportReference)
 }
 
 /** GET a control-plane path through the panel's relay; failures are ApiErrors with a reference. */
@@ -61,7 +56,7 @@ export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
     let code = "error"
     let message = `The server answered ${response.status}.`
     try {
-      const body = (await response.json()) as { error?: { code?: string; message?: string; support_reference?: string; request_id?: string } }
+      const body = (await response.json()) as { error?: { code?: string; message?: string; support_reference?: string } }
       code = body.error?.code ?? code
       message = body.error?.message ?? message
       throw new ApiError(response.status, code, message, referenceOf(response, body.error))
@@ -85,7 +80,7 @@ export function useApiQuery<T>(key: QueryKey, path: string | null, refetchMs?: n
   })
 }
 
-type Envelope<T> = { data?: T; error?: { code?: string; message?: string; support_reference?: string; request_id?: string } }
+type Envelope<T> = { data?: T; error?: { code?: string; message?: string; support_reference?: string } }
 
 /** Send JSON through the relay (sign-in, MFA, operator actions); failures are ApiErrors with a reference. */
 export async function send<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
