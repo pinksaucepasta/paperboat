@@ -7358,6 +7358,7 @@ team_id_reserved
 team_identity_state
 team_identity_sync
 team_identity_sync_failed
+team_inbox
 team_inbox_conflict
 team_inbox_declined
 team_inbox_expired
