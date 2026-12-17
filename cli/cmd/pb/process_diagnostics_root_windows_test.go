@@ -42,6 +42,26 @@ func TestPrivilegedWindowsDiagnosticsStayOutOfUserDir(t *testing.T) {
 	}
 }
 
+// The logic behind TestElevatedWindowsPbIsSilentBeforeInstall, without needing an elevated process (CI's standard
+// pass is not one): a Windows system layout with no root\ is "not installed", so diagnostics stay in memory without a
+// warning; with root\ it is not. It returned false on Windows, which printed the storage error of an elevated pb.
+func TestNotInstalledOnWindowsWithoutRootDir(t *testing.T) {
+	t.Setenv(usermode.Env, "")
+	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	if !notInstalled() {
+		t.Fatal("no root\\ yet, but notInstalled() is false: an elevated pb would warn on every command before install")
+	}
+	if _, err := os.Stat(statedir.RootDir()); !os.IsNotExist(err) {
+		t.Fatalf("notInstalled() created root\\ (%v): nothing may be created before install", err)
+	}
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if notInstalled() {
+		t.Fatal("root\\ exists, but notInstalled() is true")
+	}
+}
+
 // Before `pb install` an elevated pb (an admin shell, a GitHub runner: the release's Windows package smoke runs
 // `pb --version` there) keeps its diagnostics in memory without a word: root\ does not exist yet. It printed "Local
 // diagnostics could not be saved ... paperboat is not installed" on stderr, which failed the 2026.12.17.0 smoke.
