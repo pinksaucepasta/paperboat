@@ -80,7 +80,8 @@ Regressions are the most expensive failure in this project. They are prevented m
    feature completion; say which).
 2. **`make gate` before every push.** It runs vet and unit tests for every Go module, the
    console lint/build, and, when anything under `cli/`, `relay/` or `shared/`
-   changed, the device smoke suite on a build of HEAD. `server/`, `edge/` and `helper/` changes
+   changed, a device smoke result for a build of HEAD, made with `tools/device-smoke/smoke.sh`, in which every
+   check that passed before still passes (the step is skipped when the checkout has no local smoke receipts). `server/`, `edge/` and `helper/` changes
    push on their unit and PostgreSQL tests; after deploying them, run smoke against the deployed server, and a regression there is reverted or fixed first. **Every smoke check that has ever
    passed must still pass**, whether or not its feature is `[x]` yet.
 3. **A previously green check that fails blocks the push.** Fix it in this worktree, or revert
