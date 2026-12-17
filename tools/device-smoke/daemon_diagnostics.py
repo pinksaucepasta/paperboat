@@ -23,9 +23,11 @@ def lines(pattern='.', device=None, directory=None):
     if device:
         return device.matching_lines(device_daemon(device), '*.ndjson', pattern)
     directory = str(directory or DAEMON)
-    read = subprocess.run(['sudo', '-n', 'sh', '-c', 'cat "$1"/*.ndjson', 'sh', directory], capture_output=True, text=True,
+    # A directory with no event file yet is no events; one that is missing or unreadable fails (exit non-zero).
+    script = 'test -d "$1" && test -r "$1" || exit 3; for f in "$1"/*.ndjson; do [ -e "$f" ] || continue; cat "$f" || exit 4; done'
+    read = subprocess.run(['sudo', '-n', 'sh', '-c', script, 'sh', directory], capture_output=True, text=True,
                           errors='replace', timeout=60)
-    if read.returncode and not read.stdout:
+    if read.returncode:
         raise RuntimeError('could not read the daemon diagnostics in %s: %s' % (directory, read.stderr.strip()[-200:]))
     return [line for line in read.stdout.splitlines() if re.search(pattern, line)]
 
