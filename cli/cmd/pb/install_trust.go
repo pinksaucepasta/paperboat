@@ -32,8 +32,7 @@ var installedGuardStatus = func(ctx context.Context) (machineguard.RuntimeStatus
 }
 
 // browserTrustPendingMessage is what install, pairing, `pb status` and `pb doctor` say while the local certificate
-// is not trusted: the dialog was cancelled, denied or left for its 2 minutes, or nobody was at the Mac's screen to be
-// asked. It never claims a refusal: install still completes.
+// was not approved (dialog cancelled, denied or left for its 2 minutes): install still completes.
 func browserTrustPendingMessage(goos, domain string) string {
 	where := "Browser HTTPS"
 	if domain != "" {
@@ -43,5 +42,5 @@ func browserTrustPendingMessage(goos, domain string) string {
 	if goos == "darwin" {
 		retry = "run `pb trust` while at this Mac and approve the prompt"
 	}
-	return where + " isn't set up: its certificate isn't trusted on this computer yet. Everything else works. To enable it, " + retry + "."
+	return where + " isn't set up: the certificate wasn't approved. Everything else works. To enable it, " + retry + "."
 }

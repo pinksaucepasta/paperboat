@@ -15,9 +15,9 @@ import (
 // (install summary, pairing, pb status, pb doctor) says so in the same words.
 func TestBrowserTrustPendingMessageNamesTheDomainAndTheRetry(t *testing.T) {
 	for _, c := range []struct{ goos, domain, want string }{
-		{"darwin", "example.test", "Browser HTTPS for *.example.test isn't set up: its certificate isn't trusted on this computer yet. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."},
-		{"windows", "example.test", "Browser HTTPS for *.example.test isn't set up: its certificate isn't trusted on this computer yet. Everything else works. To enable it, run `pb trust`."},
-		{"linux", "", "Browser HTTPS isn't set up: its certificate isn't trusted on this computer yet. Everything else works. To enable it, run `pb trust`."},
+		{"darwin", "example.test", "Browser HTTPS for *.example.test isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."},
+		{"windows", "example.test", "Browser HTTPS for *.example.test isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust`."},
+		{"linux", "", "Browser HTTPS isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust`."},
 	} {
 		if got := browserTrustPendingMessage(c.goos, c.domain); got != c.want {
 			t.Errorf("%s: got %q\nwant %q", c.goos, got, c.want)
@@ -56,7 +56,7 @@ func TestTrustCommandIsIdempotentAndReportsPendingAsAWarning(t *testing.T) {
 		t.Fatalf("approved: out %q err %v retries %d", out, err, retries)
 	}
 	retryErr = &adminclient.Refusal{Message: "waiting", Cause: &adminapi.Error{Code: adminapi.CodeTrustPending}}
-	if _, errOut, err := run(false); err != nil || !strings.Contains(errOut, "isn't set up: its certificate isn't trusted") || !strings.Contains(errOut, "pb trust") {
+	if _, errOut, err := run(false); err != nil || !strings.Contains(errOut, "isn't set up: the certificate wasn't approved") || !strings.Contains(errOut, "pb trust") {
 		t.Fatalf("not approved: stderr %q err %v", errOut, err)
 	}
 }
