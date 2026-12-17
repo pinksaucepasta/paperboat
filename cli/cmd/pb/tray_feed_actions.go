@@ -311,6 +311,7 @@ type trayPref struct {
 
 // trayPrefPath is the setting's file in the account's own configuration folder.
 func trayPrefPath() (string, error) {
+	//paperboat:allow-source-policy raw-user-path owner=menubar reason=per-account-menu-preference
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err

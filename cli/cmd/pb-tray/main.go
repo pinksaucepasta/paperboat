@@ -110,6 +110,7 @@ func runDemo(name string, open, notify bool) {
 // singleInstance holds a per-account lock for the app's lifetime: a second start (login item plus a click on the
 // app) exits at once.
 func singleInstance() (func() error, error) {
+	//paperboat:allow-source-policy raw-user-path owner=menubar reason=per-account-single-instance-lock
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return nil, err
