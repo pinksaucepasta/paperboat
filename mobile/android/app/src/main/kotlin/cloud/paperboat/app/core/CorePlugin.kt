@@ -15,6 +15,7 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import cloud.paperboat.app.notify.Notices
+import cloud.paperboat.app.notify.Transfers
 import cloud.paperboat.app.terminal.TerminalRegistry
 import cloud.paperboat.app.vpn.PaperboatVpnService
 import cloud.paperboat.core.mobile.Core
@@ -28,6 +29,7 @@ import java.io.File
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The Dart <-> core bridge (CONTRACT.md §1). Calls run on a small pool, never the main thread; most go to Go's Core.call
@@ -43,6 +45,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private var pendingVpn: MethodChannel.Result? = null
     private var pendingFolder: MethodChannel.Result? = null
     @Volatile private var signInUrl: String? = null // the page signIn.start gave: browser.open shows it in a Custom Tab
+    private val signInHeld = AtomicBoolean() // one hold per sign-in, released once: by wait, cancel or a failed start
     private val afterPermission = HashMap<Int, MutableList<() -> Unit>>()
     private val sharedIn = mutableListOf<Map<String, Any?>>()
     private val screen = ScreenGuard(activity)
@@ -118,7 +121,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     AccountSteps.signOut(
                         stopVpn = { PaperboatVpnService.stop(activity, quiet = true) },
                         signOut = { parse(core().call("signOut", "{}")) },
-                        reopen = { CoreHolder.reopen(activity) }, // the account used last, or an empty slot
+                        reopen = { reopen() }, // the account used last, or an empty slot
                         accounts = { JSONObject(it.call("accounts.list", "{}")).getJSONArray("items").length() },
                         wipe = { CoreHolder.wipeSecrets() },
                     )
@@ -127,31 +130,34 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     AccountSteps.switch(
                         stopVpn = { PaperboatVpnService.stop(activity, quiet = true) },
                         switch = { core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString()) },
-                        reopen = { CoreHolder.reopen(activity) },
+                        reopen = { reopen() },
                         state = { parse(it.call("core.state", "{}")) },
                     )
                 }
                 "server.set" -> synchronized(CoreHolder) {
                     core().call("server.set", JSONObject(args.mapKeys { it.key.toString() }).toString())
-                    val reopened = CoreHolder.reopen(activity) ?: throw IllegalStateException(ERROR_NOT_STARTED)
+                    val reopened = reopen() ?: throw IllegalStateException(ERROR_NOT_STARTED)
                     parse(reopened.call("core.state", "{}"))
                 }
                 // The browser is in front until the user approves: the process is held in the foreground from the tap
                 // (the app still in front, before the browser opens, as Tailscale) until the wait ends.
                 "signIn.start" -> {
-                    PaperboatVpnService.hold(activity)
-                    val start = runCatching { parse(core().call(method, "{}")) }.onFailure { PaperboatVpnService.release(activity) }.getOrThrow()
+                    if (!signInHeld.getAndSet(true)) PaperboatVpnService.hold(activity)
+                    val start = runCatching { parse(core().call(method, "{}")) }.onFailure { releaseSignIn() }.getOrThrow()
                     signInUrl = (start as? Map<*, *>)?.get("verificationUriComplete") as? String
                     start
                 }
                 "signIn.wait" -> try {
-                    parse(core().call(method, "{}")).also {
-                        // Approved: back over the sign-in page, as Tailscale (MainActivity.kt:476-494).
-                        if (!Notices.appVisible) activity.runOnUiThread { runCatching { activity.startActivity(SignInBrowser.backToApp(activity)) } }
-                    }
+                    parse(core().call(method, "{}")).also { activity.runOnUiThread { backToApp() } }
                 } finally {
                     signInUrl = null
-                    PaperboatVpnService.release(activity)
+                    releaseSignIn()
+                }
+                // The screen may be gone without waiting (backed out during start): cancel ends the hold too.
+                "signIn.cancel" -> try {
+                    parse(core().call(method, "{}"))
+                } finally {
+                    releaseSignIn()
                 }
                 "terminal.open" -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString())).also {
                     // Output may already be arriving (it lands in the model); typed keys go to the core from now on.
@@ -186,6 +192,28 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     }
 
     private fun core(): Core = CoreHolder.current() ?: throw IllegalStateException(ERROR_NOT_STARTED)
+
+    /**
+     * Closes the core and opens it again (sign-out, account switch, server change). The closed core says nothing more,
+     * so what it was moving is over: the transfer foreground and its notification end with it.
+     */
+    private fun reopen(): Core? = CoreHolder.reopen(activity).also {
+        activity.runOnUiThread { Transfers.onProgress(activity.applicationContext, JSONObject().put("active", 0)) }
+    }
+
+    private fun releaseSignIn() {
+        if (signInHeld.getAndSet(false)) PaperboatVpnService.release(activity)
+    }
+
+    /**
+     * Approved: back over the sign-in page, as Tailscale (MainActivity.kt:476-494). Android may refuse the start from
+     * the background; the notice then says where to go, and goes when the app is opened.
+     */
+    private fun backToApp() {
+        if (Notices.appVisible) return
+        runCatching { activity.startActivity(SignInBrowser.backToApp(activity)) }
+        if (!Notices.appVisible) Notices.signedIn(activity.applicationContext)
+    }
 
     /**
      * Plain http only for this device's machines: a name under the local-access domain or a VPN address (100.127.x.y),

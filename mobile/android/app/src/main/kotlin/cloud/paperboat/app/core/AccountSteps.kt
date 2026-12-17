@@ -13,13 +13,9 @@ internal object AccountSteps {
         val reopened = reopen()
         // A failed sign-out may still have removed the account: the reopened core says how many are left. Unknown
         // keeps the keys: wiping would sign out every other account.
-        val result = out.getOrNull()
-        val left = when {
-            out.isSuccess && result == null -> 0 // a core with one account at a time answers null
-            (result as? Map<*, *>)?.get("accounts") is Number -> ((result as Map<*, *>)["accounts"] as Number).toInt()
-            else -> reopened?.let { runCatching { accounts(it) }.getOrNull() }
-        }
-        if (left == 0) wipe()
+        val left = ((out.getOrNull() as? Map<*, *>)?.get("accounts") as? Number)?.toInt()
+            ?: reopened?.let { runCatching { accounts(it) }.getOrNull() }
+        if (left == 0) runCatching(wipe) // a Keystore error must not hide how the sign-out itself went
         return out.getOrThrow()
     }
 

@@ -79,6 +79,20 @@ object Notices {
     fun signedOut(context: Context, message: String) =
         post(context, ID_ACCOUNT, ACCOUNT, context.getString(R.string.notice_signed_out_title), message)
 
+    /** Signed in while the browser is in front and Android kept the app from coming back: tapping returns to it. */
+    fun signedIn(context: Context) {
+        channels(context)
+        val notification = NotificationCompat.Builder(context, ACCOUNT)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.notice_signed_in_title))
+            .setContentText(context.getString(R.string.notice_signed_in_text))
+            .setContentIntent(VpnNotification.openApp(context))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        context.getSystemService(NotificationManager::class.java).notify(ID_ACCOUNT, notification)
+    }
+
     /** The VPN could not start or stopped on its own: [message] says why and what to do. */
     fun vpnFailed(context: Context, message: String) =
         post(context, ID_HEALTH, HEALTH, context.getString(R.string.notice_vpn_failed_title), message)

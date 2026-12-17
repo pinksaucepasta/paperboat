@@ -27,6 +27,8 @@
     <string name="health_channel_about">The VPN could not start or stopped on its own.</string>
     <string name="notice_signed_out_title">Paperboat is signed out</string>
     <string name="notice_signed_out_text">This device was signed out. Sign in again to turn the VPN back on.</string>
+    <string name="notice_signed_in_title">Signed in to Paperboat</string>
+    <string name="notice_signed_in_text">Tap to go back to Paperboat.</string>
     <string name="notice_vpn_failed_title">Paperboat VPN is off</string>
     <string name="notice_lockdown">Android blocks this phone\'s internet until the VPN is on (Block connections without VPN).</string>
     <string name="notice_vpn_settings">VPN settings</string>
