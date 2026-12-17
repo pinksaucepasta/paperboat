@@ -48,6 +48,20 @@ def sentry_dsn(path):
     return value
 
 
+def tray_build(cli, platform, architecture, env):
+    """The menu bar app rides inside pb (internal/traybin, -tags traybundle), as in tools/build-release-asset.sh."""
+    flags = '-s -w'
+    if platform == 'windows':
+        flags += ' -H=windowsgui'
+        resource = cli / 'cmd' / 'pb-tray' / ('winres_windows_' + architecture + '.syso')
+        if subprocess.run(['go', 'run', './tools/mkwinres', '-tray', '-arch', architecture, '-out', str(resource)],
+                          cwd=cli).returncode != 0:
+            raise RuntimeError('go run ./tools/mkwinres -tray failed for ' + platform + '/' + architecture)
+    if subprocess.run(['go', 'build', '-trimpath', '-ldflags', flags, '-o', 'internal/traybin/pb-tray', './cmd/pb-tray'],
+                      cwd=cli, env=env).returncode != 0:
+        raise RuntimeError('go build failed for pb-tray ' + platform + '/' + architecture)
+
+
 def build(args):
     dsn = sentry_dsn(args.sentry_dsn_file)
     commit = git('rev-parse', args.revision + '^{commit}')
@@ -72,9 +86,10 @@ def build(args):
             for platform, architecture in [('linux', 'amd64'), ('linux', 'arm64'), ('darwin', 'arm64'), ('windows', 'amd64')]:
                 name = 'pb-' + platform + '-' + architecture + ('.exe' if platform == 'windows' else '')
                 binary = destination / name
-                result = subprocess.run(['go', 'build', '-trimpath', '-ldflags', flags, '-o', str(binary), './cmd/pb'],
-                                        cwd=source / 'cli',
-                                        env=dict(os.environ, CGO_ENABLED='0', GOOS=platform, GOARCH=architecture))
+                env = dict(os.environ, CGO_ENABLED='0', GOOS=platform, GOARCH=architecture)
+                tray_build(source / 'cli', platform, architecture, env)
+                result = subprocess.run(['go', 'build', '-trimpath', '-tags', 'traybundle', '-ldflags', flags, '-o', str(binary),
+                                         './cmd/pb'], cwd=source / 'cli', env=env)
                 if result.returncode != 0:  # not check=True: its error repeats the arguments, DSN included
                     raise RuntimeError('go build failed for ' + name + ' (exit ' + str(result.returncode) + ')')
                 data = binary.read_bytes()

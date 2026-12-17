@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"image/color"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,9 +35,13 @@ func panelIsDark() bool {
 	case 2:
 		return false
 	}
-	if strings.Contains(desktop, "XFCE") {
-		output, err := exec.Command("xfconf-query", "-c", "xsettings", "-p", "/Net/ThemeName").Output()
-		return err == nil && strings.Contains(strings.ToLower(string(output)), "dark")
+	if strings.Contains(desktop, "XFCE") { // a dark GTK theme, or the panel's own dark mode (Panel Preferences)
+		theme, err := exec.Command("xfconf-query", "-c", "xsettings", "-p", "/Net/ThemeName").Output()
+		if err == nil && strings.Contains(strings.ToLower(string(theme)), "dark") {
+			return true
+		}
+		mode, err := exec.Command("xfconf-query", "-c", "xfce4-panel", "-p", "/panels/dark-mode").Output()
+		return err == nil && strings.TrimSpace(string(mode)) == "true"
 	}
 	return !strings.Contains(desktop, "KDE") // Plasma's default Breeze panel is light
 }
@@ -101,7 +106,11 @@ type notifier struct {
 var desktopNotifier notifier
 
 // notify posts n; without a notification server (a bare window manager) it is dropped: the menu shows the state.
-func (b *systrayBackend) notify(n tray.Notification) { _ = desktopNotifier.post(n, b.click) }
+func (b *systrayBackend) notify(n tray.Notification) {
+	if err := desktopNotifier.post(n, b.click); err != nil {
+		log.Printf("Paperboat menu: notification not shown: %v", err)
+	}
+}
 
 func (d *notifier) setup(click func(string)) {
 	conn, err := dbus.SessionBus()

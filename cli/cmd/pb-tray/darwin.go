@@ -271,6 +271,13 @@ func (b *darwinBackend) setupNotifications() {
 	notificationsReady = true
 }
 
+// notificationPosted logs a notification macOS refused (not allowed in System Settings, or no app bundle).
+var notificationPosted = objc.NewBlock(func(_ objc.Block, failure objc.ID) {
+	if failure != 0 {
+		log.Printf("Paperboat menu: notification not shown: %s", gostr(failure.Send(sel("localizedDescription"))))
+	}
+})
+
 func (b *darwinBackend) notify(n tray.Notification) {
 	b.onMain(func() {
 		if !notificationsReady {
@@ -285,7 +292,7 @@ func (b *darwinBackend) notify(n tray.Notification) {
 		request := objc.ID(objc.GetClass("UNNotificationRequest")).Send(sel("requestWithIdentifier:content:trigger:"),
 			nsstr(identifier), content, objc.ID(0))
 		center := objc.ID(objc.GetClass("UNUserNotificationCenter")).Send(sel("currentNotificationCenter"))
-		center.Send(sel("addNotificationRequest:withCompletionHandler:"), request, objc.ID(0))
+		center.Send(sel("addNotificationRequest:withCompletionHandler:"), request, notificationPosted)
 		content.Send(selRelease)
 	})
 }
