@@ -15,7 +15,7 @@ import (
 // Every surface (install summary, pairing, pb trust, pb status, pb doctor) says what is not set up, why, and the retry.
 func TestBrowserTrustPendingMessageNamesTheDomainTheReasonAndTheRetry(t *testing.T) {
 	for _, c := range []struct{ goos, domain, why, want string }{
-		{"darwin", "example.test", trustNotApproved, "Browser HTTPS for *.example.test isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."},
+		{"darwin", "example.test", trustNotApproved, "Browser HTTPS for *.example.test isn't set up: the certificate prompt wasn't approved, or macOS refused the certificate. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."},
 		{"darwin", "example.test", trustNoScreen, "Browser HTTPS for *.example.test isn't set up: macOS asks for approval on the Mac's screen and nobody is signed in there. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."},
 		{"windows", "example.test", trustNotTrusted, "Browser HTTPS for *.example.test isn't set up: the certificate isn't trusted yet. Everything else works. To enable it, run `pb trust`."},
 		{"linux", "", trustNotTrusted, "Browser HTTPS isn't set up: the certificate isn't trusted yet. Everything else works. To enable it, run `pb trust`."},

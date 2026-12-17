@@ -227,7 +227,7 @@ func pairCommand() *cobra.Command {
 			if err := finishMachineReplacement(actionContext(command, nil), paired.MachineID); err != nil {
 				return err
 			}
-			warnings := installedTrustWarnings(command.Context(), command.ErrOrStderr(), !jsonOutput)
+			warnings := installedTrustWarnings(command.Context(), command.ErrOrStderr(), true)
 			trustPending := len(warnings) > 0
 			warnings = append(warnings, managedSSHInstallWarnings()...)
 			if jsonOutput {

@@ -28,10 +28,15 @@ func finishMachineSetup(command *cobra.Command, client *api.Client, identityStor
 	if err := exportSetupRecoveryKey(command); err != nil {
 		return setupFailure(err)
 	}
-	warnings := managedSSHInstallWarnings()
+	warnings := installedTrustWarnings(command.Context(), command.ErrOrStderr(), true)
+	trustPending := len(warnings) > 0
+	warnings = append(warnings, managedSSHInstallWarnings()...)
 	if jsonOutput {
 		recoveryOutput, _ := command.Flags().GetString("recovery-output")
 		result := map[string]any{"machine": machine, "inbox_path": inboxPath, "recovery_output": strings.TrimSpace(recoveryOutput)}
+		if trustPending {
+			result["browser_https"] = "trust_pending"
+		}
 		if len(warnings) > 0 {
 			result["warnings"] = warnings
 		}
