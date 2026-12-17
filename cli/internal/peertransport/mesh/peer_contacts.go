@@ -27,9 +27,6 @@ var ErrPeerUnreachable = errors.New("mesh: peer is reachable neither directly no
 // PeerContact is what the signed peer configuration says about reaching a peer directly: its disco key and
 // its own candidate UDP addresses (PLAN 3b "Direct paths without a relay").
 type PeerContact struct {
-	// Live retains transport keys for an authenticated QUIC association. It
-	// never changes peer admission or application scope checks.
-	Live      bool
 	Disco     key.DiscoPublic
 	Endpoints []netip.AddrPort
 	// Home is the relay region the peer reported it is homed on (0: not reported). As magicsock installs a
@@ -61,19 +58,10 @@ func (s *Server) SetPeerContacts(contacts map[key.NodePublic]PeerContact) error 
 	b := s.lb
 	b.policyMu.Lock()
 	defer b.policyMu.Unlock()
-	b.mu.Lock()
-	var changedPeers []key.NodePublic
-	for k, n := range b.clients {
-		if !contacts[k].Live && !slices.Equal(n.Endpoints, contacts[k].Endpoints) {
-			changedPeers = append(changedPeers, k)
-		}
-	}
-	b.mu.Unlock()
-	// Reuse the peer-only reset: old disco/WireGuard state can outlive a carrier
-	// whose keys stayed the same. Other peers and application flow leases stay up.
-	for _, peer := range changedPeers {
-		s.invalidateAuthorizedPeerLocked(peer)
-	}
+	// New endpoints update a peer in place and keep its WireGuard session, as magicsock's updateFromNode does: a
+	// restart is told by the start id its handshake answer carries (resetRestartedPeer, forgetPeerPath). A restarted
+	// peer's new endpoints arrive after its first handshake, and dropping the session then lost that handshake for
+	// wireguard-go's 5 s RekeyTimeout (golden G-47 2026-12-17: exec after a daemon restart or reboot missed 5 s).
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	next := make(map[key.NodePublic]PeerContact, len(contacts))

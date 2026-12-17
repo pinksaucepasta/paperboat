@@ -309,3 +309,25 @@ func backgroundHandshakeRunning() bool {
 	stacks := make([]byte, 1<<22)
 	return strings.Contains(string(stacks[:runtime.Stack(stacks, true)]), "awaitRelayOrDirect.func")
 }
+
+// A restarted peer's new signed endpoints reach this engine just after the peer's first handshake. Dropping the
+// WireGuard session for them lost that handshake, and the peer may start another only after wireguard-go's 5 s
+// RekeyTimeout: golden G-47 2026-12-17, the target reset 135 ms after a restarted source's initiation and the source's
+// exec missed its 5 s. New endpoints update the peer in place; the fresh session carries the next flow at once.
+func TestNewEndpointsKeepAFreshSession(t *testing.T) {
+	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
+	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })
+	region := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
+	clientKey, hostKey := key.NewNode(), key.NewNode()
+	clientAddr := netip.MustParseAddr("fd7a:115c:a1e0::70")
+	hostAddr := netip.MustParseAddr("fd7a:115c:a1e0::71")
+	trace := newFailureTrace(t)
+	client := startEchoEngine(t, region, clientKey, clientAddr, hostKey.Public(), hostAddr, trace.logf("client"))
+	host := startEchoEngine(t, region, hostKey, hostAddr, clientKey.Public(), clientAddr, trace.logf("host"))
+	echoWithin(t, trace, client, host, 5*time.Second) // the client's initiation: its next may leave only 5 s later
+	moved := PeerContact{Disco: client.lb.discoPublic(), Endpoints: []netip.AddrPort{netip.MustParseAddrPort("192.0.2.20:41000")}}
+	if err := host.SetPeerContacts(map[key.NodePublic]PeerContact{clientKey.Public(): moved}); err != nil {
+		t.Fatal(err)
+	}
+	echoWithin(t, trace, client, host, 2*time.Second)
+}
