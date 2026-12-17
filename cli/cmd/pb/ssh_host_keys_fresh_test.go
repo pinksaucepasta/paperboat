@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
@@ -92,7 +93,7 @@ func TestSSHMachineFromTheServerCarriesItsListedHostKeys(t *testing.T) {
 		}}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}})
 	}))
 	t.Cleanup(server.Close)
-	machine, err := resolveSSHMachine(t.Context(), api.New(server.URL, "token", nil), "m")
+	machine, err := resolveSSHMachine(t.Context(), api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client()), "m")
 	if err != nil || len(machine.SSHHostKeys) != 1 || machine.SSHHostKeys[0] != "ssh-ed25519 AAAA" {
 		t.Fatalf("machine=%+v err=%v, want the listed host key", machine, err)
 	}
