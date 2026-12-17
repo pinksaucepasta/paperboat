@@ -535,7 +535,8 @@ class FakeCore implements Core {
       calls.add('settings.openSecurity');
 
   @override
-  Future<void> openBrowser(String url) async => calls.add('browser.open $url');
+  Future<void> openBrowser(String url, {bool inApp = false}) async =>
+      calls.add('browser.open $url${inApp ? ' inApp' : ''}');
 
   @override
   Future<List<LocalFile>> sharePending() async => const [];

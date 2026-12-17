@@ -69,7 +69,10 @@ class _SignInScreenState extends State<SignInScreen> {
   Future<void> _open(SignInStart start) async {
     _models.haptics.selection();
     try {
-      await _models.core.openBrowser(start.verificationUriComplete);
+      await _models.core.openBrowser(
+        start.verificationUriComplete,
+        inApp: true,
+      );
     } catch (_) {
       // The address stays on screen to type elsewhere.
     }

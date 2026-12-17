@@ -44,7 +44,9 @@ void main() {
     expect(find.text('Waiting for approval'), findsOneWidget);
     expect(
       core.calls,
-      contains('browser.open https://sign-in.example.test/device?code=ABCD'),
+      contains(
+        'browser.open https://sign-in.example.test/device?code=ABCD inApp',
+      ),
     );
 
     approve.complete(ada);
@@ -159,6 +161,19 @@ void main() {
     await settle(tester);
     expect(core.calls, contains('app.focus'));
     expect(find.text('nas'), findsOneWidget);
+  });
+
+  testWidgets('a denied or cancelled sign-in does not pull the app forward', (
+    tester,
+  ) async {
+    final core = signedOut()
+      ..onSignInWait = () async =>
+          throw failure('access_denied', 'Sign-in was denied.');
+    await pumpApp(tester, core);
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    expect(find.text('Sign-in failed'), findsOneWidget);
+    expect(core.calls, isNot(contains('app.focus')));
   });
 
   testWidgets('a revoked session returns to sign-in with the message', (

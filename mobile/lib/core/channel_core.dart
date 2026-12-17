@@ -315,7 +315,8 @@ class ChannelCore implements Core {
   Future<void> openSecuritySettings() => _call('settings.openSecurity');
 
   @override
-  Future<void> openBrowser(String url) => _call('browser.open', {'url': url});
+  Future<void> openBrowser(String url, {bool inApp = false}) =>
+      _call('browser.open', {'url': url, 'inApp': inApp});
 
   @override
   Future<List<LocalFile>> sharePending() async =>

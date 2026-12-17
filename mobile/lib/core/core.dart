@@ -122,7 +122,10 @@ abstract class Core {
   /// Writes the certificate to Downloads and returns its file name.
   Future<String> caSave();
   Future<void> openSecuritySettings();
-  Future<void> openBrowser(String url);
+
+  /// Opens [url]. [inApp] shows it in a Custom Tab inside the app's own task (the sign-in page: the app can then bring
+  /// itself back when it is approved, as Tailscale's login does), not in the browser's task.
+  Future<void> openBrowser(String url, {bool inApp = false});
 
   /// Files shared into the app from another app; the core clears them.
   Future<List<LocalFile>> sharePending();
