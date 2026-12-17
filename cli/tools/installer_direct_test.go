@@ -23,7 +23,7 @@ install)
     exit 1
   fi
   if [ "$SCENARIO" = install-failure ]; then
-    printf '{"schema_version":"1","ok":false,"error":{"message":"private fixture detail"}}\n'
+    printf '{"schema_version":"1","ok":false,"error":{"message":"Starting the fixture service failed; rerun this installer.","support_reference":"support_00000000-0000-4000-8000-000000000000","cause":"private fixture detail"}}\n'
     exit 19
   fi
   cp "$0" "$CANONICAL"
@@ -90,8 +90,12 @@ func TestInstallerRunsOnlyTheVerifiedProduct(t *testing.T) {
 				if scenario == "reset-failure" && !strings.Contains(output, "pb reset failed: private fixture detail;") {
 					t.Fatalf("reset failure did not say why: %q", output)
 				}
-				if scenario == "install-failure" && strings.Contains(output, "private fixture detail") {
-					t.Fatal("installer exposed the install step's captured details")
+				// A failed install names pb's own reason and support reference (a Mac 2026-12-17 printed only "pb install
+				// failed"), never error.cause, which can carry a privileged step's captured details.
+				if scenario == "install-failure" && (!strings.Contains(output, "pb install failed: Starting the fixture service failed;") ||
+					!strings.Contains(output, "support reference: support_00000000-0000-4000-8000-000000000000") ||
+					strings.Contains(output, "private fixture detail")) {
+					t.Fatalf("install failure without pb's reason and reference, or with its cause: %q", output)
 				}
 				if got, _ := os.ReadFile(calls); string(got) != step+"\n" {
 					t.Fatalf("installer continued after %s failure: %q", step, got)

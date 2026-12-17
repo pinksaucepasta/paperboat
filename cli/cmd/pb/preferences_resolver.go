@@ -37,10 +37,10 @@ func preparePreferences(root *cobra.Command, args []string, ctx context.Context)
 	}
 	doc, err := preferences.Load(path)
 	if err != nil {
-		return nil, ctx, err
+		return nil, ctx, preferenceLoadFailure{path: path, cause: err}
 	}
 	if err := validatePreferencesCommands(root, doc); err != nil {
-		return nil, ctx, invocationError(err)
+		return nil, ctx, preferenceLoadFailure{path: path, cause: invocationError(err)}
 	}
 	resolved, _, err := resolvePreferences(root, doc, args)
 	if err != nil {
@@ -542,4 +542,11 @@ func preferenceRecoveryInvocation(root *cobra.Command, args []string) bool {
 	// Authentication must remain available even when local preferences are broken.
 	return args[i] == "help" || args[i] == "login" ||
 		(args[i] == "auth" && i+1 < len(args) && args[i+1] == "login")
+}
+
+// preferenceSetupInvocation is a command that sets up or removes pb. It runs without preferences it cannot load: a
+// file a failed uninstall or an older build left must never block a reinstall or a removal (2026-12-17, a Mac).
+func preferenceSetupInvocation(root *cobra.Command, args []string) bool {
+	i := preferenceCommandIndex(root, args)
+	return i >= 0 && (setupOperation(args[i]) || args[i] == "uninstall" || args[i] == "reset")
 }

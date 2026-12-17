@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
+	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/spf13/cobra"
 )
 
@@ -53,13 +54,32 @@ func (e execCommandFailure) Unwrap() error { return e.cause }
 
 func (e execCommandFailure) ExitCode() int { return e.code }
 
-type preferenceLoadFailure struct{ cause error }
+// preferenceLoadFailure is a preferences file that could not be used; path names it when it was resolved.
+type preferenceLoadFailure struct {
+	path  string
+	cause error
+}
 
-func (preferenceLoadFailure) Error() string {
-	return "Local command preferences could not be loaded. Retry with --no-customization or run `pb config customize`."
+func (e preferenceLoadFailure) Error() string {
+	if e.path == "" {
+		return "Local command preferences could not be loaded. Retry with --no-customization or run `pb config customize`."
+	}
+	var usage usageError
+	if errors.Is(e.cause, preferences.ErrInvalid) || errors.As(e.cause, &usage) {
+		return "Local command preferences in " + e.path + " are invalid. Run `pb config customize reset` to reset them, or retry with --no-customization."
+	}
+	return "Local command preferences in " + e.path + " could not be read. Make the file readable by this account or remove it, or retry with --no-customization."
 }
 
 func (e preferenceLoadFailure) Unwrap() error { return e.cause }
+
+// asPreferenceLoadFailure is preparePreferences' error as the preferenceLoadFailure the user sees.
+func asPreferenceLoadFailure(err error) preferenceLoadFailure {
+	if failure, ok := err.(preferenceLoadFailure); ok {
+		return failure
+	}
+	return preferenceLoadFailure{cause: err}
+}
 
 type usageError struct {
 	err           error

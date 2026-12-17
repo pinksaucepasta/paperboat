@@ -12,7 +12,7 @@ import (
 // fakePB answers like pb for the calls the PowerShell installer makes and logs each one.
 const fakePB = "#!/bin/sh\necho \"pb $*\" >> \"$FAKE_LOG\"\n" +
 	"case \"$1\" in\n" +
-	"install) if [ -n \"$FAKE_INSTALL_ERROR\" ]; then printf '{\"ok\":false,\"error\":{\"message\":\"%s\"}}' \"$FAKE_INSTALL_ERROR\"; exit 2; fi\n" +
+	"install) if [ -n \"$FAKE_INSTALL_ERROR\" ]; then printf '{\"ok\":false,\"error\":{\"message\":\"%s\",\"support_reference\":\"support_00000000-0000-4000-8000-000000000000\",\"cause\":\"private fixture detail\"}}' \"$FAKE_INSTALL_ERROR\"; exit 2; fi\n" +
 	"  printf '{\"ok\":true,\"data\":{\"executable\":\"%s\"}}' \"$FAKE_PB\" ;;\n" +
 	"reset) printf '{\"ok\":true,\"data\":{\"resume\":false,\"executable\":\"\"}}' ;;\n" +
 	"esac\n"
@@ -377,11 +377,12 @@ func TestInstallPowerShellRefusesWindowsOlderThanServer2022BeforeDownloading(t *
 }
 
 // A pb install refusal reaches the user as pb's own message, not only its exit code.
-// Mutation that fails it: Invoke-PaperboatInstall ignoring the JSON error on a non-zero exit.
+// Mutation that fails it: Invoke-PaperboatInstall ignoring the JSON error on a non-zero exit, or its support reference.
 func TestInstallPowerShellShowsPbInstallsOwnRefusal(t *testing.T) {
 	r := windowsRelease(t)
 	_, out, err := runWindowsInstaller(t, r, false, "FAKE_INSTALL_ERROR=Paperboat is still being removed")
-	if err == nil || !strings.Contains(out, "pb install failed: Paperboat is still being removed") {
+	if err == nil || !strings.Contains(out, "pb install failed: Paperboat is still being removed (support reference: support_00000000-0000-4000-8000-000000000000)") ||
+		strings.Contains(out, "private fixture detail") {
 		t.Fatalf("installer with a refusing pb install: %v\n%s", err, out)
 	}
 }
