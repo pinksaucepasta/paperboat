@@ -177,7 +177,7 @@ func TestBrowserBeginCarriesTheVisitorAddress(t *testing.T) {
 // "private control is unavailable" though the server was up (it logged the request as 499).
 func TestControlCallCanceledWithCauseIsNotAControlFailure(t *testing.T) {
 	arrived := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(arrived)
 		<-r.Context().Done()
 	}))

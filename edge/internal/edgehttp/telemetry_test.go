@@ -427,14 +427,16 @@ func TestRequestTelemetryKeepsUpgradeResponseBodyWritable(t *testing.T) {
 	_ = writer.Close()
 }
 
-// resetOnCloseBody blocks reads until Close, then fails them as a carrier stream the edge reset itself does.
-type resetOnCloseBody struct{ closed chan struct{} }
+// resetOnCloseBody blocks reads until Close, then fails them as a carrier stream the edge reset itself does. Close
+// returns only once the test closes read (after the wrapped read returned), so the read's failure always reaches the
+// telemetry before Close's own end.
+type resetOnCloseBody struct{ closed, read chan struct{} }
 
 func (b *resetOnCloseBody) Read([]byte) (int, error) {
 	<-b.closed
 	return 0, errors.New("stream reset")
 }
-func (b *resetOnCloseBody) Close() error { close(b.closed); return nil }
+func (b *resetOnCloseBody) Close() error { close(b.closed); <-b.read; return nil }
 
 // 12-17 GO-80/GO-7U/GO-7V: a WebSocket's visitor closed it (the canary's 90 s hold ends with close 1000); the upgrade
 // proxy then closed its side, and the copy still reading the other side failed with the edge's own teardown (a local
@@ -442,7 +444,7 @@ func (b *resetOnCloseBody) Close() error { close(b.closed); return nil }
 func TestRequestTelemetryOwnCloseOfUpgradedStreamIsNotAFailure(t *testing.T) {
 	t.Run("origin side", func(t *testing.T) {
 		producer, metrics, _ := newTestRequestTelemetry(t)
-		origin := &resetOnCloseBody{closed: make(chan struct{})}
+		origin := &resetOnCloseBody{closed: make(chan struct{}), read: make(chan struct{})}
 		transport := producer.RoundTripper(telemetryRoundTripFunc(func(request *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusSwitchingProtocols, ProtoMajor: 1, Body: origin, Header: make(http.Header), Request: request}, nil
 		}))
@@ -454,7 +456,8 @@ func TestRequestTelemetryOwnCloseOfUpgradedStreamIsNotAFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 		read := make(chan error, 1)
-		go func() { _, err := response.Body.Read(make([]byte, 8)); read <- err }()
+		go func() { _, err := response.Body.Read(make([]byte, 8)); close(origin.read); read <- err }()
+		time.Sleep(20 * time.Millisecond) // the read is blocked in the body before Close
 		_ = response.Body.Close()
 		if err := <-read; err == nil {
 			t.Fatal("blocked read did not fail")
