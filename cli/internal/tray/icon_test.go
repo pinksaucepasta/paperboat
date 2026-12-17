@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"strings"
 	"testing"
 )
@@ -48,7 +49,7 @@ func TestTrayIconsAtEveryTraySize(t *testing.T) {
 		}
 		// Off dims the whole boat; connecting dims only the sail (the top rows).
 		full := connected.Bounds()
-		if got := maxAlpha(Render(IconOff, size, white), full); got > uint8(dim*255+1) {
+		if got := maxAlpha(Render(IconOff, size, white), full); got > uint8(math.Ceil(dim*255)) {
 			t.Errorf("%d px: off has alpha %d, want dimmed", size, got)
 		}
 		connecting := Render(IconConnecting, size, white)
