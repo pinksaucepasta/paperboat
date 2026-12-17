@@ -239,6 +239,24 @@ func TestPrivatePreviewAllowListPostgres(t *testing.T) {
 	}
 }
 
+// Sign-in and saving a list of viewers rest on an edge serving the route, not on the preview's readiness (ready_at),
+// which waits for every holder and the host's retry (india/anvit 2026-12-17 02:40Z: ~6 s behind us-west-1).
+func TestPrivatePreviewSignInBeforeReadinessPostgres(t *testing.T) {
+	f := newPrivatePolicyFixture(t)
+	id, host := f.preview("early", "private", "")
+	f.exec(`UPDATE paperboat.preview_leases SET ready_at=NULL WHERE id=$1`, id)
+	f.admits(host, map[string]bool{f.owner: true, f.listed: false})
+	if _, err := f.set("preview", id, id, AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
+		t.Fatalf("saving a list of viewers before readiness = %v", err)
+	}
+	f.admits(host, map[string]bool{f.owner: true, f.listed: true})
+	// No edge serving the route: no sign-in.
+	f.exec(`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE route_id=$1`, id)
+	if _, err := f.signIn(f.owner, host); err == nil {
+		t.Fatal("signed in to a preview no edge serves")
+	}
+}
+
 func TestTeamAndLazyPreviewsTakeNoAllowListPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	f.pro()

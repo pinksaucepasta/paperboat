@@ -1320,7 +1320,7 @@ func (s *Store) CurrentPreviewRoutes(ctx context.Context, previews map[string]st
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT DISTINCT ON (r.preview_id) r.preview_id,r.route_id
  FROM unnest($1::text[],$2::text[]) AS w(preview_id,account_id)
- JOIN paperboat.preview_routes r ON r.preview_id=w.preview_id AND r.account_id=w.account_id AND r.state='ready' AND r.expires_at>now()
+ JOIN paperboat.preview_routes r ON r.preview_id=w.preview_id AND r.account_id=w.account_id AND r.expires_at>now()
  ORDER BY r.preview_id,r.route_generation DESC,r.route_id`, ids, accounts)
 	if err != nil {
 		return nil, err

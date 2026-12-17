@@ -39,8 +39,10 @@ func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.Ed
 	f.request.Capabilities = both
 	lease := f.prefix + "_handover"
 	host := "handover-" + strings.ReplaceAll(f.prefix, "_", "-") + ".preview.example.test"
-	f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline,origin_state,ready_at)
-VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:3000','public',now()+interval '10 minutes','ready',now())`, lease, "https://"+host, f.account, f.machine)
+	// Not ready yet (ready_at NULL): the host reports readiness only once every holder serves the route, so an edge's
+	// decision must not wait for it (see "before readiness" below).
+	f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
+VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:3000','public',now()+interval '10 minutes')`, lease, "https://"+host, f.account, f.machine)
 	if err := f.database.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
 		return endpoints.RegisterPreviewTx(ctx, tx, endpoints.Preview{LeaseID: lease, AccountID: f.account, AgentMachineID: f.machine, AccessMode: "public", Endpoint: "https://" + host})
 	}); err != nil {
@@ -116,10 +118,26 @@ VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:30
 	}
 
 	old := attach(f.request)
+	if got, err := authorized(); err != nil || len(got[lease]) != 0 {
+		t.Fatalf("a preview route this edge has not reported serving is authorized: %v, %v", got, err)
+	}
+	// Before readiness: the edge serves the route on the carrier, so it gets the decision at once, without waiting for
+	// the host's readiness report (every holder serving, then the host's retry): india/anvit 2026-12-17 02:40Z served
+	// smooth-orange-station-4603 ~6 s after us-west-1 and refused visitors meanwhile.
 	serve(old, true)
 	if got, err := authorized(); err != nil || !got[lease][old.Binding.SessionID] || !got[tunnelRoute][old.Binding.SessionID] {
-		t.Fatalf("before the handover the old carrier is not authorized: %v, %v", got, err)
+		t.Fatalf("before readiness, the carrier of the edge serving the preview is not authorized: %v, %v", got, err)
 	}
+	other, err := ingressprojection.SQLIngressSource{DB: f.database, Quota: openQuota{}}.Edge(f.ctx, f.backupNode, f.backupEdge.ProcessEpoch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range other {
+		if d.Binding.PublicationID == lease {
+			t.Fatalf("an edge that has not reported serving the preview got its decision: %+v", d)
+		}
+	}
+	f.exec(t, `UPDATE preview_leases SET origin_state='ready',ready_at=now() WHERE id=$1`, lease)
 
 	var phase, samples atomic.Int32
 	var next atomic.Value

@@ -36,7 +36,6 @@ WITH private_routes AS (
     AND p.owner_machine_id <> sqlc.arg(machine_id)
     AND p.terminal_state = 'active'
     AND p.lease_deadline > sqlc.arg(now)
-    AND a.state = 'ready'
     AND a.expires_at > sqlc.arg(now)
     AND (((n.state='ready' AND n.ready) OR (n.state='draining' AND n.drain_deadline>sqlc.arg(now))) AND (n.drain_deadline IS NULL OR n.drain_deadline>sqlc.arg(now)))
     AND n.last_heartbeat_at > sqlc.arg(now) - interval '2 minutes'
@@ -113,7 +112,7 @@ WITH private_routes AS (
   JOIN control_tunnel_nodes AS n ON n.id = a.edge_node_id AND n.process_epoch = a.edge_process_epoch
   WHERE a.edge_node_id = sqlc.arg(edge_node_id) AND a.edge_process_epoch = sqlc.arg(edge_process_epoch)
     AND p.access_mode = 'private' AND p.terminal_state = 'active' AND p.lease_deadline > sqlc.arg(now)
-    AND a.state = 'ready' AND a.expires_at > sqlc.arg(now)
+    AND a.expires_at > sqlc.arg(now)
     AND (((n.state='ready' AND n.ready) OR (n.state='draining' AND n.drain_deadline>sqlc.arg(now))) AND (n.drain_deadline IS NULL OR n.drain_deadline>sqlc.arg(now)))
     AND n.last_heartbeat_at > sqlc.arg(now) - interval '2 minutes'
   UNION ALL

@@ -94,8 +94,8 @@ func (a *IngressAuthority) previewMissTTL(streak int) time.Duration {
 
 // ErrPreviewPending is a fetched answer that lists no decision at all for the name of a preview whose carrier is
 // attached here. The server publishes that decision only after this edge's own report of the attached route
-// (preview_routes observed_ready) and the host's readiness, so it is still a denial for a request, but the TLS listener
-// waits for it (bounded by previewPendingWindow).
+// (preview_routes observed_ready), so it is still a denial for a request, but the TLS listener waits for it (bounded by
+// previewPendingWindow).
 var ErrPreviewPending = fmt.Errorf("%w: preview decision not published yet", connectorprotocol.ErrIngressDenied)
 
 // ingressRetryMaximum bounds the backoff between failed refreshes.
