@@ -745,7 +745,7 @@ func TestVPNStateNamesPrivateDNS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.NetworkChanged("192.0.2.1", "dns.adguard-dns.com")
+	c.NetworkChanged("192.0.2.1", "dns.adguard-dns.com", "wlan0", 100)
 	if _, shown := c.vpnState()["privateDns"]; shown {
 		t.Fatal("named while the VPN is off")
 	}
@@ -756,7 +756,7 @@ func TestVPNStateNamesPrivateDNS(t *testing.T) {
 	if got := c.vpnState()["privateDns"]; got != "dns.adguard-dns.com" {
 		t.Fatalf("privateDns = %v", got)
 	}
-	c.NetworkChanged("192.0.2.1", "")
+	c.NetworkChanged("192.0.2.1", "", "wlan0", 100)
 	select {
 	case event := <-platform.events:
 		if event["type"] != "vpn" || event["privateDns"] != nil {

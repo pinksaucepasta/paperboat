@@ -191,6 +191,26 @@ func (s *Server) OnNetworkChange(f func()) func() {
 	return monitor.RegisterChangeCallback(func(*netmon.ChangeDelta) { f() })
 }
 
+// LinkChanged tells the engine the device's network changed, as an app's connectivity callbacks see it. Its monitor
+// reads the interfaces again now: on Android it has no route socket and otherwise polls every 10 minutes, waiting
+// to be told (~/ref/tailscale net/netmon/polling.go:61-66; tailscale-android libtailscale/net.go:248-263), so until
+// then the sockets and paths stay on the old network. replaced is set when the network itself is another one (a
+// new Wi-Fi, or mobile data behind the same interface name): the sockets are rebound and the paths learned again
+// whatever the interface list shows, as tailscale-android does on a socket change (libtailscale/backend.go:307-313).
+func (s *Server) LinkChanged(replaced bool) {
+	if s.lb == nil {
+		return
+	}
+	if monitor, ok := s.lb.sys.NetMon.GetOK(); ok {
+		monitor.InjectEvent()
+	}
+	if replaced {
+		magic := s.lb.sys.MagicSock.Get()
+		magic.Rebind()
+		magic.ReSTUN("network-replaced")
+	}
+}
+
 // PrepareRelay proves that the selected region's owned carrier can connect and ping.
 func (s *Server) PrepareRelay(ctx context.Context, id tailcfg.DERPRegionID) error {
 	if s.lb == nil {

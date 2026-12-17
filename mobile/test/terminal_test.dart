@@ -325,4 +325,60 @@ void main() {
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     handle.dispose();
   });
+
+  testWidgets('Reconnect clears the reason of the state before', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(
+      const TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.failed,
+        message: 'The machine stopped answering.',
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.text('Reconnect'));
+    await settle(tester);
+    expect(core.calls, contains('terminal.reconnect h1'));
+    expect(find.text('Reconnecting'), findsOneWidget);
+    expect(
+      find.text('Reconnecting: The machine stopped answering.'),
+      findsNothing,
+    );
+  });
+
+  testWidgets('resume leaves an ended session ended', (tester) async {
+    final models = await openTerminal(tester);
+    final core = coreOf(models);
+    core.emit(
+      const TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.ended,
+        message: 'The session ended (exit 0).',
+      ),
+    );
+    await settle(tester);
+    models.resumed();
+    await settle(tester);
+    expect(core.calls, isNot(contains('terminal.reconnect h1')));
+    expect(find.text('Terminal closed'), findsOneWidget);
+    expect(find.textContaining('Reconnecting'), findsNothing);
+  });
+
+  testWidgets('resume reconnects a dropped terminal', (tester) async {
+    final models = await openTerminal(tester);
+    final core = coreOf(models);
+    core.emit(
+      const TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.reconnecting,
+        message: 'The connection dropped.',
+      ),
+    );
+    await settle(tester);
+    models.resumed();
+    await settle(tester);
+    expect(core.calls, contains('terminal.reconnect h1'));
+  });
 }

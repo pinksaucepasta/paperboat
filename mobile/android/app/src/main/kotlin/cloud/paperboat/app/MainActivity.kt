@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import cloud.paperboat.app.core.CorePlugin
+import cloud.paperboat.app.core.NetworkWatcher
 import cloud.paperboat.app.terminal.TerminalPlugin
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -31,6 +32,13 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) shared(intent)
+    }
+
+    // Back in the foreground the phone may be on another network than the last report said; the core is told again
+    // before the terminals reconnect, so the offline line and the peer paths follow the network the phone is on now.
+    override fun onResume() {
+        super.onResume()
+        NetworkWatcher.refresh()
     }
 
     override fun onNewIntent(intent: Intent) {

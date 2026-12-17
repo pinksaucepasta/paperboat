@@ -311,8 +311,15 @@ func (t *terminal) run(s *session) {
 			}
 			var u *userError
 			if errors.As(err, &u) && (u.code == "forbidden" || u.code == "not_found" || u.code == "signed_out") {
+				// No automatic retry can help; the user's Reconnect tries again (the loop must still be here for it).
 				t.state("failed", t.core.shown("terminal", err).text())
-				return
+				select {
+				case <-t.ctx.Done():
+					return
+				case <-t.kick:
+					t.state("reconnecting", "")
+					continue
+				}
 			}
 			t.state("reconnecting", t.core.shown("terminal", reconnectError(err)).text())
 			if !t.wait(delay) {
@@ -359,11 +366,15 @@ func (t *terminal) wait(delay time.Duration) bool {
 func (t *terminal) pump(conn tunnel.Conn) (ended bool, code int) {
 	buf := make([]byte, terminalReadSize)
 	done := make(chan struct{})
+	// A stream this side closed ends with (0, nil), the same as a shell that exited 0 (helper_websocket.go readLoop),
+	// so only a stream that ended by itself can report the session's end.
+	var closedHere atomic.Bool
 	go func() {
 		// A kick while attached means the network changed under a live stream: drop it so the loop resumes at once
 		// instead of waiting for the old path to time out.
 		select {
 		case <-t.kick:
+			closedHere.Store(true)
 			_ = conn.Close()
 		case <-t.ctx.Done():
 			_ = conn.Close()
@@ -387,7 +398,7 @@ func (t *terminal) pump(conn tunnel.Conn) (ended bool, code int) {
 	t.mu.Unlock()
 	code, waitErr := conn.Wait()
 	_ = conn.Close()
-	if t.ctx.Err() != nil || errors.Is(waitErr, tunnel.ErrTransportLost) {
+	if t.ctx.Err() != nil || closedHere.Load() || errors.Is(waitErr, tunnel.ErrTransportLost) {
 		return false, 0
 	}
 	return waitErr == nil, code

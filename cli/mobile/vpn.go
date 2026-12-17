@@ -17,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
@@ -180,10 +181,12 @@ func (v *vpnStack) stop() {
 	v.wg.Wait()
 }
 
-// NetworkChanged gives the underlying network's DNS servers (comma separated) for names outside the local domain and
-// its Private DNS hostname ("" when off or automatic), and reconnects terminals at once instead of waiting for their
-// old path to time out (AND net.go:248-263 does the same for netmon).
-func (c *Core) NetworkChanged(dnsServers, privateDNS string) {
+// NetworkChanged gives the underlying network's DNS servers (comma separated) for names outside the local domain, its
+// Private DNS hostname ("" when off or automatic), its interface name and its handle (0 when there is no network).
+// The peer engines are told first, so their sockets and paths move to the new network (direct and relay) instead of
+// staying bound to the old one until the app restarts; then the terminals reconnect at once instead of waiting for
+// their old path to time out. Tailscale-android does the same (libtailscale/net.go:248-263, backend.go:301-313).
+func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, network int64) {
 	var servers []string
 	for _, field := range strings.Split(dnsServers, ",") {
 		if addr, err := netip.ParseAddr(strings.TrimSpace(field)); err == nil && !vpnPrefix.Contains(addr) {
@@ -199,9 +202,18 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS string) {
 	changed := c.privateDNS != privateDNS
 	c.privateDNS = privateDNS
 	on := c.vpn != nil
+	replaced := network != 0 && c.network != 0 && network != c.network
+	if network != 0 {
+		c.network = network
+	}
+	s := c.session
 	c.mu.Unlock()
 	if changed && on {
 		c.emit("vpn", c.vpnState())
+	}
+	networkmonitor.SetDefaultInterface(defaultInterface)
+	if s != nil {
+		s.tunnel.LinkChanged(replaced)
 	}
 	c.TerminalReconnectAll()
 }

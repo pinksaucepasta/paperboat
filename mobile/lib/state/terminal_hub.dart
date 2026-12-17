@@ -128,15 +128,38 @@ class TerminalHub extends ChangeNotifier {
     }
   }
 
-  Future<void> reconnect(String handle) {
-    _setPhase(handle, TerminalPhase.reconnecting);
-    return _core.terminalReconnect(handle);
+  /// Asks the core to try now. The tab shows reconnecting, without the reason of an earlier state, until the core
+  /// reports the attempt; when the core cannot try (the terminal is gone), the tab shows what it did before and the
+  /// error goes to the caller.
+  Future<void> reconnect(String handle) async {
+    TerminalTab? tab;
+    for (final t in _tabs) {
+      if (t.handle == handle) tab = t;
+    }
+    if (tab == null) return _core.terminalReconnect(handle);
+    final (phase, message) = (tab.phase, tab.message);
+    tab.phase = TerminalPhase.reconnecting;
+    tab.message = null;
+    notifyListeners();
+    try {
+      await _core.terminalReconnect(handle);
+    } catch (_) {
+      if (tab.phase == TerminalPhase.reconnecting && tab.message == null) {
+        tab.phase = phase;
+        tab.message = message;
+        notifyListeners();
+      }
+      rethrow;
+    }
   }
 
-  /// Asks every terminal that is not attached to reconnect, when the app returns to the foreground.
+  /// Asks every terminal that lost its connection to reconnect, when the app returns to the foreground. A session
+  /// that ended or a terminal the core closed has nothing to reconnect to.
   void reconnectLost() {
     for (final t in List.of(_tabs)) {
-      if (t.phase != TerminalPhase.attached) {
+      if (t.phase == TerminalPhase.reconnecting ||
+          t.phase == TerminalPhase.failed ||
+          t.phase == TerminalPhase.connecting) {
         reconnect(t.handle).catchError((Object _) {});
       }
     }
@@ -155,13 +178,6 @@ class TerminalHub extends ChangeNotifier {
     _tabs.removeWhere((t) => t.handle == handle);
     notifyListeners();
     await call(handle);
-  }
-
-  void _setPhase(String handle, TerminalPhase phase) {
-    for (final t in _tabs) {
-      if (t.handle == handle) t.phase = phase;
-    }
-    notifyListeners();
   }
 
   void clear() {

@@ -140,7 +140,7 @@ func (c *Core) TerminalResize(handle string, cols, rows int) error
 func (c *Core) SendFiles(machineID string, filesJSON string) (string, error) // files carry detached fds: [{fd,name,size}]; returns {transferId}
 func (c *Core) StartVPN(fd int) error   // TUN fd already established by Kotlin (routes 100.127.0.0/16, dns 100.127.0.1)
 func (c *Core) StopVPN()
-func (c *Core) NetworkChanged(dnsServersCSV, privateDNS string)  // underlying (non-VPN) network DNS, for forwarding; Private DNS hostname or ""
+func (c *Core) NetworkChanged(dnsServersCSV, privateDNS, iface string, network int64)  // underlying (non-VPN) network: DNS for forwarding; Private DNS hostname or ""; interface name and Network handle (0: none), so the peer engines rebind
 func (c *Core) CACertificatePEM() (string, error)
 func (c *Core) PlatformFailure(method, detail string) string // an unexpected Kotlin exception (detail = its class name only): reports it, returns the sentence with step + support reference
 ```
