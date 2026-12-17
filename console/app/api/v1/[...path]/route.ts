@@ -124,9 +124,11 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
       { deadline: !open && !connecting },
     )
   } catch (error) {
+    // The browser going away (Next's ResponseAborted) is neither an outage nor a failure: nobody reads this answer.
+    if (request.signal.aborted) return problem(503, "unavailable", "Paperboat is temporarily unavailable.", reference)
     logFailure(reference, 503, request.method, path)
     // The control plane cannot report its own absence; the reference ties this event to the log line and the page.
-    if (!request.signal.aborted) reportOutage("relay-upstream", error, reference) // the browser going away is not an outage
+    reportOutage("relay-upstream", error, reference)
     console.error(
       JSON.stringify({ msg: "control plane unreachable", support_reference: reference, cause: String(error) }),
     )

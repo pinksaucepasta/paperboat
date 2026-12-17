@@ -97,6 +97,11 @@ func (s *EnrollmentService) VerifyMachineControlRequest(ctx context.Context, ide
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		current, err = s.recentlySupersededControlSession(ctx, machine.ID, machine.InstallationGeneration, identity.JTI, now)
+		if errors.Is(err, sql.ErrNoRows) {
+			// The machine is active (read above); only this credential's session was replaced or ended. Calling it
+			// machine_not_active told a live recipe machine it was removed, and its client deletes the ENV then.
+			return MachineRequestClaims{}, proofRejected("control_session_superseded")
+		}
 	}
 	if err != nil {
 		return MachineRequestClaims{}, machineProofLookupError(err)

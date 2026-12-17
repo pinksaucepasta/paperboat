@@ -165,8 +165,10 @@ func TestMachineControlRequestRejectsSupersededAndRevokedSessions(t *testing.T) 
 	proof, _ := json.Marshal(helperProofEnvelope{Algorithm: "EdDSA", Payload: base64.RawURLEncoding.EncodeToString(payload), Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(privateKey, payload))})
 	service := NewEnrollmentService(store, signer, nil, "https://api.example.test", "")
 	service.clock = func() time.Time { return now }
-	if _, err := service.VerifyMachineControlRequest(ctx, sign("mcc_old_"+suffix, 1), proof, "POST", GrantPathForMachineProofTest, body); !errors.Is(err, ErrHelperProof) {
-		t.Fatalf("superseded credential err=%v", err)
+	if _, err := service.VerifyMachineControlRequest(ctx, sign("mcc_old_"+suffix, 1), proof, "POST", GrantPathForMachineProofTest, body); !errors.Is(err, ErrHelperProof) || ProofRejectionReason(err) != "control_session_superseded" {
+		// Golden run 2026-12-17: an active machine's replaced credential read machine_not_active, which the recipe
+		// route answers as "machine removed" (its client then deletes the ENV).
+		t.Fatalf("superseded credential err=%v reason=%q", err, ProofRejectionReason(err))
 	}
 	claims, err := service.VerifyMachineControlRequest(ctx, sign("mcc_current_"+suffix, 2), proof, "POST", GrantPathForMachineProofTest, body)
 	if err != nil || claims.CredentialJTI != "mcc_current_"+suffix || claims.SessionGeneration != 2 {
@@ -192,14 +194,14 @@ func TestMachineControlRequestRejectsSupersededAndRevokedSessions(t *testing.T) 
 		t.Fatalf("credential replaced 5 s ago refused: %+v %v", claims, err)
 	}
 	setSuperseded(now.Add(-time.Minute))
-	if _, err := service.VerifyMachineControlRequest(ctx, sign("mcc_old_"+suffix, 1), freshProof(), "POST", GrantPathForMachineProofTest, body); !errors.Is(err, ErrHelperProof) {
-		t.Fatalf("credential replaced a minute ago err=%v", err)
+	if _, err := service.VerifyMachineControlRequest(ctx, sign("mcc_old_"+suffix, 1), freshProof(), "POST", GrantPathForMachineProofTest, body); !errors.Is(err, ErrHelperProof) || ProofRejectionReason(err) != "control_session_superseded" {
+		t.Fatalf("credential replaced a minute ago err=%v reason=%q", err, ProofRejectionReason(err))
 	}
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET revoked_at=$2,state='revoked',online=false WHERE id=$1`, machineID, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.VerifyMachineControlRequest(ctx, sign("mcc_current_"+suffix, 2), proof, "POST", GrantPathForMachineProofTest, body); !errors.Is(err, ErrHelperProof) {
-		t.Fatalf("revoked credential err=%v", err)
+	if _, err := service.VerifyMachineControlRequest(ctx, sign("mcc_current_"+suffix, 2), proof, "POST", GrantPathForMachineProofTest, body); !errors.Is(err, ErrHelperProof) || ProofRejectionReason(err) != "machine_not_active" {
+		t.Fatalf("revoked credential err=%v reason=%q", err, ProofRejectionReason(err))
 	}
 }
 
