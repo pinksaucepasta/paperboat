@@ -91,6 +91,7 @@ class VpnNotificationTest {
 
     @Test
     fun offSaysSoAndConnectStartsTheVpnWhenAndroidAllowsIt() {
+        ShadowVpnService.setPrepareResult(null) // consent given: Robolectric's default is a consent dialog
         val n = VpnNotification.buildOff(context)
         assertEquals("Paperboat VPN is off", title(n))
         assertFalse(n.flags and Notification.FLAG_ONGOING_EVENT != 0)
