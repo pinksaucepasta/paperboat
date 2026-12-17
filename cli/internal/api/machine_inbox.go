@@ -108,7 +108,7 @@ func (c *Client) MachineInboxNative(ctx context.Context, machineID, operation st
 
 // machineInboxCall sends one Inbox operation to the machine's own Inbox routes over h, the native stream to it. A
 // refusal comes back as an *APIError with the machine's code.
-func machineInboxCall(ctx context.Context, h *http.Client, method, machineID string, credential MachineInboxCredential) (*http.Response, error) {
+func machineInboxCall(ctx context.Context, h *http.Client, method, machineID string, credential MachineInboxCredential, extra http.Header) (*http.Response, error) {
 	if !machineInboxMachineID.MatchString(machineID) {
 		return nil, fmt.Errorf("%w: machine id", ErrMachineInboxInvalid)
 	}
@@ -119,6 +119,9 @@ func machineInboxCall(ctx context.Context, h *http.Client, method, machineID str
 	req, err := http.NewRequestWithContext(ctx, method, "https://"+machineID+path, nil)
 	if err != nil {
 		return nil, err
+	}
+	for name, values := range extra {
+		req.Header[name] = values
 	}
 	req.Header.Set("Authorization", "Bearer "+credential.Token)
 	req.Header.Set("X-Paperboat-Operation-Id", credential.OperationID)
@@ -144,7 +147,7 @@ func machineInboxCall(ctx context.Context, h *http.Client, method, machineID str
 
 // MachineInbox lists the newest files in a machine's Inbox and its total.
 func MachineInbox(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential) ([]MachineInboxFile, int, error) {
-	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential)
+	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -170,25 +173,49 @@ func MachineInbox(ctx context.Context, h *http.Client, machineID string, credent
 	return *out.Items, *out.Total, nil
 }
 
-// MachineInboxContent opens a file's bytes. The caller reads at most size bytes (the declared Content-Length, never
-// over MaxMachineInboxDownload) and closes the body. The stream has no overall timeout: the caller bounds it.
-func MachineInboxContent(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential) (io.ReadCloser, int64, error) {
+// MachineInboxDownload is an open Inbox file. Body starts at Offset of the file's Size bytes (0 unless a resume was
+// accepted); ETag names the version of the file being read, to resume it later.
+type MachineInboxDownload struct {
+	Body         io.ReadCloser
+	Size, Offset int64
+	ETag         string
+}
+
+// MachineInboxContent opens a file's bytes, or the rest of them from resume when etag still names the file the caller
+// started on (Range with If-Range). A machine that sends the whole file instead (the file changed, or it serves no
+// ranges) gives Offset 0: the caller starts over. The caller reads at most Size-Offset bytes (the declared length,
+// never over MaxMachineInboxDownload) and closes Body. The stream has no overall timeout: the caller bounds it.
+func MachineInboxContent(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential, resume int64, etag string) (MachineInboxDownload, error) {
 	if !ValidMachineInboxFileID(credential.FileID) {
-		return nil, 0, fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
+		return MachineInboxDownload{}, fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
 	}
-	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential)
+	var extra http.Header
+	if resume > 0 && etag != "" {
+		extra = http.Header{"Range": {fmt.Sprintf("bytes=%d-", resume)}, "If-Range": {etag}}
+	}
+	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, extra)
 	if err != nil {
-		return nil, 0, err
+		return MachineInboxDownload{}, err
 	}
-	if resp.StatusCode != http.StatusOK || resp.ContentLength < 0 {
+	out := MachineInboxDownload{Body: resp.Body, Size: resp.ContentLength, ETag: resp.Header.Get("ETag")}
+	switch {
+	case resp.StatusCode == http.StatusOK && resp.ContentLength >= 0:
+	case resp.StatusCode == http.StatusPartialContent && extra != nil && resp.ContentLength >= 0:
+		var first, last, total int64
+		if n, _ := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &first, &last, &total); n != 3 || first != resume || last != total-1 || total-resume != resp.ContentLength {
+			resp.Body.Close()
+			return MachineInboxDownload{}, fmt.Errorf("%w: the resumed download names another range", ErrMachineInboxInvalid)
+		}
+		out.Size, out.Offset = total, resume
+	default:
 		resp.Body.Close()
-		return nil, 0, fmt.Errorf("%w: the download has no length", ErrMachineInboxInvalid)
+		return MachineInboxDownload{}, fmt.Errorf("%w: the download has no length", ErrMachineInboxInvalid)
 	}
-	if resp.ContentLength > MaxMachineInboxDownload {
+	if out.Size > MaxMachineInboxDownload {
 		resp.Body.Close()
-		return nil, 0, ErrMachineInboxTooLarge
+		return MachineInboxDownload{}, ErrMachineInboxTooLarge
 	}
-	return resp.Body, resp.ContentLength, nil
+	return out, nil
 }
 
 // DeleteMachineInboxFile removes one file; the credential is the operation, so a repeat needs a new one.
@@ -196,7 +223,7 @@ func DeleteMachineInboxFile(ctx context.Context, h *http.Client, machineID strin
 	if !ValidMachineInboxFileID(credential.FileID) {
 		return fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
 	}
-	resp, err := machineInboxCall(ctx, h, http.MethodDelete, machineID, credential)
+	resp, err := machineInboxCall(ctx, h, http.MethodDelete, machineID, credential, nil)
 	if err != nil {
 		return err
 	}

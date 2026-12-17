@@ -129,30 +129,76 @@ func TestMachineInboxContentNeedsADeclaredBoundedLength(t *testing.T) {
 		}
 	})
 	mode = "ok"
-	body, size, err := MachineInboxContent(context.Background(), h, "mch_1", fileCredential)
-	if err != nil || size != 5 {
-		t.Fatalf("content = %d, %v", size, err)
+	download, err := MachineInboxContent(context.Background(), h, "mch_1", fileCredential, 0, "")
+	if err != nil || download.Size != 5 || download.Offset != 0 {
+		t.Fatalf("content = %+v, %v", download, err)
 	}
-	data, _ := io.ReadAll(body)
-	body.Close()
+	data, _ := io.ReadAll(download.Body)
+	download.Body.Close()
 	if string(data) != "hello" {
 		t.Fatalf("body = %q", data)
 	}
 	mode = "chunked"
-	if _, _, err := MachineInboxContent(context.Background(), h, "mch_1", fileCredential); !errors.Is(err, ErrMachineInboxInvalid) {
+	if _, err := MachineInboxContent(context.Background(), h, "mch_1", fileCredential, 0, ""); !errors.Is(err, ErrMachineInboxInvalid) {
 		t.Errorf("a download without a length = %v", err)
 	}
 	mode = "huge"
-	if _, _, err := MachineInboxContent(context.Background(), h, "mch_1", fileCredential); !errors.Is(err, ErrMachineInboxTooLarge) {
+	if _, err := MachineInboxContent(context.Background(), h, "mch_1", fileCredential, 0, ""); !errors.Is(err, ErrMachineInboxTooLarge) {
 		t.Errorf("a 3 GiB download = %v", err)
 	}
 	mode = "gone"
 	var refused *APIError
-	if _, _, err := MachineInboxContent(context.Background(), h, "mch_1", fileCredential); !errors.As(err, &refused) || refused.Code != "inbox_file_not_found" || refused.Status != http.StatusNotFound {
+	if _, err := MachineInboxContent(context.Background(), h, "mch_1", fileCredential, 0, ""); !errors.As(err, &refused) || refused.Code != "inbox_file_not_found" || refused.Status != http.StatusNotFound {
 		t.Errorf("a removed file = %v", err)
 	}
-	if _, _, err := MachineInboxContent(context.Background(), h, "mch_1", MachineInboxCredential{FileID: "../etc", Token: "x"}); !errors.Is(err, ErrMachineInboxInvalid) {
+	if _, err := MachineInboxContent(context.Background(), h, "mch_1", MachineInboxCredential{FileID: "../etc", Token: "x"}, 0, ""); !errors.Is(err, ErrMachineInboxInvalid) {
 		t.Errorf("a bad file id = %v", err)
+	}
+}
+
+// A resumed download asks for the rest with If-Range and takes the machine's answer: the rest when the file is the one
+// it started on, the whole file when it is not, and nothing that names another range.
+func TestMachineInboxContentResumes(t *testing.T) {
+	mode := ""
+	h := machineStream(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") != "bytes=2-" || r.Header.Get("If-Range") != `"v1"` {
+			t.Errorf("range headers = %v", r.Header)
+		}
+		switch mode {
+		case "rest":
+			w.Header().Set("ETag", `"v1"`)
+			w.Header().Set("Content-Range", "bytes 2-4/5")
+			w.Header().Set("Content-Length", "3")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = io.WriteString(w, "llo")
+		case "changed":
+			w.Header().Set("ETag", `"v2"`)
+			_, _ = io.WriteString(w, "HELLO")
+		case "wrong range":
+			w.Header().Set("Content-Range", "bytes 0-4/5")
+			w.Header().Set("Content-Length", "5")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = io.WriteString(w, "hello")
+		}
+	})
+	mode = "rest"
+	d, err := MachineInboxContent(context.Background(), h, "mch_1", fileCredential, 2, `"v1"`)
+	if err != nil || d.Offset != 2 || d.Size != 5 || d.ETag != `"v1"` {
+		t.Fatalf("rest = %+v, %v", d, err)
+	}
+	if data, _ := io.ReadAll(d.Body); string(data) != "llo" {
+		t.Errorf("rest body = %q", data)
+	}
+	d.Body.Close()
+	mode = "changed"
+	d, err = MachineInboxContent(context.Background(), h, "mch_1", fileCredential, 2, `"v1"`)
+	if err != nil || d.Offset != 0 || d.Size != 5 || d.ETag != `"v2"` {
+		t.Fatalf("changed = %+v, %v", d, err)
+	}
+	d.Body.Close()
+	mode = "wrong range"
+	if _, err = MachineInboxContent(context.Background(), h, "mch_1", fileCredential, 2, `"v1"`); !errors.Is(err, ErrMachineInboxInvalid) {
+		t.Errorf("another range = %v", err)
 	}
 }
 

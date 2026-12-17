@@ -127,6 +127,8 @@ type transfer struct {
 	// incoming: a download from a machine's Inbox (files_remote.go) of fileID, not a send.
 	incoming bool
 	fileID   string
+	stage    string // the download's temp file in the Inbox, kept between attempts to resume it (mu)
+	etag     string // the version of the machine's file its bytes belong to (mu)
 	files    []*os.File
 	sources  []filetransfer.Source
 	size     int64
@@ -229,6 +231,7 @@ func (t *transfer) running() bool {
 }
 
 func (t *transfer) closeFiles() {
+	t.dropStage()
 	for _, f := range t.files {
 		_ = f.Close()
 	}
@@ -329,7 +332,7 @@ func (c *Core) transferEvent(t *transfer, state string, sent int64, message stri
 			fields["path"] = path
 		}
 	}
-	c.emit("transfer", fields)
+	c.emitTransfer(fields)
 }
 
 func (t *transfer) committed() int64 {

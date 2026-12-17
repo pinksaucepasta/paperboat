@@ -8,7 +8,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -112,7 +111,7 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 			serveInboxDelete(writer, root, id)
 			return
 		}
-		serveInboxRead(request.Context(), writer, root, id)
+		serveInboxRead(writer, request, root, id)
 	}), nil
 }
 
@@ -172,7 +171,7 @@ func serveInboxDelete(writer http.ResponseWriter, root, id string) {
 	}
 }
 
-func serveInboxRead(ctx context.Context, writer http.ResponseWriter, root, id string) {
+func serveInboxRead(writer http.ResponseWriter, request *http.Request, root, id string) {
 	handle, file, err := inbox.Open(root, id)
 	if errors.Is(err, inbox.ErrFileNotFound) {
 		rejectInbox(writer, http.StatusNotFound, "inbox_file_not_found", "read")
@@ -186,29 +185,28 @@ func serveInboxRead(ctx context.Context, writer http.ResponseWriter, root, id st
 	defer handle.Close()
 	header := writer.Header()
 	header.Set("Content-Type", "application/octet-stream")
-	header.Set("Content-Length", strconv.FormatInt(file.Size, 10))
 	header.Set("Cache-Control", "no-store")
 	header.Set("X-Content-Type-Options", "nosniff")
+	// A resuming client sends Range with If-Range set to this tag: the bytes it kept are only continued while the
+	// file still has this size and time, otherwise it gets the whole file again (net/http ServeContent).
+	header.Set("ETag", fmt.Sprintf(`"%x-%x"`, file.Size, file.ReceivedAt.UnixNano()))
 	// The file name travels in the standard header: the edge removes X-Paperboat-* headers from every
 	// response, so a private header never reached the control plane.
 	header.Set("Content-Disposition", "attachment; filename*=UTF-8''"+inboxDispositionName(transfername.Portable(file.Name)))
-	writer.WriteHeader(http.StatusOK)
-	// Exactly the announced size: a file that grows while it is read is cut off, not extended.
-	if _, err := io.Copy(writer, io.LimitReader(&contextReader{ctx: ctx, reader: handle}, file.Size)); err != nil {
-		log.Printf("inbox read stopped: %v", err)
-	}
+	// Exactly the size read at open: a file that grows while it is read is cut off, not extended.
+	http.ServeContent(writer, request, "", time.Time{}, io.NewSectionReader(contextReaderAt{ctx: request.Context(), reader: handle}, 0, file.Size))
 }
 
-type contextReader struct {
+type contextReaderAt struct {
 	ctx    context.Context
-	reader io.Reader
+	reader io.ReaderAt
 }
 
-func (r *contextReader) Read(p []byte) (int, error) {
+func (r contextReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	if err := r.ctx.Err(); err != nil {
 		return 0, err
 	}
-	return r.reader.Read(p)
+	return r.reader.ReadAt(p, off)
 }
 
 func rejectInbox(writer http.ResponseWriter, status int, code, stage string) {

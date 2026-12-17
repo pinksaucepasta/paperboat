@@ -54,6 +54,46 @@ void main() {
     expect(core.calls, contains('inbox.open f1'));
   });
 
+  testWidgets('a long Inbox can be searched and says how many files match', (
+    tester,
+  ) async {
+    final many = [
+      for (var i = 0; i < 12; i++)
+        InboxFile(id: 'f$i', name: 'log-$i.txt', size: 10, receivedAt: null),
+      InboxFile(id: 'r', name: 'report.pdf', size: 10, receivedAt: null),
+    ];
+    final core = FakeCore()..onInbox = () async => InboxList(many);
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    expect(find.text('13 files'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Search received files'),
+      'report',
+    );
+    await settle(tester);
+    expect(find.text('report.pdf'), findsOneWidget);
+    expect(find.text('log-0.txt'), findsNothing);
+    expect(find.text('Showing 1 of 13 files'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Search received files'),
+      'zzz',
+    );
+    await settle(tester);
+    expect(find.text('No files match this search'), findsOneWidget);
+  });
+
+  testWidgets('a received file can be saved to the device', (tester) async {
+    final core = FakeCore()..onInbox = () async => InboxList([report]);
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await tester.tap(find.byTooltip('Actions for report.pdf'));
+    await settle(tester);
+    await tester.tap(find.text('Save to device'));
+    await settle(tester);
+    expect(core.calls, contains('inbox.save f1'));
+    expect(find.text('Saved to Downloads as saved-f1'), findsOneWidget);
+  });
+
   testWidgets('an Inbox that cannot load offers Retry', (tester) async {
     final core = FakeCore()
       ..onInbox = () async =>

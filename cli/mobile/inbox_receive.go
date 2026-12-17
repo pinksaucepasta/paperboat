@@ -208,6 +208,7 @@ func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p 
 	runCtx, stopRun := context.WithCancel(ctx)
 	defer stopRun()
 	counted := newCollection(native, c, d, stopRun, p)
+	defer counted.endLive() // a file cut short has no final event: it is not "moving" once this run ends
 	in, err := inbox.New(inbox.Config{Client: counted, MachineID: appID, SessionID: d.ID, Path: counted.dir, PollSeconds: 30})
 	if err != nil {
 		return false
@@ -353,6 +354,17 @@ func (c *collection) Receipt(ctx context.Context, id, code, path string) error {
 	return nil
 }
 
+// endLive takes this delivery's files off the transfers in progress.
+func (c *collection) endLive() {
+	c.mu.Lock()
+	ids := make([]string, 0, len(c.progress.names))
+	for id := range c.progress.names {
+		ids = append(ids, id)
+	}
+	c.mu.Unlock()
+	c.core.forgetLive(ids...)
+}
+
 func (c *collection) complete() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -371,7 +383,7 @@ func (c *collection) event(m filetransfer.Manifest, state string, sent int64, me
 	if message != "" {
 		fields["message"] = message
 	}
-	c.core.emit("transfer", fields)
+	c.core.emitTransfer(fields)
 }
 
 // progressBody counts downloaded bytes and reports them at most every transferEventEvery.

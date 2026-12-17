@@ -291,12 +291,15 @@ func (c *Core) machineInboxDownload(a arguments) (any, error) {
 }
 
 // runDownload is one download: a slot, the stream, the size and disk checks, a hidden temp file in the Inbox, then
-// publish under a free name (inbox.Publish, as the laptop Inbox does). The temp file is removed on every exit.
+// publish under a free name (inbox.Publish, as the laptop Inbox does). A failed attempt keeps the temp file and the
+// next one (Retry) asks the machine for the rest (Range with If-Range, as the laptop Inbox does, inbox.go:469); the
+// file goes when the download is published, cancelled or dropped (transfer.closeFiles).
 func (c *Core) runDownload(ctx context.Context, t *transfer) error {
+	offset, etag := t.resumePoint()
 	t.mu.Lock()
-	t.sent = map[string]int64{} // a retry starts over: the machine serves no ranges
+	t.sent = map[string]int64{t.fileID: offset}
 	t.mu.Unlock()
-	c.transferEvent(t, "preparing", 0, "")
+	c.transferEvent(t, "preparing", offset, "")
 	s, err := c.currentSession()
 	if err != nil {
 		return err
@@ -331,15 +334,10 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 		return stalled(err)
 	}
 	defer machine.close()
-	type content struct {
-		body io.ReadCloser
-		size int64
-	}
-	opened, err := untilDone(stream, func() (content, error) {
-		body, size, err := api.MachineInboxContent(stream, machine.http, t.machineID, machine.credentials[0])
-		return content{body, size}, err
-	}, func(late content) { late.body.Close() })
-	body, size := opened.body, opened.size
+	opened, err := untilDone(stream, func() (api.MachineInboxDownload, error) {
+		return api.MachineInboxContent(stream, machine.http, t.machineID, machine.credentials[0], offset, etag)
+	}, func(late api.MachineInboxDownload) { late.Body.Close() })
+	body, size := opened.Body, opened.Size
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -347,49 +345,107 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 		return stalled(nativeFailure(s, t.machineID, step, err))
 	}
 	defer body.Close()
+	offset = opened.Offset // 0 when the machine sent the whole file again: the kept bytes are not this file's
 	t.mu.Lock()
-	t.size = size
+	t.size, t.etag = size, opened.ETag
+	t.sent[t.fileID] = offset
 	t.mu.Unlock()
 	dir := c.inboxDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return failure("inbox", "Paperboat could not prepare this device's Inbox. Restart the app.", err)
 	}
+	remaining := size - offset
 	c.mu.Lock()
 	others := c.downloading
-	c.downloading += size
+	c.downloading += remaining
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
-		c.downloading -= size
+		c.downloading -= remaining
 		c.mu.Unlock()
 	}()
-	if free, err := availableSpace(dir); err != nil || free < uint64(others+size)+freeReserve {
+	if free, err := availableSpace(dir); err != nil || free < uint64(others+remaining)+freeReserve {
 		return failure("refused", "This device has no room for "+t.name+". Free some space, then tap Retry.", err)
 	}
-	temp, err := inbox.StageFile(dir) // an owned name: RemoveStaleStaging sweeps it if the app is killed
+	temp, err := t.openStage(dir, offset)
 	if err != nil {
 		return failure("inbox", "Paperboat could not write to this device's Inbox. Restart the app.", err)
 	}
-	defer os.Remove(temp.Name())
-	c.transferEvent(t, "sending", 0, "")
-	reader := &progressBody{ReadCloser: &idleBody{ReadCloser: body, timer: idle}, report: func(n int64) { c.transferProgress(t, n) }}
-	written, copyErr := io.Copy(temp, io.LimitReader(reader, size+1))
+	c.transferEvent(t, "sending", offset, "")
+	reader := &progressBody{ReadCloser: &idleBody{ReadCloser: body, timer: idle}, report: func(n int64) { c.transferProgress(t, n) }, sent: offset}
+	written, copyErr := io.Copy(temp, io.LimitReader(reader, remaining+1))
 	closeErr := errors.Join(temp.Sync(), temp.Close())
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case copyErr != nil:
 		return stalled(failure("network", "The download of "+t.name+" stopped. Tap Retry.", copyErr))
-	case written != size:
-		return failure("server", fmt.Sprintf("The machine sent %d bytes of %s instead of %d. Tap Retry.", written, t.name, size), nil)
+	case written > remaining:
+		t.dropStage() // more than the machine declared: nothing of it is trusted
+		return failure("server", fmt.Sprintf("The machine sent more than the %d bytes it declared of %s. Tap Retry.", size, t.name), nil)
+	case written != remaining:
+		return failure("server", fmt.Sprintf("The machine sent %d bytes of %s instead of %d. Tap Retry.", offset+written, t.name, size), nil)
 	case closeErr != nil:
 		return failure("inbox", "Paperboat could not save "+t.name+" on this device. Free some space, then tap Retry.", closeErr)
 	}
+	defer t.dropStage() // published or not, a complete file is not resumed
 	if _, err := inbox.Publish(dir, temp.Name(), t.name); err != nil {
 		return failure("inbox", "Paperboat could not save "+t.name+" on this device. Tap Retry.", err)
 	}
 	c.emit("inbox", map[string]any{})
 	return nil
+}
+
+// resumePoint is how many bytes of the file an earlier attempt kept, and the version of the file they belong to.
+func (t *transfer) resumePoint() (int64, string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.stage == "" || t.etag == "" { // a machine that named no version cannot resume: the whole file again
+		return 0, ""
+	}
+	info, err := os.Stat(t.stage)
+	if err != nil {
+		t.stage, t.etag = "", ""
+		return 0, ""
+	}
+	return info.Size(), t.etag
+}
+
+// openStage opens the download's temp file for writing at offset: the kept one when offset bytes of it are resumed,
+// else an empty one (an owned name: RemoveStaleStaging sweeps it if the app is killed).
+func (t *transfer) openStage(dir string, offset int64) (*os.File, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.stage != "" {
+		flags := os.O_WRONLY | os.O_APPEND
+		if offset == 0 {
+			flags = os.O_WRONLY | os.O_TRUNC
+		}
+		f, err := os.OpenFile(t.stage, flags, 0o600)
+		if err == nil {
+			return f, nil
+		}
+		if offset > 0 {
+			return nil, err // the bytes to continue are gone: never write the rest into an empty file
+		}
+	}
+	f, err := inbox.StageFile(dir)
+	if err != nil {
+		return nil, err
+	}
+	t.stage = f.Name()
+	return f, nil
+}
+
+// dropStage deletes the download's temp file.
+func (t *transfer) dropStage() {
+	t.mu.Lock()
+	stage := t.stage
+	t.stage, t.etag = "", ""
+	t.mu.Unlock()
+	if stage != "" {
+		_ = os.Remove(stage)
+	}
 }
 
 // idleBody pushes the stall deadline back each time downloadMinProgress more bytes arrive, so a trickle that keeps

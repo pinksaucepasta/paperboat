@@ -7,13 +7,17 @@ import '../state/app_models.dart';
 import '../state/machines_model.dart';
 import '../theme/space.dart';
 import '../widgets/animated_keyed_list.dart';
+import '../widgets/section_header.dart';
 import '../widgets/states.dart';
 import 'machine_actions.dart';
 import 'machine_row.dart';
 import 'vpn_card.dart';
 
 /// The machine list under the VPN switch: pull to refresh, and its empty, loading and error states. The search text
-/// lives in the app bar ([search]), which is the search field.
+/// lives in the app bar ([search]), which is the search field. As Tailscale's (PeerHelper.kt nodeSort: by lower-case
+/// name, grouped by owner) the list is by name, your machines first and machines shared with you under their own
+/// heading; with more than [_filterAbove] machines a row of status filters and the count appear. This device is not a
+/// machine in the account's list, so there is no "this device" row to put first.
 class MachinesScreen extends StatefulWidget {
   const MachinesScreen({super.key, required this.search});
 
@@ -23,8 +27,14 @@ class MachinesScreen extends StatefulWidget {
   State<MachinesScreen> createState() => _MachinesScreenState();
 }
 
+enum _Status { all, online, offline }
+
+/// How many machines it takes before the status filters and the count show.
+const _filterAbove = 8;
+
 class _MachinesScreenState extends State<MachinesScreen> {
   Timer? _refresh;
+  _Status _status = _Status.all;
 
   @override
   void initState() {
@@ -45,15 +55,39 @@ class _MachinesScreenState extends State<MachinesScreen> {
 
   void _changed() => setState(() {});
 
-  List<Machine> _matches(List<Machine> all) {
+  /// The machines to show: the status and search filters, then by name with the shared ones last, and a heading before
+  /// each group when both groups have rows.
+  List<Object> _rows(List<Machine> all) {
     final q = widget.search.text.trim().toLowerCase();
-    if (q.isEmpty) return all;
+    bool matches(Machine m) =>
+        switch (_status) {
+          _Status.all => true,
+          _Status.online => m.online,
+          _Status.offline => !m.online,
+        } &&
+        (q.isEmpty ||
+            [
+              m.alias,
+              m.dnsName,
+              m.address,
+              m.platform,
+              ...m.tags,
+            ].whereType<String>().join(' ').toLowerCase().contains(q));
+    int byName(Machine a, Machine b) {
+      final c = a.alias.toLowerCase().compareTo(b.alias.toLowerCase());
+      return c != 0 ? c : a.id.compareTo(b.id);
+    }
+
+    final mine = all.where((m) => matches(m) && !m.shared).toList()
+      ..sort(byName);
+    final shared = all.where((m) => matches(m) && m.shared).toList()
+      ..sort(byName);
+    final headed = mine.isNotEmpty && shared.isNotEmpty;
     return [
-      for (final m in all)
-        if ('${m.alias} ${m.dnsName ?? ''} ${m.address ?? ''}'
-            .toLowerCase()
-            .contains(q))
-          m,
+      if (headed) 'Your machines',
+      ...mine,
+      if (headed) 'Shared machines',
+      ...shared,
     ];
   }
 
@@ -117,9 +151,13 @@ class _MachinesScreenState extends State<MachinesScreen> {
             ),
           ];
         }
-        final shown = _matches(machines.machines);
-        if (shown.isEmpty) {
+        final rows = _rows(machines.machines);
+        final count = rows.whereType<Machine>().length;
+        final filters =
+            machines.machines.length > _filterAbove || _status != _Status.all;
+        if (count == 0) {
           return [
+            if (filters) _filterBar(machines.machines.length, count),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.all(Space.x6),
@@ -135,17 +173,60 @@ class _MachinesScreenState extends State<MachinesScreen> {
           ];
         }
         return [
-          AnimatedKeyedSliver<Machine>(
-            items: shown,
-            idOf: (m) => m.id,
-            itemBuilder: (context, m) => MachineRow(
-              machine: m,
-              openTerminals: models.terminals.tabsFor(m.id).length,
-              onTap: () => openMachine(context, m),
-              onAction: (a) => runMachineAction(context, m, a),
-            ),
+          if (filters) _filterBar(machines.machines.length, count),
+          AnimatedKeyedSliver<Object>(
+            items: rows,
+            idOf: (row) => row is Machine ? row.id : 'heading:$row',
+            itemBuilder: (context, row) => row is Machine
+                ? MachineRow(
+                    machine: row,
+                    openTerminals: models.terminals.tabsFor(row.id).length,
+                    onTap: () => openMachine(context, row),
+                    onAction: (a) => runMachineAction(context, row, a),
+                  )
+                : SectionHeader(row as String),
           ),
         ];
     }
+  }
+
+  /// The status filters and how many of the machines show (the console's list says the same under its filters).
+  Widget _filterBar(int total, int shown) {
+    final cs = Theme.of(context).colorScheme;
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: Space.x2,
+              children: [
+                for (final (status, label) in [
+                  (_Status.all, 'All'),
+                  (_Status.online, 'Online'),
+                  (_Status.offline, 'Offline'),
+                ])
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: _status == status,
+                    onSelected: (_) => setState(() => _status = status),
+                  ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.x1),
+              child: Text(
+                shown == total
+                    ? '$total machines'
+                    : 'Showing $shown of $total machines',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
