@@ -3,6 +3,7 @@
 package elevation
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // A process started by this test (with this test's token) sees its parent as elevated exactly when this test is: false
@@ -70,8 +73,20 @@ func TestParentElevationIsFalseOnceTheElevatedParentExited(t *testing.T) {
 	dir = t.TempDir()
 	child := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
 	child.Env = append(os.Environ(), "PB_TEST_PARENT_EXITED=child", "PB_TEST_PARENT_EXITED_DIR="+dir)
-	if out, err := child.CombinedOutput(); err != nil {
-		t.Fatalf("child: %v %s", err, out)
+	var out bytes.Buffer
+	child.Stdout, child.Stderr = &out, &out
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// An exited process stays openable, and its token readable, while any handle to it is open (an antivirus scan,
+	// ETW, the harness: briefly, at random). Hold one here so that is always the case, not 1 run in many (#157).
+	lingering, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(child.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(lingering)
+	if err := child.Wait(); err != nil {
+		t.Fatalf("child: %v %s", err, out.Bytes())
 	}
 	if err := os.WriteFile(filepath.Join(dir, "child-exited"), nil, 0o600); err != nil {
 		t.Fatal(err)

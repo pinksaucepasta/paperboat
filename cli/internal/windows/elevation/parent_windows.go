@@ -11,6 +11,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// stillActive is the exit code GetExitCodeProcess gives a process that has not exited (STILL_ACTIVE).
+const stillActive = 259
+
 // IsParentProcessElevated reports whether the process that started this one has a full administrator token: an
 // elevated terminal, an administrator's SSH session, CI. A UAC re-run, and runas started by a standard process, have
 // that medium-integrity caller as their parent (AppInfo sets it), so they answer false; so does a parent that exited,
@@ -21,6 +24,12 @@ func IsParentProcessElevated() bool {
 		return false
 	}
 	defer windows.CloseHandle(parent)
+	// An exited process stays openable, with a readable token, while any handle to it is open (an antivirus scan, a
+	// tracer: briefly, at random), so a parent that exited is not always refused by openParent (#157).
+	var exitCode uint32
+	if windows.GetExitCodeProcess(parent, &exitCode) != nil || exitCode != stillActive {
+		return false
+	}
 	return processElevated(parent)
 }
 
