@@ -525,16 +525,111 @@ def signup_spacing():
     return accounts.SIGNUP_SPACING
 
 
-def simulate(cells, scenario, pools=None, spacing=None):
+# {pool: (seconds a host serves once up, seconds a (re)started host takes to come up)}. circlepool: CircleCI ends a job
+# at 60 min, and its jobs queued behind lane CI 17.3 min median (p90 29.8) on 2026-12-17 (the org's 30 jobs are shared),
+# then ~3 min until the tunnel is up. GitHub pools: jobs started 1-5 s after dispatch (12-16/17 runs), ~3 min runner set-up
+# (not measured), each job runs poolwatch.RUN_HOURS.
+LEASES = {'circlepool': (57 * 60, 20 * 60), 'linuxpool': (2 * 3600, 3 * 60), 'macpool': (2 * 3600, 3 * 60),
+          'winpool': (2 * 3600, 3 * 60)}
+LEASE_MARGIN = 300  # group.GROUP_MARGIN: a cell starts only on a host that outlives it by this much
+
+
+def leases():
+    """{pool_sizes() key: (life, delay, take)} of the pools this run uses; take: the least lease a cell is given a host with
+    (poolwatch.take_left), and below which a free host is ended."""
+    from e2e.fixtures import poolwatch
+    return {key: LEASES[name] + (poolwatch.take_left(f'{name}-1'),) for name, key in POOL_KEYS.items() if name in LEASES}
+
+
+class Hosts:
+    """One pool's `size` slots as poolwatch keeps them (no warm pool): a slot's host is up `delay` after it is started,
+    gives cells hosts while it has `take` lease left and the cell plus LEASE_MARGIN fit in it, and is ended once below
+    `take` and free (at its death at the latest); the slot's next host is up `delay` later. A cell holds its share of hosts
+    (packing) for its whole length."""
+
+    def __init__(self, size, life, delay, take):
+        self.life, self.delay, self.take = life, delay, take
+        self.slots = [[] for _ in range(int(size))]  # per slot: its hosts in order, each [up, [(start, end, share)]]
+
+    def ended(self, host):
+        up, held = host
+        return min(up + self.life, max([up + self.life - self.take] + [end for _, end, _ in held]))
+
+    def host(self, slot, at):
+        """(index, host) of `slot` serving at `at`, or (index, None) before that host is up; the slot's next hosts are
+        started as the earlier ones end."""
+        hosts = self.slots[slot]
+        if not hosts:
+            hosts.append([self.delay, []])
+        for index, host in enumerate(hosts):
+            if at < host[0]:
+                return index, None
+            if at < self.ended(host):
+                return index, host
+            if index == len(hosts) - 1:
+                hosts.append([self.ended(host) + self.delay, []])
+        return len(hosts) - 1, None
+
+    def fits(self, slot, start, end):
+        """The load of the slot's host over [start, end), or None when that host cannot take the cell."""
+        index, host = self.host(slot, start)
+        if host is None:
+            return None
+        up, held = host
+        long = end - start + LEASE_MARGIN > self.life  # longer than any host lives (LIMIT and the leases disagree): a fresh one
+        if (start - up > 0 if long else up + self.life - start < self.take or end + LEASE_MARGIN > up + self.life):
+            return None
+        if index < len(self.slots[slot]) - 1 and end > self.ended(host):
+            return None  # the slot's next host is already planned from this one's end
+        points = [start] + [s for s, _, _ in held if start < s < end]
+        return host, max(sum(share for s, e, share in held if s <= point < e) for point in points)
+
+    def place(self, start, seconds, need):
+        """Hold `need` hosts for [start, start + seconds) -> True, or False when they are not there then."""
+        end = start + seconds
+        found = [(slot, self.fits(slot, start, end)) for slot in range(len(self.slots))]
+        found = [(host, load) for _, fit in found if fit for host, load in [fit]]
+        whole, part = int(need + 1e-9), need - int(need + 1e-9)
+        idle = [host for host, load in found if load < 1e-9][:whole]
+        if len(idle) < whole:
+            return False
+        picks = [(host, 1.0) for host in idle]
+        if part > 1e-9:
+            shared = [(host, load) for host, load in found if all(host is not h for h in idle) and load + part <= 1 + 1e-9]
+            if not shared:
+                return False
+            picks.append((max(shared, key=lambda item: item[1])[0], part))  # the fullest host it fits on
+        for host, share in picks:
+            host[1].append((start, end, share))
+        return True
+
+    def unplace(self, start, seconds):
+        for hosts in self.slots:
+            for host in hosts:
+                host[1][:] = [item for item in host[1] if item[:2] != (start, start + seconds)]
+
+    def next_change(self, after):
+        """The first time after `after` a host comes up or a held share ends."""
+        for slot in range(len(self.slots)):
+            self.host(slot, after)
+        found = [host[0] for hosts in self.slots for host in hosts if host[0] > after]
+        found += [end for hosts in self.slots for host in hosts for _, end, _ in host[1] if end > after]
+        return min(found, default=after + self.delay)
+
+
+def simulate(cells, scenario, pools=None, spacing=None, terms=None):
     """Wall time of running `cells` the way the runner does: longest first, a cell starts when its platform's job limit
     (scenario['by'], and scenario['total'] over all), the hosts of every pool it holds (`pools`) and the sign-in ramp
     allow. The ramp is per egress address, as accounts._space_out paces it: each host of a pool is its own address, so a
     pool of k hosts takes k sign-ups per `spacing` seconds (accounts.SIGNUP_SPACING) and the n-th sign-up of a platform
     cannot start before (n // k) x spacing; hosts shared behind one address are a smaller `pools` entry. A platform
-    without a pool entry is one address.
+    without a pool entry is one address. A pool with lease `terms` ({pool: (life, delay, take)}, default leases()) is Hosts:
+    no host before its first one is up, and none for a cell it would not outlive.
     -> {'wall', 'ramp' (when the last cell started), 'peak' {pool: most held at once}}."""
     pools = pool_sizes() if pools is None else pools
     spacing = signup_spacing() if spacing is None else spacing
+    terms = leases() if terms is None else terms
+    hosts = {pool: Hosts(pools[pool], *term) for pool, term in terms.items() if pool in pools}
     running, tokens, peak, last_start = [], {}, {}, 0.0
     for cell in sorted(cells, key=lambda c: -c['seconds']):
         taken = tokens.get(cell['jobs'], 0)
@@ -547,16 +642,32 @@ def simulate(cells, scenario, pools=None, spacing=None):
             busy = (scenario.get('total') and len(live) >= scenario['total']) or \
                 len([item for item in live if item[1]['jobs'] == cell['jobs']]) >= scenario.get('by', {}).get(cell['jobs'], 1 << 30)
             full = any(sum(item[1]['hosts'].get(pool, 0) for item in live) + need > pools.get(pool, 1 << 30)
-                       for pool, need in cell['hosts'].items())
-            if not (busy or full) or not live:
+                       for pool, need in cell['hosts'].items() if pool not in hosts)
+            if not (busy or full) and leased(hosts, cell, start):
                 break
-            start = min(item[0] for item in live)
+            if not live and not (busy or full):
+                start = min(hosts[pool].next_change(start) for pool in cell['hosts'] if pool in hosts)
+                continue
+            if not live:
+                break
+            start = min([item[0] for item in live] + [hosts[pool].next_change(start) for pool in cell['hosts'] if pool in hosts])
         running.append((start + cell['seconds'], cell))
         last_start = max(last_start, start)
         for pool in cell['hosts']:
             held = sum(item[1]['hosts'].get(pool, 0) for item in running if item[0] > start >= item[0] - item[1]['seconds'])
             peak[pool] = max(peak.get(pool, 0), held)
     return {'wall': max((item[0] for item in running), default=0), 'ramp': last_start, 'peak': peak}
+
+
+def leased(hosts, cell, start):
+    """Whether every leased pool of `cell` has its hosts at `start` (and then holds them), all or none."""
+    wanted = [(hosts[pool], need) for pool, need in cell['hosts'].items() if pool in hosts and need > 1e-9]
+    for done, (pool, need) in enumerate(wanted):
+        if not pool.place(start, cell['seconds'], need):
+            for other, _ in wanted[:done]:
+                other.unplace(start, cell['seconds'])
+            return False
+    return True
 
 
 def first_costs(cells, count, table=None):
@@ -714,6 +825,10 @@ def render(groups, own, jobs=JOBS, roots=None, by=None):
     lines.append('pools: ' + ', '.join(f'{pool} {count:g}' for pool, count in sorted(sizes.items()))
                  + f'; a browser runner counts as 1/{browser_slots()} of a host per cell.')
     lines.append('seconds per cell: measured steps (e2e/fixtures/steps.json; a row never measured: a tenth of its last golden cell, '
-                 f'else of its timeout) + setup (sign-up, installs one by one, team) + cleanup {CLEANUP // 60} min. No claim time: '
-                 'a warm pool.')
+                 f'else of its timeout) + setup (sign-up, installs one by one, team) + cleanup {CLEANUP // 60} min.')
+    lines.append('leases (no warm pool): ' + '; '.join(f'{key} hosts serve {life / 60:.0f} min once up, a (re)started one is '
+                                                    f'up {delay / 60:.0f} min later, a host below {take / 60:.0f} min left takes '
+                                                    'no cell and is ended once free'
+                                                    for key, (life, delay, take) in sorted(leases().items()))
+                 + f'; a cell starts only on a host that outlives it by {LEASE_MARGIN // 60} min.')
     return '\n'.join(lines)

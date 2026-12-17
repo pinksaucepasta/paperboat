@@ -192,7 +192,7 @@ CircleCI job slot goes to its replacement. Each host's real lease end, read from
 `~/.ssh/<pool>-claims/N.end`, which `runner` and `pool.lease_left` read before the dispatch note. The run prints
 `pools: <pool> held H, up U (K usable), coming C, need N [STARVING]` at its start and every 5 minutes. A runner stays up
 for cell after cell; the run ends what it started and nobody holds when it is over (its ledger: `<run dir>/started`).
-A run that is killed cannot end its runners: they end with their lease (1 h on circlepool, 5 h on GitHub).
+A run that is killed cannot end its runners: they end with their lease (1 h on circlepool, 2 h on GitHub: `poolwatch.RUN_HOURS`).
 `RUNNER_POOL_DIR` is where `linuxpool.sh`, `macpool.sh` and `winpool.sh` are (as for `~/bin/runner`); `E2E_POOL_SCRIPTS`
 replaces every script (the selftests point it at nothing). Everything a Linux reservation does while it holds nothing
 (the shared state lock, the board, the takes) is queue time (`E2E_QUEUE_WAIT`), never setup time.
@@ -248,7 +248,10 @@ it needs because of a group-mate; `e2e plan` prints the cells per placement and 
 browser runner stays a host (slots, below); macOS and Windows machines are hosts. On circlepool
 (`E2E_LINUX_POOL=circlepool`, 60 minute hosts) a claim asks the cell's whole lease, never less: a group cell asks the
 planner's own estimate of it (`group.group_lease`: its fixture, 1.5 x its rows' measured steps, its cleanup, 5 minutes),
-so a planned cell fits a fresh host and never starts on one that ends under it.
+so a planned cell fits a fresh host and never starts on one that ends under it. `e2e plan` runs the cells against
+these leases (`plan.Hosts`, `plan.LEASES`): no host before its first one is up (circlepool: 20 min, the measured CircleCI
+queue behind lane CI plus the tunnel; GitHub: 3 min), a host serves 57 min (circlepool) or 2 h (GitHub), takes no cell
+below poolwatch's take lease (30 / 40 min) or one it would not outlive by 5 min, and is then ended and replaced.
 
 ## Linux hosts on Modal (`E2E_MODAL=1`)
 

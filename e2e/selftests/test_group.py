@@ -370,13 +370,49 @@ class Schedule(unittest.TestCase):
 
     def test_a_platform_job_limit_queues_its_cells_and_no_other(self):
         cells = [self.cell(600, 'windows'), self.cell(600, 'windows'), self.cell(600, 'linux')]
-        run = plan.simulate(cells, {'by': {'windows': 1}}, pools={'linux': 9}, spacing=0)
+        run = plan.simulate(cells, {'by': {'windows': 1}}, pools={'linux': 9}, spacing=0, terms={})
         self.assertEqual(run['wall'], 1200, 'the second Windows cell waits for the first; the Linux one does not')
 
     def test_a_pool_that_is_full_holds_the_next_cell_back(self):
         cells = [self.cell(600, hosts={'linux': 3}), self.cell(600, hosts={'linux': 3}), self.cell(100, hosts={'linux': 1})]
-        run = plan.simulate(cells, {'total': 99}, pools={'linux': 4}, spacing=0)
+        run = plan.simulate(cells, {'total': 99}, pools={'linux': 4}, spacing=0, terms={})
         self.assertEqual(run['wall'], 1200, '3 + 3 hosts do not fit 4: the second waits')
+
+    def test_a_leased_pool_has_no_host_before_it_is_up_and_none_a_cell_would_outlive(self):
+        cells = [self.cell(1500) for _ in range(3)]
+        run = plan.simulate(cells, {'total': 99}, pools={'linux': 1}, spacing=0, terms={'linux': (3420, 1200, 1800)})
+        # host 1 is up at 1200 and dies at 4620: cells at 1200 and 2700 (1920 s left, over the take and 1500 + 300); at 4200
+        # it has 420 left, so it is ended and host 2 is up at 5400
+        self.assertEqual((run['ramp'], run['wall']), (5400, 5400 + 1500))
+
+    def test_a_host_below_the_take_lease_gets_no_cell_and_is_replaced(self):
+        cells = [self.cell(600), self.cell(600)]
+        run = plan.simulate(cells, {'by': {'linux': 1}}, pools={'linux': 1}, spacing=0, terms={'linux': (3420, 1200, 1800)})
+        # the second cell at 1800 finds 2820 s left (over the take of 1800): same host
+        self.assertEqual(run['wall'], 1200 + 600 + 600)
+        cells = [self.cell(1200), self.cell(600)]
+        run = plan.simulate(cells, {'by': {'linux': 1}}, pools={'linux': 1}, spacing=0, terms={'linux': (3420, 1200, 1800)})
+        # at 2400 the host has 2220 left: still takes the 600 s cell
+        self.assertEqual(run['wall'], 1200 + 1200 + 600)
+        cells = [self.cell(1800), self.cell(600)]
+        run = plan.simulate(cells, {'by': {'linux': 1}}, pools={'linux': 1}, spacing=0, terms={'linux': (3420, 1200, 1800)})
+        # at 3000 the host has 1620 left, under the take: it is ended, the next one is up at 4200
+        self.assertEqual(run['wall'], 4200 + 600)
+
+    def test_cells_packed_on_one_leased_host_run_at_once(self):
+        cells = [self.cell(600, hosts={'linux': 0.5}) for _ in range(2)] + [self.cell(600, hosts={'linux': 0.6})]
+        run = plan.simulate(cells, {'total': 99}, pools={'linux': 1}, spacing=0, terms={'linux': (3420, 1200, 1800)})
+        self.assertEqual(run['wall'], 1200 + 600 + 600, 'two halves share the host; 0.6 more waits for them')
+
+    def test_the_circlepool_lease_is_the_circleci_hour_and_its_queue(self):
+        self.assertEqual(plan.LEASES['circlepool'], (57 * 60, 20 * 60))
+        with mock.patch.object(plan.P, 'LINUX_POOL', 'circlepool'), \
+                mock.patch.dict(plan.POOL_KEYS, {'circlepool': 'linux'}, clear=False):
+            self.assertEqual(plan.leases()['linux'], plan.LEASES['circlepool'] + (30 * 60,), 'hold 10 + take margin 20 min')
+
+    def test_a_cell_longer_than_any_host_lives_still_runs(self):
+        run = plan.simulate([self.cell(4000)], {'total': 99}, pools={'linux': 1}, spacing=0, terms={'linux': (3420, 1200, 1800)})
+        self.assertEqual(run['wall'], 1200 + 4000)
 
     def test_a_cell_that_cannot_fit_is_listed_with_its_reason(self):
         own = [(fake_test('G-90', None), P.LINUX, 1)]
