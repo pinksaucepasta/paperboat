@@ -376,10 +376,16 @@ func (t *terminal) supervised(s *session, raw tunnel.Conn) *tunnel.ReconnectingC
 	reconnect := func(ctx context.Context) (tunnel.Conn, error) {
 		next, wasResumed, err := t.attach(ctx, s, false)
 		if err != nil {
-			if refused(err) {
-				return nil, tunnel.StopReconnect(err)
+			if !refused(err) {
+				return nil, err
 			}
-			return nil, err
+			var u *userError
+			if errors.As(err, &u) && u.code != "signed_out" {
+				// Like desktop pb (cmd/pb/terminal_sharing_command.go reconnectResolveError): a 403 or 404 ends the
+				// terminal even while its link is silent, instead of after the transport gives up on it.
+				return nil, tunnel.Revoked(err)
+			}
+			return nil, tunnel.StopReconnect(err)
 		}
 		resumed.Store(wasResumed)
 		return next, nil

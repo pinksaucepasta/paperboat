@@ -77,38 +77,67 @@ type stallingConn struct {
 }
 
 func (c *stallingConn) ObserveLinkState(observer func(bool)) { c.observer.Store(&observer) }
-func (c *stallingConn) stall(stalled bool) {
-	if observer := c.observer.Load(); observer != nil {
-		(*observer)(stalled)
+
+// stall waits for the supervisor to watch the link: it starts doing so on its own goroutine.
+func (c *stallingConn) stall(t *testing.T, stalled bool) {
+	deadline := time.Now().Add(5 * time.Second)
+	for c.observer.Load() == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("the supervisor never watched the link state")
+		}
+		time.Sleep(time.Millisecond)
 	}
+	(*c.observer.Load())(stalled)
 }
 
 // A link that goes silent without an error (a NAT mapping or a path that died) used to hang the app with no sign: only
 // desktop pb watched link state. Under the shared supervisor the app says so at once and is attached again when the
-// machine is heard (meanwhile a fresh link is probed, here refused, and the silent one kept).
+// machine is heard (meanwhile a fresh link is probed, here unavailable, and the silent one kept). Revoked access ends
+// it at once instead, as on desktop.
 func TestSilentLinkShowsReconnectingAndRecovers(t *testing.T) {
-	c, p := apiCore(t, func(w http.ResponseWriter, r *http.Request) { refuse(w, http.StatusForbidden, "forbidden") })
-	term := &terminal{core: c, handle: "t_silent", machineID: "mch_p", machineName: "mac", sessionID: "ts_1", kick: make(chan struct{}, 1),
-		cols: 80, rows: 24, queue: resolver.NewTerminalInputQueue(256)}
-	term.ctx, term.cancel = context.WithCancel(c.lifetime)
-	defer term.cancel()
-	raw := &stallingConn{streamConn: newStreamConn()}
-	c.mu.Lock()
-	s := c.session
-	c.mu.Unlock()
-	conn := term.supervised(s, raw)
-	defer conn.Close()
-	terminalIs := func(state string) func(map[string]any) bool {
-		return func(e map[string]any) bool {
-			return e["type"] == "terminal" && e["handle"] == "t_silent" && e["state"] == state
-		}
+	for _, revoked := range []bool{false, true} {
+		t.Run(map[bool]string{false: "recovers", true: "revoked"}[revoked], func(t *testing.T) {
+			status, code := http.StatusServiceUnavailable, "unavailable"
+			if revoked {
+				status, code = http.StatusForbidden, "forbidden"
+			}
+			c, p := apiCore(t, func(w http.ResponseWriter, r *http.Request) { refuse(w, status, code) })
+			term := &terminal{core: c, handle: "t_silent", machineID: "mch_p", machineName: "mac", sessionID: "ts_1",
+				kick: make(chan struct{}, 1), cols: 80, rows: 24, queue: resolver.NewTerminalInputQueue(256)}
+			term.ctx, term.cancel = context.WithCancel(c.lifetime)
+			defer term.cancel()
+			raw := &stallingConn{streamConn: newStreamConn()}
+			c.mu.Lock()
+			s := c.session
+			c.mu.Unlock()
+			conn := term.supervised(s, raw)
+			defer conn.Close()
+			terminalIs := func(state string) func(map[string]any) bool {
+				return func(e map[string]any) bool {
+					return e["type"] == "terminal" && e["handle"] == "t_silent" && e["state"] == state
+				}
+			}
+			raw.stall(t, true)
+			if got := waitEvent(t, &p.eventPlatform, terminalIs("reconnecting")); got["message"] != "No reply from mac yet." {
+				t.Fatalf("silent link shown as %v", got)
+			}
+			if !revoked {
+				raw.stall(t, false)
+				waitEvent(t, &p.eventPlatform, terminalIs("attached"))
+				return
+			}
+			ended := make(chan error, 1)
+			go func() { _, err := conn.Wait(); ended <- err }()
+			select {
+			case err := <-ended:
+				if !refused(err) {
+					t.Fatalf("revoked access ended the silent link with %v", err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("revoked access kept the terminal on its silent link")
+			}
+		})
 	}
-	raw.stall(true)
-	if got := waitEvent(t, &p.eventPlatform, terminalIs("reconnecting")); got["message"] != "No reply from mac yet." {
-		t.Fatalf("silent link shown as %v", got)
-	}
-	raw.stall(false)
-	waitEvent(t, &p.eventPlatform, terminalIs("attached"))
 }
 
 // A terminal whose attach was refused shows "Connection lost" with Reconnect. The tap must make a real attempt; it
