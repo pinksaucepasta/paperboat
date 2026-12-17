@@ -26,7 +26,22 @@ import (
 // serves its private pipe (named for the login user, admitting only that SID) and starts the worker as a same-user
 // child that gets the in-memory capability token on its control pipe. It returns when ctx ends or a part fails; the
 // host child then exits and paperboatd starts it again.
-func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHostd) (resultErr error) {
+func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHostd) error {
+	return runHostdWith(ctx, output, config,
+		func(ctx context.Context, version string, environ func(string) string) (hostdHost, error) {
+			return hostruntime.NewProductionOwner(ctx, version, environ)
+		},
+		func(ctx context.Context, r workerStartRequest) (workerProcess, error) {
+			sid, err := currentWindowsSID()
+			if err != nil {
+				return nil, err
+			}
+			return startWindowsRuntimeWorkerForRelease(ctx, r.Executable, r.HostdEndpoint, r.Capability, sid, r.WorkerID, r.Version, r.APIMin, r.APIMax)
+		},
+	)
+}
+
+func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, newHost hostdHostFactory, startWorker hostdWorkerFactory) (resultErr error) {
 	socket, stateDir, executable, token := config.Socket, config.StateDir, config.Executable, config.Token
 	if !validWindowsPipe(socket) || !filepath.IsAbs(stateDir) || filepath.Clean(stateDir) != stateDir || !filepath.IsAbs(executable) || filepath.Clean(executable) != executable || len(token) != 32 {
 		return errors.New("hostd requires its pipe, state and executable paths and a capability token")
@@ -50,7 +65,7 @@ func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHo
 	if err := pinWindowsHostdShell(); err != nil {
 		return err
 	}
-	host, err := hostruntime.NewProductionOwner(ctx, buildinfo.Version, os.Getenv)
+	host, err := newHost(ctx, buildinfo.Version, os.Getenv)
 	if err != nil {
 		return runtimeFailure("hostd initialization failed", err)
 	}
@@ -59,9 +74,7 @@ func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHo
 	}
 
 	template := workerStartRequest{Executable: executable, Version: buildinfo.Version, APIMin: 1, APIMax: 1, WorkerID: "runtime-" + strings.ReplaceAll(buildinfo.Version, " ", "-"), HostdEndpoint: socket, Capability: token, MutationsDisabled: true}
-	owned := newOwnedWorkers(ctx, template, func(ctx context.Context, r workerStartRequest) (workerProcess, error) {
-		return startWindowsRuntimeWorkerForRelease(ctx, r.Executable, socket, token, sid, r.WorkerID, r.Version, r.APIMin, r.APIMax)
-	})
+	owned := newOwnedWorkers(ctx, template, startWorker)
 	var stopServer context.CancelFunc
 	var serverDone chan error
 	handedOff := false
@@ -90,12 +103,14 @@ func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHo
 	if err != nil {
 		return err
 	}
-	host.BindLifecycle(socket+".workloads", token, server.Status, server.AcquireActive)
-	if err := host.StartBridge(ctx); err != nil {
-		return err
+	if owner, ok := host.(hostdBridge); ok {
+		owner.BindLifecycle(socket+".workloads", token, server.Status, server.AcquireActive)
+		if err := owner.StartBridge(ctx); err != nil {
+			return err
+		}
 	}
-	if config.Owner != nil { // once its capability is bound (worker_unix.go says why)
-		config.Owner(host)
+	if work, ok := host.(HostChildWork); ok && config.Owner != nil { // once its capability is bound (worker_unix.go says why)
+		config.Owner(work)
 	}
 	serverCtx, serverCancel := context.WithCancel(ctx)
 	stopServer = serverCancel
