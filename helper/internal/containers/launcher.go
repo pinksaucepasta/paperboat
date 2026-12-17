@@ -115,7 +115,11 @@ func (l *Launcher) Run(ctx context.Context, capability, componentDir string, out
 	if exists && info.Owner != owner {
 		return errors.New("runtime container belongs to another installation; nothing changed")
 	}
-	adopted := exists && info.Running && info.ImageID == imageID
+	spec, err := l.runtimeSpec(ctx, capability, image)
+	if err != nil {
+		return err
+	}
+	adopted := exists && info.Running && info.ImageID == imageID && info.Spec == spec
 	handedOver := false
 	switch {
 	case adopted:
@@ -283,7 +287,7 @@ type containerInfo struct {
 	Owner   string `json:"owner"`
 	Running bool   `json:"running"`
 	ImageID string `json:"image_id"`
-	Spec    string `json:"spec"` // specLabel of a server-mode container
+	Spec    string `json:"spec"` // specLabel: the digest of what the container was started with
 }
 
 func inspectContainer(ctx context.Context, name string) (containerInfo, bool, error) {

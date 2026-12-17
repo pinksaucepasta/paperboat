@@ -58,13 +58,18 @@ image) echo '%[1]s' ;;
 container) echo listed ;;
 inspect)
   if mv '%[3]s' '%[4]s' 2>/dev/null; then exec sleep 30; fi
-  echo '{"owner":"%[2]s","running":true,"image_id":"%[1]s"}' ;;
+  echo '{"owner":"%[2]s","running":true,"image_id":"%[1]s","spec":"'"$(cat '%[5]s')"'"}' ;;
 esac
-`, image, installationOwner(dir), hold, held)
+`, image, installationOwner(dir), hold, held, filepath.Join(bin, "spec"))
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// The serving container was started with this installation's arguments, so the supervisor adopts it.
+	spec, err := (&Launcher{StateDir: dir, Images: Images{Relay: image}}).runtimeSpec(t.Context(), "relay", image)
+	if err != nil || os.WriteFile(filepath.Join(bin, "spec"), []byte(spec), 0600) != nil {
+		t.Fatal("runtime spec", err)
+	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
