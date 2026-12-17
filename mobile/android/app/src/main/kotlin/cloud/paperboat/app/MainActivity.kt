@@ -38,6 +38,7 @@ class MainActivity : FlutterActivity() {
     override fun onStart() {
         super.onStart()
         Notices.appVisible = true
+        Notices.cancelAccount(this) // the app shows sign-in itself
     }
 
     override fun onStop() {

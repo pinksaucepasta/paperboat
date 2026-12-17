@@ -128,13 +128,8 @@ abstract class Core {
   Future<List<LocalFile>> sharePending();
   Future<AppInfo> appInfo();
 
-  /// Copies a received file out of the app to the folder chosen for saved
-  /// files (Downloads/Paperboat until one is chosen), where the Files app
-  /// sees it and it outlives the app. Error `not_found` when the file left the
-  /// Inbox, `file` when Android could not write it (the message says why).
-  Future<SavedFile> inboxSave(String id);
-
-  /// The chosen folder's name, or null when files go to Downloads/Paperboat.
+  /// The folder `inbox.save` copies received files to: its name, or null for
+  /// Downloads/Paperboat.
   Future<String?> saveFolder();
 
   /// Opens Android's folder picker; returns the folder in use afterwards
@@ -148,10 +143,6 @@ abstract class Core {
   /// called again with [ScreenProtection.off]; keys are independent.
   Future<void> protectScreen(String key, ScreenProtection level);
 }
-
-/// A file [Core.inboxSave] wrote: the name it got (Android numbers a taken
-/// name) and the folder it is in.
-typedef SavedFile = ({String fileName, String folder});
 
 enum ScreenProtection {
   off,

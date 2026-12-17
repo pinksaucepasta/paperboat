@@ -20,18 +20,30 @@ class TransferService : Service() {
         requested = false
         // Every startForegroundService must end in startForeground, even when the transfers ended meanwhile.
         val notification = Transfers.progress(this)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: RuntimeException) { // Android 15 after the dataSync time limit, until the app is opened again
+            timedOut = true
+            stopSelf()
+            return START_NOT_STICKY
         }
         running = this
         if (!Transfers.busy) finish()
         return START_NOT_STICKY
     }
 
-    /** Android 15 ends dataSync work after 6 hours a day: the transfers carry on as long as the process lives. */
-    override fun onTimeout(startId: Int, fgsType: Int) = finish()
+    /**
+     * Android 15 ends dataSync work after 6 hours a day (a send waiting for an offline machine counts): the transfers
+     * carry on as long as the process lives, with an ordinary progress notification, until the app is opened again.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        timedOut = true
+        finish()
+    }
 
     override fun onDestroy() {
         if (running === this) running = null
@@ -42,13 +54,15 @@ class TransferService : Service() {
         const val NOTIFICATION_ID = 4
         private var running: TransferService? = null
         private var requested = false
+        private var timedOut = false
 
         /**
          * Asks for the foreground once. Android 12+ refuses it to a transfer the core started while the app was in
          * the background; the progress then stays an ordinary notification.
          */
         fun start(context: Context) {
-            if (running != null || requested) return
+            if (running != null || requested || (timedOut && !Notices.appVisible)) return
+            timedOut = false
             requested = try {
                 ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java))
                 true
@@ -61,6 +75,7 @@ class TransferService : Service() {
         internal fun reset() {
             running = null
             requested = false
+            timedOut = false
         }
 
         fun finish() {

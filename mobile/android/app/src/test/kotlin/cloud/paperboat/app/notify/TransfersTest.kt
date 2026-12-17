@@ -9,6 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -76,6 +77,20 @@ class TransfersTest {
         event("t2", "sending")
         event("t2", "cancelled")
         assertNull(result("t2"))
+    }
+
+    /** After Android 15's dataSync time limit a new foreground start would crash: it waits until the app is opened. */
+    @Test
+    @Config(sdk = [35])
+    fun afterTheTimeLimitTheServiceIsNotStartedAgainUntilTheAppIsOpened() {
+        val service = Robolectric.buildService(TransferService::class.java).create().get()
+        service.onTimeout(1, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        event("t1", "sending")
+        assertNull(shadowOf(context).nextStartedService)
+        assertEquals("Sending t1.pdf", title(progress())) // still shown, as an ordinary notification
+        Notices.appVisible = true
+        event("t1", "sending", sent = 10)
+        assertEquals(TransferService::class.java.name, shadowOf(context).nextStartedService.component?.className)
     }
 
     @Test

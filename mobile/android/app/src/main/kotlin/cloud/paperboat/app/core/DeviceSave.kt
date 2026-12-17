@@ -57,7 +57,7 @@ class DeviceSave(private val context: Context) {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> toDownloads(file, mime)
             else -> toLegacyDownloads(file)
         }
-        return mapOf("fileName" to name, "folder" to (folderName() ?: DOWNLOADS_LABEL))
+        return mapOf("name" to name, "folder" to (folderName() ?: DOWNLOADS_LABEL))
     }
 
     private fun toFolder(tree: Uri, file: File, mime: String): String {
@@ -78,7 +78,8 @@ class DeviceSave(private val context: Context) {
             put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Paperboat")
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
-        val target = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw SaveError(noRoom(file.name))
+        val target = runCatching { resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) }.getOrNull()
+            ?: throw SaveError(noRoom(file.name))
         copyOrUndo(file, target) { resolver.delete(target, null, null) }
         resolver.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
         return runCatching { displayName(target) }.getOrNull() ?: file.name
@@ -88,22 +89,34 @@ class DeviceSave(private val context: Context) {
     @Suppress("DEPRECATION")
     private fun toLegacyDownloads(file: File): String {
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Paperboat")
-        val target = File(dir, freeName(dir, file.name))
-        try {
+        // One at a time: two saves of one name must not pick the same free name and delete each other's copy.
+        synchronized(DeviceSave::class.java) {
             dir.mkdirs()
-            file.copyTo(target)
-        } catch (e: Exception) {
-            target.delete()
-            throw SaveError(if (e is SecurityException) NO_PERMISSION else noRoom(file.name))
+            val target = File(dir, freeName(dir, file.name))
+            try {
+                file.copyTo(target)
+            } catch (e: Exception) {
+                target.delete()
+                throw SaveError(
+                    when {
+                        !file.isFile -> GONE
+                        e is SecurityException || e is java.io.FileNotFoundException -> NO_PERMISSION
+                        else -> noRoom(file.name)
+                    },
+                )
+            }
+            return target.name
         }
-        return target.name
     }
 
     /** A half-written copy is removed, so a failed save never leaves a broken file behind. */
     private fun copyOrUndo(file: File, target: Uri, undo: () -> Unit) {
         try {
-            val out = resolver.openOutputStream(target) ?: throw SaveError(noRoom(file.name))
-            out.use { sink -> file.inputStream().use { it.copyTo(sink, 64 * 1024) } }
+            val source = try { file.inputStream() } catch (e: java.io.FileNotFoundException) { throw SaveError(GONE) }
+            source.use { input ->
+                val out = resolver.openOutputStream(target) ?: throw SaveError(noRoom(file.name))
+                out.use { input.copyTo(it, 64 * 1024) }
+            }
         } catch (e: Exception) {
             runCatching(undo)
             throw e as? SaveError ?: SaveError(noRoom(file.name))
@@ -123,6 +136,7 @@ class DeviceSave(private val context: Context) {
         private const val FOLDER = "save_folder"
         private const val ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         const val DOWNLOADS_LABEL = "Downloads/Paperboat"
+        const val GONE = "This file is no longer in the Inbox."
         const val NO_PERMISSION = "Android did not let Paperboat save to Downloads. Allow storage for Paperboat in Android settings."
 
         private fun noRoom(name: String) = "Android could not save $name. Free some space and try again."

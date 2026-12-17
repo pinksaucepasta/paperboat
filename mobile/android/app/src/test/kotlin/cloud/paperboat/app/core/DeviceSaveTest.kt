@@ -3,6 +3,8 @@ package cloud.paperboat.app.core
 import android.net.Uri
 import android.os.Environment
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,12 +24,23 @@ class DeviceSaveTest {
     @Config(sdk = [28])
     fun aReceivedFileIsCopiedToDownloadsAndATakenNameGetsANumber() {
         val save = DeviceSave(context)
-        assertEquals(mapOf("fileName" to "notes.txt", "folder" to "Downloads/Paperboat"), save.save(received("notes.txt", "one")))
-        assertEquals("notes (2).txt", save.save(received("notes.txt", "two"))["fileName"])
+        assertEquals(mapOf("name" to "notes.txt", "folder" to "Downloads/Paperboat"), save.save(received("notes.txt", "one")))
+        assertEquals("notes (2).txt", save.save(received("notes.txt", "two"))["name"])
         @Suppress("DEPRECATION")
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Paperboat")
         assertEquals("one", File(dir, "notes.txt").readText())
         assertEquals("two", File(dir, "notes (2).txt").readText())
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun aFileThatLeftTheInboxSaysSoAndLeavesNothingBehind() {
+        val gone = received("gone.txt", "x").apply { delete() }
+        val error = assertThrows(SaveError::class.java) { DeviceSave(context).save(gone) }
+        assertEquals(DeviceSave.GONE, error.message)
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Paperboat")
+        assertFalse(File(dir, "gone.txt").exists())
     }
 
     @Test

@@ -103,6 +103,7 @@ class PaperboatVpnService : VpnService() {
         CoreHolder.current()?.stopVPN()
         emit("off", null) // the core says it only when a tunnel was up; a start that is cancelled still ends in "off"
         stopForeground(STOP_FOREGROUND_REMOVE)
+        VpnStatus.lockdown = false // read again at the next start
         val manager = getSystemService(NotificationManager::class.java)
         if (wasOn && !quiet) manager.notify(VpnNotification.ID, VpnNotification.buildOff(this)) else if (quiet) manager.cancel(VpnNotification.ID)
         stopSelf()
@@ -138,6 +139,7 @@ class PaperboatVpnService : VpnService() {
         foreground = false
         emit("error", message)
         if (signedOut) Notices.signedOut(this, message) else Notices.vpnFailed(this, message)
+        VpnStatus.lockdown = false // read again at the next start
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

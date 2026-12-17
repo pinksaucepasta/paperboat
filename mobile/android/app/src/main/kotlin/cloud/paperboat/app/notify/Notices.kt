@@ -31,7 +31,8 @@ object Notices {
     /** Whether the app's screen is showing: results it already shows are not repeated as notifications. */
     @Volatile var appVisible = false
 
-    private val listener: (String) -> Unit = { line -> runCatching { JSONObject(line) }.getOrNull()?.let { onEvent(app, it) } }
+    // A notification Android refuses must neither crash the app nor keep the event from the screen's listener.
+    private val listener: (String) -> Unit = { line -> runCatching { onEvent(app, JSONObject(line)) } }
     private lateinit var app: Context
 
     /**
@@ -80,6 +81,8 @@ object Notices {
     /** The VPN could not start or stopped on its own: [message] says why and what to do. */
     fun vpnFailed(context: Context, message: String) =
         post(context, ID_HEALTH, HEALTH, context.getString(R.string.notice_vpn_failed_title), message)
+
+    fun cancelAccount(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(ID_ACCOUNT)
 
     /** Both notices are answered once the VPN is on again. */
     fun clear(context: Context) {

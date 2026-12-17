@@ -325,15 +325,6 @@ class ChannelCore implements Core {
   Future<AppInfo> appInfo() async => AppInfo.fromJson(await _call('app.info'));
 
   @override
-  Future<SavedFile> inboxSave(String id) async {
-    final saved = await _call('inbox.save', {'id': id});
-    return (
-      fileName: asText(saved['fileName']) ?? '',
-      folder: asText(saved['folder']) ?? '',
-    );
-  }
-
-  @override
   Future<String?> saveFolder() async =>
       asText((await _call('files.saveFolder'))['name']);
 

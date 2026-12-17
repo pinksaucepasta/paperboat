@@ -59,6 +59,7 @@ object Transfers {
         val items = active.values
         val one = items.singleOrNull()
         val title = when {
+            items.isEmpty() -> context.getString(R.string.transfers_channel)
             one == null -> context.getString(R.string.transfer_many, items.size)
             one.incoming -> context.getString(R.string.transfer_receiving, one.name)
             else -> context.getString(R.string.transfer_sending, one.name)

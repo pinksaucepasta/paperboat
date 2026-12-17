@@ -552,12 +552,6 @@ class FakeCore implements Core {
   String? folder;
 
   @override
-  Future<SavedFile> inboxSave(String id) async {
-    calls.add('inbox.save $id');
-    return (fileName: id, folder: folder ?? 'Downloads/Paperboat');
-  }
-
-  @override
   Future<String?> saveFolder() async => folder;
 
   @override

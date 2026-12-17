@@ -74,7 +74,10 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         when (call.method) {
             "files.pick" -> pick(result)
             "files.chooseSaveFolder" -> chooseFolder(result)
-            "inbox.save", "ca.save" -> withStorage { pool.execute { run(call.method, args, result) } }
+            // Android 8-9 need the storage permission for Downloads; a chosen folder needs none.
+            "inbox.save", "ca.save" -> if (call.method == "inbox.save" && deviceSave.folder != null) {
+                pool.execute { run(call.method, args, result) }
+            } else withStorage { pool.execute { run(call.method, args, result) } }
             "screen.protect" -> {
                 val key = args["key"] as? String
                 if (key.isNullOrEmpty() || !screen.set(key, args["level"] as? String ?: "")) {
@@ -145,6 +148,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 "app.info" -> appInfo()
                 else -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString()))
             }
+            // Signed in: ask for notifications now, so an always-on VPN that cannot start is not silent (Android 13+).
+            if (method == "signIn.wait") activity.runOnUiThread { askNotifications {} }
             activity.runOnUiThread { result.success(value) }
         } catch (e: Exception) {
             val (code, message) = coreError(method, e)
@@ -311,14 +316,14 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
      * not, the VPN goes on: the service runs without the notification being shown (tailscale-android only checks the
      * permission and posts nothing without it, App.kt:701-713). Android shows the question at most twice.
      */
-    private fun startVpn(result: MethodChannel.Result) {
+    private fun startVpn(result: MethodChannel.Result) = askNotifications { consentAndStart(result) }
+
+    private fun askNotifications(then: () -> Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            ask(Manifest.permission.POST_NOTIFICATIONS, REQUEST_NOTIFICATIONS) { consentAndStart(result) }
-            return
-        }
-        consentAndStart(result)
+            ask(Manifest.permission.POST_NOTIFICATIONS, REQUEST_NOTIFICATIONS, then)
+        } else then()
     }
 
     /** The answer to a permission question, whatever it was: carry on (turning the VPN on, saving a file). */
