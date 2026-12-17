@@ -71,13 +71,15 @@ func (l *liveTransfers) drop(c *Core, ids ...string) {
 	l.publish(c, true)
 }
 
-// publish emits the totals (l.mu is held; it is released here, before the emit).
+// publish emits the totals (l.mu is held; it is released here). The emit happens under the lock so two goroutines
+// cannot send their totals in the opposite order and leave the service believing a stale count.
 func (l *liveTransfers) publish(c *Core, force bool) {
 	now := time.Now()
 	if !force && len(l.items) == l.lastNum && now.Sub(l.lastAt) < liveEventEvery {
 		l.mu.Unlock()
 		return
 	}
+	defer l.mu.Unlock()
 	l.lastAt, l.lastNum = now, len(l.items)
 	fields := map[string]any{"active": len(l.items), "incoming": 0, "outgoing": 0, "sent": int64(0), "size": int64(0)}
 	for _, t := range l.items {
@@ -93,6 +95,5 @@ func (l *liveTransfers) publish(c *Core, force bool) {
 	if len(l.items) != 1 {
 		delete(fields, "name")
 	}
-	l.mu.Unlock()
 	c.emit("transfers", fields)
 }

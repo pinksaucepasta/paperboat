@@ -886,3 +886,20 @@ func TestCoreStartSweepsOnlyStaleStaging(t *testing.T) {
 		t.Fatalf("Inbox after start = %v", left)
 	}
 }
+
+// A kept file that already holds every byte is not resumed from its end (the machine answers that range with 416): the
+// next attempt downloads the file again.
+func TestResumePointIgnoresACompleteKeptFile(t *testing.T) {
+	stage := filepath.Join(t.TempDir(), "stage")
+	if err := os.WriteFile(stage, []byte("0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr := &transfer{stage: stage, etag: `"v1"`, size: 10}
+	if n, etag := tr.resumePoint(); n != 0 || etag != "" {
+		t.Fatalf("a complete file resumes at %d %q", n, etag)
+	}
+	tr.size = 20
+	if n, etag := tr.resumePoint(); n != 10 || etag != `"v1"` {
+		t.Fatalf("a partial file resumes at %d %q", n, etag)
+	}
+}

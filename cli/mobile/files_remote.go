@@ -408,6 +408,9 @@ func (t *transfer) resumePoint() (int64, string) {
 		t.stage, t.etag = "", ""
 		return 0, ""
 	}
+	if info.Size() >= t.size { // every byte is there but the save failed: a Range from the end would be refused (416)
+		return 0, ""
+	}
 	return info.Size(), t.etag
 }
 
