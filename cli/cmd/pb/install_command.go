@@ -49,7 +49,8 @@ func platformInstallCommand() *cobra.Command {
 				return err
 			}
 			result := map[string]any{"executable": installed, "version": source.Version, "distribution": source.Distribution, "automatic_update_checks": source.AutomaticUpdates, "sha256": source.SHA256, "enrollment": "unchanged", "changed": !current}
-			warnings := installedTrustWarnings(c.Context())
+			asJSON, _ := c.Flags().GetBool("json")
+			warnings := installedTrustWarnings(c.Context(), c.ErrOrStderr(), !asJSON)
 			if len(warnings) > 0 {
 				result["browser_https"] = "trust_pending"
 			}
@@ -57,7 +58,6 @@ func platformInstallCommand() *cobra.Command {
 			if len(warnings) > 0 {
 				result["warnings"] = warnings
 			}
-			asJSON, _ := c.Flags().GetBool("json")
 			if asJSON {
 				// The installers read only stdout's JSON; the person watching still sees why browser HTTPS is off.
 				for _, warning := range warnings {

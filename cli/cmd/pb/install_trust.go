@@ -2,21 +2,71 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"os"
 	"runtime"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
+
+// Why browser HTTPS is not set up; the clause browserTrustPendingMessage puts after "isn't set up: ".
+const (
+	trustNotTrusted  = "the certificate isn't trusted yet"
+	trustNotApproved = "the certificate wasn't approved"
+	trustNoScreen    = "macOS asks for approval on the Mac's screen and nobody is signed in there"
+	trustNoTerminal  = "there is no terminal here to ask for administrator approval"
+)
+
+// trustPromptsAtScreen: on a Mac, trusting the certificate needs a person's approval at the screen, which the
+// machine guard's own start never asks for (a headless Mac would get a prompt at every start). Tests replace it.
+var trustPromptsAtScreen = runtime.GOOS == "darwin"
+
+// macScreenUser reports whether someone is signed in at the Mac's screen, the only place the prompt can appear.
+var macScreenUser = func(ctx context.Context) bool { return machineguard.DarwinConsoleUID(ctx) > 0 }
+
+// askBrowserTrust runs `pb trust` as an administrator, which shows the certificate prompt and prints its own outcome,
+// and returns why it could not, or "". sudo asks on the terminal itself (/dev/tty), as pb install's own sudo steps do:
+// under `curl | sh` stdin is the script, so adminclient's stdin check would never ask. Tests replace it.
+var askBrowserTrust = func(ctx context.Context, stderr io.Writer) string {
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return trustNoTerminal
+	}
+	_ = tty.Close()
+	self, err := os.Executable()
+	if err != nil {
+		return trustNotTrusted
+	}
+	fmt.Fprintln(stderr, "Setting up browser HTTPS needs an administrator; asking for permission.")
+	if code, err := adminclient.Default().Rerun(ctx, self, []string{"trust"}); err != nil || code != 0 {
+		return trustNotTrusted // sudo or pb trust printed why
+	}
+	return ""
+}
 
 // Read the installed guard's authenticated status after installation or pairing,
 // including when a ready guard was reused. Browser trust is separate from service
 // readiness and must not turn a committed installation into a failed command.
-func installedTrustWarnings(ctx context.Context) []string {
+// ask is set by an install, pairing or sign-in with a person at the terminal (not --json, not pb status): on a Mac
+// with trust pending it asks for the approval now, as `pb trust` does, instead of only saying how to.
+func installedTrustWarnings(ctx context.Context, stderr io.Writer, ask bool) []string {
 	status, err := installedGuardStatus(ctx)
 	if err != nil || !status.Ready || status.TrustReady {
 		return nil
 	}
-	return []string{browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain)}
+	why := trustNotTrusted
+	if ask && trustPromptsAtScreen {
+		why = trustNoScreen
+		if macScreenUser(ctx) {
+			if why = askBrowserTrust(ctx, stderr); why == "" {
+				return nil // pb trust printed whether it is set up or was not approved
+			}
+		}
+	}
+	return []string{browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain, why)}
 }
 
 // installedGuardStatus asks the installed machine guard for its status (2 s bound).
@@ -31,9 +81,9 @@ var installedGuardStatus = func(ctx context.Context) (machineguard.RuntimeStatus
 	return client.Status(probe)
 }
 
-// browserTrustPendingMessage is what install, pairing, `pb status` and `pb doctor` say while the local certificate
-// was not approved (dialog cancelled, denied or left for its 2 minutes): install still completes.
-func browserTrustPendingMessage(goos, domain string) string {
+// browserTrustPendingMessage is what install, pairing, `pb trust`, `pb status` and `pb doctor` say while browser HTTPS
+// is not set up, with why (one of the trust* clauses): install still completes.
+func browserTrustPendingMessage(goos, domain, why string) string {
 	where := "Browser HTTPS"
 	if domain != "" {
 		where += " for *." + domain
@@ -42,5 +92,5 @@ func browserTrustPendingMessage(goos, domain string) string {
 	if goos == "darwin" {
 		retry = "run `pb trust` while at this Mac and approve the prompt"
 	}
-	return where + " isn't set up: the certificate wasn't approved. Everything else works. To enable it, " + retry + "."
+	return where + " isn't set up: " + why + ". Everything else works. To enable it, " + retry + "."
 }
