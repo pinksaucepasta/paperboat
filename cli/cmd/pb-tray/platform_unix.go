@@ -5,7 +5,6 @@ package main
 import (
 	"log"
 	"os"
-	"os/exec"
 	"os/signal"
 	"runtime"
 	"strings"
@@ -21,8 +20,6 @@ func pbPath() (string, error) {
 	}
 	return service.PaperboatdLinuxBinary, nil
 }
-
-func hideConsole(*exec.Cmd) {}
 
 // quitOnSignal makes SIGTERM (uninstall stopping every copy) and SIGINT a clean Quit: exit status 0, so the macOS
 // LaunchAgent (KeepAlive SuccessfulExit=false) does not start the app again.
