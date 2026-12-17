@@ -52,8 +52,11 @@ class ForegroundSocket(unittest.TestCase):
         self.assertEqual(self.start({'HOME': 'h'}, 'run/other.sock'), 124)
 
     def test_the_socket_is_where_the_host_child_puts_it(self):
-        # cli/internal/daemoncmd/host_child.go: statedir.RuntimeDir() (Base()/user/runtime) + hostd/hostd.sock, system layout
-        self.assertEqual(container.HOST_SOCKET_PATH, '/var/lib/paperboat/user/runtime/hostd/hostd.sock')
+        # cli/internal/daemoncmd/host_child.go: statedir.RuntimeDir() (Base()/user/runtime) + hostd/hostd.sock, system
+        # layout; hostd serves it as hostd.sock.<pid> and the shared hostdproto.HandoverPath (cc93b97637)
+        self.assertEqual(container.HOST_SOCKET_PATH, '/var/lib/paperboat/user/runtime/hostd/hostd.sock.handover')
+        self.assertIn('func HandoverPath(socket string) string { return socket + ".handover" }',
+                      (pathlib.Path(__file__).resolve().parents[2] / 'cli/internal/hostruntime/hostdproto/handover.go').read_text())
 
     @unittest.skipUnless(os.path.isdir('/proc/self'), 'reads /proc')
     def test_foreground_pids_names_a_foreground_daemon(self):
