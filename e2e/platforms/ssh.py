@@ -98,8 +98,13 @@ class SshHost:
         self.options = [*OPTIONS, *control_options(alias, options), *options]
 
     def argv(self, command, tty=False):
+        if not tty:
+            return ['ssh', *self.options, self.alias, command]
+        # A pty session opens its own connection (ssh takes an option's first value, so ControlPath=none wins): through
+        # the shared master, a terminal fed from a pipe lost every keystroke after its first line, so sudo never got the
+        # typed password (golden G-33 macOS 2026-12-17; reproduced on a Mac, and gone without the master).
         # -e none: a test types pb's own detach keys (Enter ~ .); this ssh must pass them on, not disconnect itself.
-        return ['ssh', *self.options, *(['-tt', '-e', 'none'] if tty else []), self.alias, command]
+        return ['ssh', '-o', 'ControlPath=none', *self.options, '-tt', '-e', 'none', self.alias, command]
 
     def run(self, command, timeout=60, input=None):
         """command is one remote shell string. A timeout is code 124, a lost connection is ssh's 255."""

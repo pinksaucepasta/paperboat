@@ -32,6 +32,13 @@ class Mux(unittest.TestCase):
         self.assertIn('StrictHostKeyChecking=accept-new', options)
         self.assertIn('BatchMode=yes', options)
 
+    def test_a_terminal_opens_its_own_connection(self):
+        # golden G-33 macOS 2026-12-17: through the shared master, the typed sudo password never reached the pty
+        argv = SshHost('macpool-9').argv('exec sudo -n /usr/bin/su - person', tty=True)
+        self.assertEqual(control_path(argv), 'none')  # ssh uses an option's first value
+        self.assertIn('-tt', argv)
+        self.assertNotEqual(control_path(SshHost('macpool-9').argv('true')), 'none')
+
     def test_two_commands_to_one_host_share_one_control_path(self):
         first, second = SshHost('linuxpool-9'), SshHost('linuxpool-9')
         self.assertEqual(control_path(first.options), control_path(second.options))
