@@ -36,9 +36,10 @@ type terminal struct {
 	kick   chan struct{} // reconnect now (network back, app foregrounded, user tapped)
 	wrote  chan struct{} // wakes the writer: input or a new size waits to go out
 
-	stateMu     sync.Mutex  // orders a link's "attached" with a drop's "reconnecting"
-	redialing   atomic.Bool // the supervisor is dialing a new link
-	redialAgain atomic.Bool // the network moved while it was: the link it makes may be on the old network
+	stateMu     sync.Mutex // orders a link's "attached" with a drop's "reconnecting"
+	redialMu    sync.Mutex // guards the two below, and a kick's Redial against the supervisor starting to dial
+	redialing   bool       // the supervisor is dialing a new link
+	redialAgain bool       // a kick came while it was: the link it makes may be on the old network
 
 	mu           sync.Mutex
 	conn         tunnel.Conn
@@ -369,8 +370,9 @@ func refused(err error) bool {
 func (t *terminal) supervised(s *session, raw tunnel.Conn) *tunnel.ReconnectingConn {
 	var supervisor atomic.Pointer[tunnel.ReconnectingConn]
 	var resumed atomic.Bool
-	t.redialing.Store(false)
-	t.redialAgain.Store(false)
+	t.redialMu.Lock()
+	t.redialing, t.redialAgain = false, false
+	t.redialMu.Unlock()
 	reconnect := func(ctx context.Context) (tunnel.Conn, error) {
 		next, wasResumed, err := t.attach(ctx, s, false)
 		if err != nil {
@@ -392,7 +394,9 @@ func (t *terminal) supervised(s *session, raw tunnel.Conn) *tunnel.ReconnectingC
 		conn := supervisor.Load()
 		switch event {
 		case tunnel.ReconnectStarted:
-			t.redialing.Store(true)
+			t.redialMu.Lock()
+			t.redialing = true
+			t.redialMu.Unlock()
 			message := ""
 			if conn != nil && conn.ReconnectReason() == "the connection to the machine was lost" {
 				message = "The connection dropped."
@@ -401,16 +405,21 @@ func (t *terminal) supervised(s *session, raw tunnel.Conn) *tunnel.ReconnectingC
 		case tunnel.ReconnectStalled:
 			// The link is called silent StallAfter after the machine was last heard; the app counts up from then,
 			// as mosh shows "Last contact Ns ago" (~/ref/mosh/src/frontend/terminaloverlay.cc).
-			t.core.emit("terminal", map[string]any{"handle": t.handle, "state": "reconnecting",
-				"message": "No reply from " + t.machineName + ".", "lastContact": time.Now().Add(-terminalprotocol.StallAfter).UnixMilli()})
+			t.whileLinked(func() {
+				t.core.emit("terminal", map[string]any{"handle": t.handle, "state": "reconnecting", "message": "No reply from " +
+					t.machineName + ".", "lastContact": time.Now().Add(-terminalprotocol.StallAfter).UnixMilli()})
+			})
 		case tunnel.ReconnectResumed:
-			t.state("attached", "")
+			t.whileLinked(func() { t.state("attached", "") })
 		case tunnel.ReconnectRecovered:
 			if conn != nil {
 				t.core.succeeded("terminal")
-				t.redialing.Store(false)
 				t.link(conn, resumed.Load(), t.currentEpoch())
-				if t.redialAgain.Swap(false) {
+				t.redialMu.Lock()
+				again := t.redialAgain
+				t.redialing, t.redialAgain = false, false
+				t.redialMu.Unlock()
+				if again {
 					go conn.Redial() // the network moved while this link was being dialed, maybe on the old one
 				}
 			}
@@ -445,12 +454,13 @@ func (t *terminal) pump(conn *tunnel.ReconnectingConn) (ended bool, code int) {
 			case <-t.kick:
 				// The network changed under a live stream, or the user asked: redial now instead of waiting for the
 				// old path to time out. The supervisor knows it closed the link itself, so this is never an exit.
-				// While it is dialing there is no link to close; it redials again once that dial is done.
-				if t.redialing.Load() {
-					t.redialAgain.Store(true)
-				} else {
-					conn.Redial()
+				// While it is dialing there is no link to close; it redials again once that dial is done. Held across
+				// Redial, the lock keeps the supervisor from starting a dial unseen in between.
+				t.redialMu.Lock()
+				if t.redialing || !conn.Redial() {
+					t.redialAgain = true
 				}
+				t.redialMu.Unlock()
 			case <-t.ctx.Done():
 				_ = conn.Close()
 				return
@@ -570,6 +580,19 @@ func (t *terminal) dropped(message string) {
 	t.linked = false
 	t.mu.Unlock()
 	t.state("reconnecting", message)
+}
+
+// whileLinked shows a link-state change (reported on its own goroutine) only while the link is the terminal's, in
+// order with links and drops: a stall cleared after a drop must not show attached.
+func (t *terminal) whileLinked(show func()) {
+	t.stateMu.Lock()
+	defer t.stateMu.Unlock()
+	t.mu.Lock()
+	linked := t.linked
+	t.mu.Unlock()
+	if linked {
+		show()
+	}
 }
 
 func (t *terminal) currentEpoch() uint64 {

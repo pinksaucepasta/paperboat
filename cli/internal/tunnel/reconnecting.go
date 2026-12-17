@@ -615,16 +615,19 @@ func (c *ReconnectingConn) Wait() (int, error) { r := <-c.done; return r.code, r
 
 // Redial replaces the current connection with a fresh one from the reconnect function, as after a
 // lost transport, for example when the terminal's authorization changed. Output resumes at the cursor.
-func (c *ReconnectingConn) Redial() {
+// It reports false when there was no link to close: one is being dialed already, or the terminal is done.
+func (c *ReconnectingConn) Redial() bool {
 	c.mu.Lock()
 	conn := c.current
 	if conn != nil {
 		c.redialed = conn
 	}
 	c.mu.Unlock()
-	if conn != nil {
-		_ = conn.Close()
+	if conn == nil {
+		return false
 	}
+	_ = conn.Close()
+	return true
 }
 
 // redialRequested reports, once, whether Redial closed conn. A flag that any link's end consumed stayed set when

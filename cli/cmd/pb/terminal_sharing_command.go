@@ -270,7 +270,7 @@ func joinSharedTerminal(c *cobra.Command, args []string) (result error) {
 		go watchSharedRole(c.Context(), sharedRoleInterval, func(ctx context.Context) (bool, error) {
 			state, err := client.TerminalSharing(ctx, id)
 			return state.Role == "viewer", err
-		}, viewOnly.Load, conn.Redial)
+		}, viewOnly.Load, func() { conn.Redial() })
 	}
 	defer func() { result = terminalSharingWithCleanup(result, conn.Close()) }()
 	opts := []session.RunOption{session.WithOutput(c.OutOrStdout()), session.WithOutputBufferBytes(d.cfg.Connect.TerminalOutputBufferBytes)}
