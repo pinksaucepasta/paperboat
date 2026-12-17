@@ -46,7 +46,7 @@ setup() {
   for f in "$key" /var/lib/postgresql/.ssh/known_hosts; do
     [ -s "$f" ] || die "setup: postgres needs the repository SFTP key $key and the repository host key in its known_hosts"
   done
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q pgbackrest >/dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q pgbackrest cron >/dev/null  # cron runs the schedule
   cmp -s "$0" "$self" || install -m 755 "$0" "$self"
   install -d -o root -g postgres -m 750 /etc/pgbackrest
   install -d -o postgres -g postgres -m 750 /var/spool/pgbackrest /var/log/pgbackrest /var/lib/pgbackrest
