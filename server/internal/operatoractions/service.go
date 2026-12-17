@@ -375,7 +375,7 @@ func relayAction(ctx context.Context, tx *db.Tx, target string, drain bool, revi
 	var state string
 	var version int64
 	var drained bool // offline with the drain's deadline still set: an operator drain whose grace ended
-	if err := tx.QueryRow(ctx, `SELECT state,version,state='offline' AND drain_deadline IS NOT NULL FROM control_tunnel_nodes WHERE id=$1 AND (roles @> ARRAY['relay']::text[] OR roles @> ARRAY['peer_relay']::text[]) FOR UPDATE`, target).Scan(&state, &version, &drained); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT state,version,state='offline' AND drain_deadline IS NOT NULL FROM control_tunnel_nodes WHERE id=$1 AND roles @> ARRAY['relay']::text[] FOR UPDATE`, target).Scan(&state, &version, &drained); err != nil {
 		if operatorNoRowsOnly(err) {
 			return ErrNotFound
 		}

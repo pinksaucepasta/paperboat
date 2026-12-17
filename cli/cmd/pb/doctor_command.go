@@ -544,7 +544,7 @@ func doctorPeerCheck(result tunnel.NativeProbe) doctorpkg.Check {
 	check := doctorpkg.Check{Category: "transport", Code: "peer_reachability", Status: doctorpkg.StatusPass, Summary: "Established an authenticated native connection to the selected machine.", SelectedPath: result.Path}
 	switch result.Path {
 	case "direct":
-	case "peer_relay", "regional_relay":
+	case "regional_relay":
 		check.Summary = "Established an authenticated native connection through a relay; Paperboat keeps retrying a direct one."
 	case "unknown":
 		check.Summary = "Established an authenticated native connection; its underlay path is not currently observed."

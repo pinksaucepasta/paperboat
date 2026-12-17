@@ -129,7 +129,6 @@ func TestRegionalRetryBoundsAndProcessReset(t *testing.T) {
 type failingRegionalEngine struct{ cause error }
 
 func (*failingRegionalEngine) SetRelayRegions([]*tailcfg.DERPRegion) error { return nil }
-func (*failingRegionalEngine) SetPeerRelayNodes([]*tailcfg.Node) error     { return nil }
 func (*failingRegionalEngine) RelayTransport(tailcfg.DERPRegionID) string  { return "direct" }
 func (e *failingRegionalEngine) PrepareRelay(context.Context, tailcfg.DERPRegionID) error {
 	return e.cause

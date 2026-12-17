@@ -19,8 +19,7 @@ func validTestGrant(now time.Time) RelayGrant {
 	scope := Scope{ResourceKind: "machine_network", ResourceID: "network_1", ResourceGeneration: 1, Capability: "connect", Direction: "dial", Port: NetworkPort, ExpiresAt: now.Add(time.Minute).Unix()}
 	return RelayGrant{Version: 1, Issuer: "https://api.example.test", Audience: RelayGrantAudience, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Minute).Unix(), Generation: 1,
 		AccountID: "account", EndpointID: "endpoint", WireGuardPublicKey: testKey(1), DiscoPublicKey: testKey(2), CertificateFingerprint: strings.Repeat("ab", 32), QUICPublicKey: testKey(3),
-		NodeID: "node", NodeGeneration: 1, ProcessEpoch: "epoch", Memberships: []Scope{scope},
-		PeerRelay: &RelayDescriptor{WireGuardPublicKey: testKey(6), DiscoPublicKey: testKey(7), VirtualAddress: "fd7a:115c:a1e0::9"}}
+		NodeID: "node", NodeGeneration: 1, ProcessEpoch: "epoch", Memberships: []Scope{scope}}
 }
 
 func TestGrantCheckRefusesEachBrokenRule(t *testing.T) {
@@ -44,8 +43,6 @@ func TestGrantCheckRefusesEachBrokenRule(t *testing.T) {
 		"quic key":             func(g *RelayGrant) { g.QUICPublicKey = "short" },
 		"zero key":             func(g *RelayGrant) { g.WireGuardPublicKey = base64.RawURLEncoding.EncodeToString(make([]byte, 32)) },
 		"disco key":            func(g *RelayGrant) { g.DiscoPublicKey = "x" },
-		"peer relay address":   func(g *RelayGrant) { g.PeerRelay.VirtualAddress = "fd00::1" },
-		"peer relay no disco":  func(g *RelayGrant) { g.DiscoPublicKey = "" },
 		"scope port":           func(g *RelayGrant) { g.Memberships[0].Port = 22 },
 		"scope without expiry": func(g *RelayGrant) { g.Memberships[0].ExpiresAt = 0 },
 		"unknown scope":        func(g *RelayGrant) { g.Memberships[0].Capability = "teleport" },

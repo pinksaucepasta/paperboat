@@ -36,13 +36,13 @@ func TestMembershipGrantsAuthorizeExactlyTheReciprocalPairs(t *testing.T) {
 	shared := membershipGrant("account_b", "b_machine", later, append(mesh("account_b"), scope("machine_access", "access_1", "terminal", "accept", later))...)
 	viewer := membershipGrant("account_a", "a_cli", later, append(mesh("account_a"), scope("machine_access", "access_1", "terminal", "dial", later))...)
 	outsider := membershipGrant("account_c", "c_cli", later, scope("machine_access", "access_2", "terminal", "dial", later))
-	if !allowed(a1, a2, now) || !controlAdmitted(a1, a2) {
+	if !allowedAdmitted(a1, a2) || !controlAdmitted(a1, a2) {
 		t.Fatal("two endpoints of one account's mesh are not paired")
 	}
-	if allowed(a1, b1, now) || controlAdmitted(a1, b1) {
+	if allowedAdmitted(a1, b1) || controlAdmitted(a1, b1) {
 		t.Fatal("two accounts' meshes were paired")
 	}
-	if !allowed(viewer, shared, now) || allowed(outsider, shared, now) {
+	if !allowedAdmitted(viewer, shared) || allowedAdmitted(outsider, shared) {
 		t.Fatal("an access grant pairs the wrong endpoints")
 	}
 	// A share or a private route is one id held by its host (accept) and every viewer (dial): two viewers
@@ -50,16 +50,11 @@ func TestMembershipGrantsAuthorizeExactlyTheReciprocalPairs(t *testing.T) {
 	host := membershipGrant("account_b", "share_host", later, scope("machine_access", "share_1", "terminal", "accept", later))
 	viewer1 := membershipGrant("account_c", "viewer_1", later, scope("machine_access", "share_1", "terminal", "dial", later))
 	viewer2 := membershipGrant("account_d", "viewer_2", later, scope("machine_access", "share_1", "terminal", "dial", later))
-	if !allowed(viewer1, host, now) || !allowed(viewer2, host, now) {
+	if !allowedAdmitted(viewer1, host) || !allowedAdmitted(viewer2, host) {
 		t.Fatal("a viewer is not paired with the share's host")
 	}
-	if allowed(viewer1, viewer2, now) || allowedAdmitted(viewer1, viewer2) {
+	if allowedAdmitted(viewer1, viewer2) {
 		t.Fatal("two viewers of one share were paired with each other")
-	}
-	// The pair ends with its membership.
-	short := membershipGrant("account_a", "a_short", later, scope("machine_access", "access_1", "terminal", "dial", now.Add(5*time.Second).Unix()))
-	if got := allowedPairExpiry(short, shared, now); got != now.Add(5*time.Second).Unix() {
-		t.Fatalf("pair expiry %d, want the membership's", got)
 	}
 }
 

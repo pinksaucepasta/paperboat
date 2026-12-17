@@ -79,12 +79,11 @@ type AccountSpeed struct {
 }
 
 type Lease struct {
-	NodeID       string                      `json:"node_id"`
-	Generation   uint64                      `json:"node_generation"`
-	ProcessEpoch string                      `json:"process_epoch"`
-	ExpiresAt    int64                       `json:"expires_at"`
-	Revocations  []Revocation                `json:"revocations"`
-	PeerRelay    *derpquic.ServiceDescriptor `json:"peer_relay,omitempty"`
+	NodeID       string       `json:"node_id"`
+	Generation   uint64       `json:"node_generation"`
+	ProcessEpoch string       `json:"process_epoch"`
+	ExpiresAt    int64        `json:"expires_at"`
+	Revocations  []Revocation `json:"revocations"`
 	// PoolHandover lists accounts whose pool no longer includes this relay and when to close their carriers; nil
 	// (absent) keeps the list the relay holds, an empty list clears it.
 	PoolHandover *[]PoolHandover `json:"pool_handover,omitempty"`
@@ -264,9 +263,6 @@ func (c *Client) post(ctx context.Context, path string, in any) (out Lease, resu
 	if out.ExpiresAt <= now.Unix() || out.ExpiresAt > now.Add(leaseLimit).Unix() {
 		return Lease{}, ErrFenced
 	}
-	if out.PeerRelay != nil && !out.PeerRelay.Valid() {
-		return Lease{}, ErrFenced
-	}
 	return out, nil
 }
 
@@ -395,9 +391,6 @@ func (c *Client) Close() error {
 func (c *Client) Observe(ctx context.Context, server *derpquic.Server, draining bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !server.MatchesControlService(c.lease.PeerRelay) {
-		return ErrFenced
-	}
 	stats := server.Snapshot()
 	draining = draining || stats.Draining
 	if c.lease.Generation == 0 {
@@ -430,7 +423,7 @@ func (c *Client) Observe(ctx context.Context, server *derpquic.Server, draining 
 		c.expireMeshPeers(server)
 		return err
 	}
-	if out.Generation != c.lease.Generation || out.ProcessEpoch != c.lease.ProcessEpoch || !server.MatchesControlService(out.PeerRelay) {
+	if out.Generation != c.lease.Generation || out.ProcessEpoch != c.lease.ProcessEpoch {
 		return ErrFenced
 	}
 	// A revocation only restricts: one for an endpoint this relay does not hold fences its future

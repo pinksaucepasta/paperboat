@@ -16,7 +16,6 @@ func TestUsagePathFromStatus(t *testing.T) {
 		{"absent", nil, "unknown", ""},
 		{"idle", &ipnstate.PeerStatus{CurAddr: "192.0.2.1:1", Relay: "region"}, "unknown", ""},
 		{"direct_with_fallback", &ipnstate.PeerStatus{Active: true, CurAddr: "192.0.2.1:1", Relay: "region"}, "direct", ""},
-		{"peer_relay", &ipnstate.PeerStatus{Active: true, PeerRelay: "192.0.2.1:1:vni:123", Relay: "fallback"}, "relay", ""},
 		{"regional", &ipnstate.PeerStatus{Active: true, Relay: "relay-node"}, "relay", ""},
 		{"transition", &ipnstate.PeerStatus{Active: true}, "unknown", ""},
 	} {

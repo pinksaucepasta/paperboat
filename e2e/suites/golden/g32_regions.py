@@ -29,10 +29,10 @@ HOLD = 600             # the longest a connection is held open while a machine's
 SETTLE = 15            # a home relay just chosen can still change (10 s dwell and a sweep): it must hold this long
 PROBE_LIMIT = 480      # the visitor's request loop ends by itself after this
 MIN_SAMPLES = 15       # requests per publication that must fall inside the observation
-# A machine's path to a peer in pb status: a client's own report (transport_consumers: direct, peer_relay,
+# A machine's path to a peer in pb status: a client's own report (transport_consumers: direct,
 # regional_relay) when one exists, else the daemon's selected_path: direct, relay or wss (a relay over WebSocket).
 RELAYED = ('relay', 'wss', 'regional_relay')
-PATHS = ('direct', 'peer_relay', *RELAYED)
+PATHS = ('direct', *RELAYED)
 
 
 class Precondition(V.SetupError):
@@ -157,7 +157,7 @@ def carried_by(t, client, target, homes):
             t.check(region in homes, f'relayed through region {region!r}, which is neither machine\'s home {homes}')
             said.append(f'relay in region {region}')
         else:
-            said.append('direct, no relay' if path == 'direct' else 'another machine of the account (peer relay)')
+            said.append('direct, no relay')
     return ', '.join(said)
 
 

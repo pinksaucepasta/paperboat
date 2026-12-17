@@ -84,7 +84,12 @@ func newRuntimeHandoffFixture(t *testing.T, dir, role string, failAfterFirst boo
 	}
 	owner := installationOwner(dir)
 	name := containerName(owner, role)
-	if _, err := docker(ctx, "run", "-d", "--name", name, "--label", ownerLabel+"="+owner, "--entrypoint", "/bin/sleep", image, "120"); err != nil {
+	// The fixture carries the spec pbh would give it, so the supervisor treats it as its own unchanged runtime.
+	spec, err := (&Launcher{StateDir: dir}).runtimeSpec(ctx, role, image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := docker(ctx, "run", "-d", "--name", name, "--label", ownerLabel+"="+owner, "--label", specLabel+"="+spec, "--entrypoint", "/bin/sleep", image, "120"); err != nil {
 		t.Fatal("start owned fixture failed")
 	}
 	t.Cleanup(func() {

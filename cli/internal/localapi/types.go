@@ -215,7 +215,7 @@ func (v RelayInventory) Validate() error {
 }
 
 func validNativeProbePath(path string) bool {
-	return oneOf(path, "direct", "peer_relay", "regional_relay", "unknown")
+	return oneOf(path, "direct", "regional_relay", "unknown")
 }
 
 func NewPeerStreamRequest(machineID, environmentID string, machineGeneration uint64, consumer, operationID, credential string, deadline time.Time, maximumBytes uint64, payload json.RawMessage) (PeerStreamRequest, error) {

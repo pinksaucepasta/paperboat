@@ -67,7 +67,6 @@ type RegionalStatus struct {
 
 type relayEngine interface {
 	SetRelayRegions([]*tailcfg.DERPRegion) error
-	SetPeerRelayNodes([]*tailcfg.Node) error
 	RelayTransport(tailcfg.DERPRegionID) string
 	PrepareRelay(context.Context, tailcfg.DERPRegionID) error
 	SetPeerRelayRegion(key.NodePublic, tailcfg.DERPRegionID) error
@@ -183,7 +182,7 @@ func (a *Authority) PrepareRegional(ctx context.Context, peerID string) error {
 			for _, candidate := range a.current.Peers {
 				if candidate.Identity.EndpointID == peerID {
 					peer, _ = publicKey(candidate.Identity.WireGuardPublicKey)
-					disco, _ = derpquic.ParseDiscoKey(candidate.Identity.DiscoPublicKey)
+					disco, _ = parseDiscoKey(candidate.Identity.DiscoPublicKey)
 					break
 				}
 			}
@@ -345,7 +344,7 @@ func (r *regionalRecovery) prepareProvisional(ctx context.Context, peerID string
 	if !ok {
 		return ErrRegionalAuthority
 	}
-	disco, err := derpquic.ParseDiscoKey(freshPeers[freshPeer].Identity.DiscoPublicKey)
+	disco, err := parseDiscoKey(freshPeers[freshPeer].Identity.DiscoPublicKey)
 	if err != nil {
 		return err
 	}
@@ -750,7 +749,6 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		nodes, peers, generation, err := r.snapshot()
 		if err != nil || len(nodes) == 0 {
 			_ = r.engine.SetRelayRegions(nil)
-			_ = r.engine.SetPeerRelayNodes(nil)
 			r.mu.Lock()
 			r.status = RegionalStatus{Redundancy: RedundancyNone, Reason: "no_authorized_common_node"}
 			r.mu.Unlock()
@@ -810,10 +808,6 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			maps.DeleteFunc(refusedAt, func(_ string, at uint64) bool { return at != leaseGeneration })
 		}
 		if err = r.engine.SetRelayRegions(relayRegionsSelectedFirst(nodes, r.authority.homeFor(nodes, selection.current()))); err != nil {
-			timer.Reset(regionalProbeDelay())
-			continue
-		}
-		if err = r.updateServices(nodes); err != nil {
 			timer.Reset(regionalProbeDelay())
 			continue
 		}
@@ -1019,7 +1013,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				// that exchange, so install the still-authorized signed peer locally
 				// before assigning its selected region.
 				if server, ok := r.engine.(*mesh.Server); ok {
-					disco, discoErr := derpquic.ParseDiscoKey(freshPeer.Identity.DiscoPublicKey)
+					disco, discoErr := parseDiscoKey(freshPeer.Identity.DiscoPublicKey)
 					if discoErr != nil {
 						err = discoErr
 					} else {
@@ -1115,38 +1109,6 @@ func regionalProbeDelay() time.Duration {
 	return 2400*time.Millisecond + time.Duration(b[0])*1200*time.Millisecond/255
 }
 
-func (r *regionalRecovery) updateServices(nodes []RegionalNode) error {
-	services, err := r.authority.relayServices(nodes)
-	if err != nil {
-		return err
-	}
-	return r.engine.SetPeerRelayNodes(services)
-}
-
-func (a *Authority) relayServices(nodes []RegionalNode) ([]*tailcfg.Node, error) {
-	a.mu.Lock()
-	if a.current == nil {
-		a.mu.Unlock()
-		return nil, ErrAuthority
-	}
-	a.relay.mu.Lock()
-	var services []*tailcfg.Node
-	for _, n := range nodes {
-		service, err := a.relayServiceLocked(n, a.relay.grants[n.NodeID])
-		if err != nil {
-			a.relay.mu.Unlock()
-			a.mu.Unlock()
-			return nil, err
-		}
-		if service != nil {
-			services = append(services, service)
-		}
-	}
-	a.relay.mu.Unlock()
-	a.mu.Unlock()
-	return services, nil
-}
-
 // Failed nodes back off independently. The sweep timer adds jitter; the cap
 // keeps recovery within a signed health lease without fleet-wide retry bursts.
 type regionalRetry struct {
@@ -1218,7 +1180,7 @@ func (a *Authority) peerRelayDisco(nodeID string, peer NetworkPeer) (key.DiscoPu
 	a.relay.mu.Lock()
 	_, granted := a.relay.grants[nodeID]
 	a.relay.mu.Unlock()
-	disco, _ := derpquic.ParseDiscoKey(peer.Identity.DiscoPublicKey)
+	disco, _ := parseDiscoKey(peer.Identity.DiscoPublicKey)
 	if !granted || disco.IsZero() {
 		return key.DiscoPublic{}, ErrAuthority
 	}

@@ -25,13 +25,13 @@ func TestTeamMachineAccessMembershipsPairAcrossAccounts(t *testing.T) {
 		return s
 	}
 	h := grant("owner", "host_endpoint", host, at("exec", "accept", 7), at("managed_ssh", "accept", 7))
-	if m := grant("member", "member_cli", member, at("exec", "dial", 7), at("managed_ssh", "dial", 7)); !allowed(m, h, now) || !allowed(h, m, now) || controlAdmitted(m, h) {
+	if m := grant("member", "member_cli", member, at("exec", "dial", 7), at("managed_ssh", "dial", 7)); !allowedAdmitted(m, h) || !allowedAdmitted(h, m) || controlAdmitted(m, h) {
 		t.Fatal("the member and the shared host are not paired for data, or are paired for relay control")
 	}
-	if m := grant("member", "member_cli", member, at("exec", "dial", 8)); allowed(m, h, now) {
+	if m := grant("member", "member_cli", member, at("exec", "dial", 8)); allowedAdmitted(m, h) {
 		t.Fatal("a scope of another generation paired the member with the host")
 	}
-	if m := grant("member", "member_cli", member, at("terminal", "dial", 7)); allowed(m, h, now) {
+	if m := grant("member", "member_cli", member, at("terminal", "dial", 7)); allowedAdmitted(m, h) {
 		t.Fatal("a capability the host does not accept paired the member with the host")
 	}
 }
@@ -75,7 +75,7 @@ func TestTeamMemberAndSharedHostForwardThroughTheRelay(t *testing.T) {
 	other := f.grant(kh, ch, "shared_host_terminal_only")
 	other.AccountID = "host_owner"
 	other.Memberships = team("accept", "terminal")
-	if allowed(gm.withIndex(), other.withIndex(), time.Now()) {
+	if allowedAdmitted(gm.withIndex(), other.withIndex()) {
 		t.Fatal("a host accepting only terminal was paired with a member dialing exec and managed_ssh")
 	}
 }

@@ -20,8 +20,6 @@ import (
 	"sync"
 	"time"
 
-	"net/netip"
-
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
@@ -32,6 +30,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"go4.org/mem"
 
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=authorized-derp-carrier
 	"tailscale.com/tailcfg"
@@ -56,7 +55,6 @@ type relayAuthority struct {
 	config       *tls.Config
 	node         RegionalNode
 	factory      magicsock.DERPCarrierFactory
-	peerNodes    []*tailcfg.Node
 	controlPeers []key.NodePublic
 	nodes        map[tailcfg.DERPRegionID]RegionalNode
 	home         tailcfg.DERPRegionID // the last home relay reported (reportedHomeLocked)
@@ -170,9 +168,6 @@ func (a *Authority) applyRelayGrants(ctx context.Context, tokens []string, resto
 		if chunk {
 			merged := earlier
 			merged.Memberships = append(append([]derpquic.Scope(nil), earlier.Memberships...), g.Memberships...)
-			if merged.PeerRelay == nil {
-				merged.PeerRelay = g.PeerRelay
-			}
 			next[g.NodeID] += "\n" + token
 			grants[g.NodeID] = merged
 			continue
@@ -343,7 +338,6 @@ func (a *Authority) configureRegionalRelays(config *tls.Config, only string) ([]
 	selected := make(map[tailcfg.DERPRegionID]RegionalNode)
 	controlSet := map[key.NodePublic]bool{}
 	var regions []*tailcfg.DERPRegion
-	var services []*tailcfg.Node
 	for _, node := range nodes {
 		if only != "" && only != node.NodeID {
 			continue
@@ -373,13 +367,6 @@ func (a *Authority) configureRegionalRelays(config *tls.Config, only string) ([]
 		if _, exists := selected[id]; exists {
 			return nil, errors.New("regional node identifier collision")
 		}
-		service, e := a.relayServiceLocked(node, g)
-		if e != nil {
-			return nil, e
-		}
-		if service != nil {
-			services = append(services, service)
-		}
 		selected[id] = node
 		regions = append(regions, regionForNode(node))
 	}
@@ -392,7 +379,6 @@ func (a *Authority) configureRegionalRelays(config *tls.Config, only string) ([]
 	if len(regions) != 0 {
 		a.relay.node = selected[regions[0].RegionID]
 	}
-	a.relay.peerNodes = services
 	a.relay.controlPeers = a.relay.controlPeers[:0]
 	for peer := range controlSet {
 		a.relay.controlPeers = append(a.relay.controlPeers, peer)
@@ -405,39 +391,6 @@ func (a *Authority) configureRegionalRelays(config *tls.Config, only string) ([]
 	}
 	a.relay.factory = a.regionalCarrierFactory(config, [32]byte{}, key.DiscoPublic{})
 	return regions, nil
-}
-
-// relayServiceLocked adapts a signed discovery service without granting it
-// application access. a.mu is held by callers.
-func (a *Authority) relayServiceLocked(node RegionalNode, g peernetwork.RelayGrant) (*tailcfg.Node, error) {
-	if g.PeerRelay == nil {
-		return nil, nil
-	}
-	ownDisco := mesh.DiscoPublicForNode(a.private).DiscoPublic
-	if g.DiscoPublicKey != derpquic.DiscoKeyString(ownDisco) || !g.PeerRelay.Valid() {
-		return nil, ErrAuthority
-	}
-	relayKey, e := derpquic.ParseKey(g.PeerRelay.WireGuardPublicKey)
-	if e != nil {
-		return nil, e
-	}
-	discoKey, e := derpquic.ParseDiscoKey(g.PeerRelay.DiscoPublicKey)
-	if e != nil {
-		return nil, e
-	}
-	if g.PeerRelay.VirtualAddress == a.current.Self.VirtualAddress || g.PeerRelay.WireGuardPublicKey == a.current.Self.WireGuardPublicKey {
-		return nil, ErrAuthority
-	}
-	for _, p := range a.current.Peers {
-		sameAddress := p.Identity.VirtualAddress == g.PeerRelay.VirtualAddress
-		sameKey := p.Identity.WireGuardPublicKey == g.PeerRelay.WireGuardPublicKey
-		if sameAddress || sameKey {
-			if !sameAddress || !sameKey || p.Identity.DiscoPublicKey != g.PeerRelay.DiscoPublicKey {
-				return nil, ErrAuthority
-			}
-		}
-	}
-	return &tailcfg.Node{ID: 1 << 60, StableID: tailcfg.StableNodeID(node.NodeID), Name: node.NodeID, Key: relayKey, DiscoKey: discoKey, Addresses: []netip.Prefix{netip.PrefixFrom(netip.MustParseAddr(g.PeerRelay.VirtualAddress), 128)}, HomeDERP: regionalID(node.NodeID), Cap: tailcfg.CurrentCapabilityVersion, Hostinfo: (&tailcfg.Hostinfo{}).View()}, nil
 }
 
 // DiscoveryPublicKey returns Tailcat's deterministic discovery identity for the
@@ -457,7 +410,7 @@ func (a *Authority) discoveryPublicKey(expected string) (string, error) {
 		if expected != "" && derpquic.KeyString(private.Public()) != expected {
 			return ErrStaleAuthority
 		}
-		result = derpquic.DiscoKeyString(mesh.DiscoPublicForNode(private).DiscoPublic)
+		result = discoKeyString(mesh.DiscoPublicForNode(private).DiscoPublic)
 		return nil
 	})
 	return result, err
@@ -695,4 +648,17 @@ func relayTunnel(node RegionalNode) func(context.Context) (net.Conn, error) {
 	return func(ctx context.Context) (net.Conn, error) {
 		return carriertunnel.Dial(ctx, carriertunnel.DialConfig{URL: node.TunnelURL, Proxy: relayWSSProxy})
 	}
+}
+
+// parseDiscoKey and discoKeyString read and write a disco key in the encoding the server and relay grants use.
+func parseDiscoKey(value string) (key.DiscoPublic, error) {
+	node, err := derpquic.ParseKey(value)
+	if err != nil {
+		return key.DiscoPublic{}, err
+	}
+	return key.DiscoPublicFromRaw32(mem.B(node.AppendTo(nil))), nil
+}
+
+func discoKeyString(k key.DiscoPublic) string {
+	return base64.RawURLEncoding.EncodeToString(k.AppendTo(nil))
 }

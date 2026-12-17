@@ -85,18 +85,6 @@ func VerifySignedReport(expectedKeyID string, public ed25519.PublicKey, envelope
 	return document, nil
 }
 
-func VerifySignedReportWithKeys(keys map[string]ed25519.PublicKey, envelopeBytes []byte) (SignedDocument, error) {
-	var envelope signedEnvelope
-	if err := strictDecode(envelopeBytes, &envelope); err != nil {
-		return SignedDocument{}, ErrSignature
-	}
-	public, ok := keys[envelope.KeyID]
-	if !ok {
-		return SignedDocument{}, ErrSignature
-	}
-	return VerifySignedReport(envelope.KeyID, public, envelopeBytes)
-}
-
 func strictDecode(data []byte, target any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()

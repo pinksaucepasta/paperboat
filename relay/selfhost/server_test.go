@@ -218,12 +218,12 @@ func TestActualTLSClaimSingleUseRestartAndRuntimeFiles(t *testing.T) {
 	if b, err = os.ReadFile(filepath.Join(dir, "relay", "runtime.args")); err != nil || json.Unmarshal(b, &relayArgs) != nil {
 		t.Fatal("relay runtime arguments unreadable")
 	}
-	if !slices.Contains(relayArgs, "-tunnel-listen") || !slices.Contains(relayArgs, "127.0.0.1:7281") {
+	if !slices.Contains(relayArgs, "-tunnel-listen") || !slices.Contains(relayArgs, "127.0.0.1:7276") {
 		t.Fatalf("a relay beside an edge has no loopback carrier-tunnel listener: %v", relayArgs)
 	}
 	// An installed node from before the tunnel: `pbh install` restarts `pbh serve`, whose start re-exports the runtime
 	// from the stored claim before any component starts (serve -> applyClaim; the supervisor starts on its notify).
-	if err := writeJSON(filepath.Join(dir, "relay", "runtime.args"), slices.DeleteFunc(slices.Clone(relayArgs), func(v string) bool { return v == "-tunnel-listen" || v == "127.0.0.1:7281" })); err != nil {
+	if err := writeJSON(filepath.Join(dir, "relay", "runtime.args"), slices.DeleteFunc(slices.Clone(relayArgs), func(v string) bool { return v == "-tunnel-listen" || v == "127.0.0.1:7276" })); err != nil {
 		t.Fatal(err)
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

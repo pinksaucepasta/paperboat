@@ -174,8 +174,7 @@ func initFiles(args []string) error {
 		"connector_advertise_host": *edgeHost, "carrier_tcp_listen_address": "0.0.0.0:7272", "carrier_quic_listen_address": "0.0.0.0:7273",
 		"public_https_listen_address": "0.0.0.0:443", "private_https_listen_address": "127.0.0.1:7279", "public_http_listen_address": "0.0.0.0:80",
 		"preview_base_domain": *previewDomain, "tunnel_base_domain": *tunnelDomain, "runtime_base_domain": *runtimeDomain,
-		"trusted_proxy_cidrs": []string{},
-		"control_interval":    int64(5 * time.Second), "control_timeout": int64(5 * time.Second),
+		"control_interval": int64(5 * time.Second), "control_timeout": int64(5 * time.Second),
 	}
 	if *extra != "" {
 		var merged map[string]any

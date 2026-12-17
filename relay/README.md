@@ -3,7 +3,7 @@
 This module implements the private DERP-over-QUIC and DERP-over-WSS carriers and its standalone command.
 It forwards opaque WireGuard packets and reliable peer discovery/control under signed
 Paperboat authority. Its WSS listener is private native transport, not browser/public
-HTTP ingress; the UDP peer-relay role reuses upstream Geneve. Its authenticated
+HTTP ingress. Its authenticated
 lifecycle integrates startup, registry health/capacity, drain and endpoint revocation.
 The current library and runtime fixtures are not a production deployment.
 
@@ -36,7 +36,7 @@ The command requires these flags, supplied from registered relay configuration:
 Optionally, `-control-ca` names a CA bundle to trust for the control-plane HTTPS connection.
 
 An authenticated dashboard claim provisions the registry row, endpoints, region, scope policy,
-capacity and optional peer-relay service identity. Startup cannot create or widen that
+capacity. Startup cannot create or widen that
 authority. The command uses the authenticated native lifecycle APIs to claim the next
 node generation and a fresh process epoch, persisting pending startup before requesting
 it so a lost response can be retried. An exclusive Unix process lock prevents two local
@@ -87,11 +87,7 @@ field. A draining relay keeps its links and announcements until the drain deadli
 
 A relay has no connection limit: it admits every authorized connection and capacity is watched by resource alerts.
 Forwarding is fair by byte budgets per carrier and per account (an account's speed is shared across its relays by
-demand). Clients rank relays by measured RTT; a relay's load, for taking it out of rotation, is its sustained CPU. The UDP peer-relay role allows 128
-allocations, 16 per account, and shapes forwarding to 49,152 packets/second with a
-4,096-packet burst per account. These peer-relay limits are fixed workload budgets that
-define admission fairness and bounded resource use, so installation does not expose
-separate tuning knobs for them.
+demand). Clients rank relays by measured RTT; a relay's load, for taking it out of rotation, is its sustained CPU.
 
 Focused verification:
 
@@ -108,14 +104,3 @@ duplicates, replay and bounded reassembly. These carrier tests do not establish
 application payload encryption, sustained throughput or connection migration;
 Tailcat integration and owning qualification tasks provide their separate evidence.
 
-To enable the UDP peer-relay role on the same registered node, also supply
-`-peer-relay-service` (public service descriptor JSON), `-peer-relay-disco-key`
-(file containing the private discovery key as canonical rawurl base64), and
-`-peer-relay-addresses` (one to four comma-separated advertised IP:port endpoints,
-all using the same port, 7276 by convention). The descriptor fields are `wireguard_public_key`,
-`disco_public_key`, and `virtual_address`. The registry must publish that exact public
-identity with roles `relay`, `peer_relay` and transports `derp_quic`, `derp_wss`, `peer_relay_udp`.
-The command verifies that the private discovery key matches its public descriptor,
-and that the descriptor matches the authenticated node lease before publishing readiness.
-The UDP role has independent sockets and lifecycle but reuses the same authenticated
-DERP control writer. It never introduces public ingress or a temporary control carrier.

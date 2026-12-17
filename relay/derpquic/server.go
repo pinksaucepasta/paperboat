@@ -36,7 +36,6 @@ type Stats struct {
 	DroppedBy [packetDropReasons]uint64
 }
 type Server struct {
-	service                                              *localService
 	verifier                                             Verifier // Keys unused: the trusted set is keys
 	keys                                                 atomic.Pointer[map[string]ed25519.PublicKey]
 	refresher                                            atomic.Pointer[func() error]
@@ -86,9 +85,7 @@ func (s *Server) admitPreGrant(remote string) (release func(), ok bool) {
 
 type queued struct {
 	packet
-	source  *peerConn
-	service bool
-	lease   *PairLease
+	source *peerConn
 	// remote is the verified grant of a sender connected to another relay (the packet arrived over the mesh); source is nil then.
 	remote *remoteSource
 	// dst is the destination route key of a packet queued on a mesh link (peer is its source); zero on a carrier's queue.
@@ -372,9 +369,7 @@ func (s *Server) servePeer(p *peerConn) {
 				s.reject(p, e)
 				return
 			}
-			if !s.tryControlService(p, msg) {
-				s.route(p, msg)
-			}
+			s.route(p, msg)
 		case framePing:
 			if len(b) != 8 {
 				s.reject(p, ErrProtocol)
@@ -521,8 +516,7 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 			dropped.end(0, "relay: too many connections for this key")
 		}
 	}
-	// A merged part only adds peers to the admitted grant: its fence (and the peer-relay leases that hold
-	// it) stays. Comparing the whole authority costs every peer the endpoint names, on every part.
+	// A merged part only adds peers to the admitted grant: its fence stays. Comparing the whole authority costs every peer the endpoint names, on every part.
 	if previous := s.fences[id]; previous != nil && (merging || sameGrantAuthority(previous.Grant, g)) {
 		previous.Grant = g
 		previous.retainUntil = max(previous.retainUntil, now.Add(MaxGrantLifetime+MaxClockSkew).Unix())
@@ -698,14 +692,8 @@ func (s *Server) writePackets(p *peerConn) {
 			s.mu.Lock()
 			now := time.Now()
 			valid := msg.remote == nil && s.authorizedLocked(msg.source, p, now) || msg.remote != nil && s.authorizedRemoteLocked(msg.remote, p, msg.control, now)
-			if msg.control && !msg.service {
+			if msg.control {
 				valid = valid || msg.source != nil && s.registeredLocked(msg.source) && s.registeredLocked(p) && controlAdmitted(msg.source.grant, p.grant)
-			}
-			if msg.service {
-				valid = msg.source == p && s.serviceAllowedLocked(p) && s.service != nil && msg.peer == s.service.key && msg.lease != nil
-				if valid {
-					_, valid = msg.lease.validLocked()
-				}
 			}
 			s.mu.Unlock()
 			if !valid {
@@ -929,14 +917,13 @@ const (
 	DroppedRateLimited
 	DroppedShaping
 	DroppedInvalidLease
-	DroppedService
 	packetDropReasons
 )
 
 // RefusalReasonNames and DropReasonNames are the fixed metric label values, indexed by reason.
 var (
 	RefusalReasonNames = [refusalReasons]string{"draining", "admission_limit", "session_rejected"}
-	DropReasonNames    = [packetDropReasons]string{"unauthorized", "queue_full", "rate_limited", "shaping_exhausted", "invalid_lease", "service"}
+	DropReasonNames    = [packetDropReasons]string{"unauthorized", "queue_full", "rate_limited", "shaping_exhausted", "invalid_lease"}
 )
 
 func (s *Server) deny(reason int) { s.denied.Add(1); s.deniedBy[reason].Add(1) }

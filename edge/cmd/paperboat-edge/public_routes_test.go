@@ -2,10 +2,8 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,43 +12,11 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/config"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
-func TestPublicIngressRoutesBareNameAndIPUpstreams(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprint(w, r.URL.Path)
-	}))
-	t.Cleanup(upstream.Close)
-	host, port, err := net.SplitHostPort(strings.TrimPrefix(upstream.URL, "http://"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	routes := []config.PublicRoute{
-		{Host: "name.example.test", Upstream: net.JoinHostPort("localhost", port)},
-		{Host: "ip.example.test", PathPrefix: "/downloads", StripPrefix: true, Upstream: net.JoinHostPort(host, port)},
-	}
-	handler := publicIngressHandler(routes, "infra.example.test", "127.0.0.1:1", http.NotFoundHandler(), nil)
-	for _, tc := range []struct {
-		host, path, want string
-	}{
-		{host: "name.example.test", path: "/status", want: "/status"},
-		{host: "ip.example.test", path: "/downloads/archive.zip", want: "/archive.zip"},
-		{host: "ip.example.test", path: "/downloads", want: "/"},
-	} {
-		req := httptest.NewRequest(http.MethodGet, "http://"+tc.host+tc.path, nil)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, req)
-		body, _ := io.ReadAll(response.Result().Body)
-		if response.Code != http.StatusOK || string(body) != tc.want {
-			t.Fatalf("%s%s: status=%d body=%q", tc.host, tc.path, response.Code, body)
-		}
-	}
-}
-
 func TestPublicIngressServesNoMachineOnInfrastructureHost(t *testing.T) {
-	handler := publicIngressHandler(nil, "infra.example.test", "127.0.0.1:1", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := publicIngressHandler("infra.example.test", "127.0.0.1:1", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 	}), nil)
 	for _, tc := range []struct {
@@ -109,10 +75,10 @@ func TestPublicIngressFailureIsSafeAndRecovers(t *testing.T) {
 	os.Stderr = writer
 	defer func() { os.Stderr = previous }()
 	ctx := reporting.WithSupportReference(t.Context(), "support_5b8a43c1-574f-4c56-94e1-a1adf6fc2c83")
-	handler := publicIngressHandler([]config.PublicRoute{{Host: "public.example.test", Upstream: strings.TrimPrefix(upstream.URL, "http://")}}, "infra.example.test", "127.0.0.1:1", http.NotFoundHandler(), reporter)
+	handler := publicIngressHandler("infra.example.test", strings.TrimPrefix(upstream.URL, "http://"), http.NotFoundHandler(), reporter)
 	request := func() *httptest.ResponseRecorder {
 		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "https://public.example.test/PRIVATE_REQUEST_PATH", nil).WithContext(ctx))
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "https://infra.example.test/healthz", nil).WithContext(ctx))
 		return response
 	}
 	failed := request()
@@ -145,7 +111,7 @@ func TestPublicIngressReportsOnlyTheBuildCommitOnTheInfrastructureHost(t *testin
 	commit = strings.Repeat("b", 40)
 	t.Cleanup(func() { commit = saved })
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusAccepted) })
-	handler := publicIngressHandler(nil, "infra.example.test", "127.0.0.1:1", next, nil)
+	handler := publicIngressHandler("infra.example.test", "127.0.0.1:1", next, nil)
 	for _, tc := range []struct {
 		method, host string
 		code         int

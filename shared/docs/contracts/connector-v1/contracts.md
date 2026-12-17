@@ -374,7 +374,7 @@ failure, DNS write ambiguity and recovery to preferred placement after an outage
 
 `POST /v1/relay/nodes/start` and `POST /v1/relay/nodes/observe` use the existing
 `bearerEdgeControl` authenticated control-plane handler. They grant no new account,
-region, endpoint or peer-relay service authority: startup accepts only an existing
+region or endpoint authority: startup accepts only an existing
 operator-provisioned relay registry row. Start compares `expected_generation`, installs
 a fresh `process_epoch`, increments node generation and initially publishes not-ready.
 The same pending start is idempotent after a lost response. A competing generation or
@@ -401,8 +401,3 @@ applies newer floors using `Server.Revoke`, closes affected connections and reje
 admission. Unknown or newly policy-excluded subjects are fenced above their observed
 generation. Observations contain routing identifiers and numeric authority/capacity
 metadata only, never tokens, private keys, application content or user file payloads.
-
-When the registry advertises `peer_relay`, the lease includes its exact public
-`peer_relay` service descriptor. Command startup and health observation require the
-configured service to match that descriptor; missing, unexpected or mismatched UDP
-service identities cannot publish readiness. DERP-only nodes omit that field.

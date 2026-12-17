@@ -82,13 +82,9 @@ func TestSignRelayGrantPublishesFrozenTypeAndRejectsLongLifetime(t *testing.T) {
 	if _, err := provider.SignRelayGrant(long); err == nil {
 		t.Fatal("accepted relay grant longer than relaylimits.MaxGrantLifetime")
 	}
-	g.PeerRelay = &peernetwork.RelayDescriptor{WireGuardPublicKey: testRawKey(3), DiscoPublicKey: testRawKey(4), VirtualAddress: "fd7a:115c:a1e0::9"}
-	if _, err := provider.SignRelayGrant(g); err == nil {
-		t.Fatal("accepted peer relay descriptor without endpoint discovery identity")
-	}
 	g.DiscoPublicKey = testRawKey(5)
 	if _, err := provider.SignRelayGrant(g); err != nil {
-		t.Fatalf("valid peer relay descriptor: %v", err)
+		t.Fatalf("valid grant with a disco key: %v", err)
 	}
 	scope := peernetwork.Scope{ResourceKind: "machine_access", ResourceID: "access_1", ResourceGeneration: 1, Capability: "file_transfer", Direction: "dial", Port: 443, ExpiresAt: 1_700_000_005}
 	withScope := func(s peernetwork.Scope) peernetwork.RelayGrant {

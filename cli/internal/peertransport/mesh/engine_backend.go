@@ -5,7 +5,6 @@ package mesh
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"net/netip"
 	"runtime"
@@ -25,8 +24,6 @@ import (
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
 	"tailscale.com/tailcfg"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
-	"tailscale.com/tailcfg/peercap"
-	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
 	"tailscale.com/tsd"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
 	"tailscale.com/types/key"
@@ -43,8 +40,6 @@ import (
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
 	"tailscale.com/wgengine/filter"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
-	"tailscale.com/wgengine/filter/filtertype"
-	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
 	"tailscale.com/wgengine/magicsock"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
 	"tailscale.com/wgengine/netstack"
@@ -58,7 +53,6 @@ import (
 // Tailcat's assembly pattern without a Tailscale control client.
 type locoBackend struct {
 	testOnlyPacketListener nettype.PacketListener
-	peerRelayNodes         []*tailcfg.Node
 	relayControlPeers      map[key.NodePublic]bool
 	derpCarrierFactory     magicsock.DERPCarrierFactory
 	sys                    tsd.System
@@ -460,7 +454,6 @@ func (b *locoBackend) Start() error {
 		HomeDERP:   derpRegion,
 		Cap:        tailcfg.CurrentCapabilityVersion,
 	}).View()
-	b.appendRelayNodes(nm)
 	b.mu.Lock()
 	b.nm = nm
 	b.mu.Unlock()
@@ -538,73 +531,12 @@ func (b *locoBackend) onMeow(src key.NodePublic, discoPub key.DiscoPublic) bool 
 	return true
 }
 
-// setPeerRelayNodes copies only validated service nodes into discovery state.
-// Relay identity does not grant WireGuard/application access: peerConfig and
-// peerByIP continue to use the authorized server/client inventory exclusively.
-func (b *locoBackend) setPeerRelayNodes(nodes []*tailcfg.Node) error {
-	if len(nodes) > 32 {
-		return errors.New("mesh: too many peer relay services")
-	}
-	keys := map[key.NodePublic]bool{}
-	addresses := map[netip.Addr]bool{}
-	copied := make([]*tailcfg.Node, 0, len(nodes))
-	for i, n := range nodes {
-		if n == nil || n.Key.IsZero() || n.DiscoKey.IsZero() || n.Key == b.pub || keys[n.Key] || n.HomeDERP == 0 || len(n.Addresses) != 1 || !n.Addresses[0].IsSingleIP() || !validAuthorityAddr(n.Addresses[0].Addr()) || n.Addresses[0].Addr() == b.addr || addresses[n.Addresses[0].Addr()] {
-			return errors.New("mesh: invalid peer relay service")
-		}
-		keys[n.Key] = true
-		addresses[n.Addresses[0].Addr()] = true
-		relay := n.Clone()
-		// Keep internal IDs disjoint from server=1 and incrementing learned clients.
-		relay.ID = tailcfg.NodeID(1<<60 + i)
-		relay.AllowedIPs = nil
-		relay.Cap = tailcfg.CurrentCapabilityVersion
-		copied = append(copied, relay)
-	}
-	b.peerRelayNodes = copied
-	return nil
-}
-
-func (b *locoBackend) appendRelayNodes(nm *netmap.NetworkMap) {
-	for _, relay := range b.peerRelayNodes {
-		merged := false
-		for index, existing := range nm.Peers {
-			if existing.Key() != relay.Key {
-				continue
-			}
-			node := existing.AsStruct().Clone()
-			node.DiscoKey, node.HomeDERP = relay.DiscoKey, relay.HomeDERP
-			if node.CapMap == nil {
-				node.CapMap = make(tailcfg.NodeCapMap)
-			}
-			for capability, values := range relay.CapMap {
-				node.CapMap[capability] = slices.Clone(values)
-			}
-			nm.Peers[index] = node.View()
-			merged = true
-			break
-		}
-		if merged {
-			continue
-		}
-		nm.Peers = append(nm.Peers, relay.View())
-	}
-}
-
 // setFilter installs packet and discovery capabilities together. Engine.SetFilter
 // only updates the TUN packet filter; magicsock independently consumes RelayTarget
 // capabilities when selecting relay servers and must receive the same snapshot.
 func (b *locoBackend) setFilter(f *filter.Filter) {
 	b.sys.Engine.Get().SetFilter(f)
 	b.sys.MagicSock.Get().SetFilter(f)
-}
-
-func (b *locoBackend) relayFilterMatches() []filter.Match {
-	matches := make([]filter.Match, 0, len(b.peerRelayNodes))
-	for _, relay := range b.peerRelayNodes {
-		matches = append(matches, filter.Match{Srcs: slices.Clone(relay.Addresses), Caps: []filtertype.CapMatch{{Dst: b.addrPrefix, Cap: peercap.RelayTarget}}})
-	}
-	return matches
 }
 
 // updateServerMapLocked publishes the admitted peer set; b.mu must be held.
@@ -628,7 +560,6 @@ func (b *locoBackend) updateServerMapLocked() {
 	for _, n := range b.clients {
 		nm.Peers = append(nm.Peers, n.View())
 	}
-	b.appendRelayNodes(nm)
 	slices.SortFunc(nm.Peers, func(a, b tailcfg.NodeView) int {
 		return cmp.Compare(a.ID(), b.ID())
 	})

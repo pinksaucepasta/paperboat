@@ -42,7 +42,6 @@ from the server in a follow-up:
 
 | bound | value | file |
 |---|---|---|
-| relay MaxAllocations / MaxAccountAllocations | 128 / 16 | relay/peerrelay/server.go:24-28 |
 | teams operation receipts / receipt bytes / invitation history | 4096 / 1024 / 4096 | server/internal/teams/types.go:100-103 |
 | derpquic MaxControl / MaxPacket | 128 KiB / 2048 B | relay/derpquic/wire.go:21-22 |
 | relay grant timing | 12 h lifetime, 5 min handover | shared/relaylimits/relaylimits.go:13-32 |

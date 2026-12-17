@@ -8213,7 +8213,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Signed short-lived relay admission JWTs bound to the endpoint certificate, WireGuard/discovery keys, selected node generation/process epoch, and authorized peer scopes. Eligible grants may include the node's peer-relay WireGuard/discovery/service-address descriptor. Credentials must not be logged."
+            "description": "Signed short-lived relay admission JWTs bound to the endpoint certificate, WireGuard/discovery keys, selected node generation/process epoch, and authorized peer scopes. Credentials must not be logged."
           }
         },
         "required": [
@@ -8347,31 +8347,6 @@
           "jwks": {
             "type": "object",
             "description": "Mint trust document: the issuer signing keys plus withdrawn_key_ids. The relay replaces its trusted grant keys with it."
-          },
-          "peer_relay": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "wireguard_public_key",
-              "disco_public_key",
-              "virtual_address"
-            ],
-            "properties": {
-              "wireguard_public_key": {
-                "type": "string",
-                "minLength": 43,
-                "maxLength": 43
-              },
-              "disco_public_key": {
-                "type": "string",
-                "minLength": 43,
-                "maxLength": 43
-              },
-              "virtual_address": {
-                "type": "string",
-                "format": "ipv6"
-              }
-            }
           }
         }
       },

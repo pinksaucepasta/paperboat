@@ -809,7 +809,7 @@ func TestNetworkDescriptorUsesSignedPeerAndAdmittedRegion(t *testing.T) {
 		t.Fatal(err)
 	}
 	peerKey, _ := publicKey(configuration.Peers[0].Identity.WireGuardPublicKey)
-	disco, _ := derpquic.ParseDiscoKey(configuration.Peers[0].Identity.DiscoPublicKey)
+	disco, _ := parseDiscoKey(configuration.Peers[0].Identity.DiscoPublicKey)
 	if parsed.ServerPublic.NodePublic != peerKey || parsed.ServerDiscoPublic.DiscoPublic != disco || !parsed.PresharedKey.IsZero() || len(parsed.Region) != 1 || parsed.Region[0].Nodes[0].HostName != "relay.example.test" {
 		t.Fatalf("descriptor did not preserve signed peer and admitted region: %+v", parsed)
 	}

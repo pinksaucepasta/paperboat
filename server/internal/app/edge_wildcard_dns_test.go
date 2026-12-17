@@ -309,7 +309,7 @@ func TestNodeLoadPercentIsTheSustainedCPU(t *testing.T) {
 
 // relay adds a ready managed relay named name to region with the given sustained CPU (a negative cpu: no report).
 func (f *wildcardFixture) relay(name, region string, cpu float64) string {
-	id := f.node(name, "", "", region, "roles=ARRAY['relay','peer_relay']")
+	id := f.node(name, "", "", region, "roles=ARRAY['relay']")
 	if cpu >= 0 {
 		f.setRelayLoad(id, cpu)
 	}

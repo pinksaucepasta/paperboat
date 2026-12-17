@@ -54,7 +54,7 @@ Incoming services are governed by the access policy (`/v1/workspaces/{ws}/policy
 Incoming services are governed by `/v1/machines/{machine_id}/capabilities`;
 every machine can still initiate authorized outgoing access. Enrollment installs one
 runtime with incoming terminal/exec, managed SSH, file receiving and preview/tunnel
-capabilities enabled by default. Peer relay is explicitly opt-in.
+capabilities enabled by default.
 
 CLI sign-in uses the device authorization and rotating client-session contract in
 [CLI authorization](contracts/cli-authorization.md). Machine reads require

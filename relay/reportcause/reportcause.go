@@ -30,9 +30,6 @@ func init() {
 			{Name: "paperboat_relay_drops_total_snapshot", Kind: gauge, Labels: map[string][]string{"reason": derpquic.DropReasonNames[:]}},
 			{Name: "paperboat_relay_admissions_total_snapshot", Kind: gauge, Labels: outcomes},
 			{Name: "paperboat_relay_packets_total_snapshot", Kind: gauge, Labels: map[string][]string{"outcome": {"forwarded", "dropped"}}},
-			{Name: "paperboat_peer_relay_allocations", Kind: gauge},
-			{Name: "paperboat_peer_relay_admissions_total_snapshot", Kind: gauge, Labels: outcomes},
-			{Name: "paperboat_peer_relay_packets_total_snapshot", Kind: gauge},
 		},
 	})
 }

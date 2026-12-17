@@ -408,7 +408,6 @@ assignment_gone
 assignment_id
 assignment_present
 assignment_version
-assignments
 association
 at
 at_live_boundary
@@ -1960,7 +1959,6 @@ duplicate_collector
 duplicate_key
 duplicate_machine_identity
 duplicate_path
-duplicated
 duplicates
 durability
 durable
@@ -4790,11 +4788,6 @@ paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
 paperboat_operator_email
-paperboat_peer_relay_admissions_total
-paperboat_peer_relay_admissions_total_snapshot
-paperboat_peer_relay_allocations
-paperboat_peer_relay_packets_total
-paperboat_peer_relay_packets_total_snapshot
 paperboat_relay_admissions_total
 paperboat_relay_admissions_total_snapshot
 paperboat_relay_drops_total
@@ -5004,7 +4997,6 @@ peer_probe
 peer_probe_unavailable
 peer_quic
 peer_reachability
-peer_relay
 peer_restarted
 peer_role
 peer_root
@@ -5021,7 +5013,6 @@ peerconsumer
 peeridentity
 peernetwork
 peerquic
-peerrelay
 peers
 peersessions
 pem
@@ -5520,7 +5511,6 @@ public_key_sha256
 public_keys
 public_listener_capacity
 public_port
-public_routes
 public_tcp
 public_tcp_idle_timeout
 public_tcp_limit_reached
@@ -7170,7 +7160,6 @@ streaming
 streams
 strictjson
 string
-strip
 stripe
 stripe_api_key
 stripe_cancel_at_period_end
