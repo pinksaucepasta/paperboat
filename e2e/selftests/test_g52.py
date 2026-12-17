@@ -128,10 +128,6 @@ class ResetRecovery(unittest.TestCase):
             self.assertEqual(device.calls, [])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class MacTrust(unittest.TestCase):
     """G-52 macOS #1/#3 (golden 2026-12-17): setup recovery was "not healthy" only because the browser certificate
     waited for approval at the Mac's screen. The row approves it as the person there would, and restores the right."""
@@ -139,8 +135,8 @@ class MacTrust(unittest.TestCase):
     class Device:
         platform, workdir = P.MACOS, '/tmp/w'
 
-        def __init__(self):
-            self.commands, self.files = [], set()
+        def __init__(self, cleanups=None):
+            self.commands, self.files, self.cleanups = [], set(), cleanups
 
         def path(self, *parts):
             return '/'.join(parts)
@@ -150,6 +146,8 @@ class MacTrust(unittest.TestCase):
 
         def sh(self, command, timeout=None):
             self.commands.append(command)
+            if command.endswith('trust-settings.admin allow') and self.cleanups is not None:
+                assert self.cleanups, 'the right was weakened before its restore was registered'
             if 'authorizationdb read' in command:
                 self.files.add(command.split('> ')[-1].strip("'"))
             return Result(code=0, output='', stdout='', stderr='')
@@ -158,7 +156,7 @@ class MacTrust(unittest.TestCase):
         from e2e.suites.golden import common
         cleanups = []
         t = SimpleNamespace(cleanup=lambda fn, what: cleanups.append(fn))
-        device = self.Device()
+        device = self.Device(cleanups)
         common.allow_trust_without_dialog(t, device)
         self.assertIn('authorizationdb read com.apple.trust-settings.admin', device.commands[0])
         self.assertIn('authorizationdb write com.apple.trust-settings.admin allow', device.commands[1])
@@ -174,3 +172,8 @@ class MacTrust(unittest.TestCase):
         # cleanups run last-registered first: the right must still be allowed while the recover cleanup re-pairs
         self.assertLess(allow, source.index('t.cleanup(lambda: recover('))
         self.assertLess(source.index("device.pb('trust'"), source.index("'setup_recovery', ['sigint']"))
+
+
+if __name__ == '__main__':
+    unittest.main()
+
