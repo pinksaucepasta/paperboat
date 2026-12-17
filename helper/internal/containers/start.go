@@ -167,7 +167,7 @@ func (l *Launcher) startContainerNamed(ctx context.Context, capability, image, n
 
 // runtimeSpec is the digest (specLabel) of what capability's container starts with: its docker run arguments, the
 // name aside (a handover starts it as <name>-next), and the runtime arguments it reads from its state directory at
-// start (runtime.args, which pbh serve re-exports from the claim). A running container is adopted only when it carries
+// start (runtime.args and the edge's deployment.json, which pbh serve re-exports from the claim). A running container is adopted only when it carries
 // the same digest, as the server's containers are (serverRuntime.spec): on 12-17 pbh update re-exported the relay's
 // -tunnel-listen but kept the relay running without it, since only its image was compared.
 func (l *Launcher) runtimeSpec(ctx context.Context, capability, image string) (string, error) {
@@ -175,11 +175,14 @@ func (l *Launcher) runtimeSpec(ctx context.Context, capability, image string) (s
 	if err != nil {
 		return "", err
 	}
-	runtimeArgs, err := os.ReadFile(filepath.Join(l.StateDir, capability, "runtime.args"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", errors.New("read the generated runtime arguments failed")
+	for _, file := range []string{"runtime.args", "deployment.json"} { // what pbh serve exports from the claim
+		b, err := os.ReadFile(filepath.Join(l.StateDir, capability, file))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", errors.New("read the generated " + file + " failed")
+		}
+		args = append(args, file, string(b))
 	}
-	return argsSpec(append(args, "runtime.args", string(runtimeArgs))), nil
+	return argsSpec(args), nil
 }
 
 // runArgs is the docker run command of capability's container named name, and the warnings to show when it starts.

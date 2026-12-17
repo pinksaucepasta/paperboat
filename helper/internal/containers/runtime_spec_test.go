@@ -16,9 +16,10 @@ import (
 
 // 12-17 (anvit, eu-1, us-west-1): pbh update re-exported the relay's runtime.args with -tunnel-listen, but the new
 // supervisor adopted the running relay because only its image was compared, so nothing listened on 7281 until a manual
-// pbh restart relay. A running container whose start arguments changed is replaced; one with the same is adopted.
+// pbh restart relay. A running container whose start arguments or deployment changed is replaced; one with the same is
+// adopted.
 func TestSupervisorReplacesAContainerStartedWithOtherArguments(t *testing.T) {
-	for name, changed := range map[string]bool{"changed arguments": true, "same arguments": false} {
+	for name, change := range map[string]string{"changed arguments": "runtime.args", "changed deployment": "deployment.json", "same arguments": ""} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			component := filepath.Join(dir, "relay")
@@ -87,13 +88,18 @@ esac
 					t.Fatal("the supervisor never became ready")
 				}
 			}
-			supervise() // starts the serving container
-			if changed {
-				writeArgs("-tunnel-listen", "127.0.0.1:7281") // pbh serve re-exported the arguments of a newer pbh
+			supervise()     // starts the serving container
+			switch change { // pbh serve re-exported what a newer pbh or a changed claim gives the runtime
+			case "runtime.args":
+				writeArgs("-tunnel-listen", "127.0.0.1:7281")
+			case "deployment.json":
+				if err := os.WriteFile(filepath.Join(component, change), []byte(`{"browser_access_enabled":true}`), 0600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			supervise() // the next service start finds it running with the same image
 			count, _ := os.ReadFile(runs)
-			if want := map[bool]int{true: 2, false: 1}[changed]; len(count) != want {
+			if want := map[bool]int{true: 2, false: 1}[change != ""]; len(count) != want {
 				t.Fatalf("docker run called %d times, want %d", len(count), want)
 			}
 		})
