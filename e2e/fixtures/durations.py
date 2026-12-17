@@ -31,27 +31,16 @@ def measured_p95(data, test_id, platform):
 
 
 def lease_capped(need):
-    """E2E_LEASE_CAP seconds: the most lease any claim asks for. circlepool hosts live 60 minutes (CircleCI's job limit), so a
-    queue on them caps its asks below that and claims hosts in their first minutes; a cell that outlives its host is
-    SETUP-FAIL runner_gone (a rerun), never a pass."""
+    """E2E_LEASE_CAP seconds: the most lease any claim asks for (unset: none). A cell that outlives its host is SETUP-FAIL
+    runner_gone (a rerun), never a pass: a cap is for a measured run only, never the default."""
     cap = int(os.environ.get('E2E_LEASE_CAP') or 0)
     return min(need, cap) if cap else need
 
 
-CIRCLE_LEASE_CAP = 1800  # a circlepool host lives 60 minutes: asked for more, long cells queue forever
-
-
-def capped_for(name, need):
-    """The lease asked of the machine `name`: at most CIRCLE_LEASE_CAP of a circlepool one (E2E_LEASE_CAP overrides)."""
-    if name.rpartition('-')[0] != 'circlepool':
-        return need
-    return min(need, int(os.environ.get('E2E_LEASE_CAP') or CIRCLE_LEASE_CAP))
-
-
 def lease_need(test, platform, data=None):
     """Seconds of lease a runner must still have when a cell of `test` on `platform` claims it."""
-    if getattr(test, 'lease_term', 0):  # a grouped cell holds its runners for all its rows
-        return lease_capped(SETUP_SECONDS + test.lease_term + LEASE_MARGIN)
+    if getattr(test, 'lease_term', 0):  # a grouped cell holds its runners for all its rows (group.group_lease)
+        return lease_capped(test.lease_term)
     p95 = measured_p95(load() if data is None else data, test.id, platform)
     term = test.timeout if p95 is None else min(test.timeout, math.ceil(P95_FACTOR * p95)
                                                 + ADDED_SINCE_MEASURED.get(test.id, 0))

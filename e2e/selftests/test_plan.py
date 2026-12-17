@@ -61,7 +61,8 @@ class Containers(unittest.TestCase):
         boxed, _ = plan.group_cells(tests, None, ['linux', 'macos'], 1, containers=True)
         names = {(g.name, g.platform): g.ids for g in boxed}
         self.assertEqual(names[('presence-box', 'linux')], ['G-10', 'G-11'])
-        self.assertEqual(names[('presence', 'linux')], ['G-37', 'G-09'])
+        self.assertEqual(names[('presence', 'linux')], ['G-09'])
+        self.assertEqual(names[('presence-real', 'linux')], ['G-37'], 'a real host only for the row that says why')
         self.assertEqual(names[('publish', 'linux')], ['G-22'], 'a systemd unit stays where systemd is')
         self.assertNotIn(('presence-box', 'macos'), names, 'a Mac row tests the Mac, not a container')
         self.assertEqual(sorted(i for g in plain for i in g.ids if g.platform == 'linux'),
@@ -86,6 +87,32 @@ class Order(unittest.TestCase):
     def test_an_own_row_never_belongs_to_a_group_cell(self):
         with self.assertRaisesRegex(ValueError, 'G-04 is OWN'):
             plan.order_rows(['G-10', 'G-04'])
+
+
+class Placement(unittest.TestCase):
+    """User rule 2026-12-17: a Linux machine is an unprivileged container, else a privileged one, else a real host, and a
+    real host only for a row that says in one line why it cannot run in any container (Row.real)."""
+
+    def test_no_row_is_placed_heavier_than_it_needs_and_a_real_host_has_its_reason(self):
+        # G-09 was on a real host only because G-37 shared its presence group
+        with mock.patch.dict('os.environ', {'E2E_PACK': ''}):
+            groups, own = plan.group_cells(meta.collect(), copies=1, containers=plan.packs(), limit=plan.LIMIT)
+            for ids, platform in [(g.ids, g.platform) for g in groups] + [([t.id], p) for t, p, _ in own]:
+                got = plan.placement(ids, platform)
+                for test_id in ids if got != 'runner' else ():
+                    row = plan.ROWS[test_id]
+                    with self.subTest(row=test_id, platform=platform):
+                        self.assertEqual(got, 'real' if row.real.strip() else 'plain' if row.box else 'systemd')
+
+    def test_the_plan_prints_cells_per_placement_and_each_real_hosts_reason(self):
+        with mock.patch.dict('os.environ', {'E2E_PACK': ''}):
+            groups, own = plan.group_cells(meta.collect(), copies=1, containers=True, limit=plan.LIMIT)
+            text = plan.render(groups, own)
+            counts = plan.placement_counts(groups, own)
+        self.assertEqual(sum(counts.values()), len(groups) + len(own))
+        self.assertIn(f'  unprivileged container: {counts["plain"]}', text)
+        self.assertIn(f'  real host: {counts["real"]}', text)
+        self.assertIn(f'    real host: G-47: {plan.ROWS["G-47"].real}', text)
 
 
 if __name__ == '__main__':

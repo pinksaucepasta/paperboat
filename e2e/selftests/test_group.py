@@ -1,6 +1,7 @@
 """Grouped mode: rows share one fixture, keep their own verdicts, and a row that breaks the fixture is not blamed on the
 rows after it. Fake accounts and machines, no devices, no network: `python3 -m unittest`."""
 import json
+import math
 from pathlib import Path
 import tempfile
 import unittest
@@ -185,10 +186,22 @@ class Claims(World):
         self.assertEqual(mac, {'account': True, 'devices': {P.WINDOWS: 1, P.LINUX: 2}})
         self.assertEqual(group.setups([fake_test('G-90', None, ())], P.WEB), {'account': False, 'devices': {}})
 
-    def test_the_lease_asked_covers_every_row(self):
+    def test_the_lease_asked_is_the_planned_cell_with_a_margin(self):
         tests = [fake_test('G-90', None), fake_test('G-91', None)]
-        self.assertEqual(group.group_test(tests, P.LINUX).lease_term, 120)
+        fixture, steps, cleanup = plan.cell_parts(tests, P.LINUX)
+        self.assertEqual(group.group_test(tests, P.LINUX).lease_term,
+                         min(900 + 120 + 600, fixture + math.ceil(1.5 * steps) + cleanup + group.GROUP_MARGIN))
         self.assertEqual(group.group_test(tests, P.LINUX).needs, ('account', 'browser', 'devices:1'))
+
+
+class PlannedLeases(unittest.TestCase):
+    def test_every_planned_group_cell_fits_a_fresh_60_minute_host(self):
+        """golden-20261217 asked 5,000-12,000 s for cells the plan keeps under 30 minutes (the sum of every row's own
+        ask), so a cell either waited for a long GitHub host or took a circlepool one that ended under it."""
+        for cell in plan.group_cells(meta.collect(), copies=1, containers=plan.packs(), limit=plan.LIMIT)[0]:
+            with self.subTest(cell=f'{cell.name} {cell.platform}'):
+                self.assertLess(group.group_lease(cell.tests, cell.platform), 3600 - 600)
+
 
 
 class Breakage(World):

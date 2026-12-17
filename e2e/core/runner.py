@@ -236,13 +236,14 @@ def cell_key(record):
     return (record['id'], record['platform'], record['copy'])
 
 
-def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=None, previous=()):
+def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=None, previous=(), left=None):
     """broken: {test_id: sabotage name}. Returns the records of every attempt; results.json and report.md are rewritten as
     they come. A cell is (Test, platform, copy), or a plan.Group: one process for its rows (`e2e run --grouped`).
     broken_env: () -> env, called (it waits for the background build) only before a cell that needs the broken candidates
     starts; those cells go last, so no slot idles while they build.
     previous: the attempts an earlier `run` of this run dir made. A plain cell in `cells` that has one is a rerun: its next
-    attempt, in its own `attempt-N` directory, same copy number."""
+    attempt, in its own `attempt-N` directory, same copy number.
+    left: a list the runner keeps to the cells that have not finished (fixtures/poolwatch.py starts runners for them)."""
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     operator_lock, write_lock, records = threading.Lock(), threading.Lock(), list(previous)
@@ -275,10 +276,14 @@ def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=No
     if broken_env:
         cells = sorted(cells, key=needs_broken)  # stable: False first
     try:
-        waiting = [pool.submit(start, cell) for cell in cells]
+        if left is not None:
+            left[:] = cells
+        waiting = {pool.submit(start, cell): cell for cell in cells}
         planned = len(attempts) + sum(len(cell.tests) + 1 if isinstance(cell, plans.Group) else 1 for cell in cells
                                       if isinstance(cell, plans.Group) or (cell[0].id, cell[1], cell[2]) not in attempts)
         for done in futures.as_completed(waiting):
+            if left is not None:
+                left.remove(waiting[done])
             records.extend(done.result())
             with write_lock:
                 write_report(run_dir, records, planned)

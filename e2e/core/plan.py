@@ -139,6 +139,27 @@ def machine_kind(ids):
     return 'plain' if all(row.box for row in rows) else 'systemd'
 
 
+PLACEMENTS = {'plain': 'unprivileged container', 'systemd': 'privileged container', 'real': 'real host'}
+
+
+def placement(ids, platform):
+    """Where a cell of these rows on `platform` puts its Linux machines (user rule 2026-12-17): an unprivileged container
+    when every row says its checks are the same there (Row.box), a real host only for a row that says why it cannot run in
+    any container (Row.real: a reboot, the kernel's network stack, systemd as PID 1, real hardware, a place), else a
+    privileged (systemd) container. A Mac or Windows cell is on its own runner."""
+    if platform in (P.MACOS, P.WINDOWS):
+        return 'runner'
+    return machine_kind(ids) if packs() else 'real'
+
+
+def placement_counts(groups, own):
+    """{placement: cells} of a plan."""
+    counts = {}
+    for key in [placement(group.ids, group.platform) for group in groups] + [placement([t.id], p) for t, p, _ in own]:
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
 def cell_env(ids):
     """What the runner tells a cell about its machines. E2E_PACK=0: every Linux machine is a whole host, as before.
     E2E_REBOOT_HOSTS=1: a row of the cell reboots its hosts, so it claims only reboot hosts (fixtures/pool.py)."""
@@ -259,7 +280,9 @@ def group_cells(tests, ids=None, platforms=None, copies=3, containers=False, lim
     """([Group], [(Test, platform, copy)]): the group cells (one per group name, platform and copy) and the cells of
     their own (OWN rows, container rows) of the selection. The same selection rules as runner.plan: an unknown id or an
     empty selection is an error. `containers`: on Linux (and the web cells, whose machines are Linux), the rows whose
-    Row.box says their checks are the same in a container run in a `<name>-box` cell of their own.
+    Row.box says their checks are the same in a container run in a `<name>-box` cell of their own, and the rows whose
+    Row.real says why they need a real host in a `<name>-real` one, so that no row is placed heavier than it needs
+    because of a row it shares a group with (placement()).
     `limit`: seconds; a group whose cell would take longer is split into `<name>`, `<name>-2`, ... (pack()), each with its
     own sign-up and machines."""
     unknown = sorted(set(ids or ()) - set(tests))
@@ -276,21 +299,25 @@ def group_cells(tests, ids=None, platforms=None, copies=3, containers=False, lim
             if platform in GROUPED and kind(test.id) != OWN:
                 named.setdefault(ROWS[test.id].group, []).append(test)
         by_id = {test.id: test for test in here}
-        boxed = {}
+        boxed, real = {}, {}
         if containers and platform in (P.LINUX, P.WEB):
             for name in list(named):
-                boxed[name] = [t for t in named[name] if ROWS[t.id].box]
-                named[name] = [t for t in named[name] if not ROWS[t.id].box]
+                real[name] = [t for t in named[name] if ROWS[t.id].real]
+                boxed[name] = [t for t in named[name] if ROWS[t.id].box and not ROWS[t.id].real]
+                named[name] = [t for t in named[name] if not ROWS[t.id].box and not ROWS[t.id].real]
         parts = []  # (name, rows, box)
         for name in sorted(named):
             parts += [(name if n == 1 else f'{name}-{n}', rows, False) for n, rows in enumerate(cut(named[name], platform, limit), 1)]
         for name in sorted(boxed):
             parts += [(f'{name}-box' if n == 1 else f'{name}-box-{n}', rows, True)
                       for n, rows in enumerate(cut(boxed[name], platform, limit), 1)]
+        for name in sorted(real):
+            parts += [(f'{name}-real' if n == 1 else f'{name}-real-{n}', rows, False)
+                      for n, rows in enumerate(cut(real[name], platform, limit), 1)]
         for copy in range(1, copies + 1):
             for name, rows, box in parts:
                 cells.append(Group(name, platform, copy, tuple(by_id[i] for i in order_rows(t.id for t in rows)), box))
-            grouped = {test.id for rows in list(named.values()) + list(boxed.values()) for test in rows}
+            grouped = {test.id for rows in [*named.values(), *boxed.values(), *real.values()] for test in rows}
             own += [(test, platform, copy) for test in here if test.id not in grouped and copy <= copies_of(test.id, copies)]
     if not cells and not own:
         raise ValueError('the selection has no cells')
@@ -467,7 +494,9 @@ def group_cost(group, table=None, data=None):
 
 POOL_SCRIPTS = {'linux': (f'{P.LINUX_POOL}.sh', r'^MAX=(\d+)'), 'macos': ('macpool.sh', r'^MAX=(\d+)'),
                 'windows': ('winpool.sh', r'^SLOTS=\(([\d ]+)\)')}
-POOL_DEFAULT = {'linux': 60, 'macos': 30, 'windows': 30}  # what the scripts said on 2026-12-03, if they cannot be read
+# when a script cannot be read (macpool.sh and winpool.sh are not in this checkout): Linux and Windows as the scripts said
+# on 2026-12-03; macOS is what the two GitHub accounts run at once (5 macOS jobs each), not macpool.sh's 30 slots
+POOL_DEFAULT = {'linux': 60, 'macos': 10, 'windows': 30}
 # Blacksmith/pool hosts that serve browser runners at once (TIMINGS.md: the board showed about 24 in use)
 BROWSER_HOSTS = int(os.environ.get('E2E_BROWSER_HOSTS') or 24)
 
@@ -537,10 +566,14 @@ def first_costs(cells, count, table=None):
     return [group_cost(cell, table) if isinstance(cell, Group) else own_cost(cell[0], cell[1], table) for cell in cells[:count]]
 
 
+POOL_KEYS = {P.LINUX_POOL: 'linux', 'macpool': 'macos', 'winpool': 'windows'}  # pool name -> its key in pool_sizes()
+
+
 def wave(cells, count, table=None):
     """{pool name: hosts} the first `count` cells of a run hold at once: what `e2e run --preclaim` claims before the
-    first cell starts (fixtures/warm.py). A browser runner is a Linux host."""
-    names = {'linux': P.LINUX_POOL, 'macos': 'macpool', 'windows': 'winpool'}
+    first cell starts (fixtures/warm.py), and what a run keeps started (fixtures/poolwatch.py). A browser runner is a
+    Linux host."""
+    names = {key: name for name, key in POOL_KEYS.items()}
     held, browsers = {}, 0
     for cost in first_costs(cells, count, table):
         share = cost['hosts'].get('browser', 0)
@@ -647,6 +680,13 @@ def render(groups, own, jobs=JOBS, roots=None, by=None):
     cannot = [item for item in near if item[1] > LIMIT]
     lines += ['', f'CELLS THAT CANNOT FIT {LIMIT // 60} MIN' + ('' if cannot else ': none')]
     lines += [f'  {label}: {seconds / 60:.0f} min; {why}' for label, seconds, why in cannot]
+    counts = placement_counts(groups, own)
+    lines += ['', 'PLACEMENT (cells; Linux machines: unprivileged container, else privileged, else a real host with its reason)']
+    lines += [f'  {dict(PLACEMENTS, runner="macOS or Windows runner")[key]}: {counts[key]}'
+              for key in ('plain', 'systemd', 'real', 'runner') if key in counts]
+    lines += [f'    real host: {test_id}: {ROWS[test_id].real}'
+              for test_id in sorted({i for group in groups for i in group.ids} | {t.id for t, _, _ in own})
+              if ROWS.get(test_id, Row('', '')).real]
     today, grouped = result['today'], result['grouped']
     lines += ['', f'{"":30}{"today (a cell per row)":>24}{"grouped":>12}']
     for label, key in (('cells', 'cells'), ('sign-ups (accounts)', 'accounts'), ('installs + pairings', 'installs')):

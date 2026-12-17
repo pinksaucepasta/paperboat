@@ -18,6 +18,7 @@ not blamed on the rows after it: they are SETUP-FAIL and name the row and the ca
 import contextlib
 import dataclasses
 import json
+import math
 import os
 from pathlib import Path
 import signal
@@ -63,6 +64,19 @@ def lease_term(test, platform, data=None):
     return test.timeout if p95 is None else min(test.timeout, int(1.5 * p95) + durations.ADDED_SINCE_MEASURED.get(test.id, 0))
 
 
+GROUP_MARGIN = 300  # seconds on top of the planner's estimate of a group cell: evidence and a slower day
+
+
+def group_lease(tests, platform, data=None):
+    """Seconds of lease a group cell asks of every runner it claims: the planner's estimate of the cell (its fixture,
+    P95_FACTOR x its rows' measured steps, its cleanup) plus GROUP_MARGIN, at most what its rows would ask one by one.
+    Summing each row's own ask (setup, margin and 1.5 x p95 of a whole cell, every time) asked 5,000-12,000 s for cells
+    the plan keeps under 30 minutes (golden-20261217), which no 60-minute circlepool host can honestly serve."""
+    fixture, steps, cleanup = plan.cell_parts(list(tests), platform)
+    rows = durations.SETUP_SECONDS + sum(lease_term(test, platform, data) for test in tests) + durations.LEASE_MARGIN
+    return min(rows, fixture + math.ceil(durations.P95_FACTOR * steps) + cleanup + GROUP_MARGIN)
+
+
 def group_test(tests, platform, data=None, name='group'):
     """The Test the cell's own T carries: the union of its rows' needs, for the claims (lease, Linux hosts)."""
     wanted = setups(tests, platform)
@@ -74,7 +88,7 @@ def group_test(tests, platform, data=None, name='group'):
         id=group_dir(name), title='shared fixture of a grouped cell', platforms=(platform,),
         asserts=('the shared fixture is set up and cleaned',), timeout=sum(test.timeout for test in tests),
         needs=tuple(needs), breaks={}, operator=any(test.operator for test in tests), module=__name__, body=None,
-        lease_term=sum(lease_term(test, platform, data) for test in tests))
+        lease_term=group_lease(tests, platform, data))
 
 
 def row_directory(run_dir, test_id, platform, copy):

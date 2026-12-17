@@ -1,6 +1,7 @@
 """G-25's rollback step: the broken candidate is the build under test plus one pinned patch, can never pass for the
 build under test, and the step only passes when the product rolled back and left the old version working. The row code
 is the real one; the machine, the peer and the clock are made up."""
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -197,7 +198,8 @@ class Cache(unittest.TestCase):
             asked, seen, given = [], [], []
             with mock.patch.object(build, 'ensure', return_value=Path('/nonexistent/manifest.json')), \
                     mock.patch.object(build, 'ensure_broken', lambda m, name: asked.append(name) or f'/none/{name}'), \
-                    mock.patch.object(cli.runner, 'run', lambda run_dir, *a, broken_env=None: (run_dir / 'report.md')
+                    mock.patch('e2e.fixtures.poolwatch.Starter', lambda *a: contextlib.nullcontext()), \
+                    mock.patch.object(cli.runner, 'run', lambda run_dir, *a, broken_env=None, **_: (run_dir / 'report.md')
                                       .write_text('') or seen.append(os.environ.get('E2E_BUILD_BROKEN')) or
                                       given.append(broken_env and broken_env()) or []), \
                     mock.patch.object(cli.V, 'worst', return_value=V.PASS), mock.patch('builtins.print'), \
