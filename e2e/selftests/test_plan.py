@@ -1,4 +1,5 @@
 """The plan table covers every golden row, and its rules hold. No devices."""
+import dataclasses
 import unittest
 from unittest import mock
 
@@ -61,8 +62,12 @@ class Containers(unittest.TestCase):
         boxed, _ = plan.group_cells(tests, None, ['linux', 'macos'], 1, containers=True)
         names = {(g.name, g.platform): g.ids for g in boxed}
         self.assertEqual(names[('presence-box', 'linux')], ['G-10', 'G-11'])
-        self.assertEqual(names[('presence', 'linux')], ['G-09'])
-        self.assertEqual(names[('presence-real', 'linux')], ['G-37'], 'a real host only for the row that says why')
+        self.assertEqual(names[('presence', 'linux')], ['G-37', 'G-09'], 'docker on the client host runs in a box')
+        real = dataclasses.replace(plan.ROWS['G-37'], real='a measured reason')
+        with mock.patch.dict(plan.ROWS, {'G-37': real}):
+            split = {(g.name, g.platform): g.ids for g in plan.group_cells(tests, None, ['linux'], 1, containers=True)[0]}
+        self.assertEqual(split[('presence', 'linux')], ['G-09'])
+        self.assertEqual(split[('presence-real', 'linux')], ['G-37'], 'a real host only for the row that says why')
         self.assertEqual(names[('publish', 'linux')], ['G-22'], 'a systemd unit stays where systemd is')
         self.assertNotIn(('presence-box', 'macos'), names, 'a Mac row tests the Mac, not a container')
         self.assertEqual(sorted(i for g in plain for i in g.ids if g.platform == 'linux'),

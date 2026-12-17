@@ -240,7 +240,9 @@ A runner-started cell's Linux machines are containers on a pool host shared with
 `hostbudget.Place`), made for the cell and removed with it, each with its own address, hostname and ssh host keys. The
 kind follows the cell's rows (`core/plan.py`): `plain` when every row has `box=...` (pb's container mode, no systemd, 1
 unit); else `systemd` (privileged, driven over ssh as a Linux host, 2 units; `boxpool.sh box`); a `real=...` row keeps
-whole hosts (G-47 reboot, G-32 region by egress address, G-48 sign-in burst from the shared address). A group's `box`
+whole hosts (G-47 reboot, G-32 region by egress address, G-48 sign-in burst from the shared address, G-45 net_blip's
+systemd-unit cut). Docker, iptables, nft and the TLS rig run in a `systemd` box (its `/var/lib/docker` and
+`/var/lib/containerd` are volumes; measured 2026-12-17), so G-37/39/46/51/59/60/61 are boxes. A group's `box`
 rows run as a cell of their own (`<name>-box`), and so do its `real` rows (`<name>-real`): no row is placed heavier than
 it needs because of a group-mate; `e2e plan` prints the cells per placement and each real host's reason. A host's units come from its memory (20 on 8 GB; `E2E_PACK_UNITS` overrides). The
 browser runner stays a host (slots, below); macOS and Windows machines are hosts. On circlepool
@@ -967,8 +969,8 @@ two machines, warms the kept addresses (`pb team list`, `pb ping`), then drops D
 table (`pbe2e_g60dns`, output and input chains, tcp/udp port 53) armed with the machine's own 900 s removal timer,
 the `netblock.py` pattern narrowed to port 53 so it also catches the loopback stub resolver. A fresh lookup of the
 API host must fail; the daemon is restarted under the drop and must come back (host child up), answer a fresh
-daemon-to-API call (`pb team list`) at the kept address and `pb ping` its peer. Classification: OWN, real hosts
-(the nft drop is on a whole host, never a packed container). Linux only: no port-53 drop mechanism for macOS or
+daemon-to-API call (`pb team list`) at the kept address and `pb ping` its peer. Classification: OWN, a privileged box
+(the nft drop is in its own network namespace). Linux only: no port-53 drop mechanism for macOS or
 Windows exists in the harness. Sabotage `kept-address-blocked` also blocks the API host addresses (`netblock`)
 while DNS is down, so no kept dial can land and the step must fail. Selftests: `test_g60.py`.
 
@@ -984,6 +986,6 @@ takes the recipient machine offline and sends from the owner's machine: the rece
 `status: pending`, and nothing may be written on the recipient. The recipient comes online, lists the pending
 request by the receipt's id, approves it (the approving machine pulls the parts), and the file lands in its Inbox
 with the sent sha256; the request is then no longer pending. Classification: OWN (its own team and fixture store;
-real hosts so the sabotage block is on a whole host). Linux only. Sabotage `bucket-unreachable` blocks the fixture
+a privileged box: the sabotage block is in its own network namespace). Linux only. Sabotage `bucket-unreachable` blocks the fixture
 store's address on the sender (`netblock`) while the stored upload runs, so the send must fail at that step.
 Selftests: `test_g61.py`.
