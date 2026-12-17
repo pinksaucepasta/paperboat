@@ -410,6 +410,28 @@ class Schedule(unittest.TestCase):
                 mock.patch.dict(plan.POOL_KEYS, {'circlepool': 'linux'}, clear=False):
             self.assertEqual(plan.leases()['linux'], plan.LEASES['circlepool'] + (30 * 60,), 'hold 10 + take margin 20 min')
 
+    def test_a_cell_that_gets_one_pool_but_not_the_other_gives_back_only_its_own_hosts(self):
+        terms = {'linux': (3420, 1200, 1800), 'macos': (7200, 1200, 2400)}
+        cells = [self.cell(600, 'macos', {'macos': 1, 'linux': 1}), self.cell(600, 'macos', {'macos': 1, 'linux': 1}),
+                 self.cell(500, 'macos', {'macos': 2})]
+        run = plan.simulate(cells, {'total': 99}, pools={'linux': 1, 'macos': 2}, spacing=0, terms=terms)
+        # the second cell gets a Mac at 1200 but no Linux host and gives its Mac back, not the first cell's: the 2-Mac
+        # cell waits for both (2400), it does not start at 1200 on a Mac the first cell holds
+        self.assertEqual(run['wall'], 2400 + 500)
+
+    def test_a_cell_wanting_more_hosts_than_the_pool_has_ends(self):
+        run = plan.simulate([self.cell(600, hosts={'linux': 2})], {'total': 99}, pools={'linux': 1}, spacing=0,
+                            terms={'linux': (3420, 1200, 1800)})
+        self.assertEqual(run['wall'], 1200 + 600)
+
+    def test_a_replacement_host_is_used_the_moment_it_is_up(self):
+        terms = {'linux': (3420, 1200, 1800), 'windows': (7200, 0, 0)}
+        cells = [self.cell(7000, 'windows', {'windows': 1}), self.cell(1500), self.cell(1500), self.cell(1500)]
+        run = plan.simulate(cells, {'total': 99}, pools={'linux': 1, 'windows': 1}, spacing=0, terms=terms)
+        # Linux host 1 (up 1200, dies 4620) runs cells at 1200 and 2700 and is ended at 4200; host 2 is up at 5400 while
+        # the Windows cell still runs (to 7000): the third Linux cell starts at 5400, not when the Windows cell ends
+        self.assertEqual(run['ramp'], 5400)
+
     def test_a_cell_longer_than_any_host_lives_still_runs(self):
         run = plan.simulate([self.cell(4000)], {'total': 99}, pools={'linux': 1}, spacing=0, terms={'linux': (3420, 1200, 1800)})
         self.assertEqual(run['wall'], 1200 + 4000)

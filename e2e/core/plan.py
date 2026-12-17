@@ -585,28 +585,25 @@ class Hosts:
         return host, max(sum(share for s, e, share in held if s <= point < e) for point in points)
 
     def place(self, start, seconds, need):
-        """Hold `need` hosts for [start, start + seconds) -> True, or False when they are not there then."""
+        """Hold `need` hosts for [start, start + seconds) -> what it holds [(held list, item)], or None when they are not
+        there then."""
         end = start + seconds
         found = [(slot, self.fits(slot, start, end)) for slot in range(len(self.slots))]
         found = [(host, load) for _, fit in found if fit for host, load in [fit]]
         whole, part = int(need + 1e-9), need - int(need + 1e-9)
         idle = [host for host, load in found if load < 1e-9][:whole]
         if len(idle) < whole:
-            return False
+            return None
         picks = [(host, 1.0) for host in idle]
         if part > 1e-9:
             shared = [(host, load) for host, load in found if all(host is not h for h in idle) and load + part <= 1 + 1e-9]
             if not shared:
-                return False
+                return None
             picks.append((max(shared, key=lambda item: item[1])[0], part))  # the fullest host it fits on
-        for host, share in picks:
-            host[1].append((start, end, share))
-        return True
-
-    def unplace(self, start, seconds):
-        for hosts in self.slots:
-            for host in hosts:
-                host[1][:] = [item for item in host[1] if item[:2] != (start, start + seconds)]
+        taken = [(host[1], (start, end, share)) for host, share in picks]
+        for held, item in taken:
+            held.append(item)
+        return taken
 
     def next_change(self, after):
         """The first time after `after` a host comes up or a held share ends."""
@@ -661,12 +658,16 @@ def simulate(cells, scenario, pools=None, spacing=None, terms=None):
 
 def leased(hosts, cell, start):
     """Whether every leased pool of `cell` has its hosts at `start` (and then holds them), all or none."""
-    wanted = [(hosts[pool], need) for pool, need in cell['hosts'].items() if pool in hosts and need > 1e-9]
-    for done, (pool, need) in enumerate(wanted):
-        if not pool.place(start, cell['seconds'], need):
-            for other, _ in wanted[:done]:
-                other.unplace(start, cell['seconds'])
-            return False
+    taken = []
+    for pool, need in cell['hosts'].items():
+        if pool in hosts and need > 1e-9:
+            # shortcut: a cell wanting more hosts than the pool has takes all of them (the run could not start it at all)
+            held = hosts[pool].place(start, cell['seconds'], min(need, len(hosts[pool].slots)))
+            if held is None:
+                for where, item in taken:  # from the very host it went on: an equal item of another cell stays
+                    where.remove(item)
+                return False
+            taken += held
     return True
 
 

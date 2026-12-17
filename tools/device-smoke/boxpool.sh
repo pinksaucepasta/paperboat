@@ -136,7 +136,7 @@ up() {
 teardown() { # HOST: remove its boxes, their registration, and free the host. The boxes' locks are held by the caller.
   local host=$1 name port
   while read -r name port <&3; do
-    on "$host" "$CT_DOCKER rm -f $name >/dev/null 2>&1 || true" || true
+    on "$host" "$CT_DOCKER rm -f -v $name >/dev/null 2>&1 || true" || true
     unregister "$name"
     runner free "$name" >/dev/null 2>&1 || true
   done 3< "$STATE/$host"
