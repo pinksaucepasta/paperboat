@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/widgets/qr_view.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -101,6 +102,63 @@ void main() {
     expect(core.calls, contains('signIn.cancel'));
     expect(find.text('Sign in to Paperboat'), findsOneWidget);
     expect(find.text('Sign-in failed'), findsNothing);
+  });
+
+  testWidgets('the sign-in page address is also a QR code', (tester) async {
+    final handle = tester.ensureSemantics();
+    final core = signedOut()..onSignInWait = () => Completer<Account>().future;
+    await pumpApp(tester, core);
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    final qr = tester.widget<QrView>(find.byType(QrView));
+    expect(qr.data, 'https://sign-in.example.test/device?code=ABCD');
+    expect(
+      find.bySemanticsLabel(RegExp('QR code of the sign-in page')),
+      findsOneWidget,
+    );
+    handle.dispose();
+  });
+
+  testWidgets('Cancel works while the code is still being fetched', (
+    tester,
+  ) async {
+    final fetch = Completer<SignInStart>();
+    final core = signedOut()..onSignInStart = () => fetch.future;
+    await pumpApp(tester, core);
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    expect(find.widgetWithText(OutlinedButton, 'Cancel'), findsOneWidget);
+
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+    expect(core.calls, contains('signIn.cancel'));
+
+    // The code arrives after the cancel: it is dropped and the core is told again, never waited on.
+    fetch.complete(
+      const SignInStart(
+        userCode: 'LATE-CODE',
+        verificationUri: 'https://sign-in.example.test/device',
+        verificationUriComplete: 'https://sign-in.example.test/device?code=L',
+        expiresIn: 600,
+      ),
+    );
+    await settle(tester);
+    expect(find.text('LATE-CODE'), findsNothing);
+    expect(core.calls.where((c) => c == 'signIn.cancel').length, 2);
+    expect(core.calls, isNot(contains('signIn.wait')));
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+  });
+
+  testWidgets('approval brings the app back in front of the browser', (
+    tester,
+  ) async {
+    final core = signedOut();
+    await pumpApp(tester, core);
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    expect(core.calls, contains('app.focus'));
+    expect(find.text('nas'), findsOneWidget);
   });
 
   testWidgets('a revoked session returns to sign-in with the message', (

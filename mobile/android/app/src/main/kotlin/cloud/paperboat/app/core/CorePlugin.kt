@@ -127,6 +127,9 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     if (info["created"] == true) info + ("installed" to caInstalled()) else info
                 }
                 "app.info" -> appInfo()
+                "permissions.status" -> SystemSettings.permissions(activity)
+                "settings.open" -> SystemSettings.open(activity, args["page"] as? String ?: "").let { null }
+                "app.focus" -> SystemSettings.focus(activity).let { null }
                 else -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString()))
             }
             activity.runOnUiThread { result.success(value) }

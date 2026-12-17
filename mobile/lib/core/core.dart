@@ -127,4 +127,20 @@ abstract class Core {
   /// Files shared into the app from another app; the core clears them.
   Future<List<LocalFile>> sharePending();
   Future<AppInfo> appInfo();
+
+  /// The core's revision and the server's privacy policy address (`about.info`).
+  Future<AboutInfo> aboutInfo();
+
+  /// Sends the redacted diagnostic bundle to support and returns its support reference (`report.send`). Throws
+  /// `signed_out`, `network` or `internal` with a sentence to show.
+  Future<String> sendReport();
+
+  /// Notification and battery state from Android (`permissions.status`).
+  Future<SystemPermissions> permissions();
+
+  /// Opens one of Android's own settings pages for this app (`settings.open`).
+  Future<void> openSystemSettings(SystemSettingsPage page);
+
+  /// Brings the app back in front of the browser after the sign-in page was approved (`app.focus`).
+  Future<void> bringToFront();
 }

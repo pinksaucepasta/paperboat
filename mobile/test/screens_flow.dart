@@ -380,6 +380,31 @@ Future<List<String>> screensFlow(
     await shot('23b-certificate-saved');
   });
 
+  // Help: permissions, report a problem, About.
+  await step(() async {
+    core = home()
+      ..systemPermissions = const SystemPermissions(
+        notifications: false,
+        batteryUnrestricted: false,
+      );
+    await boot(core);
+    await tap(find.byTooltip('Account and settings'));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+    await shot('h1-settings-help');
+    await tap(find.text('Permissions'));
+    await shot('h2-permissions');
+    await tester.pageBack();
+    await settle();
+    await tap(find.text('Report a problem'));
+    await shot('h3-report-problem');
+    await tap(find.text('Send report'));
+    await shot('h4-report-sent');
+    await tester.pageBack();
+    await settle();
+    await tap(find.text('About Paperboat'));
+    await shot('h5-about');
+  });
+
   await step(() async {
     core = home()..caInstalled = true;
     await boot(core);

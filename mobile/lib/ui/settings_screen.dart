@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,11 +11,15 @@ import '../state/settings.dart';
 import '../theme/app_theme.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
+import '../widgets/nav_row.dart';
 import '../widgets/section_header.dart';
 import '../widgets/tap_row.dart';
+import 'about_screen.dart';
 import 'ca_tutorial_screen.dart';
+import 'permissions_screen.dart';
+import 'report_problem_screen.dart';
 
-/// Settings: account, appearance, browser HTTPS, terminal text size, server and version, Sign out.
+/// Settings: account, appearance, browser HTTPS, terminal text size, Help (permissions, report a problem, about), Sign out.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -54,6 +60,10 @@ class SettingsScreen extends StatelessWidget {
       if (context.mounted) showMessage(context, errorText(e));
     }
   }
+
+  void _push(BuildContext context, Widget screen) => unawaited(
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen)),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -123,14 +133,27 @@ class SettingsScreen extends StatelessWidget {
                 value: settings.haptics,
                 onChanged: settings.setHaptics,
               ),
-              const SectionHeader('About'),
-              if (info != null && info.serverUrl.isNotEmpty)
-                _Value(label: 'Server', value: info.serverUrl, mono: true),
-              if (info != null)
-                _Value(
-                  label: 'Version',
-                  value: '${info.version} (${info.build})',
-                ),
+              const SectionHeader('Help'),
+              NavRow(
+                icon: Icons.admin_panel_settings_outlined,
+                title: 'Permissions',
+                subtitle: 'Notifications, battery and always-on VPN',
+                onTap: () => _push(context, const PermissionsScreen()),
+              ),
+              NavRow(
+                icon: Icons.bug_report_outlined,
+                title: 'Report a problem',
+                subtitle: 'Send support what Paperboat recorded',
+                onTap: () => _push(context, const ReportProblemScreen()),
+              ),
+              NavRow(
+                icon: Icons.info_outline,
+                title: 'About Paperboat',
+                subtitle: info == null
+                    ? 'Version, privacy policy and licences'
+                    : 'Version ${info.version} (${info.build}), privacy policy and licences',
+                onTap: () => _push(context, const AboutScreen()),
+              ),
               Padding(
                 padding: const EdgeInsets.all(Space.x4),
                 child: SizedBox(
@@ -198,13 +221,17 @@ class _CertRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final word = switch (installed) {
-      true => 'Certificate installed',
-      false => 'Certificate not installed',
-      null => 'Set up so Chrome trusts machine names',
-    };
-    return TapRow(
+    return NavRow(
+      icon: installed == true
+          ? Icons.check_circle_outline
+          : Icons.workspace_premium_outlined,
+      iconColor: installed == true ? cs.success : null,
+      title: 'Browser HTTPS',
+      subtitle: switch (installed) {
+        true => 'Certificate installed',
+        false => 'Certificate not installed',
+        null => 'Set up so Chrome trusts machine names',
+      },
       onTap: () async {
         final models = AppScope.of(context);
         await Navigator.of(context).push(
@@ -212,31 +239,6 @@ class _CertRow extends StatelessWidget {
         );
         await models.cert.refresh();
       },
-      child: Row(
-        children: [
-          Icon(
-            installed == true
-                ? Icons.check_circle_outline
-                : Icons.workspace_premium_outlined,
-            size: 22,
-            color: installed == true ? cs.success : cs.onSurfaceVariant,
-          ),
-          const SizedBox(width: Space.x3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Browser HTTPS', style: text.titleMedium),
-                Text(
-                  word,
-                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ],
-            ),
-          ),
-          Icon(Icons.chevron_right, size: 18, color: cs.onSurfaceVariant),
-        ],
-      ),
     );
   }
 }

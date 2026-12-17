@@ -25,7 +25,7 @@ Color scaffoldColor(WidgetTester tester) =>
         .scaffoldBackgroundColor;
 
 void main() {
-  testWidgets('shows the account, device, server and version', (tester) async {
+  testWidgets('shows the account and device', (tester) async {
     await pumpApp(tester, FakeCore());
     await openSettings(tester);
     expect(find.text('ada@example.test'), findsOneWidget);
@@ -34,9 +34,6 @@ void main() {
       find.text('Signed in on this device as the Paperboat app'),
       findsOneWidget,
     );
-    await tester.scrollUntilVisible(find.text('0.1.0 (1)'), 200);
-    expect(find.text('https://server.example.test'), findsOneWidget);
-    expect(find.text('0.1.0 (1)'), findsOneWidget);
   });
 
   testWidgets('the theme follows the system and can be set', (tester) async {

@@ -77,6 +77,11 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `browser.open` | `{url}` | `null` (ACTION_VIEW). https anywhere; plain http only to a machine: a name under `localDomain` or a 100.127.x.y address |
 | `share.pending` | `{}` | `{files: [LocalFile]}` files shared into the app from another app, then cleared |
 | `app.info` | `{}` | `{version, build, serverUrl, deviceName}` |
+| `about.info` | `{}` | `{commit, privacyUrl, privacyError?}`: the core's source revision and the privacy policy address from the server's discovery (`privacy_url`; `""` when the server publishes none; `privacyError` is why it could not be asked). Go core, passes through Kotlin's default branch |
+| `report.send` | `{}` | `{reference}`: makes the redacted diagnostic bundle `pb bugreport` makes (the failures the core recorded, app version, VPN on/off), uploads it with the signed-in account and answers its `support_…` reference; no copy stays on the device. Errors `signed_out`, `network`, `internal`. Go core (`cli/mobile/diagnostics.go`), default branch |
+| `permissions.status` | `{}` | `{notifications: bool?, batteryUnrestricted: bool?}`: `NotificationManagerCompat.areNotificationsEnabled()` and `PowerManager.isIgnoringBatteryOptimizations(packageName)`; null when Android cannot tell. **Kotlin** |
+| `settings.open` | `{page: "app"\|"notifications"\|"battery"\|"vpn"}` | `null`: `ACTION_APPLICATION_DETAILS_SETTINGS` for the package, `ACTION_APP_NOTIFICATION_SETTINGS` (`EXTRA_APP_PACKAGE`), `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` (the list; falls back to `ACTION_BATTERY_SAVER_SETTINGS`), `ACTION_VPN_SETTINGS`; each falls back to `ACTION_SETTINGS`. **Kotlin** |
+| `app.focus` | `{}` | `null`: brings the app's task to the front (`FLAG_ACTIVITY_REORDER_TO_FRONT` on MainActivity) after the sign-in page was approved in the browser. **Kotlin** |
 
 While the VPN is on, `PaperboatVpnService` shows an ongoing notification (title "Paperboat VPN is on", text "<account email> · Connected|Reconnecting", tap opens the app, action "Disconnect") and
 `PaperboatTileService` is a Quick Settings tile. Both read `VpnStatus`, fed by the `vpn` and `network` events (reconnecting = the device's own network is
