@@ -179,7 +179,7 @@ def scheduled_phase(lead, before, latest, me, peer):
         report = report.get('data', report)
         guard = [c for c in report.get('checks', []) if c.get('code') == 'machine_guard_version']
         return (state['runtime_version'] == latest and state['activation_pending'] is False
-                and p.doctor_healthy(report) and (not guard or p.guard_passes(guard[0])))
+                and p.doctor_healthy(report) and (not guard or guard[0].get('status') == 'pass'))
     wait_until(clock.now() + datetime.timedelta(seconds=ACTIVATION_SECONDS), settled, 'doctor healthy, activation done and the guard on %s' % latest)
     # the one service (paperboatd; Windows: Paperboat and PaperboatSshd) on the new version, doctor healthy
     update_health.settled(latest, READY_SECONDS, pb=PB, status=status, version=version, clock=clock_seconds)

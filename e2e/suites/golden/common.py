@@ -169,3 +169,20 @@ def random_file(device, path, size):
 def config_sync_apply(t, machine):
     """`pb config sync apply` with --yes (golden suites run without a terminal)."""
     return pb_json(t, machine, 'config', 'sync', 'apply', '--yes', '--json', timeout=180)
+
+
+def allow_trust_without_dialog(t, machine):
+    """macOS: browser HTTPS trust asks for approval in a dialog at the Mac's screen, which nobody in a run can answer.
+    Stand in for the person there as G-27 and tools/tls-inspect/rig.sh do: the admin trust right is allow for this cell,
+    restored as found (the restore is registered first, so it runs on every exit path)."""
+    saved = machine.path(machine.workdir, 'golden-trust-settings.admin.plist')
+    machine.sh(f'sudo -n security authorizationdb read com.apple.trust-settings.admin > {shlex.quote(saved)}',
+               timeout=60).ok()
+
+    def restore_right():
+        if machine.exists(saved):
+            machine.sh(f'sudo -n security authorizationdb write com.apple.trust-settings.admin < {shlex.quote(saved)}',
+                       timeout=60).ok()
+            machine.sh(f'rm -f {shlex.quote(saved)}', timeout=60).ok()
+    t.cleanup(restore_right, 'restore the trust-settings.admin rule as found')
+    machine.sh('sudo -n security authorizationdb write com.apple.trust-settings.admin allow', timeout=60).ok()

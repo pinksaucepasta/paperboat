@@ -63,6 +63,12 @@ def run(t):
         directory = smokerun.stage(device, *smoke_g52.SCRIPTS)
     with t.setup('a paid team for the workspace check'):
         team = teams.create(t, owner, strict=True)
+    if device.platform == P.MACOS:
+        # The smoke checks require a healthy pb doctor, and on a Mac that includes the approved browser certificate.
+        # Allowed for the whole row (pb reset then pb pair installs it again); restored after the recover cleanup.
+        with t.setup('macOS: the browser certificate approved as the person at the screen would'):
+            common.allow_trust_without_dialog(t, device)
+            device.pb('trust', timeout=300).ok()
     scratch, reset = smoke_g52.make_scratch(device), {'started': False, 'paired': False}
     t.cleanup(lambda: recover(t, device, directory, owner, reset, scratch), 'finish an interrupted reset, sign the machine back in')
     if t.broken('signed-out'):

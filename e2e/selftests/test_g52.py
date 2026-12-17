@@ -130,3 +130,47 @@ class ResetRecovery(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MacTrust(unittest.TestCase):
+    """G-52 macOS #1/#3 (golden 2026-12-17): setup recovery was "not healthy" only because the browser certificate
+    waited for approval at the Mac's screen. The row approves it as the person there would, and restores the right."""
+
+    class Device:
+        platform, workdir = P.MACOS, '/tmp/w'
+
+        def __init__(self):
+            self.commands, self.files = [], set()
+
+        def path(self, *parts):
+            return '/'.join(parts)
+
+        def exists(self, path):
+            return path in self.files
+
+        def sh(self, command, timeout=None):
+            self.commands.append(command)
+            if 'authorizationdb read' in command:
+                self.files.add(command.split('> ')[-1].strip("'"))
+            return Result(code=0, output='', stdout='', stderr='')
+
+    def test_the_right_is_allowed_for_the_row_and_restored(self):
+        from e2e.suites.golden import common
+        cleanups = []
+        t = SimpleNamespace(cleanup=lambda fn, what: cleanups.append(fn))
+        device = self.Device()
+        common.allow_trust_without_dialog(t, device)
+        self.assertIn('authorizationdb read com.apple.trust-settings.admin', device.commands[0])
+        self.assertIn('authorizationdb write com.apple.trust-settings.admin allow', device.commands[1])
+        self.assertEqual(len(cleanups), 1, 'the restore is registered before the right is weakened')
+        cleanups[0]()
+        self.assertIn('authorizationdb write com.apple.trust-settings.admin <', device.commands[2])
+
+    def test_the_row_approves_trust_on_a_mac_before_its_checks_and_restores_after_the_recover(self):
+        source = Path(g52.__file__).read_text()
+        allow = source.index('common.allow_trust_without_dialog(t, device)')
+        self.assertLess(source.index('if device.platform == P.MACOS:'), allow)
+        self.assertLess(allow, source.index("device.pb('trust'"))
+        # cleanups run last-registered first: the right must still be allowed while the recover cleanup re-pairs
+        self.assertLess(allow, source.index('t.cleanup(lambda: recover('))
+        self.assertLess(source.index("device.pb('trust'"), source.index("'setup_recovery', ['sigint']"))

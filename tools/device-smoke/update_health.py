@@ -84,7 +84,7 @@ def problems(expected, doctor_report, status, version, parts):
         bad = [c.get('code') + ':' + str(c.get('status')) for c in report.get('checks', []) if c.get('status') not in ('pass', None)]
         wrong.append('doctor %s (%s)' % (report.get('overall'), ', '.join(bad)))
     guard = [c for c in report.get('checks', []) if c.get('code') == 'machine_guard_version']
-    if not guard or not p.guard_passes(guard[0]):
+    if not guard or guard[0].get('status') != 'pass':
         wrong.append('machine_guard_version %s%s' % (guard[0].get('status') if guard else 'missing',
                                                       ': ' + guard[0].get('summary', '') if guard else ''))
     if version != expected:

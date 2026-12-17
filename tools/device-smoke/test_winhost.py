@@ -2257,20 +2257,6 @@ class RemainingFamilyPlumbing(unittest.TestCase):
             self.assertFalse(p.doctor_healthy({'overall': 'unhealthy', 'checks': []}))
         with patch.object(winhost, 'device', lambda: None):  # Linux/macOS stay strict
             self.assertFalse(p.doctor_healthy(report(owner)))
-        # A Mac runner never approves the browser certificate prompt (golden G-52 macOS: every doctor degraded by it).
-        trust = {'code': 'machine_guard_version', 'status': 'warning', 'fix': 'pb trust', 'summary': 'Browser HTTPS for *.example.test is not set up'}
-        mac = {'overall': 'degraded', 'checks': [{'code': 'daemon', 'status': 'pass'}, trust]}
-        with patch.object(winhost, 'device', lambda: None), contextlib.redirect_stdout(io.StringIO()):
-            with patch.object(p.sys, 'platform', 'darwin'):
-                self.assertTrue(p.doctor_healthy(mac))
-                self.assertFalse(p.doctor_healthy({'overall': 'degraded', 'checks': [trust, failing]}))
-                self.assertFalse(p.doctor_healthy({'overall': 'degraded', 'checks': [dict(trust, fix='pb service restart')]}))
-                self.assertFalse(p.doctor_healthy({'overall': 'unhealthy', 'checks': [trust]}))
-                self.assertFalse(p.doctor_healthy({'overall': 'degraded', 'checks': [dict(trust, summary='something else')]}))
-                self.assertTrue(p.guard_passes(trust))
-                self.assertFalse(p.guard_passes(dict(trust, status='fail')))
-            with patch.object(p.sys, 'platform', 'linux'):
-                self.assertFalse(p.doctor_healthy(mac))
 
     def test_install_lifecycle_doctor_gate_uses_the_windows_busy_port_tolerance(self):
         import install_lifecycle
