@@ -277,6 +277,7 @@ void main() {
         find.widgetWithText(TextField, 'Types'),
         'git status',
       );
+      await tester.pump(); // Save is enabled by the rebuild the typing caused
       await tester.tap(find.text('Press Enter after'));
       await tester.tap(find.text('Save'));
       await settle(tester);
