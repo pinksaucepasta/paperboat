@@ -92,25 +92,28 @@ void main() {
     expect(filter(shown(ref), Hint()), isNull, reason: 'same ref');
   });
 
-  test('showing a failure reports it with the reference the user saw', () async {
-    final sent = <SentryEvent>[];
-    await Sentry.init((o) {
-      o.dsn = 'https://key@example.test/1';
-      o.beforeSend = (event, hint) {
-        sent.add(event);
-        return null;
-      };
-    });
-    final text = errorText(
-      PlatformException(code: 'server', message: sentence),
-    );
-    errorText(
-      PlatformException(code: 'network', message: 'Check the connection.'),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    await Sentry.close();
-    expect(text, sentence);
-    expect(sent, hasLength(1), reason: 'no reference shown, no event');
-    expect(sent.single.tags![referenceTag], ref);
-  });
+  test(
+    'showing a failure reports it with the reference the user saw',
+    () async {
+      final sent = <SentryEvent>[];
+      await Sentry.init((o) {
+        o.dsn = 'https://key@example.test/1';
+        o.beforeSend = (event, hint) {
+          sent.add(event);
+          return null;
+        };
+      });
+      final text = errorText(
+        PlatformException(code: 'server', message: sentence),
+      );
+      errorText(
+        PlatformException(code: 'network', message: 'Check the connection.'),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await Sentry.close();
+      expect(text, sentence);
+      expect(sent, hasLength(1), reason: 'no reference shown, no event');
+      expect(sent.single.tags![referenceTag], ref);
+    },
+  );
 }
