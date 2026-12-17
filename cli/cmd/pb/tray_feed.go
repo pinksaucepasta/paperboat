@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/user"
 	"strings"
 	"sync"
@@ -49,6 +50,8 @@ type trayFeedDeps struct {
 	snapshots func(ctx context.Context) (<-chan localapi.Snapshot, <-chan error)
 	prefPath  func() (string, error)
 	now       func() time.Time
+	command   func(ctx context.Context, args ...string) (*exec.Cmd, error) // a child of this pb binary (sign-in streams its output)
+	elevated  func(ctx context.Context, args ...string) error              // this pb binary with args as administrator (the OS asks for the password)
 }
 
 // trayServerState is what the feed reads from the Paperboat server for the active workspace.
@@ -76,11 +79,14 @@ type trayFeed struct {
 	sentMenu   string
 	busy       map[string]bool
 	lastUpdate string // "result to" of the last update outcome seen
-	inboxSeen  int    // -1 until the first read
-	refresh    chan struct{}
-	rounds     int
-	done       chan struct{}
-	doneOnce   sync.Once
+	// refused is set once paperboatd refused this account an operation (adminapi.RoleError): the controls stay off
+	// even when install.json names no login user to compare with.
+	refused   bool
+	inboxSeen int // -1 until the first read
+	refresh   chan struct{}
+	rounds    int
+	done      chan struct{}
+	doneOnce  sync.Once
 }
 
 func actionTrayFeed(command *cobra.Command, _ []string) error {
@@ -252,7 +258,9 @@ func (f *trayFeed) readLocal(ctx context.Context) {
 		}
 	}
 	trustPending, _ := f.deps.guard(ctx)
-	controls := sameLoginUser(status.LoginUser)
+	f.mu.Lock()
+	controls := !f.refused && sameLoginUser(status.LoginUser)
+	f.mu.Unlock()
 	f.update(func(s *tray.State) {
 		switch {
 		case !status.Online:
@@ -296,7 +304,7 @@ func (f *trayFeed) noticeUpdate(update *tray.Update) {
 func sameLoginUser(loginUser string) bool {
 	current, err := user.Current()
 	if err != nil || loginUser == "" {
-		return true // paperboatd decides; a refusal turns the controls off (trayRoleRefused)
+		return true // paperboatd decides; a refusal turns the controls off (trayFeed.admin)
 	}
 	base := func(name string) string {
 		if i := strings.LastIndexAny(name, `\/`); i >= 0 {
@@ -449,6 +457,20 @@ func defaultTrayFeedDeps(command *cobra.Command) trayFeedDeps {
 		},
 		prefPath: trayPrefPath,
 		now:      time.Now,
+		command: func(ctx context.Context, args ...string) (*exec.Cmd, error) {
+			executable, err := os.Executable()
+			if err != nil {
+				return nil, err
+			}
+			return trayCommand(ctx, executable, args...), nil
+		},
+		elevated: func(ctx context.Context, args ...string) error {
+			executable, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			return trayElevated(ctx, executable, args...)
+		},
 	}
 }
 

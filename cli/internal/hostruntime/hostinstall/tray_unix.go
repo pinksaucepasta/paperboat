@@ -23,8 +23,11 @@ import (
 // writeTrayFile writes data to path (root-owned, mode) unless it already holds exactly that, creating parents
 // 0755. It reports whether it wrote.
 func writeTrayFile(path string, data []byte, mode os.FileMode) (bool, error) {
-	if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, data) {
-		return false, nil
+	// Same bytes and mode: nothing to do. A leftover with the right bytes but another mode is written again.
+	if info, err := os.Stat(path); err == nil && info.Mode().Perm() == mode.Perm() {
+		if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, data) {
+			return false, nil
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return false, fmt.Errorf("creating %s: %w", filepath.Dir(path), err)

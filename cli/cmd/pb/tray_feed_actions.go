@@ -84,8 +84,12 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		return f.admin(ctx, adminapi.Request{Op: adminapi.OpUpdateNow}, trayUpdateTimeout)
 	case tray.ActionAutoUpdate:
 		f.mu.Lock()
-		enabled := f.state.Update != nil && !f.state.Update.Automatic
+		known := f.state.Update != nil
+		enabled := known && !f.state.Update.Automatic
 		f.mu.Unlock()
+		if !known { // the item is only shown once the update state was read
+			return errors.New("paperboatd hasn't reported its update settings yet; try again in a moment")
+		}
 		args, _ := json.Marshal(adminapi.UpdateSettingsArgs{Enabled: &enabled})
 		return f.admin(ctx, adminapi.Request{Op: adminapi.OpUpdateSettings, Args: args}, trayActionTimeout)
 	case tray.ActionSignIn:
@@ -150,6 +154,9 @@ func (f *trayFeed) admin(ctx context.Context, request adminapi.Request, timeout 
 	_, err := f.deps.admin(callCtx, request)
 	var role *adminapi.RoleError
 	if errors.As(err, &role) {
+		f.mu.Lock()
+		f.refused = true
+		f.mu.Unlock()
 		f.update(func(s *tray.State) { s.Controls, s.Owner = false, role.LoginUser })
 	}
 	go f.readLocal(ctx)
@@ -196,11 +203,10 @@ func traySSHCommand(machine localapi.MachineStatus, domain string) string {
 func (f *trayFeed) signIn(ctx context.Context) error {
 	runCtx, cancel := context.WithTimeout(ctx, traySignInTimeout)
 	defer cancel()
-	executable, err := os.Executable()
+	command, err := f.deps.command(runCtx, "login", "--json")
 	if err != nil {
 		return err
 	}
-	command := trayCommand(runCtx, executable, "login", "--json")
 	stdout, err := command.StdoutPipe()
 	if err != nil {
 		return err
@@ -253,11 +259,7 @@ func (f *trayFeed) signIn(ctx context.Context) error {
 func (f *trayFeed) trust(ctx context.Context) error {
 	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	if err := trayElevated(runCtx, executable, "trust"); err != nil {
+	if err := f.deps.elevated(runCtx, "trust"); err != nil {
 		return err
 	}
 	go f.readLocal(ctx)
