@@ -27,15 +27,13 @@ import subprocess
 import time
 import uuid
 
+import daemon_diagnostics
 import windows_target
 import winhost
 
 PB = winhost.pb_path()
 WAIT_SECONDS = 180
-DIAGNOSTICS = '$HOME/.local/state/paperboat/diagnostics'
 DARWIN = platform.system() == 'Darwin'
-# macOS keeps state under Library; the target may be either OS, so its search covers both.
-MAC_DIAGNOSTICS = '$HOME/Library/Application Support/Paperboat/state/diagnostics'
 
 
 class Output:
@@ -158,25 +156,24 @@ def leaked(values, target):
     """Where the values appear: in any printed output or in either machine's diagnostics (named, never printed)."""
     found = []
     text = '\n'.join(Output.seen)
-    patterns = [flag for value in values for flag in ('-e', value)]
-    local_directory = MAC_DIAGNOSTICS if DARWIN else DIAGNOSTICS
     device = winhost.device()
-    if device:  # the daemon's state root on Windows is %LOCALAPPDATA%\Paperboat\state
-        directory = winhost.RemotePath(device, device.env('LOCALAPPDATA')) / 'Paperboat' / 'state' / 'diagnostics'
-        local = 'found' if any(device.count_in_files(directory, '*', value, recurse=True) for value in values) else ''
+    if device:  # pb's own events under %LOCALAPPDATA%, the daemon's under %ProgramData%
+        directories = (winhost.RemotePath(device, device.env('LOCALAPPDATA')) / 'Paperboat' / 'state' / 'diagnostics',
+                       daemon_diagnostics.device_daemon(device))
+        local = 'found' if any(device.count_in_files(directory, '*', value, recurse=True)
+                               for directory in directories for value in values) else ''
     else:
-        local = subprocess.run(['grep', '-rlF', *patterns, os.path.expandvars(local_directory)], capture_output=True, text=True).stdout
-    remote_directories = DIAGNOSTICS + (' "%s"' % MAC_DIAGNOSTICS if DARWIN else '')
-    remote_command = 'grep -rlF %s %s 2>/dev/null; true' % (' '.join(patterns), remote_directories)
-    scan = windows_target.ps_argv(windows_target.diagnostics_scan_script(values)) if windows(target) else ['sh', '-c', remote_command]
+        local = subprocess.run(['sh', '-c', daemon_diagnostics.scan(values)], capture_output=True, text=True).stdout
+    scan = windows_target.ps_argv(windows_target.diagnostics_scan_script(values)) if windows(target) else ['sh', '-c', daemon_diagnostics.scan(values)]
     remote = run('exec', target, '--', *scan, records_value=True)[1]
     for label, value in zip(('personal', 'override'), values):
         if value in text:
             found.append(label + ' value in command output')
-    if local.strip():
-        found.append('diagnostics on this machine')
-    if remote.strip():
-        found.append('diagnostics on the target')
+    for where, output in (('this machine', local), ('the target', remote)):
+        if 'UNREADABLE' in output:  # a scan that cannot read the daemon's events must not pass as clean
+            raise RuntimeError('could not read the daemon diagnostics on %s (sudo -n)' % where)
+        if output.strip():
+            found.append('diagnostics on ' + where)
     return found
 
 

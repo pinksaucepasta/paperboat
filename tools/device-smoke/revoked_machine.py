@@ -12,17 +12,14 @@
 """
 import argparse
 import json
-import os
-from pathlib import Path
 import time
 
+import daemon_diagnostics
 from pairing_lifecycle import command_result
 import winhost
 
 PB = winhost.pb_path()
 SIGNED_OUT = 'no longer valid'
-DIAGNOSTICS = Path.home() / ('Library/Application Support/Paperboat/state/diagnostics' if os.uname().sysname == 'Darwin'
-                             else '.local/state/paperboat/diagnostics')
 
 
 def run(*args, timeout=60):
@@ -31,13 +28,11 @@ def run(*args, timeout=60):
 
 
 def events():
+    """How many events the daemon (the one that would retry) has written."""
     device = winhost.device()
-    if device:  # the daemon's state root is beside its runtime directory
-        return device.count_in_files(device.runtime_dir().parent / 'state' / 'diagnostics', 'events-*.ndjson', '\n')
-    total = 0
-    for path in DIAGNOSTICS.glob('events-*.ndjson'):
-        total += sum(1 for _ in path.open('rb'))
-    return total
+    if device:
+        return device.count_in_files(daemon_diagnostics.device_daemon(device), 'events-*.ndjson', '\n')
+    return len(daemon_diagnostics.lines())
 
 
 def revoke(machine_id):
