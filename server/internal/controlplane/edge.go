@@ -1065,14 +1065,17 @@ func writeEdgeError(w http.ResponseWriter, r *http.Request, status int, code str
 	writeEdgeJSON(w, status, value)
 }
 
+// edgeRejectionFaultCode names a refusal with a code supportreport knows; an unknown one would be logged as internal_error.
 func edgeRejectionFaultCode(status int) string {
 	switch status {
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return "permission_denied"
+	case http.StatusUnauthorized:
+		return "unauthenticated"
+	case http.StatusForbidden:
+		return "forbidden"
 	case http.StatusNotFound:
 		return "not_found"
 	case http.StatusConflict:
-		return "conflict"
+		return "operation_conflict"
 	case http.StatusTooManyRequests:
 		return "rate_limited"
 	default:
