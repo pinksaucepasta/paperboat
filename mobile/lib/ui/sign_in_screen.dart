@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/core.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
@@ -9,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../theme/space.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/copy.dart';
+import '../widgets/protected_screen.dart';
 import '../widgets/reason_card.dart';
 
 enum _Step { idle, starting, waiting, failed }
@@ -106,7 +108,11 @@ class _SignInScreenState extends State<SignInScreen> {
       ),
       _Step.waiting => (
         'Enter this code',
-        _Waiting(code: _code!),
+        // Anyone who sees the code can approve it for their own account.
+        ProtectedScreen(
+          level: ScreenProtection.secure,
+          child: _Waiting(code: _code!),
+        ),
         _WaitingActions(onOpen: () => _open(_code!), onCancel: _cancel),
       ),
       _Step.failed => (

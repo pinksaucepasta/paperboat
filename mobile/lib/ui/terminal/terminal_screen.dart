@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/core.dart';
 import '../../core/models.dart';
 import '../../state/app_models.dart';
 import '../../state/errors.dart';
@@ -8,6 +9,7 @@ import '../../state/terminal_hub.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/space.dart';
 import '../../widgets/copy.dart';
+import '../../widgets/protected_screen.dart';
 import '../../widgets/states.dart';
 import '../../widgets/status_dot.dart';
 import 'extra_keys.dart';
@@ -175,27 +177,31 @@ class _TerminalScreenState extends State<TerminalScreen> {
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    return ListenableBuilder(
-      listenable: Listenable.merge([
-        models.terminals,
-        models.settings,
-        models.session,
-        models.machines,
-      ]),
-      builder: (context, _) {
-        final machine = models.machines.byId(widget.machineId);
-        final tab = models.terminals.selectedFor(widget.machineId);
-        return Scaffold(
-          appBar: AppBar(
-            title: _Title(
-              machine?.alias ?? '',
-              tab?.phase == TerminalPhase.attached ? tab?.path : null,
+    // Terminal output can hold secrets: kept out of the recents list, as a password manager does.
+    return ProtectedScreen(
+      level: ScreenProtection.recents,
+      child: ListenableBuilder(
+        listenable: Listenable.merge([
+          models.terminals,
+          models.settings,
+          models.session,
+          models.machines,
+        ]),
+        builder: (context, _) {
+          final machine = models.machines.byId(widget.machineId);
+          final tab = models.terminals.selectedFor(widget.machineId);
+          return Scaffold(
+            appBar: AppBar(
+              title: _Title(
+                machine?.alias ?? '',
+                tab?.phase == TerminalPhase.attached ? tab?.path : null,
+              ),
+              actions: tab == null ? null : _actions(tab, models),
             ),
-            actions: tab == null ? null : _actions(tab, models),
-          ),
-          body: FocusTraversalGroup(child: _body(context, models, tab)),
-        );
-      },
+            body: FocusTraversalGroup(child: _body(context, models, tab)),
+          );
+        },
+      ),
     );
   }
 
