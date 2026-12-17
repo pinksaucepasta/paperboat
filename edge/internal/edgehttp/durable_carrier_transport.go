@@ -36,6 +36,9 @@ var (
 	ErrDataCarrierRouteInvalid     = errors.New("invalid durable data-carrier route")
 	ErrDataCarrierRouteUnavailable = errors.New("durable data-carrier route is unavailable")
 	ErrDataCarrierRouteTransport   = errors.New("durable data-carrier route transport failed")
+	// ErrDataCarrierDetached is the route unavailable because no carrier of its tunnel is attached here at all: the
+	// machine stopped or lost its connection. A route still listed as pending is then not starting.
+	ErrDataCarrierDetached = fmt.Errorf("%w: no carrier of the tunnel is attached", ErrDataCarrierRouteUnavailable)
 )
 
 // DataCarrierRouteRegistry owns the edge's authenticated connector sessions.
@@ -414,10 +417,12 @@ func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID st
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	var eligible []*dataCarrierRouteEntry
+	attached := false
 	for _, entry := range r.byKey {
 		if !carrierForRoute(entry, rule) {
 			continue
 		}
+		attached = true
 		// Legacy exact assignments remain usable until their admission metadata
 		// is refreshed into replica state.
 		if len(entry.state.RouteIDs) == 0 {
@@ -430,6 +435,9 @@ func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID st
 			continue
 		}
 		eligible = append(eligible, entry)
+	}
+	if !attached {
+		return nil, ErrDataCarrierDetached
 	}
 	if len(eligible) == 0 {
 		return nil, ErrDataCarrierRouteUnavailable
@@ -460,7 +468,7 @@ func (r *DataCarrierRouteRegistry) entryForExactAssignment(rule route.RouteRule)
 	defer r.mu.RUnlock()
 	entry := r.byKey[carrierRouteIdentityKey(identity)]
 	if entry == nil {
-		return nil, fmt.Errorf("%w: exact carrier missing for %s (host %s session %s)", ErrDataCarrierRouteUnavailable, rule.RouteID, rule.HostID, rule.ConnectorSessionID)
+		return nil, fmt.Errorf("%w: exact carrier missing for %s (host %s session %s)", ErrDataCarrierDetached, rule.RouteID, rule.HostID, rule.ConnectorSessionID)
 	}
 	if entry.identity != identity || entry.server == nil || !entry.state.Ready || entry.state.Generation != rule.ConfigGeneration || uint32(entry.server.ActiveStreams()) >= entry.state.Capacity {
 		return nil, fmt.Errorf("%w: exact carrier is not ready", ErrDataCarrierRouteUnavailable)

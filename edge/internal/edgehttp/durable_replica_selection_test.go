@@ -18,6 +18,10 @@ func TestDurableReplicaSelectionEligibilityLatencyAndDeterministicTie(t *testing
 	}
 	defer registry.Close()
 	rule := replicaRule()
+	// No carrier of the tunnel attached: the machine is gone, which the visitor's page tells apart from starting.
+	if _, err := registry.entryFor(rule, "request_same"); !errors.Is(err, ErrDataCarrierDetached) {
+		t.Fatalf("no carrier: error=%v, want detached", err)
+	}
 	fastIdentity := replicaIdentity("host_fast", "connector_fast", "session_fast", 3)
 	slowIdentity := replicaIdentity("host_slow", "connector_slow", "session_slow", 3)
 	fast, fastClient := testEdgePreviewCarrierPair(t, fastIdentity)
@@ -52,8 +56,8 @@ func TestDurableReplicaSelectionEligibilityLatencyAndDeterministicTie(t *testing
 	if err := registry.UpdateReplicaState(slow, slowState); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.entryFor(rule, "request_same"); !errors.Is(err, ErrDataCarrierRouteUnavailable) {
-		t.Fatalf("error=%v", err)
+	if _, err := registry.entryFor(rule, "request_same"); !errors.Is(err, ErrDataCarrierRouteUnavailable) || errors.Is(err, ErrDataCarrierDetached) {
+		t.Fatalf("attached carriers not serving the route: error=%v, want unavailable but not detached", err)
 	}
 
 	fastState.HealthyRoutes = []string{rule.ID}

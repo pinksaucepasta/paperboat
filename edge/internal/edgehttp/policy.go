@@ -428,7 +428,9 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 		// A tunnel route the edge holds as still starting (pending) is forwarded, since its carrier usually serves it
 		// already; when the device ends the stream before answering, the tunnel is starting, not broken (panel event D,
 		// 2026-11-28: a first request right after pb tunnel create got 502 and the route activated about 1 s later).
-		if matched, ok := request.Context().Value(routeMatchContextKey{}).(route.RouteMatch); ok && matched.Rule.Kind == route.TunnelHTTPSWSS && tunnelRouteStarting(matched.Rule.ObservedState) {
+		// With no carrier of the tunnel attached at all the machine is gone, not starting: a stopped machine's route
+		// stays listed as pending until its attachment expires, and said "starting" for two minutes (12-17 G-17).
+		if matched, ok := request.Context().Value(routeMatchContextKey{}).(route.RouteMatch); ok && matched.Rule.Kind == route.TunnelHTTPSWSS && tunnelRouteStarting(matched.Rule.ObservedState) && !errors.Is(err, ErrDataCarrierDetached) {
 			writer.Header().Set("X-Paperboat-Error", "tunnel_starting")
 			writer.Header().Set("Retry-After", "1")
 			writeErrorPage(writer, http.StatusServiceUnavailable, tunnelStartingMessage)

@@ -43,10 +43,19 @@ func activateTunnelGeneration(t *testing.T, routes *route.Registry, generation u
 // or ends the stream before answering, as the device did in panel event D.
 func pendingTunnelPolicy(t *testing.T, routes *route.Registry, carrierEOF bool) *Policy {
 	t.Helper()
+	if carrierEOF {
+		return pendingTunnelPolicyFailing(t, routes, errors.Join(errors.New("durable data-carrier route transport failed"), io.ErrUnexpectedEOF))
+	}
+	return pendingTunnelPolicyFailing(t, routes, nil)
+}
+
+// pendingTunnelPolicyFailing is pendingTunnelPolicy whose carrier fails every request with failure (nil: answers 200).
+func pendingTunnelPolicyFailing(t *testing.T, routes *route.Registry, failure error) *Policy {
+	t.Helper()
 	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: "carrier.invalid"})
 	proxy.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if carrierEOF {
-			return nil, errors.Join(errors.New("durable data-carrier route transport failed"), io.ErrUnexpectedEOF)
+		if failure != nil {
+			return nil, failure
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(http.NoBody), Request: r}, nil
 	})
@@ -100,6 +109,18 @@ func TestReadyTunnelRouteCarrierEOFStaysBadGateway(t *testing.T) {
 	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
 	activateTunnelGeneration(t, routes, 1, "ready")
 	response := serveTunnel(pendingTunnelPolicy(t, routes, true))
+	if response.Code != http.StatusBadGateway || response.Header().Get("X-Paperboat-Error") != "upstream_unavailable" {
+		t.Fatalf("status=%d error=%q", response.Code, response.Header().Get("X-Paperboat-Error"))
+	}
+}
+
+// G-17 macOS (12-17, tunnel_76a23524): with the machine's daemon stopped, its route stayed listed as pending until the
+// attachment expired, and every visitor for two minutes read "This tunnel is starting" (503 tunnel_starting). No carrier
+// of the tunnel is attached: the machine is unreachable, a 502 upstream_unavailable.
+func TestPendingTunnelRouteWithNoCarrierAnswersUnavailable(t *testing.T) {
+	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	activateTunnelGeneration(t, routes, 1, "pending")
+	response := serveTunnel(pendingTunnelPolicyFailing(t, routes, ErrDataCarrierDetached))
 	if response.Code != http.StatusBadGateway || response.Header().Get("X-Paperboat-Error") != "upstream_unavailable" {
 		t.Fatalf("status=%d error=%q", response.Code, response.Header().Get("X-Paperboat-Error"))
 	}
