@@ -501,3 +501,23 @@ func TestRequestTelemetryOwnCloseOfUpgradedStreamIsNotAFailure(t *testing.T) {
 		}
 	})
 }
+
+// 12-17 GO-82/GO-88: one branded 502/503 page went to the tracker twice, as the page (error_page_served) and again as
+// the request's 5xx end (reportFailure "request failed with status 502"). The page is the request's one event.
+func TestEdgeErrorPageIsTheRequestsOnlyFailureEvent(t *testing.T) {
+	producer, _, _ := newTestRequestTelemetry(t)
+	unreported := true
+	handler := producer.Handler(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("X-Paperboat-Error", "upstream_unavailable")
+		writeErrorPage(writer, http.StatusBadGateway, upstreamUnavailableMessage)
+		unreported = firstFailureOfRequest(request.Context())
+	}))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://edge.invalid/", nil))
+	if response.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d", response.Code)
+	}
+	if unreported {
+		t.Fatal("the page's request was still unreported: its 5xx end would be a second event")
+	}
+}

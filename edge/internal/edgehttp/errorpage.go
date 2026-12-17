@@ -195,6 +195,8 @@ func noteErrorPageRef(w http.ResponseWriter, status int) string {
 			sites := callSites()
 			(*report)(reporting.WithSupportReference(context.Background(), ref), sites, ErrorPageFailure{Status: status, Site: sites})
 		}
+		// The page is the request's failure event: its 5xx end must not send a second one (12-17 GO-82/GO-88).
+		markRequestFailureReported(w)
 	case status >= http.StatusBadRequest:
 		// A 4xx flood (a scanner, a dead link in a page) must not become a log flood: sampled, 5xx never are. The same
 		// sample decides which 4xx references go to the server's support_reports.
@@ -204,6 +206,23 @@ func noteErrorPageRef(w http.ResponseWriter, status int) string {
 		}
 	}
 	return ref
+}
+
+// markRequestFailureReported marks the failure of the request w answers as reported (firstFailureOfRequest).
+func markRequestFailureReported(w http.ResponseWriter) {
+	for depth := 0; w != nil && depth < 16; depth++ {
+		if tracked, ok := w.(*requestResponseWriter); ok {
+			if tracked.lifecycle != nil && tracked.lifecycle.ctx != nil {
+				firstFailureOfRequest(tracked.lifecycle.ctx)
+			}
+			return
+		}
+		unwrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return
+		}
+		w = unwrapper.Unwrap()
+	}
 }
 
 // writeErrorPageBody writes the branded page (shared/errorpage); refresh, when positive, reloads it after that many seconds.
