@@ -76,7 +76,7 @@ func TestARollbackDuringAnInstallChangesNothingAndDoesNotWait(t *testing.T) {
 	defer release()
 	u := &Updater{deps: Deps{Version: "2026.12.10.1", Log: slog.New(slog.DiscardHandler), Now: time.Now}}
 	start := time.Now()
-	err = u.rollback(t.Context(), binary, Pending{From: "2026.12.9.1", To: "2026.12.10.1", Source: sourceSupplied}, "not ready")
+	err = u.rollback(t.Context(), binary, Pending{From: "2026.12.9.1", To: "2026.12.10.1", Source: sourceSupplied}, "not ready", true)
 	if !errors.Is(err, installlock.ErrBusy) || time.Since(start) > time.Second {
 		t.Fatalf("a rollback while an install holds the lock = %v after %v, want installlock.ErrBusy at once", err, time.Since(start))
 	}
