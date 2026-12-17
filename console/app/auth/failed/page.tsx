@@ -4,6 +4,7 @@ import { redirect } from "next/navigation"
 import { Suspense } from "react"
 import { BrandScreen, brandPrimary } from "@/components/brand-screen"
 import { Button } from "@/components/ui/button"
+import { isSupportReference } from "@/lib/error-reference"
 import { controlPlaneFetch, sessionCookieNames } from "@/lib/server/control-plane"
 
 export const metadata: Metadata = { title: "Sign-in failed" }
@@ -43,7 +44,7 @@ async function Failure({ searchParams }: { searchParams: Search }) {
           Sign in
         </Button>
       )}
-      {ref && /^[\w.-]{1,80}$/.test(ref) && <code className="rounded-md bg-white/10 px-2 py-1 text-sm text-white/85">{ref}</code>}
+      {isSupportReference(ref) && <code className="rounded-md bg-white/10 px-2 py-1 text-sm text-white/85">{ref}</code>}
     </div>
   )
 }

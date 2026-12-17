@@ -7,6 +7,8 @@
 export type ServerTrace = { reference?: string; requestId?: string }
 
 const serverReference = /^support_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** Whether `value` is a support reference as the control plane writes them: the only text a page may show as one. */
+export const isSupportReference = (value: unknown): value is string => typeof value === "string" && serverReference.test(value)
 const requestId = /^[A-Za-z0-9_.:-]{1,128}$/
 
 /** The server's ids from an error answer: its body's fields first, else its headers. Anything malformed is dropped. */
@@ -17,7 +19,7 @@ export function traceFrom(
   const reference = body?.support_reference ?? response.headers.get("support-reference")
   const request = body?.request_id ?? response.headers.get("request-id")
   return {
-    reference: typeof reference === "string" && serverReference.test(reference) ? reference : undefined,
+    reference: isSupportReference(reference) ? reference : undefined,
     requestId: typeof request === "string" && requestId.test(request) ? request : undefined,
   }
 }
