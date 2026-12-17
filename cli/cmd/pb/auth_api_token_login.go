@@ -144,7 +144,7 @@ func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.Profile
 	}
 	pinServiceOwner(c.Context, c.ErrWriter, store, issuer, config.Account{ID: me.ID, Email: me.Email})
 	if readd != nil && readd.enrollment != nil {
-		if err = deps.pairLoginDevice(c, issuer, readd.enrollment, ""); err != nil {
+		if err = deps.pairLoginDevice(c, issuer, readd.enrollment, me.ID); err != nil {
 			return browserLoginFailure{message: "Signed in with the API token, but this computer could not be added: " + err.Error() + ". Run the same pb login again to retry.", cause: err}
 		}
 	}

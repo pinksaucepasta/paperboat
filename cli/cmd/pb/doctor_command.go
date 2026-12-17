@@ -224,7 +224,8 @@ func doctorCommandV1() *cobra.Command {
 				if err := doctorDependenciesOf(command.Context()).privilegedRepair(command.Context()); err != nil {
 					var refusal *adminclient.Refusal
 					var rerun adminclient.RerunExit
-					if errors.As(err, &refusal) || errors.As(err, &rerun) {
+					var service *adminapi.Error // paperboatd's failed repair: worded below, as undoOwnerStop's is
+					if !errors.As(err, &service) && (errors.As(err, &refusal) || errors.As(err, &rerun)) {
 						return err
 					}
 					return commandPreparationFailure{step: prepareDoctorRepair, cause: err}

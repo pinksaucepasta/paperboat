@@ -116,9 +116,10 @@ func commandFlagString(command *cobra.Command, name string) string {
 }
 
 // cliPolicyCachePath is in the login user's statedir cache; a root command keeps none, so it never leaves a
-// root-owned file in the login user's state (B8).
+// root-owned file in the login user's state (B8), and before `pb install` nobody keeps one: a standard user's cache
+// created C:\ProgramData\Paperboat, which the installer then refused as another account's (golden G-06).
 func cliPolicyCachePath(issuer, configPath string) string {
-	if statedir.Privileged() {
+	if statedir.Privileged() || notInstalled() {
 		return ""
 	}
 	root := filepath.Join(statedir.CacheDir(), "update-policy")

@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -112,7 +114,9 @@ func TestCovEnrollPairLoginEnrollmentRefusesExpiredEnrollment(t *testing.T) {
 	}
 }
 
-// A pairing that succeeds pairs with the approval's token (and name) and only then replaces the old record.
+// A pairing that succeeds pairs with the approval's token and only then replaces the old record. On Windows it carries
+// the approved account as the administrator's confirmation: pb login --json could not answer the elevated pairing's
+// question, and the install one-liner waited on it (golden G-03, G-33 2026-12-17).
 func TestCovEnrollPairLoginEnrollmentPairsAndReplacesTheOldRecord(t *testing.T) {
 	stateRoot := covEnrollPairState(t)
 	covEnrollTrustReady(t)
@@ -144,13 +148,17 @@ func TestCovEnrollPairLoginEnrollmentPairsAndReplacesTheOldRecord(t *testing.T) 
 		WorkspaceID:    "personal",
 		ExpiresAt:      time.Now().Add(10 * time.Minute),
 	}
-	if err := pairLoginEnrollment(c, "https://api.example.test", enrollment, "laptop"); err != nil {
+	if err := pairLoginEnrollment(c, "https://api.example.test", enrollment, "user_1"); err != nil {
 		t.Fatalf("pair login enrollment: %v", err)
 	}
-	if len(capturedArgs) != 7 || capturedArgs[0] != "bootstrap" || capturedArgs[1] != "--server" ||
+	confirm := []string(nil)
+	if runtime.GOOS == "windows" {
+		confirm = []string{"--yes", "--account", "user_1"}
+	}
+	if len(capturedArgs) != 5+len(confirm) || capturedArgs[0] != "bootstrap" || capturedArgs[1] != "--server" ||
 		capturedArgs[2] != "https://api.example.test" || capturedArgs[3] != "--enrollment-token-file" ||
-		filepath.Base(capturedArgs[4]) != "enrollment-token" || capturedArgs[5] != "--name" || capturedArgs[6] != "laptop" {
-		t.Fatalf("bootstrap args=%v", capturedArgs)
+		filepath.Base(capturedArgs[4]) != "enrollment-token" || !slices.Equal(capturedArgs[5:], confirm) {
+		t.Fatalf("bootstrap args=%v, want the approved account confirmed %v", capturedArgs, confirm)
 	}
 	if tokenText != "one-shot-token" {
 		t.Fatalf("token file held %q, want the enrollment token", tokenText)
@@ -208,7 +216,7 @@ func TestCovEnrollPairLoginEnrollmentFailureNotesTheUnfinishedRecord(t *testing.
 	if len(capturedArgs) != 5 || capturedArgs[0] != "bootstrap" || capturedArgs[1] != "--server" ||
 		capturedArgs[2] != "https://api.example.test" || capturedArgs[3] != "--enrollment-token-file" ||
 		filepath.Base(capturedArgs[4]) != "enrollment-token" {
-		t.Fatalf("bootstrap args=%v, want no --name for an unnamed pairing", capturedArgs)
+		t.Fatalf("bootstrap args=%v, want no confirmation without an approved account", capturedArgs)
 	}
 	if tokenText != "one-shot-token" {
 		t.Fatalf("token file held %q, want the enrollment token", tokenText)

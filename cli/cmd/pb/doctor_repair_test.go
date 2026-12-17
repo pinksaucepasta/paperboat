@@ -52,19 +52,27 @@ func TestDoctorRepairFailureNamesTheStepAndNoReportFollows(t *testing.T) {
 // paperboatd's own answer to the repair is named, not replaced: on a machine its owner stopped, going online again
 // can fail on the login-user child paperboatd runs, and the user saw only "the repair did not finish" while the
 // child's exit code was in hand. adminclient.Do hands that answer over as a Refusal wrapping *adminapi.Error.
+// The repair itself (a running machine, not owner-stopped) failing on that child is worded the same: its Refusal was
+// passed through raw ("pb: Pb daemon __userdir ensure exited with code 1 ... bugreport", golden G-09 2026-12-17).
 func TestDoctorRepairFailureKeepsTheServiceAnswerAndExitCode(t *testing.T) {
 	answer := &adminapi.Error{Code: adminapi.CodeFailed, Message: "pb daemon __userdir ensure exited with code 5"}
-	ctx := withDoctorDependencies(t.Context(), func(d *doctorDependencies) {
-		d.ownerStopped = func(context.Context) bool { return true }
-		d.undoOwnerStop = func(context.Context) error {
-			return &adminclient.Refusal{Message: "Pb daemon __userdir ensure exited with code 5.", Cause: answer}
+	refusal := func(context.Context) error {
+		return &adminclient.Refusal{Message: "Pb daemon __userdir ensure exited with code 5.", Cause: answer}
+	}
+	for _, stopped := range []bool{true, false} {
+		ctx := withDoctorDependencies(t.Context(), func(d *doctorDependencies) {
+			d.ownerStopped = func(context.Context) bool { return stopped }
+			d.undoOwnerStop = refusal
+			d.privilegedRepair = refusal
+			if stopped {
+				d.privilegedRepair = func(context.Context) error { t.Fatal("repair ran after going online failed"); return nil }
+			}
+		})
+		code, stdout, stderr := doctorWithoutADaemon(t, ctx, "windows", "doctor", "--repair")
+		want := "Paperboat could not repair the installation: the Paperboat service answered: pb daemon __userdir ensure exited with code 5. Run `pb doctor`"
+		if code == 0 || stdout != "" || !strings.Contains(stderr, want) || strings.Contains(stderr, "did not finish") {
+			t.Fatalf("owner stopped %v: code=%d stdout=%q stderr=%q", stopped, code, stdout, stderr)
 		}
-		d.privilegedRepair = func(context.Context) error { t.Fatal("repair ran after going online failed"); return nil }
-	})
-	code, stdout, stderr := doctorWithoutADaemon(t, ctx, "windows", "doctor", "--repair")
-	want := "Paperboat could not repair the installation: the Paperboat service answered: pb daemon __userdir ensure exited with code 5. Run `pb doctor`"
-	if code == 0 || stdout != "" || !strings.Contains(stderr, want) || strings.Contains(stderr, "did not finish") {
-		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
 
