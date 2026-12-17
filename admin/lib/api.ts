@@ -36,6 +36,17 @@ export class ApiError extends Error {
 
 const readTimeoutMs = 30_000
 
+/** The server's support reference for an answer: its body's, else its header's; the request id only when it sent no reference. */
+function referenceOf(response: Response, error?: { support_reference?: string; request_id?: string }): string | undefined {
+  return (
+    error?.support_reference ??
+    response.headers.get("support-reference") ??
+    error?.request_id ??
+    response.headers.get("request-id") ??
+    undefined
+  )
+}
+
 /** GET a control-plane path through the panel's relay; failures are ApiErrors with a reference. */
 export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
   let response: Response
@@ -46,7 +57,6 @@ export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
     const timeout = error instanceof DOMException && error.name === "TimeoutError"
     throw new ApiError(0, timeout ? "timeout" : "network", timeout ? "The server took too long to answer." : "Couldn’t reach the panel server.")
   }
-  const reference = response.headers.get("support-reference") ?? response.headers.get("request-id") ?? undefined
   if (!response.ok) {
     let code = "error"
     let message = `The server answered ${response.status}.`
@@ -54,13 +64,15 @@ export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
       const body = (await response.json()) as { error?: { code?: string; message?: string; support_reference?: string; request_id?: string } }
       code = body.error?.code ?? code
       message = body.error?.message ?? message
-      throw new ApiError(response.status, code, message, body.error?.support_reference ?? body.error?.request_id ?? reference)
+      throw new ApiError(response.status, code, message, referenceOf(response, body.error))
     } catch (error) {
       if (error instanceof ApiError) throw error
-      throw new ApiError(response.status, code, message, reference)
+      throw new ApiError(response.status, code, message, referenceOf(response))
     }
   }
-  const body = (await response.json()) as { data: T }
+  const body = (await response.json().catch(() => {
+    throw new ApiError(response.status, "invalid_response", "The server's answer couldn’t be read.", referenceOf(response))
+  })) as { data: T }
   return body.data
 }
 
@@ -87,7 +99,6 @@ export async function send<T>(method: "POST" | "PUT" | "DELETE", path: string, b
   } catch {
     throw new ApiError(0, "network", "Couldn’t reach the panel server. Check the target before retrying: the action may have been applied.")
   }
-  const reference = response.headers.get("support-reference") ?? response.headers.get("request-id") ?? undefined
   if (response.status === 204) return undefined as T
   const parsed = (await response.json().catch(() => ({}))) as Envelope<T>
   if (!response.ok) {
@@ -95,7 +106,7 @@ export async function send<T>(method: "POST" | "PUT" | "DELETE", path: string, b
       response.status,
       parsed.error?.code ?? "error",
       parsed.error?.message ?? `The server answered ${response.status}.`,
-      parsed.error?.support_reference ?? parsed.error?.request_id ?? reference,
+      referenceOf(response, parsed.error),
     )
   }
   return parsed.data as T

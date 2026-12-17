@@ -72,7 +72,7 @@ async function call<T>(step: string, path: string, init?: RequestInit & { json?:
       request_id?: string
     }
   } | null
-  if (response.ok && body?.data !== undefined) return checked(rest.method, path, body.data)
+  if (response.ok && body?.data !== undefined) return checked(rest.method, path, body.data, response)
   const unknownPath = response.status === 401 || (response.status === 404 && !body?.error?.code)
   const code = unknownPath || response.status === 404 ? notOnServer : (body?.error?.code ?? "unavailable")
   const message = sentences[code] ?? body?.error?.message ?? (response.status === 403 ? sentences.forbidden : undefined)

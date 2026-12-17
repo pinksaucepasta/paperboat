@@ -9,6 +9,7 @@ import {
 import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { connection } from "next/server"
 import { outageOver, reportOutage } from "@/lib/outage-report"
+import { traceFrom } from "@/lib/error-reference"
 
 export async function GET(request: Request): Promise<Response> {
   // Every sign-in needs a fresh WorkOS state; never prerender this redirect.
@@ -19,7 +20,11 @@ export async function GET(request: Request): Promise<Response> {
     const stateResponse = await controlPlaneFetch("/v1/auth/workos/state", { headers: consoleClientIpHeaders(request.headers) })
     const body = stateResponse.ok ? ((await stateResponse.json()) as { data?: { state?: string } }) : undefined
     const state = body?.data?.state
-    if (!state) return failed()
+    if (!state) {
+      const { reference } = traceFrom(stateResponse)
+      if (stateResponse.status >= 500) reportOutage("auth-sign-in", null, reference)
+      return failed(reference)
+    }
     outageOver("auth-sign-in") // only a usable answer ends the streak: a garbage 200 throws above and is a failure
 
     const authorize = new URL("https://api.workos.com/user_management/authorize")
@@ -45,6 +50,8 @@ export async function GET(request: Request): Promise<Response> {
   }
 }
 
-function failed(): Response {
-  return Response.redirect(new URL("/auth/failed", consoleOrigin()), 302)
+function failed(reference?: string): Response {
+  const url = new URL("/auth/failed", consoleOrigin())
+  if (reference) url.searchParams.set("ref", reference)
+  return Response.redirect(url, 302)
 }

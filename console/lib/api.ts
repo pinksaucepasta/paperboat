@@ -109,13 +109,13 @@ async function checkSession(here: string): Promise<void> {
     // one and return to the wrong page.
     const onAuth = here.startsWith("/auth/") || currentPage().startsWith("/auth/")
     if (signingIn || onAuth || !here || currentPage() !== here) {
-      throw new ApiError(401, "unauthenticated", "Your session ended.")
+      throw new ApiError(401, "unauthenticated", "Your session ended.", undefined, undefined, traceFrom(session))
     }
     signingIn = true
     // Sign-in is a route handler that redirects to WorkOS, so it needs a full navigation.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign(`/auth/sign-in?return_to=${encodeURIComponent(here)}`)
-    throw new ApiError(401, "unauthenticated", "Your session ended.")
+    throw new ApiError(401, "unauthenticated", "Your session ended.", undefined, undefined, traceFrom(session))
   }
   throw new ApiError(
     session.status,
@@ -136,7 +136,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 401) {
     // Unknown paths also answer 401 (NOTES.md): with the session confirmed, this one is missing.
     await confirmSession(here)
-    throw new ApiError(404, "not_found", "This isn't available yet.")
+    throw new ApiError(404, "not_found", "This isn't available yet.", undefined, undefined, traceFrom(response))
   }
   const body = (await response.json().catch(() => null)) as {
     data?: T
@@ -153,20 +153,23 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       traceFrom(response, body?.error),
     )
   }
-  return checked(init?.method, path, body.data)
+  return checked(init?.method, path, body.data, response)
 }
 
 /**
  * The boundary: `data` that does not match what the OpenAPI document says this operation answers fails here, named
  * (unknown fields are ignored), instead of breaking a page later. Every reader of a control-plane answer calls it.
  */
-export function checked<T>(method: string | undefined, path: string, data: T): T {
+export function checked<T>(method: string | undefined, path: string, data: T, response?: Response): T {
   const wrong = checkResponse((method ?? "GET").toUpperCase(), path, data)
   if (wrong)
     throw new ApiError(
       502,
       "invalid_response",
       `Paperboat’s answer couldn’t be read (${wrong}). Try again; if it keeps failing, send support the reference below.`,
+      undefined,
+      undefined,
+      response && traceFrom(response),
     )
   return data
 }
@@ -287,10 +290,17 @@ export const meQuery = queryOptions({
 export async function optionalMe(signal?: AbortSignal): Promise<Me | null> {
   const response = await send("/api/v1/me", { signal, headers: { accept: "application/json" } })
   if (response.status === 401) return null
-  const body = (await response.json().catch(() => null)) as { data?: Me } | null
+  const body = (await response.json().catch(() => null)) as { data?: Me; error?: ErrorBody } | null
   if (!response.ok || !body || body.data === undefined)
-    throw new ApiError(response.status, "unavailable", "Paperboat is temporarily unavailable.")
-  return checked(undefined, "me", body.data)
+    throw new ApiError(
+      response.status,
+      "unavailable",
+      "Paperboat is temporarily unavailable.",
+      undefined,
+      undefined,
+      traceFrom(response, body?.error),
+    )
+  return checked(undefined, "me", body.data, response)
 }
 
 export const optionalMeQuery = queryOptions({

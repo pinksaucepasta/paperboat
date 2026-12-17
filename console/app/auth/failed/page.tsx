@@ -38,13 +38,12 @@ async function Failure({ searchParams }: { searchParams: Search }) {
         {refusal ? refusal.title : "We couldn’t sign you in"}
       </h1>
       <p className="max-w-md text-base text-white/75">{refusal ? refusal.text : "Nothing changed. Try again."}</p>
-      {refusal ? (
-        ref && /^[\w.-]{1,80}$/.test(ref) && <code className="rounded-md bg-white/10 px-2 py-1 text-sm text-white/85">{ref}</code>
-      ) : (
+      {!refusal && (
         <Button size="lg" className={`mt-3 ${brandPrimary}`} render={<a href="/auth/sign-in" />} nativeButton={false}>
           Sign in
         </Button>
       )}
+      {ref && /^[\w.-]{1,80}$/.test(ref) && <code className="rounded-md bg-white/10 px-2 py-1 text-sm text-white/85">{ref}</code>}
     </div>
   )
 }
