@@ -27,6 +27,7 @@ class TerminalTab {
   /// While a silent link is kept: when the machine was last heard. [message] then ends with a count up from it.
   DateTime? lastContact;
   String? _reason;
+  int _events = 0;
 
   /// The carrier while attached, as the core reports it; null when it did not say.
   ConnectionPath? path;
@@ -125,16 +126,21 @@ class TerminalHub extends ChangeNotifier {
   void onEvent(TerminalEvent event) {
     for (final t in _tabs) {
       if (t.handle != event.handle) continue;
+      t._events++;
       t.phase = event.phase;
       t.lastContact = event.lastContact;
       t._reason = event.message;
       t.message = _withContact(t);
       t.path = event.path;
-      if (t.lastContact != null) {
-        _contactTicker ??= Timer.periodic(const Duration(seconds: 1), _tick);
-      }
+      _count(t);
       notifyListeners();
       return;
+    }
+  }
+
+  void _count(TerminalTab t) {
+    if (t.lastContact != null) {
+      _contactTicker ??= Timer.periodic(const Duration(seconds: 1), _tick);
     }
   }
 
@@ -179,19 +185,21 @@ class TerminalHub extends ChangeNotifier {
     }
     if (tab == null) return _core.terminalReconnect(handle);
     if (tab.phase == TerminalPhase.ended) return;
-    final (phase, message, reason, lastContact) =
-        (tab.phase, tab.message, tab._reason, tab.lastContact);
+    final (phase, message, reason, lastContact, events) =
+        (tab.phase, tab.message, tab._reason, tab.lastContact, tab._events);
     tab.phase = TerminalPhase.reconnecting;
     tab.message = tab._reason = tab.lastContact = null;
     notifyListeners();
     try {
       await _core.terminalReconnect(handle);
     } catch (_) {
-      if (tab.phase == TerminalPhase.reconnecting && tab.message == null) {
+      if (tab._events == events) {
+        // No state came from the core since: show what it said last.
         tab.phase = phase;
         tab.message = message;
         tab._reason = reason;
         tab.lastContact = lastContact;
+        _count(tab);
         notifyListeners();
       }
       rethrow;

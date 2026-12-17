@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
@@ -113,8 +115,9 @@ void main() {
     });
     core.emit(event!);
     await settle(tester);
+    // A slow runner may cross a second boundary between the event and the check.
     expect(
-      find.text('Reconnecting: No reply from nas. Last contact 12 s ago.'),
+      find.textContaining(RegExp(r'nas\. Last contact 1[23] s ago\.$')),
       findsOneWidget,
     );
 
@@ -123,13 +126,49 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 1));
     expect(
-      find.text('Reconnecting: No reply from nas. Last contact 13 s ago.'),
+      find.textContaining(RegExp(r'nas\. Last contact 1[345] s ago\.$')),
       findsOneWidget,
     );
 
     core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
     await tester.pump(const Duration(seconds: 1)); // the count stops with it
     expect(find.textContaining('Last contact'), findsNothing);
+  });
+
+  testWidgets('a Reconnect the core cannot try keeps the count going', (
+    tester,
+  ) async {
+    final models = await openTerminal(tester);
+    final core = coreOf(models);
+    final heard = DateTime.now().subtract(const Duration(seconds: 12));
+    core.emit(
+      TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.reconnecting,
+        message: 'No reply from nas.',
+        lastContact: heard,
+      ),
+    );
+    await settle(tester);
+    core
+      ..reconnectError = StateError('gone')
+      ..reconnectGate = Completer<void>();
+    final tried = models.terminals.reconnect('h1');
+    // A tick while the core is asked finds no count and stops the ticker.
+    await tester.pump(const Duration(seconds: 1));
+    core.reconnectGate!.complete();
+    await expectLater(tried, throwsStateError);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      find.textContaining(RegExp(r'nas\. Last contact 1[345] s ago\.$')),
+      findsOneWidget,
+    );
+
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('offline while reconnecting says it will retry', (tester) async {

@@ -177,6 +177,68 @@ func TestFailedTerminalTriesAgainOnReconnect(t *testing.T) {
 	}
 }
 
+// blockedConn is a link whose sends wait, as helperTerminalConn's do once 256 inputs are unacked or the socket is dead.
+type blockedConn struct {
+	*streamConn
+	release chan struct{}
+	wrote   chan []byte
+}
+
+func (c *blockedConn) Write(p []byte) (int, error) {
+	<-c.release
+	c.wrote <- append([]byte(nil), p...)
+	return len(p), nil
+}
+
+// Kotlin calls TerminalWrite on the UI thread. It used to send on that thread, so a silent link froze the app once its
+// input queue filled, and a link made late (after a newer drop) took input again while the supervisor redialed.
+func TestInputNeverWaitsOnTheLinkAndALateLinkStaysDropped(t *testing.T) {
+	c := testCore(t)
+	term := &terminal{core: c, handle: "t_slow", kick: make(chan struct{}, 1), wrote: make(chan struct{}, 1), cols: 80, rows: 24}
+	term.ctx, term.cancel = context.WithCancel(t.Context())
+	defer term.cancel()
+	c.mu.Lock()
+	c.terminals[term.handle] = term
+	c.mu.Unlock()
+	go term.writeLoop()
+	link := &blockedConn{streamConn: newStreamConn(), release: make(chan struct{}), wrote: make(chan []byte, 4)}
+	term.link(link, false, term.currentEpoch())
+	returned := make(chan struct{})
+	go func() {
+		for _, key := range []string{"a", "b", "c"} {
+			if err := c.TerminalWrite("t_slow", []byte(key)); err != nil {
+				t.Error(err)
+			}
+		}
+		close(returned)
+	}()
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("typing waited on a link whose sends are blocked")
+	}
+	close(link.release)
+	var got string
+	for got != "abc" {
+		select {
+		case b := <-link.wrote:
+			got += string(b)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("sent %q, want abc in order", got)
+		}
+	}
+
+	epoch := term.currentEpoch()
+	term.dropped("The connection dropped.")
+	term.link(newStreamConn(), true, epoch) // the link the supervisor had made before that drop
+	term.mu.Lock()
+	linked := term.linked
+	term.mu.Unlock()
+	if linked {
+		t.Fatal("a link made before the latest drop took the terminal back")
+	}
+}
+
 // Android reports every capability change (signal, bandwidth, validation) and the app reads the network again on each
 // return to the foreground. Only a move to another network may drop live terminals; otherwise every one of them
 // would reattach for nothing and show "The connection dropped.".

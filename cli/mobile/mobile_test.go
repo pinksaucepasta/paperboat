@@ -465,7 +465,8 @@ func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
 		term.conn, term.linked, term.pending, term.pendingAt = nil, false, []byte("ls\r"), time.Now().Add(-tc.age)
 		term.mu.Unlock()
 		conn := &recordingConn{}
-		term.link(conn, tc.resumed)
+		term.link(conn, tc.resumed, term.currentEpoch())
+		term.flush()
 		if got := string(conn.written); got != tc.want {
 			t.Errorf("%s: replayed %q, want %q", tc.name, got, tc.want)
 		}

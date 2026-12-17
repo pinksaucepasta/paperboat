@@ -146,7 +146,7 @@ type ReconnectingConn struct {
 	mu          sync.RWMutex
 	current     Conn
 	available   chan struct{}
-	redial      atomic.Bool
+	redialed    Conn                       // guarded by mu: the link Redial closed; only its own end is a requested redial
 	probed      atomic.Pointer[probedLink] // a fresh link dialed while the current one was stalled
 	probing     sync.Mutex                 // held by the one running probeStalled; supervise waits on it after a handover end
 	linkStalled atomic.Bool
@@ -334,7 +334,7 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 		}
 		if next != nil {
 			c.recordOldLink(connection, "supervise", "probe_adopted", nil)
-			c.redial.Store(false)
+			c.redialRequested(conn)
 			c.linkStalled.Store(false)
 			c.setUnavailable(conn)
 			c.reason.Store("no reply from the machine")
@@ -344,7 +344,7 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 			c.notify(ReconnectRecovered)
 			continue
 		}
-		requested := c.redial.Swap(false) && c.reconnect != nil && c.maxRetries > 0
+		requested := c.redialRequested(conn) && c.reconnect != nil && c.maxRetries > 0
 		if requested {
 			err = ErrTransportLost
 		}
@@ -616,14 +616,27 @@ func (c *ReconnectingConn) Wait() (int, error) { r := <-c.done; return r.code, r
 // Redial replaces the current connection with a fresh one from the reconnect function, as after a
 // lost transport, for example when the terminal's authorization changed. Output resumes at the cursor.
 func (c *ReconnectingConn) Redial() {
-	c.mu.RLock()
+	c.mu.Lock()
 	conn := c.current
-	c.mu.RUnlock()
-	if conn == nil {
-		return
+	if conn != nil {
+		c.redialed = conn
 	}
-	c.redial.Store(true)
-	_ = conn.Close()
+	c.mu.Unlock()
+	if conn != nil {
+		_ = conn.Close()
+	}
+}
+
+// redialRequested reports, once, whether Redial closed conn. A flag that any link's end consumed stayed set when
+// Redial raced a link's own end, and the next link's shell exit then reattached instead of ending the terminal.
+func (c *ReconnectingConn) redialRequested(conn Conn) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.redialed == nil || c.redialed != conn {
+		return false
+	}
+	c.redialed = nil
+	return true
 }
 
 // probeAttemptTimeout: a silent link is given up by TCP after about 2 min and then redialed by supervise, so a
