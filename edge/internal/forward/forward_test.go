@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -131,6 +132,62 @@ func TestForwardHolderNotReadyYetIsRetried(t *testing.T) {
 	status, body, _, err := visit(t, f, appName, c.holder.pool)
 	if err != nil || status != 200 || !strings.Contains(body, "holder=edge-a") {
 		t.Fatalf("visit once the holder serves the name: %d %q %v", status, body, err)
+	}
+}
+
+// A carrier that announced a name and then left is a holder no more, whether or not it ever served the name: it still
+// refuses not_holder, and the forwarder erases it (the holds guard on not_ready).
+func TestForwardHolderThatLeftAfterAnnouncingIsErased(t *testing.T) {
+	c := newTrio(t)
+	h, f := c.node(t, "edge-a"), c.node(t, "edge-b")
+	h.held.put(appName)
+	h.notReady.put(appName)
+	stale(h, f)
+	cluster(h, f)
+	eventually(t, "f to learn h's name", func() bool { return holdersOf(f, appName) == "edge-a" })
+
+	h.held.drop(appName) // the carrier leaves; f's map has not caught up
+	time.Sleep(20 * time.Millisecond)
+	if status, _, _, err := visit(t, f, appName, c.holder.pool); err == nil && status == 200 {
+		t.Fatal("a holder that left served the name")
+	}
+	if got := holdersOf(f, appName); got != "" {
+		t.Fatalf("f's holders after the not_holder refusal = %q, want none", got)
+	}
+	if f.mesh.Stats().HolderMiss == 0 {
+		t.Fatal("f did not count the not_holder refusal")
+	}
+}
+
+// A name that is held but never served (a denied decision, an expired preview whose carrier stays) is tried at every
+// visit and refused every time: one stream per holder per visit, never more, and the holder is never forgotten.
+func TestForwardNeverServedNameCostsOneStreamPerHolderPerVisit(t *testing.T) {
+	c := newTrio(t)
+	h, f := c.node(t, "edge-a"), c.node(t, "edge-b")
+	var refused atomic.Int64
+	f.cfg = func(cfg *forward.Config) {
+		cfg.OnOutcome = func(name string) {
+			if name == forward.OutcomeRefused {
+				refused.Add(1)
+			}
+		}
+	}
+	h.held.put(appName)
+	h.notReady.put(appName)
+	cluster(h, f)
+	eventually(t, "f to learn h's name", func() bool { return holdersOf(f, appName) == "edge-a" })
+
+	const visits = 3
+	for i := 1; i <= visits; i++ {
+		if status, _, _, err := visit(t, f, appName, c.holder.pool); err == nil && status == 200 {
+			t.Fatal("a never-served name was served")
+		}
+		if got := refused.Load(); got != int64(i) {
+			t.Fatalf("after %d visits f opened %d refused streams, want one per visit", i, got)
+		}
+		if got := holdersOf(f, appName); got != "edge-a" {
+			t.Fatalf("holders after visit %d = %q, want edge-a kept", i, got)
+		}
 	}
 }
 

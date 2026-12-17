@@ -138,7 +138,7 @@ func (m *Mesh) openStream(ctx context.Context, h Holder, key, visitor string, he
 	case nodemesh.RefusalLoop:
 		m.loopRefused.Add(1)
 		m.outcome(OutcomeLoopRefused)
-	default: // draining, busy, not_ready, bad_request: this holder is not used for this visitor, but is kept
+	default: // draining, busy, not_ready, bad_request: the holder is kept for later visitors
 		m.outcome(OutcomeRefused)
 	}
 	return nil, l, true, nil

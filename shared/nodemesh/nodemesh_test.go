@@ -50,6 +50,7 @@ func TestWireEncodingIsPinned(t *testing.T) {
 	}{
 		"open":  {Open{V: 1, Name: "a.example.test", Visitor: "192.0.2.1:5000", From: "n1", Hop: 1}, `{"v":1,"name":"a.example.test","visitor":"192.0.2.1:5000","from":"n1","hop":1}`},
 		"ack":   {OpenAck{Refusal: RefusalNotHolder}, `{"ok":false,"refusal":"not_holder"}`},
+		"ready": {OpenAck{Refusal: RefusalNotReady}, `{"ok":false,"refusal":"not_ready"}`},
 		"watch": {Watch{Kind: WatchSnapshot, Names: []string{"a.example.test"}, More: true}, `{"kind":"snapshot","names":["a.example.test"],"more":true}`},
 		"peer":  {Peer{NodeID: "n1", Region: "r1", Host: "h", Port: 443, SPKISHA256: "sha256:00"}, `{"node_id":"n1","region":"r1","host":"h","port":443,"spki_sha256":"sha256:00"}`},
 	}
