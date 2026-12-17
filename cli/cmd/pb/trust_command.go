@@ -37,8 +37,8 @@ func trustCommand() *cobra.Command {
 			}
 			why := trustNotTrusted
 			if trustPromptsAtScreen {
-				if !macScreenUser(command.Context()) {
-					_, err = fmt.Fprintln(command.ErrOrStderr(), browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain, trustNoScreen))
+				if blocked := macPromptBlocked(command.Context()); blocked != "" {
+					_, err = fmt.Fprintln(command.ErrOrStderr(), browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain, blocked))
 					return err
 				}
 				// The prompt comes from the service, whose output goes to its log: say here where to look. Not yet without

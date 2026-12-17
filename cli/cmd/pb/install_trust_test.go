@@ -3,11 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
@@ -26,50 +31,106 @@ func TestBrowserTrustPendingMessageNamesTheDomainTheReasonAndTheRetry(t *testing
 	}
 }
 
-// A fresh Mac install (2026.12.17.1) never showed the certificate prompt and then said "the certificate wasn't
-// approved": the guard's start only checks trust, and install, pairing and sign-in only printed the warning. With a
-// person at the terminal and someone signed in at the screen they now ask, as `pb trust` does; when they cannot,
-// they say why, and never claim a prompt was declined.
-func TestInstallAsksForBrowserTrustAtTheMac(t *testing.T) {
-	restoreStatus, restoreMac, restoreScreen, restoreAsk := installedGuardStatus, trustPromptsAtScreen, macScreenUser, askBrowserTrust
+// fakeMacTrust makes this computer a Mac with someone signed in at its screen, a local (not SSH) terminal for sudo,
+// and trust pending; the returned slice records each elevated command instead of running it.
+func fakeMacTrust(t *testing.T, sudoErr *error) *[]*exec.Cmd {
+	t.Helper()
+	restoreStatus, restoreMac, restoreScreen, restoreTerminal, restoreSudo := installedGuardStatus, trustPromptsAtScreen, macScreenUser, sudoTerminal, runSudo
 	t.Cleanup(func() {
-		installedGuardStatus, trustPromptsAtScreen, macScreenUser, askBrowserTrust = restoreStatus, restoreMac, restoreScreen, restoreAsk
+		installedGuardStatus, trustPromptsAtScreen, macScreenUser, sudoTerminal, runSudo = restoreStatus, restoreMac, restoreScreen, restoreTerminal, restoreSudo
 	})
-	trusted := false
+	for _, name := range []string{"SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY"} {
+		t.Setenv(name, "")
+	}
 	installedGuardStatus = func(context.Context) (machineguard.RuntimeStatus, error) {
-		return machineguard.RuntimeStatus{Ready: true, TrustReady: trusted, DefaultBrowserDomain: "example.test"}, nil
+		return machineguard.RuntimeStatus{Ready: true, DefaultBrowserDomain: "example.test"}, nil
 	}
 	trustPromptsAtScreen = true
-	screen, asked, answer := true, 0, ""
-	macScreenUser = func(context.Context) bool { return screen }
-	askBrowserTrust = func(context.Context, io.Writer) string { asked++; return answer }
-
-	if got := installedTrustWarnings(context.Background(), io.Discard, true); len(got) != 0 || asked != 1 {
-		t.Fatalf("install at the Mac: warnings %q asked %d, want the prompt asked once and pb trust's own outcome", got, asked)
-	}
-	for _, c := range []struct {
-		name         string
-		ask, screen  bool
-		answer, want string
-		wantAsked    int
-	}{
-		{"pb status or --json never asks", false, true, "", trustNotTrusted, 0},
-		{"nobody signed in at the screen", true, false, "", trustNoScreen, 0},
-		{"no terminal for the administrator prompt", true, true, trustNoTerminal, trustNoTerminal, 1},
-	} {
-		asked, screen, answer = 0, c.screen, c.answer
-		got := installedTrustWarnings(context.Background(), io.Discard, c.ask)
-		if len(got) != 1 || !strings.Contains(got[0], ": "+c.want+".") || strings.Contains(got[0], "wasn't approved") || asked != c.wantAsked {
-			t.Errorf("%s: warnings %q asked %d, want %q asked %d", c.name, got, asked, c.want, c.wantAsked)
+	macScreenUser = func(context.Context) bool { return true }
+	sudoTerminal = func() bool { return true }
+	var ran []*exec.Cmd
+	runSudo = func(command *exec.Cmd) error {
+		ran = append(ran, command)
+		if *sudoErr == nil {
+			fmt.Fprintln(command.Stdout, "Browser HTTPS is set up.")
 		}
+		return *sudoErr
 	}
-	trusted, asked = true, 0
-	if got := installedTrustWarnings(context.Background(), io.Discard, true); len(got) != 0 || asked != 0 {
-		t.Fatalf("already trusted: warnings %q asked %d", got, asked)
+	return &ran
+}
+
+// A fresh Mac install (2026.12.17.1) never showed the certificate prompt and then said "the certificate wasn't
+// approved": the guard's start only checks trust, and `pb login`'s pairing only printed the warning. Pairing at the
+// Mac now runs `sudo -- <pb> trust` (the prompt `pb trust` shows), with its output on stderr.
+func TestLoginPairingAsksForTheMacCertificateApproval(t *testing.T) {
+	stateRoot := covEnrollPairState(t)
+	var sudoErr error
+	ran := fakeMacTrust(t, &sudoErr)
+	covEnrollPairExecute(t, func(context.Context, []string, io.Reader, io.Writer, io.Writer) int {
+		covEnrollSaveRegistration(t, stateRoot, "machine_new")
+		return 0
+	})
+	var calls []string
+	ctx := covEnrollReplaceRecorder(t.Context(), &calls)
+	var out, errOut bytes.Buffer
+	c := covEnrollPairCommand(t, ctx, &out, &errOut)
+	enrollment := &config.LoginEnrollment{BootstrapToken: "one-shot-token", WorkspaceID: "personal", ExpiresAt: time.Now().Add(10 * time.Minute)}
+	if err := pairLoginEnrollment(c, "https://api.example.test", enrollment, ""); err != nil {
+		t.Fatalf("pair login enrollment: %v", err)
 	}
-	trustPromptsAtScreen, trusted = false, false // Linux and Windows trust without a prompt at the guard's start
-	if got := installedTrustWarnings(context.Background(), io.Discard, true); len(got) != 1 || asked != 0 {
-		t.Fatalf("no prompt platform: warnings %q asked %d", got, asked)
+	if len(*ran) != 1 {
+		t.Fatalf("pairing ran %d elevated commands, want sudo pb trust once; stderr %q", len(*ran), errOut.String())
+	}
+	args := (*ran)[0].Args
+	if len(args) != 4 || args[0] != "/usr/bin/sudo" || args[1] != "--" || !filepath.IsAbs(args[2]) || args[3] != "trust" {
+		t.Fatalf("elevated command %q, want /usr/bin/sudo -- <absolute pb> trust", args)
+	}
+	if out.String() != "" || !strings.Contains(errOut.String(), "asking for permission") ||
+		!strings.Contains(errOut.String(), "Browser HTTPS is set up.") || strings.Contains(errOut.String(), "isn't set up") {
+		t.Fatalf("stdout %q stderr %q, want pb trust's outcome on stderr and no pending warning", out.String(), errOut.String())
+	}
+}
+
+// When nobody can answer the prompt the install says why at once, and never claims a prompt was declined.
+func TestInstallSaysWhyItCannotAskForBrowserTrust(t *testing.T) {
+	var sudoErr error
+	ran := fakeMacTrust(t, &sudoErr)
+	warn := func(ask bool) string {
+		t.Helper()
+		got := installedTrustWarnings(context.Background(), io.Discard, ask)
+		if len(got) != 1 || strings.Contains(got[0], "wasn't approved") {
+			t.Fatalf("warnings %q, want one that never says a prompt was declined", got)
+		}
+		return got[0]
+	}
+	if got := warn(false); !strings.Contains(got, ": "+trustNotTrusted+".") {
+		t.Errorf("pb status: %q", got)
+	}
+	t.Setenv("SSH_CLIENT", "192.0.2.1 50000 22")
+	if got := warn(true); !strings.Contains(got, ": "+trustOverSSH+".") || !strings.Contains(got, "run `pb trust` while at this Mac") {
+		t.Errorf("over SSH: %q, want the SSH reason and the command to run at the Mac", got)
+	}
+	t.Setenv("SSH_CLIENT", "")
+	macScreenUser = func(context.Context) bool { return false }
+	if got := warn(true); !strings.Contains(got, ": "+trustNoScreen+".") {
+		t.Errorf("nobody at the screen: %q", got)
+	}
+	macScreenUser = func(context.Context) bool { return true }
+	sudoTerminal = func() bool { return false }
+	if got := warn(true); !strings.Contains(got, ": "+trustNoTerminal+".") {
+		t.Errorf("no terminal: %q", got)
+	}
+	if len(*ran) != 0 {
+		t.Fatalf("asked %d times where nobody could answer", len(*ran))
+	}
+	sudoTerminal = func() bool { return true }
+	sudoErr = exec.ErrNotFound
+	if got := warn(true); !strings.Contains(got, ": "+trustNoSudo+".") || len(*ran) != 1 {
+		t.Errorf("sudo missing: %q ran %d", got, len(*ran))
+	}
+	trustPromptsAtScreen = false // Linux and Windows trust without a prompt at the guard's start
+	if got := warn(true); !strings.Contains(got, ": "+trustNotTrusted+".") || len(*ran) != 1 {
+		t.Errorf("no prompt platform: %q ran %d", got, len(*ran))
 	}
 }
 
@@ -79,6 +140,9 @@ func TestTrustCommandIsIdempotentAndReportsPendingAsAWarning(t *testing.T) {
 		installedGuardStatus, adminDo, trustPromptsAtScreen, macScreenUser = restoreStatus, restoreAdmin, restoreMac, restoreScreen
 	})
 	trustPromptsAtScreen = false
+	for _, name := range []string{"SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY"} {
+		t.Setenv(name, "")
+	}
 	retries := 0
 	var retryErr error
 	adminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
@@ -121,5 +185,10 @@ func TestTrustCommandIsIdempotentAndReportsPendingAsAWarning(t *testing.T) {
 	before := retries
 	if _, errOut, err := run(false); err != nil || !strings.Contains(errOut, "isn't set up: "+trustNoScreen) || retries != before {
 		t.Fatalf("nobody at the screen: stderr %q err %v retries %d->%d", errOut, err, before, retries)
+	}
+	macScreenUser = func(context.Context) bool { return true }
+	t.Setenv("SSH_CONNECTION", "192.0.2.1 50000 192.0.2.2 22")
+	if _, errOut, err := run(false); err != nil || !strings.Contains(errOut, "isn't set up: "+trustOverSSH) || retries != before {
+		t.Fatalf("over SSH: stderr %q err %v retries %d->%d", errOut, err, before, retries)
 	}
 }

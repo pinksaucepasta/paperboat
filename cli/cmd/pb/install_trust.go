@@ -19,6 +19,7 @@ const (
 	trustNotTrusted  = "the certificate isn't trusted yet"
 	trustNotApproved = "the certificate prompt wasn't approved, or macOS refused the certificate"
 	trustNoScreen    = "macOS asks for approval on the Mac's screen and nobody is signed in there"
+	trustOverSSH     = "this is an SSH session, and macOS shows the certificate prompt only on the Mac's screen"
 	trustNoTerminal  = "there is no terminal here to ask for administrator approval"
 	trustNoSudo      = "pb could not start sudo to ask for administrator approval"
 )
@@ -30,16 +31,39 @@ var trustPromptsAtScreen = runtime.GOOS == "darwin"
 // macScreenUser reports whether someone is signed in at the Mac's screen, the only place the prompt can appear.
 var macScreenUser = func(ctx context.Context) bool { return machineguard.DarwinConsoleUID(ctx) > 0 }
 
+// macPromptBlocked is why nobody can answer the certificate prompt now, or "". macOS shows it only on the Mac's
+// screen (the service raises it there with launchctl asuser), so a session over SSH would wait 2 minutes for a dialog
+// nobody here sees. SSH is read from the environment, as Tailscale's isSSHOverTailscale does (cli/ssh_unix.go);
+// shortcut: a pb started with sudo has lost those variables, so install and pb trust check before they escalate.
+func macPromptBlocked(ctx context.Context) string {
+	if os.Getenv("SSH_CLIENT") != "" || os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != "" {
+		return trustOverSSH
+	}
+	if !macScreenUser(ctx) {
+		return trustNoScreen
+	}
+	return ""
+}
+
+// sudoTerminal reports whether sudo can ask for a password here: it reads /dev/tty itself, so under `curl | sh` (stdin is
+// the script) it still asks. runSudo runs the elevated command. Tests replace both.
+var (
+	sudoTerminal = func() bool {
+		tty, err := os.Open("/dev/tty")
+		if err == nil {
+			_ = tty.Close()
+		}
+		return err == nil
+	}
+	runSudo = func(command *exec.Cmd) error { return command.Run() }
+)
+
 // askBrowserTrust runs `pb trust` as an administrator, which shows the certificate prompt and prints its own outcome,
-// and returns why it could not, or "". sudo asks on the terminal itself (/dev/tty), as pb install's own sudo steps do:
-// under `curl | sh` stdin is the script, so adminclient's stdin check would never ask. Its output goes to stderr, since
-// under --json stdout carries only the result. Tests replace it.
-var askBrowserTrust = func(ctx context.Context, stderr io.Writer) string {
-	tty, err := os.Open("/dev/tty")
-	if err != nil {
+// and returns why it could not, or "". Its output goes to stderr, since under --json stdout carries only the result.
+func askBrowserTrust(ctx context.Context, stderr io.Writer) string {
+	if !sudoTerminal() {
 		return trustNoTerminal
 	}
-	_ = tty.Close()
 	self, err := os.Executable()
 	if err == nil {
 		self, err = filepath.EvalSymlinks(self)
@@ -50,7 +74,7 @@ var askBrowserTrust = func(ctx context.Context, stderr io.Writer) string {
 	fmt.Fprintln(stderr, "Setting up browser HTTPS needs an administrator; asking for permission.")
 	command := exec.CommandContext(ctx, "/usr/bin/sudo", "--", self, "trust")
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, stderr, stderr
-	err = command.Run()
+	err = runSudo(command)
 	if errors.As(err, new(*exec.ExitError)) {
 		return trustNotTrusted // sudo or pb trust printed why
 	}
@@ -72,8 +96,7 @@ func installedTrustWarnings(ctx context.Context, stderr io.Writer, ask bool) []s
 	}
 	why := trustNotTrusted
 	if ask && trustPromptsAtScreen {
-		why = trustNoScreen
-		if macScreenUser(ctx) {
+		if why = macPromptBlocked(ctx); why == "" {
 			if why = askBrowserTrust(ctx, stderr); why == "" {
 				return nil // pb trust printed whether it is set up or was not approved
 			}
