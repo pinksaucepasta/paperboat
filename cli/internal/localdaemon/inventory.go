@@ -2,6 +2,7 @@ package localdaemon
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"math/rand/v2"
 	"net/url"
@@ -526,6 +527,13 @@ func controlPlaneUnavailableHealth(current *localapi.Snapshot, now time.Time, ca
 	}
 	if portal { // same item (the updater and local access gates key on its code), named cause
 		item.Title, item.Recovery = api.CaptivePortalMessage, "Sign in to the network in a browser; Paperboat reconnects on its own once the network is open."
+		return []localapi.HealthItem{healthSince(current, now, item)}
+	}
+	// A TLS-inspecting proxy whose CA this computer does not trust re-signs the server's certificate (golden G-59).
+	var untrusted x509.UnknownAuthorityError
+	if errors.As(cause, &untrusted) {
+		item.Title = "Control plane is unavailable: this computer does not trust the certificate it was shown (unknown authority), as when a TLS-inspecting proxy's CA is missing from the system trust store"
+		item.Recovery = "Add your organization's CA certificate to the system trust store, then run `pb service restart`"
 		return []localapi.HealthItem{healthSince(current, now, item)}
 	}
 	var proxy *httptransport.ProxyError

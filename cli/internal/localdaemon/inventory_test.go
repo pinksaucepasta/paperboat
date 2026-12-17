@@ -2,6 +2,8 @@ package localdaemon
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net/http"
@@ -759,6 +761,16 @@ func TestControlPlaneUnavailableNamesAnUnreachableProxy(t *testing.T) {
 	}
 	if strings.Contains(plain.Title, "proxy") || plain.Code != named.Code {
 		t.Fatalf("a plain outage mentions a proxy: %+v", plain)
+	}
+}
+
+// G-59: behind a TLS-inspecting proxy whose CA is not trusted, every Paperboat call failed and pb ping printed only
+// "lost": the control-plane item names the untrusted certificate and how to trust it.
+func TestControlPlaneUnavailableNamesAnUntrustedCertificate(t *testing.T) {
+	cause := &url.Error{Op: "Get", URL: "https://api.example.test/v1/machines", Err: &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}}
+	item := controlPlaneUnavailableHealth(nil, time.Unix(1, 0), fmt.Errorf("refresh: %w", cause), false)[0]
+	if item.Code != "control_plane_unavailable" || !strings.Contains(item.Title, "certificate") || !strings.Contains(item.Title, "unknown authority") || !strings.Contains(item.Recovery, "trust store") {
+		t.Fatalf("an untrusted certificate is not named: %+v", item)
 	}
 }
 
