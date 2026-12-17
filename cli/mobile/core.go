@@ -280,18 +280,14 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 	case "vpn", "vpn_listing", "ca":
 		operation, code = "access", "native_private_failed"
 	}
-	ctx := c.lifetime
-	if u != nil && u.reference != "" { // the server's reference for this refusal: one reference on both sides
-		ctx = supportref.WithContext(ctx, u.reference)
-	}
 	// The person is shown this reference, so the report must exist even for an expected fault (a timeout, a reset): the
-	// setup path sends those too. A refusal carrying the server's reference is already on the server, so it keeps the
-	// ordinary path.
+	// setup path sends those too. A failure carrying the server's reference is already on the server, so it keeps the
+	// ordinary path; either way the report is filed under that reference (errorreport.ProjectFault), one on both sides.
 	capture := errorreport.Current().CaptureSetupFailure
-	if u != nil && u.reference != "" {
+	if supportref.FromError(err) != "" {
 		capture = errorreport.Current().CaptureFailure
 	}
-	fault := capture(ctx, "paperboat-mobile", operation, "command", code, err)
+	fault := capture(c.lifetime, "paperboat-mobile", operation, "command", code, err)
 	c.mu.Lock()
 	c.failing[area] = failureStreak{code: userCode, reference: fault.SupportReference}
 	c.mu.Unlock()
@@ -476,6 +472,9 @@ func (e *userError) text() string {
 	return strings.TrimSuffix(e.message, ".") + ". Support reference: " + e.reference + "."
 }
 func (e *userError) Unwrap() error { return e.cause }
+
+// DiagnosticSupportReference is the server's reference this failure was given, if any (supportref.Carrier).
+func (e *userError) DiagnosticSupportReference() string { return e.reference }
 
 func failure(code, message string, cause error) error {
 	return &userError{code: code, message: message, cause: cause}
