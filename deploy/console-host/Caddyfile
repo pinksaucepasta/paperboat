@@ -11,7 +11,29 @@
 		}
 	}
 }
+# Origin access log, one JSON line per request on stdout (docker json-file keeps at most 4 x 50 MB, compose.yaml). `duration` is the
+# whole request at the origin and `upstream_latency` the wait for the app's first byte, so a slow page shows which hop held it
+# (this log, the app, or Cloudflare before the origin). Credentials never reach it: cookies and the OAuth code/state are cut.
+(access_log) {
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				resp_headers>Set-Cookie delete
+				request>uri query {
+					replace code REDACTED
+					replace state REDACTED
+				}
+			}
+		}
+	}
+	log_append upstream_latency {http.reverse_proxy.upstream.latency}
+}
 {$PAPERBOAT_CONSOLE_HOST} {
+	import access_log
 	reverse_proxy 172.18.0.1:3100 {
 		transport http {
 			keepalive 4s
@@ -19,6 +41,7 @@
 	}
 }
 {$PAPERBOAT_ADMIN_HOST} {
+	import access_log
 	reverse_proxy 172.18.0.1:3101 {
 		transport http {
 			keepalive 4s
