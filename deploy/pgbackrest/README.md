@@ -44,6 +44,10 @@ process-max=2, async archive-push (spool `/var/spool/pgbackrest`, keep it). Logs
 - `paperboat-restore-test.timer`: the 1st of each month 05:00 UTC -> `paperboat-restore-test.service` (below)
 
 ## Alerts
+**Moving to `tools/probe/backup_check.py`** (deploy/README.md, "Database backup checks"): archiving health, `pg_wal` size and backup
+freshness from the canary host, read-only. It must be live and proven before the old timers and `backup_watch.sh` below are removed;
+it does not replace the unit-failure checks until then.
+
 `paperboat-backup-watch.timer` + `.service`: user units on the canary host (next to `paperboat-canary.timer`), every
 5 minutes. `backup_watch.sh` connects to `BACKUP_DB_HOST` (set in `paperboat-canary.env`) and reports a failed backup,
 verify or restore-test unit, a failing archive-push (`pg_stat_archiver`), no WAL archived for 60 minutes, or a

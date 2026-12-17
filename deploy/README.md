@@ -566,6 +566,46 @@ the open alerts. A report older than five minutes is itself an open alert. Trans
 is reported once as UNKNOWN (and RECOVERED when sampling works), so a broken ssh key cannot silence it. Resource status is kept in `host-resources.json` in
 the canary state directory.
 
+## Database backup checks
+
+`tools/probe/backup_check.py`, run every 5 minutes by `paperboat-backup-check.service` and `.timer` (user units on the
+canary host, installed like the host capacity ones), reads the database host over ssh (`BACKUP_CHECK_HOST` in
+`~/.config/paperboat-canary.env`; a new variable, so the old `backup_watch.sh` keeps its own `BACKUP_DB_HOST` until it is removed) and alerts through `canary.send_alert`: `alerts.log`, the status Worker and
+`CANARY_ALERT_THREAD`. It replaces `pgbackrest/backup_watch.sh`: a failed backup, a dead Storage Box or an expired key must reach
+someone before `pg_wal` fills the disk and Postgres stops. Thresholds are `LIMITS` at the top of the file, nowhere else:
+
+| Alert | Fires when |
+|---|---|
+| `backup_archiver` | `pg_stat_archiver.last_failed_time` is newer than `last_archived_time` (or nothing was ever archived), `failed_count` grew by 3 since the last check (one healed blip stays quiet), or no WAL was archived for 60 min (`archive_timeout` forces a switch only after a write) |
+| `backup_wal` | `pg_wal` is above 20% of its filesystem (a disk filling with data is the host capacity alert, 90% critical) |
+| `backup_fresh` | `pgbackrest info` reports a problem, the newest backup (full or diff) is older than 30 h (daily + 6 h), or the newest full is older than 8 days (weekly + 1 day) |
+| `backup_check` | the host could not be read in 3 checks in a row (a single ssh blip stays quiet) |
+
+Each change alerts once (`canary RED: <check> (<host>): <what>`), `STILL RED` every 6 h, `RECOVERED` once. Tests:
+`tools/probe/test_backup_check.py` (fixed samples, no host).
+
+**Read-only access on the database host** (once, on the operator's go; the check changes nothing there and no backup secret
+leaves it: it ships its own source over ssh and gets back numbers and timestamps only). A dedicated unix user, a same-named
+Postgres role that is only `pg_monitor`, and sudo for the one `pgbackrest info` command; put its ssh key in
+`BACKUP_CHECK_HOST=pbmonitor@<db>`:
+
+    useradd -m -s /bin/bash pbmonitor
+    install -d -m 700 -o pbmonitor -g pbmonitor ~pbmonitor/.ssh
+    # the canary host's public key, locked to the one command it runs (it sends this script on stdin):
+    echo 'restrict,command="python3 - --sample" <canary host public key>' > ~pbmonitor/.ssh/authorized_keys
+    chown pbmonitor: ~pbmonitor/.ssh/authorized_keys && chmod 600 ~pbmonitor/.ssh/authorized_keys
+    sudo -u postgres psql -c 'create role pbmonitor login' -c 'grant pg_monitor to pbmonitor'
+    echo 'pbmonitor ALL=(postgres) NOPASSWD: /usr/bin/pgbackrest --stanza=paperboat info --output=json' > /tmp/pbmonitor.sudoers
+    visudo -cf /tmp/pbmonitor.sudoers && install -m 0440 /tmp/pbmonitor.sudoers /etc/sudoers.d/pbmonitor; rm -f /tmp/pbmonitor.sudoers
+
+Not covered: a failed `verify` or monthly `restore-test` (cron since the one-wrapper change; their output is in
+`/var/log/pgbackrest/paperboat-backup.log`). A failed backup shows as `backup_fresh` within 30 h.
+
+Install the units like the others (`cp deploy/paperboat-backup-check.* ~/.config/systemd/user/`, `systemctl --user daemon-reload`,
+`systemctl --user enable --now paperboat-backup-check.timer`), then prove it live: `systemctl --user start paperboat-backup-check`
+exits 0 and `~/.local/state/paperboat-canary/backup-check.json` shows `"misses": 0`. **These checks must be live before the old
+`pgbackrest-*.timer`, `paperboat-restore-test` and `paperboat-backup-watch` units are removed.**
+
 ## Server, edge and relay logs
 
 One rule, owned by pbh (`helper/internal/containers/logdriver.go`), for the server, edge and relay containers. Every
