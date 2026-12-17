@@ -1597,16 +1597,29 @@ func DetachedLaunchRefused() error {
 	return ErrElevationRestrictedJob
 }
 
-// currentJobAllowsBreakaway reads the limits of this process's job; one it cannot read counts as allowing breakaway,
-// and the launch itself then reports any refusal.
+// currentJobAllowsBreakaway starts a suspended cmd.exe with createProcessForRun's breakaway flag and ends it at once:
+// with nested jobs only a real launch shows whether every job lets it go. A probe that fails for another reason
+// counts as allowed; the launch itself then reports any refusal.
 func currentJobAllowsBreakaway() bool {
-	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-	if err := windows.QueryInformationJobObject(0, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil); err != nil {
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
 		return true
 	}
-	breakaway := uint32(windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK | windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK)
-	return info.BasicLimitInformation.LimitFlags&breakaway != 0
+	commandLine, err := windows.UTF16PtrFromString(QuoteArgument(filepath.Join(system, "cmd.exe")) + " /c exit 0")
+	if err != nil {
+		return true
+	}
+	startup := windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfo{}))}
+	var process windows.ProcessInformation
+	err = windows.CreateProcess(nil, commandLine, nil, nil, false, createProcessFlagsForRun()|windows.CREATE_SUSPENDED,
+		nil, nil, &startup, &process)
+	if err != nil {
+		return !errors.Is(err, windows.ERROR_ACCESS_DENIED)
+	}
+	_ = windows.TerminateProcess(process.Process, 0)
+	_ = windows.CloseHandle(process.Thread)
+	_ = windows.CloseHandle(process.Process)
+	return true
 }
 
 func currentProcessInJob() bool {
