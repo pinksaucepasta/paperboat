@@ -224,9 +224,12 @@ func (m *slowManager) Unset(ctx context.Context, _ []string) error        { retu
 
 // A holder that works at the service manager for much longer than a single command's time (Unset, then
 // Set) but inside its budget does not make a competing change give up with "busy": the second change
-// waits for it and then succeeds. Fails on a wait that is as short as a manager call.
+// waits for it and then succeeds. Fails on a wait that is as short as a manager call (400 ms cap < the 500 ms
+// the holder spends there). The budget is large because it also covers the holder's file writes before the
+// manager calls (slow fsync on a loaded macOS runner took >100 ms of a 600 ms one and Set ran out of budget);
+// the test still takes only the holder's ~500 ms.
 func TestAChangeOutwaitsAHolderThatUsesItsWholeBudget(t *testing.T) {
-	shortBudgets(t, 600*time.Millisecond, 400*time.Millisecond, 400*time.Millisecond)
+	shortBudgets(t, 5*time.Second, 400*time.Millisecond, 400*time.Millisecond)
 	e := rootEnv(t.TempDir())
 	if _, err := e.Install(map[string]string{"A": "1", "B": "2"}, nil); err != nil {
 		t.Fatal(err)
