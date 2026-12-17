@@ -134,12 +134,35 @@ class SshHost:
 class SshProc(Proc):
     def __init__(self, argv, command, log):
         self.command, self.log, self.started = command, log, time.monotonic()
-        self.process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.argv, self.killed = argv, False
+        self.process = self._start()
         self.output = bytearray()
         self.consumed = 0
         self.logged = False
-        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader = threading.Thread(target=self._run, daemon=True)
         self.reader.start()
+
+    def _start(self):
+        return subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+    def _run(self):
+        """_read, with ssh started again when it could not open the session, as run_argv does for commands: a pty
+        session opens its own connection through the jump host (SshHost.argv), which refuses channels when busy."""
+        connects = 0
+        for attempt in range(REFUSED_RETRIES + 1):
+            started, mark = time.monotonic(), len(self.output)
+            self._read()
+            code, said = self.process.wait(), bytes(self.output[mark:])
+            if refused_channel(code, said, time.monotonic() - started) and attempt < REFUSED_RETRIES:
+                time.sleep(REFUSED_BACKOFF)
+            elif connect_failed(code, said) and connects < len(CONNECT_BACKOFF):
+                time.sleep(CONNECT_BACKOFF[connects])
+                connects += 1
+            else:
+                return
+            if self.killed:
+                return
+            self.process = self._start()
 
     def _read(self):
         while chunk := self.process.stdout.read1(65536):
@@ -179,6 +202,7 @@ class SshProc(Proc):
             self.log(Result(code, self.text(), '', time.monotonic() - self.started, self.command))
 
     def kill(self):
+        self.killed = True
         if self.process.poll() is None:
             self.process.kill()
         self.process.wait()
