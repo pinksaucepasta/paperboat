@@ -146,6 +146,7 @@ type updateState struct {
 	LastCheck         time.Time `json:"last_check"`
 	NextCheck         time.Time `json:"next_check"`
 	LastFailure       string    `json:"last_failure"`
+	ActivationFailure string    `json:"activation_failure"` // a rollback's reason, so a failed confirm names its cause
 }
 
 func (e *e2eCore) updateStatus(machine string) (updateState, error) {
