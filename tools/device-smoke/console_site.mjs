@@ -38,7 +38,7 @@ try {
     const others = await page.locator('a[href*="/legal/"]').evaluateAll((all) => all.map((a) => a.getAttribute("href")))
     log(legal.every(([other]) => other === slug || others.some((href) => href.includes(`/legal/${other}`))), `/legal/${slug}/ links the other policies`)
   }
-  for (const [query, heading, extra] of [["", "We couldn’t sign you in", "Sign in"], ["?reason=account_banned&ref=support_row-1", "This account can’t sign in", "support_row-1"], ["?reason=ip_blocked&ref=support_row-2", "Sign-in isn’t available from this network", "support_row-2"]]) {
+  for (const [query, heading, extra] of [["", "We couldn’t sign you in", "Sign in"], ["?reason=account_banned&ref=support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64", "This account can’t sign in", "support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64"], ["?reason=ip_blocked&ref=support_11111111-2222-4333-8444-555555555555", "Sign-in isn’t available from this network", "support_11111111-2222-4333-8444-555555555555"]]) {
     const status = await open(`${origin}/auth/failed${query}`)
     await page.getByRole("heading", { name: heading }).waitFor({ timeout: 30000 }).catch(() => {})
     const text = await page.locator("body").innerText()

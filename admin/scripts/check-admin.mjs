@@ -5,7 +5,7 @@
 //
 // usage: PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium path> node scripts/check-admin.mjs [screenshot dir]
 import { spawn } from "node:child_process"
-import { createHmac } from "node:crypto"
+import { createHash, createHmac } from "node:crypto"
 import { mkdirSync, readFileSync } from "node:fs"
 import http from "node:http"
 
@@ -98,6 +98,11 @@ const world = {
   requests: [],
 }
 const ref = "support_11111111-2222-4333-8444-555555555555"
+// A distinct support_<uuid> per label: the panel shows only a reference in the control plane's form, never a request id or other text.
+const refFor = (label) => {
+  const h = createHash("sha1").update(label).digest("hex")
+  return `support_${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
 // 120 offline machines, 24 in each "unseen for" bucket (the last bucket never reported), at the fixture's now of 2026-11-18T09:00Z.
 const fleetSeen = { under_1_day: "2026-11-18T06:00:00Z", "1_to_7_days": "2026-11-14T06:00:00Z", "7_to_30_days": "2026-11-01T06:00:00Z", over_30_days: "2026-09-20T06:00:00Z" }
 const fleetOffline = Array.from({ length: 120 }, (_, i) => {
@@ -119,7 +124,7 @@ function mutate(method, p, json) {
     const grants = (world.entitlementGrants[workspace] ??= [])
     if (entitlementRoute[2]) {
       const grant = grants.find((g) => g.id === json.grant_id && g.running)
-      if (!grant) return { __status: 404, code: "not_found", message: "The target was not found.", reference: "support_fixture_grant" }
+      if (!grant) return { __status: 404, code: "not_found", message: "The target was not found.", reference: refFor("grant") }
       Object.assign(grant, { running: false, revoked_at: new Date().toISOString() })
       return { resource_id: workspace, state: "revoked", version: 0, grant_id: grant.id }
     }
@@ -141,7 +146,7 @@ function mutate(method, p, json) {
   }
   if (area === "notices") {
     // The server refuses a price increase under 30 days away and renders the mail; a dry run sends nothing.
-    if (json.kind === "price_increase" && !(Date.parse(json.effective) >= Date.now() + 29 * 86400e3)) return { __status: 400, code: "invalid_request", message: "The effective date must be at least 30 days away.", reference: "support_fixture_notice" }
+    if (json.kind === "price_increase" && !(Date.parse(json.effective) >= Date.now() + 29 * 86400e3)) return { __status: 400, code: "invalid_request", message: "The effective date must be at least 30 days away.", reference: refFor("notice") }
     const notice = { kind: json.kind, audience_kind: json.audience_kind, audience_value: json.audience_value || undefined, subject: `Paperboat: prices change on ${json.effective}`, html: `<p>${json.detail}</p>`, recipients: json.audience_kind === "user" ? 1 : 2 }
     if (json.dry_run) return notice
     const sent = { id: `notice_${world.notices.length + 1}`, ...notice, created_by: "operator_root", created_at: new Date().toISOString(), queued_at: new Date().toISOString() }
@@ -152,10 +157,10 @@ function mutate(method, p, json) {
   if (area === "announcements") {
     const now = new Date().toISOString()
     const live = world.announcements.find((a) => a.id === id)
-    if (id && !live) return { __status: 404, code: "not_found", message: "The announcement was not found.", reference: "support_fixture_ann" }
+    if (id && !live) return { __status: 404, code: "not_found", message: "The announcement was not found.", reference: refFor("ann") }
     if (action === "retract") return Object.assign(live, { state: "retracted", retracted_at: now })
     const clash = json.kind === "banner" && world.announcements.find((a) => a.id !== id && a.kind === "banner" && a.state === "live" && a.audience_kind === json.audience_kind && (a.audience_value ?? "") === (json.audience_value ?? ""))
-    if (clash) return { __status: 409, code: "operator_conflict", message: `The banner "${clash.title}" already runs for this audience in that time.`, reference: "support_fixture_clash" }
+    if (clash) return { __status: 409, code: "operator_conflict", message: `The banner "${clash.title}" already runs for this audience in that time.`, reference: refFor("clash") }
     const fields = { ...json, link_url: json.link_url || undefined, audience_value: json.audience_value || undefined, severity: json.severity ?? "info", dismissible: json.dismissible ?? true }
     if (live) return Object.assign(live, fields, { updated_at: now })
     world.announcements.unshift({ id: `ann_${world.announcements.length + 5}`, ...fields, starts_at: json.starts_at ?? now, created_by: "operator_root", created_at: now, updated_at: now, state: json.starts_at && json.starts_at > now ? "scheduled" : "live", reads: 0, dismissals: 0 })
@@ -182,7 +187,7 @@ function mutate(method, p, json) {
   }
   if (area === "operators") {
     const op = world.operators.find((o) => o.id === id)
-    if (!op) return { __status: 404, code: "not_found", message: "The target was not found.", reference: "support_fixture_operator" }
+    if (!op) return { __status: 404, code: "not_found", message: "The target was not found.", reference: refFor("operator") }
     if (action === "disable") Object.assign(op, { status: "disabled", live_sessions: 0 })
     if (action === "enable") op.status = "active"
     if (action === "mfa-reset") Object.assign(op, { mfa_enrolled: false, live_sessions: 0 })
@@ -213,19 +218,19 @@ function mutate(method, p, json) {
   if (area === "server-nodes" && action === "drain") world.serverNodes.find((n) => n.id === id).state = "draining"
   if (area === "server-nodes" && action === "resume") {
     const node = world.serverNodes.find((n) => n.id === id)
-    if (node.stopped) return { __status: 409, code: "server_node_stopped", message: "The node already shut down after the drain, so there is nothing to resume. Remove it and enrol the slot again.", reference: "support_fixture_stopped" }
+    if (node.stopped) return { __status: 409, code: "server_node_stopped", message: "The node already shut down after the drain, so there is nothing to resume. Remove it and enrol the slot again.", reference: refFor("stopped") }
     node.state = "active"
   }
   if (area === "server-nodes" && action === "remove") world.serverNodes = world.serverNodes.filter((n) => n.id !== id)
   if (p === "/v1/admin/config/billing") world.policy = { ...json, revision: json.revision + 1 }
   if (p === "/v1/admin/client-update-policy") {
-    if (json.expected_revision !== world.floor.revision) return { __status: 409, code: "revision_conflict", message: "The policy changed; reload and try again.", reference: "support_fixture_floor" }
+    if (json.expected_revision !== world.floor.revision) return { __status: 409, code: "revision_conflict", message: "The policy changed; reload and try again.", reference: refFor("floor") }
     world.floor = { schema: world.floor.schema, revision: json.expected_revision + 1, minimum_version: json.minimum_version, reason: json.reason }
   }
-  if (p === "/v1/admin/release-authority/bundles") return { __status: 403, code: "release_authority_signature_invalid", message: "The bundle does not meet the configured release-authority signing threshold.", reference: "support_fixture_bundle" }
+  if (p === "/v1/admin/release-authority/bundles") return { __status: 403, code: "release_authority_signature_invalid", message: "The bundle does not meet the configured release-authority signing threshold.", reference: refFor("bundle") }
   if (p === "/v1/admin/release-authority/requests") {
     const ok = ["promote", "pause", "quarantine", "revoke"].includes(json.action) && /^\d{4}\.\d+\.\d+\.\d+$/.test(json.version) && json.policy_revision > 0 && (json.action === "promote" ? json.rollout_percentage >= 1 && json.rollout_percentage <= 100 : json.rollout_percentage === 0) && Object.keys(json).length === 7
-    if (!ok) return { __status: 400, code: "validation_failed", message: "Release authority request details are invalid.", reference: "support_fixture_request" }
+    if (!ok) return { __status: 400, code: "validation_failed", message: "Release authority request details are invalid.", reference: refFor("request") }
   }
   if (p === "/v1/admin/release-authority/requests") world.requests.push({ id: "req_1", ...json, status: "pending", created_at: new Date().toISOString() })
   return {}
@@ -278,7 +283,7 @@ function route(req, url) {
     return { accounts: [{ state: "active", count: 110 }, { state: "suspended", count: 10 }], billing_workspaces: [{ state: "active", count: 4 }], control_operations: [{ state: "succeeded", count: 9 }], transactional_mail: [{ state: "sent", count: 30 }], hosts: 7, hosts_ready: 5, hosts_stale: 2, relays: 2, relays_ready: 2, relays_stale: 0 }
   if (p === "/v1/admin/status") return { observed_at: "2026-11-17T09:00:00Z", build: { version: "dev-abc1234", commit: "abc1234def5678abc1234def5678abc1234def56" }, readiness: "ready", dimensions: { database: { status: "healthy" } } }
   if (p === "/v1/admin/analytics/site" || p === "/v1/admin/analytics/console") {
-    if (process.env.__FIXTURE_ANALYTICS === "down") return { __status: 503, code: "analytics_unavailable", message: "The analytics provider did not answer.", reference: "support_fixture_posthog" }
+    if (process.env.__FIXTURE_ANALYTICS === "down") return { __status: 503, code: "analytics_unavailable", message: "The analytics provider did not answer.", reference: refFor("posthog") }
     if (process.env.__FIXTURE_ANALYTICS === "off") return { __status: 503, code: "analytics_not_configured", message: "Product analytics is not configured on this server." }
     const base = { observed_at: "2026-11-17T09:00:00Z", days: Number(url.searchParams.get("days") ?? 30), url: "https://posthog.example.test/project/1/web", online: 3 }
     if (p.endsWith("/site"))
@@ -296,7 +301,7 @@ function route(req, url) {
   }
   if (p.startsWith("/v1/admin/money")) {
     if (process.env.__FIXTURE_MONEY === "off") return { __status: 503, code: "money_not_configured", message: "Stripe is not configured on this server." }
-    if (process.env.__FIXTURE_MONEY === "down") return { __status: 503, code: "money_unavailable", message: "Stripe did not answer. Try again in a minute.", reference: "support_fixture_money" }
+    if (process.env.__FIXTURE_MONEY === "down") return { __status: 503, code: "money_unavailable", message: "Stripe did not answer. Try again in a minute.", reference: refFor("money") }
     const row = (i, extra = {}) => ({ customer: `cus_${i}`, ...(i % 3 ? { workspace: `bw_${i}` } : {}), plan: i % 2 ? "pro" : "team", seats: i, mrr: 1000 * (10 - i), ...extra })
     const rows = { customers: Array.from({ length: 7 }, (_, i) => row(i + 1)), past_due: [row(2, { amount: 2000, attempts: 2, at: 1795000000, state: "past_due" })], renewals: [row(1, { amount: 12000, at: 1795000000 })] }
     if (p === "/v1/admin/money/events") return { events: [{ id: "evt_1", type: "invoice.paid", created: 1795000000, object_id: "in_1" }, { id: "evt_2", type: "charge.failed", created: 1794990000 }] }
@@ -315,8 +320,8 @@ function route(req, url) {
       errors: { balance_and_payouts: "unauthorized" },
     }
   }
-  if (p === "/v1/admin/sentry/issues" && process.env.__FIXTURE_SENTRY === "limited") return { __status: 429, code: "sentry_rate_limited", message: "GlitchTip is rate limiting requests. Retry later.", reference: "support_fixture_sentry" }
-  if (p === "/v1/admin/sentry/issues" && process.env.__FIXTURE_SENTRY === "down") return { __status: 503, code: "operator_evidence_unavailable", message: "Evidence could not be retrieved or recorded.", reference: "support_fixture_sentry" }
+  if (p === "/v1/admin/sentry/issues" && process.env.__FIXTURE_SENTRY === "limited") return { __status: 429, code: "sentry_rate_limited", message: "GlitchTip is rate limiting requests. Retry later.", reference: refFor("sentry") }
+  if (p === "/v1/admin/sentry/issues" && process.env.__FIXTURE_SENTRY === "down") return { __status: 503, code: "operator_evidence_unavailable", message: "Evidence could not be retrieved or recorded.", reference: refFor("sentry") }
   if (p === "/v1/admin/sentry/issues" && process.env.__FIXTURE_SENTRY === "off") return { __status: 503, code: "sentry_not_configured", message: "The GlitchTip API has not been configured." }
   if (p === "/v1/admin/sentry/issues") return { issues: [{ project: "go", id: "1", short_id: "GO-1", level: "error", status: "unresolved", count: 5, first_seen: "2026-11-16T00:00:00Z", last_seen: "2026-11-17T08:00:00Z" }] }
   if (p === "/v1/admin/nodes") return { items: world.nodes, total: world.nodes.length }
@@ -336,7 +341,7 @@ function route(req, url) {
   }
   if (p === "/v1/admin/edge/usage-keys") return { items: [{ key_id: "uk_a", edge_node_id: "edge_1", not_before: "2026-11-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", created_at: "2026-11-01T00:00:00Z" }], total: 1 }
   if (p === "/v1/admin/mint/signing-keys") return { items: [{ key_id: "mk_active", active: true, withdrawn: false }, { key_id: "mk_old", active: false, withdrawn: false }], total: 2 }
-  if (p === "/v1/admin/regions") return world.regionsFail ? { __status: 503, code: "infrastructure_unavailable", message: "Infrastructure is unavailable.", reference: "support_fixture_regions" } : { items: world.regions, total: world.regions.length }
+  if (p === "/v1/admin/regions") return world.regionsFail ? { __status: 503, code: "infrastructure_unavailable", message: "Infrastructure is unavailable.", reference: refFor("regions") } : { items: world.regions, total: world.regions.length }
   if (p === "/v1/admin/selfhost/install-options") return { installer_url: "https://install.example.test/pbh.sh", node_domain: "nodes.example.test", server_flags: [], claim_port: 7277, inbound: {} }
   if (p === "/v1/admin/selfhost/installations") {
     // A node enrolled a moment ago is waiting; it becomes ready once it has "heartbeated" (2.5 s later).
@@ -461,13 +466,13 @@ const fixture = http.createServer((req, res) => {
     if (url.pathname === "/v1/operator/email") return send(200, { data: { next: "password" } })
     if (url.pathname === "/v1/operator/setup") {
       seen.setup = json
-      if (json.token !== "setup-FIXTURE-token" || (json.password ?? "").length < 12) return send(400, { error: { code: "invalid_request", message: "Operator setup was rejected.", request_id: "req_setup" } }, { "request-id": "req_setup" })
+      if (json.token !== "setup-FIXTURE-token" || (json.password ?? "").length < 12) return send(400, { error: { code: "invalid_request", message: "Operator setup was rejected.", request_id: "req_setup", support_reference: refFor("setup") } }, { "support-reference": refFor("setup") })
       sessions["tok-new"].pending = true
       return send(200, { data: { email: json.email, role: "billing", csrf_token: sessions["tok-new"].csrf, mfa: "enroll" } }, { "set-cookie": "pb-operator-session=tok-new; Path=/; HttpOnly; Secure; SameSite=Strict" })
     }
     if (url.pathname === "/v1/operator/login") {
       const who = json.email === "agent@example.test" ? "tok-support" : "tok-admin"
-      if (json.password !== "correct horse battery") return send(401, { error: { code: "invalid_credentials", message: "Operator sign-in failed.", request_id: "req_login_fail" } }, { "request-id": "req_login_fail" })
+      if (json.password !== "correct horse battery") return send(401, { error: { code: "invalid_credentials", message: "Operator sign-in failed.", request_id: "req_login_fail", support_reference: refFor("login_fail") } }, { "support-reference": refFor("login_fail") })
       const s = sessions[who]
       s.pending = true
       return send(200, { data: { email: s.email, role: s.role, csrf_token: s.csrf, mfa: mfa[who].enrolled ? "verify" : "enroll" } }, { "set-cookie": `pb-operator-session=${who}; Path=/; HttpOnly; Secure; SameSite=Strict` })
@@ -477,7 +482,7 @@ const fixture = http.createServer((req, res) => {
     if (url.pathname === "/v1/operator/me") return send(200, { data: { email: session.email, role: session.role, mfa: state } })
     if (url.pathname.startsWith("/v1/operator/mfa/")) {
       if (req.headers["x-csrf-token"] !== session.csrf) return send(403, { error: { code: "forbidden", message: "Operator session or CSRF token is invalid.", request_id: "req_csrf" } })
-      const wrong = () => send(401, { error: { code: "invalid_code", message: "That code was not accepted.", request_id: "req_mfa" } }, { "request-id": "req_mfa" })
+      const wrong = () => send(401, { error: { code: "invalid_code", message: "That code was not accepted.", request_id: "req_mfa", support_reference: refFor("mfa") } }, { "support-reference": refFor("mfa") })
       const good = [totp(mfa[cookie].secret, -1), totp(mfa[cookie].secret), totp(mfa[cookie].secret, 1)].includes(json.code)
       const codes = Array.from({ length: 10 }, (_, i) => `abcd-efgh-ijk${i}-lmno`)
       if (url.pathname.endsWith("/enroll")) return mfa[cookie].enrolled ? send(409, { error: { code: "mfa_state", message: "That step does not apply to this session.", request_id: "req_state" } }) : send(200, { data: { secret: mfa[cookie].secret, otpauth_uri: `otpauth://totp/Paperboat:${session.email}?secret=${mfa[cookie].secret}&issuer=Paperboat` } })
@@ -499,7 +504,7 @@ const fixture = http.createServer((req, res) => {
       seen.logoutCsrf = req.headers["x-csrf-token"]
       return send(204, {}, { "set-cookie": "pb-operator-session=; Path=/; Max-Age=0" })
     }
-    if (session.role === "support" && (["/v1/admin/audit", "/v1/admin/overview", "/v1/admin/operators"].includes(url.pathname) || /^\/v1\/admin\/operators\//.test(url.pathname))) return send(403, { error: { code: "forbidden", message: "This staff role cannot read this resource.", request_id: "req_forbidden" } })
+    if (session.role === "support" && (["/v1/admin/audit", "/v1/admin/overview", "/v1/admin/operators"].includes(url.pathname) || /^\/v1\/admin\/operators\//.test(url.pathname))) return send(403, { error: { code: "forbidden", message: "This staff role cannot read this resource.", request_id: "req_forbidden", support_reference: refFor("forbidden") } })
     if (req.method !== "GET" && url.pathname.startsWith("/v1/admin/")) {
       const write = { method: req.method, path: url.pathname, target: req.headers["operator-target"], reason: req.headers["operator-reason"], key: req.headers["idempotency-key"], csrf: req.headers["x-csrf-token"], body: json }
       const policy = expectedTarget(req.method, url.pathname, json)
@@ -511,7 +516,7 @@ const fixture = http.createServer((req, res) => {
       return send(200, { data: done })
     }
     const out = route(req, url)
-    if (out === 404) return send(404, { error: { code: "not_found", message: "The requested resource was not found.", request_id: "req_404" } })
+    if (out === 404) return send(404, { error: { code: "not_found", message: "The requested resource was not found.", request_id: "req_404", support_reference: refFor("404") } })
     if (out.__status) return send(out.__status, { error: { code: out.code, message: out.message, request_id: "req_x", support_reference: out.reference } }, { "support-reference": out.reference ?? "" })
     send(200, { data: out })
   })
@@ -570,7 +575,7 @@ try {
     await p.fill("#password", "wrong")
     await p.click('button[type="submit"]')
     await p.waitForSelector("[data-login-error]")
-    expect((await text("[data-login-error]")).includes("req_login_fail"), "no reference shown")
+    expect((await text("[data-login-error]")).includes(refFor("login_fail")), "no reference shown")
   })
   const adminSecret = mfa["tok-admin"].secret
   await step("first sign-in asks the operator to enrol an authenticator: key, QR, wrong code refused with its reference", async () => {
@@ -585,7 +590,7 @@ try {
     await p.fill("#code", "000000")
     await p.click('button[type="submit"]')
     await p.waitForSelector("[data-login-error]")
-    expect((await text("[data-login-error]")).includes("req_mfa"), "no reference on a wrong code")
+    expect((await text("[data-login-error]")).includes(refFor("mfa")), "no reference on a wrong code")
   })
   await step("a right code shows recovery codes once, then the overview opens; CSRF cookie is HttpOnly", async () => {
     await p.fill("#code", totp(adminSecret))
@@ -605,7 +610,7 @@ try {
     await p.fill('[aria-label="Authenticator code"]', "000000")
     await p.getByRole("button", { name: "Replace recovery codes" }).click()
     await p.waitForSelector("[data-security-error]")
-    expect((await text("[data-security-error]")).includes("req_mfa"), "no reference")
+    expect((await text("[data-security-error]")).includes(refFor("mfa")), "no reference")
     await p.fill('[aria-label="Authenticator code"]', totp(adminSecret))
     await p.getByRole("button", { name: "Replace recovery codes" }).click()
     await p.waitForSelector("[data-recovery-codes]")
@@ -692,7 +697,7 @@ try {
   await step("a user that does not exist shows the error with its reference", async () => {
     await p.goto(`${ORIGIN}/users/usr_missing`)
     await p.waitForSelector("[data-error-block]")
-    expect((await text("[data-error-block]")).includes("req_404"), "reference missing")
+    expect((await text("[data-error-block]")).includes(refFor("404")), "reference missing")
   })
   for (const [path, what] of [["/teams", "teams"], ["/machines", "machines"], ["/audit", "audit events"], ["/sentry", "errors"]]) {
     await step(`${path} loads rows`, async () => {
@@ -714,9 +719,9 @@ try {
   })
   // Every optional integration in both states: unset says so in one line (no Retry); down names the provider with its reference and a Retry.
   for (const [name, path, env, down, unset, ref] of [
-    ["Stripe", "/money", "__FIXTURE_MONEY", "Stripe isn’t answering.", "Stripe isn’t set up on this server", "support_fixture_money"],
-    ["PostHog", "/analytics", "__FIXTURE_ANALYTICS", "PostHog isn’t answering.", "PostHog isn’t set up on this server", "support_fixture_posthog"],
-    ["GlitchTip", "/sentry", "__FIXTURE_SENTRY", "GlitchTip isn’t answering.", "has not been configured", "support_fixture_sentry"],
+    ["Stripe", "/money", "__FIXTURE_MONEY", "Stripe isn’t answering.", "Stripe isn’t set up on this server", refFor("money")],
+    ["PostHog", "/analytics", "__FIXTURE_ANALYTICS", "PostHog isn’t answering.", "PostHog isn’t set up on this server", refFor("posthog")],
+    ["GlitchTip", "/sentry", "__FIXTURE_SENTRY", "GlitchTip isn’t answering.", "has not been configured", refFor("sentry")],
   ]) {
     await step(`${name}: down shows a short error with its reference; not configured says so in one line`, async () => {
       try {
@@ -741,7 +746,7 @@ try {
       await p.goto(`${ORIGIN}/sentry`)
       await p.waitForSelector("[data-error-block]")
       const shown = await text("[data-error-block]")
-      expect(shown.includes("rate limiting") && !shown.includes("isn’t answering") && shown.includes("Retry") && shown.includes("support_fixture_sentry"), `shown: ${shown}`)
+      expect(shown.includes("rate limiting") && !shown.includes("isn’t answering") && shown.includes("Retry") && shown.includes(refFor("sentry")), `shown: ${shown}`)
     } finally {
       delete process.env.__FIXTURE_SENTRY
     }
@@ -769,7 +774,7 @@ try {
     await waitReady("nodes")
     await p.getByRole("tab", { name: "Regions" }).click()
     await p.waitForSelector("[data-error-block]")
-    expect((await text("[data-error-block]")).includes("support_fixture_regions"), "reference missing")
+    expect((await text("[data-error-block]")).includes(refFor("regions")), "reference missing")
     await p.getByRole("tab", { name: "Relay health" }).click()
     await waitReady("relay health")
     world.regionsFail = false
@@ -993,7 +998,7 @@ try {
     const stale = dialog("Resume srv_2")
     await submit(stale, "Resume node")
     await stale.locator("[data-action-error]").waitFor()
-    expect((await stale.locator("[data-action-error]").innerText()).includes("already shut down") && (await stale.locator("[data-action-error]").innerText()).includes("support_fixture_stopped"), "the stopped-node answer is not shown with its reference")
+    expect((await stale.locator("[data-action-error]").innerText()).includes("already shut down") && (await stale.locator("[data-action-error]").innerText()).includes(refFor("stopped")), "the stopped-node answer is not shown with its reference")
     await stale.getByRole("button", { name: "Cancel" }).click()
     await rowAction('[data-server-node-actions="srv_1"]', "Remove")
     const r = dialog("Remove srv_1")
@@ -1132,7 +1137,7 @@ try {
     world.floor.revision = 9
     await stale.getByRole("button", { name: "Set minimum" }).click()
     await stale.locator("[data-action-error]").waitFor()
-    expect((await stale.locator("[data-action-error]").innerText()).includes("support_fixture_floor"), "stale revision reference missing")
+    expect((await stale.locator("[data-action-error]").innerText()).includes(refFor("floor")), "stale revision reference missing")
     await stale.getByRole("button", { name: "Cancel" }).click()
     await p.getByRole("tab", { name: "Release authority" }).click()
     await p.waitForSelector("[data-release-authority]")
@@ -1143,7 +1148,7 @@ try {
     await b.getByLabel(/Type/).fill("rel_1")
     await b.getByRole("button", { name: "Import bundle" }).click()
     await b.locator("[data-action-error]").waitFor()
-    expect((await b.locator("[data-action-error]").innerText()).includes("support_fixture_bundle"), "reference missing on the refusal")
+    expect((await b.locator("[data-action-error]").innerText()).includes(refFor("bundle")), "reference missing on the refusal")
     const first = lastWrite().key
     await b.getByRole("button", { name: "Import bundle" }).click()
     await b.locator("[data-action-error]").waitFor()
@@ -1557,7 +1562,7 @@ try {
     await p.fill("#code", "123456")
     await p.click('button[type="submit"]')
     await p.waitForSelector("[data-login-error]")
-    expect((await text("[data-login-error]")).includes("req_mfa"), "no reference on a wrong code")
+    expect((await text("[data-login-error]")).includes(refFor("mfa")), "no reference on a wrong code")
     await p.fill("#code", "abcd-efgh-ijk0-lmno")
     await p.click('button[type="submit"]')
     await p.waitForURL(/\/users/)
@@ -1568,13 +1573,13 @@ try {
     expect(!nav.some((t) => t.includes("Audit log") || t.includes("Operators")) && nav.some((t) => t.includes("Users")), `nav was ${nav.join("|")}`)
     await p.goto(`${ORIGIN}/audit`)
     await p.waitForSelector("[data-error-block]")
-    expect((await text("[data-error-block]")).includes("req_forbidden"), "403 reference missing")
+    expect((await text("[data-error-block]")).includes(refFor("forbidden")), "403 reference missing")
     await p.screenshot({ path: `${shots}/forbidden-light.png`, fullPage: true })
   })
   await step("a support-role operator is refused the operators list and its sessions with a reference", async () => {
     await p.goto(`${ORIGIN}/operators`)
     await p.waitForSelector("[data-error-block]")
-    expect((await text("[data-error-block]")).includes("req_forbidden"), "403 reference missing")
+    expect((await text("[data-error-block]")).includes(refFor("forbidden")), "403 reference missing")
     const sessions = await p.evaluate(async () => (await fetch("/api/v1/admin/operators/operator_agent/sessions")).status)
     expect(sessions === 403, `a support operator read operator sessions: ${sessions}`)
   })
@@ -1601,7 +1606,7 @@ try {
     await p.fill("#password", "a sufficiently long password")
     await p.click('button[type="submit"]')
     await p.waitForSelector("[data-login-error]")
-    expect((await text("[data-login-error]")).includes("req_setup"), "no reference on a wrong token")
+    expect((await text("[data-login-error]")).includes(refFor("setup")), "no reference on a wrong token")
     await p.fill("#token", "setup-FIXTURE-token")
     await p.click('button[type="submit"]')
     await p.waitForSelector("[data-mfa-enroll]")
