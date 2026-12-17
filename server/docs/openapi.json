@@ -2749,6 +2749,11 @@
             "format": "email",
             "description": "Where abuse is reported by email; absent when the server publishes none."
           },
+          "privacy_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The privacy policy page on the server's marketing site; absent when the server has no marketing site address."
+          },
           "purchase_consent": {
             "type": "object",
             "additionalProperties": false,

@@ -10549,6 +10549,11 @@ export interface components {
              * @description Where abuse is reported by email; absent when the server publishes none.
              */
             abuse_mailbox?: string;
+            /**
+             * Format: uri
+             * @description The privacy policy page on the server's marketing site; absent when the server has no marketing site address.
+             */
+            privacy_url?: string;
             /** @description The no-refund wording a buyer accepts before any purchase, and its version; clients show text and send version as terms_version. */
             purchase_consent: {
                 version: string;
