@@ -134,10 +134,17 @@ func (l *SharedTLSListener) forwardFailed(replay net.Conn, host string, err erro
 	})
 }
 
-// serveBrandedPage answers one connection with a page over TLS, bounded to 10 s.
+// serveBrandedPage answers one connection with a page over TLS, bounded to 10 s. It does not pass the request
+// telemetry handler, so it names the answering node itself (edgeNodeHeader, as that handler does for every other response).
 func serveBrandedPage(conn net.Conn, config *tls.Config, handler http.HandlerFunc) {
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: httpaccess.Wrap(httpaccess.Options{Server: "branded_page", HashHost: true}, handler)}
+	named := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id := currentNodeID(); id != "" {
+			w.Header().Set(edgeNodeHeader, id)
+		}
+		handler(w, r)
+	})
+	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: httpaccess.Wrap(httpaccess.Options{Server: "branded_page", HashHost: true}, named)}
 	server.SetKeepAlivesEnabled(false)
 	_ = server.Serve(&oneConnListener{conn: tls.Server(conn, config)})
 }
