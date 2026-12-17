@@ -18,6 +18,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -25,21 +26,48 @@ import org.robolectric.annotation.Config
 class PaperboatVpnServiceTest {
     private val context = RuntimeEnvironment.getApplication()
 
+    /** Starts a hold as signIn.start does and returns the service holding it. */
+    private fun held(): ServiceController<PaperboatVpnService> {
+        PaperboatVpnService.hold(context)
+        return Robolectric.buildService(PaperboatVpnService::class.java, shadowOf(context).nextStartedService).create().startCommand(0, 1)
+    }
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
     /** Tailscale's login hold (App.kt:620-635): foreground while the browser is in front, gone when sign-in ends. */
     @Test
     fun aSignInHoldsTheProcessInTheForegroundUntilItEnds() {
-        val app = shadowOf(context)
-        PaperboatVpnService.hold(context)
-        val controller = Robolectric.buildService(PaperboatVpnService::class.java, app.nextStartedService).create()
-        controller.startCommand(0, 1)
-        val service = shadowOf(controller.get())
+        val service = shadowOf(held().get())
         assertEquals("Signing in to Paperboat", service.lastForegroundNotification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertFalse(service.isForegroundStopped)
 
         PaperboatVpnService.release(context)
-        controller.withIntent(app.nextStartedService).startCommand(0, 2)
+        idle()
         assertTrue(service.isForegroundStopped)
         assertTrue(service.isStoppedBySelf)
+    }
+
+    /** Cancel and an immediate retry: the old wait ending must not end the new sign-in's hold. */
+    @Test
+    fun overlappingSignInsKeepTheHoldUntilTheLastEnds() {
+        val service = shadowOf(held().get())
+        PaperboatVpnService.hold(context)
+        PaperboatVpnService.release(context)
+        idle()
+        assertFalse(service.isForegroundStopped)
+        PaperboatVpnService.release(context)
+        idle()
+        assertTrue(service.isForegroundStopped)
+    }
+
+    /** A shortService hold (no VPN consent yet) must stop when Android says its time is up. */
+    @Test
+    fun theHoldEndsWhenItsTimeRunsOut() {
+        val controller = held()
+        controller.get().onTimeout(1)
+        assertTrue(shadowOf(controller.get()).isForegroundStopped)
+        PaperboatVpnService.release(context) // the wait ending later changes nothing
+        idle()
     }
 
     @Test

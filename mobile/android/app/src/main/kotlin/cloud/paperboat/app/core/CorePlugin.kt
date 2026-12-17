@@ -135,14 +135,16 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     val reopened = CoreHolder.reopen(activity) ?: throw IllegalStateException(ERROR_NOT_STARTED)
                     parse(reopened.call("core.state", "{}"))
                 }
-                // The browser is in front until the user approves: hold the process meanwhile, as Tailscale does.
-                "signIn.wait" -> {
+                // The browser is in front until the user approves: the process is held in the foreground from the tap
+                // (the app still in front, before the browser opens, as Tailscale) until the wait ends.
+                "signIn.start" -> {
                     PaperboatVpnService.hold(activity)
-                    try {
-                        parse(core().call(method, "{}"))
-                    } finally {
-                        PaperboatVpnService.release(activity)
-                    }
+                    runCatching { parse(core().call(method, "{}")) }.onFailure { PaperboatVpnService.release(activity) }.getOrThrow()
+                }
+                "signIn.wait" -> try {
+                    parse(core().call(method, "{}"))
+                } finally {
+                    PaperboatVpnService.release(activity)
                 }
                 "terminal.open" -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString())).also {
                     // Output may already be arriving (it lands in the model); typed keys go to the core from now on.

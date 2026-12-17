@@ -6,12 +6,15 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import androidx.core.content.ContextCompat
 import cloud.paperboat.app.core.CoreHolder
 import cloud.paperboat.app.core.NetworkWatcher
 import cloud.paperboat.app.notify.Notices
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.Executors
 
 /**
@@ -38,13 +41,16 @@ class PaperboatVpnService : VpnService() {
         super.onCreate()
         Notices.listen(this)
         CoreHolder.addListener(listener)
+        instance = this
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_HOLD -> return hold()
-            ACTION_RELEASE -> return START_NOT_STICKY.also { release() }
+            ACTION_HOLD -> hold()
+            ACTION_RELEASE -> if (holds.get() == 0) endHold()
         }
+        // A hold or release must not undo the running VPN's restart after a kill (always-on).
+        if (intent?.action == ACTION_HOLD || intent?.action == ACTION_RELEASE) return if (foreground) START_STICKY else START_NOT_STICKY
         if (intent?.action == ACTION_STOP) {
             val quiet = intent.getBooleanExtra(EXTRA_QUIET, false)
             worker.execute { shutDown(quiet) }
@@ -125,6 +131,7 @@ class PaperboatVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         CoreHolder.removeListener(listener)
         worker.execute { CoreHolder.current()?.stopVPN() } // joins the network stack: off the main thread
         worker.shutdown()
@@ -175,27 +182,27 @@ class PaperboatVpnService : VpnService() {
      * Tailscale only catches the refusal (IPNService.kt:150-156): the closest allowed type is shortService, about 3
      * minutes, which covers the usual approval.
      */
-    private fun hold(): Int {
-        if (foreground) return START_NOT_STICKY // the VPN is on: already in the foreground
+    private fun hold() {
+        if (foreground) return // the VPN is on: already in the foreground
         Notices.channels(this)
+        val consent = runCatching { VpnService.prepare(this) == null }.getOrDefault(false)
         try {
             val notification = VpnNotification.buildSigningIn(this)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(VpnNotification.ID, notification, holdType(VpnService.prepare(this) == null))
+                startForeground(VpnNotification.ID, notification, holdType(consent))
             } else {
                 startForeground(VpnNotification.ID, notification)
             }
             holding = true
         } catch (e: RuntimeException) { // refused anyway: sign-in still works while the app is open
-            held = false
             stopSelf()
+            return
         }
-        return START_NOT_STICKY
+        if (holds.get() == 0) endHold() // the sign-in ended before this start arrived
     }
 
-    /** Sign-in ended (or its shortService time ran out): the hold goes, unless the VPN came on meanwhile. */
-    private fun release() {
-        held = false
+    /** Sign-in ended (or the shortService time ran out): the hold goes, unless the VPN came on meanwhile. */
+    private fun endHold() {
         if (!holding) {
             if (!foreground) stopSelf()
             return
@@ -206,10 +213,16 @@ class PaperboatVpnService : VpnService() {
         stopSelf()
     }
 
-    @Suppress("OVERRIDE_DEPRECATION") // Android 14 calls this one for shortService, Android 15+ the two-argument one
-    override fun onTimeout(startId: Int) = release()
+    // shortService ends with onTimeout(int); the two-argument one (Android 15+, timed types) ends a hold the same way.
+    // Either must stop within seconds, whatever sign-in still waits for.
+    override fun onTimeout(startId: Int) = timedOut()
 
-    override fun onTimeout(startId: Int, fgsType: Int) = release()
+    override fun onTimeout(startId: Int, fgsType: Int) = timedOut()
+
+    private fun timedOut() {
+        holds.set(0)
+        endHold()
+    }
 
     /** The same notification again with the current workspace and what is wrong (starting, reconnecting). */
     private fun refresh() = getSystemService(NotificationManager::class.java).notify(VpnNotification.ID, VpnNotification.build(this))
@@ -219,7 +232,9 @@ class PaperboatVpnService : VpnService() {
         private const val EXTRA_QUIET = "quiet"
         private const val ACTION_HOLD = "cloud.paperboat.app.vpn.HOLD"
         private const val ACTION_RELEASE = "cloud.paperboat.app.vpn.RELEASE"
-        @Volatile private var held = false
+        private val holds = AtomicInteger() // sign-ins waiting; a cancel and quick retry overlap
+        @Volatile private var instance: PaperboatVpnService? = null
+        private val main = Handler(Looper.getMainLooper())
         private const val MTU = 1280
         private const val DEVICE_ADDRESS = "100.127.0.2"
         private const val GATEWAY = "100.127.0.1"
@@ -235,18 +250,26 @@ class PaperboatVpnService : VpnService() {
             context.startService(stopIntent(context).putExtra(EXTRA_QUIET, quiet))
         }
 
-        /** Keeps the process in the foreground while a sign-in waits for the browser; [release] ends it. */
+        /**
+         * Keeps the process in the foreground while a sign-in waits for the browser; each hold ends with one [release].
+         * Called while the app is still in front (signIn.start), as Tailscale starts it before the browser opens.
+         */
         fun hold(context: Context) {
-            if (held) return
-            held = runCatching {
+            if (holds.getAndIncrement() > 0) return
+            runCatching {
                 ContextCompat.startForegroundService(context, Intent(context, PaperboatVpnService::class.java).setAction(ACTION_HOLD))
-            }.isSuccess
+            }
         }
 
         fun release(context: Context) {
-            if (!held) return
-            held = false
-            runCatching { context.startService(Intent(context, PaperboatVpnService::class.java).setAction(ACTION_RELEASE)) }
+            if (holds.getAndUpdate { if (it > 0) it - 1 else 0 } != 1) return
+            // The running service directly: a start from the background may be refused, and the hold must end.
+            val service = instance
+            if (service != null) {
+                main.post { if (holds.get() == 0) service.endHold() }
+            } else {
+                runCatching { context.startService(Intent(context, PaperboatVpnService::class.java).setAction(ACTION_RELEASE)) }
+            }
         }
 
         /** systemExempted needs VPN consent on Android 14+; without it, shortService is the type Android allows. */
