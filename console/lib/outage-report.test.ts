@@ -107,15 +107,24 @@ describe("the console's sites", () => {
     expect(events[0].error.message).toContain("auth-callback")
   })
 
-  test("a browser that goes away mid-request is not an outage", async () => {
+  test("a browser that goes away mid-request is not an outage and logs no failure", async () => {
+    // Golden run 2026-12-17: 105 "control plane unreachable" + "console api failure 503" lines were all ResponseAborted.
     const controller = new AbortController()
     answer = () => {
       controller.abort()
       return refused()
     }
-    const response = await relay.GET(new Request("https://console.example.test/api/v1/machines", { signal: controller.signal }) as never, context(["machines"]))
-    expect(response.status).toBe(503)
+    const logged: unknown[] = []
+    const realError = console.error
+    console.error = (...line: unknown[]) => logged.push(line)
+    try {
+      const response = await relay.GET(new Request("https://console.example.test/api/v1/machines", { signal: controller.signal }) as never, context(["machines"]))
+      expect(response.status).toBe(503)
+    } finally {
+      console.error = realError
+    }
     expect(events).toHaveLength(0)
+    expect(logged).toHaveLength(0)
   })
 
   test("a sign-in answered with garbage is reported once however often it repeats", async () => {
