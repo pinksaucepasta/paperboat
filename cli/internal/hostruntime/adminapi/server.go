@@ -70,8 +70,6 @@ func opTimeout(op Op) time.Duration {
 		return RecipeEnrollLimit + 2*time.Minute // the recipe session and binding around the host child's enroll
 	case OpUninstall, OpReset, OpSetUser, OpRepair:
 		return 5 * time.Minute
-	case OpTrust:
-		return 3 * time.Minute // longer than the guard's own 2-minute dialog bound, so an unanswered dialog is trust_pending
 	default:
 		return 2 * time.Minute
 	}
