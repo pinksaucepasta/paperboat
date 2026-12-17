@@ -22,7 +22,7 @@ const (
 	MaximumUpdateGateDuration = 30 * time.Minute
 )
 
-// ErrUpdateGateNotReady: the worker that answered is not this owner's active worker yet (during a host-child
+// ErrUpdateGateNotReady means the worker that answered is not this owner's active worker yet (during a host-child
 // handover both generations' workers accept on the shared runtime listener, each with its own capability) or has not
 // bound its gate. Not a refusal: the caller asks again once the handover is done.
 var ErrUpdateGateNotReady = errors.New("the host's worker is not ready for the update gate yet")
