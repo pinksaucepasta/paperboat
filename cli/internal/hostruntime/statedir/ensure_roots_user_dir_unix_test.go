@@ -65,10 +65,8 @@ func TestEnsureRemovesRootsUserDirBeforeALoginUserGetsIt(t *testing.T) {
 		t.Fatalf("the login user's own state was removed: %v", err)
 	}
 
-	// Root as the login user keeps the state it made before the install.
-	if err := os.RemoveAll(UserDir()); err != nil {
-		t.Fatal(err)
-	}
+	// Root as the login user keeps the state it made before the install (a machine of its own: no earlier login user).
+	t.Cleanup(setBaseForTest(filepath.Join(dir, "root-state"), filepath.Join(dir, "root-run")))
 	path := rootConfig()
 	if err := Ensure(Install{LoginUser: "root", UID: 0, GID: 0}); err != nil {
 		t.Fatal(err)
