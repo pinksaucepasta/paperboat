@@ -816,8 +816,9 @@ try {
     expect((await text("[data-node-name]")) === "europe-helsinki-1.nodes.example.test", `name was ${await text("[data-node-name]")}`)
     expect((await text("[data-install-command]")) === "curl -fsSL https://install.example.test/pbh.sh | sh -s -- --relay --endpoint-host europe-helsinki-1.nodes.example.test --region europe --name helsinki-1", `command was ${await text("[data-install-command]")}`)
     const code = `pbh1.${"a".repeat(43)}.${"b".repeat(43)}`
-    const checkPorts = p.getByRole("button", { name: "Check ports", exact: true })
-    const enrol = p.getByRole("button", { name: "Enrol node", exact: true })
+    // scoped to the enrol panel: the dialog's submit button carries the same labels and sits outside it
+    const checkPorts = p.locator("[data-enrol-node]").getByRole("button", { name: "Check ports", exact: true })
+    const enrol = p.locator("[data-enrol-node]").getByRole("button", { name: "Enrol node", exact: true })
     expect(await checkPorts.isDisabled() && await enrol.isDisabled(), "both buttons must wait for the address and code")
     await p.getByLabel("Public IPv4 address").fill("93.184.216.35")
     await p.getByLabel("Self-host code").fill("pbh1.too-short")
