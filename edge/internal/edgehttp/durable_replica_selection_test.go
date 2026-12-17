@@ -18,9 +18,14 @@ func TestDurableReplicaSelectionEligibilityLatencyAndDeterministicTie(t *testing
 	}
 	defer registry.Close()
 	rule := replicaRule()
-	// No carrier of the tunnel attached: the machine is gone, which the visitor's page tells apart from starting.
+	// A carrier that never attached here is a tunnel starting (an engine carrier not yet named by the durable
+	// admissions); one lost here with none attached is a machine gone, which the visitor's page tells apart.
+	if _, err := registry.entryFor(rule, "request_same"); !errors.Is(err, ErrDataCarrierRouteUnavailable) || errors.Is(err, ErrDataCarrierDetached) {
+		t.Fatalf("never attached: error=%v, want unavailable but not detached", err)
+	}
+	registry.lost.mark(tunnelLossKey(rule.AccountID, rule.TunnelID))
 	if _, err := registry.entryFor(rule, "request_same"); !errors.Is(err, ErrDataCarrierDetached) {
-		t.Fatalf("no carrier: error=%v, want detached", err)
+		t.Fatalf("carrier lost, none attached: error=%v, want detached", err)
 	}
 	fastIdentity := replicaIdentity("host_fast", "connector_fast", "session_fast", 3)
 	slowIdentity := replicaIdentity("host_slow", "connector_slow", "session_slow", 3)

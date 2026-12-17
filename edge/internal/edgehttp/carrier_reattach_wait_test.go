@@ -21,6 +21,13 @@ func TestLostCarriersWindow(t *testing.T) {
 	if l.recent("a") {
 		t.Fatal("key past the window is still recent")
 	}
+	if !l.within("a", carrierDetachedWindow) {
+		t.Fatal("key within the detached window was forgotten")
+	}
+	now = now.Add(carrierDetachedWindow)
+	if l.within("a", carrierDetachedWindow) || len(l.at) != 0 {
+		t.Fatal("key past the detached window is kept")
+	}
 	var nilSet *lostCarriers
 	nilSet.mark("x")
 	if nilSet.recent("x") {
@@ -37,7 +44,7 @@ func TestLostCarriersBounded(t *testing.T) {
 	if len(l.at) > lostCarriersMax {
 		t.Fatalf("set grew to %d", len(l.at))
 	}
-	now = now.Add(carrierReattachWindow + time.Second)
+	now = now.Add(carrierDetachedWindow + time.Second)
 	l.mark("fresh")
 	if !l.recent("fresh") || len(l.at) != 1 {
 		t.Fatalf("expired entries not pruned: %d", len(l.at))

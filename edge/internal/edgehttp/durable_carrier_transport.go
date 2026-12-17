@@ -36,9 +36,11 @@ var (
 	ErrDataCarrierRouteInvalid     = errors.New("invalid durable data-carrier route")
 	ErrDataCarrierRouteUnavailable = errors.New("durable data-carrier route is unavailable")
 	ErrDataCarrierRouteTransport   = errors.New("durable data-carrier route transport failed")
-	// ErrDataCarrierDetached is the route unavailable because no carrier of its tunnel is attached here at all: the
-	// machine stopped or lost its connection. A route still listed as pending is then not starting.
-	ErrDataCarrierDetached = fmt.Errorf("%w: no carrier of the tunnel is attached", ErrDataCarrierRouteUnavailable)
+	// ErrDataCarrierDetached is the route unavailable because its tunnel's carrier was lost here and none is attached
+	// (carrierDetachedWindow): the machine stopped or lost its connection. A route still listed as pending is then not
+	// starting. A tunnel whose carrier never attached here (a runtime carrier the durable admissions do not name yet)
+	// stays plain unavailable.
+	ErrDataCarrierDetached = fmt.Errorf("%w: the tunnel's carrier was lost and none is attached", ErrDataCarrierRouteUnavailable)
 )
 
 // DataCarrierRouteRegistry owns the edge's authenticated connector sessions.
@@ -436,7 +438,7 @@ func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID st
 		}
 		eligible = append(eligible, entry)
 	}
-	if !attached {
+	if !attached && r.lost.within(tunnelLossKey(rule.AccountID, rule.TunnelID), carrierDetachedWindow) {
 		return nil, ErrDataCarrierDetached
 	}
 	if len(eligible) == 0 {
@@ -468,7 +470,11 @@ func (r *DataCarrierRouteRegistry) entryForExactAssignment(rule route.RouteRule)
 	defer r.mu.RUnlock()
 	entry := r.byKey[carrierRouteIdentityKey(identity)]
 	if entry == nil {
-		return nil, fmt.Errorf("%w: exact carrier missing for %s (host %s session %s)", ErrDataCarrierDetached, rule.RouteID, rule.HostID, rule.ConnectorSessionID)
+		missing := ErrDataCarrierRouteUnavailable
+		if r.lost.within(tunnelLossKey(rule.AccountID, rule.TunnelID), carrierDetachedWindow) {
+			missing = ErrDataCarrierDetached
+		}
+		return nil, fmt.Errorf("%w: exact carrier missing for %s (host %s session %s)", missing, rule.RouteID, rule.HostID, rule.ConnectorSessionID)
 	}
 	if entry.identity != identity || entry.server == nil || !entry.state.Ready || entry.state.Generation != rule.ConfigGeneration || uint32(entry.server.ActiveStreams()) >= entry.state.Capacity {
 		return nil, fmt.Errorf("%w: exact carrier is not ready", ErrDataCarrierRouteUnavailable)

@@ -203,7 +203,7 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 	var peer *clientHelloFailure
 	if errors.As(err, &peer) {
 		// What the peer sent (a scanner, a port probe, a name-less hello) is not an edge failure, as net/http's
-		// "TLS handshake error" lines are not (datacarrier.ClientCausedDiagnostic; Caddy, Tailscale derper).
+		// "TLS handshake error" lines are not (httpaccess.ClientCausedDiagnostic; Caddy, Tailscale derper).
 		l.logClosed("client_hello", "")
 		return
 	}

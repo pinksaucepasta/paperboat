@@ -20,7 +20,11 @@ const (
 	// carrierReattachWait bounds one request's wait. Region edge logs (2026-12-07) show a machine's
 	// re-dial plus admission taking 8-9 s; the tunnel open timeout (10 s) bounds it there anyway.
 	carrierReattachWait = 10 * time.Second
-	carrierReattachPoll = 50 * time.Millisecond
+	// carrierDetachedWindow is how long a tunnel whose carrier was lost here, and has none attached, counts as a machine
+	// gone rather than a tunnel starting: the server keeps listing the route (as pending) until the machine's carrier
+	// attachment expires, about 2 min after a daemon stop on 12-17 (G-17). A tunnel never attached here is starting.
+	carrierDetachedWindow = 5 * time.Minute
+	carrierReattachPoll   = 50 * time.Millisecond
 	// lostCarriersMax caps the remembered losses (about 100 bytes each); large enough that a worker
 	// handover closing every carrier at once still records them all.
 	lostCarriersMax = 1 << 17
@@ -55,7 +59,7 @@ func (l *lostCarriers) mark(key string) {
 	if len(l.at) >= lostCarriersMax || now.Sub(l.pruned) > carrierReattachWindow {
 		l.pruned = now
 		for k, t := range l.at {
-			if now.Sub(t) > carrierReattachWindow {
+			if now.Sub(t) > carrierDetachedWindow {
 				delete(l.at, k)
 			}
 		}
@@ -66,7 +70,11 @@ func (l *lostCarriers) mark(key string) {
 	l.at[key] = now
 }
 
-func (l *lostCarriers) recent(key string) bool {
+// recent reports a loss within carrierReattachWindow: a request may wait for the re-attach.
+func (l *lostCarriers) recent(key string) bool { return l.within(key, carrierReattachWindow) }
+
+// within reports whether key lost a carrier at most window ago (window <= carrierDetachedWindow, the retention).
+func (l *lostCarriers) within(key string, window time.Duration) bool {
 	if l == nil || key == "" {
 		return false
 	}
@@ -76,11 +84,11 @@ func (l *lostCarriers) recent(key string) bool {
 	if !ok {
 		return false
 	}
-	if l.clock().Sub(t) > carrierReattachWindow {
+	age := l.clock().Sub(t)
+	if age > carrierDetachedWindow {
 		delete(l.at, key)
-		return false
 	}
-	return true
+	return age <= window
 }
 
 // serverDone reports whether a carrier connection has closed, as opposed to a route withdrawn from a live one.
