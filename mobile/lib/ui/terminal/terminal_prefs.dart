@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../state/settings.dart';
 import 'extra_key_defs.dart';
 
+final _defaultJson = jsonEncode([for (final k in defaultExtraKeys) k.toJson()]);
+
 /// What the terminal does when a program rings its bell (BEL): ConnectBot's bell, bellVibrate, bellNotification
 /// and bellVolume.
 @immutable
@@ -90,7 +92,7 @@ class TerminalPrefs extends ChangeNotifier {
 
   /// How much taller or shorter than 44 dp the key rows are (Termux's terminal-toolbar-height scale factor,
   /// TermuxPropertyConstants.java:263-266).
-  static const minKeyScale = 0.75;
+  static const minKeyScale = 1.0;
   static const maxKeyScale = 1.5;
 
   final SettingsStore _store;
@@ -104,7 +106,8 @@ class TerminalPrefs extends ChangeNotifier {
   /// True when the volume keys make the text larger and smaller (ConnectBot's volumefont, on by default).
   bool get volumeKeys => _volumeKeys;
   List<ExtraKeyDef> get extraKeys => _extraKeys;
-  bool get extraKeysAreDefault => identical(_extraKeys, defaultExtraKeys);
+  bool get extraKeysAreDefault =>
+      jsonEncode([for (final k in _extraKeys) k.toJson()]) == _defaultJson;
   double get keyScale => _keyScale;
 
   void setKeyScale(double scale) {

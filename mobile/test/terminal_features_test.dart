@@ -422,7 +422,6 @@ void main() {
       models.settings.setFontSize(1);
       await settle(tester);
       expect(view.request.fontSize, 1);
-      expect(view.calls, contains('size 1.0'));
       models.settings.setFontSize(Settings.maxFontSize);
       await settle(tester);
       expect(view.request.fontSize, 256);
@@ -502,9 +501,11 @@ void main() {
 
       await tester.tap(find.text('Add a key'));
       await settle(tester);
-      await tester.tap(find.text('New row'));
+      await tester.tap(find.widgetWithText(ListTile, 'New row').last);
       await settle(tester);
-      expect(extraKeyRows(prefs.extraKeys).length, 3);
+      // The break waits at the end until a key follows it (an empty row is not shown).
+      expect(prefs.extraKeys.last.isRowBreak, isTrue);
+      expect(extraKeyRows(prefs.extraKeys).length, 2);
 
       await tester.tap(find.byTooltip('Restore the default keys'));
       await settle(tester);

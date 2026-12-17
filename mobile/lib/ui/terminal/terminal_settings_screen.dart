@@ -80,7 +80,7 @@ class TerminalSettingsScreen extends StatelessWidget {
                   value: prefs.keyScale,
                   min: TerminalPrefs.minKeyScale,
                   max: TerminalPrefs.maxKeyScale,
-                  divisions: 15,
+                  divisions: 10,
                   label: '${(prefs.keyScale * 100).round()}%',
                   semanticFormatterCallback: (v) => '${(v * 100).round()}%',
                   onChanged: prefs.setKeyScale,

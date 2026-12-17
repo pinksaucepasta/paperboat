@@ -252,6 +252,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   List<Widget> _actions(TerminalTab tab, AppModels models) => [
     IconButton(
+      tooltip: 'Show keyboard',
+      onPressed: () => _controller?.focus(),
+      icon: const Icon(Icons.keyboard_outlined),
+    ),
+    IconButton(
       tooltip: 'Copy',
       onPressed: _copy,
       icon: const Icon(Icons.content_copy),
@@ -370,8 +375,6 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 ),
               );
             },
-            onPaste: () => _controller?.paste(),
-            onKeyboard: () => _controller?.focus(),
           ),
         ),
       ],
