@@ -292,9 +292,7 @@ func runHostChild(command *cobra.Command) error {
 	// and config sync stop so the next host child can start them, and hostd serves on until that child's hostd takes
 	// its listeners over.
 	retire := make(chan struct{})
-	// hostdServing closes when hostd serves: components started and the worker active (HostChildHostd.Ready).
-	hostdServing := make(chan struct{})
-	var hostdServed sync.Once
+	hostd, hostdServing := hostChildHostd(layout, executable, token, retire)
 	components := []hostComponent{
 		{name: "local daemon", run: func(ctx context.Context) error {
 			return afterPreviousHostChild(ctx, hostChildStopLimit, func(ctx context.Context) error { return runLocalDaemonService(ctx, command, hooks) })
@@ -314,8 +312,7 @@ func runHostChild(command *cobra.Command) error {
 				return err
 			}
 			defer setHostChildWork(nil)
-			return hostruntimecmd.RunHostChildHostd(ctx, command.OutOrStdout(), hostruntimecmd.HostChildHostd{Socket: layout.hostdSocket, StateDir: layout.hostdDir, Executable: executable, Token: token, Owner: setHostChildWork, Retire: retire,
-				Ready: func() { hostdServed.Do(func() { close(hostdServing) }) }})
+			return hostruntimecmd.RunHostChildHostd(ctx, command.OutOrStdout(), hostd)
 		}},
 		{name: "config sync", run: func(ctx context.Context) error {
 			if err := enrolled(ctx); err != nil {
@@ -342,6 +339,15 @@ func runHostChild(command *cobra.Command) error {
 	return runHostComponents(ctx, hostChildStopLimit, components)
 }
 
+// hostChildHostd is the host child's hostd configuration and the channel its Ready hook closes once hostd serves
+// (local components started, the worker active, a handover committed): hostChildReady waits on it.
+func hostChildHostd(layout hostChildLayout, executable string, token []byte, retire <-chan struct{}) (hostruntimecmd.HostChildHostd, <-chan struct{}) {
+	serving := make(chan struct{})
+	var once sync.Once
+	return hostruntimecmd.HostChildHostd{Socket: layout.hostdSocket, StateDir: layout.hostdDir, Executable: executable, Token: token,
+		Owner: setHostChildWork, Retire: retire, Ready: func() { once.Do(func() { close(serving) }) }}, serving
+}
+
 // afterPreviousHostChild runs the work socket's daemon. After paperboatd restarted, the previous host child stops its
 // own within limit (its hostd serves on until this one's takes over), so a lock still held is waited for, not a failure.
 func afterPreviousHostChild(ctx context.Context, limit time.Duration, run func(context.Context) error) error {
@@ -361,9 +367,9 @@ func afterPreviousHostChild(ctx context.Context, limit time.Duration, run func(c
 
 // hostChildReady returns once the work socket listens, the machine is enrolled when an enrollment was offered, and
 // hostd serves when the machine is enrolled. The work socket alone is not ready: pb service restart returned while
-// hostd still started, and the pb ssh run next found no published host keys and no peer listener (G-47 2026-12-17).
-// Like `tailscale up` waiting for ipn.Running (~/ref/tailscale/cmd/tailscale/cli/up.go), ready means it serves. A
-// machine not yet paired has no hostd until pb pair, so its work socket is all there is to wait for.
+// hostd still started (G-47 2026-12-17). Ready means serving from local state, never a control-plane answer, so a
+// restart in an outage is ready at once (systemd READY=1 once the service serves). A machine not yet paired has no
+// hostd until pb pair, so its work socket is all there is to wait for.
 func hostChildReady(ctx context.Context, offered hostEnrollment, listening, enrolled func(context.Context) error, machineID func() (string, error), hostdServing <-chan struct{}) error {
 	if err := listening(ctx); err != nil {
 		return err
@@ -374,6 +380,8 @@ func hostChildReady(ctx context.Context, offered hostEnrollment, listening, enro
 		}
 	} else if _, err := machineID(); errors.Is(err, os.ErrNotExist) {
 		return nil
+	} else if err != nil {
+		return err // an unreadable registration: hostd ends on it too, never wait for it to serve
 	}
 	select {
 	case <-hostdServing:

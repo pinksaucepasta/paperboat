@@ -400,6 +400,36 @@ func TestHostChildOfAPairedMachineIsReadyOnlyOnceHostdServes(t *testing.T) {
 	}
 }
 
+// An unreadable registration is returned at once, not waited on: hostd ends on the same error.
+func TestHostChildReadyReturnsAnUnreadableRegistration(t *testing.T) {
+	corrupt := errors.New("registration is not valid JSON")
+	err := hostChildReady(t.Context(), hostEnrollment{}, func(context.Context) error { return nil }, nil,
+		func() (string, error) { return "", corrupt }, make(chan struct{}))
+	if !errors.Is(err, corrupt) {
+		t.Fatalf("err = %v, want the registration's error", err)
+	}
+}
+
+// The host child hands hostd the Ready hook that closes the channel hostChildReady waits on (twice is harmless).
+func TestHostChildHostdReadyClosesServing(t *testing.T) {
+	config, serving := hostChildHostd(hostChildLayout{hostdSocket: "/run/hostd.sock", hostdDir: "/run/hostd"}, "/usr/bin/pb", make([]byte, 32), nil)
+	if config.Ready == nil || config.Owner == nil {
+		t.Fatal("hostd got no Ready or Owner hook")
+	}
+	select {
+	case <-serving:
+		t.Fatal("serving before hostd said so")
+	default:
+	}
+	config.Ready()
+	config.Ready()
+	select {
+	case <-serving:
+	default:
+		t.Fatal("Ready did not close serving")
+	}
+}
+
 // Windows pb pair --name travels with the enrollment (root\enrollment.json, paperboatd's offer on stdin): the host child
 // enrolls with that name, and without one it leaves the name to bootstrap (the computer's name).
 func TestHostChildEnrollsWithTheNamePairChose(t *testing.T) {

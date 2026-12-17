@@ -561,3 +561,48 @@ func TestShutdownStopsAPendingComponentRetry(t *testing.T) {
 		t.Fatalf("component started %d times after Shutdown", failed.starts)
 	}
 }
+
+// blockingStartService waits in Start the way a control-plane component does while Paperboat is unreachable.
+type blockingStartService struct{ entered chan struct{} }
+
+func (s *blockingStartService) Start(ctx context.Context) error {
+	close(s.entered)
+	<-ctx.Done()
+	return ctx.Err()
+}
+func (*blockingStartService) Shutdown(context.Context) error { return nil }
+
+// A Remote component starts after Start returned, so hostd (and the host's ready, which follows it) never waits out a
+// control-plane timeout; Shutdown ends the pending start. A Remote component must be optional.
+func TestRemoteComponentStartsAfterStartReturned(t *testing.T) {
+	unreachable := &blockingStartService{entered: make(chan struct{})}
+	d, err := New(Config{
+		Workloads:  Workloads{Transfers: &filetransfer.Service{}},
+		Components: []Component{{Name: "runtime_observation", Remote: true, Service: unreachable}, {Name: "required", Required: true, Service: &testService{}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-unreachable.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the Remote component was never started")
+	}
+	done := make(chan error, 1)
+	go func() { done <- d.Shutdown(context.Background()) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown waited for a Remote component's start")
+	}
+	_, err = New(Config{Workloads: Workloads{Transfers: &filetransfer.Service{}}, Components: []Component{{Name: "observation", Remote: true, Required: true, Service: &testService{}}}})
+	if !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("a required Remote component was accepted: %v", err)
+	}
+}

@@ -39,7 +39,8 @@ func (l *acceptSignalListener) Accept() (net.Conn, error) {
 
 // After a restart in a control-plane outage the first exec waited 35 s: the stable daemon starts its components in
 // order, and the observation and preview-recovery components wait out 10-20 s request timeouts before the
-// control_plane listener opened. The listener must open while they still wait.
+// control_plane listener opened. The listener must open while they still wait, and Start must return: hostd reports
+// ready after it, and `pb service restart` waits for that ready (30 s) while the machine serves from its cached state.
 func TestControlPlaneServesWhileAControlPlaneComponentStillStarts(t *testing.T) {
 	blocked := blockedStart{release: make(chan struct{})}
 	listener := &acceptSignalListener{hostListener: &hostListener{closed: make(chan struct{})}, accepted: make(chan struct{})}
@@ -61,20 +62,21 @@ func TestControlPlaneServesWhileAControlPlaneComponentStillStarts(t *testing.T) 
 	started := make(chan error, 1)
 	go func() { started <- host.Start(context.Background()) }()
 	t.Cleanup(func() {
-		select {
-		case <-blocked.release:
-		default:
-			close(blocked.release)
-		}
-		<-started
+		close(blocked.release)
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		_ = host.Shutdown(ctx)
 	})
 	select {
-	case <-listener.accepted:
 	case err := <-started:
-		t.Fatalf("host started (%v) before the blocked components were released: the test no longer holds them", err)
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("host Start waited for the control-plane components: the restart's ready would wait out an outage")
+	}
+	select {
+	case <-listener.accepted:
 	case <-time.After(5 * time.Second):
 		t.Fatal("control_plane listener did not open while a control-plane component was still starting")
 	}

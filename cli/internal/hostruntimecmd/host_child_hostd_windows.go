@@ -5,7 +5,6 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"os"
@@ -163,11 +162,8 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintln(output, "pb daemon hostd ready"); err != nil {
-		return runtimeFailure("hostd readiness could not be written", err)
-	}
-	if config.Ready != nil {
-		config.Ready()
+	if err := announceHostdReady(output, config.Ready); err != nil {
+		return err
 	}
 	handedOver := make(chan error, 1)
 	go func() {
