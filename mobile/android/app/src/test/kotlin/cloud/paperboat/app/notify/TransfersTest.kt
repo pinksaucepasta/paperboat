@@ -1,0 +1,127 @@
+package cloud.paperboat.app.notify
+
+import android.app.Notification
+import android.app.NotificationManager
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TransfersTest {
+    private val context = RuntimeEnvironment.getApplication()
+    private val manager = context.getSystemService(NotificationManager::class.java)
+
+    @After
+    fun clean() {
+        Transfers.reset()
+        Notices.appVisible = false
+    }
+
+    /** The core's `transfers` event (CONTRACT.md: what is moving now, over every transfer). */
+    private fun moving(active: Int, incoming: Int = 0, sent: Long = 0, size: Long = 100, name: String? = null) =
+        Transfers.onProgress(
+            context,
+            JSONObject().put("active", active).put("incoming", incoming).put("outgoing", active - incoming)
+                .put("sent", sent).put("size", size).apply { if (name != null) put("name", name) },
+        )
+
+    /** One file's `transfer` event. */
+    private fun ended(id: String, state: String, incoming: Boolean = false, message: String? = null) =
+        Transfers.onEvent(
+            context,
+            JSONObject().put("transferId", id).put("name", "$id.pdf").put("state", state).put("incoming", incoming)
+                .apply { if (message != null) put("message", message) },
+        )
+
+    private fun progress() = shadowOf(manager).getNotification(TransferService.NOTIFICATION_ID)
+    private fun result(id: String) = shadowOf(manager).getNotification(id, 10)
+    private fun title(n: Notification) = n.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
+    private fun text(n: Notification) = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+
+    @Test
+    fun aTransferStartsTheForegroundServiceAndShowsItsProgress() {
+        moving(1, sent = 40, name = "t1.pdf")
+        assertEquals(TransferService::class.java.name, shadowOf(context).nextStartedService.component?.className)
+        val n = progress()
+        assertEquals("Sending t1.pdf", title(n))
+        assertEquals("40%", text(n))
+        assertEquals(Notices.TRANSFERS, n.channelId)
+        assertTrue(n.flags and Notification.FLAG_ONGOING_EVENT != 0)
+    }
+
+    @Test
+    fun severalTransfersShareOneBarNamedByDirection() {
+        moving(2, incoming = 2, sent = 100, size = 400)
+        assertEquals("Receiving 2 files", title(progress()))
+        assertEquals("25%", text(progress()))
+        moving(3, incoming = 1, sent = 100, size = 400)
+        assertEquals("Moving 3 files", title(progress()))
+        moving(2, incoming = 0, sent = 100, size = 400)
+        assertEquals("Sending 2 files", title(progress()))
+    }
+
+    @Test
+    fun anUnknownSizeShowsAnIndeterminateBar() {
+        moving(1, incoming = 1, size = 0, name = "big.iso")
+        val n = progress()
+        assertEquals("Receiving big.iso", title(n))
+        assertTrue(n.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
+    }
+
+    @Test
+    fun nothingMovingEndsTheProgress() {
+        moving(1, name = "t1.pdf")
+        moving(0, size = 0)
+        assertNull(progress())
+    }
+
+    @Test
+    fun aFileReceivedInTheBackgroundIsAnnounced() {
+        ended("t1", "done", incoming = true)
+        val n = result("t1")
+        assertEquals("Received t1.pdf", title(n))
+        assertEquals(Notices.FILES, n.channelId)
+    }
+
+    @Test
+    fun aFailureSaysWhyAndACancelOrProgressSaysNothing() {
+        ended("t1", "failed", message = "The machine went offline. Tap Retry.")
+        assertEquals("Could not send t1.pdf", title(result("t1")))
+        assertEquals("The machine went offline. Tap Retry.", text(result("t1")))
+        ended("t2", "cancelled")
+        ended("t3", "sending")
+        assertNull(result("t2"))
+        assertNull(result("t3"))
+    }
+
+    @Test
+    fun resultsTheScreenShowsAreNotRepeated() {
+        Notices.appVisible = true
+        ended("t1", "done")
+        assertNull(result("t1"))
+    }
+
+    /** After Android 15's dataSync time limit a new foreground start would crash: it waits until the app is opened. */
+    @Test
+    @Config(sdk = [35])
+    fun afterTheTimeLimitTheServiceIsNotStartedAgainUntilTheAppIsOpened() {
+        val service = Robolectric.buildService(TransferService::class.java).create().get()
+        service.onTimeout(1, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        moving(1, name = "t1.pdf")
+        assertNull(shadowOf(context).nextStartedService)
+        assertEquals("Sending t1.pdf", title(progress())) // still shown, as an ordinary notification
+        Notices.appVisible = true
+        moving(1, sent = 10, name = "t1.pdf")
+        assertEquals(TransferService::class.java.name, shadowOf(context).nextStartedService.component?.className)
+    }
+}

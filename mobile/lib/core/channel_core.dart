@@ -344,6 +344,21 @@ class ChannelCore implements Core {
   @override
   Future<void> bringToFront() => _call('app.focus');
 
+  @override
+  Future<String?> saveFolder() async =>
+      asText((await _call('files.saveFolder'))['name']);
+
+  @override
+  Future<String?> chooseSaveFolder() async =>
+      asText((await _call('files.chooseSaveFolder'))['name']);
+
+  @override
+  Future<void> resetSaveFolder() => _call('files.resetSaveFolder');
+
+  @override
+  Future<void> protectScreen(String key, ScreenProtection level) =>
+      _call('screen.protect', {'key': key, 'level': level.name});
+
   List<LocalFile> _files(Json result) => [
     for (final f in asJsonList(result['files'])) LocalFile.fromJson(f),
   ];

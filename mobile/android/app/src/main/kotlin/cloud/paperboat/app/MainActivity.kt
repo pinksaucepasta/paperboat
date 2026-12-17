@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import cloud.paperboat.app.core.CorePlugin
+import cloud.paperboat.app.notify.Notices
 import cloud.paperboat.app.terminal.TerminalPlugin
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -31,6 +32,18 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) shared(intent)
+    }
+
+    // While the screen shows, transfer results are not repeated as notifications.
+    override fun onStart() {
+        super.onStart()
+        Notices.appVisible = true
+        Notices.cancelAccount(this) // the app shows sign-in itself
+    }
+
+    override fun onStop() {
+        Notices.appVisible = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {

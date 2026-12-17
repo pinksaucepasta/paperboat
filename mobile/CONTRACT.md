@@ -35,7 +35,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `core.init` | `{serverUrl, reportingDsn, release}` (both from `--dart-define=PAPERBOAT_MOBILE_DSN`/`PAPERBOAT_RELEASE`; empty = no reporting) | `{signedIn: bool, account?: Account, vpn: VpnState, serverUrl, customServer: bool, localDomain: String ("" until known), workspace?: {id, name, kind} (signed in only)}` |
 | `server.set` | `{url}` (signed out only; an https origin, checked to answer `/v1/client-configuration`; `""` = the build's server) | same as `core.init`; Kotlin reopens the core on the chosen server. Sign-out returns to the build's server |
 | `signIn.start` | `{}` | `{userCode, verificationUri, verificationUriComplete, expiresIn: int}` — Dart opens `verificationUriComplete` with `browser.open` |
-| `signIn.wait` | `{}` | `{account: Account}` when approved. Errors: `access_denied`, `expired`, `cancelled`, `network` |
+| `signIn.wait` | `{}` | `{account: Account}` when approved (while it waits Kotlin holds the process in the foreground with a "Signing in to Paperboat" notification, as Tailscale's login: type systemExempted with VPN consent, shortService before it; then Android 13+ is asked to allow notifications, so the account and VPN notices below can show). Errors: `access_denied`, `expired`, `cancelled`, `network` |
 | `signIn.cancel` | `{}` | `null` |
 | `signOut` | `{}` | `null` (first the account's machine names, addresses, routes and local domain stop answering; then it stops the VPN, closes terminals, cancels transfers, revokes this device's session on the server and wipes keys. A reply still in flight from `machines.list`, `terminals.list`, `previews.list`, `tunnels.list`, `terminal.sessions`, `workspaces.list`, `machines.inbox`, `teamInbox.requests` or `teamInbox.transfers` fails with `signed_out`; `files.send` and `machines.inboxDownload` are refused with `signed_out` once signed out, keeping nothing) |
 | `machines.list` | `{}` | `{machines: [Machine], localDomain: String?, workspace: String (id)}`: `workspace` is the workspace the rows are from; drop a reply whose `workspace` is not the current one. Error `conflict` when the workspace changed while loading, `signed_out` when the device signed out meanwhile (the same for the lists named under `signOut`) |
@@ -72,7 +72,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `vpn.stop` | `{}` | `VpnState` |
 | `vpn.state` | `{}` | `VpnState` |
 | `ca.info` | `{}` | `{domain: String?, fingerprint: String, installed: bool?}` (`installed` null when unknown) |
-| `ca.save` | `{}` | `{fileName}` — writes `Paperboat-local-CA.crt` to Downloads |
+| `ca.save` | `{}` | `{fileName}` — writes `Paperboat-local-CA.crt` to Downloads (Android 8-9 first ask for storage) |
 | `settings.openSecurity` | `{}` | `null` (opens Android "Encryption & credentials" / security settings) |
 | `browser.open` | `{url, inApp?: bool}` | `null` (ACTION_VIEW; with `inApp` a `CustomTabsIntent` in the app's own task, falling back to ACTION_VIEW: the sign-in page, so `app.focus` may start the app from the background, as Tailscale's login does, MainActivity.kt:476-515). https anywhere; plain http only to a machine: a name under `localDomain` or a 100.127.x.y address |
 | `share.pending` | `{}` | `{files: [LocalFile]}` files shared into the app from another app, then cleared |
@@ -82,10 +82,25 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `permissions.status` | `{}` | `{notifications: bool?, batteryUnrestricted: bool?}`: `NotificationManagerCompat.areNotificationsEnabled()` and `PowerManager.isIgnoringBatteryOptimizations(packageName)`; null when Android cannot tell. **Kotlin** |
 | `settings.open` | `{page: "app"\|"notifications"\|"battery"\|"vpn"}` | `null`: `ACTION_APPLICATION_DETAILS_SETTINGS` for the package, `ACTION_APP_NOTIFICATION_SETTINGS` (`EXTRA_APP_PACKAGE`), `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` (the list), `ACTION_VPN_SETTINGS`; each falls back to `ACTION_SETTINGS`. **Kotlin** |
 | `app.focus` | `{}` | `null`: relaunches MainActivity with `ACTION_MAIN`, `CATEGORY_LAUNCHER`, `NEW_TASK\|CLEAR_TOP` (singleTop: `onNewIntent`) after the sign-in page was approved in the browser. **Kotlin** |
+| `inbox.save` | `{id}` | `{name, folder}`: copies a received file out of the app (same `id` checks as `inbox.open`) to the folder chosen with `files.chooseSaveFolder`, else `Downloads/Paperboat` (MediaStore; Android 8-9 first ask for storage), where the Files app sees it and it outlives the app. `name` is the name it got (a taken name gets a number), `folder` where it is. Errors `not_found` (no longer in the Inbox), `file` (the message says why: no room, the chosen folder is gone, storage not allowed) |
+| `files.saveFolder` | `{}` | `{name: String?}`: the folder `inbox.save` uses: its name, null for `Downloads/Paperboat` |
+| `files.chooseSaveFolder` | `{}` | `{name: String?}`: Android's folder picker (access kept across restarts); cancelling keeps the folder there was. Error `unavailable` (no picker, Android TV) |
+| `files.resetSaveFolder` | `{}` | `{name: null}`: back to `Downloads/Paperboat` |
+| `screen.protect` | `{key: String, level: "secure"\|"recents"\|"off"}` | `null`: while any key is `secure` the screen is out of screenshots, recordings and recents (FLAG_SECURE: the sign-in code); `recents` hides only the recents thumbnail on Android 13+ (the terminal), FLAG_SECURE before. Keys are independent; `off` drops one. Error `invalid_request` for another level |
 
-While the VPN is on, `PaperboatVpnService` shows an ongoing notification (title "Paperboat VPN is on", text "<account email> · Connected|Reconnecting", tap opens the app, action "Disconnect") and
+While the VPN is on, `PaperboatVpnService` shows an ongoing notification (title "Paperboat VPN is on", text "<workspace> · Connecting|Reconnecting", or the workspace alone when connected, tap opens the app, action "Disconnect"; after the VPN goes off a silent, dismissible "Paperboat VPN is off" with "Connect" on the same id, except after sign-out or a revoked session) and
 `PaperboatTileService` is a Quick Settings tile. Both read `VpnStatus`, fed by the `vpn` and `network` events (reconnecting = the device's own network is
 down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`; no new Dart or core surface.
+
+Notification channels (Kotlin only, from the events above): `vpn` (the ongoing VPN notification), `transfers`
+(one progress notification from the `transfers` event alone (lane B's core): a dataSync foreground service holds
+the process while `active` > 0, so transfers survive the app going to the background; "Sending/Receiving <name>"
+when one moves, "Sending/Receiving/Moving <n> files" otherwise, the bar from `sent`/`size`), `files` (each `done` or `failed`
+transfer while the app is not on screen: "Received/Sent <name>", "Could not send/receive <name>" + message),
+`account` (a `session` event with `signedIn: false` while the VPN is on or the app is in the background, and an
+always-on VPN start while signed out), `health` (the VPN could not start). Under always-on lockdown the account and
+health notices also say the phone has no internet until the VPN is on and offer Android's VPN settings. A `session`
+event with `signedIn: false` also stops a running VPN.
 
 ### Types (all Maps, snake-free camelCase keys)
 

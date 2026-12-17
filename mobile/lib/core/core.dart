@@ -146,4 +146,30 @@ abstract class Core {
 
   /// Brings the app back in front of the browser after the sign-in page was approved (`app.focus`).
   Future<void> bringToFront();
+
+  /// The folder `inbox.save` copies received files to: its name, or null for
+  /// Downloads/Paperboat.
+  Future<String?> saveFolder();
+
+  /// Opens Android's folder picker; returns the folder in use afterwards
+  /// (unchanged when the user cancels). Error `unavailable`: no picker.
+  Future<String?> chooseSaveFolder();
+
+  /// Back to Downloads/Paperboat.
+  Future<void> resetSaveFolder();
+
+  /// Protects the screen while [key]'s view shows something private, until
+  /// called again with [ScreenProtection.off]; keys are independent.
+  Future<void> protectScreen(String key, ScreenProtection level);
+}
+
+enum ScreenProtection {
+  off,
+
+  /// Out of screenshots, screen recordings and recents (a sign-in code).
+  secure,
+
+  /// Out of the recents list; screenshots stay the user's choice (Android
+  /// 13+; earlier versions have only [secure]). For the terminal.
+  recents,
 }
