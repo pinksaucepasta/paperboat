@@ -6,10 +6,12 @@ system services gets a privileged systemd container reached over ssh (tools/devi
 harness drives exactly as a Linux host."""
 import secrets
 import subprocess
+import time
 from pathlib import Path
 
 from e2e.core import config, platforms as P, verdict as V
 from e2e.fixtures import pool
+from e2e.platforms import ssh
 from e2e.platforms.container import ContainerDevice, PackedDevice
 from e2e.platforms.linux import LinuxDevice
 
@@ -40,15 +42,23 @@ def machine(platform, label, host, kind, log):
         return ContainerDevice(label, platform, host, log)
     if kind == 'plain':
         return PackedDevice(label, P.UBUNTU, host, log)
-    name = f'{pool.CELL_BOX_PREFIX}{secrets.token_hex(5)}'
-    try:
-        done = boxpool('box', host.alias, name)
-    except subprocess.TimeoutExpired:
+    for attempt in range(ssh.REFUSED_RETRIES + 1):
+        name = f'{pool.CELL_BOX_PREFIX}{secrets.token_hex(5)}'
+        try:
+            done = boxpool('box', host.alias, name)
+        except subprocess.TimeoutExpired:
+            drop_box(host.alias, name)
+            raise V.SetupError(f'no systemd container on {host.alias} within 900s') from None
+        if not done.returncode:
+            break
         drop_box(host.alias, name)
-        raise V.SetupError(f'no systemd container on {host.alias} within 900s') from None
-    if done.returncode:
-        drop_box(host.alias, name)
-        raise V.SetupError(f'could not start a systemd container on {host.alias}: {(done.stdout + done.stderr)[-800:]}')
+        said = done.stdout + done.stderr
+        # boxpool.sh's plain ssh met the busy jump host's channel refusal (ssh.REFUSED; golden G-35 windows #1,
+        # 2026-12-17): the box is dropped and made again, as SshHost.run asks that refusal again
+        if attempt < ssh.REFUSED_RETRIES and all(text.decode() in said for text in ssh.REFUSED):
+            time.sleep(ssh.REFUSED_BACKOFF)
+            continue
+        raise V.SetupError(f'could not start a systemd container on {host.alias}: {said[-800:]}')
     device = LinuxDevice(label, P.LINUX, pool.golden_host(name), log)
     device.box_on = host.alias
     return device
