@@ -170,3 +170,5 @@ func (s *addrShard) sweep(now time.Time) {
 		}
 	}
 }
+
+// ci reuse proof: a shared-only change (never merged)
