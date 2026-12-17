@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
+	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
 )
 
@@ -245,7 +246,7 @@ func (a *app) runFeed() error {
 		args = append(args, "--updated")
 	}
 	command := exec.Command(a.pb, args...)
-	hideConsole(command)
+	processlaunch.ConfigureBackground(command) // the console program pb.exe opens no window for the feed
 	stdin, err := command.StdinPipe()
 	if err != nil {
 		return err

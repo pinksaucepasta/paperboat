@@ -72,6 +72,7 @@ func askBrowserTrust(ctx context.Context, stderr io.Writer) string {
 		return trustNotTrusted
 	}
 	fmt.Fprintln(stderr, "Setting up browser HTTPS needs an administrator; asking for permission.")
+	// other-os: macOS only (trustPromptsAtScreen); sudo runs in the person's own terminal.
 	command := exec.CommandContext(ctx, "/usr/bin/sudo", "--", self, "trust")
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, stderr, stderr
 	err = runSudo(command)

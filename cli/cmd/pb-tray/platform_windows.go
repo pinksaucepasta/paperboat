@@ -7,8 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
 )
 
 // pbPath is the pb.exe installed next to this app (Program Files\Paperboat\bin).
@@ -20,14 +18,12 @@ func pbPath() (string, error) {
 	return filepath.Join(filepath.Dir(executable), "pb.exe"), nil
 }
 
-// hideConsole keeps the console program pb.exe from opening a window for the feed.
-func hideConsole(command *exec.Cmd) { processlaunch.ConfigureBackground(command) }
-
 // relaunch starts the newly installed app; this process then exits. The update moved this running copy aside
 // (hostinstall placeTrayExecutable), so the new one is Paperboat.exe in the same folder, not os.Executable.
 func relaunch() {
 	executable, err := os.Executable()
 	if err == nil {
+		// hidden: Paperboat.exe is a GUI program (built -H=windowsgui): it has no console window to show.
 		err = exec.Command(filepath.Join(filepath.Dir(executable), "Paperboat.exe"), "-updated").Start()
 	}
 	if err != nil {

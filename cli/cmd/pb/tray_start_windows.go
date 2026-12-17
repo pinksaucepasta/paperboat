@@ -17,6 +17,7 @@ func startMenuApp(off bool) {
 	if windows.GetCurrentProcessToken().IsElevated() || !menuAppPlaced(off) {
 		return
 	}
+	// hidden: the app is a GUI program (built -H=windowsgui): it has no console window to show.
 	command := exec.Command(hostinstall.TrayExecutable(), "--login")
 	if command.Start() == nil {
 		_ = command.Process.Release()
