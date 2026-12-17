@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -56,7 +57,7 @@ func TestSupervisorReplacesAContainerStartedWithOtherArguments(t *testing.T) {
 			script := fmt.Sprintf(`#!/bin/sh
 case "$1" in
 image) echo '%[1]s' ;;
-container) [ -e '%[3]s' ] && echo listed ;;
+container) if [ -e '%[3]s' ]; then echo listed; fi ;;
 inspect) echo '{"owner":"%[2]s","running":true,"image_id":"%[1]s","spec":"'"$(cat '%[4]s' 2>/dev/null)"'"}' ;;
 run)
   printf x >> '%[3]s'
@@ -83,7 +84,10 @@ esac
 					}))
 				}()
 				select {
-				case <-done:
+				case err := <-done:
+					if !errors.Is(err, context.Canceled) {
+						t.Fatal("supervisor stopped before it was ready: ", err)
+					}
 				case <-time.After(15 * time.Second):
 					t.Fatal("the supervisor never became ready")
 				}
